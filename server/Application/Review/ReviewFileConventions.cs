@@ -478,7 +478,8 @@ public static class ReviewFileConventions
         var settings = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy.FileConventions ?? new ReviewFileConventionsSettings();
         if (!settings.Enabled)
             return NodeResult.Ok(null, "Off (Review:Policy:FileConventions:Enabled is false)", Empty("off"));
-        // Like simple-change, the step reads files whatever the host advertises; a read it refuses counts as absent.
+        // Like simple-change, the step reads files whatever the host advertises; a read it refuses counts as absent, except a
+        // changed file's base, which leaves that file unverified (CARD-2308).
 
         var range = walk.WholeRange;
         var changed = (await walk.Host.ListChangedFilesAsync(walk.Binding.Target, range, ct))
@@ -491,6 +492,7 @@ public static class ReviewFileConventions
         var excluded = new SortedSet<string>(StringComparer.Ordinal);
         var excludedFiles = 0;
         var fileOwn = new List<string>();
+        var unverified = new List<string>();
         foreach (var file in changed.Take(settings.MaxFiles))
         {
             // GitHub #195: Exclude globs skip a file before any read.
@@ -501,24 +503,36 @@ public static class ReviewFileConventions
                 continue;
             }
 
-            var head = await reader.ReadAsync(range.HeadSha, file.Path, ct);
+            // CARD-2308: a file the base configs declare binary is skipped before any read of it.
+            var declared = await reader.DeclaredAsync(file.Path, ct);
+            if (declared.Binary)
+            {
+                skipped++;
+                continue;
+            }
+
+            // CARD-2308: the head and base are read bounded by MaxFileChars at the host, never whole.
+            var head = (await reader.ReadChangedAsync(range.HeadSha, file.Path, settings.MaxFileChars, ct)).Text;
             if (!IsReviewableText(head, settings.MaxFileChars))
             {
                 skipped++;
                 continue;
             }
 
-            var before = file.Status is CodeHostFileStatus.Modified or CodeHostFileStatus.Renamed or CodeHostFileStatus.Copied
-                ? await reader.ReadAsync(range.BaseSha, file.PreviousPath ?? file.Path, ct)
-                : null;
-            var standard = await reader.StandardAsync(file.Path, ct);
-            if (standard.Binary)
+            string? baseline = null;
+            if (file.Status is CodeHostFileStatus.Modified or CodeHostFileStatus.Renamed or CodeHostFileStatus.Copied)
             {
-                skipped++;
-                continue;
+                var basePath = file.PreviousPath ?? file.Path;
+                var before = await reader.ReadChangedAsync(range.BaseSha, basePath, settings.MaxFileChars, ct);
+                // CARD-2308: an unreadable base is not an added file: the head-only checks still run, and the file is unverified.
+                if (before.Unreadable is { } why)
+                    unverified.Add($"File conventions: {file.Path} is unverified: its base version{(basePath == file.Path ? "" : $" ({basePath})")} " +
+                        $"could not be read ({why}), so line-ending flips and a removed final newline were not checked against it.");
+                else if (IsReviewableText(before.Text, settings.MaxFileChars))
+                    baseline = before.Text;
             }
 
-            var baseline = IsReviewableText(before, settings.MaxFileChars) ? before : null;
+            var standard = await reader.StandardAsync(file.Path, declared, ct);
             checkedFiles++;
             if (!settings.RuleOn(ReviewFileConventionsSettings.IndentSizeRule))
                 standard = standard with { IndentSize = null };
@@ -549,10 +563,14 @@ public static class ReviewFileConventions
 
         var checks = findings.GroupBy(f => f.Check, StringComparer.Ordinal)
             .Select(g => new AbfCheckStatus(g.Key, "ran", null, g.Select(f => f.Id).ToList(), 0)).ToList();
-        var summary = findings.Count == 0
-            ? $"No file-convention findings in {checkedFiles} files"
-            : $"{findings.Count} file-convention findings in {findings.Select(f => f.File).Distinct(StringComparer.Ordinal).Count()} of {checkedFiles} files: "
-                + string.Join(", ", findings.GroupBy(f => f.Check[CheckPrefix.Length..], StringComparer.Ordinal).Select(g => $"{g.Count()} {g.Key}"));
+        // CARD-2308: a file whose base could not be read is never part of a clean "No file-convention findings" claim.
+        var summary = findings.Count > 0
+            ? $"{findings.Count} file-convention findings in {findings.Select(f => f.File).Distinct(StringComparer.Ordinal).Count()} of {checkedFiles} files: "
+                + string.Join(", ", findings.GroupBy(f => f.Check[CheckPrefix.Length..], StringComparer.Ordinal).Select(g => $"{g.Count()} {g.Key}"))
+                + (unverified.Count > 0 ? $"; {unverified.Count} unverified against their base (unreadable)" : "")
+            : unverified.Count > 0
+                ? $"{unverified.Count} of {checkedFiles} files unverified against their base (unreadable); the checks that ran found nothing"
+                : $"No file-convention findings in {checkedFiles} files";
         if (skipped > 0)
             summary += $"; {skipped} skipped (unreadable, binary or over {settings.MaxFileChars} characters)";
         if (excludedFiles > 0)
@@ -572,7 +590,7 @@ public static class ReviewFileConventions
 
         // GitHub #186: an EditorConfig end_of_line the stored files disagree with is one repository note on the step (the
         // executor adds walk warnings to the step summary), never a finding per file.
-        var notes = await reader.RepositoryNotesAsync(ct);
+        var notes = (await reader.RepositoryNotesAsync(ct)).Concat(unverified).ToList();
         walk.Warnings.AddRange(notes.Where(n => !walk.Warnings.Contains(n)).ToList());
         // GitHub #295: the files over the cap are reported in the run's diff coverage.
         return NodeResult.Ok(null, summary, new ReviewerOutput(findings, checks, summary, notes)
@@ -604,15 +622,16 @@ public static class ReviewFileConventions
     private static string Capitalise(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
 
     /// <summary>
-    /// Reads files for the step through the code host, once each: the config files at the base, the changed files, the
-    /// sibling samples for inference, and (GitHub #186) a sample of stored files per extension across the repository. A read
-    /// the host refuses counts as absent.
+    /// Reads files for the step through the code host, once each: the config files at the base, the changed files (bounded
+    /// at the host, CARD-2308), the sibling samples for inference, and (GitHub #186) a sample of stored files per extension
+    /// across the repository. A read the host refuses counts as absent; for a changed file the reason is kept.
     /// </summary>
     private sealed class ConventionReader(ICodeHost host, CodeHostTarget target, string baseSha, int samples, int repositorySamples, string lineEndings)
     {
         private const int MaxDepth = 16;
         private const int MaxSampleChars = 1_000_000;
         private readonly Dictionary<(string Sha, string Path), string?> _files = new();
+        private readonly Dictionary<string, string?> _samples = new(StringComparer.Ordinal);
         private readonly Dictionary<string, IReadOnlyList<string>> _siblings = new(StringComparer.Ordinal);
         private readonly Dictionary<string, IReadOnlyDictionary<string, ReviewLineEndings>> _repository = new(StringComparer.OrdinalIgnoreCase);
         private readonly SortedDictionary<string, (string Value, SortedSet<string> Extensions)> _workingTreeRules = new(StringComparer.Ordinal);
@@ -643,7 +662,37 @@ public static class ReviewFileConventions
             return text;
         }
 
-        public async Task<ReviewFileStandard> StandardAsync(string path, CancellationToken ct)
+        /// <summary>
+        /// CARD-2308: a changed file read bounded at the host: its text, or no text (missing, or over <paramref name="maxChars"/>),
+        /// with why it could not be read when it is missing or the host refused it (an over-cap file is readable, just too large).
+        /// </summary>
+        public async Task<(string? Text, string? Unreadable)> ReadChangedAsync(string sha, string path, int maxChars, CancellationToken ct)
+        {
+            try
+            {
+                var read = await host.ReadBoundedFileAsync(target, sha, path, maxChars, ct);
+                return (read.Text, read is { Text: null, TooLarge: false } ? "not found at the base" : null);
+            }
+            catch (CodeHostException ex)
+            {
+                return (null, ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// CARD-2308: a stored file at the base sampled for line endings or inference, read once and bounded at the host by
+        /// <see cref="MaxSampleChars"/>: its text, or null when it is missing, refused, over the cap or has a NUL character.
+        /// </summary>
+        private async Task<string?> ReadSampleAsync(string path, CancellationToken ct)
+        {
+            if (_samples.TryGetValue(path, out var cached))
+                return cached;
+            var text = (await ReadChangedAsync(baseSha, path, MaxSampleChars, ct)).Text;
+            return _samples[path] = text is not null && !text.Contains('\0') ? text : null;
+        }
+
+        /// <summary>The rules the config files at the base declare for <paramref name="path"/>, binary included (no inference, no reads of the file).</summary>
+        public async Task<ReviewFileStandard> DeclaredAsync(string path, CancellationToken ct)
         {
             if (!_attributesRead)
             {
@@ -680,9 +729,15 @@ public static class ReviewFileConventions
                 Declared.Add(file);
             }
 
-            var declared = ReviewFileConventionSources.Resolve(path, _attributes, configs, _yamlLint, lineEndings);
+            return ReviewFileConventionSources.Resolve(path, _attributes, configs, _yamlLint, lineEndings);
+        }
+
+        /// <summary><paramref name="declared"/> (from <see cref="DeclaredAsync"/>) with the stored files' line ending and the inferred rules.</summary>
+        public async Task<ReviewFileStandard> StandardAsync(string path, ReviewFileStandard declared, CancellationToken ct)
+        {
             if (declared.Binary)
                 return declared;
+            var directory = DirectoryOf(path);
 
             // GitHub #186: EditorConfig describes the working tree; the stored files at the base decide what git keeps.
             if (lineEndings is ReviewFileConventionsSettings.AutoLineEndings or ReviewFileConventionsSettings.BlobsLineEndings
@@ -754,7 +809,7 @@ public static class ReviewFileConventions
                 : Enumerable.Range(0, repositorySamples).Select(i => candidates[(int)((long)i * candidates.Count / repositorySamples)]).ToList();
             foreach (var file in picked)
             {
-                if (await ReadAsync(baseSha, file, ct) is { } text && text.Length <= MaxSampleChars && !text.Contains('\0'))
+                if (await ReadSampleAsync(file, ct) is { } text)
                     styles[file] = ReviewRawText.Style(ReviewRawText.Split(text));
             }
 
@@ -802,7 +857,7 @@ public static class ReviewFileConventions
             {
                 if (texts.Count >= samples)
                     break;
-                if (await ReadAsync(baseSha, sibling, ct) is { } text && text.Length <= 1_000_000 && !text.Contains('\0'))
+                if (await ReadSampleAsync(sibling, ct) is { } text)
                     texts.Add(text);
             }
 

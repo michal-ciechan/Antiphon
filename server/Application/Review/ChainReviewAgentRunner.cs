@@ -43,6 +43,9 @@ public sealed class ChainReviewAgentRunner(IReviewAgentRunner inner, CompletionC
 
     public async Task<ReviewAgentResult> RunAsync(ReviewAgentRequest request, CancellationToken ct) => (await RunTracedAsync(request, ct)).Result;
 
+    /// <summary>CARD-2316: a chain-routed group finishes in the step and keeps no handle; every other group reserves through the inner runner.</summary>
+    public string? ReserveHandle(ReviewAgentRequest request) => string.IsNullOrWhiteSpace(request.Chain) ? inner.ReserveHandle(request) : null;
+
     public Task<ChainReviewOutcome> RunTracedAsync(ReviewAgentRequest request, CancellationToken ct) =>
         RunTracedAsync(request, resumeFallback: false, ct);
 

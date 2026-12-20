@@ -23,6 +23,20 @@ public interface IReviewAgentRunner
     /// unknown, already stopped, never started a model call, or its transport cannot say. A stopped handle never completes a poll.
     /// </summary>
     Task<ReviewAgentUsage?> StopAsync(string handle, CancellationToken ct) => Task.FromResult<ReviewAgentUsage?>(null);
+
+    /// <summary>
+    /// CARD-2316: <see cref="StopAsync(string, CancellationToken)"/> for a handle stored on an open reviewer item of run
+    /// <paramref name="runId"/>. A transport that saves its answers may also return the usage of a call this server no longer holds
+    /// in memory (a restart), read from the answer saved for that run. Each handle is still stopped once.
+    /// </summary>
+    Task<ReviewAgentUsage?> StopAsync(Guid runId, string handle, CancellationToken ct) => StopAsync(handle, ct);
+
+    /// <summary>
+    /// CARD-2316: the handle a first launch of <paramref name="request"/> will run under, minted before it starts so the walk can
+    /// commit it first (<see cref="ReviewAgentRequest.ReservedHandle"/>). Null: this transport does not reserve, and the handle is
+    /// known only once the call returns.
+    /// </summary>
+    string? ReserveHandle(ReviewAgentRequest request) => null;
 }
 
 /// <summary>
@@ -96,6 +110,14 @@ public sealed record ReviewAgentRequest(
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public ReviewReviewerSlotKind SlotKind { get; init; }
+
+    /// <summary>
+    /// CARD-2316: the handle <see cref="IReviewAgentRunner.ReserveHandle"/> minted for this launch, which the walk committed on the
+    /// reviewer item before calling the runner. A runner that reserves starts the call under it, and a call already running under it
+    /// is polled, not started again. Null: no reservation.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? ReservedHandle { get; init; }
 }
 
 /// <summary>

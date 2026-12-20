@@ -28,6 +28,11 @@ internal sealed class FakeSessionRunnerClient : ISessionRunnerClient
     public Guid? VerificationStoreId { get; set; }
     public string VerificationCustodyBackend { get; set; } = VerificationCustodyBackends.WindowsJob;
     public Func<Guid, GrokRulesReceipt?>? RulesReceipt { get; set; }
+    /// <summary>
+    /// CARD-2463: scripts a failed capabilities read, the way the HTTP client reports one (null
+    /// capabilities with a classified reason). Null (the default) answers with the advertised set.
+    /// </summary>
+    public RunnerCapabilitiesProbe? CapabilityFailure { get; set; }
 
     public bool AdvertiseHerdrAttach { get; set; } = true;
 
@@ -73,7 +78,35 @@ internal sealed class FakeSessionRunnerClient : ISessionRunnerClient
         return Task.FromResult(true);
     }
 
+    /// <summary>
+    /// CARD-2463 Review f6f28f14 D-2: when set, <see cref="CapabilityFailure"/> applies only to
+    /// capability probes after this many have answered (counted by <see cref="CapabilityReads"/>,
+    /// from the fake's creation); the earlier probes answer normally. Direct
+    /// <see cref="GetCapabilitiesAsync"/> reads are not counted and do not fail in this mode.
+    /// </summary>
+    public int? CapabilityFailureAfterReads { get; set; }
+    private int _capabilityReads;
+    public int CapabilityReads => Volatile.Read(ref _capabilityReads);
+
+    public async Task<RunnerCapabilitiesProbe> ProbeCapabilitiesAsync(CancellationToken ct)
+    {
+        var read = Interlocked.Increment(ref _capabilityReads);
+        if (CapabilityFailure is { } failure && (CapabilityFailureAfterReads is not int after || read > after))
+            return failure;
+        return RunnerCapabilitiesProbe.From(await AnswerCapabilitiesAsync(ct));
+    }
+
     public Task<RunnerCapabilitiesDto?> GetCapabilitiesAsync(CancellationToken ct)
+    {
+        if (CapabilityFailure is not null && CapabilityFailureAfterReads is null)
+        {
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult<RunnerCapabilitiesDto?>(null);
+        }
+        return AnswerCapabilitiesAsync(ct);
+    }
+
+    private Task<RunnerCapabilitiesDto?> AnswerCapabilitiesAsync(CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         IReadOnlyList<string> backends = AdvertiseHerdr

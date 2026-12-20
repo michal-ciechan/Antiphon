@@ -1,5 +1,6 @@
 import { Anchor, Badge, Group, Paper, Skeleton, Stack, Text, Tooltip } from '@mantine/core'
 import { PrRef } from '../../shared/PrRef'
+import { checkedPrUrl } from '../../shared/prLinks'
 import { TbGitPullRequest, TbRobot, TbRoute } from 'react-icons/tb'
 import { Link } from 'react-router'
 import { useMyChanges, type MyChangeDto } from '../../api/changes'
@@ -58,12 +59,14 @@ export function MyChangesPane({ now }: { now: number }) {
 export function MyChangeRow({ item, now }: { item: MyChangeDto; now: number }) {
   const waiting = waitingOnMeta(item.waitingOn)
   const fixRunning = !!item.latestFix?.agentTaskStatus && RUNNING_TASK_STATES.has(item.latestFix.agentTaskStatus)
+  // CARD-2537: the title links the PR only through a checked URL.
+  const prHref = checkedPrUrl(item.repo, item.prNumber, item.url)
   const title = item.runId ? (
     <Anchor component={Link} to={`/reviews/${item.runId}`} size="sm" fw={600} lineClamp={2}>
       {item.title}
     </Anchor>
-  ) : item.url ? (
-    <Anchor href={item.url} target="_blank" rel="noreferrer" size="sm" fw={600} lineClamp={2}>
+  ) : prHref ? (
+    <Anchor href={prHref} target="_blank" rel="noreferrer" size="sm" fw={600} lineClamp={2}>
       {item.title}
     </Anchor>
   ) : (

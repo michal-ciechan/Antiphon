@@ -2,7 +2,7 @@ import { Anchor, Badge, Group, HoverCard, Stack, Text, Tooltip, type MantineSize
 import type { MouseEvent } from 'react'
 import { TbExternalLink, TbListDetails } from 'react-icons/tb'
 import { Link } from 'react-router'
-import { prLabel, type PrState } from './prLinks'
+import { checkedPrUrl, prLabel, type PrState } from './prLinks'
 
 /** What the hover card shows about the pull request. */
 export interface PrRefDetails {
@@ -19,7 +19,8 @@ const STATE_COLOR: Record<PrState, string> = { open: 'green', draft: 'gray', mer
  * GitHub #286: the one way the client shows a pull request reference. `repo#12` links to the pull request on the code host (a new tab;
  * middle- and Ctrl-click work as on any link) and does not trigger a click on the row around it, so the row still opens the run. With
  * `details`, hovering shows the title, author, state and branches; with `runId`, a small icon links to the Antiphon run. Without a `url`
- * (the code host is not known) the reference is text. `full` shows `owner/name#12` instead of `name#12`.
+ * (the code host is not known) the reference is text; a given URL is checked first (CARD-2537, checkedPrUrl). `full` shows
+ * `owner/name#12` instead of `name#12`.
  */
 export function PrRef({
   repo,
@@ -41,10 +42,12 @@ export function PrRef({
   dimmed?: boolean
 }) {
   const label = prLabel(repo, number, !full)
+  // CARD-2537: the given URL only when it is https and names this repo's pull request (else github.com, or text).
+  const href = checkedPrUrl(repo, number, url)
   const stop = (e: MouseEvent) => e.stopPropagation()
   const color = dimmed ? 'dimmed' : undefined
-  const ref = url ? (
-    <Anchor href={url} target="_blank" rel="noopener noreferrer" size={size} ff="monospace" c={color} onClick={stop}
+  const ref = href ? (
+    <Anchor href={href} target="_blank" rel="noopener noreferrer" size={size} ff="monospace" c={color} onClick={stop}
       style={{ whiteSpace: 'nowrap' }} data-testid="pr-ref" data-pr={label}>
       {label}
     </Anchor>
@@ -99,8 +102,8 @@ export function PrRef({
               {details.baseRef ?? '?'} ← {details.headRef ?? '?'}
             </Text>
           )}
-          {url && (
-            <Anchor href={url} target="_blank" rel="noopener noreferrer" size="xs" onClick={stop}>
+          {href && (
+            <Anchor href={href} target="_blank" rel="noopener noreferrer" size="xs" onClick={stop}>
               Open on the code host <TbExternalLink size={10} />
             </Anchor>
           )}

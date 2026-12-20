@@ -124,6 +124,30 @@ describe('CARD-2450 review policy authoring screen', () => {
     expect(within(team).getByTestId('review-policy-bundle-pr')).toHaveAttribute('href', 'https://github.com/acme/policy/pull/12')
   })
 
+  test('C2537_bundle_pr_links_only_a_pull_request_of_the_bundle_repo', async () => {
+    const sent: Captured[] = []
+    seed(sent)
+    const bundle = (key: string, repo: string, pullRequestUrl: string) =>
+      layer({ scope: 'team', key, bundle: { repo, path: 'p.yaml', baseRef: null, pullRequestNumber: 12, pullRequestUrl } })
+    server.use(
+      http.get('/api/review-policy/layers', () =>
+        HttpResponse.json([
+          bundle('acme/http', 'acme/policy', 'http://evil.example/x'),
+          bundle('acme/other', 'acme/policy', 'https://github.com/evil/policy/pull/12'),
+          bundle('acme/js', 'policy', 'javascript:alert(1)'),
+        ]),
+      ),
+    )
+    renderWithProviders(<ReviewPolicyPage />)
+
+    const http1 = await screen.findByTestId('review-policy-layer-team-acme/http')
+    expect(within(http1).getByText('acme/policy PR #12')).toHaveAttribute('href', 'https://github.com/acme/policy/pull/12')
+    const other = screen.getByTestId('review-policy-layer-team-acme/other')
+    expect(within(other).getByText('acme/policy PR #12')).toHaveAttribute('href', 'https://github.com/acme/policy/pull/12')
+    const js = screen.getByTestId('review-policy-layer-team-acme/js')
+    expect(within(js).getByText('policy PR #12').closest('a')).toBeNull()
+  })
+
   test('C2450_save_puts_parsed_policy_and_reason_to_the_layer_route', async () => {
     const sent: Captured[] = []
     seed(sent)

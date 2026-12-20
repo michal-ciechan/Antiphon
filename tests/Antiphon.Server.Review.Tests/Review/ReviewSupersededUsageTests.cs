@@ -121,13 +121,86 @@ public class ReviewSupersededUsageTests
             var third = await runner.RunAsync(taken, CancellationToken.None);
             await runner.Completion(third.Handle!)!.WaitAsync(TimeSpan.FromSeconds(30));
             (await runner.RunAsync(taken with { Handle = third.Handle }, CancellationToken.None)).Status.ShouldBe(ReviewAgentStatus.Completed);
-            (await runner.StopAsync(third.Handle!, CancellationToken.None)).ShouldBeNull("its walk already recorded the usage");
+            // CARD-2316 (D-11): a taken call is billed by the commit that closes its item, after which Refresh no longer lists it; while
+            // it is still listed its receipt never committed, so the stop returns its usage, once.
+            (await runner.StopAsync(third.Handle!, CancellationToken.None)).ShouldNotBeNull("its receipt may not have committed").CostUsd.ShouldBe(0.2m);
+            (await runner.StopAsync(third.Handle!, CancellationToken.None)).ShouldBeNull("each handle is stopped once");
         }
         finally
         {
             Delete(root);
         }
     }
+
+    /// <summary>
+    /// CARD-2316 (D-10): a launch under a reserved handle runs under that handle, and a second launch with the same reservation (the
+    /// walk lost its acknowledgement and asks again) polls the call already running instead of paying for it twice.
+    /// </summary>
+    [Test]
+    public async Task C2316_a_reserved_cli_launch_runs_once_under_its_reserved_handle()
+    {
+        var root = NewRoot();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cli = new FakeCli(async _ =>
+        {
+            await release.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            return new ClaudeCliResult(TakenAnswer, "claude-opus-5-5", 900, 30, 0.2m);
+        });
+        await using var runner = Runner(cli, root, null);
+        try
+        {
+            var request = Group("security");
+            var reserved = ((IReviewAgentRunner)runner).ReserveHandle(request);
+            reserved.ShouldNotBeNull().ShouldStartWith(CliReviewAgentRunner.HandlePrefix);
+            var reservedRequest = request with { ReservedHandle = reserved };
+
+            var started = await runner.RunAsync(reservedRequest, CancellationToken.None);
+            (started.Status, started.Handle).ShouldBe((ReviewAgentStatus.Pending, reserved), "the call runs under the handle the walk committed");
+            var again = await runner.RunAsync(reservedRequest, CancellationToken.None);
+            (again.Status, again.Handle).ShouldBe((ReviewAgentStatus.Pending, reserved), "a second launch under the reservation polls the first");
+
+            release.SetResult();
+            await runner.Completion(reserved!)!.WaitAsync(TimeSpan.FromSeconds(30));
+            (await runner.RunAsync(reservedRequest, CancellationToken.None)).Status.ShouldBe(ReviewAgentStatus.Completed);
+            cli.Requests.Count.ShouldBe(1, "one paid call");
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    /// <summary>
+    /// CARD-2316 (D-11): a call its walk polled to completion (taken) whose receipt never committed is still open when Refresh retires
+    /// it, so its stop returns the completed call's usage; a second stop returns nothing.
+    /// </summary>
+    [Test]
+    public async Task C2316_stopping_a_taken_cli_call_returns_its_usage_once()
+    {
+        var root = NewRoot();
+        var cli = new FakeCli(_ => Task.FromResult(new ClaudeCliResult(TakenAnswer, "claude-opus-5-5", 900, 30, 0.2m)));
+        await using var runner = Runner(cli, root, null);
+        try
+        {
+            var request = Group("security");
+            var started = await runner.RunAsync(request, CancellationToken.None);
+            await runner.Completion(started.Handle!)!.WaitAsync(TimeSpan.FromSeconds(30));
+            var taken = await runner.RunAsync(request with { Handle = started.Handle }, CancellationToken.None);
+            taken.Status.ShouldBe(ReviewAgentStatus.Completed);
+            var polled = taken.Usage.ShouldNotBeNull();
+
+            var usage = (await runner.StopAsync(started.Handle!, CancellationToken.None)).ShouldNotBeNull("a taken call's receipt may not have committed");
+            (usage.InputTokens, usage.OutputTokens, usage.CostUsd).ShouldBe((polled.InputTokens, polled.OutputTokens, polled.CostUsd));
+            (await runner.StopAsync(started.Handle!, CancellationToken.None)).ShouldBeNull("each handle is stopped once");
+            cli.Requests.Count.ShouldBe(1);
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    private const string TakenAnswer = "@abf 1 review-findings/1.0\n=== checks\nSEED-0001 pass\n=== end\n";
 
     [Test]
     public void A_stopped_calls_unpriced_tokens_take_the_rate_a_recent_call_of_the_model_paid()

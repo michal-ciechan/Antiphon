@@ -145,10 +145,26 @@ export function personLabel(login: string | null, displayName?: string | null): 
 // GitHub #289: shared with the people avatars (a service login shows a robot unless an icon was chosen).
 export { isServiceLogin } from '../../shared/people/avatars'
 
-/** A team key or owner label compared case-insensitively, without a leading "@" (GitHub #287). */
-export function sameOwnerKey(a: string, b: string): boolean {
-  const norm = (s: string) => s.replace(/^@/, '').toLowerCase()
-  return norm(a) === norm(b)
+/**
+ * A team name as an identity (CARD-2532): trimmed, without a leading "@", lower case, each run of whitespace as "-"
+ * (a GitHub team slug is its name lower-cased with spaces as "-"), so "Payments Core" is "payments-core".
+ */
+export function teamIdentity(s: string): string {
+  return s.trim().replace(/^@/, '').toLowerCase().replace(/\s+/g, '-')
+}
+
+/**
+ * Two team names name the same team (CARD-2532): equal identities, or a bare slug against an org-qualified
+ * "org/slug" with that last segment. Mirrors the server's ReviewRunQuery.SameTeam. A blank identity ("", "   ", "@")
+ * names no team and matches nothing (CARD-2631: two users with blank team ids are never teammates).
+ */
+export function sameTeam(a: string, b: string): boolean {
+  const x = teamIdentity(a)
+  const y = teamIdentity(b)
+  if (!x || !y) return false
+  if (x === y) return true
+  if (!x.includes('/') && y.endsWith('/' + x)) return true
+  return !y.includes('/') && x.endsWith('/' + y)
 }
 
 /** A code owner as CODEOWNERS writes it: a team by name, a user as "@login". */

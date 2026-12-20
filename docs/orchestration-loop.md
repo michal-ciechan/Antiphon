@@ -195,8 +195,12 @@ mid-flight relabels it `ResumePublication` (CARD-1449).
 Generated verification evidence stays ignored (CARD-1015); essential receipt lines and
 provenance belong in the stored task report. Ignored output does not dirty tracked source.
 Program registers `FileSystemEvidenceRetention` (CARD-1446 S4a): evidence-class ignored files
-are copied, byte-verified, under `WorktreeCleanup:RetainedEvidenceRoot` (default
-`<Git:WorktreeBasePath>/.retained/<task>/<attempt>/`) before the tree is removed, and an unlisted
+are copied, byte-verified, under `WorktreeCleanup:RetainedEvidenceRoot` before the tree is removed.
+Null or whitespace derives `Path.Combine(WorktreeRoots.Resolve(GitSettings), ".retained")/<taskId:N>/<attemptId:N>/`
+(CARD-2244). `WorktreeRoots.Resolve` resolves `Git:WorktreeBasePath` once for creation and cleanup:
+an absolute value is only `Path.GetFullPath`; a relative value resolves under `AppContext.BaseDirectory`,
+never the process working directory. A configured `WorktreeCleanup:RetainedEvidenceRoot` is that root
+as given. An unlisted
 `.antiphon` spill is evidence (`**/.antiphon/**`, S4b). Publication can still succeed while
 cleanup refuses on a protected name and retains residue. Whole completed-card worktree removal belongs to CARD-1017;
 this policy supplies neither that deletion authority nor durable raw-artifact storage.
@@ -224,7 +228,8 @@ The Review evidence's `subjectTaskId` names the task whose exact current pushed 
 
 The Review's own task ID and `--start-ref` do not establish source identity. The caller's brief
 must name both owner and source when they differ. Keep explicit `--card`: a fresh same-card Review
-may name the source. A follow-up Review must name its `FollowUpOfTaskId` as the evidence subject;
+may name the source. Or create a card-less Review with `--worktree --start-ref <sha> --review-subject <owner>`
+(CARD-2526): its evidence can bind only to that owner, and only at the SHA its own checkout was cut at. A follow-up Review must name its `FollowUpOfTaskId` as the evidence subject;
 commission a fresh same-card Review when an old-owner follow-up conflicts. An adopted source
 retains its branch and lands through the original owner. The server validates subject, ref,
 repository and SHA,

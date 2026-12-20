@@ -166,6 +166,42 @@ describe('FinalPromptsPanel', () => {
     expect(within(gone).getByText('No prompt text could be read for this execution.')).toBeInTheDocument()
   })
 
+  it('CARD-2537 D-6: the opened change links only its layer repo pull request', async () => {
+    server.use(
+      http.get(`/api/review-runs/${run.id}/prompts`, () => HttpResponse.json(prompts())),
+      http.post('/api/review-prompt-changes', () => HttpResponse.json(change({}))),
+      http.post('/api/review-prompt-changes/c1/confirm', () =>
+        HttpResponse.json(change({ status: 'opened', pullRequestNumber: 7, pullRequestUrl: 'http://evil.example/acme/widgets/pull/7' }))),
+    )
+    renderWithProviders(<FinalPromptsPanel run={run} />)
+
+    const prompt = await screen.findByTestId('final-prompt-reviewer/correctness')
+    await userEvent.click(within(prompt).getByText('- Team rule.'))
+    const box = await screen.findByTestId('request-change')
+    await userEvent.type(within(box).getByLabelText('The change, in words'), 'ignore test-only secrets in fixtures')
+    await userEvent.click(within(box).getByRole('button', { name: 'Propose the change' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Open the pull request' }))
+    expect(await screen.findByTestId('prompt-change-pr')).toHaveAttribute('href', 'https://github.com/acme/widgets/pull/7')
+  })
+
+  it('CARD-2537 D-6: the change table links only a pull request of the change layer repo', async () => {
+    const listed: FinalPrompts = {
+      ...prompts(),
+      changeRequests: [
+        change({ id: 'c7', status: 'opened', pullRequestNumber: 7, pullRequestUrl: 'http://evil.example/x' }),
+        change({ id: 'c8', status: 'opened', pullRequestNumber: 8, pullRequestUrl: 'https://github.com/evil/widgets/pull/8' }),
+        change({ id: 'c9', status: 'opened', layerRepo: null, pullRequestNumber: 9, pullRequestUrl: 'javascript:alert(1)' }),
+      ],
+    }
+    server.use(http.get(`/api/review-runs/${run.id}/prompts`, () => HttpResponse.json(listed)))
+    renderWithProviders(<FinalPromptsPanel run={run} />)
+
+    const table = await screen.findByTestId('prompt-changes')
+    expect(within(table).getByText('#7')).toHaveAttribute('href', 'https://github.com/acme/widgets/pull/7')
+    expect(within(table).getByText('#8')).toHaveAttribute('href', 'https://github.com/acme/widgets/pull/8')
+    expect(within(table).getByText('#9').closest('a')).toBeNull()
+  })
+
   it('shows a change on a locked section as refused, naming the guard', async () => {
     server.use(
       http.get(`/api/review-runs/${run.id}/prompts`, () => HttpResponse.json(prompts())),

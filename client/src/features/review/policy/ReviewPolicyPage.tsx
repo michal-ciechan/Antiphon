@@ -16,6 +16,7 @@ import { reviewProblem } from '../reviewErrors'
 import { PolicyValuesTable } from '../run/PolicyValuesTable'
 import { showPolicyValue } from '../run/policySource'
 import { parsePolicyObject } from './policyJson'
+import { checkedPrUrl } from '../../../shared/prLinks'
 
 /** What the editor holds: a stored layer (scope and key fixed) or a new one. */
 interface Draft {
@@ -45,16 +46,25 @@ const layersKey = ['reviewPolicyLayers'] as const
 
 function BundlePrLink({ bundle }: { bundle?: PolicyBundleEdit | null }) {
   if (!bundle?.pullRequestUrl) return null
+  const label = `${bundle.repo} PR #${bundle.pullRequestNumber ?? ''}`
+  // CARD-2537: the bundle PR links only through a checked URL of the bundle repo; else the label is text.
+  const href = checkedPrUrl(bundle.repo, bundle.pullRequestNumber, bundle.pullRequestUrl)
+  if (!href)
+    return (
+      <Text span size="xs" data-testid="review-policy-bundle-pr">
+        {label}
+      </Text>
+    )
   return (
     <Anchor
-      href={bundle.pullRequestUrl}
+      href={href}
       target="_blank"
       rel="noreferrer"
       size="xs"
       data-testid="review-policy-bundle-pr"
       onClick={(e) => e.stopPropagation()}
     >
-      {bundle.repo} PR #{bundle.pullRequestNumber ?? ''}
+      {label}
     </Anchor>
   )
 }

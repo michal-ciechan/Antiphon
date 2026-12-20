@@ -1,8 +1,9 @@
+import { checkedPrUrl, prUrlParts } from '../../../shared/prLinks'
 import type { DeckFile, DeckPr, DeckRef } from './deckApi'
 
-/** The repository's web root from a PR URL (`https://host/owner/repo/pull/7` gives `https://host/owner/repo`). */
-export function repoWebUrl(prUrl: string): string {
-  return prUrl.replace(/\/pull\/\d+\/?$/, '')
+/** CARD-2537: the deck PR's checked pull request URL (`checkedPrUrl`), or null. */
+function checkedDeckPrUrl(target: DeckPr): string | null {
+  return checkedPrUrl(target.repo, target.number, target.url)
 }
 
 /** GitHub #219: the key of a file in a deck's file map: `repo:path` in a deck over several pull requests, else the path. */
@@ -22,19 +23,22 @@ export function deckPrFor(pr: DeckPr, repo: string | null | undefined, prs?: rea
 /**
  * GitHub #221: a file:line reference as a code-host deep link with no network call. A line inside the diff goes to the PR's Files tab
  * at the file's anchor (`diff-<sha256 of path>`) and the new-side line (`R12`); any other line goes to the file at the head SHA (`#L12`).
- * Null when the deck has no PR URL. GitHub #219: a reference with a repo resolves in that repo's pull request, at its pinned head.
+ * Null when the deck has no checked PR URL (CARD-2537: `checkedPrUrl`; the repo root comes from that checked URL). GitHub #219: a
+ * reference with a repo resolves in that repo's pull request, at its pinned head.
  */
 export function deckRefUrl(pr: DeckPr, files: ReadonlyMap<string, DeckFile>, ref: DeckRef, prs?: readonly DeckPr[] | null): string | null {
   const target = deckPrFor(pr, ref.repo, prs)
-  if (!target.url) return null
+  const prUrl = checkedDeckPrUrl(target)
+  const repoWeb = prUrlParts(prUrl)?.repoWeb
+  if (!prUrl || !repoWeb) return null
   const file = files.get(deckFileKey(ref.path, ref.repo)) ?? (ref.repo ? undefined : files.get(ref.path))
-  if (ref.inDiff && file) return `${target.url}/files#${file.anchor}R${ref.line}`
+  if (ref.inDiff && file) return `${prUrl}/files#${file.anchor}R${ref.line}`
   const path = ref.path.split('/').map(encodeURIComponent).join('/')
-  return `${repoWebUrl(target.url)}/blob/${target.headSha}/${path}#L${ref.line}`
+  return `${repoWeb}/blob/${target.headSha}/${path}#L${ref.line}`
 }
 
 /** A changed file's place on the PR's Files tab (GitHub #219: its own repo's PR in a deck over several). */
 export function deckFileUrl(pr: DeckPr, file: DeckFile, prs?: readonly DeckPr[] | null): string | null {
-  const target = deckPrFor(pr, file.repo, prs)
-  return target.url ? `${target.url}/files#${file.anchor}` : null
+  const prUrl = checkedDeckPrUrl(deckPrFor(pr, file.repo, prs))
+  return prUrl ? `${prUrl}/files#${file.anchor}` : null
 }

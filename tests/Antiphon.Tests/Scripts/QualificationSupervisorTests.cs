@@ -538,6 +538,33 @@ public sealed class QualificationSupervisorTests
         new QualificationOs().CommandLine(Environment.ProcessId).ShouldNotBeNullOrWhiteSpace("this process's command line is readable");
     }
 
+    // CARD-2204: a null value removes an inherited variable from the detached child's environment on every OS (review-standalone
+    // --local-only removes the caller's tokens this way). A regression guard: on Unix .NET omits a null-valued entry.
+    [Test]
+    public void DetachedStartRemovesAnInheritedVariableGivenNull()
+    {
+        using var runs = new Runs();
+        var dir = runs.World.Directory("detached-removal");
+        var stdout = Path.Combine(dir, "child-stdout.log");
+        var stderr = Path.Combine(dir, "child-stderr.log");
+        // The child prints its whole environment without a shell (a shell may define a default PATH itself).
+        var name = OperatingSystem.IsWindows() ? "PATH" : "HOME";
+        Environment.GetEnvironmentVariable(name).ShouldNotBeNullOrEmpty("this process has " + name + " to remove");
+        var removal = new Dictionary<string, string> { [name] = null! };
+        var start = OperatingSystem.IsWindows()
+            ? new QualificationStart(Path.Combine(Environment.SystemDirectory, "cmd.exe"), ["/d", "/c", "set"],
+                stdout, stderr, SameSession: true, Environment: removal, WorkingDirectory: dir)
+            : new QualificationStart("/usr/bin/env", [], stdout, stderr, SameSession: true, Environment: removal, WorkingDirectory: dir);
+        using (var child = new QualificationOs().Start(start))
+        {
+            child.WaitForExit(TimeSpan.FromSeconds(60)).ShouldBeTrue("the child exits");
+            child.ExitCode.ShouldBe(0, File.ReadAllText(stderr));
+        }
+        var lines = File.ReadAllLines(stdout);
+        lines.ShouldNotBeEmpty("the child printed its environment");
+        lines.ShouldNotContain(line => line.StartsWith(name + "=", StringComparison.OrdinalIgnoreCase), "the null value removes " + name);
+    }
+
     // End to end in process: start-supervisor -> (detached) supervise -> launch child that writes a TRX, prints and exits 7;
     // the identity, launch-child record and launch environment carry the run id; observe reads the finished run.
     [Test]

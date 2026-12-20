@@ -164,6 +164,60 @@ public sealed class AgentTaskLandRefusedRetryTests
         await s.AssertSuccessAsync(b);
     }
 
+    /// <summary>
+    /// CARD-2630 V-4 (Review 88c319d6 B-1): a non-Code (Debug) owner whose land stopped
+    /// merge_branch_needs_merge_role, with R published on the target by a separate Merge-role push,
+    /// re-POSTs the stuck request (409 land_needs_merge_role, which closes it) and then POSTs fresh:
+    /// the fresh request replaces the refusal and records AlreadyPresent. Recovery is Code-only, so
+    /// this is the only way a Debug owner gets out without cancelling.
+    /// </summary>
+    [Test]
+    public async Task C2630_DebugOwnerMergeRoleRepostThenFreshPostReachesAlreadyPresent()
+    {
+        await using var s = await Scenario.CreateAsync();
+        await s.RefuseAsync();
+        await s.H.SetRoleAsync(AgentTaskRole.Debug, null);
+        var stuck = await s.H.RequestAsync(expectedSourceSha: s.SourceSha);
+        s.H.Queue.TryDequeue(out _).ShouldBeTrue();
+        s.H.Queue.Release(s.F.TaskId);
+        await using (var db = s.H.CreateContext())
+        {
+            var request = await db.AgentTaskLandRequests.SingleAsync(r => r.Id == stuck.RequestId);
+            request.State = LandRequestState.NeedsResolution;
+            request.LandingOperationId = s.A.Id;
+            // The merge-role request is the one that produced A, so it predates A. Without this the scenario
+            // clock (After(A.UpdatedAt)) can stamp the fresh request before it under load, and the replacement,
+            // which inherits A's ApprovalLandRequestId, refuses land_request_identity_conflict.
+            request.RequestedAt = s.InitialRequest;
+            var op = await db.AgentTaskLandings.SingleAsync(o => o.Id == s.A.Id);
+            op.LastReason = "merge_branch_needs_merge_role";
+            op.ApprovalLandRequestId = request.Id;
+            var owner = await db.AgentTasks.SingleAsync(t => t.Id == s.F.TaskId);
+            owner.Status = AgentTaskStatus.Blocked;
+            owner.FailureReason = "merge_branch_needs_merge_role";
+            await db.SaveChangesAsync();
+        }
+        await s.ReadAsync(s.F.Source, "push", s.F.Remote, s.SourceSha + ":" + s.F.TargetRef);
+
+        var conflict = await Should.ThrowAsync<Antiphon.Server.Application.Exceptions.ConflictException>(
+            () => s.H.RequestAsync(expectedSourceSha: s.SourceSha));
+        conflict.Code.ShouldBe("land_needs_merge_role");
+        await using (var db = s.H.CreateContext())
+        {
+            var closed = await db.AgentTaskLandRequests.AsNoTracking().SingleAsync(r => r.Id == stuck.RequestId);
+            closed.IsPending.ShouldBeFalse();
+            closed.State.ShouldBe(LandRequestState.Completed);
+        }
+        (await s.TaskAsync()).Status.ShouldBe(AgentTaskStatus.Succeeded);
+
+        await s.RequestAsync();
+        var b = await s.ExecuteAsync();
+        b.Id.ShouldNotBe(s.A.Id);
+        b.Publication.ShouldBe(LandPublicationOutcome.AlreadyPresent);
+        s.H.Verifier.Calls.ShouldBe(0);
+        await s.AssertSuccessAsync(b);
+    }
+
     [Test]
     public async Task RR_V5_OriginalPendingRequestCannotReplaceRefusal() => await RecoveryAsync(equal: false);
 

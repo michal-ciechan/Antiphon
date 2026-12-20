@@ -367,6 +367,8 @@ public sealed partial class AgentTaskDispatcher
         /// <summary>CARD-1478: a new desktop worker is below the fresh memory floor. The claim was not kept.</summary>
         HeldOnMemory,
         HeldOnWorkspaceAdmission,
+        /// <summary>CARD-2463: a SourceLanding custody read was refused by the server's own limiter. The claim was not kept.</summary>
+        HeldOnRunnerRead,
     }
 
     private enum HoldKind
@@ -1256,6 +1258,19 @@ public sealed partial class AgentTaskDispatcher
                 {
                     heldThisTick.Add((task.Id, HoldKind.WorkspaceAdmission));
                     await TraceHeldAsync(task, WorkspaceAdmissionBusyException.ProblemCode, lastHeld, ct);
+                }
+                return;
+            }
+
+            if (outcome == DispatchOneResult.HeldOnRunnerRead)
+            {
+                // CARD-2463: nothing was launched; the task stays Queued and backs off like a busy workspace.
+                var retryAt = UtcNow() + RunnerLaunchDeferredException.RetryDelay();
+                var updated = await _store.DeferDispatchNotBeforeAsync(task.Id, task.ConcurrencyToken, retryAt, ct);
+                if (updated != 0)
+                {
+                    heldThisTick.Add((task.Id, HoldKind.RunnerUnavailable));
+                    await TraceHeldAsync(task, RunnerLaunchDeferredException.ProblemCode, lastHeld, ct);
                 }
                 return;
             }
@@ -6065,8 +6080,19 @@ public sealed partial class AgentTaskDispatcher
                     baseDecision = new(new(claimed.WorktreeBaseRef!, claimed.WorktreeBaseSource, null), true);
                 }
                 else
-                    baseDecision = await _worktrees.CreateForTaskAsync(claimed, repositoryLease!, ct,
-                        repairStartSha, cardBase, selected?.SourceTaskId, selected?.SourceBranch);
+                {
+                    try
+                    {
+                        baseDecision = await _worktrees.CreateForTaskAsync(claimed, repositoryLease!, ct,
+                            repairStartSha, cardBase, selected?.SourceTaskId, selected?.SourceBranch);
+                    }
+                    catch (RunnerLaunchDeferredException)
+                    {
+                        // CARD-2463: the SourceLanding custody read runs before any snapshot is cut.
+                        await AbandonClaimAsync(claimed, ct);
+                        return DispatchOneResult.HeldOnRunnerRead;
+                    }
+                }
             }
             if (selected is not null)
             {
@@ -6317,7 +6343,19 @@ public sealed partial class AgentTaskDispatcher
 
         global::Antiphon.SessionRunner.Contracts.VerificationExecutionBinding? verificationBinding = null;
         if (claimed.SourceLandingOperationId is not null)
-            verificationBinding = await _verification!.ReserveAsync(claimed, session, ct);
+        {
+            try
+            {
+                verificationBinding = await _verification!.ReserveAsync(claimed, session, ct);
+            }
+            catch (RunnerLaunchDeferredException)
+            {
+                // CARD-2463: nothing has launched. Snapshot creation recovers its own completed
+                // creation, so the next claim reuses what this one cut.
+                await AbandonClaimAsync(claimed, ct);
+                return DispatchOneResult.HeldOnRunnerRead;
+            }
+        }
 
         claimed.AgentId = agent.Id;
         // Snapshotted, not joined: the ephemeral agent row is deleted when the task settles, and
@@ -6881,7 +6919,10 @@ public sealed partial class AgentTaskDispatcher
             {
                 await transaction.RollbackAsync(CancellationToken.None);
                 _store.Discard();
-                if (ex is ConflictException)
+                // CARD-2463 Review f6f28f14 D-1: a custody read the server's own limiter refused is
+                // refused here the same way. Nothing launched; the old session stays attached, so
+                // the dead-session path still bounds the task (the outcome before CARD-2463).
+                if (ex is ConflictException or RunnerLaunchDeferredException)
                 {
                     _logger.LogWarning(
                         ex, "Task {ShortId}: boot-wedge relaunch refused an unbound session {SessionId}",

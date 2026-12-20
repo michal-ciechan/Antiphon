@@ -1199,8 +1199,8 @@ public sealed partial class AgentTaskReplyService
         task.ConcurrencyToken = Guid.NewGuid();
         task.Status = status;
         // CARD-2583 D-6: an unpublished land child's reason is caller-visible like the no-progress failure.
-        var unpublishedLandChild = status == AgentTaskStatus.Failed && AgentTaskService.IsLandResolverChild(task)
-            && failureReason?.StartsWith(MergeHelperContainment.UnpublishedCode, StringComparison.Ordinal) == true;
+        // CARD-2619 D-4: keyed on the server's own verdict, never on a report's first-line text.
+        var unpublishedLandChild = status == AgentTaskStatus.Failed && remote.UnpublishedLandChild;
 
         // Roll the delegate's token spend up onto the task so the board and the per-root ceiling
         // see it. The four counters stay SEPARATE all the way to the price: collapsing them and
@@ -2411,6 +2411,9 @@ public sealed partial class AgentTaskReplyService
     private sealed class RemotePreparation
     {
         public RemoteSettlementSyncResult? Result { get; set; }
+
+        /// <summary>CARD-2619 D-4: set only where the server itself fails an unpublished land child.</summary>
+        public bool UnpublishedLandChild { get; set; }
     }
 
     /// <summary>
@@ -4128,7 +4131,10 @@ public sealed partial class AgentTaskReplyService
             if (await TryClassifyCompletedWithoutProgressAsync(services, task, body, remote.Result, ct) is { } noProgress)
                 return noProgress;
             if (await UnpublishedLandChildReasonAsync(services, db, task, ct) is { } unpublished)
+            {
+                remote.UnpublishedLandChild = true;
                 return (AgentTaskStatus.Failed, AgentTaskReportEvidence.Marked, body, unpublished);
+            }
             return (AgentTaskStatus.Succeeded, AgentTaskReportEvidence.Marked, body, null);
         }
         if (verdict == "blocked")
@@ -5374,8 +5380,7 @@ public sealed partial class AgentTaskReplyService
         return subject is not null && subject.Workspace == WorkspaceMode.Worktree
             && subject.RepoPath == repair.SubjectRepository && subject.WorktreeBranch == repair.SubjectBranch
             && subject.ProgressBaselineJson == repair.SubjectBaseline
-            && (current.Id == subject.Id || current.FollowUpOfTaskId == subject.Id
-                || current.CardId is { } card && subject.CardId == card);
+            && ReviewSubjectAuthority.Authorizes(current, subject);
     }
 
     private async Task<StageRecording?> RecordDelegateStageOutcomeAsync(
@@ -5493,7 +5498,12 @@ public sealed partial class AgentTaskReplyService
                 + $"observedSubjectSha={binding.ObservedSubjectSha}", now));
         foreach (var warning in consistencyWarnings)
             db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Warning, warning, now));
-        return new(consistencyWarnings.Count == 0 ? null : string.Join("\n\n", consistencyWarnings), repair);
+        // CARD-2526 D-7: the coded subject-gate refusal (already one Warning event above) also reaches the caller's
+        // note, so an unbound Clean Review says why and how to commission one that binds. No second event.
+        var callerLines = consistencyWarnings.ToList();
+        if (!repairing && binding.Warnings.FirstOrDefault(ReviewEvidenceBindingService.IsSubjectGateWarning) is { } gate)
+            callerLines.Add(gate);
+        return new(callerLines.Count == 0 ? null : string.Join("\n\n", callerLines), repair);
     }
 
     private static async Task<int?> TryCountWorktreeCommitsAsync(

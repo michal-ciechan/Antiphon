@@ -1180,7 +1180,7 @@ public sealed partial class ReviewService(
     {
         if (stopping.Count == 0 || reviewers is null)
             return;
-        var stopped = await Task.WhenAll(stopping.Select(async call => (call.Execution, Usage: await StopQuietlyAsync(call.Handle, ct))));
+        var stopped = await Task.WhenAll(stopping.Select(async call => (call.Execution, Usage: await StopQuietlyAsync(runId, call.Handle, ct))));
         var spent = stopped.Where(call => call.Usage is { } usage && (usage.InputTokens > 0 || usage.OutputTokens > 0 || usage.CostUsd > 0)).ToList();
         if (spent.Count == 0)
             return;
@@ -1204,11 +1204,12 @@ public sealed partial class ReviewService(
         }
     }
 
-    private async Task<ReviewAgentUsage?> StopQuietlyAsync(string handle, CancellationToken ct)
+    private async Task<ReviewAgentUsage?> StopQuietlyAsync(Guid runId, string handle, CancellationToken ct)
     {
         try
         {
-            return await reviewers!.StopAsync(handle, ct);
+            // CARD-2316: with the run, so a call whose answer was saved before a restart is still billed at its retirement.
+            return await reviewers!.StopAsync(runId, handle, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

@@ -89,6 +89,16 @@ public interface ICodeHost
         Task.FromResult<byte[]?>(null);
 
     /// <summary>
+    /// CARD-2308: a file's text at <paramref name="sha"/> when it is at most <paramref name="maxChars"/> characters; a file over the
+    /// cap is <see cref="CodeHostBoundedFile.Over"/> and a file that does not exist there is <see cref="CodeHostBoundedFile.Missing"/>.
+    /// A host checks the size before it buffers the body (at most <see cref="CodeHostBoundedFile.MaxUtf8BytesPerChar"/> bytes per
+    /// character); this default reads the whole file and only then applies the cap. Throws <see cref="CodeHostException"/> like
+    /// <see cref="ReadFileAsync"/>.
+    /// </summary>
+    async Task<CodeHostBoundedFile> ReadBoundedFileAsync(CodeHostTarget target, string sha, string path, int maxChars, CancellationToken ct) =>
+        CodeHostBoundedFile.Of(await ReadFileAsync(target, sha, path, ct), maxChars);
+
+    /// <summary>
     /// CARD-2575 (GitHub #323): a file on the repository's current default branch, read conditionally with <paramref name="prior"/> (the text
     /// and ETag this same read returned before): an unchanged file returns that text with the host's current ETag. A file that does not
     /// exist there is a version with no text. Null: the host has no such read, so the caller reads the branch tip instead.
@@ -602,6 +612,27 @@ public sealed record CodeHostComparison(
 
 /// <summary>CARD-2575: a file's text (null: there is no such file) and the ETag that validates it (null: none).</summary>
 public sealed record CodeHostFileVersion(string? Text, string? ETag);
+
+/// <summary>
+/// CARD-2308: a bounded read's answer (<see cref="ICodeHost.ReadBoundedFileAsync"/>): the text, or no text because the file is
+/// missing or over the cap (<see cref="TooLarge"/>).
+/// </summary>
+public sealed record CodeHostBoundedFile(string? Text, bool TooLarge)
+{
+    /// <summary>The most UTF-8 bytes one UTF-16 character takes, so a body over cap times this many bytes is over the cap.</summary>
+    public const int MaxUtf8BytesPerChar = 3;
+
+    public static CodeHostBoundedFile Missing { get; } = new(null, false);
+
+    public static CodeHostBoundedFile Over { get; } = new(null, true);
+
+    /// <summary>The byte budget for <paramref name="maxChars"/> characters, at most <see cref="int.MaxValue"/>.</summary>
+    public static int MaxBytes(int maxChars) => (int)Math.Min(int.MaxValue, (long)Math.Max(0, maxChars) * MaxUtf8BytesPerChar);
+
+    /// <summary>A read text (null: missing) with the cap applied.</summary>
+    public static CodeHostBoundedFile Of(string? text, int maxChars) =>
+        text is null ? Missing : text.Length > maxChars ? Over : new(text, false);
+}
 
 /// <summary>The base branch tip, the head's merge base with it, and how many base commits the head lacks.</summary>
 public sealed record CodeHostBranchState(string BaseTipSha, string MergeBaseSha, int BehindBy, int AheadBy);

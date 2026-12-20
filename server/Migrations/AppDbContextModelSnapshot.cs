@@ -1434,6 +1434,9 @@ namespace Antiphon.Server.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
 
+                    b.Property<Guid?>("ReviewSubjectTaskId")
+                        .HasColumnType("uuid");
+
                     b.Property<int?>("ReviewerAttempt")
                         .HasColumnType("integer");
 
@@ -12222,6 +12225,9 @@ namespace Antiphon.Server.Migrations
                     b.Property<string>("EvalVariant")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
+
+                    b.Property<Guid?>("ExecutorClaimId")
+                        .HasColumnType("uuid");
 
                     b.Property<int?>("GitHubPrNumber")
                         .HasColumnType("integer");

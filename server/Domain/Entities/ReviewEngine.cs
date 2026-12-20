@@ -259,6 +259,13 @@ public sealed class ReviewRun
     public DateTime StartedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 
+    /// <summary>
+    /// CARD-2309: the id the executor's latest lease claim minted. Only the claim updates write it; every walk commit checks it
+    /// under the run's write lock, so an executor whose lease was taken over commits nothing. Null for a run never claimed by a
+    /// server that fences (an older server, or a row from before the column).
+    /// </summary>
+    public Guid? ExecutorClaimId { get; set; }
+
     public List<ReviewIteration> Iterations { get; set; } = [];
     public List<ReviewNodeExecution> Nodes { get; set; } = [];
     public List<ReviewFinding> Findings { get; set; } = [];

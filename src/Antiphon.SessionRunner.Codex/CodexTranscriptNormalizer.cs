@@ -59,6 +59,9 @@ namespace Antiphon.SessionRunner;
 /// counts since the previous boundary the usage fields stay null (see <see cref="TurnUsage"/> for
 /// why usage is a delta and not the row's own numbers). Late counts and overlapping replacement-turn
 /// row ordering remain unmeasured; accounting follows the most recent observed snapshot.</item>
+/// <item><c>item_completed{CommandExecution|FileChange|Extension}</c> → a <c>ToolCall</c> and its
+/// <c>ToolResult</c> (CARD-2449), capped like Claude's; dropped when its turn already ended.
+/// <c>McpToolCall</c> and the flat dialect's exec events are unmeasured and stay skipped.</item>
 /// </list>
 ///
 /// <para>Skipped, lossy by design like the other two normalizers: <c>session_meta</c>,
@@ -81,6 +84,14 @@ public sealed class CodexTranscriptNormalizer
 {
     /// <summary>TranscriptEntry.Uuid is varchar(64); a synthesized key must fit.</summary>
     private const int MaxUuidChars = 64;
+
+    /// <summary>CARD-2449: the bounds the Claude and Grok normalizers put on tool rows.</summary>
+    private const int MaxToolInputChars = 10_000;
+    private const int MaxToolResultChars = 4_000;
+    private const string TruncationMarker = "…[truncated]";
+
+    /// <summary>CARD-2449: turn ids closed by task_complete/turn_aborted, bounded like Grok's completed prompt ids.</summary>
+    private const int ClosedTurnIdsKept = 64;
 
     private enum Dialect
     {
@@ -134,6 +145,8 @@ public sealed class CodexTranscriptNormalizer
     private TurnUsage _turnBaseline;
     private bool _sawUsageThisTurn;
     private readonly string? _apiErrorTimeZoneId;
+    private readonly Queue<string> _closedTurnOrder = new();
+    private readonly HashSet<string> _closedTurnIds = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Timestamp of the newest <c>token_count</c> row this normalizer has absorbed.
@@ -273,14 +286,88 @@ public sealed class CodexTranscriptNormalizer
                     : [Part(TranscriptKinds.Thinking, itemUuid, ts, "assistant", text)];
             }
 
-            // CommandExecution / Extension (web search) / FileChange / McpToolCall: real activity,
-            // deliberately not mapped in v1. Nothing downstream needs a mid-turn activity signal
-            // from Codex — task_started/task_complete bracket the turn explicitly, which is the
-            // one thing the Claude pipeline always had to infer.
+            // CARD-2449: each holds the call AND its output in this one completed row.
+            case "CommandExecution":
+            case "FileChange":
+            case "Extension":
+                return FromToolItem(payload, item, itemUuid, turnId, ts);
+
+            // McpToolCall and the flat dialect's exec events appear in no measured rollout: not mapped.
             default:
                 return [];
         }
     }
+
+    /// <summary>
+    /// CARD-2449: a completed tool item becomes a <c>ToolCall</c> and its paired <c>ToolResult</c>, shaped like
+    /// Claude's: the result has role <c>user</c>, no tool name, the call's <c>ToolUseId</c> and the uuid
+    /// <c>&lt;id&gt;:result</c>; input and output carry Claude's caps. An item of a turn that
+    /// <c>task_complete</c>/<c>turn_aborted</c> already closed (measured: commands finishing after their own
+    /// <c>task_complete</c>) emits nothing, so it cannot turn an idle session back to Working.
+    /// </summary>
+    private List<TranscriptPart> FromToolItem(
+        JsonElement payload, JsonElement item, string? itemUuid, string? turnId, DateTimeOffset? ts)
+    {
+        if (turnId is not null && _closedTurnIds.Contains(turnId))
+            return [];
+
+        var type = GetString(item, "type");
+        var id = GetString(item, "id") ?? itemUuid;
+        var (toolName, input, output) = type switch
+        {
+            "CommandExecution" => (type, RawJson(item, "command"), GetString(item, "aggregated_output")),
+            "FileChange" => (type, RawJson(item, "changes"), JoinOutput(GetString(item, "stdout"), GetString(item, "stderr"))),
+            _ => (GetString(item, "kind") ?? type, RawJson(item, "action"), RawJson(item, "results")),
+        };
+        var isError = GetString(item, "status") == "failed" || (GetInt(item, "exit_code") is int code && code != 0);
+
+        return
+        [
+            new TranscriptPart(
+                TranscriptKinds.ToolCall, itemUuid, null, MsTimestamp(payload, item, "started_at_ms") ?? ts, "assistant",
+                null, toolName, Truncate(input, MaxToolInputChars), id, null, null),
+            new TranscriptPart(
+                TranscriptKinds.ToolResult, Fit($"{id}:result"), null, MsTimestamp(payload, item, "completed_at_ms") ?? ts, "user",
+                GrokQuestionTool.NotConfirming(Truncate(output, MaxToolResultChars)), null, null, id, isError, null),
+        ];
+    }
+
+    private void CloseTurn(string? turnId)
+    {
+        if (turnId is null || !_closedTurnIds.Add(turnId))
+            return;
+        _closedTurnOrder.Enqueue(turnId);
+        while (_closedTurnOrder.Count > ClosedTurnIdsKept)
+            _closedTurnIds.Remove(_closedTurnOrder.Dequeue());
+    }
+
+    private static string? RawJson(JsonElement el, string prop) =>
+        el.TryGetProperty(prop, out var v) && v.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined)
+            ? v.GetRawText()
+            : null;
+
+    private static string? JoinOutput(string? stdout, string? stderr) =>
+        (stdout + stderr) is { Length: > 0 } joined ? joined : null;
+
+    /// <summary>Measured on the payload beside <c>item</c>; the item itself is read as a fallback.</summary>
+    private static DateTimeOffset? MsTimestamp(JsonElement payload, JsonElement item, string prop)
+    {
+        foreach (var el in new[] { payload, item })
+        {
+            if (el.TryGetProperty(prop, out var v)
+                && v.ValueKind == JsonValueKind.Number
+                && v.TryGetInt64(out var ms)
+                && ms is >= 0 and <= 253_402_300_799_999)
+            {
+                return DateTimeOffset.FromUnixTimeMilliseconds(ms);
+            }
+        }
+
+        return null;
+    }
+
+    private static string? Truncate(string? s, int max) =>
+        s is { Length: > 0 } && s.Length > max ? s[..max] + TruncationMarker : s;
 
     /// <summary>
     /// Concatenates an item's <c>content[]</c> text. The TUI uses <c>{"type":"text"}</c> on user
@@ -356,6 +443,7 @@ public sealed class CodexTranscriptNormalizer
         // turn_id is the natural API-call attribution key: DelegationUsageRollup groups by
         // ApiCallId and counts each group once, and one Codex turn is one billed unit here.
         var turnId = Fit(GetString(payload, "turn_id"));
+        CloseTurn(turnId);
         var (inTok, outTok, cacheRead, cacheWrite) = ConsumeTurnUsage();
         var (isError, errorClass, errorStatus, diagnostic) = ReadError(payload);
 
@@ -387,6 +475,7 @@ public sealed class CodexTranscriptNormalizer
     private List<TranscriptPart> FromTurnAborted(JsonElement payload, string? uuid, DateTimeOffset? ts)
     {
         var turnId = Fit(GetString(payload, "turn_id"));
+        CloseTurn(turnId);
         var (inTok, outTok, cacheRead, cacheWrite) = ConsumeTurnUsage();
         return
         [

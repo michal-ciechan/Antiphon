@@ -377,7 +377,27 @@ public sealed class TestClassificationPolicyTests
             Path.GetTempPath(), "c487-release-" + Guid.NewGuid().ToString("N"))).FullName;
         try
         {
+            var before = BuildOutputTestResultsStamp();
             var child = await RunReleaseWitnessChildAsync(scratch);
+            var at = -1;
+            for (var i = 0; i < child.Arguments.Count; i++)
+            {
+                if (child.Arguments[i] == "--results-directory")
+                {
+                    at = i;
+                    break;
+                }
+            }
+
+            (at >= 0 && at + 1 < child.Arguments.Count).ShouldBeTrue(
+                "release witness child must pass --results-directory <temp dir>; argv=" + string.Join(" ", child.Arguments));
+            var resultsDir = child.Arguments[at + 1];
+            IsSameOrUnder(resultsDir, Path.GetTempPath()).ShouldBeTrue(resultsDir);
+            IsSameOrUnder(
+                resultsDir,
+                Path.GetDirectoryName(typeof(TestClassificationPolicyTests).Assembly.Location)!).ShouldBeFalse(resultsDir);
+            Directory.Exists(resultsDir).ShouldBeFalse("the results directory is removed after the child exits");
+            BuildOutputTestResultsStamp().ShouldBe(before, "the child must not write TestResults under the build output");
             child.ExitCode.ShouldBe(0, child.Output);
             AssertFreshForeignSiblings(scratch);
         }
@@ -457,7 +477,33 @@ public sealed class TestClassificationPolicyTests
         File.ReadAllText(Path.Combine(unrelated, "o.txt")).Replace("\r\n", "\n").ShouldBe("other\n");
     }
 
-    private static async Task<(int ExitCode, string Output)> RunReleaseWitnessChildAsync(string scratch)
+    private static string BuildOutputTestResultsStamp()
+    {
+        var directory = Path.Combine(
+            Path.GetDirectoryName(typeof(TestClassificationPolicyTests).Assembly.Location)!,
+            "TestResults");
+        if (!Directory.Exists(directory))
+            return "";
+        var lines = new List<string>();
+        foreach (var path in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
+        {
+            var info = new FileInfo(path);
+            lines.Add(info.FullName + "|" + info.Length + "|" + info.LastWriteTimeUtc.Ticks);
+        }
+
+        lines.Sort(StringComparer.Ordinal);
+        return string.Join("\n", lines);
+    }
+
+    private static bool IsSameOrUnder(string path, string root)
+    {
+        var full = Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var basePath = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        return full.Equals(basePath, StringComparison.OrdinalIgnoreCase)
+            || full.StartsWith(basePath + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static async Task<(int ExitCode, string Output, IReadOnlyList<string> Arguments)> RunReleaseWitnessChildAsync(string scratch)
     {
         var assembly = typeof(TestClassificationPolicyTests).Assembly.Location;
         var start = new ProcessStartInfo("dotnet")
@@ -472,26 +518,40 @@ public sealed class TestClassificationPolicyTests
         start.ArgumentList.Add("--treenode-filter");
         start.ArgumentList.Add("/*/*/TestClassificationPolicyTests/C487_probe_release_leaves_fresh_foreign_siblings");
         start.ArgumentList.Add("--no-ansi");
+        var resultsDirectory = Path.Combine(scratch, "results-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(resultsDirectory);
+        start.ArgumentList.Add("--results-directory");
+        start.ArgumentList.Add(resultsDirectory);
         start.Environment["TMPDIR"] = scratch;
         start.Environment["TMP"] = scratch;
         start.Environment["TEMP"] = scratch;
         start.Environment["C487_RELEASE_WITNESS_CHILD"] = "1";
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("dotnet exec did not start.");
-        var stdout = process.StandardOutput.ReadToEndAsync();
-        var stderr = process.StandardError.ReadToEndAsync();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        var arguments = new string[start.ArgumentList.Count];
+        start.ArgumentList.CopyTo(arguments, 0);
         try
         {
-            await process.WaitForExitAsync(timeout.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            try { process.Kill(entireProcessTree: true); }
-            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
-            throw new TimeoutException("c487 release witness child exceeded 5 minutes");
-        }
+            using var process = Process.Start(start) ?? throw new InvalidOperationException("dotnet exec did not start.");
+            var stdout = process.StandardOutput.ReadToEndAsync();
+            var stderr = process.StandardError.ReadToEndAsync();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+            try
+            {
+                await process.WaitForExitAsync(timeout.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                try { process.Kill(entireProcessTree: true); }
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+                throw new TimeoutException("c487 release witness child exceeded 5 minutes");
+            }
 
-        return (process.ExitCode, await stdout + await stderr);
+            return (process.ExitCode, await stdout + await stderr, arguments);
+        }
+        finally
+        {
+            if (Directory.Exists(resultsDirectory))
+                StartRefGit.DeleteDirectory(resultsDirectory);
+        }
     }
 
     [Test]

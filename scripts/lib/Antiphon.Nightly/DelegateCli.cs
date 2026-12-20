@@ -9,8 +9,9 @@
 //            [--model alias] [--complexity Hard|Medium|Easy] [--refuse-if-exhausted] [--stage S] [--dir d] [--on-agent id]
 //            [--agent name] [--worktree | --shared | --read-only | --workspace Worktree|Shared|ReadOnly] [--runner r]
 //            [--platform Any|Windows|Linux] [--start-ref ref] [--base-task id | --fresh-worktree] [--cold-workspace]
-//            [--source-landing guid] [--repair-source guid] [--verification-round Final|Interim --verification-subject guid
-//            --verification-baseline-outcome guid --verification-selection-file p] [--scope areas] [--expect-about M]
+//            [--source-landing guid] [--repair-source guid] [--review-subject guid]
+//            [--verification-round Final|Interim --verification-subject guid --verification-baseline-outcome guid
+//            --verification-selection-file p] [--scope areas] [--expect-about M]
 //            [--ceiling-minutes M --ceiling-reason r] [--authority text | --authority-file p] [--env-override NAME=v[,NAME=v]]
 //            [--no-inherit-env] [--allow-direct-edits] [--no-commit] [--pin] [--ignore-routing-pin]
 //            [--ignore-subscription-quota] [--allow-unauthenticated-provider] [--ignore-model-disabled]
@@ -160,7 +161,7 @@ namespace Antiphon.Nightly
 
         private static readonly string[] Valued =
         {
-            "--capability", "--role", "--goal", "--goal-file", "--title", "--level", "--kind", "--model", "--card", "--source-landing", "--repair-source",
+            "--capability", "--role", "--goal", "--goal-file", "--title", "--level", "--kind", "--model", "--card", "--source-landing", "--repair-source", "--review-subject",
             "--start-ref", "--base-task", "--verification-round", "--verification-subject", "--verification-baseline-outcome",
             "--verification-selection-file", "--dir", "--on-agent", "--agent", "--workspace", "--runner", "--platform", "--scope", "--expect-about",
             "--ceiling-minutes", "--ceiling-reason", "--complexity", "--env-override", "--authority", "--authority-file", "--stage", "--message",
@@ -182,7 +183,7 @@ namespace Antiphon.Nightly
         {
             ["create"] = new[]
             {
-                "--role", "--goal", "--goal-file", "--title", "--orchestrator", "--level", "--kind", "--model", "--card", "--source-landing", "--repair-source",
+                "--role", "--goal", "--goal-file", "--title", "--orchestrator", "--level", "--kind", "--model", "--card", "--source-landing", "--repair-source", "--review-subject",
                 "--start-ref", "--base-task", "--fresh-worktree", "--cold-workspace", "--verification-round", "--verification-subject",
                 "--verification-baseline-outcome", "--verification-selection-file", "--dir", "--on-agent", "--agent", "--worktree", "--workspace", "--shared",
                 "--read-only", "--runner", "--platform", "--allow-direct-edits", "--scope", "--expect-about", "--ceiling-minutes", "--ceiling-reason",
@@ -316,7 +317,7 @@ namespace Antiphon.Nightly
                 message = flags.Value("--message");
             }
 
-            foreach (var flag in new[] { "--source-landing", "--repair-source" })
+            foreach (var flag in new[] { "--source-landing", "--repair-source", "--review-subject" })
                 if (flags.Has(flag) && !Guid.TryParse(flags.Value(flag), out _)) throw new NightlyUsageException(flag + " must be a GUID, not '" + flags.Value(flag) + "'");
             if (flags.Has("--expect-about"))
             {
@@ -721,7 +722,18 @@ namespace Antiphon.Nightly
                     if (Truthy(r, "terminalFailureCode")) outcome = T(r, "terminalFailureCode");
                     else if (BoardCli.Truthy(landing) && Truthy(landing, "reason")) outcome = T(landing, "reason");
                     var completedAt = Truthy(r, "lastEvaluatedAt") ? T(r, "lastEvaluatedAt") : T(r, "lastProgressAt");
-                    Out.WriteLine("Land: Completed; request " + T(r, "id") + "; requested " + T(r, "requestedAt") + "; attempt " + T(r, "attempt") + "; completed at " + completedAt
+                    // CARD-2630 D-2: a Completed request that published nothing must never read as landed.
+                    var publication = BoardCli.Truthy(landing) ? T(landing, "publication") : "";
+                    var label = "Completed";
+                    if (!Same(publication, "Landed") && !Same(publication, "AlreadyPresent"))
+                    {
+                        var refusal = Truthy(r, "terminalFailureCode") ? T(r, "terminalFailureCode")
+                            : BoardCli.Truthy(landing) && Truthy(landing, "reason") ? T(landing, "reason")
+                            : Truthy(r, "sourceRefusalReason") ? T(r, "sourceRefusalReason")
+                            : "publication unconfirmed";
+                        label = "Completed (refused: " + refusal + ")";
+                    }
+                    Out.WriteLine("Land: " + label + "; request " + T(r, "id") + "; requested " + T(r, "requestedAt") + "; attempt " + T(r, "attempt") + "; completed at " + completedAt
                         + "; outcome " + outcome + phase);
                 }
                 else
@@ -1073,6 +1085,8 @@ namespace Antiphon.Nightly
                 if (_o.Has("--platform")) body["requiredPlatform"] = _o.Text("--platform");
                 if (_o.Has("--source-landing")) body["sourceLandingOperationId"] = Guid.Parse(_o.Text("--source-landing")).ToString("D");
                 if (_o.Has("--repair-source")) body["repairSourceTaskId"] = Guid.Parse(_o.Text("--repair-source")).ToString("D");
+                // CARD-2526. The server validates the Review shape and the subject; this only sends the full GUID.
+                if (_o.Has("--review-subject")) body["reviewSubjectTaskId"] = Guid.Parse(_o.Text("--review-subject")).ToString("D");
 
                 // CARD-0613. Mirrored locally, before any POST, for the combinations the server can never admit. The selector
                 // itself goes over VERBATIM - the server validates and refuses it, and a value this command quietly trimmed would

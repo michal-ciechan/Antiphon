@@ -150,6 +150,18 @@ public static class DelegationReportFormatter
         + "report blocked or failed with the reason, never done.";
 
     /// <summary>
+    /// CARD-2619 D-1/D-2: a land resolver child's goal push step overrides git-common's generic branch rules. Emitted
+    /// only beside <see cref="LandResolverPublishLine"/>, so no other task shape is told it may widen those rules.
+    /// </summary>
+    internal const string LandResolverGitOverrideLine =
+        "For this task only, the goal's branch and push steps override the generic git rules in delegate-basics and git-common: "
+        + "start the branch the goal names, rebase when it says rebase, and push exactly the ref and lease it names "
+        + "(a plain fast-forward of the target, or --force-with-lease on the owner branch), although those rules say use only "
+        + "the assigned branch, push HEAD:refs/heads/<branch>, never create branches, never rebase or force-push, and do not "
+        + "push under CommitOnSettle Never. This override comes from the server, not a stage rule. Every other git-common rule "
+        + "still applies, and you never force-push the target.";
+
+    /// <summary>
     /// The full brief: marker, metadata, the caller's goal verbatim, then the reporting contract.
     /// Composed SERVER-SIDE so a calling agent cannot forget it and every delegate gets the same one.
     /// </summary>
@@ -294,7 +306,10 @@ public static class DelegationReportFormatter
         else if (task.Workspace == WorkspaceMode.Shared && task.Role == AgentTaskRole.Merge)
             sb.AppendLine("This is a conflict-resolution seat. Follow the push instructions in the goal for its named branch and remote lease. Never push a landing target by hand when the server owns its Land operation.").AppendLine();
         else if (AgentTaskService.IsLandResolverChild(task))
+        {
             sb.AppendLine(LandResolverPublishLine).AppendLine();
+            sb.AppendLine(LandResolverGitOverrideLine).AppendLine();
+        }
         else if (task.CommitOnSettle == CommitOnSettlePolicy.Never)
             sb.AppendLine(DoNotCommitLine).AppendLine();
         else if (task.Workspace == WorkspaceMode.Shared

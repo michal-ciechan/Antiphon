@@ -63,8 +63,12 @@ public sealed class WorktreeCleanupSettings
 
     /// <summary>
     /// CARD-1446 D-4 (S4a): where <c>FileSystemEvidenceRetention</c> copies evidence before removal, as
-    /// <c>&lt;root&gt;/&lt;taskId:N&gt;/&lt;attemptId:N&gt;/&lt;relative&gt;</c>. Null derives
-    /// <c>Path.Combine(Git:WorktreeBasePath, ".retained")</c>. Retained copies are never deleted by code.
+    /// <c>&lt;root&gt;/&lt;taskId:N&gt;/&lt;attemptId:N&gt;/&lt;relative&gt;</c>. Null or whitespace derives
+    /// <c>Path.Combine(WorktreeRoots.Resolve(GitSettings), ".retained")</c> (CARD-2244).
+    /// <see cref="WorktreeRoots"/> resolves <c>Git:WorktreeBasePath</c> once for creation and cleanup:
+    /// an absolute value is only normalised by <c>Path.GetFullPath</c>; a relative value resolves under
+    /// <c>AppContext.BaseDirectory</c>, never the process working directory. A configured
+    /// <c>WorktreeCleanup:RetainedEvidenceRoot</c> is that root as given. Retained copies are never deleted by code.
     /// </summary>
     public string? RetainedEvidenceRoot { get; set; }
 

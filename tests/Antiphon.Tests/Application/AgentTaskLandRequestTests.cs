@@ -361,6 +361,106 @@ public class AgentTaskLandRequestTests
         task.Status.ShouldBe(AgentTaskStatus.Succeeded); task.FailureReason.ShouldBeNull();
     }
 
+    /// <summary>
+    /// CARD-2630 V-1 (round 2, Review 88c319d6 B-1): a plain re-POST of a NeedsResolution merge-role
+    /// request whose landing already refused with merge_branch_needs_merge_role is a 409 that names the
+    /// Merge-role route, and it closes the request as LandRefused land_needs_merge_role (owner Succeeded,
+    /// nothing pending), so a later fresh POST is a new request that can replace the refusal.
+    /// </summary>
+    [Test]
+    public async Task C2630_MergeRoleNeedsResolutionRepostRefuses409()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = CreateContext(schema);
+        var queue = new AgentTaskLandQueue();
+        var task = await SeedSucceededWorktreeAsync(db);
+        var land = CreateLand(db, queue, Frozen(DateTime.UtcNow));
+        var first = await land.RequestAsync(task.Id, Approve(), CancellationToken.None);
+        var request = await db.AgentTaskLandRequests.SingleAsync(r => r.Id == first.RequestId);
+        request.State = LandRequestState.NeedsResolution;
+        task.Status = AgentTaskStatus.Blocked;
+        task.FailureReason = "merge_branch_needs_merge_role";
+        var refused = new AgentTaskLanding
+        {
+            Id = Guid.NewGuid(), TaskId = task.Id, SchemaVersion = 3,
+            Phase = LandPhase.Refused, Publication = LandPublicationOutcome.Unconfirmed,
+            LastReason = "merge_branch_needs_merge_role",
+            ApprovalLandRequestId = request.Id,
+            CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow,
+            RepositoryPath = task.RepoPath!, WorktreePath = task.WorktreePath!,
+            SourceFullRef = "refs/heads/" + task.WorktreeBranch,
+            ReviewedSourceSha = request.ExpectedSourceSha!, OriginalSourceSha = request.ExpectedSourceSha!,
+            TargetFullRef = "refs/heads/master", DestinationFullRef = "refs/heads/master",
+        };
+        db.AgentTaskLandings.Add(refused);
+        task.ActiveLandingId = refused.Id;
+        request.LandingOperationId = refused.Id;
+        await db.SaveChangesAsync();
+        var events = await db.AgentTaskEvents.CountAsync(e => e.AgentTaskId == task.Id);
+
+        var conflict = await Should.ThrowAsync<ConflictException>(() =>
+            land.RequestAsync(task.Id, Approve(), CancellationToken.None));
+
+        conflict.Code.ShouldBe("land_needs_merge_role");
+        conflict.StatusCode.ShouldBe(409);
+        conflict.Message.ShouldContain("Merge-role");
+        conflict.Message.ShouldContain("docs/release-gates.md");
+        conflict.Message.ShouldContain("--expected-source-sha " + request.ExpectedSourceSha);
+        conflict.Message.ShouldContain("AlreadyPresent");
+        conflict.Message.ShouldContain(request.ExpectedSourceSha!);
+        conflict.Message.ShouldContain($"scripts/antiphon delegate land {task.Id:D}");
+        conflict.Message.ShouldNotContain("closes when");
+        var after = await db.AgentTaskLandRequests.AsNoTracking().SingleAsync(r => r.Id == first.RequestId);
+        after.State.ShouldBe(LandRequestState.Completed);
+        after.IsPending.ShouldBeFalse();
+        after.LastWriterOperation.ShouldBe("terminal");
+        var owner = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == task.Id);
+        owner.Status.ShouldBe(AgentTaskStatus.Succeeded);
+        owner.FailureReason.ShouldBeNull();
+        owner.LandRequestedAt.ShouldBeNull();
+        owner.LandStartedAt.ShouldBeNull();
+        var terminal = await db.AgentTaskEvents.AsNoTracking().SingleAsync(e => e.AgentTaskId == task.Id && e.IsLandTerminal);
+        terminal.Id.ShouldBe(after.TerminalEventId!.Value);
+        terminal.Type.ShouldBe(AgentTaskEventType.LandRefused);
+        terminal.Detail.ShouldContain("land_needs_merge_role");
+        terminal.LandingOperationId.ShouldBe(refused.Id);
+        (await db.AgentTaskEvents.CountAsync(e => e.AgentTaskId == task.Id)).ShouldBeGreaterThan(events);
+        queue.PendingCount.ShouldBe(0);
+    }
+
+    /// <summary>
+    /// CARD-2630 V-2: admission-resume clears the finished attempt's LandStartedAt, so the sweep
+    /// queues the resumed request without claiming a server restart interrupted it.
+    /// </summary>
+    [Test]
+    public async Task C2630_ResumeClearsStartSoSweepClaimsNoRestart()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync(); await using var db = CreateContext(schema);
+        var clock = Frozen(DateTime.UtcNow); var queue = new AgentTaskLandQueue(); var land = CreateLand(db, queue, clock);
+        var task = await SeedSucceededWorktreeAsync(db); var accepted = await land.RequestAsync(task.Id, Approve(), CancellationToken.None);
+        queue.Release(task.Id);
+        var t0 = clock.GetUtcNow().UtcDateTime;
+        var request = await db.AgentTaskLandRequests.SingleAsync(r => r.Id == accepted.RequestId);
+        request.State = LandRequestState.NeedsResolution;
+        request.Attempt = 1;
+        request.StartedAt = t0;
+        task.Status = AgentTaskStatus.Blocked;
+        task.FailureReason = "merge conflict";
+        task.LandStartedAt = t0;
+        task.LandAttempt = 1;
+        await db.SaveChangesAsync();
+        clock.Advance(TimeSpan.FromMinutes(30));
+
+        (await land.RequestAsync(task.Id, Approve(), CancellationToken.None)).Status.ShouldBe("requeued");
+
+        (await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == task.Id)).LandStartedAt.ShouldBeNull();
+        queue.Release(task.Id);
+        await land.SweepAsync(CancellationToken.None);
+        (await db.AgentTaskEvents.CountAsync(e => e.AgentTaskId == task.Id && e.Type == AgentTaskEventType.Warning
+            && e.Detail.Contains("server restarted"))).ShouldBe(0);
+        queue.PendingCount.ShouldBe(1);
+    }
+
     [Test]
     [Arguments("stale")]
     [Arguments("canceled")]

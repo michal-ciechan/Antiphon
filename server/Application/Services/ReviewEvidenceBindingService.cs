@@ -36,14 +36,24 @@ public sealed class ReviewEvidenceBindingService(IAgentTaskSnapshotReader tasks,
             return empty;
         if (!evidence.Usable || evidence.SubjectTaskId is not { } named)
             return empty with { Warnings = [evidence.Warning ?? "Review settled without usable review evidence."] };
+        // CARD-2526 D-2: a declared subject is exclusive, checked before any link rule can authorize another task.
+        if (review.ReviewSubjectTaskId is { } declared && declared != named)
+            return empty with { Warnings = [$"{SubjectNotDeclaredCode}: This Review declared subject "
+                + $"{DelegationReportFormatter.Short(declared)}; the evidence names {DelegationReportFormatter.Short(named)}. {Fix}"] };
         if (review.FollowUpOfTaskId is { } follow && follow != named)
             return empty with { Warnings = ["Review evidence subject does not match the follow-up subject."] };
         var subject = await tasks.FindAsync(named, ct);
-        if (subject is null || subject.Workspace != WorkspaceMode.Worktree || !SubjectAuthorized(review, subject))
-            return empty with { Warnings = ["Review evidence named a subject that is not an authorized Worktree landing owner."] };
+        if (subject is null || subject.Workspace != WorkspaceMode.Worktree || !ReviewSubjectAuthority.Authorizes(review, subject))
+            return empty with { Warnings = [SubjectUnauthorizedWarning] };
 
         var fullRef = FullRef(subject.WorktreeBranch);
         var sha = evidence.ReviewedSourceSha;
+        // CARD-2526 D-3: a declared Review binds only the SHA its own checkout was cut at.
+        if (review.ReviewSubjectTaskId is not null
+            && !(GitObjectId.IsFull(review.WorktreeBaseSha)
+                && string.Equals(review.WorktreeBaseSha, sha, StringComparison.OrdinalIgnoreCase)))
+            return empty with { Warnings = [$"{DeclaredBaseMismatchCode}: This Review's checkout was cut at "
+                + $"{review.WorktreeBaseSha ?? "none"}; the block claims {sha}. {Fix}"] };
         var warnings = new List<string>();
         if (GitObjectId.IsFull(review.WorktreeBaseSha)
             && !string.Equals(review.WorktreeBaseSha, sha, StringComparison.OrdinalIgnoreCase))
@@ -57,7 +67,8 @@ public sealed class ReviewEvidenceBindingService(IAgentTaskSnapshotReader tasks,
             warnings.Add($"review-evidence-warning=review_evidence_subject_tip_mismatch: "
                 + $"Subject {DelegationReportFormatter.Short(subject.Id)} on {fullRef} was at {tip} "
                 + $"as confirmed at its settlement; the block claims {sha}. "
-                + "If a different task's pushed branch was reviewed, commission a fresh same-card Review naming that task.");
+                + "If a different task's pushed branch was reviewed, commission a Review with --worktree --start-ref <sha> "
+                + "--review-subject <that task> (or a same-card Review).");
         return new(subject.Id, sha, evidence.ReviewedSourceClean, fullRef, subject.RepoPath,
             profiled ? ReviewEvidence.CapToRound(evidence.Scope, review.VerificationRound!.Value) : null, [], warnings);
     }
@@ -132,12 +143,21 @@ public sealed class ReviewEvidenceBindingService(IAgentTaskSnapshotReader tasks,
         };
     }
 
+    /// <summary>CARD-2526 D-7. The coded subject-gate warnings; settlement also shows one in the caller's note.</summary>
+    public const string SubjectUnauthorizedCode = "review-evidence-warning=review_evidence_subject_unauthorized";
+    public const string SubjectNotDeclaredCode = "review-evidence-warning=review_evidence_subject_not_declared";
+    public const string DeclaredBaseMismatchCode = "review-evidence-warning=review_evidence_declared_base_mismatch";
+    private const string Fix = "Commission a Review with --worktree --start-ref <sha> --review-subject <owner> (or a same-card Review).";
+    public const string SubjectUnauthorizedWarning = SubjectUnauthorizedCode
+        + ": Review evidence named a subject that is not an authorized Worktree landing owner. " + Fix;
+    public static bool IsSubjectGateWarning(string warning) =>
+        warning.StartsWith(SubjectUnauthorizedCode + ":", StringComparison.Ordinal)
+        || warning.StartsWith(SubjectNotDeclaredCode + ":", StringComparison.Ordinal)
+        || warning.StartsWith(DeclaredBaseMismatchCode + ":", StringComparison.Ordinal);
+
     public static string ReportDigest(string report) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(report)));
     public static string? FullRef(string? branch) => string.IsNullOrWhiteSpace(branch) ? null
         : branch.StartsWith("refs/", StringComparison.Ordinal) ? branch : "refs/heads/" + branch;
-    private static bool SubjectAuthorized(AgentTask review, AgentTask subject) =>
-        review.Id == subject.Id || review.FollowUpOfTaskId == subject.Id
-        || review.CardId is { } card && subject.CardId == card;
     private static bool SameRepository(string? left, string? right)
     {
         if (string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right)) return false;

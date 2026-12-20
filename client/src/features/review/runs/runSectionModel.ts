@@ -1,4 +1,5 @@
 import type { ReviewRunSummaryDto } from '../../../api/reviewEngine'
+import { sameTeam } from '../reviewFormat'
 
 /**
  * GitHub #226: the review runs list split by who must act, for the signed-in person:
@@ -57,11 +58,12 @@ const DONE = new Set(['Merged', 'Closed', 'SkippedBudget'])
 const same = (a: string | null | undefined, b: string | null | undefined) =>
   !!a && !!b && a.replace(/^@/, '').toLowerCase() === b.replace(/^@/, '').toLowerCase()
 
-/** A team owner (`@org/platform`) matches a viewer team written `org/platform`, `@org/platform` or `platform`. */
+/**
+ * A team owner (`@org/platform`) matches a viewer team written `org/platform`, `@org/platform` or `platform`, by the chip team
+ * rule (CARD-2631: `sameTeam`, so a display name, surrounding whitespace or a bare owner against `org/slug` match too).
+ */
 export function teamMatches(owner: string, viewerTeam: string): boolean {
-  if (same(owner, viewerTeam)) return true
-  const short = owner.replace(/^@/, '').split('/').pop() ?? ''
-  return same(short, viewerTeam)
+  return sameTeam(owner, viewerTeam)
 }
 
 /** Whether the run waits on a person: at a gate, or the engine says it waits on humans. */

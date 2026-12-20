@@ -33,4 +33,14 @@ public static class GrokQuestionTool
     public static bool IsConfirmingResult(string? toolName, string? text) =>
         IsQuestionToolName(toolName)
         || (text is not null && text.StartsWith(CompletedAnswerPrefix, StringComparison.Ordinal));
+
+    /// <summary>
+    /// CARD-2449: ordinary tool output must never satisfy the prefix arm of <see cref="IsConfirmingResult"/>, which
+    /// <c>SessionMessageQueueStore.ConfirmCandidates</c> also encodes. Text starting with
+    /// <see cref="CompletedAnswerPrefix"/> gets an <c>[output] </c> lead; any other text is returned unchanged.
+    /// </summary>
+    public static string? NotConfirming(string? text) =>
+        text is not null && text.StartsWith(CompletedAnswerPrefix, StringComparison.Ordinal)
+            ? "[output] " + text
+            : text;
 }

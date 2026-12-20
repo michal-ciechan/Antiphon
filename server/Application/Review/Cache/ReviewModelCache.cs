@@ -435,6 +435,9 @@ internal sealed class CachingReviewAgentRunner(IReviewAgentRunner inner, ReviewM
 {
     private sealed record Stored(string Text);
 
+    /// <summary>CARD-2316: the reviewer behind the cache reserves the handle (a cache hit then answers without using it).</summary>
+    public string? ReserveHandle(ReviewAgentRequest request) => inner.ReserveHandle(request);
+
     public async Task<ReviewAgentResult> RunAsync(ReviewAgentRequest request, CancellationToken ct)
     {
         if (cache.Active() is not { } context)

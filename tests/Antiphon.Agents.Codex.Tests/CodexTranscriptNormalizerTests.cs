@@ -460,9 +460,10 @@ public class CodexTranscriptNormalizerTests
 
     /// <summary>
     /// Everything v1 deliberately drops, asserted against the real file rather than by inspection:
-    /// <c>task_started</c>, <c>turn_context</c>, <c>thread_settings_applied</c>, an
-    /// <c>Extension</c> (web search) item, and <c>Reasoning</c> items whose <c>summary_text</c> is
-    /// empty — the TUI writes those with the content only in the encrypted response_item.
+    /// <c>task_started</c>, <c>turn_context</c>, <c>thread_settings_applied</c>, and <c>Reasoning</c>
+    /// items whose <c>summary_text</c> is empty — the TUI writes those with the content only in the
+    /// encrypted response_item. CARD-2449: the one <c>Extension</c> (web search) item, inside its
+    /// still-open turn, now maps to a ToolCall and its ToolResult.
     /// </summary>
     [Test]
     public async Task Rows_v1_does_not_map_produce_nothing()
@@ -472,12 +473,19 @@ public class CodexTranscriptNormalizerTests
         parts.Count(p => p.Kind == TranscriptKinds.UserPrompt).ShouldBe(3);
         parts.Count(p => p.Kind == TranscriptKinds.AssistantText).ShouldBe(3);
         parts.Count(p => p.Kind == TranscriptKinds.TurnEnd).ShouldBe(3);
+        var call = parts.Where(p => p.Kind == TranscriptKinds.ToolCall).ShouldHaveSingleItem();
+        call.ToolUseId.ShouldBe("exec-16aaff78-7db9-47bd-ac6d-ba1c77ba4451");
+        call.ToolName.ShouldBe("web.search");
+        parts.Where(p => p.Kind == TranscriptKinds.ToolResult).ShouldHaveSingleItem()
+            .ToolUseId.ShouldBe("exec-16aaff78-7db9-47bd-ac6d-ba1c77ba4451");
         parts.ShouldAllBe(p =>
             p.Kind == TranscriptKinds.UserPrompt
             || p.Kind == TranscriptKinds.AssistantText
-            || p.Kind == TranscriptKinds.TurnEnd);
+            || p.Kind == TranscriptKinds.TurnEnd
+            || p.Kind == TranscriptKinds.ToolCall
+            || p.Kind == TranscriptKinds.ToolResult);
 
-        await Assert.That(parts.Count).IsEqualTo(9);
+        await Assert.That(parts.Count).IsEqualTo(11);
     }
 
     /// <summary>
@@ -570,6 +578,144 @@ public class CodexTranscriptNormalizerTests
         normalizer.Normalize("{\"timestamp\":\"2026-08-20T15:16:2").ShouldBeEmpty();
         normalizer.Normalize("[1,2,3]").ShouldBeEmpty();
         await Assert.That(normalizer.Normalize("""{"type":"event_msg"}""")).IsEmpty();
+    }
+
+    // ------------------------------------------------------------------ CARD-2449 tool results
+
+    // FX-1: server2 /state/codex/sessions/2026/12/19/
+    // rollout-2026-12-19T03-37-52-01a28c60-9ebf-7d40-8a5c-b15cd1a861c6.jsonl, file line 1036 ("ordinal":1035), verbatim.
+    private const string C2449CommandRow =
+        """{"timestamp":"2026-12-19T04:21:17.978Z","ordinal":1035,"type":"event_msg","payload":{"type":"item_completed","thread_id":"01a28c60-9ebf-7d40-8a5c-b15cd1a861c6","turn_id":"01a28c60-baca-7b53-9a04-b749068ac8d9","item":{"type":"CommandExecution","id":"exec-a92fe0a4-f71a-4e76-9bfb-24f37fde6716","process_id":"80954","command":["/bin/sh","-lc","scripts/antiphon checkpoints stop 20261219-041948-2341"],"cwd":"file:///work/worktrees/ws-05-d2","parsed_cmd":[{"type":"unknown","cmd":"scripts/antiphon checkpoints stop 20261219-041948-2341"}],"source":"unified_exec_startup","status":"completed","aggregated_output":"TOOL CLEANUP Removed path=/work/worktrees/ws-05-d2/.antiphon/checkpoints/20261219-041948-2341/tool reason=identity-dead\nstopped 20261219-041948-2341\n","exit_code":0,"duration":{"secs":4,"nanos":152993852}},"started_at_ms":1797654073825,"completed_at_ms":1797654077978}}""";
+
+    private const string C2449CommandId = "exec-a92fe0a4-f71a-4e76-9bfb-24f37fde6716";
+    private const string C2449CommandTurnId = "01a28c60-baca-7b53-9a04-b749068ac8d9";
+
+    // FX-3: server2 /state/codex/sessions/2026/12/19/
+    // rollout-2026-12-19T00-34-18-01a28bb8-91f2-7422-9f79-2a2d7ba466a8.jsonl, "ordinal":505, verbatim.
+    private const string C2449FileChangeRow =
+        """{"timestamp":"2026-12-19T00:59:02.140Z","ordinal":505,"type":"event_msg","payload":{"type":"item_completed","thread_id":"01a28bb8-91f2-7422-9f79-2a2d7ba466a8","turn_id":"01a28bb8-9cab-78a0-af1d-17dd8f1a23a8","item":{"type":"FileChange","id":"exec-58fe55aa-61be-4d1f-97ca-bfe589db9ad5","changes":{"/work/worktrees/ws-04-d4/src/Antiphon.SessionRunner/RunnerWorkspaceSlotPool.cs":{"type":"update","unified_diff":"@@ -1494,2 +1494,6 @@\n         var record = state.Slot(slotId)!;\n+        if (record.State == WorkspaceSlotStates.Rehoming)\n+            _logger?.LogWarning(\n+                \"Workspace slot re-home failed on runner {Runner} slot {Slot} generation {Generation} task {Task} reason={Reason}\",\n+                RunnerId, slotId, record.LeaseGeneration, record.TaskId, detail);\n         if (record.TaskId is { } task)\n","move_path":null}},"status":"completed","stdout":"Success. Updated the following files:\nM src/Antiphon.SessionRunner/RunnerWorkspaceSlotPool.cs\n","stderr":""},"started_at_ms":1797641942136,"completed_at_ms":1797641942140}}""";
+
+    // FX-4: the shape of the fixture's task_complete rows, closing FX-1's turn (a documented derivation).
+    private const string C2449TaskCompleteRow =
+        """{"timestamp":"2026-12-19T04:21:15.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"01a28c60-baca-7b53-9a04-b749068ac8d9","last_agent_message":null}}""";
+
+    private const string C2449TruncationMarker = "…[truncated]";
+
+    private static string C2449WithOutput(string output)
+    {
+        var row = JsonNode.Parse(C2449CommandRow)!;
+        row["payload"]!["item"]!["aggregated_output"] = output;
+        return row.ToJsonString();
+    }
+
+    private static TranscriptPart C2449SingleResult(IReadOnlyList<TranscriptPart> parts)
+    {
+        var results = parts.Where(p => p.Kind == TranscriptKinds.ToolResult).ToList();
+        results.Count.ShouldBe(1, "one ToolResult for the command item");
+        return results[0];
+    }
+
+    /// <summary>CARD-2449 V-1: a CommandExecution thread item is one ToolCall plus its paired ToolResult.</summary>
+    [Test]
+    public async Task C2449_Codex_command_execution_yields_a_paired_call_and_result()
+    {
+        var parts = new CodexTranscriptNormalizer().Normalize(C2449CommandRow);
+
+        parts.Select(p => p.Kind).ShouldBe(new[] { TranscriptKinds.ToolCall, TranscriptKinds.ToolResult });
+        var call = parts[0];
+        call.ToolUseId.ShouldBe(C2449CommandId);
+        call.ToolName.ShouldBe("CommandExecution");
+        call.ToolInput.ShouldNotBeNull().ShouldContain("checkpoints stop");
+        call.Role.ShouldBe("assistant");
+        call.Timestamp.ShouldBe(DateTimeOffset.FromUnixTimeMilliseconds(1797654073825));
+
+        var result = parts[1];
+        result.ToolUseId.ShouldBe(C2449CommandId);
+        result.Text.ShouldBe(
+            "TOOL CLEANUP Removed path=/work/worktrees/ws-05-d2/.antiphon/checkpoints/20261219-041948-2341/tool reason=identity-dead\n"
+            + "stopped 20261219-041948-2341\n");
+        result.ToolIsError.ShouldBe(false);
+        result.ToolName.ShouldBeNull();
+        result.Role.ShouldBe("user");
+        result.Uuid.ShouldBe(C2449CommandId + ":result");
+        await Assert.That(result.Timestamp).IsEqualTo(DateTimeOffset.FromUnixTimeMilliseconds(1797654077978));
+    }
+
+    /// <summary>CARD-2449 V-2 (FX-2, FX-1 with status failed and exit code 1): the result is an error.</summary>
+    [Test]
+    public async Task C2449_Codex_failed_command_result_is_an_error()
+    {
+        var failed = C2449CommandRow
+            .Replace("\"status\":\"completed\"", "\"status\":\"failed\"", StringComparison.Ordinal)
+            .Replace("\"exit_code\":0", "\"exit_code\":1", StringComparison.Ordinal);
+        failed.ShouldNotBe(C2449CommandRow);
+
+        var result = C2449SingleResult(new CodexTranscriptNormalizer().Normalize(failed));
+
+        result.ToolIsError.ShouldBe(true);
+        await Assert.That(result.ToolUseId).IsEqualTo(C2449CommandId);
+    }
+
+    /// <summary>CARD-2449 V-3: a FileChange item is a paired call (the changed path in its input) and result (stdout).</summary>
+    [Test]
+    public async Task C2449_Codex_file_change_yields_a_paired_call_and_result()
+    {
+        var parts = new CodexTranscriptNormalizer().Normalize(C2449FileChangeRow);
+
+        parts.Select(p => p.Kind).ShouldBe(new[] { TranscriptKinds.ToolCall, TranscriptKinds.ToolResult });
+        parts[0].ToolName.ShouldBe("FileChange");
+        parts[0].ToolInput.ShouldNotBeNull().ShouldContain("RunnerWorkspaceSlotPool.cs");
+        parts[1].ToolUseId.ShouldBe(parts[0].ToolUseId);
+        parts[1].ToolIsError.ShouldBe(false);
+        await Assert.That(parts[1].Text)
+            .IsEqualTo("Success. Updated the following files:\nM src/Antiphon.SessionRunner/RunnerWorkspaceSlotPool.cs\n");
+    }
+
+    /// <summary>CARD-2449 V-4a: result text is capped at 4,000 characters plus the marker, as Claude's is.</summary>
+    [Test]
+    public async Task C2449_Codex_result_text_is_capped_like_Claude()
+    {
+        var result = C2449SingleResult(new CodexTranscriptNormalizer().Normalize(C2449WithOutput(new string('x', 10_000))));
+
+        var text = result.Text.ShouldNotBeNull();
+        text.ShouldEndWith(C2449TruncationMarker);
+        await Assert.That(text.Length).IsEqualTo(4_000 + C2449TruncationMarker.Length);
+    }
+
+    /// <summary>CARD-2449 V-4b: ordinary output that starts with the answer prefix can never be a confirm candidate.</summary>
+    [Test]
+    public async Task C2449_Codex_result_starting_with_the_answer_prefix_cannot_confirm()
+    {
+        var result = C2449SingleResult(
+            new CodexTranscriptNormalizer().Normalize(C2449WithOutput(GrokQuestionTool.CompletedAnswerPrefix + " ls")));
+
+        result.Text.ShouldNotBeNull().ShouldContain(" ls");
+        await Assert.That(GrokQuestionTool.IsConfirmingResult(result.ToolName, result.Text)).IsFalse();
+    }
+
+    /// <summary>
+    /// CARD-2449 V-5: a tool item written after its own turn ended (measured: 37 commands after their task_complete)
+    /// emits nothing, so it cannot flip an idle session back to Working. The control comes first.
+    /// </summary>
+    [Test]
+    public async Task C2449_Codex_item_after_its_turn_completed_emits_nothing()
+    {
+        // 1. Control: a different turn's end leaves FX-1's turn open, so both parts are emitted.
+        var control = new CodexTranscriptNormalizer();
+        control.Normalize(C2449TaskCompleteRow.Replace(C2449CommandTurnId, "01a28c60-0000-7000-8000-000000000000", StringComparison.Ordinal));
+        control.Normalize(C2449CommandRow).Select(p => p.Kind)
+            .ShouldBe(new[] { TranscriptKinds.ToolCall, TranscriptKinds.ToolResult }, "control: open turn emits");
+
+        // 2. FX-4: task_complete for FX-1's own turn, then FX-1.
+        var completed = new CodexTranscriptNormalizer();
+        completed.Normalize(C2449TaskCompleteRow).Select(p => p.Kind).ShouldBe(new[] { TranscriptKinds.TurnEnd });
+        completed.Normalize(C2449CommandRow).ShouldBeEmpty("late item after task_complete");
+
+        // 3. The turn_aborted twin.
+        var aborted = new CodexTranscriptNormalizer();
+        aborted.Normalize(C2449TaskCompleteRow.Replace("\"task_complete\"", "\"turn_aborted\"", StringComparison.Ordinal))
+            .Select(p => p.Kind).ShouldBe(new[] { TranscriptKinds.TurnEnd });
+        await Assert.That(aborted.Normalize(C2449CommandRow)).IsEmpty();
     }
 
     // ---------------------------------------------------------------------------- test plumbing

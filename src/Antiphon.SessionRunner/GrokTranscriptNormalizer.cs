@@ -28,8 +28,11 @@ namespace Antiphon.SessionRunner;
 /// Non-completed <c>tool_call_update</c> is still skipped (rendering). A <c>status=completed</c>
 /// update of a question-tool (<c>name == ask_user_question</c> or <c>kind == ask_user</c>,
 /// joined by <c>toolCallId</c> because the completed row has empty title / no <c>_meta</c>)
-/// becomes one <c>ToolResult</c> (CARD-0241). Completed updates of other tools stay skipped
-/// so command output does not flood the transcript.</item>
+/// becomes one <c>ToolResult</c> (CARD-0241). A <c>completed</c>/<c>failed</c> update of any other
+/// tool becomes a Claude-shaped <c>ToolResult</c> (CARD-2449: no tool name, capped, never a confirm
+/// candidate), but only for a call opened in the current turn, and it is held while another call of
+/// the turn is open so the deadline tail stays a <c>ToolCall</c>; <c>turn_completed</c> emits held
+/// results before its <c>TurnEnd</c> and closes the turn's calls.</item>
 /// <item><c>turn_completed</c> → <c>TurnEnd</c> carrying <c>stop_reason</c> verbatim
 /// (<c>end_turn</c>; <c>cancelled</c> for Esc; <c>error</c> for an API death — CARD-0281).
 /// On <c>stop_reason=error</c>, <c>agent_result</c> is parsed into
@@ -101,6 +104,10 @@ public sealed class GrokTranscriptNormalizer
 
     private readonly record struct ToolCallMeta(string? Name, string? Kind);
 
+    // CARD-2449: the current turn's open tool calls, and ordinary results held while another is open.
+    private readonly HashSet<string> _openCalls = new(StringComparer.Ordinal);
+    private readonly List<TranscriptPart> _heldResults = new();
+
     // CARD-0360: last retry_state of the in-flight turn. retry_state rows typically carry no
     // promptId, so this is instance-level and cleared on every turn_completed.
     private int _retryCount;
@@ -153,7 +160,8 @@ public sealed class GrokTranscriptNormalizer
     /// </summary>
     public IReadOnlyList<TranscriptPart> FlushPending()
     {
-        var parts = new List<TranscriptPart>();
+        var parts = new List<TranscriptPart>(_heldResults);
+        _heldResults.Clear();
         foreach (var key in _pendingOrder.ToList())
             CloseCurrentSegment(parts, key.Length == 0 ? null : key);
         _pending.Clear();
@@ -226,7 +234,10 @@ public sealed class GrokTranscriptNormalizer
         var toolCallId = GetString(update, "toolCallId");
         var toolName = metaName ?? GetString(update, "title");
         if (toolCallId is not null)
+        {
             RememberToolCall(toolCallId, toolName, metaKind);
+            _openCalls.Add(toolCallId);
+        }
 
         var input = update.TryGetProperty("rawInput", out var raw)
             ? Truncate(raw.GetRawText(), MaxToolInputChars)
@@ -250,24 +261,48 @@ public sealed class GrokTranscriptNormalizer
             RememberToolCall(toolCallId, metaName, metaKind);
 
         var status = GetString(update, "status");
-        if (!string.Equals(status, "completed", StringComparison.OrdinalIgnoreCase)
-            || toolCallId is null
-            || !_toolCalls.TryGetValue(toolCallId, out var meta)
-            || !GrokQuestionTool.IsQuestionTool(meta.Name, meta.Kind))
-        {
+        var completed = string.Equals(status, "completed", StringComparison.OrdinalIgnoreCase);
+        var failed = string.Equals(status, "failed", StringComparison.OrdinalIgnoreCase);
+        if (toolCallId is null || !(completed || failed))
             return [];
+
+        // CARD-2449: an ending update closes its call, question tools included.
+        var wasOpen = _openCalls.Remove(toolCallId);
+
+        if (_toolCalls.TryGetValue(toolCallId, out var meta) && GrokQuestionTool.IsQuestionTool(meta.Name, meta.Kind))
+        {
+            if (!completed)
+                return [];
+
+            var text = Truncate(GetCompletedToolResultText(update), MaxToolResultChars);
+            if (string.IsNullOrWhiteSpace(text))
+                return [];
+
+            return
+            [
+                new TranscriptPart(
+                    TranscriptKinds.ToolResult, uuid, null, ts, "user",
+                    text, meta.Name ?? GrokQuestionTool.AskUserQuestionName, null, toolCallId, false, null),
+            ];
         }
 
-        var text = Truncate(GetCompletedToolResultText(update), MaxToolResultChars);
-        if (string.IsNullOrWhiteSpace(text))
+        // CARD-2449: an ordinary result, only for a call opened in this turn (a late one belongs to no open turn).
+        if (!wasOpen)
             return [];
 
-        return
-        [
-            new TranscriptPart(
-                TranscriptKinds.ToolResult, uuid, null, ts, "user",
-                text, meta.Name ?? GrokQuestionTool.AskUserQuestionName, null, toolCallId, false, null),
-        ];
+        var output = GetCompletedToolResultText(update)
+            ?? (update.TryGetProperty("rawOutput", out var raw) ? raw.GetRawText() : null);
+        _heldResults.Add(new TranscriptPart(
+            TranscriptKinds.ToolResult, uuid, null, ts, "user",
+            GrokQuestionTool.NotConfirming(Truncate(output, MaxToolResultChars)), null, null, toolCallId, failed, null));
+
+        // Held while another call of the turn runs: a ToolResult tail would put a long build on the ModelWait clock.
+        if (_openCalls.Count > 0)
+            return [];
+
+        var parts = _heldResults.ToList();
+        _heldResults.Clear();
+        return parts;
     }
 
     private void RememberToolCall(string toolCallId, string? name, string? kind)
@@ -338,7 +373,10 @@ public sealed class GrokTranscriptNormalizer
 
     private List<TranscriptPart> FromTurnCompleted(JsonElement update, string? uuid, DateTimeOffset? ts)
     {
-        var parts = new List<TranscriptPart>();
+        // CARD-2449: results held for a call that never completed land before the end; the turn's calls close.
+        var parts = new List<TranscriptPart>(_heldResults);
+        _heldResults.Clear();
+        _openCalls.Clear();
 
         // Everything still streaming belongs to the turn that just ended (chunks carry the turn's
         // promptId, or nothing at all); flush in arrival order so the parts land under the end.

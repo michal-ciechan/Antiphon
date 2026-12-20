@@ -94,17 +94,67 @@ public sealed class SourceLandingAdmissionTests
             .Code.ShouldBe("verification_custody_unsupported_backend");
     }
 
+    // CARD-2463 V-1. A capability read the server's own limiter, circuit or deadline refused is
+    // not an answer from the runner. Admission must defer (the dispatcher holds the task Queued),
+    // never report the runner as lacking custody: that ConflictException fails the task.
+    [Test]
+    public async Task C2463_refused_capability_read_defers_admission()
+    {
+        foreach (var reason in new[] { "limiter", "circuit", "deadline", "transport" })
+        {
+            foreach (var runnerId in new string?[] { null, "server2" })
+            {
+                var directory = new FakeDirectory { Local = Refused(reason), Remote = Refused(reason) };
+                var error = await Should.ThrowAsync<RunnerLaunchDeferredException>(
+                    () => Admission(directory).RequireSupportAsync(runnerId, CancellationToken.None));
+                error.Reason.ShouldBe(reason);
+                error.Code.ShouldBe(RunnerLaunchDeferredException.ProblemCode);
+                directory.Asked.ShouldBe([runnerId]);
+            }
+        }
+    }
+
+    // CARD-2463 R-1. A runner that ANSWERED without the capability (an older runner's 404, a
+    // body with no capabilities, a client that cannot say) still refuses custody.
+    [Test]
+    public async Task C2463_definite_answer_without_capability_still_refuses()
+    {
+        foreach (var failure in new[]
+                 {
+                     new RunnerCapabilitiesProbe(null, "http-404", true),
+                     new RunnerCapabilitiesProbe(null, "bad-body", true),
+                     new RunnerCapabilitiesProbe(null, RunnerCapabilitiesProbe.NoAnswer, false),
+                 })
+        {
+            var directory = new FakeDirectory
+            {
+                Local = new FakeClient(VerificationCustodyBackends.WindowsJob, Guid.NewGuid(), true, failure),
+            };
+            (await Should.ThrowAsync<ConflictException>(
+                    () => Admission(directory).RequireSupportAsync(null, CancellationToken.None)))
+                .Code.ShouldBe("verification_custody_unsupported_backend");
+        }
+    }
+
+    private static FakeClient Refused(string reason) =>
+        new(VerificationCustodyBackends.WindowsJob, Guid.NewGuid(), advertise: true, new(null, reason, false));
+
     private static SourceLandingAdmission Admission(ISessionRunnerDirectory directory) =>
         new(null!, null!, null!, null!, directory);
 
     private static FakeClient Capable(string backend) => new(backend, Guid.NewGuid(), advertise: true);
 
-    private sealed class FakeClient(string backend, Guid storeId, bool advertise) : ISessionRunnerClient
+    private sealed class FakeClient(string backend, Guid storeId, bool advertise,
+        RunnerCapabilitiesProbe? failure = null) : ISessionRunnerClient
     {
         public Guid StoreId { get; } = storeId;
 
+        // Like the HTTP client: the one-shot read is the probe's capabilities, null on any failure.
+        public async Task<RunnerCapabilitiesProbe> ProbeCapabilitiesAsync(CancellationToken ct) =>
+            failure ?? RunnerCapabilitiesProbe.From(await GetCapabilitiesAsync(ct));
+
         public Task<RunnerCapabilitiesDto?> GetCapabilitiesAsync(CancellationToken ct) =>
-            Task.FromResult<RunnerCapabilitiesDto?>(new("InboxConhost", "inbox", "test", false,
+            Task.FromResult<RunnerCapabilitiesDto?>(failure is not null ? null : new("InboxConhost", "inbox", "test", false,
                 Features: advertise ? [RunnerCapabilityFeatures.VerificationCustodyV1] : [],
                 VerificationCustodyBackend: backend, RunnerStoreId: StoreId));
 
