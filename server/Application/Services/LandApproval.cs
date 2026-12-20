@@ -18,7 +18,8 @@ internal static class LandApproval
 
     public static string ReviewedOwnerRecoveryGuidance(Guid ownerId) =>
         $"If the original owner is Failed or Blocked, commission a Clean Final/Full Review of its current pushed tip " +
-        $"with the owner {ownerId:D} as subjectTaskId, then run " +
+        $"with the owner {ownerId:D} as subjectTaskId (--worktree --start-ref <full-sha> --review-subject {ownerId:D}, " +
+        "or a same-card Review), then run " +
         $"scripts/antiphon delegate land {ownerId:D} " +
         "--expected-source-sha <full-sha> --review-evidence-id <review-evidence-id> --recover-reviewed-source.";
 
@@ -99,12 +100,12 @@ internal static class LandApproval
             var actualName = row.SubjectTaskId is Guid id ? id.ToString("N")[..8] : "none";
             var requiredName = subject.Id.ToString("N")[..8];
             var guidance = identity == EvidenceIdentity.AdoptionSource
-                ? $"--from-task {requiredName} needs evidence whose subjectTaskId is {requiredName}; commission a fresh same-card Review naming {requiredName} at {expectedSha}."
+                ? $"--from-task {requiredName} needs evidence whose subjectTaskId is {requiredName}; commission a Review with --worktree --start-ref {expectedSha} --review-subject {subject.Id:D} (or a same-card Review) naming {requiredName}."
                 : identity == EvidenceIdentity.RecoveryOwner
-                    ? $"Commission a fresh same-card Review naming recovery owner {requiredName} at {expectedSha}, then use --recover-reviewed-source. A --repair-source task must be reviewed on its owner's ref."
+                    ? $"Commission a Review with --worktree --start-ref {expectedSha} --review-subject {subject.Id:D} (or a same-card Review) naming recovery owner {requiredName}, then use --recover-reviewed-source. A --repair-source task must be reviewed on its owner's ref."
                     : actual is { CardId: not null } && actual.CardId == subject.CardId
                         ? $"Land {actualName} directly, or adopt it with land {requiredName} --from-task {actualName} when its pushed tip is the reviewed SHA."
-                        : $"Commission a fresh same-card Review naming landing owner {requiredName} at {expectedSha}.";
+                        : $"Commission a Review with --worktree --start-ref {expectedSha} --review-subject {subject.Id:D} (or a same-card Review) naming landing owner {requiredName}.";
             return $"Review evidence {evidenceId:D} {issue}. Recorded subjectTaskId={actualName}, ref={row.ReviewedSourceRef ?? "none"}, SHA={row.ReviewedSourceSha}; required {identity} subjectTaskId={requiredName}, ref={sourceRef ?? "none"}, expected SHA={expectedSha}. {guidance}";
         }
         if (row.SubjectTaskId != subject.Id)

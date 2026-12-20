@@ -223,6 +223,89 @@ public class ReviewFileConventionsTests
         reads.ShouldNotContain(FilePath);
     }
 
+    // ---- CARD-2308: bounded reads, binary first, and an unreadable base is unverified, never a clean credit
+
+    /// <summary>
+    /// V-1: a head or a base over MaxFileChars is read only through the host's bounded read (with that cap), never whole, including
+    /// when the base is also sampled for the repository's stored line endings.
+    /// </summary>
+    [Test]
+    public async Task C2308_a_head_or_base_over_the_cap_is_read_bounded_never_whole()
+    {
+        var big = new string('x', 100) + "\n";
+        foreach (var (before, after, boundedReads) in new[] { (LfBase, big, 1), (big, LfHead, 2) })
+        {
+            ScriptedCodeHost? scripted = null;
+            var whole = new List<string>();
+            var output = await CheckAsync(Modified, before, after, LfRule, maxFileChars: 80, arrange: host =>
+            {
+                scripted = host;
+                host.BeforeRead = (path, _) =>
+                {
+                    lock (whole)
+                        whole.Add(path);
+                    return Task.CompletedTask;
+                };
+            });
+
+            whole.ShouldNotContain(FilePath, "the changed file is never read whole");
+            scripted.ShouldNotBeNull().BoundedReads.Count(r => r.Path == FilePath && r.MaxChars == 80).ShouldBe(boundedReads,
+                "the head, then (when the head fits) the base, are read with MaxFileChars as the cap (a line-ending sample of the base has its own cap)");
+            output.Findings.ShouldBeEmpty();
+        }
+    }
+
+    /// <summary>V-2: a file .gitattributes declares binary is skipped before its head or base is read at all.</summary>
+    [Test]
+    public async Task C2308_a_declared_binary_file_is_skipped_before_any_read_of_it()
+    {
+        var reads = new List<string>();
+        var output = await CheckAsync(Modified, LfBase, CrlfHead, LfRule, gitAttributes: "*.yaml binary\n", reads: reads);
+
+        reads.ShouldNotContain(FilePath, "binary status is resolved from the base configs first");
+        output.Findings.ShouldBeEmpty();
+        output.Summary.ShouldContain("1 skipped");
+    }
+
+    /// <summary>
+    /// V-3: a modified file whose base is missing or refused is reported unverified with a warning naming the file and the reason;
+    /// the summary never says "No file-convention findings".
+    /// </summary>
+    [Test]
+    public async Task C2308_an_unreadable_base_is_unverified_and_never_a_clean_summary()
+    {
+        foreach (var (missing, reason) in new[] { (true, "not found at the base"), (false, "The scripted host reads no files.") })
+        {
+            var warnings = new List<string>();
+            var output = await CheckAsync(Modified, null, LfHead, "root = true\n", stepWarnings: warnings,
+                arrange: host => host.MissingFilesReadAsNull = missing);
+
+            output.Findings.ShouldBeEmpty();
+            output.Summary.ShouldNotContain("No file-convention findings", Case.Sensitive, "a file that could not be compared is not a clean credit");
+            output.Summary.ShouldStartWith("1 of 1 files unverified");
+            var warning = output.Warnings.ShouldHaveSingleItem();
+            warning.ShouldContain(FilePath);
+            warning.ShouldContain(reason);
+            warnings.ShouldBe([warning], "the walk carries the warning too");
+        }
+    }
+
+    /// <summary>V-4: with a refused base, a head-only violation is still a finding, and the file is still reported unverified.</summary>
+    [Test]
+    public async Task C2308_a_refused_base_keeps_head_only_findings_and_reports_unverified()
+    {
+        var renamed = new CodeHostChangedFile(FilePath, CodeHostFileStatus.Renamed, 1, 1, "tenants/web/old-values.yaml");
+        var output = await CheckAsync(renamed, null, CrlfHead, LfRule, arrange: host => host.ReadFailure = path =>
+            path == "tenants/web/old-values.yaml" ? new CodeHostException(CodeHostFailureKind.Unavailable, "base refused") : null);
+
+        output.Findings.ShouldHaveSingleItem().Check.ShouldBe("file-conventions/line-endings");
+        output.Summary.ShouldStartWith("1 file-convention findings in 1 of 1 files");
+        output.Summary.ShouldContain("1 unverified");
+        var warning = output.Warnings.ShouldHaveSingleItem();
+        warning.ShouldContain(FilePath);
+        warning.ShouldContain("base refused");
+    }
+
     // ---- GitHub #186: EditorConfig describes the working tree; the stored blobs decide
 
     private const string CrlfEditorConfig = "[*]\nend_of_line = crlf\n";
@@ -503,7 +586,7 @@ public class ReviewFileConventionsTests
     private static async Task<ReviewerOutput> CheckAsync(CodeHostChangedFile file, string? before, string? after,
         string editorConfig, string? gitAttributes = null, List<string>? reads = null, int? maxFileChars = null,
         IReadOnlyDictionary<string, string>? baseFiles = null, IReadOnlyDictionary<string, string>? addedFiles = null,
-        Action<ReviewFileConventionsSettings>? configure = null, List<string>? stepWarnings = null)
+        Action<ReviewFileConventionsSettings>? configure = null, List<string>? stepWarnings = null, Action<ScriptedCodeHost>? arrange = null)
     {
         var baseSha = new string('a', 40);
         var headSha = new string('b', 40);
@@ -531,6 +614,7 @@ public class ReviewFileConventionsTests
             };
         }
 
+        arrange?.Invoke(host);
         var hosts = new ReviewCodeHostSettings();
         hosts.ApplyDefaults();
         var conventions = new ReviewFileConventionsSettings { InferenceSamples = 0 };

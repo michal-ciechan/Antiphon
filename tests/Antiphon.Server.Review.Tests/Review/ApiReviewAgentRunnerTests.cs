@@ -735,6 +735,112 @@ public class ApiReviewAgentRunnerTests
         }
     }
 
+    /// <summary>CARD-2316 (D-10): the api runner starts a reserved launch under its reservation once; a repeat launch polls it.</summary>
+    [Test]
+    public async Task C2316_a_reserved_api_launch_runs_once_under_its_reserved_handle()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var model = new GatedModel(release.Task);
+        var root = NewRoot();
+        await using var runner = Runner([model], Settings(), root, null, new ReviewReviewerSettings { PrefixWarmup = "off" });
+        try
+        {
+            var request = Group("security", "SEED-0001");
+            var reserved = ((IReviewAgentRunner)runner).ReserveHandle(request);
+            reserved.ShouldNotBeNull().ShouldStartWith(ApiReviewAgentRunner.HandlePrefix);
+            var reservedRequest = request with { ReservedHandle = reserved };
+
+            var started = await runner.RunAsync(reservedRequest, CancellationToken.None);
+            (started.Status, started.Handle).ShouldBe((ReviewAgentStatus.Pending, reserved), "the call runs under the handle the walk committed");
+            var again = await runner.RunAsync(reservedRequest, CancellationToken.None);
+            (again.Status, again.Handle).ShouldBe((ReviewAgentStatus.Pending, reserved), "a second launch under the reservation polls the first");
+
+            release.SetResult();
+            await runner.Completion(reserved!)!.WaitAsync(TimeSpan.FromSeconds(30));
+            (await runner.RunAsync(reservedRequest, CancellationToken.None)).Text.ShouldBe(Findings);
+            model.Requests.ShouldBe(1, "one paid call");
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    /// <summary>CARD-2316 (D-11): stopping a taken api call (its receipt may not have committed) returns its usage, once.</summary>
+    [Test]
+    public async Task C2316_stopping_a_taken_api_call_returns_its_usage_once()
+    {
+        var model = new ScriptedModel(_ => Respond(Findings));
+        var root = NewRoot();
+        await using var runner = Runner([model], Settings(), root, null, new ReviewReviewerSettings { PrefixWarmup = "off" });
+        try
+        {
+            var request = Group("security", "SEED-0001");
+            var started = await runner.RunAsync(request, CancellationToken.None);
+            var handle = started.Handle.ShouldNotBeNull();
+            await runner.Completion(handle)!.WaitAsync(TimeSpan.FromSeconds(30));
+            var taken = await runner.RunAsync(request with { Handle = handle }, CancellationToken.None);
+            taken.Status.ShouldBe(ReviewAgentStatus.Completed);
+            var polled = taken.Usage.ShouldNotBeNull();
+
+            var usage = (await runner.StopAsync(handle, CancellationToken.None)).ShouldNotBeNull("a taken call's receipt may not have committed");
+            (usage.InputTokens, usage.OutputTokens, usage.CostUsd).ShouldBe((polled.InputTokens, polled.OutputTokens, polled.CostUsd));
+            (await runner.StopAsync(handle, CancellationToken.None)).ShouldBeNull("each handle is stopped once");
+            model.Requests.Count.ShouldBe(1);
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    /// <summary>CARD-2316 (D-10): the selected runner reserves through the runner the group's transport picks.</summary>
+    [Test]
+    public async Task C2316_the_selected_runner_reserves_through_the_runner_its_transport_picks()
+    {
+        var settings = Settings();
+        settings.Transport = "cli";
+        settings.GroupTransports["security"] = "api";
+        var root = NewRoot();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IReviewApiModel>(new ScriptedModel(_ => Respond(Findings)));
+        services.AddSingleton<IReviewCheckout>(new FakeCheckout());
+        services.AddSingleton(Options.Create(settings));
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton(Options.Create(new ReviewReviewerSettings { PrefixWarmup = "off" }));
+        services.AddSingleton(sp => ActivatorUtilities.CreateInstance<ApiReviewAgentRunner>(sp, root));
+        services.AddSingleton(_ => new CliReviewAgentRunner(null!, new FakeCheckout(), Options.Create(settings), TimeProvider.System,
+            NullLogger<CliReviewAgentRunner>.Instance, root));
+        await using var provider = services.BuildServiceProvider();
+        try
+        {
+            IReviewAgentRunner selected = new SelectedReviewAgentRunner(provider, Options.Create(settings));
+            selected.ReserveHandle(Group("security", "SEED-0001")).ShouldNotBeNull().ShouldStartWith(ApiReviewAgentRunner.HandlePrefix);
+            selected.ReserveHandle(Group("style", "SEED-0002")).ShouldNotBeNull().ShouldStartWith(CliReviewAgentRunner.HandlePrefix);
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    /// <summary>A model whose every call waits for <paramref name="gate"/>, then answers the findings; it counts its calls.</summary>
+    private sealed class GatedModel(Task gate) : IReviewApiModel
+    {
+        private int _requests;
+        public int Requests => Volatile.Read(ref _requests);
+
+        public bool Serves(string dialect) => true;
+
+        public async Task<ReviewApiResponse> SendAsync(ReviewApiRequest request, CancellationToken ct)
+        {
+            Interlocked.Increment(ref _requests);
+            await gate.WaitAsync(TimeSpan.FromSeconds(30), ct);
+            return Respond(Findings);
+        }
+    }
+
     /// <summary>Answers the first turn with a tool call, then holds the second until it is cancelled.</summary>
     private sealed class HeldModel(TaskCompletionSource inFlight) : IReviewApiModel
     {

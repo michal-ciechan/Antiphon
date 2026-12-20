@@ -663,10 +663,55 @@ public sealed class GitHubCodeHost(
     /// GitHub #315: <c>GET contents/{path}?ref={sha}</c> as raw bytes (a deck's screenshot), never cached; a 404, or a file over
     /// <paramref name="maxBytes"/>, is null.
     /// </summary>
-    public async Task<byte[]?> ReadFileBytesAsync(CodeHostTarget target, string sha, string path, int maxBytes, CancellationToken ct)
+    public async Task<byte[]?> ReadFileBytesAsync(CodeHostTarget target, string sha, string path, int maxBytes, CancellationToken ct) =>
+        (await ReadRawAsync(target, sha, path, maxBytes, null, ct)).Bytes;
+
+    /// <summary>
+    /// CARD-2308: <c>GET contents/{path}?ref={sha}</c> as raw text, refused as over the cap before the body is buffered (a declared
+    /// length, or a body read past the byte budget for <paramref name="maxChars"/> characters), then decoded and capped at
+    /// <paramref name="maxChars"/> characters; a 404 is missing. Conditional through <see cref="CodeHostResponseCache"/> under the same
+    /// key as <see cref="ReadFileAsync"/> (Review e01fa2a7 D-1): a 304 answers from the cached text, still capped at
+    /// <paramref name="maxChars"/>, and only an in-cap 200 is kept.
+    /// </summary>
+    public async Task<CodeHostBoundedFile> ReadBoundedFileAsync(CodeHostTarget target, string sha, string path, int maxChars, CancellationToken ct)
+    {
+        var key = ResponseKey(target, RawMediaType, ContentsPath(target, sha, path));
+        var cached = await cache.GetAsync(key, ct);
+        var read = await ReadRawAsync(target, sha, path, CodeHostBoundedFile.MaxBytes(maxChars), cached, ct);
+        if (read.NotModified)
+            return CodeHostBoundedFile.Of(cached!.Body, maxChars);
+        if (read.TooLarge)
+            return CodeHostBoundedFile.Over;
+        if (read.Bytes is null)
+            return CodeHostBoundedFile.Missing;
+        using var reader = new StreamReader(new MemoryStream(read.Bytes), System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        var file = CodeHostBoundedFile.Of(await reader.ReadToEndAsync(ct), maxChars);
+        if (file.Text is { } text && read.ETag is { } etag)
+            await cache.SetAsync(key, etag, text, ct);
+        return file;
+    }
+
+    /// <summary>The <c>contents</c> path of <paramref name="path"/> at <paramref name="sha"/>, relative to the API root.</summary>
+    private static string ContentsPath(CodeHostTarget target, string sha, string path) =>
+        $"{RepoPath(target)}/contents/{EscapeRef(path)}?ref={Uri.EscapeDataString(sha)}";
+
+    /// <summary>The <see cref="CodeHostResponseCache"/> key of a GET: the host id, the media type and the absolute URL.</summary>
+    private string ResponseKey(CodeHostTarget target, string accept, string apiPath) =>
+        $"{target.HostId}|{accept}|{new Uri(ApiRoot(Host(target).BaseUrl), apiPath)}";
+
+    /// <summary>One raw read: the bytes (null for a 404), over the budget, or (with a validator) not modified, and the response ETag.</summary>
+    private readonly record struct RawRead(byte[]? Bytes, bool TooLarge, bool NotModified, string? ETag);
+
+    /// <summary>
+    /// GitHub #315 and CARD-2308: <c>GET contents/{path}?ref={sha}</c> as raw bytes: null bytes for a 404, and <c>TooLarge</c> for a
+    /// declared length over <paramref name="maxBytes"/> (nothing read) or a body that runs past it (read no further than one byte past
+    /// it). The cache is not touched here; with <paramref name="cached"/> the GET sends its ETag and a 304 is <c>NotModified</c>.
+    /// </summary>
+    private async Task<RawRead> ReadRawAsync(CodeHostTarget target, string sha, string path, int maxBytes,
+        CodeHostResponseCache.Entry? cached, CancellationToken ct)
     {
         var host = Host(target);
-        var apiPath = $"{RepoPath(target)}/contents/{EscapeRef(path)}?ref={Uri.EscapeDataString(sha)}";
+        var apiPath = ContentsPath(target, sha, path);
         var uri = new Uri(ApiRoot(host.BaseUrl), apiPath);
         var issuer = target.Repository?.Issuer;
         using var request = new HttpRequestMessage(HttpMethod.Get, uri);
@@ -674,6 +719,8 @@ public sealed class GitHubCodeHost(
         request.Headers.UserAgent.Add(new ProductInfoHeaderValue("Antiphon-Review", "1.0"));
         request.Headers.TryAddWithoutValidation("X-GitHub-Api-Version", ApiVersion);
         await AuthorizeAsync(request, target, host, ct);
+        if (cached is not null)
+            request.Headers.TryAddWithoutValidation("If-None-Match", cached.ETag);
 
         var seconds = Math.Max(1, host.TimeoutSeconds);
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -684,37 +731,44 @@ public sealed class GitHubCodeHost(
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, budget.Token);
             if (issuer is not null && (response.RequestMessage?.RequestUri is not { } responseUri || !issuer.IsBaseOf(responseUri) || responseUri != uri))
                 throw new CodeHostException(CodeHostFailureKind.Rejected, "GitHub did not answer from the expected API endpoint.");
+            if (response.StatusCode == HttpStatusCode.NotModified && cached is not null)
+            {
+                call.Complete(response, null);
+                return new(null, false, true, null);
+            }
+
             if (response.StatusCode == HttpStatusCode.NotFound)
             {
                 call.Complete(response, "");
-                return null;
+                return new(null, false, false, null);
             }
 
             if (!response.IsSuccessStatusCode)
                 throw Failure(response, await call.ReadBodyAsync(response, budget.Token), "GET", apiPath);
+            var etag = response.Headers.ETag?.ToString();
             if (response.Content.Headers.ContentLength > maxBytes)
             {
                 call.Complete(response, "");
-                return null;
+                return new(null, true, false, etag);
             }
 
             await using var stream = await response.Content.ReadAsStreamAsync(budget.Token);
             using var bytes = new MemoryStream();
             var chunk = new byte[81920];
             int read;
-            while ((read = await stream.ReadAsync(chunk, budget.Token)) > 0)
+            while ((read = await stream.ReadAsync(chunk.AsMemory(0, (int)Math.Min(chunk.Length, maxBytes - bytes.Length + 1)), budget.Token)) > 0)
             {
                 if (bytes.Length + read > maxBytes)
                 {
                     call.Complete(response, "");
-                    return null;
+                    return new(null, true, false, etag);
                 }
 
                 bytes.Write(chunk, 0, read);
             }
 
             call.Complete(response, "");
-            return bytes.ToArray();
+            return new(bytes.ToArray(), false, false, etag);
         }
         catch (HttpRequestException ex)
         {
@@ -2270,7 +2324,7 @@ public sealed class GitHubCodeHost(
         issuer ??= target.Repository?.Issuer;
         requireExactEndpoint |= target.Repository is not null;
         var uri = new Uri(ApiRoot(host.BaseUrl), path);
-        var key = $"{target.HostId}|{accept}|{uri}";
+        var key = ResponseKey(target, accept, path);
         // GitHub #324: within one refresh or event, a repeated read is answered from the first answer. Not a read validated by the
         // caller's own stored version (CARD-2575): it needs the response's ETag, and keeps its answer itself.
         var reads = persisted ? null : CodeHostCallContext.Current.Reads;

@@ -30,6 +30,15 @@ public sealed class SelectedReviewAgentRunner(IServiceProvider services, IOption
                     ? services.GetRequiredService<DelegationReviewAgentRunner>().StopAsync(handle, ct)
                     : Task.FromResult<ReviewAgentUsage?>(null);
 
+    /// <summary>CARD-2316: a CLI handle's stop goes to the CLI runner with its run, which can read a saved answer after a restart.</summary>
+    public Task<ReviewAgentUsage?> StopAsync(Guid runId, string handle, CancellationToken ct) =>
+        handle.StartsWith(CliReviewAgentRunner.HandlePrefix, StringComparison.Ordinal)
+            ? services.GetRequiredService<CliReviewAgentRunner>().StopAsync(runId, handle, ct)
+            : StopAsync(handle, ct);
+
+    /// <summary>CARD-2316: the runner the request's transport picks reserves the handle (the delegation transport does not).</summary>
+    public string? ReserveHandle(ReviewAgentRequest request) => Selected(request).ReserveHandle(request);
+
     private IReviewAgentRunner Selected(ReviewAgentRequest request)
     {
         if (request.Handle is { Length: > 0 } handle)

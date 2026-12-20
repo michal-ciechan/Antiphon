@@ -546,7 +546,7 @@ public static class ReviewReviewSteps
                     ChainReviewOutcome outcome;
                     try
                     {
-                        outcome = await runner.RunTracedAsync(new ReviewAgentRequest(walk.Run.Id, walk.Iteration.Iteration, walk.Run.Round, group.Key,
+                        var request = new ReviewAgentRequest(walk.Run.Id, walk.Iteration.Iteration, walk.Run.Round, group.Key,
                             pack.Content, pack.Hash, group.CheckIds, subject.Repo, subject.PrNumber, walk.Iteration.HeadSha ?? walk.HeadSha, attempt,
                             previous?.Handle, group.Tier, subject.Host, localPath, child.Id, walk.Run.CliProfile, child.StartedAt,
                             ReviewArtifactLocation.For(walk.Run, child),
@@ -560,8 +560,30 @@ public static class ReviewReviewSteps
                                 Session = sessionUse is null || sessionUse.StoreUnusable == true
                                     ? null
                                     : new ReviewAgentSession(sessionUse.Id, sessionUse.Resumed) { Fork = sessionUse.Forked == true },
-                            },
-                            resumeFallback: model.ChainFallback is not null, ct);
+                            };
+                        // CARD-2316 (D-10): a first launch's handle is reserved and committed on the item before the call starts, so a lost
+                        // acknowledgement still leaves a handle Refresh can stop. A reservation with no launch behind it (a crash in between)
+                        // polls as lost and starts again once (GitHub #247).
+                        if (previous?.Handle is null && runner.ReserveHandle(request) is { } reserved)
+                        {
+                            child.Summary = $"reviewer starting ({reserved})";
+                            child.OutputJson = ReviewWalk.ToJson(new ReviewerOutput([], [], null, [], reserved, attempt)
+                            {
+                                Model = model,
+                                DecisionAnswers = answers,
+                                Activity = activity,
+                                PrefixCache = prefixCache,
+                                ToolLoop = toolLoop,
+                                LostRestarts = lostRestarts == 0 ? null : lostRestarts,
+                                Session = sessionUse,
+                                ForkBase = forkBase,
+                            });
+                            if (!await walk.SaveReviewerIfCurrentAsync(ct))
+                                return NodeResult.Poll("The reviewer iteration ended.");
+                            request = request with { ReservedHandle = reserved };
+                        }
+
+                        outcome = await runner.RunTracedAsync(request, resumeFallback: model.ChainFallback is not null, ct);
                     }
                     catch (ReviewAgentRunnerException ex) when (ex.Lost && previous?.Handle is not null && lostRestarts < MaxLostRestarts)
                     {

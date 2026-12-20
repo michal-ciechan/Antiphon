@@ -703,6 +703,12 @@ public class AgentTask
     /// <summary>CARD-0544 D-2. The original Code landing owner an Interim round verifies. Null for Final.</summary>
     public Guid? VerificationSubjectTaskId { get; set; }
 
+    /// <summary>
+    /// CARD-2526. Declared landing owner a Review's evidence may bind to; validated at create, immutable;
+    /// null keeps the self/follow-up/card rule.
+    /// </summary>
+    public Guid? ReviewSubjectTaskId { get; set; }
+
     /// <summary>CARD-0544 D-2. The full-scope Review outcome an Interim round is baselined against.</summary>
     public Guid? VerificationBaselineOutcomeId { get; set; }
 

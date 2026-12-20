@@ -475,6 +475,26 @@ public sealed class ScriptedCodeHost : ICodeHost
                         ? Task.FromResult<string?>(null)
                         : throw new CodeHostException(CodeHostFailureKind.Unsupported, "The scripted host reads no files.");
 
+    /// <summary>CARD-2308: every bounded read as (sha, path, cap), in order.</summary>
+    public ConcurrentQueue<(string Sha, string Path, int MaxChars)> BoundedReads { get; } = new();
+
+    /// <summary>
+    /// CARD-2308: answers like <see cref="ReadFileAsync"/> (<see cref="ReadFailure"/>, <see cref="FileContents"/>,
+    /// <see cref="MissingFilesReadAsNull"/>) but never through <see cref="BeforeRead"/>, so a test can tell the two reads apart; a
+    /// scripted text over <paramref name="maxChars"/> is too large.
+    /// </summary>
+    public Task<CodeHostBoundedFile> ReadBoundedFileAsync(CodeHostTarget target, string sha, string path, int maxChars, CancellationToken ct)
+    {
+        BoundedReads.Enqueue((sha, path, maxChars));
+        if (ReadFailure?.Invoke(path) is { } failure)
+            throw failure;
+        if (FileContents.TryGetValue((sha, path), out var text))
+            return Task.FromResult(CodeHostBoundedFile.Of(text, maxChars));
+        return MissingFilesReadAsNull
+            ? Task.FromResult(CodeHostBoundedFile.Missing)
+            : throw new CodeHostException(CodeHostFailureKind.Unsupported, "The scripted host reads no files.");
+    }
+
     private async Task<string?> ReadAfterBeforeAsync(Func<string, CancellationToken, Task> before, string sha, string path,
         CancellationToken ct)
     {
@@ -1025,6 +1045,43 @@ public sealed class ScriptedReviewer : IReviewAgentRunner
         Respond = null;
         Stop = null;
         Stopped.Clear();
+        Inner = null;
+        InnerFor = null;
+        AfterRun = null;
+        StopResults.Clear();
+    }
+
+    /// <summary>
+    /// CARD-2316: a real runner that takes the requests <see cref="InnerFor"/> matches (reservations, launches, polls and stops of its
+    /// handles); every other request keeps the scripted answer, and reserves nothing.
+    /// </summary>
+    public IReviewAgentRunner? Inner { get; set; }
+
+    public Func<ReviewAgentRequest, bool>? InnerFor { get; set; }
+
+    /// <summary>CARD-2316: runs after <see cref="Inner"/> answered a request, with its result (a test arms a commit cut here).</summary>
+    public Action<ReviewAgentRequest, ReviewAgentResult>? AfterRun { get; set; }
+
+    /// <summary>CARD-2316: what each stop <see cref="Inner"/> handled returned.</summary>
+    public ConcurrentQueue<(string Handle, ReviewAgentUsage? Usage)> StopResults { get; } = new();
+
+    private IReviewAgentRunner? InnerOf(ReviewAgentRequest request) => Inner is { } inner && InnerFor?.Invoke(request) == true ? inner : null;
+
+    public string? ReserveHandle(ReviewAgentRequest request) => InnerOf(request)?.ReserveHandle(request);
+
+    public Task<ReviewAgentUsage?> StopAsync(Guid runId, string handle, CancellationToken ct) =>
+        StopAsync(handle, inner => inner.StopAsync(runId, handle, ct));
+
+    /// <summary>A stop of an <see cref="Inner"/> (cli) handle goes to it, unless a test scripted <see cref="Stop"/>.</summary>
+    private async Task<ReviewAgentUsage?> StopAsync(string handle, Func<IReviewAgentRunner, Task<ReviewAgentUsage?>> stop)
+    {
+        Stopped.Enqueue(handle);
+        if (Inner is not { } inner || Stop is not null
+            || !handle.StartsWith(Antiphon.Server.Application.Review.CliReviewAgentRunner.HandlePrefix, StringComparison.Ordinal))
+            return Stop?.Invoke(handle);
+        var usage = await stop(inner);
+        StopResults.Enqueue((handle, usage));
+        return usage;
     }
 
     public void Script(int pr, int round, string group, params ScriptedFinding[] findings) => _scripts[(pr, round, group)] = findings;
@@ -1043,17 +1100,19 @@ public sealed class ScriptedReviewer : IReviewAgentRunner
 
     public ConcurrentQueue<string> Stopped { get; } = new();
 
-    public Task<ReviewAgentUsage?> StopAsync(string handle, CancellationToken ct)
-    {
-        Stopped.Enqueue(handle);
-        return Task.FromResult(Stop?.Invoke(handle));
-    }
+    public Task<ReviewAgentUsage?> StopAsync(string handle, CancellationToken ct) => StopAsync(handle, inner => inner.StopAsync(handle, ct));
 
     public async Task<ReviewAgentResult> RunAsync(ReviewAgentRequest request, CancellationToken ct)
     {
         Requests.Enqueue(request);
         if (BeforeRun is { } before)
             await before(request, ct);
+        if (InnerOf(request) is { } inner)
+        {
+            var result = await inner.RunAsync(request, ct);
+            AfterRun?.Invoke(request, result);
+            return result;
+        }
         if (Respond?.Invoke(request) is { } responded)
             return responded;
         var findings = Answer?.Invoke(request) ?? _scripts.GetValueOrDefault((request.PrNumber ?? 0, request.Round, request.GroupKey)) ?? [];

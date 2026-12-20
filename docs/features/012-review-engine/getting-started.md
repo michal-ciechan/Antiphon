@@ -1611,7 +1611,7 @@ The standalone UI launcher uses `cmd.exe`. Run the commands from the checkout ro
 On Windows, use `scripts\antiphon.cmd` with the same command names and flags.
 
 - Starts Postgres 16 on port 17290 in the `antiphon-review-standalone-pg` container with a dedicated volume.
-- Clones the repo to `--mirror-path`.
+- Clones the repo to `--mirror-path`, or fetches an existing mirror that has an `origin` remote.
 - Reads the App from Bitwarden and configures the server through environment variables.
 - Starts the server on 17262 and the Vite UI on 17263.
 
@@ -1630,7 +1630,8 @@ On Windows, use `scripts\antiphon.cmd` with the same command names and flags.
 - Polling runs every 120 seconds for `--repo` and considers open PRs without requiring the `antiphon`
   label. Use `--no-polling` to turn it off or `--poll-seconds` to set the interval.
 - The command switches off the merge gate for `--repo`, so Antiphon merges approved PRs using the
-  server's default `rebase` merge method. Pass `--no-auto-merge` to keep the gate on.
+  server's default `rebase` merge method. Pass `--no-auto-merge` to keep the gate on. `--local-only`
+  keeps it on too (CARD-2204).
 - `--sign-in` enables GitHub sign-in (section 7.1) and allows `--viewer-login` to sign in. It
   requires `--public-base-url` and a `Client secret` field in the vault item.
 - Other options include `--no-client`, `--port`, `--client-port` and `--postgres-port`.
@@ -1645,11 +1646,21 @@ On Windows, use `scripts\antiphon.cmd` with the same command names and flags.
   `logs/review-standalone/`.
 - Its ports, database container and log folder are its own, and the canonical stack's ports are
   refused. The Vite UI still runs from the checkout's `client/`.
+- The server is built first through the build slot (label `review-standalone`, with the host's
+  `-maxcpucount`), then started with `dotnet run --no-build`. A failed build, or no slot (exit 4),
+  starts nothing (CARD-2204).
 
 **Replaying changes against candidate checks.** To replay commit ranges with no GitHub at all, use
 `--local-only`. It reads no vault, gives the server no App key, and removes any
-`Review__Secrets__GitHubToken` it would inherit. Polling and sign-in are off, and the mirror becomes
-a Local repo, so nothing can be posted to a pull request. Start reviews from **New review** with the
+`Review__Secrets__GitHubToken` or `Review__Secrets__GitHubOAuthClientSecret` it would inherit. Polling and sign-in are off, the merge gate stays on,
+and the mirror becomes a Local repo, so nothing can be posted to a pull request. The server starts
+from an allow-listed environment (CARD-2204): it keeps the system and profile folders, temp, locale,
+the .NET toolchain, proxies and CA bundles, `CLAUDE_CONFIG_DIR`, `ANTHROPIC_*` and
+`CLAUDE_CODE_OAUTH_TOKEN` (the reviewers' CLI sign-in), `CLAUDE_CODE_GIT_BASH_PATH` (Windows) and
+`Review__*` (your own review settings). Every other inherited variable is removed, so an agent shell's
+tokens and the nested-session markers (`CLAUDECODE`, other `CLAUDE_CODE_*`) never reach the server or a
+reviewer. Bedrock and Vertex sign-in (`CLAUDE_CODE_USE_BEDROCK`/`_VERTEX` with `AWS_*`/`GOOGLE_*`
+credentials) is not kept; use an `ANTHROPIC_*` key or gateway, or a subscription token, instead. A mirror with no `origin` remote is used as it is, without a fetch. Start reviews from **New review** with the
 mirror folder, or with `POST /api/review-runs`.
 - `--reviewer-model`, `--decision-model` and `--completion-model` set the reviewers' model for every
   tier, the decision chain's model and the completion chain's model. The last two default to
@@ -2932,8 +2943,12 @@ two of them share. The finding names the source, for example `inferred from 4 of
 | `indent-style` | The standard is `space` and an added or changed line indents with a tab, or it is `tab` and one indents with spaces. |
 | `indent-size` | Off unless `Rules:indent-size:Enabled` is true (GitHub #195). The standard (EditorConfig `indent_size`, a number) is set, the indentation is not tabs, and an added or changed line indents with a number of spaces that is not a multiple of it. |
 
-A file larger than `MaxFileChars`, one with a NUL character, or one the host cannot read is skipped
-and counted in the summary.
+A file `.gitattributes` declares binary is skipped before it is read. A head larger than `MaxFileChars`, one with a
+NUL character, or one the host cannot read is skipped and counted in the summary. The host checks the size before it
+buffers a changed file (CARD-2308). On GitHub the read is still conditional, so re-reading an unchanged file costs a
+`304`, which does not count against the rate limit. A modified, renamed or copied file whose base version is missing or refused is not
+treated as added. The checks that need only the head still run, and the file is reported as unverified. The step adds one
+warning naming the file and the reason. The summary never says `No file-convention findings` while a file is unverified.
 
 #### Line endings: stored files over EditorConfig (GitHub #186)
 

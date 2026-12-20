@@ -67,7 +67,12 @@ public sealed class ReviewEngineScriptsTests
         machine.Starts.Count.ShouldBe(2);
         var server = machine.Starts[0];
         (server.FileName, server.WorkingDirectory).ShouldBe(("dotnet", Source), "the server builds from an archive of HEAD, never the checkout");
-        server.Arguments.ShouldBe(["run", "--project", Path.Combine(Source, "server"), "--no-launch-profile"]);
+        server.Arguments.ShouldBe(["run", "--project", Path.Combine(Source, "server"), "--no-build", "--no-launch-profile"],
+            "CARD-2204: the build ran under the build slot, so the detached start does not build");
+        var slot = machine.Slots.ShouldHaveSingleItem("CARD-2204: the server builds through the build slot (CARD-0589), once");
+        (slot.Label, slot.WorkingDirectory).ShouldBe(("review-standalone", Source));
+        slot.Command.ShouldBe(["dotnet", "build", Path.Combine(Source, "server")]);
+        machine.StartsAtSlot.ShouldBe([0], "the build finishes before anything starts");
         machine.Disk.File.ReadAllText(Path.Combine(Source, ".review-standalone-extracted")).ShouldBe(SourceSha);
         (server.StandardOutput, server.StandardError).ShouldBe((Path.Combine(LogDir, "server.log"), Path.Combine(LogDir, "server.err.log")));
         var work = Path.Combine(Temp, "antiphon-review-standalone");
@@ -155,6 +160,7 @@ public sealed class ReviewEngineScriptsTests
         machine.Calls.Select(c => c.CommandText).ShouldBe([
             "docker inspect -f {{.State.Running}} antiphon-review-standalone-pg",
             "docker exec antiphon-review-standalone-pg pg_isready -U antiphon -d antiphon",
+            "git -C " + Mirror + " remote get-url origin",
             "git -C " + Mirror + " fetch --quiet --prune origin",
             $"git -C {Root} rev-parse --verify HEAD^{{commit}}",
             $"git -C {Root} archive --format=tar -o {Path.Combine(Work, "source-0123456789ab.tar")} {SourceSha}",
@@ -231,10 +237,81 @@ public sealed class ReviewEngineScriptsTests
         environment["Review__Decisions__Providers__standalone-cli__Model"].ShouldBe("sonnet");
         environment["Review__Completions__Providers__standalone-cli__Model"].ShouldBe("sonnet");
         environment["ASPNETCORE_ENVIRONMENT"].ShouldBe("ReviewStandalone");
+        environment["Review__Policy__GatesOff__merge-gate__0"].ShouldBeNull("CARD-2204: --local-only implies --no-auto-merge, so the walk stops at the merge gate");
 
         var refused = Standalone(new Machine(), "--mirror-path", Mirror, "--local-only", "--sign-in", "--public-base-url", "https://x.example");
         refused.Exit.ShouldBe(1);
         refused.Error.ShouldContain("--sign-in needs GitHub");
+    }
+
+    [Test]
+    public void Standalone_local_only_starts_the_server_from_an_allow_listed_environment()
+    {
+        // CARD-2204: the server (and every reviewer claude -p it starts) inherited the caller's whole environment: an agent
+        // shell's tokens and the nested-Claude markers. With --local-only every inherited variable off the allow-list is removed.
+        var machine = new Machine();
+        string[] foreign = ["GITHUB_PACKAGES_TOKEN", "TODOIST_API_KEY", "ANTIPHON_TASK_TOKEN", "ANTIPHON_API", "CLAUDE_CODE_MESSAGING_TOKEN",
+            "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "Review__Secrets__GitHubToken",
+            // Review r1 D-2: a GitHub OAuth client secret from an earlier --sign-in never reaches a server with no GitHub.
+            "Review__Secrets__GitHubOAuthClientSecret",
+            // Review r1 D-1 decision: Bedrock/Vertex are not a local-only sign-in; their flags and cloud credentials are removed.
+            "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN",
+            "AWS_PROFILE", "GOOGLE_APPLICATION_CREDENTIALS"];
+        string[] kept = ["PATH", "Path", "PATHEXT", "SystemRoot", "windir", "ComSpec", "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "APPDATA",
+            "LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)", "LANG", "DOTNET_ROOT", "NUGET_PACKAGES", "CLAUDE_CONFIG_DIR", "HTTPS_PROXY",
+            "no_proxy", "ANTHROPIC_API_KEY", "Review__InstanceChecksPath",
+            // Review r1 D-1: the documented subscription sign-in, and the Windows CLI's Git Bash path (a path, no secret).
+            "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_GIT_BASH_PATH"];
+        machine.Inherited.AddRange(foreign);
+        machine.Inherited.AddRange(kept);
+        machine.Inherited.Add("SessionRunner__BaseUrl");
+        var run = Standalone(machine, "--mirror-path", Mirror, "--local-only", "--no-client");
+
+        run.Exit.ShouldBe(0, run.Error);
+        var environment = machine.Starts.ShouldHaveSingleItem().Environment;
+        foreach (var name in foreign)
+        {
+            environment.TryGetValue(name, out var value).ShouldBeTrue(name + " is removed from the server's environment");
+            value.ShouldBeNull(name + " is removed from the server's environment");
+        }
+        environment["SessionRunner__BaseUrl"].ShouldBe("http://127.0.0.1:1", "a variable the script sets keeps the script's value");
+        foreach (var name in kept) environment.Keys.ShouldNotContain(name, name + " is inherited unchanged (system, profile, toolchain, the CLI's sign-in, review settings)");
+
+        var github = new Machine();
+        github.Inherited.AddRange(foreign);
+        Standalone(github, "--mirror-path", Mirror, "--no-client").Exit.ShouldBe(0);
+        github.Starts.ShouldHaveSingleItem().Environment.Keys.ShouldNotContain("TODOIST_API_KEY", "without --local-only the environment is as before");
+    }
+
+    [Test]
+    public void Standalone_starts_nothing_when_the_server_build_fails_or_gets_no_slot()
+    {
+        // CARD-2204: the server builds under the build slot first; a failed build or a slot timeout (exit 4) starts nothing.
+        var failed = new Machine { SlotExit = 1 };
+        var run = Standalone(failed, "--mirror-path", Mirror);
+        (run.Exit, run.Error).ShouldBe((1, $"The server build failed (exit 1): dotnet build {Path.Combine(Source, "server")}.\n"));
+        failed.Starts.ShouldBeEmpty();
+        failed.Disk.File.Exists(PidFile).ShouldBeFalse();
+
+        var noSlot = new Machine { SlotExit = 4 };
+        run = Standalone(noSlot, "--mirror-path", Mirror, "--local-only");
+        (run.Exit, run.Error).ShouldBe((1, "The server build got no build slot (exit 4); nothing was started.\n"));
+        noSlot.Starts.ShouldBeEmpty();
+    }
+
+    [Test]
+    public void Standalone_skips_the_mirror_fetch_quietly_without_an_origin_remote()
+    {
+        // CARD-2204: a local-only mirror with its remote removed printed git's error from git fetch origin.
+        var machine = new Machine();
+        machine.Disk.AddDirectory(Path.Combine(Mirror, ".git"));
+        machine.Answers["git -C " + Mirror + " remote"] = new ReviewToolResult(2, "", "error: No such remote 'origin'\n");
+        var run = Standalone(machine, "--mirror-path", Mirror, "--local-only", "--no-client");
+
+        (run.Exit, run.Error).ShouldBe((0, ""));
+        machine.Calls.ShouldContain(c => c.CommandText == "git -C " + Mirror + " remote get-url origin");
+        machine.Calls.ShouldNotContain(c => c.Arguments.Contains("fetch"), "no origin, no fetch");
+        machine.Starts.ShouldHaveSingleItem();
     }
 
     [Test]
@@ -899,6 +976,8 @@ public sealed class ReviewEngineScriptsTests
         public List<int> Stopped { get; } = [];
         public List<BuildSlotOptions> Slots { get; } = [];
         public int SlotExit { get; init; }
+        public List<int> StartsAtSlot { get; } = [];
+        public List<string> Inherited { get; } = [];
 
         public ReviewToolResult Run(ReviewToolCall call)
         {
@@ -927,7 +1006,10 @@ public sealed class ReviewEngineScriptsTests
         public int BuildSlot(BuildSlotOptions options)
         {
             Slots.Add(options);
+            StartsAtSlot.Add(Starts.Count);
             return SlotExit;
         }
+
+        public IReadOnlyCollection<string> VariableNames() => Inherited;
     }
 }

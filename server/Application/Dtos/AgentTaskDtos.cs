@@ -227,7 +227,15 @@ public sealed partial record CreateAgentTaskRequest(
     /// Omitted when false so a default request serializes, and its handoff digest hashes, as before the field.
     /// </summary>
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    bool WorkspaceColdReset = false);
+    bool WorkspaceColdReset = false,
+    /// <summary>
+    /// CARD-2526 (<c>scripts/antiphon delegate create --review-subject</c>). Full GUID of the Code/Debug Worktree landing owner
+    /// this Review's evidence may bind to, and the only one. Needs a fresh Worker Review Worktree with a start ref or base task,
+    /// the same project and card as the subject; refused 422 <c>review_subject_mode</c>, <c>review_subject_not_found</c> or
+    /// <c>review_subject_invalid</c>. Omitted when null so a request without it serializes as before the field.
+    /// </summary>
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    Guid? ReviewSubjectTaskId = null);
 
 /// <summary>
 /// CARD-0544 D-3. A committed <c>docs/**/*.md</c> selection table: repository-relative path, full
