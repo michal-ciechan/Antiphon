@@ -88,36 +88,17 @@ public partial class ReviewEndToEndApiTests
     [Arguments(230910, false, false)]
     [Arguments(230911, false, true)]
     [Arguments(230912, true, true)]
-    public async Task C2309_V6c_pg_an_uncertain_units_commit_preserves_exactly_one_payment(int number, bool committed, bool fenced)
-    {
-        using var deadline = new CancellationTokenSource(StepTimeout);
-        var ct = deadline.Token;
-        var fixture = await SeedRunningVerifyAsync(number, ct);
-        using var executor = ActivatorUtilities.CreateInstance<ReviewWorkflowExecutor>(factory.Services, fixture.Clock, OnlyFixtureRun(fixture));
-        var selection = factory.Services.GetRequiredService<IOptions<ReviewContextSelectionSettings>>().Value;
-        var original = selection.Verify;
-        var policy = factory.Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value.OnFailure;
-        var previous = policy.GetValueOrDefault("verify");
-        var capabilities = factory.Host.Capabilities;
-        var path = (HeadSha, "src/Lease.cs");
-        var tests = (HeadSha, "tests/LeaseTests.cs");
-        var oldSource = factory.Host.FileContents.GetValueOrDefault(path);
-        var oldTests = factory.Host.FileContents.GetValueOrDefault(tests);
-        ReviewRun? beforeRecovery = null;
-        try
+    public Task C2309_V6c_pg_an_uncertain_units_commit_keeps_only_durable_spend(int number, bool committed, bool fenced) =>
+        WithUnitsAsync(number, async (fixture, ct) =>
         {
-            policy["verify"] = "stop";
-            selection.Verify = new()
-            {
-                Mode = ReviewVerifyContextMode.Units,
-                Scorers = [new() { Kind = ReviewContextScorerKind.DecisionModel, Chain = "decisions-default" }],
-            };
-            factory.Host.Capabilities = capabilities with { CanReadFiles = true };
-            factory.Host.FileContents[path] = new string('\n', 54) + "enum Lease { Open }";
-            factory.Host.FileContents[tests] = "enum LeaseTest { Closed }";
-            factory.Decisions.Yes("unit_0", 1).Yes("unit_1", 1);
+            using var executor = ActivatorUtilities.CreateInstance<ReviewWorkflowExecutor>(factory.Services, fixture.Clock, OnlyFixtureRun(fixture));
+            ReviewRun? beforeRecovery = null;
             if (!fenced)
+            {
+                // An uncertain payment must stop even a normally optional node.
+                factory.Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value.OnFailure["verify"] = "continue";
                 factory.Decisions.BeforeDecision = _ => factory.ReviewerCut.Arm(fixture.VerifyId);
+            }
             else
                 factory.VerifyCut.ArmSelection(fixture.VerifyId, !committed, async token =>
                 {
@@ -144,7 +125,115 @@ public partial class ReviewEndToEndApiTests
             }
             else
                 factory.ReviewerCut.Fired.ShouldBe(1);
-            (run.CostUsd, verify.CostUsd).ShouldBe((fenced ? 0.0101m : 0.0002m, 0.0002m));
+            var durable = committed ? 0.0002m : 0m;
+            (run.CostUsd, verify.CostUsd).ShouldBe(((fenced ? 0.0099m : 0m) + durable, durable));
+        });
+
+    // B-2a/b: let the successor replace the ledger with its final output before the first executor learns of the failure.
+    [Test]
+    [Arguments(230913, true, false)]
+    [Arguments(230914, false, true)]
+    [Arguments(230915, false, false)]
+    public Task C2309_V6d_pg_an_uncertain_payment_never_charges_the_successor(int number, bool committed, bool cancel) =>
+        WithUnitsAsync(number, async (fixture, ct) =>
+        {
+            using var firstToken = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var log = new RecordingExecutorLog();
+            using var first = ActivatorUtilities.CreateInstance<ReviewWorkflowExecutor>(factory.Services, fixture.Clock,
+                OnlyFixtureRun(fixture), (ILogger<ReviewWorkflowExecutor>)log);
+            using var second = ActivatorUtilities.CreateInstance<ReviewWorkflowExecutor>(factory.Services, fixture.Clock, OnlyFixtureRun(fixture));
+            ReviewRun? before = null;
+            ReviewRun? parked = null;
+            factory.VerifyCut.ArmSelection(fixture.VerifyId, !committed, async token =>
+            {
+                before = await ReadRecoveryRunAsync(fixture.Run.Id, token);
+                fixture.Clock.Advance(fixture.Lease + TimeSpan.FromSeconds(1));
+                (await second.RunPendingAsync(ct)).ShouldBe(1);
+                parked = await ReadRecoveryRunAsync(fixture.Run.Id, ct);
+                if (cancel)
+                {
+                    firstToken.Cancel();
+                    firstToken.Token.ThrowIfCancellationRequested();
+                }
+                throw new InvalidOperationException(ReceiptCutMessage);
+            });
+
+            if (cancel)
+                await Should.ThrowAsync<OperationCanceledException>(() => first.RunPendingAsync(firstToken.Token));
+            else
+                (await first.RunPendingAsync(firstToken.Token)).ShouldBe(1);
+
+            var original = before.ShouldNotBeNull();
+            original.ExecutorClaimId.ShouldNotBeNull();
+            var node = original.Nodes.Single(n => n.Id == fixture.VerifyId);
+            original.CostUsd.ShouldBe(committed ? 0.0002m : 0m);
+            if (committed)
+            {
+                var attempt = Attempts(node).ShouldHaveSingleItem();
+                ((string?)attempt["state"], (decimal?)attempt["costUsd"]).ShouldBe(("finished", 0.0002m));
+            }
+            else
+                node.OutputJson.ShouldBeNull();
+
+            var successor = parked.ShouldNotBeNull();
+            successor.ExecutorClaimId.ShouldNotBeNull();
+            successor.ExecutorClaimId.ShouldNotBe(original.ExecutorClaimId);
+            successor.Status.ShouldBe(ReviewRunStatus.AwaitingFixes);
+            var completed = AssertCommittedVerify(successor, fixture);
+            factory.Decisions.Requests.Select(r => r.Questions.Count).ShouldBe([2, 2]);
+            const decimal incurred = 2 * 0.0002m + 0.001m;
+            var durable = committed ? incurred : incurred - 0.0002m;
+            (successor.CostUsd, completed.CostUsd).ShouldBe((durable, durable));
+
+            var stored = await ReadRecoveryRunAsync(fixture.Run.Id, ct);
+            var verify = AssertCommittedVerify(stored, fixture);
+            stored.CostUsd.ShouldBeLessThanOrEqualTo(incurred);
+            (stored.CostUsd, verify.CostUsd).ShouldBe((durable, durable));
+            (stored.Status, stored.ExecutorClaimId, verify.OutputJson).ShouldBe((successor.Status, successor.ExecutorClaimId, completed.OutputJson));
+            log.Entries.ShouldContain(e => e.Level == LogLevel.Error && e.Message.Contains(fixture.Run.Id.ToString())
+                && e.Message.Contains("uncertain"), "the original walk must report the uncertain payment even after cancellation");
+            log.Entries.ShouldNotContain(e => e.Level == LogLevel.Warning && e.Message.Contains("added to the run total"));
+        });
+
+    [Test]
+    public Task C2309_V6e_pg_an_uninterrupted_units_walk_books_each_charge_once() =>
+        WithUnitsAsync(230916, async (fixture, ct) =>
+        {
+            using var executor = ActivatorUtilities.CreateInstance<ReviewWorkflowExecutor>(factory.Services, fixture.Clock, OnlyFixtureRun(fixture));
+            (await executor.RunPendingAsync(ct)).ShouldBe(1);
+            var run = await ReadRecoveryRunAsync(fixture.Run.Id, ct);
+            var verify = AssertCommittedVerify(run, fixture);
+            factory.Decisions.Requests.ShouldHaveSingleItem().Questions.Count.ShouldBe(2);
+            (run.CostUsd, verify.CostUsd).ShouldBe((0.0012m, 0.0012m));
+        });
+
+    private async Task WithUnitsAsync(int number, Func<VerifyRecoveryFixture, CancellationToken, Task> check)
+    {
+        using var deadline = new CancellationTokenSource(StepTimeout);
+        var ct = deadline.Token;
+        var fixture = await SeedRunningVerifyAsync(number, ct);
+        var selection = factory.Services.GetRequiredService<IOptions<ReviewContextSelectionSettings>>().Value;
+        var original = selection.Verify;
+        var policy = factory.Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value.OnFailure;
+        var previous = policy.GetValueOrDefault("verify");
+        var capabilities = factory.Host.Capabilities;
+        var path = (HeadSha, "src/Lease.cs");
+        var tests = (HeadSha, "tests/LeaseTests.cs");
+        var oldSource = factory.Host.FileContents.GetValueOrDefault(path);
+        var oldTests = factory.Host.FileContents.GetValueOrDefault(tests);
+        try
+        {
+            policy["verify"] = "stop";
+            selection.Verify = new()
+            {
+                Mode = ReviewVerifyContextMode.Units,
+                Scorers = [new() { Kind = ReviewContextScorerKind.DecisionModel, Chain = "decisions-default" }],
+            };
+            factory.Host.Capabilities = capabilities with { CanReadFiles = true };
+            factory.Host.FileContents[path] = new string('\n', 54) + "enum Lease { Open }";
+            factory.Host.FileContents[tests] = "enum LeaseTest { Closed }";
+            factory.Decisions.Yes("unit_0", 1).Yes("unit_1", 1);
+            await check(fixture, ct);
         }
         finally
         {
