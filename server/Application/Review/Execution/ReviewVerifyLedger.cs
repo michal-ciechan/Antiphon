@@ -4,6 +4,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Abf;
 using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Domain.Entities;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Antiphon.Server.Application.Review.Execution;
 
@@ -116,7 +117,6 @@ internal sealed class ReviewVerifyLedger
             StartedAt = _walk.Now(), Calls = usage.Calls, CostUsd = usage.CostUsd,
         };
         _attempts.Add(attempt);
-        Book(attempt.CostUsd);
         return SaveAsync(attempt, ct);
     }
 
@@ -127,17 +127,21 @@ internal sealed class ReviewVerifyLedger
             _execution.OutputJson = null;
     }
 
-    private void Book(decimal cost)
-    {
-        if (cost == 0m)
-            return;
-        _execution.CostUsd += cost;
-        _walk.Run.CostUsd += cost;
-    }
+    // Both cost columns are numeric(18,6). Keep the exact prices in the ledger and move both tracked
+    // totals by the change in its stored value. This also recovers sub-microdollar remainders after reload.
+    private static decimal Stored(decimal total) => Math.Round(total, 6, MidpointRounding.AwayFromZero);
 
     private async Task SaveAsync(VerifyAttempt? paid, CancellationToken ct)
     {
         _owned = true;
+        decimal delta = 0m;
+        if (paid is { CostUsd: not 0m })
+        {
+            var total = Booked;
+            delta = Stored(total) - Stored(total - paid.CostUsd);
+            _execution.CostUsd += delta;
+            _walk.Run.CostUsd += delta;
+        }
         var root = new JsonObject();
         var calls = _attempts.Where(a => a.Kind == ChainKind).SelectMany(a => a.Calls).ToList();
         if (calls.Count > 0)
@@ -155,6 +159,45 @@ internal sealed class ReviewVerifyLedger
             // D-4: the new owner keeps the node; the executor adds what this attempt paid to the run total.
             throw new ClaimLostException(lost.RunId) { FencedCostUsd = paid.CostUsd, AttemptId = paid.Id };
         }
+        catch (Exception) when (paid is { CostUsd: > 0 } && _walk.ClaimId is { } claim)
+        {
+            // A cancelled commit is uncertain too. Settle the payment before failure closes the ledger or cancellation releases it.
+            using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await ReconcileAsync(paid, delta, claim, budget.Token);
+            throw;
+        }
+    }
+
+    private async Task ReconcileAsync(VerifyAttempt paid, decimal delta, Guid claim, CancellationToken ct)
+    {
+        var run = _walk.Run;
+        await using var transaction = await _walk.Work.BeginAsync(ct, joinExisting: false);
+        await _walk.Store.LockRunWriteAsync(run.Id, ct);
+        var stored = await _walk.Services.GetRequiredService<IReviewStore>()
+            .FindRunAsync(ReviewRunScope.Instance, run.Id, ReviewRunGraph.Walk, tracked: false, ct)
+            ?? throw new ClaimLostException(run.Id);
+        var node = stored.Nodes.Single(n => n.Id == _execution.Id);
+        // A chain entry with the same id can still be only "started".
+        var booked = Read(node.OutputJson).Any(a => a.Id == paid.Id && a.State == Finished);
+        if (!await _walk.Store.HoldsClaimAsync(run.Id, claim, ct))
+        {
+            _walk.Work.Discard();
+            throw new ClaimLostException(run.Id) { FencedCostUsd = booked ? 0m : paid.CostUsd, AttemptId = paid.Id };
+        }
+        if (booked || ReviewRunActivityRule.IsTerminal(stored.Status))
+            return;
+
+        // HoldsClaim rebased the tracked run's original cost. EF may already have accepted the node's
+        // changes before rollback, so write its ledger and cost explicitly in the same transaction.
+        run.CostUsd = stored.CostUsd + delta;
+        await _walk.Services.GetRequiredService<ISetBasedWriter>().UpdateAsync<ReviewNodeExecution>(
+            n => n.Id == node.Id,
+            [
+                ColumnValue<ReviewNodeExecution>.Of(n => n.CostUsd, _execution.CostUsd),
+                ColumnValue<ReviewNodeExecution>.Of(n => n.OutputJson, _execution.OutputJson),
+            ], ct);
+        await _walk.Work.SaveAsync(ct);
+        await transaction.CommitAsync(ct);
     }
 
     private static List<VerifyAttempt> Read(string? json)
@@ -195,7 +238,6 @@ internal sealed class ReviewVerifyLedger
                 State = Finished, Calls = [call], CostUsd = call.CostUsd, Answers = admittedText is null ? null : answers(admittedText),
             };
             ledger._attempts[at] = attempt;
-            ledger.Book(attempt.CostUsd);
             return ledger.SaveAsync(attempt, ct);
         }
     }
