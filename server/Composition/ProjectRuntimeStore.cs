@@ -25,13 +25,17 @@ internal sealed class ProjectRuntimeStore(
 
         // One transaction: the cascade is a dozen separate statements, and a project half-deleted
         // is worse than one not deleted at all. The session-state fence stays across that commit.
+        int boardRevoked = 0, projectRevoked = 0;
         await SessionStateDeletion.RunAsync(new SessionStateDeletionStore(db), new EfUnitOfWork(db), states, boardIds, async ct =>
         {
             var cascade = new ProjectCascadeStore(db);
-            await ProjectCascade.DeleteBoardsAsync(cascade, boardIds, now, ct);
-            await ProjectCascade.DeleteProjectEvidenceAsync(cascade, id, now, ct);
+            boardRevoked = await ProjectCascade.DeleteBoardsAsync(cascade, boardIds, now, ct);
+            projectRevoked = await ProjectCascade.DeleteProjectEvidenceAsync(cascade, id, now, ct);
             await db.Projects.Where(p => p.Id == id).ExecuteDeleteAsync(ct);
         }, cancellationToken);
+        // CARD-2633: RunAsync has committed; a delete that rolled back threw above and logs nothing.
+        CascadeRevokeLog.Warn(logger, "project", id, boardRevoked, "board-deleted");
+        CascadeRevokeLog.Warn(logger, "project", id, projectRevoked, "project-deleted");
     }
 
     public Task EnsureArchiveableAsync(Project project, CancellationToken ct) =>

@@ -30,13 +30,14 @@ public static class ProjectCascade
     /// <summary>
     /// Deletes the given boards and everything beneath them, leaf-first. Agents are detached, not
     /// deleted. The caller owns the transaction — every step here is a separate statement — and
-    /// the session-state fence around this call and that commit.
+    /// the session-state fence around this call and that commit. Returns how many live capabilities the board
+    /// delete revoked (CARD-2633: the caller logs it after its commit).
     /// </summary>
-    public static async Task DeleteBoardsAsync(
+    public static async Task<int> DeleteBoardsAsync(
         IProjectCascadeStore store, IReadOnlyList<Guid> boardIds, DateTime now, CancellationToken ct)
     {
         if (boardIds.Count == 0)
-            return;
+            return 0;
 
         var cardIds = await store.ReadCardIdsAsync(boardIds, ct);
         // The audit can live here while its destination session survives elsewhere. Removing
@@ -73,19 +74,22 @@ public static class ProjectCascade
 
         // CARD-2315: a grant scoped to a deleted board would otherwise read as unrestricted. Revoke it (audited) and
         // detach only revoked rows; the Restrict FK refuses the board delete if a live grant still points at it.
-        await store.RevokeBoardCapabilitiesAsync(boardIds, now, ct);
+        var revoked = await store.RevokeBoardCapabilitiesAsync(boardIds, now, ct);
         await store.DeleteBoardRowsAsync(boardIds, ct);
+        return revoked;
     }
 
     /// <summary>
     /// Removes evidence that can belong to a project without a board or card. Call only when
-    /// the project itself is being deleted, inside the same transaction as the board cascade.
+    /// the project itself is being deleted, inside the same transaction as the board cascade. Returns how many live
+    /// capabilities the project delete revoked.
     /// </summary>
-    public static async Task DeleteProjectEvidenceAsync(IProjectCascadeStore store, Guid projectId, DateTime now, CancellationToken ct)
+    public static async Task<int> DeleteProjectEvidenceAsync(IProjectCascadeStore store, Guid projectId, DateTime now, CancellationToken ct)
     {
         // CARD-2315: both project-delete sites come through here; revoke the project's live grants first.
-        await store.RevokeProjectCapabilitiesAsync(projectId, now, ct);
+        var revoked = await store.RevokeProjectCapabilitiesAsync(projectId, now, ct);
         await store.DeleteProjectPipelineEvidenceAsync(projectId, ct);
+        return revoked;
     }
 
     private static async Task RefuseCurrentGenerationHoldsAsync(
