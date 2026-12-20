@@ -5,6 +5,15 @@ CARD-2401, CARD-1895 (operator decision 2026-11-16), CARD-1629 (in Review), CARD
 Source of evidence: Custom 8268a7b2 report (2026-12-20), and a recheck of `C:\Antiphon\releases` on 2026-12-20.
 Base: origin/master `31c2db1906b1ecd48a6a5abd5388d80739050617`.
 
+## Round 2 repair after Review 36baeee5
+
+For D-6, CP-1 and CP-2 keep the same class filter and 15-minute budget with 30 cases.
+CP-1 must expose the mixed checkout's `protected-content` refusal before the fix.
+CP-2 requires all 30 cases green. V-1 adds an npm install and Vite build alongside recorded
+DLL and PDB outputs. Preview selects only those two files. Windows apply must preserve the
+client tree byte for byte. Seven variants add unknown, untracked or protected content to
+an eligible mixed checkout and require refusal. The earlier checkpoint counts remain historical.
+
 ## Round 1 repair after Review 747d17a1
 
 This amendment supersedes the original untracked-content assumption, D-2, and the corresponding apply,

@@ -297,8 +297,8 @@ public sealed class ReleaseCheckoutRetire
             var file = entry[3..];
             if (!text.EndsWith('\0') || file.Contains('\\') || file.Contains(':') || file.StartsWith('/') ||
                 !Literal(Path.Combine(path, file.Replace('/', Path.DirectorySeparatorChar))) ||
-                Regex.IsMatch(file, @"(?:\A|/)(?:evidence|state|\.antiphon/(?:checkpoints|reports))/|\.(?:trx|env|patch|key|pem|pfx)\z",
-                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return Refuse("protected-content");
+                (Regex.IsMatch(file, @"(?:\A|/)(?:evidence|state|\.antiphon/(?:checkpoints|reports))/|\.(?:trx|env|patch|key|pem|pfx)\z",
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) && !PackageStateSource(file))) return Refuse("protected-content");
             if (file is ".antiphon-nightly-owned" or ".antiphon-release-owned" ||
                 file.StartsWith("bin-launcher/", StringComparison.Ordinal)) continue;
             if (!ignored.Add(file)) return Refuse("protected-content");
@@ -315,10 +315,69 @@ public sealed class ReleaseCheckoutRetire
         return new Decision(path, ids, null, scan.Bytes, Convert.ToHexString(stamp.GetHashAndReset()), outputs);
     }
 
+    // These dependencies ship source modules named "state". They still need a locked package below.
+    private static bool PackageStateSource(string file) => Regex.IsMatch(file,
+        @"\Aclient/node_modules/(?:@tiptap/pm/(?:dist/)?state/index\.(?:ts|js|cjs|d\.ts|d\.cts)|mermaid/dist/diagrams/state/[\w.-]+\.d\.ts)\z");
+
+    // NightlyTests runs npm ci and the Vite build before MSBuild. Keep their artifacts out of
+    // both the MSBuild ledger search and the clean list, including any nested bin directories.
+    private bool RetainClientOutputs(string path, HashSet<string> ignored)
+    {
+        var client = ignored.Where(f => f.StartsWith("client/", StringComparison.Ordinal)).ToArray();
+        if (client.Length == 0) return true;
+        const string modules = "client/node_modules/";
+        const string dist = "client/dist/";
+        var packages = new HashSet<string>(StringComparer.Ordinal);
+        var shims = new HashSet<string>(StringComparer.Ordinal);
+        var installed = ignored.Contains(modules + ".package-lock.json");
+        if (installed)
+        {
+            JsonElement? Packages(string file) => RcQualificationRecords.Member(
+                RcQualificationRecords.Read(_files, Path.Combine(path, file)).Record, "packages");
+            var project = Packages("client/package-lock.json");
+            var actual = Packages(modules + ".package-lock.json");
+            if (project?.ValueKind != JsonValueKind.Object || actual?.ValueKind != JsonValueKind.Object) return false;
+            var locked = project.Value.EnumerateObject().ToDictionary(p => p.Name, p => p.Value, StringComparer.Ordinal);
+            foreach (var entry in actual.Value.EnumerateObject())
+            {
+                var package = "client/" + entry.Name;
+                var version = RcQualificationRecords.Str(RcQualificationRecords.Member(entry.Value, "version"));
+                if (!locked.TryGetValue(entry.Name, out var expected) || string.IsNullOrEmpty(version) ||
+                    version != RcQualificationRecords.Str(RcQualificationRecords.Member(expected, "version"))) return false;
+                if (!ignored.Contains(package + "/package.json")) continue;
+                packages.Add(package);
+                if (expected.TryGetProperty("bin", out var bin) && bin.ValueKind == JsonValueKind.Object)
+                    foreach (var command in bin.EnumerateObject()) shims.Add(command.Name);
+            }
+        }
+        foreach (var file in client)
+        {
+            if (Regex.IsMatch(file, @"(?:^|/)(?:\.env(?:\..*)?|\.npmrc)|\.(?:dll|pdb|cs|csproj|csproj\.FileListAbsolute\.txt)\z",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return false;
+            if (file.StartsWith(dist, StringComparison.Ordinal) && ignored.Contains(dist + "index.html"))
+            {
+                var asset = file[dist.Length..];
+                if (asset == "index.html" || Regex.IsMatch(asset, @"\Aassets/[\w.-]+-[\w-]{8}\.(?:js|css)\z") ||
+                    _files.File.Exists(Path.Combine(path, "client", "public", asset))) continue;
+            }
+            if (!installed || !file.StartsWith(modules, StringComparison.Ordinal)) return false;
+            var name = file[modules.Length..];
+            if (name is ".package-lock.json" or ".tmp/tsconfig.app.tsbuildinfo" or ".tmp/tsconfig.node.tsbuildinfo" or ".tmp/eslintcache" ||
+                Regex.IsMatch(name, @"\A\.vite/vitest/[0-9a-f]{40}/(?:results\.json|deps[\w-]*/[@\w.-]+\.(?:js|map|json))\z")) continue;
+            var shim = Regex.Match(name, @"\A\.bin/([\w-]+)(?:\.cmd|\.ps1)?\z");
+            if (shim.Success && shims.Contains(shim.Groups[1].Value)) continue;
+            var match = Regex.Match(name, @"\A(?:@[^/]+/)?[^/]+(?=/)");
+            if (!match.Success || !packages.Contains(modules + match.Value)) return false;
+        }
+        ignored.ExceptWith(client);
+        return true;
+    }
+
     // A directory name and .gitignore alone confer no deletion authority. Intersect Git's
     // ignored files with the project's MSBuild inventory. Never use a ledger line as a path to open.
     private string[] ProducerOutputs(string path, HashSet<string> ignored)
     {
+        if (!RetainClientOutputs(path, ignored)) return null;
         var recorded = new HashSet<string>(StringComparer.Ordinal);
         var retained = new HashSet<string>(StringComparer.Ordinal);
         foreach (var file in ignored.Where(f => f.EndsWith(".csproj.FileListAbsolute.txt", StringComparison.Ordinal)))

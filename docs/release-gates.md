@@ -371,7 +371,9 @@ Only ignored DLLs and PDBs under a project's `bin/` recorded by its MSBuild
 `obj/<configuration>/<framework>/*.csproj.FileListAbsolute.txt` qualify.
 Git receives only those exact files. Empty lists issue no clean. Both ownership
 markers, `bin-launcher/`, tracked source, `.git`, build records and other recorded
-outputs stay. Unpublished work, credentials, unknown ignored files or missing
+outputs stay. The client build's Vite bundle, public assets and installed npm
+packages stay too. Package versions must agree with the project's lockfile.
+Unpublished work, credentials, unknown ignored files or missing
 build records can therefore prevent reclamation of an entire clone. Leave a
 refused clone intact. Keep outside writers away during housekeeping under
 [sole ownership](project-context.md#threat-model-operator-decision-2026-11-29).
