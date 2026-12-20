@@ -837,7 +837,7 @@ public sealed class GitHubCodeHost(
     /// skipped conclusion passes; any other conclusion fails; one not completed is pending. A status's pending is pending, success
     /// passes, failure and error fail. A check run wins over a status of the same name. CARD-2534: a check read GitHub refuses or hides
     /// (403/404) throws, never reads as no checks. CARD-2536: check runs are read in pages of 100, up to 1000; more fails the read
-    /// (Unavailable), never a partial list read as complete.
+    /// (Unavailable), never a partial list read as complete. CARD-2625: statuses are paged the same way.
     /// </summary>
     public async Task<CodeHostChecks?> GetChecksAsync(CodeHostTarget target, string baseRef, string sha, CancellationToken ct)
     {
@@ -876,10 +876,20 @@ public sealed class GitHubCodeHost(
                 break;
         }
 
-        using (var combined = Parse(await GetAsync(target, $"{repo}/commits/{commit}/status?per_page={PageSize}", JsonMediaType, ct), "statuses"))
+        listed = 0;
+        for (var page = 1; ; page++)
         {
+            if (page > MaxCheckRunPages)
+                throw new CodeHostException(CodeHostFailureKind.Unavailable,
+                    $"GitHub lists more than {MaxCheckRunPages * PageSize} statuses on {sha}; the checks cannot be read in full.");
+            var url = $"{repo}/commits/{commit}/status?per_page={PageSize}" + (page == 1 ? "" : $"&page={page}");
+            using var combined = Parse(await GetAsync(target, url, JsonMediaType, ct), "statuses");
+            var total = combined.RootElement.TryGetProperty("total_count", out var count) && count.ValueKind == JsonValueKind.Number
+                && count.TryGetInt64(out var all) ? all : (long?)null;
+            var length = 0;
             if (combined.RootElement.TryGetProperty("statuses", out var statuses) && statuses.ValueKind == JsonValueKind.Array)
             {
+                length = statuses.GetArrayLength();
                 foreach (var item in statuses.EnumerateArray())
                 {
                     if (Text(item, "context") is not { Length: > 0 } context)
@@ -894,6 +904,9 @@ public sealed class GitHubCodeHost(
                     checks.TryAdd(context, new CodeHostCheck(context, state, Text(item, "target_url"), word, Text(item, "description")));
                 }
             }
+            listed += length;
+            if (length < PageSize || listed >= total)
+                break;
         }
 
         var (required, incomplete) = await RequiredChecksAsync(target, repo, baseRef, ct);
