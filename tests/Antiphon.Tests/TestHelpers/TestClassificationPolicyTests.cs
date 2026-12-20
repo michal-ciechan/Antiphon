@@ -518,28 +518,40 @@ public sealed class TestClassificationPolicyTests
         start.ArgumentList.Add("--treenode-filter");
         start.ArgumentList.Add("/*/*/TestClassificationPolicyTests/C487_probe_release_leaves_fresh_foreign_siblings");
         start.ArgumentList.Add("--no-ansi");
+        var resultsDirectory = Path.Combine(scratch, "results-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(resultsDirectory);
+        start.ArgumentList.Add("--results-directory");
+        start.ArgumentList.Add(resultsDirectory);
         start.Environment["TMPDIR"] = scratch;
         start.Environment["TMP"] = scratch;
         start.Environment["TEMP"] = scratch;
         start.Environment["C487_RELEASE_WITNESS_CHILD"] = "1";
         var arguments = new string[start.ArgumentList.Count];
         start.ArgumentList.CopyTo(arguments, 0);
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("dotnet exec did not start.");
-        var stdout = process.StandardOutput.ReadToEndAsync();
-        var stderr = process.StandardError.ReadToEndAsync();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
         try
         {
-            await process.WaitForExitAsync(timeout.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            try { process.Kill(entireProcessTree: true); }
-            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
-            throw new TimeoutException("c487 release witness child exceeded 5 minutes");
-        }
+            using var process = Process.Start(start) ?? throw new InvalidOperationException("dotnet exec did not start.");
+            var stdout = process.StandardOutput.ReadToEndAsync();
+            var stderr = process.StandardError.ReadToEndAsync();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+            try
+            {
+                await process.WaitForExitAsync(timeout.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                try { process.Kill(entireProcessTree: true); }
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+                throw new TimeoutException("c487 release witness child exceeded 5 minutes");
+            }
 
-        return (process.ExitCode, await stdout + await stderr, arguments);
+            return (process.ExitCode, await stdout + await stderr, arguments);
+        }
+        finally
+        {
+            if (Directory.Exists(resultsDirectory))
+                StartRefGit.DeleteDirectory(resultsDirectory);
+        }
     }
 
     [Test]
