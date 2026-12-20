@@ -1208,6 +1208,9 @@ unrelated dockerd or PID 1 does not keep a slot busy. A failed or timed-out read
 potential holder leaves custody unknown. The runner process and its launched tasks receive no
 new capabilities. During native unlink the probe omits the runner's own descriptor table
 because the delete already pins the entry there. Its cwd and other processes still count.
+A thread's cwd read that fails with `ENOENT` or `ESRCH` because the thread is exiting counts as
+gone (CARD-2623), and an incomplete exit writes one stderr line with the first failing site, pid,
+tid, errno and the failure count, which appears in the quarantine detail.
 
 The server chooses which roles lease with `Delegation:WorkspaceSlotRoles` (CARD-0824 S1c; a single string:
 `*`, `none` or `Plan,Docs`; an array is refused at startup, and `none`, not `[]`, is the soft rollback).

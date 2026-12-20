@@ -26,6 +26,24 @@ static int positive_number(const char *value)
 
 static bool gone(int error) { return error == ENOENT || error == ESRCH; }
 
+/* CARD-2623 D-2: the first read that left the scan incomplete, and how many did. Numbers only. */
+static struct {
+    const char *site;
+    int pid;
+    int tid;
+    int error;
+    unsigned count;
+} failure;
+
+static void note(const char *site, int pid, int tid, int error)
+{
+    if (failure.count++ > 0) return;
+    failure.site = site;
+    failure.pid = pid;
+    failure.tid = tid;
+    failure.error = error;
+}
+
 static DIR *open_dir(int parent, const char *name)
 {
     int fd = openat(parent, name, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW);
@@ -81,38 +99,43 @@ static int observe(int directory, const char *name, const char *path, size_t len
         && beneath(link, size - suffix, path, length);
 }
 
-static void scan_thread(int task, const char *path, size_t length, bool ignore_fds, bool *complete, char *holder)
+static void scan_thread(int task, int pid, int tid, const char *path, size_t length, bool ignore_fds, char *holder)
 {
     if (cannot_hold(task)) return;
+    /* CARD-2623 D-1: an exiting thread drops its fs before it turns Z, so its cwd link reads
+     * ENOENT while stat still says R/S. It cannot pin the path through its cwd; its descriptors
+     * and the other threads are still scanned. Any other error of a live thread fails closed. */
     int cwd = observe(task, "cwd", path, length);
-    if (cwd < 0 && !cannot_hold(task)) *complete = false;
+    int error = errno;
+    if (cwd < 0 && !gone(error) && !cannot_hold(task)) note("cwd", pid, tid, error);
     if (cwd == 1) *holder = 'c';
     if (ignore_fds) return;
     DIR *entries = open_dir(task, "fd");
     if (!entries) {
-        if (!cannot_hold(task)) *complete = false;
+        error = errno;
+        if (!cannot_hold(task)) note("fd-dir", pid, tid, error);
         return;
     }
     for (;;) {
         errno = 0;
         struct dirent *entry = readdir(entries);
         if (!entry) {
-            if (errno) *complete = false;
+            if (errno) note("fd-list", pid, tid, errno);
             break;
         }
         if (entry->d_name[0] == '.') continue;
         int result = observe(dirfd(entries), entry->d_name, path, length);
-        if (result < 0 && !gone(errno)) *complete = false;
+        if (result < 0 && !gone(errno)) note("fd", pid, tid, errno);
         if (result == 1 && !*holder) *holder = 'f';
     }
     closedir(entries);
 }
 
-static bool scan_process(int process, const char *path, size_t length, int pid, bool ignore_fds, bool *complete)
+static bool scan_process(int process, const char *path, size_t length, int pid, bool ignore_fds)
 {
     DIR *threads = open_dir(process, "task");
     if (!threads) {
-        if (!gone(errno)) *complete = false;
+        if (!gone(errno)) note("task-list", pid, 0, errno);
         return true;
     }
     char holder = 0;
@@ -120,16 +143,17 @@ static bool scan_process(int process, const char *path, size_t length, int pid, 
         errno = 0;
         struct dirent *entry = readdir(threads);
         if (!entry) {
-            if (errno) *complete = false;
+            if (errno) note("task-list", pid, 0, errno);
             break;
         }
-        if (!positive_number(entry->d_name)) continue;
+        int tid = positive_number(entry->d_name);
+        if (!tid) continue;
         int task = openat(dirfd(threads), entry->d_name, O_PATH | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW);
         if (task < 0) {
-            if (!gone(errno)) *complete = false;
+            if (!gone(errno)) note("task", pid, tid, errno);
             continue;
         }
-        scan_thread(task, path, length, ignore_fds, complete, &holder);
+        scan_thread(task, pid, tid, path, length, ignore_fds, &holder);
         close(task);
     }
     closedir(threads);
@@ -153,27 +177,32 @@ int main(int argc, char **argv)
         closedir(proc);
         return 2;
     }
-    bool complete = true;
     bool saw_observer = false;
     for (;;) {
         errno = 0;
         struct dirent *entry = readdir(proc);
         if (!entry) {
-            if (errno) complete = false;
+            if (errno) note("proc-list", 0, 0, errno);
             break;
         }
         int pid = positive_number(entry->d_name);
         if (!pid) continue;
         int process = openat(dirfd(proc), entry->d_name, O_PATH | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW);
         if (process < 0) {
-            if (!gone(errno)) complete = false;
+            if (!gone(errno)) note("process", pid, 0, errno);
             continue;
         }
         if (pid == observer) saw_observer = true;
-        bool printed = scan_process(process, argv[1], length, pid, pid == observer && argv[3][0] == '1', &complete);
+        bool printed = scan_process(process, argv[1], length, pid, pid == observer && argv[3][0] == '1');
+        int error = errno;
         close(process);
-        if (!printed) { complete = false; break; }
+        if (!printed) { note("stdout", pid, 0, error); break; }
     }
     closedir(proc);
-    return complete && saw_observer && fflush(stdout) == 0 ? 0 : 1;
+    if (!saw_observer) note("observer", observer, 0, 0);
+    if (fflush(stdout) != 0) note("stdout", 0, 0, errno);
+    if (failure.count == 0) return 0;
+    fprintf(stderr, "holder-probe: incomplete site=%s pid=%d tid=%d errno=%d failures=%u\n",
+        failure.site, failure.pid, failure.tid, failure.error, failure.count);
+    return 1;
 }
