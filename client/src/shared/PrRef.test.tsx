@@ -1,8 +1,69 @@
 import { describe, expect, it, vi } from 'vitest'
-import { renderWithProviders, screen, userEvent, waitFor, within } from '../test/utils'
+import { act, renderWithProviders, screen, userEvent, waitFor, within } from '../test/utils'
 import { PrRef } from './PrRef'
 
 describe('GH286 PrRef', () => {
+  it('C2629_tab_describes_the_PR_and_blur_closes', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(
+      <PrRef repo="acme/api" number={7} url="https://github.com/acme/api/pull/7" runId="run-1"
+        details={{ title: 'Release the lease', author: 'dana', state: 'open', baseRef: 'main', headRef: 'fix/lease' }} />,
+    )
+    const pr = screen.getByRole('link', { name: 'api#7' })
+    await user.tab()
+    expect(pr).toHaveFocus()
+    const panel = screen.getByTestId('pr-ref-card')
+    expect(pr).toHaveAttribute('aria-expanded', 'true')
+    expect(document.getElementById(pr.getAttribute('aria-controls')!)).toBe(panel)
+    expect(panel).toContainElement(document.getElementById(pr.getAttribute('aria-describedby')!))
+    expect(pr).toHaveAccessibleDescription(/Release the lease/)
+    expect(pr).toHaveAccessibleDescription(/by dana/)
+    expect(pr).toHaveAccessibleDescription(/\bopen\b/)
+    expect(pr).toHaveAccessibleDescription(/main ← fix\/lease/)
+
+    await user.tab()
+    expect(screen.getByRole('link', { name: 'Open the run for api#7' })).toHaveFocus()
+    expect(panel).not.toBeInTheDocument()
+    expect(pr).toHaveAttribute('aria-expanded', 'false')
+    expect(pr).not.toHaveAttribute('aria-controls')
+    expect(pr).not.toHaveAttribute('aria-describedby')
+  })
+
+  it('C2629_escape_dismisses_hover_and_focus_without_navigation', async () => {
+    vi.useFakeTimers()
+    try {
+      const user = userEvent.setup({ advanceTimers: (ms) => { vi.advanceTimersByTime(ms) } })
+      const rowClick = vi.fn()
+      const before = window.location.href
+      renderWithProviders(
+        <div onClick={rowClick}>
+          <PrRef repo="acme/api" number={7} url="https://github.com/acme/api/pull/7" runId="run-1" details={{ title: 'Release the lease' }} />
+        </div>,
+      )
+      const pr = screen.getByRole('link', { name: 'api#7' })
+      await user.hover(pr)
+      expect(screen.queryByTestId('pr-ref-card')).not.toBeInTheDocument()
+      await act(async () => { await vi.advanceTimersByTimeAsync(300) })
+      expect(screen.getByTestId('pr-ref-card')).toHaveTextContent('Release the lease')
+      await user.tab()
+      expect(pr).toHaveFocus()
+      await user.keyboard('{Escape}')
+      await act(async () => { await vi.advanceTimersByTimeAsync(400) })
+      expect(screen.queryByTestId('pr-ref-card')).not.toBeInTheDocument()
+      expect(pr).toHaveFocus()
+      expect(rowClick).not.toHaveBeenCalled()
+      expect(window.location.href).toBe(before)
+
+      await user.unhover(pr)
+      await user.tab()
+      await user.tab({ shift: true })
+      expect(pr).toHaveFocus()
+      expect(screen.getByTestId('pr-ref-card')).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('GH286_links_to_the_pull_request_in_a_new_tab_without_opening_the_row_and_shows_a_hover_card_and_the_run', async () => {
     const rowClick = vi.fn()
     renderWithProviders(
