@@ -14,6 +14,7 @@ import {
   type PromptChange,
 } from '../../../api/reviewConfig'
 import type { ReviewRunDetailDto } from '../../../api/reviewEngine'
+import { checkedPrUrl } from '../../../shared/prLinks'
 
 /** GitHub #181: one colour per source kind: the layer kinds' colours, and three more for patches, run values and generated text. */
 function sectionColor(kind: string): string {
@@ -177,9 +178,30 @@ function PromptView({ prompt, onPick }: { prompt: FinalPrompt; onPick: (t: Chang
   )
 }
 
+/** CARD-2537: a change's pull request link only through a checked URL of its layer repo. */
+function changePrUrl(change: PromptChange): string | null {
+  return checkedPrUrl(change.layerRepo ?? '', change.pullRequestNumber, change.pullRequestUrl)
+}
+
+/** The change table's `#n`: a link only through a checked URL, else text. */
+function ChangePrLink({ change }: { change: PromptChange }) {
+  if (!change.pullRequestUrl) return null
+  const href = changePrUrl(change)
+  return href ? (
+    <Anchor size="xs" href={href} target="_blank" rel="noreferrer">
+      #{change.pullRequestNumber}
+    </Anchor>
+  ) : (
+    <Text span size="xs">
+      #{change.pullRequestNumber}
+    </Text>
+  )
+}
+
 function ChangeResult({ change, onConfirmed }: { change: PromptChange; onConfirmed: (c: PromptChange) => void }) {
   const [suite, setSuite] = useState('')
   const confirm = useMutation({ mutationFn: () => reviewConfigApi.confirmChange(change.id, suite.trim() || undefined), onSuccess: onConfirmed })
+  const prHref = changePrUrl(change)
   const color = change.status === 'opened' ? 'green' : change.status === 'proposed' ? 'blue' : change.status === 'refused' ? 'orange' : 'red'
   return (
     <Stack gap={4} data-testid="prompt-change-result">
@@ -213,10 +235,12 @@ function ChangeResult({ change, onConfirmed }: { change: PromptChange; onConfirm
         </Group>
       )}
       {confirm.error && <Alert color="red">{getApiErrorMessage(confirm.error, 'Could not open the pull request.')}</Alert>}
-      {change.pullRequestUrl && (
-        <Anchor size="sm" href={change.pullRequestUrl} target="_blank" rel="noreferrer" data-testid="prompt-change-pr">
+      {prHref ? (
+        <Anchor size="sm" href={prHref} target="_blank" rel="noreferrer" data-testid="prompt-change-pr">
           Pull request #{change.pullRequestNumber}
         </Anchor>
+      ) : (
+        change.pullRequestUrl && <Text size="sm" data-testid="prompt-change-pr">Pull request #{change.pullRequestNumber}</Text>
       )}
     </Stack>
   )
@@ -460,11 +484,7 @@ export function FinalPromptsPanel({ run }: { run: ReviewRunDetailDto }) {
                     <Table.Td>
                       {c.status}
                       {c.guard ? `: ${c.guard}` : ''}{' '}
-                      {c.pullRequestUrl && (
-                        <Anchor size="xs" href={c.pullRequestUrl} target="_blank" rel="noreferrer">
-                          #{c.pullRequestNumber}
-                        </Anchor>
-                      )}
+                      <ChangePrLink change={c} />
                     </Table.Td>
                   </Table.Tr>
                 ))}
