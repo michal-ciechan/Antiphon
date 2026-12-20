@@ -95,6 +95,8 @@ namespace Antiphon.Scripts
             // build-slot's code; start-supervisor: 0 started, 1 refused or failed; supervise: 0, 1 after SUPERVISOR-ERROR; stop: 0
             // stopped, 2 dry run or refused, 3 incomplete, 4 lock retained, 5 not Windows. Usage is 2 for each.
             [QualificationObserveCommand.Name] = QualificationObserveCommand.Run,
+            // release-checkout-retire (CARD-2641): exit 0 done, 1 a git clean failed, 2 usage or unreadable release root, 3 preview changed.
+            [ReleaseCheckoutRetireCommand.Name] = ReleaseCheckoutRetireCommand.Run,
             [QualificationPreflightCommand.Name] = QualificationPreflightCommand.Run,
             [QualificationLaunchCommand.Name] = QualificationLaunchCommand.Run,
             [QualificationStartSupervisorCommand.Name] = QualificationStartSupervisorCommand.Run,
@@ -443,6 +445,7 @@ namespace Antiphon.Scripts
                 + " | " + RcQualificationStatusCommand.Usage
                 + " | " + QualificationObserveCommand.Usage + " | " + QualificationPreflightCommand.Usage + " | " + QualificationLaunchCommand.Usage
                 + " | " + QualificationStartSupervisorCommand.Usage + " | " + QualificationSuperviseCommand.Usage + " | " + QualificationStopCommand.Usage
+                + " | " + ReleaseCheckoutRetireCommand.Usage
                 + " | " + StatusSnapshotCommand.Usage + " | " + SelectRcProjectBatchesCommand.Usage + " | " + RcSelectionReplayCommand.Usage
                 + " | " + DeployNightlyWatchdogCommand.Usage + " | " + ReleaseStatusCommand.Usage + " | " + RegisterReleaseGatesCommand.Usage
                 + " | " + ReleaseCandidateCommand.Usage + " | " + ReleaseCutCommand.Usage
