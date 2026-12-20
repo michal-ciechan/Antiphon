@@ -1,0 +1,311 @@
+using System.Text.Json.Nodes;
+using Antiphon.Nightly;
+using Antiphon.Tests.Scripts.Nightly;
+using Antiphon.Tests.TestHelpers;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Scripts;
+
+[Category("Unit")]
+public sealed class ReleaseCheckoutRetireTests
+{
+    private sealed class Tree : IDisposable
+    {
+        public QualificationWorld World { get; } = QualificationWorld.Create("retire");
+        public string Root { get; }
+        public string Checkout(string id) => Path.Combine(Root, "checkout-" + id);
+        public string State(string id) => Path.Combine(Root, "state-" + id);
+        public string TaskRoot(string id) => Path.Combine(Root, "task-" + id);
+        public string Logs => Path.Combine(Root, "candidates", "logs");
+        public FakeGitCall[] Cleans => World.Git.Calls.Where(c => c.Arguments.Contains("clean")).ToArray();
+        public JsonObject Summary => World.LastJson();
+        public string Token => Summary["previewToken"]!.GetValue<string>();
+
+        public Tree()
+        {
+            Root = World.Directory("releases");
+            Directory.CreateDirectory(Logs);
+            File.WriteAllText(Path.Combine(Logs, "summary.json"), "retained");
+            World.Git.Reply("status", new NightlyGitResult(0, ""));
+            World.Git.Reply(args => args.Contains("--show-toplevel"), call =>
+                new NightlyGitResult(0, call.WorkingDirectory.Replace('\\', '/') + "\n"));
+        }
+
+        public string Add(string id, int? hours = 72, string? path = null, string? log = null)
+        {
+            path ??= Checkout(id);
+            Directory.CreateDirectory(Path.Combine(path, ".git"));
+            File.WriteAllText(Path.Combine(path, ".antiphon-nightly-owned"), "{}");
+            Record(id, path, hours, log);
+            return path;
+        }
+
+        public void Record(string id, string path, int? hours = 72, string? log = null)
+        {
+            Directory.CreateDirectory(TaskRoot(id));
+            Directory.CreateDirectory(State(id));
+            QualificationWorld.WriteJson(Path.Combine(TaskRoot(id), "launch-record.json"), new
+            {
+                checkoutRoot = path, expectedSha = FakeGit.DefaultSha,
+                nightlyArguments = new[] { "-RunId", id, "-StateRoot", State(id), "-LogRoot", log ?? Logs }
+            });
+            QualificationWorld.WriteJson(Path.Combine(TaskRoot(id), "supervisor-identity.json"), Owner(id, 101));
+            QualificationWorld.WriteJson(Path.Combine(State(id), "last-run.json"), new
+            {
+                runId = id, completedAt = hours.HasValue ? QualificationWorld.Now.AddHours(-hours.Value).ToString("o") : null
+            });
+        }
+
+        private static object Owner(string id, int pid) =>
+            new { runId = id, pid, processStartedAt = QualificationProcessWorld.StartedText(pid) };
+
+        public void Live(string id)
+        {
+            World.Processes.Set(101, "alive").Set(102, "alive");
+            QualificationWorld.WriteJson(Path.Combine(State(id), "run.lock"), Owner(id, 102));
+            QualificationWorld.WriteJson(Path.Combine(TaskRoot(id), "supervisor-heartbeat.json"),
+                new { observedAtUtc = QualificationWorld.Now });
+        }
+
+        public int Invoke(params string[] args)
+        {
+            World.ClearOutput();
+            return ReleaseCheckoutRetire.Run(["--release-root", Root, .. args], World.Host(), World.Files);
+        }
+
+        public JsonObject Row(string path)
+        {
+            var rows = World.Out.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .Select(line => JsonNode.Parse(line)!.AsObject()).Where(row => row["path"]?.ToString() == path).ToArray();
+            rows.Length.ShouldBe(1, $"Expected a decision for {path}");
+            return rows.Single();
+        }
+
+        public void Refused(string path, string reason)
+        {
+            Row(path)["status"]!.ToString().ShouldBe("refused");
+            Row(path)["reason"]!.ToString().ShouldBe(reason);
+            Cleans.ShouldNotContain(c => c.WorkingDirectory == path);
+        }
+
+        public string[] Evidence() => Directory.GetDirectories(Root)
+            .Where(dir => !Path.GetFileName(dir).StartsWith("checkout-", StringComparison.Ordinal))
+            .SelectMany(dir => Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
+            .Order(StringComparer.Ordinal).Select(file => file + "=" + Convert.ToBase64String(File.ReadAllBytes(file))).ToArray();
+
+        public void Dispose() => World.Dispose();
+    }
+
+    [Test]
+    public void V1_only_previewed_clone_is_reset_with_the_producer_exclusions()
+    {
+        using var tree = new Tree();
+        var old = tree.Add("aaaaaaaa");
+        tree.Add("bbbbbbbb", 60);
+        var output = Path.Combine(old, "build.bin");
+        File.WriteAllBytes(output, [1, 2, 3]);
+        tree.Invoke().ShouldBe(0);
+        tree.Row(old)["status"]!.ToString().ShouldBe("eligible");
+        tree.Row(old)["bytesBefore"]!.GetValue<long>().ShouldBe(5);
+        var token = tree.Token;
+        token.ShouldNotBeNullOrWhiteSpace();
+        tree.Cleans.ShouldBeEmpty();
+        tree.Invoke("--apply").ShouldBe(2);
+        tree.Invoke("--apply", "wrong").ShouldBe(2);
+        tree.Invoke("--apply", token, "--min-age-hours", "50").ShouldBe(2);
+        var added = tree.Add("cccccccc", 96);
+        tree.Invoke("--apply", token).ShouldBe(2);
+        tree.Cleans.ShouldBeEmpty();
+        File.Delete(Path.Combine(added, ".antiphon-nightly-owned"));
+        tree.Invoke().ShouldBe(0);
+        tree.World.Git.Reply(a => a.Contains("clean"), _ =>
+        {
+            File.Delete(output);
+            return new NightlyGitResult(0, "");
+        });
+        tree.Invoke("--apply", tree.Token).ShouldBe(0);
+        tree.Cleans.Single().WorkingDirectory.ShouldBe(old);
+        tree.Cleans.Single().Arguments.ShouldBe(new[]
+        {
+            "clean", "-fdx", "-e", "/.antiphon-nightly-owned", "-e", "/.antiphon-release-owned", "-e", "/bin-launcher/"
+        });
+        tree.Row(old)["bytesAfter"]!.GetValue<long>().ShouldBe(2);
+        tree.Summary["bytesFreed"]!.GetValue<long>().ShouldBe(3);
+    }
+
+    [Test]
+    public void V2_newest_completed_and_ties_are_kept_even_when_old()
+    {
+        using var tree = new Tree();
+        var newest = tree.Add("bbbbbbbb", 60);
+        var tie = tree.Add("cccccccc", 60);
+        tree.Invoke().ShouldBe(0);
+        tree.Refused(newest, "newest-settled");
+        tree.Invoke("--apply", tree.Token).ShouldBe(0);
+        tree.Refused(newest, "newest-settled");
+        tree.Refused(tie, "newest-settled");
+        tree.World.Git.Calls.ShouldBeEmpty();
+    }
+
+    [Test]
+    public void V3_live_unfinished_or_superseded_without_completion_never_qualify()
+    {
+        using var tree = new Tree();
+        var running = tree.Add("aaaaaaaa", null);
+        var lost = tree.Add("bbbbbbbb", null);
+        var absent = tree.Add("cccccccc", null);
+        tree.Add("eeeeeeee", 60);
+        tree.Live("aaaaaaaa");
+        QualificationWorld.WriteJson(Path.Combine(tree.TaskRoot("bbbbbbbb"), "own-last-run.json"),
+            new { runId = "bbbbbbbb", phase = "build" });
+        QualificationWorld.WriteJson(Path.Combine(tree.State("bbbbbbbb"), "last-run.json"), new { runId = "foreign" });
+        tree.Invoke().ShouldBe(0);
+        tree.Refused(running, "run-running");
+        tree.Refused(lost, "run-unknown");
+        tree.Refused(absent, "run-unknown");
+        tree.World.Git.Calls.ShouldBeEmpty();
+    }
+
+    [Test]
+    public void V4_minimum_age_is_since_completion_and_clamped_at_24_hours()
+    {
+        using var tree = new Tree();
+        var young = tree.Add("aaaaaaaa", 10);
+        var day = tree.Add("bbbbbbbb", 24);
+        var less = tree.Add("cccccccc", 23);
+        tree.Add("dddddddd", 2);
+        tree.Invoke("--min-age-hours", "48").ShouldBe(0);
+        tree.Refused(young, "too-young");
+        tree.Refused(day, "too-young");
+        tree.Invoke("--min-age-hours", "12").ShouldBe(0);
+        tree.Refused(young, "too-young");
+        tree.Refused(less, "too-young");
+        tree.Row(day)["status"]!.ToString().ShouldBe("eligible");
+    }
+
+    [Test]
+    public void V5_missing_shared_and_misbound_owners_fail_closed()
+    {
+        using var tree = new Tree();
+        var orphan = Directory.CreateDirectory(tree.Checkout("aaaaaaaa")).FullName;
+        var shared = tree.Add("bbbbbbbb");
+        tree.Record("cccccccc", shared, null);
+        tree.Live("cccccccc");
+        tree.Add("eeeeeeee", 60);
+        var wrong = tree.Add("dddddddd");
+        QualificationWorld.WriteJson(Path.Combine(tree.TaskRoot("dddddddd"), "supervisor-identity.json"), new { runId = "other" });
+        QualificationWorld.WriteJson(Path.Combine(tree.State("dddddddd"), "last-run.json"),
+            new { runId = "other", completedAt = QualificationWorld.Now.AddDays(-4) });
+        tree.Invoke().ShouldBe(0);
+        tree.Refused(orphan, "no-launch-record");
+        tree.Refused(shared, "run-running");
+        tree.Refused(wrong, "run-unknown");
+        tree.World.Git.Calls.ShouldBeEmpty();
+    }
+
+    [Test]
+    public void V6_changed_source_moved_head_and_redirected_worktree_are_refused()
+    {
+        using var tree = new Tree();
+        var dirty = tree.Add("aaaaaaaa");
+        var moved = tree.Add("bbbbbbbb");
+        var redirected = tree.Add("cccccccc");
+        tree.Add("dddddddd", 60);
+        tree.World.Git.Reply(a => a.Contains("status"), c => new NightlyGitResult(0, c.WorkingDirectory == dirty ? " M Program.cs" : ""));
+        tree.World.Git.Reply(a => a.Contains("HEAD"), c => new NightlyGitResult(0,
+            c.WorkingDirectory == moved ? new string('b', 40) : FakeGit.DefaultSha));
+        tree.World.Git.Reply(a => a.Contains("--show-toplevel"), c =>
+            new NightlyGitResult(0, c.WorkingDirectory == redirected ? tree.Root : c.WorkingDirectory));
+        tree.Invoke().ShouldBe(0);
+        tree.Refused(dirty, "tracked-changes");
+        tree.Refused(moved, "head-moved");
+        tree.Refused(redirected, "not-producer-owned");
+    }
+
+    [Test]
+    public void V7_only_literal_direct_children_without_links_are_admitted()
+    {
+        using var tree = new Tree();
+        var outside = tree.Add("aaaaaaaa", path: tree.World.Directory("checkout-aaaaaaaa"));
+        var wrong = tree.Add("bbbbbbbb", path: Path.Combine(tree.Root, "checkout-old"));
+        var link = tree.Checkout("cccccccc");
+        using var alias = DirectoryLink.TryCreate(link, outside);
+        alias.ShouldNotBeNull();
+        tree.Record("cccccccc", link);
+        var nested = tree.Add("dddddddd");
+        using var inside = DirectoryLink.TryCreate(Path.Combine(nested, "obj"), outside);
+        inside.ShouldNotBeNull();
+        var escape = Path.Combine(tree.Root, "..", "checkout-aaaaaaaa");
+        tree.Record("eeeeeeee", escape);
+        tree.Add("ffffffff", 60);
+        tree.Invoke().ShouldBe(0);
+        foreach (var path in new[] { outside, wrong, link, nested, escape })
+            tree.Refused(path, "path-shape");
+        tree.World.Git.Calls.ShouldBeEmpty();
+    }
+
+    [Test]
+    public void V8_evidence_of_any_owner_and_database_files_are_protected()
+    {
+        using var tree = new Tree();
+        var own = tree.Add("aaaaaaaa", log: Path.Combine(tree.Checkout("aaaaaaaa"), "log"));
+        var other = tree.Add("bbbbbbbb");
+        tree.Add("cccccccc", 60, log: Path.Combine(other, "results"));
+        var db = tree.Add("dddddddd");
+        File.WriteAllText(Path.Combine(db, "production.sqlite"), "retain");
+        var git = tree.Add("eeeeeeee");
+        Directory.CreateDirectory(Path.Combine(git, "nested", ".git"));
+        tree.Invoke().ShouldBe(0);
+        tree.Refused(own, "evidence-inside-checkout");
+        tree.Refused(other, "evidence-inside-checkout");
+        tree.Refused(db, "protected-content");
+        tree.Refused(git, "protected-content");
+    }
+
+    [Test]
+    public void V9_unmarked_or_held_checkout_and_stale_preview_cannot_clean()
+    {
+        using var tree = new Tree();
+        var unmarked = tree.Add("aaaaaaaa");
+        File.Delete(Path.Combine(unmarked, ".antiphon-nightly-owned"));
+        var held = tree.Add("bbbbbbbb");
+        tree.Add("cccccccc", 60);
+        var file = Path.Combine(held, "artifact");
+        File.WriteAllText(file, "open");
+        tree.Invoke().ShouldBe(0);
+        tree.Refused(unmarked, "not-producer-owned");
+        tree.Row(held)["status"]!.ToString().ShouldBe("eligible");
+        var token = tree.Token;
+        using var handle = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.None);
+        tree.Invoke("--apply", token).ShouldBe(2);
+        tree.Invoke().ShouldBe(0);
+        tree.Refused(held, "held-or-unreadable");
+        tree.Cleans.ShouldBeEmpty();
+    }
+
+    [Test]
+    public void V10_apply_rechecks_each_path_and_never_writes_records_or_retries()
+    {
+        using var tree = new Tree();
+        var first = tree.Add("aaaaaaaa");
+        var later = tree.Add("bbbbbbbb");
+        tree.Add("cccccccc", 60);
+        var before = tree.Evidence();
+        tree.Invoke().ShouldBe(0);
+        tree.Row(first)["status"]!.ToString().ShouldBe("eligible");
+        tree.Row(later)["status"]!.ToString().ShouldBe("eligible");
+        tree.World.Git.Reply(a => a.Contains("clean"), _ =>
+        {
+            File.Delete(Path.Combine(later, ".antiphon-nightly-owned"));
+            return new NightlyGitResult(1, "failed");
+        });
+        tree.Invoke("--apply", tree.Token).ShouldBe(1);
+        tree.Evidence().ShouldBe(before);
+        tree.Cleans.Single().WorkingDirectory.ShouldBe(first);
+        tree.Row(first)["status"]!.ToString().ShouldBe("failed");
+        tree.Refused(later, "not-producer-owned");
+        tree.World.Git.Calls.All(c => c.Arguments[0] is "rev-parse" or "status" or "clean").ShouldBeTrue();
+        tree.World.Git.Calls.Select(c => c.WorkingDirectory).Distinct().Order().ShouldBe(new[] { first, later });
+    }
+}
