@@ -294,6 +294,9 @@ public sealed class ReviewWorkflowExecutor(
         return true;
     }
 
+    internal Task<(VerifySettlement Outcome, bool TakenOver)> RecoverPaymentAsync(VerifyPayment payment, CancellationToken ct) =>
+        Task.FromResult((VerifySettlement.Unresolved, false));
+
     /// <summary>
     /// CARD-2309 D-4: only a definite claim refusal before the attempt write permits a fenced charge.
     /// The node row belongs to the new owner and is left alone.
