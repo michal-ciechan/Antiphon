@@ -4,6 +4,7 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
@@ -44,7 +45,12 @@ public sealed class C2639DesktopDiskFloorTests
         var settings = Settings();
         var pressure = new WorkspaceDiskPressure(cache, Options.Create(settings), clock);
 
-        // Unreadable (no sample yet): no reading, so dispatch stays open, and the alarm says so.
+        // Never sampled: no reading and no row (the runner-availability surfaces own an absent runner).
+        pressure.Read(Desktop, retainStaleHold: true).ShouldBeNull("never-sampled-fails-open");
+        (await ReadAttentionAsync(schema, cache, settings, clock)).ShouldBeEmpty("never-sampled-no-row");
+
+        // Sampled but C: unreadable (no C: path reported): no reading, so dispatch stays open, and the alarm says so.
+        Record(cache, Desktop, clock.GetUtcNow(), (@"D:\data", 500 * GiB, 1000 * GiB));
         pressure.Read(Desktop, retainStaleHold: true).ShouldBeNull("unreadable-fails-open");
         var unreadable = (await ReadAttentionAsync(schema, cache, settings, clock)).ShouldHaveSingleItem("unreadable-row");
         unreadable.ConditionKey.ShouldBe("workspace-disk-unreadable:desktop");
