@@ -213,8 +213,8 @@ characters. The CP-1 filter matched the 4 R-1 tests at base (C2626 does not exis
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S2 | `tests/Antiphon.SessionRunner.Tests -> bin-c2626-runner/` | runner | `/*/*/(C2626ReleaseAcksExitedHostTests*)\|(RunnerCapacityCountTests*)/*` | V-1, V-2, R-1 | all 6 (2 C2626 + 4 R-1), 0 failed/skipped | 6 | 6 |
-| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2626-tests/` | bundles | `/*/*/(InstructionBundleTests*)\|(ScopedVerificationInstructionTests*)/(each_stage_bundle_is_ascii_and_under_the_size_cap*)\|(C487_G141*)\|(C2626_*)\|(the_worst_case_composition_measured_sits_far_under_the_budget*)` | V-3, R-2 | all 9 (6 cap cases + C487_G141 + V-3 + argv), 0 failed/skipped | 9 | 18 |
+| CP-1 | S2 | `tests/Antiphon.SessionRunner.Tests -> bin-c2626-runner/` | runner | `/*/*/(C2626ReleaseAcksExitedHostTests*)\|(RunnerCapacityCountTests*)\|(Card1653RefusalRetainsHostTests*)/(C2626_*)\|(C2584_*)\|(Dead_host_adoption*)\|(Release_keeps_custody*)\|(Released_identity_row_relaunch*)` | V-1, V-2, V-4, R-1, R-3 | all 8 (3 C2626 + 4 R-1 + 1 R-3), 0 failed/skipped | 8 | 6 |
+| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2626-tests/` | bundles | `/*/*/(InstructionBundleTests*)\|(ScopedVerificationInstructionTests*)\|(TaskPlatformGuidanceTests*)/(each_stage_bundle_is_ascii_and_under_the_size_cap*)\|(C487_G141*)\|(C2626_*)\|(the_worst_case_composition_measured_sits_far_under_the_budget*)\|(Stage_bundles_leave*)\|(Stage_guidance_omits*)\|(Orchestration_guidance_keeps*)\|(Review_guidance_*)\|(Bundles_read_runtime*)\|(Platform_pins_are*)\|(Reroute_diagnostic*)\|(Legacy_default_is*)` | V-3, R-2, R-4 | all 18 (6 cap cases + C487_G141 + V-3 + argv + 9 TaskPlatformGuidanceTests), 0 failed/skipped | 18 | 18 |
 
 - Red runs (not manifest rows) at the S1 commit, each with its own fresh build:
   `CP-1-red`: expect executed=6, passed=4 (R-1), failed=2 (V-1 and V-2 at `AssertHostGoneAsync`).
@@ -414,3 +414,21 @@ the 45 min advisory threshold. Kept at 18 (2x the measured cold build p95); one 
   checks. Process starts per V-1/V-2 test: setup 0, product 2 (PtyHost + `/bin/sh`), teardown 0-1. No seam or budget gap.
 
 Handoff: guards=3, mapped=3, missing=0, duplicate PC maps=0; PC-1..PC-3 all run post-land by Mutation; ordinary floor 24 min estimated.
+
+## Round 2 repair (Review 6b921d11)
+
+- **D-1 (custody).** `IsOurLiveHost` gates both `HostProcessStillAlive` and `KillHostIfStillOurs` on every OS: the pid must be a
+  live PtyHost-named process whose start time equals the start time this runner recorded (`SessionGeneration.Equal`). The recorded
+  start is taken at launch (every OS), at adoption after the peer proves itself (Linux as before; other OSes now read it too, unknown
+  on a read failure), or from the manifest for a pending-conflict row. An adopted-exited record records none. Outcomes:
+  same process -> ack, wait, then the verified kill inside the bound; dead process or already gone -> `GetProcessById`/`HasExited`
+  says gone, no kill; reused pid -> start time differs, treated as gone, no wait and no kill; unknown start time -> never ours, no
+  wait and no kill (ack only, when a client exists); permission denied reading the start time -> the read throws, caught as gone, no kill.
+- **V-4** `C2626_release_of_an_adopted_dead_record_spares_a_live_host_that_reused_its_pid`: an adopted-dead manifest names a live
+  victim host's pid; the session-stop release must leave the victim live at its start time and return in under 2 s.
+  Red at `1192c4ec4` (3 run, 2 passed, 1 failed at `c2626-d1-victim-killed`); green after the fix.
+- **R-3** `Card1653RefusalRetainsHostTests.Released_identity_row_relaunch_never_kills_a_recycled_host_pid` (existing, Linux): a
+  recorded start time that differs from the live process's is never killed. Added to CP-1.
+- **D-2.** The Review scratch line is shortened to 85 characters (stage-review 2,666); `TaskPlatformGuidanceTests` stage-review
+  headroom cap 2,580 -> 2,680 (**R-4**, the whole class in CP-2).
+- Non-blocking N-1..N-4 are untouched.

@@ -17,7 +17,8 @@ public sealed class TaskPlatformGuidanceTests
             var text = File.ReadAllText(Path.Combine(RepoRoot(), "server", "Bundles", name))
                 .Replace("\r\n", "\n").Replace('\r', '\n').Trim();
             // CARD-1647: stage-review's cap is 2,600 (review-rounds evidence lines), the rest 2,500.
-            text.Length.ShouldBeLessThanOrEqualTo(name == "stage-review.md" ? 2_580 : 2_480, name);
+            // CARD-2626: the Review scratch line raised the stage-review cap to 2,700; keep 20 below it.
+            text.Length.ShouldBeLessThanOrEqualTo(name == "stage-review.md" ? 2_680 : 2_480, name);
         }
     }
 
