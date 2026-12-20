@@ -887,7 +887,7 @@ public sealed class ReviewWorkflowExecutor(
     }
 
     /// <summary>On shutdown, hands the node and run back (Pending, Queued) so the next start resumes at once.</summary>
-    private async Task ReleaseAsync(ReviewWalk walk, ReviewNodeExecution execution)
+    internal async Task ReleaseAsync(ReviewWalk walk, ReviewNodeExecution execution)
     {
         try
         {
