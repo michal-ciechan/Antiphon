@@ -86,17 +86,23 @@ public sealed class AgentTaskLandService
 
     internal const string LandNeedsMergeRoleCode = "land_needs_merge_role";
 
-    /// <summary>CARD-2630 D-1: the 409 text for a re-POST of a merge-role NeedsResolution request; names the documented route.</summary>
+    /// <summary>
+    /// CARD-2630 D-1: the 409 text for a re-POST of a merge-role NeedsResolution request. The re-POST has
+    /// already closed that request (LandRefused land_needs_merge_role); the text names the documented route
+    /// and the fresh land that follows it.
+    /// </summary>
     internal static string MergeRoleRepostRefusal(Guid ownerId, string reviewedSha, string targetFullRef)
     {
         const string heads = "refs/heads/";
         var target = targetFullRef.StartsWith(heads, StringComparison.Ordinal) ? targetFullRef[heads.Length..] : targetFullRef;
-        return $"This land stopped {AgentTaskLandingProtocol.MergeRoleReason}; re-POSTing the same request cannot resolve it. " +
-            $"Publish {reviewedSha} with a Merge-role task dispatched with --start-ref at the {target} tip that runs " +
+        return $"This land stopped {AgentTaskLandingProtocol.MergeRoleReason}; re-POSTing the same request cannot resolve it, " +
+            $"so the request is now closed (LandRefused {LandNeedsMergeRoleCode}). " +
+            $"If the land's merge helper is still running, let it finish first: two merges must not race on {target}. " +
+            $"Otherwise publish {reviewedSha} with a Merge-role task dispatched with --start-ref at the {target} tip that runs " +
             $"`git merge {reviewedSha}` and pushes HEAD:refs/heads/{target} (docs/release-gates.md, Merge role). " +
-            "The request then closes when the server confirms the land's merge helper publication, or supersede it with " +
-            $"scripts/antiphon delegate land {ownerId:D} --recover-reviewed-source --expected-source-sha {reviewedSha} " +
-            "--review-evidence-id <review-evidence-id> (Code owners only).";
+            "That push does not close anything on this owner by itself. " +
+            $"Then land again with a fresh request: scripts/antiphon delegate land {ownerId:D} --expected-source-sha {reviewedSha}, " +
+            $"which records AlreadyPresent once {reviewedSha} is on {target}.";
     }
 
     /// <summary>Persist and queue an explicit land request. The endpoint returns before git runs.</summary>
@@ -198,13 +204,29 @@ public sealed class AgentTaskLandService
                         throw new ConflictException("A reviewed recovery conflict requires a new explicit recovery request.",
                             "recovery_requires_explicit_request");
                     // CARD-2630 D-1: the same request can never replace its own merge-role refusal, so a
-                    // re-POST would requeue to a fixed-in-advance LandRefused. Refuse it and write nothing.
+                    // requeue would run to a fixed-in-advance LandRefused. Close it now as LandRefused
+                    // land_needs_merge_role (owner Succeeded, nothing pending) and answer 409 with the route.
+                    // Closing, not keeping it pending, leaves every owner role a next step (Review 88c319d6
+                    // B-1): a fresh POST is a new request that replaces the refusal, so it records
+                    // AlreadyPresent once the reviewed SHA is on the target. Recovery is Code-only.
                     if (request.LandingOperationId is Guid refusedId
                         && await _store.FindLandingUntrackedAsync(refusedId, ct) is { Phase: LandPhase.Refused } refused
                         && refused.LastReason == AgentTaskLandingProtocol.MergeRoleReason)
-                        throw new ConflictException(
-                            MergeRoleRepostRefusal(task.Id, request.ExpectedSourceSha ?? refused.OriginalSourceSha, refused.TargetFullRef),
-                            LandNeedsMergeRoleCode);
+                    {
+                        var refusal = MergeRoleRepostRefusal(task.Id, request.ExpectedSourceSha ?? refused.OriginalSourceSha,
+                            refused.TargetFullRef);
+                        if (task.Status == AgentTaskStatus.Blocked)
+                        {
+                            task.Status = AgentTaskStatus.Succeeded;
+                            task.FailureReason = null;
+                        }
+                        await CompleteTerminalLockedAsync(task, request, AgentTaskEventType.LandRefused,
+                            $"land refused: {LandNeedsMergeRoleCode}",
+                            [$"Landing not confirmed; no cleanup authorized by this result. {LandNeedsMergeRoleCode}"],
+                            null, transaction, ct);
+                        committed = true;
+                        throw new ConflictException(refusal, LandNeedsMergeRoleCode);
+                    }
                     request.State = LandRequestState.Queued;
                     LandRequestWriteProvenance.Stamp(request, "admission-resume", _clock);
                     // CARD-2630 D-3: the previous attempt finished (NeedsResolution); it was not interrupted.

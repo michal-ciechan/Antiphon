@@ -405,7 +405,8 @@ public class AgentTaskLandRequestTests
         conflict.StatusCode.ShouldBe(409);
         conflict.Message.ShouldContain("Merge-role");
         conflict.Message.ShouldContain("docs/release-gates.md");
-        conflict.Message.ShouldContain("--recover-reviewed-source");
+        conflict.Message.ShouldContain("--expected-source-sha " + request.ExpectedSourceSha);
+        conflict.Message.ShouldContain("AlreadyPresent");
         conflict.Message.ShouldContain(request.ExpectedSourceSha!);
         conflict.Message.ShouldContain($"scripts/antiphon delegate land {task.Id:D}");
         conflict.Message.ShouldNotContain("closes when");
