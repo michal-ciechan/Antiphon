@@ -9,6 +9,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -128,9 +129,11 @@ public partial class DelegationCapabilityTests
             lateId = late.Id;
         });
         await using var deleting = new AppDbContext(TestDbFixture.CreateDbContextOptions(h.ConnectionString, hook));
+        var log = new RecordingLogger<BoardRuntimeStore>();
 
-        var ex = await Should.ThrowAsync<Exception>(() => C2315Boards(deleting).DeleteAsync(board.Id, CancellationToken.None));
+        var ex = await Should.ThrowAsync<Exception>(() => C2315Boards(deleting, log).DeleteAsync(board.Id, CancellationToken.None));
         lateId.ShouldNotBeNull("the late grant was issued between the cascade revoke and the detach");
+        log.Entries.Where(e => e.Level == LogLevel.Warning).ShouldBeEmpty("CARD-2633: a rolled-back delete logs no revoke");
         C2315Postgres(ex).ShouldNotBeNull().ConstraintName.ShouldBe("FK_DelegationCapabilities_Boards_BoardId");
         await using var check = NewDbFrom(h.ConnectionString);
         var late = await check.DelegationCapabilities.AsNoTracking().SingleAsync(c => c.Id == lateId);
@@ -206,16 +209,50 @@ public partial class DelegationCapabilityTests
         (rolledBack.ProjectId, rolledBack.RevokedAt).ShouldBe((project.Id, (DateTime?)null));
     }
 
-    private static ProjectService C2315Projects(AppDbContext db) =>
-        new(new ProjectStore(db), new ProjectRuntimeStore(db), new EfUnitOfWork(db), null!,
+    [Test]
+    public async Task C2315_Cascade_revokes_log_one_warning_per_reason_after_commit()
+    {
+        await using var h = await Harness.CreateAsync();
+        var (b, _) = await h.SeedBoardAsync();
+        var p = b.ProjectId;
+        var s = await C2315SiblingBoardAsync(h, p);
+        var e = await C2315SiblingBoardAsync(h, p);
+        await h.IssueAsync([h.FirstRoot], boardId: b.Id);
+        await h.IssueAsync([h.FirstRoot], boardId: b.Id);
+        await h.IssueAsync([h.FirstRoot], boardId: s.Id);
+        await h.IssueAsync([h.FirstRoot], projectId: p);
+        var boardLog = new RecordingLogger<BoardRuntimeStore>();
+        h.Db.ChangeTracker.Clear();
+
+        await C2315Boards(h.Db, boardLog).DeleteAsync(e.Id, CancellationToken.None);
+        C2315Warnings(boardLog.Entries).ShouldBeEmpty("a delete that revokes nothing logs nothing");
+        h.Db.ChangeTracker.Clear();
+
+        await C2315Boards(h.Db, boardLog).DeleteAsync(b.Id, CancellationToken.None);
+        C2315Warnings(boardLog.Entries).ShouldBe([$"board|{b.Id}|2|board-deleted"]);
+
+        var projectLog = new RecordingLogger<ProjectRuntimeStore>();
+        h.Db.ChangeTracker.Clear();
+        await C2315Projects(h.Db, projectLog).DeleteAsync(p, force: true, CancellationToken.None);
+        C2315Warnings(projectLog.Entries).ShouldBe([$"project|{p}|1|board-deleted", $"project|{p}|1|project-deleted"]);
+    }
+
+    // The structured state values, never the message text.
+    private static string[] C2315Warnings(List<RecordingLogEntry> entries) =>
+        [.. entries.Where(x => x.Level == LogLevel.Warning).Select(x => string.Join('|',
+            x.State.GetValueOrDefault("DeletedKind"), x.State.GetValueOrDefault("DeletedId"),
+            x.State.GetValueOrDefault("RevokedCount"), x.State.GetValueOrDefault("Reason")))];
+
+    private static ProjectService C2315Projects(AppDbContext db, ILogger<ProjectRuntimeStore>? logger = null) =>
+        new(new ProjectStore(db), new ProjectRuntimeStore(db, logger: logger), new EfUnitOfWork(db), null!,
             Options.Create(new GithubSettings()), NullLogger<ProjectService>.Instance,
             time: new FakeTimeProvider(new DateTimeOffset(C2315Now)));
 
     private static AppDbContext NewDbFrom(string connectionString) =>
         new(TestDbFixture.CreateDbContextOptions(connectionString));
 
-    private static BoardService C2315Boards(AppDbContext db) =>
-        new(new BoardStore(db), new BoardRuntimeStore(db), new EfUnitOfWork(db), new MockEventBus(),
+    private static BoardService C2315Boards(AppDbContext db, ILogger<BoardRuntimeStore>? logger = null) =>
+        new(new BoardStore(db), new BoardRuntimeStore(db, logger: logger), new EfUnitOfWork(db), new MockEventBus(),
             new FakeTimeProvider(new DateTimeOffset(C2315Now)));
 
     private static PostgresException? C2315Postgres(Exception? ex)

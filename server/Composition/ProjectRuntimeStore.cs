@@ -10,7 +10,8 @@ namespace Antiphon.Server.Composition;
 internal sealed class ProjectRuntimeStore(
     AppDbContext db,
     SessionStateStore? states = null,
-    PipelineResolution? pipelines = null) : IProjectRuntimeStore
+    PipelineResolution? pipelines = null,
+    ILogger<ProjectRuntimeStore>? logger = null) : IProjectRuntimeStore
 {
     public Task<ProjectImpactCounts> MeasureAsync(Guid id, CancellationToken ct) =>
         ProjectCascade.MeasureAsync(new ProjectCascadeStore(db), id, ct);

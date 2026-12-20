@@ -11,7 +11,8 @@ namespace Antiphon.Server.Composition;
 internal sealed class BoardRuntimeStore(
     AppDbContext db,
     SessionStateStore? states = null,
-    PipelineResolution? pipelines = null) : IBoardRuntimeStore
+    PipelineResolution? pipelines = null,
+    ILogger<BoardRuntimeStore>? logger = null) : IBoardRuntimeStore
 {
     public async Task<bool> DeleteCascadeAsync(Board board, DateTime now, CancellationToken ct)
     {
