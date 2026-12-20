@@ -164,7 +164,6 @@
         "HerdrSupervisionBackoffTests",
         "HerdrSupervisionFailureEvidenceTests",
         "HerdrSupervisionStateUnitTests",
-        "InstructionFileStampTests",
         "LaunchEnvLayersIntegrationTests",
         "LaunchHandoffDeadlineTests",
         "MatrixChildReceiptTests",
@@ -180,6 +179,7 @@
         "PhoneHomeTaskDispatchProjectionTests",
         "PinnedAgentKindTests",
         "PinnedProfileLaunchSpecTests",
+        "PolicyRefreshContractTests",
         "PolicyRefreshServiceTests",
         "PolicyRefreshServiceUnitTests",
         "PoolClaudeEffortTests",
@@ -538,18 +538,18 @@
     },
     {
       "path": "AGENTS.md",
-      "classes": 269,
+      "classes": 270,
       "reason": "cap",
-      "owed": 244,
+      "owed": 245,
       "first": [
+        "ProjectWorkerWorkspaceDefaultTests",
         "StableBuildOutputDocumentationTests",
         "StandingSessionSelectionTests",
         "BlockedTaskParkProjectionTests",
         "ChannelContractsTests",
         "CodexMcpBootProbeTests",
         "CommitOnSettleDocumentationTests",
-        "CommitOnSettleScriptTests",
-        "DockerStackDocumentationTests"
+        "CommitOnSettleScriptTests"
       ],
       "owedClasses": [
         "AdmissionClass53RetryTests",
@@ -716,6 +716,7 @@
         "PostLandRetrospectiveContractTests",
         "ProcessSpawnLimitInvariantTests",
         "ProjectReadinessCollationTests",
+        "ProjectWorkerWorkspaceDefaultTests",
         "ProviderQuotaRefusalAcceptanceTests",
         "QueuedInputWatchdogTests",
         "QueuedInputWatchdogUnitTests",
@@ -805,9 +806,9 @@
     },
     {
       "path": "CLAUDE.md",
-      "classes": 241,
+      "classes": 242,
       "reason": "cap",
-      "owed": 216,
+      "owed": 217,
       "first": [
         "AgentSupervisionTests",
         "AgentSystemPromptLaunchTests",
@@ -952,6 +953,7 @@
         "PinnedAgentKindTests",
         "PinnedProfileLaunchSpecTests",
         "PipelineSpeedIntegrationTests",
+        "PolicyRefreshContractTests",
         "PolicyRefreshServiceTests",
         "PolicyRefreshServiceUnitTests",
         "PoolClaudeEffortTests",
@@ -1731,7 +1733,6 @@
         "HerdrSupervisionBackoffTests",
         "HerdrSupervisionFailureEvidenceTests",
         "HerdrSupervisionStateUnitTests",
-        "InstructionFileStampTests",
         "LaunchEnvLayersIntegrationTests",
         "LaunchHandoffDeadlineTests",
         "MatrixChildReceiptTests",
@@ -1747,6 +1748,7 @@
         "PhoneHomeTaskDispatchProjectionTests",
         "PinnedAgentKindTests",
         "PinnedProfileLaunchSpecTests",
+        "PolicyRefreshContractTests",
         "PolicyRefreshServiceTests",
         "PolicyRefreshServiceUnitTests",
         "PoolClaudeEffortTests",
@@ -1823,9 +1825,9 @@
     },
     {
       "path": "docs/ops-http.md",
-      "classes": 213,
+      "classes": 214,
       "reason": "cap",
-      "owed": 188,
+      "owed": 189,
       "first": [
         "AgentTaskInternalDecisionLifecycleTests",
         "AgentTaskLandActiveSourceClaimTests",
@@ -1953,6 +1955,7 @@
         "PhoneHomeTaskDispatchProjectionTests",
         "PinnedAgentKindTests",
         "PinnedProfileLaunchSpecTests",
+        "PolicyRefreshContractTests",
         "PolicyRefreshServiceTests",
         "PolicyRefreshServiceUnitTests",
         "PoolClaudeEffortTests",
@@ -2029,9 +2032,9 @@
     },
     {
       "path": "docs/orchestration-loop.md",
-      "classes": 225,
+      "classes": 226,
       "reason": "cap",
-      "owed": 200,
+      "owed": 201,
       "first": [
         "AgentSessionLaunchFailureTests",
         "AgentSessionServiceIntegrationTests",
@@ -2171,6 +2174,7 @@
         "PhoneHomeTaskDispatchProjectionTests",
         "PinnedAgentKindTests",
         "PinnedProfileLaunchSpecTests",
+        "PolicyRefreshContractTests",
         "PolicyRefreshServiceTests",
         "PolicyRefreshServiceUnitTests",
         "PoolClaudeEffortTests",
@@ -2297,9 +2301,9 @@
     },
     {
       "path": "server/Application/Dtos/AgentDtos.cs",
-      "classes": 47,
+      "classes": 48,
       "reason": "cap",
-      "owed": 22,
+      "owed": 23,
       "first": [
         "BoardServiceIntegrationTests",
         "ChannelInboundRecoveryTests",
@@ -2321,6 +2325,7 @@
         "GrokRulesHerdrAcceptanceTests",
         "GrokRulesResumeMigrationTests",
         "HerdrPaneDisposalApplicationTests",
+        "InstructionFileStampTests",
         "NamedCodexAgentLaunchTests",
         "ProviderEndpointSentinelCanaryTests",
         "ScheduleEndpointsTests",
@@ -27230,11 +27235,11 @@
         "OrchestratorWorkspaceLayoutCanaryTests",
         "OrchestratorWorkspaceLayoutTests",
         "OrchestratorWorkspaceWarningTests",
+        "PolicyRefreshContractTests",
         "PolicyRefreshServiceTests",
         "PostLandMutationContractTests",
         "ProjectReadinessTests",
         "ProjectScriptWorkspaceTests",
-        "ProjectWorkerWorkspaceDefaultTests",
         "ReviewVerifyUnitsTests",
         "StandingPipelinePolicyDocumentationTests",
         "StandingSpecialistSeatTests"
@@ -30434,8 +30439,8 @@
         "HerdrPlacementPreflightTests",
         "HerdrPlacementSettingsTests",
         "HerdrSupervisionBackoffTests",
-        "InstructionFileStampTests",
         "PhoneHomeStandingLaunchTests",
+        "PolicyRefreshContractTests",
         "RemoteExecutableLaunchTests",
         "StandingRestartEscalationTests",
         "StandingSessionSelectionTests",
@@ -44644,9 +44649,9 @@
         "CapacityRecoverySupervisionTests",
         "DelegateCheckProbeTests",
         "HerdrAlwaysOnChannelParityTests",
-        "InstructionFileStampTests",
         "OutputDistillationApplyRaceTests",
         "PendingNoteWithholdTests",
+        "PolicyRefreshContractTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionMessageQueueInterruptedAttemptTests",
         "SessionMessageQueuePtyIntegrationTests",
@@ -44660,7 +44665,7 @@
       "path": "server/Application/Settings/SupervisionSettingsValidator.cs",
       "classes": [
         "HerdrSupervisionFailureEvidenceTests",
-        "InstructionFileStampTests"
+        "PolicyRefreshContractTests"
       ]
     },
     {
