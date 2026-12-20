@@ -1,3 +1,4 @@
+using System.Text;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
@@ -215,6 +216,38 @@ public class GrokAuthProbeTests
     {
         var dto = await ProbeStoreAsync(_ => """{"expires_at":""");
         AssertUnreadable(dto);
+    }
+
+    [Test]
+    public async Task C2643_Invalid_utf8_refuses_even_with_a_refresh_marker()
+    {
+        var home = Directory.CreateTempSubdirectory("grok-auth-probe-");
+        try
+        {
+            var log = new List<string>();
+            var probe = new GrokAuthProbe(
+                new PhoneHomeSettings { GrokHome = home.FullName.Replace('\\', '/') },
+                new ListLogger<GrokAuthProbe>(log),
+                clock: new FakeTimeProvider(DateTimeOffset.Parse("2026-12-09T12:00:00Z")));
+            var json = $$"""{"expires_at":"2026-12-09T11:00:00Z","refresh_token":null,"note":"{{Sentinel}}!"}""";
+            foreach (var preamble in new[] { Array.Empty<byte>(), Encoding.UTF8.GetPreamble() })
+            {
+                byte[] bytes = [.. preamble, .. Encoding.UTF8.GetBytes(json)];
+                await File.WriteAllBytesAsync(probe.AuthPath, bytes);
+                (await probe.ProbeAsync("grok", CancellationToken.None)).LoggedIn.ShouldBe(true);
+
+                bytes[Array.IndexOf(bytes, (byte)'!')] = 0xFF;
+                await File.WriteAllBytesAsync(probe.AuthPath, bytes);
+                var dto = await probe.ProbeAsync("grok", CancellationToken.None);
+                AssertUnreadable(dto);
+                JsonSerializer(dto).ShouldNotContain(Sentinel);
+                string.Join('\n', log).ShouldNotContain(Sentinel);
+            }
+        }
+        finally
+        {
+            home.Delete(recursive: true);
+        }
     }
 
     private static void AssertUnreadable(RunnerProviderAuthDto dto)
