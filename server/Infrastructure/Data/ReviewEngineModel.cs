@@ -12,6 +12,7 @@ public partial class AppDbContext
     public DbSet<ReviewSubject> ReviewSubjects => Set<ReviewSubject>();
     public DbSet<ReviewRun> ReviewRuns => Set<ReviewRun>();
     public DbSet<ReviewNodeExecution> ReviewNodeExecutions => Set<ReviewNodeExecution>();
+    public DbSet<ReviewVerifyPayment> ReviewVerifyPayments => Set<ReviewVerifyPayment>();
     public DbSet<ReviewFinding> ReviewFindings => Set<ReviewFinding>();
     public DbSet<ReviewFindingEvent> ReviewFindingEvents => Set<ReviewFindingEvent>();
     public DbSet<ReviewGate> ReviewGates => Set<ReviewGate>();
@@ -517,6 +518,17 @@ public partial class AppDbContext
             e.HasIndex(r => new { r.GitHubRepositoryKey, r.GitHubPrNumber }).IsUnique()
                 .HasDatabaseName(OpenReviewRunIndex)
                 .HasFilter("\"Status\" <> 'Closed' AND \"GitHubRepositoryKey\" IS NOT NULL");
+        });
+
+        model.Entity<ReviewVerifyPayment>(e =>
+        {
+            e.ToTable("ReviewVerifyPayments");
+            e.HasKey(p => p.AttemptId);
+            e.Property(p => p.AttemptId).ValueGeneratedNever();
+            e.Property(p => p.CostUsd).HasColumnType("numeric");
+            e.Property(p => p.ThroughUsd).HasColumnType("numeric");
+            e.HasOne<ReviewRun>().WithMany().HasForeignKey(p => p.RunId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(p => new { p.RunId, p.ExecutionId, p.ThroughUsd });
         });
 
         model.Entity<ReviewNodeExecution>(e =>
