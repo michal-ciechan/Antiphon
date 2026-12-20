@@ -269,22 +269,18 @@ public sealed class ReviewWorkflowExecutor(
         {
             await WalkAsync(services, runId, claimId, ct);
         }
+        catch (RunFinishedUnderWalkException finished)
+        {
+            logger.LogInformation("Review run {RunId} finished during its walk. The walk's changes were discarded.", runId);
+            if (finished.Payment is { } payment)
+                await SettleLatePaymentAsync(payment, "run completion", ct);
+        }
         catch (ClaimLostException lost)
         {
             // CARD-2309: another executor took the lease over; the run goes on under its new owner, so it is not failed.
             logger.LogInformation("Review run {RunId}: another executor took over its claim; this walk's changes were discarded.", runId);
             if (lost.Payment is { } payment)
-            {
-                using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                var (outcome, _) = await RecoverPaymentAsync(payment, budget.Token);
-                if (outcome == VerifySettlement.Unresolved)
-                    logger.LogError("Review run {RunId}: late attempt {AttemptId} spent {CostUsd} USD, settlement {Outcome}",
-                        runId, payment.AttemptId, payment.CostUsd, outcome);
-                else
-                    logger.LogWarning("Review run {RunId}: attempt {AttemptId} spent {CostUsd} USD after takeover, "
-                        + "added to the run total ({Outcome})", runId, payment.AttemptId, payment.CostUsd, outcome);
-                ct.ThrowIfCancellationRequested();
-            }
+                await SettleLatePaymentAsync(payment, "takeover", ct);
         }
         catch (VerifyPaymentSaveException ex)
         {
@@ -299,7 +295,7 @@ public sealed class ReviewWorkflowExecutor(
                 using var failure = new CancellationTokenSource(TimeSpan.FromSeconds(5));
                 try
                 {
-                    await FailRunAsync(runId, claimId, ex.Message, failure.Token);
+                    await FailRunAsync(runId, claimId, ex.Message, ex.Payment.ExecutionId, failure.Token);
                 }
                 catch (OperationCanceledException timeout) when (failure.IsCancellationRequested)
                 {
@@ -311,10 +307,23 @@ public sealed class ReviewWorkflowExecutor(
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogError(ex, "Review run {RunId}: the executor failed outside a node", runId);
-            await FailRunAsync(runId, claimId, $"Executor error: {ex.Message}", ct);
+            await FailRunAsync(runId, claimId, $"Executor error: {ex.Message}", null, ct);
         }
 
         return true;
+    }
+
+    private async Task SettleLatePaymentAsync(VerifyPayment payment, string reason, CancellationToken ct)
+    {
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var (outcome, _) = await RecoverPaymentAsync(payment, budget.Token);
+        if (outcome == VerifySettlement.Unresolved)
+            logger.LogError("Review run {RunId}: late attempt {AttemptId} spent {CostUsd} USD, settlement {Outcome}",
+                payment.RunId, payment.AttemptId, payment.CostUsd, outcome);
+        else
+            logger.LogWarning("Review run {RunId}: attempt {AttemptId} spent {CostUsd} USD after {Reason}, "
+                + "added to the run total ({Outcome})", payment.RunId, payment.AttemptId, payment.CostUsd, reason, outcome);
+        ct.ThrowIfCancellationRequested();
     }
 
     /// <summary>Settle one live finish under an independent budget. A successor owns every field except the run's spend.</summary>
@@ -362,7 +371,7 @@ public sealed class ReviewWorkflowExecutor(
     /// and the run are marked Failed from a fresh scope, so the lease does not retry it forever. CARD-2309: only while this
     /// executor still holds <paramref name="claimId"/>, read under the run's write lock; a run another executor took over is left alone.
     /// </summary>
-    private async Task FailRunAsync(Guid runId, Guid claimId, string reason, CancellationToken ct)
+    private async Task FailRunAsync(Guid runId, Guid claimId, string reason, Guid? payingExecutionId, CancellationToken ct)
     {
         try
         {
@@ -370,7 +379,6 @@ public sealed class ReviewWorkflowExecutor(
             var store = scope.ServiceProvider.GetRequiredService<IReviewWorkflowExecutorStore>();
             var work = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
             var now = Now();
-            var emitEvents = scope.ServiceProvider.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true;
             await using var transaction = await work.BeginAsync(ct, joinExisting: false);
             var walkStore = scope.ServiceProvider.GetRequiredService<IReviewWalkStore>();
             await walkStore.LockRunWriteAsync(runId, ct);
@@ -380,8 +388,26 @@ public sealed class ReviewWorkflowExecutor(
                 return;
             }
 
-            await store.FailRunningNodesAsync(runId, reason, now, emitEvents, ct);
-            var run = await store.TrackedOpenRunAsync(runId, ct);
+            ReviewRun? run;
+            if (payingExecutionId is { } payer)
+            {
+                // A push can advance the iteration without replacing the claim or retiring the old Verify node.
+                run = await store.TrackedWalkRunAsync(runId, ct);
+                if (run.Status != ReviewRunStatus.Running
+                    || ReviewWalk.FrontierOf(run, run.Iterations.Max(i => i.Iteration)) is not { Status: ReviewNodeStatus.Running } active
+                    || active.Id != payer)
+                    return;
+
+                active.Status = ReviewNodeStatus.Failed;
+                active.Summary = reason;
+                active.CompletedAt = now;
+            }
+            else
+            {
+                var emitEvents = scope.ServiceProvider.GetService<IOptions<ReviewKafkaEventSettings>>()?.Value.Enabled == true;
+                await store.FailRunningNodesAsync(runId, reason, now, emitEvents, ct);
+                run = await store.TrackedOpenRunAsync(runId, ct);
+            }
             if (run is not null)
             {
                 run.Status = ReviewRunStatus.Failed;
@@ -465,14 +491,7 @@ public sealed class ReviewWorkflowExecutor(
         var walk = new ReviewWalk(services, services.GetRequiredService<IReviewWalkStore>(), services.GetRequiredService<IUnitOfWork>(), run, iteration,
             workflow, time) { ExtensionCalls = calls!, PinTemplates = true, ClaimId = claimId };
 
-        try
-        {
-            await WalkStepsAsync(walk, workflow, runId, ct);
-        }
-        catch (RunFinishedUnderWalkException)
-        {
-            logger.LogInformation("Review run {RunId} was closed or merged during its walk; the walk's changes were discarded.", runId);
-        }
+        await WalkStepsAsync(walk, workflow, runId, ct);
     }
 
     private async Task WalkStepsAsync(ReviewWalk walk, WorkflowDefinition workflow, Guid runId, CancellationToken ct)
@@ -586,7 +605,7 @@ public sealed class ReviewWorkflowExecutor(
             await ReleaseAsync(walk, execution);
             throw;
         }
-        catch (Exception ex) when (ex is not (ClaimLostException or VerifyPaymentSaveException))
+        catch (Exception ex) when (ex is not (ClaimLostException or RunFinishedUnderWalkException or VerifyPaymentSaveException))
         {
             if (ex is not (CodeHostException or DecisionChainException or ReviewAgentRunnerException or ReviewCredentialRefusedException))
                 logger.LogError(ex, "Review run {RunId} node {NodeId} threw", walk.Run.Id, node.Id);
@@ -1042,9 +1061,6 @@ public sealed class ReviewWorkflowExecutor(
                 "Could not retain eval state for {RunId}: {ErrorType}", run.Id, ex.GetType().Name);
         }
     }
-
-    /// <summary>The run was closed or merged while this walk ran; the walk ends without saving.</summary>
-    private sealed class RunFinishedUnderWalkException : Exception;
 
     private static Task PublishAsync(ReviewWalk walk, CancellationToken ct) =>
         walk.Services.GetRequiredService<IEventBus>()

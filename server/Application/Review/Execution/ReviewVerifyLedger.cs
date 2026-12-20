@@ -155,9 +155,10 @@ internal sealed class ReviewVerifyLedger
         _execution.OutputJson = ReviewWalk.ToJson(root);
         // The attempt save is the walk's heartbeat: it renews the lease while a slow chain runs.
         _walk.Run.UpdatedAt = _walk.Now();
+        bool saved;
         try
         {
-            await _walk.SaveIfOpenAsync(payment, ct);
+            saved = await _walk.SaveIfOpenAsync(payment, ct);
         }
         catch (Exception ex) when (payment is not null && ex is not ClaimLostException)
         {
@@ -165,6 +166,8 @@ internal sealed class ReviewVerifyLedger
             _walk.Work.Discard();
             throw new VerifyPaymentSaveException(payment, ex);
         }
+        if (!saved)
+            throw new RunFinishedUnderWalkException(payment);
     }
 
     private static List<VerifyAttempt> Read(string? json)

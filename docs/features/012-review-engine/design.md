@@ -393,12 +393,15 @@ edges:
   lasts until run deletion. Each payment changes the run total by the difference between the cumulative amounts
   before and after the payment, each rounded to six decimals with ties away from zero. Even a zero change gets a
   receipt. The first receipt includes the ledger's prior exact spend in its starting balance.
-- A definite claim refusal or uncertain payment save gets one independent five-second settlement attempt, even
-  on cancellation. A fresh transaction locks the run and checks the live finish against its original receipt.
+- A payment refused after takeover or run completion gets one independent five-second settlement attempt.
+  The same budget applies to an uncertain save, even on cancellation. A fresh transaction locks the run
+  and checks the live finish against its original receipt.
   A match settles the payment. A proven missing payment gets a run-only receipt and charge together, preserving
-  the owner's claim, heartbeat and node. That charge affects subsequent rounding on the run alone. A late payment
-  after claim refusal logs a warning on success. An uncertain save stops the walk even under the continue policy.
-  Failure recording separately checks the claim under lock. Conflicting evidence or a failed settlement logs
+  the owner's claim, heartbeat and node. That charge affects subsequent rounding on the run alone. A refused
+  save stops the chain before another call and logs a warning on successful settlement. An uncertain save stops
+  the walk even under the continue policy. Failure recording separately locks the run and checks the claim.
+  It marks the run and paying execution Failed only if both are still Running and that execution is the
+  latest top-level step of the current iteration. Conflicting evidence or a failed settlement logs
   `Unresolved`. Recovery makes no provider call. A process lost before recovery, unavailable storage or an
   unknown price can still leave the total short.
 - CARD-2309 and CARD-2644 rollback requires draining old walks before changing versions within a Verify execution.
