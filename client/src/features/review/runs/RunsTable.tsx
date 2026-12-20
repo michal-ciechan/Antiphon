@@ -20,7 +20,7 @@ import { PendingRoundTimer } from '../run/PendingRoundTimer'
 import { IgnoreBackBadge, IgnoreButton, IgnoresChip } from '../components/RunIgnore'
 import { useReviewMe } from '../useReview'
 
-export function OpenFindingsCell({ run }: { run: ReviewRunSummaryDto }) {
+export function OpenFindingsCell({ run, nonBlockingClassName }: { run: ReviewRunSummaryDto; nonBlockingClassName?: string }) {
   if (run.openFindings === 0)
     return (
       <Text size="xs" c="dimmed">
@@ -38,7 +38,7 @@ export function OpenFindingsCell({ run }: { run: ReviewRunSummaryDto }) {
       </Text>
       {nonBlocking && (
         <Tooltip label="Open findings that do not block: placed below their round's bar, or rated advice by the verifier (WorthAdviceBelow)">
-          <Text size="xs" c="dimmed" data-testid="review-runs-open-nonblocking">
+          <Text size="xs" c="dimmed" className={nonBlockingClassName} data-testid="review-runs-open-nonblocking">
             ({nonBlocking})
           </Text>
         </Tooltip>
