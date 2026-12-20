@@ -64,6 +64,7 @@ public sealed class ReleaseCheckoutRetireTests
         public void BuildClient(string path)
         {
             const string packages = "{\"packages\":{\"node_modules/@tiptap/pm\":{\"version\":\"3.22.2\"}," +
+                "\"node_modules/vite/node_modules/@scope/tool\":{\"version\":\"1.0.0\",\"bin\":{\"tool\":\"index.js\"}}," +
                 "\"node_modules/vite\":{\"version\":\"8.0.0\",\"bin\":{\"vite\":\"bin/vite.js\"}}}}";
             Directory.CreateDirectory(Path.Combine(path, "client", "public"));
             File.WriteAllText(Path.Combine(path, "client", "package-lock.json"), packages);
@@ -73,6 +74,8 @@ public sealed class ReleaseCheckoutRetireTests
                 "client/dist/index.html", "client/dist/assets/index-9o3S8rUT.css", "client/dist/favicon.svg",
                 "client/node_modules/.package-lock.json", "client/node_modules/.bin/vite.cmd",
                 "client/node_modules/.tmp/tsconfig.app.tsbuildinfo", "client/node_modules/vite/package.json",
+                "client/node_modules/vite/node_modules/@scope/tool/package.json",
+                "client/node_modules/vite/node_modules/@scope/tool/index.js", "client/node_modules/vite/node_modules/.bin/tool.cmd",
                 "client/node_modules/vite/dist/node/index.js", "client/node_modules/@tiptap/pm/package.json"
             })
             {
@@ -270,6 +273,10 @@ public sealed class ReleaseCheckoutRetireTests
     [Arguments("!! ", "client/dist/notes.txt")]
     [Arguments("!! ", "client/dist-old/index.html")]
     [Arguments("!! ", "client/node_modules/unknown/index.js")]
+    [Arguments("!! ", "client/node_modules/vite/node_modules/unknown/package.json")]
+    [Arguments("!! ", "client/node_modules/vite/node_modules/@scope/tool/node_modules/vite/index.js")]
+    [Arguments("!! ", "client/node_modules/vite/node_modules/.bin/vite.cmd")]
+    [Arguments("!! ", "client/node_modules/.bin/tool.cmd")]
     [Arguments("!! ", "client/node_modules/vite/bin/unlisted.dll")]
     [Arguments("!! ", "client/node_modules/vite/state/last.json")]
     [Arguments("!! ", "client/node_modules/vite/.env")]
