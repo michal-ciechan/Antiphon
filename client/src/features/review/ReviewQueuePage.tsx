@@ -28,7 +28,7 @@ import ignoreClasses from './components/RunIgnore.module.css'
 import { useSetUrlParam } from '../../shared/useUrlState'
 import { useReviewLiveUpdates } from './reviewApi'
 import { GATE_KIND_META, SLA_META } from './reviewMeta'
-import { fmtWorkingShort, personLabel, slaPressure, slaTooltip } from './reviewFormat'
+import { fmtWorkingShort, personLabel, sameTeam, slaPressure, slaTooltip } from './reviewFormat'
 import { GateAssignment } from './components/GateAssignment'
 import { RunPrRef } from './components/RunPrRef'
 import { useNow } from './useNow'
@@ -90,7 +90,9 @@ function QueueRow({ item, viewer, now }: { item: QueueItemDto; viewer: ReviewVie
   const { gate, run } = item
   const isAuthor = run.subject.authorLogin === viewer.login
   const mine = gate.assigneeLogin === viewer.login
-  const inTeam = gate.teamKey !== null && viewer.teams.includes(gate.teamKey)
+  // CARD-2631: the chip team rule (sameTeam), so a display name, padding or an org-qualified gate team still names the viewer's team.
+  const teamKey = gate.teamKey
+  const inTeam = teamKey !== null && viewer.teams.some((t) => sameTeam(t, teamKey))
   const notMeAllowed = mine || (gate.assigneeLogin === null && inTeam)
   const ignoreKey = useIgnoreKey(viewer.login)
 
