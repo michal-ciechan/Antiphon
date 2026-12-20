@@ -301,6 +301,50 @@ public sealed class C2549TerminalLeaseReleaseTests
             }
             File.ReadAllBytes(log).ShouldBe(history);
         }
+
+        // Operation 42 journals settlement before it checks publication. Interrupt it
+        // there with the detached commit still hidden in an appendable HEAD log.
+        var before = Scratch.Tree(w.Path);
+        try
+        {
+            File.SetUnixFileMode(log, UnixFileMode.UserWrite);
+            Should.Throw<UnauthorizedAccessException>(() => File.ReadAllBytes(log));
+            var automatic = new PhoneHomeWorkspaceSlotReleaseRequest(w.Lease.SlotId, w.Lease.Generation,
+                w.Lease.TaskId, TaskSettled: true);
+            using var cut = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            w.Pool.PhaseCut = phase =>
+            {
+                if (phase != "releasing") return;
+                cut.Cancel();
+                cut.Token.ThrowIfCancellationRequested();
+            };
+            await Should.ThrowAsync<OperationCanceledException>(() => w.Dispatcher.DispatchAsync(
+                w.Frame(PhoneHomeOperation.WorkspaceSlotRelease, automatic), cut.Token));
+            ct.ThrowIfCancellationRequested();
+            cut.IsCancellationRequested.ShouldBeTrue();
+            var intent = w.Slot;
+            intent.State.ShouldBe(WorkspaceSlotStates.Releasing);
+            intent.ReleaseRequested.ShouldBeTrue();
+            intent.SettledRelease.ShouldBeTrue();
+            intent.Recipient.ShouldBe(new WorkspaceSlotRecipient(Runner, _host.StoreId));
+            var resets = 0;
+            w.Pool.PhaseCut = phase => { if (phase == "before-clean") resets++; };
+            (await w.Post()).Expect(409, "release_pending");
+            w.Peer.RequestCount(Release).ShouldBe(1);
+            resets.ShouldBe(0);
+            var pending = w.Pool.Ledger();
+            JsonSerializer.Serialize(pending.Slots.Single()).ShouldBe(JsonSerializer.Serialize(intent));
+            pending.QuarantinedDirectories.ShouldBeEmpty();
+            (pending.Settlements?.Count ?? 0).ShouldBe(0);
+            await w.Owed();
+            Scratch.Tree(w.Path).ToArray().ShouldBe(before.ToArray());
+            File.GetUnixFileMode(log).ShouldBe(UnixFileMode.UserWrite);
+        }
+        finally
+        {
+            if (File.Exists(log)) File.SetUnixFileMode(log, mode);
+        }
+        File.ReadAllBytes(log).ShouldBe(history);
         Git.HeadRef(w.Path).ShouldBe(tree.ShaA);
         Scratch.Git(w.Path, "show", local + ":local").ShouldBe("keep");
     }
