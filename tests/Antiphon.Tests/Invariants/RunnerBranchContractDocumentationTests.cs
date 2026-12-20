@@ -104,24 +104,46 @@ public class RunnerBranchContractDocumentationTests
         Read("server/Infrastructure/Data/AgentTaskStore.cs").ShouldContain("new TaskSyncDebtDto");
     }
 
-    /// <summary>
-    /// CARD-2397 V-5. Workspace admission that expires with pushed work settles a complete report
-    /// with a Pending debt row and no Reply; rule 6, the CARD-1082 design line, the ops guide and
-    /// the runtime owner say so, and the ops guide no longer names the lease as the only reason.
-    /// </summary>
+    /// <summary>CARD-2632. The stored outcome determines whether admission expiry needs a Reply.</summary>
     [Test]
     public void C2397_admission_expiry_debt_is_documented()
     {
-        const string sentence = "Workspace admission that is still busy when the runner sync budget runs out "
-            + "(`workspace_admission_busy`) settles a correlated complete report the same way, with a Pending debt "
-            + "row and no Reply (CARD-2397).";
-        var loop = Read("docs/orchestration-loop.md");
-        Pin(loop, sentence, "c2397-loop");
-        loop.Split(sentence).Length.ShouldBe(3, "c2397-loop-rule-six-and-design-line");
+        const string conditional = "With sync debt enabled, a correlated complete report can settle with Pending debt "
+            + "on admission expiry only when the server sees a full tip on the task's own ref that differs from the baseline. "
+            + "The tip must descend from the baseline or await fetch because the repository lease is busy. "
+            + "A Succeeded or Failed settlement with that debt needs no Reply.";
+        const string recovery = "At expiry, a missing, unchanged or unreadable ref leaves an otherwise successful task "
+            + "Blocked on `workspace_admission_busy` without debt. Review evidence repair requires mirror inspection "
+            + "and also stays Blocked at expiry. Wait for workspace admission to clear, then Reply for a fresh full completion report.";
+        const string stale = "settles a correlated complete report the same way, with a Pending debt row and no Reply";
+        var loop = Read("docs/orchestration-loop.md").Replace("\r\n", "\n");
+        var rule6 = Slice(loop, "6. **Do not Reply", "7. **Master lands", "c2632-rule-6");
+        var design = Line(loop, "CARD-1082. Delegation:RunnerSyncDebtOnSettlement", "c2632-design");
         var ops = Read("docs/ops-http.md");
-        Pin(ops, sentence, "c2397-ops");
+        var runtime = Read("docs/session-runtime-invariants.md");
+        var api = Line(Read("docs/antiphon-api.md"), "CARD-1082. Task detail", "c2632-api");
+        foreach (var (text, label) in new[]
+        {
+            (rule6, "c2632-rule-6"), (design, "c2632-design"),
+            (Line(ops, "| Settlement sync debt (CARD-1082) |", "c2632-ops"), "c2632-ops"),
+            (Line(runtime, "CARD-1082. Delegation:RunnerSyncDebtOnSettlement", "c2632-runtime"), "c2632-runtime"),
+            (api, "c2632-api"),
+        })
+        {
+            Pin(text, conditional, label + "-conditional");
+            Pin(text, recovery, label + "-recovery");
+            text.ShouldNotContain(stale, Case.Sensitive, label + "-stale");
+        }
+
+        Pin(rule6, "an admission refusal (`workspace_admission_busy`)", "c2632-rule-6-reason");
+        Pin(rule6, "Follow a repair handoff after clearing its blocker. If the report is genuinely missing, "
+            + "ask for the full report with its closing token, never just \"stop\".", "c2632-rule-6-reply");
+        rule6.ShouldNotContain("Reply only when the report is genuinely missing", Case.Sensitive);
+        var admission = Collapse(Slice(runtime, "Settlement starts one workspace admission", "Direct card resume", "c2632-wait"));
+        Pin(admission, "An admission timeout before expiry leaves the report open for the next sweep.", "c2632-defer");
+        Pin(admission, "A sweep that starts after expiry checks the lock without waiting.", "c2632-probe");
+        admission.ShouldNotContain("continued admission contention records a `workspace_admission_busy` refusal", Case.Sensitive);
         ops.ShouldNotContain("The only debt-creating reason is runner_sync_lease_busy.", Case.Sensitive, "c2397-ops-stale");
-        Pin(Read("docs/session-runtime-invariants.md"), sentence, "c2397-runtime");
     }
 
     /// <summary>

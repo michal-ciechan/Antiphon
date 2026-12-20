@@ -1,6 +1,7 @@
 using System.Data.Common;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -94,6 +95,7 @@ public sealed class RunnerTaskSettlementTests
         world.Task.Status.ShouldBe(AgentTaskStatus.Blocked, Why(world));
         world.Evidence()!.RemoteSync!.Reason.ShouldBe(RemoteSettlementSyncReasons.Diverged);
         (await world.Git.HeadAsync()).ShouldBe(world.Git.Baseline);
+        (await world.ObligationsAsync()).ShouldBeEmpty("ordinary divergence keeps direct delivery");
         var note = (await world.NoteAsync())!.Body;
         note.ShouldContain("--recover-reviewed-source");
         note.ShouldContain(tip);
@@ -800,7 +802,111 @@ public sealed class RunnerTaskSettlementTests
     public Task C2397_unprofiled_admission_expiry_with_pushed_work_recovers_one_complete_caller_prompt() =>
         AssertAdmissionTimeoutRecoversCallerPromptAsync(profiled: false, pushed: true);
 
-    private static async Task AssertAdmissionTimeoutRecoversCallerPromptAsync(bool profiled, bool pushed = false)
+    [Test]
+    public Task C2632_DivergedExpiryRecoversCaller() =>
+        AssertAdmissionTimeoutRecoversCallerPromptAsync(profiled: false, rewrite: RemoteSettlementSyncReasons.Diverged);
+
+    [Test]
+    public Task C2632_RewoundExpiryRecoversCaller() =>
+        AssertAdmissionTimeoutRecoversCallerPromptAsync(profiled: false, rewrite: RemoteSettlementSyncReasons.Rewound);
+
+    [Test]
+    public async Task C2632_ReviewRepairExpiryWaitsForAdmission()
+    {
+        await using var world = await RunnerSettlementWorld.CreateAsync(AgentTaskRole.Review,
+            fenced: true, profiled: true, controlledSyncClock: true, mirrorPublish: true, syncDebt: true);
+        var probe = new WorkspaceAdmissionWaitProbe();
+        world.Interceptors.Add(probe);
+        await world.RestartServicesAsync();
+        var s = await world.Git.RunnerPushAsync("review.txt", "reviewed change");
+        await world.Git.RunAsync(world.Git.Desktop, "fetch", "--no-tags", "origin", world.Git.FullRef);
+        var subject = await world.AddReviewSubjectAsync(s);
+        (await world.Git.HeadAsync()).ShouldBe(world.Git.Baseline);
+        var predecessor = new StageOutcome
+        {
+            Id = Guid.NewGuid(), Stage = OrchestrationStage.Review, StageTaskId = world.TaskId,
+            SubjectTaskId = subject, Source = StageOutcomeSource.Delegate, Outcome = StageOutcomeKind.Clean,
+            Detail = "Original unbound finding", RecordedAt = DateTime.UtcNow.AddMinutes(-1),
+            VerificationProfileVersion = 1, CommissionedRound = VerificationRound.Final,
+            OrdinaryScopeCompleted = VerificationScope.Unknown,
+        };
+        await using (var db = world.CreateContext())
+        {
+            db.StageOutcomes.Add(predecessor);
+            await db.SaveChangesAsync();
+        }
+
+        var report = ReviewReport(world, subject, s);
+        await world.SeedReportAsync(report);
+        using (var guard = new CancellationTokenSource(RunnerSettlementSyncTests.SliceReturnGuard))
+            await ExpireAdmissionAsync(world, probe, guard.Token);
+
+        world.Task.Status.ShouldBe(AgentTaskStatus.Blocked, "repair-status");
+        world.Task.NextStage.ShouldBe(PipelineHandoffKind.Decide);
+        world.Task.NextHandoff!.ShouldContain("wait for workspace admission to clear, then reply to this task for a fresh completion report");
+        world.Task.Result.ShouldBe(report.TrimEnd());
+        world.Task.ReportEvidence.ShouldBe(AgentTaskReportEvidence.Marked);
+        var refused = world.Evidence()!.RemoteSync!;
+        refused.State.ShouldBe(RemoteSettlementSyncState.Refused);
+        refused.Reason.ShouldBe(WorkspaceAdmissionBusyException.ProblemCode);
+        refused.ObservedSha.ShouldBeNull();
+        refused.ConfirmedSha.ShouldBeNull();
+        refused.MirrorSha.ShouldBeNull();
+        await AssertNoDebtAsync(world);
+        world.Services.GetRequiredService<RecordingSessionStopper>().Killed.ShouldBeEmpty();
+        await using (var db = world.CreateContext())
+        {
+            var only = await db.StageOutcomes.AsNoTracking().SingleAsync(o => o.StageTaskId == world.TaskId);
+            only.Id.ShouldBe(predecessor.Id);
+            only.ReviewedSourceSha.ShouldBeNull();
+        }
+
+        // Admission is free. Reply alone must not re-use the old closing token.
+        var replies = world.Services.GetRequiredService<AgentTaskReplyService>();
+        var ct = TestContext.Current!.Execution.CancellationToken;
+        await replies.AnswerAsync(world.TaskId, "Admission cleared. Report the final evidence again.", AnswerOrigin.Cli, null, ct);
+        await replies.OnTurnEndAsync(world.SessionId, ct);
+        await world.ReloadAsync();
+        world.Task.Status.ShouldBe(AgentTaskStatus.Working);
+        await world.SettleAsync("Admission cleared.\n" + report);
+
+        world.Task.Status.ShouldBe(AgentTaskStatus.Succeeded, Why(world));
+        var confirmed = world.Evidence()!.RemoteSync!;
+        confirmed.State.ShouldBe(RemoteSettlementSyncState.Synchronized);
+        confirmed.ConfirmedSha.ShouldBe(s);
+        confirmed.MirrorSha.ShouldBe(s);
+        confirmed.MirrorDirty.ShouldBe(false);
+        await AssertNoDebtAsync(world);
+        await using var verify = world.CreateContext();
+        var rows = await verify.StageOutcomes.AsNoTracking().Where(o => o.StageTaskId == world.TaskId).ToListAsync(ct);
+        rows.Count.ShouldBe(2, world.Task.NextHandoff);
+        var original = rows.Single(o => o.Id == predecessor.Id);
+        original.ReviewedSourceSha.ShouldBeNull();
+        original.Detail.ShouldBe(predecessor.Detail);
+        original.Outcome.ShouldBe(StageOutcomeKind.Clean);
+        var successor = rows.Single(o => o.SupersedesId == predecessor.Id);
+        successor.SubjectTaskId.ShouldBe(subject);
+        successor.Outcome.ShouldBe(StageOutcomeKind.Clean);
+        successor.ReviewedSourceSha.ShouldBe(s);
+        successor.ReviewedSourceClean.ShouldBe(true);
+        successor.CommissionedRound.ShouldBe(VerificationRound.Final);
+        successor.OrdinaryScopeCompleted.ShouldBe(VerificationScope.Full);
+    }
+
+    private static async Task ExpireAdmissionAsync(
+        RunnerSettlementWorld world, WorkspaceAdmissionWaitProbe probe, CancellationToken ct)
+    {
+        await using var holder = new NpgsqlConnection(world.Schema.ConnectionString);
+        await holder.OpenAsync(ct);
+        await using var transaction = await WorkspaceAdmissionWaitProbe.HoldAsync(holder);
+        var settle = world.SweepDeferredReportsAsync();
+        await probe.WaitForPostgresAsync(holder, transaction, ct);
+        world.SyncClock!.Advance(TimeSpan.FromSeconds(new DelegationSettings().RunnerSyncBudgetSeconds));
+        await settle.WaitAsync(ct);
+    }
+
+    private static async Task AssertAdmissionTimeoutRecoversCallerPromptAsync(
+        bool profiled, bool pushed = false, string? rewrite = null)
     {
         const string body = "Workspace changes are pushed.\nThe caller must receive this final line.";
         await using var world = await RunnerSettlementWorld.CreateAsync(
@@ -811,26 +917,37 @@ public sealed class RunnerTaskSettlementTests
         var enqueueFault = new CompletionQueueInsertFault(world.TaskId);
         world.Interceptors.Add(probe);
         world.Interceptors.Add(enqueueFault);
-        world.ConfigureServices = services => services.AddSingleton<LandDeliveryBoundary>(cut);
+        var rewrittenTip = new string('b', 40);
+        var s = pushed ? await world.Git.RunnerPushAsync("work.txt", "pushed before admission expiry")
+            : rewrite is null ? null : rewrittenTip;
+        world.ConfigureServices = services =>
+        {
+            services.AddSingleton<LandDeliveryBoundary>(cut);
+            if (rewrite is null) return;
+
+            // Model only the expiry observation. The production service still waits on the real journal.
+            var baseline = TaskProgressJson.TryReadBaseline(world.Task.ProgressBaselineJson)!.Primary;
+            var git = new FakeTaskProgressGit { EndpointFingerprint = baseline.Remote.EndpointFingerprint };
+            git.RemoteRefs[world.Git.FullRef] = rewrittenTip;
+            git.AddCommit(rewrittenTip);
+            git.AddCommit(world.Git.Baseline, rewrite == RemoteSettlementSyncReasons.Rewound ? [rewrittenTip] : []);
+            services.AddScoped<IRemoteSettlementSync>(sp => new RemoteWorkspaceService(
+                new RunnerSettlementSyncTests.UnusedDirectory(), world.Git.Git, NullLogger<RemoteWorkspaceService>.Instance,
+                git, world.Git.Leases, sp.GetRequiredService<IWorkspaceReservationJournal>(),
+                workspaceContexts: sp.GetRequiredService<TaskWorkspaceContextResolver>()) { Clock = world.SyncClock! });
+        };
         await world.RestartServicesAsync();
-        var s = pushed ? await world.Git.RunnerPushAsync("work.txt", "pushed before admission expiry") : null;
         await world.SeedReportAsync(RunnerSettlementWorld.Report(body));
         using var guard = new CancellationTokenSource(RunnerSettlementSyncTests.SliceReturnGuard);
         var ct = guard.Token;
-        await using (var holder = new NpgsqlConnection(world.Schema.ConnectionString))
-        {
-            await holder.OpenAsync(ct);
-            await using var transaction = await WorkspaceAdmissionWaitProbe.HoldAsync(holder);
-            var settle = world.SweepDeferredReportsAsync();
-            await probe.WaitForPostgresAsync(holder, transaction, ct);
-            world.SyncClock!.Advance(TimeSpan.FromSeconds(new DelegationSettings().RunnerSyncBudgetSeconds));
-            await settle.WaitAsync(ct);
-            world.Task.Status.ShouldBe(pushed ? AgentTaskStatus.Succeeded : AgentTaskStatus.Blocked, Why(world));
-            world.Evidence()!.RemoteSync!.Reason.ShouldBe(WorkspaceAdmissionBusyException.ProblemCode);
-            if (pushed)
-                world.Evidence()!.RemoteSync!.State.ShouldBe(RemoteSettlementSyncState.Pending);
-        }
+        await ExpireAdmissionAsync(world, probe, ct);
 
+        world.Task.Status.ShouldBe(pushed ? AgentTaskStatus.Succeeded : AgentTaskStatus.Blocked, Why(world));
+        world.Task.Result.ShouldBe(RunnerSettlementWorld.Report(body).TrimEnd());
+        var sync = world.Evidence()!.RemoteSync!;
+        sync.Reason.ShouldBe(rewrite ?? WorkspaceAdmissionBusyException.ProblemCode, "expiry-reason");
+        sync.State.ShouldBe(pushed ? RemoteSettlementSyncState.Pending : RemoteSettlementSyncState.Refused);
+        sync.ObservedSha.ShouldBe(s);
         cut.Hits.ShouldBe(1);
         if (pushed)
         {
@@ -840,14 +957,32 @@ public sealed class RunnerTaskSettlementTests
             debt.State.ShouldBe(AgentTaskSyncDebtState.Pending);
             debt.SourceSha.ShouldBe(s);
         }
-        var obligation = (await world.ObligationsAsync()).ShouldHaveSingleItem();
+        else
+        {
+            world.Task.NextStage.ShouldBe(PipelineHandoffKind.Decide);
+            await AssertNoDebtAsync(world);
+        }
+        var obligation = (await world.ObligationsAsync()).ShouldHaveSingleItem("expiry-obligation");
         obligation.QueueMessageId.ShouldBeNull("the settlement producer died before enqueue");
+        obligation.ParentSessionId.ShouldBe(world.CallerSessionId);
+        if (!pushed)
+        {
+            var blocked = (await world.EventsAsync()).Single(e => e.Type == AgentTaskEventType.Blocked);
+            obligation.SourceEventId.ShouldBe(blocked.Id);
+            obligation.Body.ShouldContain($"Runner sync refused: {sync.Reason}.");
+            obligation.Body.ShouldContain(rewrite == RemoteSettlementSyncReasons.Diverged
+                ? $"--start-ref {s}" : "reply to this task for a fresh completion report");
+        }
         if (pushed)
         {
             obligation.Body.ShouldContain("No reply is needed");
             obligation.Body.ShouldNotContain("reply to this task");
         }
         var snapshot = TaskCompletionNotification.TryReadSnapshot(obligation.CompletionSnapshotJson)!;
+        snapshot.SourceEventId.ShouldBe(obligation.SourceEventId);
+        snapshot.ParentSessionId.ShouldBe(world.CallerSessionId);
+        snapshot.Status.ShouldBe(world.Task.Status);
+        snapshot.RawBody.ShouldBe(obligation.Body);
         snapshot.RawResult.ShouldBe(world.Task.Result);
         snapshot.RawResult.ShouldBe(RunnerSettlementWorld.Report(body).TrimEnd());
         obligation.Body.ShouldContain(body);
@@ -860,7 +995,9 @@ public sealed class RunnerTaskSettlementTests
         await adapter.EnableClaudeDialogObservationAsync(world.Schema.ConnectionString, world.CallerSessionId);
         adapter.OnSubmitted = text => AppendCallerTranscriptAsync(TranscriptKinds.UserPrompt, text);
         runtime.Register(world.CallerSessionId, adapter);
-        await AppendCallerTranscriptAsync(TranscriptKinds.UserPrompt, "The caller is busy with a separate turn.");
+        var busy = rewrite != RemoteSettlementSyncReasons.Rewound;
+        if (busy)
+            await AppendCallerTranscriptAsync(TranscriptKinds.UserPrompt, "The caller is busy with a separate turn.");
         var recoveryClock = new FakeTimeProvider(DateTimeOffset.UtcNow);
 
         await ReconcileAsync();
@@ -872,12 +1009,14 @@ public sealed class RunnerTaskSettlementTests
         await ReconcileAsync();
         var queued = (await world.NoteAsync())!;
         queued.SourceLandNotificationId.ShouldBe(obligation.Id);
-        await queue.FlushSessionAsync(world.CallerSessionId, ct);
-        (await world.NoteAsync())!.Status.ShouldBe(QueuedMessageStatus.Pending);
-        (await world.NoteAsync())!.DeliveryAttempts.ShouldBe(0);
-        adapter.SubmittedBodies.ShouldBeEmpty();
-
-        await AppendCallerTranscriptAsync(TranscriptKinds.TurnEnd, null);
+        if (busy)
+        {
+            await queue.FlushSessionAsync(world.CallerSessionId, ct);
+            (await world.NoteAsync())!.Status.ShouldBe(QueuedMessageStatus.Pending);
+            (await world.NoteAsync())!.DeliveryAttempts.ShouldBe(0);
+            adapter.SubmittedBodies.ShouldBeEmpty();
+            await AppendCallerTranscriptAsync(TranscriptKinds.TurnEnd, null);
+        }
         await queue.FlushSessionAsync(world.CallerSessionId, ct);
         await ReconcileAsync();
         await ReconcileAsync();
@@ -1550,10 +1689,10 @@ public sealed class RunnerTaskSettlementTests
         debt.SourceSha.ShouldBe(world.Git.Baseline);
     }
 
-    private static string ReviewReport(RunnerSettlementWorld world, Guid subject) =>
+    private static string ReviewReport(RunnerSettlementWorld world, Guid subject, string? sha = null) =>
         RunnerSettlementWorld.Report(
-            "No branch change.\n" + DelegationReportFormatter.FindingToken(world.TaskId, "clean")
-            + $"\n--- review evidence ---\nsubjectTaskId: {subject:D}\nreviewedSourceSha: {world.Git.Baseline}\n"
+            (sha is null ? "No branch change.\n" : "Final review.\n") + DelegationReportFormatter.FindingToken(world.TaskId, "clean")
+            + $"\n--- review evidence ---\nsubjectTaskId: {subject:D}\nreviewedSourceSha: {sha ?? world.Git.Baseline}\n"
             + "reviewedSourceClean: true\nordinaryScopeCompleted: Full\n\n",
             next: "none");
 
