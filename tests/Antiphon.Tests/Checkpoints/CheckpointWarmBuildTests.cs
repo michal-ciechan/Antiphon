@@ -359,8 +359,17 @@ public sealed class CheckpointWarmBuildTests : CheckpointTestBase
         var build = refused.State.Builds.Single();
         switch (boundary)
         {
-            case "slot-refused": build.SlotReason.ShouldBe("fixture-refused"); break;
-            case "slot-timeout": build.TerminalReason.ShouldBe("slot-admission-deadline-exceeded"); break;
+            case "slot-refused":
+                build.SlotReason.ShouldBe("fixture-refused");
+                refused.Rows.Single().State.ShouldBe("slot-refused");
+                refused.Rows.Single().ExitCode.ShouldBe(2);
+                break;
+            case "slot-timeout":
+                build.TerminalReason.ShouldBe("slot-admission-deadline-exceeded");
+                refused.Rows.Single().State.ShouldBe("slot-timeout");
+                refused.Rows.Single().ExitCode.ShouldBe(4);
+                refused.Rows.Single().TerminalReason.ShouldBe("slot-admission-deadline-exceeded");
+                break;
             case "canceled-wait": refused.State.Reason.ShouldBe("caller-requested"); break;
             case "ended-owner": refused.State.Reason.ShouldBe("owner-ended"); break;
             case "source-refused": build.SlotReason.ShouldBe("source_changed"); break;
@@ -373,6 +382,11 @@ public sealed class CheckpointWarmBuildTests : CheckpointTestBase
                 build.SlotReason.ShouldBe("refused: graph-unevaluated");
                 File.ReadAllText(fixture.Log("bin-proof")).ShouldContain("referenced project missing:");
                 break;
+        }
+        if (boundary is "output-exists" or "ledger-refused" or "graph-refused")
+        {
+            build.Slot.ShouldBe("granted");
+            refused.Rows.Single().State.ShouldBe("build-failed", Describe(refused));
         }
 
         File.ReadAllBytes(fixture.Seal).ShouldBe(seal, boundary + " must preserve the valid seal");
@@ -709,8 +723,8 @@ public sealed class CheckpointWarmBuildTests : CheckpointTestBase
     [Arguments("nonzero", ExitCodes.Invalid, "build-failed")]
     [Arguments("timeout", ExitCodes.Timeout, "build-deadline-exceeded")]
     [Arguments("source-drift", ExitCodes.Invalid, "source_changed")]
-    [Arguments("post-build-ledger", ExitCodes.Invalid, "slot-refused")]
-    [Arguments("receipt-refused", ExitCodes.Invalid, "slot-refused")]
+    [Arguments("post-build-ledger", ExitCodes.Invalid, "build-failed")]
+    [Arguments("receipt-refused", ExitCodes.Invalid, "build-failed")]
     public async Task unqualified_build_keeps_invalid_seal(string failure, int expectedExit, string expectedRowState)
     {
         var fixture = NewSealFixture();
