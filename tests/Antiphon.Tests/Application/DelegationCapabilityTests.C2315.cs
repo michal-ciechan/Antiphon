@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Composition;
@@ -235,6 +236,131 @@ public partial class DelegationCapabilityTests
         h.Db.ChangeTracker.Clear();
         await C2315Projects(h.Db, projectLog).DeleteAsync(p, force: true, CancellationToken.None);
         C2315Warnings(projectLog.Entries).ShouldBe([$"project|{p}|1|board-deleted", $"project|{p}|1|project-deleted"]);
+    }
+
+    [Test]
+    public async Task C2633_A_throwing_logger_does_not_fail_the_delete_or_suppress_the_next_warning()
+    {
+        await using var h = await Harness.CreateAsync();
+        var (board, _) = await h.SeedBoardAsync();
+        var boardGrant = await h.IssueAsync([h.FirstRoot], boardId: board.Id);
+        var projectGrant = await h.IssueAsync([h.FirstRoot], projectId: board.ProjectId);
+        var log = new ThrowOnFirstWarning();
+        var events = new MockEventBus();
+        var service = new BoardService(new BoardStore(h.Db), new BoardRuntimeStore(h.Db, logger: log),
+            new EfUnitOfWork(h.Db), events, new FakeTimeProvider(new DateTimeOffset(C2315Now)));
+
+        await Should.NotThrowAsync(() => service.DeleteAsync(board.Id, CancellationToken.None));
+
+        C2315Warnings(log.Attempts.Entries).ShouldBe(
+            [$"board|{board.Id}|1|board-deleted", $"project|{board.ProjectId}|1|project-deleted"]);
+        events.PublishedEvents.Single().EventName.ShouldBe("BoardChanged");
+        await using var check = NewDbFrom(h.ConnectionString);
+        (await check.Boards.AnyAsync(b => b.Id == board.Id)).ShouldBeFalse();
+        (await check.Projects.AnyAsync(p => p.Id == board.ProjectId)).ShouldBeFalse();
+        (await check.DelegationCapabilities.CountAsync(c =>
+            (c.Id == boardGrant.Id || c.Id == projectGrant.Id) && c.RevokedAt == C2315Now)).ShouldBe(2);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2633_Committed_revokes_are_logged_once_even_when_session_reload_fails(bool deleteProject)
+    {
+        await using var h = await Harness.CreateAsync();
+        var (board, card) = await h.SeedBoardAsync();
+        var sessionId = Guid.NewGuid();
+        h.Db.AgentSessions.Add(new AgentSession
+        {
+            Id = sessionId, CardId = card.Id, DefinitionName = "c2633", Cwd = h.FirstRoot,
+            CreatedAt = C2315Now, StartedAt = C2315Now, LastSeenAt = C2315Now,
+        });
+        await h.Db.SaveChangesAsync();
+        var grant = await h.IssueAsync([h.FirstRoot], boardId: board.Id);
+        await h.IssueAsync([h.FirstRoot], projectId: board.ProjectId);
+        var loader = new FailingReload(sessionId);
+        using var states = new SessionStateStore(loader, TimeProvider.System, Options.Create(new SessionStateSettings()));
+        var entries = new List<RecordingLogEntry>();
+
+        var failure = await Should.ThrowAsync<InvalidOperationException>(async () =>
+        {
+            if (deleteProject)
+                await new ProjectRuntimeStore(h.Db, states, logger: new RecordingLogger<ProjectRuntimeStore>(entries))
+                    .DeleteCascadeAsync(board.ProjectId, C2315Now, CancellationToken.None);
+            else
+                await new BoardRuntimeStore(h.Db, states, logger: new RecordingLogger<BoardRuntimeStore>(entries))
+                    .DeleteCascadeAsync(board, C2315Now, CancellationToken.None);
+        });
+
+        failure.ShouldBeSameAs(loader.Failure);
+        await using var check = NewDbFrom(h.ConnectionString);
+        (await check.AgentSessions.AnyAsync(s => s.Id == sessionId)).ShouldBeFalse();
+        (await check.DelegationCapabilities.SingleAsync(c => c.Id == grant.Id)).RevokedAt.ShouldBe(C2315Now);
+        (await check.DelegationCapabilityEvents.CountAsync(e =>
+            e.CapabilityId == grant.Id && e.Type == DelegationCapabilityEventType.Revoked)).ShouldBe(1);
+        var owner = deleteProject ? $"project|{board.ProjectId}" : $"board|{board.Id}";
+        C2315Warnings(entries).ShouldBe([$"{owner}|1|board-deleted", $"project|{board.ProjectId}|1|project-deleted"]);
+    }
+
+    [Test]
+    public async Task C2633_A_commit_failure_after_the_board_revoke_rolls_back_without_warning()
+    {
+        await using var h = await Harness.CreateAsync();
+        var (board, _) = await h.SeedBoardAsync();
+        var grant = await h.IssueAsync([h.FirstRoot], boardId: board.Id);
+        var fault = new FailCommitAfterRevoke(grant.Id);
+        await using var deleting = new AppDbContext(TestDbFixture.CreateDbContextOptions(h.ConnectionString, fault));
+        var log = new RecordingLogger<BoardRuntimeStore>();
+
+        var failure = await Should.ThrowAsync<InvalidOperationException>(() =>
+            C2315Boards(deleting, log).DeleteAsync(board.Id, CancellationToken.None));
+
+        failure.ShouldBeSameAs(fault.Failure);
+        await using var check = NewDbFrom(h.ConnectionString);
+        (await check.Boards.AnyAsync(b => b.Id == board.Id)).ShouldBeTrue();
+        var row = await check.DelegationCapabilities.SingleAsync(c => c.Id == grant.Id);
+        (row.BoardId, row.RevokedAt).ShouldBe((board.Id, (DateTime?)null));
+        (await check.DelegationCapabilityEvents.Where(e => e.CapabilityId == grant.Id)
+            .Select(e => e.Type).SingleAsync()).ShouldBe(DelegationCapabilityEventType.Issued);
+        C2315Warnings(log.Entries).ShouldBeEmpty("a revoke rolled back at commit must not be announced");
+    }
+
+    private sealed class ThrowOnFirstWarning : ILogger<BoardRuntimeStore>
+    {
+        public RecordingLogger<BoardRuntimeStore> Attempts { get; } = new();
+        public IDisposable BeginScope<TState>(TState state) where TState : notnull => Attempts.BeginScope(state);
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel level, EventId id, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            Attempts.Log(level, id, state, exception, formatter);
+            if (level == LogLevel.Warning && Attempts.Entries.Count(e => e.Level == LogLevel.Warning) == 1)
+                throw new InvalidOperationException("first warning failed");
+        }
+    }
+
+    private sealed class FailingReload(Guid sessionId) : ISessionStateLoader
+    {
+        public InvalidOperationException Failure { get; } = new("session reload failed");
+        public Task<IReadOnlyDictionary<Guid, SessionStateSnapshot>> LoadAsync(IReadOnlyCollection<Guid> sessionIds, CancellationToken ct)
+        {
+            sessionIds.Single().ShouldBe(sessionId);
+            throw Failure;
+        }
+
+        public Task<IReadOnlySet<Guid>> LoadPinnedIdsAsync(CancellationToken ct) => throw new NotSupportedException();
+    }
+
+    private sealed class FailCommitAfterRevoke(Guid grantId) : DbTransactionInterceptor
+    {
+        public InvalidOperationException Failure { get; } = new("commit refused");
+        public override async ValueTask<InterceptionResult> TransactionCommittingAsync(
+            DbTransaction transaction, TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
+        {
+            var db = (AppDbContext)eventData.Context!;
+            (await db.DelegationCapabilityEvents.CountAsync(e =>
+                e.CapabilityId == grantId && e.Type == DelegationCapabilityEventType.Revoked, cancellationToken)).ShouldBe(1);
+            throw Failure;
+        }
     }
 
     // The structured state values, never the message text.
