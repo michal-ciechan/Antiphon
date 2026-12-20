@@ -62,7 +62,10 @@ public sealed class GitInProcessAssemblyTests
             File.ReadAllText(file).ShouldContain(ns);
         }
 
-        CountTestAttributes(mirror).ShouldBe(31 + 3 + 1 + 2 + 7 + 1 + 1 + 11 + 6 + 1 + 6 + 3 + 3); // + the six LibGit2FetchVsGitTests; + the three LibGit2PushVsGitTests; + the three LibGit2WorktreeAddVsGitTests; + the eleven LibGit2VsGitInspectionTests (the two Slot_pool_* cases and Ref_delete_matches_git included); + the six GitRepositoryContractTests; + LibGit2VsGitDifferentialTests.Object_presence_and_range_counts_match_git; + LibGit2VsGitDifferentialTests.For_each_ref_formats_match_git, Head_reads_match_git_when_unborn_detached_or_read_otherwise, Symlinked_refs_are_git_s_to_read; + the seven Remote_get_url_* cases (Remote_get_url_options_match_git and Remote_get_url_with_only_command_level_config_matches_git included); + LibGit2VsGitWorkingTreeVerdictTests.The_status_view_stamps_its_files_without_opening_them; + LibGit2VsGitDifferentialTests.Removal_proof_reads_match_git
+        CountTestAttributes(mirror).ShouldBe(
+            5 + 23 + 1 + 9 + 6 // Commands, differential, junction, working tree verdict and worktree list
+            + 11 + 6 + 3 + 3   // Inspection, fetch, push and worktree add
+            + 6 + 4 + 3 + 3);  // Repository contract, tracked index reuse, probe console and this class
     }
 
     [Test]
@@ -76,12 +79,13 @@ public sealed class GitInProcessAssemblyTests
             .Order(StringComparer.Ordinal)
             .ToArray();
 
-        // The two server-git consumers stay: their system under test is server git. The
-        // isolation helper stays because Antiphon.Tests itself still reads through libgit2.
+        // The two consumers test server git. Both suites share libgit2 isolation and the
+        // landing fixture, which honors InProcessGitReads.Enabled for its own branch names.
         importers.ShouldBe(
         [
             "Infrastructure/LandingGitBatchingTests.cs",
             "Infrastructure/ServerGitProcessTests.cs",
+            "TestHelpers/LandingGitFixture.cs",
             "TestHelpers/LibGit2ConfigIsolation.cs",
         ]);
     }
