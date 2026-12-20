@@ -34,6 +34,7 @@ public sealed class HostStatsPollService : BackgroundService
     }
 
     private readonly Dictionary<(string Runner, string Volume), DiskAlerts> _diskAlerts = [];
+    private readonly HashSet<string> _unreadableDisks = new(StringComparer.Ordinal);
 
     public HostStatsPollService(ISessionRunnerDirectory directory, HostStatsCache cache,
         IHostStatsAntiphonCounters counters, IEventBus bus, IOptions<HostStatsSettings> settings,
@@ -138,6 +139,8 @@ public sealed class HostStatsPollService : BackgroundService
         if (_diskPressure is null || _scopes is null)
             return;
         foreach (var id in ids)
+            ObserveUnreadableDisk(id);
+        foreach (var id in ids)
         foreach (var reading in _diskPressure.ReadVolumes(id, retainStaleHold: true))
         {
             var disk = reading.Disk;
@@ -159,9 +162,11 @@ public sealed class HostStatsPollService : BackgroundService
                 continue;
 
             var free = FormattableString.Invariant($"{disk.FreeBytes / (double)(1L << 30):0.#} GiB");
+            // CARD-2639 D-4: the desktop holds only Worktree tasks.
+            var dispatch = !reading.Hold ? "open" : id == RunnerPlatformWire.DesktopId ? "held for Worktree tasks" : "held";
             alerts.Pending.Add(severity, (Guid.NewGuid(), new AlertRaise(
                 severity, WorkspaceDiskPressure.AlertSource, $"Runner {id} disk space is low",
-                $"{disk.Path} has {free} free. New task dispatch is {(reading.Hold ? "held" : "open")} on this runner.",
+                $"{disk.Path} has {free} free. New task dispatch is {dispatch} on this runner.",
                 $"{WorkspaceDiskPressure.AlertKeyPrefix}{id}:{disk.Path}:{severity}")));
         }
 
@@ -179,6 +184,23 @@ public sealed class HostStatsPollService : BackgroundService
             if (alerts.HighestObserved is null && alerts.Pending.Count == 0)
                 _diskAlerts.Remove(volume);
         }
+    }
+
+    /// <summary>
+    /// CARD-2639: the desktop disk hold fails open on an unreadable value. One Warning when a listed drive
+    /// root becomes unreadable and one Information when it reads again, never one line per tick.
+    /// </summary>
+    private void ObserveUnreadableDisk(string id)
+    {
+        if (_diskPressure!.IsUnreadable(id))
+        {
+            if (_unreadableDisks.Add(id))
+                _logger.LogWarning(
+                    "Runner {HostId} reported no fresh sample of its alarmed drive root; its disk alarm is blind and the disk hold is open",
+                    id);
+        }
+        else if (_unreadableDisks.Remove(id))
+            _logger.LogInformation("Runner {HostId} drive root is readable again for the disk alarm", id);
     }
 
     private async Task PollHostAsync(string id, HostPollState state, CancellationToken ct)

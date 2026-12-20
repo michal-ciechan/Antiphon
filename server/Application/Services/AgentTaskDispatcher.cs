@@ -1142,6 +1142,21 @@ public sealed partial class AgentTaskDispatcher
                 return;
             }
 
+            // CARD-2639 D-4: a desktop Worktree task waits while the desktop's C:\ is under HoldFreeGiB.
+            // Only Queued candidates reach here, so a running task is never touched.
+            if (DesktopDiskHoldFor(task) is { } diskHold)
+            {
+                heldThisTick.Add((task.Id, diskHold.Kind));
+                if (await TraceHeldAsync(task, diskHold.Detail, lastHeld, ct))
+                {
+                    _logger.LogInformation(
+                        "Task {ShortId} held: {Detail}",
+                        DelegationReportFormatter.Short(task.Id), diskHold.Detail);
+                }
+
+                return;
+            }
+
             candidate.ClaimRevision = task.ConcurrencyToken;
             if (_capacityRecovery is { IsEnabled: true }
                 && await FindUnfinishedCapacityWaitAsync(task, ct) is { } wait
@@ -1516,6 +1531,33 @@ public sealed partial class AgentTaskDispatcher
         && task.RepairSourceTaskId is null
         && task.SourceLandingOperationId is null
         && !_siblingInspections.HasRetainedResult(task.Id);
+
+    /// <summary>
+    /// CARD-2639 D-4: a desktop (unbound) Worktree task waits below <c>WorkspaceDiskAlarm:HoldFreeGiB</c> on
+    /// the desktop's drive root, beside <see cref="RemoteHoldForAsync"/>'s runner floor. Shared and None tasks
+    /// still dispatch, so housekeeping can free space; runner-bound tasks never read the desktop disk. An
+    /// unreadable value fails open: no reading means no hold, and the alarm names the unreadable volume.
+    /// </summary>
+    private (HoldKind Kind, string Detail)? DesktopDiskHoldFor(AgentTask task)
+    {
+        if (_diskPressure is null || task.Workspace != WorkspaceMode.Worktree || !string.IsNullOrEmpty(task.RunnerId))
+            return null;
+        WorkspaceDiskPressure.Reading? reading;
+        try
+        {
+            reading = _diskPressure.Read(RunnerPlatformWire.DesktopId, retainStaleHold: true);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Desktop disk floor could not be read; desktop Worktree dispatch stays open");
+            return null;
+        }
+
+        return reading is { Hold: true } low
+            ? (HoldKind.RunnerDisk,
+                $"runner_disk_low: {RunnerPlatformWire.DesktopId} {low.Disk.Path} has {low.Disk.FreeBytes} free bytes")
+            : null;
+    }
 
     /// <summary>
     /// CARD-0633 D-5 gates (a)-(c) for a runner-bound task, in that order. Null means claim as

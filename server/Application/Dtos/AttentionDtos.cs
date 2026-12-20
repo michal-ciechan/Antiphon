@@ -410,7 +410,9 @@ public enum AttentionKind
     /// CARD-1677 S3: an allow-listed Linux runner's worktree volume (<c>WorkspaceDiskAlarm:Runners</c>,
     /// <c>server2 -&gt; /work</c>) is at or above <c>WorkspaceDiskAlarm:UsedPercent</c> (85) used in a
     /// fresh host-stats sample. Warning. Report only: nothing is deleted. Key
-    /// <c>workspace-disk-low:{runnerId}</c>.
+    /// <c>workspace-disk-low:{runnerId}</c>. CARD-2639: the desktop's drive root (<c>desktop -&gt; C:\</c>) uses the
+    /// absolute floors only, and a sampled drive root with no fresh reading raises
+    /// <c>workspace-disk-unreadable:{runnerId}</c>.
     /// </summary>
     WorkspaceDiskLow = 65,
 

@@ -2,9 +2,10 @@ namespace Antiphon.Server.Application.Settings;
 
 /// <summary>
 /// CARD-1677 S3: the <c>WorkspaceDiskLow</c> attention row. Report only: the alarm never deletes
-/// anything. <see cref="Runners"/> maps an allow-listed Linux runner id to the volume path its host
+/// anything. <see cref="Runners"/> maps an allow-listed runner id to the volume path its host
 /// stats report for the worktree mount (<c>server2 -&gt; /work</c> in <c>appsettings.json</c>).
-/// The desktop runner is never alarmed, listed or not (D-11).
+/// CARD-2639 retires D-11: <c>desktop -&gt; C:\</c> watches the desktop's drive root, matched by drive letter,
+/// with the absolute floors only (no <see cref="UsedPercent"/>), and holds desktop Worktree tasks.
 /// </summary>
 public sealed class WorkspaceDiskAlarmSettings
 {

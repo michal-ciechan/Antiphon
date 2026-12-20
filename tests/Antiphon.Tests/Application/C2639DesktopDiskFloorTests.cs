@@ -160,24 +160,36 @@ public sealed class C2639DesktopDiskFloorTests
         (await HeldAsync(world, task.Id)).ShouldNotContain(row => row.Detail != null && row.Detail.Contains("runner_disk_low"));
     }
 
-    // V-6 (guard). A server2-bound task ignores the desktop floor.
+    // V-6 (guard). A server2-bound task ignores the desktop floor: with the desktop low it reaches the same
+    // state as with the desktop healthy, and no held row names the desktop disk.
     [Test]
     [Timeout(120_000)]
     public async Task Server2_task_ignores_the_desktop_floor()
     {
+        var low = await Server2OutcomeAsync(desktopFreeGiB: 10);
+        var healthy = await Server2OutcomeAsync(desktopFreeGiB: 500);
+        var observed = $"low={low.Status} [{string.Join(" | ", low.Held)}]; healthy={healthy.Status} [{string.Join(" | ", healthy.Held)}]";
+
+        low.Held.ShouldNotContain(detail => detail.Contains("runner_disk_low: desktop"), observed);
+        low.Status.ShouldBe(healthy.Status, observed);
+        low.Held.Length.ShouldBe(healthy.Held.Length, observed);
+        low.Status.ShouldBe(AgentTaskStatus.Dispatched, observed);
+    }
+
+    private static async Task<(AgentTaskStatus Status, string[] Held)> Server2OutcomeAsync(long desktopFreeGiB)
+    {
         await using var world = await OpenAsync();
         var (cache, pressure) = Pressure(world);
         var now = world.Shop.Clock.GetUtcNow();
-        Record(cache, Desktop, now, (RunnerCwd, 10 * GiB, 1862 * GiB));
+        Record(cache, Desktop, now, (RunnerCwd, desktopFreeGiB * GiB, 1862 * GiB));
         Record(cache, "server2", now, ("/work", 500 * GiB, 1000 * GiB));
         var task = await world.InsertAsync(
-            AgentTaskRole.Custom, AgentTaskStatus.Queued, world.Shop.ProjectP, WorkspaceMode.Worktree,
+            AgentTaskRole.Code, AgentTaskStatus.Queued, world.Shop.ProjectP, WorkspaceMode.Worktree,
             runnerId: "server2", remoteWorktreePath: "/mirror/c2639-server2", title: "server2-worktree");
 
         await TickAsync(world, pressure);
-        (await HeldAsync(world, task.Id)).ShouldNotContain(
-            row => row.Detail != null && row.Detail.Contains("runner_disk_low: desktop"), "server2-ignores-desktop-floor");
-        (await world.ReloadAsync(task.Id)).Status.ShouldBe(AgentTaskStatus.Dispatched, "server2-dispatches");
+        var held = (await HeldAsync(world, task.Id)).Select(row => row.Detail ?? "").ToArray();
+        return ((await world.ReloadAsync(task.Id)).Status, held);
     }
 
     // V-7. Two C: paths under the floor publish one Critical alert for the one volume.
