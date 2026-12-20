@@ -36,6 +36,7 @@ public sealed class ReleaseCheckoutRetireTests
         {
             path ??= Checkout(id);
             Directory.CreateDirectory(Path.Combine(path, ".git"));
+            Directory.CreateDirectory(Path.Combine(path, ".git", "logs"));
             File.WriteAllText(Path.Combine(path, ".antiphon-nightly-owned"), "{}");
             Record(id, path, hours, log);
             return path;
@@ -114,6 +115,11 @@ public sealed class ReleaseCheckoutRetireTests
         tree.Invoke("--apply").ShouldBe(2);
         tree.Invoke("--apply", "wrong").ShouldBe(2);
         tree.Invoke("--apply", token, "--min-age-hours", "50").ShouldBe(2);
+        File.WriteAllBytes(output, [4, 5, 6, 7]);
+        tree.Invoke("--apply", token).ShouldBe(2);
+        File.WriteAllBytes(output, [1, 2, 3]);
+        tree.Invoke().ShouldBe(0);
+        token = tree.Token;
         var added = tree.Add("cccccccc", 96);
         tree.Invoke("--apply", token).ShouldBe(2);
         tree.Cleans.ShouldBeEmpty();
@@ -227,18 +233,20 @@ public sealed class ReleaseCheckoutRetireTests
     public void V7_only_literal_direct_children_without_links_are_admitted()
     {
         using var tree = new Tree();
+        var nested = tree.Add("dddddddd");
+        tree.Add("ffffffff", 60);
+        using var inside = DirectoryLink.TryCreate(Path.Combine(nested, "obj"), tree.Logs);
+        inside.ShouldNotBeNull();
+        tree.Invoke().ShouldBe(0);
+        tree.Refused(nested, "path-shape");
         var outside = tree.Add("aaaaaaaa", path: tree.World.Directory("checkout-aaaaaaaa"));
         var wrong = tree.Add("bbbbbbbb", path: Path.Combine(tree.Root, "checkout-old"));
         var link = tree.Checkout("cccccccc");
         using var alias = DirectoryLink.TryCreate(link, outside);
         alias.ShouldNotBeNull();
         tree.Record("cccccccc", link);
-        var nested = tree.Add("dddddddd");
-        using var inside = DirectoryLink.TryCreate(Path.Combine(nested, "obj"), outside);
-        inside.ShouldNotBeNull();
         var escape = Path.Combine(tree.Root, "..", "checkout-aaaaaaaa");
         tree.Record("eeeeeeee", escape);
-        tree.Add("ffffffff", 60);
         tree.Invoke().ShouldBe(0);
         foreach (var path in new[] { outside, wrong, link, nested, escape })
             tree.Refused(path, "path-shape");
@@ -256,11 +264,15 @@ public sealed class ReleaseCheckoutRetireTests
         File.WriteAllText(Path.Combine(db, "production.sqlite"), "retain");
         var git = tree.Add("eeeeeeee");
         Directory.CreateDirectory(Path.Combine(git, "nested", ".git"));
+        var evidence = tree.Add("ffffffff");
+        tree.World.Git.Reply(a => a.Contains("--ignored"), c =>
+            new NightlyGitResult(0, c.WorkingDirectory == evidence ? "!! docs/evidence/results.trx" : ""));
         tree.Invoke().ShouldBe(0);
         tree.Refused(own, "evidence-inside-checkout");
         tree.Refused(other, "evidence-inside-checkout");
         tree.Refused(db, "protected-content");
         tree.Refused(git, "protected-content");
+        tree.Refused(evidence, "protected-content");
     }
 
     [Test]
@@ -277,10 +289,20 @@ public sealed class ReleaseCheckoutRetireTests
         tree.Refused(unmarked, "not-producer-owned");
         tree.Row(held)["status"]!.ToString().ShouldBe("eligible");
         var token = tree.Token;
-        using var handle = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.None);
-        tree.Invoke("--apply", token).ShouldBe(2);
-        tree.Invoke().ShouldBe(0);
-        tree.Refused(held, "held-or-unreadable");
+        using (File.Open(file, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            tree.Invoke("--apply", token).ShouldBe(2);
+            tree.Invoke().ShouldBe(0);
+            tree.Refused(held, "held-or-unreadable");
+        }
+        if (OperatingSystem.IsWindows())
+        {
+            using var watcher = new FileSystemWatcher(held) { EnableRaisingEvents = true };
+            watcher.EnableRaisingEvents.ShouldBeTrue();
+            tree.World.ClearOutput();
+            ReleaseCheckoutRetire.Run(["--release-root", tree.Root], tree.World.Host(), tree.World.Files).ShouldBe(0);
+            tree.Refused(held, "held-or-unreadable");
+        }
         tree.Cleans.ShouldBeEmpty();
     }
 
