@@ -931,7 +931,7 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
             var now = clock.GetUtcNow().UtcDateTime;
             if (!busy)
                 (await store.ClaimableRunIdsAsync(now - lease, ct)).ShouldContain(seed.RunId);
-            (await store.ClaimAsync(seed.RunId, now, now - lease, ct)).ShouldBe(busy ? 0 : 1);
+            (await store.ClaimAsync(seed.RunId, Guid.NewGuid(), now, now - lease, ct)).ShouldBe(busy ? 0 : 1);
         }
         await ClaimAsync(busy: false);
         if (restart)

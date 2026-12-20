@@ -327,7 +327,7 @@ public sealed class ReviewEvalBudgetTests
 
         public Task<List<Guid>> ClaimableRunIdsAsync(DateTime staleBefore, CancellationToken ct) => Task.FromResult(Candidates.ToList());
 
-        public Task<int> ClaimAsync(Guid runId, DateTime now, DateTime staleBefore, CancellationToken ct)
+        public Task<int> ClaimAsync(Guid runId, Guid claimId, DateTime now, DateTime staleBefore, CancellationToken ct)
         {
             Log.Add($"claim {runId}");
             if (ClaimReturnsZero == runId)
@@ -337,9 +337,9 @@ public sealed class ReviewEvalBudgetTests
             return Task.FromResult(1);
         }
 
-        public Task<int> ClaimQueuedAsync(Guid runId, DateTime now, DateTime staleBefore, CancellationToken ct) => throw new NotSupportedException();
+        public Task<int> ClaimQueuedAsync(Guid runId, Guid claimId, DateTime now, DateTime staleBefore, CancellationToken ct) => throw new NotSupportedException();
 
-        public Task<int> ReclaimRunningAsync(Guid runId, DateTime now, DateTime staleBefore, CancellationToken ct) => throw new NotSupportedException();
+        public Task<int> ReclaimRunningAsync(Guid runId, Guid claimId, DateTime now, DateTime staleBefore, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<ReviewRunClaimState> ClaimStateAsync(Guid runId, CancellationToken ct) =>
             Task.FromResult(new ReviewRunClaimState { Status = _rows[runId].Status });

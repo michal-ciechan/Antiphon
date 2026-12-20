@@ -565,14 +565,18 @@ public sealed class ScriptedCodeHost : ICodeHost
     /// <summary>Refuses every commit status, as GitHub does for a token without statuses permission.</summary>
     public bool RefuseStatuses { get; set; }
 
-    public Task SetCommitStatusAsync(CodeHostTarget target, string sha, CodeHostCommitStatus status, CancellationToken ct)
+    /// <summary>CARD-2309: awaited before a commit status is recorded (a test holds a status write on it); null records at once.</summary>
+    public Func<CodeHostTarget, CodeHostCommitStatus, CancellationToken, Task>? BeforeStatus { get; set; }
+
+    public async Task SetCommitStatusAsync(CodeHostTarget target, string sha, CodeHostCommitStatus status, CancellationToken ct)
     {
         if (RefuseStatuses)
             throw new CodeHostException(CodeHostFailureKind.Rejected, "GitHub POST statuses: HTTP 403: Resource not accessible by integration", 403);
+        if (BeforeStatus is { } before)
+            await before(target, status, ct);
         var pr = Of(target);
         lock (pr)
             pr.Statuses.Add((sha, status));
-        return Task.CompletedTask;
     }
 
     public Task ApproveAsync(CodeHostTarget target, string headSha, string body, CancellationToken ct)
@@ -1172,10 +1176,16 @@ public sealed partial class ScriptedCompletions : ICompletionModel
         Requests.Enqueue(request);
         if (Prompted is { } prompted && await prompted(request, options, ct) is { } answer)
             return answer;
+        return VerifyAnswer(request, options, Probability);
+    }
+
+    /// <summary>The scripted ABF answer to a verify request: each <c>facts_cN</c> or <c>worth_cN</c> question at <paramref name="probability"/>.</summary>
+    public static CompletionResult VerifyAnswer(CompletionRequest request, CompletionOptions options, Func<string, double> probability)
+    {
         var text = new StringBuilder("@abf 1 decision-response/1.0\n=== response ").Append(RequestId().Match(request.Instructions).Groups["id"].Value).Append('\n');
         foreach (var name in VerifyQuestions().Matches(request.Instructions).Select(m => m.Value).Distinct())
             text.Append("=== answer ").Append(name).Append("\nvalue: ")
-                .Append(Probability(name).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)).Append("\nconfidence: 0.8\nreason: scripted evidence\n");
+                .Append(probability(name).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)).Append("\nconfidence: 0.8\nreason: scripted evidence\n");
         text.Append("=== end\n");
         return new CompletionResult(text.ToString(), new DecisionUsage(500, 50), 0.001m, "actual",
             new DecisionServedBy(options.ProviderId, "Http", Model));

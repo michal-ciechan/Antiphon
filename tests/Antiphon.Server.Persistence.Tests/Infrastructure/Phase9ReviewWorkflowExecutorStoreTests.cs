@@ -41,13 +41,13 @@ public sealed class Phase9ReviewWorkflowExecutorStoreTests
 
         (await store.ClaimableRunIdsAsync(staleBefore, default)).ShouldBe([lapsed.Id, polling.Id, queued.Id]);
 
-        (await store.ClaimQueuedAsync(lapsed.Id, Now, staleBefore, default)).ShouldBe(0);
-        (await store.ClaimQueuedAsync(queued.Id, Now, staleBefore, default)).ShouldBe(1);
-        (await store.ClaimQueuedAsync(queued.Id, Now, staleBefore, default)).ShouldBe(0, "a claimed run is leased");
-        (await store.ReclaimRunningAsync(leased.Id, Now, staleBefore, default)).ShouldBe(0);
-        (await store.ReclaimRunningAsync(lapsed.Id, Now, staleBefore, default)).ShouldBe(1);
-        (await store.ClaimAsync(headless.Id, Now, staleBefore, default)).ShouldBe(1);
-        (await store.ClaimAsync(headless.Id, Now, staleBefore, default)).ShouldBe(0);
+        (await store.ClaimQueuedAsync(lapsed.Id, Guid.NewGuid(), Now, staleBefore, default)).ShouldBe(0);
+        (await store.ClaimQueuedAsync(queued.Id, Guid.NewGuid(), Now, staleBefore, default)).ShouldBe(1);
+        (await store.ClaimQueuedAsync(queued.Id, Guid.NewGuid(), Now, staleBefore, default)).ShouldBe(0, "a claimed run is leased");
+        (await store.ReclaimRunningAsync(leased.Id, Guid.NewGuid(), Now, staleBefore, default)).ShouldBe(0);
+        (await store.ReclaimRunningAsync(lapsed.Id, Guid.NewGuid(), Now, staleBefore, default)).ShouldBe(1);
+        (await store.ClaimAsync(headless.Id, Guid.NewGuid(), Now, staleBefore, default)).ShouldBe(1);
+        (await store.ClaimAsync(headless.Id, Guid.NewGuid(), Now, staleBefore, default)).ShouldBe(0);
 
         var runs = await db.ReviewRuns.AsNoTracking().ToDictionaryAsync(r => r.Id);
         (runs[queued.Id].Status, runs[queued.Id].UpdatedAt).ShouldBe((ReviewRunStatus.Running, Now));
@@ -64,6 +64,71 @@ public sealed class Phase9ReviewWorkflowExecutorStoreTests
             Status = ReviewRunStatus.Queued, Stage = ReviewStage.Review, Round = 3, DryRun = false, ResumingPoll = true,
         });
         db.ChangeTracker.Entries().ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// CARD-2309 V-2b: each of the three claim updates writes the claim id the executor minted for that claim over any earlier one, and a
+    /// second claim inside the lease changes nothing (the first claim's id stays).
+    /// </summary>
+    [Test]
+    [Arguments("claim")]
+    [Arguments("queued")]
+    [Arguments("reclaim")]
+    public async Task C2309_each_claim_writes_its_claim_id(string path)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var staleBefore = Now.AddMinutes(-5);
+        var run = path == "reclaim"
+            ? Seed(db, 1, ReviewRunStatus.Running, Now.AddMinutes(-10), "head")
+            : Seed(db, 1, ReviewRunStatus.Queued, Now.AddMinutes(-1), "head");
+        var stale = Guid.NewGuid();
+        run.ExecutorClaimId = stale;
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var store = new ReviewWorkflowExecutorStore(db);
+        var claimId = Guid.NewGuid();
+
+        Task<int> Claim(Guid id) => path switch
+        {
+            "claim" => store.ClaimAsync(run.Id, id, Now, staleBefore, default),
+            "queued" => store.ClaimQueuedAsync(run.Id, id, Now, staleBefore, default),
+            _ => store.ReclaimRunningAsync(run.Id, id, Now, staleBefore, default),
+        };
+
+        (await Claim(claimId)).ShouldBe(1);
+        (await db.ReviewRuns.AsNoTracking().SingleAsync(r => r.Id == run.Id)).ExecutorClaimId.ShouldBe(claimId);
+
+        (await Claim(Guid.NewGuid())).ShouldBe(0, "a claimed run is leased");
+        (await db.ReviewRuns.AsNoTracking().SingleAsync(r => r.Id == run.Id)).ExecutorClaimId.ShouldBe(claimId);
+    }
+
+    /// <summary>
+    /// CARD-2309 V-2b': only the latest claim holds the run. After a takeover the earlier claim no longer holds it, and a run whose claim
+    /// column is null (never claimed by a fencing server) holds no claim.
+    /// </summary>
+    [Test]
+    public async Task C2309_only_the_latest_claim_holds_the_run()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var run = Seed(db, 1, ReviewRunStatus.Queued, Now.AddMinutes(-1), "head");
+        var unclaimed = Seed(db, 2, ReviewRunStatus.Running, Now, "head");
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var store = new ReviewWorkflowExecutorStore(db);
+        var walks = new ReviewWalkStore(db);
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+
+        (await store.ClaimAsync(run.Id, a, Now, Now.AddMinutes(-5), default)).ShouldBe(1);
+        (await walks.HoldsClaimAsync(run.Id, a, default)).ShouldBeTrue();
+        var later = Now.AddMinutes(10);
+        (await store.ClaimAsync(run.Id, b, later, later.AddMinutes(-5), default)).ShouldBe(1, "the lease lapsed, so another executor takes it over");
+
+        (await walks.HoldsClaimAsync(run.Id, b, default)).ShouldBeTrue();
+        (await walks.HoldsClaimAsync(run.Id, a, default)).ShouldBeFalse("the earlier claim was taken over");
+        (await walks.HoldsClaimAsync(unclaimed.Id, a, default)).ShouldBeFalse("a run with no stored claim holds none");
     }
 
     [Test]
