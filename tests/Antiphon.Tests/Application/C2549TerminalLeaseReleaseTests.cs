@@ -326,6 +326,7 @@ public sealed class C2549TerminalLeaseReleaseTests
             intent.State.ShouldBe(WorkspaceSlotStates.Releasing);
             intent.ReleaseRequested.ShouldBeTrue();
             intent.SettledRelease.ShouldBeTrue();
+            intent.TerminalReleaseVerified.ShouldBeFalse();
             intent.Recipient.ShouldBe(new WorkspaceSlotRecipient(Runner, _host.StoreId));
             var resets = 0;
             w.Pool.PhaseCut = phase => { if (phase == "before-clean") resets++; };
@@ -557,6 +558,7 @@ public sealed class C2549TerminalLeaseReleaseTests
         intent.State.ShouldBe(WorkspaceSlotStates.Releasing);
         intent.ReleaseRequested.ShouldBeTrue();
         intent.SettledRelease.ShouldBeTrue();
+        intent.TerminalReleaseVerified.ShouldBeTrue();
         intent.TaskId.ShouldBe(Scratch.TaskA);
         intent.PreparationId.ShouldBe(w.Lease.PreparationId);
         intent.LeaseGeneration.ShouldBe(w.Lease.Generation);
@@ -565,6 +567,7 @@ public sealed class C2549TerminalLeaseReleaseTests
         await w.Released();
         await w.Stamped();
         w.CheckReceipt();
+        w.Slot.TerminalReleaseVerified.ShouldBeFalse();
         (await w.Dispatch(Release, w.Lease)).Kind.ShouldBe(PhoneHomeFrameKind.Result);
         resets.ShouldBe(1);
         w.Probe.Calls.ShouldBe(2);

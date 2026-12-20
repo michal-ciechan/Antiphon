@@ -356,6 +356,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                     picked.NextLingerAt = null;
                     picked.ReleaseRequested = false;
                     picked.SettledRelease = false;
+                    picked.TerminalReleaseVerified = false;
                     picked.Detail = null;
                     WriteLedger(state);
                     return (Clone(picked), created);
@@ -600,7 +601,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
         if (slot.State is WorkspaceSlotStates.Releasing or WorkspaceSlotStates.Rehoming)
         {
-            if (!slot.ReleaseRequested || !slot.SettledRelease || slot.Recipient != recipient)
+            // Automatic release records settlement intent before checking publication.
+            // Only a terminal intent has already proved the primary HEAD history.
+            if (!slot.ReleaseRequested || !slot.SettledRelease || !slot.TerminalReleaseVerified || slot.Recipient != recipient)
                 throw Refuse("release_pending");
             await requireAuthority(ct);
             await RecoverReleaseAsync(request, ct);
@@ -627,6 +630,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 selected.ReleaseRequestedAtUtc ??= _clock.GetUtcNow();
                 selected.ReleaseRequested = true;
                 selected.SettledRelease = true;
+                selected.TerminalReleaseVerified = true;
                 return BeginSettlement(selected);
             }, ct);
             PhaseCut?.Invoke("releasing");
@@ -872,6 +876,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         record.NextLingerAt = null;
         record.ReleaseRequested = false;
         record.SettledRelease = false;
+        record.TerminalReleaseVerified = false;
         record.Detail = null;
     }
 
