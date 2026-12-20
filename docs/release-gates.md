@@ -372,7 +372,9 @@ Only ignored DLLs and PDBs under a project's `bin/` recorded by its MSBuild
 Git receives only those exact files. Empty lists issue no clean. Both ownership
 markers, `bin-launcher/`, tracked source, `.git`, build records and other recorded
 outputs stay. The client build's Vite bundle, public assets and installed npm
-packages stay too. Package versions must agree with the project's lockfile.
+packages stay too. Each installation, including nested packages, must match
+the path and version in both npm lockfiles. Commands must belong to that
+installation's local `.bin` directory.
 Unpublished work, credentials, unknown ignored files or missing
 build records can therefore prevent reclamation of an entire clone. Leave a
 refused clone intact. Keep outside writers away during housekeeping under

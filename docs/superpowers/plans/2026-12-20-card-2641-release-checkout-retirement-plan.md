@@ -5,6 +5,14 @@ CARD-2401, CARD-1895 (operator decision 2026-11-16), CARD-1629 (in Review), CARD
 Source of evidence: Custom 8268a7b2 report (2026-12-20), and a recheck of `C:\Antiphon\releases` on 2026-12-20.
 Base: origin/master `31c2db1906b1ecd48a6a5abd5388d80739050617`.
 
+## Round-limit repair after Review 9a3ba0cc
+
+D-6 extends V-1 to a locked nested scoped package with its own command. Its parent
+cannot authorize another package or a command installed at the wrong level.
+CP-1 and CP-2 keep the same class filter and 15-minute budget for 34 cases.
+CP-1 requires four refusal assertion failures and a passing mixed control.
+CP-2 requires all 34 green. Native Windows evidence remains pending under D-5.
+
 ## Round 2 repair after Review 36baeee5
 
 For D-6, CP-1 and CP-2 keep the same class filter and 15-minute budget with 30 cases.

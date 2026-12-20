@@ -326,9 +326,11 @@ public sealed class ReleaseCheckoutRetire
         var client = ignored.Where(f => f.StartsWith("client/", StringComparison.Ordinal)).ToArray();
         if (client.Length == 0) return true;
         const string modules = "client/node_modules/";
+        const string boundary = "/node_modules/";
         const string dist = "client/dist/";
         var packages = new HashSet<string>(StringComparer.Ordinal);
         var shims = new HashSet<string>(StringComparer.Ordinal);
+        var resolveFixtures = false;
         var installed = ignored.Contains(modules + ".package-lock.json");
         if (installed)
         {
@@ -346,8 +348,14 @@ public sealed class ReleaseCheckoutRetire
                     version != RcQualificationRecords.Str(RcQualificationRecords.Member(expected, "version"))) return false;
                 if (!ignored.Contains(package + "/package.json")) continue;
                 packages.Add(package);
+                if (package == modules + "resolve" && version == "1.22.12") resolveFixtures = true;
                 if (expected.TryGetProperty("bin", out var bin) && bin.ValueKind == JsonValueKind.Object)
-                    foreach (var command in bin.EnumerateObject()) shims.Add(command.Name);
+                {
+                    var parent = package.LastIndexOf(boundary, StringComparison.Ordinal);
+                    if (parent < 0) return false;
+                    var directory = package[..(parent + boundary.Length)] + ".bin/";
+                    foreach (var command in bin.EnumerateObject()) shims.Add(directory + command.Name);
+                }
             }
         }
         foreach (var file in client)
@@ -364,10 +372,24 @@ public sealed class ReleaseCheckoutRetire
             var name = file[modules.Length..];
             if (name is ".package-lock.json" or ".tmp/tsconfig.app.tsbuildinfo" or ".tmp/tsconfig.node.tsbuildinfo" or ".tmp/eslintcache" ||
                 Regex.IsMatch(name, @"\A\.vite/vitest/[0-9a-f]{40}/(?:results\.json|deps[\w-]*/[@\w.-]+\.(?:js|map|json))\z")) continue;
-            var shim = Regex.Match(name, @"\A\.bin/([\w-]+)(?:\.cmd|\.ps1)?\z");
-            if (shim.Success && shims.Contains(shim.Groups[1].Value)) continue;
+            // resolve ships these two empty test files inside simulated installations.
+            if (resolveFixtures && name is ("resolve/test/resolver/symlinked/_/node_modules/foo.js" or
+                "resolve/test/shadowed_core/node_modules/util/index.js") &&
+                _files.FileInfo.New(Path.Combine(path, file)).Length == 0) continue;
+
+            // Every nested installation needs its own locked owner, including its local .bin commands.
+            var root = modules;
+            int nested;
+            while ((nested = name.IndexOf(boundary, StringComparison.OrdinalIgnoreCase)) >= 0)
+            {
+                if (!packages.Contains(root + name[..nested])) return false;
+                root = file[..(root.Length + nested + boundary.Length)];
+                name = file[root.Length..];
+            }
+            var shim = Regex.Match(name, @"\A(\.bin/[\w-]+)(?:\.cmd|\.ps1)?\z");
+            if (shim.Success && shims.Contains(root + shim.Groups[1].Value)) continue;
             var match = Regex.Match(name, @"\A(?:@[^/]+/)?[^/]+(?=/)");
-            if (!match.Success || !packages.Contains(modules + match.Value)) return false;
+            if (!match.Success || !packages.Contains(root + match.Value)) return false;
         }
         ignored.ExceptWith(client);
         return true;
