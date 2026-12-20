@@ -60,6 +60,9 @@ public sealed record RemoteSettlementSyncResult(
     public DesktopWorkspaceKind DesktopWorkspaceKind { get; init; }
     public Guid? TaskRefWorkspaceBindingId { get; init; }
 
+    /// <summary>Admission expired even if observing the owned ref gave a more specific refusal.</summary>
+    internal bool AdmissionExpired { get; init; }
+
     /// <summary>
     /// Only a desktop SHA on <see cref="RemoteSettlementSyncState.Synchronized"/> or
     /// <see cref="RemoteSettlementSyncState.NoPushedProgress"/> is confirmed.

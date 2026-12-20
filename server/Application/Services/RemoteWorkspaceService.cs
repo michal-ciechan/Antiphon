@@ -767,13 +767,16 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
             || ex is OperationCanceledException && admissionToken.IsCancellationRequested)
         {
             caller.ThrowIfCancellationRequested();
-            var expired = Remaining() <= TimeSpan.Zero;
-            // CARD-2397 Fix 1. Only a correlated report (no reported tips) whose admission ran out
-            // reads the owned ref on origin. The unexpired deferral and the debt sweep (which never
-            // expires: it has no cross-sweep wait) are unchanged.
-            if (!expired || reportedTips is not null)
-                return AdmissionBusy(expired);
-            return await ObserveAfterAdmissionExpiryAsync(task, baseline, fullRef, AdmissionBusy(true), caller);
+            if (Remaining() > TimeSpan.Zero)
+                return AdmissionBusy(false);
+
+            // Only an ordinary correlated report can use the owned ref alone. Review repair
+            // needs the mirror inspection performed inside admission.
+            var expired = AdmissionBusy(true);
+            var result = reportedTips is not null || inspectMirror
+                ? expired
+                : await ObserveAfterAdmissionExpiryAsync(task, baseline, fullRef, expired, caller);
+            return result with { AdmissionExpired = true };
         }
         if (!admitted.Accepted)
             return Outcome(RemoteSettlementSyncState.Refused, RemoteSettlementSyncReasons.RetirementReserved,
