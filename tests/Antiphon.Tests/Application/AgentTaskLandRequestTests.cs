@@ -362,9 +362,10 @@ public class AgentTaskLandRequestTests
     }
 
     /// <summary>
-    /// CARD-2630 V-1: a plain re-POST of a NeedsResolution merge-role request whose landing already
-    /// refused with merge_branch_needs_merge_role is a 409 that names the Merge-role route, and it
-    /// writes nothing: the request stays NeedsResolution and pending, the owner stays Blocked.
+    /// CARD-2630 V-1 (round 2, Review 88c319d6 B-1): a plain re-POST of a NeedsResolution merge-role
+    /// request whose landing already refused with merge_branch_needs_merge_role is a 409 that names the
+    /// Merge-role route, and it closes the request as LandRefused land_needs_merge_role (owner Succeeded,
+    /// nothing pending), so a later fresh POST is a new request that can replace the refusal.
     /// </summary>
     [Test]
     public async Task C2630_MergeRoleNeedsResolutionRepostRefuses409()
@@ -406,12 +407,23 @@ public class AgentTaskLandRequestTests
         conflict.Message.ShouldContain("docs/release-gates.md");
         conflict.Message.ShouldContain("--recover-reviewed-source");
         conflict.Message.ShouldContain(request.ExpectedSourceSha!);
+        conflict.Message.ShouldContain($"scripts/antiphon delegate land {task.Id:D}");
+        conflict.Message.ShouldNotContain("closes when");
         var after = await db.AgentTaskLandRequests.AsNoTracking().SingleAsync(r => r.Id == first.RequestId);
-        after.State.ShouldBe(LandRequestState.NeedsResolution);
-        after.IsPending.ShouldBeTrue();
-        after.LastWriterOperation.ShouldNotBe("admission-resume");
-        (await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == task.Id)).Status.ShouldBe(AgentTaskStatus.Blocked);
-        (await db.AgentTaskEvents.CountAsync(e => e.AgentTaskId == task.Id)).ShouldBe(events);
+        after.State.ShouldBe(LandRequestState.Completed);
+        after.IsPending.ShouldBeFalse();
+        after.LastWriterOperation.ShouldBe("terminal");
+        var owner = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == task.Id);
+        owner.Status.ShouldBe(AgentTaskStatus.Succeeded);
+        owner.FailureReason.ShouldBeNull();
+        owner.LandRequestedAt.ShouldBeNull();
+        owner.LandStartedAt.ShouldBeNull();
+        var terminal = await db.AgentTaskEvents.AsNoTracking().SingleAsync(e => e.AgentTaskId == task.Id && e.IsLandTerminal);
+        terminal.Id.ShouldBe(after.TerminalEventId!.Value);
+        terminal.Type.ShouldBe(AgentTaskEventType.LandRefused);
+        terminal.Detail.ShouldContain("land_needs_merge_role");
+        terminal.LandingOperationId.ShouldBe(refused.Id);
+        (await db.AgentTaskEvents.CountAsync(e => e.AgentTaskId == task.Id)).ShouldBeGreaterThan(events);
         queue.PendingCount.ShouldBe(0);
     }
 
