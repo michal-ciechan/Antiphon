@@ -312,6 +312,34 @@ public sealed class ReviewEvidenceRecoveryTests
         (await positive.RecoverAsync()).SubjectTaskId.ShouldBe(positive.SubjectId, "stored body is not truncated at embedded token");
     }
     [Test]
+    [Arguments("refused")]
+    [Arguments("missing")]
+    [Arguments("mismatched")]
+    public async Task C2632_StoredSyncNeedsMatchingInspectedMirror(string invalid)
+    {
+        await using var w = await ReviewRecoveryWorld.CreateAsync();
+        await w.ChangeAsync(t =>
+        {
+            var evidence = TaskProgressJson.TryReadEvidence(t.CompletionProgressEvidenceJson)!;
+            var sync = evidence.RemoteSync! with { State = RemoteSettlementSyncState.Synchronized };
+            t.CompletionProgressEvidenceJson = TaskProgressJson.SerializeEvidence(evidence with
+            {
+                RemoteSync = invalid switch
+                {
+                    "refused" => sync with { MirrorInspection = "inspection_unavailable" },
+                    "missing" => sync with { MirrorSha = null },
+                    "mismatched" => sync with { MirrorSha = new string('b', 40) },
+                    _ => throw new ArgumentOutOfRangeException(nameof(invalid)),
+                },
+            });
+        });
+
+        var refusal = await Should.ThrowAsync<ConflictException>(() => w.RecoverAsync());
+        refusal.Code.ShouldBe("review_evidence_rebind_review_evidence_mirror_not_clean", invalid);
+        await w.UnchangedAsync(invalid);
+    }
+
+    [Test]
     public async Task C1043_StoredSyncRequired()
     {
         foreach (var invalid in new[] { "missing", "unconfirmed", "dirty", "wrong-ref", "wrong-sha", "unavailable", "pending" })

@@ -811,7 +811,30 @@ public sealed class RunnerTaskSettlementTests
         AssertAdmissionTimeoutRecoversCallerPromptAsync(profiled: false, rewrite: RemoteSettlementSyncReasons.Rewound);
 
     [Test]
-    public async Task C2632_ReviewRepairExpiryWaitsForAdmission()
+    public Task C2632_ReviewRepairExpiryWaitsForAdmission() =>
+        AssertReviewRepairExpiryAsync(embeddedToken: false);
+
+    [Test]
+    public Task C2632_EmbeddedTokenBeforeEvidenceStillRequiresAdmission() =>
+        AssertReviewRepairExpiryAsync(embeddedToken: true);
+
+    private static async Task<StageOutcome> AddUnboundFindingAsync(RunnerSettlementWorld world, Guid subject)
+    {
+        var predecessor = new StageOutcome
+        {
+            Id = Guid.NewGuid(), Stage = OrchestrationStage.Review, StageTaskId = world.TaskId,
+            SubjectTaskId = subject, Source = StageOutcomeSource.Delegate, Outcome = StageOutcomeKind.Clean,
+            Detail = "Original unbound finding", RecordedAt = DateTime.UtcNow.AddMinutes(-1),
+            VerificationProfileVersion = 1, CommissionedRound = VerificationRound.Final,
+            OrdinaryScopeCompleted = VerificationScope.Unknown,
+        };
+        await using var db = world.CreateContext();
+        db.StageOutcomes.Add(predecessor);
+        await db.SaveChangesAsync();
+        return predecessor;
+    }
+
+    private static async Task AssertReviewRepairExpiryAsync(bool embeddedToken)
     {
         await using var world = await RunnerSettlementWorld.CreateAsync(AgentTaskRole.Review,
             fenced: true, profiled: true, controlledSyncClock: true, mirrorPublish: true, syncDebt: true);
@@ -822,21 +845,11 @@ public sealed class RunnerTaskSettlementTests
         await world.Git.RunAsync(world.Git.Desktop, "fetch", "--no-tags", "origin", world.Git.FullRef);
         var subject = await world.AddReviewSubjectAsync(s);
         (await world.Git.HeadAsync()).ShouldBe(world.Git.Baseline);
-        var predecessor = new StageOutcome
-        {
-            Id = Guid.NewGuid(), Stage = OrchestrationStage.Review, StageTaskId = world.TaskId,
-            SubjectTaskId = subject, Source = StageOutcomeSource.Delegate, Outcome = StageOutcomeKind.Clean,
-            Detail = "Original unbound finding", RecordedAt = DateTime.UtcNow.AddMinutes(-1),
-            VerificationProfileVersion = 1, CommissionedRound = VerificationRound.Final,
-            OrdinaryScopeCompleted = VerificationScope.Unknown,
-        };
-        await using (var db = world.CreateContext())
-        {
-            db.StageOutcomes.Add(predecessor);
-            await db.SaveChangesAsync();
-        }
+        var predecessor = await AddUnboundFindingAsync(world, subject);
 
-        var report = ReviewReport(world, subject, s);
+        var token = DelegationReportFormatter.ReportToken(world.TaskId, "done");
+        var body = (embeddedToken ? $"Earlier report:\n{token}\n" : "") + ReviewReport(world, subject, s);
+        var report = body + token;
         await world.SeedReportAsync(report);
         using (var guard = new CancellationTokenSource(RunnerSettlementSyncTests.SliceReturnGuard))
             await ExpireAdmissionAsync(world, probe, guard.Token);
@@ -844,7 +857,7 @@ public sealed class RunnerTaskSettlementTests
         world.Task.Status.ShouldBe(AgentTaskStatus.Blocked, "repair-status");
         world.Task.NextStage.ShouldBe(PipelineHandoffKind.Decide);
         world.Task.NextHandoff!.ShouldContain("wait for workspace admission to clear, then reply to this task for a fresh completion report");
-        world.Task.Result.ShouldBe(report.TrimEnd());
+        world.Task.Result.ShouldBe(body.TrimEnd());
         world.Task.ReportEvidence.ShouldBe(AgentTaskReportEvidence.Marked);
         var refused = world.Evidence()!.RemoteSync!;
         refused.State.ShouldBe(RemoteSettlementSyncState.Refused);
@@ -876,6 +889,7 @@ public sealed class RunnerTaskSettlementTests
         confirmed.ConfirmedSha.ShouldBe(s);
         confirmed.MirrorSha.ShouldBe(s);
         confirmed.MirrorDirty.ShouldBe(false);
+        confirmed.MirrorInspection.ShouldBeNull();
         await AssertNoDebtAsync(world);
         await using var verify = world.CreateContext();
         var rows = await verify.StageOutcomes.AsNoTracking().Where(o => o.StageTaskId == world.TaskId).ToListAsync(ct);
@@ -891,6 +905,42 @@ public sealed class RunnerTaskSettlementTests
         successor.ReviewedSourceClean.ShouldBe(true);
         successor.CommissionedRound.ShouldBe(VerificationRound.Final);
         successor.OrdinaryScopeCompleted.ShouldBe(VerificationScope.Full);
+    }
+
+    private sealed class RefusedMirrorPublisher : IRunnerMirrorPublisher
+    {
+        public Task<PhoneHomeWorkspacePublishResponse?> PublishAsync(
+            AgentTask task, string baselineSha, string? remoteSha, CancellationToken ct) =>
+            Task.FromResult<PhoneHomeWorkspacePublishResponse?>(new(null, "unknown", null, false, false, "not_on_branch"));
+    }
+
+    [Test]
+    public async Task C2632_RefusedInspectionCannotBindConfirmedReview()
+    {
+        await using var world = await RunnerSettlementWorld.CreateAsync(AgentTaskRole.Review, fenced: true, profiled: true);
+        world.ConfigureServices = services => services.AddScoped<IRemoteSettlementSync>(sp => world.Git.Service(
+            reservations: sp.GetRequiredService<IWorkspaceReservationJournal>(), publisher: new RefusedMirrorPublisher(),
+            workspaceContexts: sp.GetRequiredService<TaskWorkspaceContextResolver>()));
+        await world.RestartServicesAsync();
+        var subject = await world.AddReviewSubjectAsync(world.Git.Baseline);
+        var predecessor = await AddUnboundFindingAsync(world, subject);
+
+        await world.SettleAsync(ReviewReport(world, subject));
+
+        world.Task.Status.ShouldBe(AgentTaskStatus.Succeeded, Why(world));
+        var sync = world.Evidence()!.RemoteSync!;
+        sync.State.ShouldBe(RemoteSettlementSyncState.NoPushedProgress);
+        sync.ConfirmedSha.ShouldBe(world.Git.Baseline);
+        sync.MirrorInspection.ShouldBe("not_on_branch");
+        sync.MirrorDirty.ShouldBe(false);
+        sync.MirrorSha.ShouldBeNull();
+        await using var db = world.CreateContext();
+        var rows = await db.StageOutcomes.AsNoTracking().Where(o => o.StageTaskId == world.TaskId).ToListAsync();
+        var original = rows.ShouldHaveSingleItem("refused inspection must not authorize a successor");
+        original.Id.ShouldBe(predecessor.Id);
+        original.ReviewedSourceSha.ShouldBeNull();
+        world.Task.NextStage.ShouldBe(PipelineHandoffKind.Decide);
+        world.Task.NextHandoff.ShouldBe("Review evidence repair refused: review_evidence_mirror_not_clean");
     }
 
     private static async Task ExpireAdmissionAsync(
