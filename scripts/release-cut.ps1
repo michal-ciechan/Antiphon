@@ -30,7 +30,8 @@
     -SelectionMode Impact requires -BaselineSha and -ImpactSelectionPath (the
     release-uncapped range JSON). It runs selected native chunks plus client and
     scripts, reports credit and stops for human publication. For a repair use
-    the planner's LAUNCH arguments with nightly-run.ps1 through the supervisor.
+    the planner's LAUNCH arguments with the nightly run entry script through the
+    supervisor (this launcher never starts it).
     No library is dot-sourced except the launcher itself.
 
     ASCII-only on purpose - parseable under Windows PowerShell 5.1.
