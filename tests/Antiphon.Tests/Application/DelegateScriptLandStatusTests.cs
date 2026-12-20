@@ -282,4 +282,51 @@ public sealed class DelegateScriptLandStatusTests
         status.Output.ShouldContain(error);
         status.Output.ShouldNotContain("no progress");
     }
+
+    /// <summary>
+    /// CARD-2630 V-3: a Completed request whose landing did not publish (Refused or Unconfirmed)
+    /// prints "Completed (refused: reason)", never a bare "Completed"; a published one is unchanged.
+    /// </summary>
+    [Test]
+    [Arguments("refused")]
+    [Arguments("unconfirmed")]
+    [Arguments("landed")]
+    public async Task C2630_CompletedRefusedLandSaysRefused(string scenario)
+    {
+        var id = Guid.NewGuid();
+        var landed = scenario == "landed";
+        var body = JsonSerializer.Serialize(new
+        {
+            summary = new { status = landed ? "Succeeded" : "Blocked", title = "land status", kind = "Worker", role = "Code", modelLevel = "High" },
+            result = "EXACT REPORT AFTER FACTS",
+            landRequest = new
+            {
+                id,
+                state = "Completed",
+                requestedAt = "2026-12-19T22:14:13Z",
+                attempt = 1,
+                lastEvaluatedAt = "2026-12-19T22:46:25Z",
+                notifications = Array.Empty<object>(),
+            },
+            landing = new
+            {
+                publication = scenario switch { "refused" => "Refused", "unconfirmed" => "Unconfirmed", _ => "Landed" },
+                operationId = id,
+                cleanup = "NotStarted",
+                reason = landed ? null : "merge_branch_needs_merge_role",
+            },
+        });
+        await using var server = LandApiStub.Compatible(new string('e', 40), taskStatusBody: body);
+        var status = await DelegateScriptRunner.RunAsync(server.Url, "status", id.ToString());
+        status.ExitCode.ShouldBe(0, status.Output);
+        if (landed)
+        {
+            status.Output.ShouldContain("Land: Completed; request " + id);
+            status.Output.ShouldNotContain("(refused");
+            return;
+        }
+        status.Output.ShouldContain("Land: Completed (refused: merge_branch_needs_merge_role); request " + id);
+        status.Output.ShouldNotContain("Land: Completed; request");
+        if (scenario == "unconfirmed") status.Output.ShouldContain("Publication: Unconfirmed");
+    }
 }
