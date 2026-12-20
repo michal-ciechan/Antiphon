@@ -1,5 +1,6 @@
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.TestSupport;
 using Shouldly;
 using TUnit.Core;
 using static Antiphon.SessionRunner.Tests.C0824SlotScratch;
@@ -40,6 +41,7 @@ public sealed class C2627AbandonedSlotScanTests
     }
 
     [Test]
+    [NativeLinuxOnly("Linux-only by construction: off Linux the abandoned-row recheck returns protected_removal_unsupported, so the row never closes. The case remains required on Linux.")]
     public async Task Abandoned_incomplete_scan_row_is_rechecked_while_owner_is_live(CancellationToken ct)
     {
         using var scratch = Create();
@@ -63,6 +65,7 @@ public sealed class C2627AbandonedSlotScanTests
     }
 
     [Test]
+    [NativeLinuxOnly("Linux-only by construction: off Linux the abandoned-row recheck returns protected_removal_unsupported, so the row never closes. The case remains required on Linux.")]
     public async Task Abandoned_row_with_dirt_stays_open(CancellationToken ct)
     {
         using var scratch = Create();
