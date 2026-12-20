@@ -158,10 +158,10 @@ temp roots and fakes.
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S1-red | `tests/Antiphon.Tests -> bin-c2641/` | c2641-red | `/*/*/ReleaseCheckoutRetireTests/*` | V-1..V-10 | RED: 10 executed, at least 9 failed on assertions (V-10 may be partly green), 0 build errors | 10 | 6 |
-| CP-2 | S1-green | `tests/Antiphon.Tests -> bin-c2641/` | c2641-green | `/*/*/ReleaseCheckoutRetireTests/*` | V-1..V-10 | GREEN: all 10, 0 failed/skipped | 10 | 6 |
+| CP-2 | S1-green | `tests/Antiphon.Tests -> bin-c2641g/` | c2641-green | `/*/*/ReleaseCheckoutRetireTests/*` | V-1..V-10 | GREEN: all 10, 0 failed/skipped | 10 | 6 |
 
 Code amendment (684b9a9d): the table was rewritten into the checkpoint tool's column set (the original six-column form was
-refused, `checkpoint table header must be CP, After, Build, Group, ...`); rows, builds, filters and expectations are unchanged.
+refused, `checkpoint table header must be CP, After, Build, Group, ...`); rows, filters and expectations are unchanged; CP-2 builds into `bin-c2641g/` because the tool refuses one output shared by two After groups.
 
 Suffix check: no other class name starts with `ReleaseCheckoutRetireTests` (grep of `tests/` and `scripts/` on
 31c2db190 finds none), so the single-class filter selects only this class.
