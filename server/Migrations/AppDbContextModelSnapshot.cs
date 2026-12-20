@@ -12828,6 +12828,36 @@ namespace Antiphon.Server.Migrations
                     b.ToTable("ReviewUserPreferences", (string)null);
                 });
 
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.ReviewVerifyPayment", b =>
+                {
+                    b.Property<Guid>("AttemptId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ClaimId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("CostUsd")
+                        .HasColumnType("numeric");
+
+                    b.Property<Guid>("ExecutionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("RunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("RunOnly")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal>("ThroughUsd")
+                        .HasColumnType("numeric");
+
+                    b.HasKey("AttemptId");
+
+                    b.HasIndex("RunId", "ExecutionId", "ThroughUsd");
+
+                    b.ToTable("ReviewVerifyPayments", (string)null);
+                });
+
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.ReviewViewerIdentity", b =>
                 {
                     b.Property<string>("Identity")
@@ -18790,6 +18820,15 @@ namespace Antiphon.Server.Migrations
                         .IsRequired();
 
                     b.Navigation("Agent");
+                });
+
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.ReviewVerifyPayment", b =>
+                {
+                    b.HasOne("Antiphon.Server.Domain.Entities.ReviewRun", null)
+                        .WithMany()
+                        .HasForeignKey("RunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.RoutingPin", b =>

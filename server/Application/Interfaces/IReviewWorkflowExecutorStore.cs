@@ -3,6 +3,11 @@ using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Application.Interfaces;
 
+/// <summary>One live, priced Verify finish and its exact ledger balance before the call.</summary>
+public sealed record VerifyPayment(Guid AttemptId, Guid RunId, Guid ExecutionId, Guid ClaimId, decimal CostUsd, decimal PriorUsd);
+
+internal enum VerifySettlement { Unresolved, AlreadyRecorded, Recorded }
+
 // The rows below are projected by member initialisation under the anonymous types' member names, so the SQL is unchanged.
 
 /// <summary>What a claim reads back for its outbox event: the run's state and whether the walk resumes a polling fan-out.</summary>
