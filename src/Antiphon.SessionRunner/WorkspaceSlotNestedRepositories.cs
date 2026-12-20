@@ -8,7 +8,7 @@ namespace Antiphon.SessionRunner;
 /// may use Git-looking names (refs, objects, packed-refs, *.Git); only a positive signature is a repository:
 /// a <c>.git</c> directory holding <c>HEAD</c>, a non-directory <c>.git</c> (gitdir: file or link), or a
 /// non-directory <c>HEAD</c> beside an <c>objects</c> directory (bare). A signature is deleted only when every
-/// ref is reachable from its own remote-tracking refs and a work tree's status is clean; anything else,
+/// ref is reachable from its own remote-tracking refs and a work tree's status and index prove it clean. Anything else,
 /// including a repository Git cannot read, quarantines as class <c>custody</c>. No fetch and no ref delete:
 /// the clean never touches a remote.
 /// </summary>
@@ -161,13 +161,34 @@ internal static class WorkspaceSlotNestedRepositories
                 "--ignore-submodules=none"]);
             if (status.ExitCode != 0)
                 return Unknown + ": " + relative + " " + Bound(status.Stderr);
-            return status.Stdout.Length > 0 ? Dirty + ": " + relative : null;
+            if (status.Stdout.Length > 0)
+                return Dirty + ": " + relative;
+            if (await TrackedIndexFailureAsync(git, slotRoot, location, ct) is { } failure)
+                return Unknown + ": " + relative + " " + failure;
+            return null;
         }
         catch (Exception ex) when (ex is PhoneHomeAdmissionException or IOException or Win32Exception
                                        or InvalidOperationException)
         {
             return Unknown + ": " + relative + " " + Bound(ex.Message);
         }
+    }
+
+    // A clean status can hide tracked edits in the slot itself or in any nested worktree.
+    internal static async Task<string?> TrackedIndexFailureAsync(GitRunner git, string workingDirectory,
+        string[] location, CancellationToken ct)
+    {
+        var tracked = await git(workingDirectory, ct, [.. location, "ls-files", "-v", "-z"]);
+        if (tracked.ExitCode != 0 || RunnerCompletedCardWorkspaceRemoval.FlaggedTrackedPaths(tracked.Stdout) is not { Count: 0 })
+            return "tracked index flags are present or unreadable";
+
+        // Git status still trusts each submodule's own index, including flags that hide edits.
+        var staged = await git(workingDirectory, ct, [.. location, "ls-files", "--stage", "-z"]);
+        if (staged.ExitCode != 0 || (staged.Stdout.Length > 0 && staged.Stdout[^1] != '\0'))
+            return "tracked index modes are unreadable";
+        if (staged.Stdout.Split('\0').Any(entry => entry.StartsWith("160000 ", StringComparison.Ordinal)))
+            return "submodule content requires an operator disposition";
+        return null;
     }
 
     /// <summary>The quarantine reason of a custody refusal, or null for any other clean refusal.</summary>
