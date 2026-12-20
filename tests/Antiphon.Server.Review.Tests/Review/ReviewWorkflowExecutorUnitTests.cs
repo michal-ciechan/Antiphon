@@ -293,7 +293,10 @@ public sealed class ReviewWorkflowExecutorUnitTests
         public Task<decimal> TerminalSpendAsync(string evalId, CancellationToken ct) => Task.FromResult(0m);
 
         public Task<int> SkipQueuedAsync(Guid runId, DateTime now, CancellationToken ct) => Task.FromResult(0);
-        public Task AddFencedSpendAsync(Guid runId, decimal costUsd, CancellationToken ct) => throw new NotSupportedException();
+        public Task<(ReviewRun? Run, ReviewVerifyPayment? Receipt)> ReadVerifyPaymentAsync(VerifyPayment payment, CancellationToken ct) =>
+            throw new NotSupportedException();
+        public Task StageVerifyPaymentAsync(ReviewRun run, VerifyPayment payment, bool runOnly, CancellationToken ct) =>
+            throw new NotSupportedException();
     }
 
     private sealed class RecordingWork : IUnitOfWork

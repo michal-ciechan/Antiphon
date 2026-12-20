@@ -134,8 +134,28 @@ public sealed class ReviewWorkflowExecutorStore(AppDbContext db) : IReviewWorkfl
                 .SetProperty(r => r.Stage, ReviewStage.Done)
                 .SetProperty(r => r.UpdatedAt, now), ct);
 
-    public Task AddFencedSpendAsync(Guid runId, decimal costUsd, CancellationToken ct) =>
-        db.ReviewRuns.Where(r => r.Id == runId).ExecuteUpdateAsync(s => s.SetProperty(r => r.CostUsd, r => r.CostUsd + costUsd), ct);
+    public async Task<(ReviewRun? Run, ReviewVerifyPayment? Receipt)> ReadVerifyPaymentAsync(VerifyPayment payment, CancellationToken ct)
+    {
+        var run = await db.ReviewRuns.SingleOrDefaultAsync(r => r.Id == payment.RunId
+            && r.Nodes.Any(n => n.Id == payment.ExecutionId), ct);
+        var receipt = await db.ReviewVerifyPayments.AsNoTracking().SingleOrDefaultAsync(p => p.AttemptId == payment.AttemptId, ct);
+        return (run, receipt);
+    }
+
+    public async Task StageVerifyPaymentAsync(ReviewRun run, VerifyPayment payment, bool runOnly, CancellationToken ct)
+    {
+        // Positive prices make the indexed maximum the latest exact balance. Only the first receipt
+        // needs the ledger seed, which includes any payments made before the table existed.
+        var prior = await db.ReviewVerifyPayments
+            .Where(p => p.RunId == run.Id && p.ExecutionId == payment.ExecutionId)
+            .MaxAsync(p => (decimal?)p.ThroughUsd, ct) ?? payment.PriorUsd;
+        db.ReviewVerifyPayments.Add(new ReviewVerifyPayment
+        {
+            AttemptId = payment.AttemptId, RunId = run.Id, ExecutionId = payment.ExecutionId, ClaimId = payment.ClaimId,
+            CostUsd = payment.CostUsd, ThroughUsd = prior + payment.CostUsd, RunOnly = runOnly,
+        });
+        run.CostUsd += VerifyPayment.StoredDelta(prior, payment.CostUsd);
+    }
 }
 
 /// <summary>GitHub #157: <see cref="IReviewCredentialSpendReader"/> over the context (<see cref="ReviewCredentialSpendQuery"/>).</summary>

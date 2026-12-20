@@ -82,7 +82,9 @@ public partial class ReviewEndToEndApiTests
     private async Task AddLateSpendAsync(Guid runId, CancellationToken ct)
     {
         await using var other = factory.Services.CreateAsyncScope();
-        await other.ServiceProvider.GetRequiredService<IReviewWorkflowExecutorStore>().AddFencedSpendAsync(runId, 0.0099m, ct);
+        var db = other.ServiceProvider.GetRequiredService<AppDbContext>();
+        (await db.ReviewRuns.Where(r => r.Id == runId)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.CostUsd, r => r.CostUsd + 0.0099m), ct)).ShouldBe(1);
     }
 
     private sealed record PaymentRow(Guid AttemptId, Guid RunId, Guid ExecutionId, Guid ClaimId,

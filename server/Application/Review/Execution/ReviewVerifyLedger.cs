@@ -29,13 +29,16 @@ internal sealed record VerifyAttempt(Guid Id, string Kind, string State)
 internal sealed record VerifyAttemptAnswer(AbfDecisionAnswer? Facts, AbfDecisionAnswer? Worth, bool Answered);
 
 /// <summary>An uncertain payment stops the walk, including when the node normally continues on failure.</summary>
-internal sealed class VerifyPaymentSaveException(Guid attemptId, Exception cause)
-    : Exception($"Verify payment {attemptId} has an uncertain commit outcome. {cause.Message}", cause);
+internal sealed class VerifyPaymentSaveException(VerifyPayment payment, Exception cause)
+    : Exception($"Verify payment {payment.AttemptId} has an uncertain commit outcome. {cause.Message}", cause)
+{
+    public VerifyPayment Payment { get; } = payment;
+}
 
 /// <summary>
 /// CARD-2309 D-5..D-8: verify's attempt ledger, kept in the verify execution's own output while the step runs
 /// (<c>{"decisionCalls": [...], "verifyAttempts": [...]}</c>; older readers see only the usual call list). Each attempt is saved
-/// through the walk's fenced <see cref="ReviewWalk.SaveIfOpenAsync"/> before the chain moves past it, and each paid one books its
+/// through the walk's fenced <see cref="ReviewWalk.SaveIfOpenAsync(CancellationToken)"/> before the chain moves past it, and each paid one books its
 /// cost in that save. A re-run of the step resumes from it: an attempt that was started but never finished is recorded as
 /// interrupted (D-6: $0, unpriced, with <see cref="InterruptedReason"/>) and its entry is asked again. A save refused because the
 /// walk lost its claim throws <see cref="ClaimLostException"/> carrying the attempt's cost (D-4). The ledger leaves the output when
@@ -130,19 +133,19 @@ internal sealed class ReviewVerifyLedger
             _execution.OutputJson = null;
     }
 
-    // Both cost columns are numeric(18,6). Keep the exact prices in the ledger and move both tracked
-    // totals by the change in its stored value. This also recovers sub-microdollar remainders after reload.
-    private static decimal Stored(decimal total) => Math.Round(total, 6, MidpointRounding.AwayFromZero);
-
     private async Task SaveAsync(VerifyAttempt? paid, CancellationToken ct)
     {
         _owned = true;
-        if (paid is { CostUsd: not 0m })
+        VerifyPayment? payment = null;
+        if (paid is { CostUsd: > 0m })
         {
-            var total = Booked;
-            var delta = Stored(total) - Stored(total - paid.CostUsd);
+            var prior = Booked - paid.CostUsd;
+            var delta = VerifyPayment.StoredDelta(prior, paid.CostUsd);
             _execution.CostUsd += delta;
-            _walk.Run.CostUsd += delta;
+            if (_walk.ClaimId is { } claim)
+                payment = new(paid.Id, _walk.Run.Id, _execution.Id, claim, paid.CostUsd, prior);
+            else
+                _walk.Run.CostUsd += delta;
         }
         var root = new JsonObject();
         var calls = _attempts.Where(a => a.Kind == ChainKind).SelectMany(a => a.Calls).ToList();
@@ -154,18 +157,13 @@ internal sealed class ReviewVerifyLedger
         _walk.Run.UpdatedAt = _walk.Now();
         try
         {
-            await _walk.SaveIfOpenAsync(ct);
+            await _walk.SaveIfOpenAsync(payment, ct);
         }
-        catch (ClaimLostException lost) when (paid is { CostUsd: > 0 })
+        catch (Exception ex) when (payment is not null && ex is not ClaimLostException)
         {
-            // D-4: the new owner keeps the node; the executor adds what this attempt paid to the run total.
-            throw new ClaimLostException(lost.RunId) { FencedCostUsd = paid.CostUsd, AttemptId = paid.Id };
-        }
-        catch (Exception ex) when (paid is { CostUsd: > 0 } && _walk.ClaimId is not null)
-        {
-            // A successor can replace a committed ledger with its final output. Absence cannot prove rollback.
-            // Stop without another charge, even on cancellation. A rolled-back payment may remain uncounted.
-            throw new VerifyPaymentSaveException(paid.Id, ex);
+            // EF can have accepted the changes before a rollback. Only a fresh locked read can settle this finish.
+            _walk.Work.Discard();
+            throw new VerifyPaymentSaveException(payment, ex);
         }
     }
 
