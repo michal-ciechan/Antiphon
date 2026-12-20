@@ -24,14 +24,14 @@ public class C2626ReleaseAcksExitedHostTests
     [Timeout(40_000)]
     public async Task C2626_session_stop_release_acks_the_host_when_the_exit_handler_ack_is_late(CancellationToken ct)
     {
-        await RunAsync("c2626-v1", killFirst: false, ct);
+        await RunAsync("c2626-release", killFirst: false, ct);
     }
 
     [Test]
     [Timeout(40_000)]
     public async Task C2626_release_after_a_separate_kill_acks_the_exited_host(CancellationToken ct)
     {
-        await RunAsync("c2626-v2", killFirst: true, ct);
+        await RunAsync("c2626-release", killFirst: true, ct);
     }
 
     private static async Task RunAsync(string prefix, bool killFirst, CancellationToken ct)
