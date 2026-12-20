@@ -24413,14 +24413,14 @@
       "reason": "cap",
       "owed": 811,
       "first": [
+        "RoutingExhaustedPlacementTests",
         "RoutingPinCandidateDispatchTests",
         "WorktreeIgnoredContentClassifierTests",
         "ChannelInboundRecoveryTests",
         "DelegationWorktreeTests",
         "PtyHostAdoptionTests",
         "ReviewFindingSyncUnitTests",
-        "ReviewLayerBundleTests",
-        "ReviewLayerSelectionTests"
+        "ReviewLayerBundleTests"
       ],
       "owedClasses": [
         "AbandonedLandingReconcilerTests",
@@ -24503,7 +24503,6 @@
         "AlertRoutingUnitTests",
         "ApiErrorRecoveryPolicyTests",
         "ApiErrorRecoveryServiceTests",
-        "ApiReviewAgentRunnerTests",
         "AppHostWatchdogStateAttentionServiceTests",
         "AppHostWatchdogStateAttentionServiceUnitTests",
         "AreaMapContractTests",
@@ -25078,6 +25077,7 @@
         "ReviewWorkflowOverlayTests",
         "RolePolicyInvalidValuesCreateTests",
         "RolePolicyToolBundleDispatchTests",
+        "RoutingExhaustedPlacementTests",
         "RoutingPinCandidateCreateTests",
         "RoutingPinCandidateDispatchTests",
         "RoutingPinCandidateTests",
@@ -33574,6 +33574,7 @@
     {
       "path": "server/Application/Review/CliReviewAgentRunner.cs",
       "classes": [
+        "ApiReviewAgentRunnerTests",
         "ClaudeCliTransportTests",
         "ExternalBoundaryTests",
         "InProcessGitCommandsTests",
@@ -65911,6 +65912,7 @@
         "AgentTaskLandReceiptWatermarkSafetyTests",
         "AgentTaskLandReceiptWatermarkTests",
         "AgentTaskReplyIntegrationTests",
+        "ApiReviewAgentRunnerTests",
         "C2440WorkspacePoolVisibilityTests",
         "ChannelOutboundDeadlineTests",
         "ChannelOutboundDeliveryTests",
@@ -65924,7 +65926,6 @@
         "ReviewActivationEvalTests",
         "ReviewPollingApiTests",
         "ReviewVerifyUnitsTests",
-        "RoutingExhaustedPlacementTests",
         "ServerImagePushCredentialTests",
         "WatchdogServiceTests",
         "WorktreeResidueSweepTests",
