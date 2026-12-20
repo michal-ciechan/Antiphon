@@ -1181,7 +1181,8 @@ public sealed partial class ReviewService(
         if (stopping.Count == 0 || reviewers is null)
             return;
         var stopped = await Task.WhenAll(stopping.Select(async call => (call.Execution, Usage: await StopQuietlyAsync(runId, call.Handle, ct))));
-        var spent = stopped.Where(call => call.Usage is { } usage && (usage.InputTokens > 0 || usage.OutputTokens > 0 || usage.CostUsd > 0)).ToList();
+        var spent = stopped.Where(call => call.Usage is { } usage
+            && (usage.InputTokens > 0 || usage.OutputTokens > 0 || usage.CostUsd > 0 || usage.ForkBase is { CostUsd: > 0 })).ToList();
         if (spent.Count == 0)
             return;
         try

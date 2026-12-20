@@ -95,10 +95,24 @@ public sealed class ReviewServiceStore(AppDbContext db) : IReviewServiceStore
 
     public async Task AddStoppedUsageAsync(Guid runId, Guid executionId, ReviewAgentUsage usage, bool captureOutbox, CancellationToken ct)
     {
+        var runNodes = db.ReviewNodeExecutions.Where(node => node.RunId == runId);
+        if (usage.ForkBase is { } forkBase)
+        {
+            // Only the fork that ran the base reports it. Its parent is the preceding fan-out in that iteration,
+            // even if the next iteration has already started by the time the stop returns.
+            var fanOutId = await (from child in runNodes
+                                  join parent in runNodes on child.Iteration equals parent.Iteration
+                                  where child.Id == executionId && parent.Kind == ReviewNodeKind.FanOut && parent.Sequence < child.Sequence
+                                  orderby parent.Sequence descending
+                                  select (Guid?)parent.Id).FirstOrDefaultAsync(ct);
+            if (fanOutId is { } id)
+                await AddStoppedUsageAsync(runId, id, forkBase with { ForkBase = null }, captureOutbox, ct);
+        }
+
         var (input, output, cost) = (usage.InputTokens, usage.OutputTokens, usage.CostUsd);
         var (read, write, uncached) = (usage.CacheReadTokens, usage.CacheWriteTokens, usage.UncachedInputTokens);
         var (source, estimate, mixed) = (usage.CostSource, ReviewCostSources.Estimate, ReviewCostSources.Mixed);
-        await ReviewOutboxCapture.UpdateNodesAsync(db, db.ReviewNodeExecutions.Where(node => node.Id == executionId && node.RunId == runId),
+        await ReviewOutboxCapture.UpdateNodesAsync(db, runNodes.Where(node => node.Id == executionId),
             captureOutbox, nodes => nodes.ExecuteUpdateAsync(update => update
                 .SetProperty(node => node.Provider, node => node.Provider ?? usage.Provider)
                 .SetProperty(node => node.Model, node => node.Model ?? usage.Model)
