@@ -12902,14 +12902,14 @@
       "reason": "cap",
       "owed": 188,
       "first": [
+        "ReviewCostSummaryTests",
         "ReviewPackSizeTests",
         "ReviewTraceExportTests",
         "ReviewActivationEvalTests",
         "ReviewEvalServiceUnitTests",
         "ReviewFindingSyncUnitTests",
         "ReviewPublishSummaryTests",
-        "ReviewReplyIntentsTests",
-        "ReviewReviewerActivityTests"
+        "ReviewReplyIntentsTests"
       ],
       "owedClasses": [
         "AddReviewRunExecutorClaimMigrationTests",
@@ -12972,6 +12972,7 @@
         "ReviewContextReadSchemaTests",
         "ReviewContextReplayTests",
         "ReviewCostReportStoreTests",
+        "ReviewCostSummaryTests",
         "ReviewCredentialFingerprintSchemaTests",
         "ReviewCredentialHotReloadTests",
         "ReviewCredentialProfileSchemaTests",
@@ -12986,7 +12987,6 @@
         "ReviewDeltaReviewedHeadTests",
         "ReviewDiffSourceTests",
         "ReviewDryRunStatusParseTests",
-        "ReviewEvalBudgetTests",
         "ReviewEvalCachePreviewTests",
         "ReviewEvalCaseFormatTests",
         "ReviewEvalCaseSnapshotSchemaTests",
@@ -26952,10 +26952,11 @@
     },
     {
       "path": "tests/Shared/TestTiming.cs",
-      "classes": 30,
+      "classes": 31,
       "reason": "cap",
-      "owed": 5,
+      "owed": 6,
       "first": [
+        "C1514HostLoadApiTests",
         "CheckpointOutputConfinementTests",
         "CheckpointScriptedBuildFidelityTests",
         "LandingRemovalPolicyControlTests",
@@ -26963,6 +26964,7 @@
         "VolumeRetirementReceiptTests"
       ],
       "owedClasses": [
+        "C1514HostLoadApiTests",
         "CheckpointOutputConfinementTests",
         "CheckpointScriptedBuildFidelityTests",
         "LandingRemovalPolicyControlTests",
@@ -33087,6 +33089,7 @@
       "path": "server/Application/Interfaces/IReviewWorkflowExecutorStore.cs",
       "classes": [
         "Phase9ReviewWorkflowExecutorStoreTests",
+        "ReviewEndToEndApiTests",
         "ReviewEvalBudgetTests",
         "ReviewWorkflowExecutorUnitTests"
       ]
@@ -46632,11 +46635,11 @@
         "ReviewConversationRepliesTests",
         "ReviewConversationReplySyncTests",
         "ReviewCostFooterTests",
-        "ReviewCostSummaryTests",
         "ReviewDeckSlideTests",
         "ReviewDisputedGateSettlementTests",
         "ReviewDisputesTests",
         "ReviewEndToEndApiTests",
+        "ReviewEvalBudgetTests",
         "ReviewExtensionTests",
         "ReviewFixVerifierTests",
         "ReviewLearnBackfillServiceUnitTests",
@@ -65239,6 +65242,7 @@
         "AgentTaskPoolTests",
         "C0824RefOnlyIdentityTests",
         "CapacityLockOrderTests",
+        "ReviewEndToEndApiTests",
         "TaskWorktreeRetirementTests"
       ]
     },
@@ -68324,7 +68328,6 @@
         "AgentTuiSecretMigratorTests",
         "AlertRoutingTests",
         "C0824DesktopLegacyReleasePolicyTests",
-        "C1514HostLoadApiTests",
         "C1708ReflogSalvageTests",
         "C2546WorkspaceSlotObservationTests",
         "Card1619LinuxStopIntentTests",
@@ -68340,6 +68343,7 @@
         "RcProjectSelectionTests",
         "ReleaseImpactEnvelopeTests",
         "ReviewCallCapWorkflowTests",
+        "ReviewEndToEndApiTests",
         "ReviewGateAskIdentityDeliveryTests",
         "TestTimingChokePointTests",
         "TestTimingRecorderTests",
