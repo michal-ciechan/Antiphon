@@ -66,6 +66,21 @@ public class InstructionBundleTests
     }
 
     [Test]
+    public void C2626_review_bundle_keeps_scratch_out_of_the_tracked_review_layer()
+    {
+        // CARD-2626: .gitignore un-ignores .antiphon/review/ (the tracked review layer), so Review
+        // scratch written there leaves the slot dirty and custody quarantines it. Both path tokens
+        // must survive any rewording: where scratch goes, and the one place it must not.
+        var stage = InstructionBundles.TextOf(InstructionBundles.StageReview);
+        var composed = InstructionBundleComposer.Compose(InstructionBundles.ForDelegate(AgentTaskKind.Worker, AgentTaskRole.Review)).Text;
+        foreach (var text in new[] { stage, composed })
+        {
+            text.ShouldContain("ignored .antiphon/<name>/", customMessage: "c2626-scratch-destination");
+            text.ShouldContain("never .antiphon/review/", customMessage: "c2626-tracked-layer-excluded");
+        }
+    }
+
+    [Test]
     public void C1015_SourceLanding_keeps_its_external_evidence_exception()
     {
         var text = InstructionBundleComposer.Compose(InstructionBundles.ForDelegate(AgentTaskKind.Worker, AgentTaskRole.Mutation)).Text;

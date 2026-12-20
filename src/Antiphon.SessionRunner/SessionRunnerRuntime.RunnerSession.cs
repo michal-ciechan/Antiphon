@@ -2147,7 +2147,20 @@ public sealed partial class SessionRunnerRuntime
             _tailer?.NotifyChildExited();
             // Fate is recorded — ack so the host deletes its manifest and exits. Run outside the
             // client's read loop (this handler IS the read loop).
-            _ = Task.Run(ShutdownHostAsync);
+            _ = Task.Run(AckExitedHostAsync);
+        }
+
+        /// <summary>
+        /// CARD-2626 test seam: awaited by the exit handler's ack task before it sends the ack, so a
+        /// test can hold that ack and make the release/ack race deterministic. Production leaves it null.
+        /// </summary>
+        internal Func<Task>? ExitAckForTest { get; set; }
+
+        private async Task AckExitedHostAsync()
+        {
+            if (ExitAckForTest is { } hold)
+                await hold();
+            await ShutdownHostAsync();
         }
 
         private void HandleDisconnected(Exception? failure)
