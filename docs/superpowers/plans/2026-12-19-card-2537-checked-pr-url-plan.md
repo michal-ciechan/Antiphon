@@ -38,6 +38,7 @@ shared `client/src/shared/PrRef.tsx` and `client/src/shared/prLinks.ts` (GitHub 
 - V-16 Review e0e94c69 D-5: `CARD-2537 D-5: a change with no run never links its title to %s` (MyChanges.test.tsx, CP-2)
 - V-17 Review e0e94c69 D-6: `CARD-2537 D-6: the opened change links only its layer repo pull request` and `CARD-2537 D-6: the change table links only a pull request of the change layer repo` (FinalPrompts.test.tsx, CP-2)
 - V-18 Review e0e94c69 D-7: `C2537_bundle_pr_links_only_a_pull_request_of_the_bundle_repo` (ReviewPolicyPage.test.tsx, CP-2)
+- V-19 round-3 sweep: `C2537_finding_body_refs_link_only_through_a_checked_subject_url` (FindingsTab.test.tsx, CP-2): `#12` in a finding body links only on a checked subject PR URL
 - R-1 the existing PrRef surfaces and link consumers stay green (CP-2).
 - R-2 the whole solution builds (CP-3; the change is client-only).
 
@@ -48,7 +49,7 @@ Closed list. Run through `dotnet run --project tools/Antiphon.Checkpoints -- run
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial | Environment |
 |---|---|---|---|---|---|---|---|---|---|---|
 | CP-1 | S1 | n/a | c2537-prref | `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/shared src/shared/prLinks.test.ts src/shared/PrRef.test.tsx src/features/review/run/RunHeader.checks.test.tsx src/features/review/deck/DeckTab.test.tsx` | V-1..V-10 | `CLIENT TESTS EXIT CODE: 0`; 0 failed | n/a | 6 | true | n/a |
-| CP-2 | S1 | n/a | c2537-surfaces | `scripts/antiphon test-client src/shared/prRefScan.test.ts src/features/afterMerge/AfterMerge.test.tsx src/features/review/OpenGateSurfaces.test.tsx src/features/review/components/GateAssignment.test.tsx src/features/review/deck/deckLinks.test.ts src/features/review/deck/DeckBlocks.prTable.test.tsx src/features/workflow/BranchDiffViewer.test.tsx src/features/review/policy/ReviewPolicyPage.test.tsx src/features/review/run/ConfigTab.test.tsx src/features/review/run/FinalPrompts.test.tsx src/features/review/run/ReviewerActivity.test.tsx src/features/review/run/RunCostFooter.test.tsx src/features/teamHome/MyChanges.test.tsx src/features/review/run/findings/FindingsTab.test.tsx src/features/review/evals/EvalCasePull.test.tsx` | R-1, V-15..V-18 | `CLIENT TESTS EXIT CODE: 0`; 0 failed | n/a | 8 | true | n/a |
+| CP-2 | S1 | n/a | c2537-surfaces | `scripts/antiphon test-client src/shared/prRefScan.test.ts src/features/afterMerge/AfterMerge.test.tsx src/features/review/OpenGateSurfaces.test.tsx src/features/review/components/GateAssignment.test.tsx src/features/review/deck/deckLinks.test.ts src/features/review/deck/DeckBlocks.prTable.test.tsx src/features/workflow/BranchDiffViewer.test.tsx src/features/review/policy/ReviewPolicyPage.test.tsx src/features/review/run/ConfigTab.test.tsx src/features/review/run/FinalPrompts.test.tsx src/features/review/run/ReviewerActivity.test.tsx src/features/review/run/RunCostFooter.test.tsx src/features/teamHome/MyChanges.test.tsx src/features/review/run/findings/FindingsTab.test.tsx src/features/review/evals/EvalCasePull.test.tsx` | R-1, V-15..V-19 | `CLIENT TESTS EXIT CODE: 0`; 0 failed | n/a | 8 | true | n/a |
 | CP-3 | S1 | n/a | c2537-sln | `dotnet build Antiphon.sln -p:UseAppHost=false -maxcpucount:${ANTIPHON_BUILD_SLOT_MAXCPUCOUNT:-6} --nologo` | R-2 | exit 0 | n/a | 20 | true | ANTIPHON_LINUX_COMPILER_POLICY=0 |
 
 ## Pending positive controls (SourceLanding Mutation)
@@ -71,6 +72,7 @@ Closed list. Run through `dotnet run --project tools/Antiphon.Checkpoints -- run
 - PC-16 `MyChangeRow`: title link `item.url` instead of the checked URL -> V-16 red.
 - PC-17 `FinalPrompts`: `ChangeResult` or the change table links `pullRequestUrl` instead of the checked URL (each separately) -> V-17 red.
 - PC-18 `BundlePrLink`: link `bundle.pullRequestUrl` instead of the checked URL -> V-18 red.
+- PC-19 `FindingDetail`: `linkifyPrRefs(f.body, subject.url)` instead of the checked subject URL -> V-19 red.
 
 ## Advisories (not in scope; filed separately)
 

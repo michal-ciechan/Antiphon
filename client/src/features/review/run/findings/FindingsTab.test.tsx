@@ -106,3 +106,25 @@ test('GH317_the_selected_finding_links_its_deck', async () => {
   expect(link).toHaveAttribute('href', `/reviews/${run.r.id}/decks/current?kind=finding&finding=${encodeURIComponent(linked.key)}`)
   expect(link).toHaveAttribute('target', '_blank')
 })
+
+test.each([
+  ['another repo', 'https://github.com/evil/api/pull/7'],
+  ['an http URL', 'http://evil.example/acme/api/pull/7'],
+])('C2537_finding_body_refs_link_only_through_a_checked_subject_url (%s)', async (_name, url) => {
+  const finding = { ...run.items[0], body: 'Same bug as #12.' }
+  const subject = { ...run.r.subject, host: 'GitHub' as const, repo: 'acme/api', prNumber: 7, url }
+  server.use(
+    http.get('/api/review-me', () => HttpResponse.json({ login: 'asmith', displayName: 'A Smith', teams: [] })),
+    http.get('/api/review-runs/:id', () => HttpResponse.json({ ...run.r, subject })),
+    http.get('/api/review-runs/:id/findings', () => HttpResponse.json({ items: [finding], total: 1 })),
+  )
+  window.history.replaceState(null, '', `/reviews/${run.r.id}?tab=findings&finding=${encodeURIComponent(finding.key)}`)
+  const { queryClient } = renderWithProviders(
+    <Routes>
+      <Route path="/reviews/:runId" element={<ReviewRunPage />} />
+    </Routes>,
+  )
+  await settleQueries(queryClient)
+
+  expect(screen.getByTestId('review-finding-detail').querySelector('a[href*="/pull/12"]')).toHaveAttribute('href', 'https://github.com/acme/api/pull/12')
+})
