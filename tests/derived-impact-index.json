@@ -60003,6 +60003,7 @@
         "C0824WorkspaceSlotRehomeTests",
         "C0824WorkspaceSlotResetTests",
         "C1677TempSweepNativeTests",
+        "C2541QuarantineAutoReleaseTests",
         "C2546WorkspaceSlotRecoveryTests",
         "CompletedCardWorkspaceRemovalTests",
         "RunnerWorkspaceBindingTests",

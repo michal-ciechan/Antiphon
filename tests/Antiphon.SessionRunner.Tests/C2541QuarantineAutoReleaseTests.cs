@@ -1,4 +1,5 @@
 using Antiphon.SessionRunner.Contracts;
+using LibGit2Sharp;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -143,6 +144,59 @@ public sealed class C2541QuarantineAutoReleaseTests
         Directory.Exists(reset.Path).ShouldBeFalse();
         state.Attention.Where(item => item.Key == WorkspaceSlotCodes.QuarantineAutoReleased)
             .ShouldHaveSingleItem().Detail.ShouldBe(reset.DirId);
+    }
+
+    [Test]
+    public async Task C2624_Unpublished_reset_survives_replacement_settlement(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var scans = new ResetScan();
+        using var pool = scratch.Pool(Settings(settings => settings.ScheduledExecute = true), processes: scans);
+        var (reset, replacement) = await SettleReplacementAsync(scratch, pool, scans, ct);
+        var file = Path.Combine(reset.Path, "only.txt");
+        var bytes = Guid.NewGuid().ToByteArray();
+        File.WriteAllBytes(file, bytes);
+        using (var checkout = new Repository(reset.Path))
+            checkout.RetrieveStatus("only.txt").ShouldBe(FileStatus.NewInWorkdir);
+
+        await AssertHeldAsync("automatic: dirty_or_status_unknown");
+
+        // A clean tree still contains the only copy of this commit.
+        var commit = ScratchGit.CommitPath(reset.Path, "only.txt", "only copy", "c2624");
+        commit.ShouldNotBe(reset.Head);
+        using (var checkout = new Repository(reset.Path))
+        {
+            checkout.Info.IsHeadDetached.ShouldBeTrue();
+            checkout.Head.Tip.Sha.ShouldBe(commit);
+            checkout.RetrieveStatus(new StatusOptions { IncludeUntracked = true }).IsDirty.ShouldBeFalse();
+        }
+        using (var origin = new Repository(scratch.Origin))
+            origin.Lookup(new ObjectId(commit)).ShouldBeNull();
+
+        await AssertHeldAsync("automatic: unpushed_or_history_unknown", commit);
+
+        async Task AssertHeldAsync(string outcome, string? localCommit = null)
+        {
+            scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+            await pool.MaintainAsync(ct);
+
+            var state = pool.Ledger();
+            var row = AssertSameResetAndFreeSlot(state, reset, replacement);
+            Directory.Exists(reset.Path).ShouldBeTrue();
+            File.Exists(file).ShouldBeTrue();
+            File.ReadAllBytes(file).ShouldBe(bytes);
+            if (localCommit is not null)
+                ScratchGit.HeadRef(reset.Path).ShouldBe(localCommit);
+            row.IsOpen.ShouldBeTrue();
+            row.Disposition.ShouldBeNull();
+            row.AutoRemovalStarted.ShouldBeFalse();
+            state.Attention.ShouldNotContain(item => item.Key == WorkspaceSlotCodes.QuarantineAutoReleased);
+            if (OperatingSystem.IsLinux())
+                row.Outcome.ShouldBe(outcome);
+            else
+                AssertUnsupported(row);
+            row.LastAutoCheckAt.ShouldBe(scratch.Clock.GetUtcNow());
+        }
     }
 
     [Test]
