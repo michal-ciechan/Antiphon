@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Antiphon.Checkpoints;
+using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
 
@@ -83,6 +84,101 @@ public sealed class ReportWriterTests
             row.TryGetProperty(name, out _).ShouldBeTrue(name);
         root.GetProperty("host").GetProperty("cores").GetInt32().ShouldBeGreaterThan(0);
     }
+
+    private const string Gap = "This failed strict report supplies no valid receipts. " +
+        "Retrying failed rows alone leaves these green rows uncovered";
+
+    [Test]
+    public void C2648_MixedStrictReportNamesUnprovedGreenRows()
+    {
+        const string invariant = "CP-invariants-portable";
+        const string ordinary = "CP-checks";
+        const string failed = "CP-failed";
+        var report = CutReport(invariant);
+        report.Rows.Add(CutReport(ordinary).Rows.Single());
+        ReportValidator.Validate(report, report.Commit).ShouldBeNull();
+
+        var retry = CutReport(failed);
+        ReportValidator.Validate(retry, retry.Commit, [failed]).ShouldBeNull();
+        ReportValidator.Validate(retry, retry.Commit, [invariant]).ShouldBe("selected_rows_missing");
+
+        var failure = CutReport(failed);
+        var row = failure.Rows.Single();
+        row.State = "red";
+        row.ExitCode = failure.ExitCode = ExitCodes.Invalid;
+        row.Passed = 2;
+        row.Failed = 1;
+        row.Line = FormatLine(row);
+        failure.Verdict = "RED";
+        var skipped = new ReportRow
+        {
+            Id = "CP-never-ran", State = "skipped", ExitCode = ExitCodes.Timeout, Source = failure.Source,
+            Filter = "/*/*/NeverRanTests/*", Build = row.Build,
+        };
+        skipped.Line = FormatLine(skipped);
+        failure.Rows.Add(skipped);
+        ReportWriter.Markdown(failure).ShouldNotContain(Gap);
+
+        report.Rows.AddRange(failure.Rows);
+        report.Attempts.Add(CutReport("CP-previous"));
+        report.Verdict = "RED";
+        report.ExitCode = ExitCodes.Invalid;
+        ReportValidator.Validate(report, report.Commit, [invariant]).ShouldBe("report_failed");
+        var before = ReportWriter.JsonText(report);
+        var text = ReportWriter.Markdown(report);
+        ReportWriter.JsonText(report).ShouldBe(before);
+        ReportValidator.Validate(report, report.Commit, [invariant]).ShouldBe("report_failed");
+        var lines = text.Split(Environment.NewLine);
+        lines.Where(line => line.StartsWith("CHECKPOINT ")).ShouldBe(report.Rows.Select(r => r.Line!));
+        text.TrimEnd().ShouldEndWith("verdict: RED exit=2");
+        lines.Where(line => line.StartsWith(Gap)).ShouldBe(new[] { $"{Gap} [{invariant}, {ordinary}]." });
+    }
+
+    [Test]
+    public void C2648_FinalFailureInvalidatesGreenWindowsRow()
+    {
+        const string id = "CP-invariants-windows-native";
+        var report = CutReport(id);
+        ReportValidator.Validate(report, report.Commit, [id]).ShouldBeNull();
+        ReportWriter.Markdown(report).ShouldNotContain(Gap);
+
+        static string OwnerEnded(ReportModel model)
+        {
+            model.Verdict = "RED";
+            model.ExitCode = ExitCodes.OwnerEnded;
+            model.Reason = "owner-ended";
+            return ReportWriter.Markdown(model);
+        }
+
+        OwnerEnded(CutReport(id, "head")).ShouldNotContain(Gap);
+        OwnerEnded(CutReport(id, null)).ShouldNotContain(Gap);
+        var text = OwnerEnded(report);
+        ReportValidator.Validate(report, report.Commit, [id]).ShouldBe("report_failed");
+        text.ShouldContain("rows: 1 green 0 red 0 skipped");
+        text.TrimEnd().ShouldEndWith("verdict: RED exit=7 reason=owner-ended");
+        text.Split(Environment.NewLine).Where(line => line.StartsWith(Gap)).ShouldBe(new[] { $"{Gap} [{id}]." });
+    }
+
+    private static ReportModel CutReport(string id, string? mode = "strict")
+    {
+        var report = CheckpointReportFixture.CountReport();
+        var row = report.Rows.Single();
+        report.Source.SourceMode = row.Source.SourceMode = mode;
+        row.Id = id;
+        row.Build = "build-1";
+        row.Filter = id.StartsWith("CP-invariants-") ? "/*/*/*/*[Category=RepositoryInvariant]" : $"/*/*/{id}/*";
+        row.Line = FormatLine(row);
+        report.Builds = [new ReportBuild { Id = row.Build, Project = "tests/Antiphon.Tests", State = "ok", Source = report.Source }];
+        return report;
+    }
+
+    private static string FormatLine(ReportRow row) => CheckpointLine.Format(new CheckpointLineModel
+    {
+        Name = row.Id, Commit = CheckpointReportFixture.Sha, Filter = row.Filter!, Source = row.Source,
+        Build = row.Executed.HasValue ? "ok" : "n/a",
+        Executed = row.Executed?.ToString() ?? "n/a", Passed = row.Passed?.ToString() ?? "n/a",
+        Failed = row.Failed?.ToString() ?? "n/a", Skipped = row.Skipped?.ToString() ?? "n/a",
+    });
 
     private static ReportModel Sample() => new()
     {
