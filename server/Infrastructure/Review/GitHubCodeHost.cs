@@ -837,7 +837,8 @@ public sealed class GitHubCodeHost(
     /// skipped conclusion passes; any other conclusion fails; one not completed is pending. A status's pending is pending, success
     /// passes, failure and error fail. A check run wins over a status of the same name. CARD-2534: a check read GitHub refuses or hides
     /// (403/404) throws, never reads as no checks. CARD-2536: check runs are read in pages of 100, up to 1000; more fails the read
-    /// (Unavailable), never a partial list read as complete. CARD-2625: statuses are paged the same way.
+    /// (Unavailable), never a partial list read as complete. CARD-2625: statuses are paged the same way, and in both reads a short page
+    /// below a numeric <c>total_count</c> fails the read (Unavailable).
     /// </summary>
     public async Task<CodeHostChecks?> GetChecksAsync(CodeHostTarget target, string baseRef, string sha, CancellationToken ct)
     {
@@ -872,6 +873,11 @@ public sealed class GitHubCodeHost(
                 }
             }
             listed += length;
+            // CARD-2625 (Review 9cb760fa D-1): a short page below total_count is a truncated list (a capped per_page, or a page cut
+            // short), never a complete one.
+            if (length < PageSize && total is { } expected && listed < expected)
+                throw new CodeHostException(CodeHostFailureKind.Unavailable,
+                    $"GitHub listed {listed} of {expected} check runs on {sha}; the checks cannot be read in full.");
             if (length < PageSize || listed >= total)
                 break;
         }
@@ -905,6 +911,11 @@ public sealed class GitHubCodeHost(
                 }
             }
             listed += length;
+            // CARD-2625 (Review 9cb760fa D-1): a short page below total_count is a truncated list (a capped per_page, or a page cut
+            // short), never a complete one.
+            if (length < PageSize && total is { } expected && listed < expected)
+                throw new CodeHostException(CodeHostFailureKind.Unavailable,
+                    $"GitHub listed {listed} of {expected} statuses on {sha}; the checks cannot be read in full.");
             if (length < PageSize || listed >= total)
                 break;
         }
