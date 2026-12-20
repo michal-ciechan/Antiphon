@@ -58,7 +58,7 @@ public sealed class WorkspaceDiskPressure(HostStatsCache cache, IOptions<Workspa
                 .Select(disk => new HostDiskStatsSample(disk, sample.ObservedAt)).ToArray() ?? [];
         var freshFor = TimeSpan.FromMinutes(settings.SampleFreshMinutes);
         if (WorkspaceDiskAlarmSettings.IsDriveRoot(volume))
-            return ReadDriveRoot(disks, settings, volume, now, freshFor, retainStaleHold);
+            return ReadDriveRoot(disks, settings, volume, now, freshFor);
         return disks
             .Where(item => item.Disk.Path == volume || settings.IncludeRootAndTemp && item.Disk.Path is "/" or "/tmp")
             .Select(item => new Reading(item.Disk, item.ObservedAt,
@@ -71,20 +71,19 @@ public sealed class WorkspaceDiskPressure(HostStatsCache cache, IOptions<Workspa
     /// <summary>
     /// CARD-2639 D-2/D-3: every reported path on the drive is the same volume, so they collapse into one
     /// reading at the lowest free bytes, named by the configured root (one attention row, one alert key).
-    /// Fresh paths win over stale ones, so a path the runner stopped reporting cannot pin a hold. Absolute
+    /// Only fresh paths count, even for the dispatch hold: a drive root fails open, so a stale or missing
+    /// sample can never wedge desktop dispatch (unlike a Linux volume, which keeps a stale hold). Absolute
     /// floors only: the desktop volume is shared with personal data, so its used percentage means nothing.
     /// </summary>
     private static IEnumerable<Reading> ReadDriveRoot(IEnumerable<HostDiskStatsSample> disks,
-        WorkspaceDiskAlarmSettings settings, string volume, DateTimeOffset now, TimeSpan freshFor, bool retainStaleHold)
+        WorkspaceDiskAlarmSettings settings, string volume, DateTimeOffset now, TimeSpan freshFor)
     {
-        var onDrive = disks.Where(item => IsOnDrive(item.Disk.Path, volume)).ToArray();
-        var fresh = onDrive.Where(item => now - item.ObservedAt <= freshFor).ToArray();
-        if ((fresh.Length > 0 ? fresh : onDrive).MinBy(item => item.Disk.FreeBytes) is not { } lowest)
+        if (disks.Where(item => IsOnDrive(item.Disk.Path, volume) && now - item.ObservedAt <= freshFor)
+                .MinBy(item => item.Disk.FreeBytes) is not { } lowest)
             return [];
         var disk = lowest.Disk with { Path = volume };
-        var reading = new Reading(disk, lowest.ObservedAt, Below(disk, settings.WarnFreeGiB),
-            Below(disk, settings.MinFreeGiB), Below(disk, settings.HoldFreeGiB));
-        return fresh.Length > 0 || retainStaleHold && reading.Hold ? [reading] : [];
+        return [new Reading(disk, lowest.ObservedAt, Below(disk, settings.WarnFreeGiB),
+            Below(disk, settings.MinFreeGiB), Below(disk, settings.HoldFreeGiB))];
     }
 
     /// <summary>

@@ -70,6 +70,14 @@ public sealed class C2639DesktopDiskFloorTests
         row.ConditionKey.ShouldBe("workspace-disk-low:desktop");
         row.Evidence.ShouldContain(@"path=C:\");
         row.Headline.ShouldContain("manual on the desktop");
+
+        // Availability: once the low C: sample is stale and the runner reports no C: path, the drive root fails
+        // open (no retained hold) and the unreadable alarm returns.
+        clock.Advance(TimeSpan.FromMinutes(settings.SampleFreshMinutes + 1));
+        Record(cache, Desktop, clock.GetUtcNow(), (@"D:\data", 500 * GiB, 1000 * GiB));
+        pressure.Read(Desktop, retainStaleHold: true).ShouldBeNull("stale-low-sample-fails-open");
+        (await ReadAttentionAsync(schema, cache, settings, clock)).ShouldHaveSingleItem("stale-unreadable-row")
+            .ConditionKey.ShouldBe("workspace-disk-unreadable:desktop");
     }
 
     // V-2. A drive root matches only a path on the same letter followed by ":\".
