@@ -63,6 +63,7 @@ The defaults below are the plan. Only **D-2** needs the operator, because it add
   - The audited host writes record through their own scopes (`CodeHostRouter.AuditWrites`, `CodeHostRouter.cs:101-118`).
   - Rejected: putting a timeout on the status write while keeping it before the commit. That narrows the window but does not close it.
 - **D-4 Spend a fenced walk could not commit is added to the run total.** When a per-attempt verify save (D-5) is refused because the claim was lost, the helper adds the attempt's cost to `ReviewRuns.CostUsd` with one unfenced atomic `ExecuteUpdate` (the shape of `AddStoppedUsageAsync`, `ReviewServiceStore.cs:119-121`). It then logs a warning naming the run and the attempt id. The node row belongs to the new claimant and is left alone. Rejected: dropping the charge.
+  - B-1 repair. Under the run write lock, both owner save paths take the committed total from the matching claim row and add only the owner's pending cost (tracked current minus tracked original).
   - The direct-reviewer equivalent needs no code. A take refused by the fence leaves the child open with its handle. The new claimant re-polls it in the same process, or recovers it from `ReviewAgentAnswers` after a restart (GitHub #330), and bills it.
 - **D-5 The verifier's attempt ledger lives in the node row, with no new table.**
   - While verify runs, `execution.OutputJson` holds `{"decisionCalls":[...], "verifyAttempts":[...]}`. Old readers see the ordinary `decisionCalls` shape and ignore `verifyAttempts`.
@@ -82,7 +83,7 @@ The defaults below are the plan. Only **D-2** needs the operator, because it add
   - At the end verify returns the full total, with `PrechargedUsd` set to the booked part. `StepAsync` keeps assigning `execution.CostUsd = usage.CostUsd` and changes `walk.Run.CostUsd += usage.CostUsd` to `+= usage.CostUsd - usage.PrechargedUsd`.
   - Only verify sets the field, so every other node is byte-for-byte unchanged.
 - **D-8 Units scorer charges are booked per scorer call, and the scores are not checkpointed.**
-  - `BuildAsync` gains an optional `Func<NodeUsage, Task>? booked`, awaited after each `ScoreAsync` (`ReviewVerifyUnits.cs:145`). Verify books it as a `selection` ledger entry.
+  - `BuildAsync` passes its optional `Func<NodeUsage, Task>? booked` to `ScoreAsync`. For each batch, `AskAsync` awaits booking after `DecideAsync` returns or reports calls in a `DecisionChainException`, before another batch or split retry. Verify books it as a `selection` ledger entry.
   - A resume re-scores, which is a real second payment, recorded as one.
   - Rejected: checkpointing the unit contexts, which would put large file text in the node row.
 - **D-9 Rollback is documented, not guarded (2309(3)).**

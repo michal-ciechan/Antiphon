@@ -108,7 +108,7 @@ internal sealed class ReviewVerifyLedger
     public ICompletionAttemptObserver Observe(IReadOnlyList<string> asked,
         Func<string, IReadOnlyDictionary<string, VerifyAttemptAnswer>> answers) => new Observer(this, asked, answers);
 
-    /// <summary>D-8: books one scorer call's charge and saves it before the next finding is scored.</summary>
+    /// <summary>D-8: books one scorer call's charge and saves it before the next batch is scored.</summary>
     public Task BookSelectionAsync(NodeUsage usage, CancellationToken ct)
     {
         var attempt = new VerifyAttempt(Guid.NewGuid(), SelectionKind, Finished)
