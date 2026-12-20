@@ -21,6 +21,9 @@ public sealed class ReleaseCheckoutRetireTests
         public FakeGitCall[] Cleans => World.Git.Calls.Where(c => c.Arguments.Contains("clean")).ToArray();
         public JsonObject Summary => World.LastJson();
         public string Token => Summary["previewToken"]!.GetValue<string>();
+        public const string Output = "server/bin/Debug/net9.0/Example.dll";
+        private const string List = "server/obj/Debug/net9.0/Example.csproj.FileListAbsolute.txt";
+        public Dictionary<string, string> Untracked { get; } = [];
 
         public Tree()
         {
@@ -28,6 +31,9 @@ public sealed class ReleaseCheckoutRetireTests
             Directory.CreateDirectory(Logs);
             File.WriteAllText(Path.Combine(Logs, "summary.json"), "retained");
             World.Git.Reply("status", new NightlyGitResult(0, ""));
+            World.Git.Reply(args => args.Contains("--ignored") && args.Contains("--untracked-files=all") &&
+                args.Contains("-z") && !args.Contains("--"), call => new NightlyGitResult(0,
+                    "!! .antiphon-nightly-owned\0" + Untracked.GetValueOrDefault(call.WorkingDirectory)));
             World.Git.Reply(args => args.Contains("--show-toplevel"), call =>
                 new NightlyGitResult(0, call.WorkingDirectory.Replace('\\', '/') + "\n"));
         }
@@ -42,12 +48,27 @@ public sealed class ReleaseCheckoutRetireTests
             return path;
         }
 
-        public void Record(string id, string path, int? hours = 72, string? log = null, string? timing = null)
+        public string Build(string path)
+        {
+            var output = Path.GetFullPath(Output, path);
+            var list = Path.GetFullPath(List, path);
+            Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+            Directory.CreateDirectory(Path.GetDirectoryName(list)!);
+            File.WriteAllText(Path.Combine(path, "server", "Example.csproj"), "<Project/>");
+            File.WriteAllBytes(output, [1, 2, 3]);
+            File.WriteAllLines(list, [output]);
+            Untracked[path] = "!! " + Output + "\0!! " + List + "\0";
+            return output;
+        }
+
+        public void Record(string id, string path, int? hours = 72, string? log = null, string? timing = null,
+            string? coordination = null)
         {
             Directory.CreateDirectory(TaskRoot(id));
             Directory.CreateDirectory(State(id));
             List<string> arguments = ["-RunId", id, "-StateRoot", State(id), "-LogRoot", log ?? Logs];
             if (timing != null) arguments.AddRange(["-TimingRoot", timing]);
+            if (coordination != null) arguments.AddRange(["-CoordinationRoot", coordination]);
             QualificationWorld.WriteJson(Path.Combine(TaskRoot(id), "launch-record.json"), new
             {
                 checkoutRoot = path, expectedSha = FakeGit.DefaultSha,
@@ -101,22 +122,29 @@ public sealed class ReleaseCheckoutRetireTests
     }
 
     [Test]
-    public void V1_only_previewed_clone_is_reset_with_the_producer_exclusions()
+    public void V1_only_previewed_producer_outputs_can_be_cleaned()
     {
         using var tree = new Tree();
         var old = tree.Add("aaaaaaaa");
         tree.Add("bbbbbbbb", 60);
-        var output = Path.Combine(old, "build.bin");
-        File.WriteAllBytes(output, [1, 2, 3]);
+        var output = tree.Build(old);
+        var bytes = Directory.EnumerateFiles(old, "*", SearchOption.AllDirectories).Sum(file => new FileInfo(file).Length);
         tree.Invoke().ShouldBe(0);
         tree.Row(old)["status"]!.ToString().ShouldBe("eligible");
-        tree.Row(old)["bytesBefore"]!.GetValue<long>().ShouldBe(5);
+        tree.Row(old)["bytesBefore"]!.GetValue<long>().ShouldBe(bytes);
+        tree.Row(old)["outputs"].ShouldNotBeNull().AsArray().Select(n => n!.ToString()).ShouldBe(new[] { Tree.Output });
         var token = tree.Token;
         token.ShouldNotBeNullOrWhiteSpace();
         tree.Cleans.ShouldBeEmpty();
         tree.Invoke("--apply").ShouldBe(2);
         tree.Invoke("--apply", "wrong").ShouldBe(2);
         tree.Invoke("--apply", token, "--min-age-hours", "50").ShouldBe(2);
+        var timestamp = File.GetLastWriteTimeUtc(output);
+        File.WriteAllBytes(output, [4, 5, 6]);
+        File.SetLastWriteTimeUtc(output, timestamp);
+        tree.Invoke().ShouldBe(0);
+        tree.Token.ShouldNotBe(token);
+        tree.Invoke("--apply", token).ShouldBe(2);
         File.WriteAllBytes(output, [4, 5, 6, 7]);
         tree.Invoke("--apply", token).ShouldBe(2);
         File.WriteAllBytes(output, [1, 2, 3]);
@@ -127,6 +155,14 @@ public sealed class ReleaseCheckoutRetireTests
         tree.Cleans.ShouldBeEmpty();
         File.Delete(Path.Combine(added, ".antiphon-nightly-owned"));
         tree.Invoke().ShouldBe(0);
+        if (!OperatingSystem.IsWindows())
+        {
+            tree.Invoke("--apply", tree.Token).ShouldBe(2);
+            tree.World.Error.ShouldContain("Windows");
+            tree.Cleans.ShouldBeEmpty();
+            File.ReadAllBytes(output).ShouldBe(new byte[] { 1, 2, 3 });
+            return;
+        }
         tree.World.Git.Reply(a => a.Contains("clean"), _ =>
         {
             File.Delete(output);
@@ -136,10 +172,67 @@ public sealed class ReleaseCheckoutRetireTests
         tree.Cleans.Single().WorkingDirectory.ShouldBe(old);
         tree.Cleans.Single().Arguments.ShouldBe(new[]
         {
-            "clean", "-fdx", "-e", "/.antiphon-nightly-owned", "-e", "/.antiphon-release-owned", "-e", "/bin-launcher/"
+            "clean", "-fX", "--", ":(top,literal)" + Tree.Output
         });
-        tree.Row(old)["bytesAfter"]!.GetValue<long>().ShouldBe(2);
+        tree.Row(old)["bytesAfter"]!.GetValue<long>().ShouldBe(bytes - 3);
         tree.Summary["bytesFreed"]!.GetValue<long>().ShouldBe(3);
+    }
+
+    [Test]
+    [Arguments("?? ", "unpublished.cs")]
+    [Arguments("!! ", "review.env")]
+    [Arguments("!! ", "server/bin/Debug/net9.0/unlisted.dll")]
+    [Arguments("!! ", "server/bin/Debug/net9.0/repair.patch")]
+    public void V1_unpublished_ignored_or_unproven_content_blocks_retirement(string code, string relative)
+    {
+        using var tree = new Tree();
+        var old = tree.Add("aaaaaaaa");
+        tree.Add("bbbbbbbb", 60);
+        tree.Build(old);
+        tree.Invoke().ShouldBe(0);
+        tree.Row(old)["status"]!.ToString().ShouldBe("eligible");
+        var file = Path.GetFullPath(relative, old);
+        File.WriteAllText(file, "retain");
+        tree.Untracked[old] += code + relative + "\0";
+        tree.Invoke().ShouldBe(0);
+        tree.Refused(old, "protected-content");
+        tree.Invoke("--apply", tree.Token).ShouldBe(0);
+        tree.Refused(old, "protected-content");
+        File.ReadAllText(file).ShouldBe("retain");
+    }
+
+    [Test]
+    public void V1_apply_requires_native_mount_and_holder_custody()
+    {
+        using var tree = new Tree();
+        var old = tree.Add("aaaaaaaa");
+        tree.Add("bbbbbbbb", 60);
+        var output = tree.Build(old);
+        tree.Invoke().ShouldBe(0);
+        tree.Row(old)["status"]!.ToString().ShouldBe("eligible");
+        var token = tree.Token;
+        token.ShouldNotBeNullOrWhiteSpace();
+        tree.World.ClearOutput();
+        tree.World.Git.Reply(a => a.Contains("clean"), _ =>
+        {
+            File.Delete(output);
+            return new NightlyGitResult(0, "");
+        });
+        var result = ReleaseCheckoutRetire.Run(["--release-root", tree.Root, "--apply", token],
+            tree.World.Host(), tree.World.Files);
+        if (OperatingSystem.IsWindows())
+        {
+            result.ShouldBe(0);
+            tree.Cleans.Single().WorkingDirectory.ShouldBe(old);
+            File.Exists(output).ShouldBeFalse();
+        }
+        else
+        {
+            result.ShouldBe(2);
+            tree.World.Error.ShouldContain("Windows");
+            tree.Cleans.ShouldBeEmpty();
+            File.Exists(output).ShouldBeTrue();
+        }
     }
 
     [Test]
@@ -238,26 +331,120 @@ public sealed class ReleaseCheckoutRetireTests
     }
 
     [Test]
-    public void V7_only_literal_direct_children_without_links_are_admitted()
+    public void V7_nested_link_alone_refuses_an_otherwise_eligible_checkout()
     {
         using var tree = new Tree();
         var nested = tree.Add("dddddddd");
         tree.Add("ffffffff", 60);
+        tree.Invoke().ShouldBe(0);
+        tree.Row(nested)["status"]!.ToString().ShouldBe("eligible");
+        var calls = tree.World.Git.Calls.Count;
         using var inside = DirectoryLink.TryCreate(Path.Combine(nested, "obj"), tree.Logs);
         inside.ShouldNotBeNull();
         tree.Invoke().ShouldBe(0);
         tree.Refused(nested, "path-shape");
-        var outside = tree.Add("aaaaaaaa", path: tree.World.Directory("checkout-aaaaaaaa"));
+        tree.World.Git.Calls.Count.ShouldBe(calls);
+    }
+
+    [Test]
+    public void V7_malformed_leaf_alone_is_refused_while_a_literal_sibling_qualifies()
+    {
+        using var tree = new Tree();
+        var control = tree.Add("aaaaaaaa");
         var wrong = tree.Add("bbbbbbbb", path: Path.Combine(tree.Root, "checkout-old"));
-        var link = tree.Checkout("cccccccc");
-        using var alias = DirectoryLink.TryCreate(link, outside);
-        alias.ShouldNotBeNull();
-        tree.Record("cccccccc", link);
-        var escape = Path.Combine(tree.Root, "..", "checkout-aaaaaaaa");
-        tree.Record("eeeeeeee", escape);
+        tree.Add("ffffffff", 60);
         tree.Invoke().ShouldBe(0);
-        foreach (var path in new[] { outside, wrong, link, nested, escape })
-            tree.Refused(path, "path-shape");
+        tree.Refused(wrong, "path-shape");
+        tree.Row(control)["status"]!.ToString().ShouldBe("eligible");
+        tree.World.Git.Calls.ShouldNotContain(c => c.WorkingDirectory == wrong);
+    }
+
+    [Test]
+    [Arguments("outside")]
+    [Arguments("link")]
+    [Arguments("nonliteral")]
+    public void V7_bad_path_and_its_effect_on_other_owners_are_distinct(string kind)
+    {
+        using var tree = new Tree();
+        var control = tree.Add("aaaaaaaa");
+        tree.Add("ffffffff", 60);
+        tree.Invoke().ShouldBe(0);
+        tree.Row(control)["status"]!.ToString().ShouldBe("eligible");
+        var calls = tree.World.Git.Calls.Count;
+        var bad = kind switch
+        {
+            "outside" => tree.World.Directory("checkout-bbbbbbbb"),
+            "link" => tree.Checkout("bbbbbbbb"),
+            _ => Path.Combine(tree.Root, ".", "checkout-bbbbbbbb")
+        };
+        using var link = kind == "link" ? DirectoryLink.TryCreate(bad, control) : null;
+        if (kind == "link")
+        {
+            link.ShouldNotBeNull();
+            tree.Record("bbbbbbbb", bad);
+        }
+        else tree.Add("bbbbbbbb", path: bad);
+        tree.Invoke().ShouldBe(0);
+        tree.Refused(bad, "path-shape");
+        tree.Refused(control, "ambiguous-owner");
+        tree.World.Git.Calls.Count.ShouldBe(calls);
+    }
+
+    [Test]
+    public void V8_live_cross_owner_coordination_with_a_closed_handle_blocks_retirement()
+    {
+        using var tree = new Tree();
+        var old = tree.Add("aaaaaaaa");
+        tree.Add("bbbbbbbb", 60);
+        var running = tree.Add("cccccccc", null);
+        var root = Path.Combine(old, "shared");
+        tree.Record("cccccccc", running, null, coordination: root);
+        tree.Live("cccccccc");
+        QualificationWorld.WriteJson(Path.Combine(tree.TaskRoot("aaaaaaaa"), "supervisor-identity.json"),
+            new { runId = "aaaaaaaa", pid = 103, processStartedAt = QualificationProcessWorld.StartedText(103) });
+        tree.World.Processes.Set(tree.World.Processes.CurrentPid, "alive");
+        var gate = new ReleaseGateNativeLock(tree.World.Host());
+        gate.Enter(root, "cccccccc", "rc").OwnsLock.ShouldBeTrue();
+        var file = ReleaseGateNativeLock.LockPath(root);
+        using (var probe = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.None)) probe.Length.ShouldBeGreaterThan(0L);
+        tree.Invoke().ShouldBe(0);
+        tree.Refused(running, "run-running");
+        tree.Refused(old, "evidence-inside-checkout");
+        tree.Invoke("--apply", tree.Token).ShouldBe(0);
+        tree.Refused(old, "evidence-inside-checkout");
+        File.Exists(file).ShouldBeTrue();
+    }
+
+    [Test]
+    public void V8_coordination_root_is_bound_even_before_lock_creation()
+    {
+        using var tree = new Tree();
+        var old = tree.Add("aaaaaaaa");
+        var other = tree.Add("bbbbbbbb", 60);
+        tree.Invoke().ShouldBe(0);
+        var token = tree.Token;
+        tree.Record("bbbbbbbb", other, 60, coordination: Path.Combine(tree.Root, "shared"));
+        tree.Invoke().ShouldBe(0);
+        tree.Row(old)["status"]!.ToString().ShouldBe("eligible");
+        tree.Token.ShouldNotBe(token);
+        tree.Invoke("--apply", token).ShouldBe(2);
+        tree.Record("bbbbbbbb", other, 60, coordination: Path.Combine(old, "shared"));
+        tree.Invoke().ShouldBe(0);
+        tree.Refused(old, "evidence-inside-checkout");
+        tree.Record("bbbbbbbb", other, 60, coordination: "");
+        tree.Invoke().ShouldBe(2);
+        tree.Cleans.ShouldBeEmpty();
+    }
+
+    [Test]
+    public void V8_native_lock_without_a_launch_owner_is_protected()
+    {
+        using var tree = new Tree();
+        var old = tree.Add("aaaaaaaa");
+        tree.Add("bbbbbbbb", 60);
+        File.WriteAllText(ReleaseGateNativeLock.LockPath(old), "{}");
+        tree.Invoke().ShouldBe(0);
+        tree.Refused(old, "protected-content");
         tree.World.Git.Calls.ShouldBeEmpty();
     }
 
@@ -324,10 +511,20 @@ public sealed class ReleaseCheckoutRetireTests
         var first = tree.Add("aaaaaaaa");
         var later = tree.Add("bbbbbbbb");
         tree.Add("cccccccc", 60);
+        tree.Build(first);
+        tree.Build(later);
         var before = tree.Evidence();
         tree.Invoke().ShouldBe(0);
         tree.Row(first)["status"]!.ToString().ShouldBe("eligible");
         tree.Row(later)["status"]!.ToString().ShouldBe("eligible");
+        if (!OperatingSystem.IsWindows())
+        {
+            tree.Invoke("--apply", tree.Token).ShouldBe(2);
+            tree.World.Error.ShouldContain("Windows");
+            tree.Cleans.ShouldBeEmpty();
+            tree.Evidence().ShouldBe(before);
+            return;
+        }
         tree.World.Git.Reply(a => a.Contains("clean"), _ =>
         {
             File.Delete(Path.Combine(later, ".antiphon-nightly-owned"));
