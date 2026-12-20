@@ -1,9 +1,14 @@
 using System.Data;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Review.Workflows;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 
@@ -103,6 +108,101 @@ public sealed class ReviewWalkUnitTests
         execution.Iteration.ShouldBe(2);
     }
 
+    [Test]
+    public async Task C2530_a_waiting_chain_reads_store_unusable_on_the_next_pass()
+    {
+        // The two models form separate chains. A2 must wait for A1 before B2 discovers the missing store.
+        ReviewGroup[] groups =
+        [
+            new("A1", ["SEED-0001"], false, "standard", 100),
+            new("A2", ["SEED-0002"], false, "standard", 100),
+            new("B1", ["SEED-0004"], false, "deep", 100),
+            new("B2", ["SEED-0006"], false, "deep", 100),
+        ];
+        var calls = new List<string>();
+        var store = new FakeStore(calls)
+        {
+            Current = true,
+            Packs = groups.ToDictionary(g => g.Key, g => new ReviewContextPack { GroupKey = g.Key, Content = $"Pack for {g.Key}", Hash = g.Key }),
+        };
+        var work = new RecordingWork(calls);
+        var reviewer = new ScriptedReviewer
+        {
+            Respond = request => request switch
+            {
+                { Session.Resume: true } => throw new ReviewAgentRunnerException(ReviewReviewerSessions.NoConversationDiagnostic),
+                { GroupKey: "A1", Handle: null } => ReviewAgentResult.Pending("cli:a1"),
+                _ => null,
+            },
+        };
+        var log = new ReviewTestLog();
+        var host = new ScriptedCodeHost();
+        host.Capabilities = host.Capabilities with { SupportsCommitStatuses = false };
+        var hosts = new ReviewCodeHostSettings();
+        hosts.ApplyDefaults();
+        using var services = new ServiceCollection()
+            .AddSingleton(new CodeHostRouter([host], Options.Create(hosts)))
+            .AddSingleton(Options.Create(new ReviewAgentSettings { Transport = ReviewAgentTransports.Cli }))
+            .AddSingleton(Options.Create(new ReviewReviewerSettings { Session = ReviewReviewerSettings.SessionShared }))
+            .AddSingleton<IReviewAgentRunner>(reviewer)
+            .AddLogging(builder => builder.AddProvider(log))
+            .BuildServiceProvider();
+        var run = new ReviewRun
+        {
+            Id = Guid.NewGuid(), Status = ReviewRunStatus.Running, CliProfile = ReviewCliProfiles.ClaudeCodeName,
+            Subject = new ReviewSubject { Host = ReviewHost.GitHub, Repo = "org/repo", PrNumber = 2530 },
+        };
+        var iteration = new ReviewIteration { Iteration = 1 };
+        run.Iterations.Add(iteration);
+        var workflow = ReviewWorkflowYaml.LoadDefault();
+        var node = workflow.Node("review").ShouldNotBeNull();
+        ReviewWalk NewPass() => new(services, store, work, run, iteration, workflow, TimeProvider.System);
+
+        var first = NewPass();
+        var group = first.NewExecution("group", ReviewNodeKind.Code);
+        group.Status = ReviewNodeStatus.Succeeded;
+        group.OutputJson = ReviewWalk.ToJson(new GroupOutput(groups));
+        var execution = first.NewExecution(node.Id, node.Kind);
+        var pending = await ReviewReviewSteps.FanOutAsync(first, node, execution, default);
+        pending.Kind.ShouldBe(NodeResultKind.Polling, pending.Summary);
+        var waiting = first.Latest("reviewer", "A2").ShouldNotBeNull();
+        waiting.Status.ShouldBe(ReviewNodeStatus.Waiting);
+        (ReviewWalk.Output<ReviewerOutput>(waiting)?.Session).ShouldBeNull();
+        var requests = reviewer.Requests.ToArray();
+        requests.Select(r => r.GroupKey).ShouldBe(["A1", "B1", "B2", "B2"]);
+        requests[0].Handle.ShouldBeNull();
+        var a1 = requests[0].Session.ShouldNotBeNull();
+        a1.Resume.ShouldBeFalse();
+        var b1 = requests[1].Session.ShouldNotBeNull();
+        b1.Resume.ShouldBeFalse();
+        b1.Id.ShouldNotBe(a1.Id);
+        requests[2].Session.ShouldBe(new ReviewAgentSession(b1.Id, Resume: true));
+        requests[3].Session.ShouldBeNull();
+        var b2 = first.Latest("reviewer", "B2").ShouldNotBeNull();
+        b2.Status.ShouldBe(ReviewNodeStatus.Succeeded);
+        ReviewWalk.Output<ReviewerOutput>(b2).ShouldNotBeNull().Session.ShouldNotBeNull().StoreUnusable.ShouldBe(true);
+        var warning = log.Warnings.ShouldHaveSingleItem();
+        warning.ShouldContain(run.Id.ToString());
+        warning.ShouldContain(ReviewReviewerSessions.NoConversationDiagnostic);
+
+        // Only the stored child outputs carry the failure into this walk. The server log spans both passes.
+        var second = NewPass();
+        var completed = await ReviewReviewSteps.FanOutAsync(second, node, execution, default);
+        completed.Kind.ShouldBe(NodeResultKind.Succeeded, completed.Summary);
+        reviewer.Requests.Count(r => r.Session is { Resume: true }).ShouldBe(1);
+        var later = reviewer.Requests.Skip(requests.Length).ToArray();
+        later.Select(r => r.GroupKey).ShouldBe(["A1", "A2"]);
+        later[0].Handle.ShouldBe("cli:a1");
+        later[0].Session.ShouldBe(a1);
+        later[1].Handle.ShouldBeNull();
+        later[1].Session.ShouldBeNull();
+        log.Warnings.ShouldHaveSingleItem().ShouldBe(warning);
+        var output = completed.Output.ShouldBeOfType<FanOutOutput>();
+        output.Groups.Where(g => g.Session?.StoreUnusable == true).Select(g => g.Key).ShouldBe(["A2", "B2"]);
+        (output.SessionResumed, output.SessionFallbacks).ShouldBe((0, 2));
+        second.Warnings.ShouldHaveSingleItem().ShouldContain("found no conversation to resume");
+    }
+
     private static ReviewWalk Walk(IReviewWalkStore store, IUnitOfWork work, Guid? claimId = null)
     {
         var run = new ReviewRun { Id = Guid.NewGuid(), Subject = new ReviewSubject { Repo = "org/repo" } };
@@ -146,6 +246,7 @@ public sealed class ReviewWalkUnitTests
         public bool Current { get; set; }
         public bool Holds { get; set; } = true;
         public List<ReviewNodeExecution> Added { get; } = [];
+        public Dictionary<string, ReviewContextPack> Packs { get; init; } = [];
 
         public IReviewSourcePinStore SourcePins => throw new NotSupportedException();
         public IReviewContextReadStore ContextReads => throw new NotSupportedException();
@@ -204,7 +305,7 @@ public sealed class ReviewWalkUnitTests
 
         public Task<ReviewGate?> TrackedOpenGateAsync(ReviewWalkKey walk, ReviewWalkNodeKey node, CancellationToken ct) => throw new NotSupportedException();
         public Task<ReviewGate?> ApprovingGateAsync(ReviewWalkKey walk, ReviewNodeExecution execution, CancellationToken ct) => throw new NotSupportedException();
-        public Task<Dictionary<string, ReviewContextPack>> ContextPacksAsync(ReviewWalkKey walk, CancellationToken ct) => throw new NotSupportedException();
+        public Task<Dictionary<string, ReviewContextPack>> ContextPacksAsync(ReviewWalkKey walk, CancellationToken ct) => Task.FromResult(Packs);
         public Task<List<ReviewContextPack>> TrackedContextPacksAsync(ReviewWalkKey walk, int iteration, CancellationToken ct) => throw new NotSupportedException();
         public void AddContextPack(ReviewContextPack pack) => throw new NotSupportedException();
         public void RemoveContextPack(ReviewContextPack pack) => throw new NotSupportedException();

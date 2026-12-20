@@ -326,9 +326,29 @@ public class ReviewReviewerSessionTests
         ReviewReviewerSessions.ConfigDirectory(null, root, "", Unset, _ => false, _ => false).ShouldBeNull();
     }
 
+    [Test]
+    [Arguments("shared")]
+    [Arguments("fork")]
+    public void C2530_startup_warns_about_the_private_config_directory(string session)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "review-root");
+        var home = Path.Combine(Path.GetTempPath(), "review-home");
+        string? Unset(string name) => null;
+
+        ReviewReviewerSessions.ConfigDirectory(" ", root, home, Unset, _ => false, _ => false)
+            .ShouldBe(Path.Combine(root, "claude-config"));
+        var warning = ReviewReviewerSessions.StartupWarning(session, " ", home, Unset, _ => false, _ => false).ShouldNotBeNull();
+        warning.ShouldContain($"{Path.Combine(home, ".claude")} cannot be written");
+        warning.ShouldContain("private claude-config folder");
+        warning.ShouldContain("work root");
+        warning.ShouldContain("settings.json is not copied");
+        warning.ShouldContain("Set Review:Reviewers:SessionConfigDirectory or CLAUDE_CONFIG_DIR to a writable folder");
+        warning.ShouldNotContain("cannot resume");
+    }
+
     /// <summary>
-    /// GitHub #292 (ask 4): with shared sessions on, startup warns when no follow-up could resume: the configured or environment config
-    /// directory cannot be written, or the default cannot be written and holds a sign-in (so it is kept). Otherwise it is quiet.
+    /// GitHub #292 (ask 4): startup warns that follow-ups cannot resume when an unwritable directory is pinned
+    /// by configuration, the environment or a sign-in. The automatic private fallback has its own notice.
     /// </summary>
     [Test]
     public void GH292_startup_warns_when_shared_sessions_cannot_be_kept()
@@ -349,13 +369,13 @@ public class ReviewReviewerSessionTests
         ReviewReviewerSessions.StartupWarning(Shared, null, home, Unset, _ => false, file => file == credentials).ShouldNotBeNull()
             .ShouldContain($"{claude} cannot be written and holds a Claude Code sign-in (.credentials.json)");
 
-        // Quiet: sessions are not shared, the directories can be written, or an unwritable default with no sign-in is replaced.
+        // Quiet when sessions are per-group, the selected directory is writable or there is no home to probe.
         ReviewReviewerSessions.StartupWarning(null, " /srv/sessions ", home, Set, _ => false, _ => true).ShouldBeNull();
         ReviewReviewerSessions.StartupWarning(ReviewReviewerSettings.SessionPerGroup, null, home, Unset, _ => false, _ => true).ShouldBeNull();
         ReviewReviewerSessions.StartupWarning(" Shared ", "/srv/sessions", home, Unset, _ => true, _ => true).ShouldBeNull();
         ReviewReviewerSessions.StartupWarning(Shared, null, home, Set, _ => true, _ => true).ShouldBeNull();
         ReviewReviewerSessions.StartupWarning(Shared, null, home, Unset, _ => true, _ => true).ShouldBeNull();
-        ReviewReviewerSessions.StartupWarning(Shared, null, home, Unset, _ => false, _ => false).ShouldBeNull();
+        ReviewReviewerSessions.StartupWarning(ReviewReviewerSettings.SessionPerGroup, null, home, Unset, _ => false, _ => false).ShouldBeNull();
         ReviewReviewerSessions.StartupWarning(Shared, null, "", Unset, _ => false, _ => true).ShouldBeNull();
     }
 
