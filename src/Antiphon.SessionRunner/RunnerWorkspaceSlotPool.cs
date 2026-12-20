@@ -195,24 +195,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             return new WorkspaceSlotLease(replay.Id, replay.LeaseGeneration, replay.Path);
         }
         RequireNewAttempt(current, request);
-        var summary = current.PoolSummary(Settings.MaxQuarantinedDirectories);
-        if (summary.Degraded)
-        {
-            _logger?.LogWarning("Workspace slot pool degraded: {OpenQuarantines} open quarantined directories exceed {Maximum}",
-                summary.OpenQuarantines, summary.MaxQuarantinedDirectories);
-            throw Refuse(WorkspaceSlotCodes.PoolDegraded);
-        }
-        if (summary.OpenQuarantines > 0)
-        {
-            var (free, total) = _disk.Volume(_service.WorktreeRoot);
-            var floor = FreeFloorBytes(total);
-            if (free < floor)
-            {
-                _logger?.LogWarning("Workspace slot pool degraded: {OpenQuarantines} open quarantined directories, " +
-                    "{FreeBytes} free bytes below floor {FloorBytes}", summary.OpenQuarantines, free, floor);
-                throw Refuse(WorkspaceSlotCodes.PoolDegraded);
-            }
-        }
+        RequirePoolAdmission(current);
         if (BranchCheckedOut(request.Branch, except: null))
             throw Refuse(WorkspaceSlotCodes.BranchCheckedOut + ": " + request.Branch + " is checked out in another worktree.");
         await FetchExactAsync(request.Branch, request.Sha, ct);
@@ -295,6 +278,28 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             throw Refuse("slot_preparation_mismatch");
     }
 
+    private void RequirePoolAdmission(WorkspaceSlotLedgerState state)
+    {
+        var summary = state.PoolSummary(Settings.MaxQuarantinedDirectories);
+        if (summary.Degraded)
+        {
+            _logger?.LogWarning("Workspace slot pool degraded: {OpenQuarantines} open quarantined directories exceed {Maximum}",
+                summary.OpenQuarantines, summary.MaxQuarantinedDirectories);
+            throw Refuse(WorkspaceSlotCodes.PoolDegraded);
+        }
+        if (summary.OpenQuarantines > 0)
+        {
+            var (free, total) = _disk.Volume(_service.WorktreeRoot);
+            var floor = FreeFloorBytes(total);
+            if (free < floor)
+            {
+                _logger?.LogWarning("Workspace slot pool degraded: {OpenQuarantines} open quarantined directories, " +
+                    "{FreeBytes} free bytes below floor {FloorBytes}", summary.OpenQuarantines, free, floor);
+                throw Refuse(WorkspaceSlotCodes.PoolDegraded);
+            }
+        }
+    }
+
     private async Task<(WorkspaceSlotRecord Slot, bool Created)> PickAsync(WorkspaceSlotLeaseRequest request, CancellationToken ct)
     {
         var waited = false;
@@ -307,6 +312,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             {
                 var state = _ledger.Read();
                 RequireNewAttempt(state, request);
+                // A previous attempt can open a quarantine and re-home the slot before this reservation.
+                RequirePoolAdmission(state);
                 if (request.BoundAttempt is not null && state.Slots.Count(slot =>
                     slot.TaskId is not null && WorkspaceSlotStates.IsActive(slot.State)) >= Capacity)
                     throw Refuse(WorkspaceSlotCodes.UnavailableDetail(WorkspaceSlotCodes.TaskCapacity));
