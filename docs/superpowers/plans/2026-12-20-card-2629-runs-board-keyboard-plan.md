@@ -48,6 +48,10 @@ Use `renderWithProviders` and `userEvent.setup()` from `client/src/test/utils.ts
 
 **R-1.** The five existing PR cases pass in both rows. Keep the hover-only path and portal link checks. For visual inspection, first run `scripts/antiphon client-mode --status` and confirm the built bundle contains the fix. Check card padding and title clicks, visible keyboard focus, independent PR/profile clicks and badge hovers. jsdom cannot prove hit testing or focus-ring geometry. This inspection adds no browser build or E2E row.
 
+**D-1 repair (Review 186cc576).** Replay CP-1 before the repair and CP-2 after it. All eight original cases should now pass in both rows. Run CP-3 on each commit with Playwright's Chromium headless shell installed. It builds the client once and checks the loaded client SHA. With one local running card, click the gap between badges, the space beside a wrapped badge and the plain findings count. Each click must follow the title link. Moving the pointer over the elapsed time must hover the timestamp with its Started title. All four should fail before the repair.
+
+For CP-3 use a provisional one-minute execution budget and the same 17-minute admission allowance. Review measured 7 s for the bundle and 57 s across four browser inspections. Retain the two repair measurements and the next three comparable runs to refine the estimate.
+
 ### Positive controls pending
 
 Only if separately commissioned for Mutation, run each named case alone, require the indicated assertion failure, restore and confirm green. No mutations in Code or Review.
@@ -73,3 +77,4 @@ On exit 75 use `scripts/antiphon checkpoints wait --run <run-dir>` until termina
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S1-red | n/a | c2629-red | `pwsh -NoProfile -Command scripts/antiphon test-client src/features/review/runs/RunsBoard.test.tsx src/shared/PrRef.test.tsx --reporter=verbose` | V-1, V-2, V-3, R-1 | 8 executed, 3 named failures, 5 passed, 0 skipped, client exit 1 | n/a | 8 |
 | CP-2 | S1-green | n/a | c2629-green | `pwsh -NoProfile -Command scripts/antiphon test-client src/features/review/runs/RunsBoard.test.tsx src/shared/PrRef.test.tsx --reporter=verbose` | V-1, V-2, V-3, R-1 | 8 passed, 0 failed or skipped, client exit 0 | n/a | 2 |
+| CP-3 | D-1 | n/a | c2629-hit-testing | `npm --prefix client run build && node client/scripts/runs-board-hit-testing.mjs` | D-1, R-1 | 4 Chromium cases, 4 failures before repair, 4 passes after | n/a | 1 |
