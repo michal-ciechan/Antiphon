@@ -163,7 +163,7 @@ public sealed class C2541QuarantineAutoReleaseTests
         if (gitlink)
         {
             Git(scratch.Origin, "checkout", "-b", "with-gitlink");
-            Git(scratch.Origin, "update-index", "--add", "--cacheinfo", $"160000,{scratch.Base},child");
+            Git(scratch.Origin, "update-index", "--add", "--cacheinfo", "160000," + scratch.Base + ",child");
             Git(scratch.Origin, "commit", "-m", "unpopulated submodule");
         }
         Git(a.Path, "clone", "-q", scratch.Origin, nested);
@@ -271,7 +271,10 @@ public sealed class C2541QuarantineAutoReleaseTests
         using var ledger = new RunnerWorkspaceSlotLedger(pool.LedgerRoot);
         var state = ledger.Read();
         for (var i = 0; i < open; i++)
-            state.QuarantinedDirectories.Add(new() { DirId = $"held-{i}", Path = scratch.Slot($"held-{i}") });
+        {
+            var id = "held-" + i;
+            state.QuarantinedDirectories.Add(new() { DirId = id, Path = scratch.Slot(id) });
+        }
         ledger.Write(state);
         scratch.Disk.Total = 1000 * FakeDisk.GiB;
         scratch.Disk.Free = freeGiB * FakeDisk.GiB;
