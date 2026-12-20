@@ -63,6 +63,22 @@ describe('GitHub #236: My changes', () => {
     expect(within(row).getByText('@alice resumed the building agent on round 2 for 2 findings · Working')).toBeInTheDocument()
   })
 
+  it.each([
+    ['an http URL', 'acme/widgets', 'http://evil.example/x', 'https://github.com/acme/widgets/pull/42'],
+    ['another repo', 'acme/widgets', 'https://github.com/evil/widgets/pull/42', 'https://github.com/acme/widgets/pull/42'],
+    ['a javascript: URL with no owner to fall back to', 'widgets', 'javascript:alert(1)', null],
+  ])('CARD-2537 D-5: a change with no run never links its title to %s', async (_name, repo, url, expected) => {
+    server.use(
+      http.get('/api/my-changes', () =>
+        HttpResponse.json({ login: 'alice', items: [change({ repo, url, runId: null })], generatedAt: '2026-12-12T12:00:00Z' })),
+    )
+    renderWithProviders(<MyChangesPane now={NOW} />)
+    const row = await screen.findByTestId('my-change-row')
+    const title = within(row).getByText('Flush before release')
+    if (expected) expect(title).toHaveAttribute('href', expected)
+    else expect(title.closest('a')).toBeNull()
+  })
+
   it('says so when there are no changes', async () => {
     renderWithProviders(<MyChangesPane now={NOW} />)
     expect(await screen.findByText(/No open changes/)).toBeInTheDocument()
