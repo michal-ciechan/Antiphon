@@ -240,9 +240,10 @@ public sealed class C1677DiskAlarmTests
         (await world.ReadAsync(schema)).ShouldBeEmpty($"{shape}-no-row");
     }
 
-    // V-64 and D-11. Only allow-listed runners are alarmed, and the desktop never is, even when listed.
+    // V-64. Only allow-listed runners are alarmed. CARD-2639 retires D-11: a listed `desktop` raises its row,
+    // and a non-canonical desktop key (here `Desktop`) still raises nothing.
     [Test]
-    public async Task Unlisted_runner_raises_nothing()
+    public async Task Unlisted_runner_raises_nothing_and_listed_desktop_raises()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var world = new World();
@@ -251,16 +252,18 @@ public sealed class C1677DiskAlarmTests
         (await world.ReadAsync(schema)).ShouldBeEmpty("unlisted-runners-no-row");
 
         world.Settings.Runners[RunnerPlatformWire.DesktopId] = "/work";
-        (await world.ReadAsync(schema)).ShouldBeEmpty("desktop-listed-still-no-row");
+        (await world.ReadAsync(schema)).ShouldHaveSingleItem("desktop-listed-one-row")
+            .ConditionKey.ShouldBe("workspace-disk-low:desktop");
 
-        // CARD-1683 (sweep 974b0c17 V6): desktop matching ignores case.
+        // CARD-1683 (sweep 974b0c17 V6): a desktop key in another case alarms nothing.
         world.Record("Desktop", ("/work", 1 * GiB, 100 * GiB));
         world.Settings.Runners["Desktop"] = "/work";
-        (await world.ReadAsync(schema)).ShouldBeEmpty("desktop-other-case-no-row");
+        (await world.ReadAsync(schema)).ShouldHaveSingleItem("desktop-other-case-no-extra-row")
+            .ConditionKey.ShouldBe("workspace-disk-low:desktop");
 
         world.Record(Server2, ("/work", 1 * GiB, 100 * GiB));
-        (await world.ReadAsync(schema)).ShouldHaveSingleItem("listed-control-one-row")
-            .ConditionKey.ShouldBe("workspace-disk-low:server2");
+        (await world.ReadAsync(schema)).Select(row => row.ConditionKey).ShouldBe(
+            ["workspace-disk-low:desktop", "workspace-disk-low:server2"], ignoreOrder: true, "listed-control-rows");
     }
 
     // V-65.
@@ -373,8 +376,11 @@ public sealed class C1677DiskAlarmTests
     [Arguments("fresh-1", true)]
     [Arguments("fresh-1440", true)]
     [Arguments("fresh-1441", false)]
-    [Arguments("desktop-listed", false)]
+    [Arguments("desktop-listed", true)]
     [Arguments("desktop-other-case", false)]
+    [Arguments("desktop-drive-root", true)]
+    [Arguments("drive-subpath", false)]
+    [Arguments("local-alias", false)]
     [Arguments("blank-runner", false)]
     [Arguments("relative-path", false)]
     [Arguments("blank-path", false)]
@@ -390,6 +396,9 @@ public sealed class C1677DiskAlarmTests
             case "fresh-1441": settings.SampleFreshMinutes = 1441; break;
             case "desktop-listed": settings.Runners[RunnerPlatformWire.DesktopId] = "/work"; break;
             case "desktop-other-case": settings.Runners["Desktop"] = "/work"; break;
+            case "desktop-drive-root": settings.Runners[RunnerPlatformWire.DesktopId] = @"C:\"; break;
+            case "drive-subpath": settings.Runners[RunnerPlatformWire.DesktopId] = @"C:\Antiphon"; break;
+            case "local-alias": settings.Runners["local"] = @"C:\"; break;
             case "blank-runner": settings.Runners[" "] = "/work"; break;
             case "relative-path": settings.Runners[Server2] = "work"; break;
             case "blank-path": settings.Runners[Server2] = ""; break;
