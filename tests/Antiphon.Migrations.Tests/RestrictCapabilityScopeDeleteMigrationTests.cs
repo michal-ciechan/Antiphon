@@ -37,7 +37,7 @@ public sealed class RestrictCapabilityScopeDeleteMigrationTests
 
         await using var read = MigrationDatabase.Open(schema.ConnectionString);
         var rows = await read.DelegationCapabilities.AsNoTracking().ToDictionaryAsync(c => c.Id, ct);
-        foreach (var revoked in new[] { seed.BoardWidened, seed.ProjectWidened, seed.NoHistory, seed.Truncated })
+        foreach (var revoked in new[] { seed.BoardWidened, seed.ProjectWidened, seed.NoHistory, seed.Truncated, seed.TruncatedAstral })
         {
             var row = rows[revoked];
             var revokedAt = row.RevokedAt.ShouldNotBeNull($"{row.Name} must be revoked");
@@ -71,7 +71,7 @@ public sealed class RestrictCapabilityScopeDeleteMigrationTests
         var predecessor = (await db.Database.GetAppliedMigrationsAsync(ct)).Last();
         await db.Database.MigrateAsync(Target, ct);
         var afterUp = await StateAsync(db, ct);
-        afterUp.Count(s => s.RevokedAt is not null).ShouldBe(5, "four repaired plus the already revoked grant");
+        afterUp.Count(s => s.RevokedAt is not null).ShouldBe(6, "five repaired plus the already revoked grant");
 
         await db.Database.MigrateAsync(predecessor, ct);
 
@@ -83,7 +83,7 @@ public sealed class RestrictCapabilityScopeDeleteMigrationTests
 
     private sealed record Seed(
         Guid Intact, Guid BoardWidened, Guid ProjectWidened, Guid Unscoped, Guid NoHistory, Guid Truncated,
-        Guid AlreadyRevoked, List<(Guid, Guid?, Guid?)> Scopes);
+        Guid AlreadyRevoked, Guid TruncatedAstral, List<(Guid, Guid?, Guid?)> Scopes);
 
     private static async Task<Seed> SeedAsync(AppDbContext db, CancellationToken ct)
     {
@@ -104,7 +104,7 @@ public sealed class RestrictCapabilityScopeDeleteMigrationTests
         List<(Guid, Guid?, Guid?)> scopes = [];
 
         Guid Grant(string name, Guid? boardId, Guid? projectId, string? issuedTail, DateTime? revokedAt = null,
-            int padTo = 0)
+            int padTo = 0, string padChar = "x")
         {
             var capability = new DelegationCapability
             {
@@ -117,7 +117,12 @@ public sealed class RestrictCapabilityScopeDeleteMigrationTests
             {
                 var detail = $"name={name}; roots=/r; {issuedTail}";
                 if (padTo > 0)
-                    detail = $"name={name}; roots=/r{new string('x', padTo - detail.Length)}; {issuedTail}";
+                {
+                    // Whole padChar units only (never a lone surrogate), then ASCII x up to exactly padTo UTF-16 units.
+                    var room = padTo - detail.Length;
+                    var pad = string.Concat(Enumerable.Repeat(padChar, room / padChar.Length));
+                    detail = $"name={name}; roots=/r{pad}{new string('x', room - pad.Length)}; {issuedTail}";
+                }
                 rows.Add(Event(capability.Id, DelegationCapabilityEventType.Issued, detail, At));
             }
 
@@ -135,6 +140,11 @@ public sealed class RestrictCapabilityScopeDeleteMigrationTests
             Truncated: Grant("c2315-vi-truncated", board.Id, null, $"boardId={b0}; projectId=",
                 padTo: DelegationCapabilityEvent.DetailMaxLength),
             AlreadyRevoked: Grant("c2315-vii-revoked", null, null, $"boardId={deletedBoard}; projectId=", revokedAt: R0),
+            // CARD-2633: the C# writer caps UTF-16 units; each U+1F600 is two units but one code point, so SQL length()
+            // reads this capped detail as shorter than the cap. A cut exactly after projectId= on a grant whose project
+            // SET NULL cleared then reads as intact and issued without a project.
+            TruncatedAstral: Grant("c2315-viii-truncated-astral", board.Id, null, $"boardId={b0}; projectId=",
+                padTo: DelegationCapabilityEvent.DetailMaxLength, padChar: "\U0001F600"),
             Scopes: scopes);
         await MigrationDatabase.InsertAsync(db, ct, [.. rows]);
 
@@ -142,6 +152,16 @@ public sealed class RestrictCapabilityScopeDeleteMigrationTests
             .SingleAsync(e => e.CapabilityId == seed.Truncated, ct);
         truncated.Detail.Length.ShouldBe(DelegationCapabilityEvent.DetailMaxLength);
         truncated.Detail.ShouldEndWith($"; boardId={b0}; projectId=");
+        var astral = await db.DelegationCapabilityEvents.AsNoTracking()
+            .SingleAsync(e => e.CapabilityId == seed.TruncatedAstral, ct);
+        astral.Detail.Length.ShouldBe(DelegationCapabilityEvent.DetailMaxLength);
+        astral.Detail.ShouldEndWith($"; boardId={b0}; projectId=");
+        astral.Detail.ShouldContain("\U0001F600");
+        var codePoints = await db.Database.SqlQuery<int>($"""
+            SELECT length("Detail") AS "Value" FROM "DelegationCapabilityEvents" WHERE "CapabilityId" = {seed.TruncatedAstral}
+            """).SingleAsync(ct);
+        codePoints.ShouldBeLessThan(DelegationCapabilityEvent.DetailMaxLength,
+            "non-vacuity: SQL length() reads the capped astral detail as below the cap");
         return seed;
     }
 
