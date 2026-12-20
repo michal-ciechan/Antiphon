@@ -276,6 +276,15 @@ public sealed class ReviewWorkflowExecutor(
             if (lost.FencedCostUsd > 0)
                 await AddFencedSpendAsync(runId, lost, ct);
         }
+        catch (VerifyPaymentSaveException ex)
+        {
+            // Never save or release the uncertain walk's tracked changes. Record failure in a fresh scope
+            // only if we still own the claim, even when the original token was cancelled during commit.
+            logger.LogError(ex, "Review run {RunId}: uncertain verifier payment, stopping the walk without another charge", runId);
+            using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await FailRunAsync(runId, claimId, ex.Message, budget.Token);
+            ct.ThrowIfCancellationRequested();
+        }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogError(ex, "Review run {RunId}: the executor failed outside a node", runId);
@@ -286,8 +295,8 @@ public sealed class ReviewWorkflowExecutor(
     }
 
     /// <summary>
-    /// CARD-2309 D-4: an attempt this walk paid for but could not commit (the claim was taken over) is added to the run total, so
-    /// the spend is never dropped. The node row belongs to the new owner and is left alone.
+    /// CARD-2309 D-4: only a definite claim refusal before the attempt write permits a fenced charge.
+    /// The node row belongs to the new owner and is left alone.
     /// </summary>
     private async Task AddFencedSpendAsync(Guid runId, ClaimLostException lost, CancellationToken ct)
     {
@@ -534,7 +543,7 @@ public sealed class ReviewWorkflowExecutor(
             await ReleaseAsync(walk, execution);
             throw;
         }
-        catch (Exception ex) when (ex is not ClaimLostException)
+        catch (Exception ex) when (ex is not (ClaimLostException or VerifyPaymentSaveException))
         {
             if (ex is not (CodeHostException or DecisionChainException or ReviewAgentRunnerException or ReviewCredentialRefusedException))
                 logger.LogError(ex, "Review run {RunId} node {NodeId} threw", walk.Run.Id, node.Id);

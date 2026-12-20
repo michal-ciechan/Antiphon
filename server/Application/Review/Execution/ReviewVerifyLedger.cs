@@ -1,10 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Abf;
 using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Domain.Entities;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Antiphon.Server.Application.Review.Execution;
 
@@ -28,6 +26,10 @@ internal sealed record VerifyAttempt(Guid Id, string Kind, string State)
 
 /// <summary>CARD-2309 D-5: an admitted answer's facts and worth for one finding, and whether it gave a usable facts score.</summary>
 internal sealed record VerifyAttemptAnswer(AbfDecisionAnswer? Facts, AbfDecisionAnswer? Worth, bool Answered);
+
+/// <summary>An uncertain payment stops the walk, including when the node normally continues on failure.</summary>
+internal sealed class VerifyPaymentSaveException(Guid attemptId, Exception cause)
+    : Exception($"Verify payment {attemptId} has an uncertain commit outcome. {cause.Message}", cause);
 
 /// <summary>
 /// CARD-2309 D-5..D-8: verify's attempt ledger, kept in the verify execution's own output while the step runs
@@ -134,11 +136,10 @@ internal sealed class ReviewVerifyLedger
     private async Task SaveAsync(VerifyAttempt? paid, CancellationToken ct)
     {
         _owned = true;
-        decimal delta = 0m;
         if (paid is { CostUsd: not 0m })
         {
             var total = Booked;
-            delta = Stored(total) - Stored(total - paid.CostUsd);
+            var delta = Stored(total) - Stored(total - paid.CostUsd);
             _execution.CostUsd += delta;
             _walk.Run.CostUsd += delta;
         }
@@ -159,45 +160,12 @@ internal sealed class ReviewVerifyLedger
             // D-4: the new owner keeps the node; the executor adds what this attempt paid to the run total.
             throw new ClaimLostException(lost.RunId) { FencedCostUsd = paid.CostUsd, AttemptId = paid.Id };
         }
-        catch (Exception) when (paid is { CostUsd: > 0 } && _walk.ClaimId is { } claim)
+        catch (Exception ex) when (paid is { CostUsd: > 0 } && _walk.ClaimId is not null)
         {
-            // A cancelled commit is uncertain too. Settle the payment before failure closes the ledger or cancellation releases it.
-            using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            await ReconcileAsync(paid, delta, claim, budget.Token);
-            throw;
+            // A successor can replace a committed ledger with its final output. Absence cannot prove rollback.
+            // Stop without another charge, even on cancellation. A rolled-back payment may remain uncounted.
+            throw new VerifyPaymentSaveException(paid.Id, ex);
         }
-    }
-
-    private async Task ReconcileAsync(VerifyAttempt paid, decimal delta, Guid claim, CancellationToken ct)
-    {
-        var run = _walk.Run;
-        await using var transaction = await _walk.Work.BeginAsync(ct, joinExisting: false);
-        await _walk.Store.LockRunWriteAsync(run.Id, ct);
-        var stored = await _walk.Services.GetRequiredService<IReviewStore>()
-            .FindRunAsync(ReviewRunScope.Instance, run.Id, ReviewRunGraph.Walk, tracked: false, ct)
-            ?? throw new ClaimLostException(run.Id);
-        var node = stored.Nodes.Single(n => n.Id == _execution.Id);
-        // A chain entry with the same id can still be only "started".
-        var booked = Read(node.OutputJson).Any(a => a.Id == paid.Id && a.State == Finished);
-        if (!await _walk.Store.HoldsClaimAsync(run.Id, claim, ct))
-        {
-            _walk.Work.Discard();
-            throw new ClaimLostException(run.Id) { FencedCostUsd = booked ? 0m : paid.CostUsd, AttemptId = paid.Id };
-        }
-        if (booked || ReviewRunActivityRule.IsTerminal(stored.Status))
-            return;
-
-        // HoldsClaim rebased the tracked run's original cost. EF may already have accepted the node's
-        // changes before rollback, so write its ledger and cost explicitly in the same transaction.
-        run.CostUsd = stored.CostUsd + delta;
-        await _walk.Services.GetRequiredService<ISetBasedWriter>().UpdateAsync<ReviewNodeExecution>(
-            n => n.Id == node.Id,
-            [
-                ColumnValue<ReviewNodeExecution>.Of(n => n.CostUsd, _execution.CostUsd),
-                ColumnValue<ReviewNodeExecution>.Of(n => n.OutputJson, _execution.OutputJson),
-            ], ct);
-        await _walk.Work.SaveAsync(ct);
-        await transaction.CommitAsync(ct);
     }
 
     private static List<VerifyAttempt> Read(string? json)
