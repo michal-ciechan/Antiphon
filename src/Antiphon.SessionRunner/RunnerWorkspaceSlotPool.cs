@@ -1345,20 +1345,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             return "status failed: " + Bound(status.Stderr);
         if (status.Stdout.Length != 0)
             return Bound(status.Stdout.Replace('\0', ' ').Trim());
-        if (verifyTrackedIndex)
-        {
-            var tracked = await SlotGitAsync(path, ct, "ls-files", "-v", "-z");
-            if (tracked.ExitCode != 0 || RunnerCompletedCardWorkspaceRemoval.FlaggedTrackedPaths(tracked.Stdout) is not { Count: 0 })
-                return "tracked index flags are present or unreadable";
-
-            // Git status still trusts each submodule's own index, including flags that hide edits.
-            var staged = await SlotGitAsync(path, ct, "ls-files", "--stage", "-z");
-            if (staged.ExitCode != 0 || (staged.Stdout.Length > 0 && staged.Stdout[^1] != '\0'))
-                return "tracked index modes are unreadable";
-            if (staged.Stdout.Split('\0').Any(entry => entry.StartsWith("160000 ", StringComparison.Ordinal)))
-                return "submodule content requires an operator disposition";
-        }
-        return null;
+        return verifyTrackedIndex
+            ? await WorkspaceSlotNestedRepositories.TrackedIndexFailureAsync(SlotGitAsync, path, [], ct)
+            : null;
     }
 
     private bool BranchCheckedOut(string branch, string? except)
