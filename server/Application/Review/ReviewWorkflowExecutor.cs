@@ -894,7 +894,9 @@ public sealed class ReviewWorkflowExecutor(
             using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             execution.Status = ReviewNodeStatus.Pending;
             walk.Run.Status = ReviewRunStatus.Queued;
-            await walk.SaveIfOpenAsync(budget.Token);
+            // Refresh can retain the claim while retiring and billing this iteration's reviewers.
+            if (!await walk.SaveReviewerIfCurrentAsync(budget.Token))
+                walk.Work.Discard();
         }
         catch (Exception ex)
         {

@@ -2327,9 +2327,12 @@ public static class ReviewReviewSteps
             child.PromptCacheWriteTokens = (child.PromptCacheWriteTokens ?? 0) + cacheWrite;
         if (usage.UncachedInputTokens is { } uncached)
             child.UncachedInputTokens = (child.UncachedInputTokens ?? 0) + uncached;
+        // GitHub #214: keep fractional prices on the execution across attempts and shared fork-base calls.
+        // The run follows the change in that execution's cumulative numeric(18,6) value.
+        static decimal Stored(decimal cost) => Math.Round(cost, 6, MidpointRounding.AwayFromZero);
+        var previous = child.CostUsd;
         child.CostUsd += usage.CostUsd;
-        // GitHub #214: the run's stored cost is every execution's, the reviewer fan-out items included (the executor adds the rest).
-        walk.Run.CostUsd += usage.CostUsd;
+        walk.Run.CostUsd += Stored(child.CostUsd) - Stored(previous);
         child.CostBasis = usage.CostBasis;
         // GitHub #152: cli, price-table, mixed or unpriced; a second attempt priced the other way makes it mixed.
         child.CostSource = ReviewModelPricing.Combine(child.CostSource, usage.CostSource);
