@@ -120,6 +120,32 @@ public sealed class C2541QuarantineAutoReleaseTests
     }
 
     [Test]
+    public async Task C2624_Verified_reset_closes_after_replacement_settles(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var scans = new ResetScan();
+        using var pool = scratch.Pool(Settings(settings => settings.ScheduledExecute = true), processes: scans);
+        var (reset, replacement) = await SettleReplacementAsync(scratch, pool, scans, ct);
+
+        scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+        await pool.MaintainAsync(ct);
+
+        var state = pool.Ledger();
+        var row = AssertSameResetAndFreeSlot(state, reset, replacement);
+        if (!OperatingSystem.IsLinux())
+        {
+            AssertUnsupported(row);
+            return;
+        }
+        row.Outcome.ShouldBe("removed: automatic settled-task recheck");
+        row.Disposition.ShouldBe("Pushed");
+        row.ClosedAt.ShouldBe(scratch.Clock.GetUtcNow());
+        Directory.Exists(reset.Path).ShouldBeFalse();
+        state.Attention.Where(item => item.Key == WorkspaceSlotCodes.QuarantineAutoReleased)
+            .ShouldHaveSingleItem().Detail.ShouldBe(reset.DirId);
+    }
+
+    [Test]
     [Arguments(true, "--skip-worktree")]
     [Arguments(false, "--skip-worktree")]
     [Arguments(true, "--assume-unchanged")]
@@ -403,6 +429,61 @@ public sealed class C2541QuarantineAutoReleaseTests
         AssertLeased(pool, b);
         scans.Clear();
         return b;
+    }
+
+    private static async Task<(QuarantinedDirectoryRecord Reset, WorkspaceSlotRecord Replacement)> SettleReplacementAsync(
+        C0824SlotScratch scratch, RunnerWorkspaceSlotPool pool, ResetScan scans, CancellationToken ct)
+    {
+        var a = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var originalGeneration = pool.Ledger().Slot(a.SlotId)!.DirectoryGeneration;
+        var b = await QuarantineDuringLeaseAsync(scratch, pool, scans, a, false, ct);
+        b.SlotId.ShouldBe(a.SlotId);
+        b.Generation.ShouldBeGreaterThan(a.Generation);
+        var leased = pool.Ledger();
+        var replacement = leased.Slot(b.SlotId)!;
+        replacement.LeaseGeneration.ShouldBe(b.Generation);
+        replacement.DirectoryGeneration.ShouldBeGreaterThan(originalGeneration);
+        var reset = leased.QuarantinedDirectories.ShouldHaveSingleItem();
+        reset.SlotId.ShouldBe(a.SlotId);
+        reset.DirectoryGeneration.ShouldBe(originalGeneration);
+        reset.Outcome.ShouldBeNull();
+        reset.LastAutoCheckAt.ShouldBeNull();
+        if (OperatingSystem.IsLinux())
+            reset.Head.ShouldBe(scratch.Base);
+
+        // B settles the replacement before maintenance ever sees the abandoned directory.
+        var release = await pool.ReleaseAsync(new(b.SlotId, b.Generation, TaskB, TaskSettled: true), ct);
+        release.Outcome.ShouldBe("released");
+        var row = AssertSameResetAndFreeSlot(pool.Ledger(), reset, replacement);
+        row.IsOpen.ShouldBeTrue();
+        row.Outcome.ShouldBeNull();
+        row.LastAutoCheckAt.ShouldBeNull();
+        Directory.Exists(reset.Path).ShouldBeTrue();
+        return (reset, replacement);
+    }
+
+    private static QuarantinedDirectoryRecord AssertSameResetAndFreeSlot(WorkspaceSlotLedgerState state,
+        QuarantinedDirectoryRecord reset, WorkspaceSlotRecord replacement)
+    {
+        var slot = state.Slot(replacement.Id)!;
+        slot.State.ShouldBe(WorkspaceSlotStates.Free);
+        slot.TaskId.ShouldBeNull();
+        slot.LastTaskId.ShouldBe(TaskB);
+        slot.Path.ShouldBe(replacement.Path);
+        slot.LeaseGeneration.ShouldBe(replacement.LeaseGeneration);
+        slot.DirectoryGeneration.ShouldBe(replacement.DirectoryGeneration);
+        Directory.Exists(slot.Path).ShouldBeTrue();
+
+        var row = state.QuarantinedDirectories.ShouldHaveSingleItem();
+        row.DirId.ShouldBe(reset.DirId);
+        row.Path.ShouldBe(reset.Path);
+        row.SlotId.ShouldBe(reset.SlotId);
+        row.DirectoryGeneration.ShouldBe(reset.DirectoryGeneration);
+        row.TaskId.ShouldBe(TaskB);
+        row.SettledLeaseGeneration.ShouldBeNull();
+        row.Head.ShouldBe(reset.Head);
+        (row.Class, row.Reason, row.Error).ShouldBe((reset.Class, reset.Reason, reset.Error));
+        return row;
     }
 
     private static QuarantinedDirectoryRecord AssertReset(RunnerWorkspaceSlotPool pool, string path, Guid task)
