@@ -786,6 +786,54 @@ public class PhoneHomeCommandDispatcherTests
     }
 
     [Test]
+    [Arguments("refresh")]
+    [Arguments("expired")]
+    [Arguments("denied")]
+    public async Task C2643_Grok_launch_follows_the_store(string store)
+    {
+        var probe = new GrokAuthProbe(
+            new PhoneHomeSettings { GrokHome = "/fake/grok" },
+            fileExists: _ => true,
+            clock: new FakeTimeProvider(DateTimeOffset.Parse("2026-12-09T12:00:00Z")),
+            readAllText: _ => store switch
+            {
+                "refresh" => """{"expires_at":"2026-12-09T11:00:00Z","refresh_token":null}""",
+                "expired" => """{"expires_at":"2026-12-09T11:00:00Z"}""",
+                "denied" => throw new UnauthorizedAccessException(),
+                _ => throw new ArgumentOutOfRangeException(nameof(store)),
+            });
+        var runtime = new RecordingRuntime();
+        var dispatcher = Dispatcher(runtime, probe: probe);
+        var request = Request("grok", "/work");
+        var auth = await dispatcher.DispatchAsync(ProviderAuth("grok"), CancellationToken.None);
+        var launch = await dispatcher.DispatchAsync(Launch(request), CancellationToken.None);
+
+        if (store == "refresh")
+        {
+            launch.Kind.ShouldBe(PhoneHomeFrameKind.Result, launch.ErrorDetail);
+            runtime.StartCalls.ShouldBe(1);
+            var started = runtime.Started.ShouldHaveSingleItem();
+            started.SessionId.ShouldBe(request.SessionId);
+            started.Exe.ShouldBe(request.Exe);
+        }
+        else
+        {
+            launch.Kind.ShouldBe(PhoneHomeFrameKind.Error);
+            launch.StatusCode.ShouldBe(409);
+            launch.ErrorCode.ShouldBe(PhoneHomeProblemTypes.ProviderSignInRequired);
+            runtime.StartCalls.ShouldBe(0);
+        }
+
+        auth.Kind.ShouldBe(PhoneHomeFrameKind.Result);
+        var dto = auth.Payload!.Value.Deserialize<RunnerProviderAuthDto>(PhoneHomeFraming.Json);
+        dto.ShouldNotBeNull();
+        dto.Provider.ShouldBe("grok");
+        dto.LoggedIn.ShouldBe(store == "refresh");
+        dto.AuthMethod.ShouldBe(store == "refresh" ? "auth_file" : null);
+        dto.Error.ShouldBe(store == "denied" ? "unreadable" : store == "expired" ? "expired" : null);
+    }
+
+    [Test]
     public async Task Provider_auth_operation_answers_the_probe_and_refuses_unknown_providers()
     {
         var runtime = new RecordingRuntime();
