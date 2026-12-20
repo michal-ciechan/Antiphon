@@ -163,6 +163,7 @@ public static class RunnerCapabilityFeatures
 
     /// <summary>CARD-0824 S1: this runner leases reusable workspace slots (its flag is on).</summary>
     public const string WorkspaceSlotV1 = "workspaceSlotV1";
+    public const string WorkspaceSlotReleaseTerminalV1 = "workspaceSlotReleaseTerminalV1";
 
     /// <summary>CARD-1677 S1: this (Linux) runner answers WorkspaceRetentionInventory and WorkspaceRetain.</summary>
     public const string WorkspaceRetentionV1 = "workspaceRetentionV1";

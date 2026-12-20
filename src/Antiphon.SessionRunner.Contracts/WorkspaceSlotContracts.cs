@@ -81,7 +81,18 @@ public sealed record PhoneHomeWorkspaceSlotReleaseRequest(
 
 /// <summary>Evidence of a completed release, independent of the slot's current lease.</summary>
 public sealed record WorkspaceSlotSettlement(
-    string RunnerId, Guid RunnerStoreId, string SlotId, int Generation, Guid TaskId, string Outcome);
+    string RunnerId, Guid RunnerStoreId, string SlotId, int Generation, Guid TaskId, string Outcome)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? PreparationId { get; init; }
+}
+
+public sealed record TerminalSlotRelease(
+    string RunnerId, Guid RunnerStoreId, string SlotId, int Generation, Guid TaskId, int Attempt,
+    Guid Revision, Guid PreparationId, string Branch, string Path);
+
+public sealed record SlotReleaseAuthorityCheck(TerminalSlotRelease Lease, long Epoch, Guid RequestId);
+public sealed record SlotReleaseAuthority(Guid RequestId, bool Permitted, string? Reason = null);
 
 /// <summary><c>Outcome</c> is released, already_free, deferred or quarantined.</summary>
 public sealed record PhoneHomeWorkspaceSlotReleaseResponse(string Outcome, string SlotId, int Generation, string? Detail = null)

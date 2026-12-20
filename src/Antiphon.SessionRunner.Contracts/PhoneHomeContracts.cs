@@ -183,6 +183,7 @@ public enum PhoneHomeOperation
     /// knows it.
     /// </summary>
     ApplySettings = 56,
+    WorkspaceSlotReleaseTerminal = 57,
 }
 
 /// <summary>

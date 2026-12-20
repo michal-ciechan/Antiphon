@@ -255,6 +255,7 @@ public sealed class PhoneHomeCommandDispatcher
     /// platform probe; the Linux one fails closed on another user's unreadable process (CARD-2126).
     /// </summary>
     internal IWorkspaceSlotProcessProbe? SlotProcessesForTest { get; init; }
+    internal RunnerEvidenceOwnerProbe? ReleaseAuthority { get; init; }
 
     /// <summary>CARD-0824 S1 test seam: a scratch workspace service (and its pool) for wire tests.</summary>
     internal void UseWorkspace(RunnerWorkspaceService workspace) => _workspace = workspace;
