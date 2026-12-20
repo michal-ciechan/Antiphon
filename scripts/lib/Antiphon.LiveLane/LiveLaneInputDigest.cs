@@ -189,7 +189,7 @@ namespace Antiphon.LiveLane
         /// CARD-2607 adds opt-in execution display names to the diagnostic reader for Impact case reconciliation.
         /// CARD-2642 adds the session-runner windows row for C2627AbandonedSlotScanTests W-2/W-3, and the policy hash was resealed.
         /// </summary>
-        public const string Pinned = "0188e347c421024961bb13e8917822f62bc9ce5d7278654311e46f652b026bab";
+        public const string Pinned = "40061f828921e6cae683a3da2707ff0abd004b3f0a666fbe6f5c6d6797c28b86";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

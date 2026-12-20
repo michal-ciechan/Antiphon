@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
@@ -996,36 +995,4 @@ public sealed class AgentTuiLaunchResolverTests
 
         return Task.FromResult((profile, revision));
     }
-}
-
-public sealed class RecordingLaunchSecretProtector : IAgentTuiSecretProtector
-{
-    private int _unprotectCalls;
-    public int UnprotectCalls => Volatile.Read(ref _unprotectCalls);
-
-    public string Protect(Guid profileId, string environmentName, string plaintext) =>
-        $"cipher:{profileId:N}:{environmentName}:{plaintext}";
-
-    public string Unprotect(Guid profileId, string environmentName, string protectedValue)
-    {
-        Interlocked.Increment(ref _unprotectCalls);
-        var prefix = $"cipher:{profileId:N}:{environmentName}:";
-        if (!protectedValue.StartsWith(prefix, StringComparison.Ordinal))
-            throw new CryptographicException("Purpose mismatch.");
-        return protectedValue[prefix.Length..];
-    }
-}
-
-internal sealed class OptionsMonitorStub<T> : IOptionsMonitor<T>
-{
-    public OptionsMonitorStub(T currentValue)
-    {
-        CurrentValue = currentValue;
-    }
-
-    public T CurrentValue { get; }
-
-    public T Get(string? name) => CurrentValue;
-
-    public IDisposable? OnChange(Action<T, string?> listener) => null;
 }

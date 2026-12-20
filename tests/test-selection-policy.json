@@ -182,6 +182,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.AgentTui\\.Tests/.*$",
+      "sets": [
+        "server.agenttui"
+      ],
+      "full": false,
+      "id": "P-SERVER-AGENTTUI"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
         "host.cleanup"
@@ -3664,6 +3673,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.AgentTui.Tests/Antiphon.Server.AgentTui.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5h selects AgentTui tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.agenttui",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -4312,7 +4349,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "2e3778a281237ce5376df80e0fd0354c3e48c1c56fd1177ad79687d50018a7aa",
+  "catalogHash": "f2ba05c24eef0382e93566e2f4caff605d3d684ac7a31e1f5e26034274115c55",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

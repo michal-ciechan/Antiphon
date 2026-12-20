@@ -40,11 +40,13 @@ public sealed class TestLaneCategoryGuardTests
         var teamHomeRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.TeamHome.Tests");
         var apiSettingsRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.ApiSettings.Tests");
         var apiKeysRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.ApiKeys.Tests");
+        var agentTuiRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.AgentTui.Tests");
         Directory.Exists(byoaRoot).ShouldBeTrue("lane-guard-byoa-root-exists");
         Directory.Exists(teamHomeRoot).ShouldBeTrue("lane-guard-teamhome-root-exists");
         Directory.Exists(apiSettingsRoot).ShouldBeTrue("lane-guard-apisettings-root-exists");
         Directory.Exists(apiKeysRoot).ShouldBeTrue("lane-guard-apikeys-root-exists");
-        var sourceFiles = new[] { testsRoot, scriptsRoot, invariantsRoot, tuiRoot, gitRoot, reviewRoot, cleanupRoot, byoaRoot, teamHomeRoot, apiSettingsRoot, apiKeysRoot }
+        Directory.Exists(agentTuiRoot).ShouldBeTrue("lane-guard-agenttui-root-exists");
+        var sourceFiles = new[] { testsRoot, scriptsRoot, invariantsRoot, tuiRoot, gitRoot, reviewRoot, cleanupRoot, byoaRoot, teamHomeRoot, apiSettingsRoot, apiKeysRoot, agentTuiRoot }
             .SelectMany(root => Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
             .Where(path => !IsBuildOutput(path)).ToArray();
         sourceFiles.ShouldNotBeEmpty("root-has-files");

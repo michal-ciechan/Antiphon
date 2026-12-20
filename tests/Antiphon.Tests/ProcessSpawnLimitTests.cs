@@ -1,6 +1,5 @@
 using System.Reflection;
 using System.Reflection.Emit;
-using Antiphon.Tests.AgentTui;
 using Antiphon.Tests.Agents;
 using Antiphon.Tests.Application;
 using Antiphon.Tests.Checkpoints;
@@ -61,7 +60,7 @@ public class ProcessSpawnLimitTests
         // Herdr/Codex extraction slice 18: CodexAdapterIntegrationTests became CodexRealServiceAdapterTests (real model) and
         // the CodexContractTests round-trip row (stub provider), both in Antiphon.Agents.Codex.Tests.
         typeof(ClaudeAdapterIntegrationTests),
-        typeof(RunnerProcessProbeTests),
+        // Antiphon.Server.AgentTui.Tests checks RunnerProcessProbeTests in its assembly hook.
         typeof(AgentSessionServiceIntegrationTests),
         typeof(SessionMessageQueuePtyIntegrationTests),
         typeof(SessionMessageQueueGrokPtyIntegrationTests),

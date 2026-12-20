@@ -36,7 +36,8 @@
       "server-byoa",
       "server-teamhome",
       "server-apisettings",
-      "server-apikeys"
+      "server-apikeys",
+      "server-agenttui"
     ]
   },
   "trace": [

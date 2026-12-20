@@ -13,7 +13,6 @@ using Shouldly;
 using TUnit.Core;
 using TUnit.Core.Exceptions;
 using Antiphon.Tests.TestHelpers;
-using Antiphon.Tests.Scripts;
 
 namespace Antiphon.Tests.AgentTui;
 
@@ -1431,8 +1430,8 @@ public sealed class RunnerProcessProbeTests
 
     internal static string PowerShellExecutable(string? searchPath)
     {
-        var executable = ScriptHarnessProcessFixture.ResolveInstalledPowerShell(searchPath);
-        ScriptHarnessProcessFixture.IsWindowsAppExecutionAlias(executable)
+        var executable = PowerShellLocator.ResolveInstalledPowerShell(searchPath);
+        PowerShellLocator.IsWindowsAppExecutionAlias(executable)
             .ShouldBeFalse("The PATH probe must launch installed PowerShell without an App Execution Alias.");
         return executable;
     }

@@ -255,3 +255,25 @@ Next candidates
 1. AgentTui (109 methods). Support now owns its shared stores and evidence. Check RunnerProcessProbeTests' Scripts dependency and retain its assembly-local limiter.
 2. Hangfire and PostgreSQL startup safety (16 methods). Both factory consumers exercise server startup and can share one mirror.
 3. Dashboard login and SPA fallback (10 methods). Include the messaging test client for SpaFallbackTests.
+
+### Step 5h, Agent TUI
+
+Moved all eight classes (109 methods, 130 cases) into `tests/Antiphon.Server.AgentTui.Tests/AgentTui`. The project references Support.Web and Support, keeps the linked production-runner guard and uses WebTestAssemblyBootstrap. Neither BridgeQueueHarness nor PhoneHomeTestHost is needed.
+
+The two runner test classes only used ScriptHarnessProcessFixture for installed PowerShell discovery and Windows App Execution Alias detection. Those functions now live in `Antiphon.Tests.Support.Core/PowerShellLocator.cs`. The Scripts fixture delegates to that implementation, including for its Tui linker. InMemoryAgentTuiProfileReader moved with its sole consumer, AgentTuiLaunchResolverTests. RecordingLaunchSecretProtector and OptionsMonitorStub<T> moved from AgentTuiLaunchResolverTests.cs to Support/AgentTui because eight files in the main project also use them. RecordingLogger and ProcessSpawnLimit follow the existing link pattern.
+
+RunnerProcessProbeTests.cs:35–36 runs the helper through the real probe. Lines 1420–1425 construct the PowerShell request, and server/Infrastructure/Agents/Tui/RunnerProcessReaper.cs:274 starts the process. The class retains its limiter. Its assembly hook checks the assembly-local limiter attribute before starting the database fixture. The Slow registry and tripwire now follow that class. The Runners friend grant allows the existing internal process start seams to stay internal.
+
+Potential ports for later work, relative to the new AgentTui folder
+
+| Test location | Concrete member | Operation |
+|---|---|---|
+| AgentTuiLaunchResolverTests.cs:858–859 | AgentTuiLaunchResolver.ResolveForAgentAsync | Resolve an agent launch specification |
+| AgentTuiSecretMigratorTests.cs:480 | AgentTuiSecretMigrator.MigrateAsync | Run one migration pass with cancellation |
+| AgentTuiSecretProtectorTests.cs:95–112 | DataProtectionKeyRingReadiness.IsReady | Read key ring readiness after setup |
+
+Next candidates
+
+1. Hangfire and PostgreSQL startup safety (16 methods). Both use the shared factory and exercise host startup.
+2. Dashboard login and SPA fallback (10 methods). Include the messaging test client for SpaFallbackTests.
+3. SessionQueueAbandonTests (11 methods). Check the Application helpers and FakeAgentProtocolAdapter dependency first.

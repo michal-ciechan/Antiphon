@@ -59305,6 +59305,37 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.AgentTui.Tests/AgentTui/AgentTuiApiTests.cs",
+      "classes": [
+        "ReleaseImpactRuntimeTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.AgentTui.Tests/AgentTui/AgentTuiSecretMigratorTests.cs",
+      "classes": [
+        "AgentTuiSecretMigrationPolicyTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.AgentTui.Tests/AgentTui/RunnerProcessProbeTests.cs",
+      "classes": [
+        "RunnerProbePowerShellFixtureTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.AgentTui.Tests/Antiphon.Server.AgentTui.Tests.csproj",
+      "classes": [
+        "ReleaseImpactRuntimeTests",
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.AgentTui.Tests/TestHelpers/Ports/InMemoryAgentTuiProfileReader.cs",
+      "classes": [
+        "AgentTuiLaunchResolverTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.ApiKeys.Tests/Antiphon.Server.ApiKeys.Tests.csproj",
       "classes": [
         "ReleaseImpactRuntimeTests",
@@ -60351,6 +60382,13 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Support.Core/PowerShellLocator.cs",
+      "classes": [
+        "RunnerProbePowerShellFixtureTests",
+        "RunnerProcessProbeTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Support.Core/ReviewTestPort.cs",
       "classes": [
         "CodeOwnersRefreshTests",
@@ -60399,6 +60437,16 @@
         "AgentTuiSecretMigrationPolicyTests",
         "AgentTuiSecretMigratorTests",
         "ApiKeyEnvResolverTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support/AgentTui/RecordingLaunchSecretProtector.cs",
+      "classes": [
+        "AgentTuiLaunchResolverTests",
+        "CodexCliObservationTests",
+        "PinnedCodexProfileDispatchLaunchTests",
+        "PinnedProfileLaunchSpecTests",
+        "RolePolicyToolBundleDispatchTests"
       ]
     },
     {
@@ -60476,28 +60524,6 @@
       "path": "tests/Antiphon.Tests.Tui/Antiphon.Tests.Tui.csproj",
       "classes": [
         "TestSelectionCatalogTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/AgentTui/AgentTuiLaunchResolverTests.cs",
-      "classes": [
-        "CodexCliObservationTests",
-        "PinnedCodexProfileDispatchLaunchTests",
-        "PinnedProfileLaunchSpecTests",
-        "RolePolicyToolBundleDispatchTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/AgentTui/AgentTuiSecretMigratorTests.cs",
-      "classes": [
-        "AgentTuiSecretMigrationPolicyTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/AgentTui/RunnerProcessProbeTests.cs",
-      "classes": [
-        "ProcessSpawnLimitTests",
-        "RunnerProbePowerShellFixtureTests"
       ]
     },
     {
@@ -64910,8 +64936,6 @@
       "classes": [
         "ClaudeAdapterEffortPromptTests",
         "ClaudeEffortFixtureTraceTests",
-        "RunnerProbePowerShellFixtureTests",
-        "RunnerProcessProbeTests",
         "ScriptHarnessLinuxOwnershipTests",
         "ScriptHarnessProcessContractTests",
         "ScriptHarnessProcessTests",
@@ -66685,12 +66709,6 @@
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryAgentTaskLandMonitorStore.cs",
       "classes": [
         "AgentTaskLandMonitoringTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryAgentTuiProfileReader.cs",
-      "classes": [
-        "AgentTuiLaunchResolverTests"
       ]
     },
     {

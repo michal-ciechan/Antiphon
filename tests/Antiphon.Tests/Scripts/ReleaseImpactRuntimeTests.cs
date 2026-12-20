@@ -197,10 +197,12 @@ public sealed class ReleaseImpactRuntimeTests
             "tests/Antiphon.Server.TeamHome.Tests/Antiphon.Server.TeamHome.Tests.csproj",
             "tests/Antiphon.Server.ApiSettings.Tests/Antiphon.Server.ApiSettings.Tests.csproj",
             "tests/Antiphon.Server.ApiKeys.Tests/Antiphon.Server.ApiKeys.Tests.csproj",
+            "tests/Antiphon.Server.AgentTui.Tests/Antiphon.Server.AgentTui.Tests.csproj",
             "tests/Antiphon.Server.Byoa.Tests/Byoa/ByoaGuideTests.cs",
             "tests/Antiphon.Server.TeamHome.Tests/TeamHome/TeamHomeApiTests.cs",
             "tests/Antiphon.Server.ApiSettings.Tests/Api/KeepSixSettingsTests.cs",
             "tests/Antiphon.Server.ApiKeys.Tests/ApiKeys/ApiKeyApiTests.cs",
+            "tests/Antiphon.Server.AgentTui.Tests/AgentTui/AgentTuiApiTests.cs",
             "tests/Antiphon.Tests.Support.Web/Antiphon.Tests.Support.Web.csproj",
             "tests/Antiphon.Tests.Support.Web/TestHelpers/AntiphonWebAppFactory.cs",
             "tests/Antiphon.Tests/Agents/GrokStartupReadinessTests.cs",
@@ -212,7 +214,7 @@ public sealed class ReleaseImpactRuntimeTests
         Console.WriteLine($"C1820 phase=declaration-fixture-io elapsedMs={timer.ElapsedMilliseconds}");
         using var manifest = JsonDocument.Parse(inputs["tests/selector-runtime-inputs.json"]);
         manifest.RootElement.GetProperty("declarations").EnumerateArray().Select(d => d.GetProperty("id").GetString())
-            .Order(StringComparer.Ordinal).ShouldBe(["apikeys-host", "apisettings-host", "byoa-host", "grok-startup-fixture", "server-host", "teamhome-host"]);
+            .Order(StringComparer.Ordinal).ShouldBe(["agenttui-host", "apikeys-host", "apisettings-host", "byoa-host", "grok-startup-fixture", "server-host", "teamhome-host"]);
         var graph = Build(inputs);
         graph.IncompleteReasons.Where(r => r.StartsWith("runtime-declaration", StringComparison.Ordinal)).ShouldBeEmpty();
         string[] expected =
@@ -226,11 +228,13 @@ public sealed class ReleaseImpactRuntimeTests
             const string teamHome = "tests/Antiphon.Server.TeamHome.Tests/Antiphon.Server.TeamHome.Tests.csproj";
             const string apiSettings = "tests/Antiphon.Server.ApiSettings.Tests/Antiphon.Server.ApiSettings.Tests.csproj";
             const string apiKeys = "tests/Antiphon.Server.ApiKeys.Tests/Antiphon.Server.ApiKeys.Tests.csproj";
+            const string agentTui = "tests/Antiphon.Server.AgentTui.Tests/Antiphon.Server.AgentTui.Tests.csproj";
             Members(graph, path).ShouldBe(expected
                 .Prepend(teamHome + "::Antiphon.Tests.TeamHome.TeamHomeApiTests")
                 .Prepend(byoa + "::Antiphon.Tests.Byoa.ByoaGuideTests")
                 .Prepend(apiSettings + "::Antiphon.Tests.Api.KeepSixSettingsTests")
-                .Prepend(apiKeys + "::Antiphon.Tests.ApiKeys.ApiKeyApiTests").ToArray());
+                .Prepend(apiKeys + "::Antiphon.Tests.ApiKeys.ApiKeyApiTests")
+                .Prepend(agentTui + "::Antiphon.Tests.AgentTui.AgentTuiApiTests").ToArray());
             foreach (var consumer in graph.Edges.Single(e => e.Path == path).Classes)
                 consumer.Kinds.ShouldContain(consumer.Project switch
                 {
@@ -238,6 +242,7 @@ public sealed class ReleaseImpactRuntimeTests
                     teamHome => "runtimeInput:teamhome-host",
                     apiSettings => "runtimeInput:apisettings-host",
                     apiKeys => "runtimeInput:apikeys-host",
+                    agentTui => "runtimeInput:agenttui-host",
                     _ => "runtimeInput:server-host"
                 });
         }
@@ -252,6 +257,7 @@ public sealed class ReleaseImpactRuntimeTests
         missingWitness.IncompleteReasons.ShouldContain("runtime-declaration-witness-missing:teamhome-host");
         missingWitness.IncompleteReasons.ShouldContain("runtime-declaration-witness-missing:apisettings-host");
         missingWitness.IncompleteReasons.ShouldContain("runtime-declaration-witness-missing:apikeys-host");
+        missingWitness.IncompleteReasons.ShouldContain("runtime-declaration-witness-missing:agenttui-host");
         missingWitness.IncompleteReasons.ShouldContain("runtime-declaration-witness-missing:server-host");
         missingWitness.IncompleteReasons.ShouldContain("runtime-declaration-witness-missing:grok-startup-fixture");
         missingWitness.Edges.SelectMany(e => e.Classes).SelectMany(c => c.Kinds)

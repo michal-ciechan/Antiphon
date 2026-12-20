@@ -1,4 +1,4 @@
-using Antiphon.Tests.Scripts;
+using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
 
@@ -19,7 +19,7 @@ public sealed class RunnerProbePowerShellFixtureTests
     [Arguments(@"C:\tools\NotWindowsApps\pwsh.exe", false)]
     [Arguments("", false)]
     public void WindowsApps_component_is_classified_independently_of_host(string path, bool alias)
-        => ScriptHarnessProcessFixture.IsWindowsAppExecutionAlias(path).ShouldBe(alias);
+        => PowerShellLocator.IsWindowsAppExecutionAlias(path).ShouldBe(alias);
 
     [Test]
     [Arguments("alias-first")]
@@ -72,7 +72,7 @@ public sealed class RunnerProbePowerShellFixtureTests
                 var selected = RunnerProcessProbeTests.PowerShellExecutable(searchPath);
                 selected.ShouldBe(installed);
                 selected.ShouldNotBe(alias);
-                ScriptHarnessProcessFixture.IsWindowsAppExecutionAlias(selected).ShouldBeFalse();
+                PowerShellLocator.IsWindowsAppExecutionAlias(selected).ShouldBeFalse();
                 (File.GetAttributes(selected) & FileAttributes.ReparsePoint).ShouldBe((FileAttributes)0);
             }
         }
