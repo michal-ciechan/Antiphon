@@ -150,6 +150,12 @@ public static class DelegationReportFormatter
         + "report blocked or failed with the reason, never done.";
 
     /// <summary>
+    /// CARD-2619 D-1/D-2: a land resolver child's goal push step overrides git-common's generic branch rules. Emitted
+    /// only beside <see cref="LandResolverPublishLine"/>, so no other task shape is told it may widen those rules.
+    /// </summary>
+    internal const string LandResolverGitOverrideLine = "";
+
+    /// <summary>
     /// The full brief: marker, metadata, the caller's goal verbatim, then the reporting contract.
     /// Composed SERVER-SIDE so a calling agent cannot forget it and every delegate gets the same one.
     /// </summary>

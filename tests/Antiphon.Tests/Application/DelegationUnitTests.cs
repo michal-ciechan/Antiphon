@@ -685,6 +685,73 @@ public class DelegationReportFormatterTests
         brief.ShouldNotContain(DelegationReportFormatter.LandResolverPublishLine);
     }
 
+    /// <summary>
+    /// CARD-2619 D-1/D-2: a land resolver child's brief names the server's override of git-common's generic branch
+    /// rules for the goal's own branch and push steps, and keeps the target's no-force rule.
+    /// </summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void C2619_land_resolver_brief_carries_the_git_override_line(bool runnerBound)
+    {
+        var task = C2619LandShapedTask(AgentTaskRole.Merge, WorkspaceMode.Worktree, missingStartRef: false, runnerBound);
+        AgentTaskService.IsLandResolverChild(task).ShouldBeTrue("the fixture row has the land child shape");
+
+        var brief = DelegationReportFormatter.BuildBrief(task, Settings);
+
+        var line = DelegationReportFormatter.LandResolverGitOverrideLine;
+        line.ShouldNotBeNullOrWhiteSpace();
+        line.ShouldContain("git-common");
+        line.ShouldContain("--force-with-lease");
+        line.ShouldContain("never force-push the target");
+        brief.ShouldContain(line);
+        brief.IndexOf(line, StringComparison.Ordinal)
+            .ShouldBeGreaterThan(brief.IndexOf(DelegationReportFormatter.LandResolverPublishLine, StringComparison.Ordinal),
+                "the override follows the land child's publication contract");
+    }
+
+    /// <summary>
+    /// CARD-2619 authorization: only a land resolver child is told the goal overrides git-common. A hand-made Merge
+    /// Worktree row without a start ref (CARD-2472), the Shared merge-back seat and every other role keep the strict rules.
+    /// </summary>
+    [Test]
+    [Arguments(AgentTaskRole.Merge, WorkspaceMode.Worktree, true, false)]
+    [Arguments(AgentTaskRole.Merge, WorkspaceMode.Shared, false, false)]
+    [Arguments(AgentTaskRole.Code, WorkspaceMode.Worktree, false, false)]
+    [Arguments(AgentTaskRole.Plan, WorkspaceMode.Worktree, false, true)]
+    public void C2619_non_land_briefs_never_carry_the_git_override_line(AgentTaskRole role, WorkspaceMode workspace,
+        bool landShapeMissingStartRef, bool runnerBound)
+    {
+        var task = C2619LandShapedTask(role, workspace, landShapeMissingStartRef, runnerBound);
+        AgentTaskService.IsLandResolverChild(task).ShouldBeFalse("the fixture row is not a land child");
+
+        var brief = DelegationReportFormatter.BuildBrief(task, Settings);
+
+        DelegationReportFormatter.LandResolverGitOverrideLine.ShouldNotBeNullOrWhiteSpace(
+            "an empty constant would make the absence check vacuous");
+        brief.ShouldNotContain(DelegationReportFormatter.LandResolverGitOverrideLine);
+    }
+
+    /// <summary>The land child row shape of the C2583 tests, varied on one axis at a time.</summary>
+    private static AgentTask C2619LandShapedTask(AgentTaskRole role, WorkspaceMode workspace, bool missingStartRef,
+        bool runnerBound)
+    {
+        var task = NewTask();
+        task.Role = role;
+        task.Workspace = workspace;
+        task.ParentTaskId = Guid.NewGuid();
+        task.RequestedWorktreeBaseMode = RequestedWorktreeBaseMode.Target;
+        task.WorktreeBaseRequestedRef = missingStartRef ? null : "07ed14d6aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        task.CommitOnSettle = CommitOnSettlePolicy.Never;
+        if (runnerBound)
+        {
+            task.RunnerId = "server2";
+            task.RemoteWorktreePath = "/work/worktrees/ws-1";
+            task.WorktreeBranch = "feat/card-task-7f3a2b91";
+        }
+        return task;
+    }
+
     [Test]
     public void reported_repository_paths_normalize_relative_and_absolute_windows_forms()
     {
