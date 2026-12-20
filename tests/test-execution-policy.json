@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "b7d14478cf5b232f333288d8f1d63fc46166679b85df118ecc104f86801b6d8f",
+  "policyHash": "aaad59580e89277c7149a1c53315b8ce1d57d4ee43bc6aad21ce4e0031339b37",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -1258,6 +1258,17 @@
           "platform": "windows",
           "reason": "Linux-only by construction: CARD-0824 S1 workspace slots ship for Linux/server2 runners only (Windows desktop slots are S3) and the scripted git faults run /bin/sh. The case remains required on Linux.",
           "owner": "CARD-0824"
+        },
+        {
+          "suite": "session-runner",
+          "class": "C2627AbandonedSlotScanTests",
+          "methods": [
+            "Abandoned_incomplete_scan_row_is_rechecked_while_owner_is_live",
+            "Abandoned_row_with_dirt_stays_open"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: off Linux the abandoned-row recheck returns protected_removal_unsupported, so the row never closes. The case remains required on Linux.",
+          "owner": "CARD-2627"
         },
         {
           "suite": "session-runner",
