@@ -33,6 +33,8 @@ public sealed class ReviewWalkStore(AppDbContext db, IReviewSourcePinStore? pins
 
     public Task<ReviewRunStatus> RunStatusAsync(ReviewRun run, CancellationToken ct) => new WalkState(db, run, null!).StatusAsync(ct);
 
+    public Task RebaseRunCostAsync(ReviewRun run, CancellationToken ct) => Task.CompletedTask;
+
     public void AddNodeExecution(ReviewNodeExecution execution) => db.ReviewNodeExecutions.Add(execution);
 
     public void AddGate(ReviewGate gate) => db.ReviewGates.Add(gate);
