@@ -3071,10 +3071,10 @@
         "TaskCeilingControlTests",
         "WorktreeManagerGitIntegrationTests",
         "AgentAttachHerdrTests",
+        "ReviewEvidenceRecoveryTests",
         "StandingSessionSelectionTests",
         "TaskWorktreeRetirementTests",
-        "AgentTaskLandRequestTests",
-        "ApiKeyEnvResolverTests"
+        "AgentTaskLandRequestTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -6907,9 +6907,9 @@
       "reason": "cap",
       "owed": 164,
       "first": [
+        "RunnerTaskSettlementTests",
         "AgentTaskSettlementRaceTests",
         "ClosingReportNudgeLifecycleTests",
-        "RunnerTaskSettlementTests",
         "AgentTaskConcurrencyLimitTests",
         "CodexDelegateDispatchTests",
         "DelegationBriefCeilingPtyTests",
@@ -13329,7 +13329,7 @@
       "reason": "cap",
       "owed": 27,
       "first": [
-        "RunnerTaskSettlementTests",
+        "ReviewEvidenceRecoveryTests",
         "SettlementSyncDebtLandingTests",
         "SettlementSyncRecoveryTests",
         "StageOutcomeFindingEndpointTests",
@@ -13354,9 +13354,9 @@
         "PublishedCardCompletionUnitTests",
         "ReviewEvidenceConsistencyTests",
         "ReviewEvidenceRebindingTests",
+        "ReviewEvidenceRecoveryTests",
         "ReviewEvidenceSettlementTests",
         "ReviewShortModeTests",
-        "RunnerTaskSettlementTests",
         "SettlementSyncDebtLandingTests",
         "SettlementSyncRecoveryTests",
         "StageOutcomeFindingEndpointTests",
@@ -21115,9 +21115,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/PhoneHomeContracts.cs",
-      "classes": 140,
+      "classes": 141,
       "reason": "cap",
-      "owed": 115,
+      "owed": 116,
       "first": [
         "DefaultRunnerPinTests",
         "PhoneHomeDirectoryTests",
@@ -21226,6 +21226,7 @@
         "RunnerSettlementSyncTests",
         "RunnerSlotEndpointTests",
         "RunnerStateServiceUnitTests",
+        "RunnerTaskSettlementTests",
         "RunnerWorktreeRetentionServiceUnitTests",
         "SessionMessageQueueDeliveredSpillRecoveryTests",
         "SessionRunnerCatalogueUnitTests",
@@ -47002,9 +47003,9 @@
         "PostLandMutationWorkflowTests",
         "PublishedCardCompletionTests",
         "RepairSourceRecoveryLandingTests",
-        "ReviewEvidenceRecoveryTests",
         "ReviewEvidenceRecoveryUnitTests",
-        "ReviewEvidenceResettlementTests"
+        "ReviewEvidenceResettlementTests",
+        "RunnerTaskSettlementTests"
       ]
     },
     {
