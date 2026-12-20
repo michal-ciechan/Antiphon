@@ -235,6 +235,17 @@ public sealed record PhoneHomeRepoCommandStatus(
     public const string Unknown = "unknown";
 }
 
+/// <summary>
+/// GitHub #256: the same repo-command requests on a direct-mode runner, which the server reaches over loopback HTTP instead of a
+/// phone-home socket. <c>POST repo-commands</c> takes a <see cref="PhoneHomeRunRepoCommandRequest"/>; <c>GET repo-commands/{runId}</c>
+/// reports the run. Both answer a <see cref="PhoneHomeRepoCommandStatus"/> and need the transport secret header
+/// (<c>SessionRunner:WorkspaceSlotSecretPath</c> on both sides, as the direct workspace slots do).
+/// </summary>
+public static class DirectRepoCommandWire
+{
+    public const string Route = "repo-commands";
+}
+
 /// <summary>Exactly one prepare or verify payload; unknown versions fail closed.</summary>
 public sealed record WorkspaceParkCommand(
     Guid SessionId, WorkspaceParkRequest? Prepare = null, WorkspaceParkReceipt? Verify = null, int Version = 1)

@@ -137,6 +137,22 @@ public sealed class RunnerRepoCommandsTests
         return status.Error.ShouldNotBeNull();
     }
 
+    [Test]
+    public void A_commands_needs_meet_herdr_only_while_this_runners_herdr_is_on()
+    {
+        // GitHub #256: the phone-home surface lists pty-host only, so herdr comes from SessionRunner:Herdr:Enabled, the switch the
+        // direct capabilities route advertises it from.
+        var capabilities = new RunnerCapabilitiesDto("conpty", "auto", "test", false)
+        {
+            SessionBackends = [SessionBackends.PtyHost], Features = [RunnerCapabilityFeatures.ScheduledCommandsV1],
+        };
+        RunnerRepoCommands.CommandTags(capabilities, herdrEnabled: false).ShouldBe([RunnerCapabilityFeatures.ScheduledCommandsV1, SessionBackends.PtyHost]);
+        RunnerRepoCommands.CommandTags(capabilities, herdrEnabled: true)
+            .ShouldBe([RunnerCapabilityFeatures.ScheduledCommandsV1, SessionBackends.PtyHost, SessionBackends.Herdr]);
+        RunnerRepoCommands.CommandTags(capabilities with { SessionBackends = [SessionBackends.PtyHost, SessionBackends.Herdr] }, herdrEnabled: true)
+            .Count(tag => tag == SessionBackends.Herdr).ShouldBe(1);
+    }
+
     private static RunnerScheduledCommandSettings Enabled(int maxConcurrent = 2) => new()
     {
         Enabled = true,

@@ -43,6 +43,17 @@ public sealed class RunnerRepoCommands
         _stopping = stopping;
     }
 
+    /// <summary>
+    /// GitHub #256: what a command's <c>needs</c> are matched against: the runner's capability features and session backends, plus
+    /// <c>herdr</c> while this runner's herdr is on (<c>SessionRunner:Herdr:Enabled</c>, the switch the direct capabilities route
+    /// advertises herdr from). The phone-home surface lists pty-host only, so without it a herdr command was refused on the runner even
+    /// after the server's check passed.
+    /// </summary>
+    public static IReadOnlyList<string> CommandTags(RunnerCapabilitiesDto capabilities, bool herdrEnabled) =>
+        (capabilities.Features ?? []).Concat(capabilities.SessionBackends ?? [])
+            .Concat(herdrEnabled ? [SessionBackends.Herdr] : [])
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
     /// <summary>Whether this runner runs commands at all: switched on, with at least one repo.</summary>
     public bool Enabled => _settings.Enabled && Repos.Count > 0;
 

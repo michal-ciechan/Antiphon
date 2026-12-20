@@ -222,7 +222,8 @@ internal static class DirectWorkspaceSlotRoutes
         }
     }
 
-    private static bool IsDirectListener(HttpContext context) =>
+    /// <summary>Loopback on both ends, no forwarding headers, a loopback Host: the server's direct connection. Also used by GitHub #256's repo-command routes.</summary>
+    internal static bool IsDirectListener(HttpContext context) =>
         context.Connection.LocalIpAddress is { } local && IPAddress.IsLoopback(local)
         && context.Connection.RemoteIpAddress is { } remote && IPAddress.IsLoopback(remote)
         && !context.Request.Headers.ContainsKey("Forwarded")

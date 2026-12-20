@@ -16,7 +16,7 @@ using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Infrastructure.Agents.SessionRunner;
 
-public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorkspaceSlotClient
+public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorkspaceSlotClient, IDirectRepoCommandClient
 {
     public const string WorkspaceSlotClientName = "session-runner-workspace-slots";
 
@@ -65,6 +65,50 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
         return await response.Content.ReadFromJsonAsync<T>(JsonOptions, ct)
             ?? throw new JsonException("Missing workspace slot receipt.");
     }
+
+    /// <summary>GitHub #256: starts a Command schedule's run on the direct runner (<see cref="DirectRepoCommandWire"/>).</summary>
+    public Task<PhoneHomeRepoCommandStatus?> RunRepoCommandAsync(PhoneHomeRunRepoCommandRequest request, CancellationToken ct) =>
+        SendRepoCommandAsync(HttpMethod.Post, DirectRepoCommandWire.Route, request, request.RunId, ct);
+
+    /// <summary>GitHub #256: how a run on the direct runner is doing.</summary>
+    public Task<PhoneHomeRepoCommandStatus?> RepoCommandStatusAsync(PhoneHomeRepoCommandStatusRequest request, CancellationToken ct) =>
+        SendRepoCommandAsync(HttpMethod.Get, DirectRepoCommandWire.Route + "/" + request.RunId.ToString("D"), null, request.RunId, ct);
+
+    /// <summary>
+    /// GitHub #256: one repo-command request to the loopback runner, with the transport secret the direct workspace slots use, on the
+    /// no-redirect, no-proxy client. A missing secret, a non-loopback runner or a refused secret ends the run with that reason (nothing
+    /// ran, and asking again would not help); a runner that is not listening, not opted in or did not answer is null.
+    /// </summary>
+    private async Task<PhoneHomeRepoCommandStatus?> SendRepoCommandAsync(HttpMethod method, string relative, object? body, Guid runId, CancellationToken ct)
+    {
+        var address = _httpClient.BaseAddress!;
+        if (!address.IsLoopback)
+            return RepoCommandRefused(runId, "Commands on the desktop runner need a loopback SessionRunner:BaseUrl.");
+        if (RunnerHttpCredentials.Read(_settings.WorkspaceSlotSecretPath) is not { } secret)
+            return RepoCommandRefused(runId, "This server has no readable transport secret (SessionRunner:WorkspaceSlotSecretPath); the desktop runner's commands need it.");
+        try
+        {
+            using var client = _httpClientFactory.CreateClient(WorkspaceSlotClientName);
+            using var message = new HttpRequestMessage(method, new Uri(address, relative));
+            if (body is not null)
+                message.Content = JsonContent.Create(body, options: JsonOptions);
+            message.Headers.Add(PhoneHomeProtocol.SecretHeader, secret);
+            using var response = await client.SendAsync(message, ct);
+            if (response.StatusCode == HttpStatusCode.Unauthorized)
+                return RepoCommandRefused(runId, "The desktop runner refused this server's transport secret (SessionRunner:WorkspaceSlotSecretPath must name the same secret on both).");
+            if (!response.IsSuccessStatusCode)
+                return null;
+            var status = await response.Content.ReadFromJsonAsync<PhoneHomeRepoCommandStatus>(JsonOptions, ct);
+            return status?.RunId == runId ? status : null;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or JsonException or TaskCanceledException)
+        {
+            return null;
+        }
+    }
+
+    private static PhoneHomeRepoCommandStatus RepoCommandRefused(Guid runId, string why) =>
+        new(runId, PhoneHomeRepoCommandStatus.Done, Error: why);
 
     public async Task<WorkspaceRepositoryIdentityResult> ReadWorkspaceRepositoryIdentityAsync(WorkspaceRepositoryIdentityRequest request, CancellationToken ct)
     {

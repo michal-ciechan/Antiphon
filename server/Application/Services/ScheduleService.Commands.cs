@@ -6,6 +6,7 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Application.Services;
@@ -71,6 +72,9 @@ public sealed partial class ScheduleService
         var repo = request.Repo?.Trim() ?? "";
         var name = request.Command?.Trim() ?? "";
         var runner = string.IsNullOrWhiteSpace(request.Runner) ? ScheduledCommandRequest.Server : request.Runner.Trim();
+        // GitHub #256: the direct desktop runner is listed as "local"; "desktop" (its catalogue row) names the same runner.
+        if (RunnerRequestIntent.IsDesktopAlias(runner))
+            runner = PhoneHomeProtocol.LocalRunnerId;
         if (!RepoPattern.IsMatch(repo))
             throw new ValidationException(field, $"command.repo must be owner/name; '{request.Repo}' is not.");
         if (!CommandNamePattern.IsMatch(name))
@@ -134,7 +138,9 @@ public sealed partial class ScheduleService
         {
             return target.IsServer
                 ? "This server does not run commands itself (Schedules:CommandsOnServer is off)."
-                : $"Runner '{target.Where}' has not opted in to Command schedules (SessionRunner:ScheduledCommands:Enabled).";
+                : RunnerRequestIntent.IsDesktopAlias(target.Where)
+                    ? $"Runner '{target.Where}' has not opted in to Command schedules (SessionRunner:ScheduledCommands:Enabled with a repo, and, as the direct desktop runner, a readable SessionRunner:WorkspaceSlotSecretPath)."
+                    : $"Runner '{target.Where}' has not opted in to Command schedules (SessionRunner:ScheduledCommands:Enabled).";
         }
 
         if (!target.Allows(repo))

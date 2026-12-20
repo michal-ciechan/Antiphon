@@ -89,7 +89,8 @@ public interface IRepoCommandHosts
 /// <summary>
 /// GitHub #257: the server runs a command itself (in a scratch worktree of the project's checkout, as the deployer runs a deploy
 /// command, #239) or asks a runner over phone-home (<see cref="PhoneHomeOperation.RunRepoCommand"/>, then
-/// <see cref="PhoneHomeOperation.RepoCommandStatus"/>): the runner reads and runs the command from its own checkout.
+/// <see cref="PhoneHomeOperation.RepoCommandStatus"/>): the runner reads and runs the command from its own checkout. GitHub #256: the
+/// direct-mode desktop runner takes the same requests over loopback HTTP (<see cref="IDirectRepoCommandClient"/>).
 /// </summary>
 public sealed class RepoCommandHosts(
     ISessionRunnerDirectory runners,
@@ -134,9 +135,13 @@ public sealed class RepoCommandHosts(
             return new RepoCommandProgress(true, null);
         }
 
-        if (runners.Resolve(target.Where) is not IPhoneHomeRunnerClient runner)
-            return Done(RepoCommandRun.NotRun(repo, sha, name, target.Where, $"Runner '{target.Where}' is not a phone-home runner; it cannot run commands."));
-        var started = await runner.RunRepoCommandAsync(new PhoneHomeRunRepoCommandRequest(runId, repo, sha, name), ct);
+        var request = new PhoneHomeRunRepoCommandRequest(runId, repo, sha, name);
+        var started = runners.Resolve(target.Where) switch
+        {
+            IPhoneHomeRunnerClient phoneHome => await phoneHome.RunRepoCommandAsync(request, ct),
+            IDirectRepoCommandClient direct => await direct.RunRepoCommandAsync(request, ct),
+            _ => RunnerCannotRun(runId, target.Where),
+        };
         return started is null
             ? Done(RepoCommandRun.NotRun(repo, sha, name, target.Where, $"Runner '{target.Where}' did not start the command (not connected, or it has not opted in)."))
             : FromStatus(started, repo, sha, name, target.Where);
@@ -164,10 +169,16 @@ public sealed class RepoCommandHosts(
 
         try
         {
-            if (runners.Resolve(target.Where) is not IPhoneHomeRunnerClient runner
-                || await runner.RepoCommandStatusAsync(new PhoneHomeRepoCommandStatusRequest(runId), ct) is not { } status)
-                return new RepoCommandProgress(true, null); // not connected now: ask again on the next poll
-            return FromStatus(status, repo, sha, name, target.Where);
+            var request = new PhoneHomeRepoCommandStatusRequest(runId);
+            var status = runners.Resolve(target.Where) switch
+            {
+                IPhoneHomeRunnerClient phoneHome => await phoneHome.RepoCommandStatusAsync(request, ct),
+                IDirectRepoCommandClient direct => await direct.RepoCommandStatusAsync(request, ct),
+                _ => RunnerCannotRun(runId, target.Where),
+            };
+            return status is null
+                ? new RepoCommandProgress(true, null) // not connected now: ask again on the next poll
+                : FromStatus(status, repo, sha, name, target.Where);
         }
         catch (ServiceUnavailableException)
         {
@@ -176,6 +187,9 @@ public sealed class RepoCommandHosts(
     }
 
     private static RepoCommandProgress Done(RepoCommandRun run) => new(false, run);
+
+    private static PhoneHomeRepoCommandStatus RunnerCannotRun(Guid runId, string where) =>
+        new(runId, PhoneHomeRepoCommandStatus.Done, Error: $"Runner '{where}' has no way to run commands (neither phone-home nor the direct desktop runner).");
 
     internal static RepoCommandProgress FromStatus(PhoneHomeRepoCommandStatus status, string repo, string sha, string name, string where) => status.State switch
     {

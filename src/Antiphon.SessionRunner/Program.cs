@@ -124,15 +124,14 @@ builder.Services.AddSingleton<PhoneHomeCommandDispatcher>(sp =>
         sp.GetRequiredService<RunnerSettingOverridesSource>());
 });
 // GitHub #257: Command schedules' repo commands, off until SessionRunner:ScheduledCommands:Enabled. The tags a command's needs are
-// matched against are this runner's own capability features and session backends, read when a run starts.
+// matched against are this runner's own capability features and session backends (plus herdr while it is on, GitHub #256), read when
+// a run starts. A direct-mode runner is the server's desktop runner, listed there as "local", so its runs say so (GitHub #256).
 builder.Services.AddSingleton(sp => new RunnerRepoCommands(
     sp.GetRequiredService<IOptions<SessionRunnerSettings>>().Value.ScheduledCommands,
-    sp.GetRequiredService<IOptions<PhoneHomeSettings>>().Value.RunnerId,
-    () =>
-    {
-        var capabilities = sp.GetRequiredService<PhoneHomeCommandDispatcher>().Capabilities();
-        return (capabilities.Features ?? []).Concat(capabilities.SessionBackends ?? []).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-    },
+    sp.GetRequiredService<IOptions<PhoneHomeSettings>>().Value is { Enabled: true } phoneHomeRunner
+        ? phoneHomeRunner.RunnerId : PhoneHomeProtocol.LocalRunnerId,
+    () => RunnerRepoCommands.CommandTags(sp.GetRequiredService<PhoneHomeCommandDispatcher>().Capabilities(),
+        IHerdrRunnerBackend.AdvertisedEnabled(sp)),
     sp.GetRequiredService<ILogger<RunnerRepoCommands>>(),
     sp.GetRequiredService<TimeProvider>(),
     stopping: sp.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping));
@@ -268,6 +267,8 @@ app.MapRunnerA2A();
 app.MapRunnerCapabilitiesRoute(runnerBuild);
 app.MapTerminalSeatReleaseRoutes();
 app.MapDirectWorkspaceSlots();
+// GitHub #256: Command schedules on a direct-mode runner (loopback, transport secret; phone-home runners use the socket).
+app.MapDirectRepoCommands();
 
 app.MapGet("/sessions", (SessionRunnerRuntime runtime) => Results.Ok(runtime.List()));
 // CARD-0589: build/test driver leases for scripts/run-checkpoint.ps1, scripts/build-slot.ps1 and the land verifier.
@@ -474,8 +475,8 @@ internal static class TerminalSeatReleaseRoutes
             if (runtime.AbsenceEvidenceReady
                 && context.RequestServices.GetService<AbsenceEvidenceKeyProvider>()?.Key is not null)
                 features = [.. features, RunnerAbsenceEvidence.Feature];
-            return Results.Ok(DirectWorkspaceSlotRoutes.WithDirectWorkspaceSlots(
-                context, runtime.DescribeCapabilities(runnerBuild, sessionBackends, features)));
+            return Results.Ok(DirectRepoCommandRoutes.WithDirectRepoCommands(context, DirectWorkspaceSlotRoutes.WithDirectWorkspaceSlots(
+                context, runtime.DescribeCapabilities(runnerBuild, sessionBackends, features))));
         });
     }
 

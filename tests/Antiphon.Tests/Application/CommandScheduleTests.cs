@@ -118,6 +118,23 @@ public sealed class CommandScheduleTests
     }
 
     [Test]
+    public async Task The_direct_desktop_runner_answers_to_desktop_as_well_as_local_and_its_refusal_names_the_transport_secret()
+    {
+        // GitHub #256: the directory lists the direct desktop runner as "local"; its catalogue row says "desktop". Either names it, and
+        // the schedule keeps "local". Not opting in there also means a missing transport secret, so the refusal says so.
+        var world = new World();
+        world.Hosts.Targets["local"] = new RepoCommandTarget("local", RepoCommandPlatform.Windows, ["herdr"], false, true, []);
+        var refusal = await RefusedAsync(() => world.Schedules.CreateAsync(CommandSchedule(runner: "desktop"), CancellationToken.None, Owner));
+        refusal.ShouldContain("Runner 'local' has not opted in");
+        refusal.ShouldContain("SessionRunner:WorkspaceSlotSecretPath");
+
+        world.Hosts.Targets["local"] = world.Hosts.Targets["local"] with { Tags = ["herdr", "scheduledCommandsV1"], OptedIn = true, Repos = [Repo] };
+        var created = await world.Schedules.CreateAsync(CommandSchedule(runner: "Desktop"), CancellationToken.None, Owner);
+        created.Command.ShouldBe(new ScheduledCommandRequest(Repo, "herdr-upstream-check", "local"));
+        (await world.FireAsync(created.Id)).Where.ShouldBe("local");
+    }
+
+    [Test]
     public async Task A_fire_records_the_head_sha_and_a_changed_report_is_a_needs_me_item_until_someone_has_seen_it()
     {
         var world = new World();

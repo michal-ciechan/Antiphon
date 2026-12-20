@@ -112,11 +112,25 @@ things:
 - its repos, as `scheduledCommandRepos`.
 
 A command's `needs` are matched against the runner's capability features and session backends. A runner with herdr
-sessions therefore advertises `herdr`.
+sessions therefore advertises `herdr`. The runner checks `needs` again against the same tags before it runs anything,
+and counts `herdr` while `SessionRunner:Herdr:Enabled` is on.
 
 **How a run proceeds.** The server starts a run over the runner's phone-home connection (operation `RunRepoCommand`), then
 polls it every 15 seconds (`RepoCommandStatus`). It polls until the run ends, or until the command's timeout plus 15
 minutes has passed.
+
+**The direct desktop runner (GitHub #256).** The server calls its own desktop runner over loopback HTTP, not over
+phone-home. That runner takes the same requests on `POST /repo-commands` and `GET /repo-commands/{runId}`. It
+advertises `scheduledCommandsV1` only when all of these hold:
+
+- `SessionRunner:ScheduledCommands` is on, with a repo and its checkout, as above;
+- phone-home is off on it;
+- it can read its transport secret, the owner-private file named by `SessionRunner:WorkspaceSlotSecretPath` (the
+  secret the direct workspace slots use).
+
+The server's own `SessionRunner:WorkspaceSlotSecretPath` must name the same secret, and its `SessionRunner:BaseUrl`
+must be a loopback address. If the server's secret is missing or different, the fire fails with that reason and
+nothing runs. Name this runner `local` in a schedule. `desktop` is accepted too and is saved as `local`.
 
 **Results and limits.** The runner keeps a finished result for `KeepResultsHours`. It refuses a start beyond
 `MaxConcurrent`, and that fire fails.
