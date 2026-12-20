@@ -88,4 +88,22 @@ describe('CARD-2631 team membership uses sameTeam', () => {
     expect(button).toBeDisabled()
     expect(button).toHaveAttribute('title', 'Not in your team')
   })
+
+  // V-9 (round-1 Review B-1): a blank team id (empty, whitespace, a bare "@") names no team, so it never matches another.
+  it('C2631_blank_team_ids_never_match', async () => {
+    const blank: [string, string][] = [
+      ['', ''],
+      ['   ', ''],
+      ['@', ''],
+      ['', 'acme/'],
+      ['@', '   '],
+    ]
+    for (const [a, b] of blank) {
+      expect(teamMatches(a, b), `${a} !~ ${b}`).toBe(false)
+      expect(teamMatches(b, a), `${b} !~ ${a}`).toBe(false)
+    }
+    const button = await renderQueue([''], '   ')
+    expect(button).toBeDisabled()
+    expect(button).toHaveAttribute('title', 'Not in your team')
+  })
 })

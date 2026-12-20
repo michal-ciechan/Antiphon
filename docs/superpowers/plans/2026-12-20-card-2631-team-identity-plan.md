@@ -29,7 +29,8 @@ The defect is still present. Nothing after CARD-2532 (`a093d6c6d`) routes these 
   - *Rejected:* a server check inside `PassAsync`. That would be a new authorization policy. Today any repository-review viewer can pass.
 - **D-2 (recommended): `teamMatches` returns `sameTeam`.** Replace the body with `return sameTeam(owner, viewerTeam)` and import `sameTeam` from `../reviewFormat`. Update the comment at `:60`. Leave the login `same` helper (`:57-58`) alone.
   - *Rejected:* `teamIdentity` plus the old last-segment test. That adds trim and whitespace folding and still returns false for `teamMatches('platform', '@org/platform')`, so the fallback keeps a second rule.
-- **D-3 (recommended): one new test file. Do not edit `reviewFormat.ts`, `OwnerChips.tsx`, or `fakeReviewApi.ts`.**
+- **D-3 (recommended): one new test file. Do not edit `OwnerChips.tsx` or `fakeReviewApi.ts`. `reviewFormat.ts` changes only by the blank guard below.**
+  - *Amended (repair task fdf2d1fb, round-1 Review eeb10dc0 B-1):* `sameTeam` returns false when either normalized identity is empty: `if (!x || !y) return false` after `teamIdentity`. `''`, `'   '` and `'@'` normalize to `''`, so two blank ids never name the same team, and `''` never matches `'acme/'` through the `endsWith('/' + x)` branch. Without the guard, routing `teamMatches` through `sameTeam` made `teamMatches('', '')` true where the old `same` helper rejected empty values, and the queue enabled Not me for a `'   '` gate team against a viewer team `''`. As a side effect, OwnerChips no longer hides a blank owner chip as the gate team.
   - *Rejected:* teaching the fake filter the same rule. The queue witness stubs the HTTP queue. The fake is stories and tests.
 - **D-4 (recommended): one slice, two commits.** Commit the failing tests, run CP-1, then commit the two call sites and run CP-2.
   - *Rejected:* tests that start green. The brief requires red before green.
@@ -57,6 +58,7 @@ Helpers, redeclared in the file (do not export them from `QueueRowOwners.test.ts
 | V-6 | `C2631_queue_not_me_enables_when_the_gate_team_has_whitespace` | `renderQueue(['payments-core'], ' payments-core ')` button is enabled |
 | V-7 | `C2631_queue_not_me_enables_for_an_org_qualified_gate` | `renderQueue(['payments-core'], '@acme/payments-core')` button is enabled |
 | V-8 | `C2631_different_teams_stay_apart` | Already true. `teamMatches('payments-core', 'payments-core-eu')` is false. `teamMatches('@acme/payments', '@other/payments')` is false. `renderQueue(['payments-core'], 'payments-core-eu')` button is disabled and its `title` is `Not in your team`. |
+| V-9 | `C2631_blank_team_ids_never_match` | Repair S2 (B-1). Fails on `874ca0826`. `teamMatches` is false both ways for `('', '')`, `('   ', '')`, `('@', '')`, `('', 'acme/')` and `('@', '   ')`. `renderQueue([''], '   ')` button is disabled and its `title` is `Not in your team`. |
 
 Commit: `CARD-2631 S1 red: queue and teamMatches witnesses for sameTeam`. Then CP-1.
 
@@ -66,6 +68,11 @@ Commit: `CARD-2631 S1 red: queue and teamMatches witnesses for sameTeam`. Then C
 - `runSectionModel.ts:60-65` per D-2. `sectionRuns` `:114` stays a call to `teamMatches`.
 
 Commit: `CARD-2631 S1 green: queue Not me and teamMatches use sameTeam`. Then CP-2.
+
+### S2, repair (round-1 Review B-1)
+
+- Commit 1 (red): V-9 in `C2631TeamMembership.test.tsx`. Then CP-3.
+- Commit 2 (green): the blank guard in `sameTeam` per amended D-3. Then CP-2.
 
 ## Existing tests affected
 
@@ -99,7 +106,8 @@ Wait while the exit is 75. Exit 4 means the row did not run.
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S1-red | n/a | c2631-red | `pwsh -NoProfile -File scripts/test-client.ps1 src/features/review/C2631TeamMembership.test.tsx --reporter=verbose` | V-1..V-8 | 8 tests: V-1..V-7 failed on assertions, V-8 passed, 0 skipped; typecheck and lint clean; test-client exit non-zero | n/a | 8 |
-| CP-2 | S1-green | n/a | c2631-green | `pwsh -NoProfile -File scripts/test-client.ps1 src/features/review/C2631TeamMembership.test.tsx src/features/review/runs/runSectionModel.test.ts src/features/review/QueueRowOwners.test.tsx src/features/review/components/C2532TeamIdentity.test.tsx --reporter=verbose` | V-1..V-8, existing teamMatches, GH287, C2532 | 35 passed (8 + 12 + 10 + 5), 0 failed, 0 skipped | n/a | 6 |
+| CP-2 | S2-green | n/a | c2631-green | `pwsh -NoProfile -File scripts/test-client.ps1 src/features/review/C2631TeamMembership.test.tsx src/features/review/runs/runSectionModel.test.ts src/features/review/QueueRowOwners.test.tsx src/features/review/components/C2532TeamIdentity.test.tsx --reporter=verbose` | V-1..V-9, existing teamMatches, GH287, C2532 | 36 passed (9 + 12 + 10 + 5), 0 failed, 0 skipped | n/a | 6 |
+| CP-3 | S2-red | n/a | c2631-repair-red | `pwsh -NoProfile -File scripts/test-client.ps1 src/features/review/C2631TeamMembership.test.tsx --reporter=verbose` | V-9 red, V-1..V-8 | 9 tests: V-9 failed on an assertion, V-1..V-8 passed, 0 skipped; typecheck and lint clean; test-client exit non-zero | n/a | 8 |
 
 Code amendment (task c5b84ca6): the row commands were `scripts/antiphon test-client ...`. On a Windows host the checkpoint tool starts a command row through cmd.exe, which cannot resolve `scripts/antiphon` (run 20261220-041634-9192: `'scripts' is not recognized`, exit 1, no tests executed). The rows now use the platform-neutral launcher `pwsh -NoProfile -File scripts/test-client.ps1` with the same files and flags.
 
@@ -120,6 +128,7 @@ CP-1's non-zero exit is the expected red. Do not edit the tests to make CP-1 exi
 ### Guards the regression
 
 - V-8: a different slug stays disabled, and two org-qualified names with the same last segment stay different | CP-2 `C2631_different_teams_stay_apart`
+- V-9: blank team ids (empty, whitespace, a bare `@`) never match each other or `org/`, in `teamMatches` and in the queue Not me | CP-3 red, CP-2 `C2631_blank_team_ids_never_match`
 - Existing `teamMatches` short-name cases, GH287 queue rows, and the C2532 chip table | CP-2, the three existing files
 
 V-8 passes on today's code. It is the guard, not a witness of the missing behavior. A matcher that enables every non-null `teamKey`, or that compares last segments of both sides, fails it.
@@ -131,6 +140,7 @@ Mutate only the two lines this slice adds. Do not mutate `sameTeam`; CARD-2532 a
 - PC-1: put the old `teamMatches` body back. V-1, V-2, V-3, and V-4 fail.
 - PC-2: restore `viewer.teams.includes(gate.teamKey)`. V-5, V-6, and V-7 fail.
 - PC-3: compare `teamIdentity` strings only, in the queue `some`. V-5 and V-6 stay green. V-7 fails.
+- PC-4: remove the blank guard `if (!x || !y) return false` from `sameTeam`. V-9 fails.
 
 ### Out of scope
 
