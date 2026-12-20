@@ -1,3 +1,4 @@
+using Antiphon.PtyHost.Protocol;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -72,5 +73,79 @@ public class C2626ReleaseAcksExitedHostTests
             exitAck.TrySetResult();
             TestSessionTeardown.KillHost(host);
         }
+    }
+
+    /// <summary>
+    /// CARD-2626 Review D-1: after a runner restart a dead host's manifest is registered as
+    /// adopted-exited, and its pid can be reused by another session's live pty-host. The
+    /// session-stop release of the dead record must not wait on or kill that stranger: an adopted
+    /// dead record knows no host start time, so it proves nothing about the pid and kills nothing.
+    /// </summary>
+    [Test]
+    [Timeout(40_000)]
+    public async Task C2626_release_of_an_adopted_dead_record_spares_a_live_host_that_reused_its_pid(CancellationToken ct)
+    {
+        var victimSettings = new SessionRunnerSettings
+        {
+            SessionLogPath = TestSessionLogRoot.Create("c2626-release"),
+            PtyHostLingerHours = 1,
+            CpuWatchdogEnabled = false,
+        };
+        await using var victimRuntime = new SessionRunnerRuntime(Options.Create(victimSettings), NullLogger<SessionRunnerRuntime>.Instance);
+        var victimId = Guid.NewGuid();
+        var victim = TestSessionTeardown.CaptureHost(await victimRuntime.StartAsync(new RunnerLaunchRequest(
+            victimId, TestShell.ShellPath, TestShell.InteractiveArgs, new Dictionary<string, string>(),
+            Path.GetTempPath(), 80, 24), ct));
+        try
+        {
+            victim.ShouldNotBeNull("the victim session reported a live pty-host");
+            var settings = new SessionRunnerSettings
+            {
+                SessionLogPath = TestSessionLogRoot.Create("c2626-release"),
+                PtyHostLingerHours = 1,
+                CpuWatchdogEnabled = false,
+            };
+            var deadId = Guid.NewGuid();
+            Directory.CreateDirectory(settings.PtyHostManifestDir);
+            new PtyHostManifest
+            {
+                SessionId = deadId,
+                PipeName = "dead-host",
+                // The dead host's pid, now reused by the victim's live host; its own start time.
+                HostPid = victim.Value.Pid,
+                HostStartTimeUtc = victim.Value.StartedAtUtc.AddHours(-1),
+                ExitReason = "ProcessVanished",
+                ExitedAtUtc = DateTime.UtcNow.AddMinutes(-5),
+                CreatedAtUtc = DateTime.UtcNow.AddHours(-2),
+            }.SaveAtomic(PtyHostManifest.PathFor(settings.PtyHostManifestDir, deadId));
+            await using var runtime = new SessionRunnerRuntime(Options.Create(settings), NullLogger<SessionRunnerRuntime>.Instance);
+            await runtime.AdoptOrphanedHostsAsync(new DeadHostProbe(), ct);
+            runtime.Get(deadId).Status.ShouldBe("Exited");
+
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            await runtime.ReleaseSlotAsync(deadId, "session-stop", Bound, ct);
+            elapsed.Stop();
+
+            await Task.Delay(500, ct);
+            using (var host = System.Diagnostics.Process.GetProcessById(victim.Value.Pid))
+            {
+                host.HasExited.ShouldBeFalse("c2626-d1-victim-killed: the release killed another session's live host");
+                host.StartTime.ToUniversalTime().ShouldBe(victim.Value.StartedAtUtc, "c2626-d1-victim-replaced");
+            }
+            victimRuntime.Get(victimId).Status.ShouldNotBe("Exited", "c2626-d1-victim-session-exited");
+            elapsed.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(2),
+                "c2626-d1-release-waited: an unproven pid must not be waited on until the kill window");
+        }
+        finally
+        {
+            await TestSessionTeardown.KillAndAwaitHostExitAsync(victimRuntime, victimId, victim?.Pid, victim?.StartedAtUtc);
+        }
+    }
+
+    private sealed class DeadHostProbe : IProcessLivenessProbe
+    {
+        public bool IsAlive(int pid, DateTime startedAt) => false;
+        public string? TryGetProcessName(int pid) => null;
+        public DateTime? TryGetStartTimeUtc(int pid) => null;
     }
 }
