@@ -387,12 +387,24 @@ edges:
   resumes from the ledger: an answered finding is never asked again, and an attempt that was started but never recorded
   is kept as an `Interrupted` call at $0, `unpriced`, with the reason "interrupted before its answer was recorded; the
   provider may have charged it", and its entry is asked again; the summary adds "k attempts interrupted, cost unknown".
-  An attempt a stale executor paid for after losing its claim is added to the run total (never to the node, which is
-  the new owner's) and logged as a warning. The ledger leaves the output when the step ends, so the step's own output
-  replaces it.
-- CARD-2309 rollback of the ledger: an older server that resumes a verify started under this change ignores
-  `verifyAttempts`, re-runs verify from the start and overwrites that execution's call list and totals. The run total
-  keeps every attempt booked in a committed save.
+  The step's final output replaces the temporary ledger.
+- CARD-2644 gives each positively priced finish on a claimed walk a `ReviewVerifyPayments` receipt. The attempt ID,
+  run, execution, original claim, exact price and cumulative execution spend commit with the charge. The receipt
+  lasts until run deletion. Each payment changes the run total by the difference between the cumulative amounts
+  before and after the payment, each rounded to six decimals with ties away from zero. Even a zero change gets a
+  receipt. The first receipt includes the ledger's prior exact spend in its starting balance.
+- A definite claim refusal or uncertain payment save gets one independent five-second settlement attempt, even
+  on cancellation. A fresh transaction locks the run and checks the live finish against its original receipt.
+  A match settles the payment. A proven missing payment gets a run-only receipt and charge together, preserving
+  the owner's claim, heartbeat and node. That charge affects subsequent rounding on the run alone. A late payment
+  after claim refusal logs a warning on success. An uncertain save stops the walk even under the continue policy.
+  Failure recording separately checks the claim under lock. Conflicting evidence or a failed settlement logs
+  `Unresolved`. Recovery makes no provider call. A process lost before recovery, unavailable storage or an
+  unknown price can still leave the total short.
+- CARD-2309 and CARD-2644 rollback requires draining old walks before changing versions within a Verify execution.
+  Apply the additive table first and keep it on binary rollback. Older servers ignore the receipts. A server that
+  predates the ledger also ignores `verifyAttempts`, runs verify again and replaces that execution's calls and
+  totals. The run retains committed spend. There is no historical backfill or reconciliation for legacy writers.
 - GitHub #328: a refresh or a round request that takes a parked run into a new walk (completes its wait,
   starts an iteration) saves only while the run is as it read it: under the run's write lock, the same
   status and no newer iteration. A refresh that read the run before a recheck took its wait reads the run

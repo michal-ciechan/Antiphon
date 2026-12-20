@@ -273,16 +273,39 @@ public sealed class ReviewWorkflowExecutor(
         {
             // CARD-2309: another executor took the lease over; the run goes on under its new owner, so it is not failed.
             logger.LogInformation("Review run {RunId}: another executor took over its claim; this walk's changes were discarded.", runId);
-            if (lost.FencedCostUsd > 0)
-                await AddFencedSpendAsync(runId, lost, ct);
+            if (lost.Payment is { } payment)
+            {
+                using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                var (outcome, _) = await RecoverPaymentAsync(payment, budget.Token);
+                if (outcome == VerifySettlement.Unresolved)
+                    logger.LogError("Review run {RunId}: late attempt {AttemptId} spent {CostUsd} USD, settlement {Outcome}",
+                        runId, payment.AttemptId, payment.CostUsd, outcome);
+                else
+                    logger.LogWarning("Review run {RunId}: attempt {AttemptId} spent {CostUsd} USD after takeover, "
+                        + "added to the run total ({Outcome})", runId, payment.AttemptId, payment.CostUsd, outcome);
+                ct.ThrowIfCancellationRequested();
+            }
         }
         catch (VerifyPaymentSaveException ex)
         {
-            // Never save or release the uncertain walk's tracked changes. Record failure in a fresh scope
-            // only if we still own the claim, even when the original token was cancelled during commit.
-            logger.LogError(ex, "Review run {RunId}: uncertain verifier payment, stopping the walk without another charge", runId);
-            using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            await FailRunAsync(runId, claimId, ex.Message, budget.Token);
+            // Recovery outlives caller cancellation. Failure recording gets a separate budget and rechecks
+            // the claim under a new lock because another executor may take over between the two transactions.
+            using var recovery = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var (outcome, takenOver) = await RecoverPaymentAsync(ex.Payment, recovery.Token);
+            logger.LogError(ex, "Review run {RunId}: uncertain verifier payment {AttemptId}, settlement {Outcome}, stopping the walk",
+                runId, ex.Payment.AttemptId, outcome);
+            if (!takenOver)
+            {
+                using var failure = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                try
+                {
+                    await FailRunAsync(runId, claimId, ex.Message, failure.Token);
+                }
+                catch (OperationCanceledException timeout) when (failure.IsCancellationRequested)
+                {
+                    logger.LogError(timeout, "Review run {RunId}: failure recording timed out", runId);
+                }
+            }
             ct.ThrowIfCancellationRequested();
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -294,26 +317,43 @@ public sealed class ReviewWorkflowExecutor(
         return true;
     }
 
-    internal Task<(VerifySettlement Outcome, bool TakenOver)> RecoverPaymentAsync(VerifyPayment payment, CancellationToken ct) =>
-        Task.FromResult((VerifySettlement.Unresolved, false));
-
-    /// <summary>
-    /// CARD-2309 D-4: only a definite claim refusal before the attempt write permits a fenced charge.
-    /// The node row belongs to the new owner and is left alone.
-    /// </summary>
-    private async Task AddFencedSpendAsync(Guid runId, ClaimLostException lost, CancellationToken ct)
+    /// <summary>Settle one live finish under an independent budget. A successor owns every field except the run's spend.</summary>
+    internal async Task<(VerifySettlement Outcome, bool TakenOver)> RecoverPaymentAsync(VerifyPayment payment, CancellationToken ct)
     {
+        if (!payment.IsValid)
+            return (VerifySettlement.Unresolved, false);
+
+        var takenOver = false;
         try
         {
             await using var scope = scopes.CreateAsyncScope();
-            await scope.ServiceProvider.GetRequiredService<IReviewWorkflowExecutorStore>().AddFencedSpendAsync(runId, lost.FencedCostUsd, ct);
-            logger.LogWarning("Review run {RunId}: attempt {AttemptId} spent {CostUsd} USD after another executor took over its claim; "
-                + "the spend was added to the run total", runId, lost.AttemptId, lost.FencedCostUsd);
+            var services = scope.ServiceProvider;
+            var work = services.GetRequiredService<IUnitOfWork>();
+            var store = services.GetRequiredService<IReviewWorkflowExecutorStore>();
+            await using var transaction = await work.BeginAsync(ct, joinExisting: false);
+            await services.GetRequiredService<IReviewWalkStore>().LockRunWriteAsync(payment.RunId, ct);
+            var (run, receipt) = await store.ReadVerifyPaymentAsync(payment, ct);
+            if (run?.ExecutorClaimId is not { } claim || claim == Guid.Empty)
+                return (VerifySettlement.Unresolved, false);
+            takenOver = claim != payment.ClaimId;
+            if (receipt is not null)
+            {
+                var matches = receipt.RunId == payment.RunId && receipt.ExecutionId == payment.ExecutionId
+                    && receipt.ClaimId == payment.ClaimId && receipt.CostUsd == payment.CostUsd;
+                return (matches ? VerifySettlement.AlreadyRecorded : VerifySettlement.Unresolved, takenOver);
+            }
+
+            // The original writer could only have committed the money together with this key.
+            await store.StageVerifyPaymentAsync(run, payment, runOnly: true, ct);
+            await work.SaveAsync(ct);
+            await transaction.CommitAsync(ct);
+            return (VerifySettlement.Recorded, takenOver);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
-            logger.LogError(ex, "Review run {RunId}: attempt {AttemptId} spent {CostUsd} USD that could not be added to the run total",
-                runId, lost.AttemptId, lost.FencedCostUsd);
+            logger.LogError(ex, "Review run {RunId}: verifier payment {AttemptId} settlement Unresolved",
+                payment.RunId, payment.AttemptId);
+            return (VerifySettlement.Unresolved, takenOver);
         }
     }
 
