@@ -13,8 +13,10 @@ namespace Antiphon.Server.Migrations
             // CARD-2315 D-4: before the scope foreign keys become RESTRICT, revoke every live grant an earlier board or
             // project delete already widened (SET NULL cleared a scope its audit trail records), and every live grant
             // with a null scope whose issued scope cannot be read: no Issued event with an intact tail, where a detail
-            // at the 4000-character cap counts as possibly truncated. A grant issued unscoped stays live. Each revoked
-            // row gets exactly one Revoked event. Down never un-revokes: that would widen again.
+            // at the 4000-byte cap counts as possibly truncated (CARD-2633: the C# writer caps UTF-16 units, and
+            // octet_length is never fewer, while length() counts code points and reads a capped astral detail as short).
+            // A grant issued unscoped stays live. Each revoked row gets exactly one Revoked event. Down never
+            // un-revokes: that would widen again.
             migrationBuilder.Sql("""
                 WITH candidates AS (
                     SELECT c."Id"
@@ -25,7 +27,7 @@ namespace Antiphon.Server.Migrations
                         NOT EXISTS (
                             SELECT 1 FROM "DelegationCapabilityEvents" AS e
                             WHERE e."CapabilityId" = c."Id" AND e."Type" = 0
-                              AND length(e."Detail") < 4000
+                              AND octet_length(e."Detail") < 4000
                               AND e."Detail" ~ '; boardId=[0-9a-f-]*; projectId=[0-9a-f-]*$')
                         OR EXISTS (
                             SELECT 1 FROM "DelegationCapabilityEvents" AS e
