@@ -1,4 +1,7 @@
 using Antiphon.SessionRunner.Contracts;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 using static Antiphon.SessionRunner.Tests.C0824SlotScratch;
@@ -11,6 +14,8 @@ namespace Antiphon.SessionRunner.Tests;
 public sealed class C2541QuarantineAutoReleaseTests
 {
     private const string Report = ".antiphon/reports/r.md";
+    private const string AutoRelease = "PhoneHome:WorkspaceSlots:AutoReleaseVerifiedQuarantines";
+    private const string Limit = "PhoneHome:WorkspaceSlots:MaxQuarantinedDirectories";
 
     [Test]
     public async Task Default_limit_admits_a_fifth_open_quarantine(CancellationToken ct)
@@ -35,7 +40,10 @@ public sealed class C2541QuarantineAutoReleaseTests
     {
         using var scratch = Create();
         var scans = new ResetScan();
-        using RunnerWorkspaceSlotPool pool = scratch.Pool(processes: scans);
+        var defaults = new Dictionary<string, string?> { ["PhoneHome:WorkspaceSlots:Enabled"] = "true" };
+        defaults.ContainsKey(AutoRelease).ShouldBeFalse();
+        defaults.ContainsKey(Limit).ShouldBeFalse();
+        using RunnerWorkspaceSlotPool pool = scratch.Pool(Bind(defaults), processes: scans);
         pool.Settings.ScheduledExecute.ShouldBeFalse();
         var a = await QuarantineSettledAsync(scratch, pool, scans, ct);
         Plant(a.Path, Report, "after quarantine");
@@ -55,7 +63,9 @@ public sealed class C2541QuarantineAutoReleaseTests
         row.Disposition.ShouldBe("Pushed");
         row.AutoRemovalStarted.ShouldBeTrue();
         Directory.Exists(a.Path).ShouldBeFalse();
-        File.ReadAllText($"{pool.RetainedRoot}/{TaskA:N}/{a.Generation}/{Report}").ShouldBe("after quarantine");
+        var retained = Path.Combine(pool.RetainedRoot, TaskA.ToString("N"), a.Generation.ToString(), Report);
+        File.ReadAllText(retained).ShouldBe("after quarantine");
+        pool.Settings.MaxQuarantinedDirectories.ShouldBe(100);
         state.Attention.Where(item => item.Key == WorkspaceSlotCodes.QuarantineAutoReleased)
             .ShouldHaveSingleItem().Detail.ShouldBe(row.DirId);
     }
@@ -111,11 +121,24 @@ public sealed class C2541QuarantineAutoReleaseTests
     {
         using var scratch = Create();
         var scans = new ResetScan();
-        using var pool = scratch.Pool(Settings(settings =>
+        var empty = new Dictionary<string, string?> { [AutoRelease] = "" };
+        empty[AutoRelease].ShouldBe("");
+        Should.Throw<InvalidOperationException>(() => Bind(empty));
+        var emptyLimit = new Dictionary<string, string?> { [Limit] = "" };
+        emptyLimit[Limit].ShouldBe("");
+        Should.Throw<InvalidOperationException>(() => Bind(emptyLimit));
+        var configured = new Dictionary<string, string?>
         {
-            settings.ScheduledExecute = true;
-            settings.AutoReleaseVerifiedQuarantines = false;
-        }), processes: scans);
+            ["PhoneHome:WorkspaceSlots:Enabled"] = "true",
+            ["PhoneHome:WorkspaceSlots:ScheduledExecute"] = "true",
+            [AutoRelease] = "false",
+            [Limit] = "7",
+        };
+        configured[AutoRelease].ShouldBe("false");
+        configured[Limit].ShouldBe("7");
+        using var pool = scratch.Pool(Bind(configured), processes: scans);
+        pool.Settings.ScheduledExecute.ShouldBeTrue();
+        pool.Settings.MaxQuarantinedDirectories.ShouldBe(7);
         var a = await QuarantineSettledAsync(scratch, pool, scans, ct);
 
         scratch.Clock.Advance(TimeSpan.FromMinutes(15));
@@ -182,6 +205,14 @@ public sealed class C2541QuarantineAutoReleaseTests
         row.Error.ShouldContain("pid=4242");
         row.LastAutoCheckAt.ShouldBeNull();
         row.Outcome.ShouldBeNull();
+    }
+
+    private static PhoneHomeWorkspaceSlotSettings Bind(Dictionary<string, string?> values)
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+        using var services = new ServiceCollection().Configure<PhoneHomeSettings>(configuration.GetSection("PhoneHome"))
+            .BuildServiceProvider();
+        return services.GetRequiredService<IOptions<PhoneHomeSettings>>().Value.WorkspaceSlots;
     }
 
     private static async Task QuarantineOnCleanAsync(C0824SlotScratch scratch, RunnerWorkspaceSlotPool pool, CancellationToken ct)
