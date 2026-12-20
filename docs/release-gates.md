@@ -356,9 +356,11 @@ after completion, with a floor of 24. Every launch naming a clone must have a
 matching supervised completion and no live owner. A superseded state needs the
 bound completion copy. The newest completed checkout (including ties) stays.
 Only literal direct children named `checkout-` plus eight lowercase hex digits
-qualify. Links, open handles, unknown owners, nested repositories, protected
-data, evidence roots inside a clone, missing producer markers, moved HEADs and
-tracked changes prevent retirement. Sizes are null when inspection is refused.
+qualify. Keep every run's state, log and timing roots outside the clones. A root
+inside a clone blocks retirement even if it belongs to another run. Links, open
+handles, unknown owners, shared trees, nested repositories, protected data,
+missing producer markers, moved HEADs and tracked changes also prevent retirement.
+Sizes are null when inspection is refused.
 
 Apply checks the preview token against the current inventory and rechecks each
 checkout before cleaning. It runs NightlyRun's `git clean -fdx` with the same

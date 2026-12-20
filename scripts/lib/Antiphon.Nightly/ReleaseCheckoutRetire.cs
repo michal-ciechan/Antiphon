@@ -1,9 +1,320 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
 using System.IO.Abstractions;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.Win32.SafeHandles;
 
 namespace Antiphon.Nightly;
 
-public static class ReleaseCheckoutRetire
+/// <summary>Retire only the disposable contents of a settled qualification clone (CARD-2641).</summary>
+public sealed class ReleaseCheckoutRetire
 {
     public const string Usage = "release-checkout-retire --release-root <absolute-path> [--min-age-hours 48] [--apply <previewToken>]";
-    public static int Run(string[] args, NightlyHost host, IFileSystem files) => 0;
+
+    private readonly NightlyHost _host;
+    private readonly IFileSystem _files;
+    private readonly string _root;
+    private readonly int _hours;
+
+    private ReleaseCheckoutRetire(NightlyHost host, IFileSystem files, string root, int hours)
+    {
+        _host = host;
+        _files = files;
+        _root = root;
+        _hours = hours;
+    }
+
+    public static int Run(string[] args, NightlyHost host, IFileSystem files)
+    {
+        try
+        {
+            var options = new Dictionary<string, string>(StringComparer.Ordinal);
+            for (var i = 0; i < args.Length; i += 2)
+            {
+                if (args[i] is not ("--release-root" or "--min-age-hours" or "--apply") ||
+                    i + 1 == args.Length || string.IsNullOrWhiteSpace(args[i + 1]) ||
+                    !options.TryAdd(args[i], args[i + 1])) throw new ArgumentException();
+            }
+            if (!options.TryGetValue("--release-root", out var root) || !Literal(root) ||
+                !int.TryParse(options.GetValueOrDefault("--min-age-hours", "48"), NumberStyles.None,
+                    CultureInfo.InvariantCulture, out var hours)) throw new ArgumentException();
+            return new ReleaseCheckoutRetire(host, files, root, Math.Max(24, hours)).Execute(options.GetValueOrDefault("--apply"));
+        }
+        catch (Exception e) when (e is ArgumentException or FormatException or NotSupportedException or
+            IOException or InvalidDataException or UnauthorizedAccessException or JsonException or System.ComponentModel.Win32Exception)
+        {
+            host.Error.WriteLine("Invalid arguments or unreadable release inventory. Usage: " + Usage);
+            return 2;
+        }
+    }
+
+    private sealed record Owner(string Task, string Checkout, string RunId, string Sha, string State, string Log, string Timing,
+        string Classification, DateTime? Completed, bool InUse);
+    private sealed record Inventory(string[] Paths, Owner[] Owners);
+    private sealed record Decision(string Path, string[] RunIds, string Reason, long? Bytes, string Stamp)
+    {
+        public bool Eligible => Reason == null;
+    }
+
+    private static string Digest(object value) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
+
+    private int Execute(string apply)
+    {
+        var inventory = ReadInventory();
+        var rows = inventory.Paths.Select(path => Inspect(path, inventory)).ToArray();
+        var token = Digest(new { version = 1, root = _root, hours = _hours, inventory.Owners, rows });
+        if (apply != null && apply != token)
+        {
+            _host.Error.WriteLine("Preview mismatch. Review a fresh preview before applying.");
+            return 2;
+        }
+
+        long bytesFreed = 0;
+        int cleaned = 0, failed = 0, refused = 0;
+        foreach (var preview in rows)
+        {
+            var row = preview;
+            var status = row.Eligible ? "eligible" : "refused";
+            long? after = row.Bytes;
+            if (apply != null && row.Eligible)
+            {
+                // Earlier cleans may have taken minutes. Re-read *all* owners, including other runs' evidence roots.
+                var current = ReadInventory();
+                row = Inspect(row.Path, current);
+                if (!row.Eligible || row.Stamp != preview.Stamp || row.Bytes != preview.Bytes ||
+                    !SameInventory(inventory, current) || !SameInventory(inventory, ReadInventory()))
+                {
+                    row = row with { Reason = row.Reason ?? "preview-changed" };
+                    status = "refused";
+                    after = row.Bytes;
+                    failed++;
+                }
+                else
+                {
+                    // Same exclusions as NightlyRun. Never remove a checkout directory or retry a partial clean.
+                    var result = _host.RunGit(row.Path, "clean", "-fdx", "-e", "/.antiphon-nightly-owned",
+                        "-e", "/.antiphon-release-owned", "-e", "/bin-launcher/");
+                    var measured = Measure(row.Path);
+                    after = measured.Bytes;
+                    if (result.ExitCode != 0 || measured.Reason != null)
+                    {
+                        status = "failed";
+                        row = row with { Reason = result.ExitCode != 0 ? "clean-failed" : measured.Reason };
+                        failed++;
+                    }
+                    else
+                    {
+                        status = "cleaned";
+                        cleaned++;
+                    }
+                    if (after.HasValue) bytesFreed += Math.Max(0, row.Bytes.Value - after.Value);
+                }
+            }
+            if (status == "refused") refused++;
+            _host.Out.WriteLine(JsonSerializer.Serialize(new
+            {
+                path = row.Path, runIds = row.RunIds, status, reason = row.Reason, bytesBefore = row.Bytes, bytesAfter = after
+            }));
+        }
+        _host.Out.WriteLine(JsonSerializer.Serialize(new
+        {
+            previewToken = apply == null ? token : null, minAgeHours = _hours, examined = rows.Length,
+            eligible = rows.Count(r => r.Eligible), cleaned, refused, failed, bytesFreed
+        }));
+        return failed == 0 ? 0 : 1;
+    }
+
+    private static bool SameInventory(Inventory left, Inventory right) =>
+        left.Owners.SequenceEqual(right.Owners) && left.Paths.SequenceEqual(right.Paths);
+
+    private static bool Literal(string path) => Path.IsPathFullyQualified(path) && Path.GetFullPath(path) == path &&
+        Path.TrimEndingDirectorySeparator(path) == path && !path.StartsWith(@"\\", StringComparison.Ordinal) &&
+        !path.Split(Path.DirectorySeparatorChar).Any(part => part.EndsWith('.') || part.EndsWith(' ') || part.Contains('~'));
+
+    private static bool Within(string path, string root) => string.Equals(path, root, StringComparison.OrdinalIgnoreCase) ||
+        path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
+    // Check ancestors from the volume down, before opening anything below them.
+    private void RequirePlainPath(string path)
+    {
+        if (!Literal(path)) throw new InvalidDataException();
+        var parents = new Stack<string>();
+        for (var part = path; part != null; part = Path.GetDirectoryName(part)) parents.Push(part);
+        foreach (var part in parents)
+        {
+            try
+            {
+                if ((_files.File.GetAttributes(part) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException();
+            }
+            catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { break; }
+        }
+    }
+
+    private Inventory ReadInventory()
+    {
+        RequirePlainPath(_root);
+        if (_root == Path.GetPathRoot(_root) || _root.Split(Path.DirectorySeparatorChar).Any(part => Protected(part) || part.ToLowerInvariant() is "evidence" or "state"))
+            throw new InvalidDataException();
+        var paths = new SortedSet<string>(StringComparer.Ordinal);
+        var owners = new List<Owner>();
+        foreach (var dir in _files.Directory.GetDirectories(_root).Order(StringComparer.Ordinal))
+        {
+            var leaf = Path.GetFileName(dir);
+            if (leaf.StartsWith("checkout-", StringComparison.Ordinal)) paths.Add(dir);
+            if (!Regex.IsMatch(leaf, @"\Atask-[0-9a-f]{8}\z")) continue;
+            var launchPath = Path.Combine(dir, "launch-record.json");
+            RequirePlainPath(launchPath);
+            var launch = RcQualificationRecords.Read(_files, launchPath);
+            if (launch.Status == "missing") continue;
+            if (!launch.Ok) throw new InvalidDataException();
+            var owner = ReadOwner(dir, launch.Record.Value);
+            paths.Add(owner.Checkout);
+            owners.Add(owner);
+        }
+        return new Inventory(paths.ToArray(), owners.ToArray());
+    }
+
+    private Owner ReadOwner(string task, JsonElement record)
+    {
+        string Field(string key) => RcQualificationRecords.Str(RcQualificationRecords.Member(record, key)) ?? throw new InvalidDataException();
+        var checkout = Field("checkoutRoot");
+        var sha = Field("expectedSha");
+        var args = RcQualificationRecords.Member(record, "nightlyArguments");
+        if (!Path.IsPathFullyQualified(checkout) || args?.ValueKind != JsonValueKind.Array) throw new InvalidDataException();
+        var items = args.Value.EnumerateArray().Select(item => RcQualificationRecords.Text(item)).ToArray();
+        string Argument(string key, string fallback = null)
+        {
+            var count = items.Count(item => string.Equals(item, key, StringComparison.OrdinalIgnoreCase) ||
+                item.StartsWith(key + ":", StringComparison.OrdinalIgnoreCase));
+            if (count == 0 && fallback != null) return fallback;
+            var value = QualificationLaunch.ArgumentValue(items, key[1..]);
+            if (count != 1 || string.IsNullOrWhiteSpace(value)) throw new InvalidDataException();
+            return value;
+        }
+        if (Argument("-CheckoutRoot", checkout) != checkout || Argument("-ExpectedSha", sha) != sha)
+            throw new InvalidDataException();
+        var id = Argument("-RunId");
+        var state = Argument("-StateRoot");
+        var log = Argument("-LogRoot");
+        // By default the timing evidence is under LogRoot. A launch can redirect it independently.
+        var timing = Argument("-TimingRoot", log);
+        RequirePlainPath(state);
+        RequirePlainPath(log);
+        if (timing != log) RequirePlainPath(timing);
+        var observation = QualificationSupervision.Observation(task, state, 5, _host, _files);
+        var classification = observation["runId"]?.ToString() == id ? observation["classification"].ToString() : "unknown";
+        DateTime? completed = null;
+        if (classification == "completed")
+        {
+            if (DateTime.TryParse(observation["completedAt"]?.ToString(), CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var time)) completed = time;
+            else classification = "unknown";
+        }
+        // The supervisor credits completedAt before looking at the lock. Retirement also needs the writers gone.
+        var inUse = observation["runLock"]?.ToString() != "missing" || observation["state"]?.ToString() is not ("missing" or "ok") ||
+            observation["supervisor"]?.ToString() is not ("absent" or "reused");
+        return new Owner(task, checkout, id, sha, state, log, timing, classification, completed, inUse);
+    }
+
+    private Decision Inspect(string path, Inventory inventory)
+    {
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        var owners = inventory.Owners.Where(o => string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(o.Checkout)), full, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var ids = owners.Select(o => o.RunId).ToArray();
+        Decision Refuse(string reason) => new(path, ids, reason, null, null);
+        if (!Literal(path) || Path.GetDirectoryName(path) != _root || !Regex.IsMatch(Path.GetFileName(path), @"\Acheckout-[0-9a-f]{8}\z") ||
+            owners.Any(o => o.Checkout != path) || !_files.Directory.Exists(path) ||
+            (_files.File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) return Refuse("path-shape");
+        if (owners.Length == 0) return Refuse("no-launch-record");
+        var unsettled = owners.FirstOrDefault(o => o.Classification != "completed");
+        if (unsettled != null) return Refuse("run-" + unsettled.Classification);
+        if (owners.Any(o => o.InUse)) return Refuse("run-in-use");
+        var completed = owners.Max(o => o.Completed).Value;
+        if ((_host.UtcNow - completed).TotalHours < _hours) return Refuse("too-young");
+        if (completed == inventory.Owners.Max(o => o.Completed)) return Refuse("newest-settled");
+        if (inventory.Owners.Any(o => Within(o.Log, path) || Within(o.State, path) || Within(o.Timing, path)))
+            return Refuse("evidence-inside-checkout");
+        if (NightlyPaths.IsSharedTree(path) || Within(Environment.CurrentDirectory, path) || Within(AppContext.BaseDirectory, path) ||
+            !_files.Directory.Exists(Path.Combine(path, ".git")) ||
+            !(_files.File.Exists(Path.Combine(path, ".antiphon-nightly-owned")) || _files.File.Exists(Path.Combine(path, ".antiphon-release-owned"))) ||
+            new[] { "GIT_DIR", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE" }.Any(key => _host.Variables(key) != null))
+            return Refuse("not-producer-owned");
+
+        // A launch using an alias could be a second owner of this path.
+        if (inventory.Owners.Any(o => !Literal(o.Checkout) || Path.GetDirectoryName(o.Checkout) != _root ||
+            _files.Directory.Exists(o.Checkout) && (_files.File.GetAttributes(o.Checkout) & FileAttributes.ReparsePoint) != 0))
+            return Refuse("path-shape");
+        var scan = Measure(path);
+        if (scan.Reason != null) return Refuse(scan.Reason);
+        var top = _host.RunGit(path, "rev-parse", "--show-toplevel");
+        if (top.ExitCode != 0 || top.Output.TrimEnd('\r', '\n').Replace('/', Path.DirectorySeparatorChar) != path)
+            return Refuse("not-producer-owned");
+        var head = _host.RunGit(path, "rev-parse", "HEAD");
+        if (head.ExitCode != 0 || owners.Any(o => !Regex.IsMatch(o.Sha, @"\A[0-9a-fA-F]{40}\z") ||
+            !string.Equals(o.Sha, head.Output.Trim(), StringComparison.OrdinalIgnoreCase))) return Refuse("head-moved");
+        var status = _host.RunGit(path, "status", "--porcelain", "--untracked-files=no");
+        if (status.ExitCode != 0 || status.Output.Length != 0) return Refuse("tracked-changes");
+        // The source tree itself contains tracked Evidence and State directories and TRX fixtures.
+        // Refuse any disposable paths among them, including ignored files.
+        var evidence = _host.RunGit(path, "status", "--porcelain", "--ignored", "--untracked-files=all", "--",
+            ":(glob,icase)**/evidence/**", ":(glob,icase)**/state/**", ":(glob,icase)**/*.trx",
+            ":(glob,icase)**/.antiphon/checkpoints/**", ":(glob,icase)**/.antiphon/reports/**");
+        if (evidence.ExitCode != 0 || evidence.Output.Length != 0) return Refuse("protected-content");
+        return new Decision(path, ids, null, scan.Bytes, scan.Stamp);
+    }
+
+    private static bool Protected(string name) => Regex.IsMatch(name,
+        @"\A(?:\.git|state-[0-9a-f]{8}|task-[0-9a-f]{8}|candidates|logs|database|databases|pgdata|pg_version|run\.lock|last-run\.json|own-last-run\.json|launch-record\.json)\z|\.(?:db[3]?|sqlite[3]?|mdf|ldf|ndf)(?:-wal|-shm|-journal)?\z",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    // Windows FileStream rejects directories. Ask for FILE_LIST_DIRECTORY with no sharing, OPEN_EXISTING,
+    // FILE_FLAG_BACKUP_SEMANTICS and FILE_FLAG_OPEN_REPARSE_POINT. Close the probe before enumeration.
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern SafeFileHandle CreateFileW(string path, uint access, uint share, IntPtr security,
+        uint disposition, uint flags, IntPtr template);
+
+    private (long? Bytes, string Stamp, string Reason) Measure(string path)
+    {
+        try
+        {
+            RequirePlainPath(path);
+            long bytes = 0;
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            var pending = new Stack<IDirectoryInfo>();
+            pending.Push(_files.DirectoryInfo.New(path));
+            while (pending.TryPop(out var directory))
+            {
+                if (OperatingSystem.IsWindows())
+                {
+                    using var handle = CreateFileW(@"\\?\" + directory.FullName, 1, 0, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero);
+                    if (handle.IsInvalid) return (null, null, "held-or-unreadable");
+                }
+                foreach (var entry in directory.GetFileSystemInfos().OrderBy(e => e.Name, StringComparer.Ordinal))
+                {
+                    if ((entry.Attributes & FileAttributes.ReparsePoint) != 0) return (null, null, "path-shape");
+                    var relative = Path.GetRelativePath(path, entry.FullName).Replace(Path.DirectorySeparatorChar, '/');
+                    var gitMetadata = relative == ".git" || relative.StartsWith(".git/", StringComparison.Ordinal);
+                    if (relative is ".git/worktrees" or ".git/commondir" || !gitMetadata && Protected(entry.Name))
+                        return (null, null, "protected-content");
+                    if (entry is IDirectoryInfo child) pending.Push(child);
+                    else
+                    {
+                        using var probe = _files.FileStream.New(entry.FullName, FileMode.Open, FileAccess.Read, FileShare.None);
+                        bytes += probe.Length;
+                    }
+                    if (!gitMetadata)
+                        hash.AppendData(Encoding.UTF8.GetBytes($"{relative}\0{entry.LastWriteTimeUtc.Ticks}\0{bytes}\0"));
+                }
+            }
+            return (bytes, Convert.ToHexString(hash.GetHashAndReset()), null);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return (null, null, "held-or-unreadable"); }
+    }
 }
