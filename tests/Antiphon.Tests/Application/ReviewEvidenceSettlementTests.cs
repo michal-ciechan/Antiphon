@@ -349,6 +349,102 @@ public sealed class ReviewEvidenceSettlementTests
         }
     }
 
+    /// <summary>CARD-2526 V-6 ([2526-2], D-7): an unbound card-less Review names the gate and the fix in the caller note.</summary>
+    [Test]
+    public async Task C2526_cardless_undeclared_review_names_the_gate_in_the_note()
+    {
+        await using var world = await C544World.CreateAsync();
+        var result = await SettleAsync(world, request: world.FinalReview() with { Card = null, Title = "c2526 undeclared review" });
+        result.Task.CardId.ShouldBeNull();
+        result.Outcome.ReviewedSourceSha.ShouldBeNull();
+        result.Outcome.SubjectTaskId.ShouldBeNull();
+        var snapshot = TaskCompletionNotification.TryReadSnapshot(result.Note.ShouldNotBeNull().CompletionSnapshotJson).ShouldNotBeNull();
+        snapshot.NoteHeader.ShouldContain("review-evidence-warning=review_evidence_subject_unauthorized", Case.Sensitive);
+        snapshot.NoteHeader.ShouldContain("--review-subject", Case.Sensitive);
+        snapshot.NoteHeader.ShouldNotContain("review-evidence=", Case.Sensitive);
+        await using var db = world.CreateContext();
+        (await db.AgentTaskEvents.CountAsync(e => e.AgentTaskId == result.Id && e.Type == AgentTaskEventType.Warning
+            && e.Detail!.Contains("review_evidence_subject_unauthorized"))).ShouldBe(1);
+    }
+
+    /// <summary>
+    /// CARD-2526 V-7, the card's acceptance: a card-less Review declaring its card-less owner settles bound at the
+    /// owner SHA and the evidence id is accepted for recovery; a stale SHA, a different owner and a second Review do not
+    /// widen it. WorktreeBaseSha is set on the created row as the declared stand-in for provisioning
+    /// (DelegationWorktreeService.CreateForTaskAsync), which C544World.DispatchAsync does not run.
+    /// </summary>
+    [Test]
+    public async Task C2526_cardless_declared_review_settles_bound_and_recovers()
+    {
+        await using var world = await C544World.CreateAsync();
+        await using (var db = world.CreateContext())
+        {
+            var owner = await db.AgentTasks.SingleAsync(t => t.Id == world.Owner.Id);
+            owner.CardId = null;
+            owner.ConcurrencyToken = Guid.NewGuid();
+            await db.SaveChangesAsync();
+        }
+
+        async Task<(StageOutcome Outcome, AgentTaskLandNotification? Note)> SettleDeclaredAsync()
+        {
+            var created = await world.CreateTaskAsync(new CreateAgentTaskRequest(
+                "Review the owner.\nround: 1 of 3", Title: "c2526 declared review", Kind: AgentTaskKind.Worker,
+                Role: AgentTaskRole.Review, Workspace: WorkspaceMode.Worktree, WorkingDirectory: world.RepositoryPath,
+                WorktreeBaseRequestedRef: world.OwnerSha, ReviewSubjectTaskId: world.Owner.Id));
+            await using (var db = world.CreateContext())
+            {
+                var review = await db.AgentTasks.SingleAsync(t => t.Id == created.Id);
+                review.WorktreeBaseSha = world.OwnerSha;
+                review.ConcurrencyToken = Guid.NewGuid();
+                await db.SaveChangesAsync();
+            }
+            var session = await world.DispatchAsync(created.Id);
+            await world.SeedTurnAsync(session, created.Id,
+                C544World.ReviewReport(created.Id, world.Owner.Id, world.OwnerSha, "Full", found: false, reviewedSourceClean: true));
+            await world.Services.GetRequiredService<AgentTaskReplyService>().OnTurnEndAsync(session, CancellationToken.None);
+            await using var read = world.CreateContext();
+            return (await read.StageOutcomes.AsNoTracking().SingleAsync(o => o.StageTaskId == created.Id),
+                await read.AgentTaskLandNotifications.AsNoTracking().SingleOrDefaultAsync(n => n.TaskId == created.Id
+                    && n.Kind == LandNotificationKind.TaskCompletion));
+        }
+
+        var (outcome, note) = await SettleDeclaredAsync();
+        outcome.SubjectTaskId.ShouldBe(world.Owner.Id, "(a) subject");
+        outcome.ReviewedSourceSha.ShouldBe(world.OwnerSha, "(a) sha");
+        outcome.ReviewedSourceRef.ShouldBe("refs/heads/" + world.Owner.WorktreeBranch, "(a) ref");
+        outcome.ReviewedRepositoryPath.ShouldBe(world.RepositoryPath, "(a) repository");
+        outcome.OrdinaryScopeCompleted.ShouldBe(VerificationScope.Full, "(a) scope");
+        TaskCompletionNotification.TryReadSnapshot(note.ShouldNotBeNull("(b) note").CompletionSnapshotJson).ShouldNotBeNull()
+            .NoteHeader.ShouldContain("review-evidence=" + outcome.Id.ToString("N"), Case.Sensitive, "(b) header");
+
+        var stray = await SeedSubjectAsync(world, null, WorkspaceMode.Worktree);
+        async Task<Guid> RecoverAsync(Guid evidence, string sha, Guid ownerId)
+        {
+            await using var db = world.CreateContext();
+            var owner = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == ownerId);
+            return (await LandApproval.LoadRecoveryEvidenceAsync(new LandApprovalStore(db), evidence, sha, owner,
+                CancellationToken.None)).Id;
+        }
+        (await RecoverAsync(outcome.Id, world.OwnerSha, world.Owner.Id)).ShouldBe(outcome.Id, "(c) recovery accepts the id");
+        (await Should.ThrowAsync<ConflictException>(() => RecoverAsync(outcome.Id, world.BaseSha, world.Owner.Id)))
+            .Code.ShouldBe("review_evidence_sha_mismatch", "(d) stale SHA");
+        (await Should.ThrowAsync<ConflictException>(() => RecoverAsync(outcome.Id, world.OwnerSha, stray.Id)))
+            .Code.ShouldBe("review_evidence_subject_mismatch", "(e) wrong owner");
+
+        var (second, _) = await SettleDeclaredAsync();
+        second.Id.ShouldNotBe(outcome.Id, "(f) own row");
+        second.StageTaskId.ShouldNotBe(outcome.StageTaskId, "(f) second Review");
+        second.SubjectTaskId.ShouldBe(world.Owner.Id, "(f) second bound");
+        second.ReviewedSourceSha.ShouldBe(world.OwnerSha, "(f) second sha");
+        await using (var db = world.CreateContext())
+        {
+            var first = await db.StageOutcomes.AsNoTracking().SingleAsync(o => o.Id == outcome.Id);
+            first.SubjectTaskId.ShouldBe(outcome.SubjectTaskId, "(f) first unchanged");
+            first.ReviewedSourceSha.ShouldBe(outcome.ReviewedSourceSha, "(f) first unchanged");
+        }
+        (await RecoverAsync(outcome.Id, world.OwnerSha, world.Owner.Id)).ShouldBe(outcome.Id, "(f) first still recovers");
+    }
+
     private static async Task<AgentTask> SeedSubjectAsync(C544World world, Guid? cardId, WorkspaceMode workspace)
     {
         await using var db = world.CreateContext();

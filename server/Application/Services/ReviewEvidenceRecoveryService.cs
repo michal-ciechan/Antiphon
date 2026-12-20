@@ -105,7 +105,8 @@ public sealed class ReviewEvidenceRecoveryService(
         if (subject is null || subject.Workspace != WorkspaceMode.Worktree
             || subject.RepoPath != candidate.ReviewedRepositoryPath || subject.WorktreeBranch != candidate.SubjectBranch
             || subject.ProgressBaselineJson != candidate.SubjectBaseline
-            || (current.FollowUpOfTaskId is { } follow ? follow != subject.Id : current.CardId is null || current.CardId != subject.CardId))
+            || (current.ReviewSubjectTaskId is { } declared ? declared != subject.Id
+                : current.FollowUpOfTaskId is { } follow ? follow != subject.Id : current.CardId is null || current.CardId != subject.CardId))
             throw Refuse("prepared_coordinates_changed");
         if (await SourceEventAsync(current, ct) != sourceEvent) throw Refuse("provenance_changed");
         var row = new StageOutcome

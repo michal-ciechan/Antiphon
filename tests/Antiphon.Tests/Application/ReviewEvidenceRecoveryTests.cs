@@ -117,6 +117,41 @@ public sealed class ReviewEvidenceRecoveryTests
             await w.UnchangedAsync("G39/G105/G106 " + field);
         }
     }
+    /// <summary>
+    /// CARD-2526 V-4: the stored-report rebind recheck (ReviewEvidenceRecoveryService under the row lock) accepts a declared
+    /// subject on a card-less Review with no follow-up, and a declaration naming a different task refuses.
+    /// </summary>
+    [Test]
+    public async Task C2526_declared_subject_rebinds_stored_report()
+    {
+        await using (var w = await ReviewRecoveryWorld.CreateAsync())
+        {
+            await w.ChangeAsync(t =>
+            {
+                t.FollowUpOfTaskId = null; t.CardId = null; t.ReviewSubjectTaskId = w.SubjectId;
+                t.WorktreeBaseSha = w.World.Git.Baseline;
+            });
+            ReviewEvidenceRecoveryResponse? r = null;
+            await Should.NotThrowAsync(async () => r = await w.RecoverAsync());
+            r.ShouldNotBeNull();
+            r!.Disposition.ShouldBe("bound");
+            var row = (await w.RowsAsync()).Single(o => o.SupersedesId == w.OldId);
+            row.SubjectTaskId.ShouldBe(w.SubjectId);
+            row.ReviewedSourceSha.ShouldBe(w.World.Git.Baseline);
+            row.OrdinaryScopeCompleted.ShouldBe(VerificationScope.Full);
+        }
+        await using (var w = await ReviewRecoveryWorld.CreateAsync())
+        {
+            await w.ChangeAsync(t =>
+            {
+                t.FollowUpOfTaskId = null; t.CardId = null; t.ReviewSubjectTaskId = Guid.NewGuid();
+                t.WorktreeBaseSha = w.World.Git.Baseline;
+            });
+            (await Should.ThrowAsync<ConflictException>(() => w.RecoverAsync()))
+                .Message.ShouldContain("review_evidence_subject_not_declared");
+            await w.UnchangedAsync("declared != evidence subject");
+        }
+    }
     [Test]
     public async Task C1043_RepeatAfterRestart()
     {
