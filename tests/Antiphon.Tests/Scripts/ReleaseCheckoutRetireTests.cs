@@ -42,14 +42,16 @@ public sealed class ReleaseCheckoutRetireTests
             return path;
         }
 
-        public void Record(string id, string path, int? hours = 72, string? log = null)
+        public void Record(string id, string path, int? hours = 72, string? log = null, string? timing = null)
         {
             Directory.CreateDirectory(TaskRoot(id));
             Directory.CreateDirectory(State(id));
+            List<string> arguments = ["-RunId", id, "-StateRoot", State(id), "-LogRoot", log ?? Logs];
+            if (timing != null) arguments.AddRange(["-TimingRoot", timing]);
             QualificationWorld.WriteJson(Path.Combine(TaskRoot(id), "launch-record.json"), new
             {
                 checkoutRoot = path, expectedSha = FakeGit.DefaultSha,
-                nightlyArguments = new[] { "-RunId", id, "-StateRoot", State(id), "-LogRoot", log ?? Logs }
+                nightlyArguments = arguments
             });
             QualificationWorld.WriteJson(Path.Combine(TaskRoot(id), "supervisor-identity.json"), Owner(id, 101));
             QualificationWorld.WriteJson(Path.Combine(State(id), "last-run.json"), new
@@ -266,6 +268,8 @@ public sealed class ReleaseCheckoutRetireTests
         var own = tree.Add("aaaaaaaa", log: Path.Combine(tree.Checkout("aaaaaaaa"), "log"));
         var other = tree.Add("bbbbbbbb");
         tree.Add("cccccccc", 60, log: Path.Combine(other, "results"));
+        var timings = tree.Add("11111111");
+        tree.Record("22222222", other, timing: Path.Combine(timings, "measurements"));
         var db = tree.Add("dddddddd");
         File.WriteAllText(Path.Combine(db, "production.sqlite"), "retain");
         var git = tree.Add("eeeeeeee");
@@ -276,6 +280,7 @@ public sealed class ReleaseCheckoutRetireTests
         tree.Invoke().ShouldBe(0);
         tree.Refused(own, "evidence-inside-checkout");
         tree.Refused(other, "evidence-inside-checkout");
+        tree.Refused(timings, "evidence-inside-checkout");
         tree.Refused(db, "protected-content");
         tree.Refused(git, "protected-content");
         tree.Refused(evidence, "protected-content");
