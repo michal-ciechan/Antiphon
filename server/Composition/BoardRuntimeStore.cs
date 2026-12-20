@@ -28,10 +28,11 @@ internal sealed class BoardRuntimeStore(
                 projectRevoked = await ProjectCascade.DeleteProjectEvidenceAsync(new ProjectCascadeStore(db), board.ProjectId, now, cancellationToken);
                 await db.Projects.Where(p => p.Id == board.ProjectId).ExecuteDeleteAsync(cancellationToken);
             }
+        }, onCommitted: () =>
+        {
+            CascadeRevokeLog.Warn(logger, "board", board.Id, boardRevoked, "board-deleted");
+            CascadeRevokeLog.Warn(logger, "project", board.ProjectId, projectRevoked, "project-deleted");
         }, ct);
-        // CARD-2633: RunAsync has committed; a delete that rolled back threw above and logs nothing.
-        CascadeRevokeLog.Warn(logger, "board", board.Id, boardRevoked, "board-deleted");
-        CascadeRevokeLog.Warn(logger, "project", board.ProjectId, projectRevoked, "project-deleted");
         return projectIsEmpty;
     }
 

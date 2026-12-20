@@ -11,8 +11,15 @@ internal static class CascadeRevokeLog
     {
         if (logger is null || revokedCount <= 0)
             return;
-        logger.LogWarning(
-            "Deleting {DeletedKind} {DeletedId} revoked {RevokedCount} live delegation capabilities (reason {Reason})",
-            deletedKind, deletedId, revokedCount, reason);
+        try
+        {
+            logger.LogWarning(
+                "Deleting {DeletedKind} {DeletedId} revoked {RevokedCount} live delegation capabilities (reason {Reason})",
+                deletedKind, deletedId, revokedCount, reason);
+        }
+        catch (Exception)
+        {
+            // The audit is already committed. A broken provider must not interrupt the next warning or session reload.
+        }
     }
 }

@@ -16,6 +16,7 @@ internal static class SessionStateDeletion
         SessionStateStore? states,
         IReadOnlyList<Guid> boardIds,
         Func<CancellationToken, Task> deleteWithinTransaction,
+        Action onCommitted,
         CancellationToken ct)
     {
         if (work.InTransaction || System.Transactions.Transaction.Current is not null)
@@ -37,6 +38,8 @@ internal static class SessionStateDeletion
                 throw;
             }
 
+            // The delete is durable even if reloading the affected sessions fails.
+            onCommitted();
             await mutation.PublishCommittedAsync(CancellationToken.None);
         }
         finally
