@@ -63,6 +63,7 @@ tests/derived-impact-index-known-os-gated.txt text eol=lf
 tests/Shared/NativeLinuxOnlyAttribute.cs text eol=lf
 tests/Shared/NativeLinuxWindowsBaseline.json text eol=lf
 docker/session-runner-grok/Dockerfile text eol=lf
+docker/session-runner-grok/holder-probe-race.Dockerfile text eol=lf
 docker-compose.runner-grok.yml text eol=lf
 
 # CARD-0449 replay fixtures: real PTY byte streams. Any normalisation changes their pinned hashes.
