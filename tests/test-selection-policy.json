@@ -155,6 +155,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.TeamHome\\.Tests/.*$",
+      "sets": [
+        "server.teamhome"
+      ],
+      "full": false,
+      "id": "P-SERVER-TEAMHOME"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
         "host.cleanup"
@@ -3553,6 +3562,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.TeamHome.Tests/Antiphon.Server.TeamHome.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5e selects TeamHome tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.teamhome",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -4201,7 +4238,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "0a92385bbfb4f0fc327448ea9d29f6241fc9d0a6e308e52be2bf2c803f1f355f",
+  "catalogHash": "9d888c445f55cf5c37ecd980669b9169fa8f3c45deaddba964b180997bc9f21f",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

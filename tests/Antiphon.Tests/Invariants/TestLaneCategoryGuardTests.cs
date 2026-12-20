@@ -37,8 +37,10 @@ public sealed class TestLaneCategoryGuardTests
         var cleanupRoot = Path.Combine(RepoRoot, "tests", "Antiphon.HostCleanup.Tests");
         Directory.Exists(cleanupRoot).ShouldBeTrue("lane-guard-host-cleanup-root-exists");
         var byoaRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.Byoa.Tests");
+        var teamHomeRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.TeamHome.Tests");
         Directory.Exists(byoaRoot).ShouldBeTrue("lane-guard-byoa-root-exists");
-        var sourceFiles = new[] { testsRoot, scriptsRoot, invariantsRoot, tuiRoot, gitRoot, reviewRoot, cleanupRoot, byoaRoot }
+        Directory.Exists(teamHomeRoot).ShouldBeTrue("lane-guard-teamhome-root-exists");
+        var sourceFiles = new[] { testsRoot, scriptsRoot, invariantsRoot, tuiRoot, gitRoot, reviewRoot, cleanupRoot, byoaRoot, teamHomeRoot }
             .SelectMany(root => Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
             .Where(path => !IsBuildOutput(path)).ToArray();
         sourceFiles.ShouldNotBeEmpty("root-has-files");

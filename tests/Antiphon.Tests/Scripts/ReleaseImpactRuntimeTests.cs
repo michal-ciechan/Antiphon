@@ -194,7 +194,9 @@ public sealed class ReleaseImpactRuntimeTests
         {
             "tests/selector-runtime-inputs.json", "tests/Antiphon.Tests/Antiphon.Tests.csproj",
             "tests/Antiphon.Server.Byoa.Tests/Antiphon.Server.Byoa.Tests.csproj",
+            "tests/Antiphon.Server.TeamHome.Tests/Antiphon.Server.TeamHome.Tests.csproj",
             "tests/Antiphon.Server.Byoa.Tests/Byoa/ByoaGuideTests.cs",
+            "tests/Antiphon.Server.TeamHome.Tests/TeamHome/TeamHomeApiTests.cs",
             "tests/Antiphon.Tests.Support.Web/Antiphon.Tests.Support.Web.csproj",
             "tests/Antiphon.Tests.Support.Web/TestHelpers/AntiphonWebAppFactory.cs",
             "tests/Antiphon.Tests/Agents/GrokStartupReadinessTests.cs",
@@ -206,7 +208,7 @@ public sealed class ReleaseImpactRuntimeTests
         Console.WriteLine($"C1820 phase=declaration-fixture-io elapsedMs={timer.ElapsedMilliseconds}");
         using var manifest = JsonDocument.Parse(inputs["tests/selector-runtime-inputs.json"]);
         manifest.RootElement.GetProperty("declarations").EnumerateArray().Select(d => d.GetProperty("id").GetString())
-            .Order(StringComparer.Ordinal).ShouldBe(["byoa-host", "grok-startup-fixture", "server-host"]);
+            .Order(StringComparer.Ordinal).ShouldBe(["byoa-host", "grok-startup-fixture", "server-host", "teamhome-host"]);
         var graph = Build(inputs);
         graph.IncompleteReasons.Where(r => r.StartsWith("runtime-declaration", StringComparison.Ordinal)).ShouldBeEmpty();
         string[] expected =
@@ -217,9 +219,15 @@ public sealed class ReleaseImpactRuntimeTests
         foreach (var path in new[] { "server/Program.cs", "server/appsettings.json" })
         {
             const string byoa = "tests/Antiphon.Server.Byoa.Tests/Antiphon.Server.Byoa.Tests.csproj";
-            Members(graph, path).ShouldBe(expected.Prepend(byoa + "::Antiphon.Tests.Byoa.ByoaGuideTests").ToArray());
+            const string teamHome = "tests/Antiphon.Server.TeamHome.Tests/Antiphon.Server.TeamHome.Tests.csproj";
+            Members(graph, path).ShouldBe(expected.Prepend(teamHome + "::Antiphon.Tests.TeamHome.TeamHomeApiTests").Prepend(byoa + "::Antiphon.Tests.Byoa.ByoaGuideTests").ToArray());
             foreach (var consumer in graph.Edges.Single(e => e.Path == path).Classes)
-                consumer.Kinds.ShouldContain(consumer.Project == byoa ? "runtimeInput:byoa-host" : "runtimeInput:server-host");
+                consumer.Kinds.ShouldContain(consumer.Project switch
+                {
+                    byoa => "runtimeInput:byoa-host",
+                    teamHome => "runtimeInput:teamhome-host",
+                    _ => "runtimeInput:server-host"
+                });
         }
         var fixture = "tests/Antiphon.Tests/Agents/Fixtures/card0778/startup-frames.json";
         Members(graph, fixture).ShouldBe(expected);
@@ -229,6 +237,7 @@ public sealed class ReleaseImpactRuntimeTests
             .Replace("AppsettingsAndContentExpand", "AbsentMethod", StringComparison.Ordinal);
         var missingWitness = Build(inputs);
         missingWitness.IncompleteReasons.ShouldContain("runtime-declaration-witness-missing:byoa-host");
+        missingWitness.IncompleteReasons.ShouldContain("runtime-declaration-witness-missing:teamhome-host");
         missingWitness.IncompleteReasons.ShouldContain("runtime-declaration-witness-missing:server-host");
         missingWitness.IncompleteReasons.ShouldContain("runtime-declaration-witness-missing:grok-startup-fixture");
         missingWitness.Edges.SelectMany(e => e.Classes).SelectMany(c => c.Kinds)

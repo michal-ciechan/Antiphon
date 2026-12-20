@@ -59514,6 +59514,34 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.TeamHome.Tests/Antiphon.Server.TeamHome.Tests.csproj",
+      "classes": [
+        "ReleaseImpactRuntimeTests",
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TeamHome.Tests/TeamHome/FlowUnitTests.cs",
+      "classes": [
+        "AfterMergeUnitTests",
+        "FlowApiTests",
+        "ScreensApiTests",
+        "ScreensUnitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TeamHome.Tests/TeamHome/PersonAvatarsTests.cs",
+      "classes": [
+        "TeamHomeApiTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TeamHome.Tests/TeamHome/TeamHomeApiTests.cs",
+      "classes": [
+        "ReleaseImpactRuntimeTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.SessionRunner.Tests/A2A/GrokA2ATestFakes.cs",
       "classes": [
         "GrokA2AEndpointTests",
@@ -64967,21 +64995,6 @@
         "WindowsUnitPlatformAdmissionInvariantTests",
         "WindowsUnitPlatformAdmissionTests",
         "ZombieCensusPlatformTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TeamHome/FlowUnitTests.cs",
-      "classes": [
-        "AfterMergeUnitTests",
-        "FlowApiTests",
-        "ScreensApiTests",
-        "ScreensUnitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TeamHome/PersonAvatarsTests.cs",
-      "classes": [
-        "TeamHomeApiTests"
       ]
     },
     {

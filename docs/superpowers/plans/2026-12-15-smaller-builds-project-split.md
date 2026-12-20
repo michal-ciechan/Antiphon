@@ -194,3 +194,22 @@ For the next web mirror, use the Byoa project and its single local `AssemblyHook
 | 1 | TeamHome | 93 | 8 | Reuse the established ReviewEndToEndFakes link for ScriptedCodeHost and compile ProcessSpawnLimit locally. |
 | 2 | API settings (KeepSix*, SettingOverridesApi, OrchestratorInstructionsEndpoint) | 39 | 5 | These five files use the web factory without the delivery and phone-home harnesses needed elsewhere in Api. |
 | 3 | ApiKeys | 156 | 2 | Separate the shared launch and in-memory store helpers and check AgentTui evidence dependencies first. |
+
+### Step 5e, TeamHome
+
+Moved all 17 files (18 classes, 93 test methods) unchanged into `tests/Antiphon.Server.TeamHome.Tests/TeamHome`. Eight files use the web factory. Neither BridgeQueueHarness nor PhoneHomeTestHost is required. The project follows Byoa's bootstrap and links ReviewEndToEndFakes for ScriptedCodeHost. The linked ProcessSpawnLimit is compiled into this assembly. FlowApiTests.cs:392–395 starts git and ScreensUnitTests.cs:223–238 runs git hash-object via ProcessScreensRunner. ScreensApiTests retains its class limiter.
+
+The unit tests exercise internal server logic directly. Friend access covers Server, Persistence (ChangeUnitTests.cs:108–112, ChangeStore.RepoOf), Review (ConfigGuideExamplesTests.cs:50, ReviewTriggerRepoFile.ParsePolicy and ScenarioScoresUnitTests.cs:130–138, both UserContent implementations) and Support.Core for timing. Keep the pure parser and formatting assertions on their actual implementations.
+
+Potential ports for later production work, with paths relative to the new TeamHome folder
+
+| Test location | Concrete call | Narrow operation |
+|---|---|---|
+| TeamHomeApiTests.cs:236 | BoardService.CreateAsync | Create a board for the test project |
+| FlowApiTests.cs:314, ScreensApiTests.cs:421, AfterMergeApiTests.cs:321 | FlowService.SweepAsync | Advance one flow sweep |
+| AfterMergeApiTests.cs:328 | AfterMergeService.SweepAsync | Run one forced post-merge sweep |
+| GuidesApiTests.cs:144,209 | ReviewTriggerSnapshot.ReloadAsync | Reload trigger settings after seeding |
+
+ReviewOnlyNeedsMeTests.cs:37 deliberately checks ServerHostMode.ReviewOnly on the composed host. Keep that assertion on the actual host. No new production interface is needed for this move.
+
+Next, split API settings (39 methods in five web files), then ApiKeys (156 methods) and AgentTui (109 methods). Resolve their shared conversion evidence and API key helpers together before separating the latter two. AgentTui also needs the Scripts dependency in RunnerProcessProbeTests.cs:16 checked.

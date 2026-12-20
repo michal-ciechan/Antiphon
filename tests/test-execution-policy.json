@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "f69c59ac33a266be9dc2b374df6866fa885235e83010ffa82341b2e43fff9ad8",
+  "policyHash": "7bf1f9d32f476a7b360febb91f48aab5502f937399f5e7adcc49adf53ec31a7e",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -29,7 +29,8 @@
     "review-splitters-tree-sitter",
     "server-review",
     "host-cleanup",
-    "server-byoa"
+    "server-byoa",
+    "server-teamhome"
   ],
   "profiles": {
     "nightly": {
@@ -61,7 +62,8 @@
         "review-splitters-tree-sitter",
         "server-review",
         "host-cleanup",
-        "server-byoa"
+        "server-byoa",
+        "server-teamhome"
       ],
       "description": "The unattended suites, including the standalone CARD-1564 observability assembly. E2E stays out; OptIn/Explicit still excludes.",
       "exclusions": []
@@ -98,7 +100,8 @@
         "review-splitters-tree-sitter",
         "server-review",
         "host-cleanup",
-        "server-byoa"
+        "server-byoa",
+        "server-teamhome"
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
@@ -2153,7 +2156,8 @@
     "tests/Antiphon.Review.Splitters.TreeSitter.Tests/Antiphon.Review.Splitters.TreeSitter.Tests.csproj",
     "tests/Antiphon.Server.Review.Tests/Antiphon.Server.Review.Tests.csproj",
     "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj",
-    "tests/Antiphon.Server.Byoa.Tests/Antiphon.Server.Byoa.Tests.csproj"
+    "tests/Antiphon.Server.Byoa.Tests/Antiphon.Server.Byoa.Tests.csproj",
+    "tests/Antiphon.Server.TeamHome.Tests/Antiphon.Server.TeamHome.Tests.csproj"
   ],
   "suites": {
     "antiphon": {
@@ -2400,6 +2404,13 @@
       "name": "Antiphon.Server.Byoa.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.Byoa.Tests",
+      "mode": "unattended"
+    },
+    "server-teamhome": {
+      "project": "tests/Antiphon.Server.TeamHome.Tests/Antiphon.Server.TeamHome.Tests.csproj",
+      "name": "Antiphon.Server.TeamHome.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.TeamHome.Tests",
       "mode": "unattended"
     }
   },
@@ -2712,10 +2723,16 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.Byoa.Tests/Antiphon.Server.Byoa.Tests.csproj",
       "reason": "Smaller builds step 5d gives Byoa unit and web integration tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.TeamHome.Tests/Antiphon.Server.TeamHome.Tests.csproj",
+      "reason": "Smaller builds step 5e gives TeamHome unit and web integration tests their own nightly and rc suite."
     }
   ],
   "selectionCatalog": {
-    "hash": "0a92385bbfb4f0fc327448ea9d29f6241fc9d0a6e308e52be2bf2c803f1f355f",
+    "hash": "9d888c445f55cf5c37ecd980669b9169fa8f3c45deaddba964b180997bc9f21f",
     "path": "tests/test-selection-policy.json"
   }
 }

@@ -324,6 +324,9 @@
     "tests/Antiphon.Server.Byoa.Tests/Antiphon.Server.Byoa.Tests.csproj": [
       "server"
     ],
+    "tests/Antiphon.Server.TeamHome.Tests/Antiphon.Server.TeamHome.Tests.csproj": [
+      "server"
+    ],
     "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj": [
       "claude-runner",
       "codex-runner",
@@ -440,6 +443,7 @@
     "tests/Antiphon.Server.Review.Tests/Antiphon.Server.Review.Tests.csproj",
     "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj",
     "tests/Antiphon.Server.Byoa.Tests/Antiphon.Server.Byoa.Tests.csproj",
+    "tests/Antiphon.Server.TeamHome.Tests/Antiphon.Server.TeamHome.Tests.csproj",
     "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj",
     "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj",
     "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",

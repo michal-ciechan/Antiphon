@@ -33,7 +33,8 @@
       "review-splitters-tree-sitter",
       "server-review",
       "host-cleanup",
-      "server-byoa"
+      "server-byoa",
+      "server-teamhome"
     ]
   },
   "trace": [
