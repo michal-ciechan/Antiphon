@@ -34,14 +34,13 @@ public sealed class WorkspaceDiskPressure(HostStatsCache cache, IOptions<Workspa
             .FirstOrDefault();
 
     /// <summary>
-    /// CARD-2639 (availability): a listed drive-root volume whose runner has reported a sample but no fresh
-    /// path on that drive. The hold fails open (no reading means no hold), so this is what makes it loud.
-    /// A runner never sampled is left to the runner-availability surfaces.
+    /// CARD-2639: after the first poll, warn when a listed drive has no fresh reading. A failed
+    /// first poll leaves the hold open just like a snapshot with no path on the drive.
     /// </summary>
     internal static bool IsUnreadable(HostStatsCache cache, WorkspaceDiskAlarmSettings settings, string runnerId,
         DateTimeOffset now) =>
         settings.Enabled && settings.Runners.TryGetValue(runnerId, out var volume) && WorkspaceDiskAlarmSettings.IsDriveRoot(volume)
-        && !WorkspaceDiskAlarmSettings.IsNonCanonicalDesktopKey(runnerId) && cache.Latest(runnerId) is not null
+        && !WorkspaceDiskAlarmSettings.IsNonCanonicalDesktopKey(runnerId) && cache.HasPollResult(runnerId)
         && !ReadVolumes(cache, settings, runnerId, now, retainStaleHold: false).Any();
 
     private static IEnumerable<Reading> ReadVolumes(HostStatsCache cache, WorkspaceDiskAlarmSettings settings,
@@ -52,12 +51,15 @@ public sealed class WorkspaceDiskPressure(HostStatsCache cache, IOptions<Workspa
         if (!settings.Enabled || !settings.Runners.TryGetValue(runnerId, out var volume)
             || WorkspaceDiskAlarmSettings.IsNonCanonicalDesktopKey(runnerId) || string.IsNullOrWhiteSpace(volume))
             return [];
+        // Paths on one drive are alternate readings of the same volume. A missing path in the
+        // latest snapshot must not retain an older low reading after another path recovers.
+        var driveRoot = WorkspaceDiskAlarmSettings.IsDriveRoot(volume);
         var sample = cache.Latest(runnerId);
-        var disks = retainStaleHold ? cache.LatestDisks(runnerId)
+        var disks = retainStaleHold && !driveRoot ? cache.LatestDisks(runnerId)
             : sample?.Snapshot.Current?.Disks?.Where(HostStatsCache.IsValidDisk)
                 .Select(disk => new HostDiskStatsSample(disk, sample.ObservedAt)).ToArray() ?? [];
         var freshFor = TimeSpan.FromMinutes(settings.SampleFreshMinutes);
-        if (WorkspaceDiskAlarmSettings.IsDriveRoot(volume))
+        if (driveRoot)
             return ReadDriveRoot(disks, settings, volume, now, freshFor);
         return disks
             .Where(item => item.Disk.Path == volume || settings.IncludeRootAndTemp && item.Disk.Path is "/" or "/tmp")

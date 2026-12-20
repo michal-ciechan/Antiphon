@@ -57,6 +57,13 @@ public sealed class HostStatsCache(HostStatsSettings settings, TimeProvider time
         }
     }
 
+    /// <summary>True after either a sample or a failure, including a failed first poll.</summary>
+    internal bool HasPollResult(string hostId)
+    {
+        lock (_gate)
+            return _entries.ContainsKey(hostId);
+    }
+
     /// <summary>
     /// CARD-1677 S3: the latest recorded sample for one runner and when the server first observed it,
     /// or null when none was recorded. A failure after a sample keeps that sample and its time, so a
