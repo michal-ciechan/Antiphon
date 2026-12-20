@@ -59302,6 +59302,19 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.ApiSettings.Tests/Antiphon.Server.ApiSettings.Tests.csproj",
+      "classes": [
+        "ReleaseImpactRuntimeTests",
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.ApiSettings.Tests/Api/KeepSixSettingsTests.cs",
+      "classes": [
+        "ReleaseImpactRuntimeTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Byoa.Tests/Antiphon.Server.Byoa.Tests.csproj",
       "classes": [
         "ReleaseImpactRuntimeTests",

@@ -34,7 +34,8 @@
       "server-review",
       "host-cleanup",
       "server-byoa",
-      "server-teamhome"
+      "server-teamhome",
+      "server-apisettings"
     ]
   },
   "trace": [

@@ -297,6 +297,7 @@ namespace Antiphon.Nightly
             ("tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj", "host-cleanup"),
             ("tests/Antiphon.Server.Byoa.Tests/Antiphon.Server.Byoa.Tests.csproj", "server-byoa"),
             ("tests/Antiphon.Server.TeamHome.Tests/Antiphon.Server.TeamHome.Tests.csproj", "server-teamhome"),
+            ("tests/Antiphon.Server.ApiSettings.Tests/Antiphon.Server.ApiSettings.Tests.csproj", "server-apisettings"),
         };
 
         private static NightlyRefusal Refuse(string reason) => new NightlyRefusal(reason);

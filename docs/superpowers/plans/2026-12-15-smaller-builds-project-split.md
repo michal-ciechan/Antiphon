@@ -213,3 +213,22 @@ Potential ports for later production work, with paths relative to the new TeamHo
 ReviewOnlyNeedsMeTests.cs:37 deliberately checks ServerHostMode.ReviewOnly on the composed host. Keep that assertion on the actual host. No new production interface is needed for this move.
 
 Next, split API settings (39 methods in five web files), then ApiKeys (156 methods) and AgentTui (109 methods). Resolve their shared conversion evidence and API key helpers together before separating the latter two. AgentTui also needs the Scripts dependency in RunnerProcessProbeTests.cs:16 checked.
+
+### Step 5f, API settings
+
+Moved the five API settings classes (39 methods) unchanged to `tests/Antiphon.Server.ApiSettings.Tests/Api`. They use the shared web bootstrap and production-runner guard. The tests use in-process HTTP and database scopes. No test starts a child process or uses BridgeQueueHarness or PhoneHomeTestHost. The project needs the Support.Core timing grant and server friend access for KeepSixShortfall.LockReminderAsync, its read probe and LiveOptions<T> assertions.
+
+Potential ports, relative to the new Api folder
+
+| Test location | Concrete member | Operation to preserve |
+|---|---|---|
+| KeepSixReminderTests.cs:575–576 | KeepSixReminderJob.ExecuteAsync | Run one reminder pass with cancellation. |
+| KeepSixShortfallTests.cs:40–45 | KeepSixShortfall.LockReminderAsync | Take the reminder lock within the caller's transaction. Keep the two-scope database assertion. |
+| OrchestratorInstructionsEndpointTests.cs:29–30 | OrchestratorInstructionsService.ReconcileNowAsync | Await reconciliation before reading the stored version. The existing signals interface only queues work. |
+| SettingOverridesApiTests.cs:154–156 | ReviewFileClassifierSource.Current | Read the current classifier. Keep the identity assertion on the composed services. |
+
+Next candidates by benefit and helper dependencies
+
+1. ApiKeys (156 methods). Separate the shared launch and store helpers and account for AgentTuiConversionEvidence.
+2. AgentTui (109 methods). Reuse the ApiKeys work and resolve the Scripts dependency of RunnerProcessProbeTests.
+3. Dashboard login and SPA fallback (10 methods). Both use the web factory. SpaFallbackTests also uses FakeAntiphonMessagingClient from Antiphon.Messaging.Client.Testing.
