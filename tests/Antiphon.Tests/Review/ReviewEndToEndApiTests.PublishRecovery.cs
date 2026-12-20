@@ -112,16 +112,28 @@ public partial class ReviewEndToEndApiTests
         }
     }
 
-    private async Task<VerifyRecoveryFixture> SeedRunningVerifyAsync(int number, CancellationToken ct)
+    // CARD-2309 group B: verifyChain names the verify node chain; secondFinding adds C2 to the collate output.
+    private async Task<VerifyRecoveryFixture> SeedRunningVerifyAsync(int number, CancellationToken ct, string? verifyChain = null,
+        bool secondFinding = false)
     {
         var graph = PublishGraph(new Dictionary<string, object?>
         {
             ["inputs"] = new[] { "collate", "verify" },
             ["summaryTemplate"] = "Verified findings\n\n{{findings}}",
         });
+        if (verifyChain is not null)
+            graph = graph with
+            {
+                Nodes = graph.Nodes.Select(n => n.Id == "verify"
+                    ? n with { Params = new Dictionary<string, object?>(n.Params) { ["chain"] = verifyChain } }
+                    : n).ToList(),
+            };
         ReviewWorkflowValidator.Validate(graph).Valid.ShouldBeTrue();
         var pr = factory.Host.Open(number, "Recovery fixture", "dana", BaseSha, HeadSha, Files, Diff);
         var candidate = PublishCandidate("C1", "Finding from the real verifier", 55) with { InDiff = false };
+        FindingCandidate[] collated = secondFinding
+            ? [candidate, PublishCandidate("C2", "Second finding from the real verifier", 56) with { InDiff = false }]
+            : [candidate];
         var verify = new ReviewNodeExecution
         {
             Id = Guid.NewGuid(), NodeId = "verify", Kind = ReviewNodeKind.Completion,
@@ -134,7 +146,7 @@ public partial class ReviewEndToEndApiTests
         var lease = TimeSpan.FromSeconds(Math.Max(30, settings.LeaseSeconds));
         var clock = new ControlledTimeProvider(DateTimeOffset.UtcNow.AddDays(1));
         var run = await SeedPublishAsync(number, graph,
-            [Producer("collate", ReviewNodeKind.Join, 1, new CollateOutput([candidate], [], [])), verify], true,
+            [Producer("collate", ReviewNodeKind.Join, 1, new CollateOutput(collated, [], [])), verify], true,
             row =>
             {
                 row.Status = ReviewRunStatus.Running;
@@ -181,13 +193,17 @@ public partial class ReviewEndToEndApiTests
     // leaves the cut armed.
     internal sealed class VerifyCommitCut : SaveChangesInterceptor, IDbTransactionInterceptor
     {
-        private sealed record Cut(Guid VerifyId, Func<CancellationToken, Task> AfterCommit);
+        private sealed record Cut(Guid VerifyId, Func<CancellationToken, Task> AfterTransaction, bool Selection = false, bool RollBack = false);
         private sealed record Pending(System.Data.Common.DbTransaction Transaction, Cut Cut);
         private Cut? _cut;
         private Pending? _pending;
 
         public void Arm(Guid verifyId, Func<CancellationToken, Task> afterCommit) =>
             Volatile.Write(ref _cut, new Cut(verifyId, afterCommit));
+
+        // Stop at the first paid Units save, after EF has accepted the changes. The callback runs with the run lock released.
+        public void ArmSelection(Guid verifyId, bool rollBack, Func<CancellationToken, Task> afterTransaction) =>
+            Volatile.Write(ref _cut, new Cut(verifyId, afterTransaction, Selection: true, RollBack: rollBack));
 
         public void Clear()
         {
@@ -199,13 +215,30 @@ public partial class ReviewEndToEndApiTests
         {
             var cut = Volatile.Read(ref _cut);
             if (cut is null || !data.Context!.ChangeTracker.Entries<ReviewNodeExecution>()
-                .Any(entry => entry.Entity.Id == cut.VerifyId && entry.Entity.Status == ReviewNodeStatus.Succeeded))
+                .Any(entry => entry.Entity.Id == cut.VerifyId && (cut.Selection
+                    ? entry.Entity.Status == ReviewNodeStatus.Running && entry.Entity.CostUsd > 0
+                        && Attempts(entry.Entity).Last()["kind"]!.GetValue<string>() == "selection"
+                    : entry.Entity.Status == ReviewNodeStatus.Succeeded)))
                 return result;
 
             if (data.Context.Database.CurrentTransaction?.GetDbTransaction() is { } transaction)
                 Volatile.Write(ref _pending, new Pending(transaction, cut));
             else if (ReferenceEquals(Interlocked.CompareExchange(ref _cut, null, cut), cut))
-                await cut.AfterCommit(ct);
+                await cut.AfterTransaction(ct);
+            return result;
+        }
+
+        public async ValueTask<InterceptionResult> TransactionCommittingAsync(System.Data.Common.DbTransaction transaction,
+            TransactionEventData eventData, InterceptionResult result, CancellationToken ct = default)
+        {
+            if (Volatile.Read(ref _pending) is { Cut.RollBack: true } pending && ReferenceEquals(transaction, pending.Transaction)
+                && ReferenceEquals(Interlocked.CompareExchange(ref _pending, null, pending), pending))
+            {
+                Interlocked.CompareExchange(ref _cut, null, pending.Cut);
+                await transaction.RollbackAsync(ct);
+                await pending.Cut.AfterTransaction(ct);
+                throw new InvalidOperationException("The rollback cut must throw.");
+            }
             return result;
         }
 
@@ -217,7 +250,7 @@ public partial class ReviewEndToEndApiTests
                 || !ReferenceEquals(Interlocked.CompareExchange(ref _pending, null, pending), pending))
                 return;
             if (ReferenceEquals(Interlocked.CompareExchange(ref _cut, null, pending.Cut), pending.Cut))
-                await pending.Cut.AfterCommit(ct);
+                await pending.Cut.AfterTransaction(ct);
         }
 
         public Task TransactionRolledBackAsync(

@@ -3739,9 +3739,9 @@
     },
     {
       "path": "server/Application/Interfaces/IUnitOfWork.cs",
-      "classes": 48,
+      "classes": 49,
       "reason": "cap",
-      "owed": 23,
+      "owed": 24,
       "first": [
         "OrchestratorInvestigationSweepUnitTests",
         "OrchestratorWorkspaceWarningUnitTests",
@@ -3767,6 +3767,7 @@
         "ReviewLearnServiceUnitTests",
         "ReviewPromptChangeServiceUnitTests",
         "ReviewThreadServiceUnitTests",
+        "ReviewVerifyUnitsTests",
         "ReviewWalkUnitTests",
         "ReviewWorkflowExecutorUnitTests",
         "RoutingPinServiceUnitTests",
@@ -12889,14 +12890,14 @@
       "reason": "cap",
       "owed": 188,
       "first": [
+        "ReviewPackSizeTests",
         "ReviewTraceExportTests",
         "ReviewActivationEvalTests",
         "ReviewEvalServiceUnitTests",
         "ReviewFindingSyncUnitTests",
         "ReviewPublishSummaryTests",
         "ReviewReplyIntentsTests",
-        "ReviewReviewerActivityTests",
-        "ReviewTraceOtlpExporterTests"
+        "ReviewReviewerActivityTests"
       ],
       "owedClasses": [
         "AddReviewRunExecutorClaimMigrationTests",
@@ -13020,6 +13021,7 @@
         "ReviewPackDiffTests",
         "ReviewPackDispatchApiTests",
         "ReviewPackShardTests",
+        "ReviewPackSizeTests",
         "ReviewParsedDataProducerTests",
         "ReviewPendingRoundsTests",
         "ReviewPolicyLayerSchemaTests",
@@ -13079,7 +13081,6 @@
         "ReviewTriggerPolicyApiTests",
         "ReviewTriggerStoreTests",
         "ReviewVerificationTests",
-        "ReviewVerifyUnitsTests",
         "ReviewWalkCostTests",
         "ReviewWorkflowApiTests",
         "ReviewWorkflowExecutorUnitTests",
@@ -20542,23 +20543,24 @@
     },
     {
       "path": "server/Infrastructure/Data/WorkspaceSlotReleaseStore.cs",
-      "classes": 53,
+      "classes": 54,
       "reason": "cap",
-      "owed": 28,
+      "owed": 29,
       "first": [
         "CheckpointReceiptStallBudgetTests",
         "CheckpointTerminalReceiptTests",
         "CodeOwnersRefreshTests",
+        "CompletionModelTests",
         "DataRetentionServiceTests",
         "DelegateBranchDeliveryTests",
         "DispatchConcurrencyPipelineTests",
-        "HostCleanupCheckpointAuthorityTests",
-        "HostCleanupCheckpointCustodyTests"
+        "HostCleanupCheckpointAuthorityTests"
       ],
       "owedClasses": [
         "CheckpointReceiptStallBudgetTests",
         "CheckpointTerminalReceiptTests",
         "CodeOwnersRefreshTests",
+        "CompletionModelTests",
         "DataRetentionServiceTests",
         "DelegateBranchDeliveryTests",
         "DispatchConcurrencyPipelineTests",
@@ -32793,6 +32795,7 @@
       "path": "server/Application/Interfaces/IReviewApiModel.cs",
       "classes": [
         "ApiReviewAgentRunnerTests",
+        "ReviewEndToEndApiTests",
         "ReviewFinalPromptCacheHitTests",
         "ReviewFinalPromptTests"
       ]
@@ -34342,6 +34345,12 @@
       ]
     },
     {
+      "path": "server/Application/Review/Execution/ReviewVerifyLedger.cs",
+      "classes": [
+        "ReviewEndToEndApiTests"
+      ]
+    },
+    {
       "path": "server/Application/Review/Execution/ReviewWalk.cs",
       "classes": [
         "ReviewBaseMovedScopeTests",
@@ -34635,6 +34644,7 @@
         "NodeDecisionCallsTests",
         "ReviewContextPlanTests",
         "ReviewCostSummaryTests",
+        "ReviewEndToEndApiTests",
         "ReviewTraceCostTests",
         "ReviewTraceExportTests"
       ]
@@ -37651,6 +37661,7 @@
         "LinuxCgroupCustodyTests",
         "RepairSourceLandRefusalTests",
         "RepairSourceRecoveryLandingTests",
+        "ReviewVerifyUnitsTests",
         "WorktreeRetirementRaceTests"
       ]
     },
@@ -44188,6 +44199,7 @@
       "path": "server/Application/Settings/ReviewContextSelectionSettings.cs",
       "classes": [
         "ReviewContextPlanTests",
+        "ReviewEndToEndApiTests",
         "ReviewLayerReviewerCountTests",
         "ReviewPackComparisonTests",
         "ReviewParsedDataProducerTests",
@@ -46609,13 +46621,13 @@
         "ReviewLearnBackfillServiceUnitTests",
         "ReviewOutboxNodeEffectsTests",
         "ReviewOutboxSchemaTests",
-        "ReviewPackSizeTests",
         "ReviewPollingApiTests",
         "ReviewShippedRangeSelectionTests",
         "ReviewSignInApiTests",
         "ReviewThreadRulesTests",
         "ReviewThreadVerdictTests",
         "ReviewUnreviewedChangeTests",
+        "ReviewVerifyUnitsTests",
         "ReviewWalkUnitTests"
       ]
     },

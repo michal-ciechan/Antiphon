@@ -621,6 +621,85 @@ public class CompletionModelTests
         gateway.Cancelled.ShouldHaveSingleItem().Id.ShouldBe(slowId);
     }
 
+    /// <summary>
+    /// CARD-2309 V-5 (D-5): the chain hands each attempt to its observer before it moves on. Three entries: one whose provider is
+    /// not configured (skipped), one whose answer is rejected (a paid schema failure) and one admitted. While the observer is still
+    /// finishing entry 1, entry 2 is neither started nor asked: the chain awaits the observer, so no timing is involved.
+    /// </summary>
+    [Test]
+    public async Task C2309_the_observer_sees_each_attempt_before_the_next_entry_starts()
+    {
+        var asked = new List<string>();
+        var settings = Settings(s =>
+        {
+            s.Providers["primary"] = new() { Dialect = ReviewCompletionDialects.OpenAiChat };
+            s.Providers["fallback"] = new() { Dialect = ReviewCompletionDialects.OpenAiChat };
+            s.Chains["completions-cheap"] = [new() { Provider = "missing" }, new() { Provider = "primary" }, new() { Provider = "fallback" }];
+        });
+        var chain = new CompletionChain([new ScriptedCompletionModel(options =>
+        {
+            lock (asked)
+                asked.Add(options.ProviderId);
+            return new CompletionResult(options.ProviderId == "primary" ? "wrong shape" : "good", new DecisionUsage(10, 5), 0.0003m, "actual",
+                new DecisionServedBy(options.ProviderId, "Http", "m"));
+        })], settings, NullLogger<CompletionChain>.Instance, time: Clock);
+        var observer = new AttemptObserver();
+
+        var completing = chain.CompleteAsync("completions-cheap", Request, text => text == "good" ? null : "not the expected shape", 0,
+            CancellationToken.None, observer);
+        await Task.WhenAny(observer.FinishingEntry1.Task, completing).WaitAsync(TimeSpan.FromSeconds(30));
+
+        observer.Events.ShouldBe(["Starting(0)", "Finished(0, null)", "Starting(1)", "Finished(1, null)"],
+            "each attempt is handed over before the next entry starts");
+        lock (asked)
+            asked.ShouldBe(["primary"], "entry 2 is not asked while entry 1 is still being finished");
+        observer.Release.SetResult();
+        var result = await completing.WaitAsync(TimeSpan.FromSeconds(30));
+
+        result.Text.ShouldBe("good");
+        observer.Events.ShouldBe(["Starting(0)", "Finished(0, null)", "Starting(1)", "Finished(1, null)", "Starting(2)", "Finished(2, good)"]);
+        observer.Calls.Select(c => (c.Entry, c.Outcome, c.CostUsd)).ShouldBe(
+            [(0, "not-configured", 0m), (1, "SchemaFailure", 0.0003m), (2, "ok", 0.0003m)]);
+    }
+
+    /// <summary>Records each attempt it is handed; holds the finish of entry 1 until <see cref="Release"/>.</summary>
+    private sealed class AttemptObserver : ICompletionAttemptObserver
+    {
+        private readonly List<string> _events = [];
+        public List<DecisionCall> Calls { get; } = [];
+        public TaskCompletionSource FinishingEntry1 { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public List<string> Events
+        {
+            get
+            {
+                lock (_events)
+                    return [.. _events];
+            }
+        }
+
+        public Task StartingAsync(int entry, string provider, string transport, CancellationToken ct)
+        {
+            lock (_events)
+                _events.Add($"Starting({entry})");
+            return Task.CompletedTask;
+        }
+
+        public async Task FinishedAsync(DecisionCall call, string? admittedText, CancellationToken ct)
+        {
+            lock (_events)
+            {
+                _events.Add($"Finished({call.Entry}, {admittedText ?? "null"})");
+                Calls.Add(call);
+            }
+            if (call.Entry != 1)
+                return;
+            FinishingEntry1.TrySetResult();
+            await Release.Task.WaitAsync(ct);
+        }
+    }
+
     private static async Task<(CreateAgentTaskRequest Request, Guid? ProjectId, string CallerDirectory, Guid Id)> WaitForAsync(
         ReviewDelegationRunnerApiTests.ScriptedTaskGateway gateway)
     {

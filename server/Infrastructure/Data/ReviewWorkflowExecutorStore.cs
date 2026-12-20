@@ -133,6 +133,9 @@ public sealed class ReviewWorkflowExecutorStore(AppDbContext db) : IReviewWorkfl
             .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, ReviewRunStatus.SkippedBudget)
                 .SetProperty(r => r.Stage, ReviewStage.Done)
                 .SetProperty(r => r.UpdatedAt, now), ct);
+
+    public Task AddFencedSpendAsync(Guid runId, decimal costUsd, CancellationToken ct) =>
+        db.ReviewRuns.Where(r => r.Id == runId).ExecuteUpdateAsync(s => s.SetProperty(r => r.CostUsd, r => r.CostUsd + costUsd), ct);
 }
 
 /// <summary>GitHub #157: <see cref="IReviewCredentialSpendReader"/> over the context (<see cref="ReviewCredentialSpendQuery"/>).</summary>

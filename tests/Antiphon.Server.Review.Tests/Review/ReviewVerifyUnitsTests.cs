@@ -1409,6 +1409,146 @@ public class ReviewVerifyUnitsTests
         settings.Verify.Scorers.ShouldBeEmpty();
     }
 
+    /// <summary>
+    /// CARD-2309 V-4 (D-5, D-6, D-7): fake answers C1 ($0.0042); strong's call for C2 is cancelled twice in flight and answers C2 on
+    /// the third pass ($0.0017). One execution and one run are reused across the three walks, as a re-run step reuses its row. Each
+    /// attempt is saved before the chain moves past it, so fake is never asked again; each cut-off call is recorded as Interrupted
+    /// ($0, unpriced, with the reason), and each paid call is booked once.
+    /// </summary>
+    [Test]
+    public async Task C2309_two_cancellations_record_interrupted_attempts_and_charge_each_paid_call_once()
+    {
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Diff, 100, chain: ["fake", "strong"]);
+        var entered = new[] { NewGate(), NewGate() };
+        var (fake, strong) = (0, 0);
+        world.Model.Prompted = async (request, options, token) =>
+        {
+            if (options.ProviderId == "fake")
+            {
+                fake++;
+                return ScriptedCompletions.VerifyAnswer(request, options, _ => 0.9, name => name.EndsWith("_c1", StringComparison.Ordinal), 0.0042m);
+            }
+
+            var call = ++strong;
+            if (call <= 2)
+            {
+                entered[call - 1].TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            }
+            return ScriptedCompletions.VerifyAnswer(request, options, _ => 0.9, costUsd: 0.0017m);
+        };
+        var first = world.CreateWalk(secondFinding: true);
+        var run = first.Run;
+        var execution = new ReviewNodeExecution { NodeId = "verify", Kind = ReviewNodeKind.Completion, Iteration = 1, Status = ReviewNodeStatus.Running };
+        world.Tracked = execution;
+
+        for (var pass = 0; pass < 2; pass++)
+        {
+            var walk = pass == 0 ? first : world.CreateWalk(secondFinding: true, reuse: run);
+            using var cancel = new CancellationTokenSource();
+            var verifying = ReviewReviewSteps.VerifyAsync(walk, walk.Workflow.Node("verify")!, execution, cancel.Token);
+            await Task.WhenAny(entered[pass].Task, verifying).WaitAsync(TimeSpan.FromSeconds(30));
+            cancel.Cancel();
+            var thrown = await Should.ThrowAsync<Exception>(() => verifying);
+            thrown.ShouldBeAssignableTo<OperationCanceledException>();
+            if (pass == 0)
+            {
+                world.Saves.ShouldNotBeEmpty("each attempt is saved before the chain moves past it");
+                var saved = world.Saves[^1];
+                Attempts(saved.Output).Select(a => ((string?)a["provider"], (string?)a["state"]))
+                    .ShouldBe([("fake", "finished"), ("strong", "started")]);
+                (saved.NodeCost, saved.RunCost).ShouldBe((0.0042m, 0.0042m), "fake's charge is booked in its own save");
+            }
+        }
+
+        var last = world.CreateWalk(secondFinding: true, reuse: run);
+        var result = await ReviewReviewSteps.VerifyAsync(last, last.Workflow.Node("verify")!, execution, CancellationToken.None);
+
+        (fake, strong).ShouldBe((1, 3), "fake answered once and is never asked again");
+        var usage = result.Usage.ShouldNotBeNull();
+        usage.Calls.Select(c => (c.Provider, c.Outcome, c.CostUsd)).ShouldBe(
+            [("fake", "ok", 0.0042m), ("strong", "Interrupted", 0m), ("strong", "Interrupted", 0m), ("strong", "ok", 0.0017m)]);
+        foreach (var interrupted in usage.Calls.Where(c => c.Outcome == "Interrupted"))
+        {
+            interrupted.CostSource.ShouldBe("unpriced");
+            interrupted.Reason.ShouldBe("interrupted before its answer was recorded; the provider may have charged it");
+        }
+        result.Output.ShouldBeOfType<VerifyOutput>().Kept.ShouldBe(["C1", "C2"]);
+        result.Summary.ShouldContain("2 attempts interrupted, cost unknown");
+        usage.CostUsd.ShouldBe(0.0059m);
+        usage.PrechargedUsd.ShouldBe(0.0059m, "every paid call was booked as it finished");
+        run.CostUsd.ShouldBe(0.0059m, "each paid call is booked once across the three walks");
+        execution.CostUsd.ShouldBe(0.0059m);
+    }
+
+    /// <summary>
+    /// CARD-2309 V-6 (D-8): units mode with two findings, one scorer call each. The first finding's scorer charge ($0.0002) is
+    /// booked (and saved) before the second finding's scorer call is cancelled, so the cancellation does not lose it.
+    /// </summary>
+    [Test]
+    public Task C2309_units_scorer_charges_are_booked_before_a_later_batch_is_cancelled() =>
+        AssertFirstScorerChargeAsync(DecisionModelScorer(), secondFinding: true);
+
+    /// <summary>V-6b: one finding spans multiple batches. Cancelling its second batch must leave the first charge saved.</summary>
+    [Test]
+    public Task C2309_V6b_units_saves_the_first_batch_before_cancellation_in_the_same_finding()
+    {
+        var settings = DecisionModelScorer();
+        settings.MaxQuestionChars = 160;
+        return AssertFirstScorerChargeAsync(settings, secondFinding: false);
+    }
+
+    private static async Task AssertFirstScorerChargeAsync(ReviewContextScorerSettings settings, bool secondFinding)
+    {
+        using var cancel = new CancellationTokenSource();
+        var scorer = new CancellingScorer(cancel);
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Units, 100, scorers: [settings], decisionModel: _ => scorer);
+        SeedPinHeads(world);
+        var walk = world.CreateWalk(secondFinding: secondFinding);
+        var execution = new ReviewNodeExecution { NodeId = "verify", Kind = ReviewNodeKind.Completion, Iteration = 1, Status = ReviewNodeStatus.Running };
+        world.Tracked = execution;
+
+        var thrown = await Should.ThrowAsync<Exception>(() =>
+            ReviewReviewSteps.VerifyAsync(walk, walk.Workflow.Node("verify")!, execution, cancel.Token));
+
+        thrown.ShouldBeAssignableTo<OperationCanceledException>();
+        scorer.Count.ShouldBe(2, "the scorer answered the first batch and cancelled the second");
+        var saved = world.Saves.ShouldHaveSingleItem("the first scorer call is booked in its own save before the second is cancelled");
+        (saved.NodeCost, saved.RunCost).ShouldBe((0.0002m, 0.0002m));
+        var selection = Attempts(saved.Output).ShouldHaveSingleItem();
+        ((string?)selection["kind"]).ShouldBe("selection");
+        ((decimal?)selection["costUsd"]).ShouldBe(0.0002m);
+    }
+
+    private static TaskCompletionSource NewGate() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private static List<JsonNode> Attempts(string? output) =>
+        JsonNode.Parse(output.ShouldNotBeNull("the verify ledger is saved"))!.AsObject()["verifyAttempts"]
+            .ShouldNotBeNull("the verify ledger is saved").AsArray().Select(a => a!).ToList();
+
+    /// <summary>A relevance scorer that answers its first call ($0.0002) and cancels the caller on its second.</summary>
+    private sealed class CancellingScorer(CancellationTokenSource cancel) : IDecisionModel
+    {
+        public int Count { get; private set; }
+
+        public bool Serves(string dialect) => true;
+
+        public Task<DecisionResult> DecideAsync(DecisionRequest request, DecisionOptions options, CancellationToken ct)
+        {
+            if (++Count > 1)
+            {
+                cancel.Cancel();
+                throw new OperationCanceledException(cancel.Token);
+            }
+
+            var answers = request.Questions.ToDictionary(question => question.Name, question => new DecisionAnswer(
+                question.Name, DecisionQuestionKind.Noul, "yes", 0.95,
+                new Dictionary<string, double> { ["yes"] = 0.95, ["no"] = 0.05 }, false), StringComparer.Ordinal);
+            return Task.FromResult(new DecisionResult(answers, new DecisionUsage(100, 0), 0.0002m, "actual",
+                new DecisionServedBy(options.ProviderId, "Http", "relevance-scripted")));
+        }
+    }
+
     private static VerifyWorld RankedWorld(RelevanceModel model, ReviewContextScorerSettings[]? scorers, string? template = null) =>
         new(ReviewVerifyContextMode.Diff, 100,
             template ?? """{{ units.ranked("C1", 1000, {"pool":"changed-files"}) }}""",
@@ -1557,6 +1697,33 @@ public class ReviewVerifyUnitsTests
                 new DecisionServedBy(options.ProviderId, "Http", "relevance-scripted"));
     }
 
+    /// <summary>CARD-2309: the walk's unit of work in these tests; each save runs <paramref name="saved"/>.</summary>
+    private sealed class RecordingWork(Action saved) : IUnitOfWork
+    {
+        public bool InTransaction => false;
+
+        public Task<ITransactionScope> BeginAsync(CancellationToken ct, System.Data.IsolationLevel? isolation = null, bool joinExisting = true) =>
+            Task.FromResult<ITransactionScope>(new Scope());
+
+        public Task SaveAsync(CancellationToken ct)
+        {
+            saved();
+            return Task.CompletedTask;
+        }
+
+        public Task<SaveOutcome> TrySaveAsync(CancellationToken ct, bool captureConcurrencyConflict = true) => throw new NotSupportedException();
+
+        public void Discard() => throw new NotSupportedException("a held run never discards");
+
+        private sealed class Scope : ITransactionScope
+        {
+            public bool Owned => true;
+            public Task CommitAsync(CancellationToken ct) => Task.CompletedTask;
+            public Task RollbackAsync(CancellationToken ct) => Task.CompletedTask;
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
+    }
+
     private sealed class VerifyWorld : IDisposable
     {
         private readonly ServiceProvider _services;
@@ -1631,7 +1798,14 @@ public class ReviewVerifyUnitsTests
             return result.Output.ShouldBeOfType<VerifyOutput>();
         }
 
-        public ReviewWalk CreateWalk(FindingCandidate? candidate = null, bool secondFinding = false)
+        /// <summary>
+        /// CARD-2309: the execution whose ledger the walk saves (the one a test passes to verify), and each save the walk made: the
+        /// execution's output and cost and the run's cost at that moment. The walk's store reads the run as Running and its claim held.
+        /// </summary>
+        public ReviewNodeExecution? Tracked { get; set; }
+        public List<(string? Output, decimal NodeCost, decimal RunCost)> Saves { get; } = [];
+
+        public ReviewWalk CreateWalk(FindingCandidate? candidate = null, bool secondFinding = false, ReviewRun? reuse = null)
         {
             var workflow = ReviewWorkflowYaml.LoadDefault();
             candidate ??= new FindingCandidate("C1", "core", "lease", ReviewSeverity.Major, 0.9, "Lease.cs", 2, null, true,
@@ -1650,17 +1824,35 @@ public class ReviewVerifyUnitsTests
                     NodeId = workflow.Nodes.Single(node => node.Run == "Publish").Id, Sequence = 0, Iteration = reviewed.Iteration,
                     Status = ReviewNodeStatus.Succeeded,
                 });
-            var run = new ReviewRun
+            var run = reuse ?? new ReviewRun
             {
                 Id = Guid.NewGuid(),
+                Status = ReviewRunStatus.Running,
                 Nodes = nodes,
                 Iterations = PreviousIteration is { } previous ? [previous] : [],
                 Subject = new ReviewSubject { Host = ReviewHost.GitHub, Repo = "acme/widgets", PrNumber = 1, BaseSha = "base", HeadSha = "moved" },
             };
-            return new ReviewWalk(_services, null!, null!, run, new ReviewIteration { Iteration = 1, BaseSha = "base", HeadSha = "head" },
-                workflow, TimeProvider.System);
+            return new ReviewWalk(_services, RunningWalkStore.Create(), new RecordingWork(() =>
+                    Saves.Add((Tracked?.OutputJson, Tracked?.CostUsd ?? 0m, run.CostUsd))),
+                run, new ReviewIteration { Iteration = 1, BaseSha = "base", HeadSha = "head" }, workflow, TimeProvider.System);
         }
+
+        public IServiceProvider Services => _services;
 
         public void Dispose() => _services.Dispose();
     }
+}
+
+/// <summary>CARD-2309: a walk store for unit verify walks: the run lock is free, the run reads Running and the claim is held.</summary>
+public class RunningWalkStore : DispatchProxy
+{
+    internal static IReviewWalkStore Create() => Create<IReviewWalkStore, RunningWalkStore>();
+
+    protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => targetMethod?.Name switch
+    {
+        nameof(IReviewWalkStore.LockRunWriteAsync) => Task.CompletedTask,
+        nameof(IReviewWalkStore.HoldsClaimAsync) => Task.FromResult(true),
+        nameof(IReviewWalkStore.RunStatusAsync) => Task.FromResult(ReviewRunStatus.Running),
+        _ => throw new NotSupportedException(targetMethod?.Name),
+    };
 }

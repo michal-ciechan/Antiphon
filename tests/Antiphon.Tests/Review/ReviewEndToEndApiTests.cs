@@ -520,6 +520,10 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
             {
                 s.Providers["scripted-verifier"] = new ReviewCompletionProvider { Dialect = "scripted", Model = ScriptedCompletions.Model };
                 s.Chains["completions-cheap"] = [new ReviewDecisionChainEntry { Provider = "scripted-verifier" }];
+                // CARD-2309 group B: a two-entry verify chain (ReviewEndToEndApiTests.VerifyAttempts).
+                s.Providers[VerifyPrimary] = new ReviewCompletionProvider { Dialect = "scripted", Model = ScriptedCompletions.Model };
+                s.Providers[VerifySecondary] = new ReviewCompletionProvider { Dialect = "scripted", Model = ScriptedCompletions.Model };
+                s.Chains[TwoEntryVerifyChain] = [new ReviewDecisionChainEntry { Provider = VerifyPrimary }, new ReviewDecisionChainEntry { Provider = VerifySecondary }];
             });
             services.PostConfigure<ReviewExecutorSettings>(s => s.PollSeconds = 1);
             // GitHub #183: asks on; the tests run the sweep themselves (ReviewEndToEndApiTests.Asks).

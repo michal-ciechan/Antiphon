@@ -50,7 +50,8 @@ public interface IReviewWalkStore
 
     /// <summary>
     /// CARD-2309: whether the run's stored executor claim is <paramref name="claimId"/>, read under the run's write lock (the caller
-    /// takes it first). A run with no stored claim holds none.
+    /// takes it first). A run with no stored claim holds none. On a match, rebase the tracked run's pending spend on the
+    /// committed total so a save preserves any late charges from a fenced executor.
     /// </summary>
     Task<bool> HoldsClaimAsync(Guid runId, Guid claimId, CancellationToken ct);
 

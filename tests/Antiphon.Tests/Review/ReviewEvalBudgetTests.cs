@@ -395,5 +395,7 @@ public sealed class ReviewEvalBudgetTests
 
             return Task.FromResult(0);
         }
+
+        public Task AddFencedSpendAsync(Guid runId, decimal costUsd, CancellationToken ct) => throw new NotSupportedException();
     }
 }

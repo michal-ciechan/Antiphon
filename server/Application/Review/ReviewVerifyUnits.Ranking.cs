@@ -217,7 +217,7 @@ internal static partial class ReviewVerifyUnits
                 var decisionToken = scoring.SectionStop?.Token ?? scoring.CallerCancellationToken;
                 scoring.ArmSectionStop?.Invoke();
                 var pending = ScoreAsync(scoring.Decisions, scorer, finding,
-                    candidates.Select(entry => entry.Unit).ToArray(), decisionToken);
+                    candidates.Select(entry => entry.Unit).ToArray(), booked: null, ct: decisionToken);
                 ScoreOutcome outcome;
                 try
                 {

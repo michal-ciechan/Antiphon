@@ -26,6 +26,20 @@ public sealed class CompletionChainCanceledException(IReadOnlyList<DecisionCall>
 }
 
 /// <summary>
+/// CARD-2309 D-5: watches each attempt of a completion chain. The chain awaits <see cref="StartingAsync"/> before an entry is
+/// asked and <see cref="FinishedAsync"/> after each call it records (skipped, failed, wrong-shaped or admitted), before the next
+/// entry, so a caller can make each paid attempt durable before the chain moves past it. A cancelled call is not finished.
+/// </summary>
+public interface ICompletionAttemptObserver
+{
+    /// <summary>Entry <paramref name="entry"/> (served by <paramref name="provider"/>) is about to be asked.</summary>
+    Task StartingAsync(int entry, string provider, string transport, CancellationToken ct);
+
+    /// <summary>The chain recorded <paramref name="call"/>; <paramref name="admittedText"/> is the answer when it was admitted.</summary>
+    Task FinishedAsync(DecisionCall call, string? admittedText, CancellationToken ct);
+}
+
+/// <summary>
 /// Runs a named completion chain (design 7.4) like <see cref="DecisionChain"/>: each entry in order,
 /// skipped when its provider is not configured, rate-limited, timed out, unavailable or wrong-shaped;
 /// a rejected request fails the chain with no fallback. There is no per-question escalation: one
@@ -66,10 +80,12 @@ public sealed class CompletionChain(
     /// GitHub #151: applies <paramref name="rejectResponse"/> to each successful adapter response. It returns null to admit
     /// the answer, or why the answer is unusable: the call is then a schema failure that keeps its usage, cost and that
     /// reason (<see cref="DecisionCall.Reason"/>), and the next entry is tried. The chain starts at <paramref name="firstEntry"/>,
-    /// so a caller can ask the entries after one that answered only part of a request.
+    /// so a caller can ask the entries after one that answered only part of a request. CARD-2309: <paramref name="observer"/>, when
+    /// given, sees each attempt before the next entry starts.
     /// </summary>
     public async Task<CompletionChainResult> CompleteAsync(
-        string chain, CompletionRequest request, Func<string, string?>? rejectResponse, int firstEntry, CancellationToken ct)
+        string chain, CompletionRequest request, Func<string, string?>? rejectResponse, int firstEntry, CancellationToken ct,
+        ICompletionAttemptObserver? observer = null)
     {
         var options = settings.Value;
         if (!options.Chains.TryGetValue(chain, out var entries) || entries.Count == 0)
@@ -80,13 +96,15 @@ public sealed class CompletionChain(
         for (var index = Math.Max(0, firstEntry); index < entries.Count; index++)
         {
             var entry = entries[index];
+            if (observer is not null)
+                await observer.StartingAsync(index, entry.Provider, entry.Transport, ct);
             if (!options.Providers.TryGetValue(entry.Provider, out var provider)
                 || _models.FirstOrDefault(m => m.Serves(provider.Dialect)) is not { } model)
             {
-                calls.Add(new DecisionCall(chain, index, entry.Provider, entry.Transport, null, "not-configured", asked, 0, 0, 0m, "actual", TimeSpan.Zero)
+                await RecordAsync(new DecisionCall(chain, index, entry.Provider, entry.Transport, null, "not-configured", asked, 0, 0, 0m, "actual", TimeSpan.Zero)
                 {
                     StartedAt = _time.GetUtcNow().UtcDateTime,
-                });
+                }, null);
                 continue;
             }
 
@@ -133,14 +151,14 @@ public sealed class CompletionChain(
             catch (CompletionProviderException ex)
             {
                 var reason = DecisionErrorReason.Of(ex.StatusCode, ex.ErrorReason);
-                calls.Add(new DecisionCall(chain, index, entry.Provider, entry.Transport, null, ex.Kind.ToString(), asked, 0, 0, 0m, "actual",
+                await RecordAsync(new DecisionCall(chain, index, entry.Provider, entry.Transport, null, ex.Kind.ToString(), asked, 0, 0, 0m, "actual",
                     Stopwatch.GetElapsedTime(started))
                 {
                     PublicDiagnostic = ex.PublicDiagnostic,
                     StartedAt = startedAt,
                     HttpStatus = ex.StatusCode,
                     ErrorReason = reason,
-                }.Linked(link));
+                }.Linked(link), null);
                 if (DecisionTooLarge.FailsLoudly(ex.Kind))
                 {
                     var status = DecisionChain.StatusText(ex.StatusCode, reason);
@@ -161,7 +179,7 @@ public sealed class CompletionChain(
                     chain, index, entry.Provider, rejected);
             }
             var outcome = accepted ? "ok" : nameof(DecisionFailureKind.SchemaFailure);
-            calls.Add(new DecisionCall(chain, index, entry.Provider, entry.Transport, result.ServedBy.ResolvedModel, outcome, asked,
+            await RecordAsync(new DecisionCall(chain, index, entry.Provider, entry.Transport, result.ServedBy.ResolvedModel, outcome, asked,
                 result.Usage.InputTokens, result.Usage.OutputTokens, result.CostUsd, result.CostBasis, latency)
             {
                 StartedAt = startedAt,
@@ -169,12 +187,20 @@ public sealed class CompletionChain(
                 PublicDiagnostic = rejected,
                 CostSource = result.CostSource,
                 CostTable = result.CostTable,
-            }.Linked(link, result.Usage));
+            }.Linked(link, result.Usage), accepted ? result.Text : null);
             if (accepted)
                 return new CompletionChainResult(result.Text, calls, result.ServedBy);
         }
 
         throw new DecisionChainException(
             $"Completion chain '{chain}' has no usable entry: {DecisionChainException.SummarizeCalls(calls)}.", calls);
+
+        // CARD-2309 D-5: each recorded call reaches the observer before the chain goes on (or fails).
+        async Task RecordAsync(DecisionCall call, string? admittedText)
+        {
+            calls.Add(call);
+            if (observer is not null)
+                await observer.FinishedAsync(call, admittedText, ct);
+        }
     }
 }

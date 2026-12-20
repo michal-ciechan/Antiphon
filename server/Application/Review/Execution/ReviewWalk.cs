@@ -92,6 +92,12 @@ public sealed record NodeUsage(string? Provider, string? Model, ReviewTransport?
     public IReadOnlyList<DecisionCall> Calls { get; init; } = [];
 
     /// <summary>
+    /// CARD-2309 D-7: the part of <see cref="CostUsd"/> already booked to the execution and the run while the step ran (verify books
+    /// each paid attempt in its own save). The executor adds only the remainder to the run. Zero for every other step.
+    /// </summary>
+    public decimal PrechargedUsd { get; init; }
+
+    /// <summary>
     /// GitHub #152 follow-up: where the calls' cost came from (<c>cli</c>, <c>price-table</c>, <c>mixed</c>, <c>unpriced</c>), from
     /// the calls that said (a <c>claude-cli</c> dialect's); null when none did.
     /// </summary>
@@ -117,6 +123,7 @@ public sealed record NodeUsage(string? Provider, string? Model, ReviewTransport?
             InputTokens = a.InputTokens + b.InputTokens,
             OutputTokens = a.OutputTokens + b.OutputTokens,
             CostUsd = a.CostUsd + b.CostUsd,
+            PrechargedUsd = a.PrechargedUsd + b.PrechargedUsd,
             AnswerTraces = [.. a.AnswerTraces, .. b.AnswerTraces],
             Calls = [.. a.Calls, .. b.Calls],
         },
@@ -131,6 +138,12 @@ public sealed class ClaimLostException(Guid runId)
     : Exception($"Review run {runId}: this executor no longer holds the run's claim; its changes were discarded.")
 {
     public Guid RunId { get; } = runId;
+
+    /// <summary>CARD-2309 D-4: what the refused save had paid for (a verify attempt); the executor adds it to the run total.</summary>
+    public decimal FencedCostUsd { get; init; }
+
+    /// <summary>CARD-2309 D-4: the verify attempt whose save was refused; null for any other save.</summary>
+    public Guid? AttemptId { get; init; }
 }
 
 /// <summary>The change a walk reviews, from delta: the binding, the range, its files and how it was chosen.</summary>

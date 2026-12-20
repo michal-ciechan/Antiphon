@@ -1179,15 +1179,19 @@ public sealed partial class ScriptedCompletions : ICompletionModel
         return VerifyAnswer(request, options, Probability);
     }
 
-    /// <summary>The scripted ABF answer to a verify request: each <c>facts_cN</c> or <c>worth_cN</c> question at <paramref name="probability"/>.</summary>
-    public static CompletionResult VerifyAnswer(CompletionRequest request, CompletionOptions options, Func<string, double> probability)
+    /// <summary>
+    /// The scripted ABF answer to a verify request: each <c>facts_cN</c> or <c>worth_cN</c> question at <paramref name="probability"/>.
+    /// CARD-2309: only the questions <paramref name="only"/> admits (all when null), at <paramref name="costUsd"/>.
+    /// </summary>
+    public static CompletionResult VerifyAnswer(CompletionRequest request, CompletionOptions options, Func<string, double> probability,
+        Func<string, bool>? only = null, decimal costUsd = 0.001m)
     {
         var text = new StringBuilder("@abf 1 decision-response/1.0\n=== response ").Append(RequestId().Match(request.Instructions).Groups["id"].Value).Append('\n');
-        foreach (var name in VerifyQuestions().Matches(request.Instructions).Select(m => m.Value).Distinct())
+        foreach (var name in VerifyQuestions().Matches(request.Instructions).Select(m => m.Value).Distinct().Where(name => only?.Invoke(name) ?? true))
             text.Append("=== answer ").Append(name).Append("\nvalue: ")
                 .Append(probability(name).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)).Append("\nconfidence: 0.8\nreason: scripted evidence\n");
         text.Append("=== end\n");
-        return new CompletionResult(text.ToString(), new DecisionUsage(500, 50), 0.001m, "actual",
+        return new CompletionResult(text.ToString(), new DecisionUsage(500, 50), costUsd, "actual",
             new DecisionServedBy(options.ProviderId, "Http", Model));
     }
 }
