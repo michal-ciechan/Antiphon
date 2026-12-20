@@ -81,7 +81,7 @@ public sealed class ReleaseCheckoutRetireTests
         {
             var rows = World.Out.Split('\n', StringSplitOptions.RemoveEmptyEntries)
                 .Select(line => JsonNode.Parse(line)!.AsObject()).Where(row => row["path"]?.ToString() == path).ToArray();
-            rows.Length.ShouldBe(1, $"Expected a decision for {path}");
+            rows.Length.ShouldBe(1, "Expected a decision for " + path);
             return rows.Single();
         }
 
