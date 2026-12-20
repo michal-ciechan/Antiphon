@@ -1331,11 +1331,11 @@ public sealed class C0824WorkspaceSlotResetTests
     }
 
     [Test]
-    public async Task C2403_ScanIncompleteQuarantineStaysOpenWithoutScheduledExecution(CancellationToken ct)
+    public async Task C2403_ScanIncompleteQuarantineStaysOpenWhenAutoReleaseDisabled(CancellationToken ct)
     {
         using var scratch = Create();
         var scans = new ScriptedResetScan();
-        var pool = scratch.Pool(processes: scans);
+        var pool = scratch.Pool(Settings(settings => settings.AutoReleaseVerifiedQuarantines = false), processes: scans);
         var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
         scans.ArmExhausted();
 
@@ -1344,7 +1344,9 @@ public sealed class C0824WorkspaceSlotResetTests
         outcome.Outcome.ShouldBe("quarantined");
         scratch.Clock.Advance(TimeSpan.FromMinutes(15));
         await pool.MaintainAsync(ct);
-        pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().IsOpen.ShouldBeTrue();
+        var row = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        row.IsOpen.ShouldBeTrue();
+        row.Outcome.ShouldBe("automatic: auto_release_disabled");
         Directory.Exists(lease.Path).ShouldBeTrue();
         scans.UnlinkScans.ShouldBe(0);
     }

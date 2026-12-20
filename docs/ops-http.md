@@ -438,11 +438,14 @@ Authorization failures are **403**, not conflicts: `handoff_principal_denied`,
 ### Runner workspace slots (CARD-0824 S1)
 
 `GET /api/session-runners` and the `runners` array in `GET /api/agent-tasks/pipeline` share an
-optional `workspaceSlotPool` observation from each eligible phone-home runner. For example,
-`{"openQuarantines":5,"maxQuarantinedDirectories":4,"degraded":true}` means new slot leases are
+optional `workspaceSlotPool` observation from each eligible phone-home runner. The runner reports
+its configured limit (default 100). For example,
+`{"openQuarantines":101,"maxQuarantinedDirectories":100,"degraded":true}` means new slot leases are
 blocked even if the runner has spare seats. Count every open directory, including multiple
 generations of one slot. Equality with the configured limit still permits a new lease under this
-check. The runner checks the ledger again for each new lease.
+check. The runner checks the ledger again for each new lease. With open quarantines, low disk
+space can also cause `workspace_slot_pool_degraded` while `degraded` is false. The runner
+warning gives the free bytes and the required floor.
 
 An omitted observation means unknown. Desktop, disabled slots, older peers, an unreadable initial
 ledger and stale connections can all give this result. A new connection starts without a sample.

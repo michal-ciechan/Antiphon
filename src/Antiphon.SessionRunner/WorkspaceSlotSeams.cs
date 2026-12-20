@@ -340,7 +340,8 @@ public sealed class PhysicalWorkspaceSlotDiskProbe : IWorkspaceSlotDiskProbe
 
     public (long FreeBytes, long TotalBytes) Volume(string path)
     {
-        var drive = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(path)) ?? "/");
+        // On Linux the worktree volume can be mounted separately from /.
+        var drive = new DriveInfo(Path.GetFullPath(path));
         return (drive.AvailableFreeSpace, drive.TotalSize);
     }
 

@@ -113,7 +113,7 @@ Backoff is 30 seconds times 2^(attempt-1), capped at 900 seconds (`RemoteWorkspa
 
 ### Cause
 
-The runner refuses a new slot lease when the number of open quarantined directories is greater than `MaxQuarantinedDirectories` (`RunnerWorkspaceSlotPool.cs:95-96`). The default is 4 (`PhoneHomeWorkspaceSlotSettings.cs:24`). The fifth open entry degrades the pool for every role. Spare free slots do not help. The check is the open count only.
+The runner refuses new slot leases when open quarantines exceed `PhoneHome:WorkspaceSlots:MaxQuarantinedDirectories`. The default is 100, so 100 passes the count check and 101 blocks the pool. With any open quarantine, free space on the worktree volume must also be at least the larger of 20 GiB and 10% of capacity. A disk refusal has the same code. Look for free and floor bytes in the runner warning. The heartbeat and attention show only the count check.
 
 `IsOpen` is `ClosedAt is null` (`RunnerWorkspaceSlotLedger.cs:78`). The ledger is written with camelCase (`RunnerWorkspaceSlotLedger.cs:109`), so the JSON fields are `quarantinedDirectories`, `isOpen`, `closedAt`.
 
@@ -137,7 +137,7 @@ From the desktop, pwsh (PowerShell 7). The remote command is one single-quoted a
 ssh -o BatchMode=yes -o ConnectTimeout=30 mc@server2 'docker exec antiphon-runner-session-runner-1 jq -r ''[.quarantinedDirectories[]|select(.isOpen)] | "open \(length)", (.[] | "\(.dirId) \(.slotId) \(.class) \(.reason) \(.branch) \(.bytes)")'' /work/workspace-slots/ledger.json'
 ```
 
-Compare `open` with the runner's configured limit. At the default limit of 4, the fifth open directory blocks new leases. The investigation recorded these five directories at 01:13Z.
+Compare `open` with the runner's configured limit. The 2026-11-17 incident used the old limit of 4. The investigation recorded these five directories at 01:13Z.
 
 | dirId | slotId | class / reason | branch | GiB |
 |---|---|---|---|---|
@@ -159,19 +159,17 @@ This was done for the incident. Whether the live file is still `none` is UNOBSER
 
 ### Leave these alone
 
-Do not remove a quarantined directory by hand. `docs/docker-stack.md:1053-1056`: the directory stays `git worktree lock`ed, and the exit is the phone-home operation `WorkspaceSlotQuarantineRelease`. Do not edit `ledger.json`. Do not delete the directory from the host or from inside the container.
+Leave the quarantined directory locked. Never edit `ledger.json` or remove the directory by hand.
 
 Do not restart the server2 runner to clear the count. Open quarantines are on the volume. A restart does not close them, and it drops the leased sessions.
 
-Do not raise `PhoneHome__WorkspaceSlots__MaxQuarantinedDirectories` as the fix. The investigation's option 2 needs a runner recreate, drops the sessions leased at the time (ws-02 and ws-04 at 01:13Z), and only delays the next refusal.
+The runner reads `PhoneHome__WorkspaceSlots__MaxQuarantinedDirectories` at startup. The [server2 rollout](docker-stack.md#runner-workspace-slots-on-the-volume-card-0824-s1) uses the image default of 100. A higher limit cannot clear a disk refusal.
 
-### Release today, and release after CARD-1960
+### Automatic and operator release
 
-Today, no server route and no script sends `WorkspaceSlotQuarantineRelease`. The runner handles phone-home operation 44 (`PhoneHomeCommandDispatcher.cs:488`, `RunnerWorkspaceSlotPool.ReleaseQuarantineAsync` at `RunnerWorkspaceSlotPool.cs:942`). The server has `cold-reset` (`SessionRunnerEndpoints.cs:153` in the investigation's citation; the ops page is `docs/ops-http.md:408`) and `{slotId}/record-release` (`docs/ops-http.md:413`). `docs/ops-http.md:427-430` lists `WorkspaceSlotQuarantineRelease` under phone-home operations and says there is no HTTP route on the runner yet. The workspace-slots front door (then `scripts/workspace-slots.ps1`, now `scripts\antiphon.cmd workspace-slots`) had `cold-reset` only (investigation). `POST /sessions/workspace-slots/quarantine/{dirId}/release` does not exist. There is nothing to call.
+With `AutoReleaseVerifiedQuarantines` enabled (the default), Linux slot maintenance can release an eligible directory as `Pushed` after it verifies ownership, publication, clean contents and an empty holder scan. Review the latest `outcome` and the `workspace_slot_quarantine_auto_released` audit entry. An open row with unpublished or dirty work needs operator attention even if the task branch tip reached origin.
 
-After CARD-1960 is live, the plan's route is `POST /api/session-runners/{runnerId}/workspace-slots/quarantine/{dirId}/release` with the operator token and body `{disposition, reason, requester}`. Disposition is `Pushed`, `AcceptLoss`, or `Removed`. The verb is `release` (`scripts\antiphon.cmd workspace-slots release --runner <id> --dir-id <12 hex> --disposition Pushed --reason <text>`). That route is not in this checkout. CARD-1960 needs an AppHost restart and no server2 rollout (plan, rollout step 1). CARD-1961 is the runner change and waits on the server2 rollout, which the plan says is held for CARD-1893.
-
-The investigation's five entries passed the runner-equivalent unpushed and dirt checks at 01:15-01:18Z, so the plan says release them as `Pushed` once the route exists, one at a time, and re-read the ledger after each. Copy `.antiphon/c1956-review/` out of `2d0ef6e62dae` first if that Review evidence is wanted. `Pushed` deletes ignored residue. Re-check that the old lingering pids are gone before releasing the two `custody/lingering` rows. A `refused` or `removal_failed` answer stops the sequence. That entry stays for the operator.
+For a verified directory that remains open, use the [operator release](ops-http.md#runner-workspace-slots-card-0824-s1) with `Pushed` and the exact directory ID. Preserve any needed ignored evidence first. Re-read the ledger after each release. Stop on `refused` or `removal_failed` and resolve the cause.
 
 ### Why the quarantines opened
 
@@ -206,8 +204,8 @@ A `custody/lingering` quarantine does not by itself roll back. Confirm the holde
 | Hold `Held: RunnerUnavailable: runner 'server2' is not dispatch-eligible (Phone-home runner has not completed recovery.)` | A | `GET /api/session-runners` and `GET /api/session-runners/server2/status` |
 | Catalogue `unavailableReason: stale`, `capacity: null`, and status `dispatchEligible: false` with `lastCatchUpMs` not moving | A | Grep `server/logs/antiphon-<date>.log` for `Phone-home inventory refresh List for runner server2` and `phone_home_request_timeout` |
 | Status `available: true`, heartbeat fresh, `dispatchEligible: false` | A, stuck recovery, not a dead container | AppHost restart in section 1. Do not restart the server2 container |
-| Hold or log contains `workspace_slot_pool_degraded`, task stays Queued, backoff up to 15 minutes | B | The ledger count command in section 2. `open` greater than 4 confirms it |
-| Open quarantines are 4 or fewer, and the hold is still `workspace_slot_pool_degraded` | Not the 2026-11-17 pool incident | Re-read the count. Do not delete directories |
+| Hold or log contains `workspace_slot_pool_degraded`, task stays Queued, backoff up to 15 minutes | B | Compare the ledger count with the runner’s configured limit |
+| Open count within the limit and the hold is still `workspace_slot_pool_degraded` | Possible disk floor with open quarantines | Check the runner warning for free and floor bytes. Re-read the count |
 | Both holds at once | A blocks dispatch; B blocks slot prep | Confirm A first. A restart does not close quarantines. Roles `none` does not repair a stuck phone-home pump |
 
 ## 4. What we measured

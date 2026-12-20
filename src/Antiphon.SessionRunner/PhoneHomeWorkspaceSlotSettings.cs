@@ -21,14 +21,14 @@ public sealed class PhoneHomeWorkspaceSlotSettings
     public int SlotBytesEstimateGiB { get; set; } = 3;
     public int PoolDiskBudgetGiB { get; set; } = 64;
     public int IdleRetireHours { get; set; } = 72;
-    public int MaxQuarantinedDirectories { get; set; } = 4;
+    public int MaxQuarantinedDirectories { get; set; } = 100;
     public int MaxRehomesPerSlotPerDay { get; set; } = 3;
 
     /// <summary>Allows scheduled cold resets and automatic idle-slot retirement.</summary>
     public bool ScheduledExecute { get; set; }
 
     /// <summary>Allows automatic removal of quarantined directories after custody and publication checks.</summary>
-    public bool AutoReleaseVerifiedQuarantines { get; set; }
+    public bool AutoReleaseVerifiedQuarantines { get; set; } = true;
 
     /// <summary>Off, Daily or Weekly (D-16).</summary>
     public string ColdResetSchedule { get; set; } = "Weekly";

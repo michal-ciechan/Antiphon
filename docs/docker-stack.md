@@ -1187,7 +1187,7 @@ With `PhoneHome:WorkspaceSlots:Enabled=true` (default false) a runner keeps reus
 `git worktree lock`ed with the reason `antiphon quarantine <slot> <class> <reason>`; its exact path is in
 the ledger's `quarantinedDirectories`. Never remove one by hand: the phone-home operation
 `WorkspaceSlotQuarantineRelease` (`Pushed`, `AcceptLoss` with the diff retained under
-`/work/retained/quarantine/<dirId>/`, or `Removed` after fixing a blocker) is the exit; its front door is
+`/work/retained/quarantine/<dirId>/`, or `Removed` after fixing a blocker) handles operator releases. Use
 `scripts\antiphon.cmd workspace-slots release --runner <id> --dir-id <dirId> --disposition Pushed --reason "..."` (CARD-1960;
 `Removed` deletes with no check, so release published residue as `Pushed`). A custody
 quarantine with unpublished work still refuses a CARD-1008 recycle; a filesystem quarantine whose content
@@ -1199,6 +1199,12 @@ Set `PhoneHome__WorkspaceSlots__ScheduledExecute=true` in the owning runner's st
 and recreate that runner to allow these automatic deletions. A previously queued schedule mark
 also requires the flag when a slot is leased or released. Explicit cold requests still run
 through the slot custody checks.
+
+Automatic quarantine release on Linux uses `PhoneHome:WorkspaceSlots:AutoReleaseVerifiedQuarantines`
+(default true) independently of `ScheduledExecute`. The new runner image supplies both this default
+and `MaxQuarantinedDirectories=100` when the named rollout recreates each runner. The stack wrapper
+does not forward these two keys from `stack.env`. While any quarantine is open, new leases also
+require the larger of 20 GiB and 10% free on the worktree volume.
 
 The Linux runner image puts the proc read capabilities on the root-owned
 `antiphon-workspace-holder-probe` executable. Its input is a candidate path and its response
@@ -1245,13 +1251,14 @@ The `attention` rows record `key`, `slotId`, original `path`, `detail` and `at`;
 `quarantinedDirectories` records the retained path and whether it is still open
 (`closedAt: null`). [RunnerWorkspaceSlotPool.cs](../src/Antiphon.SessionRunner/RunnerWorkspaceSlotPool.cs)
 (`QuarantineDirectoryAsync`, `QuarantineAndRehomeAsync`) writes these rows and locks
-the old registration before creating a replacement. CARD-2061 rechecks lingering
-directories with a recorded terminal-task release during slot maintenance. A complete
-holder scan, fresh publication proof, a clean tree and retained task evidence allow
-the runner to close the entry with disposition `Pushed`. The runner logs refusal
-reasons and records the latest one in `outcome`. Use the operator release above for
-older quarantines without settlement evidence. Account for retained disk use and
-inspect the ledger before drain or volume retirement.
+the old registration before creating a replacement. Slot operations trigger maintenance on startup
+and then at most once every 15 minutes. Each pass rechecks up to four eligible directories,
+least recently checked first. Each fresh origin fetch has a 15-second budget. A complete empty
+holder scan, verified ownership and publication, a clean tree and successful evidence retention
+allow a `Pushed` removal. The ledger records `closedAt` and `workspace_slot_quarantine_auto_released` on success
+and the latest refusal in `outcome` on a hold. For older lingering rows without a settled lease
+or a holder-free incomplete scan, use the operator release above after verifying the work.
+Inspect the ledger and retained disk use before drain or volume retirement.
 
 ### Runner Linux compiler policy (CARD-1885/CARD-1906)
 

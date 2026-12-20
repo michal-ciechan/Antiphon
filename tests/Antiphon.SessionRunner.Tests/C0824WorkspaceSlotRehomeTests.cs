@@ -151,7 +151,11 @@ public sealed class C0824WorkspaceSlotRehomeTests
     {
         // V-51. Five open quarantined directories (more than four) hold the pool.
         using var scratch = Create();
-        var pool = scratch.Pool(Settings(settings => settings.MaxRehomesPerSlotPerDay = 10));
+        var pool = scratch.Pool(Settings(settings =>
+        {
+            settings.MaxQuarantinedDirectories = 4;
+            settings.MaxRehomesPerSlotPerDay = 10;
+        }));
         for (var i = 0; i < 5; i++)
         {
             var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
@@ -175,7 +179,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
         var pool = scratch.Pool(Settings(settings =>
         {
             settings.LingerRetries = 0;
-            settings.ScheduledExecute = execute;
+            settings.AutoReleaseVerifiedQuarantines = execute;
         }));
         var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
         var nested = Path.Combine(lease.Path, "nested");
@@ -201,7 +205,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
         Directory.Exists(lease.Path).ShouldBeTrue("automatic recheck has no authority over this tree");
         var held = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
         held.IsOpen.ShouldBeTrue();
-        held.Outcome.ShouldBe(execute ? "automatic: nested_dirty" : "automatic: scheduled_execution_disabled");
+        held.Outcome.ShouldBe(execute ? "automatic: nested_dirty" : "automatic: auto_release_disabled");
     }
 
     [Test]
