@@ -43,14 +43,14 @@ public sealed class C2546WorkspaceSlotObservationTests
     public static async Task Start()
     {
         await TestDbFixture.Lifecycle.EnsureReadyAsync();
-        using var phase = TestTiming.BeginFixturePhase("c2546", TestPhaseKind.HostStartup, "phone-home");
+        using var phase = TestTiming.BeginFixturePhase("c2546", TestPhaseKind.HostStartup, "start");
         _host = await PhoneHomeTestHost.StartAsync(Clock, configureRunnerSettings: Configure);
     }
 
     [After(Class)]
     public static async Task Stop()
     {
-        using var phase = TestTiming.BeginFixturePhase("c2546", TestPhaseKind.HostShutdown, "phone-home");
+        using var phase = TestTiming.BeginFixturePhase("c2546", TestPhaseKind.HostShutdown, "stop");
         if (_host is not null) await _host.DisposeAsync();
     }
 
@@ -769,7 +769,7 @@ public sealed class C2546WorkspaceSlotObservationTests
 
         async Task Emit(PhoneHomeScriptedPeer sender, object[]? items, long? epoch = null)
         {
-            using var phase = TestTiming.BeginPhase(TestPhaseKind.NetworkLoopback, "heartbeat and health barrier");
+            using var phase = TestTiming.BeginPhase(TestPhaseKind.NetworkLoopback, "wait");
             object payload = items is null ? new { capacity = 1 } : new { capacity = 1, workspaceSlotTransitions = items };
             await sender.EmitAsync(new(PhoneHomeFrameKind.Heartbeat, epoch ?? sender.Epoch, Guid.NewGuid(),
                 Payload: JsonSerializer.SerializeToElement(payload, PhoneHomeFraming.Json)));
@@ -779,7 +779,7 @@ public sealed class C2546WorkspaceSlotObservationTests
 
         async Task<JsonNode?> Status()
         {
-            using var phase = TestTiming.BeginPhase(TestPhaseKind.NetworkLoopback, "runner status");
+            using var phase = TestTiming.BeginPhase(TestPhaseKind.NetworkLoopback, "run");
             var json = await _host.Http.GetFromJsonAsync<JsonObject>($"/api/session-runners/{id}/status", ct);
             return json.ShouldNotBeNull()[Field];
         }
