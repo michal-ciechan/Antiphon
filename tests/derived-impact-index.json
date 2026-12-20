@@ -26952,10 +26952,11 @@
     },
     {
       "path": "tests/Shared/TestTiming.cs",
-      "classes": 31,
+      "classes": 32,
       "reason": "cap",
-      "owed": 6,
+      "owed": 7,
       "first": [
+        "C0824DesktopLegacyReleasePolicyTests",
         "C1514HostLoadApiTests",
         "CheckpointOutputConfinementTests",
         "CheckpointScriptedBuildFidelityTests",
@@ -26964,6 +26965,7 @@
         "VolumeRetirementReceiptTests"
       ],
       "owedClasses": [
+        "C0824DesktopLegacyReleasePolicyTests",
         "C1514HostLoadApiTests",
         "CheckpointOutputConfinementTests",
         "CheckpointScriptedBuildFidelityTests",
@@ -68351,7 +68353,6 @@
         "AgentTaskScopedListEndpointTests",
         "AgentTuiSecretMigratorTests",
         "AlertRoutingTests",
-        "C0824DesktopLegacyReleasePolicyTests",
         "C1708ReflogSalvageTests",
         "C2546WorkspaceSlotObservationTests",
         "Card1619LinuxStopIntentTests",
