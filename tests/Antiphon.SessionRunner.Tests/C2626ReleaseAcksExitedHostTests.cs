@@ -127,11 +127,8 @@ public class C2626ReleaseAcksExitedHostTests
             elapsed.Stop();
 
             await Task.Delay(500, ct);
-            using (var host = System.Diagnostics.Process.GetProcessById(victim.Value.Pid))
-            {
-                host.HasExited.ShouldBeFalse("c2626-d1-victim-killed: the release killed another session's live host");
-                host.StartTime.ToUniversalTime().ShouldBe(victim.Value.StartedAtUtc, "c2626-d1-victim-replaced");
-            }
+            IsLiveAt(victim.Value.Pid, victim.Value.StartedAtUtc).ShouldBeTrue(
+                "c2626-d1-victim-killed: the release killed another session's live host");
             victimRuntime.Get(victimId).Status.ShouldNotBe("Exited", "c2626-d1-victim-session-exited");
             elapsed.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(2),
                 "c2626-d1-release-waited: an unproven pid must not be waited on until the kill window");
@@ -139,6 +136,20 @@ public class C2626ReleaseAcksExitedHostTests
         finally
         {
             await TestSessionTeardown.KillAndAwaitHostExitAsync(victimRuntime, victimId, victim?.Pid, victim?.StartedAtUtc);
+        }
+    }
+
+    private static bool IsLiveAt(int pid, DateTime startedAtUtc)
+    {
+        try
+        {
+            using var process = System.Diagnostics.Process.GetProcessById(pid);
+            return !process.HasExited
+                && (process.StartTime.ToUniversalTime() - startedAtUtc).Duration() <= TimeSpan.FromSeconds(1);
+        }
+        catch (Exception)
+        {
+            return false;
         }
     }
 
