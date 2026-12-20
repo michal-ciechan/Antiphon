@@ -214,7 +214,7 @@ characters. The CP-1 filter matched the 4 R-1 tests at base (C2626 does not exis
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S2 | `tests/Antiphon.SessionRunner.Tests -> bin-c2626-runner/` | runner | `/*/*/(C2626ReleaseAcksExitedHostTests*)\|(RunnerCapacityCountTests*)\|(Card1653RefusalRetainsHostTests*)/(C2626_*)\|(C2584_*)\|(Dead_host_adoption*)\|(Release_keeps_custody*)\|(Released_identity_row_relaunch*)` | V-1, V-2, V-4, R-1, R-3 | all 8 (3 C2626 + 4 R-1 + 1 R-3), 0 failed/skipped | 8 | 6 |
-| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2626-tests/` | bundles | `/*/*/(InstructionBundleTests*)\|(ScopedVerificationInstructionTests*)\|(TaskPlatformGuidanceTests*)/(each_stage_bundle_is_ascii_and_under_the_size_cap*)\|(C487_G141*)\|(C2626_*)\|(the_worst_case_composition_measured_sits_far_under_the_budget*)\|(Stage_bundles_leave*)\|(Stage_guidance_omits*)\|(Orchestration_guidance_keeps*)\|(Review_guidance_*)\|(Bundles_read_runtime*)\|(Platform_pins_are*)\|(Reroute_diagnostic*)\|(Legacy_default_is*)` | V-3, R-2, R-4 | all 18 (6 cap cases + C487_G141 + V-3 + argv + 9 TaskPlatformGuidanceTests), 0 failed/skipped | 18 | 18 |
+| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2626-tests/` | bundles | `/*/*/(InstructionBundleTests*)\|(ScopedVerificationInstructionTests*)\|(TaskPlatformGuidanceTests*)/(each_stage_bundle_is_ascii_and_under_the_size_cap*)\|(C487_G141*)\|(C2626_*)\|(the_worst_case_composition_measured_sits_far_under_the_budget*)\|(Stage_bundles_leave*)\|(Stage_guidance_omits*)\|(Orchestration_guidance_keeps*)\|(Review_guidance_*)` | V-3, R-2, R-4 | all 14 (6 cap cases + C487_G141 + V-3 + argv + 5 TaskPlatformGuidanceTests), 0 failed/skipped | 14 | 18 |
 
 - Red runs (not manifest rows) at the S1 commit, each with its own fresh build:
   `CP-1-red`: expect executed=6, passed=4 (R-1), failed=2 (V-1 and V-2 at `AssertHostGoneAsync`).
@@ -430,5 +430,5 @@ Handoff: guards=3, mapped=3, missing=0, duplicate PC maps=0; PC-1..PC-3 all run 
 - **R-3** `Card1653RefusalRetainsHostTests.Released_identity_row_relaunch_never_kills_a_recycled_host_pid` (existing, Linux): a
   recorded start time that differs from the live process's is never killed. Added to CP-1.
 - **D-2.** The Review scratch line is shortened to 85 characters (stage-review 2,666); `TaskPlatformGuidanceTests` stage-review
-  headroom cap 2,580 -> 2,680 (**R-4**, the whole class in CP-2).
+  headroom cap 2,580 -> 2,680 (**R-4**, the whole class, 5 tests, in CP-2; the file's second class `RunnerDefaultGuidanceTests` reads no cap and is not selected).
 - Non-blocking N-1..N-4 are untouched.
