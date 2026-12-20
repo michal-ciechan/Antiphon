@@ -65522,6 +65522,7 @@
         "CheckpointAdmissionBudgetTests",
         "CheckpointAdmissionContractTests",
         "CheckpointCleanSourceTests",
+        "CheckpointConfinementLedgerTests",
         "CheckpointEofStallTests",
         "CheckpointReadStallWitnessTests",
         "CheckpointReceiptStallBudgetTests",

@@ -1,4 +1,5 @@
 using Antiphon.HostCleanup.Checkpoints;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 
@@ -881,10 +882,10 @@ public static class CheckpointApp
                 Source = row.Source,
                 Build = row.State == "build-failed" ? "failed" : "n/a",
                 Filter = row.Filter ?? row.Command ?? "",
-                Executed = row.State is "slot-refused" or "slot-timeout" ? "0" : "n/a",
-                Passed = row.State is "slot-refused" or "slot-timeout" ? "0" : "n/a",
-                Failed = row.State is "slot-refused" or "slot-timeout" ? "0" : "n/a",
-                Skipped = row.State is "slot-refused" or "slot-timeout" ? "0" : "n/a",
+                Executed = row.Executed?.ToString(CultureInfo.InvariantCulture) ?? "n/a",
+                Passed = row.Passed?.ToString(CultureInfo.InvariantCulture) ?? "n/a",
+                Failed = row.Failed?.ToString(CultureInfo.InvariantCulture) ?? "n/a",
+                Skipped = row.Skipped?.ToString(CultureInfo.InvariantCulture) ?? "n/a",
                 Trx = "n/a",
                 Slot = row.Slot ?? "skipped",
                 SlotReason = row.SlotReason,
@@ -947,6 +948,9 @@ public static class CheckpointApp
 
     private static ReportRow ToReportRow(RowRunResult row, CheckpointSpec? spec)
     {
+        // Only an admission failure carries a reason on a build-failed placeholder.
+        int? countWithoutTrx = row.State is "slot-refused" or "slot-timeout"
+            || (row.State == "build-failed" && row.SlotReason is not null) ? 0 : null;
         var report = new ReportRow
         {
             Id = spec?.Id ?? "",
@@ -960,10 +964,10 @@ public static class CheckpointApp
             Slot = row.Slot.Length == 0 ? null : row.Slot,
             SlotReason = row.SlotReason,
             WaitedSeconds = row.WaitedSeconds,
-            Executed = row.Trx?.Executed ?? (row.State is "slot-refused" or "slot-timeout" ? 0 : null),
-            Passed = row.Trx?.Passed ?? (row.State is "slot-refused" or "slot-timeout" ? 0 : null),
-            Failed = row.Trx?.Failed ?? (row.State is "slot-refused" or "slot-timeout" ? 0 : null),
-            Skipped = row.Trx?.Skipped ?? (row.State is "slot-refused" or "slot-timeout" ? 0 : null),
+            Executed = row.Trx?.Executed ?? countWithoutTrx,
+            Passed = row.Trx?.Passed ?? countWithoutTrx,
+            Failed = row.Trx?.Failed ?? countWithoutTrx,
+            Skipped = row.Trx?.Skipped ?? countWithoutTrx,
             Reruns = row.Reruns,
             Repeat = row.Repeat,
             Timings = row.Timings,
