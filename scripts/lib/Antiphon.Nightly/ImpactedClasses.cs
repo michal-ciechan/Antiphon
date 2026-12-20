@@ -760,14 +760,13 @@ namespace Antiphon.Nightly
 
         // ---- the merge subset ------------------------------------------------------------------------------------------
 
-        private (List<ImpactedRow> Portable, List<ImpactedRow> Windows, HashSet<(string Project, string Class)> Covered) RepositoryInvariantRows()
+        private (List<ImpactedRow> Portable, List<ImpactedRow> Windows, HashSet<(string Project, string Class)> Covered) RepositoryInvariantRows(ExecutionPolicy policy)
         {
             var portable = new List<ImpactedRow>();
             var windows = new List<ImpactedRow>();
             var covered = new HashSet<(string Project, string Class)>();
             var declarations = _census.InvariantDeclarations;
             if (declarations.Count == 0) return (portable, windows, covered);
-            var policy = NightlyPolicy.Read(_repo, null).Object;
             var owners = new HashSet<string>(StringComparer.Ordinal);
             foreach (var suite in policy.Suites.Values.Where(s => !string.IsNullOrWhiteSpace(s.Project)).OrderBy(s => s.Project, StringComparer.Ordinal))
             {
@@ -854,7 +853,8 @@ namespace Antiphon.Nightly
                 if (kind.Windows == "only") continue;
                 AddKindSelection(kind, wholeSubset, subsetMethods, null);
             }
-            var (portable, windows, covered) = RepositoryInvariantRows();
+            var policy = NightlyPolicy.Read(_repo, null).Object;
+            var (portable, windows, covered) = RepositoryInvariantRows(policy);
             var subsetRows = portable;
             var windowsRows = windows;
             if (!_options.RepositoryInvariants)
@@ -862,7 +862,11 @@ namespace Antiphon.Nightly
                 subsetRows.AddRange(FilterRows(wholeSubset, subsetMethods, "CP-merge-subset-", ImpactedClasses.FixedClasses,
                     (project, testClass) => !covered.Contains((project, testClass))));
                 // A portable run cannot discharge a diff-driven native Windows obligation.
-                windowsRows.AddRange(FilterRows(windowsWhole, windowsMethods, "CP-merge-windows-", ImpactedClasses.FixedClasses));
+                var exclusions = NightlyPolicy.ProfileExclusions(policy, "rc", null, "windows")
+                    .Where(row => windowsWhole.Contains(row.Class))
+                    .ToLookup(row => (Path.GetDirectoryName(policy.Suites[row.Suite].Project).Replace('\\', '/'), row.Class));
+                windowsRows.AddRange(FilterRows(windowsWhole, windowsMethods, "CP-merge-windows-", ImpactedClasses.FixedClasses,
+                    windowsExclusions: exclusions));
             }
             var top = TopFilter(subsetRows);
             var fixedOut = Sorted(ImpactedClasses.FixedClasses);
@@ -979,7 +983,7 @@ namespace Antiphon.Nightly
         // class never shifts a fixed row; the others stay in the project row, which is left out when none remain. Without
         // it (the Code or Review output) each project keeps its whole selection in one row (CARD-1801 R2-D-1).
         private List<ImpactedRow> FilterRows(HashSet<string> whole, Dictionary<string, List<string>> methodsByClass, string idPrefix, IReadOnlyList<string> firstLand,
-            Func<string, string, bool> included = null)
+            Func<string, string, bool> included = null, ILookup<(string Project, string Class), ExclusionRow> windowsExclusions = null)
         {
             var rows = new List<ImpactedRow>();
             var byProject = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
@@ -995,16 +999,30 @@ namespace Antiphon.Nightly
             foreach (var project in Sorted(byProject.Keys))
             {
                 var projectId = idPrefix + ImpactedProjects.Slug(project);
-                var sortedNames = Sorted(byProject[project]);
+                var sortedNames = new List<string>();
                 var first = new List<string>();
                 var later = new List<string>();
                 var other = new List<string>();
-                foreach (var className in sortedNames)
+                foreach (var className in Sorted(byProject[project]))
                 {
+                    // A method exclusion belongs to just this class. Keep the whole class on Linux and
+                    // use exact negations so the checkpoint importer does not require the excluded names.
+                    if (windowsExclusions?.Contains((project, className)) == true)
+                    {
+                        var rules = windowsExclusions[(project, className)];
+                        if (rules.Any(rule => rule.Methods.Length == 0)) continue;
+                        var methods = Sorted(rules.SelectMany(rule => rule.Methods));
+                        var filter = "/*/*/" + className + "/" + string.Join("&", methods.Select(name => "(!(" + name + "))"));
+                        var id = byProject[project].Count == 1 ? projectId : projectId + "-" + className;
+                        rows.Add(new ImpactedRow(id, project, filter));
+                        continue;
+                    }
+                    sortedNames.Add(className);
                     if (!className.Contains("Land", StringComparison.Ordinal)) other.Add(className);
                     else if (firstLand != null && firstLand.Contains(className, StringComparer.Ordinal)) first.Add(className);
                     else later.Add(className);
                 }
+                if (sortedNames.Count == 0) continue;
                 if (firstLand == null || first.Count + later.Count <= 4)
                 {
                     rows.Add(new ImpactedRow(projectId, project, ClassFilter(sortedNames)));
