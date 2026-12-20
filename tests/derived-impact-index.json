@@ -65395,7 +65395,8 @@
       "path": "tests/Antiphon.Tests/TestHelpers/CheckpointReportFixture.cs",
       "classes": [
         "CheckpointCleanSourceTests",
-        "MergeHighRadiusSubsetTests"
+        "MergeHighRadiusSubsetTests",
+        "ReportWriterTests"
       ]
     },
     {
