@@ -214,7 +214,7 @@ characters. The CP-1 filter matched the 4 R-1 tests at base (C2626 does not exis
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S2 | `tests/Antiphon.SessionRunner.Tests -> bin-c2626-runner/` | runner | `/*/*/(C2626ReleaseAcksExitedHostTests*)\|(RunnerCapacityCountTests*)/*` | V-1, V-2, R-1 | all 6 (2 C2626 + 4 R-1), 0 failed/skipped | 6 | 6 |
-| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2626-tests/` | bundles | `/*/*/(InstructionBundleTests*)\|(ScopedVerificationInstructionTests*)/(each_stage_bundle_is_ascii_and_under_the_size_cap*)\|(C487_G141*)\|(C2626_*)\|(the_worst_case_composition_measured_sits_far_under_the_budget*)` | V-3, R-2 | all 9 (6 cap cases + C487_G141 + V-3 + argv), 0 failed/skipped | 9 | 14 |
+| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2626-tests/` | bundles | `/*/*/(InstructionBundleTests*)\|(ScopedVerificationInstructionTests*)/(each_stage_bundle_is_ascii_and_under_the_size_cap*)\|(C487_G141*)\|(C2626_*)\|(the_worst_case_composition_measured_sits_far_under_the_budget*)` | V-3, R-2 | all 9 (6 cap cases + C487_G141 + V-3 + argv), 0 failed/skipped | 9 | 18 |
 
 - Red runs (not manifest rows) at the S1 commit, each with its own fresh build:
   `CP-1-red`: expect executed=6, passed=4 (R-1), failed=2 (V-1 and V-2 at `AssertHostGoneAsync`).
@@ -245,9 +245,9 @@ Follows [performance standards](../../testing-and-build.md#performance-standards
   `AssertHostGoneAsync`. The worst observed shape under load was 18.5 s for two host starts, so one host start plus release is
   about 9 s at p95.
 - **Timeouts:** per test `[Timeout(40_000)]` for V-1 and V-2: about 2x the 18.5 s observed worst case, rounded up. CP-1
-  `EstimatedMinutes` is 6 (build p95 about 2.5 min plus run about 0.5 min, times 2). CP-2 is 14 (build about 6.5 min p95, from
-  CARD-2618's measurement, plus run under 0.5 min, times 2). Row deadlines are derived as `max(15, 3*est)`: 18 and 42 min. The run total
-  is `max(30, 2*(6+14)+10)` = 50 min. Nothing is expected over 30 min. TestDesign or Code replaces the CP-2 estimate with a measured
+  `EstimatedMinutes` is 6 (build p95 about 2.5 min plus run about 0.5 min, times 2). CP-2 is 18 (isolated cold build measured 8 min 20 s by TestDesign 76105fe2, p95 about 8.5 min,
+  plus run under 0.5 min, times 2). Row deadlines are derived as `max(15, 3*est)`: 18 and 54 min. The run total
+  is `max(30, 2*(6+18)+10)` = 58 min. Nothing is expected over 30 min. TestDesign 76105fe2 replaced the CP-2 estimate with this measured
   build time.
 - **Recording:** checkpoint `report.json` and TRX go under the run folder (ignored). Code reports per-CP counts.
 
@@ -276,3 +276,141 @@ Follows [performance standards](../../testing-and-build.md#performance-standards
 
 1. D-1 (operator): port CARD-2584 and CARD-2618 to the production rc, or cut the next rc. This is the only stop for symptom A.
 2. D-2 and D-4 as recommended, or tell TestDesign/Code otherwise.
+
+## Verification design (TestDesign 76105fe2)
+
+Appended by TestDesign task 76105fe2 at red tip `38927e471cd747292e7d7b28283e6a37a30383ed` (tests and seam; this plan section is the next commit). The fix design above is unchanged. The binding checkpoint table is
+the plan's `### Checkpoints` above (CP-1 min 6, CP-2 min 9; only CP-2's `EstimatedMinutes` moved from 14 to the measured 18).
+All runs below are server2 (Linux), load average 11 to 37 on 24 cores, each build and run through `scripts/antiphon build-slot`.
+
+### Inspection
+
+- Read: `SessionRunnerRuntime.ReleaseSlotUnderGateAsync` (`:1664-1695`), `RunnerSession.HandleExited` (`:2150`), `KillAsync`
+  (`:1873-1917`), `EnsureExitedHostGoneAsync` / `ShutdownHostAsync` / `KillHostIfStillOurs`, `DisposeAsync` (`:2068-2075`), runtime
+  `KillAsync` (`SessionRunnerRuntime.cs:1040`), `HostSession.Shutdown` (`:499-504`), `PtyHostServer` exit log (`:77`), `HostLog`
+  (append per line), `TestSessionTeardown` (`PtyHostLeakSweep.cs`), `RunnerSessionGenerationTests` (nearest fixture),
+  `C1677TempFamilyRegistryTests`, `InstructionBundleTests`, `ScopedVerificationInstructionTests.C487_G141`, `PlanTableImporter`.
+  Boundaries: runner release -> pty-host ack (V-1, V-2, R-1); review bundle text -> composed Review prompt (V-3, R-2).
+- The `:1998` `Task.Run(ShutdownHostAsync)` (ProcessVanished) is a different exit path and is out of scope.
+
+### Delivery inventory
+
+- **Shutdown ack (runner -> pty-host), changed.** Producer: `ReleaseSlotUnderGateAsync` -> `EnsureExitedHostGoneAsync` ->
+  `ShutdownHostAsync` -> `PtyHostClient.ShutdownAsync`. Destination: `HostSession.Shutdown` in the session's own host.
+  Persistence boundary: the host deletes its manifest, then the release deletes it too (`ForgetDurableSession`). Recovery: the
+  existing bounded, identity-checked kill escalation (`KillHostIfStillOurs`, CARD-0050) inside the release timeout.
+  Observable receipt by durable identity: the host pid at its captured start time is gone **and** `<PtyHostLogDir>/<sessionId:N>.log`
+  contains `Host exiting: shutdown ack from runner`.
+  - Busy (a concurrent ack already in flight and held): V-1 (exit handler ack held by `ExitAckForTest`).
+  - Already eligible (session exited before the release): V-2.
+  - Crash/enqueue failure (ack not delivered): substitute declared. No permanent test; this is the unchanged CARD-0050 escalation.
+    TestDesign ran it as a scratch mutant (ack call removed from `EnsureExitedHostGoneAsync`, D-2 applied): both C2626 tests went
+    red at the `ShouldContain(AckLine)` assertion with the host gone (escalation killed it within the bound). That also proves the
+    ack-line assertion is load-bearing, so V-1/V-2 cannot be satisfied by a kill.
+- Session input / UserPrompt transcript: not applicable (no prompt delivery changes).
+
+### Proves it works now
+
+- V-1: release acks the host while the exit handler's ack is held | runner + real PtyHost | `C2626ReleaseAcksExitedHostTests.C2626_session_stop_release_acks_the_host_when_the_exit_handler_ack_is_late` | host gone within 5 s and ack line in host log
+- V-2: release after a separate `KillAsync` acks the exited host | runner + real PtyHost | `C2626ReleaseAcksExitedHostTests.C2626_release_after_a_separate_kill_acks_the_exited_host` | same
+- V-3: Review bundle names the scratch destination and excludes the tracked layer | in-process | `InstructionBundleTests.C2626_review_bundle_keeps_scratch_out_of_the_tracked_review_layer` | stage text and composed Review contain `ignored .antiphon/<name>/` and `never .antiphon/review/`
+
+Recipe (V-1/V-2): `SessionRunnerSettings { SessionLogPath = TestSessionLogRoot.Create("c2626-release"), PtyHostLingerHours = 1,
+CpuWatchdogEnabled = false }`; start `TestShell.ShellPath` + `InteractiveArgs`; `CaptureHost`; set
+`runtime.SessionForTests(id).ExitAckForTest = () => held.Task`; (V-2: `runtime.KillAsync(id, 5 s)` and assert `Exited`);
+`ReleaseSlotAsync(id, "session-stop", 5 s)`; decisive `AssertHostGoneAsync(host, 5 s)` then `ShouldContain(AckLine)`.
+`finally`: release the hold, `KillHost(host)`. Oracle: host process identity (pid + start time) and the host's own log.
+Reachability: production `PhoneHomeRunnerClient.KillAsync` -> `ReleaseSlotAsync(sessionId, "session-stop")`. Classification:
+real process, no fakes; `[NotInParallel("SessionLiveness")]`, `[ParallelLimiter<ProcessSpawnLimit>]`, `[Timeout(40_000)]`; no sleeps
+beyond the 50 ms poll inside `AssertHostGoneAsync`; no Program boot.
+
+### Guards the regression
+
+- R-1: release keeps custody when the kill throws / times out, forgets an adopted dead host, C2584 generation kill | `RunnerCapacityCountTests` (4/4 green at red tip and with the scratch fix)
+- R-2: stage bundle size/ASCII (6 cases), `C487_G141`, argv worst case | caps change 2,600 -> 2,700 in S2 (8/8 green at red tip; 9/9 with scratch S2)
+
+### Guard inventory
+
+- G-1: D-2, the release acks the exited host before forgetting it | PC-1
+- G-2: D-2 placement outside `if (session is not null && !session.HasExited)` (already-exited session) | PC-2
+- G-3: D-4, the Review scratch line | PC-3
+- Not safety-critical, no PC: the `VerificationBinding is null` exclusion. Removing it fails closed (custody sessions then throw
+  `verification_custody_session_fenced` or wait on their own custody shutdown, and the release keeps custody), so no data-integrity
+  or isolation property depends on it. guards=3, mapped=3, missing=0, duplicate PC maps=0.
+
+### Positive controls
+
+- PC-1: delete the D-2 call in `ReleaseSlotUnderGateAsync`; expect `C2626_session_stop_release_acks_the_host_when_the_exit_handler_ack_is_late` and `C2626_release_after_a_separate_kill_acks_the_exited_host` red at `TestSessionTeardown.AssertHostGoneAsync` ("outlived the test's teardown by 5s"). (= today's red, measured at the red tip.)
+- PC-2: move the D-2 call inside the `!session.HasExited` block (after the still-live throw); expect only `C2626_release_after_a_separate_kill_acks_the_exited_host` red at `AssertHostGoneAsync`. **Measured by TestDesign as a scratch mutant: V-1 passed (1.6 s), V-2 red (6.1 s) at that assertion.**
+- PC-3: delete the D-4 line from `server/Bundles/stage-review.md`; expect `C2626_review_bundle_keeps_scratch_out_of_the_tracked_review_layer` red at `ShouldContain("ignored .antiphon/<name>/")` (= today's red).
+- Post-land Mutation: break/red/restore/green, method-scoped `--treenode-filter "/*/*/C2626ReleaseAcksExitedHostTests/<method>"` and
+  `/*/*/InstructionBundleTests/C2626_review_bundle_keeps_scratch_out_of_the_tracked_review_layer`. PC-1 and PC-3 are different files
+  and projects and can batch; PC-2 needs its own runner build. Code runs V/R only. Review judges pre-land.
+
+### Production surface Code must add (S2)
+
+1. `src/Antiphon.SessionRunner/SessionRunnerRuntime.cs` `ReleaseSlotUnderGateAsync`, directly after `ct.ThrowIfCancellationRequested();`
+   and before `RetainReleasedCheckout`: `if (session is not null && session.VerificationBinding is null) await session.EnsureExitedHostGoneAsync(timeout, ct);`
+   plus the doc-comment sentence (plan S2). This exact placement was applied as a scratch change: CP-1 filter 6/6 green.
+2. `server/Bundles/stage-review.md`, new line 4 (after the `Use the checkpoint tool ...` line), exactly:
+   `Put scratch (extracts, replays, receipts) in an ignored .antiphon/<name>/, never .antiphon/review/ (tracked layer).`
+   (115 chars; the file becomes 2,697 bytes, under 2,700. The plan's 124-char wording gives 2,706 and fails the new cap.)
+3. Caps: `InstructionBundleTests.each_stage_bundle_is_ascii_and_under_the_size_cap` `2_600` -> `2_700`, and
+   `ScopedVerificationInstructionTests.cs:137` literal `2600` -> `2700` (no underscore there), each with a `CARD-2626` reason comment.
+4. `docs/session-runtime-invariants.md` sentence (plan S2).
+   Scratch S2 (items 1-3) was applied, built and run, then reverted; nothing of it is committed.
+
+### Red slice contents (this branch)
+
+- `SessionRunnerRuntime.RunnerSession.cs`: `ExitAckForTest` seam; the exit handler now runs `AckExitedHostAsync` (awaits the seam
+  when set, then `ShutdownHostAsync`). Null in production: no behaviour change.
+- `C2626ReleaseAcksExitedHostTests.cs` (V-1, V-2); `InstructionBundleTests.C2626_...` (V-3).
+- Test log-root prefix `c2626-release` registered in `TestSessionLogRoot.KnownPrefixes` (`PtyHostLeakSweep.cs`) **and** the
+  `pty-test-root` alternation in `src/Antiphon.SessionRunner/RunnerTempSweep.cs` (V-48b pins them equal; an unregistered prefix
+  throws `Unknown pty-host test root prefix`, which was the first fake red).
+- `tests/derived-impact-index.json` regenerated (`scripts/antiphon regenerate-derived-impact-index`; it also absorbs master's CARD-2463 class).
+
+### Measured
+
+| What | Result |
+|---|---|
+| `Antiphon.SessionRunner.Tests` build (worktree native output) | 40 s first, 27-31 s incremental (slot wait up to 120 s) |
+| `Antiphon.Tests` build, cold (first build in this worktree) | **8 min 20 s** (slot held 501 s, load 18-29) |
+| `Antiphon.Tests` build, incremental after a bundle + test edit | 3 min 46 s (load 11-28) |
+| CP-1 filter at red tip | executed 6, passed 4 (R-1), failed 2 (V-1 7.8 s, V-2 6.2 s, both at `AssertHostGoneAsync` "outlived ... by 5s"); run 15 s |
+| CP-1 filter + `C1677TempFamilyRegistryTests` with scratch D-2 | 9/9 green; V-1 1.4 s, V-2 2.2 s; run 4.6 s |
+| CP-2 filter at red tip | executed 9, passed 8, failed 1 (V-3 at `ShouldContain("ignored .antiphon/<name>/")`); run 19 s |
+| CP-2 filter with scratch S2 | 9/9 green; run 9 s |
+| PC-2 scratch | V-1 green, V-2 red at `AssertHostGoneAsync` |
+| Ack-line scratch (no ack in `EnsureExitedHostGoneAsync`) | V-1, V-2 red at `ShouldContain(AckLine)` |
+
+### Out of scope
+
+- D-1 rc port of CARD-2584/CARD-2618 (human-only, not planned). D-3 cleanup of existing hosts, D-5 ScheduledExecute, D-6 items.
+- Windows run of V-1/V-2 (server2 lane; the harness is cross-platform, as `RunnerSessionGenerationTests`).
+
+### Existing tests affected
+
+- `C1677TempFamilyRegistryTests` (3): changed input (`pty-test-root` alternation + `KnownPrefixes`) in the red slice; 3/3 green.
+  S2 does not touch it, so it is not in CP-1.
+- `InstructionBundleTests.each_stage_bundle_is_ascii_and_under_the_size_cap`, `ScopedVerificationInstructionTests.C487_G141`: cap edits in S2 (CP-2).
+- CARD-1782 classes: none (no migration, public DTO/route, operation label, remote script function or statement budget).
+
+### Checkpoints (binding rows)
+
+The `### Checkpoints` table above binds (CP-1 min 6 est 6, CP-2 min 9 est 18; total `max(30, 2*24+10)` = 58 min). Both filters were
+executed verbatim at the red tip (6 and 9 executed). Red runs at the S1 commit: `CP-1-red` 6/4/2, `CP-2-red` 9/8/1 (measured).
+`checkpoints import --plan` accepts the table (2 rows); its only warning is advisory: CP-2's derived row timeout 54 min exceeds
+the 45 min advisory threshold. Kept at 18 (2x the measured cold build p95); one 9-case row is not worth splitting.
+
+### Cost
+
+- Ordinary V/R floor (Code) = 6 + 18 = 24 EstimatedMinutes; measured about 1.5 min (CP-1: build <= 2 min + 15 s) + 9 min
+  (CP-2: cold isolated build 8 min 20 s + 19 s).
+- PC floor (Mutation), estimated from the measurements: PC-1 + PC-3 batched (runner build 0.5-2 min, Antiphon.Tests incremental
+  build about 4 min, red runs under 1 min, restore + both rebuilds about 5 min, green under 1 min) about 12 min; PC-2 (two runner
+  builds and two runs) about 3 min. Total including V/R about 25 min wall, plus slot waits.
+- R10 cheap seams: the `ExitAckForTest` seam makes the race deterministic without sleeps or retries; V-3/R-2 are in-process string
+  checks. Process starts per V-1/V-2 test: setup 0, product 2 (PtyHost + `/bin/sh`), teardown 0-1. No seam or budget gap.
+
+Handoff: guards=3, mapped=3, missing=0, duplicate PC maps=0; PC-1..PC-3 all run post-land by Mutation; ordinary floor 24 min estimated.
