@@ -39,7 +39,7 @@ public sealed class C2549TerminalLeaseReleaseTests
     private static PhoneHomeTestHost _host = null!;
     private static string _connection = null!;
     private static string Runner => _host.AllowedRunnerId;
-    private static string Route => $"/api/session-runners/{Runner}/workspace-slots/ws-01/release-terminal";
+    private static string Route => "/api/session-runners/" + Runner + "/workspace-slots/ws-01/release-terminal";
     private static string Token => OperatorTokenFile.ReadOrCreate(_host.OperatorTokenPath);
 
     [Before(Class)]
@@ -114,7 +114,7 @@ public sealed class C2549TerminalLeaseReleaseTests
             db.AgentTaskEvents.Add(new AgentTaskEvent
             {
                 Id = Guid.NewGuid(), AgentTaskId = Scratch.TaskA, Type = AgentTaskEventType.WorkspaceSlotLeased,
-                Detail = $"slot ws-01 generation 1 task attempt 1 on runner '{Runner}' preparation {w.Lease.PreparationId:D}",
+                Detail = "slot ws-01 generation 1 task attempt 1 on runner '" + Runner + "' preparation " + w.Lease.PreparationId,
                 At = w.Db.Now,
             });
             var other = w.Binding(Guid.NewGuid());
@@ -251,13 +251,39 @@ public sealed class C2549TerminalLeaseReleaseTests
         tree.Faults.Add(fault);
         await w.Refused("origin_unavailable");
         fault.Hits.ShouldBe(1);
+        Git.Detach(w.Path);
         Scratch.Plant(w.Path, "local", "keep");
         var local = Git.CommitPath(w.Path, "local", "unpublished", "fixture");
         await w.Refused("unpushed_or_history_unknown");
         Git.ResetHard(w.Path, tree.ShaA);
         Git.Head(w.Path).ShouldBe(tree.ShaA);
+        Git.HeadRef(w.Path).ShouldBe(tree.ShaA);
+        Git.RefSha(tree.Clone, "refs/heads/" + Scratch.BranchA).ShouldBe(tree.ShaA);
+        Git.RefSha(tree.Origin, "refs/heads/" + Scratch.BranchA).ShouldBe(tree.ShaA);
         Scratch.Git(w.Path, "reflog", "show", "--format=%H", "HEAD").ShouldContain(local);
         await w.Refused("unpushed_or_history_unknown");
+        var log = Path.Combine(Scratch.GitDir(w.Path), "logs", "HEAD");
+        var history = File.ReadAllBytes(log);
+        var mode = File.GetUnixFileMode(log);
+        foreach (var denied in new[] { UnixFileMode.UserWrite, UnixFileMode.None })
+        {
+            try
+            {
+                File.SetUnixFileMode(log, denied);
+                Should.Throw<UnauthorizedAccessException>(() => File.ReadAllBytes(log));
+                if (denied == UnixFileMode.UserWrite)
+                    using (File.Open(log, FileMode.Append, FileAccess.Write)) { }
+                await w.Refused("unpushed_or_history_unknown");
+                File.GetUnixFileMode(log).ShouldBe(denied);
+                w.Probe.Calls.ShouldBe(0);
+            }
+            finally
+            {
+                if (File.Exists(log)) File.SetUnixFileMode(log, mode);
+            }
+            File.ReadAllBytes(log).ShouldBe(history);
+        }
+        Git.HeadRef(w.Path).ShouldBe(tree.ShaA);
         Scratch.Git(w.Path, "show", local + ":local").ShouldBe("keep");
     }
 
@@ -347,7 +373,7 @@ public sealed class C2549TerminalLeaseReleaseTests
         (await w.Post(auth: false)).Expect(403);
         var check = new SlotReleaseAuthorityCheck(w.Lease, w.Peer.Epoch, Guid.NewGuid());
         using var callback = await _host.Http.PostAsJsonAsync(
-            $"/api/session-runners/{Runner}/workspace-slots/release-authority", check, ct);
+            "/api/session-runners/" + Runner + "/workspace-slots/release-authority", check, ct);
         callback.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         using var stale = new HttpRequestMessage(HttpMethod.Post, callback.RequestMessage!.RequestUri)
         {
@@ -363,21 +389,23 @@ public sealed class C2549TerminalLeaseReleaseTests
         (await w.Post(route: Route.Replace("ws-01", "ws-01-d2"))).Expect(400);
         (await w.Post(revision: Guid.NewGuid())).Expect(409);
         (await w.Post(generation: 2)).Expect(409);
-        (await w.Post(route: Route.Replace(Runner, PhoneHomeRunnerDirectory.LocalRunnerId))).Expect(409);
+        (await w.Post(route: Route.Replace(Runner, PhoneHomeRunnerDirectory.LocalRunnerId)))
+            .Expect(409, "workspace_slot_runner_not_phone_home");
+        w.NoSend();
+        await w.Unchanged();
         await w.Edit(t => t.RemoteWorkspaceSlotReleasedAt = w.Db.Now);
         (await w.Post()).Expect(409);
         (await w.Db.ReadTaskAsync(Scratch.TaskA)).RemoteWorkspaceSlotReleasedAt.ShouldBe(w.Db.Now);
         await w.Edit(t => t.RemoteWorkspaceSlotReleasedAt = null);
         w.NoSend();
         await using var db = w.Db.NewDb();
-        await db.Database.ExecuteSqlRawAsync("""
-            ALTER TABLE "AgentTaskEvents" ADD CONSTRAINT reject_request CHECK ("Detail" NOT LIKE 'workspace_slot_terminal_requested%')
-            """, ct);
+        await db.Database.ExecuteSqlRawAsync(
+            @"ALTER TABLE ""AgentTaskEvents"" ADD CONSTRAINT reject_request CHECK (""Detail"" NOT LIKE 'workspace_slot_terminal_requested%')", ct);
         (await w.Post()).Expect(500);
         w.NoSend();
         await w.Unchanged();
         (await w.Warnings(Requested)).ShouldBeEmpty();
-        await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "AgentTaskEvents" DROP CONSTRAINT reject_request""", ct);
+        await db.Database.ExecuteSqlRawAsync(@"ALTER TABLE ""AgentTaskEvents"" DROP CONSTRAINT reject_request", ct);
         await w.Reconnect(compatible: false);
         var oldPeer = await w.Post();
         w.NoSend();
@@ -473,7 +501,7 @@ public sealed class C2549TerminalLeaseReleaseTests
             valid with { Outcome = "quarantined" },
         })
         {
-            w.Peer.Reply = f => Reply(f, receipt, receipt == null ? "already_free" : "released");
+            w.Peer.Reply = f => w.Reply(f, receipt, receipt == null ? "already_free" : "released");
             (await w.Post()).Expect(409);
             await w.Owed();
         }
@@ -482,40 +510,51 @@ public sealed class C2549TerminalLeaseReleaseTests
         {
             if (frame.Operation != Release) return null;
             await w.Edit(t => t.ConcurrencyToken = Guid.NewGuid());
-            return Reply(frame, valid);
+            return w.Reply(frame, valid);
         };
         (await w.Post()).Expect(409, WorkspaceSlotReleaseService.ChangedCode);
         await w.Owed();
         w.Peer.ReplyAsync = null;
-        w.Peer.Reply = frame => Reply(frame, valid);
+        w.Peer.Reply = frame => w.Reply(frame, valid);
         await using var db = w.Db.NewDb();
-        await db.Database.ExecuteSqlRawAsync("""
-            ALTER TABLE "AgentTaskEvents" ADD CONSTRAINT reject_completion CHECK ("Detail" NOT LIKE 'workspace_slot_terminal_completed%')
-            """, ct);
+        await db.Database.ExecuteSqlRawAsync(
+            @"ALTER TABLE ""AgentTaskEvents"" ADD CONSTRAINT reject_completion CHECK (""Detail"" NOT LIKE 'workspace_slot_terminal_completed%')", ct);
         (await w.Post()).Expect(500);
         await w.Owed();
-        await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "AgentTaskEvents" DROP CONSTRAINT reject_completion""", ct);
+        await db.Database.ExecuteSqlRawAsync(@"ALTER TABLE ""AgentTaskEvents"" DROP CONSTRAINT reject_completion", ct);
         await w.Released();
         await w.Stamped();
         (await w.Warnings(Completed)).Length.ShouldBe(1);
 
-        PhoneHomeFrame? Reply(PhoneHomeFrame frame, WorkspaceSlotSettlement? receipt, string outcome = "released") =>
-            frame.Operation != Release ? null : frame with
-            {
-                Kind = PhoneHomeFrameKind.Result,
-                Payload = JsonSerializer.SerializeToElement(new PhoneHomeWorkspaceSlotReleaseResponse(
-                    outcome, valid.SlotId, valid.Generation) { Settlement = receipt }, PhoneHomeFraming.Json),
-            };
     }
 
     [Test]
     public async Task CliTargetsOneLease(CancellationToken ct)
     {
-        var revision = Guid.NewGuid();
+        await using var w = await World.Start(ct, real: false);
+        var revision = w.Lease.Revision;
+        var quarantine = w.Receipt() with { Outcome = "quarantined" };
+        w.Peer.Reply = frame => w.Reply(frame, quarantine);
+        var firstPost = await w.Post();
+        firstPost.Expect(200);
+        JsonNode.Parse(firstPost.Text)!["outcome"]!.GetValue<string>().ShouldBe("quarantined");
+        await w.Stamped();
+        var stamped = await w.Db.ReadTaskAsync(w.Lease.TaskId);
+        var replay = await w.Post(revision: revision);
+        replay.ShouldBe(firstPost);
+        w.Peer.RequestCount(Release).ShouldBe(1);
+        w.Peer.RequestCount(PhoneHomeOperation.WorkspaceSlotRelease).ShouldBe(0);
+        (await w.Warnings(Requested)).ShouldHaveSingleItem();
+        var completion = (await w.Warnings(Completed)).ShouldHaveSingleItem();
+        completion.ShouldContain(revision.ToString());
+        completion.ShouldContain("outcome quarantined ");
+        var after = await w.Db.ReadTaskAsync(w.Lease.TaskId);
+        after.RemoteWorkspaceSlotReleasedAt.ShouldBe(stamped.RemoteWorkspaceSlotReleasedAt);
+        after.ConcurrencyToken.ShouldBe(stamped.ConcurrencyToken);
         var caller = Guid.NewGuid().ToString();
         var outcome = "released";
         var token = Token;
-        var http = new RecordingOperatorHttp(_ => new(outcome == "held" ? 409 : 200,
+        var http = new RecordingOperatorHttp(_ => outcome == "quarantined" ? new(replay.Status, replay.Text) : new(outcome == "held" ? 409 : 200,
             JsonSerializer.Serialize(new { runnerId = Runner, taskId = Scratch.TaskA, generation = 1, slotId = "ws-01",
                 revision, outcome, detail = token })));
         string[] valid = ["release-terminal", "--runner", Runner, "--slot", "ws-01", "--task-id", Scratch.TaskA.ToString(),
@@ -548,7 +587,6 @@ public sealed class C2549TerminalLeaseReleaseTests
         Run(valid.Select(s => s == Scratch.TaskA.ToString() ? Guid.Empty.ToString() : s).ToArray()).ShouldBe(2);
         Run(valid, missing: true).ShouldBe(2);
         http.Calls.Count.ShouldBe(5);
-        await Task.CompletedTask;
 
         int Run(string[] args, bool missing = false)
         {
@@ -721,6 +759,14 @@ public sealed class C2549TerminalLeaseReleaseTests
 
         public WorkspaceSlotSettlement Receipt() =>
             new(Runner, _host.StoreId, Lease.SlotId, Lease.Generation, Lease.TaskId, "released") { PreparationId = Lease.PreparationId };
+
+        public PhoneHomeFrame? Reply(PhoneHomeFrame frame, WorkspaceSlotSettlement? receipt, string outcome = "released") =>
+            frame.Operation != Release ? null : frame with
+            {
+                Kind = PhoneHomeFrameKind.Result,
+                Payload = JsonSerializer.SerializeToElement(new PhoneHomeWorkspaceSlotReleaseResponse(
+                    outcome, Lease.SlotId, Lease.Generation) { Settlement = receipt }, PhoneHomeFraming.Json),
+            };
 
         public void CheckReceipt()
         {
