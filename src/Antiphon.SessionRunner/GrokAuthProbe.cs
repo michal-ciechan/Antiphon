@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Logging;
@@ -127,7 +128,7 @@ public sealed class GrokAuthProbe : IProviderAuthProbe
                 loggedIn = false;
                 error = null;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DecoderFallbackException or JsonException)
             {
                 loggedIn = false;
                 error = "unreadable";
@@ -254,6 +255,10 @@ public sealed class GrokAuthProbe : IProviderAuthProbe
         var info = new FileInfo(path);
         if (info.Length > MaxAuthJsonChars)
             throw new IOException("auth.json exceeds the probe read cap");
-        return File.ReadAllText(path);
+        // Accept an optional UTF-8 preamble without letting BOM detection switch decoders.
+        using var reader = new StreamReader(path,
+            new UTF8Encoding(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true),
+            detectEncodingFromByteOrderMarks: false);
+        return reader.ReadToEnd();
     }
 }
