@@ -988,6 +988,12 @@ public sealed partial class SessionRunnerRuntime
                 using var connectedHost = System.Diagnostics.Process.GetProcessById(_hostPid);
                 _hostStartTimeUtc = connectedHost.StartTime.ToUniversalTime();
             }
+            else
+            {
+                // CARD-2626 Review D-1: the exited-host wait and kill need the start time on every OS;
+                // one that cannot be read stays unknown, and unknown never waits on or kills the pid.
+                _hostStartTimeUtc = TryReadHostStartTimeUtc(_hostPid);
+            }
             if (VerificationBinding is { } binding)
             {
                 var identity = manifest.VerificationHost
@@ -2233,13 +2239,38 @@ public sealed partial class SessionRunnerRuntime
             name.Contains("PtyHost", StringComparison.OrdinalIgnoreCase)
             || name.Contains("Antiphon.Pty", StringComparison.OrdinalIgnoreCase);
 
+        /// <summary>
+        /// CARD-2626 Review D-1: the pid is this session's host only while the process carries the
+        /// start time recorded when this runner launched or adopted it, on every OS. A reused pid (a
+        /// different start time), an unknown recorded start time (an adopted-dead record), or a start
+        /// time that cannot be read (permission denied, already gone: the caller's catch) is a
+        /// stranger: never waited on, never killed.
+        /// </summary>
+        private bool IsOurLiveHost(System.Diagnostics.Process host) =>
+            !host.HasExited && IsPtyHostProcessName(host.ProcessName)
+            && _hostStartTimeUtc is { } recorded
+            && SessionGeneration.Equal(host.StartTime.ToUniversalTime(), recorded);
+
+        private static DateTime? TryReadHostStartTimeUtc(int pid)
+        {
+            try
+            {
+                using var host = System.Diagnostics.Process.GetProcessById(pid);
+                return host.HasExited ? null : host.StartTime.ToUniversalTime();
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
         private bool HostProcessStillAlive()
         {
             try
             {
                 using var host = System.Diagnostics.Process.GetProcessById(_hostPid);
                 // Pid reuse by an unrelated process counts as "gone" — never wait on a stranger.
-                return !host.HasExited && IsPtyHostProcessName(host.ProcessName);
+                return IsOurLiveHost(host);
             }
             catch (Exception)
             {
@@ -2252,8 +2283,7 @@ public sealed partial class SessionRunnerRuntime
             try
             {
                 using var host = System.Diagnostics.Process.GetProcessById(_hostPid);
-                if (!host.HasExited && IsPtyHostProcessName(host.ProcessName)
-                    && (!OperatingSystem.IsLinux() || _hostStartTimeUtc is null || SessionGeneration.Equal(host.StartTime.ToUniversalTime(), _hostStartTimeUtc.Value)))
+                if (IsOurLiveHost(host))
                 {
                     if (OperatingSystem.IsLinux() && StopIntents is { } intents)
                     {
