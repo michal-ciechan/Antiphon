@@ -3054,9 +3054,9 @@
     },
     {
       "path": "server/Application/Exceptions/ConflictException.cs",
-      "classes": 224,
+      "classes": 225,
       "reason": "cap",
-      "owed": 199,
+      "owed": 200,
       "first": [
         "AgentTuiProfileServiceTests",
         "TaskCeilingControlTests",
@@ -3064,8 +3064,8 @@
         "AgentAttachHerdrTests",
         "StandingSessionSelectionTests",
         "TaskWorktreeRetirementTests",
-        "ApiKeyEnvResolverTests",
-        "BlockedTaskParkDeliveryTests"
+        "AgentTaskLandRequestTests",
+        "ApiKeyEnvResolverTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -3093,6 +3093,7 @@
         "AgentTaskLandBoundaryTests",
         "AgentTaskLandHalfResetTests",
         "AgentTaskLandNotificationRecoveryTests",
+        "AgentTaskLandRefusedRetryTests",
         "AgentTaskLandRequestTests",
         "AgentTaskMidTurnRefineTests",
         "AgentTaskRefineTests",
@@ -23557,9 +23558,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Scripts/Nightly/FakeGit.cs",
-      "classes": 41,
+      "classes": 42,
       "reason": "cap",
-      "owed": 16,
+      "owed": 17,
       "first": [
         "KeepSixCommandTests",
         "LandAuditToolResolverTests",
@@ -23580,6 +23581,7 @@
         "PtyHostReaperTests",
         "QualificationEtaTests",
         "RcStoppedRunSeedTests",
+        "ReleaseCheckoutRetireTests",
         "ReleaseStatusTests",
         "RunnerRestartOsTests",
         "ServerDockerInputsTests",
@@ -28004,6 +28006,7 @@
       "path": "docs/release-gates.md",
       "classes": [
         "AgentContextContractTests",
+        "AgentTaskLandRequestTests",
         "PerTaskFinalUnitLaneWitnessTests",
         "ReleaseBranchModelDocumentationTests"
       ]
@@ -59901,12 +59904,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.SessionRunner.Tests/SessionRunnerCpuTests.cs",
-      "classes": [
-        "ReleaseImpactEnvelopeTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.SessionRunner.Tests/TestHelpers/PhoneHomeTestWebSocket.cs",
       "classes": [
         "C1514HostLoadHistoryTests",
@@ -64302,6 +64299,7 @@
         "QualificationStopTests",
         "QualificationSupervisorTests",
         "RcQualificationStatusTests",
+        "ReleaseCheckoutRetireTests",
         "RunnerRestartOsTests"
       ]
     },
@@ -65493,6 +65491,7 @@
         "LandGraphAuditCleanupTests",
         "LandingRemovalPolicyControlTests",
         "OutputCleanupTests",
+        "ReleaseCheckoutRetireTests",
         "TempRootSweepAnchoredDeleteTests",
         "WorktreeGuardedCleanupTests"
       ]

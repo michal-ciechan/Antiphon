@@ -161,8 +161,13 @@ public sealed class ReleaseCheckoutRetireTests
         var running = tree.Add("aaaaaaaa", null);
         var lost = tree.Add("bbbbbbbb", null);
         var absent = tree.Add("cccccccc", null);
+        var finishing = tree.Add("dddddddd");
         tree.Add("eeeeeeee", 60);
         tree.Live("aaaaaaaa");
+        tree.Live("dddddddd");
+        // completedAt can be published before the writer releases run.lock.
+        QualificationWorld.WriteJson(Path.Combine(tree.TaskRoot("dddddddd"), "supervisor-identity.json"),
+            new { runId = "dddddddd", pid = 103, processStartedAt = QualificationProcessWorld.StartedText(103) });
         QualificationWorld.WriteJson(Path.Combine(tree.TaskRoot("bbbbbbbb"), "own-last-run.json"),
             new { runId = "bbbbbbbb", phase = "build" });
         QualificationWorld.WriteJson(Path.Combine(tree.State("bbbbbbbb"), "last-run.json"), new { runId = "foreign" });
@@ -170,6 +175,7 @@ public sealed class ReleaseCheckoutRetireTests
         tree.Refused(running, "run-running");
         tree.Refused(lost, "run-unknown");
         tree.Refused(absent, "run-unknown");
+        tree.Refused(finishing, "run-in-use");
         tree.World.Git.Calls.ShouldBeEmpty();
     }
 
