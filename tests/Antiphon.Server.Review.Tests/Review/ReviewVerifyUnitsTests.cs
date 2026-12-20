@@ -1486,13 +1486,25 @@ public class ReviewVerifyUnitsTests
     /// booked (and saved) before the second finding's scorer call is cancelled, so the cancellation does not lose it.
     /// </summary>
     [Test]
-    public async Task C2309_units_scorer_charges_are_booked_before_a_later_batch_is_cancelled()
+    public Task C2309_units_scorer_charges_are_booked_before_a_later_batch_is_cancelled() =>
+        AssertFirstScorerChargeAsync(DecisionModelScorer(), secondFinding: true);
+
+    /// <summary>V-6b: one finding spans multiple batches. Cancelling its second batch must leave the first charge saved.</summary>
+    [Test]
+    public Task C2309_V6b_units_saves_the_first_batch_before_cancellation_in_the_same_finding()
+    {
+        var settings = DecisionModelScorer();
+        settings.MaxQuestionChars = 160;
+        return AssertFirstScorerChargeAsync(settings, secondFinding: false);
+    }
+
+    private static async Task AssertFirstScorerChargeAsync(ReviewContextScorerSettings settings, bool secondFinding)
     {
         using var cancel = new CancellationTokenSource();
         var scorer = new CancellingScorer(cancel);
-        using var world = new VerifyWorld(ReviewVerifyContextMode.Units, 100, scorers: [DecisionModelScorer()], decisionModel: _ => scorer);
+        using var world = new VerifyWorld(ReviewVerifyContextMode.Units, 100, scorers: [settings], decisionModel: _ => scorer);
         SeedPinHeads(world);
-        var walk = world.CreateWalk(secondFinding: true);
+        var walk = world.CreateWalk(secondFinding: secondFinding);
         var execution = new ReviewNodeExecution { NodeId = "verify", Kind = ReviewNodeKind.Completion, Iteration = 1, Status = ReviewNodeStatus.Running };
         world.Tracked = execution;
 
@@ -1500,7 +1512,7 @@ public class ReviewVerifyUnitsTests
             ReviewReviewSteps.VerifyAsync(walk, walk.Workflow.Node("verify")!, execution, cancel.Token));
 
         thrown.ShouldBeAssignableTo<OperationCanceledException>();
-        scorer.Count.ShouldBe(2, "each finding's scorer was asked; the second was cancelled");
+        scorer.Count.ShouldBe(2, "the scorer answered the first batch and cancelled the second");
         var saved = world.Saves.ShouldHaveSingleItem("the first scorer call is booked in its own save before the second is cancelled");
         (saved.NodeCost, saved.RunCost).ShouldBe((0.0002m, 0.0002m));
         var selection = Attempts(saved.Output).ShouldHaveSingleItem();

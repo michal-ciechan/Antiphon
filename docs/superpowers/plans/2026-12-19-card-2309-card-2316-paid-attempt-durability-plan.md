@@ -429,6 +429,7 @@ Group B (verifier attempt ledger). Red commit B1, green B2:
     - run `CostUsd` delta = 0.0158 (0.0042 + 0.0017 + 0.0099);
     - one Warning names the run and the late attempt's id.
   - Red at B1 (stub helper does nothing): the run delta is 0.0059.
+- **V-11b** `ReviewEndToEndApiTests.C2309_V11b_pg_the_new_owner_keeps_fenced_spend_when_it_books_its_own_answer` (B-1). On PR 23095 hold the new owner's secondary call, release the stale answer and verify the running total is $0.0141. After the new answer the node has $0.0059 and the parked run must have $0.0158. At `cb6b8a05` the run falls back to $0.0059.
 - **V-4** `ReviewVerifyUnitsTests.C2309_two_cancellations_record_interrupted_attempts_and_charge_each_paid_call_once`. Layer: unit, `VerifyWorld(Diff, chain: ["fake","strong"])`, the recording walk store (B1), `secondFinding: true`, and one `ReviewRun`/`ReviewNodeExecution` reused across three walks.
   - `fake` answers C1 at $0.0042. `strong` call 1 and call 2 are each held, then cancelled through the `CancellationTokenSource` passed to `VerifyAsync`. `strong` call 3 answers C2 at $0.0017.
   - Oracle:
@@ -447,6 +448,7 @@ Group B (verifier attempt ledger). Red commit B1, green B2:
   - The scorer model answers batch 1 at $0.0002 and cancels batch 2.
   - Oracle: `BuildAsync` throws `OperationCanceledException`, and the `booked` callback received exactly one `NodeUsage` with `CostUsd == 0.0002` before the throw.
   - Red at B1: the callback is never invoked.
+- **V-6b** `ReviewVerifyUnitsTests.C2309_V6b_units_saves_the_first_batch_before_cancellation_in_the_same_finding` (B-2). Use V-6 with one finding and `MaxQuestionChars = 160`. Batch two cancels and the first batch must already have one saved selection, node and run cost $0.0002 each. At `cb6b8a05` there are no saves.
 
 Group C (direct reviewer). Red commit C1, green C2:
 
@@ -521,7 +523,9 @@ Each safety-critical guard is mapped 1:1 to a distinct PC. Guards that are only 
 - G-16: D-7, `StepAsync` adds only `usage.CostUsd - usage.PrechargedUsd` to the run | PC-16
 - G-17: D-7, each finished paid attempt books its cost to the execution and the run in its ledger save | PC-17
 - G-18: D-8, `BuildAsync` books each scorer call through `booked` before the next batch | PC-18
+- G-18b: D-8, each batch within one finding is booked before the next decision | PC-18b
 - G-19: D-4 (A landed), a fence-refused attempt save adds the attempt's cost to `ReviewRuns.CostUsd` | PC-19
+- G-19b: D-4, a claimant saving under the run lock preserves already committed fenced charges | PC-19b
 - G-20: D-10, CLI `RunAsync` keys the run by `ReservedHandle`, and a present handle is polled, not relaunched | PC-20
 - G-21: D-10, API `RunAsync` does the same | PC-21
 - G-22: D-10, the walk commits the reservation before calling the runner | PC-22
@@ -561,7 +565,9 @@ Not safety-critical, so no PC:
 - PC-16: break G-16 by restoring `walk.Run.CostUsd += usage.CostUsd`. Expect `C2309_V1_pg_*` red at run delta == 0.0059 (it reads 0.0118).
 - PC-17: break G-17 by having the observer skip the cost booking while `PrechargedUsd` is still reported. Expect `ReviewVerifyUnitsTests.C2309_two_cancellations_*` red at `walk.Run.CostUsd == 0.0059`.
 - PC-18: break G-18 by awaiting `booked` only once, after the scorer loop. Expect `ReviewVerifyUnitsTests.C2309_units_scorer_*` red at "booked one usage before the throw".
+- PC-18b: defer booking until `ScoreAsync` returns for the finding. Expect V-6b to fail on the missing saved selection.
 - PC-19: break G-19 by not calling the D-4 helper on a fence refusal. Expect `C2309_V3_pg_*` red at run delta == 0.0158.
+- PC-19b: omit the locked run-cost rebase while keeping the fenced increment. Expect V-11b to read $0.0141 while running, then $0.0059 instead of $0.0158 when parked.
 - PC-20: break G-20 by having CLI `RunAsync` mint its own key when `ReservedHandle` is set. Expect `ReviewSupersededUsageTests.C2316_a_reserved_cli_launch_*` red at `started.Handle.ShouldBe(h)`.
 - PC-21: the same in `ApiReviewAgentRunner.RunAsync`. Expect `ApiReviewAgentRunnerTests.C2316_a_reserved_api_launch_*` red there.
 - PC-22: break G-22 by moving the reservation save after the runner call. Expect `C2316_R1_pg_*` red at the committed-at-launch check.
@@ -629,10 +635,10 @@ This manifest replaces the draft table.
 | CP-A5 | A2 | `tests/Antiphon.Server.Persistence.Tests -> bin-c2309-a-persist/` | fence-store-model | `/*/*/(Phase9ReviewWorkflowExecutorStoreTests*)\|(AppDbContextModelTests*)\|(SessionTranscriptSummaryMigrationInvariantTests*)/*` | V-2b, V-2b', R-1, R-2 | all 33 (5 + 24 measured + 4 new), 0 failed/skipped | 33 | 4 |
 | CP-A6 | A2 | `tests/Antiphon.Migrations.Tests -> bin-c2309-a-migr/` | migrations | `/*/*/(AddReviewRunExecutorClaimMigrationTests*)\|(WholeMigrationHistoryTests*)\|(MigrationWindowGuardTests*)\|(BaselineEquivalenceTests*)\|(LegacyMigrationChainTests*)/*` | R-2, R-3 | all 26 (24 measured + 2 new), 0 failed/skipped | 26 | 15 |
 | CP-A7 | A2 | `tests/Antiphon.E2E -> bin-c2309-a-e2e/` | contracts | `/*/*/ContractSnapshotTests/*` | R-2 | all 8 (measured), fixtures unchanged | 8 | 10 |
-| CP-B1 | B2 | `tests/Antiphon.Tests -> bin-c2309-b-tests/` | ledger-pg | `/*/*/ReviewEndToEndApiTests/(C2309_V*)\|(C2110_S1_pg_*)\|(C328_*)` | V-3, V-11 (A landed), R-1 | V-3 + 14 measured; with group A landed also `C2309_V3_*` (16); 0 failed/skipped | 15 | 14 |
+| CP-B1 | B2 | `tests/Antiphon.Tests -> bin-c2309-b-tests/` | ledger-pg | `/*/*/ReviewEndToEndApiTests/(C2309_V*)\|(C2110_S1_pg_*)\|(C328_*)` | V-3, V-11, V-11b, R-1 | 17 with group A and B-1, 0 failed/skipped | 17 | 14 |
 | CP-B2 | B2 | `tests/Antiphon.Tests -> bin-c2309-b-tests/` | chain | `/*/*/(CompletionModelTests*)\|(ReviewCliFailureWorkflowTests*)/*` | V-5, R-1 | all 26 (25 measured + V-5), 0 failed/skipped | 26 | 4 |
 | CP-B3 | B2 | `tests/Antiphon.Tests -> bin-c2309-b-tests/` | impact-index | `/*/*/DerivedImpactIndexInvariantTests/committed_index_matches_the_builder` | index includes the new files | 1 passed | 1 | 3 |
-| CP-B4 | B2 | `tests/Antiphon.Server.Review.Tests -> bin-c2309-b-review/` | ledger-unit | `/*/*/(ReviewVerifyUnitsTests*)\|(ReviewWorkflowExecutorUnitTests*)/*` | V-4, V-6, R-1 | 72 = 70 measured + V-4 + V-6 (75 once group A's V-2d is in the branch), 0 failed/skipped | 72 | 5 |
+| CP-B4 | B2 | `tests/Antiphon.Server.Review.Tests -> bin-c2309-b-review/` | ledger-unit | `/*/*/(ReviewVerifyUnitsTests*)\|(ReviewWorkflowExecutorUnitTests*)/*` | V-4, V-6, V-6b, R-1 | 76 with group A and B-2, 0 failed/skipped | 76 | 5 |
 | CP-C1 | C2 | `tests/Antiphon.Tests -> bin-c2316-c-tests/` | receipts-pg | `/*/*/ReviewEndToEndApiTests/(C2316_*)\|(C279_*)` | V-8, V-9, R-1 | all 4 (2 new + 2 measured), 0 failed/skipped | 4 | 13 |
 | CP-C2 | C2 | `tests/Antiphon.Tests -> bin-c2316-c-tests/` | impact-index | `/*/*/DerivedImpactIndexInvariantTests/committed_index_matches_the_builder` | index includes the new files | 1 passed | 1 | 3 |
 | CP-C3 | C2 | `tests/Antiphon.Server.Review.Tests -> bin-c2316-c-review/` | receipts-unit | `/*/*/(ReviewSupersededUsageTests*)\|(ReviewAgentAnswerRecoveryTests*)\|(ApiReviewAgentRunnerTests*)/*` | V-7a, V-7b, V-9a, V-9b, V-10, V-12, R-1 | all 32 (26 measured + 6 new), 0 failed/skipped | 32 | 5 |
@@ -736,3 +742,5 @@ This manifest replaces the draft table.
   - No seam or budget gap found that needs Plan.
 
 Handoff: guards=31, mapped=31, missing=0, duplicate PC maps=0. All PCs run post-land per group. Numeric Cost above.
+
+Group B repair after Review `f032a3ca` adds G-18b and G-19b with PC-18b and PC-19b (33 guards and controls total). Each runs separately in Mutation. Using the original build estimates, allow one more Review.Tests build and one more Antiphon.Tests build, about 17 additional minutes.

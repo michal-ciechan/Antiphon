@@ -59,10 +59,16 @@ public partial class ReviewEndToEndApiTests
     }
 
     /// <summary>
-    /// The shared V-3/V-11 recipe up to the point where the second executor has parked the run and its result is checked; the first
-    /// executor is still held in its secondary call (<see cref="TakeoverWorld.Gate"/>).
+    /// V-11b: the stale answer is paid while the new owner is still waiting on secondary. Its next save must keep both charges.
     /// </summary>
-    private async Task<TakeoverWorld> TakeoverWorldAsync(int number)
+    [Test]
+    public async Task C2309_V11b_pg_the_new_owner_keeps_fenced_spend_when_it_books_its_own_answer()
+    {
+        await using var world = await TakeoverWorldAsync(23095, lateBeforePark: true);
+    }
+
+    /// <summary>V-3/V-11/V-11b share the takeover. Only V-11b releases the first executor before the second parks.</summary>
+    private async Task<TakeoverWorld> TakeoverWorldAsync(int number, bool lateBeforePark = false)
     {
         var deadline = new CancellationTokenSource(StepTimeout * 2);
         var ct = deadline.Token;
@@ -71,6 +77,8 @@ public partial class ReviewEndToEndApiTests
         var correlation = $"verify-{fixture.Run.Id:N}-1";
         var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondHeld = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var primary = 0;
         var secondary = 0;
         factory.Completions.Prompted = async (request, options, token) =>
@@ -92,6 +100,11 @@ public partial class ReviewEndToEndApiTests
                 return ScriptedCompletions.VerifyAnswer(request, options, _ => 0.9, costUsd: 0.0099m);
             }
 
+            if (lateBeforePark)
+            {
+                secondHeld.TrySetResult();
+                await secondGate.Task.WaitAsync(token);
+            }
             return ScriptedCompletions.VerifyAnswer(request, options, _ => 0.9, costUsd: 0.0017m);
         };
         var firstLog = new RecordingExecutorLog();
@@ -131,7 +144,24 @@ public partial class ReviewEndToEndApiTests
             world.LateAttemptId = ((string?)attempts[1]["id"]).ShouldNotBeNull();
 
             fixture.Clock.Advance(fixture.Lease + TimeSpan.FromSeconds(1));
-            (await second.RunPendingAsync(ct)).ShouldBe(1);
+            var secondPass = second.RunPendingAsync(ct);
+            try
+            {
+                if (lateBeforePark)
+                {
+                    await secondHeld.Task.WaitAsync(ct);
+                    gate.TrySetResult();
+                    (await world.First.WaitAsync(ct)).ShouldBe(1);
+                    var charged = await ReadRecoveryRunAsync(fixture.Run.Id, ct);
+                    charged.Status.ShouldBe(ReviewRunStatus.Running);
+                    charged.CostUsd.ShouldBe(0.0141m, "the stale answer was added before the new owner booked its own answer");
+                }
+            }
+            finally
+            {
+                secondGate.TrySetResult();
+                (await secondPass).ShouldBe(1);
+            }
 
             var run = await ReadRecoveryRunAsync(fixture.Run.Id, ct);
             run.Status.ShouldBe(ReviewRunStatus.AwaitingFixes);
@@ -145,7 +175,7 @@ public partial class ReviewEndToEndApiTests
             verify.CostSource.ShouldBe("unpriced", "the interrupted call's cost is unknown, not zero");
             ReviewWalk.Output<VerifyOutput>(verify).ShouldNotBeNull().Kept.ShouldBe(["C1", "C2"]);
             verify.CostUsd.ShouldBe(0.0059m);
-            run.CostUsd.ShouldBe(0.0059m, "each charge is booked once (0.0042 + 0.0017)");
+            run.CostUsd.ShouldBe(lateBeforePark ? 0.0158m : 0.0059m, "each charge including any fenced spend is booked once");
             verify.Summary.ShouldNotBeNull().ShouldContain("1 attempts interrupted, cost unknown");
             world.ParkedVerifyOutput = verify.OutputJson;
             return world;
