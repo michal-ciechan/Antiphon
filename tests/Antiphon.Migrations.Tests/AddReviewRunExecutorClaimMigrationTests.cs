@@ -17,7 +17,7 @@ namespace Antiphon.Migrations.Tests;
 [MigrationTarget(Target, needsPredecessor: true)]
 public sealed class AddReviewRunExecutorClaimMigrationTests
 {
-    private const string Target = "20261219225653_AddReviewRunExecutorClaim";
+    private const string Target = "20261220021509_AddReviewRunExecutorClaim";
     private static readonly DateTime At = new(2026, 12, 19, 12, 0, 0, DateTimeKind.Utc);
 
     [Test]

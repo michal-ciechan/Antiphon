@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Antiphon.Server.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261219225653_AddReviewRunExecutorClaim")]
+    [Migration("20261220021509_AddReviewRunExecutorClaim")]
     partial class AddReviewRunExecutorClaim
     {
         /// <inheritdoc />
@@ -1436,6 +1436,9 @@ namespace Antiphon.Server.Migrations
                     b.Property<string>("ResultFilePath")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
+
+                    b.Property<Guid?>("ReviewSubjectTaskId")
+                        .HasColumnType("uuid");
 
                     b.Property<int?>("ReviewerAttempt")
                         .HasColumnType("integer");
