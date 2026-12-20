@@ -949,7 +949,10 @@ An unproved entry leaves the strict build ineligible.
 named a generated `TestResults/*-report.html` whose bytes differed from the
 sealed record. `output-ledger-missing` named a build without the required
 ledger. Both retain the affected output. `report_failed` means the overall
-report failed even if a selected row was green. In the project recovery
+report failed even if a selected row was green. A failed strict report
+lists the green rows it cannot certify. At an rc cut, follow the
+[project and lane recovery procedure](orchestration-loop.md#rc-cut-receipts)
+before retrying. In the project recovery
 report, the build log named a stalled read of
 `Antiphon.CliLauncher.AssemblyInfoInputs.cache` under `obj/` and the row
 executed zero tests. Use the build log and row state to diagnose the failure.
