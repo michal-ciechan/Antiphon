@@ -26,7 +26,7 @@ public sealed class ReviewWalkUnitTests
         var walk = Walk(store, new RecordingWork(calls));
 
         (await walk.SaveIfOpenAsync(default)).ShouldBeTrue();
-        calls.ShouldBe(["begin join=True", $"lock {walk.Run.Id}", "status", "save", "commit"]);
+        calls.ShouldBe(["begin join=True", $"lock {walk.Run.Id}", "status", $"rebase {walk.Run.Id}", "save", "commit"]);
 
         calls.Clear();
         store.Status = ReviewRunStatus.Closed;
@@ -42,7 +42,7 @@ public sealed class ReviewWalkUnitTests
         var walk = Walk(store, new RecordingWork(calls));
 
         (await walk.SaveReviewerIfCurrentAsync(default)).ShouldBeTrue();
-        calls.ShouldBe(["begin join=False", $"lock {walk.Run.Id}", "current 2", "save", "commit"]);
+        calls.ShouldBe(["begin join=False", $"lock {walk.Run.Id}", "current 2", $"rebase {walk.Run.Id}", "save", "commit"]);
 
         calls.Clear();
         store.Current = false;
@@ -83,7 +83,8 @@ public sealed class ReviewWalkUnitTests
         calls.Clear();
         store.Holds = true;
         (await SaveAsync(walk, save)).ShouldBeTrue();
-        calls.ShouldBe([$"begin join={join}", $"lock {walk.Run.Id}", $"holds {walk.Run.Id} {claimId}", join ? "status" : "current 2", "save", "commit"]);
+        calls.ShouldBe([$"begin join={join}", $"lock {walk.Run.Id}", $"holds {walk.Run.Id} {claimId}", join ? "status" : "current 2",
+            $"rebase {walk.Run.Id}", "save", "commit"]);
     }
 
     private static Task<bool> SaveAsync(ReviewWalk walk, string save) =>
@@ -153,6 +154,12 @@ public sealed class ReviewWalkUnitTests
         public Task LockRunWriteAsync(Guid runId, CancellationToken ct)
         {
             calls.Add($"lock {runId}");
+            return Task.CompletedTask;
+        }
+
+        public Task RebaseRunCostAsync(ReviewRun run, CancellationToken ct)
+        {
+            calls.Add($"rebase {run.Id}");
             return Task.CompletedTask;
         }
 

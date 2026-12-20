@@ -306,6 +306,7 @@ public partial class ReviewLayerReviewerCountTests
                     Packs.Add(pack.GroupKey, pack);
                     return null;
                 case nameof(IReviewWalkStore.LockRunWriteAsync):
+                case nameof(IReviewWalkStore.RebaseRunCostAsync):
                 case nameof(IReviewWalkStore.DeletePackLedgerAsync):
                     return Task.CompletedTask;
                 case nameof(IReviewWalkStore.ReviewerIterationCurrentAsync):

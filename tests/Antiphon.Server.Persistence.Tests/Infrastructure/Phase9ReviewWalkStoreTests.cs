@@ -20,6 +20,76 @@ public sealed class Phase9ReviewWalkStoreTests
     private static readonly DateTime Now = new(2026, 12, 7, 12, 0, 0, DateTimeKind.Utc);
 
     [Test]
+    public async Task C2638_a_walk_save_adds_its_cost_to_a_stopped_call_cost_committed_after_it_read_the_run()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+        await using var db = new AppDbContext(options);
+        var run = await LoadWalkThenStopReviewerAsync(db, options);
+
+        run.CostUsd += 0.020m;
+        var cost = await SaveWalkAsync(db, run);
+
+        (await db.ReviewRuns.AsNoTracking().SingleAsync()).CostUsd.ShouldBe(0.03125m);
+        run.CostUsd.ShouldBe(0.03125m);
+        (await db.ReviewNodeExecutions.AsNoTracking().SingleAsync()).CostUsd.ShouldBe(0.00125m);
+        cost.Original.ShouldBe(0.01125m, "before save the baseline must exclude the walk's own pending cost");
+    }
+
+    [Test]
+    public async Task C2638_a_walk_save_with_no_cost_of_its_own_keeps_the_stopped_call_cost()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+        await using var db = new AppDbContext(options);
+        var run = await LoadWalkThenStopReviewerAsync(db, options);
+
+        run.UpdatedAt = Now.AddMinutes(1);
+        var cost = await SaveWalkAsync(db, run);
+
+        var stored = await db.ReviewRuns.AsNoTracking().SingleAsync();
+        stored.CostUsd.ShouldBe(0.01125m);
+        run.CostUsd.ShouldBe(0.01125m);
+        cost.Modified.ShouldBeFalse();
+        stored.UpdatedAt.ShouldBe(Now.AddMinutes(1));
+    }
+
+    private static async Task<ReviewRun> LoadWalkThenStopReviewerAsync(AppDbContext walk, DbContextOptions<AppDbContext> options)
+    {
+        await using var stop = new AppDbContext(options);
+        var (seed, _) = Seed(stop, "org/walk", 1, Now);
+        seed.CostUsd = 0.010m;
+        var execution = new ReviewNodeExecution
+        {
+            Id = Guid.NewGuid(), RunId = seed.Id, NodeId = "review", ItemKey = "group", Iteration = 1,
+            Kind = ReviewNodeKind.Agent, Status = ReviewNodeStatus.Skipped, Outcome = ReviewNodeExecution.SupersededOutcome,
+        };
+        stop.ReviewNodeExecutions.Add(execution);
+        await stop.SaveChangesAsync();
+
+        var run = await walk.ReviewRuns.SingleAsync();
+        await using var transaction = await stop.Database.BeginTransactionAsync();
+        await ReviewWalkStore.LockRunWriteAsync(stop, run.Id, default);
+        var usage = new ReviewAgentUsage("claude-cli", "fixture", ReviewTransport.OneShot, 100, 0, 0.00125m, "actual");
+        await new ReviewServiceStore(stop).AddStoppedUsageAsync(run.Id, execution.Id, usage, captureOutbox: false, default);
+        await transaction.CommitAsync();
+        return run;
+    }
+
+    private static async Task<(decimal Original, bool Modified)> SaveWalkAsync(AppDbContext db, ReviewRun run)
+    {
+        var store = new ReviewWalkStore(db);
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        await store.LockRunWriteAsync(run.Id, default);
+        await store.RebaseRunCostAsync(run, default);
+        var cost = db.Entry(run).Property(r => r.CostUsd);
+        var beforeSave = (cost.OriginalValue, cost.IsModified);
+        await db.SaveChangesAsync();
+        await transaction.CommitAsync();
+        return beforeSave;
+    }
+
+    [Test]
     public async Task The_run_lock_status_and_current_iteration_reads_follow_the_committed_run()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();

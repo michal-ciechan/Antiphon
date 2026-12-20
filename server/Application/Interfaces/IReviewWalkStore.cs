@@ -60,6 +60,12 @@ public interface IReviewWalkStore
     /// <summary>The run's status as committed.</summary>
     Task<ReviewRunStatus> RunStatusAsync(ReviewRun run, CancellationToken ct);
 
+    /// <summary>
+    /// Under the run's write lock, just before saving, add the walk's pending cost to the stored total
+    /// in the tracked run. Leave an untracked run alone.
+    /// </summary>
+    Task RebaseRunCostAsync(ReviewRun run, CancellationToken ct);
+
     void AddNodeExecution(ReviewNodeExecution execution);
 
     void AddGate(ReviewGate gate);
