@@ -45,9 +45,9 @@ public static class TaskCompletionNotification
         Applies(task) || (Profiled(task) && task.Status == AgentTaskStatus.Blocked);
 
     /// <summary>
-    /// Workspace admission still busy when the runner sync budget ran out. Any session-replying
-    /// task, profiled or not, owes the durable obligation: Blocked when nothing beyond the
-    /// baseline was pushed, Succeeded/Failed with a Pending sync debt when it was (CARD-2397).
+    /// After workspace admission expires, a session reply owes a durable notification regardless
+    /// of profile. This covers both settled reports with sync debt and Blocked repair handoffs,
+    /// including a diverged or rewound tip found during the expiry observation.
     /// </summary>
     public static bool AppliesToAdmissionExpiry(AgentTask task) =>
         task.Status is AgentTaskStatus.Blocked or AgentTaskStatus.Succeeded or AgentTaskStatus.Failed

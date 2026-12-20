@@ -1482,9 +1482,8 @@ public sealed partial class AgentTaskReplyService
         // decide repair handoff, not a question, and owes the same obligation.
         var runnerSyncBlock = remoteBlock is not null || task.Status == AgentTaskStatus.Blocked
             && services.GetService<IOptions<BlockedTaskParkingOptions>>()?.Value.Enabled == true;
-        // CARD-2397 Fix 5: keyed on the prepared result, so an admission-expiry settlement owes the
-        // durable obligation whether it settled with a Pending debt or still blocks.
-        var owesCompletion = remote.Result?.Reason == WorkspaceAdmissionBusyException.ProblemCode
+        // The expiry obligation survives a more specific Diverged or Rewound refusal.
+        var owesCompletion = remote.Result?.AdmissionExpired == true
             ? TaskCompletionNotification.AppliesToAdmissionExpiry(task)
             : runnerSyncBlock
                 ? TaskCompletionNotification.AppliesToRunnerSyncBlock(task)
