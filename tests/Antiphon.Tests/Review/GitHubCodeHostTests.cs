@@ -2030,6 +2030,65 @@ public partial class GitHubCodeHostTests
         endless.Requests.Count(r => r.Uri.Contains("/check-runs")).ShouldBe(10, "the read stops at the 10-page cap");
     }
 
+    /// <summary>
+    /// CARD-2625 (V-1): the combined commit status is read in pages of 100 while a page is full and <c>total_count</c> is not reached,
+    /// so a failed status on page 2 is seen, never hidden behind a truncated list.
+    /// </summary>
+    [Test]
+    public async Task C2625_statuses_past_the_first_page_are_read_so_a_failed_status_on_page_2_is_seen()
+    {
+        const string statuses = "/api/v3/repos/acme/widgets/commits/head1/status?per_page=100";
+        var firstPage = string.Join(",", Enumerable.Range(0, 100).Select(i => $$"""{"context":"ctx-{{i:000}}","state":"success"}"""));
+        var handler = new FakeHandler(r => r.RequestUri!.PathAndQuery switch
+        {
+            "/api/v3/repos/acme/widgets/commits/head1/check-runs?per_page=100" => Json(HttpStatusCode.OK, """{"total_count":0,"check_runs":[]}"""),
+            statuses => Json(HttpStatusCode.OK, $$"""{"state":"failure","total_count":101,"statuses":[{{firstPage}}]}"""),
+            statuses + "&page=2" => Json(HttpStatusCode.OK, """{"state":"failure","total_count":101,"statuses":[{"context":"legacy-ci","state":"error"}]}"""),
+            "/api/v3/repos/acme/widgets/branches/main/protection/required_status_checks" => Json(HttpStatusCode.OK, """{"contexts":["legacy-ci"],"checks":[]}"""),
+            "/api/v3/repos/acme/widgets/rules/branches/main?per_page=100" => Json(HttpStatusCode.OK, "[]"),
+            var other => throw new InvalidOperationException($"Unexpected request {other}"),
+        });
+
+        var read = await Host(handler, AskProtectionEachTime).GetChecksAsync(Target, "main", "head1", CancellationToken.None);
+
+        read.ShouldNotBeNull();
+        read.Checks.ShouldContain(new CodeHostCheck("legacy-ci", CodeHostCheckState.Failed, null, "error"), "the failed status on page 2 is read");
+        read.Checks.Count.ShouldBe(101);
+        handler.Requests.Count(r => r.Uri.Contains("/status?")).ShouldBe(2);
+    }
+
+    /// <summary>
+    /// CARD-2625 (V-2): a head whose status pages are still full after 10 pages fails the read (Unavailable), never a partial status
+    /// list read as complete.
+    /// </summary>
+    [Test]
+    public async Task C2625_a_head_past_the_status_page_cap_fails_closed_never_a_partial_list()
+    {
+        const string statuses = "/api/v3/repos/acme/widgets/commits/head1/status?per_page=100";
+        var handler = new FakeHandler(r =>
+        {
+            var query = r.RequestUri!.PathAndQuery;
+            switch (query)
+            {
+                case "/api/v3/repos/acme/widgets/commits/head1/check-runs?per_page=100":
+                    return Json(HttpStatusCode.OK, """{"total_count":1,"check_runs":[{"name":"build","status":"completed","conclusion":"success"}]}""");
+                case "/api/v3/repos/acme/widgets/branches/main/protection/required_status_checks":
+                    return Json(HttpStatusCode.OK, """{"contexts":["build"],"checks":[]}""");
+                case "/api/v3/repos/acme/widgets/rules/branches/main?per_page=100":
+                    return Json(HttpStatusCode.OK, "[]");
+            }
+            if (!query.StartsWith(statuses, StringComparison.Ordinal))
+                throw new InvalidOperationException($"Unexpected request {query}");
+            var page = query.Length == statuses.Length ? 1 : int.Parse(query[(statuses.Length + "&page=".Length)..], System.Globalization.CultureInfo.InvariantCulture);
+            var full = string.Join(",", Enumerable.Range(0, 100).Select(i => $$"""{"context":"p{{page}}-{{i}}","state":"success"}"""));
+            return Json(HttpStatusCode.OK, $$"""{"state":"success","total_count":5000,"statuses":[{{full}}]}""");
+        });
+
+        var capped = await Should.ThrowAsync<CodeHostException>(() => Host(handler, AskProtectionEachTime).GetChecksAsync(Target, "main", "head1", CancellationToken.None));
+        capped.Kind.ShouldBe(CodeHostFailureKind.Unavailable, "a head past the status page cap is unreadable, never a partial read");
+        handler.Requests.Count(r => r.Uri.Contains("/status?")).ShouldBe(10, "the read stops at the 10-page cap");
+    }
+
     private static GitHubCodeHost Host(FakeHandler handler, ReviewCodeHostCallSettings? calls = null) =>
         new(new HttpClient(handler), Options.Create(Settings()), new CodeHostResponseCache(),
             callSettings: calls is null ? null : Options.Create(calls));
