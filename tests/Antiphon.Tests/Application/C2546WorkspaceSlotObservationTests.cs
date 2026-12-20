@@ -383,6 +383,9 @@ public sealed class C2546WorkspaceSlotObservationTests
         }
         await Should.ThrowAsync<ConflictException>(() => RecordRelease(rig, ambiguous, ct));
         (await rig.ReadTaskAsync(ambiguous.Id)).RemoteWorktreePath.ShouldBe("/work/worktrees/ws-02");
+        // Attention reads both inventories even when this is the first case on the shared host.
+        await using var redirect = await ConnectRedirectAsync();
+        _host.Directory.MarkRecovered(_host.Directory.SnapshotLive(_host.AllowedRunnerId));
         var attention = new AttentionService(new AttentionStore(db), _host.Local, Options.Create(new SupervisionSettings()),
             Options.Create(new DelegationSettings { WorkspaceSlotsEnabled = true }), Clock, NullLogger<AttentionService>.Instance,
             runnerDirectory: _host.Directory);
