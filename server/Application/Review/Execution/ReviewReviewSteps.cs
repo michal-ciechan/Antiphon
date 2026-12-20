@@ -2305,7 +2305,7 @@ public static class ReviewReviewSteps
             child.OutputJson = ReviewWalk.ToJson(output);
     }
 
-    private static void Usage(ReviewWalk walk, ReviewNodeExecution child, ReviewAgentUsage? usage, ReviewNodeExecution? fanOut = null)
+    internal static void Usage(ReviewWalk walk, ReviewNodeExecution child, ReviewAgentUsage? usage, ReviewNodeExecution? fanOut = null)
     {
         if (usage is null)
             return;
