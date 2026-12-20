@@ -6,9 +6,8 @@ using TUnit.Core;
 namespace Antiphon.SessionRunner.Tests;
 
 /// <summary>
-/// CARD-0647. The runner Grok probe reads only <c>expires_at</c> from <c>GROK_HOME/auth.json</c>.
-/// A secret written into any other field cannot appear in the DTO or the log. A file with no
-/// <c>expires_at</c> stays a presence check, which is what phone-home callers observe.
+/// The runner Grok probe checks expiry and the refresh property name. Store contents
+/// and read errors must stay out of the DTO and logs.
 /// </summary>
 [Category("Unit")]
 public class GrokAuthProbeTests
@@ -50,20 +49,40 @@ public class GrokAuthProbeTests
     }
 
     [Test]
-    public async Task An_unreadable_store_cannot_tell()
+    public async Task C2643_Refresh_is_local_to_the_expired_object()
     {
-        var probe = new GrokAuthProbe(
-            new PhoneHomeSettings { GrokHome = "/state/grok" },
-            fileExists: _ => throw new IOException("denied"));
-        var dto = await probe.ProbeAsync("grok", CancellationToken.None);
-        dto.LoggedIn.ShouldBeNull();
-        dto.Error.ShouldBe("unreadable");
+        foreach (var json in new[]
+        {
+            $$"""[{"expires_at":"2026-12-09T11:00:00Z"},{"refresh_token":"{{Sentinel}}"}]""",
+            Store("2026-12-09T12:00:00Z"),
+            """{"expires_at":"2026-12-09T11:00:00Z","Refresh_Token":null}""",
+            """{"refresh_token":null,"child":{"expires_at":"2026-12-09T11:00:00Z"}}""",
+        })
+        {
+            var dto = await ProbeStoreAsync(_ => json);
+            dto.LoggedIn.ShouldBe(false);
+            dto.AuthMethod.ShouldBeNull();
+            dto.Error.ShouldBe("expired");
+        }
+
+        foreach (var json in new[]
+        {
+            Store("2026-12-09T11:00:00Z", refresh: true),
+            """{"expiresAt":"2026-12-09T12:00:00Z","refresh_token":null}""",
+        })
+        {
+            var dto = await ProbeStoreAsync(_ => json);
+            dto.LoggedIn.ShouldBe(true);
+            dto.AuthMethod.ShouldBe("auth_file");
+            dto.Error.ShouldBeNull();
+        }
     }
 
     [Test]
     public async Task Another_provider_is_refused()
     {
-        var probe = new GrokAuthProbe(new PhoneHomeSettings { GrokHome = "/state/grok" }, fileExists: _ => true);
+        var probe = new GrokAuthProbe(new PhoneHomeSettings { GrokHome = "/fake/grok" },
+            fileExists: _ => true, readAllText: _ => "{}");
         var ex = await Should.ThrowAsync<PhoneHomeAdmissionException>(() => probe.ProbeAsync("claude", CancellationToken.None));
         ex.StatusCode.ShouldBe(400);
     }
@@ -171,21 +190,60 @@ public class GrokAuthProbeTests
     }
 
     [Test]
-    public async Task A_file_that_cannot_be_read_cannot_tell()
+    public async Task C2643_Existence_check_failure_refuses()
     {
-        var probe = new GrokAuthProbe(
-            new PhoneHomeSettings { GrokHome = "/state/grok" },
-            fileExists: _ => true,
-            readAllText: _ => throw new UnauthorizedAccessException("denied"));
-        var dto = await probe.ProbeAsync("grok", CancellationToken.None);
-        dto.LoggedIn.ShouldBeNull();
+        var dto = await ProbeStoreAsync(_ => "{}", fileExists: _ => throw new IOException(Sentinel));
+        AssertUnreadable(dto);
+    }
+
+    [Test]
+    public async Task C2643_Read_denied_refuses()
+    {
+        var dto = await ProbeStoreAsync(_ => throw new UnauthorizedAccessException(Sentinel));
+        AssertUnreadable(dto);
+    }
+
+    [Test]
+    public async Task C2643_Oversize_refuses()
+    {
+        var dto = await ProbeStoreAsync(_ => "{}".PadRight(GrokAuthProbe.MaxAuthJsonChars + 1));
+        AssertUnreadable(dto);
+    }
+
+    [Test]
+    public async Task C2643_Malformed_json_refuses()
+    {
+        var dto = await ProbeStoreAsync(_ => """{"expires_at":""");
+        AssertUnreadable(dto);
+    }
+
+    private static void AssertUnreadable(RunnerProviderAuthDto dto)
+    {
+        dto.LoggedIn.ShouldBe(false);
         dto.Error.ShouldBe("unreadable");
         dto.AuthMethod.ShouldBeNull();
     }
 
-    private static string Store(string expiresText) =>
+    private static async Task<RunnerProviderAuthDto> ProbeStoreAsync(
+        Func<string, string> readAllText, Func<string, bool>? fileExists = null)
+    {
+        var log = new List<string>();
+        var probe = new GrokAuthProbe(
+            new PhoneHomeSettings { GrokHome = "/fake/grok" },
+            new ListLogger<GrokAuthProbe>(log),
+            fileExists: fileExists ?? (_ => true),
+            clock: new FakeTimeProvider(DateTimeOffset.Parse("2026-12-09T12:00:00Z")),
+            readAllText: readAllText);
+        var dto = await probe.ProbeAsync("grok", CancellationToken.None);
+        JsonSerializer(dto).ShouldNotContain(Sentinel);
+        string.Join('\n', log).ShouldNotContain(Sentinel);
+        return dto;
+    }
+
+    private static string Store(string expiresText, bool refresh = false) =>
         "{\"https://auth.example/::00000000-0000-4000-8000-000000000001\":{"
-        + "\"key\":\"" + Sentinel + "\",\"refresh_token\":\"" + Sentinel + "\",\"email\":\"" + Sentinel + "\","
+        + "\"key\":\"" + Sentinel + "\",\"email\":\"" + Sentinel + "\","
+        + (refresh ? "\"refresh_token\":\"" + Sentinel + "\"," : "")
         + "\"expires_at\":\"" + expiresText + "\"}}";
 
     private static string JsonSerializer(RunnerProviderAuthDto dto) =>
