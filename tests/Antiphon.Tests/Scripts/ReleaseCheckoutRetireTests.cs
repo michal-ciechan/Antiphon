@@ -22,7 +22,7 @@ public sealed class ReleaseCheckoutRetireTests
         public JsonObject Summary => World.LastJson();
         public string Token => Summary["previewToken"]!.GetValue<string>();
         public const string Output = "server/bin/Debug/net9.0/Example.dll";
-        private const string List = "server/obj/Debug/net9.0/Example.csproj.FileListAbsolute.txt";
+        public const string List = "server/obj/Debug/net9.0/Example.csproj.FileListAbsolute.txt";
         public Dictionary<string, string> Untracked { get; } = [];
 
         public Tree()
@@ -59,6 +59,28 @@ public sealed class ReleaseCheckoutRetireTests
             File.WriteAllLines(list, [output]);
             Untracked[path] = "!! " + Output + "\0!! " + List + "\0";
             return output;
+        }
+
+        public void BuildClient(string path)
+        {
+            const string packages = "{\"packages\":{\"node_modules/@tiptap/pm\":{\"version\":\"3.22.2\"}," +
+                "\"node_modules/vite\":{\"version\":\"8.0.0\",\"bin\":{\"vite\":\"bin/vite.js\"}}}}";
+            Directory.CreateDirectory(Path.Combine(path, "client", "public"));
+            File.WriteAllText(Path.Combine(path, "client", "package-lock.json"), packages);
+            File.WriteAllText(Path.Combine(path, "client", "public", "favicon.svg"), "favicon.svg");
+            foreach (var file in new[]
+            {
+                "client/dist/index.html", "client/dist/assets/index-9o3S8rUT.css", "client/dist/favicon.svg",
+                "client/node_modules/.package-lock.json", "client/node_modules/.bin/vite.cmd",
+                "client/node_modules/.tmp/tsconfig.app.tsbuildinfo", "client/node_modules/vite/package.json",
+                "client/node_modules/vite/dist/node/index.js", "client/node_modules/@tiptap/pm/package.json"
+            })
+            {
+                var full = Path.GetFullPath(file, path);
+                Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+                File.WriteAllText(full, file.EndsWith(".package-lock.json") ? packages : Path.GetFileName(file));
+                Untracked[path] += "!! " + file + "\0";
+            }
         }
 
         public void Record(string id, string path, int? hours = 72, string? log = null, string? timing = null,
@@ -180,19 +202,90 @@ public sealed class ReleaseCheckoutRetireTests
     }
 
     [Test]
+    public void V1_mixed_client_and_msbuild_inventory_selects_only_recorded_binaries()
+    {
+        using var tree = new Tree();
+        var old = tree.Add("aaaaaaaa");
+        tree.Add("bbbbbbbb", 60);
+        var dll = tree.Build(old);
+        const string symbols = "server/bin/Debug/net9.0/Example.pdb";
+        var pdb = Path.GetFullPath(symbols, old);
+        File.WriteAllBytes(pdb, [4, 5]);
+        File.AppendAllLines(Path.Combine(old, Tree.List), [pdb]);
+        tree.Untracked[old] += "!! " + symbols + "\0";
+        tree.BuildClient(old);
+        // This dependency ships JavaScript under a directory literally called state.
+        const string module = "client/node_modules/@tiptap/pm/dist/state/index.js";
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(module, old))!);
+        File.WriteAllText(Path.Combine(old, module), "export {}");
+        tree.Untracked[old] += "!! " + module + "\0";
+        string[] ClientFiles() => Directory.GetFiles(Path.Combine(old, "client"), "*", SearchOption.AllDirectories)
+            .Order(StringComparer.Ordinal).Select(file => file + "=" + File.ReadAllText(file)).ToArray();
+        var before = ClientFiles();
+
+        tree.Invoke().ShouldBe(0);
+        var row = tree.Row(old);
+        row["status"]!.ToString().ShouldBe("eligible", row["reason"]?.ToString());
+        row["outputs"]!.AsArray().Select(n => n!.ToString()).ShouldBe(new[] { Tree.Output, symbols });
+        tree.Cleans.ShouldBeEmpty();
+        tree.World.Git.Reply(a => a.Contains("clean"), call =>
+        {
+            call.WorkingDirectory.ShouldBe(old);
+            call.Arguments.ShouldBe(new[]
+            {
+                "clean", "-fx", "-e", "/.antiphon-nightly-owned", "-e", "/.antiphon-release-owned",
+                "-e", "/bin-launcher/", "--", ":(top,literal)" + Tree.Output, ":(top,literal)" + symbols
+            });
+            File.Delete(dll);
+            File.Delete(pdb);
+            return new NightlyGitResult(0, "");
+        });
+        var token = tree.Token;
+        tree.World.ClearOutput();
+        var result = ReleaseCheckoutRetire.Run(["--release-root", tree.Root, "--apply", token],
+            tree.World.Host(), tree.World.Files);
+        if (OperatingSystem.IsWindows())
+        {
+            result.ShouldBe(0);
+            tree.Cleans.Length.ShouldBe(1);
+            tree.Row(old)["status"]!.ToString().ShouldBe("cleaned");
+            tree.Summary["bytesFreed"]!.GetValue<long>().ShouldBe(5);
+        }
+        else
+        {
+            result.ShouldBe(2);
+            tree.World.Error.ShouldContain("Windows");
+            tree.Cleans.ShouldBeEmpty();
+            File.Exists(dll).ShouldBeTrue();
+            File.Exists(pdb).ShouldBeTrue();
+        }
+        ClientFiles().ShouldBe(before);
+    }
+
+    [Test]
     [Arguments("?? ", "unpublished.cs")]
     [Arguments("!! ", "review.env")]
     [Arguments("!! ", "server/bin/Debug/net9.0/unlisted.dll")]
     [Arguments("!! ", "server/bin/Debug/net9.0/repair.patch")]
+    [Arguments("!! ", "client/dist/notes.txt")]
+    [Arguments("!! ", "client/dist-old/index.html")]
+    [Arguments("!! ", "client/node_modules/unknown/index.js")]
+    [Arguments("!! ", "client/node_modules/vite/bin/unlisted.dll")]
+    [Arguments("!! ", "client/node_modules/vite/state/last.json")]
+    [Arguments("!! ", "client/node_modules/vite/.env")]
+    [Arguments("?? ", "client/dist/assets/index-Ac3sP5aA.js")]
     public void V1_unpublished_ignored_or_unproven_content_blocks_retirement(string code, string relative)
     {
         using var tree = new Tree();
         var old = tree.Add("aaaaaaaa");
         tree.Add("bbbbbbbb", 60);
         tree.Build(old);
+        if (relative.StartsWith("client/", StringComparison.Ordinal)) tree.BuildClient(old);
         tree.Invoke().ShouldBe(0);
-        tree.Row(old)["status"]!.ToString().ShouldBe("eligible");
+        var row = tree.Row(old);
+        row["status"]!.ToString().ShouldBe("eligible", row["reason"]?.ToString());
         var file = Path.GetFullPath(relative, old);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         File.WriteAllText(file, "retain");
         tree.Untracked[old] += code + relative + "\0";
         tree.Invoke().ShouldBe(0);
