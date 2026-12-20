@@ -499,8 +499,9 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   (branch tip and HEAD reflog), dirt, an identity-broken directory or a reset that cannot finish
   quarantine the DIRECTORY in place: it is `git worktree lock`ed, never deleted or moved, and the slot
   re-homes to `ws-NN-dK` under the same id and lease generation. Two failed replacements mark only that
-  slot Failed; more than three re-homes in 24 h retire it; more than four open quarantined directories
-  hold the pool (`workspace_slot_pool_degraded`).
+  slot Failed. More than three re-homes in 24 h retire it. Open quarantines above the configured
+  limit (default 100) hold the pool (`workspace_slot_pool_degraded`). With any open quarantine,
+  free space below the larger of 20 GiB and 10% of the worktree volume also holds new leases.
 - CARD-2061. The terminal-task reconciler authorizes ongoing checks for a lingering custody
   quarantine on the exact released lease. Slot maintenance rechecks ownership, process holders,
   fresh origin reachability and tree cleanliness, and retains task evidence before an automatic
@@ -508,8 +509,11 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   absent, when index flags make tracked changes invisible to status, or when the tracked index
   contains a submodule. The quarantine row and
   the slot's re-home transition share one ledger write. The runner records each hold reason and
-  audits confirmed removal. An operator disposition is still required for quarantines with no
-  terminal-task authorization.
+  audits confirmed removal. Linux maintenance also rechecks reset failures from incomplete scans
+  or clean refusals naming no PID, including resets under a new lessee (CARD-2624), cold-reset
+  clean refusals and interrupted leases with an incomplete scan naming no PID. For an unsettled
+  row it proves the abandoned directory and HEAD history independently of any new lease.
+  `AutoReleaseVerifiedQuarantines` defaults to true. Dirty and unpublished rows stay in custody.
 - A legacy removal never touches a slot: the runner refuses `slot_managed` for any `ws-*` path and the
   server treats that as removed. Ownership ambiguity compares (runner, slot, generation), never the reused
   path. A Claude `--continue` is refused in a slot cwd (`continue_in_shared_workspace`): it would resume

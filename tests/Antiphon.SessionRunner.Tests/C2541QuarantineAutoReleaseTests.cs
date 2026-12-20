@@ -141,6 +141,10 @@ public sealed class C2541QuarantineAutoReleaseTests
         refusal.Message.ShouldBe(WorkspaceSlotCodes.PoolDegraded);
         scratch.Disk.Free = 100 * FakeDisk.GiB;
         AssertLeased(pool, await pool.LeaseAsync(scratch.RequestB(), ct));
+
+        // A runner volume can have a different capacity from the container root.
+        if (OperatingSystem.IsLinux() && Directory.Exists("/dev/shm"))
+            new PhysicalWorkspaceSlotDiskProbe().Volume("/dev/shm").TotalBytes.ShouldBe(new DriveInfo("/dev/shm").TotalSize);
     }
 
     [Test]
@@ -209,9 +213,17 @@ public sealed class C2541QuarantineAutoReleaseTests
         var a = await pool.LeaseAsync(scratch.RequestA(), ct);
         (await Release(pool, a, TaskA)).Outcome.ShouldBe("released");
         scans.Arm(a.Path, namedHolder);
-        // The non-Linux checkout uses git clean and has no pre-checkout holder scan.
+        // Off Linux git clean runs after checkout. Detach the scratch branch after the refusal
+        // so Git allows the replacement to check it out as it does after a Linux scan failure.
         if (!OperatingSystem.IsLinux())
+        {
             scratch.Faults.Add(GitFault.In(a.Path, "clean", namedHolder ? "blocked by pid=4242" : "Permission denied"));
+            pool.PhaseCut = phase =>
+            {
+                if (phase == "quarantine-recorded")
+                    Git(a.Path, "checkout", "--detach");
+            };
+        }
 
         var b = await pool.LeaseAsync(scratch.RequestB(), ct);
 

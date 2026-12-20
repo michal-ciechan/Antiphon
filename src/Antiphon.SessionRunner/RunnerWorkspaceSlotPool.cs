@@ -202,6 +202,17 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 summary.OpenQuarantines, summary.MaxQuarantinedDirectories);
             throw Refuse(WorkspaceSlotCodes.PoolDegraded);
         }
+        if (summary.OpenQuarantines > 0)
+        {
+            var (free, total) = _disk.Volume(_service.WorktreeRoot);
+            var floor = FreeFloorBytes(total);
+            if (free < floor)
+            {
+                _logger?.LogWarning("Workspace slot pool degraded: {OpenQuarantines} open quarantined directories, " +
+                    "{FreeBytes} free bytes below floor {FloorBytes}", summary.OpenQuarantines, free, floor);
+                throw Refuse(WorkspaceSlotCodes.PoolDegraded);
+            }
+        }
         if (BranchCheckedOut(request.Branch, except: null))
             throw Refuse(WorkspaceSlotCodes.BranchCheckedOut + ": " + request.Branch + " is checked out in another worktree.");
         await FetchExactAsync(request.Branch, request.Sha, ct);
@@ -382,11 +393,13 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         return slot;
     }
 
+    private static long FreeFloorBytes(long total) => Math.Max(20 * GiB, total / 10);
+
     private bool DiskAllowsOverflow(WorkspaceSlotLedgerState state)
     {
         var estimate = Settings.SlotBytesEstimateGiB * GiB;
         var (free, total) = _disk.Volume(_service.WorktreeRoot);
-        if (free < Math.Max(20 * GiB, total / 10) + 2 * estimate)
+        if (free < FreeFloorBytes(total) + 2 * estimate)
             return false;
         var pool = state.Slots.Where(slot => WorkspaceSlotStates.IsActive(slot.State)).Sum(slot => _disk.Measure(slot.Path))
                    + state.QuarantinedDirectories.Where(entry => entry.IsOpen).Sum(entry => _disk.Measure(entry.Path));
@@ -1504,7 +1517,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             Head = head,
             TaskId = slot.TaskId,
             SettledLeaseGeneration = slot.SettledRelease
-                && ((cls == "custody" && reason == "lingering") || IsSettledRecheckableReset(cls, reason, storedError))
+                && ((cls == "custody" && reason == "lingering") || IsRecheckableReset(cls, reason, storedError))
                 ? slot.LeaseGeneration : null,
             Bytes = bytes,
             Locked = locked.ExitCode == 0,
@@ -1717,13 +1730,13 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 Attention(state, WorkspaceSlotCodes.QuarantineAutoReleased, entry.SlotId, entry.Path, entry.DirId);
         });
 
-    // CARD-2403. A settled filesystem/reset row whose detail is an incomplete holder scan, and names no
-    // process, can be proved the same way as a manual Pushed release once a later scan is complete and empty.
-    // CARD-2440: so can a settled reset whose clean refused a path (the release proved custody before the clean).
-    private static bool IsSettledRecheckableReset(string cls, string reason, string error) =>
+    private static bool IsIncompleteScanWithoutPid(string error) =>
+        error.Contains("scan incomplete", StringComparison.Ordinal) && !error.Contains("pid=", StringComparison.Ordinal);
+
+    // CARD-2403/2440. Only incomplete scans and clean refusals naming no process qualify.
+    private static bool IsRecheckableReset(string cls, string reason, string error) =>
         cls == "filesystem" && reason == "reset"
-        && (error.Contains("scan incomplete", StringComparison.Ordinal) || IsCleanRefusal(error))
-        && !error.Contains("pid=", StringComparison.Ordinal);
+        && (IsIncompleteScanWithoutPid(error) || IsCleanRefusal(error));
 
     // CARD-2440. `clean: <reason>: <path>` from CleanSlotAsync, naming no process.
     private static bool IsCleanRefusal(string error) =>
@@ -1735,14 +1748,24 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         entry.Class == "filesystem" && entry.Reason == "cold-reset" && entry.SettledLeaseGeneration is null
         && IsCleanRefusal(entry.Error);
 
-    // CARD-2627. A recovery settle (no deferral) quarantines an interrupted lease as custody/lingering before any
-    // release settled it. When its only detail is an incomplete scan, naming no process, the recheck may prove it
-    // with the unsettled-row proof (no active slot at the path, a complete empty scan, HEAD on origin, clean status).
-    private static bool IsAbandonedIncompleteScan(QuarantinedDirectoryRecord entry) =>
-        entry.Class == "custody" && entry.Reason == "lingering" && entry.SettledLeaseGeneration is null
-        && entry.TaskId.HasValue
-        && entry.Error.Contains("scan incomplete", StringComparison.Ordinal)
-        && !entry.Error.Contains("pid=", StringComparison.Ordinal);
+    internal static bool IsAutoRecheckable(QuarantinedDirectoryRecord entry)
+    {
+        if (!entry.IsOpen)
+            return false;
+        if (IsColdResetCleanRefusal(entry))
+            return true;
+        if (!entry.TaskId.HasValue || entry.SettledLeaseGeneration is <= 0)
+            return false;
+
+        // CARD-2627. Recovery may have abandoned an interrupted lease on an incomplete scan.
+        if (entry.Class == "custody" && entry.Reason == "lingering")
+            return entry.SettledLeaseGeneration.HasValue || IsIncompleteScanWithoutPid(entry.Error);
+
+        // CARD-2624. A lease-time reset can fail after the new task picked the slot but before
+        // it received a lease stamp. Prove the abandoned directory independently of the live task.
+        return IsRecheckableReset(entry.Class, entry.Reason, entry.Error)
+            && (entry.SettledLeaseGeneration.HasValue || !entry.Error.StartsWith("residue:", StringComparison.Ordinal));
+    }
 
     // A Free slot's recorded branch may since be another slot's live branch, so an unsettled row checks no branch.
     private static string? QuarantineBranch(QuarantinedDirectoryRecord entry) =>
@@ -1751,10 +1774,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     private async Task RecheckSettledQuarantinesAsync(CancellationToken ct)
     {
         var entries = _ledger.Read().QuarantinedDirectories
-            .Where(entry => entry.IsOpen && (entry.SettledLeaseGeneration > 0 && entry.TaskId.HasValue
-                && ((entry.Class == "custody" && entry.Reason == "lingering")
-                    || IsSettledRecheckableReset(entry.Class, entry.Reason, entry.Error))
-                || IsColdResetCleanRefusal(entry) || IsAbandonedIncompleteScan(entry)))
+            .Where(IsAutoRecheckable)
             .OrderBy(entry => entry.LastAutoCheckAt).ThenBy(entry => entry.At)
             .Take(QuarantineChecksPerPass).ToList();
         foreach (var entry in entries)
@@ -1789,6 +1809,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         }
     }
 
+    private bool RemovalAuthorized(QuarantinedDirectoryRecord? quarantine) =>
+        quarantine is null ? Settings.ScheduledExecute : Settings.AutoReleaseVerifiedQuarantines;
+
     // Null is confirmed removal. Any other result leaves the quarantine open with a stable reason.
     private async Task<string?> CheckAndRemoveSettledQuarantineAsync(QuarantinedDirectoryRecord entry, CancellationToken ct)
     {
@@ -1801,8 +1824,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         if (gate is not null && admission is null)
             return "workspace_in_use_or_unknown";
 
-        if (!Settings.ScheduledExecute)
-            return "scheduled_execution_disabled";
+        if (!RemovalAuthorized(entry))
+            return "auto_release_disabled";
         if (_fence.Held())
             return "qualification_fence";
         if (!OperatingSystem.IsLinux())
@@ -1810,7 +1833,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         if (entry.AutoRemovalStarted)
             return await FinishInterruptedQuarantineAsync(entry, ct);
 
-        // CARD-2440: a cold-reset row has no lease; its ownership is the slot id and directory generation.
+        // An unsettled row has no lease stamp. Its ownership is the slot id and directory generation.
         var settled = entry.SettledLeaseGeneration is not null;
         var lease = new WorkspaceSlotRecord
         {
@@ -1907,7 +1930,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                         null, null, ct, metadataOnly: true, expectedLeaf: current, protectRepositoriesUnder: registration,
                         registration: true, beforeDisposition: _ =>
                         {
-                            if (!Settings.ScheduledExecute || _fence.Held())
+                            if (!RemovalAuthorized(entry) || _fence.Held())
                                 throw new RunnerWorkspaceNoFollowDelete.Refusal("scheduled_execution_not_authorized", worktree);
                             if (!RunnerWorkspaceNoFollowDelete.IsLinuxEntryAbsent(worktree))
                                 throw new RunnerWorkspaceNoFollowDelete.Refusal("worktree_reappeared", worktree);
@@ -1951,7 +1974,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         using var activity = _activity?.EnterLease();
         try
         {
-            // CARD-2440: an unsettled (cold-reset) quarantine has no lease stamp to prove.
+            // An unsettled quarantine has no lease stamp to prove.
             var requireLease = quarantine?.SettledLeaseGeneration is not null;
             if (ProveOwnership(slot, requireLease).Owned is not { } owned)
                 return "identity";
@@ -2000,7 +2023,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                     if (!finalScan.Complete || finalScan.Holders.Count > 0)
                         throw new RunnerWorkspaceNoFollowDelete.Refusal(
                             finalScan.Complete ? "holders" : "holder_scan_incomplete", owned.Path);
-                    if (!Settings.ScheduledExecute || _fence.Held())
+                    if (!RemovalAuthorized(quarantine) || _fence.Held())
                         throw new RunnerWorkspaceNoFollowDelete.Refusal("scheduled_execution_not_authorized", owned.Path);
                     if (quarantine is not null && !await MutateAsync(state =>
                         {

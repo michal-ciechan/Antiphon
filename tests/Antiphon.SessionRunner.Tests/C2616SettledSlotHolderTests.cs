@@ -120,7 +120,9 @@ public sealed class C2616SettledSlotHolderTests
         AssertLocked(row, a, TaskA, directory, "held A");
         row.SettledLeaseGeneration.ShouldBe(a.Generation);
         row.LastAutoCheckAt.ShouldBe(scratch.Clock.GetUtcNow());
-        row.Outcome.ShouldBe("automatic: scheduled_execution_disabled");
+        row.Outcome.ShouldBe(OperatingSystem.IsLinux() ? "automatic: holders" : "automatic: protected_removal_unsupported");
+        if (OperatingSystem.IsLinux())
+            trace.Rechecks.ShouldHaveSingleItem().Result.Holders.ShouldBe(observations[2]);
         row.Error.ShouldContain("pid=9000003");
         row.Error.ShouldContain(Sentinel + "kind");
         var replacement = pool.Ledger().Slot(a.SlotId)!;
@@ -165,6 +167,8 @@ public sealed class C2616SettledSlotHolderTests
         unsettled.LastAutoCheckAt.ShouldBeNull();
         unsettled.SettledLeaseGeneration.ShouldBeNull();
         trace.Scans.Count.ShouldBe(before + 4);
+        trace.Rechecks.Count.ShouldBe(OperatingSystem.IsLinux() ? 6 : 0);
+        trace.Rechecks.All(scan => scan.Path == a.Path && scan.Result.Holders.SequenceEqual(observations[2])).ShouldBeTrue();
         trace.Events.ShouldNotContain("before-quarantine-removal");
         trace.Events.ShouldNotContain("before-clean");
 
@@ -218,6 +222,7 @@ public sealed class C2616SettledSlotHolderTests
         public RunnerWorkspaceSlotPool Pool { get; }
         public List<string> Events { get; } = [];
         public List<Probe> Scans { get; } = [];
+        public List<Probe> Rechecks { get; } = [];
         public List<Warning> Warnings { get; } = [];
         public Dictionary<string, HolderScan> Table { get; } = [];
 
@@ -248,7 +253,9 @@ public sealed class C2616SettledSlotHolderTests
             if (!_armed) return new(true, []);
             var result = Table.GetValueOrDefault(path) ?? new HolderScan(true, []);
             if (!result.Complete) Table.Remove(path); // one incomplete sample, subsequent reset scans would be empty
-            Scans.Add(new(Events.Count, path, _scratch.Clock.GetUtcNow(), result, LedgerBytes(), Pool.Ledger().Slots.Single()));
+            var state = Pool.Ledger();
+            var probes = state.QuarantinedDirectories.Any(row => row.IsOpen && row.Path == path) ? Rechecks : Scans;
+            probes.Add(new(Events.Count, path, _scratch.Clock.GetUtcNow(), result, LedgerBytes(), state.Slots.Single()));
             Events.Add("scan");
             return result;
         }

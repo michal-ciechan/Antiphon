@@ -138,7 +138,7 @@ public sealed class C1722GitTimeoutBudgetTests
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2403_NamedHolderDuringResetStillQuarantines), 1.412)]
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2403_UnpushedCommitStillQuarantines), 1.447)]
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2403_SettledScanIncompleteQuarantineAutoReleasesWhenScanCompletes), 1.607)]
-    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2403_ScanIncompleteQuarantineStaysOpenWithoutScheduledExecution), 1.416)]
+    [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2403_ScanIncompleteQuarantineStaysOpenWhenAutoReleaseDisabled), 1.416)]
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2403_ExhaustedIncompleteScanRecordsProbeDetail), 1.589)]
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2403_ProbeCapturesExitAndStderr), 0.037)]
     [Arguments(typeof(C0824WorkspaceSlotResetTests), nameof(C0824WorkspaceSlotResetTests.C2403_ProbeTimeoutIsIncomplete), 0.226)]
