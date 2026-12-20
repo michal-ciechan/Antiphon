@@ -944,11 +944,12 @@ public class InstructionBundleTests
         var text = InstructionBundles.TextOf(key);
         // CARD-1647: stage-review alone carries the review-rounds evidence lines (reviewRound,
         // reviewedRange) on top of pinned verbatim instructions, so its cap is raised to 2,600.
+        // CARD-2626: raised to 2,700 for the scratch-destination line (.antiphon/review/ is the tracked layer).
         // stage-test-design is capped at 10,000 (operator, 2026-11-27): it carries the verification design guidance,
         // including the R10 process-start cost rule (test-performance-standards); the composed argv budget still applies.
         var cap = key switch
         {
-            InstructionBundles.StageReview => 2_600,
+            InstructionBundles.StageReview => 2_700,
             InstructionBundles.StageTestDesign => 10_000,
             _ => 2_500,
         };

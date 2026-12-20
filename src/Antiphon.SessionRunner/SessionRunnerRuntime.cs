@@ -1642,7 +1642,9 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
     /// CARD-0653: kill the process tree when it is still live, then drop the in-memory record
     /// and the manifest only after exit is verified. A kill that throws or returns with the
     /// process still live keeps the record and the manifest. An already-exited record is
-    /// evicted. The reason is appended to <c>slot-releases.jsonl</c> under the session log root
+    /// evicted. Before the record is dropped, the exited pty-host is acked (or, after the bound,
+    /// killed once its identity is verified) so it does not linger without a manifest (CARD-2626).
+    /// The reason is appended to <c>slot-releases.jsonl</c> under the session log root
     /// when custody is actually dropped.
     /// </summary>
     public async Task<RunnerSessionDto> ReleaseSlotAsync(
@@ -1682,6 +1684,9 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
         }
 
         ct.ThrowIfCancellationRequested();
+        // CARD-2626: ack the exited host before the record, manifest and client go; a disposed client
+        // loses the exit handler's async ack and the host lingers 24 h with no manifest.
+        if (session is not null && session.VerificationBinding is null) await session.EnsureExitedHostGoneAsync(timeout, ct);
         if (session is not null) RetainReleasedCheckout(session);
         if (session is not null && !_sessions.TryRemove(new KeyValuePair<Guid, RunnerSession>(sessionId, session)))
             throw new InvalidOperationException("The slot generation changed; custody was retained.");
