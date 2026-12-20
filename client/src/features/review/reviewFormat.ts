@@ -155,11 +155,13 @@ export function teamIdentity(s: string): string {
 
 /**
  * Two team names name the same team (CARD-2532): equal identities, or a bare slug against an org-qualified
- * "org/slug" with that last segment. Mirrors the server's ReviewRunQuery.SameTeam.
+ * "org/slug" with that last segment. Mirrors the server's ReviewRunQuery.SameTeam. A blank identity ("", "   ", "@")
+ * names no team and matches nothing (CARD-2631: two users with blank team ids are never teammates).
  */
 export function sameTeam(a: string, b: string): boolean {
   const x = teamIdentity(a)
   const y = teamIdentity(b)
+  if (!x || !y) return false
   if (x === y) return true
   if (!x.includes('/') && y.endsWith('/' + x)) return true
   return !y.includes('/') && x.endsWith('/' + y)
