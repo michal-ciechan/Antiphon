@@ -260,7 +260,7 @@ public class DataProtectionKeyRingTests
         var privateCandidate = X509CertificateLoader.LoadPkcs12(
             source.Export(X509ContentType.Pfx),
             password: null,
-            X509KeyStorageFlags.EphemeralKeySet);
+            DataProtectionKeyRingSetup.Pkcs12KeyStorageFlags);
         var candidates = new X509Certificate2Collection
         {
             publicCandidate,
