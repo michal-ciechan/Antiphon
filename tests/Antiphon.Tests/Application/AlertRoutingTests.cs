@@ -49,7 +49,7 @@ public class AlertRoutingTests
         verify.ChatChannels.Add(new ChatChannel
         {
             Id = Guid.NewGuid(), Provider = "slack", ExternalId = destination, Enabled = true,
-            AlertMinSeverity = AlertSeverity.Warning, CreatedAt = now, UpdatedAt = now,
+            AlertMinSeverity = AlertSeverity.Critical, CreatedAt = now, UpdatedAt = now,
         });
         await verify.SaveChangesAsync(ct);
 
@@ -113,6 +113,8 @@ public class AlertRoutingTests
 
                 // The legacy send occupies the real sink's five-minute window. Lose the
                 // entire in-memory throttle with all three ledger severities waiting.
+                await verify.ChatChannels.Where(channel => channel.ExternalId == destination).ExecuteUpdateAsync(update => update
+                    .SetProperty(channel => channel.AlertMinSeverity, AlertSeverity.Warning), ct);
                 await ObserveAsync(restarted, 28);
                 await ObserveAsync(restarted, 10);
                 (await FlushAsync(restarted)).ShouldBe(0);

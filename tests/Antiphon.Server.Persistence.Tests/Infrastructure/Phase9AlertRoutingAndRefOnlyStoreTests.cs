@@ -30,7 +30,7 @@ public sealed class Phase9AlertRoutingAndRefOnlyStoreTests
         var store = new ChannelAlertStore(db);
         (await store.ListEligibleSinksAsync(AlertSeverity.Warning, default)).ShouldBeEmpty();
         (await store.ListEligibleSinksAsync(AlertSeverity.Critical, default)).ShouldBe([sink.Id]);
-        (await store.ListPendingCriticalAsync(now, "disk", "critical/", default))
+        (await store.ListPendingDiskAlertsAsync(now, "disk", "critical/", default))
             .ShouldHaveSingleItem().Id.ShouldBe(alert.Id);
 
         await store.StampExemplarAsync(alert.Id, 4, null, default);
@@ -40,7 +40,7 @@ public sealed class Phase9AlertRoutingAndRefOnlyStoreTests
         var delivered = (await store.FindAlertAsync(alert.Id, default)).ShouldNotBeNull();
         delivered.RoutedAt.ShouldBe(now);
         delivered.SuppressedCount.ShouldBe(4);
-        (await store.ListPendingCriticalAsync(now, "disk", "critical/", default)).ShouldBeEmpty();
+        (await store.ListPendingDiskAlertsAsync(now, "disk", "critical/", default)).ShouldBeEmpty();
 
         ChatChannel Sink(AlertSeverity? severity) => new()
         {

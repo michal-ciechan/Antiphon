@@ -858,7 +858,7 @@ public sealed class WorkspaceDiskAlertIntakeTests
         public Task<Guid[]> ListEligibleSinksAsync(AlertSeverity severity, CancellationToken ct) =>
             _store.ListEligibleSinksAsync(severity, ct);
 
-        public Task<Alert[]> ListPendingCriticalAsync(DateTime cut, string source, string keyPrefix, CancellationToken ct) =>
+        public Task<Alert[]> ListPendingDiskAlertsAsync(DateTime cut, string source, string keyPrefix, CancellationToken ct) =>
             db.Alerts.AsNoTracking().Where(alert => alert.RoutedAt == null && alert.CreatedAt >= cut
                 && alert.Severity == AlertSeverity.Critical && alert.Source == source && alert.DedupKey.StartsWith(keyPrefix))
                 .OrderBy(alert => alert.CreatedAt).ThenBy(alert => alert.Id).Take(128).ToArrayAsync(ct);

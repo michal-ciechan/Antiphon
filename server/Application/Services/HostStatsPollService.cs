@@ -174,7 +174,7 @@ public sealed class HostStatsPollService : BackgroundService
                     var accepted = !routing.RoutingEnabled || claim.AlreadyRouted;
                     if (!accepted && claim.Severity != AlertSeverity.Critical)
                     {
-                        try { accepted = await router.TryRouteAsync(claim.AlertId, token); }
+                        try { accepted = await router.TryAcceptDiskAlertAsync(claim.AlertId, claim.Severity, token); }
                         catch (Exception ex) when (ex is not OperationCanceledException)
                         {
                             _logger.LogWarning(ex, "Workspace disk alert routing failed for {AlertId}", claim.AlertId);
