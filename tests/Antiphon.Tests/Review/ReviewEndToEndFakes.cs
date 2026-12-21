@@ -359,10 +359,22 @@ public sealed class ScriptedCodeHost : ICodeHost
         var pr = Of(target);
         lock (pr)
         {
-            IReadOnlyList<CodeHostChangedFile> files = toRef == pr.BaseTip
-                ? pr.BaseMoveFiles.Select(p => new CodeHostChangedFile(p, CodeHostFileStatus.Modified, 3, 1)).ToList()
-                : [];
-            return Task.FromResult(new CodeHostComparison(fromRef, toRef, pr.MergeBase, files.Count > 0 ? 1 : 0, 0, files));
+            if (toRef == pr.BaseTip)
+            {
+                var drift = pr.BaseMoveFiles.Select(p => new CodeHostChangedFile(p, CodeHostFileStatus.Modified, 3, 1)).ToList();
+                return Task.FromResult(new CodeHostComparison(fromRef, toRef, pr.MergeBase, drift.Count > 0 ? 1 : 0, 0, drift));
+            }
+
+            if (fromRef == pr.BaseSha || fromRef == pr.BaseTip)
+            {
+                var files = pr.Heads.TryGetValue(toRef, out var head) ? head.Files : pr.Files;
+                return Task.FromResult(new CodeHostComparison(fromRef, toRef, pr.MergeBase, 1, pr.BaseTip == pr.MergeBase ? 0 : 1, files));
+            }
+
+            if (pr.Ranges.TryGetValue((fromRef, toRef), out var push)
+                || (toRef == pr.HeadSha && pr.Increments.TryGetValue(fromRef, out push)))
+                return Task.FromResult(new CodeHostComparison(fromRef, toRef, fromRef, 1, 0, push.Files));
+            return Task.FromResult(new CodeHostComparison(fromRef, toRef, pr.MergeBase, 0, 0, []));
         }
     }
 
