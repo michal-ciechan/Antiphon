@@ -703,9 +703,7 @@ public sealed class RunScheduler
             ResultsDirectory = Path.Combine(request.RunDirectory, "rows", spec.Id),
             WorkingDirectory = request.WorkingDirectory,
             NoBuild = true,
-            // Another scheduled project can rebuild this dependency between consumers. Keep the normal
-            // per-host binding check in a multi-row run. A lone row already checked its seal at admission.
-            Binding = request.Rows.Count == 1 ? producer?.Binding : null,
+            Binding = producer?.Binding,
             BuildStateOverride = buildState,
             MinExecuted = spec.MinExecuted ?? 1,
             Repeat = spec.Repeat,

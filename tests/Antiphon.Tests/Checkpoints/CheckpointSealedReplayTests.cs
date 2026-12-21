@@ -49,17 +49,20 @@ public sealed class CheckpointSealedReplayTests : CheckpointTestBase
         fixture.Driver.When(CheckpointFixtures.IsBuild, (request, _) =>
         {
             request.Arguments.ShouldContain("Other");
+            fixture.Driver.Count(CheckpointFixtures.IsRun).ShouldBe(2, "producer and first consumer before the rebuild");
             File.AppendAllText(Path.Combine(fixture.Root, "App", "bin", "Debug", "net9.0", "App.dll"), "rebuilt dependency");
             return Task.FromResult(new DriverResult(0, "", ""));
         });
 
         var report = await fixture.Group(manifest =>
         {
+            // Exclusive rows release the lane between hosts. SerialAll instead drains every ready consumer first.
+            manifest.Checkpoints.Single().Serial = true;
             manifest.Builds.Add(new BuildSpec { Id = "bin-other", Project = "Other", OutputPath = "bin-other/" });
             foreach (var (id, build) in new[] { ("CP-11", "bin-other"), ("CP-12", "bin-plan") })
                 manifest.Checkpoints.Add(new CheckpointSpec
                 {
-                    Id = id, Build = build, After = ["S1"], Filter = "/*/*/Sample/*", MinExecuted = 1,
+                    Id = id, Build = build, After = ["S1"], Filter = "/*/*/Sample/*", MinExecuted = 1, Serial = true,
                 });
         }, ExitCodes.Invalid);
         report.Rows.Single(row => row.Id == "CP-10").Line.ShouldContain("build=reused ");
@@ -212,7 +215,6 @@ public sealed class CheckpointSealedReplayTests : CheckpointTestBase
             var run = CheckpointApp.CreateRun(manifest, new RunRequest
             {
                 Branch = "fixture", ExpectedSourceSha = _source.Commit, Source = new SourceEvidence { SourceMode = "head" },
-                Serial = configure is not null,
             }, Root, _runtime);
             var exit = await CheckpointApp.ExecuteAsync(run, CancellationToken.None, _runtime);
             exit.ShouldBe(expectedExit, _output.ToString());
