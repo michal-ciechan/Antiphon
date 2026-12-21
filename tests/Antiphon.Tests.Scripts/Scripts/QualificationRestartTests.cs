@@ -128,15 +128,16 @@ public sealed class QualificationRestartTests
 
         var plan = RcImpactSelection.Plan(new RcImpactSelectionFile(Path.Combine(restart.Directory, QualificationRestart.SelectionFile)));
         object Chunk(string id, params string[] classes) => PsValue.Record(("id", id), ("classes", classes.Cast<object>().ToArray()));
-        // The recut's plan: the stopped run's chunks, a new class, g-cold re-planned under another id, and a chunk mixing a
-        // skipped class with an unrun one.
+        // CARD-2607 permits a changed chunk id with identical membership. A different namespace
+        // with the same simple class name and a mix of skipped and unrun classes both need work.
         object[] chunks =
         [
             Chunk("g-fail", "Fx.RedTests"), Chunk("g-hit", "Fx.HitTests"), Chunk("g-cold", "Fx.ColdTests"), Chunk("g-never", "Fx.NeverTests"),
-            Chunk("g-new", "Fx.BrandNewTests"), Chunk("g-moved", "Antiphon.Tests.Fx.ColdTests"), Chunk("g-mixed", "Fx.ColdTests", "Fx.NeverTests"),
+            Chunk("g-new", "Fx.BrandNewTests"), Chunk("g-moved", "Fx.ColdTests"), Chunk("g-namesake", "Antiphon.Tests.Fx.ColdTests"),
+            Chunk("g-mixed", "Fx.ColdTests", "Fx.NeverTests"),
         ];
         var kept = RcImpactSelection.SelectChunks(plan, "tests/Antiphon.Tests", chunks, new HashSet<string>(), "antiphon");
-        kept.Select(chunk => PsValue.Str(PsValue.Prop(chunk, "id"))).ShouldBe(["g-fail", "g-hit", "g-never", "g-new", "g-mixed"]);
+        kept.Select(chunk => PsValue.Str(PsValue.Prop(chunk, "id"))).ShouldBe(["g-fail", "g-hit", "g-never", "g-new", "g-namesake", "g-mixed"]);
         // Another suite's chunk of the same class is not skipped; a prior failure always runs.
         RcImpactSelection.SelectChunks(plan, "tests/Antiphon.SessionRunner.Tests", [Chunk("g-cold", "Fx.ColdTests")], new HashSet<string>(), "session-runner").Length.ShouldBe(1);
         RcImpactSelection.SelectChunks(plan, "tests/Antiphon.Tests", [Chunk("g-cold", "Fx.ColdTests")], new HashSet<string> { "g-cold" }, "antiphon").Length.ShouldBe(1);
