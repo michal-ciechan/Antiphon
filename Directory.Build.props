@@ -31,4 +31,13 @@
     <SourceRevisionId Condition="'$(SourceRevisionId)' == ''">unknown</SourceRevisionId>
     <EnableSourceLink>false</EnableSourceLink>
   </PropertyGroup>
+  <!--
+    Native platform projects (docs/native-platforms.md). AntiphonNativePlatforms picks which OS implementations
+    Antiphon.HostCleanup compiles in and can choose from at runtime: "all" (the default), or one of "windows", "linux"
+    or "macos" for a build that only ever runs there. Set it with -p:AntiphonNativePlatforms=linux, or the environment
+    variable of the same name. An OS that is left out falls back to UnsupportedCheckpointNativePlatform at runtime.
+  -->
+  <PropertyGroup>
+    <AntiphonNativePlatforms Condition="'$(AntiphonNativePlatforms)' == ''">all</AntiphonNativePlatforms>
+  </PropertyGroup>
 </Project>

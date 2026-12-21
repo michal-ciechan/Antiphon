@@ -97,6 +97,7 @@ public sealed partial class LandGraphEvaluationTests
     [
         "UsePublishedPackages", "AntiphonMessagingVersion", "EnablePublicApiAnalyzers", "AntiphonCleanFileMaxBytes",
         "PkgMicrosoft_Windows_Console_ConPTY", "DefaultItemExcludes", "SourceRevisionId", "WarningsAsErrors", "OS",
+        "AntiphonNativePlatforms", "DefineConstants",
     ];
 
     [Test]
@@ -111,6 +112,8 @@ public sealed partial class LandGraphEvaluationTests
     [Arguments("DefaultItemExcludes")]
     [Arguments("SourceRevisionId")]
     [Arguments("WarningsAsErrors")]
+    [Arguments("AntiphonNativePlatforms")]
+    [Arguments("DefineConstants")]
     [Timeout(60_000)]
     public async Task C1540_AdmittedNamesApprove(string name)
     {

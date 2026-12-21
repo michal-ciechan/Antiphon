@@ -184,7 +184,8 @@ public sealed class CheckpointDelete(CheckpointCleanupContext context)
     {
         for (var current = full; !string.IsNullOrEmpty(current); current = Path.GetDirectoryName(current))
         {
-            if (!IsReparse(current))
+            // An OS-owned, OS-protected ancestor link (macOS /var) is no redirect a writer could have planted.
+            if (!IsReparse(current) || Io.IsTrustedSystemLink(current))
                 continue;
             var target = LinkTargetOf(current);
             if (target is not null && !string.IsNullOrWhiteSpace(isolatedRoot))

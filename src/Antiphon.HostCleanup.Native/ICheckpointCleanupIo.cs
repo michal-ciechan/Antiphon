@@ -1,6 +1,7 @@
 namespace Antiphon.HostCleanup.Checkpoints;
 
-public enum CheckpointPlatform { Linux, Windows, Other }
+// MacOS: Darwin. POSIX semantics like Linux (inodes, modes, euid owner) without /proc or statx.
+public enum CheckpointPlatform { Linux, Windows, Other, MacOS }
 
 // Observations only. Custody, admission and receipt interpretation belong to callers.
 public readonly record struct CheckpointStat(string Kind, ulong Device, ulong Inode, long Size,
@@ -73,6 +74,8 @@ public sealed class AnchoredHardLinkException : IOException
 public readonly record struct CheckpointHandleStat(bool Regular, ulong Links, ulong Size, string Path);
 // MetadataOnly: the caller only Inspects the handle and never opens its stream (CheckpointFileReader.Verify). An
 // implementation may then open without data access (Windows: attributes only); Inspect must answer the same.
+// UnixFlags are Linux open(2) values (O_NOFOLLOW 0x20000, O_NONBLOCK 0x800, O_CLOEXEC 0x80000, ...). Another POSIX
+// implementation translates each bit to its own value and refuses a bit it cannot translate.
 public readonly record struct CheckpointReadOpen(int UnixFlags, uint WindowsFlags, bool MetadataOnly = false);
 public sealed record CheckpointGitRequest(string Executable, string WorkingDirectory,
     IReadOnlyList<string> Arguments, int TimeoutMilliseconds);
@@ -161,6 +164,11 @@ public interface ICheckpointCleanupIo
     // found): LinkTarget and Attributes would then both fail, which a link check answers as "not a link". The same
     // security rule applies: only a real, direct read may return true; fakes and wrappers keep this default.
     bool PlainlyNotLinkOrAbsent(string path) => PlainlyNotReparsePoint(path);
+    // True only for a link the operating system owns and protects, which no user process can retarget (macOS: /var,
+    // /tmp and /etc, root-owned, SIP-restricted links into /private). An ancestor walk may pass over it as if it were
+    // the directory it names; nothing else may. Security: fakes and wrappers keep the default, and every implementation
+    // answers false for anything it cannot prove.
+    bool IsTrustedSystemLink(string path) => false;
     // WriteBytes, then the identity FilesystemIdentityReader.Read gives for the path. An implementation may instead
     // answer from the handle it wrote through, but only when that handle provably names the entry at the path (it
     // created a new entry there, so there is no link at the final component); anything else must take this default.

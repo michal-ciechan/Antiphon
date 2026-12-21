@@ -68,7 +68,8 @@ public class ProcessIdentityProbe
     private bool SameBoot(string recorded, string current)
     {
         if (string.Equals(recorded, current, StringComparison.Ordinal)) return true;
-        if (_context.Io.Platform == CheckpointPlatform.Linux) return false;
+        // Linux boot_id and macOS kern.bootsessionuuid are exact per-boot identities: only equality is the same boot.
+        if (_context.Io.Platform is CheckpointPlatform.Linux or CheckpointPlatform.MacOS) return false;
         return TryParseBoot(recorded, out var a) && TryParseBoot(current, out var b)
             && (a - b).Duration() <= WindowsBootTolerance;
     }

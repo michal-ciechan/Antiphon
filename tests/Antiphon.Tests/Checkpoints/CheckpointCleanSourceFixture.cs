@@ -119,9 +119,9 @@ public abstract class CheckpointCleanSourceFixture : CheckpointTestBase
     {
         if (OperatingSystem.IsWindows())
             LinkWindows(alias, existing, IntPtr.Zero).ShouldBeTrue(Marshal.GetLastPInvokeError().ToString());
-        else if (OperatingSystem.IsLinux())
+        else if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
             LinkUnix(existing, alias).ShouldBe(0, Marshal.GetLastPInvokeError().ToString());
         else
-            Skip.Test("hard-link custody qualification requires Linux or Windows");
+            Skip.Test("hard-link custody qualification requires Linux, macOS or Windows");
     }
 }
