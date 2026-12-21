@@ -393,12 +393,8 @@ namespace Antiphon.Nightly
                 }
 
                 var documents = new List<object>();
-<<<<<<< ours
                 var plannedFiles = new HashSet<string>(StringComparer.Ordinal);
-=======
                 var planDigests = new Dictionary<object, string>();
-                var plannedKeys = new HashSet<string>(StringComparer.Ordinal);
->>>>>>> theirs
                 foreach (var file in plans)
                 {
                     var document = NightlyJson.ParseText(ReadInput(file.FullName, false), 1024, true) ?? throw new NightlyRefusal("seed-plan-schema");
@@ -425,21 +421,8 @@ namespace Antiphon.Nightly
                     if (!match.Success) continue;
                     var orphanSuite = match.Groups[1].Value;
                     var orphanChunk = match.Groups[2].Value;
-<<<<<<< ours
-                    var orphanClasses = new List<object>();
-                    try
-                    {
-                        var rows = TrxRows(ReadInput(trxFile.FullName, false));
-                        foreach (var row in rows) orphanClasses.Add(NightlyClassNames.Bare(PsValue.Str(PsValue.Prop(row, "ClassName"))));
-                    }
-                    catch (Exception e) when (!Message(e).StartsWith("seed-", StringComparison.Ordinal)) { }
-                    var group = PsValue.Record(("chunk", orphanChunk), ("classes", DispatchSchedule.OrdinalStrings(orphanClasses)),
-                        ("plannedTestIds", new object[0]), ("fromTrxOnly", true));
-=======
-                    if (plannedKeys.Contains(orphanSuite + "/" + orphanChunk)) continue;
                     var group = PsValue.Record(("chunk", orphanChunk), ("classes", Array.Empty<string>()),
                         ("plannedTestIds", Array.Empty<object>()), ("fromTrxOnly", true));
->>>>>>> theirs
                     documents.Add(PsValue.Record(("version", 1), ("runId", SourceRunId), ("sourceDigest", SourceSha), ("suite", orphanSuite),
                         ("groups", new object[] { group })));
                 }

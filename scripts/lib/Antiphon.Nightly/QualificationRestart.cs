@@ -196,7 +196,7 @@ namespace Antiphon.Nightly
         internal static (string Selection, string Carry) Replay(object seed, RcImpactPlan impact, string incoming, string oldSha, string newSha)
         {
             var carry = string.IsNullOrEmpty(incoming) ? new List<Row>() : ReadCarry(incoming, oldSha);
-            var rendered = Render(seed, Classify(seed, impact, carry, oldSha), oldSha, newSha);
+            var rendered = Render(seed, Classify(seed, impact, carry, oldSha, new Dictionary<string, double>()), oldSha, newSha);
             return (rendered.Selection, rendered.Carry);
         }
 
