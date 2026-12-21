@@ -132,6 +132,69 @@ public sealed class AppHostRestartTests
         world.IndexOf("stop-tree").ShouldBeGreaterThan(world.IndexOf("graceful"));
     }
 
+    private sealed class ShutdownWriter(Action onTiming) : StringWriter
+    {
+        public override void WriteLine(string? value)
+        {
+            base.WriteLine(value);
+            if (value?.StartsWith("LIVE_TIMING ", StringComparison.Ordinal) == true
+                && value.Contains("\"operation\":\"shutdown-accept\"", StringComparison.Ordinal))
+                onTiming();
+        }
+    }
+
+    [Test]
+    public void Throwing_shutdown_timing_writer_cannot_prevent_pid_wait_or_cleanup()
+    {
+        using var world = World(w => { w.GracefulClass = "accepted"; w.AliveCalls[4242] = 2; });
+        using var writer = new ShutdownWriter(() =>
+        {
+            world.Record("timing");
+            throw new IOException("shutdown timing output failed");
+        });
+        var host = DevStack.WithOutput(world.Host(), writer);
+        var exit = AppHostRestart.Run(new() { RepoRoot = world.Root, StopOnly = true }, host, world);
+
+        world.Count("timing").ShouldBe(1);
+        world.Trace.ShouldContain("stop-tree 111");
+        world.Count("sleep").ShouldBe(3, "two PID polls and the port-free pause");
+        exit.ShouldBe(0);
+        File.Exists(world.LogPath("apphost.restart.lock")).ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task Stalled_shutdown_timing_writer_cannot_hold_cleanup_or_the_restart_lock()
+    {
+        using var world = World(w => w.GracefulResponseSec = 13);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var resume = new ManualResetEventSlim();
+        using var writer = new ShutdownWriter(() =>
+        {
+            entered.SetResult();
+            resume.Wait();
+            released.SetResult();
+        });
+        // Console.Out also serializes later writes behind a stalled WriteLine.
+        var host = DevStack.WithOutput(world.Host(), TextWriter.Synchronized(writer));
+        var run = Task.Run(() => AppHostRestart.Run(new() { RepoRoot = world.Root }, host, world));
+        var guard = TimeSpan.FromSeconds(5);
+        try
+        {
+            await entered.Task.WaitAsync(guard);
+            world.Trace.ShouldContain("stop-tree 111");
+            (await run.WaitAsync(guard)).ShouldBe(0);
+            world.Count("launch").ShouldBe(1);
+            File.Exists(world.LogPath("apphost.restart.lock")).ShouldBeFalse();
+        }
+        finally
+        {
+            resume.Set();
+            await run.WaitAsync(guard);
+            if (entered.Task.IsCompleted) await released.Task.WaitAsync(guard);
+        }
+    }
+
     [Test]
     public void T3_unreachable_graceful_stop_does_not_wait_and_still_forces()
     {
@@ -216,6 +279,30 @@ public sealed class AppHostRestartTests
     // how long a loaded host may take to schedule the stub and the client (rc a4f7e6f8 saw a 2 s budget expire on the 202 case).
     // A green run never waits for it; 30 s is far past any stall seen on a loaded qualification host.
     private const int AnsweredBudgetSec = 30;
+
+    [Test]
+    [Arguments(307)]
+    [Arguments(308)]
+    public async Task Shutdown_redirect_is_one_post_and_forces_cleanup(int status)
+    {
+        using var world = World();
+        var token = world.PathOf("operator-token");
+        File.WriteAllText(token, "C2209-LOOPBACK");
+        using var target = new LoopbackServer(202, "{\"pid\":4242}", TimeSpan.Zero);
+        using var server = new LoopbackServer(status, "", TimeSpan.Zero, target.BaseUrl + "/api/operator/shutdown");
+        world.OnGracefulStop = (reason, timeout) =>
+            AppHostGracefulStop.Run(world.Files, token, server.BaseUrl, reason, timeout, AppHostHttp.Post);
+
+        var result = await Task.Run(() => Run(world, "--stop-only"));
+
+        (server.Method, server.Path).ShouldBe(("POST", "/api/operator/shutdown"));
+        target.Seen.IsSet.ShouldBeFalse("the redirect target must receive no second request");
+        result.Text.ShouldContain($"graceful stop error: http {status}; forcing (accept budget 12s)");
+        world.Count("graceful").ShouldBe(1);
+        world.Trace.ShouldContain("stop-tree 111");
+        world.Count("sleep").ShouldBe(1, "only the port-free pause");
+        result.Exit.ShouldBe(0);
+    }
 
     // CARD-0716 T-8: the real graceful stop (AppHostGracefulStop.Run on AppHostHttp.Post) against a loopback server: the class,
     // pid and detail of each answer, the token header and path, and the token never in any result.
@@ -530,7 +617,7 @@ public sealed class AppHostRestartTests
         private readonly Task _serve;
         private readonly CancellationTokenSource _release = new();
 
-        public LoopbackServer(int status, string body, TimeSpan hold)
+        public LoopbackServer(int status, string body, TimeSpan hold, string? location = null)
         {
             _listener.Start();
             BaseUrl = "http://127.0.0.1:" + ((IPEndPoint)_listener.LocalEndpoint).Port;
@@ -551,7 +638,9 @@ public sealed class AppHostRestartTests
                     var request = text.ToString();
                     var head = request[..request.IndexOf("\r\n\r\n", StringComparison.Ordinal)];
                     var lines = head.Split("\r\n");
-                    Path = lines[0].Split(' ')[1];
+                    var requestLine = lines[0].Split(' ');
+                    Method = requestLine[0];
+                    Path = requestLine[1];
                     Token = lines.Select(line => line.Split(':', 2)).Where(pair => pair.Length == 2 && pair[0].Trim().Equals("X-Antiphon-Operator-Token", StringComparison.OrdinalIgnoreCase))
                         .Select(pair => pair[1].Trim()).FirstOrDefault();
                     var length = lines.Select(line => line.Split(':', 2)).Where(pair => pair.Length == 2 && pair[0].Trim().Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
@@ -567,7 +656,8 @@ public sealed class AppHostRestartTests
                     Seen.Set();
                     if (hold != TimeSpan.Zero) await Task.Delay(hold, _release.Token);
                     var payload = Encoding.ASCII.GetBytes(body);
-                    var answer = "HTTP/1.1 " + status + " X\r\nContent-Type: application/json\r\nContent-Length: " + payload.Length + "\r\nConnection: close\r\n\r\n";
+                    var redirect = location == null ? "" : "Location: " + location + "\r\n";
+                    var answer = "HTTP/1.1 " + status + " X\r\n" + redirect + "Content-Type: application/json\r\nContent-Length: " + payload.Length + "\r\nConnection: close\r\n\r\n";
                     await stream.WriteAsync(Encoding.ASCII.GetBytes(answer));
                     await stream.WriteAsync(payload);
                 }
@@ -581,6 +671,8 @@ public sealed class AppHostRestartTests
         public string BaseUrl { get; }
 
         public ManualResetEventSlim Seen { get; } = new();
+
+        public string? Method { get; private set; }
 
         public string? Path { get; private set; }
 
