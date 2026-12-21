@@ -253,10 +253,14 @@ public static partial class ReviewRegexChecks
                     };
                     if (hit.Removed)
                         body += $"\nRemoved line: {hit.Text.Trim()}";
+                    // GitHub #365: a check that requires a human sends the run to the human gate; its finding asks for no fix.
+                    if (check.RequiresHuman)
+                        body += "\nA person must approve this PR (requiresHuman), so this finding does not wait for a fix.";
                     if (check.HumansWhy is { Length: > 0 } why)
                         body += "\n" + why;
                     findings.Add(new AbfFinding($"R{findings.Count + 1}", check.Id, check.Severity.ToString().ToLowerInvariant(), 1,
-                        hit.Path, hit.Text.Trim(), body, check.Title, check.Flags, new AbfLineRange(hit.Line, hit.Line), null, hit.Line));
+                        hit.Path, hit.Text.Trim(), body, check.Title, check.RequiresHuman ? [.. check.Flags, ReviewRoundsPolicy.HumanGateFlag] : check.Flags,
+                        new AbfLineRange(hit.Line, hit.Line), null, hit.Line));
                 }
             }
         }

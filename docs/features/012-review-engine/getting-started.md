@@ -3130,6 +3130,8 @@ A check of `kind: regex` is a .NET regular expression over the raw added lines o
 
 `lines` (GitHub #365) picks which changed lines a regex check matches: `added` (the default), `removed` or `both`. A removed line is anchored on the new-file line where it was removed (the hunk's last line when the removal ends the hunk), and the finding's body names its base line and quotes it, for example `1 removed lines match; anchored where the first was removed (base line 4)`. With `both`, the first match in diff order is the anchor and the body counts each side. A deleted file has no new-file line, so its removed lines are not matched. The added and removed lines of a file are capped at 2,000 each. `lines` on a model check is an error, and a value other than `added`, `removed` or `both` is too. Use `removed` to notice a setting someone took out, such as `security.protocol: SSL`.
 
+`requiresHuman: true` on a regex check (GitHub #365) asks for a person, not a fix. When it fires, needs-human-approval names it (`check <id> requires a human`), and its finding carries the `human-gate` flag and never blocks, whatever its severity: the run goes to the human gate instead of waiting in await-fixes. The finding is still placed as usual (inline, or in the summary), and its body and placement reason say that a person decides it. Before GitHub #365 such a finding at or above the bar parked the run in await-fixes first.
+
 ### Approval rationale and facts (GitHub #117)
 
 When `needs-human-approval` answers `no`, it can record why in business terms, built from facts
