@@ -90,7 +90,7 @@ public sealed class RunScheduler
         AliasEquivalentBuilds(request);
         var environmentKey = SealedBuildPolicy.EnvironmentKey(request.Manifest.Build.Reuse == "sealed",
             request.State.Source, request.Rows.Select(row => row.Id), request.BuildEnvironment,
-            request.Rows.Any(row => row.Environment is { Count: > 0 }));
+            request.Rows.Any(row => row.IsCommand || row.Environment is { Count: > 0 }));
         var neededBuilds = request.Rows.Where(row => !row.IsCommand).Select(row => row.Build).ToHashSet(StringComparer.Ordinal);
         foreach (var build in buildStates.Values.Where(build => !neededBuilds.Contains(build.Id)))
             build.State = "unused";
@@ -196,13 +196,15 @@ public sealed class RunScheduler
                     receipt.Source = build.Source;
                 }
 
-                var exclusiveRunning = running.Any(item => IsExclusive(item.Spec, request));
-                // A ready exclusive row claims the idle lane before the next build does.
-                var readyExclusive = running.Count == 0 && pending.FirstOrDefault(row =>
+                // A build can write a referenced project's native output. Keep the build lane idle through
+                // replay (including the slot wait), but allow multiple readers to run together.
+                bool IsReplay(CheckpointSpec row) => !row.IsCommand && buildStates[row.Build!].State == "reused";
+                var holdsBuildLane = running.Any(item => IsReplay(item.Spec) || IsExclusive(item.Spec, request));
+                var readyBeforeBuild = running.Count == 0 && pending.FirstOrDefault(row =>
                     row.IsCommand || buildStates.TryGetValue(row.Build ?? "", out var progress) && progress.State is "ok" or "reused") is { } ready
-                    && IsExclusive(ready, request) &&
+                    && (IsReplay(ready) || IsExclusive(ready, request)) &&
                     (request.SerialAll || ready.IsCommand || !reportedBuilds.Contains(ready.Build ?? ""));
-                if (buildTask is null && !exclusiveRunning && !readyExclusive)
+                if (buildTask is null && !holdsBuildLane && !readyBeforeBuild)
                 {
                     var nextBuild = pending.FirstOrDefault(row => !row.IsCommand &&
                         buildStates.TryGetValue(row.Build ?? "", out var progress) && progress.State == "pending");
@@ -223,7 +225,7 @@ public sealed class RunScheduler
 
                 while (true)
                 {
-                    exclusiveRunning = running.Any(item => IsExclusive(item.Spec, request));
+                    var exclusiveRunning = running.Any(item => IsExclusive(item.Spec, request));
                     if (Pick(pending, running.Count, request, buildStates, exclusiveRunning, buildTask is not null) is not CheckpointSpec next)
                         break;
                     pending.Remove(next);
@@ -708,8 +710,8 @@ public sealed class RunScheduler
             WorkingDirectory = request.WorkingDirectory,
             NoBuild = true,
             // Another scheduled project can rebuild this dependency between consumers. Keep the normal
-            // per-host binding check in a multi-row run. A lone row already checked its seal at admission.
-            Binding = request.Rows.Count == 1 ? producer?.Binding : null,
+            // per-host binding check when another build is possible. Sibling readers share one admission.
+            Binding = request.State.Builds.Count == 1 ? producer?.Binding : null,
             BuildStateOverride = buildState,
             MinExecuted = spec.MinExecuted ?? 1,
             Repeat = spec.Repeat,
@@ -818,6 +820,8 @@ public sealed class RunScheduler
                     continue;
                 if (build.State is "pending" or "building" or "failed")
                     continue;
+                if (buildInFlight && build.State == "reused")
+                    return null;
             }
 
             if (IsExclusive(row, request))
