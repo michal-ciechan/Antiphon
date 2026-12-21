@@ -25,7 +25,7 @@
       "globs": [
         "server/Application/Services/AgentTaskDispatcher*.cs",
         "server/Application/Services/RefOnlyDesktopProvisioner.cs",
-        "tests/Antiphon.Tests/TestHelpers/DelegationTestServices.cs"
+        "tests/Antiphon.Tests.Support/TestHelpers/DelegationTestServices.cs"
       ],
       "classes": [
         "PhoneHomeRollingRunnerTests",
@@ -684,7 +684,7 @@
         "tests/Antiphon.Tests/Application/SessionGenerationExitTests.cs",
         "tests/Antiphon.Tests/TestHelpers/C1514Support.cs",
         "server/Application/Services/AgentTaskLandService.cs",
-        "tests/Antiphon.Tests/TestHelpers/BridgeQueueHarness.cs",
+        "tests/Antiphon.Tests.Support/TestHelpers/BridgeQueueHarness.cs",
         "tests/Antiphon.Tests/Scripts/RcFullTimingContractTests.cs"
       ],
       "added": {

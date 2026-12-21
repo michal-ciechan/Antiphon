@@ -126,10 +126,11 @@ public sealed class DelegationHarnessCensusTests
 
     private static List<string> Scan(Func<string, string, bool> isHit)
     {
-        var testsRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Tests");
+        var projects = new[] { "Antiphon.Tests", "Antiphon.Tests.Support" };
         var hits = new List<string>();
 
-        foreach (var path in Directory.EnumerateFiles(testsRoot, "*.cs", SearchOption.AllDirectories))
+        foreach (var path in projects.SelectMany(project =>
+                     Directory.EnumerateFiles(Path.Combine(RepoRoot, "tests", project), "*.cs", SearchOption.AllDirectories)))
         {
             if (IsBuildOutput(path))
                 continue;

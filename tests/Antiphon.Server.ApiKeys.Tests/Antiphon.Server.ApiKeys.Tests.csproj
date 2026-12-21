@@ -17,9 +17,6 @@
     <ProjectReference Include="../Antiphon.Tests.Support.Web/Antiphon.Tests.Support.Web.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="../Antiphon.Tests/TestHelpers/MockEventBus.cs" Link="TestHelpers/MockEventBus.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/RecordingSessionStopper.cs" Link="TestHelpers/RecordingSessionStopper.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/DelegationTestServices.cs" Link="TestHelpers/DelegationTestServices.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/Phase9DispatcherStore.cs" Link="TestHelpers/Phase9DispatcherStore.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ProductionRunnerGuardAssemblyHook.cs" Link="TestHelpers/ProductionRunnerGuardAssemblyHook.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolation.cs" Link="TestHelpers/LibGit2ConfigIsolation.cs" />

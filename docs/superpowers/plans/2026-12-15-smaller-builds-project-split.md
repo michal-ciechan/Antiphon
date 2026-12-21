@@ -327,3 +327,19 @@ Potential seams in `Api/SessionQueueAbandonTests.cs`
 | 428 | AgentSessionRuntime.Register | Attach the fake protocol adapter to a session |
 
 Keep the real SessionMessageQueueService lock at lines 380–382 for the serialization race. The PostgreSQL tests likewise need the real database lifecycle.
+
+### Step 5j — shared bridge and phone-home harnesses
+
+The server-tier `Antiphon.Tests.Support` already owns the web bootstrap and the fake API key protector. It now references Messaging.Client.Testing. All 11 helpers moved unchanged (3,266 lines). No test classes moved.
+
+| Local files | Lines | Contents |
+|---|---:|---|
+| Bridge (7) | 2,064 | BridgeQueueHarness, QueueTestClock, ChannelOutboundTestDriver, FakeAgentProtocolAdapter, MockEventBus, RecordingSessionStopper, StoreAwareTranscript |
+| Bridge extensions (2) | 339 | DelegationTestServices provides AddGitWorkspaceService. ClaudeDialogFixture provides EnableClaudeDialogObservationAsync and uses PhoneHomeScriptedPeer from PhoneHomeTestHost. |
+| Phone-home (2) | 863 | PhoneHomeTestHost and PhoneHomeReceiveControl |
+
+For a new bridge suite, reference Support, grant the assembly friend access there and pass `warmAdditionalModel: WebTestAssemblyBootstrap.WarmBridgeModel` to InitializeAsync. Keep runner guards, lifecycle hooks and process limiters in each test assembly. Tui and ApiKeys use their existing Support references. LiveClaude keeps its own database fixture and links the sources. Review links only MockEventBus to preserve its server-free dependency graph.
+
+The calls in `Antiphon.Tests.Support/TestHelpers/BridgeQueueHarness.cs` at 438–439 (AgentService.CreateAsync) and 791–792 (ChannelOutboundDeliveryPump.TickAsync) use public services. The harness also composes the pump at 248–261. Defer ports until the consumer can shed that composition dependency.
+
+Split Application/PhoneHome* next. Of 37 test files with 257 test methods, 25 use PhoneHomeTestHost and 11 use BridgeQueueHarness. Follow with Application/SessionMessageQueue* (15 files, 275 methods).
