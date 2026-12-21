@@ -200,6 +200,7 @@ public sealed class ReleaseImpactRuntimeTests
             "tests/Antiphon.Server.AgentTui.Tests/Antiphon.Server.AgentTui.Tests.csproj",
             "tests/Antiphon.Server.Hosting.Tests/Antiphon.Server.Hosting.Tests.csproj",
             "tests/Antiphon.Server.PhoneHome.Tests/Antiphon.Server.PhoneHome.Tests.csproj",
+            "tests/Antiphon.Server.ReviewWeb.Tests/Antiphon.Server.ReviewWeb.Tests.csproj",
             "tests/Antiphon.Server.SessionQueue.Tests/Antiphon.Server.SessionQueue.Tests.csproj",
             "tests/Antiphon.Server.Byoa.Tests/Byoa/ByoaGuideTests.cs",
             "tests/Antiphon.Server.TeamHome.Tests/TeamHome/TeamHomeApiTests.cs",
@@ -208,6 +209,7 @@ public sealed class ReleaseImpactRuntimeTests
             "tests/Antiphon.Server.AgentTui.Tests/AgentTui/AgentTuiApiTests.cs",
             "tests/Antiphon.Server.Hosting.Tests/Api/SessionQueueAbandonTests.cs",
             "tests/Antiphon.Server.PhoneHome.Tests/Application/PhoneHomeOutageMentionTests.cs",
+            "tests/Antiphon.Server.ReviewWeb.Tests/Review/ReviewWorkflowApiTests.cs",
             // The queue uses an in-process peer, so it must stay outside the real Program host expansion.
             "tests/Antiphon.Server.SessionQueue.Tests/Application/SessionMessageQueuePhoneHomeDropTests.cs",
             "tests/Antiphon.Tests.Support.Web/Antiphon.Tests.Support.Web.csproj",
@@ -221,7 +223,7 @@ public sealed class ReleaseImpactRuntimeTests
         Console.WriteLine($"C1820 phase=declaration-fixture-io elapsedMs={timer.ElapsedMilliseconds}");
         using var manifest = JsonDocument.Parse(inputs["tests/selector-runtime-inputs.json"]);
         manifest.RootElement.GetProperty("declarations").EnumerateArray().Select(d => d.GetProperty("id").GetString())
-            .Order(StringComparer.Ordinal).ShouldBe(["agenttui-host", "apikeys-host", "apisettings-host", "byoa-host", "grok-startup-fixture", "hosting-host", "phonehome-host", "server-host", "teamhome-host"]);
+            .Order(StringComparer.Ordinal).ShouldBe(["agenttui-host", "apikeys-host", "apisettings-host", "byoa-host", "grok-startup-fixture", "hosting-host", "phonehome-host", "reviewweb-host", "server-host", "teamhome-host"]);
         var graph = Build(inputs);
         graph.IncompleteReasons.Where(r => r.StartsWith("runtime-declaration", StringComparison.Ordinal)).ShouldBeEmpty();
         string[] expected =
@@ -238,8 +240,10 @@ public sealed class ReleaseImpactRuntimeTests
             const string agentTui = "tests/Antiphon.Server.AgentTui.Tests/Antiphon.Server.AgentTui.Tests.csproj";
             const string hosting = "tests/Antiphon.Server.Hosting.Tests/Antiphon.Server.Hosting.Tests.csproj";
             const string phonehome = "tests/Antiphon.Server.PhoneHome.Tests/Antiphon.Server.PhoneHome.Tests.csproj";
+            const string reviewweb = "tests/Antiphon.Server.ReviewWeb.Tests/Antiphon.Server.ReviewWeb.Tests.csproj";
             Members(graph, path).ShouldBe(expected
                 .Prepend(teamHome + "::Antiphon.Tests.TeamHome.TeamHomeApiTests")
+                .Prepend(reviewweb + "::Antiphon.Tests.Review.ReviewWorkflowApiTests")
                 .Prepend(phonehome + "::Antiphon.Tests.Application.PhoneHomeOutageMentionTests")
                 .Prepend(hosting + "::Antiphon.Tests.Api.SessionQueueAbandonTests")
                 .Prepend(byoa + "::Antiphon.Tests.Byoa.ByoaGuideTests")
@@ -256,6 +260,7 @@ public sealed class ReleaseImpactRuntimeTests
                     agentTui => "runtimeInput:agenttui-host",
                     hosting => "runtimeInput:hosting-host",
                     phonehome => "runtimeInput:phonehome-host",
+                    reviewweb => "runtimeInput:reviewweb-host",
                     _ => "runtimeInput:server-host"
                 });
         }
@@ -273,6 +278,7 @@ public sealed class ReleaseImpactRuntimeTests
         missingWitness.IncompleteReasons.ShouldContain("runtime-declaration-witness-missing:agenttui-host");
         missingWitness.IncompleteReasons.ShouldContain("runtime-declaration-witness-missing:hosting-host");
         missingWitness.IncompleteReasons.ShouldContain("runtime-declaration-witness-missing:phonehome-host");
+        missingWitness.IncompleteReasons.ShouldContain("runtime-declaration-witness-missing:reviewweb-host");
         missingWitness.IncompleteReasons.ShouldContain("runtime-declaration-witness-missing:server-host");
         missingWitness.IncompleteReasons.ShouldContain("runtime-declaration-witness-missing:grok-startup-fixture");
         missingWitness.Edges.SelectMany(e => e.Classes).SelectMany(c => c.Kinds)

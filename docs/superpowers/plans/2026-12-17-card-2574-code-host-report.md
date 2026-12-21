@@ -26,12 +26,12 @@ Run `scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-17-c
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2574-report-red/` | report-red | `/*/Antiphon.Tests.Review/GitHubCodeHostTests/*` | V-1, V-2, V-3, V-4, R-1 | 75 passed, 3 missing report assertions fail | 78 | 14 | false |
+| CP-1 | S1 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2574-report-red/` | report-red | `/*/Antiphon.Tests.Review/GitHubCodeHostTests/*` | V-1, V-2, V-3, V-4, R-1 | 75 passed, 3 missing report assertions fail | 78 | 14 | false |
 | CP-2 | S1 | n/a | page-red | `sh scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/features/review/stats CodeHostStats.test.tsx ReviewStatsPage.test.tsx` | V-5, R-1 | 7 passed, 3 missing page assertions fail | n/a | 5 | false |
-| CP-3 | S2 | `tests/Antiphon.Tests -> bin-c2574-report-green/` | report | `/*/Antiphon.Tests.Review/GitHubCodeHostTests/*` | V-1, V-2, V-3, V-4, R-1 | 78 passed | 78 | 14 | false |
+| CP-3 | S2 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2574-report-green-rw-cp-3/` | report | `/*/Antiphon.Tests.Review/GitHubCodeHostTests/*` | V-1, V-2, V-3, V-4, R-1 | 78 passed | 78 | 14 | false |
 | CP-4 | S2 | n/a | page | `sh scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src CodeHostStats.test.tsx ReviewStatsPage.test.tsx` | V-5, R-1 | 10 passed | n/a | 5 | false |
-| CP-5 | S2 | CP-3 | observability | `/*/Antiphon.Tests.Api/ObservabilityCompositionTests/*` | R-1 | 4 passed | 4 | 1 | false |
-| CP-6 | S2 | CP-3 | guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)\|(TestLaneCategoryGuardTests*)/*` | R-2 | 86 passed | 86 | 3 | false |
+| CP-5 | S2 | tests/Antiphon.Tests -> bin-c2574-report-green/ | observability | `/*/Antiphon.Tests.Api/ObservabilityCompositionTests/*` | R-1 | 4 passed | 4 | 1 | false |
+| CP-6 | S2 | tests/Antiphon.Tests -> bin-c2574-report-green/ | guards | `/*/*/(TestClassificationPolicyTests*)|(TestClassificationGuardTests*)|(SlowTestRegistryMergeTests*)|(SlowTestTripwireTests*)|(NativeLinuxPolicyWitnessTests*)|(MechanicalPcContractTests*)|(TaskPlatformGuidanceTests*)|(C1729LayeringGuardTests*)|(TestLaneCategoryGuardTests*)/*` | R-2 | 86 passed | 86 | 3 | false |
 | CP-7 | S2 | `tests/Antiphon.Tests.Invariants -> bin-c2574-report-cleanup/` | cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | 1 passed | 1 | 2 | false |
 | CP-8 | S3 | n/a | bundle | `npm --prefix client run build` | R-2 | exit 0 | n/a | 5 | true |
 | CP-9 | S3 | `tests/Antiphon.E2E -> bin-c2574-report-contracts/` | contracts | `/*/Antiphon.E2E/ContractSnapshotTests/*` | R-2 | 8 passed | 8 | 14 | true |

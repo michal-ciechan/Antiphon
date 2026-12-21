@@ -218,6 +218,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.ReviewWeb\\.Tests/.*$",
+      "sets": [
+        "server.reviewweb"
+      ],
+      "full": false,
+      "id": "P-SERVER-REVIEWWEB"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
         "host.cleanup"
@@ -3812,6 +3821,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.ReviewWeb.Tests/Antiphon.Server.ReviewWeb.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5m selects ReviewWeb tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.reviewweb",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -4460,7 +4497,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "11ac13703e825548f6bd7918130fca6b214480d3dda53c5f94df3b7c0bc7741c",
+  "catalogHash": "8a93110d80fe7e0338fd5f27960cf6f5c5a81bb6287c414d94cee0eb1cc33590",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

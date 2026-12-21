@@ -331,7 +331,7 @@ Vitest paths are relative to `client/`. `--typecheck-project` is `client/tsconfi
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---|---|---|
 | CP-1 | S1 | tests/Antiphon.Tests -> bin-c2187-identity/ | user-login-unit | `/*/Antiphon.Tests.Review/(ReviewIdentityMapperTests*)\|(ReviewViewerIdentityServiceTests*)\|(ReviewViewerIdentityCatalogTests*)/*` | V-1, V-2, V-3, V-4, V-5, V-6, R-1 | all listed, 0 failed | 21 | 12 | true |
-| CP-2 | S1 | CP-1 | user-login-api | `/*/*/ReviewViewerIdentityApiTests/*` | V-7 | all listed, 0 failed | 3 | 15 | true |
+| CP-2 | S1 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2187-identity-rw-cp-2/` | user-login-api | `/*/*/ReviewViewerIdentityApiTests/*` | V-7 | all listed, 0 failed | 3 | 15 | true |
 | CP-3 | S1 | tests/Antiphon.Server.Persistence.Tests -> bin-c2187-model/ | identity-model | `/*/*/AppDbContextModelTests/*` | R-2 | all listed, 0 failed | 21 | 8 | true |
 | CP-4 | S1 | CP-3 | identity-schema | `/*/*/ReviewViewerIdentitySchemaTests/*` | V-8 | all listed, 0 failed | 1 | 8 | true |
 | CP-5 | S1 | n/a | user-menu | `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/shared src/shared/UserMenu.test.tsx` | V-9 | `CLIENT TESTS EXIT CODE: 0`; 3 passed, 0 failed | n/a | 6 | true |

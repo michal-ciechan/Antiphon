@@ -190,8 +190,10 @@ namespace Antiphon.LiveLane
         /// CARD-2642 adds the session-runner windows row for C2627AbandonedSlotScanTests W-2/W-3, and the policy hash was resealed.
         /// Warm checkpoint builds (2026-12-21) moved it from df510f77 to f1ac2e9a: the C2368 live-lane rows became the three
         /// standard-output witnesses, deleted confinement and ledger methods left the rc exclusions, and the policy hash was resealed.
+        /// Smaller builds step 5m moved it from f1ac2e9a to 5278bea2: Review web tests became the server-reviewweb suite,
+        /// and the catalog and policy hashes were resealed.
         /// </summary>
-        public const string Pinned = "f1ac2e9a7e35de0eb5488e3ebb2639d0d59758f0126e66b1f3e00d3db1b34e01";
+        public const string Pinned = "5278bea2bbb77b4314954e23e673db6216e9958064e698d76e5aa3f447919a18";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

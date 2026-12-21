@@ -99,11 +99,11 @@ One isolated build per project and After group. Server2 (Linux), default runner.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1-red | `tests/Antiphon.Tests -> bin-c2539-red/` | c2539-red | `/*/*/(ReviewStatsTests*)/*` | red witness V-1 | 5 executed, 5 failed (NotImplementedException) | 5 | 12 |
+| CP-1 | S1-red | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2539-red/` | c2539-red | `/*/*/(ReviewStatsTests*)/*` | red witness V-1 | 5 executed, 5 failed (NotImplementedException) | 5 | 12 |
 | CP-2 | S1-red | CP-1 | c2539-red | `/*/*/ReviewEndToEndApiTests/C298_*` | red witness V-2 | 1 executed, 1 failed (500 from the preview) | 1 | 6 |
 | CP-3 | S1-red | n/a | c2539-red | `pwsh -NoProfile -File scripts/test-client.ps1 ReviewStatsPage AsksPage` | red witness V-3 | typecheck 0; lint 0; ReviewStatsPage 3 failed, AsksPage 1 failed; row exit 1 | n/a | 5 |
 | CP-4 | S1 | `tests/Antiphon.Tests -> bin-c2539-green/` | c2539-green | `/*/*/(ReviewStatsTests*)\|(ReviewChasersTests*)/*` | V-1, R-1 | 10 executed, 0 failed | 10 | 12 |
-| CP-5 | S1 | CP-4 | c2539-green | `/*/*/ReviewEndToEndApiTests/(C298_*)\|(C284_*)` | V-2, R-1 | 2 executed, 0 failed | 2 | 8 |
+| CP-5 | S1 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2539-green-rw-cp-5/` | c2539-green | `/*/*/ReviewEndToEndApiTests/(C298_*)|(C284_*)` | V-2, R-1 | 2 executed, 0 failed | 2 | 8 |
 | CP-6 | S1 | CP-4 | c2539-green | `/*/*/(ReviewEngineRouteDocumentationTests*)\|(C1729LayeringGuardTests*)/*` | R-2 | 0 failed | 10 | 8 |
 | CP-7 | S1 | n/a | c2539-green | `pwsh -NoProfile -File scripts/test-client.ps1 ReviewStatsPage AsksPage PersonProfilePage rawLoginScan` | V-3, R-5 | typecheck 0; lint 0; `CLIENT TESTS EXIT CODE: 0`, 4 files, 0 failed | n/a | 5 |
 | CP-8 | S1 | `tests/Antiphon.Migrations.Tests -> bin-c2539-mig/` | c2539-green | `/*/*/(BaselineEquivalenceTests*)\|(LegacyMigrationChainTests*)\|(MigrationWindowGuardTests*)\|(ReviewLayerEvidenceMigrationTests*)\|(WholeMigrationHistoryTests*)/*` | R-3 | 0 failed | 20 | 15 |
@@ -111,13 +111,13 @@ One isolated build per project and After group. Server2 (Linux), default runner.
 | CP-10 | S1 | `tests/Antiphon.Tests.Invariants -> bin-c2539-inv/` | c2539-green | `/*/*/(AdditiveMigrationRuleWitnessTests*)/*` | R-3 | 0 failed | 5 | 8 |
 | CP-11 | S1 | `tests/Antiphon.Server.Core.Tests -> bin-c2539-core/` | c2539-green | `/*/*/(AskActionsTests*)/*` | R-4 | 0 failed | 5 | 8 |
 | CP-12 | S2-red | `tests/Antiphon.Server.Persistence.Tests -> bin-c2539-r1red-per/` | c2539-r1-red | `/*/*/(ReviewStatsStoreTests*)/*` | red witness V-5 | 1 executed, 1 failed (first review at the close or the retired reviewer) | 1 | 10 |
-| CP-13 | S2-red | `tests/Antiphon.Tests -> bin-c2539-r1red/` | c2539-r1-red | `/*/*/ReviewStatsTests/A_gate_closed_with_no_decision_is_not_a_human_gate_decided` | red witness V-6 | 1 executed, 1 failed (gatesDecided 3) | 1 | 12 |
+| CP-13 | S2-red | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2539-r1red/` | c2539-r1-red | `/*/*/ReviewStatsTests/A_gate_closed_with_no_decision_is_not_a_human_gate_decided` | red witness V-6 | 1 executed, 1 failed (gatesDecided 3) | 1 | 12 |
 | CP-14 | S2 | `tests/Antiphon.Server.Persistence.Tests -> bin-c2539-r1-per/` | c2539-r1-green | `/*/*/(ReviewStatsStoreTests*)/*` | V-5 | 1 executed, 0 failed | 1 | 10 |
-| CP-15 | S2 | `tests/Antiphon.Tests -> bin-c2539-r1/` | c2539-r1-green | `/*/*/(ReviewStatsTests*)/*` | V-6, V-1 | 6 executed, 0 failed | 6 | 12 |
+| CP-15 | S2 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2539-r1/` | c2539-r1-green | `/*/*/(ReviewStatsTests*)/*` | V-6, V-1 | 6 executed, 0 failed | 6 | 12 |
 | CP-16 | S2 | CP-15 | c2539-r1-green | `/*/*/ReviewEndToEndApiTests/C298_*` | V-2 | 1 executed, 0 failed | 1 | 6 |
 | CP-17 | S3-red | `tests/Antiphon.Server.Persistence.Tests -> bin-c2539-r2red-per/` | c2539-r2-red | `/*/*/(ReviewStatsStoreTests*)/*` | red witness V-7, V-8 | 3 executed, 2 failed (iteration 1's intake/packs time; the running run's packs time) | 3 | 10 |
 | CP-18 | S3 | `tests/Antiphon.Server.Persistence.Tests -> bin-c2539-r2-per/` | c2539-r2-green | `/*/*/(ReviewStatsStoreTests*)/*` | V-5, V-7, V-8 | 3 executed, 0 failed | 3 | 10 |
-| CP-19 | S3 | `tests/Antiphon.Tests -> bin-c2539-r2/` | c2539-r2-green | `/*/*/(ReviewStatsTests*)/*` | V-6, V-1 | 6 executed, 0 failed | 6 | 12 |
+| CP-19 | S3 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2539-r2/` | c2539-r2-green | `/*/*/(ReviewStatsTests*)/*` | V-6, V-1 | 6 executed, 0 failed | 6 | 12 |
 | CP-20 | S3 | CP-19 | c2539-r2-green | `/*/*/ReviewEndToEndApiTests/C298_*` | V-2 | 1 executed, 0 failed | 1 | 6 |
 
 Deferred to the nightly/rc Unit lane (impacted-classes rows matched by this diff, not run here and not passed): the remaining

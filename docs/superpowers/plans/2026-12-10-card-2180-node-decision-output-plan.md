@@ -224,7 +224,7 @@ Adopted CP-1 through CP-5. One isolated build per building row, fresh `bin-c2180
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2180-s1/` | verdict-red | `/*/*/Card2180NodeVerdictProjectionTests/*` | V-1, V-2, V-3 | exit 1; 3 executed, 3 failed; first failures are `candidates` absent, `candidatesOmitted` absent, and `Read` null | 3 | 14 |
 | CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2180-s2/` | verdict-green | `/*/*/Card2180NodeVerdictProjectionTests/*` | V-1, V-2, V-3 | 3 executed, 0 failed | 3 | 14 |
-| CP-3 | S2 | `CP-2` | verdict-route | `/*/*/ReviewWorkflowApiTests/GH61_decision_executions_carry_structured_fields_and_legacy_rows_read_null` | V-4, R-4 | that method, 0 failed | 1 | 8 |
+| CP-3 | S2 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2180-s2-rw-cp-3/` | verdict-route | `/*/*/ReviewWorkflowApiTests/GH61_decision_executions_carry_structured_fields_and_legacy_rows_read_null` | V-4, R-4 | that method, 0 failed | 1 | 8 |
 | CP-4 | S3 | n/a | panel-red | `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/features/review/run src/features/review/run/workflow/NodeSidePanel.test.tsx` | V-5, V-6, R-1 | exit 1; 26 tests; the two new tests failed; 24 passed | n/a | 6 |
 | CP-5 | S4 | n/a | panel-green | `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/features/review/run src/features/review/run/workflow/NodeSidePanel.test.tsx src/features/review/fake/fakeReviewApi.test.ts` | V-5, V-6, R-1, R-2 | `CLIENT TESTS EXIT CODE: 0`; 31 passed, 0 failed | n/a | 6 |
 

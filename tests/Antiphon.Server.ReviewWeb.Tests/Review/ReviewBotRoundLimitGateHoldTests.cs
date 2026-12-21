@@ -1294,7 +1294,9 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
 
         public Task<string?> GetLoginPermissionAsync(string repo, string login, CancellationToken ct)
         {
-            if (repo == Repo && http.HttpContext?.Request.Path == "/api/review-runs")
+            // The shared factory also serves the behind:true search. Count only the gate-rights list request.
+            var request = http.HttpContext?.Request;
+            if (repo == Repo && request?.Path == "/api/review-runs" && request.Query["repo"] == Repo)
                 listCalls.AddOrUpdate(login, 1, (_, count) => count + 1);
             return Task.FromResult<string?>(login switch { "ops" or "author" => "write", "reader" => "read", _ => null });
         }
