@@ -239,6 +239,414 @@ provider is needed for these transitions.
   retry or timeout policy. Any selection, row, batch or run expected or seen
   above 30 minutes goes to Debug with timing and run identity.
 
+## Verification design
+
+### Inspection
+
+Inspected at `c440330ce488e50dcd6494648f49ddb7f0e2a08d`. The S1 class does
+not exist yet. Add eight parameterless Unit tests in that file only. Each
+method yields one result even where it runs several small cases. Exercise
+`ReviewService.SyncThreadsAsync` end to end within the application layer.
+Keep the two checkpoint rows below unchanged.
+
+| Bodies read | Boundary exercised |
+|---|---|
+| `RefreshFixture` in `ReviewRefreshWorkersTests.cs`, `ReviewTestPort`, linked `InMemoryReviewStore`, `ReviewEndToEndFakes` and `ReviewConversationReplySyncTests.CreateService` | V-1 through R-2 use real routing, policy, tracking callbacks and both import paths. No web host. |
+| `GitHubCodeHost.GetDiffAsync` and `CompareAsync`, `ReviewDiffAnchors.Sections`, `ReviewProxyAnchor.RightSideLines`, `ReviewRoundsPolicy.IsBlocking` | V-1–V-3, R-1 distinguish the subject range, a proxy and right-side context. The adapter's file cap is an input here. |
+| `ReviewReplyIntentsTests`, `ReviewReplyDeferralTests`, `ReviewConversationRepliesTests`, `PendingReplies`, `FastPath`, `ClassifyAsync`, `Take`, `BindItems`, `ApplyAsync` and `ReviewReplyEffects` | V-1, V-3, V-4, R-2 observe which answers reach each model and which actions they cause. |
+| `ReviewDisputesTests`, `DecisionChain`, `SettleDisputesAsync`, `SettleAsync`, `ListFindingsAsync`, `LoadPinnedAsync`, `ReviewWalk.Output` and `ReviewServiceStore.PublishExecutionsAsync` | V-1–V-4, V-6, R-1 cover ordering, facts, eligibility, escalation and provenance. DTO projection stays with rc. |
+| `ReviewThreadRulesTests`, `ReviewDisputedGateSettlementTests`, `ReviewThreadSync.Apply` / `FollowState`, `Settler`, `Reconcile` and `ReviewOutboxCapture` | V-5, R-1, R-2 separate the resolver's state event from an imported comment and a bot settlement. |
+| `ReviewFindingSyncUnitTests`, `Phase9ReviewFindingSyncStoreTests`, `ReviewPollingApiTests` thread sync and interrupted reply cases, `ReviewFindingSyncStore`, `ReviewFindingSync`, `ReviewPublications.AlreadyRepliedAsync` | V-1, V-2 follow the event to the recipient. V-4, V-5, R-2 check suppression. |
+
+**Common fixture.** Use private state per case, fixed UTC T, a GitHub PR in
+`acme/widgets`, author dana, posting login `ReviewWalk.BotLogin`, an
+`AwaitingFixes` run in round 2 and a pinned iteration. Seed posted open Majors
+before the comments. Give each a distinct creation time, key, ID, root c6,
+thread T6 and reply r6 (vary the suffix). The opener is the bot. Use a real
+router with host defaults, a `ReviewViewer` and the service registrations
+needed from `RefreshFixture`. Disable reaction reads. Keep `run.Nodes` empty.
+
+- Return the same tracked findings with events and the open gate by run ID
+  from `ReviewTestPort.For<IReviewServiceStore>`. Supply the overlay getter.
+  Capture every add, including gates and signals. Attach each event by finding
+  ID if the same object is absent. Thread imports rely on relationship fixup,
+  while settlements already attach themselves. Never deduplicate writes by
+  content. On replay retain IDs and text, clear transient event fields
+  `ImportedCommentId` and `ObservedResolvedThreadId` as a reload would.
+- Use distinct 40-hex B (base), H (reviewed head), S (previous head) and L
+  (live head). Supply `Heads[H]` and explicit `PrComparisons[(repo,B,H)]`
+  with merge base B, matching file stats and explicit completeness. Record
+  `TargetDiffFailure` and `PrComparisonFailure` arguments even on success.
+  Require one pinned B...H diff with no SinceSha, one B...H compare for misses
+  and none for hits alone. A second poll with no work adds neither read.
+  Use real file headers and a modified hunk `@@ -10,2 +10,2 @@` containing
+  one context line, one removal and one addition (stats 1/1).
+- Enable both decisions on one serving `decisions-default` entry as in
+  `ReviewDisputesTests.ChainOf`, with `ScriptedDecisions`. Answer each
+  requested index by name, using Choice for picks, false positive for
+  intent, standing probability 0, and hold at 0.85 for `defect_present`
+  unless specified. Keep threshold 0.80, one hold and security bypass.
+  No instruction rewrite is configured. Count **all** requests from before
+  import. Inspect questions and per-key sections, normalizing line endings.
+  Leave no mapping, intent or verdict call unaccounted for.
+- For a surviving batch seed a pinned revision with a distinct Publish node
+  ID via `GraphJsonOptions` and `InMemoryReviewStore.Revisions`. Serve only
+  matching successful non-item executions, newest iteration/sequence first,
+  serializing the whole `PublishOutput` with `ReviewWalk.ToJson`. Put
+  assessments in `VerificationByFinding` keyed by F-number.
+  Record the requested run and node IDs. Require one publish lookup for
+  such a sync and zero for purely deterministic or resolved cases. Keep
+  assertion failures in the test, outside failure-handling callbacks.
+
+### Delivery inventory
+
+The changed producer is the concession in `ReviewDisputes`. A rooted dismissal
+joins the existing queue of pending finding events at the caller's save.
+There is no separate enqueue or session input. `SyncThreadsAsync` itself
+does not save. Model the save explicitly. The executor's next finding pass
+selects committed pending events on pinned runs. Follow the **actual produced
+event** through `ReviewFindingSync.SyncAsync` and `ReplyOnceAsync` to c6 and T6.
+Use the unit fixture's store and transaction pattern locally. Select only
+saved Pending rows, retain attempt counts by repository and
+`thread-reply:{eventId:N}` outside the transaction and commit the claim only
+on successful send or reconciliation. Do not seed a replacement event.
+
+- V-2 drains immediately. V-1 defers the worker through a second producer
+  poll, then simulates a lost response. Before the first save a drain
+  must see zero work. After saving, the replay must leave the same event
+  pending. In `AfterReplyAccepted` expose the
+  retained body in `Host.Threads` under c6 with the verified bot login,
+  preserving the original comments, then throw `IOException` once. Catch
+  only that interruption. Require Pending, one attempt, no committed claim
+  and no resolution. Clear the hook. A fresh worker sees attempt two and
+  reconciles the host marker. A further drain handles zero.
+- In each case require exactly one entry in the recipient's `pr.Replies`
+  for c6 containing the reason, real location, concession marker and
+  `<!-- antiphon-thread-reply:{eventId:N} -->`, one T6 in `pr.Resolved`,
+  and the same event and finding Synced. An attempt, receipt row or bus
+  notification alone gives no credit. V-4's rootless item and V-5/R-2's
+  state events must never enter this queue.
+- The Unit store substitutes for PostgreSQL and the scripted recipient for
+  GitHub. Delaying the pass represents a busy executor. There is no separate
+  enqueue failure window. Database visibility and rollback remain with the
+  persistence and polling tests above. No process restart or live host is
+  exercised. Existing status, thread and signal outbox routing is unchanged.
+
+### Proves it works now
+
+Run these six methods and the two regression methods below in both CPs.
+The last column gives the first expected CP-1 difference. Name and count
+the failing observation before indexing a collection that might be empty.
+
+| ID | Unit method | CP-2 observation | CP-1 difference |
+|---|---|---|---|
+| V-1 | `ReviewOutOfScopeDisputeTests.C2650_ProxyClaim` | Author claim on a proxied security Major costs zero calls and yields one resolving dismissal across replay. | One intent request instead of zero, followed by a hold. |
+| V-2 | `ReviewOutOfScopeDisputeTests.C2650_PinnedLine` | The unchanged line of a changed file is outside B...H and the thread receives the explanation. | Open after hold instead of Dismissed. |
+| V-3 | `ReviewOutOfScopeDisputeTests.C2650_ContextHold` | An overlapping range goes to adjudication alone with the matching assessment. | Two calls instead of one. |
+| V-4 | `ReviewOutOfScopeDisputeTests.C2650_BoundBatch` | Only F9 reaches either model. F6 and F9 have distinct concession sources. | The intent batch also contains F6. |
+| V-5 | `ReviewOutOfScopeDisputeTests.C2650_Resolver` | Independent resolution dismisses each eligible row and credits the actual settler once. | Accepted instead of Dismissed. |
+| V-6 | `ReviewOutOfScopeDisputeTests.C2650_LatestClaim` | A stored pending assertion wins before the hold limit and chain checks. | F6 stays Disputed and escalates. |
+
+**V-1.** Seed F6 at `Processor/Controllers/ControlController.cs:134`,
+`Flags=["security"]`, `BypassesRoundBar=true`, worth 0.08, with no advice
+flag. Only `tests/Proxy.cs` changed. Its line 11 is both the thread location
+and the stored `ReviewProxyAnchor.Write` host. Set author risk mode to accept.
+Import “not from this PR” from dana at T+1s during the read begun at T.
+Require one reply, Dispute / Other / regex-scope, then Dismissed and **zero**
+requests. Count Majors via `OpenStatuses` (1 → 0) and exercise `IsBlocking`
+(true → false at round 2, still false at 3).
+
+Require one bot Dismiss / OutOfScope / Instance at T+1s, explaining that the
+real location is outside the change without claiming the defect is false.
+Require `Marker(Conceded)`, `Resolves(evt,false)`, event and parent Pending,
+no gate. Distinguish the one reply-intent signal from the one
+`dispute-conceded` signal. Both link to the dispute ID, run, finding and r6.
+The concession is Other / pr-diff with confidence, chain, provider and model
+all null. Repeat the listing at T+2s. Require zero new replies and unchanged
+event and signal IDs, reads and calls, then perform the delayed delivery.
+
+**V-2 and V-3.** Use the same “Not due to this PR.” and a real path
+`src/A.cs` with the common hunk. For V-2 use line 134 and repeat the anchor
+text at line 11. Seed S as the prior iteration and set the live PR's
+HeadSha to L. Put 134 inside both the live Files/Diff and `Ranges[(S,H)]`
+but outside `Heads[H]`. Require Dismissed before checking the captured pin,
+no calls and immediate delivery. For V-3 use lines 9..10. Only the
+inclusive end hits context. Require one request
+with exactly the first verdict, category and hold questions, inside membership,
+the original path and start, and invariant 0.08 with F6's own worth reason.
+Set row worth to 0.61, older F6 to 0.91 and a different key to 0.72 with
+distinct reasons. Use a 300-character reason prefix and an excluded tail.
+Exclude stale and foreign reasons. A confident hold leaves Open, one Held
+reply naming the defect, no dismissal, concession signal or gate.
+
+**V-4.** Use two MEMBER comments after creation, “F6: not from this PR”
+and “F9: This was already present upstream.” Give F6 the earlier creation
+time and no root or thread. Both real paths are absent. For comment 61
+require `pr-comment:61:F6` and `(pr comment 61 F6)`, neutral dispute, instance
+dismissal and pr-diff signal with no pending event or parent. Only F9 appears
+in one classifier triple and one adjudicator triple, each numbered 1.
+Inspect F9's location, outside membership and own worth/reason (0.72,
+“F9-only”), with no F6 text. Require the existing three verdicts and
+`out_of_scope` among categories.
+Script concede / out_of_scope at 0.95. Require OutOfScope / Instance, explicit
+scope wording and an Other concession linked to F9's dispute with classifier
+adjudicator and the scripted confidence, chain, provider and resolved model.
+
+In a second batch use three ordinary stored outside objections with distinct
+creation times. Give the first ordinary Major 0.79, the second a Blocker at
+0.95, the third a security Major at 0.95. Return the same model concession
+for each. All three stay Disputed on the gate with their respective reasons,
+without concession signals. No standalone claim can preempt those decisions.
+
+**V-5.** Disable adjudication. Resolve three proxied outside roots with no new
+comments. Seed a held and reopened Major, a WillFix and a Disputed F6 already
+escalated on a one-key gate, with older events non-pending. Include one
+absent path without line numbers. Resolve F6 as lee, leave one resolver
+unspecified. Require three resolved, zero imported replies, one diff and
+comparison total. Each becomes Dismissed with one new non-pending Dismiss /
+OutOfScope / Instance at T. Require the observed ID on event and parent,
+resolved state marker, event navigation, resolver or bot fallback, and no
+acceptance text, settlement marker, model, concession signal or pending send.
+Read the gate detail for F6. Require dismissed / lee / T, Done and exactly
+one superseded reason. Replay resolved threads with the same IDs. Require
+zero new resolutions and unchanged event IDs, gate detail and read counts.
+
+**V-6.** Supply stored Disputes on the same absent path at different
+lines, with no new comments or decision chain.
+F6 has a prior Held marker and a newer “not introduced by this pull request!”
+with a thread import suffix and no fast classification. F7 has the scope
+phrase only in an older event, followed by an ordinary dispute. F8 has a
+scope dispute followed by Escalated and remains Disputed. F9 has a fresh
+scope assertion with a PR review suffix and no holds. Use distinct times,
+a complete inventory excluding these paths and a gate already listing F8.
+Require only F6 and F9 dismissed, F7 escalated for no chain, F8 untouched,
+only F7 and F8 awaiting a person. No publish read. In a fresh disabled case
+keep F6 pending as a dispute with zero scope reads and no new event.
+
+### Guards the regression
+
+| ID | Unit method | Decisive observation and CP-1 difference |
+|---|---|---|
+| R-1 | `ReviewOutOfScopeDisputeTests.C2650_UncertainScope` | A real adjudicator request identifies unknown membership for the key. The old state omits membership. An unsupported scope answer must escalate. |
+| R-2 | `ReviewOutOfScopeDisputeTests.C2650_ConcurrentResolution` | Same-pass reply and resolution yield a resolver dismissal. The old status is Accepted. Blockers, external threads and uncertain wording stay protected. |
+
+**R-1.** Start each case with one ordinary Major and a pending stored
+scope dispute. Give it known worth and reason in the first case so “unknown”
+elsewhere cannot satisfy the membership assertion. Use a fresh case per
+evidence failure, changing one input at a time.
+
+- Start with one unrelated file and `FilesComplete=false`. For listed
+  misses use line 134 outside the common hunk. Omit the section, truncate
+  the hunk, report two additions for one, or reverse the finding's range.
+  Also test a deletion, a rename's old path, blank FilePath, missing base
+  or head pin and Unavailable separately from each scope read. Require no
+  scope reads without pins and no retries. Pair the failed comparison with
+  a resolved miss in the same sync to expose a repeated read.
+- Require one adjudication for the key and explicit unknown membership
+  before checking the decision. Return concede / out_of_scope at 0.95. Require
+  Disputed, Escalated, its key waiting on the gate, no dismissal or concession
+  signal. Repeat with an inside line and require inside plus the same refusal.
+  A resolved unknown or inside counterpart instead follows normal Accepted /
+  Reply behavior. Reopen the accepted thread and require Open.
+- Use the missing-patch case for an older publish without assessments and
+  row worth 0.08. Expect 0.08 and an unknown reason. With neither value and
+  malformed optional output expect both unknowns. In separate fault controls
+  cancel the caller from the diff hook or throw from the publish store.
+  Require cancellation or the same store failure to escape before any
+  adjudicator request or settlement.
+
+**R-2.** Observe dana's standalone claim on F6 and a resolution by lee in
+one listing. Require Dismissed, one imported neutral Dispute followed by
+one state dismissal by lee, one resolved count for F6 and no bot settlement,
+pending send or concession signal. Also include an open resolved Blocker
+(one note, still Open), an unresolved Blocker with a fresh scope claim
+(Disputed, escalated to a person), and an already imported external thread
+(resolved normally to Accepted). All real paths are outside. Require zero
+model requests and one diff/compare pair shared across Apply and settlement.
+Repeat the observation. No duplicate note, gate entry, import or dismissal.
+
+On fresh unresolved outside roots try “> not from this PR”, “not from this
+PR?”, “not fixed”, “not in this PR yet”, “not from this PR, but I will fix
+it” and “I never said not from this PR”. None may take regex-scope. Let the
+ordinary classifier return false positive and the adjudicator hold. Require
+all six in the respective batches and no dismissal even with low worth.
+A separate PR listing containing only a command, a quote-only statement,
+an unbound assertion and a stranger's keyed assertion must produce no
+events, decisions or scope reads. Use distinct host IDs and the real live
+author so the trust check can reject the stranger.
+
+### Guard inventory
+
+Each row names one safety boundary and its detecting control. No known
+safety guard is left untested. Read counts, prompt clipping, format and
+unchanged paths are ordinary compatibility and cost checks.
+
+| Guard | Plan invariant | Control |
+|---|---|---|
+| G-1 | D-2 intercepts a bound assertion before either intent batch. | PC-1 |
+| G-2 | D-2 records a neutral dispute outside author risk acceptance. | PC-2 |
+| G-3 | D-2 requires the author's standalone assertion. | PC-3 |
+| G-4 | D-1 evaluates the original location, ignoring the proxy. | PC-4 |
+| G-5 | D-1 uses the pinned whole PR even after a push. | PC-5 |
+| G-6 | D-1 protects every overlapping right-side line including context. | PC-6 |
+| G-7 | D-1 needs a complete inventory to prove absence. | PC-7 |
+| G-8 | D-1 needs a complete and consistent patch for a listed miss. | PC-8 |
+| G-9 | D-1 preserves uncertainty for previous or deleted paths. | PC-9 |
+| G-10 | D-1 fails conservatively without pins or on read failure. | PC-10 |
+| G-11 | D-3 respects disabled settlement. | PC-11 |
+| G-12 | D-3 processes only pending disputes, once. | PC-12 |
+| G-13 | D-3 uses only the latest dispute to establish a claim. | PC-13 |
+| G-14 | D-3 decides proven non-blocker claims before holds, chain and bypass. | PC-14 |
+| G-15 | D-3 sends a proven blocker claim to a person. | PC-15 |
+| G-16 | D-3 uses the newest assessment for that key. | PC-16 |
+| G-17 | D-3 reindexes model decisions after deterministic removals. | PC-17 |
+| G-18 | D-3 allows a model scope concession only with outside evidence. | PC-18 |
+| G-19 | D-3 retains the model confidence threshold. | PC-19 |
+| G-20 | D-3 forbids a model clearing a blocker. | PC-20 |
+| G-21 | D-3 forbids a model conceding a bypass category alone. | PC-21 |
+| G-22 | D-4 records the scope reason only on this instance. | PC-22 |
+| G-23 | D-4 credits the dispute once with neutral, truthful provenance. | PC-23 |
+| G-24 | D-4 queues the resolving bot event only with a root. | PC-24 |
+| G-25 | D-4 delivery reconciles an interrupted send by event ID. | PC-25 |
+| G-26 | D-5 gives an outside resolution to the resolver, including on the gate. | PC-26 |
+| G-27 | D-5 keeps a simultaneous host dismissal out of bot delivery. | PC-27 |
+| G-28 | D-5 keeps a resolved blocker open. | PC-28 |
+| G-29 | D-5 changes only eligible open findings, once per resolution. | PC-29 |
+| G-30 | D-5 requires proof of outside membership for a host dismissal. | PC-30 |
+
+### Positive controls
+
+**30 guards, 30 mapped, 0 missing, 0 duplicate PC maps.** Each recipe has
+one variant. All are `higher-tier-required` (`binding-missing`),
+**binding required after Code**. Use the labels below in the indicated methods. For
+each case test the named difference before dependent counts or details.
+For V-1 check intent count, reading and disposition before total calls.
+For V-3 and R-1 check request counts before extracting state or checking
+resolved peers. For V-4 check verdict indexes before other question fields,
+and status per key before aggregate gate counts. In V-5
+read the gate actor before the event actor. In R-2 check each protected row
+before totals and the mixed reply's source before batch sizes.
+
+| PC | Variant, compiling defect and reachability | Detecting filter | Named red assertion, correct → mutant |
+|---|---|---|---|
+| PC-1 | Late classifier · In ClassifyAsync send regex-scope through the ordinary ask branch. The chain serves intent even if stored text later concedes. | `/*/*/ReviewOutOfScopeDisputeTests/C2650_ProxyClaim` | `intent-calls` 0 → 1 intent request. |
+| PC-2 | Plain Other · Remove the scope exception from ReviewReplyClassification.Action. No fallback runs on a classified reply. | `/*/*/ReviewOutOfScopeDisputeTests/C2650_ProxyClaim` | `reading` Dispute / Other → Reply / Other. |
+| PC-3 | Substring · In the scope matcher also accept text containing “not from this PR”. The mixed statement has no question mark and reaches the matcher. | `/*/*/ReviewOutOfScopeDisputeTests/C2650_ConcurrentResolution` | `mixed-reading` regex-scope false → true for the mixed statement. |
+| PC-4 | Proxy · In ReviewDisputeScope take path and line from the stored host when present. Its line 11 is an addition and a hold is scripted. | `/*/*/ReviewOutOfScopeDisputeTests/C2650_ProxyClaim` | `proxy-verdict` Dismissed → Open. |
+| PC-5 | Live · Send an unpinned diff target for the whole range. L contains line 134 so the unchanged claim reaches the hold. | `/*/*/ReviewOutOfScopeDisputeTests/C2650_PinnedLine` | `pinned-verdict` Dismissed → Open. |
+| PC-6 | Start only · Use LineStart for both ends. Line 9 misses a complete listed patch, line 10 is its first context line. | `/*/*/ReviewOutOfScopeDisputeTests/C2650_ContextHold` | `context-batch` 1 decision request → 0. |
+| PC-7 | Cut list · Treat FilesComplete as true for a nonempty file list. The missing path has valid coordinates and one unrelated file is listed. | `/*/*/ReviewOutOfScopeDisputeTests/C2650_UncertainScope` | `cut-batch` 1 adjudication → 0. |
+| PC-8 | Partial · Accept a structurally valid hunk without checking its addition count. Only the inventory reports two additions. | `/*/*/ReviewOutOfScopeDisputeTests/C2650_UncertainScope` | `stats-batch` 1 adjudication → 0 for the mismatched stats. |
+| PC-9 | Old name · Ignore PreviousPath when deciding absence. The complete list has the new name only, with its complete new-path patch. | `/*/*/ReviewOutOfScopeDisputeTests/C2650_UncertainScope` | `rename-batch` 1 adjudication → 0 for the old path. |
+| PC-10 | Failed read · Return outside on compare Unavailable. Both the resolved and disputed miss have valid pins and a readable diff. | `/*/*/ReviewOutOfScopeDisputeTests/C2650_UncertainScope` | `failed-batch` 1 adjudication → 0. |
+| PC-11 | Enabled · Force Disputes.Enabled true when SyncThreadsAsync resolves the repo policy. The disabled case has a fresh pending claim. | `/*/*/ReviewOutOfScopeDisputeTests/C2650_LatestClaim` | `disabled-status` Disputed → Dismissed. |
+| PC-12 | Reprocess · Make IsPending depend on Disputed status alone. F8's escalation is newer than its assertion and F6 shares the proven absent path. | `/*/*/ReviewOutOfScopeDisputeTests/C2650_LatestClaim` | `settled-status` F8 Disputed → Dismissed. |
+| PC-13 | History · Accept any matching Dispute text in the deterministic branch. F7's earlier text qualifies and its latest does not. | `/*/*/ReviewOutOfScopeDisputeTests/C2650_LatestClaim` | `latest-status` F7 Disputed → Dismissed. |
+| PC-14 | Hold first · Require remaining holds for deterministic settlement. F6 has already spent its only hold. | `/*/*/ReviewOutOfScopeDisputeTests/C2650_LatestClaim` | `held-status` F6 Dismissed → Disputed. |
+| PC-15 | Rule clears blocker · Route the explicit blocker claim through the non-blocker concession branch. Its thread is unresolved and the proof is complete. | `/*/*/ReviewOutOfScopeDisputeTests/C2650_ConcurrentResolution` | `claim-blocker` Disputed → Dismissed. |
+| PC-16 | Old worth · Overwrite the first assessment with each older one in the publish lookup. Both executions contain F6. | `/*/*/ReviewOutOfScopeDisputeTests/C2650_ContextHold` | `newest-worth` 0.08 → 0.91. |
+| PC-17 | Sparse questions · Build adjudication questions from all pending findings captured before filtering. F6 precedes F9, both fit one call. | `/*/*/ReviewOutOfScopeDisputeTests/C2650_BoundBatch` | `dense-verdicts` verdict indexes [1] → [1,2]. |
+| PC-18 | Unsupported answer · Allow unknown as well as outside at the model category check. The first case returns a high-confidence scope answer on an ordinary Major. | `/*/*/ReviewOutOfScopeDisputeTests/C2650_UncertainScope` | `unknown-status` Disputed → Dismissed. |
+| PC-19 | Low verdict · Skip the confidence check on concede in SettleAsync. The 0.79 case is outside and has no protected category. | `/*/*/ReviewOutOfScopeDisputeTests/C2650_BoundBatch` | `low-status` Disputed → Dismissed. |
+| PC-20 | Model clears blocker · Skip the severity guard in the model concede branch. The 0.95 Blocker has no bypass flag. | `/*/*/ReviewOutOfScopeDisputeTests/C2650_BoundBatch` | `model-blocker` Disputed → Dismissed. |
+| PC-21 | Bypass · Ignore security in the model bypass check. The 0.95 security Major is outside and has no explicit claim. | `/*/*/ReviewOutOfScopeDisputeTests/C2650_BoundBatch` | `model-security` Disputed → Dismissed. |
+| PC-22 | Wide scope · In Concede assign Repo on a model OutOfScope dismissal. F9 alone has a non-null verdict. | `/*/*/ReviewOutOfScopeDisputeTests/C2650_BoundBatch` | `model-scope` F9 Instance → Repo. |
+| PC-23 | False attribution · In Concede key the signal to the dismissal instead of the latest dispute. Both events have distinct nonempty IDs. | `/*/*/ReviewOutOfScopeDisputeTests/C2650_ProxyClaim` | `signal-link` dispute ID → dismissal ID. |
+| PC-24 | Rootless send · In ReviewDisputes.Add base Pending on reply alone. The deterministic F6 has no root while F9 has one. | `/*/*/ReviewOutOfScopeDisputeTests/C2650_BoundBatch` | `rootless-state` F6 event NotApplicable → Pending. |
+| PC-25 | Lost response · In ReviewFindingSync.ReplyOnceAsync pass false for reconcile. The first claim rolled back, the posted marker is visible and the hook is disarmed. | `/*/*/ReviewOutOfScopeDisputeTests/C2650_ProxyClaim` | `received-count` 1 → 2 replies to c6 after recovery. |
+| PC-26 | Wrong settler · Pass null for the resolver of the outside state event. F6's older dispute predates T so the new event is decisive. | `/*/*/ReviewOutOfScopeDisputeTests/C2650_Resolver` | `gate-actor` SettledBy lee → antiphon[bot]. |
+| PC-27 | Second sender · Set SyncState Pending on the outside state event. The resolved F6 has a root and imported events remain non-pending. | `/*/*/ReviewOutOfScopeDisputeTests/C2650_ConcurrentResolution` | `state-pending` 0 → 1 pending events on F6. |
+| PC-28 | Resolved blocker · Remove the blocker return path in FollowState so a resolved blocker falls through to ordinary resolution. Give it no reply. | `/*/*/ReviewOutOfScopeDisputeTests/C2650_ConcurrentResolution` | `resolved-blocker` membership in OpenStatuses true → false. |
+| PC-29 | Repeat · Admit Dismissed alongside open rows at the resolved branch in FollowState. The same three thread roots are resolved again. | `/*/*/ReviewOutOfScopeDisputeTests/C2650_Resolver` | `repeat-resolved` 0 → 3 resolved on replay. |
+| PC-30 | Unproven resolution · In FollowState allow unknown membership on the outside branch for own non-blockers. The failed comparison leaves the resolved counterpart unknown. | `/*/*/ReviewOutOfScopeDisputeTests/C2650_UncertainScope` | `unknown-resolution` Accepted → Dismissed. |
+
+Use the [mechanical contract](../../mechanical-pc-contract.md) to bind each
+edit at confirmed landing to a unique preimage, allowed file, hashes, exact
+assertion and command. Code runs ordinary V/R only. Review judges those
+receipts and the pending recipes before land. SourceLanding Mutation runs
+**all 30** [method-scoped cycles](../../testing-and-build.md#mutation-stage-positive-control-execution-card-0451)
+on `tests/Antiphon.Server.Review.Tests`. Force each build, baseline green,
+apply the single defect, observe the specified red, restore the original
+bytes even on failure, then rebuild and require green. Each phase runs one
+method with zero skips, exits 0/1/0 and fails 0/1/0. Use distinct outputs
+and retain fresh TRX, logs, build identities, failure site and restoration
+evidence per attempt in the external root. A wrong failure, setup error,
+missing case or stale output earns no credit.
+
+### Out of scope
+
+- [CARD-2652](2026-12-21-card-2652-review-delta-base-merge-plan.md) owns
+  the shared host extensions and delta cases. Its landed design preserves
+  explicit comparisons, comparison failure hooks, whole Heads and incremental
+  Ranges. Use these overrides locally so the fake's changing default answers
+  cannot prove absence. Never depend on Push to update the whole PR.
+- [CARD-2651](2026-12-21-card-2651-out-of-diff-verifier-plan.md) owns the
+  merged endpoint, placement flags, counters and picker tests. Seed a legacy
+  posted proxy without its new advice flag, independent of those producers.
+  No shared fake, parser, API partial, policy or output contract edits here.
+  Sequence the shared guide per the plan. CARD-2649 retains the integrated
+  walk and golden case.
+- No new tests of the unchanged adapter, session delivery, explicit commands,
+  historical rows, learn proposals or downstream human-approval thresholds.
+  Preserve dry-run, mid-walk and finished-run exclusions. Rechecking owned
+  paths for unsupported outside writes would add complexity.
+
+### Existing tests affected (CARD-1782)
+
+The eight proposed test, product and guide paths resolve to 42 distinct
+classes at the inspected base, including `C1729LayeringGuardTests` and
+`TestFixtureCleanupGuardTests`, no Windows-only filter. Keep the
+[adjacent contracts](#existing-tests-affected) with rc, particularly
+`ReviewConversationReplySyncTests`' exact listing sequences for non-claims,
+`ReviewDisputedGateSettlementTests`' absent-evidence acceptance and
+`ReviewPollingApiTests`' in-diff acceptance and interrupted reply recovery.
+No existing test edits. No migration, public DTO or route, operation label,
+remote script function or statement budget changes.
+
+### Cost
+
+- **Code floor 22 min** = 11 + 11. Expect two 6 min executions (5.5 build
+  + 0.5 driver including setup), 12 min before admission. The performance
+  budget above gives the measured project proxy and separate queue bounds.
+  Twice paired p95 is 625 s, rounded up to 11 min. Derived total
+  `max(30, 2 × sum + 10)` is 54 min for both rows or 32 per After. Each
+  single-row invocation below gives its `totalTimeoutOverrideReason`.
+  Keep 10 min shared row override, 52 s driver target and 23 min hard wall.
+- **Mutation floor 540 min** = 30 × (6 baseline + 6 red + 6 restored).
+  [CARD-2579's Review sample](2026-12-17-card-2579-plan.md#cost) includes
+  11 one-result pairs, median 161.68 s, max 315.37 s. Allow 6 min per
+  exact filter and forced build including setup. Baselines cost 180 min,
+  red and restored phases 360. **Combined floor 562 min**, plus 10 min
+  inventory/reporting = 572 min excluding authoring, binding, queues and
+  reruns. These are separate foreground runs. Refer any selection, row,
+  batch or run expected or seen above 30 min to Debug with timing evidence.
+- **[R10 and R11](../../test-performance-standards.md#r10-cheap-seams), 1–6.**
+  Each of the eight methods including internal cases starts **0/0/0**
+  children in setup/product/teardown on either OS, zero added Windows
+  launch cost. One discovery and assembly setup per row. Seed one PR,
+  a small hunk, one actual location and only the peers needed for ordering,
+  controls or comparison. Use direct event history, two publishes for
+  precedence and a single interrupted send. Fixed UTC and FakeTimeProvider
+  drive timestamps. The chain returns immediately inside its real deadline.
+  Await each call and use the acceptance hook, with no sleeps, CLI contract,
+  infrastructure setup or host-speed assertion.
+- **7–12.** Share the parsed diff and comparison, including failures, across
+  both paths per sync. Index assessment keys once. Scanning all hunks or
+  publish rows per finding can quadruple work when both inputs double.
+  Methods can overlap with private stores, clocks, hosts and request logs.
+  No shared child resource or limiter. Two distinct commits require two
+  isolated builds. The exact class covers all eight results and nothing
+  else. Grouping by SHA instead of building per method saves 14 builds,
+  about 37.7 min at the 161.4 s median. No missing seam or blocking budget
+  gap. Track provisional platform and method costs as above.
+- Retain the checkpoint timing journal and opt-in per-test phase records
+  (`ANTIPHON_TEST_PHASE_ROOT` for the test host), including unknown spans
+  and remainder. Require the eight names once each in fresh
+  `.antiphon/checkpoints/<run-id>/rows/<id>/run.trx` per row. Min is the
+  `--min-executed` floor. Only the eight stated assertion failures count
+  for CP-1. Build, fixture, discovery or unexpected assertion failures need
+  repair on the red tree before S2.
+
 ### Checkpoints
 
 Portable **Any** lane, unpinned. `GET /api/runner-defaults` and
