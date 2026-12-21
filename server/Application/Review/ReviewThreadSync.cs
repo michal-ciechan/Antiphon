@@ -82,6 +82,7 @@ public static class ReviewThreadSync
             if (byComment.TryGetValue(first.CommentId, out var finding))
             {
                 var external = IsExternal(finding);
+                var dismissOnResolution = thread.IsResolved && !external && outside?.Contains(finding.Id) == true;
                 foreach (var comment in NewReplies(finding, thread, external))
                 {
                     var marker = Marker(comment.CommentId);
@@ -112,14 +113,17 @@ public static class ReviewThreadSync
                         ReviewReplyIntents.Stamp(evt, classification);
                     addEvent(evt);
                     if (classification is not null)
+                    {
                         addSignal?.Invoke(ReviewReplyIntents.Signal(run, finding, evt, comment, classification, now));
-                    if (classification is not null)
-                        ReviewReplyEffects.Apply(run, finding, evt, trusted, disputes, now, addEvent);
+                        // Keep the reply and its reading, but let the observed resolution alone settle the finding.
+                        if (!dismissOnResolution)
+                            ReviewReplyEffects.Apply(run, finding, evt, trusted, disputes, now, addEvent);
+                    }
                     replies++;
                     MarkChange(comment.CreatedAt);
                 }
 
-                if (FollowState(finding, thread, external, now, addEvent, HostName(run), outside))
+                if (FollowState(finding, thread, external, now, addEvent, HostName(run), dismissOnResolution))
                 {
                     resolved++;
                     untimed = true;
@@ -319,7 +323,7 @@ public static class ReviewThreadSync
 
     /// <param name="host">The code host's name for the event text (GitHub); null writes no event (a thread imported in this state).</param>
     private static bool FollowState(ReviewFinding finding, CodeHostReviewThread thread, bool external, DateTime now, Action<ReviewFindingEvent> addEvent,
-        string? host, IReadOnlySet<Guid>? outside = null)
+        string? host, bool dismissOnResolution = false)
     {
         var on = host ?? "the code host";
         var resolvedThreadId = thread.IsResolved ? thread.ThreadId : null;
@@ -364,13 +368,12 @@ public static class ReviewThreadSync
             // GitHub #336: the status change is an event too, saying who resolved the thread, so the finding page shows how it was
             // settled (and a disputed findings gate shows who settled it).
             var by = string.IsNullOrWhiteSpace(thread.ResolvedBy) ? "" : $" by {thread.ResolvedBy}";
-            var dismissed = !external && outside?.Contains(finding.Id) == true;
-            var disposition = dismissed ? $"dismissed because {ReviewDisputeScope.Location(finding)} is outside this PR's change"
+            var disposition = dismissOnResolution ? $"dismissed because {ReviewDisputeScope.Location(finding)} is outside this PR's change"
                 : finding.Status == ReviewFindingStatus.Disputed ? "accepted and its dispute settled" : "accepted";
-            finding.Status = dismissed ? ReviewFindingStatus.Dismissed : ReviewFindingStatus.Accepted;
-            finding.UpdatedAt = dismissed ? ReviewDisputes.SettlementTime(finding, now) : now;
+            finding.Status = dismissOnResolution ? ReviewFindingStatus.Dismissed : ReviewFindingStatus.Accepted;
+            finding.UpdatedAt = dismissOnResolution ? ReviewDisputes.SettlementTime(finding, now) : now;
             StateEvent(finding, thread, thread.ResolvedBy, $"The thread was resolved on {on}{by}, so the finding is {disposition}.",
-                "resolved", dismissed);
+                "resolved", dismissOnResolution);
             return true;
         }
 
