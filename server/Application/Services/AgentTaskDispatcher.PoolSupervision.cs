@@ -217,7 +217,11 @@ public sealed partial class AgentTaskDispatcher
         var tasks = await _store.ListTasksByIdsAsync(ownerIds, ct);
         var released = 0;
         var inspections = 0;
-        foreach (var row in parsed)
+        // The pool query has no stable order. Continue after the last inspected agent,
+        // wrapping once, even when every read failed and every cooldown has expired.
+        const string cursorKey = nameof(GhostSeatRelease) + ".LastInspectedAgent";
+        var cursor = _mirrorProbeCooldown?.Get<Guid>(cursorKey) ?? Guid.Empty;
+        foreach (var row in parsed.OrderBy(p => p.Agent.Id.CompareTo(cursor) <= 0).ThenBy(p => p.Agent.Id))
         {
             if (inspections >= GhostSeatRelease.MaxReleaseAttemptsPerSweep)
                 break;
@@ -278,7 +282,8 @@ public sealed partial class AgentTaskDispatcher
                 // Missing settlement observations are expensive to recover. Pace every
                 // attempt, including incomplete transcript pulls. Never cache a positive.
                 if (missing) _mirrorProbeCooldown?.Set(key, true, TimeSpan.FromMinutes(1));
-                inspections++;
+                if (++inspections == GhostSeatRelease.MaxReleaseAttemptsPerSweep)
+                    _mirrorProbeCooldown?.Set(cursorKey, row.Agent.Id);
                 DateTime? heartbeat;
                 try
                 {
