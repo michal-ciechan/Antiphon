@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "1481f5833cb126518d78b428170d53e880440764db4f4597eb9d292a708bcde2",
+  "policyHash": "ef9ae631a5cfd3eaecf0375f81f33b61ea079f4a4f930c7ec2343a37d093bfcc",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -928,11 +928,8 @@
           "class": "C2368CheckpointSlotLayoutTests",
           "methods": [
             "C2368_CheckpointOutputReleasesAndReusesSlot",
-            "C2368_FallbackProjectPathReleasesAndReusesSlot",
-            "C2368_ReferenceFolderIsOnLinuxCommandLine",
-            "C2368_GlobalReferenceFolderReachesSdk",
-            "C2368_FallbackArtifactsPathIsSafe",
-            "C2368_WarmProjectPathIsSafe"
+            "C2368_ReferenceFolderIsATrackedLinuxDefault",
+            "C2368_TrackedReferenceFolderReachesSdk"
           ],
           "reason": "Explicit CARD-2368 witnesses run by exact method in the required native Linux rc companion.",
           "owner": "CARD-2368"
@@ -1427,41 +1424,12 @@
         },
         {
           "suite": "checkpoints",
-          "class": "CheckpointConfinementLedgerTests",
-          "methods": [
-            "unchanged_ledger_entries_are_not_hashed_when_the_slot_is_granted"
-          ],
-          "platform": "windows",
-          "reason": "Linux-only by construction: the statx stamp (inode and ctime) is read on Linux only. The case remains required on Linux.",
-          "owner": "CARD-0590"
-        },
-        {
-          "suite": "checkpoints",
           "class": "CheckpointReceiptSafetyTests",
           "methods": [
             "linux_fifo_receipts_refuse_within_four_seconds"
           ],
           "platform": "windows",
           "reason": "Linux-only by construction: Linux FIFO qualification. The case remains required on Linux.",
-          "owner": "CARD-0590"
-        },
-        {
-          "suite": "checkpoints",
-          "class": "OutputCleanupTests",
-          "methods": [
-            "external_build_payload_is_adopted_at_seal_and_removed_on_green",
-            "file_added_after_seal_is_refused_and_kept",
-            "file_modified_after_seal_is_refused_and_kept",
-            "symlink_in_a_build_output_is_refused_before_and_after_seal",
-            "tracked_file_in_an_adopted_build_output_is_refused_and_kept",
-            "adopted_build_output_over_the_entry_cap_is_unsafe_tree",
-            "hard_linked_build_file_is_not_adopted_and_outside_bytes_stay",
-            "independent_writer_after_build_exit_is_not_adopted_and_cleanup_keeps_it",
-            "seal_without_driver_observed_build_exit_adopts_nothing",
-            "hanging_git_is_refused_and_killed_within_the_bound"
-          ],
-          "platform": "windows",
-          "reason": "Linux-only by construction: Linux statx seal and hanging-git proof. The case remains required on Linux.",
           "owner": "CARD-0590"
         },
         {
@@ -1674,16 +1642,6 @@
           "platform": "windows",
           "reason": "Linux-only by construction: native Linux volume retirement apply-gate host contracts (bash, flock and POSIX filesystem semantics). The case remains required on Linux.",
           "owner": "CARD-1050"
-        },
-        {
-          "suite": "checkpoints",
-          "class": "CheckpointStampSafetyTests",
-          "methods": [
-            "tracked_stamp_shapes_are_bounded_and_leave_results_in_place"
-          ],
-          "platform": "windows",
-          "reason": "Linux-only by construction: Linux source-shape qualification. The case remains required on Linux.",
-          "owner": "CARD-0590"
         },
         {
           "suite": "checkpoints",

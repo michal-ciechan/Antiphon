@@ -12,7 +12,6 @@ namespace Antiphon.Tests.Checkpoints;
 [ParallelLimiter<CheckpointToolSpawnLimit>]
 public sealed class CheckpointCleanSourceTests : CheckpointCleanSourceFixture
 {
-    private static readonly string[] BuildArgs = ["build", Project, "--property:OutputPath=bin-clean-source/"];
 
     // One head-mode row carries the deprecated no-op alias with an ordinary MSBuild construct and the requested
     // output clean (the row output goes, the warm folders stay). The build is scripted (group-110): the tool never
@@ -121,135 +120,6 @@ public sealed class CheckpointCleanSourceTests : CheckpointCleanSourceFixture
     }
 
 
-    [Test]
-    public void C2122_external_output_alias_refuses_with_path_and_remedy()
-    {
-        var (repo, _) = CreateRepository();
-        var outside = Path.Combine(TempDir(), "cache");
-        File.WriteAllText(outside, "external bytes");
-        const string relative = "App/bin-earlier/payload";
-        var output = Path.Combine(repo, relative);
-        Directory.CreateDirectory(Path.GetDirectoryName(output)!);
-        CreateHardLink(outside, output);
-
-        var ledger = BuildConfinement.CaptureLedger(repo, BuildArgs).Value!;
-        var settlement = BuildConfinement.AdmitLedger(ledger).Settlement;
-        settlement.Kind.ShouldBe("unreadable", settlement.Detail);
-        settlement.Paths.ShouldBe([relative]);
-        settlement.Detail.ShouldContain("SOURCE SKIPPED " + relative + " reason=hard-linked-source");
-        settlement.Detail.ShouldContain("remedy: use the assigned worktree and default HEAD and tracked-file checks for task checkpoints.");
-        settlement.Detail.ShouldContain("Resolve the listed paths if Merge or rc needs strict source proof.");
-        File.ReadAllText(outside).ShouldBe("external bytes");
-    }
-
-    [Test]
-    [Timeout(20_000)]
-    public void C2122_generated_cache_read_deadline_is_recorded_and_stops_scan(CancellationToken cancellationToken)
-    {
-        var (repo, _) = CreateRepository();
-        const string relative = "client/node_modules/.cache/pending";
-        var cache = Path.GetFullPath(Path.Combine(repo, relative));
-        Directory.CreateDirectory(Path.GetDirectoryName(cache)!);
-        File.WriteAllText(cache, "pending cache bytes");
-        var later = Path.Combine(Path.GetDirectoryName(cache)!, "z-after-stall");
-        File.WriteAllText(later, "another generated cache entry");
-
-        var readFixture = new HostCleanupCheckpointFixture();
-        var bytes = "pending cache bytes"u8.ToArray();
-        readFixture.Io.Put(readFixture.Payload, bytes);
-        readFixture.Io.StreamFactory = () => new DelayedCacheRead(bytes, readFixture.Clock);
-        var readAfterStall = false;
-        var stalled = BuildConfinement.CaptureLedger(repo, BuildArgs, stamp: path =>
-        {
-            // git reports the toplevel with '/' on Windows; compare the full path.
-            var full = Path.GetFullPath(path);
-            if (full == cache)
-                return BuildConfinement.Stamp(path, _ => ReceiptFile.Digest(readFixture.Context, readFixture.Payload, cancellationToken));
-            if (full == Path.GetFullPath(later)) readAfterStall = true;
-            return BuildConfinement.Stamp(path);
-        });
-        readAfterStall.ShouldBeFalse("the scanner must not spend another read deadline on a generated cache entry");
-        stalled.Refusal.ShouldBe("unreadable");
-        stalled.Value.ShouldBeNull("a partial capture must never be admitted");
-        stalled.Detail.ShouldContain("SOURCE SKIPPED " + relative + " reason=source-read-skipped");
-        stalled.Detail.ShouldContain("read-stalled: 0 of 19 bytes; no progress within 3s");
-    }
-
-    [Test]
-    public async Task C2122_real_row_deadline_refuses_before_tracked_stamps_or_sdk_launch()
-    {
-        var (repo, sha) = CreateRepository();
-        var cache = Path.GetFullPath(Path.Combine(repo, "client/node_modules/pending"));
-        Directory.CreateDirectory(Path.GetDirectoryName(cache)!);
-        File.WriteAllText(cache, "pending cache bytes");
-        var bytes = "pending cache bytes"u8.ToArray();
-        var read = new HostCleanupCheckpointFixture();
-        read.Io.Put(read.Payload, bytes);
-        read.Io.StreamFactory = () => new DelayedCacheRead(bytes, read.Clock);
-        var sdk = new NoSdkLaunch();
-        var stamped = new List<string>();
-        var driver = new ProcessDriver(sdk)
-        {
-            StandaloneStamp = path =>
-            {
-                // git reports the toplevel with '/' on Windows; compare the full path.
-                path = Path.GetFullPath(path);
-                stamped.Add(path);
-                return path == cache
-                    ? BuildConfinement.Stamp(path, _ => ReceiptFile.Digest(read.Context, read.Payload))
-                    : BuildConfinement.Stamp(path);
-            },
-        };
-
-        var result = await RealRow(repo, sha, driver, "--strict-source");
-
-        result.Exit.ShouldBe(2, result.Output);
-        result.Report.Source.SourceMode.ShouldBe("strict");
-        result.Output.ShouldContain("read-stalled:");
-        sdk.Count.ShouldBe(0);
-        ReportValidator.Validate(result.Report, sha).ShouldNotBeNull();
-        stamped.ShouldContain(cache);
-        stamped.Skip(stamped.IndexOf(cache) + 1).ShouldBeEmpty();
-    }
-
-    // Hard-link custody of the active output still applies to an in-place row: a build that leaves a multiply linked
-    // file in its own output is refused output_custody_unverified, and neither name's bytes are touched.
-    [Test]
-    public async Task C2122_real_row_refuses_hard_link_in_active_output()
-    {
-        var (repo, _) = CreateRepository();
-        var outside = Path.Combine(TempDir(), "caller-bytes");
-        File.WriteAllText(outside, "external bytes");
-        WriteSdkProject(repo, "");
-        var sha = Commit(repo);
-
-        var result = await RealRow(repo, sha, new LinkedBuildOutput(outside));
-
-        result.Exit.ShouldBe(2, result.Output);
-        result.Output.ShouldContain("output_custody_unverified");
-        result.Output.ShouldContain("linked-payload");
-        ReportValidator.Validate(result.Report, sha).ShouldNotBeNull();
-        result.Report.Worktree.ShouldBe(repo);
-        File.ReadAllText(Path.Combine(repo, "App/bin-clean-source/linked-payload")).ShouldBe("external bytes");
-        File.ReadAllText(outside).ShouldBe("external bytes");
-    }
-
-    // A scripted green build and run (group-110), then the test plants the hard link in the active output.
-    private sealed class LinkedBuildOutput(string outside) : IDriver
-    {
-        private readonly ProcessDriver _driver = PassingBuild();
-
-        public async Task<DriverResult> RunAsync(DriverRequest request, CancellationToken cancellationToken)
-        {
-            var result = await _driver.RunAsync(request, cancellationToken);
-            if (CheckpointFixtures.IsBuild(request) && result.ExitCode == 0)
-                CreateHardLink(outside, Path.Combine(request.WorkingDirectory, "App/bin-clean-source/linked-payload"));
-            return result;
-        }
-
-        public void Kill(bool entireProcessTree) => _driver.Kill(entireProcessTree);
-    }
-
     // The removed --strict-source detached mode wrote cleanSource and externalInputs. Its receipts must still validate
     // as before: complete, matching the SDK files on disk, from its own checkout path, and named on every row line.
     [Test]
@@ -327,7 +197,7 @@ public sealed class CheckpointCleanSourceTests : CheckpointCleanSourceFixture
     }
 
     // A green row below ProcessDriver (head-mode Prepare and output custody still run): the standard library build
-    // into the rewritten App/bin-clean-source/ and a passing CustodyWitness.Passes TRX.
+    // into App/bin/ and a passing CustodyWitness.Passes TRX.
     private static ProcessDriver PassingBuild() =>
         new ScriptedBuildProcessFactory { Run = ScriptedBuildProcessFactory.Passing("CustodyWitness.Passes") }.Driver();
 

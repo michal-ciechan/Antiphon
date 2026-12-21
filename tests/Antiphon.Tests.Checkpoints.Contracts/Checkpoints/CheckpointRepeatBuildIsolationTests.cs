@@ -59,7 +59,6 @@ public sealed class CheckpointRepeatBuildIsolationTests : CheckpointTestBase
         if (!Directory.Exists(repo)) CheckpointRepeatFixture.WriteRepository(root);
         var results = Path.Combine(root, $"results-{repeat}");
         var outputName = CheckpointRepeatFixture.OutputName(root) + $"-sequence-{repeat}";
-        Directory.Exists(Path.Combine(repo, CheckpointRepeatFixture.Project, outputName)).ShouldBeFalse("the invocation must own a fresh output path");
         var driver = new FakeDriver();
         driver.When(CheckpointFixtures.IsBuild, (_, _) => Task.FromResult(new DriverResult(0, "", "")));
         driver.When(CheckpointFixtures.IsRun, (request, _) =>
@@ -80,7 +79,16 @@ public sealed class CheckpointRepeatBuildIsolationTests : CheckpointTestBase
         AssertReceipt(output.ToString(), results, $"CP-repeat-{repeat}", repeat, expectedExecuted, $"sequence-repeat-{repeat}");
         driver.Count(CheckpointFixtures.IsBuild).ShouldBe(1, $"sequence-repeat-{repeat}-one-build");
         driver.Count(CheckpointFixtures.IsRun).ShouldBe(1, $"sequence-repeat-{repeat}-one-run");
-        Directory.Exists(Path.Combine(repo, CheckpointRepeatFixture.Project, outputName)).ShouldBeTrue($"sequence-repeat-{repeat}-own-output");
+        // Every repeat builds the project's standard bin/ and obj/ again (operator, 2026-12-21); the build record carries
+        // the repeat properties, so a different repeat never reuses the previous build. The row name is never a folder.
+        Directory.Exists(Path.Combine(repo, CheckpointRepeatFixture.Project, outputName)).ShouldBeFalse($"sequence-repeat-{repeat}-no-named-folder");
+        using var record = JsonDocument.Parse(File.ReadAllText(
+            Path.Combine(repo, CheckpointRepeatFixture.Project, "obj", CheckpointBuildBinding.FileName)));
+        var properties = record.RootElement.GetProperty("properties").EnumerateArray().Select(item => item.GetString()).ToList();
+        if (repeat > 1)
+            properties.ShouldContain("AntiphonCheckpointRepeat=" + repeat, $"sequence-repeat-{repeat}-record");
+        else
+            properties.ShouldNotContain(item => item!.StartsWith("AntiphonCheckpointRepeat", StringComparison.Ordinal), $"sequence-repeat-{repeat}-record");
     }
 
     private async Task AssertRealRepeatAsync(string root, CancellationToken cancellationToken)
@@ -88,24 +96,19 @@ public sealed class CheckpointRepeatBuildIsolationTests : CheckpointTestBase
         const int repeat = 2;
         var results = Path.Combine(root, "results-real");
         var outputName = CheckpointRepeatFixture.OutputName(root) + "-real";
-        var outputDirectory = Path.Combine(CheckpointFixtures.RepoRoot, "tests", "Antiphon.Checkpoints.FilterHost", outputName);
-        Directory.Exists(outputDirectory).ShouldBeFalse("the real build must own a fresh output path");
+        // The real build writes FilterHost's standard bin/ and obj/ in this checkout (operator, 2026-12-21: warm builds).
+        // CheckpointRepeat.targets feeds its generated file to the compile cache, so the next ordinary build of the host
+        // rebuilds it without the repeat.
+        var assembly = Path.Combine(CheckpointFixtures.RepoRoot, "tests", "Antiphon.Checkpoints.FilterHost", "bin", "Debug", "net9.0",
+            "Antiphon.Checkpoints.FilterHost.dll");
         var output = new StringWriter();
-        try
-        {
-            var exitCode = await Antiphon.Checkpoints.Program.RunAsync(
-                [.. Arguments("CP-repeat-real", CheckpointFixtures.RepoRoot, "tests/Antiphon.Checkpoints.FilterHost", outputName, results, repeat, "/*/*/FilterHostTests*/*")],
-                new CheckpointApp.Runtime { Output = output, EnvironmentLookup = _ => null, CancellationToken = cancellationToken });
-            File.Exists(Path.Combine(outputDirectory, "Antiphon.Checkpoints.FilterHost.dll")).ShouldBeTrue($"assembly witness: {output}");
-            exitCode.ShouldBe(0, $"real-repeat-2: {output}");
-            AssertReceipt(output.ToString(), results, "CP-repeat-real", repeat, 4, "real-repeat-2");
-            output.ToString().ShouldContain("Build succeeded", Case.Sensitive, "real-repeat-2-build");
-        }
-        finally
-        {
-            if (Directory.Exists(outputDirectory))
-                Directory.Delete(outputDirectory, recursive: true);
-        }
+        var exitCode = await Antiphon.Checkpoints.Program.RunAsync(
+            [.. Arguments("CP-repeat-real", CheckpointFixtures.RepoRoot, "tests/Antiphon.Checkpoints.FilterHost", outputName, results, repeat, "/*/*/FilterHostTests*/*")],
+            new CheckpointApp.Runtime { Output = output, EnvironmentLookup = _ => null, CancellationToken = cancellationToken });
+        File.Exists(assembly).ShouldBeTrue($"assembly witness: {output}");
+        exitCode.ShouldBe(0, $"real-repeat-2: {output}");
+        AssertReceipt(output.ToString(), results, "CP-repeat-real", repeat, 4, "real-repeat-2");
+        output.ToString().ShouldContain("Build succeeded", Case.Sensitive, "real-repeat-2-build");
     }
 
     private static IEnumerable<string> Arguments(string name, string repo, string project, string outputName, string results, int repeat, string filter) =>

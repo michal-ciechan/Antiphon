@@ -303,7 +303,6 @@ public sealed class C1307CliCancellationTests : CheckpointTestBase
         return CheckpointApp.CreateRun(manifest, new RunRequest
         {
             Slots = "off",
-            KeepOutputs = true,
             OwnerTaskId = ownerTaskId,
             OwnerSessionId = ownerSessionId,
         }, TempDir(),

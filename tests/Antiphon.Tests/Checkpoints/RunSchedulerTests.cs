@@ -132,7 +132,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         var state = new RunState { RunId = "receipt-order" };
         var driver = InstantDriver(driver =>
         {
-            driver.When(request => CheckpointFixtures.IsRun(request) && HasOutput(request, "bin-a/"), async (request, token) =>
+            driver.When(request => CheckpointFixtures.IsRun(request) && HasProject(request, ProjectA), async (request, token) =>
             {
                 await releaseFirstRow.Task.WaitAsync(token);
                 CheckpointFixtures.WriteResults(CheckpointFixtures.TrxFile(request), ("Antiphon.Tests.Sample.alpha", "Passed"));
@@ -151,7 +151,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
             Commit = new string('a', 40), ExpectedSourceSha = new string('a', 40),
             BeforeBuildReceiptWrite = async (binding, token) =>
             {
-                if (!binding.OutputPath.EndsWith("bin-b", StringComparison.Ordinal)) return;
+                if (!binding.Project.Replace('\\', '/').EndsWith(ProjectB, StringComparison.Ordinal)) return;
                 receiptEntered.TrySetResult(binding);
                 await releaseReceipt.Task.WaitAsync(token);
             },
@@ -190,7 +190,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var driver = InstantDriver(driver =>
         {
-            driver.When(request => CheckpointFixtures.IsBuild(request) && request.Arguments.Contains("--property:OutputPath=bin-a/"),
+            driver.When(request => CheckpointFixtures.IsBuild(request) && HasProject(request, ProjectA),
                 async (_, token) => { await first.Task.WaitAsync(token); return new DriverResult(0, "", ""); });
             driver.When(CheckpointFixtures.IsBuild,
                 async (_, token) => { await second.Task.WaitAsync(token); return new DriverResult(0, "", ""); });
@@ -220,7 +220,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
     {
         var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var driver = new FakeDriver();
-        driver.When(request => CheckpointFixtures.IsBuild(request) && request.Arguments.Contains("--property:OutputPath=bin-b/"),
+        driver.When(request => CheckpointFixtures.IsBuild(request) && HasProject(request, ProjectB),
             async (_, token) => { await second.Task.WaitAsync(token); return new DriverResult(0, "", ""); });
         driver.When(CheckpointFixtures.IsBuild, (_, _) => Task.FromResult(new DriverResult(0, "", "")));
         driver.When(CheckpointFixtures.IsRun, (request, _) =>
@@ -233,7 +233,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         try { await CheckpointFixtures.WaitUntil(() => driver.Count(CheckpointFixtures.IsRun) == 1); }
         finally { second.TrySetResult(); }
         var result = await task;
-        driver.Starts.Single(start => CheckpointFixtures.IsRun(start.Request) && HasOutput(start.Request, "bin-a/"))
+        driver.Starts.Single(start => CheckpointFixtures.IsRun(start.Request) && HasProject(start.Request, ProjectA))
             .InFlight.Any(CheckpointFixtures.IsBuild).ShouldBeTrue();
         result.Rows.Count(row => row.State == "green").ShouldBe(2);
     }
@@ -256,7 +256,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var driver = InstantDriver(driver => driver.When(CheckpointFixtures.IsRun, async (request, token) =>
         {
-            if (HasOutput(request, "bin-a/")) await release.Task.WaitAsync(token);
+            if (HasProject(request, ProjectA)) await release.Task.WaitAsync(token);
             CheckpointFixtures.WriteResults(CheckpointFixtures.TrxFile(request), ("Antiphon.Tests.Sample.alpha", "Passed"));
             return new DriverResult(0, "", "");
         }));
@@ -280,7 +280,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
     {
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var driver = new FakeDriver();
-        driver.When(request => CheckpointFixtures.IsBuild(request) && request.Arguments.Contains("--property:OutputPath=bin-b/"),
+        driver.When(request => CheckpointFixtures.IsBuild(request) && HasProject(request, ProjectB),
             async (_, token) => { await release.Task.WaitAsync(token); return new DriverResult(0, "", ""); });
         driver.When(CheckpointFixtures.IsBuild, (_, _) => Task.FromResult(new DriverResult(0, "", "")));
         driver.When(CheckpointFixtures.IsRun, (request, _) =>
@@ -312,8 +312,8 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         manifest.Builds.Reverse();
         await Schedule(driver, manifest, manifest.Checkpoints, 2);
         driver.Starts.Where(start => CheckpointFixtures.IsBuild(start.Request))
-            .Select(start => start.Request.Arguments.Single(arg => arg.StartsWith("--property:OutputPath=")))
-            .ShouldBe(["--property:OutputPath=bin-a/", "--property:OutputPath=bin-b/"]);
+            .Select(start => start.Request.Arguments[1])
+            .ShouldBe([ProjectA, ProjectB]);
     }
 
     [Test]
@@ -323,7 +323,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var driver = InstantDriver(driver =>
         {
-            driver.When(request => CheckpointFixtures.IsBuild(request) && request.Arguments.Contains("--property:OutputPath=bin-a/"),
+            driver.When(request => CheckpointFixtures.IsBuild(request) && HasProject(request, ProjectA),
                 async (_, token) => { await first.Task.WaitAsync(token); return new DriverResult(0, "", ""); });
             driver.When(CheckpointFixtures.IsBuild,
                 async (_, token) => { await second.Task.WaitAsync(token); return new DriverResult(0, "", ""); });
@@ -353,12 +353,14 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         await Schedule(driver, manifest, manifest.Checkpoints, width: 2);
         driver.Count(CheckpointFixtures.IsBuild).ShouldBe(1);
         driver.Count(CheckpointFixtures.IsRun).ShouldBe(2);
+        // Build and test host use the project's standard output: no output or artifacts property on either.
         var buildArgs = driver.Starts.Single(start => CheckpointFixtures.IsBuild(start.Request)).Request.Arguments;
         var runArgs = driver.Starts.First(start => CheckpointFixtures.IsRun(start.Request)).Request.Arguments;
-        var artifacts = buildArgs.Single(arg => arg.StartsWith("--property:ArtifactsPath=", StringComparison.Ordinal));
-        runArgs.ShouldContain(artifacts);
-        buildArgs.ShouldContain("--property:UseArtifactsOutput=true");
-        runArgs.ShouldContain("--property:UseArtifactsOutput=true");
+        foreach (var args in new[] { buildArgs, runArgs })
+            args.ShouldNotContain(arg => arg.StartsWith("--property:OutputPath=", StringComparison.Ordinal)
+                || arg.StartsWith("--property:ArtifactsPath=", StringComparison.Ordinal)
+                || arg.StartsWith("--property:UseArtifactsOutput=", StringComparison.Ordinal));
+        HasProject(driver.Starts.First(start => CheckpointFixtures.IsRun(start.Request)).Request, ProjectA).ShouldBeTrue();
     }
 
     [Test]
@@ -503,29 +505,6 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         }
 
         handler.LiveCount.ShouldBe(0);
-    }
-
-    [Test]
-    public async Task records_output_directories_the_build_created()
-    {
-        var driver = InstantDriver(driver => driver.When(CheckpointFixtures.IsBuild, (request, _) =>
-        {
-            if (request.Arguments.Contains("--property:OutputPath=bin-a/"))
-            {
-                Directory.CreateDirectory(Path.Combine(request.WorkingDirectory, "proj", "bin-a"));
-                Directory.CreateDirectory(Path.Combine(request.WorkingDirectory, "tests"));
-            }
-
-            return Task.FromResult(new DriverResult(0, "", ""));
-        }));
-        var manifest = TwoBuildRows();
-        var result = await Schedule(driver, manifest, manifest.Checkpoints, 1, serialAll: true);
-        result.State.CreatedOutputPaths.ShouldContain(path =>
-            path.EndsWith(Path.Combine("proj", "bin-a"), StringComparison.Ordinal));
-        result.State.CreatedOutputPaths.ShouldAllBe(path =>
-            Path.GetFileName(path) == "bin-a" || Path.GetFileName(path) == "bin-b");
-        result.State.CreatedOutputPaths.Any(path => Path.GetFileName(path) == "tests").ShouldBeFalse();
-        result.Rows.Count(row => row.State == "green").ShouldBe(2);
     }
 
     [Test]
@@ -705,8 +684,8 @@ public sealed class RunSchedulerTests : CheckpointTestBase
     private static CheckpointManifest TwoBuildRows()
     {
         var manifest = new CheckpointManifest();
-        manifest.Builds.Add(new BuildSpec { Id = "bin-a", Project = "tests/Antiphon.Tests", OutputPath = "bin-a/" });
-        manifest.Builds.Add(new BuildSpec { Id = "bin-b", Project = "tests/Antiphon.Tests", OutputPath = "bin-b/" });
+        manifest.Builds.Add(new BuildSpec { Id = "bin-a", Project = ProjectA, OutputPath = "bin-a/" });
+        manifest.Builds.Add(new BuildSpec { Id = "bin-b", Project = ProjectB, OutputPath = "bin-b/" });
         manifest.Checkpoints.Add(CheckpointFixtures.Row("CP-1", "bin-a"));
         var second = CheckpointFixtures.Row("CP-2", "bin-b");
         second.After = ["S2"];
@@ -761,21 +740,20 @@ public sealed class RunSchedulerTests : CheckpointTestBase
     {
         var same = await ScheduleRows(Pair("tests/Antiphon.Tests", "tests/Antiphon.Tests", ["S1"], ["S1"]));
         same.Driver.Count(CheckpointFixtures.IsBuild).ShouldBe(1, "one producing build for the group");
-        same.Driver.Calls.Single(CheckpointFixtures.IsBuild).Arguments.ShouldContain("--property:OutputPath=bin-a/");
+        HasProject(same.Driver.Calls.Single(CheckpointFixtures.IsBuild), ProjectA).ShouldBeTrue();
         var sameRuns = same.Driver.Calls.Where(CheckpointFixtures.IsRun).ToArray();
         sameRuns.Length.ShouldBe(2);
-        sameRuns[1].Arguments.Any(arg => arg.Contains("bin-a", StringComparison.Ordinal)).ShouldBeTrue("the second row runs the first bin");
-        sameRuns[1].Arguments.Any(arg => arg.Contains("bin-b", StringComparison.Ordinal)).ShouldBeFalse("the second bin is not built or run");
+        sameRuns.ShouldAllBe(run => HasProject(run, ProjectA), "both rows run the one build's standard output");
         var sameAlias = same.Result.Rows.Single(row => row.Id == "CP-2");
         sameAlias.BuildState.ShouldBe("reused");
         sameAlias.Line.ShouldContain("build=reused");
         sameAlias.Line.ShouldContain("buildSource=verified");
 
+        // Every build writes the project's standard bin/ and obj/ (operator, 2026-12-21), so a different After group
+        // reuses the run's build of the same project too.
         var otherAfter = await ScheduleRows(Pair("tests/Antiphon.Tests", "tests/Antiphon.Tests", ["S1"], ["S2"]));
-        otherAfter.Driver.Count(CheckpointFixtures.IsBuild).ShouldBe(2, "a different After is a second fresh bin");
-        otherAfter.Driver.Calls.Where(CheckpointFixtures.IsBuild).SelectMany(call => call.Arguments)
-            .ShouldContain("--property:OutputPath=bin-b/");
-        otherAfter.Result.Rows.Single(row => row.Id == "CP-2").BuildState.ShouldBe("ok");
+        otherAfter.Driver.Count(CheckpointFixtures.IsBuild).ShouldBe(1, "a different After reuses the project's build");
+        otherAfter.Result.Rows.Single(row => row.Id == "CP-2").BuildState.ShouldBe("reused");
 
         var otherRepeat = await ScheduleRows(Pair("tests/Antiphon.Tests", "tests/Antiphon.Tests", ["S1"], ["S1"], repeatB: 2), root =>
         {
@@ -789,14 +767,13 @@ public sealed class RunSchedulerTests : CheckpointTestBase
                 </Project>
                 """);
         });
-        otherRepeat.Driver.Count(CheckpointFixtures.IsBuild).ShouldBe(2, "a different Repeat is a second fresh bin");
+        otherRepeat.Driver.Count(CheckpointFixtures.IsBuild).ShouldBe(2, "a different Repeat is a second build");
         otherRepeat.Driver.Calls.Where(CheckpointFixtures.IsBuild).SelectMany(call => call.Arguments)
-            .ShouldContain("--property:OutputPath=bin-b/");
+            .ShouldContain("--property:AntiphonCheckpointRepeat=2");
 
         var otherProject = await ScheduleRows(Pair("tests/Antiphon.Tests", "tests/Other.Tests", ["S1"], ["S1"]));
-        otherProject.Driver.Count(CheckpointFixtures.IsBuild).ShouldBe(2, "a different project keeps its own bin");
-        otherProject.Driver.Calls.Where(CheckpointFixtures.IsBuild).SelectMany(call => call.Arguments)
-            .ShouldContain("--property:OutputPath=bin-b/");
+        otherProject.Driver.Count(CheckpointFixtures.IsBuild).ShouldBe(2, "a different project keeps its own build");
+        otherProject.Driver.Calls.Count(call => CheckpointFixtures.IsBuild(call) && HasProject(call, "tests/Other.Tests")).ShouldBe(1);
         otherProject.Result.Rows.Single(row => row.Id == "CP-2").BuildState.ShouldBe("ok");
 
         var failedDriver = InstantDriver(driver => driver.When(CheckpointFixtures.IsBuild, (_, _) => Task.FromResult(new DriverResult(1, "", ""))));
@@ -855,9 +832,18 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         }, CancellationToken.None);
     }
 
-    private static bool HasOutput(DriverRequest request, string output) =>
-        request.Arguments.Any(arg => arg.StartsWith("--property:OutputPath=", StringComparison.Ordinal)
-            && arg.Replace('\\', '/').EndsWith(output, StringComparison.Ordinal));
+    // Two builds in one run stay two builds only for two projects (or repeats): every build writes its project's
+    // standard bin/ and obj/, so one build per project and repeat serves every row (operator, 2026-12-21).
+    private const string ProjectA = "tests/Antiphon.Tests";
+    private const string ProjectB = "tests/Other.Tests";
+
+    // The project a build (`build <project>`) or a row's test host (`run --project <project>`) uses.
+    private static bool HasProject(DriverRequest request, string project)
+    {
+        var index = CheckpointFixtures.IsBuild(request) ? 1 : request.Arguments.ToList().IndexOf("--project") + 1;
+        return index > 0 && index < request.Arguments.Count
+            && string.Equals(request.Arguments[index].Replace('\\', '/'), project, StringComparison.Ordinal);
+    }
 
     private const string ObservationBuild = "bin-c2103-observe";
     private const string ObservationFilter = "/*/*/ExampleSurfaceTests/case";
@@ -1100,7 +1086,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
             };
             run = CheckpointApp.CreateRun(manifest, new RunRequest
             {
-                Commit = ObservationSource.Commit!, Branch = "fixture", KeepOutputs = true, ObserveBuilds = fault.HasValue,
+                Commit = ObservationSource.Commit!, Branch = "fixture", ObserveBuilds = fault.HasValue,
                 OwnerTaskId = boundProducer ? ObservationTask.ToString("D") : null,
                 OwnerSessionId = boundProducer ? ObservationSession.ToString("D") : null,
             }, repo, runtime);
@@ -1135,8 +1121,10 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         try
         {
             Directory.Move(run, Path.Combine(archive, "results"));
-            if (!refuse)
-                Directory.Move(Path.Combine(repo, "sample", ObservationBuild), Path.Combine(archive, "output"));
+            // The build wrote the project's standard bin/ and obj/ (the build record is obj/checkpoint-build-source.json).
+            foreach (var output in new[] { "bin", "obj" })
+                if (Directory.Exists(Path.Combine(repo, "sample", output)))
+                    Directory.Move(Path.Combine(repo, "sample", output), Path.Combine(archive, output));
         }
         finally
         {

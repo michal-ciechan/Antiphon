@@ -17,11 +17,12 @@ public abstract class CheckpointCleanSourceFixture : CheckpointTestBase
 
     private protected static readonly string[] WarmFolders = ["bin", "obj", "bin-foreign"];
 
-    // The --clean-outputs contract: only the row's own output folder goes, and only when requested.
+    // --clean-outputs is an accepted no-op since 2026-12-21: the build writes the project's standard bin/ and obj/, the
+    // run owns no output, and nothing is deleted whether or not it is requested. The row's name is never a folder.
     private protected static void AssertCleanedOnlyWhenRequested(string repo, ReportModel report, bool cleanOutputs)
     {
-        report.CleanedOutputs.ShouldBe(cleanOutputs);
-        Directory.Exists(Path.Combine(repo, "App/bin-clean-source")).ShouldBe(!cleanOutputs);
+        report.CleanedOutputs.ShouldBeFalse(cleanOutputs ? "--clean-outputs is a no-op" : "nothing is cleaned");
+        Directory.Exists(Path.Combine(repo, "App/bin-clean-source")).ShouldBeFalse("the row's name is never a folder");
         foreach (var folder in WarmFolders)
             File.ReadAllText(Path.Combine(repo, "App", folder, "kept.txt")).ShouldBe("warm");
     }

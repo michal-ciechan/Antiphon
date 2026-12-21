@@ -540,7 +540,7 @@ public sealed class CheckpointSlotExecutorTests : CheckpointTestBase
         }
         return CheckpointApp.CreateRun(manifest, new RunRequest
         {
-            KeepOutputs = true, Parallel = 2, Commit = new string('a', 40), Branch = "test",
+            Parallel = 2, Commit = new string('a', 40), Branch = "test",
             OwnerTaskId = TaskId.ToString(), OwnerSessionId = SessionId.ToString(),
         }, repo, new CheckpointApp.Runtime { SourceCapture = _ => FixtureSource() });
     }

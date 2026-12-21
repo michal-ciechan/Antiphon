@@ -41,13 +41,13 @@ public sealed class XmlInputSecurityTests : CheckpointTestBase
         {
             File.WriteAllText(path, prefix + project);
             RepeatRequest.CanonicalProject(root, path).ShouldBe(path, "R3-1:repeat-project-control");
-            ProjectWriteRoots.TryCollect(root, path, "bin-security/", out _).ShouldBeNull("R3-1:closure-control");
+            ProjectWriteRoots.TryCollect(root, path, out _).ShouldBeNull("R3-1:closure-control");
         }
         foreach (var declaration in Declarations)
         {
             File.WriteAllText(path, declaration + project);
             Should.Throw<XmlException>(() => RepeatRequest.CanonicalProject(root, path), "R3-1:repeat-project:" + declaration);
-            ProjectWriteRoots.TryCollect(root, path, "bin-security/", out _).ShouldBe(ProjectWriteRoots.ClosureRefusal, "R3-1:closure:" + declaration);
+            ProjectWriteRoots.TryCollect(root, path, out _).ShouldBe(ProjectWriteRoots.ClosureRefusal, "R3-1:closure:" + declaration);
         }
     }
 

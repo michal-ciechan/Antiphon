@@ -166,7 +166,7 @@ public sealed class CheckpointTerminalReceiptTests : CheckpointTestBase
             SourceCapture = _ => CheckpointFixtures.CleanSource(), EnvironmentLookup = _ => null,
             Driver = driver, Slots = new FixedSlotClient("off"), Output = TextWriter.Null,
         };
-        var run = CheckpointApp.CreateRun(manifest, new RunRequest { Slots = "off", Serial = true, KeepOutputs = true }, root, runtime);
+        var run = CheckpointApp.CreateRun(manifest, new RunRequest { Slots = "off", Serial = true}, root, runtime);
         (await CheckpointApp.ExecuteAsync(run, caller.Token, runtime)).ShouldBe(cancel ? 130 : 6);
         var state = new RunStateStore().TryRead(Path.Combine(run, "state.json"))!;
         ReportWriter.RequiredReceiptRefusal(run, state).ShouldBeNull();
@@ -202,7 +202,7 @@ public sealed class CheckpointTerminalReceiptTests : CheckpointTestBase
             Builds = build is null ? [] : [new BuildSpec { Id = "bin-probe", Project = "probe.csproj", OutputPath = "bin-probe/" }],
             Checkpoints = [new CheckpointSpec { Id = "CP-1", After = ["all"], Command = build is null ? command : null,
                 Build = build is null ? null : "bin-probe", Filter = build is null ? null : "/*/*/Probe/*", EstimatedMinutes = 1 }],
-        }, new RunRequest { Slots = "off", KeepOutputs = true, RowTimeoutMinutes = timeout ? 1 : null,
+        }, new RunRequest { Slots = "off", RowTimeoutMinutes = timeout ? 1 : null,
             ExpectedSourceSha = git.Git(root, "rev-parse", "HEAD").Trim() }, root);
         return (root, run, git);
     }

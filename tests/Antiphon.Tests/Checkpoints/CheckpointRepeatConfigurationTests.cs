@@ -68,6 +68,6 @@ public sealed class CheckpointRepeatConfigurationTests : CheckpointTestBase
         var property = typeof(CheckpointSpec).GetProperty("Repeat");
         property.ShouldNotBeNull("default-one-unchanged: default count is explicit in the typed manifest");
         property.GetValue(manifest.Checkpoints.Single()).ShouldBe(1, "default-one-unchanged: existing manifests remain single execution");
-        BuildStep.PropertyArguments([], isWindows: true).ShouldBeEmpty("default-one-unchanged: no new MSBuild properties in default mode");
+        BuildStep.PropertyArguments([]).ShouldBeEmpty("default-one-unchanged: no new MSBuild properties in default mode");
     }
 }

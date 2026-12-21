@@ -188,8 +188,10 @@ namespace Antiphon.LiveLane
         /// the migrations rule src/Antiphon.Server.Migrations, and the catalog and policy hashes were resealed.
         /// CARD-2607 adds opt-in execution display names to the diagnostic reader for Impact case reconciliation.
         /// CARD-2642 adds the session-runner windows row for C2627AbandonedSlotScanTests W-2/W-3, and the policy hash was resealed.
+        /// Warm checkpoint builds (2026-12-21) moved it from df510f77 to f1ac2e9a: the C2368 live-lane rows became the three
+        /// standard-output witnesses, deleted confinement and ledger methods left the rc exclusions, and the policy hash was resealed.
         /// </summary>
-        public const string Pinned = "df510f77233fa055779ba05c442b8c93c673aa0b487bef0940973489305e97b9";
+        public const string Pinned = "f1ac2e9a7e35de0eb5488e3ebb2639d0d59758f0126e66b1f3e00d3db1b34e01";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

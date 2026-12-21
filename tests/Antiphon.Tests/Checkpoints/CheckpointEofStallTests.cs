@@ -18,7 +18,6 @@ public sealed class CheckpointEofStallTests
     [Test]
     [Arguments("receipt")]
     [Arguments("digest")]
-    [Arguments("stamp")]
     public void append_during_eof_stall_is_refused(string consumer)
     {
         using var f = new EofFixture();
@@ -28,7 +27,7 @@ public sealed class CheckpointEofStallTests
             f.Node.Stat = f.Node.Stat with { Size = f.Node.Bytes.Length };
         });
 
-        // Assert the outcome first: the old reader succeeds on all three paths.
+        // Assert the outcome first: the old reader succeeds on both paths.
         AssertRefused(f, consumer, StalledReason);
 
         f.AssertStall();
@@ -37,35 +36,8 @@ public sealed class CheckpointEofStallTests
     }
 
     [Test]
-    public void stamp_catch_formats_the_innermost_reason()
-    {
-        using var f = new EofFixture();
-        var cases = new (Exception Error, string Expected)[]
-        {
-            (new IOException("outer", new IOException("  inner\r\nreason  ")), "unreadable|inner  reason"),
-            (new IOException("outer", new IOException(" \r\n ")), "unreadable|IOException"),
-            (new IOException("outer", new IOException(new string('x', 205))), "unreadable|" + new string('x', 200)),
-            (new UnauthorizedAccessException("  access\r\ndenied  "), "unreadable|access  denied"),
-            (new SecurityException("  security\r\nrefused  "), "unreadable|security  refused")
-        };
-        foreach (var (error, expected) in cases)
-        {
-            var calls = 0;
-            var stamp = BuildConfinement.Stamp(f.Path, path =>
-            {
-                path.ShouldBe(f.Path);
-                calls++;
-                throw error;
-            });
-            stamp.ShouldBe(expected);
-            calls.ShouldBe(1, "the real regular-file shape must enter Stamp's digest try/catch");
-        }
-    }
-
-    [Test]
     [Arguments("receipt")]
     [Arguments("digest")]
-    [Arguments("stamp")]
     public void eof_stall_with_unprovable_final_size_is_refused(string consumer)
     {
         foreach (var inspectFailure in new[] { false, true })
@@ -92,7 +64,6 @@ public sealed class CheckpointEofStallTests
     [Test]
     [Arguments("receipt")]
     [Arguments("digest")]
-    [Arguments("stamp")]
     public void eof_stall_without_growth_still_completes(string consumer)
     {
         using var f = new EofFixture();
@@ -108,9 +79,6 @@ public sealed class CheckpointEofStallTests
                 digest.Length.ShouldBe(OriginalSize);
                 digest.Sha256.ShouldBe(Convert.ToHexString(SHA256.HashData(f.Original)));
                 break;
-            case "stamp":
-                f.Stamp().ShouldBe(f.OriginalStamp);
-                break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(consumer));
         }
@@ -122,13 +90,6 @@ public sealed class CheckpointEofStallTests
 
     private static void AssertRefused(EofFixture f, string consumer, string reason)
     {
-        if (consumer == "stamp")
-        {
-            var stamp = f.Stamp();
-            stamp.ShouldBe("unreadable|" + reason);
-            stamp.ShouldNotBe(f.OriginalStamp);
-            return;
-        }
         var refusal = Should.Throw<IOException>(() =>
         {
             switch (consumer)
@@ -157,7 +118,6 @@ public sealed class CheckpointEofStallTests
         public VirtualCheckpointIo.Node Node { get; }
         public byte[] Original { get; } = Enumerable.Range(0, OriginalSize).Select(i => (byte)(i * 31 + (i >> 10))).ToArray();
         public string Path { get; }
-        public string OriginalStamp { get; }
 
         public EofFixture()
         {
@@ -168,8 +128,6 @@ public sealed class CheckpointEofStallTests
                 File.WriteAllBytes(Path, Original);
                 Node = Files.Io.Put(Path, Original);
                 _identity = (Node.Stat.Device, Node.Stat.Inode);
-                OriginalStamp = Stamp();
-                OriginalStamp.ShouldBe("file|65536|" + Convert.ToHexString(SHA256.HashData(Original)).ToLowerInvariant());
             }
             catch
             {
@@ -177,8 +135,6 @@ public sealed class CheckpointEofStallTests
                 throw;
             }
         }
-
-        public string Stamp() => BuildConfinement.Stamp(Path, path => ReceiptFile.Digest(Files.Context, path));
 
         public void Arm(Action duringStall)
         {

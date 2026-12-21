@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text;
 using Antiphon.Checkpoints;
@@ -10,22 +9,21 @@ namespace Antiphon.Tests.Checkpoints;
 /// Group-110 (operator decision 2026-12-14): the scripted stand-in for every <c>dotnet build</c> and
 /// <c>dotnet run</c> child of the checkpoint tool, for tests whose subject is the tool's own logic. It sits below
 /// <see cref="ProcessDriver"/> (pass it to <c>new ProcessDriver(factory)</c>, or use <see cref="Driver"/>), so the
-/// tool still runs BuildConfinement Prepare and Settle, the scheduler's ledger checks and the output custody,
-/// while no process starts. A child's script runs when the driver waits for it: after the launch and after the
-/// driver attached its readers, inside the confinement window, as a real build's effects would.
+/// tool runs its own source checks and build records while no process starts. A child's script runs when the driver
+/// waits for it: after the launch and after the driver attached its readers, as a real build's effects would.
 /// <para>
-/// A build writes to the confined start info's rewritten absolute <c>--property:OutputPath=</c> (see
-/// <see cref="ScriptedChild.OutputRoot"/>), never the row's requested relative path. The default build writes
+/// A build writes the project's standard output (operator, 2026-12-21: warm builds in the standard bin/ and obj/):
+/// <see cref="ScriptedChild.OutputRoot"/> is <c>&lt;project&gt;/bin/Debug/net9.0/</c> and
+/// <see cref="ScriptedChild.ObjRoot"/> is <c>&lt;project&gt;/obj/</c>. The default build writes
 /// <see cref="ScriptedBuildLayout"/>'s file set, which <c>CheckpointScriptedBuildFidelityTests</c> compares with a
 /// real build of the same fixture, and prints MSBuild's summary including <c>Build succeeded.</c>. Every file the
 /// script writes through the child is older than the moment the handle reports its exit
-/// (<see cref="CheckpointFixtures.AfterFileClock"/>), so the driver's exit time binds the outputs as a real exit would.
+/// (<see cref="CheckpointFixtures.AfterFileClock"/>), as a real exit would leave it.
 /// </para>
 /// <para>
 /// A script returns the child's exit code. Mutations a real MSBuild target once performed (a tracked-file edit,
-/// a write outside the confinement, a symbolic link, a write into obj/, an index change through the fixture's
-/// isolated git CLI) are plain C# in the script. <see cref="ScriptedChild.HoldUntilKilled"/> keeps a child running
-/// until the driver kills it or cancels its wait.
+/// a write into obj/, an index change through the fixture's isolated git CLI) are plain C# in the script.
+/// <see cref="ScriptedChild.HoldUntilKilled"/> keeps a child running until the driver kills it or cancels its wait.
 /// </para>
 /// </summary>
 internal sealed class ScriptedBuildProcessFactory : IProcessHandleFactory
@@ -58,13 +56,12 @@ internal sealed class ScriptedBuildProcessFactory : IProcessHandleFactory
     /// <summary>A run script that writes a TRX with one Passed result per name (<c>Namespace.Class.method</c>).</summary>
     public static Func<ScriptedChild, int> Passing(params string[] names) => child => child.PassingRun(names);
 
-    /// <summary>A driver on this factory with a scripted graph evaluator (no references unless given).</summary>
-    public ProcessDriver Driver(IProjectGraphEvaluator? evaluator = null) =>
-        new(this) { GraphEvaluator = evaluator ?? new ScriptedGraphEvaluator() };
+    /// <summary>A driver on this factory.</summary>
+    public ProcessDriver Driver() => new(this);
 
     /// <summary>A row runtime with the fixture's isolated git environment around <see cref="Driver"/>.</summary>
-    public CheckpointApp.Runtime ToolRuntime(CheckpointFixtureGitEnvironment git, TextWriter output, IProjectGraphEvaluator? evaluator = null) =>
-        new() { Output = output, Driver = git.ScriptedDriver(Driver(evaluator)) };
+    public CheckpointApp.Runtime ToolRuntime(CheckpointFixtureGitEnvironment git, TextWriter output) =>
+        new() { Output = output, Driver = git.ScriptedDriver(Driver()) };
 
     public IProcessHandle Create(ProcessStartInfo startInfo)
     {
@@ -226,23 +223,18 @@ internal sealed class ScriptedChild
 
     public string ProjectName => Path.GetFileNameWithoutExtension(Project);
 
-    /// <summary>
-    /// The rewritten absolute output folder the confined start info carries. A test that sees the row's relative
-    /// value here is not on the confined path (the confinement did not run).
-    /// </summary>
+    /// <summary>The project's standard binary folder, <c>bin/Debug/net9.0/</c> beside the project file. The build names no output path.</summary>
     public string OutputRoot
     {
         get
         {
-            var value = Property("OutputPath").ShouldNotBeNull("the build carries an OutputPath");
-            Path.IsPathRooted(value).ShouldBeTrue("the confined build carries the rewritten absolute OutputPath, not " + value);
-            return Path.GetFullPath(value);
+            Property("OutputPath").ShouldBeNull("a checkpoint build writes the project's standard output");
+            return Path.Combine(Path.GetDirectoryName(Project)!, "bin", "Debug", "net9.0");
         }
     }
 
-    /// <summary>The rewritten ArtifactsPath (obj and restore outputs under UseArtifactsOutput).</summary>
-    public string ArtifactsRoot =>
-        Path.GetFullPath(Property("ArtifactsPath").ShouldNotBeNull("the confined build carries an ArtifactsPath"));
+    /// <summary>The project's standard intermediate folder, <c>obj/</c> beside the project file.</summary>
+    public string ObjRoot => Path.Combine(Path.GetDirectoryName(Project)!, "obj");
 
     public void Out(string line) => Lines.Add((false, line));
 
@@ -268,19 +260,15 @@ internal sealed class ScriptedChild
     public void HoldUntilKilled() => Held = true;
 
     /// <summary>
-    /// What a real SDK library build of <see cref="Project"/> leaves under the rewritten output folder
+    /// What a real SDK library build of <see cref="Project"/> leaves in its standard output
     /// (<see cref="ScriptedBuildLayout.Library"/>), plus MSBuild's summary lines. Exit 0.
     /// </summary>
     public int StandardBuild()
     {
-        // Bin files at the rewritten OutputPath; restore and obj files under the rewritten ArtifactsPath the tool passed.
+        // Paths are relative to the project folder: bin/Debug/net9.0/ and obj/.
+        var projectDirectory = Path.GetDirectoryName(Project)!;
         foreach (var (relative, content) in ScriptedBuildLayout.Library(ProjectName))
-        {
-            if (relative.StartsWith(ScriptedBuildLayout.ArtifactsPrefix, StringComparison.Ordinal))
-                Write(Path.Combine(ArtifactsRoot, relative[ScriptedBuildLayout.ArtifactsPrefix.Length..].Replace('/', Path.DirectorySeparatorChar)), content);
-            else
-                WriteOutput(relative, content);
-        }
+            Write(Path.Combine(projectDirectory, relative.Replace('/', Path.DirectorySeparatorChar)), content);
         Out("  " + ProjectName + " -> " + Path.Combine(OutputRoot, ProjectName + ".dll"));
         return Succeeded();
     }
@@ -327,79 +315,42 @@ internal sealed class ScriptedChild
 
 /// <summary>
 /// The file set a real <c>dotnet build</c> of a one-project SDK library (net9.0, implicit usings off, no package
-/// references), started by the checkpoint tool (RunAnalyzers=false, hence BuildWithSkipAnalyzers), leaves under the
-/// tool's rewritten output folder: the bin files at the OutputPath root and the restore and obj files
-/// under <c>artifacts/obj/&lt;project&gt;/</c> (ArtifactsPath plus UseArtifactsOutput). Paths use '/'. The bytes are
-/// placeholders; the tool's custody reads names and hashes, never the content. Kept equal to a real build by
+/// references), started by the checkpoint tool (RunAnalyzers=false, hence BuildWithSkipAnalyzers), leaves in the
+/// project's standard output: the bin files under <c>bin/Debug/net9.0/</c> and the restore and obj files under
+/// <c>obj/</c>, relative to the project folder. Paths use '/'. The bytes are placeholders; the tool's build record reads
+/// the assembly's length and write time, never the content. Kept equal to a real build by
 /// <c>CheckpointScriptedBuildFidelityTests</c>.
 /// </summary>
 internal static class ScriptedBuildLayout
 {
-    /// <summary>Layout paths under the ArtifactsPath (the tool sets it to the output folder's artifacts/ child).</summary>
-    public const string ArtifactsPrefix = "artifacts/";
-
     public static IReadOnlyList<(string Relative, string Content)> Library(string project)
     {
-        string Obj(string relative) => "artifacts/obj/" + project + "/" + relative;
+        string Bin(string relative) => "bin/Debug/net9.0/" + relative;
+        string Obj(string relative) => "obj/" + relative;
+        string Intermediate(string relative) => "obj/Debug/net9.0/" + relative;
         string[] files =
         [
-            project + ".deps.json",
-            project + ".dll",
-            project + ".pdb",
+            Bin(project + ".deps.json"),
+            Bin(project + ".dll"),
+            Bin(project + ".pdb"),
             Obj(project + ".csproj.nuget.dgspec.json"),
             Obj(project + ".csproj.nuget.g.props"),
             Obj(project + ".csproj.nuget.g.targets"),
             Obj("project.assets.json"),
             Obj("project.nuget.cache"),
-            Obj("debug/.NETCoreApp,Version=v9.0.AssemblyAttributes.cs"),
-            Obj("debug/" + project + ".AssemblyInfo.cs"),
-            Obj("debug/" + project + ".AssemblyInfoInputs.cache"),
-            Obj("debug/" + project + ".GeneratedMSBuildEditorConfig.editorconfig"),
-            Obj("debug/" + project + ".assets.cache"),
-            Obj("debug/" + project + ".csproj.BuildWithSkipAnalyzers"),
-            Obj("debug/" + project + ".csproj.CoreCompileInputs.cache"),
-            Obj("debug/" + project + ".csproj.FileListAbsolute.txt"),
-            Obj("debug/" + project + ".dll"),
-            Obj("debug/" + project + ".pdb"),
-            Obj("debug/ref/" + project + ".dll"),
-            Obj("debug/refint/" + project + ".dll"),
+            Intermediate(".NETCoreApp,Version=v9.0.AssemblyAttributes.cs"),
+            Intermediate(project + ".AssemblyInfo.cs"),
+            Intermediate(project + ".AssemblyInfoInputs.cache"),
+            Intermediate(project + ".GeneratedMSBuildEditorConfig.editorconfig"),
+            Intermediate(project + ".assets.cache"),
+            Intermediate(project + ".csproj.BuildWithSkipAnalyzers"),
+            Intermediate(project + ".csproj.CoreCompileInputs.cache"),
+            Intermediate(project + ".csproj.FileListAbsolute.txt"),
+            Intermediate(project + ".dll"),
+            Intermediate(project + ".pdb"),
+            Intermediate("ref/" + project + ".dll"),
+            Intermediate("refint/" + project + ".dll"),
         ];
         return files.Select(relative => (relative, "scripted build output " + relative + "\n")).ToArray();
-    }
-}
-
-/// <summary>
-/// The scripted <see cref="IProjectGraphEvaluator"/>: each project's direct ProjectReference items as the test
-/// declares them (full paths), no references for an undeclared project. Records every request.
-/// <c>CheckpointScriptedBuildFidelityTests</c> compares its declared answers with the real msbuild evaluator.
-/// </summary>
-internal sealed class ScriptedGraphEvaluator : IProjectGraphEvaluator
-{
-    private readonly Dictionary<string, Func<ProjectGraphEvaluationRequest, ProjectGraphEvaluation>> _answers =
-        new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-
-    public ConcurrentQueue<ProjectGraphEvaluationRequest> Requests { get; } = new();
-
-    /// <summary>Declares <paramref name="project"/>'s direct references (full paths).</summary>
-    public ScriptedGraphEvaluator References(string project, params string[] references) =>
-        Answer(project, _ => new ProjectGraphEvaluation(references.Select(Path.GetFullPath).ToArray(), null));
-
-    /// <summary>Declares an evaluation failure, which the walk refuses as graph-unevaluated with this detail.</summary>
-    public ScriptedGraphEvaluator Fails(string project, string error) =>
-        Answer(project, _ => new ProjectGraphEvaluation([], error));
-
-    public ScriptedGraphEvaluator Answer(string project, Func<ProjectGraphEvaluationRequest, ProjectGraphEvaluation> answer)
-    {
-        _answers[Path.GetFullPath(project)] = answer;
-        return this;
-    }
-
-    public ProjectGraphEvaluation Evaluate(ProjectGraphEvaluationRequest request, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        Requests.Enqueue(request);
-        return _answers.TryGetValue(Path.GetFullPath(request.Project), out var answer)
-            ? answer(request)
-            : new ProjectGraphEvaluation([], null);
     }
 }

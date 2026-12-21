@@ -369,7 +369,7 @@ public sealed class HostCleanupCheckpointAuthorityTests
         EvidenceFolder.Write(evidence.Run, new() { RunId = Path.GetFileName(evidence.Run) }, true, context: evidence.Context);
         evidence.Io.Count("rmdir", evidence.Tool).ShouldBe(1, Label(method, "evidence"));
         var output = new HostCleanupCheckpointFixture(); output.Seal();
-        var removed = new CheckpointOutputCleanup(output.Context).CleanOwnedOutputs(output.Parent, ["bin-owned"], 0, false, false, createdPaths: [output.Root]);
+        var removed = Antiphon.Tests.Checkpoints.OwnedOutputRemoval.Remove(output.Parent, "bin-owned", output.Root, output.Context);
         removed.Deleted.ShouldContain(output.Root, Label(method, "output"));
         output.Io.DirectoryExists(output.Root).ShouldBeFalse();
         await HostCleanupCheckpointCompatibilityTests.RetryDelayProof(Label(method, "delays"));

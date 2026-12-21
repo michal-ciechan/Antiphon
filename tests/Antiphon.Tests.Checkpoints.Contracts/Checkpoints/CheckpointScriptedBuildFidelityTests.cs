@@ -6,9 +6,9 @@ using TUnit.Core;
 
 namespace Antiphon.Tests.Checkpoints;
 
-// Group-110 (2026-12-14): the scripted build (ScriptedBuildProcessFactory, ScriptedGraphEvaluator) replaces real
-// dotnet children in the tool-logic tests. These contracts keep it equal to real MSBuild, so it cannot drift
-// silently when the SDK changes what a build writes or how a reference is evaluated.
+// Group-110 (2026-12-14): the scripted build (ScriptedBuildProcessFactory) replaces real dotnet children in the
+// tool-logic tests. These contracts keep it equal to real MSBuild, so it cannot drift silently when the SDK changes
+// what a build writes.
 [Category("Unit")]
 [Category("Slow")]
 [ParallelLimiter<CheckpointToolSpawnLimit>]
@@ -16,11 +16,10 @@ public sealed class CheckpointScriptedBuildFidelityTests : CheckpointTestBase
 {
     private const string OutputPath = "bin-probe/";
 
-    // The standard App/App.csproj library fixture through the row verb (strict source): the files a real confined
-    // build leaves anywhere in the fixture tree (the rewritten output folder's bin and artifacts/obj layout, the tool's
-    // own files, and any write to an allowed unledgered root such as the project-local App/obj) are the files the
-    // scripted build leaves there, and both print MSBuild's success summary and bind the build source. Only .git and
-    // .antiphon (the row's results) are left out.
+    // The standard App/App.csproj library fixture through the row verb (strict source): the files a real warm build
+    // leaves anywhere in the fixture tree (the project's standard bin/ and obj/, the build record and the tool's own
+    // files) are the files the scripted build leaves there, and both print MSBuild's success summary and bind the build
+    // source. Only .git and .antiphon (the row's results) are left out.
     [Test]
     [Timeout(300_000)]
     public async Task scripted_build_writes_the_file_set_of_a_real_build(CancellationToken cancellationToken)
@@ -35,7 +34,8 @@ public sealed class CheckpointScriptedBuildFidelityTests : CheckpointTestBase
 
         var realFiles = Files(realRoot);
         var fakeFiles = Files(fakeRoot);
-        realFiles.ShouldContain("App/bin-probe/App.dll", string.Join("\n", realFiles));
+        realFiles.ShouldContain("App/bin/Debug/net9.0/App.dll", string.Join("\n", realFiles));
+        realFiles.ShouldContain("App/obj/checkpoint-build-source.json", string.Join("\n", realFiles));
         var detail = "real only:\n  " + string.Join("\n  ", realFiles.Except(fakeFiles))
             + "\nscripted only:\n  " + string.Join("\n  ", fakeFiles.Except(realFiles))
             + "\n--- real row ---\n" + real.Output + "\n--- scripted row ---\n" + fake.Output;
@@ -50,42 +50,6 @@ public sealed class CheckpointScriptedBuildFidelityTests : CheckpointTestBase
         fake.Exit.ShouldBe(real.Exit, detail);
         real.Output.ShouldNotContain("refused:", Case.Sensitive, detail);
         fake.Output.ShouldNotContain("refused:", Case.Sensitive, detail);
-    }
-
-    // Every graph shape a converted test scripts: the scripted evaluator's declared answer is the real msbuild
-    // -getItem:ProjectReference answer under the same confined properties.
-    [Test]
-    [Timeout(180_000)]
-    public void scripted_graph_answers_match_the_real_evaluator(CancellationToken cancellationToken)
-    {
-        // The standard fixture: no references (ScriptedGraphEvaluator's default).
-        var standard = Directory.CreateDirectory(Path.Combine(TempDir(), "standard")).FullName;
-        Write(standard, "App/App.csproj", StandardProject);
-        AssertSame(standard, new ScriptedGraphEvaluator(), "App/App.csproj", cancellationToken);
-
-        // CheckpointTrackedBaselineTests.imported_props_reference_tampering_is_reported: App imports References.props,
-        // which references Lib.
-        var imported = Directory.CreateDirectory(Path.Combine(TempDir(), "imported")).FullName;
-        Write(imported, "Lib/Lib.csproj", StandardProject);
-        Write(imported, "App/References.props",
-            "<Project><ItemGroup><ProjectReference Include=\"../Lib/Lib.csproj\" /></ItemGroup></Project>");
-        Write(imported, "App/App.csproj",
-            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net9.0</TargetFramework></PropertyGroup>"
-            + "<Import Project=\"References.props\" /></Project>");
-        var importedGraph = ScriptedGraphs.ImportedPropsReference(imported);
-        AssertSame(imported, importedGraph, "App/App.csproj", cancellationToken);
-        AssertSame(imported, importedGraph, "Lib/Lib.csproj", cancellationToken);
-
-        // CheckpointWarmBuildTests' seal fixture, with and without its graph-refusal toggle.
-        var seal = Directory.CreateDirectory(Path.Combine(TempDir(), "seal")).FullName;
-        Write(seal, "App/App.csproj", "<Project><Import Project=\"Graph.props\" /></Project>");
-        Write(seal, "App/Graph.props",
-            "<Project><ItemGroup Condition=\"Exists('graph-refusal')\"><ProjectReference Include=\"Absent.csproj\" /></ItemGroup></Project>");
-        var toggle = Path.Combine(seal, "App", "graph-refusal");
-        var sealGraph = ScriptedGraphs.SealToggle(seal, toggle);
-        AssertSame(seal, sealGraph, "App/App.csproj", cancellationToken);
-        File.WriteAllText(toggle, "request a missing reference");
-        AssertSame(seal, sealGraph, "App/App.csproj", cancellationToken);
     }
 
     // The fake's own cancellation contract (no process): a held child keeps the driver waiting until the caller
@@ -154,22 +118,6 @@ public sealed class CheckpointScriptedBuildFidelityTests : CheckpointTestBase
         during.HasExited.ShouldBeTrue();
     }
 
-    private static void AssertSame(string root, ScriptedGraphEvaluator scripted, string project, CancellationToken cancellationToken)
-    {
-        var owned = Path.Combine(root, "App", "bin-probe").Replace('\\', '/') + "/";
-        var request = new ProjectGraphEvaluationRequest(Path.GetFullPath(Path.Combine(root, project)), owned, owned + "artifacts", [], root, null);
-        var real = BuildConfinement.MsBuildGraphEvaluator.Instance.Evaluate(request, cancellationToken);
-        var fake = scripted.Evaluate(request, cancellationToken);
-        real.Error.ShouldBeNull(project);
-        fake.Error.ShouldBe(real.Error, project);
-        Normalize(fake.References).ShouldBe(Normalize(real.References), project + " in " + root);
-    }
-
-    private static string[] Normalize(IEnumerable<string> paths) =>
-        paths.Select(path => Path.GetFullPath(path).Replace('\\', '/'))
-            .Select(path => OperatingSystem.IsWindows() ? path.ToLowerInvariant() : path)
-            .Order(StringComparer.Ordinal).ToArray();
-
     private static string[] Files(string root) =>
         Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
             .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
@@ -188,7 +136,6 @@ public sealed class CheckpointScriptedBuildFidelityTests : CheckpointTestBase
         <Project Sdk="Microsoft.NET.Sdk">
           <PropertyGroup>
             <TargetFramework>net9.0</TargetFramework>
-            <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
           </PropertyGroup>
         </Project>
         """;

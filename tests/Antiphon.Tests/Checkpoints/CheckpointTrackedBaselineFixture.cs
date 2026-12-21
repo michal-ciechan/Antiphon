@@ -16,15 +16,15 @@ public abstract class CheckpointTrackedBaselineFixture : CheckpointTestBase
     private protected const string OriginalText = "TRACKED-ORIGINAL";
     private protected CheckpointFixtureGitEnvironment _git = null!;
 
-    // The five historical MSBuild routes retain detection/receipt/path assertions.
-    // Automatic worktree/index restoration assertions are deliberately retired.
+    // The five historical MSBuild routes that write over a tracked file. Since 2026-12-21 (warm builds, tracked files
+    // only) the re-read of the tracked status after the build catches them as source_changed; nothing is restored.
     // A null factory is a real build (the kept transitive contract).
     private protected async Task AssertDetectedAsync(string root, string name, Victim victim, CancellationToken cancellationToken,
-        ScriptedBuildProcessFactory? factory = null, IProjectGraphEvaluator? evaluator = null)
+        ScriptedBuildProcessFactory? factory = null)
     {
         Commit(root);
         var head = GitOut(root, "rev-parse", "HEAD").Trim();
-        var tool = await RunToolAsync(root, name + "-tool", cancellationToken, factory, evaluator);
+        var tool = await RunToolAsync(root, name + "-tool", cancellationToken, factory);
         if (factory is not null)
             factory.Builds.Count.ShouldBe(1, tool.Output);
         AssertDetected(tool, victim, head);
@@ -35,9 +35,7 @@ public abstract class CheckpointTrackedBaselineFixture : CheckpointTestBase
     private protected static void AssertDetected(RunResult result, Victim victim, string head)
     {
         result.Exit.ShouldBe(2, result.Output);
-        result.Output.ShouldContain("refused: tampered", Case.Sensitive);
-        result.Output.ShouldContain("TAMPERED " + victim.Relative, Case.Sensitive);
-        result.Output.ShouldContain("manual command:", Case.Sensitive);
+        result.Output.ShouldContain("reason=source_changed", Case.Sensitive);
         result.Output.ShouldContain(head, Case.Sensitive);
         result.Output.ShouldNotContain("buildSource=verified", Case.Sensitive);
         var bytes = File.ReadAllBytes(victim.FullPath);
@@ -80,16 +78,16 @@ public abstract class CheckpointTrackedBaselineFixture : CheckpointTestBase
     }
 
     private protected async Task<RunResult> RunToolAsync(string root, string name, CancellationToken cancellationToken,
-        ScriptedBuildProcessFactory? factory = null, IProjectGraphEvaluator? evaluator = null) =>
-        await RunToolAsync(root, name, "/*/*/Unused/*", "1", cancellationToken, factory: factory, evaluator: evaluator);
+        ScriptedBuildProcessFactory? factory = null) =>
+        await RunToolAsync(root, name, "/*/*/Unused/*", "1", cancellationToken, factory: factory);
 
     // A null factory runs real builds on the session's warm compiler.
     private protected async Task<RunResult> RunToolAsync(string root, string name, string filter, string minExecuted, CancellationToken cancellationToken,
-        string? stamp = null, ScriptedBuildProcessFactory? factory = null, IProjectGraphEvaluator? evaluator = null)
+        string? stamp = null, ScriptedBuildProcessFactory? factory = null)
     {
         using var phase = TestTiming.BeginPhase(TestPhaseKind.OurCode, "checkpoint-tool");
         var output = new StringWriter();
-        var runtime = factory is null ? CheckpointWarmCompiler.ToolRuntime(_git, output) : factory.ToolRuntime(_git, output, evaluator);
+        var runtime = factory is null ? CheckpointWarmCompiler.ToolRuntime(_git, output) : factory.ToolRuntime(_git, output);
         var exit = await Antiphon.Checkpoints.Program.RunAsync(
         [
             "row", "--repo-root", root, "--slots", "off", "--strict-source",

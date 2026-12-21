@@ -23,7 +23,7 @@
     <!-- CARD-1793: the tool's ProcessDriver .ps1 shims start pwsh; give them a process-private cache. -->
     <Compile Include="../../src/Antiphon.Hosting/PwshPrivateCache.cs" Link="PwshPrivateCache.cs" />
     <ProjectReference Include="../../src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj" />
-    <!-- The process seams (IDriver, IProcessHandleFactory, IProjectGraphEvaluator) tests replace. -->
+    <!-- The process seams (IDriver, IProcessHandleFactory) tests replace. -->
     <ProjectReference Include="../Antiphon.Checkpoints.Driver/Antiphon.Checkpoints.Driver.csproj" />
     <!-- Every git read goes through ICheckpointGit; this is the real adapter (libgit2 first, hardened git otherwise). -->
     <ProjectReference Include="../Antiphon.Checkpoints.GitOperations/Antiphon.Checkpoints.GitOperations.csproj" />

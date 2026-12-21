@@ -25,7 +25,8 @@ public sealed class BuildDefaults
     public string Slots { get; set; } = "auto";
     public int SlotWaitMinutes { get; set; } = 45;
 
-    // CARD-1241: "stat" (null, the default) or "strict"; see BuildConfinement.AdmitLedger.
+    // CARD-1241: "stat" (null, the default) or "strict". Read and validated for older manifests; no build hashes
+    // files outside git any more (operator, 2026-12-21), so both values build the same way.
     public string? AdmissionHash { get; set; }
 }
 

@@ -188,7 +188,7 @@ namespace Antiphon.LiveLane
                 var receipt = Path.Combine(Repository, ".antiphon", "checkpoints", producer, "report.json");
                 context["producerReceipt"] = receipt;
                 context["producerReceiptHash"] = FileHash(receipt);
-                context["producerBuild"] = FileHash(Path.Combine(Repository, "tests", "Antiphon.Agents.Pty.Tests", "bin-" + runKey + "-pty", "Antiphon.Agents.Pty.Tests.dll"));
+                context["producerBuild"] = FileHash(Path.Combine(Repository, "tests", "Antiphon.Agents.Pty.Tests", "bin", "Debug", "net9.0", "Antiphon.Agents.Pty.Tests.dll"));
                 File.WriteAllText(contextPath, Json(context));
                 var consumer = Group(manifestPath, consumerRows, source, contextPath);
                 Host.Out.WriteLine("PROFILE COMPLETE context=" + contextPath + " producer=" + receipt + " consumer=" + consumer);
@@ -296,8 +296,8 @@ namespace Antiphon.LiveLane
                     ["cases"] = cases,
                     ["outputs"] = new[]
                     {
-                        new Dictionary<string, string> { ["id"] = "CP-20", ["path"] = "tests/Antiphon.Agents.Pty.Tests/bin-" + runKey + "-pty" },
-                        new Dictionary<string, string> { ["id"] = "CP-26", ["path"] = "tests/Antiphon.Tests/bin-" + runKey + "-c680" }
+                        new Dictionary<string, string> { ["id"] = "CP-20", ["path"] = "tests/Antiphon.Agents.Pty.Tests/obj" },
+                        new Dictionary<string, string> { ["id"] = "CP-26", ["path"] = "tests/Antiphon.Tests/obj" }
                     }
                 };
                 var contextPath = Path.Combine(owned, "context.json");

@@ -140,17 +140,19 @@ public sealed class RowRunnerTests : CheckpointTestBase
     {
         var driver = DriverThatWrites();
         await Run(driver, passed: true, min: 1, properties: [new KeyValuePair<string, string>("Foo", "bar")], windows: false);
-        driver.Calls.ShouldAllBe(call =>
-            call.Arguments.Contains("--property:Foo=bar") && call.Arguments.Contains("--property:UseAppHost=false"));
+        driver.Calls.ShouldAllBe(call => call.Arguments.Contains("--property:Foo=bar"));
         driver.Calls.ShouldContain(call => call.Arguments.Contains("-nodeReuse:false"));
     }
 
     [Test]
     public async Task linux_defaults_use_app_host_false()
     {
+        // Since 2026-12-21 (warm builds in the standard bin/ and obj/) a Linux row adds no UseAppHost default: it
+        // builds as an ordinary `dotnet build` does. The name is kept for the historical case selections that list it.
         var driver = DriverThatWrites();
         await Run(driver, passed: true, min: 1, windows: false);
-        driver.Calls.ShouldAllBe(call => call.Arguments.Contains("--property:UseAppHost=false"));
+        driver.Calls.ShouldNotBeEmpty();
+        driver.Calls.ShouldAllBe(call => !call.Arguments.Any(arg => arg.StartsWith("--property:UseAppHost=", StringComparison.Ordinal)));
     }
 
     [Test]
@@ -212,10 +214,8 @@ public sealed class RowRunnerTests : CheckpointTestBase
         Directory.CreateDirectory(Path.Combine(workingDirectory, "tests/Antiphon.Tests"));
         if (noBuild)
         {
-            var args = BuildStep.PropertyArguments(properties ?? [], windows).ToList();
-            var layout = BuildStep.AppendSharedLayout(args, workingDirectory, "tests/Antiphon.Tests", "bin-ex/");
-            SafeWrite.Require(SafeWrite.CreateFreshDirectory(layout.Owned, SafeWrite.Under(workingDirectory)));
-            SafeWrite.Require(CheckpointBuildBinding.Expected(workingDirectory, "tests/Antiphon.Tests", "bin-ex/", args, SourceObservation.Unknown("not_observed")).Write());
+            var args = BuildStep.PropertyArguments(properties ?? []).ToList();
+            CheckpointFixtures.WriteStandardBuild(workingDirectory, "tests/Antiphon.Tests", args, SourceObservation.Unknown("not_observed"));
         }
         var runner = new RowRunner(driver, new FakePlatform { IsWindows = windows });
         return runner.RunAsync(new RowRequest

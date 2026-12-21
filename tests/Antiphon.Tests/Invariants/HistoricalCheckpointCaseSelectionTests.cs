@@ -110,7 +110,6 @@ internal static partial class PlanCheckpointClassAudit
         ["CheckpointAdmissionGitContractTests"] = "CheckpointAdmissionContractTests",
         ["CheckpointTrackedBaselineBuildContractTests"] = "CheckpointTrackedBaselineTests",
         ["CheckpointCleanSourceBuildContractTests"] = "CheckpointCleanSourceTests",
-        ["CheckpointWarmBuildContractTests"] = "CheckpointWarmBuildTests",
         // Group-110 round 22: the process-boundary and custody halves of three more classes.
         ["TimeoutProcessContractTests"] = "TimeoutTests",
         ["CheckpointStepDeadlineProcessContractTests"] = "CheckpointStepDeadlineTests",

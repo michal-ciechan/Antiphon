@@ -645,8 +645,9 @@ internal sealed class RcImpactCredit
     {
         if (project == "Antiphon.Tests")
         {
-            foreach (var name in new[] { "CheckpointOutputReleasesAndReusesSlot", "FallbackProjectPathReleasesAndReusesSlot",
-                "ReferenceFolderIsOnLinuxCommandLine", "GlobalReferenceFolderReachesSdk", "WarmProjectPathIsSafe" })
+            // 2026-12-21: checkpoint builds use the standard bin/obj, so the artifacts-fallback and intermediate-cache witnesses retired.
+            foreach (var name in new[] { "CheckpointOutputReleasesAndReusesSlot", "ReferenceFolderIsATrackedLinuxDefault",
+                "TrackedReferenceFolderReachesSdk" })
                 yield return "C2368CheckpointSlotLayoutTests.C2368_" + name;
             yield return "HealthEndpointTests.C495_VersionAdvertisesLandV2";
             yield break;
@@ -740,12 +741,6 @@ internal sealed class RcImpactCredit
         var holder = Read(root, "holder.json", "impact-linux-probe");
         Require(S(holder, "sha") == Sha && S(holder, "path") == "/usr/local/lib/antiphon-workspace-holder-probe"
             && Regex.IsMatch(S(holder, "sha256"), "^[a-f0-9]{64}$"), "impact-linux-probe");
-        var evaluation = Read(root, "fallback.json", "impact-linux-layout");
-        var props = evaluation["Properties"];
-        Require(S(evaluation, "sha") == Sha && S(evaluation, "slot") == "granted" && Number(evaluation, "exitCode") == 0
-            && S(props, "BaseIntermediateOutputPath").EndsWith("/artifacts/obj/Antiphon.Server.GitOperations/", StringComparison.Ordinal)
-            && S(props, "ArtifactsProjectName") == "Antiphon.Server.GitOperations"
-            && new[] { "AssemblyName", "RootNamespace", "PackageId" }.All(k => S(props, k) == "Antiphon.Server.Git"), "impact-linux-layout");
         var executions = new HashSet<Guid>();
         foreach (var project in new[] { "Antiphon.Tests", "Antiphon.SessionRunner.Tests" })
         {

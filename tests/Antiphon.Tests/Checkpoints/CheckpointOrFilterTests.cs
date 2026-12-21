@@ -230,10 +230,8 @@ public sealed class CheckpointOrFilterTests : CheckpointTestBase
         Directory.CreateDirectory(Path.Combine(root, "tests/Antiphon.Tests"));
         if (noBuild)
         {
-            var args = BuildStep.PropertyArguments([], false).ToList();
-            var layout = BuildStep.AppendSharedLayout(args, root, "tests/Antiphon.Tests", "bin-example/");
-            SafeWrite.Require(SafeWrite.CreateFreshDirectory(layout.Owned, SafeWrite.Under(root)));
-            SafeWrite.Require(CheckpointBuildBinding.Expected(root, "tests/Antiphon.Tests", "bin-example/", args, SourceObservation.Unknown("not_observed")).Write());
+            var args = BuildStep.PropertyArguments([]).ToList();
+            CheckpointFixtures.WriteStandardBuild(root, "tests/Antiphon.Tests", args, SourceObservation.Unknown("not_observed"));
         }
         var driver = new FakeDriver();
         driver.When(CheckpointFixtures.IsRun, (request, _) =>

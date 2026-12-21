@@ -749,8 +749,6 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         }
         fresh.HeadAnswer = null;
         Missing(Path.Combine(fresh.Linux, "holder.json"), () => fresh.Refuse("impact-linux-probe", "probe"));
-        foreach (var field in new[] { "AssemblyName", "BaseIntermediateOutputPath" })
-            fresh.Reject(Path.Combine(fresh.Linux, "fallback.json"), d => d["Properties"]![field] = "wrong", "impact-linux-layout", "linux-layout");
         fresh.VaryCensus("EBUSY", "EACCES", "impact-linux-census", "linux-cases");
         Missing(fresh.CensusTrx, () => fresh.Refuse("impact-linux-trx", "missing-cases"));
         foreach (var outcome in new[] { "Failed", "NotExecuted" })
@@ -1209,15 +1207,10 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         internal void StagePacks()
         {
             Write(Path.Combine(Linux, "holder.json"), new { sha = Sha, path = "/usr/local/lib/antiphon-workspace-holder-probe", sha256 = new string('f', 64) });
-            Write(Path.Combine(Linux, "fallback.json"), new { sha = Sha, slot = "granted", exitCode = 0, Properties = new {
-                BaseIntermediateOutputPath = "/work/artifacts/obj/Antiphon.Server.GitOperations/", ArtifactsProjectName = "Antiphon.Server.GitOperations",
-                AssemblyName = "Antiphon.Server.Git", RootNamespace = "Antiphon.Server.Git", PackageId = "Antiphon.Server.Git" } });
             Pack("Antiphon.Tests", [
                 "C2368CheckpointSlotLayoutTests.C2368_CheckpointOutputReleasesAndReusesSlot",
-                "C2368CheckpointSlotLayoutTests.C2368_FallbackProjectPathReleasesAndReusesSlot",
-                "C2368CheckpointSlotLayoutTests.C2368_ReferenceFolderIsOnLinuxCommandLine",
-                "C2368CheckpointSlotLayoutTests.C2368_GlobalReferenceFolderReachesSdk",
-                "C2368CheckpointSlotLayoutTests.C2368_WarmProjectPathIsSafe",
+                "C2368CheckpointSlotLayoutTests.C2368_ReferenceFolderIsATrackedLinuxDefault",
+                "C2368CheckpointSlotLayoutTests.C2368_TrackedReferenceFolderReachesSdk",
                 "HealthEndpointTests.C495_VersionAdvertisesLandV2"]);
             List<string> cases = ["C0824WorkspaceSlotCustodyTests.C0824_UnpushedTipQuarantines",
                 "C0824WorkspaceSlotCustodyTests.C0824_UnpushedReflogOnlyCommitQuarantines",

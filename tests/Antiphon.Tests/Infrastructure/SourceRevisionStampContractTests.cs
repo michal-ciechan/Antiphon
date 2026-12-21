@@ -163,8 +163,8 @@ public sealed class SourceRevisionStampContractTests
         AssertUnstampedBuild(landBuild, "land verification");
 
         AssertUnstampedBuild(LandAuditTool.BuildArguments("probe.csproj", "out", "artifacts"), "land graph audit");
-        var properties = BuildStep.PropertyArguments([], OperatingSystem.IsWindows());
-        AssertUnstampedBuild(BuildStep.BuildArguments("probe.csproj", "out", properties, maxCpuCount: 1), "checkpoint");
+        var properties = BuildStep.PropertyArguments([]);
+        AssertUnstampedBuild(BuildStep.BuildArguments("probe.csproj", properties, maxCpuCount: 1), "checkpoint");
     }
 
     [Test]

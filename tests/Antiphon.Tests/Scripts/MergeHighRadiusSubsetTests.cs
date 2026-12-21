@@ -314,14 +314,14 @@ public sealed class MergeHighRadiusSubsetTests
     [Test]
     public async Task windows_checkpoint_filters_keep_siblings_and_leave_linux_only_methods_to_linux()
     {
+        // Since the warm checkpoint builds (2026-12-21) AnchoredPathDeleteWitnessTests is the one class a Windows-required
+        // checkpoint kind selects that has Linux-only methods (CheckpointConfinementLedgerTests went with the output
+        // ledger); SafeDelete.cs selects it through checkpoint-custody-contracts.
         var ran = await RunAsync(Root(), "--merge-subset", "--path",
-            "tests/Antiphon.Tests/Checkpoints/InMemoryCheckpointGit.cs,tools/Antiphon.Checkpoints/BuildConfinement.cs", "--json");
+            "tests/Antiphon.Tests/Checkpoints/InMemoryCheckpointGit.cs,src/Antiphon.HostCleanup/Checkpoints/SafeDelete.cs", "--json");
         ran.Exit.ShouldBe(0, ran.Text);
         using var result = JsonDocument.Parse(ran.Stdout);
 
-        Check("tests/Antiphon.Tests.Checkpoints", "CheckpointConfinementLedgerTests",
-            "entry_modified_just_before_the_ledger_is_hashed_when_the_slot_is_granted",
-            "unchanged_ledger_entries_are_not_hashed_when_the_slot_is_granted");
         Check("tests/Antiphon.Tests.Checkpoints.Contracts", "AnchoredPathDeleteWitnessTests",
             "native_nonempty_owned_directory_is_left_in_place", "linux_colon_in_a_file_name_stays_deletable",
             "hard_link_sibling_survives_anchored_delete", "ancestor_symlink_to_a_different_inode_is_refused");

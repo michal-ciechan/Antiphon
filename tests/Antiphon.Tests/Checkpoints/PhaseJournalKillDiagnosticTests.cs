@@ -188,11 +188,8 @@ public sealed class PhaseJournalKillDiagnosticTests : CheckpointTestBase
     {
         var workingDirectory = TempDir();
         Directory.CreateDirectory(Path.Combine(workingDirectory, project));
-        var args = BuildStep.PropertyArguments([], false).ToList();
-        var layout = BuildStep.AppendSharedLayout(args, workingDirectory, project, "bin-ex/");
-        SafeWrite.Require(SafeWrite.CreateFreshDirectory(layout.Owned, SafeWrite.Under(workingDirectory)));
-        SafeWrite.Require(CheckpointBuildBinding.Expected(
-            workingDirectory, project, "bin-ex/", args, SourceObservation.Unknown("not_observed")).Write());
+        var args = BuildStep.PropertyArguments([]).ToList();
+        CheckpointFixtures.WriteStandardBuild(workingDirectory, project, args, SourceObservation.Unknown("not_observed"));
         var runner = new RowRunner(driver, new FakePlatform { IsWindows = false });
         return await runner.RunAsync(new RowRequest
         {

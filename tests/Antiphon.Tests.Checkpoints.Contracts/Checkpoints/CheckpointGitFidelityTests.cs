@@ -12,7 +12,7 @@ namespace Antiphon.Tests.Checkpoints;
 // real repository (isolated git config) and the fake over the same work tree in lockstep, then asks both every
 // ICheckpointGit question and requires the same answer, the fake's commit pinned to the real id. Every scenario runs on
 // both of the adapter's routes (Route): libgit2 in process and the hardened git child, so git's own output parsers
-// (porcelain v2 status, ls-files -z -s / --others) and the direct git.exe launch are held to the fake as well. They run when the
+// (status --porcelain -z over tracked files, the index flags) and the direct git.exe launch are held to the fake as well. They run when the
 // adapter, the seam or the fake changes; a drift here means the fake no longer stands in for git.
 // Git lane: git children on repositories the class owns, no build and no tool process.
 [Category("Unit")]
@@ -139,12 +139,7 @@ public sealed class CheckpointGitFidelityTests : CheckpointTestBase
         File.WriteAllText(Path.Combine(outside, "file.txt"), "no repository here\n");
         var fake = new InMemoryCheckpointGit(Path.Combine(TempDir(), "elsewhere"));
 
-        var expected = Answers(fake, outside, null);
-        // The one answer that depends on the route (pre-existing, both refusals): outside any repository the git reading's
-        // rev-parse exits 128 (git_exit) where libgit2 finds no root (root_invalid). The fake answers as libgit2 does.
-        if (route == Route.GitChild)
-            expected = expected.Replace("ReadSource: throws root_invalid\n", "ReadSource: throws git_exit\n", StringComparison.Ordinal);
-        Real(route, outside, null).ShouldBe(expected);
+        Real(route, outside, null).ShouldBe(Answers(fake, outside, null));
 
         // Group-110 round 40: the head capture a run records for such a folder (CheckpointImportTests' run test now
         // passes this observation in instead of capturing it): unknown, git_exit, on either route.
@@ -215,39 +210,21 @@ public sealed class CheckpointGitFidelityTests : CheckpointTestBase
     private static string Answers(ICheckpointGit git, string root, string? committed)
     {
         var text = new StringBuilder();
-        using var batch = git.ReadBatch();
-        var top = git.TopLevel(root);
-        Line(text, "TopLevel", Render(top, value => value));
-        Line(text, "TopLevel(subfolder)", Render(git.TopLevel(Path.Combine(root, "App")), value => value));
-        Line(text, "TopLevel(missing folder)", Render(git.TopLevel(Path.Combine(root, "no-such-folder")), value => value));
-        var repository = top.Value ?? root;
-        var head = git.Head(repository);
-        Line(text, "Head", Render(head, value => value));
-        Line(text, "IndexEntries", Render(git.IndexEntries(repository),
-            value => string.Join(" | ", value.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => pair.Key + "=" + pair.Value))));
-        Line(text, "OtherPaths", Render(git.OtherPaths(repository, ignored: false), Sorted));
-        Line(text, "OtherPaths(ignored)", Render(git.OtherPaths(repository, ignored: true), Sorted));
-        Line(text, "DirtyTrackedPaths", Render(git.DirtyTrackedPaths(repository), value => string.Join(" | ", value)));
-        Line(text, "ReadSource", Outcome(() =>
-        {
-            var read = git.ReadSource(root);
-            return Path.GetFullPath(read.Root) + " " + read.Commit + " " + string.Join(" | ", read.Entries
-                .OrderBy(entry => entry.Path, StringComparer.Ordinal).ThenBy(entry => entry.HeadMode is null && entry.IndexMode is null)
-                .Select(entry => $"{entry.Path}:{entry.HeadMode}:{entry.HeadOid}:{entry.IndexMode}:{entry.IndexOid}"));
-        }));
+        string? commit = null;
         Line(text, "ReadHeadTwice", Outcome(() =>
         {
             var (first, second) = git.ReadHeadTwice(root);
+            commit = first.Commit;
             return Head(first) + " / " + Head(second);
         }));
         Line(text, "DescribeHead", git.DescribeHead(root));
         Line(text, "DescribeBranch", git.DescribeBranch(root));
         var snapshot = git.DiagnosticSnapshot(root, trackedOnly: true).ReplaceLineEndings("\n").Split('\n');
         Line(text, "DiagnosticSnapshot", string.Join(" | ", snapshot.Take(2)));
-        if (head.Value is { } commit && committed is not null)
+        if (commit is not null && committed is not null)
         {
-            Line(text, "ReadCommittedFile", Outcome(() => Encoding.UTF8.GetString(git.ReadCommittedFile(repository, commit, committed))));
-            Line(text, "ReadCommittedFile(missing)", Outcome(() => Encoding.UTF8.GetString(git.ReadCommittedFile(repository, commit, "no/such/file"))));
+            Line(text, "ReadCommittedFile", Outcome(() => Encoding.UTF8.GetString(git.ReadCommittedFile(root, commit, committed))));
+            Line(text, "ReadCommittedFile(missing)", Outcome(() => Encoding.UTF8.GetString(git.ReadCommittedFile(root, commit, "no/such/file"))));
         }
         return text.ToString();
 
@@ -258,11 +235,6 @@ public sealed class CheckpointGitFidelityTests : CheckpointTestBase
 
     private static void Line(StringBuilder text, string question, string answer) =>
         text.Append(question).Append(": ").Append(answer.Replace("\r", "\\r").Replace("\n", "\\n")).Append('\n');
-
-    private static string Sorted(IReadOnlyList<string> paths) => string.Join(" | ", paths.Order(StringComparer.Ordinal));
-
-    private static string Render<T>(GitAnswer<T> answer, Func<T, string> render) where T : class =>
-        answer.Error is { } error ? "refused " + error : render(answer.Value!);
 
     private static string Outcome(Func<string> read)
     {

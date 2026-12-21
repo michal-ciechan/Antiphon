@@ -167,8 +167,8 @@ is never killed to make master green. Assembly-local `ParallelLimiter<ProcessSpa
 limiters are per test project and are **not** cross-process locks; this file is.
 
 Stage CARD-2368 evidence under `candidates/<id>/linux/` for Impact admission.
-Keep `holder.json` with `sha`, probe `path` and `sha256`, and `fallback.json`
-with `sha`, `slot=granted`, numeric `exitCode` and the evaluated `Properties` below.
+Keep `holder.json` with `sha`, probe `path` and `sha256`. Since 2026-12-21 checkpoint
+builds use the standard `bin/` and `obj/`, so no `fallback.json` layout evaluation is kept.
 Under each of `Antiphon.Tests/` and `Antiphon.SessionRunner.Tests/` retain
 `discovery.json` with `sha` and the expanded `cases` array of `Class.Method(args)`
 (simple class, omit empty parentheses, spaces and quotes). Put each original

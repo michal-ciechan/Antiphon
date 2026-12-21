@@ -226,7 +226,7 @@ public sealed class HostCleanupCheckpointReceiptTests
     {
         const string label = "C987.Terminal_receipt_requires_digest_source_and_exit.";
         foreach (var variant in new[] { "state-owner", "state-run", "markdown-digest", "terminal-exit", "report-run",
-            "report-exit", "commit", "source-object", "build-stamp-commit", "build-stamp-fingerprint", "state-source" })
+            "report-exit", "commit", "source-object", "state-source" })
         {
             var f = new HostCleanupReceiptFixture();
             ReportWriter.RequiredReceiptRefusal(f.Context, f.Run, f.State).ShouldBeNull(label + variant + ":positive-pair");
@@ -237,7 +237,6 @@ public sealed class HostCleanupCheckpointReceiptTests
                 "state-source" => "state-receipt-source-unreadable",
                 "markdown-digest" => "receipt-mismatching: report.md",
                 "terminal-exit" => "receipt-unreadable-or-terminal-exit-missing",
-                "build-stamp-commit" or "build-stamp-fingerprint" => "receipt-source-mismatching: " + f.StampPath,
                 _ => "receipt-stale-or-source-mismatching: report.json"
             };
             switch (variant)
@@ -252,15 +251,11 @@ public sealed class HostCleanupCheckpointReceiptTests
                 case "report-exit": f.Report.ExitCode = 1; break;
                 case "commit": f.Report.Commit = new string('b', 40); break;
                 case "source-object": f.Report.Source.Start = f.Report.Source.Start with { Fingerprint = new string('2', 64) }; break;
-                case "build-stamp-commit": f.Stamp.Commit = new string('b', 40); break;
-                case "build-stamp-fingerprint": f.Stamp.Fingerprint = new string('2', 64); break;
             }
             f.SaveReport(); f.SaveStamp();
             ReportWriter.RequiredReceiptRefusal(f.Context, f.Run, f.State).ShouldBe(expected, label + variant);
             if (variant is not ("state-owner" or "state-run" or "state-source"))
                 f.Io.Count("open-read", f.JsonPath).ShouldBe(1, label + variant + ":report-reached");
-            if (variant.StartsWith("build-stamp", StringComparison.Ordinal))
-                f.Io.Count("open-read", f.StampPath).ShouldBe(1, label + variant + ":stamp-reached");
             NoMutation(f, label + variant);
         }
     }
@@ -397,7 +392,9 @@ public sealed class HostCleanupCheckpointReceiptTests
             ReportWriter.RequiredReceiptRefusal(fresh, f.Run, state).ShouldBeNull(label + ":" + exit);
             f.Io.Count("open-read", f.JsonPath).ShouldBe(1, label + ":json");
             f.Io.Count("open-read", f.MarkdownPath).ShouldBe(1, label + ":markdown");
-            f.Io.Count("open-read", f.StampPath).ShouldBe(exit == 0 ? 1 : 0, label + ":stamp");
+            // The receipt reader no longer opens a build stamp under the outputs (2026-12-21: the build record is the
+            // project's obj/checkpoint-build-source.json, checked by --no-build rows, not by receipt reads).
+            f.Io.Count("open-read", f.StampPath).ShouldBe(0, label + ":stamp");
             foreach (var path in new[] { f.StatePath, f.JsonPath, f.MarkdownPath, f.StampPath })
                 fresh.Registry.WasCreated(path).ShouldBeFalse(label + ":no-generic-adoption:" + path);
             f.Io.Count("write").ShouldBe(0, label + ":read-only");

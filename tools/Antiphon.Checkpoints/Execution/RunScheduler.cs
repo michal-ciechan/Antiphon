@@ -30,7 +30,6 @@ public sealed class SchedulerRequest
     public string? ExpectedSourceSha { get; init; }
     public string? TimingRoot { get; init; }
     internal CheckpointBuildObservation? BuildObservation { get; init; }
-    internal CheckpointIntermediateCache? IntermediateCache { get; init; }
     internal Func<CheckpointBuildBinding, CancellationToken, Task>? BeforeBuildReceiptWrite { get; init; }
 }
 
@@ -44,7 +43,6 @@ public sealed class SchedulerResult
 public sealed class RunScheduler
 {
     private readonly IDriver _driver;
-    private readonly IPlatform _platform;
     private readonly RowRunner _rows;
     private readonly TimeProvider _buildTimeProvider;
     private readonly CheckpointCleanupContext _outputContext;
@@ -57,7 +55,6 @@ public sealed class RunScheduler
     internal RunScheduler(IDriver driver, IPlatform platform, TimeProvider buildTimeProvider, CheckpointCleanupContext? outputContext = null)
     {
         _driver = driver;
-        _platform = platform;
         _outputContext = outputContext ?? CheckpointCleanupDefaults.Context;
         _rows = new RowRunner(driver, platform, buildTimeProvider, _outputContext);
         _buildTimeProvider = buildTimeProvider;
@@ -101,9 +98,6 @@ public sealed class RunScheduler
         var reportedBuilds = new HashSet<string>(StringComparer.Ordinal);
         var running = new List<(CheckpointSpec Spec, Task<RowRunResult> Task, RowProgress Progress)>();
         var finished = new List<RowRunResult>();
-        // Only this run's single producer lane reads and publishes these baselines.
-        var verifiedOutputs = request.State.Source.UsesHead ? null
-            : new Dictionary<string, (long Length, string Sha256)>(StringComparer.FromComparison(_outputContext.PathComparison));
         Task? buildTask = null;
 
         try
@@ -211,14 +205,7 @@ public sealed class RunScheduler
                     if (nextBuild is not null)
                     {
                         var buildSpec = request.Manifest.Builds.First(build => build.Id == nextBuild.Build);
-                        // An earlier row can evaluate the restored assets while this build waits for a slot.
-                        var activePartitions = pending.Concat(running.Select(item => item.Spec))
-                            .Select(row => !row.IsCommand && row.Build is { } id && buildStates.TryGetValue(id, out var dependency)
-                                ? dependency.CachePartition : null)
-                            .OfType<string>()
-                            .ToHashSet(StringComparer.Ordinal);
-                        buildTask = BuildOneAsync(request, buildSpec, buildStates[buildSpec.Id], session, budget,
-                            activePartitions, verifiedOutputs, total.Token);
+                        buildTask = BuildOneAsync(request, buildSpec, buildStates[buildSpec.Id], session, budget, total.Token);
                         Publish(request);
                     }
                 }
@@ -423,23 +410,20 @@ public sealed class RunScheduler
             || normalized.Contains("tests/Antiphon.PtyHost.Tests", StringComparison.OrdinalIgnoreCase);
     }
 
+    // One build of the project in its standard output (bin/ and obj/ beside it), warm and incremental. The source proof
+    // is the run's tracked-file guard before launch and after the build; nothing outside git is read or hashed.
     private async Task BuildOneAsync(
         SchedulerRequest request,
         BuildSpec build,
         BuildProgress progress,
         SlotSession session,
         RunBudgetClock budget,
-        IReadOnlySet<string> activePartitions,
-        Dictionary<string, (long Length, string Sha256)>? verifiedOutputs,
         CancellationToken cancellationToken)
     {
         using var activity = budget.Work();
         var wallStarted = _buildTimeProvider.GetTimestamp();
         var observation = request.BuildObservation?.Begin("grouped-producer", build.Id, build.Project, request.State.Source.Start);
         long? admittedAt = null;
-        var headSource = request.State.Source.UsesHead;
-        var before = headSource ? [] : OutputCleanup.MatchingIsolatedDirectories(request.WorkingDirectory, build.Id);
-        string? createdOutput = null;
         try
         {
         if (!OutputCleanup.IsIsolatedOutputId(build.Id))
@@ -459,53 +443,15 @@ public sealed class RunScheduler
             request.State.Builds.Count(item => item.State == "building"));
         Publish(request);
         var repeat = request.Rows.First(row => row.Build == build.Id).Repeat;
-        var originalProperties = BuildStep.PropertyArguments(request.Manifest.Build.Properties, _platform.IsWindows, repeat,
+        var properties = BuildStep.PropertyArguments(request.Manifest.Build.Properties, repeat,
             repeat > 1 ? RepeatRequest.CanonicalProject(request.WorkingDirectory, build.Project) : null);
-        observation?.RecordProperties(originalProperties);
-        var candidate = request.IntermediateCache?.Prepare(build.Project, originalProperties, activePartitions,
-            cancellationToken: cancellationToken);
-        List<string> LayoutProperties(string? intermediateRoot)
-        {
-            var arguments = originalProperties.ToList();
-            if (!string.IsNullOrWhiteSpace(build.Project) && !string.IsNullOrWhiteSpace(build.OutputPath))
-                BuildStep.AppendSharedLayout(arguments, request.WorkingDirectory, build.Project, build.OutputPath, intermediateRoot);
-            return arguments;
-        }
-        var coldProperties = LayoutProperties(null);
-        var properties = coldProperties;
-        CheckpointIntermediateCache.Entry? intermediate = null;
+        observation?.RecordProperties(properties);
         var log = Path.Combine(request.RunDirectory, "builds", build.Id, "build.log");
-        var outputWrite = new CheckpointWrite(_outputContext);
-        // CARD-1241: files outside the write roots are stamped before the slot is taken, re-checked once
-        // it is granted (AdmitLedger) and verified after release (VerifyLedger).
-        BuildConfinement.Ledger? ledger = null;
-        var strictAdmission = request.Manifest.Build.AdmissionHash == "strict";
-        if (!headSource && _driver is IConfinedDriver confined)
-        {
-            var captured = confined.CaptureLedger(new DriverRequest("dotnet",
-                BuildStep.BuildArguments(build.Project, build.OutputPath, properties, 0), request.WorkingDirectory, log)
-            {
-                VerifiedOutputs = verifiedOutputs, StrictAdmission = strictAdmission,
-            });
-            if (captured.Refusal is not null)
-            {
-                ProcessDriver.AppendLog(log, captured.Detail);
-                progress.AdmissionExitCode = ExitCodes.Invalid;
-                progress.SlotReason = "refused: " + captured.Refusal;
-                progress.State = "failed";
-                Publish(request);
-                return;
-            }
+        var binding = CheckpointBuildBinding.Expected(request.WorkingDirectory, build.Project, properties, request.State.Source.Start);
 
-            ledger = captured.Value;
-        }
-
-        CheckpointBuildBinding? built = null;
         DriverResult? result = null;
-        var verifyLedger = false;
         var sourceOk = true;
         string? preLaunchSourceRefusal = null;
-        var verificationParallelism = 1;
         var started = _buildTimeProvider.GetUtcNow();
         try
         {
@@ -530,13 +476,6 @@ public sealed class RunScheduler
 
             admittedAt = _buildTimeProvider.GetTimestamp();
             cancellationToken.ThrowIfCancellationRequested();
-            if (lease.State == "granted" && !string.IsNullOrEmpty(lease.LeaseId) && candidate is not null)
-            {
-                intermediate = candidate;
-                properties = LayoutProperties(intermediate.Path);
-            }
-            var binding = CheckpointBuildBinding.Expected(request.WorkingDirectory, build.Project, build.OutputPath,
-                properties, request.State.Source.Start);
             if (request.SourceGuard?.Observe() == false)
             {
                 progress.AdmissionExitCode = ExitCodes.Invalid;
@@ -545,17 +484,7 @@ public sealed class RunScheduler
                 progress.Source = request.SourceGuard.Copy("unknown");
                 return;
             }
-            var writeRefusal = ProjectWriteRoots.Preflight(request.WorkingDirectory, build.Project, build.OutputPath);
-            if (writeRefusal is not null)
-            {
-                progress.AdmissionExitCode = ExitCodes.Invalid;
-                progress.SlotReason = "refused: " + writeRefusal;
-                progress.State = "failed";
-                Publish(request);
-                return;
-            }
-            var invalidated = binding.Invalidate(_outputContext) ?? outputWrite.CreateFreshDirectory(binding.OutputPath, outputWrite.Under(binding.OutputPath));
-            if (invalidated is not null)
+            if (binding.Invalidate(_outputContext) is { } invalidated)
             {
                 progress.AdmissionExitCode = ExitCodes.Invalid;
                 progress.SlotReason = "refused: " + invalidated;
@@ -563,66 +492,15 @@ public sealed class RunScheduler
                 Publish(request);
                 return;
             }
-            createdOutput = binding.OutputPath;
             var cpu = lease.MaxCpuCount > 0 ? lease.MaxCpuCount : 4;
-            verificationParallelism = intermediate is null ? 1 : cpu;
             started = _buildTimeProvider.GetUtcNow();
-            if (request.BeforeLaunch is not null)
-                await request.BeforeLaunch(cancellationToken).ConfigureAwait(false);
-            var admitted = AdmitOriginalLedger();
-            if (admitted is not null)
-            {
-                ProcessDriver.AppendLog(log, admitted.Detail);
-                progress.AdmissionExitCode = ExitCodes.Invalid;
-                progress.SlotReason = BuildConfinement.ReportedRefusal(admitted.Detail);
-                progress.State = "failed";
-                Publish(request);
-                return;
-            }
-            verifyLedger = true;
-            built = binding;
             result = await RowTimeout.RunWithDeadlineAsync(
-                RunBuildAsync,
+                DriveAsync,
                 TimeSpan.FromMinutes(deadlineMinutes),
                 _buildTimeProvider,
                 cancellationToken).ConfigureAwait(false);
             sourceOk = request.SourceGuard?.Observe() != false;
             cancellationToken.ThrowIfCancellationRequested();
-
-            async Task<DriverResult> RunBuildAsync(CancellationToken token)
-            {
-                var first = await DriveAsync(intermediate is null ? null : AtLaunch, token).ConfigureAwait(false);
-                if (!first.CacheTransitionRefused)
-                    return first;
-
-                // Only a refused cache transition before Process.Start can retry. Preserve the single
-                // lease, output reservation and deadline, and re-admit the pre-wait source ledger.
-                intermediate = null;
-                verificationParallelism = 1;
-                properties = coldProperties;
-                built = CheckpointBuildBinding.Expected(request.WorkingDirectory, build.Project, build.OutputPath,
-                    properties, request.State.Source.Start);
-                if (await CheckLaunchAsync(token).ConfigureAwait(false) is { } refusal)
-                    return refusal;
-                if (ProjectWriteRoots.Preflight(request.WorkingDirectory, build.Project, build.OutputPath) is string coldWriteRefusal)
-                    return new DriverResult(ExitCodes.Invalid, "", "refused: " + coldWriteRefusal);
-                if (!outputWrite.MatchesCreation(built.OutputPath))
-                    return new DriverResult(ExitCodes.Invalid, "", "refused: output-identity-mismatch");
-                if (AdmitOriginalLedger() is { } declined)
-                {
-                    ProcessDriver.AppendLog(log, declined.Detail);
-                    return new DriverResult(ExitCodes.Invalid, "", declined.Detail);
-                }
-                return await DriveAsync(CheckLaunchAsync, token).ConfigureAwait(false);
-            }
-
-            async Task<DriverResult?> AtLaunch(CancellationToken token)
-            {
-                if (await CheckLaunchAsync(token).ConfigureAwait(false) is { } refusal)
-                    return refusal;
-                return intermediate!.Invalidate(token) ? null
-                    : new DriverResult(ExitCodes.Invalid, "", "") { CacheTransitionRefused = true };
-            }
 
             async Task<DriverResult?> CheckLaunchAsync(CancellationToken token)
             {
@@ -635,25 +513,18 @@ public sealed class RunScheduler
                 return new DriverResult(ExitCodes.Invalid, "", "");
             }
 
-            async Task<DriverResult> DriveAsync(Func<CancellationToken, Task<DriverResult?>>? beforeStart,
-                CancellationToken token)
+            async Task<DriverResult> DriveAsync(CancellationToken token)
             {
-                var args = BuildStep.BuildArguments(build.Project, build.OutputPath, properties, cpu);
-                // The real driver defers this check through graph evaluation and log preparation.
-                // In-process drivers have no such preflight before their build body.
+                var args = BuildStep.BuildArguments(build.Project, properties, cpu);
+                // The real driver runs this check just before Process.Start; in-process drivers have no such hook.
                 var defersLaunch = _driver is ProcessDriver;
-                if (!defersLaunch && beforeStart is not null
-                    && await beforeStart(token).ConfigureAwait(false) is { } refused)
+                if (!defersLaunch && await CheckLaunchAsync(token).ConfigureAwait(false) is { } refused)
                     return refused;
                 if (!defersLaunch && observation is not null)
                     observation.LaunchedAt = _buildTimeProvider.GetUtcNow();
                 var driven = await _driver.RunAsync(new DriverRequest("dotnet", args, request.WorkingDirectory, log)
                 {
-                    Ledger = ledger,
-                    HeadSource = headSource,
-                    OutputContext = _outputContext,
-                    GraphEvaluationParallelism = verificationParallelism,
-                    BeforeBuildStart = defersLaunch ? beforeStart : null,
+                    BeforeBuildStart = defersLaunch ? CheckLaunchAsync : null,
                     BuildObservation = observation,
                 }, token).ConfigureAwait(false);
                 if (!defersLaunch && observation is not null)
@@ -667,32 +538,16 @@ public sealed class RunScheduler
             MarkBuildCanceled();
         }
 
-        BuildConfinement.Settlement? AdmitOriginalLedger()
-        {
-            var admission = ledger is not null
-                ? BuildConfinement.AdmitLedger(ledger, strictAdmission).Settlement : null;
-            return admission?.Kind is not null ? admission : null;
-        }
-
-        var outside = verifyLedger && ledger is not null ? BuildConfinement.VerifyLedger(ledger, verificationParallelism) : null;
-        if (outside?.Kind is not null)
-            ProcessDriver.AppendLog(log, outside.Detail);
         if (result is not null)
         {
             progress.Seconds = (_buildTimeProvider.GetUtcNow() - started).TotalSeconds;
-            var succeeded = result.ExitCode == 0 && !result.TimedOut && sourceOk && outside?.Kind is null;
-            // Keep the source gate's pre-launch refusal when the post-attempt ledger also
-            // detects the same change. Both custody observations remain in the evidence.
-            var refusal = BuildConfinement.ReportedRefusal(result.Stderr) ?? preLaunchSourceRefusal
-                ?? BuildConfinement.ReportedRefusal(outside?.Detail);
+            var succeeded = result.ExitCode == 0 && !result.TimedOut && sourceOk;
+            var refusal = ReportedRefusal(result.Stderr) ?? preLaunchSourceRefusal;
             if (succeeded)
             {
                 if (request.BeforeBuildReceiptWrite is not null)
-                    await request.BeforeBuildReceiptWrite(built!, cancellationToken).ConfigureAwait(false);
-                IReadOnlyList<(string Path, long Length, string Sha256)> verified = [];
-                var written = built!.Write(result.Exited, _outputContext) ??
-                    new CheckpointOutputLedger(_outputContext).CheckForReceipt(built.OutputPath, verifiedOutputs is not null, out verified);
-                if (written is not null)
+                    await request.BeforeBuildReceiptWrite(binding, cancellationToken).ConfigureAwait(false);
+                if (binding.Write(result.Exited, _outputContext) is { } written)
                 {
                     succeeded = false;
                     progress.AdmissionExitCode = ExitCodes.Invalid;
@@ -700,13 +555,7 @@ public sealed class RunScheduler
                 }
                 else
                 {
-                    intermediate?.Publish(cancellationToken);
-                    cancellationToken.ThrowIfCancellationRequested();
-                    progress.CachePartition = intermediate?.Path;
                     progress.ResolvedProperties = properties;
-                    if (verifiedOutputs is not null)
-                        foreach (var file in verified)
-                            verifiedOutputs[file.Path] = (file.Length, file.Sha256);
                 }
             }
             else if (refusal is not null)
@@ -722,14 +571,8 @@ public sealed class RunScheduler
             }
             progress.Source = request.SourceGuard?.Copy(succeeded ? "verified" : "unknown") ?? new SourceEvidence();
             // Another completed row can wake Pick while this build task is still in flight.
-            // Publish readiness only after the receipt has been written and sealed successfully.
+            // Publish readiness only after the build record has been written.
             progress.State = succeeded ? "ok" : "failed";
-        }
-        else if (outside?.Kind is not null)
-        {
-            progress.State = "failed";
-            progress.AdmissionExitCode = ExitCodes.Invalid;
-            progress.SlotReason = BuildConfinement.ReportedRefusal(outside.Detail);
         }
 
         Publish(request);
@@ -743,10 +586,6 @@ public sealed class RunScheduler
         {
             progress.WallSeconds = _buildTimeProvider.GetElapsedTime(wallStarted).TotalSeconds;
             progress.ExecutedSeconds = admittedAt is long at ? _buildTimeProvider.GetElapsedTime(at).TotalSeconds : 0;
-            if (!headSource)
-                OutputCleanup.RecordCreatedOutputs(request.State, request.WorkingDirectory, build.Id, before);
-            else if (createdOutput is not null)
-                request.State.CreatedOutputPaths = [.. request.State.CreatedOutputPaths, createdOutput];
             if (observation is not null)
                 request.BuildObservation!.Complete(observation, progress.State, progress.Source.BuildSource);
         }
@@ -757,6 +596,21 @@ public sealed class RunScheduler
             progress.TerminalReason = budget.Reason;
             progress.AdmissionExitCode = ExitCodes.Timeout;
         }
+    }
+
+    // The first "refused:" line of a child's output, the reason a build or host reported for refusing.
+    internal static string? ReportedRefusal(string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+            return null;
+        foreach (var raw in text.Split('\n'))
+        {
+            var line = raw.TrimEnd('\r').Trim();
+            if (line.StartsWith("refused:", StringComparison.Ordinal))
+                return line;
+        }
+
+        return null;
     }
 
     private async Task<RowRunResult> RunRowAsync(
@@ -842,7 +696,6 @@ public sealed class RunScheduler
             Expect = spec.Expect,
             Properties = request.Manifest.Build.Properties.ToList(),
             ResolvedBuildProperties = producer?.ResolvedProperties,
-            IntermediateCache = producer?.CachePartition is not null ? request.IntermediateCache : null,
             KnownFlaky = spec.Repeat > 1 ? [] : request.KnownFlaky,
             Commit = request.Commit,
             Source = rowSource,
@@ -955,7 +808,7 @@ public sealed class RunScheduler
         return null;
     }
 
-    // One producing build per project, After selection and repeat. Later rows run that bin.
+    // One producing build per project and repeat: every row of the run is at the same source, so later rows run it.
     private static void AliasEquivalentBuilds(SchedulerRequest request)
     {
         var producers = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -967,8 +820,7 @@ public sealed class RunScheduler
                 string.Equals(build.Id, buildId, StringComparison.Ordinal));
             if (spec is null || string.IsNullOrWhiteSpace(spec.Project))
                 continue;
-            var key = NormalizeProject(spec.Project) + "\n" + string.Join(",", row.After) + "\n"
-                + row.Repeat.ToString(CultureInfo.InvariantCulture);
+            var key = NormalizeProject(spec.Project) + "\n" + row.Repeat.ToString(CultureInfo.InvariantCulture);
             if (!producers.TryAdd(key, buildId))
                 row.Build = producers[key];
         }

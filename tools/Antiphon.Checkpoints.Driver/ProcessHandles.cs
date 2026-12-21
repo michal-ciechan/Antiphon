@@ -1,10 +1,9 @@
 namespace Antiphon.Checkpoints;
 
-// The process-start seam below ProcessDriver. ProcessDriver keeps the confinement (BuildConfinement Prepare and
-// Settle, the ledger the scheduler checks, the start info and environment policy) and asks the factory for one
-// handle per child. The real factory is SystemProcessHandleFactory: a kill-on-close job object on Windows
-// (WindowsJobProcessHandle), a plain Process elsewhere. A test passes its own factory to `new ProcessDriver(...)`
-// and so keeps every confinement check while starting no process.
+// The process-start seam below ProcessDriver. ProcessDriver keeps the start info and environment policy and asks the
+// factory for one handle per child. The real factory is SystemProcessHandleFactory: a kill-on-close job object on
+// Windows (WindowsJobProcessHandle), a plain Process elsewhere. A test passes its own factory to
+// `new ProcessDriver(...)` and so starts no process.
 public interface IProcessHandle : IDisposable
 {
     bool Start();

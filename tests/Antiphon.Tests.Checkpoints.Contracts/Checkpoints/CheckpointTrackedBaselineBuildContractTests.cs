@@ -8,7 +8,7 @@ using TUnit.Core;
 namespace Antiphon.Tests.Checkpoints;
 
 // MSBuild contract half of CheckpointTrackedBaselineTests (group-110 round 16): the strict-mode SDK and TUnit row from
-// a fresh checkout, and a real referenced-project OutputPath escape the backstop must catch. Real builds on the warm
+// a fresh checkout, and a real referenced-project OutputPath over a tracked file the source re-read must catch. Real builds on the warm
 // compiler. It runs in the checkpoint contracts suite, selected when the build driver changes, and in rc Full.
 [Category("Unit")]
 [Category("Slow")]

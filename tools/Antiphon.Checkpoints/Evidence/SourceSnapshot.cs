@@ -2,7 +2,6 @@ using System.Buffers.Binary;
 using Antiphon.HostCleanup.Checkpoints;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.RegularExpressions;
 
 namespace Antiphon.Checkpoints;
 
@@ -32,7 +31,7 @@ public sealed class SourceEvidence
     public string? SourceMode { get; set; }
     internal string Mode => SourceMode ?? StrictMode;
     internal bool UsesHead => Mode == HeadMode;
-    internal bool HasTrackedChanges => UsesHead && (Start.DirtyFiles > 0 || End?.DirtyFiles > 0);
+    internal bool HasTrackedChanges => Start.DirtyFiles > 0 || End?.DirtyFiles > 0;
     public SourceObservation Start { get; set; } = SourceObservation.Unknown("not_observed");
     public SourceObservation? End { get; set; }
     public string State { get; set; } = "unknown";
@@ -65,37 +64,19 @@ public sealed class SourceEvidence
 
 
 /// <summary>
-/// Source identity, fingerprint v2: SHA-256 over length-framed records, version 2, HEAD, then for each record git
-/// status --porcelain=v2 prints (ignored files excluded) in git's byte order of paths, a path's tracked record
-/// before its untracked one: the path, its HEAD mode and id, its index mode and id (empty when absent) and its
-/// work-tree content (<see cref="WorkTreeToken"/>). The checkout is read with libgit2 in process (no git child),
-/// or through git for a layout libgit2 declines, which reads the same facts from <c>git status --porcelain=v2</c>
-/// and must produce the same identity. Captured twice; any difference is
-/// <c>capture_changed</c>.
+/// Source identity: HEAD, the tracked-file status and the hidden index flags, read twice; any difference is
+/// <c>capture_changed</c>. Head and strict modes read the same facts: untracked and ignored files are never listed
+/// or read (operator, 2026-12-21: tracked files only; no hashing of files outside git).
 /// </summary>
-public sealed class SourceSnapshot
+public static class SourceSnapshot
 {
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
-    private static readonly Regex FullOid = new("^(?:[0-9a-f]{40}|[0-9a-f]{64})$", RegexOptions.Compiled);
-    private readonly Func<string, SourceRead> _read;
-
-    public SourceSnapshot(Func<string, SourceRead>? read = null)
-    {
-        _read = read ?? CheckpointGitAdapter.Instance.ReadSource;
-    }
-
-    /// <summary>The strict reader over <paramref name="git"/> (tests: the in-memory fake).</summary>
-    internal SourceSnapshot(ICheckpointGit git) : this(git.ReadSource)
-    {
-    }
-
-    public SourceObservation Capture(string repository) => CaptureStable(repository, r => (CaptureOnce(r), CaptureOnce(r)));
 
     internal static SourceObservation CaptureHead(string repository) => CaptureHead(repository, null);
 
-    /// <summary>The source capture for a mode (head or strict) through <paramref name="git"/>; null is the real adapter.</summary>
-    internal static Func<string, SourceObservation> CaptureFor(bool head, ICheckpointGit? git) =>
-        head ? repository => CaptureHead(repository, git) : new SourceSnapshot(git ?? CheckpointGitAdapter.Instance).Capture;
+    /// <summary>The source capture (both modes) through <paramref name="git"/>; null is the real adapter.</summary>
+    internal static Func<string, SourceObservation> CaptureFor(ICheckpointGit? git) =>
+        repository => CaptureHead(repository, git);
 
     /// <summary>The head capture through <paramref name="git"/>; null is the real adapter.</summary>
     internal static SourceObservation CaptureHead(string repository, ICheckpointGit? git) =>
@@ -150,66 +131,6 @@ public sealed class SourceSnapshot
         };
     }
 
-    private SourceObservation CaptureOnce(string repository)
-    {
-        var read = _read(repository);
-        if (!FullOid.IsMatch(read.Commit)) throw new SourceReadException("head_invalid");
-        if (string.IsNullOrWhiteSpace(read.Root) || !Path.IsPathRooted(read.Root))
-            throw new SourceReadException("root_invalid");
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        Add(hash, [2]);
-        Add(hash, StrictUtf8.GetBytes(read.Commit));
-        // git's byte order of paths; a path's tracked record before its untracked one (`git rm --cached`).
-        foreach (var entry in read.Entries.OrderBy(e => StrictUtf8.GetBytes(e.Path), ByteArrayComparer.Instance)
-                     .ThenBy(e => string.IsNullOrEmpty(e.HeadMode) && string.IsNullOrEmpty(e.IndexMode) ? 1 : 0))
-        {
-            Add(hash, StrictUtf8.GetBytes(entry.Path));
-            Add(hash, StrictUtf8.GetBytes(entry.HeadMode ?? ""));
-            Add(hash, StrictUtf8.GetBytes(entry.HeadOid ?? ""));
-            Add(hash, StrictUtf8.GetBytes(entry.IndexMode ?? ""));
-            Add(hash, StrictUtf8.GetBytes(entry.IndexOid ?? ""));
-            Add(hash, StrictUtf8.GetBytes(WorkTreeToken(read.Root, entry.Path)));
-        }
-        return new(read.Commit, read.Entries.Count, Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant(),
-            DateTimeOffset.UtcNow, "known");
-    }
-
-    /// <summary>
-    /// The work-tree side of a listed path: <c>file:&lt;sha256&gt;</c> (plus <c>:x</c> when executable off Windows),
-    /// <c>link:&lt;target&gt;</c>, <c>directory</c> (a nested repository git lists as <c>dir/</c>) or <c>absent</c>.
-    /// A file that changes while it is read is <c>file_changed</c>.
-    /// </summary>
-    internal static string WorkTreeToken(string root, string relative)
-    {
-        var full = Path.GetFullPath(Path.Combine(root, relative.TrimEnd('/')));
-        var within = Path.GetRelativePath(Path.GetFullPath(root), full);
-        if (within == ".." || within.StartsWith("../", StringComparison.Ordinal) ||
-            within.StartsWith("..\\", StringComparison.Ordinal) || Path.IsPathRooted(within))
-            throw new SourceReadException("path_escape");
-        var info = new FileInfo(full);
-        // One direct attribute read answers an ordinary entry; the two link-target reads below would each open it.
-        if (CheckpointNativeIo.PlainAttributes(full) is { } plain)
-        {
-            if ((plain & FileAttributes.Directory) != 0) return "directory";
-        }
-        else
-        {
-            if (info.LinkTarget is string target) return "link:" + target;
-            var directory = new DirectoryInfo(full);
-            if (directory.LinkTarget is string directoryTarget) return "link:" + directoryTarget;
-            if (directory.Exists) return "directory";
-        }
-        if (!info.Exists) return "absent";
-        var beforeLength = info.Length;
-        var beforeWrite = info.LastWriteTimeUtc;
-        var digest = Convert.ToHexString(SHA256.HashData(ReceiptFile.ReadBytes(full))).ToLowerInvariant();
-        info.Refresh();
-        if (info.Length != beforeLength || info.LastWriteTimeUtc != beforeWrite)
-            throw new SourceReadException("file_changed");
-        var executable = !OperatingSystem.IsWindows() && (info.UnixFileMode & UnixFileMode.UserExecute) != 0;
-        return "file:" + digest + (executable ? ":x" : "");
-    }
-
     private static void Add(IncrementalHash hash, ReadOnlySpan<byte> bytes)
     {
         Span<byte> length = stackalloc byte[8];
@@ -229,17 +150,5 @@ public sealed class SourceSnapshot
 
         /// <summary>Tests only: read as if <c>ANTIPHON_GIT_INPROCESS=off</c> for this flow.</summary>
         internal static void SetSwitchedOff(bool off) => SourceGitReads.HeadInProcess.SetSwitchedOff(off);
-    }
-
-    private sealed class ByteArrayComparer : IComparer<byte[]>
-    {
-        public static ByteArrayComparer Instance { get; } = new();
-        public int Compare(byte[]? left, byte[]? right)
-        {
-            if (left is null || right is null) return left is null ? right is null ? 0 : -1 : 1;
-            for (var i = 0; i < Math.Min(left.Length, right.Length); i++)
-                if (left[i] != right[i]) return left[i].CompareTo(right[i]);
-            return left.Length.CompareTo(right.Length);
-        }
     }
 }

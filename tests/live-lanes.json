@@ -3003,7 +3003,7 @@
       "project": "Antiphon.Tests",
       "namespace": "Antiphon.Tests.Infrastructure",
       "class": "C2368CheckpointSlotLayoutTests",
-      "method": "C2368_FallbackArtifactsPathIsSafe",
+      "method": "C2368_ReferenceFolderIsATrackedLinuxDefault",
       "arguments": [],
       "shapes": [
         "Explicit"
@@ -3016,46 +3016,7 @@
       "project": "Antiphon.Tests",
       "namespace": "Antiphon.Tests.Infrastructure",
       "class": "C2368CheckpointSlotLayoutTests",
-      "method": "C2368_FallbackProjectPathReleasesAndReusesSlot",
-      "arguments": [],
-      "shapes": [
-        "Explicit"
-      ],
-      "disposition": "policy-excluded",
-      "owner": "CARD-2368",
-      "reason": "Explicit CARD-2368 witnesses run by exact method in the required native Linux rc companion."
-    },
-    {
-      "project": "Antiphon.Tests",
-      "namespace": "Antiphon.Tests.Infrastructure",
-      "class": "C2368CheckpointSlotLayoutTests",
-      "method": "C2368_GlobalReferenceFolderReachesSdk",
-      "arguments": [],
-      "shapes": [
-        "Explicit"
-      ],
-      "disposition": "policy-excluded",
-      "owner": "CARD-2368",
-      "reason": "Explicit CARD-2368 witnesses run by exact method in the required native Linux rc companion."
-    },
-    {
-      "project": "Antiphon.Tests",
-      "namespace": "Antiphon.Tests.Infrastructure",
-      "class": "C2368CheckpointSlotLayoutTests",
-      "method": "C2368_ReferenceFolderIsOnLinuxCommandLine",
-      "arguments": [],
-      "shapes": [
-        "Explicit"
-      ],
-      "disposition": "policy-excluded",
-      "owner": "CARD-2368",
-      "reason": "Explicit CARD-2368 witnesses run by exact method in the required native Linux rc companion."
-    },
-    {
-      "project": "Antiphon.Tests",
-      "namespace": "Antiphon.Tests.Infrastructure",
-      "class": "C2368CheckpointSlotLayoutTests",
-      "method": "C2368_WarmProjectPathIsSafe",
+      "method": "C2368_TrackedReferenceFolderReachesSdk",
       "arguments": [],
       "shapes": [
         "Explicit"

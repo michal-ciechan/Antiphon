@@ -77,11 +77,11 @@ public sealed class CheckpointToolProjectContractTests
     }
 
     [Test]
-    public void driver_references_only_host_cleanup_and_no_packages()
+    public void driver_references_no_project_and_no_packages()
     {
-        // The process seams (IDriver, IProcessHandleFactory, IProjectGraphEvaluator) stay a small library: HostCleanup
-        // only for DriverRequest.OutputContext, and never the tool itself.
-        References(DriverProject, "ProjectReference").ShouldBe(["../../src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj"]);
+        // The process seams (IDriver, IProcessHandleFactory) stay a small library with no references: never the tool
+        // itself, and since 2026-12-21 no HostCleanup (DriverRequest no longer carries an output-cleanup context).
+        References(DriverProject, "ProjectReference").ShouldBeEmpty();
         References(DriverProject, "PackageReference").ShouldBeEmpty();
     }
 

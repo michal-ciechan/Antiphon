@@ -81,7 +81,6 @@ public sealed class TestFixtureCleanupGuardTests
         [(Application + "WorktreeDefaultAdmissionTests.cs", "plain")] = (2, "Plain directories for the non-repository path."),
         [(Application + "WorktreeDefaultCallerTests.cs", "path")] = (1, "Plain caller, report and state paths; ScratchGitRepo disposes the actual repositories."),
         [(Application + "WorktreeRetirementRaceTests.cs", "root")] = (1, "Synthetic attribute witness explicitly resets its one read-only file before fallback cleanup."),
-        [(CheckpointContracts + "CheckpointOutputConfinementTests.cs", "path")] = (1, "Shim and results directories. Fixture Git root has separate attribute-aware teardown."),
         [(CheckpointContracts + "CheckpointSourceStateTests.cs", "Path.Combine(repo.Root, \"folder\")")] = (1, "Ordinary tracked child changed from directory to file as the test stimulus."),
         [(CheckpointContracts + "OutputCleanupContractTests.cs", "outside")] = (1, "Outside sentinel of the junction witness. Repository fixture teardown is separate."),
         [(CheckpointContracts + "SafeDeleteTrackedPathDifferentialTests.cs", "Path.Combine(repo, \"a\")")] = (2, "Ordinary tracked folder deleted as the test stimulus, before and between the two routes. Repository fixture teardown is separate."),

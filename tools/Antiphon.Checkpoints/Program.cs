@@ -78,8 +78,8 @@ public static class Program
         {
             Console.WriteLine("antiphon-checkpoints run|start|wait|status|stop|report|validate|guard-evidence|import|coverage|row|clean|execute|inspect-temp|hold|--version");
             Console.WriteLine("Run task checkpoints in the assigned worktree with committed HEAD as --expected-source-sha. Head mode binds receipts to HEAD and tracked files.");
-            Console.WriteLine("Merge and rc/nightly qualification may use --strict-source (strict, in place).");
-            Console.WriteLine("Use --clean-outputs to reclaim outputs owned by this invocation.");
+            Console.WriteLine("Merge and rc/nightly qualification may use --strict-source: the same tracked-file checks, labelled strict.");
+            Console.WriteLine("Builds reuse each project's standard bin/ and obj/; delete them by hand for a clean build.");
             Console.WriteLine($"Owner exits: {ExitCodes.OwnerEnded} owner-ended, {ExitCodes.OwnerUnverified} owner-unverified, {ExitCodes.OwnerReplaced} owner-replaced.");
             return ExitCodes.Green;
         }
@@ -510,7 +510,6 @@ public static class Program
             var state = new RunStateStore(context).TryRead(Path.Combine(run, "state.json"), out _, runtime.CancellationToken);
             var required = state is null ? "state-receipt-unreadable" : ReportWriter.RequiredReceiptRefusal(context, run, state, runtime.CancellationToken);
             if (required is not null) output.WriteLine("refused: " + required);
-            foreach (var path in state?.CreatedOutputPaths ?? []) output.WriteLine("left in place: " + path + "; remove it manually");
         }
         else output.WriteLine("left in place: " + ResultsRoot(options, repo) + "; remove it manually");
         output.WriteLine("refused: not-created-by-run; cleanup requires current-process creation records");
@@ -687,8 +686,6 @@ public static class Program
             Parallel = int.TryParse(options.Get("parallel"), out var width) ? width : null,
             Serial = options.Has("serial"),
             Slots = options.Get("slots") ?? "auto",
-            KeepOutputs = options.Has("keep-outputs") || !(options.Has("clean-outputs") || options.Has("clean-on-red")),
-            CleanOnRed = options.Has("clean-on-red"),
             ObserveBuilds = options.Has("observe-builds"),
             ExpectedSourceSha = options.Get("expected-source-sha"),
             Source = new SourceEvidence { SourceMode = options.Has("strict-source") ? SourceEvidence.StrictMode : SourceEvidence.HeadMode },

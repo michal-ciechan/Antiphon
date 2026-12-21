@@ -229,7 +229,7 @@ internal sealed class PrecheckAudit : IDisposable
         "EnableMicrosoftTestingPlatformRunner", "EnablePublicApiAnalyzers", "EnableTUnitSourceGeneration", "FakeBrowserOutputDir",
         "FakeBrowserTargetPath", "ImplicitUsings", "InvariantGlobalization", "IsAspireHost", "IsPackable",
         "IsTestProject", "Nullable", "OutputType", "PackageId", "PackageLicenseExpression", "PackageProjectUrl",
-        "PackageReadmeFile", "PackageTags", "PackAsTool", "PublishRepositoryUrl", "RepositoryUrl", "RollForward",
+        "PackageReadmeFile", "PackageTags", "PackAsTool", "PublishRepositoryUrl", "RefAssembliesFolderName", "RepositoryUrl", "RollForward",
         "RootNamespace", "SatelliteResourceLanguages", "ServerGarbageCollection", "SourceControlInformationFeatureSupported", "SourceRevisionId",
         "TargetFramework", "ToolCommandName", "UseAppHost", "UsePublishedPackages", "UserSecretsId", "Version",
         "WarningsAsErrors",
@@ -375,6 +375,9 @@ internal sealed class PrecheckAudit : IDisposable
         pinned["_StagedHelperFramework"] = new[] { "%(StagedHelper.HelperTargetFramework)", "$(TargetFramework)" };
         // CARD-0519: the SDK filters package satellite resources before staging the channel-outbound probe.
         pinned["SatelliteResourceLanguages"] = new[] { "en" };
+        // CARD-2368 (2026-12-21): Directory.Build.props names the compilation-reference copy under the build's own
+        // output on Linux, so no build leaves a refs folder the runner's workspace reset refuses. An output leaf only.
+        pinned["RefAssembliesFolderName"] = new[] { "compilation-references" };
         return pinned;
     }
 

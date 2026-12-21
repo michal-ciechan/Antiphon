@@ -191,7 +191,7 @@ public static class CheckpointApp
         var totalMinutes = TotalMinutes(request, manifest, selected);
         state.TotalTimeoutAt = state.StartedAt.AddMinutes(totalMinutes);
         Note($"execute rows={selected.Count} width={width} total={totalMinutes}m");
-        var driver = runtime.Driver ?? new ProcessDriver { Git = runtime.Git };
+        var driver = runtime.Driver ?? new ProcessDriver();
         var executionLimit = TimeSpan.FromMinutes(totalMinutes);
         var wallLimit = request.HardWallTimeoutMinutes ?? manifest.Timeouts.HardWallMinutes;
         var admissionLimit = TimeSpan.FromMinutes(manifest.Build.SlotWaitMinutes);
@@ -235,20 +235,6 @@ public static class CheckpointApp
                 && sourceGuard.Observe();
             if (admitted)
             {
-                CheckpointIntermediateCache? intermediateCache = null;
-                if (driver is ProcessDriver { DotnetShim: null } && selected.Any(row => !row.IsCommand))
-                {
-                    try
-                    {
-                        intermediateCache = CheckpointIntermediateCache.TryOpen(repo, source.Start, request.ExpectedSourceSha, Note);
-                    }
-                    catch (Exception ex) when (CheckpointIntermediateCache.IsCacheFailure(ex))
-                    {
-                        Note("checkpoint cache refused: " + (ex is CheckpointCacheRefusal refusal ? refusal.Message : ex.GetType().Name));
-                    }
-                }
-
-                using var heldCache = intermediateCache;
                 watcher = owner.WatchAsync(watchCancel.Token);
                 result = await scheduler.RunAsync(new SchedulerRequest
             {
@@ -272,7 +258,6 @@ public static class CheckpointApp
                 OwnerBound = owner.Bound,
                 SourceGuard = sourceGuard,
                 ExpectedSourceSha = request.ExpectedSourceSha,
-                IntermediateCache = heldCache,
                 TimingRoot = Environment.GetEnvironmentVariable("ANTIPHON_TEST_TIMING_ROOT"),
                 BuildObservation = buildObservation,
             }, workCancel.Token).ConfigureAwait(false);
@@ -336,7 +321,7 @@ public static class CheckpointApp
             state.Reason = model.Reason = failure.Message;
             model.Verdict = "RED";
             model.CleanedOutputs = false;
-            model.OutputPaths = state.CreatedOutputPaths.ToList();
+            model.OutputPaths = [];
             state.Budget = model.Budget = budget.Snapshot(admissionLimit);
             model.Evidence = Path.Combine(runDirectory, "report.md");
             var output = runtime.Output ?? Console.Error;
@@ -422,10 +407,8 @@ public static class CheckpointApp
         ReportWriter.WriteFiles(context, runDirectory, model);
         try
         {
-            var warmBuilds = state.Builds.Where(build => build.CachePartition is not null)
-                .Select(build => build.Id).ToHashSet(StringComparer.Ordinal);
             EvidenceFolder.Write(runDirectory, model, removeToolCopy: false, context: context,
-                replayProperties: manifest.Build.Properties, warmBuilds: warmBuilds);
+                replayProperties: manifest.Build.Properties);
         }
         catch (Exception ex)
         {
@@ -433,121 +416,12 @@ public static class CheckpointApp
         }
         FinalizationPhase("evidence");
 
-        bool OwnedOutputRemains(IReadOnlyCollection<string>? created)
-        {
-            if (created is null)
-                return false;
-            foreach (var path in created)
-            {
-                var trimmed = path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-                if (!OutputCleanup.IsIsolatedOutputId(Path.GetFileName(trimmed)))
-                    continue;
-                if (context.Io.DirectoryExists(path) || context.Io.FileExists(path))
-                    return true;
-            }
-
-            return false;
-        }
-
-        var selectedBuildIds = selected.Where(row => !row.IsCommand)
-            .Select(row => row.Build).ToHashSet(StringComparer.Ordinal);
-        var outputCleanup = new CheckpointOutputCleanup(context);
-        model.OutputPaths = manifest.Builds.Where(build => selectedBuildIds.Contains(build.Id))
-            .SelectMany(build => source.UsesHead
-                ? [Path.TrimEndingDirectorySeparator(BuildConfinement.LayoutFor(repo, build.Project, build.OutputPath).Owned)]
-                : outputCleanup.MatchingIsolatedDirectories(repo, build.Id))
-            .Where(path => !source.UsesHead || context.Io.DirectoryExists(path) || context.Io.FileExists(path))
-            .Distinct(StringComparer.Ordinal)
-            .ToList();
+        // Builds use the projects' standard bin/ and obj/ (operator, 2026-12-21): the run owns no build output, so it
+        // has nothing to clean and nothing to keep for a red run. --clean-outputs and --keep-outputs change nothing.
+        model.OutputPaths = [];
+        model.CleanedOutputs = false;
         FinalizationPhase("output-discovery");
-        // CARD-1570: outputs this run created and kept because it is red are evidence, not a cleanup
-        // refusal; any other output still present after cleanup stays a refusal.
-        var keptBecauseRed = new List<string>();
         var cleanupStartedAt = buildObservation is null ? (DateTimeOffset?)null : finalizationTime.GetUtcNow();
-        try
-        {
-            if (!request.KeepOutputs)
-            {
-                if (owner.Ended.IsCancellationRequested
-                    || owner.Bound && !await owner.EnsureLiveAsync(OwnerCheck.Cleanup, cancellationToken).ConfigureAwait(false))
-                    throw new OperationCanceledException(owner.Reason);
-                var clean = outputCleanup.CleanOwnedOutputs(repo, manifest.Builds.Select(build => build.Id).ToList(), model.ExitCode,
-                    request.CleanOnRed, dryRun: false, beforeDelete: owner.Bound ? () => owner.Ended.ThrowIfCancellationRequested() : null,
-                    createdPaths: state.CreatedOutputPaths);
-                if (clean.KeptBecauseRed)
-                {
-                    model.CleanedOutputs = false;
-                    keptBecauseRed.AddRange(state.CreatedOutputPaths ?? []);
-                }
-                else if (clean.Refusals.Count > 0)
-                {
-                    model.CleanedOutputs = false;
-                    model.CleanupRefusals = clean.Refusals;
-                    if (model.ExitCode == 0)
-                    {
-                        model.ExitCode = ExitCodes.Invalid;
-                        model.Verdict = "RED";
-                        model.Reason = "refused: " + clean.Refusals[0];
-                    }
-                }
-                else if (OwnedOutputRemains(state.CreatedOutputPaths))
-                {
-                    model.CleanedOutputs = false;
-                    model.CleanupRefusals.Add("still-present");
-                    if (model.ExitCode == 0)
-                    {
-                        model.ExitCode = ExitCodes.Invalid;
-                        model.Verdict = "RED";
-                        model.Reason = "refused: still-present";
-                    }
-                }
-                else
-                    model.CleanedOutputs = model.ExitCode == 0 || request.CleanOnRed;
-            }
-        }
-        catch (OperationCanceledException) when (owner.Ended.IsCancellationRequested)
-        {
-            state.Reason = owner.Reason;
-            model.ExitCode = ExitCodes.ForOwnerReason(owner.Reason);
-            model.Verdict = "RED";
-            model.Reason = owner.Reason;
-            ReportWriter.WriteFiles(context, runDirectory, model);
-        }
-        catch (Exception ex)
-        {
-            Note("cleanup failed: " + ex.GetType().Name + ": " + ex.Message);
-            model.CleanedOutputs = false;
-            if (model.CleanupRefusals.Count == 0)
-                model.CleanupRefusals.Add("cleanup-failed");
-            if (model.ExitCode == 0)
-            {
-                model.ExitCode = ExitCodes.Invalid;
-                model.Verdict = "RED";
-                model.Reason = "refused: " + model.CleanupRefusals[0];
-            }
-        }
-        if (owner.Bound && !owner.Ended.IsCancellationRequested)
-            await owner.EnsureLiveAsync(OwnerCheck.AfterCleanup, cancellationToken).ConfigureAwait(false);
-        if (!request.KeepOutputs)
-        {
-            bool Kept(string path) => keptBecauseRed.Any(kept => string.Equals(
-                Path.TrimEndingDirectorySeparator(kept), Path.TrimEndingDirectorySeparator(path), context.PathComparison));
-            var present = model.OutputPaths.Where(path => context.Io.DirectoryExists(path) || context.Io.FileExists(path)).ToList();
-            if (present.Count > 0)
-                model.CleanedOutputs = false;
-            var remaining = present.Where(path => !Kept(path)).ToList();
-            if (remaining.Count > 0)
-            {
-                if (model.CleanupRefusals.Count == 0)
-                    model.CleanupRefusals.Add("still-present");
-                if (model.ExitCode == 0)
-                {
-                    model.ExitCode = ExitCodes.Invalid;
-                    model.Verdict = "RED";
-                    model.Reason = "refused: " + model.CleanupRefusals[0];
-                }
-            }
-        }
         if (owner.Ended.IsCancellationRequested && model.ExitCode != ExitCodes.ForOwnerReason(owner.Reason))
         {
             state.Reason = owner.Reason;
@@ -655,7 +529,7 @@ public static class CheckpointApp
             WriteRunText(context, runDirectory, "manifest.resolved.yaml", ManifestLoader.ToYaml(manifest));
             request.RepoRoot = repo;
             request.Rows = selected.Select(row => row.Id).ToList();
-            var capture = runtime.SourceCapture ?? SourceSnapshot.CaptureFor(request.Source.UsesHead, runtime.Git);
+            var capture = runtime.SourceCapture ?? SourceSnapshot.CaptureFor(runtime.Git);
             request.Source = new SourceEvidence { Start = capture(repo), SourceMode = request.Source.SourceMode };
             if (request.ExpectedSourceSha is not null)
             {
@@ -665,6 +539,8 @@ public static class CheckpointApp
                     request.Source.Start.Commit != request.ExpectedSourceSha)
                     throw new ManifestValidationException("source", "source_mismatch or source_dirty");
             }
+            else if (request.Source.SourceMode == SourceEvidence.StrictMode && request.Source.Start.DirtyFiles != 0)
+                throw new ManifestValidationException("source", "source_dirty: --strict-source needs a clean tracked tree");
             if (string.IsNullOrWhiteSpace(request.Commit))
                 request.Commit = request.Source.Start.Commit ?? (runtime.Git ?? CheckpointGitAdapter.Instance).DescribeHead(repo);
             if (string.IsNullOrWhiteSpace(request.Branch))
@@ -700,7 +576,7 @@ public static class CheckpointApp
         var writeRoots = new List<string> { resultsPreview };
         foreach (var build in manifest.Builds)
         {
-            var closure = ProjectWriteRoots.TryCollect(repo, build.Project, build.OutputPath ?? "", out var directories);
+            var closure = ProjectWriteRoots.TryCollect(repo, build.Project, out var directories);
             if (closure is not null)
             {
                 output.WriteLine("refused: " + closure);
@@ -933,13 +809,6 @@ public static class CheckpointApp
             }).ToList(),
             Rows = rows,
             Unlisted = [],
-            // Configured builds can time out before creating any output. Describe the
-            // actual inventory; Builds/Rows retain the nonexecuted admission result.
-            OutputPaths = state.CreatedOutputPaths.ToList(),
-            OutputNames = manifest.Builds
-                .Where(build => state.CreatedOutputPaths.Any(path =>
-                    Path.GetFileName(Path.TrimEndingDirectorySeparator(path)) == build.Id))
-                .Select(build => build.Id + "/").ToList(),
             MaxConcurrentRows = state.MaxConcurrentRows,
             MaxConcurrentBuilds = state.MaxConcurrentBuilds,
         };

@@ -32,7 +32,7 @@ public sealed class CheckpointOwnedOutputTests : CheckpointTestBase
         entries[variant == "outside" ? "../outside.txt" : "user.txt"] = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("USER")));
         if (variant == "missing") File.Delete(ledger);
         else File.WriteAllText(ledger, variant == "truncated" ? "{" : System.Text.Json.JsonSerializer.Serialize(entries));
-        var result = OutputCleanup.CleanOwnedOutputs(root, ["bin-ledger"], 0, false, false, createdPaths: [output]);
+        var result = OwnedOutputRemoval.Remove(root, "bin-ledger", output);
         File.Exists(user).ShouldBeTrue("cleanup deleted a user file using " + variant + " ledger");
         File.ReadAllText(user).ShouldBe("USER");
         result.Refusals.ShouldNotBeEmpty();
@@ -117,7 +117,7 @@ public sealed class CheckpointOwnedOutputTests : CheckpointTestBase
                 made.Exit.ShouldBe(0, made.Stdout + made.Stderr);
                 File.GetAttributes(extra).HasFlag(FileAttributes.ReparsePoint).ShouldBeTrue();
             }
-            var result = OutputCleanup.CleanOwnedOutputs(root, ["bin-ledger"], 0, false, false, createdPaths: [output]);
+            var result = OwnedOutputRemoval.Remove(root, "bin-ledger", output);
             result.Deleted.ShouldBeEmpty();
             result.Refusals.ShouldNotBeEmpty();
             Directory.Exists(output).ShouldBeTrue();
@@ -175,7 +175,7 @@ public sealed class CheckpointOwnedOutputTests : CheckpointTestBase
         SafeWrite.Require(SafeWrite.CreateFreshDirectory(output, SafeWrite.Under(root)));
         SafeWrite.Require(SafeWrite.Text(Path.Combine(output, "compiler.dll"), "COMPILER", SafeWrite.Under(output)));
         SafeWrite.Require(OwnedOutputLedger.Seal(output));
-        var result = OutputCleanup.CleanOwnedOutputs(root, ["bin-ledger"], 0, false, false, createdPaths: [output]);
+        var result = OwnedOutputRemoval.Remove(root, "bin-ledger", output);
         result.Refusals.ShouldBeEmpty();
         result.Deleted.ShouldBe([output]);
         Directory.Exists(output).ShouldBeFalse();

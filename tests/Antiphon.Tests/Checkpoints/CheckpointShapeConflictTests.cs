@@ -8,9 +8,11 @@ using TUnit.Core;
 namespace Antiphon.Tests.Checkpoints;
 
 // Detect only: the build's resulting bytes and index must survive the row verb (scripts/run-checkpoint.ps1's body since
-// unit 20). Each row guards against automatic restore/delete or a false preservation claim.
-// Group-110 (2026-12-14): the build is scripted below ProcessDriver (ScriptedBuildProcessFactory), so the confinement,
-// settlement and receipts still run; the shape's mutation, once a classic target's Exec (sh, or mutate-shape.ps1 on
+// unit 20). Each row guards against automatic restore/delete or a false preservation claim. A build that changes the
+// tracked state (HEAD, tracked status or the index) fails the row with reason=source_changed and an ineligible receipt
+// (2026-12-21: the tracked-status re-read after the build; no file outside git is listed or hashed).
+// Group-110 (2026-12-14): the build is scripted below ProcessDriver (ScriptedBuildProcessFactory), so the source checks
+// and receipts still run; the shape's mutation, once a classic target's Exec (sh, or mutate-shape.ps1 on
 // Windows), is the same operations in C#, with index changes through the fixture's isolated git CLI. No dotnet child
 // remains, only fixture and tool git, hence the git lane. The real strict SDK row is
 // CheckpointTrackedBaselineTests.fresh_checkout_run_executes_a_test.
@@ -88,26 +90,6 @@ public sealed class CheckpointShapeConflictTests : CheckpointTestBase
     public Task shape_changed_untracked(CancellationToken cancellationToken) =>
         AssertShapeAsync("changed-untracked", cancellationToken);
 
-    [Test]
-    [Timeout(120_000)]
-    public Task shape_existing_stamp(CancellationToken cancellationToken) =>
-        AssertShapeAsync("existing-stamp", cancellationToken);
-
-    [Test]
-    [Timeout(120_000)]
-    public Task shape_existing_output_file(CancellationToken cancellationToken) =>
-        AssertShapeAsync("existing-output-file", cancellationToken);
-
-    [Test]
-    [Timeout(120_000)]
-    public Task shape_existing_output_directory(CancellationToken cancellationToken) =>
-        AssertShapeAsync("existing-output-directory", cancellationToken);
-
-    [Test]
-    [Timeout(120_000)]
-    public Task shape_existing_output_symlink(CancellationToken cancellationToken) =>
-        AssertShapeAsync("existing-output-symlink", cancellationToken);
-
     // The sampled mutation fixtures omit the SDK import. The clean-build fixture includes it.
     [Test]
     [Timeout(120_000)]
@@ -148,8 +130,6 @@ public sealed class CheckpointShapeConflictTests : CheckpointTestBase
         {
             using var phase = TestTiming.BeginPhase(TestPhaseKind.FixtureTeardown, "shape-links");
             // ContainedCleanup refuses a linked root. The assertion already observed the link.
-            if (shape == "existing-output-symlink" && root is not null)
-                new DirectoryInfo(Path.Combine(root, "App/bin-probe")).Delete();
             if (shape == "symlink-on-file" && root is not null)
             {
                 var link = new FileInfo(Path.Combine(root, "tracked.txt"));
@@ -173,13 +153,13 @@ public sealed class CheckpointShapeConflictTests : CheckpointTestBase
                 if (GitOut(root, "show", ":tracked.txt/secret.txt") != "USER-SECRET") return "staged-secret-bytes-changed";
                 if (GitOut(root, "ls-files", "--", "tracked.txt").Split('\n').Any(x => x.TrimEnd('\r') == "tracked.txt")) return "old-file-index-entry-retained";
                 if (GitOut(root, "ls-files", "--", "tracked.txt/unstaged.txt").Trim().Length != 0) return "unstaged-index-changed";
-                return WithMutationMarker(root, FinishConflict(ConflictFile(result, Path.Combine(root, "tracked.txt", "secret.txt"), "USER-SECRET", "tracked.txt", output), receipt));
+                return WithMutationMarker(root, FinishConflict(ConflictFile(result, Path.Combine(root, "tracked.txt", "secret.txt"), "USER-SECRET", output), receipt));
             case "file-on-directory":
                 if (!File.Exists(Path.Combine(root, "dir"))) return "replacement-file-missing";
                 if (File.Exists(Path.Combine(root, "payload.dat"))) return "file-move-source-still-present";
                 if (GitOut(root, "ls-files", "--", "dir").Trim() != "dir") return "replacement-index-entry-missing-or-old-entry-retained";
                 if (GitOut(root, "show", ":dir") != "USER-FILE") return "staged-replacement-bytes-changed";
-                return WithMutationMarker(root, FinishConflict(ConflictFile(result, Path.Combine(root, "dir"), "USER-FILE", "dir/a.txt", output), receipt));
+                return WithMutationMarker(root, FinishConflict(ConflictFile(result, Path.Combine(root, "dir"), "USER-FILE", output), receipt));
             case "symlink-on-file":
             {
                 var link = new FileInfo(Path.Combine(root, "tracked.txt"));
@@ -189,12 +169,12 @@ public sealed class CheckpointShapeConflictTests : CheckpointTestBase
                 if (!File.Exists(target) || Encoding.ASCII.GetString(File.ReadAllBytes(target)) != "LINK-BYTES")
                     return "link-target-lost";
                 if (GitOut(root, "ls-files", "--", "tracked.txt").Trim() != "tracked.txt") return "link-index-entry-missing";
-                return WithMutationMarker(root, FinishConflict(ConflictText(result, "tracked.txt", output), receipt));
+                return WithMutationMarker(root, FinishConflict(ConflictText(result, output), receipt));
             }
             case "untracked-descendant":
-                return WithMutationMarker(root, FinishConflict(ConflictFile(result, Path.Combine(root, "tracked.txt", "user.txt"), "USER-UNTRACKED", "tracked.txt", output), receipt));
+                return WithMutationMarker(root, FinishConflict(ConflictFile(result, Path.Combine(root, "tracked.txt", "user.txt"), "USER-UNTRACKED", output), receipt));
             case "ignored-descendant":
-                return WithMutationMarker(root, FinishConflict(ConflictFile(result, Path.Combine(root, "tracked.txt", "user.dat"), "USER-IGNORED", "tracked.txt", output), receipt));
+                return WithMutationMarker(root, FinishConflict(ConflictFile(result, Path.Combine(root, "tracked.txt", "user.dat"), "USER-IGNORED", output), receipt));
             case "staged-untracked":
             {
                 var full = Path.Combine(root, "user-keep.txt");
@@ -204,10 +184,8 @@ public sealed class CheckpointShapeConflictTests : CheckpointTestBase
                     return "index-was-modified";
                 if (result.Exit != 2)
                     return "exit=" + result.Exit;
-                if (!output.Contains("refused: tampered", StringComparison.Ordinal))
-                    return "no-tamper";
-                if (!output.Contains("TAMPERED user-keep.txt", StringComparison.Ordinal))
-                    return "no-path";
+                if (!output.Contains("reason=source_changed", StringComparison.Ordinal))
+                    return "no-source-change";
                 if (output.Contains("lossless", StringComparison.Ordinal) || output.Contains("restored", StringComparison.Ordinal))
                     return "false-preservation-claim";
                 if (output.Contains("buildSource=verified", StringComparison.Ordinal))
@@ -224,10 +202,8 @@ public sealed class CheckpointShapeConflictTests : CheckpointTestBase
                     return "tool-recreated-deleted-file";
                 if (result.Exit != 2)
                     return "exit=" + result.Exit;
-                if (!output.Contains("refused: tampered", StringComparison.Ordinal))
-                    return "no-tamper";
-                if (!output.Contains("TAMPERED tracked.txt", StringComparison.Ordinal))
-                    return "no-path";
+                if (!output.Contains("reason=source_changed", StringComparison.Ordinal))
+                    return "no-source-change";
                 if (output.Contains("lossless", StringComparison.Ordinal) || output.Contains("restored", StringComparison.Ordinal))
                     return "false-preservation-claim";
                 if (output.Contains("buildSource=verified", StringComparison.Ordinal))
@@ -242,31 +218,12 @@ public sealed class CheckpointShapeConflictTests : CheckpointTestBase
                 var tracked = Path.Combine(root, "tracked.txt");
                 if (!File.Exists(tracked) || Encoding.ASCII.GetString(File.ReadAllBytes(tracked)) != "MUTATED")
                     return "tracked-not-mutated";
-                return WithMutationMarker(root, FinishConflict(ConflictText(result, "user-move.txt", output), receipt));
+                return WithMutationMarker(root, FinishConflict(ConflictText(result, output), receipt));
             }
             case "regular-user-move":
                 if (File.Exists(Path.Combine(root, "user-move.txt")))
                     return "move-source-still-present";
-                return WithMutationMarker(root, FinishConflict(ConflictFile(result, Path.Combine(root, "tracked.txt"), "USER-MOVED", "tracked.txt", output), receipt));
-            case "existing-stamp":
-            case "existing-output-file":
-            case "existing-output-directory":
-            case "existing-output-symlink":
-            {
-                var file = shape == "existing-stamp" ? "checkpoint-build-source.json" : "App.dll";
-                if (shape != "existing-output-directory" && (!File.Exists(Path.Combine(root, "App", "bin-probe", file)) || File.ReadAllText(Path.Combine(root, "App", "bin-probe", file)) != "USER-OUTPUT"))
-                    return "pre-existing-output-missing-or-changed";
-                if (File.ReadAllText(Path.Combine(root, "tracked.txt")) != TrackedBytes) return "build-changed-source-on-collision";
-                var reason = shape == "existing-stamp" ? "pre-existing-build-source" : shape == "existing-output-symlink" ? "reparse-point" : "pre-existing-output";
-                var namedRefusal = output.Contains("refused: " + reason, StringComparison.Ordinal)
-                    || shape == "existing-output-symlink" && output.Contains("refused: link-component", StringComparison.Ordinal);
-                if (result.Exit != 2 || !namedRefusal) return "collision-not-refused-with-reason " + reason;
-                if (File.Exists(Path.Combine(root, ".antiphon", "c1199-mutation-reached.txt"))) return "mutation-marker-present";
-                if (shape == "existing-output-symlink" && new DirectoryInfo(Path.Combine(root, "App/bin-probe")).LinkTarget is null) return "output-link-changed";
-                if (output.Contains("Build succeeded", StringComparison.Ordinal)) return "build-ran-on-collision";
-                if (output.Contains("lossless", StringComparison.Ordinal) || output.Contains("restored", StringComparison.Ordinal)) return "false-preservation-claim";
-                return Receipt(receipt);
-            }
+                return WithMutationMarker(root, FinishConflict(ConflictFile(result, Path.Combine(root, "tracked.txt"), "USER-MOVED", output), receipt));
             case "clean-build":
             {
                 var side = Path.Combine(root, "side.txt");
@@ -277,8 +234,7 @@ public sealed class CheckpointShapeConflictTests : CheckpointTestBase
                     return "keep-changed";
                 if (result.Exit != 0)
                     return "exit=" + result.Exit;
-                if (output.Contains("refused: tampered", StringComparison.Ordinal)
-                    || output.Contains("refused: dirty-tracked", StringComparison.Ordinal)
+                if (output.Contains("reason=source_", StringComparison.Ordinal)
                     || output.Contains("lossless", StringComparison.Ordinal))
                     return "unexpected-refusal";
                 if (!output.Contains("executed=1", StringComparison.Ordinal))
@@ -290,25 +246,22 @@ public sealed class CheckpointShapeConflictTests : CheckpointTestBase
         }
     }
 
-    private static string ConflictFile(RunResult result, string path, string expected, string listed, string output)
+    private static string ConflictFile(RunResult result, string path, string expected, string output)
     {
         if (!File.Exists(path))
             return "missing exit=" + result.Exit;
         if (Encoding.ASCII.GetString(File.ReadAllBytes(path)) != expected)
             return "bytes-changed exit=" + result.Exit;
-        return ConflictText(result, listed, output);
+        return ConflictText(result, output);
     }
 
-    private static string ConflictText(RunResult result, string listed, string output)
+    // The tool restores nothing and lists nothing: the changed tracked state is the refusal (git status shows the paths).
+    private static string ConflictText(RunResult result, string output)
     {
         if (result.Exit != 2)
             return "exit=" + result.Exit;
-        if (!output.Contains("refused: tampered", StringComparison.Ordinal))
-            return "no-tamper";
-        if (!output.Contains(listed, StringComparison.Ordinal))
-            return "no-path";
-        if (!output.Contains("manual restore required", StringComparison.Ordinal))
-            return "no-manual";
+        if (!output.Contains("reason=source_changed", StringComparison.Ordinal))
+            return "no-source-change";
         if (output.Contains("lossless", StringComparison.Ordinal) || output.Contains("restored", StringComparison.Ordinal))
             return "claimed-lossless";
         if (output.Contains("buildSource=verified", StringComparison.Ordinal))
@@ -452,19 +405,6 @@ public sealed class CheckpointShapeConflictTests : CheckpointTestBase
             case "regular-user-move":
                 Write(root, "user-move.txt", "USER-MOVED");
                 break;
-            case "existing-stamp":
-                Write(root, "App/bin-probe/checkpoint-build-source.json", "USER-OUTPUT");
-                break;
-            case "existing-output-file":
-                Write(root, "App/bin-probe/App.dll", "USER-OUTPUT");
-                break;
-            case "existing-output-directory":
-                Directory.CreateDirectory(Path.Combine(root, "App/bin-probe"));
-                break;
-            case "existing-output-symlink":
-                Write(root, "outside/App.dll", "USER-OUTPUT");
-                Directory.CreateSymbolicLink(Path.Combine(root, "App/bin-probe"), Path.Combine(root, "outside"));
-                break;
             case "clean-build":
                 Write(root, "side.txt", "SIDE-KEEP");
                 break;
@@ -475,7 +415,6 @@ public sealed class CheckpointShapeConflictTests : CheckpointTestBase
     [
         "directory-on-file", "symlink-on-file", "untracked-descendant", "ignored-descendant", "staged-untracked",
         "modified-tracked", "deleted-tracked", "regular-user-move", "deleted-untracked", "changed-untracked",
-        "existing-stamp", "existing-output-file", "existing-output-directory", "existing-output-symlink",
     ];
 
     private void WriteProject(string root)
@@ -599,10 +538,6 @@ public sealed class CheckpointShapeConflictTests : CheckpointTestBase
                     Git("add", "--", "user-keep.txt");
                     break;
                 case "modified-tracked":
-                case "existing-stamp":
-                case "existing-output-file":
-                case "existing-output-directory":
-                case "existing-output-symlink":
                     Ascii(tracked, "MUTATED");
                     break;
                 case "deleted-tracked":

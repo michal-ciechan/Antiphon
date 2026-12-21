@@ -69,9 +69,10 @@ public sealed class TimeoutTests : CheckpointTestBase
         });
         var manifest = new CheckpointManifest();
         manifest.Builds.Add(new BuildSpec { Id = "bin-a", Project = "tests/Antiphon.Tests", OutputPath = "bin-a/" });
-        manifest.Builds.Add(new BuildSpec { Id = "bin-b", Project = "tests/Antiphon.Tests", OutputPath = "bin-b/" });
+        manifest.Builds.Add(new BuildSpec { Id = "bin-b", Project = "tests/Other.Tests", OutputPath = "bin-b/" });
         manifest.Checkpoints.Add(CheckpointFixtures.Row("CP-1", "bin-a"));
-        // CARD-2378 aliases a same-project, same-After row onto the first bin; a second After keeps bin-b queued.
+        // A run builds each project (and repeat) once and every row of it reuses that build, so a second project keeps
+        // bin-b queued (operator, 2026-12-21: one standard bin/ and obj/ per project).
         var queued = CheckpointFixtures.Row("CP-2", "bin-b");
         queued.After = ["S2"];
         manifest.Checkpoints.Add(queued);

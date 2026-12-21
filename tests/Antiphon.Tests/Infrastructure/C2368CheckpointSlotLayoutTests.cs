@@ -59,8 +59,6 @@ public sealed class C2368CheckpointSlotLayoutTests
         };
 
         var violations = new List<string>();
-        if (!build.Properties.Contains(Folder + "=" + CopyLeaf, StringComparer.Ordinal))
-            violations.Add("build stamp: the global " + Folder + "=" + CopyLeaf + " is absent from the producer properties");
         if (direct.Leaf != CopyLeaf)
             violations.Add($"direct: reference copy leaf '{direct.Leaf}', expected '{CopyLeaf}'");
         if (Directory.Exists(Path.Combine(build.Output, "refs")))
@@ -73,149 +71,38 @@ public sealed class C2368CheckpointSlotLayoutTests
         violations.ShouldBeEmpty("slot reuse contract\n" + Describe(build, direct, intermediate, records));
     }
 
-    // R-2 fallback projection (rc only). Legacy calibration cases must refuse at the protected project path;
-    // the evaluated candidate project name must release and reuse.
-    [Test]
-    [Explicit]
-    [Timeout(480_000)]
-    public async Task C2368_FallbackProjectPathReleasesAndReusesSlot(CancellationToken ct)
-    {
-        var evaluated = await FallbackEvaluationAsync(ct);
-        var output = Path.GetFullPath(AppContext.BaseDirectory);
-        var reference = FindReferenceAssembly(output);
-        var gitDll = Path.Combine(output, GitAssembly + ".dll");
-        File.Exists(gitDll).ShouldBeTrue("prerequisite: the Git layer assembly in the test output");
-        const string root = "tests/Antiphon.Tests/bin-c2368-fallback/artifacts/obj/";
-        var cases = new (string Name, string Relative, string Source, string? Refusal)[]
-        {
-            ("legacy-project", root + LegacyGitProject + "/debug/" + GitAssembly + ".dll", gitDll, null),
-            ("legacy-composite", root + LegacyGitProject + "/debug/refs/" + Path.GetFileName(reference.Source), reference.Source, null),
-            ("candidate-project", root + evaluated["ArtifactsProjectName"] + "/debug/" + GitAssembly + ".dll", gitDll, null),
-            ("candidate-composite", root + evaluated["ArtifactsProjectName"] + "/debug/" + reference.Leaf + "/" + Path.GetFileName(reference.Source), reference.Source, null),
-        };
-
-        var records = new List<CycleRecord>();
-        foreach (var item in cases)
-            records.Add(await CycleAsync(item.Name, item.Relative, item.Source, cold: false, ct));
-
-        var violations = new List<string>();
-        if (evaluated["ArtifactsProjectName"] != GitProjectName)
-            violations.Add($"evaluated ArtifactsProjectName '{evaluated["ArtifactsProjectName"]}', expected '{GitProjectName}'");
-        for (var i = 0; i < cases.Length; i++)
-        {
-            if (cases[i].Refusal is { } refusal)
-            {
-                var record = records[i];
-                if (record.Outcome != "quarantined" || record.OpenQuarantines.Count != 1
-                    || record.OpenQuarantines[0] != $"filesystem/reset {refusal} @ {record.OriginalPath} g{record.OriginalGeneration}"
-                    || !record.PayloadRetained)
-                    violations.Add($"{record.Name}: expected one open filesystem/reset '{refusal}' at the original directory with the payload retained");
-            }
-            else
-            {
-                violations.AddRange(ReuseViolations(records[i]));
-            }
-        }
-
-        violations.ShouldBeEmpty("fallback projection contract\n" + JsonSerializer.Serialize(new { evaluated, records }, Indented));
-    }
-
-    // G-1 / PC-1. The checkpoint step carries the reference folder as a command-line global property on native Linux
-    // (no tracked definition sets or reads it); a Windows-model call never emits it and an explicit row value stays.
+    // G-1 / PC-1. Since 2026-12-21 the folder is a tracked definition (Directory.Build.props, every non-Windows build),
+    // so checkpoint and ordinary builds share one standard bin/ and the checkpoint step adds nothing to its command line.
     [Test]
     [Explicit]
     [Timeout(30_000)]
-    public void C2368_ReferenceFolderIsOnLinuxCommandLine()
+    public void C2368_ReferenceFolderIsATrackedLinuxDefault()
     {
-        var linux = BuildStep.BuildArguments("tests/Antiphon.Tests", "bin-x/", BuildStep.PropertyArguments([], isWindows: false), 0);
-        var windows = BuildStep.BuildArguments("tests/Antiphon.Tests", "bin-x/", BuildStep.PropertyArguments([], isWindows: true), 0);
-        var explicitFolder = BuildStep.PropertyArguments([new(Folder, "custom-refs")], isWindows: false);
-        var expected = OperatingSystem.IsLinux() ? CopyLeaf : "absent";
-        FolderValue(linux).ShouldBe(expected, "native Linux checkpoint build command line");
-        FolderValue(windows).ShouldBe("absent", "Windows-model checkpoint build command line");
-        FolderValue(explicitFolder).ShouldBe("custom-refs", "an explicit row value keeps its own name");
+        var build = BuildStep.BuildArguments("tests/Antiphon.Tests", BuildStep.PropertyArguments([]), 0);
+        FolderValue(build).ShouldBe("absent", "the checkpoint build command line");
+        File.ReadAllText(Path.Combine(CheckpointFixtures.RepoRoot, "Directory.Build.props")).ShouldContain(
+            "<RefAssembliesFolderName>" + CopyLeaf + "</RefAssembliesFolderName>");
     }
 
-    // G-2 / PC-2. Real SDK evaluation of the restored Antiphon.Tests project. Review cbbb803b: the evaluations bind
-    // the producer's stamped layout properties, so they read the MVC targets restored in the producer's intermediate
-    // partition (scheduled cache or artifacts fallback), not the default obj; only the global folder property varies.
+    // G-2 / PC-2. Real SDK evaluation of the restored Antiphon.Tests project: the tracked definition names the folder on
+    // native Linux, the SDK default stays elsewhere, and an explicit global value keeps its own name.
     [Test]
     [Explicit]
     [Timeout(240_000)]
-    public async Task C2368_GlobalReferenceFolderReachesSdk(CancellationToken ct)
+    public async Task C2368_TrackedReferenceFolderReachesSdk(CancellationToken ct)
     {
-        const string Extensions = "MSBuildProjectExtensionsPath";
-        string[] names = [Folder, "PreserveCompilationContext", "PreserveCompilationReferences", Extensions];
-        var build = ProducerBuild.Read();
-        var project = Path.Combine(build.Repository, "tests", "Antiphon.Tests", "Antiphon.Tests.csproj");
-        var layout = build.Properties
-            .Where(item => !item.StartsWith(Folder + "=", StringComparison.OrdinalIgnoreCase))
-            .ToList();
-        var plain = await EvaluateAsync(project, layout, names, ct);
-        var global = await EvaluateAsync(project, [.. layout, Folder + "=" + CopyLeaf], names, ct);
-        foreach (var evaluation in new[] { plain, global })
+        string[] names = [Folder, "PreserveCompilationContext", "PreserveCompilationReferences"];
+        var project = Path.Combine(CheckpointFixtures.RepoRoot, "tests", "Antiphon.Tests", "Antiphon.Tests.csproj");
+        var plain = await EvaluateAsync(project, [], names, ct);
+        var explicitFolder = await EvaluateAsync(project, [Folder + "=custom-refs"], names, ct);
+        foreach (var evaluation in new[] { plain, explicitFolder })
         {
-            var restored = CheckpointBuildBinding.NormalizeDirectory(
-                Path.GetFullPath(evaluation[Extensions], Path.GetDirectoryName(project)!));
-            restored.ShouldStartWith(build.IntermediateRoot + "/", Case.Sensitive,
-                $"prerequisite: evaluated against the producer's restored intermediates ({build.Layout})");
-            File.Exists(Path.Combine(restored, "Antiphon.Tests.csproj.nuget.g.targets"))
-                .ShouldBeTrue("prerequisite: the producer's restore output at " + restored);
             evaluation["PreserveCompilationContext"].ShouldBe("true", "MVC compilation context is preserved");
             evaluation["PreserveCompilationReferences"].ShouldBe("true", "MVC reference copy is preserved");
         }
 
-        plain["RefAssembliesFolderName"].ShouldBe("refs", "without the global property the SDK default stays (no tracked definition)");
-        global["RefAssembliesFolderName"].ShouldBe(CopyLeaf, "the SDK honours the global reference folder");
-    }
-
-    // G-3 / PC-3. The SDK artifacts fallback (no cache import) names the Git project's intermediates.
-    [Test]
-    [Explicit]
-    [Timeout(120_000)]
-    public async Task C2368_FallbackArtifactsPathIsSafe(CancellationToken ct)
-    {
-        var evaluated = await FallbackEvaluationAsync(ct);
-        evaluated["AssemblyName"].ShouldBe(GitAssembly);
-        evaluated["RootNamespace"].ShouldBe(GitAssembly);
-        evaluated["PackageId"].ShouldBe(GitAssembly);
-        var path = evaluated["BaseIntermediateOutputPath"].Replace('\\', '/');
-        var relative = path[(path.IndexOf("/artifacts/", StringComparison.Ordinal) + 1)..].TrimEnd('/');
-        relative.ShouldBe("artifacts/obj/" + GitProjectName, "the evaluated fallback intermediate path");
-        relative.Split('/').Where(ProtectedName).ShouldBeEmpty("no protected component in the fallback path");
-    }
-
-    // G-4 / PC-4. The generated scheduled-cache props select the Git project's full relative path.
-    [Test]
-    [Explicit]
-    [Timeout(120_000)]
-    public async Task C2368_WarmProjectPathIsSafe(CancellationToken ct)
-    {
-        var repo = CheckpointFixtures.RepoRoot;
-        var temp = Path.Combine(Path.GetTempPath(), "c2368-warm-" + Guid.NewGuid().ToString("N"));
-        try
-        {
-            Directory.CreateDirectory(temp);
-            var props = Path.Combine(temp, "CheckpointIntermediates.props");
-            await File.WriteAllTextAsync(props, CheckpointIntermediateCache.PropsText, ct);
-            var cacheRoot = Path.Combine(temp, "obj", "p");
-            var evaluated = await EvaluateAsync(Path.Combine(repo, GitProjectPath),
-                [
-                    "CustomBeforeDirectoryBuildProps=" + props, "AntiphonCheckpointRepositoryRoot=" + repo,
-                    CheckpointIntermediateCache.RootProperty + "=" + cacheRoot, "UseAppHost=false",
-                    "UseArtifactsOutput=true", "ArtifactsPath=" + Path.Combine(temp, "artifacts"),
-                ],
-                ["BaseIntermediateOutputPath", "MSBuildProjectFullPath"], ct);
-            var path = evaluated["BaseIntermediateOutputPath"].Replace('\\', '/');
-            path.ShouldStartWith(cacheRoot.Replace('\\', '/') + "/", Case.Sensitive, "the cache partition selects the path");
-            var relative = path[(cacheRoot.Length + 1)..].TrimEnd('/');
-            relative.ShouldBe(GitProjectPath + "/apphost-false", "the evaluated cache component path");
-            relative.Split('/').Where(ProtectedName).ShouldBeEmpty("no protected component in the cache path");
-        }
-        finally
-        {
-            DeleteFixture(temp);
-        }
+        plain[Folder].ShouldBe(OperatingSystem.IsLinux() ? CopyLeaf : "refs", "the tracked definition, Linux only");
+        explicitFolder[Folder].ShouldBe("custom-refs", "an explicit value keeps its own name");
     }
 
     // ---- slot cycle -------------------------------------------------------------------------------------------
@@ -342,38 +229,23 @@ public sealed class C2368CheckpointSlotLayoutTests
     {
         public static ProducerBuild Read()
         {
+            // The test assembly's folder is tests/Antiphon.Tests' standard output (bin/<config>/<tfm>); the checkpoint build
+            // that produced it leaves its record in the project's obj/ (operator, 2026-12-21: warm builds).
             var output = CheckpointBuildBinding.NormalizeDirectory(AppContext.BaseDirectory);
-            var stampPath = Path.Combine(output, "checkpoint-build-source.json");
-            File.Exists(stampPath).ShouldBeTrue("prerequisite: a checkpoint build stamp beside the test assembly: " + stampPath);
+            var project = CheckpointBuildBinding.NormalizeDirectory(Path.Combine(output, "..", "..", ".."));
+            var stampPath = Path.Combine(project, "obj", CheckpointBuildBinding.FileName);
+            File.Exists(stampPath).ShouldBeTrue("prerequisite: a checkpoint build record in the project's obj/: " + stampPath);
             var stamp = JsonSerializer.Deserialize<CheckpointBuildBinding>(File.ReadAllText(stampPath), CheckpointApp.Json)
-                ?? throw new InvalidOperationException("prerequisite: unreadable checkpoint build stamp");
-            stamp.OutputPath.ShouldBe(output, "prerequisite: the stamp binds this output");
+                ?? throw new InvalidOperationException("prerequisite: unreadable checkpoint build record");
+            stamp.OutputPath.ShouldBe(CheckpointBuildBinding.NormalizeDirectory(Path.Combine(project, "obj")),
+                "prerequisite: the record binds this project");
             stamp.SourceState.ShouldBe("clean", "prerequisite: a clean source-bound build");
-            stamp.Commit.ShouldNotBeNullOrEmpty("prerequisite: the stamp names its commit");
+            stamp.Commit.ShouldNotBeNullOrEmpty("prerequisite: the record names its commit");
             var repository = CheckpointBuildBinding.NormalizeDirectory(stamp.RepositoryRoot);
             output.ShouldStartWith(repository + "/", Case.Sensitive, "prerequisite: the output lies in the repository");
-            var properties = stamp.Properties.ToList();
-            string? Property(string name) => properties.Where(value => value.StartsWith(name + "=", StringComparison.Ordinal))
-                .Select(value => value[(name.Length + 1)..]).SingleOrDefault();
-
-            string root, layout;
-            if (Property(CheckpointIntermediateCache.RootProperty) is { } cacheRoot)
-            {
-                root = CheckpointBuildBinding.NormalizeDirectory(cacheRoot);
-                root.ShouldStartWith(Path.Combine(repository, ".antiphon", "checkpoint-obj") + "/", Case.Sensitive,
-                    "prerequisite: the stamped intermediate partition is this worktree's cache");
-                layout = "scheduled-cache";
-            }
-            else
-            {
-                var artifacts = Property("ArtifactsPath") ?? throw new InvalidOperationException("prerequisite: stamped ArtifactsPath");
-                root = Path.Combine(CheckpointBuildBinding.NormalizeDirectory(artifacts), "obj");
-                root.ShouldStartWith(output + "/", Case.Sensitive, "prerequisite: the fallback intermediates lie in the owned output");
-                layout = "artifacts-fallback";
-            }
-
-            Directory.Exists(root).ShouldBeTrue("prerequisite: the producer's intermediate root exists: " + root);
-            return new ProducerBuild(repository, output, stamp.Commit!, properties, root, layout);
+            var root = Path.Combine(repository, "src", GitProjectName, "obj");
+            Directory.Exists(root).ShouldBeTrue("prerequisite: the Git project's standard intermediates exist: " + root);
+            return new ProducerBuild(repository, output, stamp.Commit!, stamp.Properties.ToList(), root, "standard");
         }
 
         public Artifact ReferenceAssembly()
@@ -471,22 +343,6 @@ public sealed class C2368CheckpointSlotLayoutTests
 
     // ---- SDK evaluation -------------------------------------------------------------------------------------
 
-    private static async Task<Dictionary<string, string>> FallbackEvaluationAsync(CancellationToken ct)
-    {
-        var temp = Path.Combine(Path.GetTempPath(), "c2368-fallback-" + Guid.NewGuid().ToString("N"));
-        try
-        {
-            Directory.CreateDirectory(temp);
-            return await EvaluateAsync(Path.Combine(CheckpointFixtures.RepoRoot, GitProjectPath),
-                ["UseArtifactsOutput=true", "ArtifactsPath=" + Path.Combine(temp, "artifacts").Replace('\\', '/')],
-                ["BaseIntermediateOutputPath", "ArtifactsProjectName", "AssemblyName", "RootNamespace", "PackageId"], ct);
-        }
-        finally
-        {
-            DeleteFixture(temp);
-        }
-    }
-
     private static async Task<Dictionary<string, string>> EvaluateAsync(string project, IEnumerable<string> properties,
         IReadOnlyList<string> names, CancellationToken ct)
     {
@@ -536,9 +392,6 @@ public sealed class C2368CheckpointSlotLayoutTests
     // ---- helpers --------------------------------------------------------------------------------------------
 
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
-
-    private static bool ProtectedName(string component) =>
-        component == "refs" || component.EndsWith(".git", StringComparison.OrdinalIgnoreCase);
 
     private static string FolderValue(IReadOnlyList<string> arguments) =>
         arguments.Where(item => item.StartsWith("--property:" + Folder + "=", StringComparison.Ordinal))

@@ -15,12 +15,6 @@ internal enum OwnerCheck
     /// <summary>After rows and baseline, before the report records the outcome.</summary>
     Finishing,
 
-    /// <summary>Before output cleanup deletes anything.</summary>
-    Cleanup,
-
-    /// <summary>After output cleanup.</summary>
-    AfterCleanup,
-
     /// <summary>After the watcher stops, before terminal publication.</summary>
     Publication,
 }

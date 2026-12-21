@@ -238,12 +238,10 @@ public sealed class ExpectedPlatformSkipRosterInvariantTests
             Row(handleProbe, "NotExecuted", "Skipped: This fake child uses a Linux shell."),
             Row("Antiphon.Tests.Checkpoints.EvidenceFolderTests.generated_replay_preserves_native_property_arguments",
                 "NotExecuted", "Skipped: Native Linux shell argument witness."),
-            Row("Antiphon.Tests.Checkpoints.CheckpointWarmBuildTests.fifo_seal_falls_back_cold_without_hanging",
-                "NotExecuted", "Skipped: FIFO seal requires Linux mkfifo"),
         ]);
 
         Flag(verdict, "coverageComplete").ShouldBeTrue(Joined(verdict["reasons"]));
-        PsValue.AsArray(verdict["toleratedSkips"]).Length.ShouldBe(4);
+        PsValue.AsArray(verdict["toleratedSkips"]).Length.ShouldBe(3);
     }
 
     // The committed roster against tests/: its Windows rows, their source and reason text, and WindowsUnitSkipRoster.cs.

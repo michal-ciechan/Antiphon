@@ -127,8 +127,8 @@ public sealed class C1008PlatformContractTests
         var assemblyPath = assembly.Location;
         var executable = Path.Combine(Path.GetDirectoryName(assemblyPath)!, "Antiphon.Tests.exe");
         File.Exists(executable).ShouldBeTrue("c1050-child-apphost: already built native host");
-        var source = new Antiphon.Checkpoints.SourceSnapshot().Capture(DelegateScriptRunner.RepoRoot);
-        var binding = OuterRowBuildStamp.EnsureForBuildOutput(AppContext.BaseDirectory, DelegateScriptRunner.RepoRoot, source);
+        var source = Antiphon.Checkpoints.SourceSnapshot.CaptureHead(DelegateScriptRunner.RepoRoot);
+        var binding = OuterRowBuildStamp.EnsureForBuildOutput(DelegateScriptRunner.RepoRoot, source);
         var stampPath = binding.PathName;
         var stamp = Path.Combine(root, "checkpoint-build-source.json");
         File.Copy(stampPath, stamp);

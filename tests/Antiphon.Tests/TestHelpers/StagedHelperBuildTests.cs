@@ -5,7 +5,8 @@ using TUnit.Core;
 
 namespace Antiphon.Tests.TestHelpers;
 
-// CARD-1841: under the checkpoint tool's one absolute OutputPath, CopyStagedHelpers builds each helper
+// CARD-1841: under one absolute OutputPath (the checkpoint tool's layout until 2026-12-21, still any build that
+// passes one), CopyStagedHelpers builds each helper
 // into its own folder (CARD-1238). The OutDir it passes reached the helper's ProjectReferences too,
 // so Antiphon.Server compiled again into host-load-probe/ and channel-outbound-probe/ (168 s of a
 // 455 s build). These build a Lib <- Helper <- Consumer fixture that runs the real target.
@@ -69,7 +70,7 @@ public sealed class StagedHelperBuildTests
         }
     }
 
-    // The checkpoint tool's layout (BuildConfinement): one absolute OutputPath and artifacts below it.
+    // One absolute OutputPath and artifacts below it (the checkpoint tool's former layout).
     private static string[] SharedLayout(string output) =>
     [
         "--property:OutputPath=" + output,

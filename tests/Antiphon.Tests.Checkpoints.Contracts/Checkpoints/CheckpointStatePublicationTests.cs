@@ -114,7 +114,8 @@ public sealed class CheckpointStatePublicationTests : CheckpointTestBase
         await ExecuteScenario(final: true, transient: false);
         await ExecuteScenario(final: false, transient: true);
         await ExecuteScenario(final: false, transient: false, draining: true);
-        await ExecuteScenario(final: true, transient: false, corrective: true);
+        // The corrective scenario (an output cleanup failure after the green row) went with run-owned output on
+        // 2026-12-21: builds write the project's standard bin/ and obj/ and the run deletes nothing.
     }
 
     private void StoreScenario(Exception failure, int failures, int expectedAttempts, bool succeeds,
@@ -185,7 +186,7 @@ public sealed class CheckpointStatePublicationTests : CheckpointTestBase
         Directory.GetFiles(Path.GetDirectoryName(path)!, "*.tmp").ShouldBeEmpty();
     }
 
-    private async Task ExecuteScenario(bool final, bool transient, bool draining = false, bool corrective = false)
+    private async Task ExecuteScenario(bool final, bool transient, bool draining = false)
     {
         var repo = TempDir();
         CheckpointFixtureProcess.Git(repo, "init", "-b", "card1370");
@@ -247,33 +248,18 @@ public sealed class CheckpointStatePublicationTests : CheckpointTestBase
         };
         var run = CheckpointApp.CreateRun(manifest, new RunRequest
         {
-            Commit = source.Commit!, Branch = "fixture", KeepOutputs = !corrective, Slots = "off", Serial = !draining,
+            Commit = source.Commit!, Branch = "fixture", Slots = "off", Serial = !draining,
             Baseline = transient ? null : "must-not-launch",
         }, repo, runtime);
         var attempts = 0;
         string? completedLine = null;
-        string? phaseAtCleanup = null;
-        var rowPublished = false;
-        io.BeforeFileExists = path =>
-        {
-            // The ledger is also read when the build output is sealed for the row's receipt;
-            // inject the failure only into the cleanup after the green row is published.
-            if (!corrective || !rowPublished || path != Path.Combine(repo, "sample", "bin-c1370-fixture",
-                    ".checkpoint-output-ledger.json")) return;
-            phaseAtCleanup = new RunStateStore(context).TryRead(Path.Combine(run, "state.json"))!.Phase;
-            throw new IOException("injected output cleanup failure");
-        };
         io.BeforeMove = (temporary, destination) =>
         {
             if (destination != Path.Combine(run, "state.json")) return;
             var state = JsonSerializer.Deserialize<RunState>(File.ReadAllText(temporary), RunStateStore.Json)!;
             var completed = state.Rows.FirstOrDefault(row => row.Id == "CP-first" && row.State == "green");
-            rowPublished |= completed is not null;
             if (completed is null || final && state.Phase != "done") return;
             completedLine ??= completed.Line;
-            // Let the first successful Finish publish on the defective path, then deny
-            // every corrective publication after cleanup changes the verdict to red.
-            if (corrective && (state.Phase != "done" || state.ExitCode == 0)) return;
             if (++attempts <= (transient ? 1 : int.MaxValue))
                 throw new IOException("injected sharing violation", unchecked((int)0x80070020));
         };
@@ -301,24 +287,17 @@ public sealed class CheckpointStatePublicationTests : CheckpointTestBase
             output.ToString().ShouldContain(row.Line);
             output.ToString().ShouldContain("receipt-write-failed");
             attempts.ShouldBe(6);
-            Directory.Exists(Path.Combine(repo, "sample", "bin-c1370-fixture")).ShouldBeTrue("retain outputs on publication failure");
+            Directory.Exists(Path.Combine(repo, "sample", "bin")).ShouldBeTrue("retain outputs on publication failure");
             // The validate verb (validate-checkpoint-receipt.ps1's body since unit 20), in process.
             var validation = new StringWriter();
             (await Antiphon.Checkpoints.Program.RunAsync(["validate", "--evidence", Path.Combine(run, "report.json"),
                 "--expected-source-sha", source.Commit!], new CheckpointApp.Runtime { Output = validation })).ShouldBe(2, validation.ToString());
-            validation.ToString().ShouldContain(corrective ? "cleanup_refused" : "report_failed");
+            validation.ToString().ShouldContain("report_failed");
             var dead = new ProcessIdentityProbe(context).Current() with { Pid = int.MaxValue, StartUtcTicks = 1 };
             ExecutorOwnershipStore.Write(run, dead, context);
             var waited = new StringWriter();
             (await new WaitCommand(context: context).WaitAsync(run, TimeSpan.FromSeconds(5),
                 TimeSpan.FromSeconds(60), waited, CancellationToken.None, source.Commit)).ShouldBe(2);
-            if (corrective)
-            {
-                var persisted = new RunStateStore(context).TryRead(Path.Combine(run, "state.json"));
-                (persisted?.Phase == "done" && persisted.ExitCode == 0)
-                    .ShouldBeFalse("a failed corrective publication must not leave a green terminal receipt");
-                phaseAtCleanup.ShouldBe("finishing", "cleanup must settle before terminal publication");
-            }
             waited.ToString().ShouldContain(row.Line);
             waited.ToString().ShouldContain("receipt-write-failed");
         }

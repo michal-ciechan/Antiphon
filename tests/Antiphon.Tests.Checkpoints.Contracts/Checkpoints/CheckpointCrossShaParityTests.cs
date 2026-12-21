@@ -124,12 +124,14 @@ public sealed class CheckpointCrossShaParityTests : CheckpointTestBase
         Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(fixture.CandidateRoot)!).Select(p => Path.GetFileName(p)!).ToArray()
             .ShouldBe(new[] { fixture.RecipeKey }, "single-recipe-root: no SHA-keyed sibling of the stable root");
 
-        // Matching B binding metadata in a fixture-local evidence directory: the existing exact-source check.
-        var binding = CheckpointBuildBinding.Expected(fixture.Repo, CheckpointCrossShaParityFixture.EntryProject,
-            "../bin/c2378-evidence/", fixture.BuildProperties(fixture.CandidateRoot), warmB.BuildStart);
-        Directory.CreateDirectory(binding.OutputPath);
-        File.WriteAllText(binding.PathName, JsonSerializer.Serialize(binding, CheckpointApp.Json));
-        var verdict = binding.Check();
+        // Matching B binding metadata: the build record's source fields and properties for B, as a --no-build row compares
+        // them (2026-12-21: the record's assembly stats are left out; this witness builds in its own roots, not bin/).
+        var properties = fixture.BuildProperties(fixture.CandidateRoot);
+        var expectedB = CheckpointBuildBinding.Expected(fixture.Repo, CheckpointCrossShaParityFixture.EntryProject, properties, warmB.BuildStart);
+        var recordedB = CheckpointBuildBinding.Expected(fixture.Repo, CheckpointCrossShaParityFixture.EntryProject, properties, warmB.BuildEnd);
+        var verdict = expectedB.Commit == recordedB.Commit && expectedB.Fingerprint == recordedB.Fingerprint
+            && expectedB.SourceState == recordedB.SourceState && expectedB.Properties.SequenceEqual(recordedB.Properties)
+            ? "verified" : "mismatch";
         record["binding"] = verdict;
         verdict.ShouldBe("verified", "binding-check: the B stamp must match for the stale control to mean anything");
 

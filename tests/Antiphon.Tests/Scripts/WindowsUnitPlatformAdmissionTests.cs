@@ -314,17 +314,25 @@ public sealed class WindowsUnitPlatformAdmissionTests
         var root = Directory.CreateTempSubdirectory("c1210-stamp-").FullName;
         try
         {
+            // The build record lives in the project's standard obj/ and binds the entry assembly the build left under bin/
+            // (operator, 2026-12-21: warm builds in the standard output); a project folder without a csproj names it.
             var expected = new Antiphon.Checkpoints.CheckpointBuildBinding
             {
-                RepositoryRoot = root, Project = Path.Combine(root, "tests"), OutputPath = Path.Combine(root, "bin-c1210-fixture"),
+                RepositoryRoot = root, Project = Path.Combine(root, "tests"), OutputPath = Path.Combine(root, "tests", "obj"),
                 Commit = new string('a', 40), Fingerprint = "literal-clean-fingerprint", SourceState = "clean", Properties = [],
             };
+            var assembly = Path.Combine(root, "tests", "bin", "Debug", "net9.0", "tests.dll");
+            Directory.CreateDirectory(Path.GetDirectoryName(assembly)!);
+            Directory.CreateDirectory(expected.OutputPath);
+            File.WriteAllText(assembly, "built");
             expected.Check().ShouldBe("unknown", "c1210-negative: source-stamp-missing");
             Should.Throw<ShouldAssertException>(() => ValidateLaunch(PrepareChildLaunch(true, expected.Check() == "verified",
                 new Dictionary<string, string?>())), "c1210-negative: source-stamp").Message.ShouldContain("c1210-child-source-stamp");
-            expected.Write();
+            expected.Write().ShouldBeNull("c1210-source-stamp-write");
             expected.Check().ShouldBe("verified", "c1210-source-stamp-healthy");
-            foreach (var (field, value) in new[] { ("version", "2"), ("repositoryRoot", "\"wrong\""), ("project", "\"wrong\""),
+            File.AppendAllText(assembly, " again");
+            expected.Check().ShouldBe("mismatch", "c1210-negative: source-stamp-assembly-changed");
+            foreach (var (field, value) in new[] { ("version", "1"), ("repositoryRoot", "\"wrong\""), ("project", "\"wrong\""),
                          ("outputPath", "\"wrong\""), ("commit", "\"wrong\""), ("fingerprint", "\"wrong\""),
                          ("sourceState", "\"dirty\""), ("properties", "[\"UseAppHost=false\"]") })
             {
@@ -346,10 +354,10 @@ public sealed class WindowsUnitPlatformAdmissionTests
         WindowsUnitSkipRoster.SkipOnLinux(nameof(WindowsUnitPlatformAdmissionTests), nameof(C1210_Windows_linux_only_outcomes_are_exact));
         var assembly = typeof(WindowsUnitPlatformAdmissionTests).Assembly;
         var executable = Path.Combine(Path.GetDirectoryName(assembly.Location)!, "Antiphon.Tests.exe");
-        var source = new Antiphon.Checkpoints.SourceSnapshot().Capture(DelegateScriptRunner.RepoRoot);
+        var source = Antiphon.Checkpoints.SourceSnapshot.CaptureHead(DelegateScriptRunner.RepoRoot);
         source.DirtyFiles.ShouldBe(0, "c1210-child-source-stamp: clean source");
         source.CaptureStatus.ShouldBe("known", "c1210-child-source-stamp");
-        var binding = OuterRowBuildStamp.EnsureForBuildOutput(AppContext.BaseDirectory, DelegateScriptRunner.RepoRoot, source);
+        var binding = OuterRowBuildStamp.EnsureForBuildOutput(DelegateScriptRunner.RepoRoot, source);
         var psi = new ProcessStartInfo(executable)
         {
             UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,

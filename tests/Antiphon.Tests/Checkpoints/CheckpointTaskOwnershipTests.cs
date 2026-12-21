@@ -58,13 +58,13 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
             new CheckpointApp.Runtime { SourceCapture = _ => CheckpointFixtures.CleanSource(), SourceBranch = FixtureSnapshot });
     }
 
-    private string NewBoundRun(CheckpointManifest? manifest = null, int? attempt = 1, int? parallel = null, bool keepOutputs = true,
+    private string NewBoundRun(CheckpointManifest? manifest = null, int? attempt = 1, int? parallel = null,
         bool assignmentNotApplicable = false)
     {
         var repo = TempDir();
         return CreateFixtureRun(manifest ?? CommandManifest(), new RunRequest
         {
-            Slots = "off", KeepOutputs = keepOutputs, Parallel = parallel, OwnerTaskId = TaskId.ToString(), OwnerSessionId = SessionId.ToString(),
+            Slots = "off", Parallel = parallel, OwnerTaskId = TaskId.ToString(), OwnerSessionId = SessionId.ToString(),
             OwnerAttempt = attempt, OwnerAssignmentNotApplicable = assignmentNotApplicable,
         }, repo);
     }
@@ -97,13 +97,13 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
             return null;
         };
         var driver = new FakeDriver();
-        var run = NewBoundRun(keepOutputs: false, assignmentNotApplicable: true);
+        var run = NewBoundRun(assignmentNotApplicable: true);
 
         (await CheckpointApp.ExecuteAsync(run, CancellationToken.None, Scripted(guard, driver))).ShouldBe(ExitCodes.Green);
 
         driver.Count(_ => true).ShouldBe(1);
         guard.Checks.ShouldBe([OwnerCheck.Entry, OwnerCheck.Admission, OwnerCheck.Launch, OwnerCheck.Finishing,
-            OwnerCheck.Cleanup, OwnerCheck.AfterCleanup, OwnerCheck.Publication]);
+            OwnerCheck.Publication]);
         guard.Watches.ShouldBe(1, "admitted rows run under the owner watch");
         guard.Disposed.ShouldBeTrue();
         var options = guard.Options.ShouldNotBeNull();
@@ -226,7 +226,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         });
         var retryRun = CreateFixtureRun(retryManifest, new RunRequest
         {
-            Slots = "off", KeepOutputs = true, KnownFlaky = [flaky],
+            Slots = "off", KnownFlaky = [flaky],
             OwnerTaskId = TaskId.ToString(), OwnerSessionId = SessionId.ToString(),
         }, TempDir());
         (await CheckpointApp.ExecuteAsync(retryRun, CancellationToken.None, Scripted(retryGuard, retryDriver))).ShouldBe(ExitCodes.OwnerEnded);
@@ -513,7 +513,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         var manifest = CommandManifest();
         var request = new RunRequest
         {
-            Slots = "off", KeepOutputs = true, OwnerTaskId = TaskId.ToString(),
+            Slots = "off", OwnerTaskId = TaskId.ToString(),
             OwnerSessionId = SessionId.ToString(), OwnerAttempt = 1,
         };
         var run = CreateFixtureRun(manifest, request, repo);
@@ -620,7 +620,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
     [Test]
     public async Task unbound_runs_remain_allowed_and_an_unbound_crash_still_crashes()
     {
-        var unbound = CreateFixtureRun(CommandManifest(), new RunRequest { Slots = "off", KeepOutputs = true }, TempDir());
+        var unbound = CreateFixtureRun(CommandManifest(), new RunRequest { Slots = "off"}, TempDir());
         var handler = new OwnerHandler();
         var runtime = new CheckpointApp.Runtime
         {
@@ -634,7 +634,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
 
         var crashing = new FakeDriver();
         crashing.When(_ => true, (_, _) => throw new IOException("synthetic unbound crash"));
-        var crashRun = CreateFixtureRun(CommandManifest(), new RunRequest { Slots = "off", KeepOutputs = true }, TempDir());
+        var crashRun = CreateFixtureRun(CommandManifest(), new RunRequest { Slots = "off"}, TempDir());
         (await CheckpointApp.ExecuteAsync(crashRun, CancellationToken.None, new CheckpointApp.Runtime
         {
             HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
@@ -832,26 +832,6 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
     }
 
     [Test]
-    public void ownership_loss_keeps_outputs_and_stops_new_cleanup()
-    {
-        var repo = TempDir();
-        _ = FixtureGitInProcess.TryRun(repo, ["init", "-q", "-b", "card1199"]) ?? CheckpointFixtureProcess.Git(repo, "init", "-q", "-b", "card1199");
-        var output = Path.Combine(repo, "bin-owned");
-        SafeWrite.Require(SafeWrite.CreateFreshDirectory(output, SafeWrite.Under(repo)));
-        var marker = Path.Combine(output, "marker.txt");
-        // Reach the deletion boundary with a genuinely tool-created payload;
-        // an unrecorded external file correctly refuses before this callback.
-        SafeWrite.Require(SafeWrite.Text(marker, "owned", SafeWrite.Under(output)));
-        SafeWrite.Require(OwnedOutputLedger.Seal(output));
-        var checks = 0;
-        Should.Throw<OperationCanceledException>(() => OutputCleanup.CleanOwnedOutputs(repo, ["bin-owned"], 0, false, false,
-            beforeDelete: () => { checks++; throw new OperationCanceledException("owner-ended"); },
-            createdPaths: [output]));
-        checks.ShouldBe(1);
-        File.Exists(marker).ShouldBeTrue();
-    }
-
-    [Test]
     public async Task windows_estimate_selects_row_and_total_deadlines()
     {
         var markdown = """
@@ -872,7 +852,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
             .Manifest!.Checkpoints.Single().EstimatedMinutes.ShouldBe(9);
         var manifest = new CheckpointManifest { Checkpoints = [windows] };
         var repo = TempDir();
-        var run = CreateFixtureRun(manifest, new RunRequest { Slots = "off", KeepOutputs = true }, repo);
+        var run = CreateFixtureRun(manifest, new RunRequest { Slots = "off"}, repo);
         var runtime = new CheckpointApp.Runtime { EnvironmentLookup = _ => null, Driver = new FakeDriver(),
             HostSnapshotText = FixtureSnapshot, GitSnapshotText = FixtureSnapshot, SourceBranch = FixtureSnapshot,
             SourceCapture = _ => CheckpointFixtures.CleanSource(),
@@ -883,10 +863,10 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
 
         // The request's overrides through the executor's deciding function (round 28); the run above is the wiring from
         // that function to state.TotalTimeoutAt, and the plan-directive test keeps its own run.
-        CheckpointApp.TotalMinutes(new RunRequest { Slots = "off", KeepOutputs = true }, manifest, manifest.Checkpoints).ShouldBe(64);
+        CheckpointApp.TotalMinutes(new RunRequest { Slots = "off"}, manifest, manifest.Checkpoints).ShouldBe(64);
         CheckpointApp.TotalMinutes(new RunRequest
         {
-            Slots = "off", KeepOutputs = true, TotalTimeoutMinutes = 11,
+            Slots = "off", TotalTimeoutMinutes = 11,
         }, manifest, manifest.Checkpoints).ShouldBe(11);
         RowTimeout.DeriveRowMinutes(27, 7, 15).ShouldBe(7);
     }
@@ -918,16 +898,16 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
             SourceCapture = _ => CheckpointFixtures.CleanSource(),
             Slots = new FixedSlotClient("off"),
         };
-        var run = CreateFixtureRun(manifest, new RunRequest { Slots = "off", KeepOutputs = true }, repo);
+        var run = CreateFixtureRun(manifest, new RunRequest { Slots = "off"}, repo);
         (await CheckpointApp.ExecuteAsync(run, CancellationToken.None, runtime)).ShouldBe(0);
         var state = new RunStateStore().TryRead(Path.Combine(run, "state.json"))!;
         (state.TotalTimeoutAt!.Value - state.StartedAt).TotalMinutes.ShouldBe(30);
 
         // The request override through the executor's deciding function (round 28); the run above is the wiring.
-        CheckpointApp.TotalMinutes(new RunRequest { Slots = "off", KeepOutputs = true }, manifest, manifest.Checkpoints).ShouldBe(30);
+        CheckpointApp.TotalMinutes(new RunRequest { Slots = "off"}, manifest, manifest.Checkpoints).ShouldBe(30);
         CheckpointApp.TotalMinutes(new RunRequest
         {
-            Slots = "off", KeepOutputs = true, TotalTimeoutMinutes = 60,
+            Slots = "off", TotalTimeoutMinutes = 60,
         }, manifest, manifest.Checkpoints).ShouldBe(60);
     }
 
@@ -963,7 +943,7 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
             foreach (var root in roots) File.WriteAllText(Path.Combine(root, "payload"), "keep");
             var run = CreateFixtureRun(CommandManifest(), new RunRequest
             {
-                Slots = "off", KeepOutputs = true,
+                Slots = "off",
             }, roots[0]);
             var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var canceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

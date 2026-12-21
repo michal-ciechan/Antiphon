@@ -22,8 +22,8 @@ namespace Antiphon.Tests.Checkpoints;
 /// answered.
 /// </para>
 /// <para>
-/// Fault injection: <see cref="Fail"/> makes one operation refuse with a code (a <see cref="GitAnswer{T}"/> error, or
-/// a <see cref="SourceReadException"/> for the source readings); <see cref="BeforeRead"/> runs before every answer, so
+/// Fault injection: <see cref="Fail"/> makes one operation refuse with a code (a <see cref="SourceReadException"/> for
+/// the source readings); <see cref="BeforeRead"/> runs before every answer, so
 /// a test can change the checkout between two reads.
 /// </para>
 /// <para>
@@ -171,7 +171,7 @@ internal sealed class InMemoryCheckpointGit : ICheckpointGit, ICheckpointTracked
         lock (_gate) Repository.Detach(Root);
     }
 
-    /// <summary>The next <paramref name="operation"/> (a method name such as "TopLevel" or "ReadSource") refuses with <paramref name="code"/>; null clears it.</summary>
+    /// <summary>The next <paramref name="operation"/> (a method name such as "ReadHeadTwice") refuses with <paramref name="code"/>; null clears it.</summary>
     public void Fail(string operation, string? code)
     {
         lock (_gate)
@@ -245,77 +245,6 @@ internal sealed class InMemoryCheckpointGit : ICheckpointGit, ICheckpointTracked
     }
 
     // ---- ICheckpointGit ----
-
-    public IDisposable ReadBatch() => NoBatch.Instance;
-
-    public GitAnswer<string> TopLevel(string directory)
-    {
-        lock (_gate)
-        {
-            if (Begin(nameof(TopLevel)) is { } failed) return GitAnswer<string>.Refused(failed);
-            // git cannot start in a folder that does not exist.
-            if (!Directory.Exists(directory)) return GitAnswer<string>.Refused("git-unavailable");
-            return Inside(directory) ? GitAnswer<string>.Of(TopLevelText) : GitAnswer<string>.Refused("git-failed");
-        }
-    }
-
-    public GitAnswer<string> Head(string repository)
-    {
-        lock (_gate)
-        {
-            if (Begin(nameof(Head)) is { } failed) return GitAnswer<string>.Refused(failed);
-            return Inside(repository) && HeadId is { } head ? GitAnswer<string>.Of(head) : GitAnswer<string>.Refused("git-failed");
-        }
-    }
-
-    public GitAnswer<IReadOnlyDictionary<string, string>> IndexEntries(string repository)
-    {
-        lock (_gate)
-        {
-            if (Begin(nameof(IndexEntries)) is { } failed) return GitAnswer<IReadOnlyDictionary<string, string>>.Refused(failed);
-            if (!Inside(repository)) return GitAnswer<IReadOnlyDictionary<string, string>>.Refused("git-failed");
-            return GitAnswer<IReadOnlyDictionary<string, string>>.Of(Index.Entries.ToDictionary(
-                pair => pair.Key, pair => pair.Value.Mode + " " + pair.Value.Oid + " " + pair.Value.Stage, StringComparer.Ordinal));
-        }
-    }
-
-    public GitAnswer<IReadOnlyList<string>> OtherPaths(string repository, bool ignored)
-    {
-        lock (_gate)
-        {
-            if (Begin(nameof(OtherPaths)) is { } failed) return GitAnswer<IReadOnlyList<string>>.Refused(failed);
-            if (!Inside(repository)) return GitAnswer<IReadOnlyList<string>>.Refused("git-failed");
-            var walk = Walk();
-            return GitAnswer<IReadOnlyList<string>>.Of(ignored ? walk.Ignored : walk.Untracked);
-        }
-    }
-
-    public GitAnswer<IReadOnlyList<string>> DirtyTrackedPaths(string repository)
-    {
-        lock (_gate)
-        {
-            if (Begin(nameof(DirtyTrackedPaths)) is { } failed) return GitAnswer<IReadOnlyList<string>>.Refused(failed);
-            if (!Inside(repository)) return GitAnswer<IReadOnlyList<string>>.Refused("git-failed");
-            return GitAnswer<IReadOnlyList<string>>.Of(Changes().Select(change => change.Path).ToList());
-        }
-    }
-
-    public SourceRead ReadSource(string repository)
-    {
-        lock (_gate)
-        {
-            if (Begin(nameof(ReadSource)) is { } failed) throw new SourceReadException(failed);
-            if (!Inside(repository)) throw new SourceReadException("root_invalid");
-            if (HeadId is not { } head) throw new SourceReadException("head_invalid");
-            if (Index.HasHiddenEntry) throw new SourceReadException("indexed_path_hidden");
-            var entries = new List<SourceReadEntry>();
-            foreach (var change in Changes())
-                entries.Add(new SourceReadEntry(change.Path, change.Head?.Mode, change.Head?.Oid, change.Index?.Mode, change.Index?.Oid));
-            foreach (var untracked in Walk().Untracked)
-                entries.Add(new SourceReadEntry(untracked, null, null, null, null));
-            return new SourceRead(Root, head, entries);
-        }
-    }
 
     public (HeadReading First, HeadReading Second) ReadHeadTwice(string repository)
     {
@@ -500,11 +429,5 @@ internal sealed class InMemoryCheckpointGit : ICheckpointGit, ICheckpointTracked
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         var full = Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         return string.Equals(full, Root, comparison) || full.StartsWith(Root + Path.DirectorySeparatorChar, comparison);
-    }
-
-    private sealed class NoBatch : IDisposable
-    {
-        public static readonly NoBatch Instance = new();
-        public void Dispose() { }
     }
 }

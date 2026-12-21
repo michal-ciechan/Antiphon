@@ -6,14 +6,13 @@ public sealed class CleanResult
 {
     public List<string> Deleted { get; init; } = [];
     public List<string> Refusals { get; init; } = [];
-    public bool KeptBecauseRed { get; init; }
 }
 
 public sealed class CheckpointOutputCleanup(CheckpointCleanupContext context)
 {
     private IEnumerable<string> Directories(string path) => context.Io.Enumerate(path).Where(context.Io.DirectoryExists);
 
-    // PC-4 drops "bin" from this list. Descending into bin/ would delete a nested owned name.
+    // Run folders under the results root are never one of these names.
     private readonly string[] PruneNames = ["bin", "obj", "workspace", ".git", "node_modules", ".antiphon"];
 
     public bool IsPathSegment(string value) => CheckpointOutputNames.IsPathSegment(value);
@@ -31,112 +30,6 @@ public sealed class CheckpointOutputCleanup(CheckpointCleanupContext context)
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {
             return false;
-        }
-    }
-
-    public CleanResult CleanOwnedOutputs(string repoRoot, IReadOnlyCollection<string> ownedIds, int exitCode, bool cleanOnRed, bool dryRun,
-        Action? beforeDelete = null, IReadOnlyCollection<string>? createdPaths = null, string? gitExecutable = null,
-        bool refuseUnrecorded = false)
-    {
-        if (exitCode != 0 && !cleanOnRed)
-            return new CleanResult { KeptBecauseRed = true };
-
-        var owned = new HashSet<string>(ownedIds.Where(IsIsolatedOutputId), StringComparer.Ordinal);
-        var deleted = new List<string>();
-        var refusals = new List<string>();
-        var root = Path.GetFullPath(repoRoot);
-        if (createdPaths is null)
-        {
-            refusals.Add("inventory-missing");
-            return new CleanResult { Deleted = deleted, Refusals = refusals };
-        }
-
-        if (refuseUnrecorded)
-        {
-            foreach (var id in owned)
-            {
-                foreach (var match in MatchingIsolatedDirectories(root, id))
-                {
-                    if (!Listed(createdPaths, match))
-                        refusals.Add("not-created-by-run");
-                }
-            }
-        }
-
-        foreach (var path in createdPaths)
-        {
-            string full;
-            try { full = Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar); }
-            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
-            {
-                refusals.Add("path-unsafe");
-                continue;
-            }
-
-            var name = Path.GetFileName(full);
-            var present = context.Io.DirectoryExists(full) || context.Io.FileExists(full);
-            if (!IsStrictlyInside(root, full))
-            {
-                if (present)
-                    refusals.Add("outside-isolated-root");
-                continue;
-            }
-
-            if (!IsIsolatedOutputId(name))
-            {
-                if (present)
-                    refusals.Add("not-isolated-output");
-                continue;
-            }
-
-            if (!owned.Contains(name) || !context.Io.DirectoryExists(full))
-                continue;
-
-            var result = new CheckpointDelete(context).Apply(full, new DeleteOwnership
-            {
-                IsolatedRoot = root,
-                CreatedPaths = createdPaths,
-                RequireInventory = true,
-                RequireBinName = true,
-                DryRun = dryRun,
-                AllowOutsideRepository = false,
-                GitExecutable = gitExecutable,
-            }, beforeDelete);
-            if (result.Disposition == DeleteDisposition.Refused)
-            {
-                Console.Error.WriteLine("left in place: " + full + "; remove it manually");
-                refusals.Add(result.Reason ?? "refused");
-            }
-            else if (result.Disposition is DeleteDisposition.Deleted or DeleteDisposition.DryRun)
-                deleted.Add(result.Path);
-        }
-
-        return new CleanResult { Deleted = deleted, Refusals = refusals };
-    }
-
-    public List<string> MatchingIsolatedDirectories(string repoRoot, string buildId)
-    {
-        var found = new List<string>();
-        if (!IsIsolatedOutputId(buildId) || string.IsNullOrWhiteSpace(repoRoot))
-            return found;
-        var root = Path.GetFullPath(repoRoot);
-        if (!context.Io.DirectoryExists(root))
-            return found;
-        Collect(root, root, buildId, found);
-        return found;
-    }
-
-    public void RecordCreatedOutputs(RunState state, string repoRoot, string buildId, IReadOnlyCollection<string> before)
-    {
-        state.CreatedOutputPaths ??= [];
-        if (!IsIsolatedOutputId(buildId))
-            return;
-        var seen = new HashSet<string>(before.Select(Path.GetFullPath), StringComparer.Ordinal);
-        foreach (var path in MatchingIsolatedDirectories(repoRoot, buildId))
-        {
-            if (seen.Contains(path) || state.CreatedOutputPaths.Contains(path))
-                continue;
-            state.CreatedOutputPaths.Add(path);
         }
     }
 
@@ -182,51 +75,6 @@ public sealed class CheckpointOutputCleanup(CheckpointCleanupContext context)
 
     public string DeletedLine(bool dryRun, string path) =>
         (dryRun ? "would delete " : "deleted ") + path;
-
-    private bool Listed(IReadOnlyCollection<string> created, string full)
-    {
-        var comparison = context.PathComparison;
-        var trimmed = full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        foreach (var candidate in created)
-        {
-            try
-            {
-                var other = Path.GetFullPath(candidate).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-                if (string.Equals(other, trimmed, comparison))
-                    return true;
-            }
-            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
-            {
-            }
-        }
-
-        return false;
-    }
-
-    private void Collect(string repoRoot, string directory, string buildId, List<string> found)
-    {
-        IEnumerable<string> children;
-        try { children = Directories(directory); }
-        catch (IOException) { return; }
-        catch (UnauthorizedAccessException) { return; }
-
-        foreach (var child in children)
-        {
-            var name = Path.GetFileName(child);
-            if (string.Equals(name, buildId, StringComparison.Ordinal))
-            {
-                if (IsStrictlyInside(repoRoot, child))
-                    found.Add(Path.GetFullPath(child));
-                continue;
-            }
-
-            if (PruneNames.Contains(name, StringComparer.OrdinalIgnoreCase))
-                continue;
-            if (name.StartsWith("bin-", StringComparison.Ordinal))
-                continue;
-            Collect(repoRoot, child, buildId, found);
-        }
-    }
 }
 
 public static class OutputCleanup
@@ -237,14 +85,6 @@ public static class OutputCleanup
         CheckpointOutputNames.IsIsolatedOutputId(value);
     public static bool IsStrictlyInside(string root, string candidate) =>
         new CheckpointOutputCleanup(CheckpointCleanupDefaults.Context).IsStrictlyInside(root, candidate);
-    public static CleanResult CleanOwnedOutputs(string repoRoot, IReadOnlyCollection<string> ownedIds, int exitCode, bool cleanOnRed, bool dryRun,
-        Action? beforeDelete = null, IReadOnlyCollection<string>? createdPaths = null, string? gitExecutable = null,
-        bool refuseUnrecorded = false) =>
-        new CheckpointOutputCleanup(CheckpointCleanupDefaults.Context).CleanOwnedOutputs(repoRoot, ownedIds, exitCode, cleanOnRed, dryRun, beforeDelete, createdPaths, gitExecutable, refuseUnrecorded);
-    public static List<string> MatchingIsolatedDirectories(string repoRoot, string buildId) =>
-        new CheckpointOutputCleanup(CheckpointCleanupDefaults.Context).MatchingIsolatedDirectories(repoRoot, buildId);
-    public static void RecordCreatedOutputs(RunState state, string repoRoot, string buildId, IReadOnlyCollection<string> before) =>
-        new CheckpointOutputCleanup(CheckpointCleanupDefaults.Context).RecordCreatedOutputs(state, repoRoot, buildId, before);
     public static CleanResult RemoveOlderRuns(string resultsRoot, TimeSpan olderThan, bool dryRun) =>
         new CheckpointOutputCleanup(CheckpointCleanupDefaults.Context).RemoveOlderRuns(resultsRoot, olderThan, dryRun);
     public static string DeletedLine(bool dryRun, string path) =>

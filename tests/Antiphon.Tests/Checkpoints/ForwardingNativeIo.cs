@@ -51,8 +51,7 @@ internal class ForwardingNativeIo : ICheckpointCleanupIo
 }
 
 // A Windows-shaped IO that records the stream it opened exclusively on one path and counts the custody probes of that
-// path while the stream is held. Shared by CheckpointWarmBuildTests and CheckpointHeldHandleTests (contracts suite,
-// group-110 round 21).
+// path while the stream is held. Used by CheckpointHeldHandleTests (contracts suite, group-110 round 21).
 internal sealed class ExclusiveOpenIo(string protectedPath) : ForwardingNativeIo, ICheckpointCleanupIo
 {
     private Stream? _exclusive;
