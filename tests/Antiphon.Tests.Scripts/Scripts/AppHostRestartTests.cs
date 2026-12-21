@@ -36,13 +36,17 @@ public sealed class AppHostRestartTests
     [Test]
     public void T1_graceful_stop_runs_before_the_force_kill_and_reports_the_exit()
     {
-        using var world = World(w => { w.GracefulClass = "accepted"; w.AliveCalls[4242] = 2; });
-        var r = Run(world, "--timeout-sec", "8");
+        // CARD-2209: the loaded desktop took up to 6 s to answer. The PID gets its own wait after the reply.
+        using var world = World(w => { w.GracefulClass = "accepted"; w.GracefulResponseSec = 6; w.AliveCalls[4242] = 2; });
+        var r = Run(world, "--timeout-sec", "8", "--graceful-stop-timeout-sec", "3");
         r.Exit.ShouldBe(0, r.Text);
         world.IndexOf("graceful").ShouldBeGreaterThanOrEqualTo(0);
         world.IndexOf("stop-tree").ShouldBeGreaterThan(world.IndexOf("graceful"));
         r.Text.ShouldContain("graceful stop accepted; server PID 4242 exited after 2s");
-        world.Trace.ShouldContain("graceful accepted restart-apphost 5");
+        r.Text.ShouldNotContain("; forcing");
+        world.Count("graceful").ShouldBe(1);
+        world.Trace.ShouldContain("graceful accepted restart-apphost 12");
+        r.Text.ShouldContain("\"phase\":\"network-loopback\",\"operation\":\"shutdown-accept\",\"elapsedMs\":6000,\"outcome\":\"completed\"");
         r.Text.ShouldContain("AppHost restarted - dashboard http://127.0.0.1:9/, backend healthy, server " + AppHostWorld.Head + ".");
         File.Exists(world.LogPath("apphost.restart.lock")).ShouldBeFalse("a healthy exit removes the restart lock");
     }
@@ -113,6 +117,19 @@ public sealed class AppHostRestartTests
         s.Exit.ShouldBe(b.Exit, s.Text);
         s.Text.ShouldContain("graceful stop accepted; server PID 4242 still alive after 3s; forcing");
         subject.Count("stop-tree").ShouldBeGreaterThanOrEqualTo(1);
+    }
+
+    [Test]
+    public void Shutdown_request_timeout_names_the_accept_budget_and_skips_the_pid_wait()
+    {
+        using var world = World(w => { w.GracefulClass = "accepted"; w.GracefulResponseSec = 13; w.AlwaysAlive.Add(4242); });
+        var r = Run(world, "--stop-only");
+        r.Exit.ShouldBe(0, r.Text);
+        r.Text.ShouldContain("graceful stop unreachable: timeout; forcing (accept budget 12s)");
+        r.Text.ShouldContain("\"phase\":\"network-loopback\",\"operation\":\"shutdown-accept\",\"elapsedMs\":12000,\"outcome\":\"failed-or-canceled\"");
+        world.Count("graceful").ShouldBe(1);
+        world.Count("sleep").ShouldBe(1, "only the port-free pause");
+        world.IndexOf("stop-tree").ShouldBeGreaterThan(world.IndexOf("graceful"));
     }
 
     [Test]

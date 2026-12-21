@@ -108,6 +108,8 @@ internal sealed class AppHostWorld : IAppHostPlatform, IDevStackSeams, IDisposab
 
     public string GracefulDetail { get; set; } = "connection failed";
 
+    public int GracefulResponseSec { get; set; }
+
     /// <summary>On a launch: the action run (default: the dashboard URL file appears).</summary>
     public Action<AppHostWorld>? OnLaunch { get; set; } = world => File.WriteAllText(world.LogPath("apphost-dashboard-url.txt"), "http://127.0.0.1:9/");
 
@@ -282,8 +284,12 @@ internal sealed class AppHostWorld : IAppHostPlatform, IDevStackSeams, IDisposab
 
     public AppHostGracefulStopResult GracefulStop(string reason, int timeoutSec)
     {
-        Record("graceful " + GracefulClass + " " + reason + " " + timeoutSec);
-        return new AppHostGracefulStopResult(GracefulClass, GracefulClass == "accepted" ? GracefulPid : null, GracefulDetail);
+        Clock.Advance(TimeSpan.FromSeconds(Math.Min(GracefulResponseSec, timeoutSec)));
+        var result = GracefulResponseSec > timeoutSec
+            ? new AppHostGracefulStopResult("unreachable", null, "timeout")
+            : new AppHostGracefulStopResult(GracefulClass, GracefulClass == "accepted" ? GracefulPid : null, GracefulDetail);
+        Record("graceful " + result.Class + " " + reason + " " + timeoutSec);
+        return result;
     }
 
     public bool PostWebhook(Uri uri, string idempotencyKey, string body, int timeoutSec)
