@@ -636,7 +636,7 @@ public partial class ReviewEndToEndApiTests
             var body = pr.Read(p => p.ApprovalBodies.Single());
             foreach (var key in round.Publish.SummaryOnly)
                 body.ShouldContain($"{key} nit");
-            body.ShouldNotContain(capped.Key, "capped-nit-approval");
+            body.ShouldNotContain(capped.Key);
             body.ShouldNotContain(capped.FilePath);
             body.ShouldNotContain(capped.Title);
         });
