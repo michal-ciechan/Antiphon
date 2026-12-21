@@ -1037,6 +1037,20 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
             return false;
         // GH-59: one URL rule with Publish and the withdrawal status; a loopback or invalid base gives no link.
         var link = ReviewRunUrl.Create(Services.GetRequiredService<IOptions<ReviewSettings>>().Value.PublicBaseUrl, Run.Id);
+        // GitHub #356: a repository that refused a status write because the reviewer account cannot write there is skipped for a while,
+        // with one line per walk instead of a warning per write. Review:Policy:StatusesRequired still fails the step.
+        if (await Host.StatusWritesRefusedAsync(Binding.Target, ct) is { } refused)
+        {
+            if (Policy.StatusesRequired)
+                throw new CodeHostException(CodeHostFailureKind.Rejected, $"status {context} not posted: {refused}");
+            if (!_statusRefusalNoted)
+            {
+                _statusRefusalNoted = true;
+                Warnings.Add($"statuses not posted: {refused}");
+            }
+            return false;
+        }
+
         try
         {
             await Host.SetCommitStatusAsync(Binding.Target, sha ?? HeadSha, new CodeHostCommitStatus(context, state, description, link), ct);
@@ -1049,6 +1063,8 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
             return false;
         }
     }
+
+    private bool _statusRefusalNoted;
 
     public const string ReviewStatusContext = "antiphon/review";
     public const string ApprovalStatusContext = "antiphon/approval";

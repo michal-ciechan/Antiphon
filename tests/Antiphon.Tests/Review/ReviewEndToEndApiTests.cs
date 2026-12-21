@@ -87,6 +87,8 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
         factory.Reviewer.Reset();
         factory.ReviewerCut.Clear();
         factory.Host.RefuseStatuses = false;
+        factory.Host.StatusesRefusedReason = null;
+        factory.Host.StatusWriteAttempts = 0;
         factory.Host.ReviewPostAttempts.Clear();
         factory.Host.ResetTeamList();
     }
@@ -124,6 +126,34 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
         reasons.ShouldContain(r => r.StartsWith("categorise did not answer (failed, continued: ", StringComparison.Ordinal)
             && r.EndsWith("); categories and blast radius are unknown", StringComparison.Ordinal), string.Join(" | ", reasons));
         pr.Read(p => p.Approvals.ToList()).ShouldBeEmpty("a round with no categorisation is never bot-approved");
+    }
+
+    /// <summary>
+    /// GitHub #356: on a repository whose reviewer account cannot write statuses (remembered by the code host after a refused write), a
+    /// round makes no status write and records one line saying so and what is lost, not a warning per write; the round still completes.
+    /// </summary>
+    [Test]
+    public async Task A_round_on_a_read_only_repository_skips_status_writes_with_one_line()
+    {
+        const int number = 104;
+        var pr = factory.Host.Open(number, "Tidy the lease names", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Decisions.Categorise(externalContract: 0.1);
+        factory.Host.StatusesRefusedReason = "the reviewer account review-bot has read access to acme/widgets, so no antiphon/review status";
+        using var client = factory.CreateClient();
+
+        using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = "acme/widgets", prNumber = number });
+        created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+
+        var run = await WaitForGateAsync(client, id, "MergeGate");
+        factory.Host.StatusWriteAttempts.ShouldBe(0, "no status write is attempted while the refusal is remembered");
+        pr.Read(p => p.Statuses.Count).ShouldBe(0);
+        Node(run, 1, "publish").GetProperty("status").GetString().ShouldBe("Succeeded");
+        var summaries = run.GetProperty("nodes").EnumerateArray()
+            .Select(n => n.GetProperty("summary").GetString() ?? "").ToList();
+        summaries.Count(s => s.Contains("statuses not posted: the reviewer account review-bot has read access", StringComparison.Ordinal))
+            .ShouldBe(1, string.Join(" | ", summaries));
+        summaries.ShouldNotContain(s => s.Contains("status antiphon/review not posted", StringComparison.Ordinal));
     }
 
     [Test]

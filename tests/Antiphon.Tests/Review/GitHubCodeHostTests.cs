@@ -1361,6 +1361,68 @@ public partial class GitHubCodeHostTests
         (await host.GetLoginPermissionAsync(Target, "ghost", default)).ShouldBeNull("a 404 is no permission, not an error");
     }
 
+    /// <summary>
+    /// GitHub #356: GitHub answers a status write from an account with read access with 404. The host reads the reviewer account's
+    /// permission once and, below write, remembers that statuses cannot be posted there; with write (or an unknown permission) it
+    /// remembers nothing and each write is tried as before.
+    /// </summary>
+    [Test]
+    [Arguments("read", true)]
+    [Arguments("triage", true)]
+    [Arguments("write", false)]
+    [Arguments(null, false)]
+    public async Task A_status_write_refused_for_a_read_only_reviewer_is_remembered_for_the_repository(string? permission, bool remembered)
+    {
+        var repository = new CodeHostRepositoryIdentity(new Uri("https://ghe.example/api/v3/"), 501);
+        var target = Target with { Repository = repository };
+        var handler = new FakeHandler(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/api/v3/repositories/501/statuses/fixture-head" => Json(HttpStatusCode.NotFound, """{"message":"Not Found"}"""),
+            "/api/v3/user" => Json(HttpStatusCode.OK, """{"login":"review-bot"}"""),
+            "/api/v3/repos/acme/widgets" or "/api/v3/repositories/501" => Json(HttpStatusCode.OK, """{"id":501}"""),
+            "/api/v3/repositories/501/collaborators/review-bot/permission" => permission is null
+                ? Json(HttpStatusCode.NotFound, """{"message":"Not Found"}""")
+                : Json(HttpStatusCode.OK, $$$"""{"permission":"{{{permission}}}","user":{"login":"review-bot"}}"""),
+            var other => throw new InvalidOperationException($"Unexpected request {other}"),
+        });
+        var host = Host(handler);
+        (await host.StatusWritesRefusedAsync(target, default)).ShouldBeNull("nothing was refused yet");
+
+        var refused = await Should.ThrowAsync<CodeHostException>(() => host.SetCommitStatusAsync(target, "fixture-head",
+            new CodeHostCommitStatus("antiphon/review", CodeHostStatusState.Pending, "Reviewing", TargetUrl: null), default));
+        refused.StatusCode.ShouldBe(404, "the refusal itself still reaches the caller");
+
+        var reason = await host.StatusWritesRefusedAsync(target, default);
+        if (remembered)
+        {
+            reason.ShouldNotBeNull();
+            reason.ShouldContain($"review-bot has {permission} access to acme/widgets");
+            reason.ShouldContain("grant it write access");
+        }
+        else
+            reason.ShouldBeNull();
+        handler.Requests.Count(r => r.Uri.Contains("/permission", StringComparison.Ordinal)).ShouldBe(1, "the permission is read once");
+        (await host.StatusWritesRefusedAsync(target with { Repo = "acme/other" }, default)).ShouldBeNull("another repository is unaffected");
+    }
+
+    [Test]
+    public async Task A_status_refusal_is_not_remembered_when_StatusRefusedHours_is_zero()
+    {
+        var repository = new CodeHostRepositoryIdentity(new Uri("https://ghe.example/api/v3/"), 501);
+        var target = Target with { Repository = repository };
+        var handler = new FakeHandler(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/api/v3/repositories/501/statuses/fixture-head" => Json(HttpStatusCode.NotFound, """{"message":"Not Found"}"""),
+            var other => throw new InvalidOperationException($"Unexpected request {other}"),
+        });
+        var host = Host(handler, new ReviewCodeHostCallSettings { StatusRefusedHours = 0 });
+
+        await Should.ThrowAsync<CodeHostException>(() => host.SetCommitStatusAsync(target, "fixture-head",
+            new CodeHostCommitStatus("antiphon/review", CodeHostStatusState.Pending, "Reviewing", TargetUrl: null), default));
+        (await host.StatusWritesRefusedAsync(target, default)).ShouldBeNull();
+        handler.Requests.Count.ShouldBe(1, "no permission read");
+    }
+
     [Test]
     public async Task A_stored_repository_identity_pins_the_provider_target_after_a_rename()
     {

@@ -580,8 +580,16 @@ public sealed class ScriptedCodeHost : ICodeHost
     /// <summary>CARD-2309: awaited before a commit status is recorded (a test holds a status write on it); null records at once.</summary>
     public Func<CodeHostTarget, CodeHostCommitStatus, CancellationToken, Task>? BeforeStatus { get; set; }
 
+    /// <summary>GitHub #356: the remembered reason status writes are skipped (a read-only reviewer account); null when none.</summary>
+    public string? StatusesRefusedReason { get; set; }
+
+    public int StatusWriteAttempts;
+
+    public Task<string?> StatusWritesRefusedAsync(CodeHostTarget target, CancellationToken ct) => Task.FromResult(StatusesRefusedReason);
+
     public async Task SetCommitStatusAsync(CodeHostTarget target, string sha, CodeHostCommitStatus status, CancellationToken ct)
     {
+        Interlocked.Increment(ref StatusWriteAttempts);
         if (RefuseStatuses)
             throw new CodeHostException(CodeHostFailureKind.Rejected, "GitHub POST statuses: HTTP 403: Resource not accessible by integration", 403);
         if (BeforeStatus is { } before)

@@ -1496,13 +1496,59 @@ public sealed class GitHubCodeHost(
     {
         RequireCapturedRepository(target);
         var description = status.Description.Length <= 140 ? status.Description : status.Description[..139] + "…";
-        await SendAsync(target, HttpMethod.Post, $"{RepoPath(target)}/statuses/{Uri.EscapeDataString(sha)}", new
+        try
         {
-            state = status.State.ToString().ToLowerInvariant(),
-            target_url = status.TargetUrl,
-            description,
-            context = status.Context,
-        }, ct);
+            await SendAsync(target, HttpMethod.Post, $"{RepoPath(target)}/statuses/{Uri.EscapeDataString(sha)}", new
+            {
+                state = status.State.ToString().ToLowerInvariant(),
+                target_url = status.TargetUrl,
+                description,
+                context = status.Context,
+            }, ct);
+        }
+        catch (CodeHostException ex) when (ex.StatusCode is 403 or 404)
+        {
+            await RememberStatusRefusalAsync(target, ct);
+            throw;
+        }
+    }
+
+    private static string StatusRefusalMemo(CodeHostTarget target) => $"statuses|{target.HostId}|{target.Repo}";
+
+    /// <summary>
+    /// GitHub #356: GitHub answers a status write from an account with read access with 404 (or 403). After such a refusal the reviewer
+    /// account's permission is read once; below write, it is remembered for Review:CodeHostCalls:StatusRefusedHours, and
+    /// <see cref="StatusWritesRefusedAsync"/> says so until then. An unknown login or permission (a GitHub App's bot is not a
+    /// collaborator) remembers nothing: each write is tried as before.
+    /// </summary>
+    private async Task RememberStatusRefusalAsync(CodeHostTarget target, CancellationToken ct)
+    {
+        var hours = Calls.StatusRefusedHours;
+        if (hours <= 0)
+            return;
+        try
+        {
+            if (await GetPostingLoginAsync(target, ct) is not { Length: > 0 } login
+                || await GetLoginPermissionAsync(target, login, ct) is not { Length: > 0 } permission
+                || ReviewAuthSettings.Rank(permission) >= ReviewAuthSettings.Rank("write"))
+                return;
+            await cache.RememberAsync(StatusRefusalMemo(target), $"{login}|{permission}", TimeSpan.FromHours(hours), _time.GetUtcNow(), ct);
+        }
+        catch (CodeHostException)
+        {
+            // The permission could not be read: nothing is remembered.
+        }
+    }
+
+    public async Task<string?> StatusWritesRefusedAsync(CodeHostTarget target, CancellationToken ct)
+    {
+        if (Calls.StatusRefusedHours <= 0 || await cache.RecallAsync(StatusRefusalMemo(target), _time.GetUtcNow(), ct) is not { } memo)
+            return null;
+        var parts = memo.Split('|', 2);
+        var who = parts.Length == 2 ? $"{parts[0]} has {parts[1]} access" : "the reviewer account cannot write";
+        return $"the reviewer account {who} to {target.Repo}, so no antiphon/review or antiphon/approval status is posted there "
+            + "(a required status check on them cannot pass, and its approval may not count toward required reviews); grant it write "
+            + $"access to post them. Checked again within {Calls.StatusRefusedHours} h (Review:CodeHostCalls:StatusRefusedHours).";
     }
 
     /// <summary><c>POST pulls/{n}/reviews</c> with event <c>APPROVE</c> at the head.</summary>
