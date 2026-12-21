@@ -72,6 +72,8 @@ public class ReviewDeltaReviewedHeadTests
     {
         using var world = new World();
         world.Pr.Ranges[(FirstHead, Head)] = ([new CodeHostChangedFile("src/Lease.cs", CodeHostFileStatus.Modified, 2, 0)], "");
+        world.Pr.BaseSha = world.Pr.BaseTip = world.Pr.MergeBase = FirstBase;
+        world.Pr.Files = [.. world.Pr.Files, new("src/Lease.cs", CodeHostFileStatus.Modified, 2, 0)];
         var walk = world.Walk(FirstBase, (FirstBase, FirstHead, ["intake", "simple-change", "needs-human-approval"]));
 
         var scope = await walk.ScopeAsync(CancellationToken.None);
@@ -92,6 +94,8 @@ public class ReviewDeltaReviewedHeadTests
         world.Pr.Ranges[(FirstHead, Head)] = ([new CodeHostChangedFile("src/Lease.cs", CodeHostFileStatus.Modified, 2, 0),
             new CodeHostChangedFile("src/Clock.cs", CodeHostFileStatus.Modified, 1, 0)], "");
         world.Pr.Ranges[(MiddleHead, Head)] = ([new CodeHostChangedFile("src/Clock.cs", CodeHostFileStatus.Modified, 1, 0)], "");
+        world.Pr.BaseSha = world.Pr.BaseTip = world.Pr.MergeBase = FirstBase;
+        world.Pr.Files = [.. world.Pr.Files, new("src/Lease.cs", CodeHostFileStatus.Modified, 2, 0), new("src/Clock.cs", CodeHostFileStatus.Modified, 1, 0)];
         var walk = world.Walk(FirstBase, (FirstBase, FirstHead, ["intake", "review", "publish", "route"]), (FirstBase, MiddleHead, ["intake"]));
 
         var scope = await walk.ScopeAsync(CancellationToken.None);
