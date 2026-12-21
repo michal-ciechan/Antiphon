@@ -78,6 +78,13 @@ public sealed class GhostSeatReleaseTests
         await world.RetireAsync();
         runner.Reads.ShouldBeEmpty("a missing origin ref must not be compared with the dispatch baseline");
         runner.Git.RemoteRefs[fullRef] = runner.Tip;
+        var transcript = runner.Transcript;
+        runner.Transcript = async () => (await transcript()) with { AcceptedStartedAt = Now.UtcDateTime };
+        world.Advance(TimeSpan.FromMinutes(11));
+        await world.RetireAsync();
+        world.Client.SlotReleases.ShouldBeEmpty("a replacement session cannot inherit this release");
+        runner.Transcript = transcript;
+        runner.Reads.Clear();
         var clean = runner.Answer;
         foreach (var held in new[] { clean with { Dirty = true }, clean with { Relation = "descends" },
             clean with { Tip = new string('c', 40) }, clean with { Refusal = "inspection_unavailable" } })
@@ -538,6 +545,11 @@ public sealed class GhostSeatReleaseTests
                 runner.Client = client;
                 services.AddSingleton<ISessionRunnerClient>((IPhoneHomeRunnerClient)(object)runner);
                 services.AddSingleton<ITaskProgressGit>(runner.Git);
+                services.AddSingleton(Options.Create(new SessionStateSettings()));
+                services.AddSingleton<ISessionStateLoader, SessionStateLoader>();
+                services.AddSingleton<SessionStateStore>();
+                services.AddScoped<ISessionRuntimeActionStore, SessionRuntimeActionStore>();
+                services.AddSingleton<SessionRuntimeActionCoordinator>();
             }
             services.AddSingleton<DelegationWorkspaceResolver>();
             services.AddDelegationWorktreeGraph(new GitSettings
@@ -573,9 +585,10 @@ public sealed class GhostSeatReleaseTests
             reply.Status = QueuedMessageStatus.Sent;
             reply.DeliveryVerdict = DeliveryVerdict.Delivered;
             await db.SaveChangesAsync();
-            await ActivityAsync("reply", 0);
+            await ActivityAsync("reply", 0, reply.Body);
             (await dispatcher.FailOverdueTasksAsync(CancellationToken.None)).ShouldBe(1);
             var failed = await db.AgentTasks.SingleAsync(t => t.Id == id);
+            failed.FailureReason.ShouldNotBeNull();
             failed.FailureReason.ShouldContain("240-minute ceiling for role Debug");
             failed.CompletionProgressEvidenceJson.ShouldBeNull();
             (await AgentStatusAsync()).ShouldBe(AgentStatus.Idle);
@@ -793,7 +806,7 @@ public sealed class GhostSeatReleaseTests
 
         public void Advance(TimeSpan elapsed) => _clock.Advance(elapsed);
 
-        public async Task ActivityAsync(string activity, int minutesAgo)
+        public async Task ActivityAsync(string activity, int minutesAgo, string prompt = "operator followup")
         {
             await using var db = Open();
             var at = _clock.GetUtcNow().UtcDateTime.AddMinutes(-minutesAgo);
@@ -810,7 +823,7 @@ public sealed class GhostSeatReleaseTests
                 return;
             }
             db.TranscriptEntries.Add(new TranscriptEntry { Id = Guid.NewGuid(), AgentSessionId = SessionId,
-                Sequence = 3, Kind = TranscriptKinds.UserPrompt, Text = "operator followup", CreatedAt = at.AddSeconds(-1) });
+                Sequence = 3, Kind = TranscriptKinds.UserPrompt, Text = prompt, CreatedAt = at.AddSeconds(-1) });
             db.TranscriptEntries.Add(new TranscriptEntry { Id = Guid.NewGuid(), AgentSessionId = SessionId,
                 Sequence = 4, Kind = TranscriptKinds.TurnEnd, StopReason = "end_turn", CreatedAt = at });
             await db.SaveChangesAsync();
