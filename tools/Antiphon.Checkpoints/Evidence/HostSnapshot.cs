@@ -21,7 +21,7 @@ public static class HostSnapshot
         text.AppendLine("cores=" + Environment.ProcessorCount);
         text.AppendLine("memAvailableMb=" + ReadMemAvailableMb());
         text.AppendLine("loadAvg=" + ReadLoad());
-        text.AppendLine("dotnet=" + ReadDotnetVersion());
+        text.AppendLine("dotnet=" + ReadDotnetVersion(Environment.CurrentDirectory));
         text.AppendLine("buildSlots=" + (slotsEndpoint ?? "(not probed)"));
         return text.ToString();
     }
@@ -55,8 +55,12 @@ public static class HostSnapshot
     // probe per key at a time; callers that arrive while it runs share its answer (two parallel captures started two).
     private static readonly ConcurrentDictionary<string, Lazy<string>> DotnetVersions = new(StringComparer.Ordinal);
 
-    private static string ReadDotnetVersion() =>
-        CachedDotnetVersion(DotnetVersionKey(Environment.CurrentDirectory, Environment.GetEnvironmentVariables()), ProbeDotnetVersion);
+    internal static string ReadDotnetVersion(string workingDirectory) =>
+        CachedDotnetVersion(DotnetVersionKey(workingDirectory, Environment.GetEnvironmentVariables()),
+            () => ProbeVersion(new ProcessStartInfo("dotnet", "--version")
+            {
+                WorkingDirectory = workingDirectory, RedirectStandardOutput = true, UseShellExecute = false,
+            }, TimeSpan.FromSeconds(15)));
 
     internal static string CachedDotnetVersion(string key, Func<string> probe)
     {
@@ -110,10 +114,6 @@ public static class HostSnapshot
             key.Append(name).Append('=').Append(environment[name]).Append('\0');
         return key.ToString();
     }
-
-    private static string ProbeDotnetVersion() =>
-        ProbeVersion(new ProcessStartInfo("dotnet", "--version") { RedirectStandardOutput = true, UseShellExecute = false },
-            TimeSpan.FromSeconds(15));
 
     /// <summary>
     /// The trimmed stdout of <paramref name="start"/>, or "unknown" when it cannot start, fails, or has not both closed its

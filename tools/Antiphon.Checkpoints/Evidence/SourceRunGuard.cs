@@ -1,5 +1,7 @@
 using Antiphon.HostCleanup.Checkpoints;
+using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Antiphon.Checkpoints;
 
@@ -79,6 +81,10 @@ public sealed class CheckpointBuildBinding
     public string? Fingerprint { get; set; }
     public string SourceState { get; set; } = "unknown";
     public List<BuiltAssembly> Assemblies { get; set; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BuildSeal? Seal { get; set; }
+    internal BuildSeal? Reused { get; private set; }
+    internal string? ReuseRefused { get; private set; }
 
     public static CheckpointBuildBinding Expected(string root, string project,
         IReadOnlyList<string> properties, SourceObservation source)
@@ -108,9 +114,45 @@ public sealed class CheckpointBuildBinding
             : full;
     }
 
-    public string Check(CheckpointCleanupContext? context = null)
+    // A miss prepares this run's seal for the ordinary successful build write. No record is changed on admission.
+    // Older records still serve explicit --no-build, but cannot authorize skipping a requested build.
+    internal bool TryReuse(SourceEvidence source, string? expectedSha, string runId, string log,
+        CheckpointCleanupContext context)
     {
-        context ??= CheckpointCleanupDefaults.Context;
+        if (!source.UsesHead || expectedSha is null || Commit != expectedSha || SourceState != "clean"
+            || source.Start.CaptureStatus != "known" || string.IsNullOrEmpty(Fingerprint))
+        {
+            ReuseRefused = "source-ineligible";
+            return false;
+        }
+        var sdk = HostSnapshot.ReadDotnetVersion(RepositoryRoot);
+        if (string.IsNullOrWhiteSpace(sdk) || sdk == "unknown")
+        {
+            ReuseRefused = "sdk-unknown";
+            return false;
+        }
+
+        var rid = RuntimeInformation.RuntimeIdentifier;
+        var tool = typeof(CheckpointBuildBinding).Module.ModuleVersionId.ToString("N");
+        var check = Check(context, out var prior);
+        if (prior is not null && prior.SdkVersion == sdk && prior.RuntimeIdentifier == rid && prior.ToolBinding == tool
+            && prior.SealedAtUtc != default && !string.IsNullOrWhiteSpace(prior.ProducerRunId)
+            && !string.IsNullOrWhiteSpace(prior.ProducerBuildLog))
+        {
+            Reused = prior;
+            return true;
+        }
+        ReuseRefused = check != "verified" ? check : prior is null ? "unsealed" : "seal-mismatch";
+        Seal = new BuildSeal(runId, log, default, sdk, rid, tool);
+        return false;
+    }
+
+    public string Check(CheckpointCleanupContext? context = null) =>
+        Check(context ?? CheckpointCleanupDefaults.Context, out _);
+
+    private string Check(CheckpointCleanupContext context, out BuildSeal? seal)
+    {
+        seal = null;
         if (!context.Io.FileExists(PathName)) return "unknown";
         try
         {
@@ -122,8 +164,9 @@ public sealed class CheckpointBuildBinding
                 !string.Equals(NormalizeDirectory(actual.OutputPath), NormalizeDirectory(OutputPath), rootComparison) ||
                 actual.Commit != Commit || actual.Fingerprint != Fingerprint || actual.SourceState != SourceState ||
                 !actual.Properties.SequenceEqual(Properties, StringComparer.Ordinal)) return "mismatch";
-            var current = BuiltAssemblies(Project);
-            return actual.Assemblies.Count > 0 && actual.Assemblies.SequenceEqual(current) ? "verified" : "mismatch";
+            if (actual.Assemblies.Count == 0 || !actual.Assemblies.SequenceEqual(BuiltAssemblies(Project))) return "mismatch";
+            seal = actual.Seal;
+            return "verified";
         }
         catch (Exception) { return "mismatch"; }
     }
@@ -150,6 +193,8 @@ public sealed class CheckpointBuildBinding
     {
         context ??= CheckpointCleanupDefaults.Context;
         Assemblies = BuiltAssemblies(Project);
+        if (Seal is not null)
+            Seal = Seal with { SealedAtUtc = buildExited ?? context.Time.GetUtcNow() };
         var write = new CheckpointWrite(context);
         return write.Text(PathName, JsonSerializer.Serialize(this, CheckpointApp.Json), write.Under(OutputPath));
     }
@@ -173,3 +218,6 @@ public sealed class CheckpointBuildBinding
 }
 
 public sealed record BuiltAssembly(string Path, long Length, long WriteTicks);
+
+public sealed record BuildSeal(string ProducerRunId, string ProducerBuildLog, DateTimeOffset SealedAtUtc,
+    string SdkVersion, string RuntimeIdentifier, string ToolBinding);

@@ -15,6 +15,7 @@ public sealed class RowRequest
     public string ResultsDirectory { get; init; } = "";
     public string WorkingDirectory { get; init; } = "";
     public bool NoBuild { get; init; }
+    internal CheckpointBuildBinding? Binding { get; init; }
     public string? BuildStateOverride { get; init; }
     public int MinExecuted { get; init; } = 1;
     public List<string> Expect { get; init; } = [];
@@ -144,10 +145,10 @@ public sealed class RowRunner
         CheckpointBuildBinding? binding = null;
         if (!string.IsNullOrWhiteSpace(request.Project) && string.IsNullOrWhiteSpace(request.Command))
         {
-            binding = CheckpointBuildBinding.Expected(request.WorkingDirectory, request.Project, properties, request.Source.Start);
+            binding = request.Binding ?? CheckpointBuildBinding.Expected(request.WorkingDirectory, request.Project, properties, request.Source.Start);
             if (request.NoBuild)
             {
-                request.Source.BuildSource = binding.Check(_outputContext);
+                request.Source.BuildSource = binding.Reused is null ? binding.Check(_outputContext) : "verified";
                 if ((request.ExpectedSourceSha is not null || request.Repeat > 1) && request.Source.BuildSource != "verified")
                     return SourceFailure(request, buffer, combined, "build_source_mismatch");
             }

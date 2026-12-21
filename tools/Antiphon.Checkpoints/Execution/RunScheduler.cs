@@ -195,7 +195,7 @@ public sealed class RunScheduler
                 var exclusiveRunning = running.Any(item => IsExclusive(item.Spec, request));
                 // A ready exclusive row claims the idle lane before the next build does.
                 var readyExclusive = running.Count == 0 && pending.FirstOrDefault(row =>
-                    row.IsCommand || buildStates.TryGetValue(row.Build ?? "", out var progress) && progress.State == "ok") is { } ready
+                    row.IsCommand || buildStates.TryGetValue(row.Build ?? "", out var progress) && progress.State is "ok" or "reused") is { } ready
                     && IsExclusive(ready, request) &&
                     (request.SerialAll || ready.IsCommand || !reportedBuilds.Contains(ready.Build ?? ""));
                 if (buildTask is null && !exclusiveRunning && !readyExclusive)
@@ -234,10 +234,10 @@ public sealed class RunScheduler
                     if (concurrent > request.State.MaxConcurrentRows)
                         request.State.MaxConcurrentRows = concurrent;
                     Publish(request);
-                    var buildState = next.IsCommand
-                        ? "n/a"
-                        : reportedBuilds.Add(next.Build ?? "") ? "ok" : "reused";
                     var producer = next.IsCommand ? null : buildStates[next.Build!];
+                    var buildState = producer is null
+                        ? "n/a"
+                        : reportedBuilds.Add(producer.Id) ? producer.State : "reused";
                     running.Add((next, RunRowAsync(request, next, session, rowProgress, buildState, producer, budget, total.Token), rowProgress));
                 }
             }
@@ -410,8 +410,7 @@ public sealed class RunScheduler
             || normalized.Contains("tests/Antiphon.PtyHost.Tests", StringComparison.OrdinalIgnoreCase);
     }
 
-    // One build of the project in its standard output (bin/ and obj/ beside it), warm and incremental. The source proof
-    // is the run's tracked-file guard before launch and after the build; nothing outside git is read or hashed.
+    // A sealed hit needs only the test host's lease. A miss takes the ordinary build path in the same native output.
     private async Task BuildOneAsync(
         SchedulerRequest request,
         BuildSpec build,
@@ -434,20 +433,34 @@ public sealed class RunScheduler
             return;
         }
 
-        progress.State = "building";
         progress.StartedAt = _buildTimeProvider.GetUtcNow();
-        var deadlineMinutes = BuildDeadlineMinutes(request.Manifest, request.Rows, build.Id, request.RowTimeoutOverride);
-        progress.DeadlineMinutes = deadlineMinutes;
-        request.State.MaxConcurrentBuilds = Math.Max(
-            request.State.MaxConcurrentBuilds,
-            request.State.Builds.Count(item => item.State == "building"));
-        Publish(request);
         var repeat = request.Rows.First(row => row.Build == build.Id).Repeat;
         var properties = BuildStep.PropertyArguments(request.Manifest.Build.Properties, repeat,
             repeat > 1 ? RepeatRequest.CanonicalProject(request.WorkingDirectory, build.Project) : null);
         observation?.RecordProperties(properties);
         var log = Path.Combine(request.RunDirectory, "builds", build.Id, "build.log");
         var binding = CheckpointBuildBinding.Expected(request.WorkingDirectory, build.Project, properties, request.State.Source.Start);
+        if (request.Manifest.Build.Reuse == "sealed" && request.SourceGuard is not null
+            && !request.Rows.Any(row => AnalyzerPolicy.IsMergeRow(row.Id)))
+        {
+            progress.Binding = binding;
+            if (binding.TryReuse(request.State.Source, request.ExpectedSourceSha, request.State.RunId, log, _outputContext))
+            {
+                progress.ResolvedProperties = properties;
+                progress.Source = request.SourceGuard.Copy("verified");
+                progress.Slot = "skipped";
+                progress.State = "reused";
+                return;
+            }
+        }
+
+        progress.State = "building";
+        var deadlineMinutes = BuildDeadlineMinutes(request.Manifest, request.Rows, build.Id, request.RowTimeoutOverride);
+        progress.DeadlineMinutes = deadlineMinutes;
+        request.State.MaxConcurrentBuilds = Math.Max(
+            request.State.MaxConcurrentBuilds,
+            request.State.Builds.Count(item => item.State == "building"));
+        Publish(request);
 
         DriverResult? result = null;
         var sourceOk = true;
@@ -690,6 +703,7 @@ public sealed class RunScheduler
             ResultsDirectory = Path.Combine(request.RunDirectory, "rows", spec.Id),
             WorkingDirectory = request.WorkingDirectory,
             NoBuild = true,
+            Binding = producer?.Binding,
             BuildStateOverride = buildState,
             MinExecuted = spec.MinExecuted ?? 1,
             Repeat = spec.Repeat,

@@ -28,6 +28,8 @@ public static class ManifestValidator
         if (manifest.Builds.Count == 0 && manifest.Checkpoints.Any(c => !c.IsCommand))
             throw new ManifestValidationException("builds", "manifest has no builds for its filter rows");
 
+        if (manifest.Build.Reuse is not (null or "off" or "sealed"))
+            throw new ManifestValidationException("reuse", "build.reuse must be off or sealed");
         if (manifest.Build.AdmissionHash is not (null or "stat" or "strict"))
             throw new ManifestValidationException("admissionHash", $"build.admissionHash '{manifest.Build.AdmissionHash}' must be stat or strict");
 

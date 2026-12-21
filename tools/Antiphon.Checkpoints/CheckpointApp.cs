@@ -736,11 +736,14 @@ public static class CheckpointApp
         }
 
         var chargedBuilds = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var row in rows.Where(item => item.Timings is not null && item.Build is not null))
+        foreach (var row in rows.Where(item => item.Build is not null))
         {
             var build = state.Builds.FirstOrDefault(item => item.Id == row.Build);
+            row.BuildReuse = build?.Binding?.Reused;
+            row.ReuseRefused = build?.Binding?.ReuseRefused;
+            if (row.Timings is null) continue;
             var first = chargedBuilds.Add(row.Build!);
-            row.Timings!.ProducingBuild = row.Build;
+            row.Timings.ProducingBuild = row.Build;
             row.Timings.BuildSeconds = first ? build?.Seconds : 0;
             row.Timings.BuildSlotWaitSeconds = first ? build?.WaitedSeconds : 0;
             row.Timings.RowSlotWaitSeconds = row.WaitedSeconds;

@@ -911,6 +911,30 @@ A `--no-build` row runs what the project's `bin/` holds; the build record in `ob
 checkpoint build at this source and with these properties produced it, and a strict replay
 (`--expected-source-sha` or `--repeat`) refuses `build_source_mismatch` when it does not.
 
+**Same-SHA reuse (CARD-2151).** For Code and Review in the same worktree, pass
+`--reuse-sealed --expected-source-sha <full HEAD>` on both the producing and consuming
+`row`, `run` or `start` commands. A YAML manifest can set `build.reuse: sealed` instead
+of the flag. The default is `off`. Strict, Merge, unpinned and shimmed builds stay on
+the ordinary build path. Explicit `--no-build` keeps its existing replay rules.
+
+On a successful opted-in build the checkpoint tool seals the existing record in
+`obj/checkpoint-build-source.json`. A later head-mode row can skip compilation only
+when the clean commit, tracked fingerprint, worktree, project, output, effective
+properties (including repeat and analyzers), SDK, runtime identifier and checkpoint
+tool module match. It compares the entry assemblies' paths, lengths and write times.
+The row still takes a test slot, runs its own filter and writes fresh results.
+`build=reused` and `buildSource=verified` accompany a `rows[].buildReuse` entry in
+`report.json` with the producer run ID, build log path, seal time and toolchain.
+The log path is a reference and can expire with the producer's evidence.
+
+A missing, stale or unsealed record causes an ordinary build and a
+`rows[].reuseRefused` reason. The previous record survives a denied build slot.
+Once admitted, a build invalidates it before launch. Only a successful build can
+publish its replacement. One record per project keeps the native warm output
+and slot reset policy unchanged. The check trusts MSBuild and the worktree owner.
+Changes to dependencies or same-size, timestamp-preserving edits outside that
+ownership can go undetected. Never share a working directory with another writer.
+
 Merge invariant producers must pass `--strict-source` so their receipts carry
 explicit `sourceMode=strict`. Use `--strict-source` (PowerShell `-StrictSource`) for other Merge or rc/nightly checkpoints.
 Strict mode takes no value, makes the head-mode tracked-file checks and builds warm, in place, in the caller's worktree.

@@ -80,6 +80,7 @@ public static class Program
             Console.WriteLine("Run task checkpoints in the assigned worktree with committed HEAD as --expected-source-sha. Head mode binds receipts to HEAD and tracked files.");
             Console.WriteLine("Merge and rc/nightly qualification may use --strict-source: the same tracked-file checks, labelled strict.");
             Console.WriteLine("Builds reuse each project's standard bin/ and obj/; delete them by hand for a clean build.");
+            Console.WriteLine("run, start, row: --reuse-sealed skips a matching build at --expected-source-sha in head mode (default off).");
             Console.WriteLine($"Owner exits: {ExitCodes.OwnerEnded} owner-ended, {ExitCodes.OwnerUnverified} owner-unverified, {ExitCodes.OwnerReplaced} owner-replaced.");
             return ExitCodes.Green;
         }
@@ -652,6 +653,8 @@ public static class Program
             foreach (var row in selected)
                 row.Repeat = repeatOverride.Value;
         }
+        if (options.Get("reuse-sealed") == "true")
+            manifest.Build.Reuse = "sealed";
         ManifestValidator.Validate(manifest, repo);
         // Inner-loop runs build without Roslyn analyzers (AnalyzerPolicy); the property lands in manifest.resolved.yaml, so
         // the detached executor, a --no-build replay and the receipt's analyzers field all see it.

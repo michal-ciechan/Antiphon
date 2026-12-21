@@ -178,13 +178,25 @@ internal static class RowCommand
         if (!guard.Observe())
             return new Outcome(ExitCodes.Invalid, guard.Reason);
 
+        var properties = replay?.Properties;
+        if (!input.NoBuild && options.Get("reuse-sealed") == "true" && input.DotnetShim is null && !AnalyzerPolicy.IsMergeRow(name))
+        {
+            properties = BuildStep.PropertyArguments(input.Properties, input.Repeat, input.CanonicalProject);
+            row.Binding = CheckpointBuildBinding.Expected(repo, project, properties, start);
+            if (row.Binding.TryReuse(source, input.ExpectedSourceSha, row.RunId, Path.Combine(results, "build.log"), runtime.CleanupContext))
+            {
+                input = input with { NoBuild = true };
+                row.Build = "reused";
+                source.BuildSource = "verified";
+            }
+        }
+
         var observation = options.Has("observe-builds")
             ? new CheckpointBuildObservation(results, row.RunId, runtime.EnvironmentLookup("ANTIPHON_TASK_ID"),
                 runtime.EnvironmentLookup("ANTIPHON_SESSION_ID"), time)
             : null;
         var observed = observation?.Begin(input.NoBuild ? "standalone-replay" : "standalone-composite",
             outputPath.TrimEnd('/'), CheckpointBuildObservation.ProjectDigest(project), start);
-        var properties = replay?.Properties;
         if (observed is not null && !input.NoBuild)
         {
             try
@@ -218,6 +230,7 @@ internal static class RowCommand
                 ResultsDirectory = results,
                 WorkingDirectory = repo,
                 NoBuild = input.NoBuild,
+                Binding = row.Binding,
                 MinExecuted = input.MinExecuted,
                 Repeat = input.Repeat,
                 Expect = input.Expect,
@@ -430,6 +443,7 @@ internal static class RowCommand
         public string? SlotReason { get; set; }
         public int WaitedSeconds { get; set; }
         public string? Analyzers { get; set; }
+        public CheckpointBuildBinding? Binding { get; set; }
 
         public int Complete(Outcome outcome) =>
             outcome.Run is { } result ? Finish(result, outcome.ExitCode, outcome.Reason) : Fail(outcome.ExitCode, outcome.Reason);
@@ -512,6 +526,7 @@ internal static class RowCommand
                             new ReportRow
                             {
                                 Id = name, Filter = Filter, State = state, ExitCode = exit, Source = Source, Line = line,
+                                BuildReuse = Binding?.Reused, ReuseRefused = Binding?.ReuseRefused,
                                 Trx = result?.TrxPath, JournalDiagnostic = result?.JournalDiagnostic,
                                 Slot = Slot, SlotReason = SlotReason, WaitedSeconds = WaitedSeconds,
                                 Executed = result?.Trx?.Executed, Passed = result?.Trx?.Passed,

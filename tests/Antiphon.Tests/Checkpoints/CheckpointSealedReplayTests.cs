@@ -71,7 +71,7 @@ public sealed class CheckpointSealedReplayTests : CheckpointTestBase
         fixture.Driver.Count(CheckpointFixtures.IsBuild).ShouldBe(2, changed);
         rebuilt.Rows.Single().Line.ShouldContain("build=ok ");
         File.ReadAllText(kept).ShouldBe("warm");
-        ReadRow(rebuilt)["reuseRefused"]?.GetValue<string>().ShouldNotBeNullOrEmpty();
+        rebuilt.Rows.Single().ReuseRefused.ShouldNotBeNullOrEmpty();
         AssertReplay(rebuilt, await fixture.Row());
     }
 
@@ -81,11 +81,13 @@ public sealed class CheckpointSealedReplayTests : CheckpointTestBase
         var fixture = new Fixture(TempDir());
         await fixture.Row();
         await fixture.Row(reuse: false);
+        await fixture.Row();
         await fixture.Row(strict: true);
+        await fixture.Row();
         await fixture.Row(pinned: false);
         await fixture.Row();
         var changed = await fixture.Row(analyzers: true);
-        fixture.Driver.Count(CheckpointFixtures.IsBuild).ShouldBe(6);
+        fixture.Driver.Count(CheckpointFixtures.IsBuild).ShouldBe(8);
         changed.Analyzers.ShouldBe("on");
         AssertReplay(changed, await fixture.Row(analyzers: true));
     }
@@ -105,9 +107,6 @@ public sealed class CheckpointSealedReplayTests : CheckpointTestBase
         fixture.Driver.Count(CheckpointFixtures.IsRun).ShouldBe(2);
     }
 
-    private static JsonNode ReadRow(ReportModel report) =>
-        JsonNode.Parse(ReportWriter.JsonText(report))!["rows"]![0]!;
-
     private static void AssertReplay(ReportModel producer, ReportModel consumer)
     {
         var row = consumer.Rows.Single();
@@ -115,10 +114,12 @@ public sealed class CheckpointSealedReplayTests : CheckpointTestBase
         row.Source.BuildSource.ShouldBe("verified");
         row.Trx.ShouldNotBe(producer.Rows.Single().Trx);
         File.Exists(row.Trx).ShouldBeTrue();
-        var seal = ReadRow(consumer)["buildReuse"].ShouldNotBeNull();
-        seal["producerRunId"]!.GetValue<string>().ShouldBe(producer.RunId);
-        seal["sdkVersion"]!.GetValue<string>().ShouldBe("10.0.404");
-        seal["sealedAtUtc"].ShouldNotBeNull();
+        var seal = row.BuildReuse.ShouldNotBeNull();
+        seal.ProducerRunId.ShouldBe(producer.RunId);
+        seal.ProducerBuildLog.ShouldContain(producer.RunId);
+        seal.SdkVersion.ShouldBe("10.0.404");
+        seal.SealedAtUtc.ShouldNotBe(default(DateTimeOffset));
+        row.ReuseRefused.ShouldBeNull();
     }
 
     private sealed class Fixture

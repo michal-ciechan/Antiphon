@@ -20,6 +20,7 @@ public sealed class CheckpointManifest
 
 public sealed class BuildDefaults
 {
+    public string? Reuse { get; set; }
     public Dictionary<string, string> Properties { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public int MaxCpuCount { get; set; }
     public string Slots { get; set; } = "auto";

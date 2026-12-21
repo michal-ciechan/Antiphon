@@ -67,6 +67,10 @@ public sealed class ReportBuild
 
 public sealed class ReportRow
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BuildSeal? BuildReuse { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReuseRefused { get; set; }
     public SourceEvidence Source { get; set; } = new();
     public string Id { get; set; } = "";
     public string? Group { get; set; }
