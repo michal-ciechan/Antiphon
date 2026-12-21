@@ -214,7 +214,9 @@ pwsh -NoProfile -File scripts/workspace-slots.ps1 cold-reset -AllRunners -Reason
 
 HEAD must print the pin. `cold-reset` does not wait for leased slots. It is a no-op until a runner has workspace slots enabled. Record the printed request ids.
 
-Copy the selected checkout's `scripts/qualification/` set into a new `C:\Antiphon\releases\task-<id>\`. Do not use a private copy. Write `launch-record.json` there:
+Do not copy `scripts/qualification/` into the task directory. `start-supervisor.ps1`, `supervise-rc.ps1`, `observe.ps1` and the rest of that set were deleted on 2026-11-23 (unit 7 of the PowerShell port). A task-dir copy dot-sourced `..\lib`, which exists only in the checkout, so the copy exited before the supervisor started. Current master starts the supervisor from a copy of the CLI in `<task-root>\cli`: `qualification-preflight`, `qualification-launch`, then `qualification-start-supervisor --task-root <dir> --launch-record <json> --log-root <dir> --state-root <dir> --run-id <id>` (`QualificationStartSupervisorCommand`). `qualification-observe` replaces `observe.ps1`. The PowerShell block below is the 2026-11-20 procedure for pin `493bee0ee3af` and will not run against current master.
+
+The 2026-11-20 procedure copied the checkout's `scripts/qualification/` set into `C:\Antiphon\releases\task-<id>\` and wrote `launch-record.json` there:
 
 ```json
 {
