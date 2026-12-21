@@ -10,10 +10,15 @@ internal sealed class ReviewPollingStore(AppDbContext db) : IReviewPollingStore
 {
     private AppDbContext Context => db;
 
+    /// <summary>
+    /// Each pull request's run, for commands, polling and reconciliation: its latest live run. GitHub #359: a dry run or an eval run gets
+    /// its own subject with the pull request's repository key and number, so it is left out here, as the trigger policy's tracked runs
+    /// leave it out; else a newer one (Closed at its first gate) would take commands and hide the live run from refresh and reconcile.
+    /// </summary>
     public async Task<Dictionary<int, ReviewPollingRunHead>> LatestRunsAsync(ReviewHost host, string repositoryKey, CancellationToken ct)
     {
         var rows = await RepositoryRuns(host, repositoryKey).AsNoTracking()
-            .Where(run => run.Subject.PrNumber != null)
+            .Where(run => run.Subject.PrNumber != null && !run.DryRun && run.EvalId == null)
             .Select(run => new ReviewPollingRunHead(run.Id, run.Subject.PrNumber!.Value, run.Status,
                 run.Subject.HeadSha, run.StartedAt, run.Iterations.Any(i => i.HeadSha != null),
                 run.Status == ReviewRunStatus.AtGate || run.Status == ReviewRunStatus.Approved || run.Status == ReviewRunStatus.AwaitingMerge
