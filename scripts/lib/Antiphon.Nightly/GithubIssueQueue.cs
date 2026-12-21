@@ -5,7 +5,7 @@
 //
 // It reads the repository's issues through the signed-in `gh` CLI (no token is read or printed) and prints four lists:
 //   FOLLOW-UP    issues already at status:review or status:done (or closed) that changed after they got there: a comment
-//                (Antiphon's own system comments excluded), reopened, a non-status label added or removed, a review/done
+//                (Antiphon's own system comments and the settler's hand-off note within 10 minutes excluded), reopened, a non-status label added or removed, a review/done
 //                label taken off an open issue, a retitle. Activity acknowledged with --mark-seen is not shown again.
 //   PICK UP      open status:backlog issues, lowest number first, with the origin/master commits of the last 30 days that
 //                already mention them (a board card may be working one: check before claiming).
@@ -104,6 +104,9 @@ namespace Antiphon.Nightly
         /// <summary>The hidden marker on Antiphon's own tracker comments (card closed, and the like).</summary>
         public const string SystemCommentMarker = "antiphon:system-comment=";
 
+        /// <summary>A comment by whoever settled the issue within this long after it is the hand-off note, not a follow-up.</summary>
+        public static readonly TimeSpan HandOffWindow = TimeSpan.FromMinutes(10);
+
         private static bool IsSettledLabel(string label) => label is "status:review" or "status:done";
 
         /// <summary>
@@ -118,9 +121,13 @@ namespace Antiphon.Nightly
             if (!settled && !reopened)
                 return Array.Empty<(DateTimeOffset, string, string)>();
             DateTimeOffset? settledAt = null;
+            string settledBy = null;
             foreach (var e in events)
                 if (e.Event == "closed" || e.Event == "labeled" && IsSettledLabel(e.Label ?? ""))
+                {
                     settledAt = e.At;
+                    settledBy = e.Actor;
+                }
             if (settledAt is null && !reopened)
                 return Array.Empty<(DateTimeOffset, string, string)>();
             var after = new[] { settledAt, seenAt }.Where(t => t is not null).Select(t => t.Value).DefaultIfEmpty(DateTimeOffset.MinValue).Max();
@@ -131,6 +138,9 @@ namespace Antiphon.Nightly
                 var status = e.Label is not null && e.Label.StartsWith("status:", StringComparison.Ordinal);
                 switch (e.Event)
                 {
+                    // The hand-off note of whoever settled it (the commit and what is left out) is not a follow-up.
+                    case "commented" when settledAt is { } handedOff && e.Actor == settledBy && e.At - handedOff <= HandOffWindow:
+                        break;
                     case "commented" when (e.Body ?? "").IndexOf(SystemCommentMarker, StringComparison.Ordinal) < 0:
                         changes.Add((e.At, "comment by " + who + ": " + Clip(Regex.Replace(e.Body ?? "", @"\s+", " "), 140), e.Url));
                         break;

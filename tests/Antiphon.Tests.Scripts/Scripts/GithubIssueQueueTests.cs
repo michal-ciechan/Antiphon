@@ -57,6 +57,18 @@ public sealed class GithubIssueQueueTests
     }
 
     [Test]
+    public void The_settlers_hand_off_note_is_not_a_follow_up_but_a_later_comment_is()
+    {
+        var review = Issue("OPEN", "status:review");
+        GithubIssueQueue.Changes(review, [.. Settled, new("commented", T0.AddMinutes(1), "owner", Body: "Pushed in abc; not done: x")], null)
+            .ShouldBeEmpty();
+        GithubIssueQueue.Changes(review, [.. Settled, new("commented", T0.AddMinutes(30), "owner", Body: "Still broken")], null)
+            .Select(c => c.What).ShouldBe(["comment by owner: Still broken"]);
+        GithubIssueQueue.Changes(review, [.. Settled, new("commented", T0.AddMinutes(1), "lee", Body: "Thanks, but")], null)
+            .Select(c => c.What).ShouldBe(["comment by lee: Thanks, but"]);
+    }
+
+    [Test]
     public void Mentions_match_the_issue_number_only()
     {
         const string log = "aaa\tResolve the person behind a PR (GitHub #346)\tbody\x1e\nbbb\tPlan CARD-2650\tfixes GitHub #3460 and #34\x1e\n"
