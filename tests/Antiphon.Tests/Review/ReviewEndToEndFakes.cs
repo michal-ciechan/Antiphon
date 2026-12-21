@@ -1047,6 +1047,11 @@ public sealed class ScriptedDecisions : IDecisionModel
     private readonly ConcurrentDictionary<string, DecisionAnswer> _answers = new(StringComparer.Ordinal);
 
     public ConcurrentQueue<DecisionRequest> Requests { get; } = new();
+    private readonly AsyncLocal<ConcurrentQueue<DecisionRequest>?> _localRequests = new();
+
+    // Explicit executor passes inherit the calling test's execution context. The shared hosted poller has its own.
+    internal ConcurrentQueue<DecisionRequest> CaptureCurrentFlow() => _localRequests.Value = new();
+
     public Action<DecisionOptions>? BeforeDecision { get; set; }
 
     /// <summary>Serves no dialect, like an instance with no Jev key and no seats: every decision chain fails.</summary>
@@ -1110,6 +1115,7 @@ public sealed class ScriptedDecisions : IDecisionModel
         if (CategoriseOnly && !request.Questions.Any(q => CategoriseQuestions.Contains(q.Name)))
             throw new DecisionProviderException(DecisionFailureKind.NotConfigured, "No decision model serves this chain (scripted offline but categorise).");
         Requests.Enqueue(request);
+        _localRequests.Value?.Enqueue(request);
         var answers = request.Questions.Where(q => _answers.ContainsKey(q.Name)).ToDictionary(q => q.Name, q => _answers[q.Name]);
         return Task.FromResult(new DecisionResult(answers, new DecisionUsage(100 * request.Questions.Count, 0), 0.0001m * request.Questions.Count,
             "actual", new DecisionServedBy(options.ProviderId, "Http", Model)));

@@ -428,6 +428,7 @@ public partial class ReviewEndToEndApiTests
     public Task C2309_V6d_pg_an_uncertain_payment_never_charges_the_successor(int number, bool committed, bool cancel) =>
         WithUnitsAsync(number, async (fixture, ct) =>
         {
+            var decisions = factory.Decisions.CaptureCurrentFlow();
             using var firstToken = CancellationTokenSource.CreateLinkedTokenSource(ct);
             var log = new RecordingExecutorLog();
             using var first = ActivatorUtilities.CreateInstance<ReviewWorkflowExecutor>(factory.Services, fixture.Clock,
@@ -483,7 +484,7 @@ public partial class ReviewEndToEndApiTests
             successor.Status.ShouldBe(ReviewRunStatus.AwaitingFixes);
             var completed = AssertCommittedVerify(successor, fixture);
             JsonNode.Parse(completed.OutputJson!)!.AsObject().ContainsKey(ReviewVerifyLedger.Key).ShouldBeFalse();
-            factory.Decisions.Requests.Select(r => r.Questions.Count).ShouldBe([2, 2]);
+            decisions.Select(r => r.Questions.Count).ShouldBe([2, 2]);
             const decimal incurred = 2 * 0.0002m + 0.001m;
             var durable = committed ? incurred : incurred - 0.0002m;
             (successor.CostUsd, completed.CostUsd).ShouldBe((durable, durable));
@@ -496,7 +497,7 @@ public partial class ReviewEndToEndApiTests
                 (stored.Status, stored.Stage, stored.WaitingOn, stored.ExecutorClaimId, stored.UpdatedAt)
                     .ShouldBe((successor.Status, successor.Stage, successor.WaitingOn, successor.ExecutorClaimId, successor.UpdatedAt));
                 (verify.Summary, verify.CompletedAt, verify.OutputJson).ShouldBe((completed.Summary, completed.CompletedAt, completed.OutputJson));
-                factory.Decisions.Requests.Select(r => r.Questions.Count).ShouldBe([2, 2]);
+                decisions.Select(r => r.Questions.Count).ShouldBe([2, 2]);
                 return await PaymentsAsync(fixture.Run.Id, ct);
             }
 
