@@ -30,7 +30,8 @@ public sealed record ReviewReplyClassification(
     public string? Provider { get; init; }
     public string? Model { get; init; }
 
-    public ReviewFindingAction Action => ReviewReplyIntents.ActionOf(Outcome);
+    public ReviewFindingAction Action => Classifier == ReviewReplyIntents.ScopeClassifier
+        ? ReviewFindingAction.Dispute : ReviewReplyIntents.ActionOf(Outcome);
 }
 
 /// <summary>
@@ -45,6 +46,7 @@ public static class ReviewReplyIntents
 {
     public const string ModelClassifier = "model";
     public const string RegexClassifier = "regex";
+    internal const string ScopeClassifier = "regex-scope";
     public const string FallbackClassifier = "regex-fallback";
     public const string UserClassifier = "user";
 
@@ -99,14 +101,31 @@ public static class ReviewReplyIntents
         @"\?|\b(?:not|never|no|if|unless|will|would|should|could|might|maybe|possibly|later|after|yet|isn['’]?t|wasn['’]?t)\b", ClaimOptions);
     private static readonly Regex ConversationMarker = new(@"\n\n\(pr (?:review|comment) [^\n]+ F\d+\)\z", RegexOptions.CultureInvariant);
 
+    private static readonly Regex ScopeClaim = new(
+        @"^(?:(?<key>F\d+)\s*:\s*)?not\s+(?:from|due\s+to|introduced\s+by)\s+this\s+(?:PR|pull\s+request)\s*[.!]*\z", ClaimOptions);
+
+    internal static bool ClaimsOutside(string? text, string? key)
+    {
+        var answer = AnswerText(text);
+        if (answer.Length is 0 or > 100)
+            return false;
+        var match = ScopeClaim.Match(answer);
+        return match.Success && (!match.Groups["key"].Success || string.Equals(match.Groups["key"].Value, key, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string AnswerText(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return "";
+        var body = ReviewThreadSync.CommentIdOf(text) is { } id
+            ? ReviewThreadSync.ReplyBody(text, id) : ConversationMarker.Replace(text, "");
+        return string.Join('\n', body.ReplaceLineEndings("\n").Split('\n').Where(line => !line.TrimStart().StartsWith('>'))).Trim();
+    }
+
     /// <summary>Read the person's own text. Quoted text and numeric host IDs in import markers are not evidence of a commit.</summary>
     internal static string? FixClaimWithSha(string? text)
     {
-        if (string.IsNullOrWhiteSpace(text))
-            return null;
-        var body = ReviewThreadSync.CommentIdOf(text) is { } id
-            ? ReviewThreadSync.ReplyBody(text, id) : ConversationMarker.Replace(text, "");
-        body = string.Join('\n', body.ReplaceLineEndings("\n").Split('\n').Where(line => !line.TrimStart().StartsWith('>'))).Trim();
+        var body = AnswerText(text);
         foreach (var sentence in ClaimBreak.Split(body))
         {
             var completed = CompletedFix.Match(sentence);
@@ -158,8 +177,10 @@ public static class ReviewReplyIntents
     /// The fast path: the regexes read fixed or by design, and the reply is one short sentence with no question in it ("Fixed in
     /// the last push", "By design"). Null when the reply needs the model.
     /// </summary>
-    public static ReviewReplyClassification? FastPath(string body)
+    public static ReviewReplyClassification? FastPath(string body, string? key = null)
     {
+        if (ClaimsOutside(body, key))
+            return new(ReviewReplyIntent.Other, false, null, null, null, null, ScopeClassifier);
         var text = body.Trim();
         if (text.Length is 0 or > 100 || text.Contains('?'))
             return null;
@@ -180,7 +201,7 @@ public static class ReviewReplyIntents
         var ask = new List<ReviewPendingReply>();
         foreach (var reply in replies)
         {
-            if (FastPath(reply.Comment.Body) is { } fast)
+            if (FastPath(reply.Comment.Body, reply.Finding.Key) is { } fast)
                 result[reply.Comment.CommentId] = fast;
             else if (!settings.Enabled || decisions is null)
                 result[reply.Comment.CommentId] = FromRegex(reply.Comment.Body, FallbackClassifier);

@@ -2255,12 +2255,22 @@ straight away.
 
 ### 7.7 Disputed findings: how a PR author accepts or disputes a finding (GitHub #228)
 
-When you think a finding is wrong, or the risk it names is accepted, you have these options:
+When you disagree with a finding or accept the risk it names, you have these options.
+- **Dispute the scope.** Reply “Not due to this PR.” on the thread, or write “F6: not from this PR”
+  in a PR comment or submitted review. Use a standalone statement. Antiphon checks the finding's
+  original file and lines against the whole PR at the reviewed base and head. A proxy thread on a
+  changed line does not put the finding in scope. Any overlap with a diff hunk, including context,
+  counts as inside.
+
+  With dispute settlement enabled, a confirmed miss dismisses that instance as **out of scope**
+  (`out_of_scope`) without a model call, even after a hold. A blocker goes to a person instead.
+  The defect may still exist. The dismissal records no acceptance of risk. If the location is
+  inside or the evidence is incomplete, the usual dispute policy applies.
 - **Reply on its thread.** Say why ("false positive: the value is validated in `Parse`", "by design:
   the producer and its consumers ship together"). Antiphon reads the reply as a dispute and settles
   it right after it syncs the thread. Its adjudicator reads the finding, the flagged code and the
   thread, and does one of three things:
-  - It **concedes**: the finding is dismissed (false positive, by design or accepted risk), the thread
+  - It **concedes**: the finding is dismissed (false positive, by design, accepted risk or proven out of scope), the thread
     is resolved, and the concession is recorded for the learn loop.
   - It **holds**: the finding is open again, with a reply that says why.
   - It **escalates**: a person decides on the review's disputed findings gate. For each finding on it
@@ -2278,16 +2288,17 @@ When you think a finding is wrong, or the risk it names is accepted, you have th
   `Review:Policy:Disputes:Threshold`), when it would concede a blocker (a person clears a blocker),
   and when you dispute a finding again after it was held. While a finding is disputed, the fix
   check does not reply "still present" on its thread; the dispute settles it.
-- **Resolve the thread** on GitHub. A non-blocker is then accepted. A blocker stays open until a
-  round verifies a fix or a reviewer clears it. GitHub #336: the finding gets an event that says so
-  ("The thread was resolved on GitHub by lee, so the finding is accepted"), and a thread reopened
-  later gets one too.
+- **Resolve the thread** on GitHub. Antiphon records who resolved it. For an open non-blocker
+  Antiphon raised outside this PR, resolution dismisses the instance as out of scope even without
+  a reply or with dispute settlement disabled. No bot reply follows. Other open non-blockers are
+  accepted and reopen if the thread reopens. A blocker stays open until a round verifies a fix or
+  a reviewer clears it.
 - **Comment** `/antiphon accept F1 <reason>` or `/antiphon wontfix F1 <reason>` (section 7.5).
 - **Dismiss it on the run page**, with a reason.
 
 `Review:Policy:Disputes:AuthorAcceptsRisk` (per repo, `accept`, `adjudicate` or `hold`) decides what
 your own reply does when it says a non-blocker is by design or an accepted risk:
-- `accept` settles it like a resolved thread.
+- `accept` records the finding as accepted.
 - `adjudicate` (the default) sends it to the adjudicator, like any other dispute.
 - `hold` keeps it disputed until a person settles it.
 

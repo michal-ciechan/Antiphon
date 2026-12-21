@@ -2568,15 +2568,21 @@ public sealed partial class ReviewService(
 
         var findings = await work.FindingsWithEventsTrackedAsync(run.Id, ct);
         var repoPolicy = PolicyFor(run).ForRepo(run.Subject.Repo).Policy;
+        var scope = new ReviewDisputeScope(binding, run.Subject);
         ReviewThreadSyncResult? threadResult = null;
         if (threadsListed)
         {
             // GitHub #190: the new replies on Antiphon's own threads are classified first (the fast path, else one batched decision
             // call, else the regexes), then recorded with their classification and a learn signal each.
-            var classified = await ReviewReplyIntents.ClassifyAsync(ReviewThreadSync.PendingReplies(findings, threads), repoPolicy.ReplyIntent ?? new(),
-                decisions, completions, ct);
+            var resolved = new List<ReviewFinding>();
+            var pending = ReviewThreadSync.PendingReplies(findings, threads, resolved);
+            var classified = await ReviewReplyIntents.ClassifyAsync(pending, repoPolicy.ReplyIntent ?? new(), decisions, completions, ct);
+            var outside = new HashSet<Guid>();
+            foreach (var finding in resolved)
+                if (await scope.InDiffAsync(finding, ct) is false)
+                    outside.Add(finding.Id);
             threadResult = ReviewThreadSync.Apply(run, findings, threads, now, f => work.AddFinding(f), e => work.AddFindingEvent(e), postingLogin,
-                repoPolicy.FixVerify.TrustAuthorFixed, classified, s => work.AddLearnSignal(s), repoPolicy.Disputes, repoPolicy);
+                repoPolicy.FixVerify.TrustAuthorFixed, classified, s => work.AddLearnSignal(s), repoPolicy.Disputes, repoPolicy, outside);
         }
 
         // GitHub #335: people's reactions on Antiphon's finding comments, read only where a comment's count changed.
@@ -2586,7 +2592,7 @@ public sealed partial class ReviewService(
         await SyncConversationRepliesAsync(run, findings, binding, postingLogin, repoPolicy, now, ct);
 
         // GitHub #228: the disputes this sync recorded (and any left unsettled) are settled now: conceded, held or escalated.
-        await SettleDisputesAsync(run, findings, repoPolicy.Disputes, now, ct);
+        await SettleDisputesAsync(run, findings, repoPolicy, scope, now, ct);
 
         return threadResult ?? new ReviewThreadSyncResult(threadsListed ? threads.Count : 0, 0, 0, 0);
     }
@@ -2642,20 +2648,19 @@ public sealed partial class ReviewService(
     /// GitHub #228: settles the run's pending disputes (<see cref="ReviewDisputes.SettleAsync"/>): the adjudicator concedes, holds or
     /// escalates each to the run's open DisputedFindings gate (opened on the first escalation). Not on a finished run. The caller saves.
     /// </summary>
-    private async Task SettleDisputesAsync(ReviewRun run, List<ReviewFinding> findings, ReviewDisputeSettings disputes, DateTime now, CancellationToken ct)
+    private async Task SettleDisputesAsync(ReviewRun run, List<ReviewFinding> findings, ReviewPolicySettings repoPolicy,
+        ReviewDisputeScope scope, DateTime now, CancellationToken ct)
     {
         if (run.Status is ReviewRunStatus.Closed or ReviewRunStatus.Merged
             || !findings.Any(f => f.Events.Any(e => e.Action == ReviewFindingAction.Dispute)))
             return;
         var gate = await work.OpenDisputedFindingsGateTrackedAsync(run.Id, ct);
-        if (findings.Any(ReviewDisputes.IsPending))
-        {
-            var settled = await ReviewDisputes.SettleAsync(run, findings, disputes, decisions, now, gate, g => { work.Add(g); gate = g; },
-                e => work.AddFindingEvent(e), s => work.AddLearnSignal(s), ReviewRunUrl.Create(settings.Value.PublicBaseUrl, run.Id), ct,
-                PolicyFor(run).ForRepo(run.Subject.Repo).Policy.EffectiveBypassCategories);
-            foreach (var outcome in settled)
-                logger?.LogInformation("Review run {RunId}: dispute on {Key} {Outcome} ({Detail})", run.Id, outcome.Key, outcome.Outcome, outcome.Detail);
-        }
+        var settled = await ReviewDisputes.SettleAsync(run, findings, repoPolicy.Disputes, decisions, now, gate, g => { work.Add(g); gate = g; },
+            e => work.AddFindingEvent(e), s => work.AddLearnSignal(s), ReviewRunUrl.Create(settings.Value.PublicBaseUrl, run.Id), ct,
+            repoPolicy.EffectiveBypassCategories, scope.InDiffAsync,
+            async token => (await ReadPublishAsync(run.Id, run.WorkflowRevisionId, null, null, token)).Verification);
+        foreach (var outcome in settled)
+            logger?.LogInformation("Review run {RunId}: dispute on {Key} {Outcome} ({Detail})", run.Id, outcome.Key, outcome.Outcome, outcome.Detail);
 
         // GitHub #336: a listed finding settled another way (a command, the review page, a resolved thread, the fix check) is marked
         // settled on the gate, and a gate with nothing left to decide closes as superseded.
@@ -3198,6 +3203,39 @@ public sealed partial class ReviewService(
 
     // ---- Findings ----
 
+    // PublishExecutionsAsync returns successful top-level executions newest first. The newest assessment for each key wins.
+    private async Task<(WorkflowDefinition Workflow, Dictionary<string, ReviewVerification> Verification)> ReadPublishAsync(
+        Guid runId, Guid? revision, HashSet<string>? proxied, HashSet<string>? noDiff, CancellationToken ct)
+    {
+        var workflow = await workflows.LoadPinnedAsync(store, revision, ct);
+        var publishIds = workflow.Nodes.Where(n => n.Run == "Publish").Select(n => n.Id).ToList();
+        var verification = new Dictionary<string, ReviewVerification>(StringComparer.Ordinal);
+        foreach (var execution in await work.PublishExecutionsAsync(runId, publishIds, ct))
+        {
+            PublishOutput? output;
+            try
+            {
+                output = ReviewWalk.Output<PublishOutput>(execution);
+            }
+            catch (JsonException)
+            {
+                // A malformed historical output supplies no optional evidence.
+                continue;
+            }
+            if (output is null)
+                continue;
+            if (proxied is not null)
+                foreach (var line in output.Proxied ?? [])
+                    proxied.Add(line.Split(' ', 2)[0]);
+            noDiff?.UnionWith(output.NoDiff ?? []);
+            if (output.VerificationByFinding is { } assessments)
+                foreach (var (key, assessment) in assessments)
+                    if (assessment is not null)
+                        verification.TryAdd(key, assessment);
+        }
+        return (workflow, verification);
+    }
+
     public async Task<ReviewListDto<ReviewFindingDto>> ListFindingsAsync(Guid runId, ReviewFindingStatus? status, CancellationToken ct)
     {
         await reads.RequireRunAsync(runId, viewer, ct);
@@ -3214,20 +3252,7 @@ public sealed partial class ReviewService(
             var header = await work.RunPolicyHeaderAsync(runId, ct);
             var revision = header.WorkflowRevisionId;
             runPolicy = (ReviewPolicyLayering.LayeredPolicyOf(header.EffectivePolicy) ?? policy.Value).ForRepo(header.Repo).Policy;
-            var workflow = await workflows.LoadPinnedAsync(store, revision, ct);
-            var publishIds = workflow.Nodes.Where(n => n.Run == "Publish").Select(n => n.Id).ToList();
-            var publishes = await work.PublishExecutionsAsync(runId, publishIds, ct);
-            foreach (var execution in publishes)
-            {
-                if (ReviewWalk.Output<PublishOutput>(execution) is not { } output)
-                    continue;
-                foreach (var line in output.Proxied ?? [])
-                    proxied.Add(line.Split(' ', 2)[0]);
-                noDiff.UnionWith(output.NoDiff ?? []);
-                foreach (var (key, assessment) in output.VerificationByFinding ?? new Dictionary<string, ReviewVerification>())
-                    verification.TryAdd(key, assessment);
-            }
-
+            (var workflow, verification) = await ReadPublishAsync(runId, revision, proxied, noDiff, ct);
             fixVerdicts = await LatestFixVerdictsAsync(runId, workflow, ct);
         }
 
