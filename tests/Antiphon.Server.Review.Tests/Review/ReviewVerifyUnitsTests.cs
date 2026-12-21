@@ -1851,6 +1851,8 @@ public class RunningWalkStore : DispatchProxy
     protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => targetMethod?.Name switch
     {
         nameof(IReviewWalkStore.LockRunWriteAsync) => Task.CompletedTask,
+        // CARD-2638: a walk save rebases its run total on the stored one first; there is no stored run here.
+        nameof(IReviewWalkStore.RebaseRunCostAsync) => Task.CompletedTask,
         nameof(IReviewWalkStore.HoldsClaimAsync) => Task.FromResult(true),
         nameof(IReviewWalkStore.RunStatusAsync) => Task.FromResult(ReviewRunStatus.Running),
         _ => throw new NotSupportedException(targetMethod?.Name),

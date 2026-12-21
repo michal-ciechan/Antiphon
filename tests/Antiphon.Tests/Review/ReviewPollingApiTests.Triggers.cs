@@ -542,7 +542,8 @@ public partial class ReviewPollingApiTests
             await SendAsync("pull_request", "synchronize", "c277-sync-2");
             await SendAsync("pull_request_review_comment", "created", "c277-comment-1");
             var notice = Notices().ShouldHaveSingleItem();
-            notice.ShouldContain($"New commits since the review (`{FixedHeadSha[..7]}`). No round starts by itself: New commits update the tracked run");
+            // CARD-2555: the host counts the commits since the last review, so the notice says how many.
+            notice.ShouldContain($"1 new commit since the last review (`{FixedHeadSha[..7]}`). No round starts by itself: New commits update the tracked run");
             notice.ShouldContain("; updates: Command. Comment `/antiphon recheck` to review them.");
             pr.Status("antiphon/approval", FixedHeadSha).ShouldNotBeNull().Description.ShouldBe(ReviewService.BehindDescription);
             var runId = Guid.Parse(id);
