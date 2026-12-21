@@ -12167,9 +12167,9 @@
     },
     {
       "path": "server/Domain/Entities/Board.cs",
-      "classes": 166,
+      "classes": 165,
       "reason": "cap",
-      "owed": 141,
+      "owed": 140,
       "first": [
         "TrackerCardStatePushServiceUnitTests",
         "TrackerSyncNotifierTests",
@@ -12299,7 +12299,6 @@
         "ReviewEvidenceRecoveryEndpointTests",
         "ReviewEvidenceResettlementTests",
         "RoutingExhaustedPlacementTests",
-        "RoutingPinServiceTests",
         "RunAttemptStallDetectorTests",
         "ScheduleCardActionTests",
         "ScheduleEndpointsTests",
@@ -12326,9 +12325,9 @@
     },
     {
       "path": "server/Domain/Entities/BoardColumn.cs",
-      "classes": 122,
+      "classes": 121,
       "reason": "cap",
-      "owed": 97,
+      "owed": 96,
       "first": [
         "AgentTaskCardBindingTests",
         "AgentTaskCheckInterpreterTests",
@@ -12415,7 +12414,6 @@
         "ReviewEvidenceRebindingTests",
         "ReviewEvidenceResettlementTests",
         "RoutingExhaustedPlacementTests",
-        "RoutingPinServiceTests",
         "RunAttemptStallDetectorTests",
         "ScheduleCardActionTests",
         "ScheduleEndpointsTests",
@@ -12455,9 +12453,9 @@
     },
     {
       "path": "server/Domain/Entities/Card.cs",
-      "classes": 158,
+      "classes": 157,
       "reason": "cap",
-      "owed": 133,
+      "owed": 132,
       "first": [
         "CardWorkTransitionServiceTests",
         "HomeTaskServiceIntegrationTests",
@@ -12576,7 +12574,6 @@
         "ReviewEvidenceSettlementTests",
         "RoutingExhaustedPlacementTests",
         "RoutingPinDispatcherTests",
-        "RoutingPinServiceTests",
         "RunAttemptStallDetectorTests",
         "ScheduleCardActionTests",
         "ScheduleEndpointsTests",
@@ -12739,9 +12736,9 @@
     },
     {
       "path": "server/Domain/Entities/Project.cs",
-      "classes": 229,
+      "classes": 228,
       "reason": "cap",
-      "owed": 204,
+      "owed": 203,
       "first": [
         "AgentTaskLandAdoptionTests",
         "AgentTaskProjectScopeTests",
@@ -12925,7 +12922,6 @@
         "ReviewLayerReviewerCountTests",
         "ReviewPackDispatchApiTests",
         "RoutingExhaustedPlacementTests",
-        "RoutingPinServiceTests",
         "RunAttemptStallDetectorTests",
         "RunnerAlarmHostedServiceTests",
         "ScheduleCardActionTests",
@@ -59824,6 +59820,21 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.Routing.Tests/Antiphon.Server.Routing.Tests.csproj",
+      "classes": [
+        "ReleaseImpactRuntimeTests",
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Routing.Tests/Application/ComplexityChainHttpTests.cs",
+      "classes": [
+        "ComplexityChainRoleHttpTests",
+        "ComplexityEffectiveHttpTests",
+        "ReleaseImpactRuntimeTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj",
       "classes": [
         "TestSelectionCatalogTests"
@@ -60953,6 +60964,19 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/Ports/InMemoryComplexityChainStore.cs",
+      "classes": [
+        "ComplexityChainServiceTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/Ports/InMemoryModelAvailabilityStore.cs",
+      "classes": [
+        "ComplexityChainServiceTests",
+        "ModelAvailabilityTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/Ports/InMemoryTransactions.cs",
       "classes": [
         "ApiErrorRecoveryPolicyTests",
@@ -61053,6 +61077,23 @@
         "SessionMessageQueueDeliveryVerificationTests",
         "SessionMessageQueueInterruptedAttemptTests",
         "SessionRuntimeActionTemporaryBlockTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/RoutingPinFixture.cs",
+      "classes": [
+        "AgentTaskReplyIntegrationTests",
+        "ComplexityCreateTests",
+        "ComplexityDispatcherTests",
+        "ComplexityEffectiveHttpTests",
+        "ComplexityWallRerouteTests",
+        "DispatchHeldAttentionTests",
+        "MatrixDefaultComplexityCreateTests",
+        "RolePolicyEndpointTests",
+        "RoutingPinCandidateCreateTests",
+        "RoutingPinCreateTests",
+        "RoutingPinDispatcherTests",
+        "RoutingPinServiceTests"
       ]
     },
     {
@@ -62308,13 +62349,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Application/ComplexityChainHttpTests.cs",
-      "classes": [
-        "ComplexityChainRoleHttpTests",
-        "ComplexityEffectiveHttpTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Application/DecisionTempWorkspace.cs",
       "classes": [
         "AgentTaskDecisionQuestionApiTests",
@@ -63305,22 +63339,6 @@
       "path": "tests/Antiphon.Tests/Application/ReviewEvidenceResettlementTests.cs",
       "classes": [
         "LinuxOnlyExpectedSkipClosureTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/RoutingPinServiceTests.cs",
-      "classes": [
-        "AgentTaskReplyIntegrationTests",
-        "ComplexityCreateTests",
-        "ComplexityDispatcherTests",
-        "ComplexityEffectiveHttpTests",
-        "ComplexityWallRerouteTests",
-        "DispatchHeldAttentionTests",
-        "MatrixDefaultComplexityCreateTests",
-        "RolePolicyEndpointTests",
-        "RoutingPinCandidateCreateTests",
-        "RoutingPinCreateTests",
-        "RoutingPinDispatcherTests"
       ]
     },
     {
@@ -66945,12 +66963,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryComplexityChainStore.cs",
-      "classes": [
-        "ComplexityChainServiceTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryDecisionQuestionFixture.cs",
       "classes": [
         "AgentTaskDecisionQuestionUnitTests"
@@ -66998,13 +67010,6 @@
         "HostBudgetServiceTests",
         "InMemoryTransactionsTests",
         "SeatOccupancySamplerTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryModelAvailabilityStore.cs",
-      "classes": [
-        "ComplexityChainServiceTests",
-        "ModelAvailabilityTests"
       ]
     },
     {

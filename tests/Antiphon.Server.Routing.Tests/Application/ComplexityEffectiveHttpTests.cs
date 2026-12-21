@@ -12,6 +12,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
 
@@ -37,7 +38,7 @@ public sealed class ComplexityEffectiveHttpTests(ComplexityChainApiWebAppFactory
             });
             Guid cardId;
             await using (var scope = factory.Services.CreateAsyncScope())
-                cardId = (await RoutingPinServiceTests.SeedCardAsync(
+                cardId = (await RoutingPinFixture.SeedCardAsync(
                     scope.ServiceProvider.GetRequiredService<AppDbContext>(), "CARD-9097M")).Id;
             cardPin = await PutPinAsync(client, new
             {

@@ -68,6 +68,18 @@
     "src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj": [
       "tooling"
     ],
+    "src/Antiphon.HostCleanup.Native.Linux/Antiphon.HostCleanup.Native.Linux.csproj": [
+      "tooling"
+    ],
+    "src/Antiphon.HostCleanup.Native.MacOS/Antiphon.HostCleanup.Native.MacOS.csproj": [
+      "tooling"
+    ],
+    "src/Antiphon.HostCleanup.Native.Windows/Antiphon.HostCleanup.Native.Windows.csproj": [
+      "tooling"
+    ],
+    "src/Antiphon.HostCleanup.Native/Antiphon.HostCleanup.Native.csproj": [
+      "tooling"
+    ],
     "src/Antiphon.IO.WriteBehind/Antiphon.IO.WriteBehind.csproj": [
       "shared-runtime"
     ],
@@ -348,6 +360,9 @@
     "tests/Antiphon.Server.ReviewWeb.Tests/Antiphon.Server.ReviewWeb.Tests.csproj": [
       "server"
     ],
+    "tests/Antiphon.Server.Routing.Tests/Antiphon.Server.Routing.Tests.csproj": [
+      "server"
+    ],
     "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj": [
       "claude-runner",
       "codex-runner",
@@ -472,6 +487,7 @@
     "tests/Antiphon.Server.PhoneHome.Tests/Antiphon.Server.PhoneHome.Tests.csproj",
     "tests/Antiphon.Server.SessionQueue.Tests/Antiphon.Server.SessionQueue.Tests.csproj",
     "tests/Antiphon.Server.ReviewWeb.Tests/Antiphon.Server.ReviewWeb.Tests.csproj",
+    "tests/Antiphon.Server.Routing.Tests/Antiphon.Server.Routing.Tests.csproj",
     "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj",
     "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj",
     "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",

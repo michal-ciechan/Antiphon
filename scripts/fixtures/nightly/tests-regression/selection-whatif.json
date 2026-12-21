@@ -41,7 +41,8 @@
       "server-hosting",
       "server-phonehome",
       "server-sessionqueue",
-      "server-reviewweb"
+      "server-reviewweb",
+      "server-routing"
     ]
   },
   "trace": [

@@ -250,7 +250,7 @@ public class ComplexityCreateTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
         using var workspace = new TempWorkspace();
-        await RoutingPinServiceTests.SeedCardAsync(db, "CARD-0301");
+        await RoutingPinFixture.SeedCardAsync(db, "CARD-0301");
         await SeedHardChainAsync(db);
         await Pins(db).UpsertAsync(
             new PutRoutingPinRequest(
@@ -284,7 +284,7 @@ public class ComplexityCreateTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
         using var workspace = new TempWorkspace();
-        await RoutingPinServiceTests.SeedCardAsync(db, "CARD-0301");
+        await RoutingPinFixture.SeedCardAsync(db, "CARD-0301");
         await SeedHardChainAsync(db);
         await Pins(db).UpsertAsync(
             new PutRoutingPinRequest(
@@ -317,7 +317,7 @@ public class ComplexityCreateTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
         using var workspace = new TempWorkspace();
-        await RoutingPinServiceTests.SeedCardAsync(db, "CARD-0304");
+        await RoutingPinFixture.SeedCardAsync(db, "CARD-0304");
         await SeedHardChainAsync(db);
         await Pins(db).UpsertAsync(
             new PutRoutingPinRequest(

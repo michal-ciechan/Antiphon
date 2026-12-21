@@ -19,6 +19,7 @@
     <PackageReference Include="Testcontainers.PostgreSql" Version="4.16.0" />
     <InternalsVisibleTo Include="Antiphon.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.ReviewWeb.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Routing.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.Hosting.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.PhoneHome.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.SessionQueue.Tests" />

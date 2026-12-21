@@ -230,7 +230,7 @@ public sealed class MatrixDefaultComplexityCreateTests
             IsPoolDelegate = false, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow };
         f.Db.Agents.Add(agent);
         await f.Db.SaveChangesAsync();
-        if (cardPin) await RoutingPinServiceTests.SeedCardAsync(f.Db, "CARD-9097");
+        if (cardPin) await RoutingPinFixture.SeedCardAsync(f.Db, "CARD-9097");
         await f.Pins.UpsertAsync(new(AgentTaskRole.Plan, Card: cardPin ? "CARD-9097" : null,
             Provenance: RoutingPinProvenance.Human, Strength: RoutingPinStrength.Required, AgentId: agent.Id, Reason: "standing owner"), null, default);
         var result = await f.Create(new("plan", Role: AgentTaskRole.Plan, Workspace: WorkspaceMode.Shared, Card: cardPin ? "CARD-9097" : null));
@@ -270,7 +270,7 @@ public sealed class MatrixDefaultComplexityCreateTests
                 goto case "stage-list-pin";
             case "stage-list-pin": await f.Pin(AgentTaskRole.Merge, true, AgentKind.ClaudeCode, AgentModelLevel.Frontier); break;
             case "card-pin":
-                cardId = (await RoutingPinServiceTests.SeedCardAsync(f.Db, "CARD-9098")).Id;
+                cardId = (await RoutingPinFixture.SeedCardAsync(f.Db, "CARD-9098")).Id;
                 await f.Pin(AgentTaskRole.Merge, false, AgentKind.Codex, AgentModelLevel.Frontier, "CARD-9098"); break;
             case "policy-kind-codex": f.Settings.RolePolicy["Merge"].Kind = AgentKind.Codex; break;
             case "none": break;

@@ -92,7 +92,7 @@ public class RoutingPinServiceTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        var card = await SeedCardAsync(db, "CARD-0301");
+        var card = await RoutingPinFixture.SeedCardAsync(db, "CARD-0301");
         var pins = Service(db);
 
         await pins.UpsertAsync(
@@ -260,7 +260,7 @@ public class RoutingPinServiceTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        await SeedCardAsync(db, "CARD-0304");
+        await RoutingPinFixture.SeedCardAsync(db, "CARD-0304");
         var pins = Service(db);
         await pins.UpsertAsync(StagePin(AgentTaskRole.Plan), null, CancellationToken.None);
         await pins.UpsertAsync(
@@ -285,51 +285,4 @@ public class RoutingPinServiceTests
 
     private static AppDbContext CreateContext(IsolatedTestSchema schema) =>
         new(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-
-    internal static async Task<Card> SeedCardAsync(AppDbContext db, string identifier)
-    {
-        var now = DateTime.UtcNow;
-        var project = new Project
-        {
-            Id = Guid.NewGuid(),
-            Name = $"pin-project-{Guid.NewGuid():N}",
-            GitRepositoryUrl = "https://example.test/pin.git",
-            CreatedAt = now,
-            UpdatedAt = now,
-        };
-        var board = new Board
-        {
-            Id = Guid.NewGuid(),
-            ProjectId = project.Id,
-            Name = $"Pin board {Guid.NewGuid():N}",
-            MaxConcurrentSessions = 1,
-            CreatedAt = now,
-            UpdatedAt = now,
-        };
-        var column = new BoardColumn
-        {
-            Id = Guid.NewGuid(),
-            BoardId = board.Id,
-            StateKey = "backlog",
-            Name = "Backlog",
-            ColumnOrder = 0,
-            CardStatus = CardStatus.Backlog,
-            CreatedAt = now,
-            UpdatedAt = now,
-        };
-        var card = new Card
-        {
-            Id = Guid.NewGuid(),
-            BoardId = board.Id,
-            BoardColumnId = column.Id,
-            Identifier = identifier,
-            Title = $"{identifier} routing pin test card",
-            Description = "Routing pin test.",
-            CreatedAt = now,
-            UpdatedAt = now,
-        };
-        db.AddRange(project, board, column, card);
-        await db.SaveChangesAsync();
-        return card;
-    }
 }

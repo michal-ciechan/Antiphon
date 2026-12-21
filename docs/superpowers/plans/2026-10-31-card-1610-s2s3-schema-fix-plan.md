@@ -38,7 +38,7 @@ The initial width-2 run 20261031-021401-020d at 0948738178b347d15ace4fee0903d9ef
 | CP-128 | S2-S4 | CP-105 | server-migration-PipelineDefinitionMigrationTests | `/*/*/PipelineDefinitionMigrationTests/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |
 | CP-129 | S2-S4 | CP-105 | server-migration-PoolClaudeEffortMigrationTests | `/*/*/PoolClaudeEffortMigrationTests/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |
 | CP-130 | S2-S4 | CP-105 | server-migration-PostLandMutationAdmissionTests | `/*/*/(PostLandMutationAdmissionTests*)\|(PostLandMutationAdmissionInvariantTests*)/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |
-| CP-131 | S2-S4 | CP-105 | server-migration-RoutingPinCandidateTests | `/*/*/RoutingPinCandidateTests/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |
+| CP-131 | S2-S4 | `tests/Antiphon.Server.Routing.Tests -> bin-routing-cp-131/` | server-migration-RoutingPinCandidateTests | `/*/*/RoutingPinCandidateTests/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |
 | CP-132 | S2-S4 | CP-105 | server-migration-RunnerDefaultMigrationTests | `/*/*/RunnerDefaultMigrationTests/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |
 | CP-133 | S2-S4 | CP-105 | server-migration-SessionRuntimeActionRoutingTests | `/*/*/SessionRuntimeActionRoutingTests/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |
 | CP-134 | S2-S4 | CP-105 | server-migration-SessionRuntimeActionTests | `/*/*/SessionRuntimeActionTests/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |

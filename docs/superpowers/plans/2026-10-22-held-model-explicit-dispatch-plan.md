@@ -109,7 +109,7 @@ ladder alias -> V-6 and V-7 red; PC-5 drop the list-governed exemption in `Retry
 | CP-3 | S1 | CP-1 | stall-escalation | `/*/*/AgentTaskStallEscalationTests/*` | R-1 | whole class, 0 failed/skipped | 8 | 6 |
 | CP-4 | S1 | CP-1 | hold-create | `/*/*/ModelAvailabilityCreateTests/*` | R-1 | whole class, 0 failed/skipped | 10 | 6 |
 | CP-5 | S1 | CP-1 | hold-tick | `/*/*/ModelAvailabilityDispatcherTests/*` | R-2 | whole class, 0 failed/skipped | 3 | 6 |
-| CP-6 | S1 | CP-1 | wall-reroute | `/*/*/ComplexityWallRerouteTests/*` | R-3 | whole class, 0 failed/skipped | 11 | 10 |
+| CP-6 | S1 | `tests/Antiphon.Server.Routing.Tests -> bin-routing-cp-6/` | wall-reroute | `/*/*/ComplexityWallRerouteTests/*` | R-3 | whole class, 0 failed/skipped | 11 | 10 |
 
 ### Cost
 

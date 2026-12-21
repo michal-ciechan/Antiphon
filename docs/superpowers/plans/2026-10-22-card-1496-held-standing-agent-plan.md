@@ -73,7 +73,7 @@ PC-4 give the Block reason the `routing exhausted: ` prefix -> V-3 red (`C1496-w
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1496/` | held-standing | `/*/*/HeldStandingAgentChainTests/*` | V-1..V-4 | 4 methods (7 cases), 0 failed/skipped | 7 | 8 |
 | CP-2 | S1 | CP-1 | held-escalation | `/*/*/HeldModelEscalationTests/*` | R-1 | whole class, 0 failed/skipped | 10 | 6 |
 | CP-3 | S1 | CP-1 | hold-tick | `/*/*/ModelAvailabilityDispatcherTests/*` | R-2 | whole class, 0 failed/skipped | 3 | 6 |
-| CP-4 | S1 | CP-1 | wall-reroute | `/*/*/ComplexityWallRerouteTests/*` | R-3 | whole class, 0 failed/skipped | 11 | 10 |
+| CP-4 | S1 | `tests/Antiphon.Server.Routing.Tests -> bin-routing-cp-4/` | wall-reroute | `/*/*/ComplexityWallRerouteTests/*` | R-3 | whole class, 0 failed/skipped | 11 | 10 |
 | CP-5 | S1 | CP-1 | runner-reroute | `/*/*/DefaultRunnerRerouteTests/*` | R-3 | whole class, 0 failed/skipped | 16 | 10 |
 
 ### Cost

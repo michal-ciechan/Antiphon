@@ -304,6 +304,7 @@ namespace Antiphon.Nightly
             ("tests/Antiphon.Server.PhoneHome.Tests/Antiphon.Server.PhoneHome.Tests.csproj", "server-phonehome"),
             ("tests/Antiphon.Server.SessionQueue.Tests/Antiphon.Server.SessionQueue.Tests.csproj", "server-sessionqueue"),
             ("tests/Antiphon.Server.ReviewWeb.Tests/Antiphon.Server.ReviewWeb.Tests.csproj", "server-reviewweb"),
+            ("tests/Antiphon.Server.Routing.Tests/Antiphon.Server.Routing.Tests.csproj", "server-routing"),
         };
 
         private static NightlyRefusal Refuse(string reason) => new NightlyRefusal(reason);

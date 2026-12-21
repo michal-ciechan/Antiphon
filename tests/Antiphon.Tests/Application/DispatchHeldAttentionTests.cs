@@ -229,7 +229,7 @@ public sealed class DispatchHeldAttentionTests
         IsolatedTestSchema schema, DateTime createdAt, DateTime heldAt, string? detail = null)
     {
         await using var db = CreateContext(schema);
-        var card = await RoutingPinServiceTests.SeedCardAsync(db, "CARD-0535");
+        var card = await RoutingPinFixture.SeedCardAsync(db, "CARD-0535");
         var id = Guid.NewGuid();
         var task = new AgentTask
         {

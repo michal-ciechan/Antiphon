@@ -401,3 +401,15 @@ Both corrected runs passed all 1,215 cases across 76 classes with zero skips at 
 ReviewEndToEndApiTests gained CheckValue, OutOfDiff and Ownership. ReviewPollingApiTests gained DryRunRouting, LateEvents and Mentions. All six partials moved with their declaring classes. ReviewGateAskRecipientTests stays with ReviewGateAskIdentityTests in Antiphon.Tests because it uses no ReviewWeb fixtures.
 
 The 23,893 remaining cases and 1,239 ReviewWeb cases matched all 25,132 baseline entries by name and multiplicity after C672 task GUID normalization. All 17 cases in the six new partials passed. The full run passed 1,231 cases and failed eight in unchanged test files. Six C2110 expectations cover the earlier summary format, C277 expects the earlier behind notice, and the C2574 fixture lacks the check-value store required by the new stats endpoint.
+
+### Step 5n — Complexity routing and routing pins
+
+Antiphon.Server.Routing.Tests owns 21 Application files with 193 test methods in 22 classes. The four-day history at 0b87111576 included 234 Review paths and 102 Application paths. None of the selected Complexity or RoutingPin files, shared stores or four remaining fixture callers changed in that window.
+
+InMemoryComplexityChainStore and InMemoryModelAvailabilityStore moved to Support. RoutingPinFixture now provides the card seeding helper previously on RoutingPinServiceTests. RolePolicyEndpointTests, AgentTaskReplyC527Tests, DispatchHeldAttentionTests and MatrixDefaultComplexityCreateTests use it from Antiphon.Tests. WallRerouteFixture and Phase9DispatcherStore retain the linked helper pattern.
+
+The routing-host declaration tracks the shared web factory. The assembly uses the production runner guard, libgit2 isolation and Support.Web bootstrap. As in ReviewWeb, the discovery hook defaults MaximumParallelTests to one to limit concurrent database clones and web hosts. Both runs passed 200 of 200 cases with zero skips at the host processor count, taking 1m 22s and 1m 19s including build-slot.
+
+All 49 checkpoint rows selecting moved classes resolve to the Routing project. Mixed selections have separate project filters. Neither the historical case selections nor the card 2082 candidate roster includes a moved class, so their compiled owners and staging remain unchanged.
+
+The 23,690 remaining cases plus 200 Routing cases matched all 23,890 baseline entries by name and multiplicity after normalizing the C672 task GUID.

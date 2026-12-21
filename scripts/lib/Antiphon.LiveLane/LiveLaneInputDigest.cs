@@ -192,8 +192,9 @@ namespace Antiphon.LiveLane
         /// standard-output witnesses, deleted confinement and ledger methods left the rc exclusions, and the policy hash was resealed.
         /// Smaller builds step 5m moved it from f1ac2e9a to 5278bea2: Review web tests became the server-reviewweb suite,
         /// and the catalog and policy hashes were resealed.
+        /// Step 5n added server-routing and updated the catalog and policy hashes (5278bea2 to afbab472).
         /// </summary>
-        public const string Pinned = "5278bea2bbb77b4314954e23e673db6216e9958064e698d76e5aa3f447919a18";
+        public const string Pinned = "afbab472b1b1dc20db18167ec5031622da2e4a87a9a3b84c8cff8c89c099971d";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

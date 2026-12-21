@@ -121,7 +121,7 @@ public class ComplexityWallRerouteTests
         await SeedHardChainAsync(schema);
         Card card;
         await using (var db = CreateContext(schema))
-            card = await RoutingPinServiceTests.SeedCardAsync(db, "CARD-0301");
+            card = await RoutingPinFixture.SeedCardAsync(db, "CARD-0301");
         await using (var db = CreateContext(schema))
         {
             db.RoutingPins.Add(new RoutingPin

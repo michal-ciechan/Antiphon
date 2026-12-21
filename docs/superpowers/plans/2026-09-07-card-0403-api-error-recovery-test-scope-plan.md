@@ -139,14 +139,14 @@ The executable command wrapper below emits a distinct TRX for each phase and cap
 
 ```powershell
 function Invoke-C403Verification {
-    param([string]$Phase, [string]$Filter, [switch]$ExpectRed)
+    param([string]$Phase, [string]$Filter, [switch]$ExpectRed, [string]$Project = 'tests/Antiphon.Tests')
     $ErrorActionPreference = 'Stop'
     $c403Root = Join-Path (Get-Location) '.antiphon/c403-results'
     $c403Results = Join-Path $c403Root $Phase
     if (Test-Path -LiteralPath $c403Results) { throw "Fresh phase directory required: $c403Results" }
     New-Item -ItemType Directory -Path $c403Results -Force | Out-Null
     $c403Start = Get-Date
-    dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c403/ -- --treenode-filter $Filter --report-trx --report-trx-filename "c403-$Phase.trx" --results-directory $c403Results *> (Join-Path $c403Results 'run.log')
+    dotnet run --project $Project --property:OutputPath=bin-c403/ -- --treenode-filter $Filter --report-trx --report-trx-filename "c403-$Phase.trx" --results-directory $c403Results *> (Join-Path $c403Results 'run.log')
     $c403Exit = $LASTEXITCODE
     $c403Trx = Join-Path $c403Results "c403-$Phase.trx"
     Write-Host "CARD-0403 $Phase native exit: $c403Exit; elapsed: $((Get-Date) - $c403Start); TRX: $c403Trx"
@@ -173,7 +173,11 @@ function Invoke-C403Verification {
         $c403Expected = @('Session_limit_stub_schedules_one_resume_at_reset_plus_padding', 'Wall_parks_after_three_deaths', 'Fable_5_stub_writes_a_fallback_hold_and_does_not_enqueue')
     }
     if ($Phase -like 'd2-combined*') {
-        $c403Classes = @('AgentTaskReplyIntegrationTests', 'ComplexityDispatcherTests', 'RoutingPinCandidateDispatchTests', 'ComplexityWallRerouteTests')
+        $c403Classes = @('AgentTaskReplyIntegrationTests')
+        if ($Project -eq 'tests/Antiphon.Server.Routing.Tests') {
+            $c403Classes = @('ComplexityDispatcherTests', 'RoutingPinCandidateDispatchTests', 'ComplexityWallRerouteTests')
+            $c403Expected = @()
+        }
         foreach ($c403Class in $c403Classes) {
             $c403Definitions = @($c403Xml.TestRun.TestDefinitions.UnitTest | Where-Object { $_.TestMethod.className -eq "Antiphon.Tests.Application.$c403Class" })
             if ($c403Definitions.Count -eq 0) { throw "Combined run did not discover $c403Class" }
@@ -245,8 +249,10 @@ Execute in the following order so PC-3's restored class run also supplies the fi
    # Restore the exact HandleApiErrorTurnAsync call before proceeding.
    Invoke-C403Verification 'pc3-green-final-v1' $c403Reply
    Invoke-C403Verification 'final-v2' $c403Recovery
-   $c403Combined = '/*/Antiphon.Tests.Application/(AgentTaskReplyIntegrationTests*)|(ComplexityDispatcherTests*)|(RoutingPinCandidateDispatchTests*)|(ComplexityWallRerouteTests*)/*'
+   $c403Combined = '/*/Antiphon.Tests.Application/AgentTaskReplyIntegrationTests*/*'
+   $c403Routing = '/*/Antiphon.Tests.Application/(ComplexityDispatcherTests*)|(RoutingPinCandidateDispatchTests*)|(ComplexityWallRerouteTests*)/*'
    Invoke-C403Verification 'd2-combined-v2' $c403Combined
+   Invoke-C403Verification 'd2-combined-routing' $c403Routing -Project tests/Antiphon.Server.Routing.Tests
    if ((Get-FileHash -LiteralPath $c403ProductionPath).Hash -ne $c403SourceHash) {
        throw 'Production source does not match the pre-control snapshot'
    }

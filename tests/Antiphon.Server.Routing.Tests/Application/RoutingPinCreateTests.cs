@@ -30,7 +30,7 @@ public class RoutingPinCreateTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
         using var workspace = new TempWorkspace();
-        await RoutingPinServiceTests.SeedCardAsync(db, "CARD-0304");
+        await RoutingPinFixture.SeedCardAsync(db, "CARD-0304");
         await Pins(db).UpsertAsync(
             new PutRoutingPinRequest(
                 AgentTaskRole.Plan,
@@ -82,7 +82,7 @@ public class RoutingPinCreateTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
         using var workspace = new TempWorkspace();
-        await RoutingPinServiceTests.SeedCardAsync(db, "CARD-0304");
+        await RoutingPinFixture.SeedCardAsync(db, "CARD-0304");
         await Pins(db).UpsertAsync(
             new PutRoutingPinRequest(
                 AgentTaskRole.Plan,
@@ -114,7 +114,7 @@ public class RoutingPinCreateTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
         using var workspace = new TempWorkspace();
-        await RoutingPinServiceTests.SeedCardAsync(db, "CARD-0304");
+        await RoutingPinFixture.SeedCardAsync(db, "CARD-0304");
         var pin = await Pins(db).UpsertAsync(
             new PutRoutingPinRequest(
                 AgentTaskRole.Plan,
@@ -207,7 +207,7 @@ public class RoutingPinCreateTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
         using var workspace = new TempWorkspace();
-        await RoutingPinServiceTests.SeedCardAsync(db, "CARD-0301");
+        await RoutingPinFixture.SeedCardAsync(db, "CARD-0301");
         var pins = Pins(db);
         await pins.UpsertAsync(
             new PutRoutingPinRequest(
@@ -246,7 +246,7 @@ public class RoutingPinCreateTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
         using var workspace = new TempWorkspace();
-        await RoutingPinServiceTests.SeedCardAsync(db, "CARD-0302");
+        await RoutingPinFixture.SeedCardAsync(db, "CARD-0302");
         var pins = Pins(db);
         await pins.UpsertAsync(
             new PutRoutingPinRequest(
@@ -282,7 +282,7 @@ public class RoutingPinCreateTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
         using var workspace = new TempWorkspace();
-        await RoutingPinServiceTests.SeedCardAsync(db, "CARD-0301");
+        await RoutingPinFixture.SeedCardAsync(db, "CARD-0301");
         await Pins(db).UpsertAsync(
             new PutRoutingPinRequest(
                 AgentTaskRole.Plan,
@@ -313,7 +313,7 @@ public class RoutingPinCreateTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
         using var workspace = new TempWorkspace();
-        await RoutingPinServiceTests.SeedCardAsync(db, "CARD-0301");
+        await RoutingPinFixture.SeedCardAsync(db, "CARD-0301");
         await Pins(db).UpsertAsync(
             new PutRoutingPinRequest(
                 AgentTaskRole.Plan,
@@ -359,7 +359,7 @@ public class RoutingPinCreateTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
         using var workspace = new TempWorkspace();
-        await RoutingPinServiceTests.SeedCardAsync(db, "CARD-0301");
+        await RoutingPinFixture.SeedCardAsync(db, "CARD-0301");
         await Pins(db).UpsertAsync(
             new PutRoutingPinRequest(
                 AgentTaskRole.Plan,
@@ -407,7 +407,7 @@ public class RoutingPinCreateTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
         using var workspace = new TempWorkspace();
-        await RoutingPinServiceTests.SeedCardAsync(db, "CARD-0304");
+        await RoutingPinFixture.SeedCardAsync(db, "CARD-0304");
         await Pins(db).UpsertAsync(
             new PutRoutingPinRequest(
                 AgentTaskRole.Plan,

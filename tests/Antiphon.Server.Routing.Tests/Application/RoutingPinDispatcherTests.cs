@@ -163,7 +163,7 @@ public class RoutingPinDispatcherTests
     private static async Task<Card> SeedCardAsync(IsolatedTestSchema schema, string identifier)
     {
         await using var db = CreateContext(schema);
-        return await RoutingPinServiceTests.SeedCardAsync(db, identifier);
+        return await RoutingPinFixture.SeedCardAsync(db, identifier);
     }
 
     private static async Task<AgentTask> SeedQueuedTaskAsync(
