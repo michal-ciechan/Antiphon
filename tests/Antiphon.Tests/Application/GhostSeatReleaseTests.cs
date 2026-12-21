@@ -233,14 +233,14 @@ public sealed class GhostSeatReleaseTests
         using var temp = new ReportTempWorkspace();
         await using var native = new GhostNativeSeat(temp.Path, Guid.NewGuid(), Now.UtcDateTime, kind);
         await native.StartAsync();
-        native.Snapshot().Readiness?.Status.ShouldBe("Ready");
+        native.Snapshot().Readiness.ShouldNotBeNull().Status.ShouldBe("Ready");
         await File.AppendAllTextAsync(native.FilePath, "{");
-        native.Snapshot().Readiness?.Status.ShouldNotBe("Ready");
+        native.Snapshot().Readiness.ShouldNotBeNull().Status.ShouldNotBe("Ready");
         await native.PollAsync();
-        native.Snapshot().Readiness?.Status.ShouldNotBe("Ready");
+        native.Snapshot().Readiness.ShouldNotBeNull().Status.ShouldNotBe("Ready");
         await File.AppendAllTextAsync(native.FilePath, "malformed}\n");
         await native.PollAsync();
-        native.Snapshot().Readiness?.Status.ShouldNotBe("Ready");
+        native.Snapshot().Readiness.ShouldNotBeNull().Status.ShouldNotBe("Ready");
     }
 
     [Test]
