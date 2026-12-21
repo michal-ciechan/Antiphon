@@ -9,7 +9,7 @@ import { findingSelection } from '../../../byoa/pageContexts'
 import { BlastPanel } from '../../components/Blast'
 import { SectionLabel } from '../../components/SectionLabel'
 import { personLabel } from '../../reviewFormat'
-import { useRefreshReviewRun, useRespondToFindings } from '../../useReview'
+import { useRespondToFindings } from '../../useReview'
 import { GatePanel } from '../GatePanel'
 import { lastDecidedGate, openGate } from '../gateRules'
 import { toResponses, type Draft, type Drafts } from './drafts'
@@ -64,7 +64,6 @@ export function FindingsTab({
   )
   const wide = useMediaQuery('(min-width: 1200px)', true)
   const respond = useRespondToFindings(run.id)
-  const refresh = useRefreshReviewRun(run.id)
   // A local review (commit range, no pull request) has nowhere to post: replies stay in Antiphon.
   const hostless = run.subject.host === 'Local'
   // GitHub #320: what the fix checks say over all findings, each count a filter of the list.
@@ -135,7 +134,7 @@ export function FindingsTab({
         }}
       >
         <Box ref={listRef}>
-          <FindingList groups={groups} selectedId={selected?.id ?? null} drafts={drafts} onSelect={select} />
+          <FindingList groups={groups} selectedId={selected?.id ?? null} drafts={drafts} onSelect={select} host={run.subject.host} />
         </Box>
         <Paper withBorder radius="md" p="sm">
           {selected ? (
@@ -147,8 +146,6 @@ export function FindingsTab({
               actorName={viewerName}
               isAuthor={isAuthor}
               now={now}
-              onRefresh={() => refresh.mutate()}
-              refreshing={refresh.isPending}
             />
           ) : (
             <Text size="sm" c="dimmed">

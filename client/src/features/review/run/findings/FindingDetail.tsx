@@ -1,17 +1,20 @@
 import { Alert, Anchor, Box, Button, Code, Collapse, Divider, Group, Paper, Stack, Text, Tooltip, UnstyledButton } from '@mantine/core'
 import { useState } from 'react'
-import { TbChevronDown, TbChevronRight, TbCloudOff, TbExternalLink, TbFileCode, TbPresentation, TbRefresh } from 'react-icons/tb'
+import { TbChevronDown, TbChevronRight, TbCloudOff, TbFileCode, TbInfoCircle, TbPresentation, TbRefresh } from 'react-icons/tb'
 import { PlacementScores, VerificationDetails } from './VerificationDetails'
 import type { FindingEventDto, ReviewFindingDto, ReviewSubjectDto } from '../../../../api/reviewEngine'
 import { RenderedMarkdown } from '../../../../shared/RenderedMarkdown'
 import { checkedPrUrl, linkifyPrRefs } from '../../../../shared/prLinks'
 import { CheckLink } from '../../checks/CheckLink'
 import { findingDeckUrl } from '../../deck/deckApi'
+import { CodeHostThreadLink } from '../../components/CodeHostThreadLink'
 import { DiffHunk } from '../../components/DiffHunk'
 import { PersonChip } from '../../components/PersonChip'
 import { FindingStatusBadge, FlagBadges, SeverityBadge, SyncBadge } from '../../components/ReviewBadges'
+import { isNoAccessNote, isPermissionIssue, SYNC_PERMISSION_FIX, syncIssueAttempts, syncIssueSummary } from '../../components/syncIssueText'
 import { ACTION_META, REASON_META, SCOPE_META } from '../../reviewMeta'
 import { fmtAgo } from '../../reviewFormat'
+import { useRetryFindingSync } from '../../useReview'
 import type { Draft } from './drafts'
 import { FindingReactions } from './FindingReactions'
 import { ReplyIntentLine } from './ReplyIntentLine'
@@ -44,7 +47,7 @@ function EventRow({ e, now, finding }: { e: FindingEventDto; now: number; findin
           )}
         </Group>
         <Group gap={6} wrap="nowrap">
-          <SyncBadge state={e.syncState} />
+          <SyncBadge state={e.syncState} issue={e.syncIssue} />
           <Text size="xs" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
             {fmtAgo(e.createdAt, now)}
           </Text>
@@ -99,6 +102,70 @@ function WhyCheck({ f }: { f: ReviewFindingDto }) {
 }
 
 /**
+ * GitHub #363: a failed sync names the operation (reply not posted, or reply posted and the thread not
+ * resolved), the reason, the kind and the last attempt, and what fixes a permission problem. "Retry now"
+ * calls the finding's sync retry route; Refresh does not retry. A NoAccess skip on a synced finding is a quiet note.
+ */
+function SyncIssueAlert({ finding: f }: { finding: ReviewFindingDto }) {
+  const retry = useRetryFindingSync(f.runId)
+  const issue = f.syncIssue ?? null
+  const fix = issue && isPermissionIssue(issue) ? SYNC_PERMISSION_FIX : null
+  const attempts = issue ? syncIssueAttempts(issue) : ''
+  if (f.syncState !== 'Failed') {
+    if (!issue || !isNoAccessNote(issue)) return null
+    return (
+      <Alert color="gray" variant="light" p={8} icon={<TbInfoCircle size={16} />} data-testid="review-finding-sync-note">
+        <Text size="xs">{issue.message?.trim() || 'Reply posted; the thread was not resolved because the reviewer account has read access.'}</Text>
+        <Text size="xs" mt={2}>
+          {SYNC_PERMISSION_FIX}
+        </Text>
+      </Alert>
+    )
+  }
+  return (
+    <Alert
+      color="warning"
+      variant="light"
+      p={8}
+      icon={<TbCloudOff size={16} />}
+      data-testid="review-finding-sync-failed"
+      title={<Text size="xs" fw={700}>{issue?.operation === 'resolve' ? 'On the code host, but the thread is not resolved' : 'Saved in Antiphon, not yet on the code host'}</Text>}
+    >
+      <Text size="xs">
+        {issue && issue.operation !== null
+          ? syncIssueSummary(issue, 'The reply was not posted')
+          : 'The last sync to the code host failed and no reason was recorded.'}
+      </Text>
+      {attempts && (
+        <Text size="xs" c="dimmed" mt={2} data-testid="review-finding-sync-attempts">
+          {attempts}
+        </Text>
+      )}
+      {fix && (
+        <Text size="xs" mt={2} fw={600}>
+          {fix}
+        </Text>
+      )}
+      <Text size="xs" mt={2}>
+        The finding is never resolved in Antiphon alone, and a failed sync is not retried on its own.
+      </Text>
+      <Button
+        mt={6}
+        size="compact-xs"
+        variant="light"
+        color="warning"
+        leftSection={<TbRefresh size={12} />}
+        loading={retry.isPending}
+        onClick={() => retry.mutate(f.id)}
+        data-testid="review-finding-sync-retry"
+      >
+        Retry now
+      </Button>
+    </Alert>
+  )
+}
+
+/**
  * The middle pane: the finding, its diff hunk at the reviewed head (or the bare anchor when the
  * anchor is in unchanged code), the suggestion, the check's @humans text, the thread and the composer.
  */
@@ -110,8 +177,6 @@ export function FindingDetail({
   actorName,
   isAuthor,
   now,
-  onRefresh,
-  refreshing,
 }: {
   finding: ReviewFindingDto
   subject: ReviewSubjectDto
@@ -120,8 +185,6 @@ export function FindingDetail({
   actorName: string
   isAuthor: boolean
   now: number
-  onRefresh: () => void
-  refreshing: boolean
 }) {
   return (
     <Stack gap="sm" data-testid="review-finding-detail">
@@ -134,7 +197,7 @@ export function FindingDetail({
             · raised in R{f.roundRaised}
           </Text>
           <FindingStatusBadge status={f.status} />
-          <SyncBadge state={f.syncState} />
+          <SyncBadge state={f.syncState} issue={f.syncIssue} />
           {subject.host === 'Local' ? (
             <Tooltip label="A local review has no pull request: findings and replies are kept in Antiphon">
               <Text size="xs" c="dimmed" fs="italic">
@@ -160,13 +223,8 @@ export function FindingDetail({
             {f.filePath}
             {lines(f)}
           </Text>
-          {f.externalThreadUrl && (
-            <Anchor href={f.externalThreadUrl} target="_blank" rel="noreferrer" size="xs">
-              <Group gap={2} wrap="nowrap">
-                thread <TbExternalLink size={11} />
-              </Group>
-            </Anchor>
-          )}
+          {/* GitHub #364: the same code-host icon link as the findings list's rows. */}
+          <CodeHostThreadLink url={f.externalThreadUrl} host={subject.host} testId={`finding-${f.key}-thread`} />
           {/* GitHub #317: the deck for this one finding (opened, or written on first open), in its own tab. */}
           <Anchor href={findingDeckUrl(f.runId, f.key)} target="_blank" rel="noreferrer" size="xs" data-testid={`finding-${f.key}-deck`}>
             <Group gap={2} wrap="nowrap">
@@ -177,16 +235,7 @@ export function FindingDetail({
         </Group>
       </Box>
 
-      {f.syncState === 'Failed' && (
-        <Alert color="warning" variant="light" p={8} icon={<TbCloudOff size={16} />} title={<Text size="xs" fw={700}>Saved in Antiphon, not yet on the code host</Text>}>
-          <Text size="xs">
-            The last reply failed to post. The finding is never resolved in Antiphon alone; Refresh retries the post.
-          </Text>
-          <Button mt={6} size="compact-xs" variant="light" color="warning" leftSection={<TbRefresh size={12} />} loading={refreshing} onClick={onRefresh}>
-            Retry now
-          </Button>
-        </Alert>
-      )}
+      <SyncIssueAlert finding={f} />
 
       {f.hunk ? (
         <DiffHunk hunk={f.hunk} highlight={{ start: f.lineStart, end: f.lineEnd }} />

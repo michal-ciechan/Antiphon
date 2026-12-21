@@ -71,7 +71,7 @@ import { FAKE_STEP_CATALOGUE, fakeWorkflowNodePolicy, validateWorkflowGraph } fr
  * The in-memory review API. It implements the contract's `ReviewApi` against seeded data and keeps
  * state: responses change finding status and add events that go Pending → Synced; gate decisions
  * move the run (AnotherRound → round + 1 with the steer stored, Approve → awaiting merge, Close →
- * closed); assign and pass change the queue; Refresh retries failed syncs and rechecks a failed
+ * closed); assign and pass change the queue; the sync retry routes retry failed syncs; Refresh rechecks a failed
  * run (a `recheck` iteration on the same head); KPIs are recomputed on every read. Viewer fields
  * (`GET /api/review-me`, each gate's `viewerCanDecide` and its reason) are computed against
  * `actor()` on every read, and decisions are refused with the same reason. Errors are `ApiError`s
@@ -476,6 +476,26 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
     }, syncDelayMs)
   }
 
+  /** GitHub #363: as the server's retry routes, Failed events go back to Pending and then sync; refresh does not do this. */
+  function retrySync(f: ReviewFindingDto): number {
+    const failed = f.events.filter((e) => e.syncState === 'Failed')
+    if (failed.length === 0) return 0
+    for (const e of failed) e.syncState = 'Pending'
+    f.syncIssue = null
+    settleSync(f)
+    schedule(() => {
+      for (const e of failed) {
+        e.syncState = 'Synced'
+        e.syncIssue = null
+      }
+      settleSync(f)
+      const run = runs.get(f.runId)
+      if (run) touch(run)
+      emit(f.runId)
+    }, syncDelayMs)
+    return failed.length
+  }
+
   function settleSync(f: ReviewFindingDto) {
     if (!f.posted) return
     f.syncState = f.events.some((e) => e.syncState === 'Failed')
@@ -841,18 +861,6 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
           run.waitingOn = 'Bot'
           startIteration(run, 'recheck')
         }
-        for (const f of findingsOf(runId)) {
-          const failed = f.events.filter((e) => e.syncState === 'Failed')
-          if (failed.length === 0) continue
-          for (const e of failed) e.syncState = 'Pending'
-          settleSync(f)
-          schedule(() => {
-            for (const e of failed) e.syncState = 'Synced'
-            settleSync(f)
-            touch(run)
-            emit(runId)
-          }, syncDelayMs)
-        }
         touch(run)
         emit(runId)
         return undefined
@@ -1133,6 +1141,22 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
         }
         emit(f.runId)
         return f
+      }),
+
+    retryFindingSync: (findingId) =>
+      respond(() => {
+        const f = requireFinding(findingId)
+        const reset = retrySync(f)
+        emit(f.runId)
+        return { reset, handled: 0 }
+      }),
+
+    retryRunSync: (runId) =>
+      respond(() => {
+        requireRun(runId)
+        const reset = findingsOf(runId).reduce((n, f) => n + retrySync(f), 0)
+        emit(runId)
+        return { reset, handled: 0 }
       }),
 
     respondToRun: (runId, responses: RunFindingResponse[]) =>

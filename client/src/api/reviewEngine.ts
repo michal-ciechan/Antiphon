@@ -1084,6 +1084,29 @@ export interface ReviewConfigBundleStampDto {
   drift?: string[] | null
 }
 
+/**
+ * GitHub #363: why an event's code-host sync did not complete. `operation` 'reply': the reply did not
+ * post; 'resolve': the reply posted but the thread was not resolved; null: a note only (e.g. the thread
+ * was resolved on the code host by a person). `kind` is a CodeHostFailureKind name (`Rejected`,
+ * `NotFound`, `InvalidRequest`, `Unavailable`, `RateLimited`, ...) or `NoAccess` (the resolve was skipped
+ * because the reviewer account has read access; the event is Synced). `nextAttemptAt` is set while a
+ * failed attempt is retried with backoff.
+ */
+export interface ReviewSyncIssueDto {
+  operation: 'reply' | 'resolve' | null
+  kind: string | null
+  message: string | null
+  attempts: number
+  attemptedAt: string | null
+  nextAttemptAt: string | null
+}
+
+/** GitHub #363: what a sync retry did: Failed events set back to Pending, and events the sync pass then handled. */
+export interface ReviewSyncRetryResultDto {
+  reset: number
+  handled: number
+}
+
 export interface FindingEventDto {
   id: string
   action: FindingAction
@@ -1093,6 +1116,8 @@ export interface FindingEventDto {
   scope: DismissScope | null
   text: string | null
   syncState: SyncState
+  /** GitHub #363: why this event's sync failed or was skipped, or null */
+  syncIssue?: ReviewSyncIssueDto | null
   createdAt: string
   /** GitHub #133: the actor responded through a BYOA key ("via BYOA") */
   viaByoa?: boolean
@@ -1225,6 +1250,8 @@ export interface ReviewFindingDto {
   roundRaised: number
   posted: boolean
   syncState: SyncState
+  /** GitHub #363: the latest event's issue with a non-null operation (a failure or a NoAccess skip), or null */
+  syncIssue?: ReviewSyncIssueDto | null
   externalThreadUrl: string | null
   events: FindingEventDto[]
 }
@@ -1928,6 +1955,10 @@ export interface ReviewApi {
   /** GitHub #320: Confirm fixed (`fixed`) or Still present (`present`) on an unconfirmed fix-check verdict. */
   decideFixVerdict(findingId: string, decision: 'fixed' | 'present'): Promise<ReviewFindingDto>
   respondToRun(runId: string, responses: RunFindingResponse[]): Promise<{ items: ReviewFindingDto[] }>
+  /** GitHub #363: sets the finding's Failed events back to Pending and runs one sync pass (refresh does not retry). */
+  retryFindingSync(findingId: string): Promise<ReviewSyncRetryResultDto>
+  /** GitHub #363: the same for every finding on the run. */
+  retryRunSync(runId: string): Promise<ReviewSyncRetryResultDto>
   /** GitHub #280: `q` is a review list query (docs/features/012-review-engine/queue-filters.md). */
   getQueue(scope: QueueScope, login?: string, q?: string): Promise<ListResult<QueueItemDto>>
   assignGate(gateId: string, login?: string): Promise<ReviewGateDto>
@@ -2039,6 +2070,8 @@ export const httpReviewApi: ReviewApi = {
     apiPost(`/review-findings/${enc(findingId)}/events/${enc(eventId)}/intent`, request),
   decideFixVerdict: (findingId, decision) => apiPost(`/review-findings/${enc(findingId)}/fix-verdict`, { decision }),
   respondToRun: (runId, responses) => apiPost(`/review-runs/${enc(runId)}/responses`, { responses }),
+  retryFindingSync: (findingId) => apiPost(`/review-findings/${enc(findingId)}/sync/retry`, {}),
+  retryRunSync: (runId) => apiPost(`/review-runs/${enc(runId)}/sync/retry`, {}),
   getQueue: (scope, login, q) => apiGet(`/review-queue${query({ scope, login, q: q || undefined })}`),
   assignGate: (gateId, login) => apiPost(`/review-gates/${enc(gateId)}/assign`, login ? { login } : {}),
   passGate: (gateId, reason) => apiPost(`/review-gates/${enc(gateId)}/pass`, { reason }),

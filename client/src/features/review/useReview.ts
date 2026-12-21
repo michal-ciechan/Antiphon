@@ -227,6 +227,16 @@ export function useCorrectReplyIntent(runId: string) {
   })
 }
 
+/** GitHub #363: "Retry now" on a finding whose sync failed: the retry route, not refresh (refresh does not retry). */
+export function useRetryFindingSync(runId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (findingId: string) => reviewApi().retryFindingSync(findingId),
+    onError: (error) => notifyReviewError('Retry failed', error),
+    onSettled: () => invalidateRun(queryClient, runId),
+  })
+}
+
 export function useGateDecision(runId: string) {
   const queryClient = useQueryClient()
   return useMutation({

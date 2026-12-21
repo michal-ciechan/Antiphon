@@ -8,9 +8,11 @@ import type {
   ReviewOpenGateDto,
   ReviewRunStatus,
   ReviewStage,
+  ReviewSyncIssueDto,
   Severity,
   SyncState,
 } from '../../../api/reviewEngine'
+import { isPermissionIssue, SYNC_PERMISSION_FIX, syncIssueAttempts, syncIssueSummary } from './syncIssueText'
 import { GateReasonList } from '../checks/GateReasons'
 import {
   FINDING_STATUS_META,
@@ -125,15 +127,26 @@ export function FlagBadges({ flags, bypassesRoundBar = false }: { flags: string[
 const SYNC_META: Record<Exclude<SyncState, 'NotApplicable'>, { label: string; color: string; hint: string }> = tolerant({
   Pending: { label: 'syncing', color: 'warning', hint: 'Saved in Antiphon; posting to the code host' },
   Synced: { label: 'on GitHub', color: 'success', hint: 'Posted to the code host' },
-  Failed: { label: 'sync failed', color: 'danger', hint: 'Saved in Antiphon, not yet on the code host. Refresh retries.' },
+  // GitHub #363: Refresh does not retry a failed sync; only Retry now (the sync retry route) does.
+  Failed: { label: 'sync failed', color: 'danger', hint: 'Saved in Antiphon; the code host refused it. It is not retried on its own: use Retry now on the finding.' },
 }, (value) => ({ label: value, color: 'gray', hint: `Sync state ${value}` }))
 
-export function SyncBadge({ state, quietWhenSynced = true }: { state: SyncState; quietWhenSynced?: boolean }) {
+/** GitHub #363: the badge's tooltip names the failed operation, the reason, the fix for a permission problem and the attempts. */
+function syncHint(state: SyncState, base: string, issue: ReviewSyncIssueDto | null | undefined): string {
+  if (!issue || issue.operation === null || state === 'Synced' || state === 'NotApplicable') return base
+  const parts = [state === 'Pending' ? `Retrying. ${syncIssueSummary(issue)}` : syncIssueSummary(issue)]
+  if (isPermissionIssue(issue)) parts.push(SYNC_PERMISSION_FIX)
+  const attempts = syncIssueAttempts(issue)
+  if (attempts) parts.push(attempts)
+  return parts.join(' ')
+}
+
+export function SyncBadge({ state, issue, quietWhenSynced = true }: { state: SyncState; issue?: ReviewSyncIssueDto | null; quietWhenSynced?: boolean }) {
   if (state === 'NotApplicable' || (quietWhenSynced && state === 'Synced')) return null
   const m = SYNC_META[state]
   const Icon = state === 'Pending' ? TbCloudUpload : state === 'Failed' ? TbCloudOff : TbCloudCheck
   return (
-    <Tooltip label={m.hint} withArrow>
+    <Tooltip label={syncHint(state, m.hint, issue)} withArrow multiline maw={360}>
       <Badge size="xs" color={m.color} variant="light" leftSection={<Icon size={11} />} tt="none">
         {m.label}
       </Badge>

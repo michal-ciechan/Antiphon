@@ -1,5 +1,7 @@
 import { Badge, Box, Group, Paper, Text, Tooltip, UnstyledButton } from '@mantine/core'
 import { SectionLabel } from '../../components/SectionLabel'
+import type { ReviewHost } from '../../../../api/reviewEngine'
+import { CodeHostThreadLink } from '../../components/CodeHostThreadLink'
 import { SyncBadge } from '../../components/ReviewBadges'
 import { ACTION_META, FINDING_STATUS_META, SEVERITY_META } from '../../reviewMeta'
 import type { Drafts } from './drafts'
@@ -10,11 +12,14 @@ export function FindingList({
   selectedId,
   drafts,
   onSelect,
+  host,
 }: {
   groups: FindingGroup[]
   selectedId: string | null
   drafts: Drafts
   onSelect: (id: string) => void
+  /** The run's subject host, for the thread link's icon and label (GitHub #364). */
+  host?: ReviewHost
 }) {
   return (
     <Paper withBorder radius="md" p={6}>
@@ -24,11 +29,21 @@ export function FindingList({
           {g.items.map((f) => {
             const d = drafts[f.id]
             return (
+              // GitHub #364: a div with the button role, so the row can hold the thread link (a link inside a <button> is invalid).
               <UnstyledButton
                 key={f.id}
+                component="div"
+                role="button"
+                tabIndex={0}
                 data-testid={`review-finding-${f.key}`}
                 w="100%"
                 onClick={() => onSelect(f.id)}
+                onKeyDown={(e: React.KeyboardEvent) => {
+                  if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault()
+                    onSelect(f.id)
+                  }
+                }}
                 p={6}
                 aria-current={selectedId === f.id}
                 style={{
@@ -64,19 +79,21 @@ export function FindingList({
                       </Text>
                     </Group>
                   </Box>
-                  <Box style={{ flexShrink: 0 }}>
+                  <Group gap={4} wrap="nowrap" style={{ flexShrink: 0 }}>
+                    {/* GitHub #364: every group's row links to its PR thread when it has one; the click does not select the row. */}
+                    <CodeHostThreadLink url={f.externalThreadUrl} host={host} testId={`review-finding-${f.key}-thread`} />
                     {d ? (
                       <Badge size="xs" variant="light" color={ACTION_META[d.action].color}>
                         {ACTION_META[d.action].label}
                       </Badge>
                     ) : f.syncState === 'Pending' || f.syncState === 'Failed' ? (
-                      <SyncBadge state={f.syncState} />
+                      <SyncBadge state={f.syncState} issue={f.syncIssue} />
                     ) : f.status !== 'Open' ? (
                       <Badge size="xs" variant="dot" color={FINDING_STATUS_META[f.status].color}>
                         {FINDING_STATUS_META[f.status].label}
                       </Badge>
                     ) : null}
-                  </Box>
+                  </Group>
                 </Group>
               </UnstyledButton>
             )
