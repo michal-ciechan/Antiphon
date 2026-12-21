@@ -51,6 +51,20 @@ internal static class RemoteScriptContractSupport
     internal static string LinuxShell(string script, string? repositoryVariable = null)
         => LinuxShellResult(script, repositoryVariable).Output;
 
+    private static string WslExecutable => Path.Combine(Environment.SystemDirectory, "wsl.exe");
+
+    // Skips the test when this host has no Linux shell. A test that expects a Linux-shell model to fail (a mutation
+    // control inside Should.Throw) calls it first, so the skip is not mistaken for the model's verdict.
+    internal static void RequireLinuxShell()
+    {
+        if (OperatingSystem.IsWindows() && !File.Exists(WslExecutable))
+            Skip.Test("No Linux shell: wsl.exe is not installed, and c590-remote.sh only runs under Linux bash.");
+        // macOS bash runs on a BSD userland (stat -f, no realpath -s, no /proc, no flock): a model run there tests
+        // macOS, not the Linux host the scripts ship to. Like Windows without WSL, it has no Linux shell.
+        if (OperatingSystem.IsMacOS())
+            Skip.Test("No Linux shell: macOS bash has a BSD userland, and c590-remote.sh only runs under Linux bash.");
+    }
+
     internal static (int Exit, string Output) LinuxShellResult(string script, string? repositoryVariable = null)
     {
         if (ForceNoLinuxPwsh.Value)
@@ -58,13 +72,8 @@ internal static class RemoteScriptContractSupport
         var windows = OperatingSystem.IsWindows();
         var input = PrepareLinuxShellScript(script, repositoryVariable, DelegateScriptRunner.RepoRoot, windows)
             .Replace("\r\n", "\n");
-        var executable = windows ? Path.Combine(Environment.SystemDirectory, "wsl.exe") : "bash";
-        if (windows && !File.Exists(executable))
-            Skip.Test("No Linux shell: wsl.exe is not installed, and c590-remote.sh only runs under Linux bash.");
-        // macOS bash runs on a BSD userland (stat -f, no realpath -s, no /proc, no flock): a model run there tests
-        // macOS, not the Linux host the scripts ship to. Like Windows without WSL, it has no Linux shell.
-        if (OperatingSystem.IsMacOS())
-            Skip.Test("No Linux shell: macOS bash has a BSD userland, and c590-remote.sh only runs under Linux bash.");
+        var executable = windows ? WslExecutable : "bash";
+        RequireLinuxShell();
 
         Console.WriteLine($"REMOTE_SHELL_START platform={Environment.OSVersion.Platform}; executable={executable}; " +
             $"input-sha256={Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(input)))}");
