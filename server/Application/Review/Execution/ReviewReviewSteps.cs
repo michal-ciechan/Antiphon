@@ -1774,7 +1774,7 @@ public static class ReviewReviewSteps
             if (assessment.Facts is null)
                 unverifiedCount++;
             var bypass = ReviewRoundsPolicy.IsBypass(candidate.Flags, policy);
-            var outcome = VerifyOutcome(candidate.Severity, bypass, assessment, policy);
+            var outcome = VerifyOutcome(candidate.Severity, bypass, assessment, policy, candidate.InDiff).Outcome;
             decisions.Add(new VerifyDecision(candidate.File, candidate.Line, candidate.Title, outcome));
             if (outcome == "dropped")
             {
@@ -1945,7 +1945,7 @@ public static class ReviewReviewSteps
                 // GitHub #155 follow-up: so is the worth score, for the round row's FactsBlock rule.
                 finding.VerifierWorth = assessment.Worth;
             }
-            var outcome = VerifyOutcome(finding.Severity, finding.BypassesRoundBar, assessment, policy);
+            var outcome = VerifyOutcome(finding.Severity, finding.BypassesRoundBar, assessment, policy, candidate.InDiff).Outcome;
             if (outcome is "summary-only" or "advice")
                 verifierSummaryOnly.Add(finding.Key);
             // GitHub #267: the advice decision stays with the finding, so later rounds' blocking and the run's counts see it.
@@ -2290,20 +2290,20 @@ public static class ReviewReviewSteps
         }
     }
 
-    public static string VerifyOutcome(ReviewSeverity severity, bool bypass, ReviewVerification assessment, ReviewPolicySettings policy)
+    public static (string Outcome, string? AdviceFlag) VerifyOutcome(ReviewSeverity severity, bool bypass, ReviewVerification assessment, ReviewPolicySettings policy, bool inDiff)
     {
         if (assessment.Facts is null)
-            return "unverified";
+            return ("unverified", null);
         if (bypass)
-            return "kept";
+            return ("kept", null);
         if (assessment.Facts < (policy.FactsDropBelow ?? policy.VerifyDropBelow))
-            return "dropped";
+            return ("dropped", null);
         if (assessment.Worth < policy.WorthSummaryBelow && severity < ReviewSeverity.Major)
-            return "summary-only";
+            return ("summary-only", null);
         // GitHub #267, opt-in: a major the verifier rates below WorthAdviceBelow is advice (placed like a demoted minor, never blocking).
         if (policy.WorthAdviceBelow is { } floor && assessment.Worth < floor && severity == ReviewSeverity.Major)
-            return "advice";
-        return "kept";
+            return ("advice", ReviewRoundsPolicy.WorthAdviceFlag);
+        return ("kept", null);
     }
 
     /// <summary>
