@@ -206,10 +206,27 @@ public sealed class CheckpointScriptedBuildFidelityTests : CheckpointTestBase
             "<PropertyGroup><DefaultItemExcludes>$(DefaultItemExcludes);bin-*/**</DefaultItemExcludes>", StringComparison.Ordinal));
         Write(root, "App/Marker.cs", "namespace App; public static class Marker { public static int Value => 1; }\n");
         Write(root, "keep.txt", "TRACKED-ORIGINAL");
+        // The repository's SDK pin: without it the real build takes the newest installed SDK, whose file set (a .NET 11
+        // SDK also writes obj/App.csproj.Up2Date) is not the one ScriptedBuildProcessFactory models.
+        Write(root, "global.json", RepositorySdkPin());
         git.Git(root, "add", "-A");
         git.Git(root, "-c", "user.email=card-1199@example.invalid", "-c", "user.name=card-1199",
             "-c", "commit.gpgsign=false", "commit", "-m", "fixture", "--no-verify");
         return (root, git);
+    }
+
+    private static string RepositorySdkPin()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            var path = Path.Combine(dir.FullName, "global.json");
+            if (File.Exists(path) && File.Exists(Path.Combine(dir.FullName, "Antiphon.sln")))
+            {
+                var sdk = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!["sdk"]!.ToJsonString();
+                return "{ \"sdk\": " + sdk + " }\n";
+            }
+        }
+        throw new InvalidOperationException("repository global.json not found above " + AppContext.BaseDirectory);
     }
 
     private static async Task<(int Exit, string Output)> RunRowAsync(string root, CheckpointApp.Runtime runtime, CancellationToken cancellationToken)

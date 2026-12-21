@@ -153,7 +153,8 @@ public sealed class C1217ConditionalSkipContractTests : CheckpointTestBase
         entityResult.Results[1].SkipReason.ShouldBe("first\r\nsecond\rthird");
         StrictTrxReport.ParseText("<!DOCTYPE TestRun [<!ENTITY reason 'text'>]>" + F.UnavailableTrx, 3)
             .Ok.ShouldBeFalse("DTD remains prohibited");
-        StrictTrxReport.ParseText(F.UnavailableTrx + new string(' ', 16 * 1024 * 1024), 3)
+        // CARD-2586 raised the bound to the 64 MiB receipt read bound; one character past it still refuses.
+        StrictTrxReport.ParseText(F.UnavailableTrx + new string(' ', SecureXml.MaxTrxDocumentCharacters), 3)
             .Ok.ShouldBeFalse("document limit remains bounded");
     }
 
