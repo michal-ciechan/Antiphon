@@ -84,7 +84,7 @@ test('C2540_pause_with_a_reason_shows_who_and_why_and_resume_clears_it', async (
   expect(screen.queryByTestId('review-run-paused')).not.toBeInTheDocument()
 
   await user.click(screen.getByTestId('review-run-pause'))
-  await pasteInto(screen.getByTestId('review-pause-reason'), 'pairing on it')
+  await pasteIntoDialog('review-pause-reason', 'pairing on it')
   await user.click(screen.getByTestId('review-pause-submit'))
   await settleQueries(queryClient)
 
@@ -99,7 +99,7 @@ test('C2540_pause_with_a_reason_shows_who_and_why_and_resume_clears_it', async (
   await user.click(within(banner).getByTestId('review-run-resume'))
   expect(screen.getByTestId('review-resume-reason')).toHaveAttribute('maxlength', '500')
   expect(screen.queryByTestId('review-pause-until')).not.toBeInTheDocument()
-  await pasteInto(screen.getByTestId('review-resume-reason'), '  ready for @team  ')
+  await pasteIntoDialog('review-resume-reason', '  ready for @team  ')
   await user.click(screen.getByTestId('review-resume-submit'))
   await settleQueries(queryClient)
   expect(calls.map((c) => c.path)).toEqual(['pause', 'resume'])
@@ -115,7 +115,7 @@ test('C2555_resume_waits_for_confirmation_and_the_reason_is_optional', async () 
   const user = userEvent.setup()
   await settleQueries(queryClient)
   await user.click(screen.getByTestId('review-run-resume'))
-  await pasteInto(screen.getByTestId('review-resume-reason'), 'cancelled')
+  await pasteIntoDialog('review-resume-reason', 'cancelled')
   await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
   expect(calls).toEqual([])
   await user.click(screen.getByTestId('review-run-resume'))
@@ -228,7 +228,7 @@ test('C297_a_queue_row_pauses_with_the_same_form_and_resumes_a_paused_run', asyn
   const { unmount } = renderWithProviders(<QueuePauseAction run={open()} />)
   await user.click(screen.getByRole('button', { name: 'Automatic rounds' }))
   await user.click(screen.getByTestId('review-queue-pause'))
-  await pasteInto(screen.getByTestId('review-pause-reason'), 'big refactor')
+  await pasteIntoDialog('review-pause-reason', 'big refactor')
   await user.click(screen.getByTestId('review-pause-submit'))
   await vi.waitFor(() => expect(calls).toEqual([{ path: 'pause', body: { reason: 'big refactor' } }]))
   unmount()
@@ -260,13 +260,13 @@ test.each(['asmith', 'other'])('C2555_queue_menu_refreshes_the_badge_and_actions
   expect(!!row.queryByTestId('review-queue-author-actions')).toBe(authorLogin === 'asmith')
   await user.click(row.getByRole('button', { name: 'Automatic rounds' }))
   await user.click(await screen.findByRole('menuitem', { name: 'Pause' }))
-  await pasteInto(screen.getByTestId('review-pause-reason'), 'pairing on it')
+  await pasteIntoDialog('review-pause-reason', 'pairing on it')
   await user.click(screen.getByTestId('review-pause-submit'))
   await settleQueries(queryClient)
   expect(row.getByTestId('review-run-paused-badge')).toBeInTheDocument()
   await user.click(row.getByRole('button', { name: 'Automatic rounds' }))
   await user.click(await screen.findByRole('menuitem', { name: 'Resume' }))
-  await pasteInto(screen.getByTestId('review-resume-reason'), '  pairing finished  ')
+  await pasteIntoDialog('review-resume-reason', '  pairing finished  ')
   expect(calls).toEqual([{ path: 'pause', body: { reason: 'pairing on it' } }])
   await user.click(screen.getByTestId('review-resume-submit'))
   await settleQueries(queryClient)
@@ -286,7 +286,7 @@ test('C2555_queue_resume_shows_the_refusal_and_keeps_the_reason', async () => {
   const user = userEvent.setup()
   await user.click(screen.getByRole('button', { name: 'Automatic rounds' }))
   await user.click(await screen.findByRole('menuitem', { name: 'Resume' }))
-  await pasteInto(screen.getByTestId('review-resume-reason'), 'ready now')
+  await pasteIntoDialog('review-resume-reason', 'ready now')
   await user.click(screen.getByTestId('review-resume-submit'))
   await settleQueries(queryClient)
   expect(screen.getByTestId('review-resume-error')).toHaveTextContent('review_run_finished')
@@ -532,3 +532,14 @@ test('C2570_behind_guidance_follows_the_gate', async () => {
     }
   }
 })
+
+/**
+ * The pause and resume dialogs open from a menu, which returns focus to its target after a short delay; a paste that clicked the reason
+ * before that ran sometimes typed into the menu button instead. Let the menu's focus return run, then click and paste.
+ */
+async function pasteIntoDialog(testId: string, text: string) {
+  const reason = await screen.findByTestId(testId)
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+  await pasteInto(reason, text)
+  expect(reason).toHaveValue(text)
+}
