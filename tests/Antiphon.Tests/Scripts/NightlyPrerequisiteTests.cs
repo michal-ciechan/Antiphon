@@ -94,24 +94,19 @@ public sealed class NightlyPrerequisiteTests
             File.WriteAllText(staleExe, "stale apphost");
         }
         File.WriteAllText(Path.Combine(world.Clone, "Antiphon.sln"), solution);
-        var request = NightlyTestsRunTests.SelectionFixture(world.Fixture, mode: "Impact");
-        var impact = world.Fixture.PathOf("impact.json");
-        File.WriteAllText(impact, JsonSerializer.Serialize(new
+        // CARD-2607 S1: an explicit Impact attempt binds its impact selection by digest, retained beside the attempt. A
+        // release-uncapped selection of the antiphon class leaves the session-runner suite no chunk to execute (a restart
+        // carry did that before; a restart selection now also needs the stopped run's seed and carry), so the build must
+        // still cover both preparation roots.
+        var request = NightlyTestsRunTests.SelectionFixture(world.Fixture, mode: "Impact", impactJson: JsonSerializer.Serialize(new
         {
             ok = true,
-            mode = "restart",
+            mode = "release-uncapped",
             schema = 1,
             complete = true,
-            restart = new
-            {
-                run = new[] { new { suite = "antiphon", chunk = "old-antiphon-chunk", classes = new[] { "Ns.SampleClass" } } },
-                skip = new[]
-                {
-                    new { suite = "session-runner", chunk = "old-runner-chunk", classes = new[] { "Ns.CarriedClass" } },
-                    new { suite = "client", chunk = "all", classes = Array.Empty<string>() },
-                },
-            },
+            classes = new[] { new { @class = "Ns.SampleClass", project = "tests/Antiphon.Tests" } },
         }));
+        var impact = request.ImpactSelectionPath!;
 
         var order = new List<string>();
         var antiphon = NativePass("uid-antiphon", "SampleClass");
@@ -134,6 +129,11 @@ public sealed class NightlyPrerequisiteTests
             }
             if (argv[0] == "exec" || launch.FileName == staleExe)
             {
+                if (argv.Contains("test-client"))
+                {
+                    order.Add("run client");
+                    return antiphon(launch);
+                }
                 var hostPath = argv[0] == "exec" ? argv[1] : launch.FileName;
                 File.Exists(hostPath).ShouldBeTrue("the selected host must exist before dispatch opens it");
                 var assembly = Path.GetFileNameWithoutExtension(hostPath);
@@ -181,7 +181,7 @@ public sealed class NightlyPrerequisiteTests
         var build = world.Launcher.Launches.Where(l => l.Arguments.FirstOrDefault() == "build").ShouldHaveSingleItem();
         var filtered = mode == "selected" && !filterUnavailable;
         Path.GetExtension(build.Arguments[1]).ShouldBe(filtered ? ".slnf" : ".sln",
-            "selected Impact must build the preparation roots even when carry excludes a suite from execution");
+            "selected Impact must build the preparation roots even when the selection excludes a suite from execution");
         if (filtered)
         {
             build.Arguments.ShouldContain("-p:Platform=Any CPU");
@@ -213,7 +213,8 @@ public sealed class NightlyPrerequisiteTests
             return;
         }
         result.TestsPassed.ShouldBeTrue(string.Join(", ", result.Reasons) + "\n" + world.Fixture.Error);
-        order.ShouldBe(["ci", "run build", "run lint", "dotnet build", "discover Antiphon.Tests", "discover Antiphon.SessionRunner.Tests", "run Antiphon.Tests"]);
+        // A suite with no test project (client) always runs under an Impact class selection (RcImpactSelection.SelectChunks).
+        order.ShouldBe(["ci", "run build", "run lint", "dotnet build", "discover Antiphon.Tests", "discover Antiphon.SessionRunner.Tests", "run Antiphon.Tests", "run client"]);
         if (staleApphost)
         {
             File.ReadAllText(staleExe).ShouldBe("stale apphost");
@@ -230,7 +231,7 @@ public sealed class NightlyPrerequisiteTests
                 .ShouldBe(Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(dll))));
         }
         using var schedule = JsonDocument.Parse(File.ReadAllText(Path.Combine(logs, "dispatch-schedule.json")));
-        schedule.RootElement.GetProperty("entries").EnumerateArray().Select(e => e.GetProperty("suite").GetString()).ShouldBe(["antiphon"]);
+        schedule.RootElement.GetProperty("entries").EnumerateArray().Select(e => e.GetProperty("suite").GetString()).ShouldBe(["antiphon", "client"]);
         File.Exists(Path.Combine(logs, "session-runner-profile.discovery.json")).ShouldBeTrue();
     }
 
