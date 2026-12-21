@@ -223,6 +223,7 @@ public sealed partial class ReviewPoller
             return;
         }
 
+        var original = trigger;
         if (pr.State != CodeHostPullRequestState.Open)
             trigger = ReviewTriggerEvent.Closed;
         else if (tracked is { State: ReviewTrackedState.Open } && trigger == ReviewTriggerEvent.Other
@@ -249,6 +250,35 @@ public sealed partial class ReviewPoller
             binding = binding with { Target = binding.Target with { Repository = pr.Repository } };
             var passes = await PassesPathFilterAsync(binding, filter, state.For(repo), open, ct);
             outcome = Decide(route.Enrolled, trackedState, facts, trigger, rules, passes, overrides);
+        }
+
+        // GitHub #354: an opened (or ready, reopened, labeled) event handled after the PR closed keeps its own event when the rules would
+        // have started a review, so the decision shows the review the lag cost.
+        if (pr.State != CodeHostPullRequestState.Open && trackedState == ReviewTrackedState.None && ReviewLateEvents.StartCapable(original))
+        {
+            var would = Decide(route.Enrolled, trackedState, facts, original, rules, overrides: overrides);
+            if (would.NeedsChangedPaths)
+            {
+                var filter = new ReviewPollingRepo
+                {
+                    IncludePaths = would.Effective.IncludePaths!.ToList(),
+                    ExcludePaths = would.Effective.ExcludePaths!.ToList(),
+                    PathMatch = would.Effective.PathMatch!,
+                };
+                var passes = await PassesPathFilterAsync(binding with { Target = binding.Target with { Repository = pr.Repository } },
+                    filter, state.For(repo), open, ct);
+                would = Decide(route.Enrolled, trackedState, facts, original, rules, passes, overrides);
+            }
+            if (would.Result == ReviewTriggerResult.StartRun)
+            {
+                trigger = original;
+                outcome = would with
+                {
+                    Result = ReviewTriggerResult.Ignore,
+                    Reason = ReviewLateEvents.Reason(original, pr.State, evt?.ProducedAt, pr.ClosedAt is { } closedAt
+                        ? new DateTimeOffset(DateTime.SpecifyKind(closedAt, DateTimeKind.Utc)) : null, time.GetUtcNow()),
+                };
+            }
         }
 
         if (outcome.Result == ReviewTriggerResult.StartRun)
