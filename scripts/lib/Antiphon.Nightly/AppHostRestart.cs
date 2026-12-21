@@ -32,6 +32,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading;
 
 namespace Antiphon.Nightly
 {
@@ -199,7 +200,7 @@ namespace Antiphon.Nightly
 
             // CARD-0310: keep the stamp on disk after this run when the spawned launch may still be launching; cleared on a
             // healthy exit 0 and on a failed build or dead launch (which also stop the child).
-            var state = new RestartState();
+            var state = new RestartState { Output = host.Out };
             try
             {
                 return Restart(options, host, platform, state, new RestartPaths(root, logDir, pidFile, urlFile, logFile, launchLock, restartLock, watchdogLog), restartBegan);
@@ -207,7 +208,8 @@ namespace Antiphon.Nightly
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is InvalidOperationException || e is System.ComponentModel.Win32Exception
                 || e is PlatformNotSupportedException || e is ArgumentException)
             {
-                host.Error.WriteLine("ERROR: restart-apphost failed: " + e.Message);
+                if (state.Output != TextWriter.Null || !ReferenceEquals(host.Error, host.Out))
+                    host.Error.WriteLine("ERROR: restart-apphost failed: " + e.Message);
                 return 1;
             }
             finally
@@ -219,6 +221,24 @@ namespace Antiphon.Nightly
         private sealed class RestartState
         {
             public bool KeepLock;
+            public volatile TextWriter Output;
+
+            // A synchronous console write cannot be cancelled. Give the shutdown report one bounded
+            // attempt after cleanup, and never queue later writes behind a stuck Console.Out lock.
+            public void ReportShutdown(List<string> lines)
+            {
+                if (lines.Count == 0) return;
+                var writer = new Thread(() =>
+                {
+                    try
+                    {
+                        foreach (var line in lines) Output.WriteLine(line);
+                    }
+                    catch (Exception) { Output = TextWriter.Null; }
+                }) { IsBackground = true, Name = "restart-shutdown-report" };
+                writer.Start();
+                if (!writer.Join(TimeSpan.FromMilliseconds(250))) Output = TextWriter.Null;
+            }
         }
 
         private sealed record RestartPaths(string Root, string LogDir, string PidFile, string UrlFile, string LogFile, string LaunchLock,
@@ -227,7 +247,7 @@ namespace Antiphon.Nightly
         private static int Restart(AppHostRestartOptions options, NightlyHost host, IAppHostPlatform platform, RestartState state, RestartPaths paths, DateTime restartBegan)
         {
             var files = platform.Files;
-            void Say(string line) => host.Out.WriteLine(line);
+            void Say(string line) => state.Output.WriteLine(line);
             var root = paths.Root;
             var expectedGiven = !string.IsNullOrWhiteSpace(options.ExpectedServerSha);
 
@@ -274,23 +294,25 @@ namespace Antiphon.Nightly
 
             // Ask the server to drain and stop. Refusals never reach this; the wait is not charged to the health window. The
             // force-kill below still runs.
+            var shutdown = new List<string>();
+            string shutdownTiming = null;
             if (!options.SkipGracefulStop)
             {
                 var request = new LiveStartupPhase(host, "shutdown-accept");
                 var graceful = platform.GracefulStop("restart-apphost", ShutdownAcceptTimeoutSec);
                 var accepted = graceful.Class == "accepted" && graceful.Pid.HasValue;
-                request.Stop(accepted);
+                shutdownTiming = request.Capture(accepted);
                 if (accepted)
                 {
                     var exited = WaitForExit(host, platform, graceful.Pid.Value, options.GracefulStopTimeoutSec);
                     var pid = graceful.Pid.Value.ToString(CultureInfo.InvariantCulture);
-                    Say(exited.HasValue
+                    shutdown.Add(exited.HasValue
                         ? "  graceful stop accepted; server PID " + pid + " exited after " + exited.Value.ToString(CultureInfo.InvariantCulture) + "s"
                         : "  graceful stop accepted; server PID " + pid + " still alive after " + options.GracefulStopTimeoutSec.ToString(CultureInfo.InvariantCulture) + "s; forcing");
                 }
                 else
                 {
-                    Say("  graceful stop " + graceful.Class + ": " + graceful.Detail + "; forcing (accept budget "
+                    shutdown.Add("  graceful stop " + graceful.Class + ": " + graceful.Detail + "; forcing (accept budget "
                         + ShutdownAcceptTimeoutSec.ToString(CultureInfo.InvariantCulture) + "s)");
                 }
             }
@@ -300,7 +322,7 @@ namespace Antiphon.Nightly
             if (appHostPid.HasValue)
             {
                 platform.StopTree(appHostPid.Value);
-                Say("  killed AppHost wrapper tree (PID " + appHostPid.Value.ToString(CultureInfo.InvariantCulture) + ")");
+                shutdown.Add("  killed AppHost wrapper tree (PID " + appHostPid.Value.ToString(CultureInfo.InvariantCulture) + ")");
             }
 
             // 2) Every AppHost-owned port (DCP children often escape the wrapper tree); never the session runner.
@@ -310,7 +332,7 @@ namespace Antiphon.Nightly
                 {
                     if (owner == runnerPid) continue;
                     platform.StopProcess(owner);
-                    Say("  freed port " + port.ToString(CultureInfo.InvariantCulture) + " (PID " + owner.ToString(CultureInfo.InvariantCulture) + ")");
+                    shutdown.Add("  freed port " + port.ToString(CultureInfo.InvariantCulture) + " (PID " + owner.ToString(CultureInfo.InvariantCulture) + ")");
                 }
 
             // 3) Stale DCP and dashboard processes an unclean exit left behind.
@@ -318,8 +340,11 @@ namespace Antiphon.Nightly
             {
                 if (stray.Pid == runnerPid) continue;
                 platform.StopProcess(stray.Pid);
-                Say("  killed stale " + stray.Name + " (PID " + stray.Pid.ToString(CultureInfo.InvariantCulture) + ")");
+                shutdown.Add("  killed stale " + stray.Name + " (PID " + stray.Pid.ToString(CultureInfo.InvariantCulture) + ")");
             }
+            // Keep the human-readable outcome even if only the timing sink fails.
+            if (shutdownTiming != null) shutdown.Add(shutdownTiming);
+            state.ReportShutdown(shutdown);
 
             var indexLockAfter = AppHostGitIndexLock.Read(platform, host, root);
             if (indexLockAfter != null && indexLockAfter.LastWriteTimeUtc > restartBegan)
@@ -361,7 +386,7 @@ namespace Antiphon.Nightly
             IAppHostChild child, string expectedSha, string launcherOut, string launcherErr, DateTime? stalePidStamp)
         {
             var files = platform.Files;
-            void Say(string line) => host.Out.WriteLine(line);
+            void Say(string line) => state.Output.WriteLine(line);
             var waitStarted = host.UtcNow;
             var hardCap = Math.Max(options.MaxWaitSec, options.TimeoutSec);
             var hardDeadline = waitStarted.AddSeconds(hardCap);
@@ -496,7 +521,7 @@ namespace Antiphon.Nightly
             }
             finally
             {
-                timing.Stop(verified && clientOk);
+                Say(timing.Capture(verified && clientOk));
             }
 
             var waited = (int)(host.UtcNow - waitStarted).TotalSeconds;
