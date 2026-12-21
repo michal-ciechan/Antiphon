@@ -61,6 +61,10 @@ internal static class RemoteScriptContractSupport
         var executable = windows ? Path.Combine(Environment.SystemDirectory, "wsl.exe") : "bash";
         if (windows && !File.Exists(executable))
             Skip.Test("No Linux shell: wsl.exe is not installed, and c590-remote.sh only runs under Linux bash.");
+        // macOS bash runs on a BSD userland (stat -f, no realpath -s, no /proc, no flock): a model run there tests
+        // macOS, not the Linux host the scripts ship to. Like Windows without WSL, it has no Linux shell.
+        if (OperatingSystem.IsMacOS())
+            Skip.Test("No Linux shell: macOS bash has a BSD userland, and c590-remote.sh only runs under Linux bash.");
 
         Console.WriteLine($"REMOTE_SHELL_START platform={Environment.OSVersion.Platform}; executable={executable}; " +
             $"input-sha256={Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(input)))}");
