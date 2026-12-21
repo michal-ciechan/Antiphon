@@ -92,7 +92,7 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
     }
 
     [Test]
-    public async Task With_no_decision_model_and_statuses_refused_the_run_continues_past_the_failed_steps()
+    public async Task With_no_decision_model_and_statuses_refused_the_run_continues_past_the_failed_steps_to_a_person()
     {
         const int number = 103;
         var pr = factory.Host.Open(number, "Tidy the lease names", "dana", BaseSha, HeadSha, Files, Diff);
@@ -106,8 +106,9 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
 
         // Categorise and select fail (no decision model answers) but continue: select reviews every
         // triggered check instead of none, and a refused status is a note on the step, not a failure.
-        // The run gets as far as the merge gate, on by default for acme/widgets.
-        var run = await WaitForGateAsync(client, id, "MergeGate");
+        // GitHub #355: with no categorisation, categories and blast radius are unknown, so the clean round goes to a person instead
+        // of bot approval, and the category, contract and reversal rules are not shown as passed.
+        var run = await WaitForGateAsync(client, id, "ApprovalGate");
         var categorise = Node(run, 1, "categorise");
         categorise.GetProperty("status").GetString().ShouldBe("FailedContinued");
         categorise.GetProperty("summary").GetString()!.ShouldStartWith("Failed, continued (onFailure: continue)");
@@ -118,7 +119,11 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
         Node(run, 1, "delta").GetProperty("status").GetString().ShouldBe("Succeeded");
         Node(run, 1, "delta").GetProperty("summary").GetString()!.ShouldContain("status antiphon/review not posted");
         pr.Read(p => p.Statuses.Count).ShouldBe(0);
-        pr.Read(p => p.Approvals.ToList()).ShouldBe([HeadSha], "bot-approve still approves on the code host");
+        var reasons = run.GetProperty("gates").EnumerateArray().Single(g => g.GetProperty("kind").GetString() == "ApprovalGate")
+            .GetProperty("reasons").EnumerateArray().Select(r => r.GetString()!).ToList();
+        reasons.ShouldContain(r => r.StartsWith("categorise did not answer (failed, continued: ", StringComparison.Ordinal)
+            && r.EndsWith("); categories and blast radius are unknown", StringComparison.Ordinal), string.Join(" | ", reasons));
+        pr.Read(p => p.Approvals.ToList()).ShouldBeEmpty("a round with no categorisation is never bot-approved");
     }
 
     [Test]

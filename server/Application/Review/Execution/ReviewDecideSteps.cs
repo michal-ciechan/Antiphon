@@ -136,6 +136,26 @@ public static class ReviewDecideSteps
     }
 
     /// <summary>
+    /// GitHub #355: why categorise has not answered for the run, or null when it has (or the workflow has no categorise step): its latest
+    /// execution in any round failed, failed and continued, or was skipped for an error, and no later one succeeded.
+    /// </summary>
+    internal static string? CategoriseMissing(ReviewWalk walk)
+    {
+        var latest = walk.LatestAnywhereOf("Categorise", n => n.Status is ReviewNodeStatus.Succeeded or ReviewNodeStatus.Failed
+            or ReviewNodeStatus.FailedContinued);
+        if (latest is null || latest.Status == ReviewNodeStatus.Succeeded)
+            return null;
+        var error = latest.Summary;
+        if (string.IsNullOrWhiteSpace(error))
+            return latest.Status == ReviewNodeStatus.FailedContinued ? "failed, continued" : "failed";
+        error = error.Trim().Split('\n')[0].Trim();
+        const string continued = "Failed, continued (onFailure: continue): ";
+        if (error.StartsWith(continued, StringComparison.Ordinal))
+            error = "failed, continued: " + error[continued.Length..];
+        return error.Length > 160 ? error[..157] + "..." : error;
+    }
+
+    /// <summary>
     /// Needs human approval (design 4.10): yes when any configured rule fires, and a yes is sticky for
     /// the rest of the PR. The author-is-new rule needs author history from the code host and is not
     /// evaluated yet; it is listed as not checked.
@@ -163,20 +183,27 @@ public static class ReviewDecideSteps
         if (run.NeedsHumanApproval == true)
             reasons.Add("an earlier round needed a human approval (sticky)");
         Passed(mark, "no earlier round needed a person");
-        mark = reasons.Count;
-        foreach (var category in run.Categories.Where(c => policy.EffectiveHumanRequiredCategories.Contains(c, StringComparer.OrdinalIgnoreCase)))
-            reasons.Add($"risk category {category} (HumanRequiredCategories)");
-        Passed(mark, "no human-required category");
-        mark = reasons.Count;
-        if (run.BlastExternalContract is { } contract && contract >= policy.HumanRequiredExternalContractAtLeast)
-            reasons.Add($"blast radius: external contract {contract} >= {policy.HumanRequiredExternalContractAtLeast} (HumanRequiredExternalContractAtLeast)");
-        Passed(mark, run.BlastExternalContract is { } scoredContract
-            ? $"contract {scoredContract} < {policy.HumanRequiredExternalContractAtLeast}" : "contract not scored");
-        mark = reasons.Count;
-        if (run.BlastReversalAfterMonths is { } reversal && reversal >= policy.HumanRequiredReversalAtLeast)
-            reasons.Add($"blast radius: reversal after months {reversal} >= {policy.HumanRequiredReversalAtLeast} (HumanRequiredReversalAtLeast)");
-        Passed(mark, run.BlastReversalAfterMonths is { } scoredReversal
-            ? $"reversal {scoredReversal} < {policy.HumanRequiredReversalAtLeast}" : "reversal not scored");
+        // GitHub #355: categorise failed (and the walk continued), so categories and blast radius are unknown: a person decides, and
+        // the category, contract and reversal rules are not recorded as passed.
+        if (CategoriseMissing(walk) is { } missing)
+            reasons.Add($"categorise did not answer ({missing}); categories and blast radius are unknown");
+        else
+        {
+            mark = reasons.Count;
+            foreach (var category in run.Categories.Where(c => policy.EffectiveHumanRequiredCategories.Contains(c, StringComparer.OrdinalIgnoreCase)))
+                reasons.Add($"risk category {category} (HumanRequiredCategories)");
+            Passed(mark, "no human-required category");
+            mark = reasons.Count;
+            if (run.BlastExternalContract is { } contract && contract >= policy.HumanRequiredExternalContractAtLeast)
+                reasons.Add($"blast radius: external contract {contract} >= {policy.HumanRequiredExternalContractAtLeast} (HumanRequiredExternalContractAtLeast)");
+            Passed(mark, run.BlastExternalContract is { } scoredContract
+                ? $"contract {scoredContract} < {policy.HumanRequiredExternalContractAtLeast}" : "contract not scored");
+            mark = reasons.Count;
+            if (run.BlastReversalAfterMonths is { } reversal && reversal >= policy.HumanRequiredReversalAtLeast)
+                reasons.Add($"blast radius: reversal after months {reversal} >= {policy.HumanRequiredReversalAtLeast} (HumanRequiredReversalAtLeast)");
+            Passed(mark, run.BlastReversalAfterMonths is { } scoredReversal
+                ? $"reversal {scoredReversal} < {policy.HumanRequiredReversalAtLeast}" : "reversal not scored");
+        }
 
         // GitHub #156 follow-up: a gate-driving categorise answer too near its gate's cut-off (CutoffMargin), or whose samples
         // disagreed with VarianceRoute: human, needs a person; the reason names the uncertainty. Checked only when configured.

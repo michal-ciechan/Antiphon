@@ -36,7 +36,7 @@ public partial class ReviewEndToEndApiTests
         // The tests drive each pass at a chosen time; the timer would race them.
         await factory.Services.GetServices<IHostedService>().OfType<ReviewStatsDigestScheduler>().Single().StopAsync(CancellationToken.None);
         factory.Host.Open(number, "Count the ledger", author, BaseSha, HeadSha, Files, Diff);
-        factory.Decisions.Offline = true;
+        factory.Decisions.OfflineButCategorise();
         using var client = factory.CreateClient();
         string? id = null;
         try

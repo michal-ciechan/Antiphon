@@ -22,6 +22,12 @@ public sealed class ReviewDecisionSettings
     /// <summary>Input names in order of removal when a rendered state exceeds the total budget.</summary>
     public List<string> StateTemplateTruncationPriority { get; set; } = [];
 
+    /// <summary>GitHub #355: a state template render's first deadline, in seconds; each retry doubles it.</summary>
+    public double StateTemplateRenderDeadlineSeconds { get; set; } = 10;
+
+    /// <summary>GitHub #355: render attempts before a state template fails its step (a deadline is transient); at least 1.</summary>
+    public int StateTemplateRenderAttempts { get; set; } = 2;
+
     /// <summary>A passing candidate eval required to activate a named template when configured.</summary>
     public Dictionary<string, string> StateTemplateActivationEvals { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 

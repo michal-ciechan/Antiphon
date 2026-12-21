@@ -34,7 +34,7 @@ public partial class ReviewEndToEndApiTests
         // CARD-2577: the nudge names the author and the assignee by full name, so both have one.
         factory.Host.Open(number, "Settle the ledger", author, BaseSha, HeadSha, Files, Diff).AuthorDisplayName = "Myprs Author";
         var addedViewer = false;
-        factory.Decisions.Offline = true;
+        factory.Decisions.OfflineButCategorise();
         using var client = factory.CreateClient();
         string? id = null;
         string? gate = null;

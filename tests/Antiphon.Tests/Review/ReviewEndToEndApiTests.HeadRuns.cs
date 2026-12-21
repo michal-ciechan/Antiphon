@@ -17,7 +17,7 @@ public partial class ReviewEndToEndApiTests
     {
         const int number = 209;
         var pr = factory.Host.Open(number, "Tidy the lease names", "dana", BaseSha, HeadSha, Files, Diff);
-        factory.Decisions.Offline = true;
+        factory.Decisions.OfflineButCategorise();
         using var client = factory.CreateClient();
 
         using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = "acme/widgets", prNumber = number });
@@ -58,7 +58,7 @@ public partial class ReviewEndToEndApiTests
     {
         const int number = 210;
         var pr = factory.Host.Open(number, "Tidy the lease names", "dana", BaseSha, HeadSha, Files, Diff);
-        factory.Decisions.Offline = true;
+        factory.Decisions.OfflineButCategorise();
         using var client = factory.CreateClient();
 
         using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = "acme/widgets", prNumber = number, dryRun = true });

@@ -30,7 +30,7 @@ public partial class ReviewEndToEndApiTests
         var kafka = factory.Services.GetRequiredService<IOptions<ReviewKafkaEventSettings>>().Value;
         await factory.Services.GetServices<IHostedService>().OfType<ReviewChaserScheduler>().Single().StopAsync(CancellationToken.None);
         factory.Host.Open(number, "Shared deployment", author, BaseSha, HeadSha, Files, Diff);
-        factory.Decisions.Offline = true;
+        factory.Decisions.OfflineButCategorise();
         using var client = factory.CreateClient();
         await using var scope = factory.Services.CreateAsyncScope();
         var teams = scope.ServiceProvider.GetRequiredService<ITeamHomeStore>();
@@ -110,7 +110,7 @@ public partial class ReviewEndToEndApiTests
         var policy = factory.Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
         await factory.Services.GetServices<IHostedService>().OfType<ReviewChaserScheduler>().Single().StopAsync(CancellationToken.None);
         factory.Host.Open(number, "Layer enrolled", author, BaseSha, HeadSha, Files, Diff);
-        factory.Decisions.Offline = true;
+        factory.Decisions.OfflineButCategorise();
         using var client = factory.CreateClient();
         await using var scope = factory.Services.CreateAsyncScope();
         var teams = scope.ServiceProvider.GetRequiredService<ITeamHomeStore>();
@@ -197,7 +197,7 @@ public partial class ReviewEndToEndApiTests
         // The tests drive each pass at a chosen time; the minute timer would race them.
         await factory.Services.GetServices<IHostedService>().OfType<ReviewChaserScheduler>().Single().StopAsync(CancellationToken.None);
         factory.Host.Open(number, "Chase the ledger", author, BaseSha, HeadSha, Files, Diff);
-        factory.Decisions.Offline = true;
+        factory.Decisions.OfflineButCategorise();
         using var client = factory.CreateClient();
         string? id = null;
         try

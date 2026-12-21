@@ -151,12 +151,50 @@ internal static class ReviewStateTemplate
         Action<IReadOnlyDictionary<string, int>, IReadOnlyList<string>>? inspect = null, List<NodeUsage>? usages = null,
         CancellationToken renderDeadline = default)
     {
-        // A cancelable renderDeadline replaces the 10-second budget. Production callers leave it default.
+        // A cancelable renderDeadline replaces the budget and the retries. Production callers leave it default.
+        if (renderDeadline.CanBeCanceled)
+            return await TryBuildOnceAsync(walk, name, ct, scope, findingContexts, preview, inspect, usages, renderDeadline, null);
+        // GitHub #355: a render past its deadline is retried with a longer one before the step fails (a slow host read is transient).
+        var settings = walk.Services.GetService<IOptions<ReviewDecisionSettings>>()?.Value;
+        var contexts = findingContexts?.Count ?? 0;
+        return await RetryRenderAsync(RenderDeadlines(settings?.StateTemplateRenderDeadlineSeconds ?? 10, settings?.StateTemplateRenderAttempts ?? 2),
+            budget =>
+            {
+                if (findingContexts is not null && findingContexts.Count > contexts)
+                    findingContexts.RemoveRange(contexts, findingContexts.Count - contexts);
+                return TryBuildOnceAsync(walk, name, ct, scope, findingContexts, preview, inspect, usages, default, budget);
+            });
+    }
+
+    /// <summary>GitHub #355: each attempt's deadline: the first, then doubled per retry.</summary>
+    internal static IReadOnlyList<TimeSpan> RenderDeadlines(double firstSeconds, int attempts) =>
+        Enumerable.Range(0, Math.Max(1, attempts)).Select(i => TimeSpan.FromSeconds(Math.Max(0.1, firstSeconds) * Math.Pow(2, i))).ToArray();
+
+    /// <summary>GitHub #355: runs <paramref name="attempt"/> with each deadline in turn until one finishes; the last timeout is thrown.</summary>
+    internal static async Task<T> RetryRenderAsync<T>(IReadOnlyList<TimeSpan> deadlines, Func<TimeSpan, Task<T>> attempt)
+    {
+        for (var i = 0; ; i++)
+        {
+            try
+            {
+                return await attempt(deadlines[i]);
+            }
+            catch (TimeoutException) when (i < deadlines.Count - 1)
+            {
+            }
+        }
+    }
+
+    private static async Task<string?> TryBuildOnceAsync(ReviewWalk walk, string name, CancellationToken ct, DeltaScope? scope,
+        List<ReviewFindingContext>? findingContexts, string? preview,
+        Action<IReadOnlyDictionary<string, int>, IReadOnlyList<string>>? inspect, List<NodeUsage>? usages,
+        CancellationToken renderDeadline, TimeSpan? budget)
+    {
         using var timeout = renderDeadline.CanBeCanceled
             ? CancellationTokenSource.CreateLinkedTokenSource(ct, renderDeadline)
             : CancellationTokenSource.CreateLinkedTokenSource(ct);
         if (!renderDeadline.CanBeCanceled)
-            timeout.CancelAfter(TimeSpan.FromSeconds(10));
+            timeout.CancelAfter(budget ?? TimeSpan.FromSeconds(10));
         var renderToken = timeout.Token;
         try
         {

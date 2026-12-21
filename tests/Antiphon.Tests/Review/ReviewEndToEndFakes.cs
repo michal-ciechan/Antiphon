@@ -990,11 +990,27 @@ public sealed class ScriptedDecisions : IDecisionModel
 
     public bool Serves(string dialect) => !Offline;
 
+    /// <summary>
+    /// GitHub #355: every decision chain but categorise fails, as offline; categorise answers a low-risk bugfix. For a clean round that
+    /// reaches bot approval without a decision model: a round with no categorisation now needs a person.
+    /// </summary>
+    public bool CategoriseOnly { get; private set; }
+
+    private static readonly HashSet<string> CategoriseQuestions =
+        ["change_kind", "external_contract", "persistent_data", "reach", "rollback_at_release", "reversal_after_months", "exposure"];
+
+    public ScriptedDecisions OfflineButCategorise()
+    {
+        CategoriseOnly = true;
+        return Categorise(externalContract: 0.1);
+    }
+
     public void Reset()
     {
         _answers.Clear();
         Requests.Clear();
         Offline = false;
+        CategoriseOnly = false;
         BeforeDecision = null;
     }
 
@@ -1027,6 +1043,8 @@ public sealed class ScriptedDecisions : IDecisionModel
     public Task<DecisionResult> DecideAsync(DecisionRequest request, DecisionOptions options, CancellationToken ct)
     {
         BeforeDecision?.Invoke(options);
+        if (CategoriseOnly && !request.Questions.Any(q => CategoriseQuestions.Contains(q.Name)))
+            throw new DecisionProviderException(DecisionFailureKind.NotConfigured, "No decision model serves this chain (scripted offline but categorise).");
         Requests.Enqueue(request);
         var answers = request.Questions.Where(q => _answers.ContainsKey(q.Name)).ToDictionary(q => q.Name, q => _answers[q.Name]);
         return Task.FromResult(new DecisionResult(answers, new DecisionUsage(100 * request.Questions.Count, 0), 0.0001m * request.Questions.Count,

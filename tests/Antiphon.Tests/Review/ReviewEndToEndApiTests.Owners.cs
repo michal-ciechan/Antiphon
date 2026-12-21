@@ -44,7 +44,7 @@ public partial class ReviewEndToEndApiTests
         var originalOffline = factory.Decisions.Offline;
         factory.Host.Open(number, "Owners fixture", "dana", BaseSha, HeadSha, Files, Diff);
         factory.Host.RepositoryIdentity = target => target.Repo == repo ? identity : originalIdentity?.Invoke(target);
-        factory.Decisions.Offline = true;
+        factory.Decisions.OfflineButCategorise();
         try
         {
             configuration.Sources.Add(extensionConfig);
@@ -143,7 +143,7 @@ public partial class ReviewEndToEndApiTests
         var original = settings.Owners;
         var added = new[] { "dana", "erin", "frank" };
         factory.Host.Open(number, "Owner team fixture", "dana", BaseSha, HeadSha, Files, Diff);
-        factory.Decisions.Offline = true;
+        factory.Decisions.OfflineButCategorise();
         using var client = factory.CreateClient();
         try
         {
@@ -191,7 +191,7 @@ public partial class ReviewEndToEndApiTests
         var originalOwners = settings.Owners;
         var originalCapabilities = factory.Host.Capabilities;
         var membershipId = Guid.NewGuid();
-        factory.Decisions.Offline = true;
+        factory.Decisions.OfflineButCategorise();
         using var client = factory.CreateClient();
         try
         {
@@ -251,7 +251,7 @@ public partial class ReviewEndToEndApiTests
         var settings = factory.Services.GetRequiredService<IOptions<ReviewSettings>>().Value;
         var originalOwners = settings.Owners;
         var originalCapabilities = factory.Host.Capabilities;
-        factory.Decisions.Offline = true;
+        factory.Decisions.OfflineButCategorise();
         using var client = factory.CreateClient();
         try
         {
