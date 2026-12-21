@@ -23,6 +23,66 @@ namespace Antiphon.Tests.Scripts;
 [NotInParallel("nightly-history-statics")]
 public sealed class QualificationRestartTests
 {
+    private const string SkipEntry = """{"platform":"windows","test":"Fx.RemoteScriptContractTests.C1105_Resume_extraction_is_closed","reasonPrefix":"Linux only."}""";
+    private const string Roster = """{"schema":1,"entries":[""" + SkipEntry + "]}";
+    // The matching first entry must not cancel out the readable end when decoding the next entry fails.
+    private const string BadEscape = """{"schema":1,"entries":[""" + SkipEntry + """,{"test":"Fx.BadTests.\uD800"}]}""";
+
+    [Test]
+    [Arguments(true, null)]
+    [Arguments(false, null)]
+    [Arguments(true, "[]")]
+    [Arguments(false, "[]")]
+    [Arguments(true, "null")]
+    [Arguments(false, "null")]
+    [Arguments(true, BadEscape)]
+    [Arguments(false, BadEscape)]
+    public void C2646_Unreadable_roster_selects_the_readable_end(bool unreadableOld, string? unreadable)
+    {
+        var selected = unreadableOld ? RosterImpact(unreadable, Roster) : RosterImpact(Roster, unreadable);
+        var entry = selected["classes"]!.AsArray().Single()!;
+        entry["class"]!.ToString().ShouldBe("RemoteScriptContractTests");
+        entry["scope"]!.ToString().ShouldBe("class");
+        entry["reasons"]!.AsArray().Single()!["why"]!.ToString().ShouldBe("skip-roster");
+    }
+
+    [Test]
+    public void C2646_Roster_change_overrides_a_method_rule_for_the_same_class()
+    {
+        var selected = RosterImpact("""{"schema":1,"entries":[]}""", Roster, scriptChanged: true);
+        var entry = selected["classes"]!.AsArray().Single()!;
+        entry["reasons"]!.AsArray().Select(r => r!["why"]!.ToString()).ShouldBe(["skip-roster", "table"]);
+        entry["scope"]!.ToString().ShouldBe("class");
+        selected["filters"]!.AsArray().Single()!["treenodeFilter"]!.ToString().ShouldBe("/*/*/(RemoteScriptContractTests*)/*");
+    }
+
+    private static JsonNode RosterImpact(string? before, string? after, bool scriptChanged = false)
+    {
+        const string path = "tests/expected-platform-skips.json";
+        var inputs = new Dictionary<string, string>
+        {
+            ["tests/test-selection-policy.json"] = """{"sets":[]}""",
+            ["tests/derived-impact-index.json"] = """{"schema":1,"edges":[],"cappedPaths":[],"allowlist":[]}""",
+            ["tests/Antiphon.Tests/Cases.cs"] = "public class RemoteScriptContractTests {}",
+            ["tests/impacted-classes.json"] = """
+                {"schema":1,"kinds":[{"id":"remote-scripts","globs":["scripts/c590-remote.sh"],
+                    "methods":["RemoteScriptContractTests/C849_Deploy_ordering_contract_is_pinned"]}]}
+                """,
+        };
+        NightlyGitResult Git(string _, IReadOnlyList<string> args)
+        {
+            if (args[0] == "diff") return new(0, scriptChanged ? path + "\nscripts/c590-remote.sh" : path);
+            var text = args[^1] switch
+            {
+                "old:" + path => before,
+                "new:" + path => after,
+                _ => throw new InvalidOperationException(args[^1]),
+            };
+            return text is null ? new(128, "") : new(0, text);
+        }
+        return JsonNode.Parse(QualificationRestart.Impacted(AppContext.BaseDirectory, "old", "new", inputs, Git))!;
+    }
+
     [Test]
     public void C6EA_Failed_chunks_come_first_and_are_always_included()
     {
