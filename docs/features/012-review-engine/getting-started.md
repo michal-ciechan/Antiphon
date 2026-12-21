@@ -671,8 +671,10 @@ PR's work to the refresh workers and reads the next message, so one slow refresh
 | `RefreshConcurrencyPerHost` (0) | At most this many against one code host; 0 leaves only `RefreshConcurrency`. |
 | `RefreshAttempts` (3) | Tries per kind of work before it counts as failed; at least 1. |
 | `RefreshBacklogWarnSeconds` (300) | The status warns once a refresh has waited this long. |
+| `Mentions` (`review`) | GitHub #351: what a PR comment that mentions the bot does: `review` (a review request), `off`, or `reply` (no round yet; replies are GitHub #352). |
+| `MentionLogins` (empty) | Handles that address the bot besides the posting login, for example an alias. |
 
-All four are read live, so a database override applies to the next item.
+These are read live, so a database override applies to the next item.
 
 #### When triggers fall behind: an alert and timings (GitHub #321)
 
@@ -2199,6 +2201,15 @@ reruns, and the instance rule's `reviewRequestTeams` lists the teams whose reque
 If the PR has no run, a request starts one under the same start rules as `/antiphon review`,
 including `commandsOnUnenrolledRepos`. GitHub must confirm that the requester has repository write
 access. The PR author's permissions do not qualify another person to request a review.
+
+Addressing the bot by name in a PR comment is a request too (GitHub #351): `@review-bot can you approve this pr`,
+where `review-bot` is the posting login (a GitHub App's `slug[bot]` is also addressed as `@slug`) or a handle in
+`Review:Triggers:MentionLogins`. It acts as `/antiphon review` with the rest of the comment as the steer when the PR
+has no run, and as **Re-request review** when it has one (a round on the live head, skipping the debounce; `reRequest`
+on an unchanged head). It gets the 👀 reaction. Matching is case-insensitive and needs a whole handle
+(`@review-bot-staging` does not match); a mention in a quoted line, a code span or a fenced block does not count, nor
+does any comment by a bot. A trusted association (owner, member, collaborator) or repository write access is
+required. `Review:Triggers:Mentions: off` turns this off.
 
 The PR's author may also use these, and so may an owner, member or collaborator (GitHub #228):
 - `/antiphon accept F1 <reason>` accepts finding F1 as it is: it is dismissed as an accepted risk,

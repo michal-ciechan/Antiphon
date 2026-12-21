@@ -2201,6 +2201,8 @@ export interface TriggerRuleSettings {
   reRequest?: 'nothing' | 'rerun' | null
   /** GitHub #307 (instance rule only): org/team names whose review requests count when the bot belongs to the team. */
   reviewRequestTeams?: string[] | null
+  /** GitHub #351: whether a listed team's request needs the bot in the team */
+  reviewRequestTeamsMembership?: 'required' | 'not-required' | null
 }
 
 export type TriggerPathBehavior = 'start' | 'updates' | 'updateDebounceSeconds' | 'baseMoved'

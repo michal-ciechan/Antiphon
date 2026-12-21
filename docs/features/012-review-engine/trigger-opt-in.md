@@ -102,6 +102,9 @@ cancelled, so a 4-hour `updateDebounceSeconds` does not hold it back.
   in the repo file.
 - `reviewRequestTeams` (instance rule only): `org/team` names whose team review requests count as a request of the
   bot, when GitHub confirms the bot's login belongs to the team. Empty (the default): only a request naming the bot.
+- `reviewRequestTeamsMembership` (instance rule only, GitHub #351): `required` (the default) keeps the membership check
+  above; `not-required` counts a request for a listed team from a person with write access even when the bot is not a
+  member, so a service account need not join every CODEOWNERS team.
 
 ## Scopes and precedence
 

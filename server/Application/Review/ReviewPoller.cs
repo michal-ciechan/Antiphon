@@ -46,7 +46,8 @@ public sealed partial class ReviewPoller(
     ILogger<ReviewPoller> logger,
     ReviewTriggerHealth? triggers = null,
     ReviewTriggerLedger? ledger = null, ReviewTriggerSnapshot? policy = null, ReviewRefreshQueue? refreshes = null,
-    ReviewPrStates? prStates = null, IOptions<ReviewCodeHostCallSettings>? callSettings = null) : BackgroundService
+    ReviewPrStates? prStates = null, IOptions<ReviewCodeHostCallSettings>? callSettings = null,
+    IOptions<ReviewTriggerSettings>? triggerSettings = null) : BackgroundService
 {
     /// <summary>The <c>author_association</c> values whose commands are acted on.</summary>
     public static readonly IReadOnlySet<string> TrustedAssociations =
@@ -463,13 +464,21 @@ public sealed partial class ReviewPoller(
         // oldest command that failed for a transient reason so the next pass retries it.
         var next = comments.Count > 0 ? comments.Max(c => c.CreatedAt) : since;
         DateTime? retryFrom = null;
+        IReadOnlyList<string>? mentions = null;
         foreach (var comment in comments.OrderBy(c => c.CreatedAt))
         {
-            if (comment.CreatedAt < floor || memory.Seen.Contains(comment.Id) || ReviewCommand.Parse(comment.Body, settings.Prefix) is not { } command)
+            if (comment.CreatedAt < floor || memory.Seen.Contains(comment.Id))
+                continue;
+            // GitHub #351: the posting login is read only once a comment could mention it.
+            if (mentions is null && comment.Body.Contains('@') && ReviewCommand.Parse(comment.Body, settings.Prefix) is null)
+                mentions = await MentionHandlesAsync(binding, ct);
+            if (ReviewCommand.Parse(comment.Body, settings.Prefix, mentions ?? [], comment.AuthorLogin) is not { } command)
                 continue;
             var marker = ReviewCommand.Marker(comment.Id);
-            // Policy, finding and flow commands are also the PR author's (checked when handled); the rest need a trusted association.
-            if (!command.IsPolicyCommand && !command.IsFindingCommand && !command.IsFlowCommand && !TrustedAssociations.Contains(comment.AuthorAssociation))
+            // Policy, finding and flow commands are also the PR author's (checked when handled); a mention needs write access when the
+            // association is not trusted (checked when handled); the rest need a trusted association.
+            if (!command.IsPolicyCommand && !command.IsFindingCommand && !command.IsFlowCommand && !command.IsMention
+                && !TrustedAssociations.Contains(comment.AuthorAssociation))
             {
                 logger.LogInformation("Ignored {Verb} on {Repo}#{Pr} from {Login} ({Association}).", command.Verb, name, comment.PrNumber,
                     comment.AuthorLogin, comment.AuthorAssociation);
@@ -557,7 +566,7 @@ public sealed partial class ReviewPoller(
             await claim.CommitAsync(ct);
             if (result.QueuedRun is { } runId)
             {
-                if (command.IsReviewRequest)
+                if (command.IsAddressedRequest)
                     CancelPendingRefresh(runId);
                 await AnnounceAsync(runId, name, ct);
             }
@@ -757,16 +766,17 @@ public sealed partial class ReviewPoller(
             var reply = command.Verb == ReviewCommand.Pause ? PauseComment(true, comment.AuthorLogin, command.Steer ?? "") : changed;
             return new(reply, queued, Refused: changed == SkipReasonRequest);
         }
-        if (command.IsReviewRequest)
+        if (command.IsReviewRequest || command.IsMention && !TrustedAssociations.Contains(comment.AuthorAssociation))
         {
-            // A PR's author_association belongs to its author, never to the person pressing the button.
+            // A PR's author_association belongs to its author, never to the person pressing the button. GitHub #351: a mention from
+            // someone without a trusted association needs write access too.
             await using var scope = scopes.CreateAsyncScope();
             var access = scope.ServiceProvider.GetRequiredService<IReviewRepoAccess>();
             var permission = await access.GetLoginPermissionAsync(name, repositoryKey, comment.AuthorLogin, ct);
             if (ReviewAuthSettings.Rank(permission) < ReviewAuthSettings.Rank("write"))
                 return new("Not reviewed: write access to the repository is required.", Refused: true);
         }
-        var trigger = command.Verb == ReviewCommand.Recheck || (command.IsReviewRequest && tracked != ReviewTrackedState.None)
+        var trigger = command.Verb == ReviewCommand.Recheck || (command.IsAddressedRequest && tracked != ReviewTrackedState.None)
             ? ReviewTriggerEvent.Recheck : ReviewTriggerEvent.Review;
         var rules = await RulesAsync(repo, repositoryKey, pr.AuthorLogin, ct);
         var facts = await FileFactsAsync(binding, repositoryKey, pr.Number, Facts(pr), enrolled, tracked, rules, fresh, ct);
@@ -777,7 +787,7 @@ public sealed partial class ReviewPoller(
             return new(outcome.Reason, Refused: true);
         }
 
-        if (command.IsReviewRequest && outcome.Result == ReviewTriggerResult.NewRound && SameHead(latest?.HeadSha, pr.HeadSha)
+        if (command.IsAddressedRequest && outcome.Result == ReviewTriggerResult.NewRound && SameHead(latest?.HeadSha, pr.HeadSha)
             && outcome.Effective.ReRequest != ReviewReRequestModes.Rerun)
             return new($"Already reviewed at {pr.HeadSha}; nothing new to review.");
 
@@ -1158,6 +1168,12 @@ public sealed partial record ReviewCommand(string Verb, string? Steer)
     public const string Recheck = "recheck";
     internal bool IsReviewRequest { get; init; }
 
+    /// <summary>GitHub #351: a comment that addresses the bot by name (<see cref="ReviewMentions"/>): a review request with a steer.</summary>
+    internal bool IsMention { get; init; }
+
+    /// <summary>A request addressed to the bot (Re-request review or a mention): a round on the live head, skipping the debounce.</summary>
+    internal bool IsAddressedRequest => IsReviewRequest || IsMention;
+
     // The trigger column holds 64 characters. The claim id lives separately, so the history can show the login.
     internal const string RequestPrefix = "Re-request review by ";
     internal static string? RequestedBy(string? trigger) =>
@@ -1184,6 +1200,22 @@ public sealed partial record ReviewCommand(string Verb, string? Steer)
     public string? FindingKey { get; init; }
 
     private const string AnswerPrefix = "<!-- antiphon:comment:";
+
+    /// <summary>
+    /// A prefix command, else (GitHub #351) a mention of one of <paramref name="mentions"/> as a <see cref="Review"/> request whose steer
+    /// is the rest of the comment. The bot's own comments and other bots' never count as mentions.
+    /// </summary>
+    public static ReviewCommand? Parse(string body, string prefix, IReadOnlyCollection<string> mentions, string? author)
+    {
+        if (Parse(body, prefix) is { } command)
+            return command;
+        if (mentions.Count == 0 || string.IsNullOrWhiteSpace(author) || ReviewCostReport.IsBot(author)
+            || mentions.Contains(author.Trim().ToLowerInvariant()))
+            return null;
+        return ReviewMentions.Steer(body, mentions) is { } steer
+            ? new ReviewCommand(Review, steer.Length == 0 ? null : steer) { IsMention = true }
+            : null;
+    }
 
     public static ReviewCommand? Parse(string body, string prefix)
     {

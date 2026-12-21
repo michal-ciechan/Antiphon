@@ -91,6 +91,12 @@ public sealed record ReviewTriggerRuleSettings
     /// </summary>
     public IReadOnlyList<string>? ReviewRequestTeams { get; init; }
 
+    /// <summary>
+    /// GitHub #351 (instance rule only): <c>required</c> (the default) counts a request for a listed team only when the posting login is
+    /// a member of it; <c>not-required</c> counts it from a person with write access whether or not the bot is in the team.
+    /// </summary>
+    public string? ReviewRequestTeamsMembership { get; init; }
+
     /// <summary>GitHub #273: a PR with more changed files than this gets no automatic start (see <see cref="SizeAction"/>).</summary>
     public int? MaxChangedFiles { get; init; }
 
@@ -111,6 +117,15 @@ public static class ReviewReRequestModes
     public const string Rerun = "rerun";
 
     public static bool IsKnown(string? value) => value is null or Nothing or Rerun;
+}
+
+/// <summary>GitHub #351: whether a review request for a listed team needs the posting login in that team.</summary>
+public static class ReviewRequestTeamsMembershipModes
+{
+    public const string Required = "required";
+    public const string NotRequired = "not-required";
+
+    public static bool IsKnown(string? value) => value is null or Required or NotRequired;
 }
 
 /// <summary>GitHub #273: what an oversized PR needs before it starts.</summary>

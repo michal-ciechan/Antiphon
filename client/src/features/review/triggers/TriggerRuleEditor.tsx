@@ -46,10 +46,11 @@ const fields: RuleField[] = [
   { key: 'commandsOnUnenrolledRepos', label: 'Commands on unenrolled repos', type: 'boolean' },
   { key: 'reRequest', label: 'Re-request review on a reviewed head', choices: ['nothing', 'rerun'] },
   { key: 'reviewRequestTeams', label: 'Teams whose review requests count (org/team)', type: 'list' },
+  { key: 'reviewRequestTeamsMembership', label: 'Bot must be a member of those teams', choices: ['required', 'not-required'] },
 ]
 
 /** Fields only the instance rule may set. */
-const instanceOnly: (keyof TriggerRuleSettings)[] = ['commandsOnUnenrolledRepos', 'reviewRequestTeams']
+const instanceOnly: (keyof TriggerRuleSettings)[] = ['commandsOnUnenrolledRepos', 'reviewRequestTeams', 'reviewRequestTeamsMembership']
 
 function toSetting(field: RuleField, value: string) {
   switch (field.type) {

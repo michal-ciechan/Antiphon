@@ -1,6 +1,7 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Application.Review;
 
@@ -14,6 +15,34 @@ public sealed partial class ReviewPoller
         return await IsReviewTargetAsync(binding, repo, target, ct);
     }
 
+    /// <summary>
+    /// GitHub #351: the handles a PR comment addresses the bot by: <c>Review:Triggers:MentionLogins</c> and the host's posting login.
+    /// None when <c>Review:Triggers:Mentions</c> is not <c>review</c>.
+    /// </summary>
+    internal async Task<IReadOnlyList<string>> MentionHandlesAsync(CodeHostBinding binding, CancellationToken ct)
+    {
+        var settings = triggerSettings?.Value;
+        if (settings is not null && !ReviewMentions.StartsReview(settings.Mentions))
+            return [];
+        string? login = null;
+        try
+        {
+            login = await binding.Host.GetPostingLoginAsync(binding.Target, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Could not read the posting login for {Repo}; only the configured mention logins count.", binding.Target.Repo);
+        }
+        return ReviewMentions.Handles([.. settings?.MentionLogins ?? [], login]);
+    }
+
+    internal async Task<IReadOnlyList<string>> MentionHandlesAsync(ReviewPollingRepo repo, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var binding = scope.ServiceProvider.GetRequiredService<CodeHostRouter>().Resolve(repo.Host, repo.Repo, null, null, null);
+        return await MentionHandlesAsync(binding, ct);
+    }
+
     private async Task<bool> IsReviewTargetAsync(CodeHostBinding binding, ReviewPollingRepo repo, CodeHostReviewTarget target, CancellationToken ct)
     {
         string? team = null;
@@ -21,9 +50,14 @@ public sealed partial class ReviewPoller
         {
             // The instance trigger rule names the teams (live from the database, GitHub #307).
             team = ReviewTriggerSnapshot.NormalizeTeam($"{ReviewTriggerSnapshot.Owner(repo.Repo)}/{target.TeamSlug}");
-            var teams = policy is null ? [] : policy.ReviewRequestTeams(await policy.GetAsync(ct));
+            var current = policy is null ? null : await policy.GetAsync(ct);
+            var teams = current is null ? [] : policy!.ReviewRequestTeams(current);
             if (team is null || !teams.Any(name => ReviewTriggerSnapshot.NormalizeTeam(name) == team))
                 return false;
+            // GitHub #351: with reviewRequestTeamsMembership: not-required the listed team stands for the bot; the requester's write
+            // access is still checked when the request is handled.
+            if (current is not null && !policy!.ReviewRequestTeamsNeedMembership(current))
+                return true;
         }
         var login = await binding.Host.GetPostingLoginAsync(binding.Target, ct);
         if (string.IsNullOrWhiteSpace(login))

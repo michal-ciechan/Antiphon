@@ -189,7 +189,10 @@ public sealed partial class ReviewPoller
             hint = hint with { AuthorLogin = tracked.AuthorLogin };
         var comment = ReviewWebhookEvents.Comment(evt, number);
         var command = comment is null ? null : ReviewCommand.Parse(comment.Body, options.Value.Prefix);
-        if (command is { IsPolicyCommand: false, IsFindingCommand: false } && !TrustedAssociations.Contains(comment!.AuthorAssociation))
+        // GitHub #351: a comment that addresses the bot by name is a review request.
+        if (comment is not null && command is null && comment.Body.Contains('@'))
+            command = ReviewCommand.Parse(comment.Body, options.Value.Prefix, await MentionHandlesAsync(binding, ct), comment.AuthorLogin);
+        if (command is { IsPolicyCommand: false, IsFindingCommand: false, IsMention: false } && !TrustedAssociations.Contains(comment!.AuthorAssociation))
             return;
 
         var rules = await RulesAsync(repo, route.RepositoryId, hint.AuthorLogin, ct);
