@@ -122,6 +122,32 @@ public sealed class GhostSeatReleaseTests
     }
 
     [Test]
+    public async Task Lost_ghost_reply_requires_inventory_from_the_original_registration_store()
+    {
+        await using var world = await World.StartAsync();
+        await world.SeedFailedAsync(30, Mirror("equal", false), null);
+        world.Client.ReleaseSlotOverride = () => throw new HttpRequestException("release acknowledgement lost");
+        await world.RetireAsync();
+        world.Directory.Runner.Releases.ShouldHaveSingleItem();
+        (await world.PendingReleaseIntentsAsync()).ShouldBe([world.SessionId]);
+
+        // After restart, server2 registers a different store with an empty inventory.
+        var replacement = MirrorRunner.Create();
+        replacement.Client = new FakeSessionRunnerClient();
+        replacement.StoreId.ShouldNotBe(world.Directory.Runner.StoreId);
+        await world.ReconcileAsync(new SlotDirectory(replacement.Client, replacement));
+        (await world.SessionStatusAsync()).ShouldBe(SessionStatus.Running);
+        (await world.PendingReleaseIntentsAsync()).ShouldBe([world.SessionId]);
+        (await world.IncidentCountAsync(AgentIncidentKind.RunnerSlotForceReleased)).ShouldBe(0);
+
+        // The same empty list from the original store can settle the lost reply.
+        await world.ReconcileAsync();
+        (await world.SessionStatusAsync()).ShouldBe(SessionStatus.Stopped);
+        (await world.PendingReleaseIntentsAsync()).ShouldBeEmpty();
+        (await world.IncidentCountAsync(AgentIncidentKind.RunnerSlotForceReleased)).ShouldBe(1);
+    }
+
+    [Test]
     [Arguments("legacy")]
     [Arguments("store")]
     [Arguments("generation")]
@@ -914,10 +940,10 @@ public sealed class GhostSeatReleaseTests
                 .ExecuteUpdateAsync(s => s.SetProperty(a => a.StartedAt, Now.UtcDateTime));
         }
 
-        public async Task ReconcileAsync()
+        public async Task ReconcileAsync(SlotDirectory? directory = null)
         {
             await using var db = Open();
-            await RunnerSlotService.ReconcilePendingReleasesAsync(Directory, new RunnerSlotStore(db),
+            await RunnerSlotService.ReconcilePendingReleasesAsync(directory ?? Directory, new RunnerSlotStore(db),
                 new EfUnitOfWork(db), default, _clock);
         }
 
