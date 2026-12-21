@@ -353,9 +353,9 @@
     },
     {
       "path": ".gitignore",
-      "classes": 188,
+      "classes": 189,
       "reason": "cap",
-      "owed": 163,
+      "owed": 164,
       "first": [
         "QualificationCheckoutSourceTests",
         "RunnerInProcessGitTests",
@@ -503,6 +503,7 @@
         "RepositoryMaintenanceTests",
         "RepositoryMutationLeaseOwnerTests",
         "RepositoryMutationLeaseTests",
+        "ReviewEndToEndApiTests",
         "ReviewEvidenceRebindingTests",
         "ReviewIntakeGitTests",
         "RoutingExhaustedPlacementTests",
@@ -7297,9 +7298,9 @@
     },
     {
       "path": "server/Application/Services/GitWorkspaceService.Discovery.cs",
-      "classes": 40,
+      "classes": 41,
       "reason": "cap",
-      "owed": 15,
+      "owed": 16,
       "first": [
         "ProjectReadinessCollationTests",
         "ProjectReadinessTests",
@@ -7320,6 +7321,7 @@
         "ProjectReadinessTests",
         "PublishedCardCompletionTests",
         "RepositoryMutationLeaseOwnerTests",
+        "ReviewEndToEndApiTests",
         "RoutingExhaustedPlacementTests",
         "SourceBundleManifestTests",
         "TaskProgressGitTests",
@@ -7330,9 +7332,9 @@
     },
     {
       "path": "server/Application/Services/GitWorkspaceService.cs",
-      "classes": 43,
+      "classes": 44,
       "reason": "cap",
-      "owed": 18,
+      "owed": 19,
       "first": [
         "ProjectReadinessCollationTests",
         "ProjectReadinessTests",
@@ -7355,6 +7357,7 @@
         "ProjectReadinessTests",
         "PublishedCardCompletionTests",
         "RepositoryMutationLeaseOwnerTests",
+        "ReviewEndToEndApiTests",
         "RoutingExhaustedPlacementTests",
         "ServerGitProcessTests",
         "SourceBundleManifestTests",
@@ -25995,9 +25998,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/ScratchGitRepo.cs",
-      "classes": 95,
+      "classes": 96,
       "reason": "cap",
-      "owed": 70,
+      "owed": 71,
       "first": [
         "RepositoryChildRecoveryTests",
         "AgentTaskDeliveryWatchdogTests",
@@ -26064,6 +26067,7 @@
         "RepositoryMutationLeaseDescribeTests",
         "RepositoryMutationLeaseOwnerTests",
         "RepositoryMutationLeaseTests",
+        "ReviewEndToEndApiTests",
         "ReviewIntakeGitTests",
         "ReviewLayerReviewerCountTests",
         "ReviewPackDispatchApiTests",
@@ -29461,6 +29465,12 @@
         "OidcSignInCoreTests",
         "ReviewOidcSignInApiTests",
         "ReviewSignInApiTests"
+      ]
+    },
+    {
+      "path": "server/Api/Endpoints/ReviewCostEndpoints.cs",
+      "classes": [
+        "ReviewEvalCaseFormatTests"
       ]
     },
     {
@@ -35804,6 +35814,7 @@
         "ReviewBotRoundLimitGateHoldTests",
         "ReviewChecksRefresherTests",
         "ReviewDisputesTests",
+        "ReviewEvalCaseFormatTests",
         "ReviewEvalsTests",
         "ReviewKafkaTriggerTests",
         "ReviewMentionReplyTests",
@@ -51872,6 +51883,7 @@
       "path": "server/Infrastructure/Git/LocalGitCodeHost.cs",
       "classes": [
         "C2272HistoricalLocalEvalTests",
+        "ReviewEndToEndApiTests",
         "ReviewIntakeGitTests"
       ]
     },
@@ -52932,6 +52944,7 @@
         "OutputDistillationApplyRaceTests",
         "OutputDistillationDeliveryTests",
         "ReleaseImpactRuntimeTests",
+        "ReviewEvalCaseFormatTests",
         "ScopeResolverAreaTests",
         "TestSelectionCatalogTests",
         "TestSelectionDependencyTests",

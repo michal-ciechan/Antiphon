@@ -12,6 +12,7 @@ namespace Antiphon.Tests.Review;
 /// equally and sum back to the group's cost; a shadow check's spend is reported with no posted findings; outcomes, precision, pushback,
 /// ignored rate and cost per useful finding follow the finding states; and the flags fire on their thresholds.
 /// </summary>
+[Category("Unit")]
 public sealed class ReviewCheckValueTests
 {
     private static readonly DateTime Since = new(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
