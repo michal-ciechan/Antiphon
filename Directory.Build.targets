@@ -45,5 +45,13 @@
        functions only, so the land-graph audit needs no new property name. -->
   <ItemGroup Condition="'$([System.IO.Path]::GetDirectoryName($(MSBuildProjectDirectory)))' == '$(MSBuildThisFileDirectory)tests'">
     <Compile Include="$(MSBuildThisFileDirectory)src/Antiphon.Hosting/PwshPrivateCache.cs" Link="PwshPrivateCache.cs" />
+    <!-- macOS: TMPDIR through /var is a linked root to the checkpoint layer (docs/native-platforms.md). -->
+    <Compile Include="$(MSBuildThisFileDirectory)tests/Shared/MacCanonicalTempDirectory.cs" Link="MacCanonicalTempDirectory.cs" />
   </ItemGroup>
+  <!-- Native platform projects (docs/native-platforms.md): ANTIPHON_NATIVE_<OS> marks each OS this build includes. -->
+  <PropertyGroup>
+    <DefineConstants Condition="'$(AntiphonNativePlatforms)' == 'all' Or '$(AntiphonNativePlatforms)' == 'windows'">$(DefineConstants);ANTIPHON_NATIVE_WINDOWS</DefineConstants>
+    <DefineConstants Condition="'$(AntiphonNativePlatforms)' == 'all' Or '$(AntiphonNativePlatforms)' == 'linux'">$(DefineConstants);ANTIPHON_NATIVE_LINUX</DefineConstants>
+    <DefineConstants Condition="'$(AntiphonNativePlatforms)' == 'all' Or '$(AntiphonNativePlatforms)' == 'macos'">$(DefineConstants);ANTIPHON_NATIVE_MACOS</DefineConstants>
+  </PropertyGroup>
 </Project>

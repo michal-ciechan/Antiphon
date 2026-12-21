@@ -39,7 +39,8 @@ public sealed class CheckpointSourceStateTests
         // Linux only: a file name byte that is not UTF-8 (NTFS names are UTF-16). libgit2 names it with U+FFFD, a
         // path that does not exist; the snapshot must not certify it as absent (CARD-1608), it declines to git,
         // whose strict decode fails closed.
-        if (OperatingSystem.IsWindows())
+        // APFS (macOS) also refuses a name that is not valid UTF-8 (EILSEQ), so no such file can exist there.
+        if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
             Skip.Test("non-UTF-8 file names need a byte-named filesystem");
         using var repo = new GitFixture();
         var before = Directory.GetFiles(repo.Root).Length;

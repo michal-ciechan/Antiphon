@@ -10,8 +10,8 @@ internal static class NativeHardLink
     internal static void Create(string path, string existing)
     {
         var success = OperatingSystem.IsWindows() ? CreateHardLinkW(path, existing, IntPtr.Zero)
-            : OperatingSystem.IsLinux() ? Link(existing, path) == 0
-            : throw new PlatformNotSupportedException("Hard-link fixtures require Windows or Linux.");
+            : OperatingSystem.IsLinux() || OperatingSystem.IsMacOS() ? Link(existing, path) == 0
+            : throw new PlatformNotSupportedException("Hard-link fixtures require Windows, Linux or macOS.");
         if (!success) throw new Win32Exception(Marshal.GetLastPInvokeError(), "Hard-link fixture creation failed.");
     }
 
@@ -26,6 +26,15 @@ internal static class NativeHardLink
             if (!GetFileInformationByHandle(handle, out var info))
                 throw new Win32Exception(Marshal.GetLastPInvokeError());
             return new(info.Links, ((ulong)info.IndexHigh << 32) | info.IndexLow, info.VolumeSerial);
+        }
+        if (OperatingSystem.IsMacOS())
+        {
+            // Darwin struct stat (64-bit inodes): st_dev at 0, st_nlink at 6, st_ino at 8.
+            var buffer = new byte[144];
+            var fd = handle.DangerousGetHandle().ToInt32();
+            if ((RuntimeInformation.ProcessArchitecture == Architecture.X64 ? DarwinFStatX64(fd, buffer) : DarwinFStat(fd, buffer)) != 0)
+                throw new Win32Exception(Marshal.GetLastPInvokeError());
+            return new(BitConverter.ToUInt16(buffer, 6), BitConverter.ToUInt64(buffer, 8), BitConverter.ToUInt32(buffer, 0));
         }
         if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
         if (Statx(handle.DangerousGetHandle().ToInt32(), "", 0x1000, 0x104, out var stat) != 0)
@@ -43,6 +52,12 @@ internal static class NativeHardLink
 
     [DllImport("libc", EntryPoint = "link", SetLastError = true)]
     private static extern int Link(string existing, string path);
+
+    [DllImport("libc", EntryPoint = "fstat", SetLastError = true)]
+    private static extern int DarwinFStat(int fd, byte[] stat);
+
+    [DllImport("libc", EntryPoint = "fstat$INODE64", SetLastError = true)]
+    private static extern int DarwinFStatX64(int fd, byte[] stat);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool CreateHardLinkW(string path, string existing, IntPtr security);

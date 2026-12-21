@@ -243,6 +243,15 @@ public sealed class CheckpointHeldHandleTests : CheckpointTestBase
         if (OperatingSystem.IsWindows()) CreateHardLink(path, foreign, IntPtr.Zero).ShouldBeTrue(Marshal.GetLastPInvokeError().ToString());
         else HardLinkUnix(foreign, path).ShouldBe(0, Marshal.GetLastPInvokeError().ToString());
 
+        if (copy && OperatingSystem.IsMacOS())
+        {
+            // .NET's macOS File.Copy(overwrite) unlinks the destination and clones a new file (APFS clonefile) instead of
+            // writing through it, so the foreign bytes are never reachable and no multi-link file remains to refuse.
+            Should.NotThrow(() => write.CopyOverwrite(source, path, write.Under(root))).ShouldBeNull();
+            File.ReadAllText(foreign).ShouldBe("foreign");
+            File.ReadAllText(path).ShouldBe("copied");
+            return;
+        }
         var refused = Should.Throw<IOException>(() => copy
             ? write.CopyOverwrite(source, path, write.Under(root))
             : write.Append(path, "second\n", write.Under(root)));

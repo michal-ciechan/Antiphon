@@ -123,15 +123,16 @@ public sealed class ScriptsLaneRepairTests
         }
     }
 
-    // CheckpointNativeIo.Move's text, from "public void Move(" to "public void Unlink(", inside a class whose namespace also
-    // declares the modeled File and OperatingSystem (they shadow System.IO.File and System.OperatingSystem there).
+    // The Windows platform's Move text, from "public override void Move(" to the next member, inside a class whose namespace
+    // also declares the modeled File and OperatingSystem (they shadow System.IO.File and System.OperatingSystem there).
     private static System.Reflection.Assembly CompileNativeMove()
     {
-        var source = File.ReadAllText(Path.Combine(CheckpointFixtures.RepoRoot, "src", "Antiphon.HostCleanup", "Checkpoints", "CheckpointNativeIo.cs"));
-        var start = source.IndexOf("    public void Move(", StringComparison.Ordinal);
-        var end = start < 0 ? -1 : source.IndexOf("    public void Unlink(", start, StringComparison.Ordinal);
+        var source = File.ReadAllText(Path.Combine(CheckpointFixtures.RepoRoot, "src", "Antiphon.HostCleanup.Native.Windows",
+            "WindowsCheckpointNativePlatform.cs"));
+        var start = source.IndexOf("    public override void Move(", StringComparison.Ordinal);
+        var end = start < 0 ? -1 : source.IndexOf("\n    public ", start + 1, StringComparison.Ordinal);
         (start >= 0 && end >= 0).ShouldBeTrue("native Move method not found");
-        var method = source[start..end];
+        var method = source[start..(end + 1)].Replace("public override void Move(", "public void Move(", StringComparison.Ordinal);
         var text = """
             using System;
             using System.IO;
