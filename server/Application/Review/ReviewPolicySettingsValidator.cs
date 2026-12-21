@@ -463,6 +463,12 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
                 problems.Add($"{key}:Rationale (rule '{rule.Id}') {template}.");
             RequireFacts(problems, $"{key}:RequireFacts", rule.RequireFacts);
             KeyBounds(problems, key, rule);
+            // GitHub #365: a blank lane check id names no check.
+            for (var c = 0; c < (rule.Checks?.Count ?? 0); c++)
+            {
+                if (string.IsNullOrWhiteSpace(rule.Checks![c]))
+                    problems.Add($"{key}:Checks:{c} (rule '{rule.Id}') is empty; name a check id, or remove the entry.");
+            }
         }
 
         if (facts is not null)

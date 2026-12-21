@@ -2898,7 +2898,7 @@ needs `reviews.write`, and `reviews.approve` as well with `approve=true`.
 ### Simple changes
 
 Some PRs are mechanical, like a release image tag bump or a resources change. A simple-change rule
-lets such a PR skip the model review. The `simple-change` step runs after `delta`, `fix-verify` and
+lets such a PR skip the model review, or (GitHub #365) be reviewed by a few named checks only. The `simple-change` step runs after `delta`, `fix-verify` and
 `conventions`. It reads each
 changed file at the base and at the head, with no model call. A PR is simple when one rule explains
 every changed file. Its run then skips categorise, select and review and goes straight to
@@ -2994,13 +2994,37 @@ every changed file. Its run then skips categorise, select and review and goes st
   }
   ```
 - One file must be explained by one rule. Different files may match different rules.
-- The step answers `simple` or `normal`. Its summary names the rules that matched or, for
-  `normal`, the file and key or value that broke each rule. Open findings from an earlier round, a
-  file-convention finding from the `conventions` node (GitHub #142), or a file the code host cannot
-  read, always take the normal path.
+- `Checks` (GitHub #365) gives a rule a lane: check ids a PR the rule explains is still reviewed
+  by, such as a cheap model check that the new values make sense. The step then answers `lane`, and
+  its edge (`simple-change[lane] -> select`) skips categorise, so no category gate (such as `infra`)
+  fires on categories nobody asked for. Select takes exactly the lane's active checks with no
+  selector question (`the simple-change lane (kafka-client-tuning) selected 1 with no question:
+  kafka-values`), except a check whose severity cannot clear the round's bar; every other check is
+  left out. Group, packs, review, collate, verify, publish and route run as usual, so a finding at
+  or above the approval bar waits for a fix and blocks the bot approval, a lane check with
+  `requiresHuman` needs a person, and a clean round goes to `needs-human-approval` and the bot
+  approval like any other. An open finding from an earlier round, or a regex finding, keeps the lane
+  when its check is a lane check, and takes the normal path otherwise. A lane check that is not an
+  active check in the catalogue, or a workflow with no `simple-change[lane]` edge (an older or
+  edited one), takes the normal review with that reason. When several matched rules name checks,
+  the lane is all of them. A blank entry stops startup with its key.
+
+  ```json
+  {
+    "Id": "kafka-client-tuning",
+    "Files": ["**/appsettings*.json"],
+    "KeyBounds": [{ "Key": "**.Kafka.**.LingerMs", "Min": 0, "Max": 1000, "MaxFactor": 10 }],
+    "Checks": ["kafka-values"]
+  }
+  ```
+- The step answers `simple`, `lane` or `normal`. Its summary names the rules that matched (and a
+  lane's checks) or, for `normal`, the file and key or value that broke each rule. Open findings
+  from an earlier round, a file-convention finding from the `conventions` node (GitHub #142), or a
+  file the code host cannot read, always take the normal path, except as `Checks` says.
 - `SimpleChange` can also be set at the instance level (`Review:Policy:SimpleChange`). It is usually
   set per repo.
-- The optional model confirmation in GitHub #86 isn't built. The rule is deterministic only.
+- The rule itself is deterministic. A model's confirmation, the optional part of GitHub #86, is a
+  lane (`Checks`) that names a model check.
 
 ### File conventions (GitHub #142)
 

@@ -1604,6 +1604,16 @@ public sealed class ReviewSimpleChangeRule
     public List<ReviewSimpleChangeKeyBound> KeyBounds { get; set; } = [];
 
     /// <summary>
+    /// GitHub #365: a lane, the check ids a PR this rule explains is still reviewed by (a cheap model check of the values, say). Empty
+    /// (the default): the PR skips categorise, select and review (<c>simple-change[simple]</c>). Set: the run takes
+    /// <c>simple-change[lane]</c>, skips categorise, selects exactly these active checks with no selector question, and reviews them
+    /// as usual, so a finding at or above the approval bar blocks the bot approval and a check with <c>requiresHuman</c> needs a person.
+    /// An open finding or regex finding of a lane check keeps the lane; one of any other check, a lane check missing from the catalogue,
+    /// or a workflow with no <c>simple-change[lane]</c> edge takes the normal review.
+    /// </summary>
+    public List<string> Checks { get; set; } = [];
+
+    /// <summary>
     /// GitHub #99: what a value that fails <see cref="ValuePattern"/> does when every changed key is allowed. <c>review</c>
     /// (the default): the normal review decides. <c>human</c>: the PR still gets the normal review, and a person must approve it.
     /// </summary>
