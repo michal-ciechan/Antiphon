@@ -228,8 +228,12 @@ internal sealed class CodexTranscriptTailer : ITranscriptTailer
     {
         lock (_gate)
         {
+            // A reclaimed rollout can leave rows from the old binding in this tailer.
+            var current = BoundTranscriptPath is { } path && !_claimRevoked && _bindGeneration == 1
+                && (_claims is null || _claims.OwnerOf(path)?.Owner == _sessionId) ? path : null;
             var metadata = new RunnerTranscriptDto(_sessionId, [], _seq,
                 _completion.IsComplete && !_claimRevoked,
+                Readiness: _completion.LiveReadiness(TerminalObservation, current),
                 CodexTokenCountAt: _codexTokenCountAt);
             return paged ? TranscriptEntries.Page(metadata, _entries, since, format)
                 : metadata with { Entries = TranscriptEntries.After(_entries, since) };
@@ -281,6 +285,7 @@ internal sealed class CodexTranscriptTailer : ITranscriptTailer
                     try
                     {
                         var info = new FileInfo(path);
+                        if (info.Exists) _completion.ObserveLength(info.Length);
                         if (info.Exists && info.Length > offset)
                         {
                             byte[] buffer;
@@ -302,6 +307,7 @@ internal sealed class CodexTranscriptTailer : ITranscriptTailer
                                 TerminalObservation.RecordConsumed(offset);
                                 pending.AddRange(read == buffer.Length ? buffer : buffer[..read]);
                                 ProcessPending(pending);
+                                _completion.RecordProgress(offset, pending.Count != 0);
                             }
                         }
                     }

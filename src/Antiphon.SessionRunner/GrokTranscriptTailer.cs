@@ -148,7 +148,8 @@ internal sealed class GrokTranscriptTailer : ITranscriptTailer
     {
         lock (_gate)
         {
-            var metadata = new RunnerTranscriptDto(_sessionId, [], _seq, _completion.IsComplete);
+            var metadata = new RunnerTranscriptDto(_sessionId, [], _seq, _completion.IsComplete,
+                Readiness: _completion.LiveReadiness(TerminalObservation, BoundTranscriptPath));
             return paged ? TranscriptEntries.Page(metadata, _entries, since, format)
                 : metadata with { Entries = TranscriptEntries.After(_entries, since) };
         }
@@ -190,6 +191,7 @@ internal sealed class GrokTranscriptTailer : ITranscriptTailer
                         if (info.Exists)
                         {
                             everExisted = true;
+                            _completion.ObserveLength(info.Length);
                             if (BoundTranscriptPath is null)
                             {
                                 TerminalObservation.Bind(_updatesPath);
@@ -217,6 +219,7 @@ internal sealed class GrokTranscriptTailer : ITranscriptTailer
                                     TerminalObservation.RecordConsumed(offset);
                                     pending.AddRange(read == buffer.Length ? buffer : buffer[..read]);
                                     ProcessPending(pending);
+                                    _completion.RecordProgress(offset, pending.Count != 0 || _normalizer.HasBufferedActivity);
                                 }
                             }
                         }

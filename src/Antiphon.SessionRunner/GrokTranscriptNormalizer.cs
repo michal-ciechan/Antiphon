@@ -107,6 +107,7 @@ public sealed class GrokTranscriptNormalizer
     // CARD-2449: the current turn's open tool calls, and ordinary results held while another is open.
     private readonly HashSet<string> _openCalls = new(StringComparer.Ordinal);
     private readonly List<TranscriptPart> _heldResults = new();
+    internal bool HasBufferedActivity => _pending.Count != 0 || _heldResults.Count != 0 || _openCalls.Count != 0;
 
     // CARD-0360: last retry_state of the in-flight turn. retry_state rows typically carry no
     // promptId, so this is instance-level and cleared on every turn_completed.

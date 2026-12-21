@@ -152,11 +152,17 @@ internal sealed class TerminalSeatReleaseObservation
 
     internal void RecordConsumed(long offset) => _consumedByPoll = Math.Max(_consumedByPoll, offset);
 
-    internal bool IsCurrentFile(string path)
+    internal bool IsCurrentFile(string path) => CurrentLength(path) is not null;
+
+    internal long? CurrentLength(string path)
     {
-        try { return _boundFileIdentity is not null && CaptureFile(path)?.Identity == _boundFileIdentity; }
+        try
+        {
+            return _boundFileIdentity is not null && CaptureFile(path) is { } file && file.Identity == _boundFileIdentity
+                ? file.Length : null;
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
-        { return false; }
+        { return null; }
     }
 
     /// <summary>
