@@ -350,6 +350,7 @@ internal static class AntiphonComposition
         if (builder.Configuration.GetValue<bool>($"{ReviewContextSelectionSettings.SectionName}:Splitters:{nameof(ReviewSplitterSettings.TreeSitterEnabled)}"))
             builder.Services.AddSingleton<IReviewUnitSplitter, Antiphon.Review.Splitters.TreeSitter.TreeSitterReviewUnitSplitter>();
         builder.Services.Configure<ReviewPollingSettings>(builder.Configuration.GetSection(ReviewPollingSettings.SectionName));
+        builder.Services.Configure<ReviewMentionReplySettings>(builder.Configuration.GetSection(ReviewMentionReplySettings.SectionName));
         builder.Services.Configure<ReviewIntakeSettings>(builder.Configuration.GetSection(ReviewIntakeSettings.SectionName));
         builder.Services.Configure<SessionRunnerSettings>(builder.Configuration.GetSection("SessionRunner"));
         builder.Services.AddSingleton<IValidateOptions<StaleWorkingTranscriptSettings>, StaleWorkingTranscriptSettingsValidator>();

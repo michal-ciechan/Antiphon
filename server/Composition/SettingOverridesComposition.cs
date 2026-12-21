@@ -54,6 +54,7 @@ internal static class SettingOverridesComposition
         builder.Services.AddLiveOptions<ReviewExecutorSettings>();
         builder.Services.AddLiveOptions<ReviewPollingSettings>();
         builder.Services.AddLiveOptions<ReviewTriggerSettings>();
+        builder.Services.AddLiveOptions<ReviewMentionReplySettings>();
         builder.Services.AddLiveOptions<ReviewTraceOtlpSettings>();
         // CARD-2495: the orchestration sections whose every reader takes .Value per call, per scope or per job run. The keys a hosted
         // loop or a startup job registration reads once are SettingKeys.RestartKeys; StaleWorkingTranscript (its recovery singleton

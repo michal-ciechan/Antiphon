@@ -40,6 +40,21 @@ public sealed class ReviewTriggerSettings
 }
 
 /// <summary>
+/// GitHub #352: <c>Review:Replies:Mentions</c>. A PR comment that mentions the bot (GitHub #351) gets a templated, facts-only reply:
+/// what happens next, why the review has not approved, where it is, or what a finding says. Thanks get no reply.
+/// </summary>
+public sealed class ReviewMentionReplySettings
+{
+    public const string SectionName = "Review:Replies:Mentions";
+
+    /// <summary>Off: a mention gets the reaction only and acts as a review request, as in GitHub #351.</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Replies to mentions on one PR within an hour; later mentions get the reaction only. 0: no limit.</summary>
+    public int MaxRepliesPerPrPerHour { get; set; } = 5;
+}
+
+/// <summary>
 /// GitHub #321: <c>Review:Triggers:Alert</c>. Behind is an unhealthy consumer, more than <see cref="LagMessages"/> waiting, the newest
 /// message consumed older than <see cref="NewestMessageMinutes"/> while messages wait, or a refresh backlog (GitHub #322). After
 /// <see cref="ForMinutes"/> of it one notice goes to <see cref="Channel"/> and <see cref="Users"/>, and one when it clears.

@@ -43,7 +43,7 @@ public static class SettingKeys
         // CARD-2424's command node keys sit in the root Review section, but the step and the runner read them from the options monitor.
         "Review:CommandNodesEnabled", "Review:CommandIsolation", "Review:CommandTimeoutSeconds",
         // CARD-2493: the review background services read their settings every tick.
-        "Review:Executor", "Review:Polling", "Review:Triggers", "Review:Trace:Otlp",
+        "Review:Executor", "Review:Polling", "Review:Triggers", "Review:Replies:Mentions", "Review:Trace:Otlp",
         // CARD-2495: the orchestration sections whose readers take .Value per call, per scope or per job run.
         "BlockedTaskParking", "WorkspaceAdmission", "Attention", "ExpectationWatchdog", "Watchdog", "Landing",
         // CARD-2494: the file classifier is rebuilt when its globs change; the artifact size and retention limits are read per use.

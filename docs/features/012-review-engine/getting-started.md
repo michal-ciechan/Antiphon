@@ -2211,6 +2211,23 @@ on an unchanged head). It gets the 👀 reaction. Matching is case-insensitive a
 does any comment by a bot. A trusted association (owner, member, collaborator) or repository write access is
 required. `Review:Triggers:Mentions: off` turns this off.
 
+A mention gets a short reply built from the run's state, never written by a model (GitHub #352). The comment's intent is read
+by fixed rules:
+
+| Comment (after the mention) | What happens |
+|---|---|
+| asks for a review, or anything else | starts the run or a round as above; the reply says which, with the run link |
+| "can you approve" | starts a run if there is none or the head moved; otherwise no round. The reply says what approval waits on: open findings above the bar (with thread links), a human gate and who it waits on, failed or running checks, unreviewed commits, a pause. The bot never approves because it was asked. |
+| "why haven't you approved", "what's blocking" | the same reasons, no round |
+| "status", "where is the review" | stage, round, queue position and the run link, no round |
+| names a finding (`F3`) | the finding's severity, place, title and text, and a link to its thread, no round |
+| thanks or a short acknowledgement | nothing: no reply, no reaction |
+
+| `Review:Replies:Mentions` setting (default) | Meaning |
+|---|---|
+| `Enabled` (true) | Off: a mention gets the reaction only and acts as a review request. |
+| `MaxRepliesPerPrPerHour` (5) | Replies to mentions on one PR within an hour; later mentions get the reaction only. 0: no limit. |
+
 The PR's author may also use these, and so may an owner, member or collaborator (GitHub #228):
 - `/antiphon accept F1 <reason>` accepts finding F1 as it is: it is dismissed as an accepted risk,
   with the reason, and its thread is resolved. A blocker is cleared this way only by an owner, member

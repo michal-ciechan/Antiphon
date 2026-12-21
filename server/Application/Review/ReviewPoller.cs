@@ -47,7 +47,7 @@ public sealed partial class ReviewPoller(
     ReviewTriggerHealth? triggers = null,
     ReviewTriggerLedger? ledger = null, ReviewTriggerSnapshot? policy = null, ReviewRefreshQueue? refreshes = null,
     ReviewPrStates? prStates = null, IOptions<ReviewCodeHostCallSettings>? callSettings = null,
-    IOptions<ReviewTriggerSettings>? triggerSettings = null) : BackgroundService
+    IOptions<ReviewTriggerSettings>? triggerSettings = null, IOptions<ReviewMentionReplySettings>? mentionReplies = null) : BackgroundService
 {
     /// <summary>The <c>author_association</c> values whose commands are acted on.</summary>
     public static readonly IReadOnlySet<string> TrustedAssociations =
@@ -560,6 +560,9 @@ public sealed partial class ReviewPoller(
             // GitHub #234: an accepted review or recheck is answered by the reaction and the commit status. Its reply is stored empty, so
             // the acknowledgement marks it answered without posting (the GitHub #135 empty-reply path) and it is never resent.
             var text = result.Quiet && (command.IsReviewRequest || !options.Value.AcknowledgeSuccessWithComment) ? "" : result.Reply;
+            // GitHub #352: replies to mentions are rate limited per PR; past the limit a mention gets the reaction only.
+            if (command.IsMention && text.Length > 0 && !TakeMentionReply(repositoryKey, comment.PrNumber))
+                text = "";
             reply = conversation ? (text.Length == 0 ? "" : $"{text}\n\n{ReviewCommand.AnswerTag(comment.Id)}") : null;
             if (reply is not null)
                 await store.SetReplyAsync(repositoryKey, comment.Id, reply, ct);
@@ -776,6 +779,13 @@ public sealed partial class ReviewPoller(
             if (ReviewAuthSettings.Rank(permission) < ReviewAuthSettings.Rank("write"))
                 return new("Not reviewed: write access to the repository is required.", Refused: true);
         }
+        // GitHub #352: a question (status, why not approved, a finding, or approval of a head already reviewed) is answered from the
+        // run's state and starts nothing.
+        if (MentionReplies && command.MentionIntent is { } asked
+            && (asked.Kind is ReviewMentionIntentKind.Status or ReviewMentionIntentKind.WhyNotApproved or ReviewMentionIntentKind.ExplainFinding
+                || asked.Kind == ReviewMentionIntentKind.RequestApproval && latest is not null && SameHead(latest.HeadSha, pr.HeadSha)))
+            return new(latest is null ? ReviewMentionReplies.NoRun(options.Value.Prefix)
+                : await MentionStateReplyAsync(store, latest.Id, asked, comment.AuthorLogin, ct), latest?.Id);
         var trigger = command.Verb == ReviewCommand.Recheck || (command.IsAddressedRequest && tracked != ReviewTrackedState.None)
             ? ReviewTriggerEvent.Recheck : ReviewTriggerEvent.Review;
         var rules = await RulesAsync(repo, repositoryKey, pr.AuthorLogin, ct);
@@ -800,6 +810,8 @@ public sealed partial class ReviewPoller(
                         triggerSource: "comment"), ct);
                 await RecordDecisionAsync(decisions, repo, repositoryKey, pr, trigger, outcome, ct);
                 tally.Started++;
+                if (MentionReplies && command.MentionIntent is { } startedFor)
+                    return new(ReviewMentionReplies.Queued(startedFor, true, run.Round, command.Steer, RunUrl(run.Id)), run.Id);
                 return new($"Review started, round {run.Round} queued{SteerText(command.Steer)}.", run.Id, Quiet: true);
             }
 
@@ -807,6 +819,8 @@ public sealed partial class ReviewPoller(
                 s.RequestRoundAsync(latest!.Id, command.Steer, comment.AuthorLogin, marker, ct, fresh,
                     reopen: tracked == ReviewTrackedState.ClosedWithPr), ct);
             await RecordDecisionAsync(decisions, repo, repositoryKey, pr, trigger, outcome, ct);
+            if (MentionReplies && command.MentionIntent is { } queuedFor)
+                return new(ReviewMentionReplies.Queued(queuedFor, false, updated.Round, command.Steer, RunUrl(updated.Id)), updated.Id);
             return new($"Round {updated.Round} queued{SteerText(command.Steer)}.", updated.Id, Quiet: true);
         }
         catch (HttpException ex) when (ex.StatusCode is 404 or 409 or 422)
@@ -1171,6 +1185,9 @@ public sealed partial record ReviewCommand(string Verb, string? Steer)
     /// <summary>GitHub #351: a comment that addresses the bot by name (<see cref="ReviewMentions"/>): a review request with a steer.</summary>
     internal bool IsMention { get; init; }
 
+    /// <summary>GitHub #352: what the mention asks for; null for anything but a mention.</summary>
+    internal ReviewMentionIntent? MentionIntent { get; init; }
+
     /// <summary>A request addressed to the bot (Re-request review or a mention): a round on the live head, skipping the debounce.</summary>
     internal bool IsAddressedRequest => IsReviewRequest || IsMention;
 
@@ -1212,9 +1229,13 @@ public sealed partial record ReviewCommand(string Verb, string? Steer)
         if (mentions.Count == 0 || string.IsNullOrWhiteSpace(author) || ReviewCostReport.IsBot(author)
             || mentions.Contains(author.Trim().ToLowerInvariant()))
             return null;
-        return ReviewMentions.Steer(body, mentions) is { } steer
-            ? new ReviewCommand(Review, steer.Length == 0 ? null : steer) { IsMention = true }
-            : null;
+        if (ReviewMentions.Steer(body, mentions) is not { } steer)
+            return null;
+        // GitHub #352: thanks or an acknowledgement is not a request: no round, no reaction, no reply.
+        var intent = ReviewMentionIntents.Classify(steer);
+        return intent.Kind == ReviewMentionIntentKind.ThanksOrAck
+            ? null
+            : new ReviewCommand(Review, steer.Length == 0 ? null : steer) { IsMention = true, MentionIntent = intent };
     }
 
     public static ReviewCommand? Parse(string body, string prefix)
