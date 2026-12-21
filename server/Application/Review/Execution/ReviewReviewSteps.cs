@@ -1892,14 +1892,22 @@ public static class ReviewReviewSteps
             var (outcome, adviceFlag) = deterministic
                 ? ("kept", null)
                 : VerifyOutcome(candidate.Severity, bypass, assessment ?? new(null, null, null, null), policy, candidate.InDiff);
-            if (outcome == "dropped")
-                continue;
-
             var print = Fingerprint(candidate.File, candidate.Anchor);
             var finding = findings.FirstOrDefault(f => f.RoundRaised == run.Round && f.Status != ReviewFindingStatus.Outdated
                 && Fingerprint(f.FilePath, f.Anchor) == print && string.Equals(f.CheckId ?? "none", candidate.Check, StringComparison.OrdinalIgnoreCase));
             if (finding is { Posted: true })
                 continue;
+            if (outcome == "dropped")
+            {
+                // An interrupted Publish may already have saved this unposted finding under the old verifier rule.
+                if (finding is not null && ReviewRoundsPolicy.OpenStatuses.Contains(finding.Status))
+                {
+                    finding.Status = ReviewFindingStatus.Outdated;
+                    finding.UpdatedAt = walk.Now();
+                }
+                continue;
+            }
+
             if (finding is null)
             {
                 finding = new ReviewFinding
