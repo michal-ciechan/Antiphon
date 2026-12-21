@@ -166,6 +166,8 @@ public class AlertRoutingTests
             .AddScoped<IAlertStore, AlertStore>()
             .AddScoped<IUnitOfWork, EfUnitOfWork>()
             .AddScoped<IAlertService, AlertService>()
+            .AddScoped<AlertService>()
+            .AddScoped<IWorkspaceDiskAlertStore, WorkspaceDiskAlertStore>()
             .AddScoped<AlertDigestFlusher>()
             .BuildServiceProvider();
         await using var verify = CreateContext();
@@ -215,12 +217,14 @@ public class AlertRoutingTests
             reply.Text!.ShouldContain("held");
 
             var persisted = await alerts.ToListAsync();
-            persisted.Count.ShouldBe(2);
+            persisted.Count.ShouldBe(3);
+            persisted.Single(alert => alert.Severity == AlertSeverity.Error).Detail.ShouldContain("10 GiB free");
             persisted.Single(alert => alert.Severity == AlertSeverity.Warning).Id.ShouldBe(warning.Id);
             persisted.Single(alert => alert.Severity == AlertSeverity.Critical).RoutedAt.ShouldNotBeNull();
         }
         finally
         {
+            await verify.WorkspaceDiskAlertStates.Where(row => row.VolumePath == volume).ExecuteDeleteAsync();
             await verify.Alerts.Where(row => row.Source == "workspace-disk" && row.Detail != null
                 && row.Detail.StartsWith(volume + " ")).ExecuteDeleteAsync();
             await verify.ChatChannels.Where(channel => channel.Id == sinkId).ExecuteDeleteAsync();

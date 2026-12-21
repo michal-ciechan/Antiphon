@@ -1,5 +1,7 @@
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Infrastructure.Data;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Infrastructure.Supervision;
@@ -45,11 +47,9 @@ public sealed class AlertDigestFlushHostedService : BackgroundService
                     if (DateTime.UtcNow - _lastPruneUtc >= PrunePeriod)
                     {
                         _lastPruneUtc = DateTime.UtcNow;
-                        var db = scope.ServiceProvider
-                            .GetRequiredService<Antiphon.Server.Infrastructure.Data.AppDbContext>();
+                        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
                         var cutoff = DateTime.UtcNow.AddDays(-_settings.AlertRetentionDays);
-                        var pruned = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions
-                            .ExecuteDeleteAsync(db.Alerts.Where(a => a.CreatedAt < cutoff), stoppingToken);
+                        var pruned = await PruneExpiredAsync(db, cutoff, stoppingToken);
                         if (pruned > 0)
                             _logger.LogInformation("Pruned {Count} alert(s) past retention", pruned);
                     }
@@ -64,9 +64,13 @@ public sealed class AlertDigestFlushHostedService : BackgroundService
                 }
             }
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
             // Shutting down.
         }
     }
+
+    internal static Task<int> PruneExpiredAsync(AppDbContext db, DateTime cutoff, CancellationToken ct) =>
+        db.Alerts.Where(alert => alert.CreatedAt < cutoff
+            && !db.WorkspaceDiskAlertStates.Any(state => state.PendingAlertId == alert.Id)).ExecuteDeleteAsync(ct);
 }
