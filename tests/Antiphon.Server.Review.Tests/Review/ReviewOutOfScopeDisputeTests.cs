@@ -306,6 +306,50 @@ public sealed class ReviewOutOfScopeDisputeTests
     }
 
     [Test]
+    public async Task C2650_TiedDisputes()
+    {
+        using var x = new Fixture();
+        var scopeFirst = x.Disputed(6, Claim);
+        History(scopeFirst, Ordinary, -2);
+        var scopeLast = x.Disputed(7, Ordinary);
+        History(scopeLast, Claim, -2);
+
+        await x.SyncAsync();
+
+        var request = x.Verdicts.ShouldHaveSingleItem();
+        request.Questions.Count.ShouldBe(6, "both orders require adjudication");
+        request.State.ShouldNotContain("(an earlier dispute)");
+        foreach (var f in new[] { scopeFirst, scopeLast })
+        {
+            f.Status.ShouldBe(ReviewFindingStatus.Open);
+            ReviewDisputes.Holds(f).ShouldBe(1);
+        }
+        x.NoConcessions();
+    }
+
+    [Test]
+    [Arguments(10, 10)]
+    [Arguments(20, 21)]
+    public async Task C2650_UncertainScopeContradictoryHunks(int oldStart, int newStart)
+    {
+        using var x = new Fixture();
+        var f = x.Disputed(6, Claim);
+        f.FilePath = A;
+        var file = x.Pr.Files.Single() with { Additions = 2, Deletions = 2 };
+        x.Inventory(file);
+        x.Pr.Heads[H] = ([file], Patch(A) + $"@@ -{oldStart},2 +{newStart},2 @@\n context\n-old\n+same\n");
+        x.Concede(0.95);
+
+        await x.SyncAsync();
+
+        x.Model.Requests.Count.ShouldBe(1, "inconsistent coordinates require adjudication");
+        Section(x.Verdicts.Single(), "F6").ShouldContain("PR diff: unknown");
+        f.Status.ShouldBe(ReviewFindingStatus.Disputed);
+        x.Waiting().ShouldBe(["F6"]);
+        x.NoConcessions();
+    }
+
+    [Test]
     public async Task C2650_UncertainScope()
     {
         foreach (var scenario in new[] { "cut", "missing", "truncated", "stats", "reversed", "deleted", "rename",
@@ -396,6 +440,37 @@ public sealed class ReviewOutOfScopeDisputeTests
         (await Should.ThrowAsync<IOException>(() => fault.SyncAsync())).ShouldBeSameAs(fault.StoreFailure);
         fault.Model.Requests.ShouldBeEmpty();
         fault.Added.ShouldBeEmpty();
+    }
+
+    [Test]
+    [Arguments(ReviewDisputeSettings.Accept)]
+    [Arguments(ReviewDisputeSettings.Hold)]
+    public async Task C2650_ConcurrentAuthorPolicy(string policy)
+    {
+        using var x = new Fixture();
+        x.Policy.Disputes.AuthorAcceptsRisk = policy;
+        var f = x.Finding(6);
+        x.Thread(f, "By design", resolved: true, resolver: "lee");
+
+        var result = await x.SyncAsync();
+
+        f.Status.ShouldBe(ReviewFindingStatus.Dismissed);
+        f.Events.ShouldNotContain(e => e.SyncState == ReviewSyncState.Pending);
+        f.SyncState.ShouldNotBe(ReviewSyncState.Pending);
+        (result.Resolved, result.Replies).ShouldBe((1, 1));
+        f.Events.Select(e => e.Action).ShouldBe([ReviewFindingAction.Dispute, ReviewFindingAction.Dismiss]);
+        var reply = f.Events[0];
+        (reply.ActorLogin, reply.ImportedCommentId, reply.Intent).ShouldBe(("dana", "r6", ReviewReplyIntent.ByDesign));
+        reply.IntentSource.ShouldBe(ReviewReplyIntents.RegexClassifier);
+        x.Signals.ShouldHaveSingleItem().FindingEventId.ShouldBe(reply.Id);
+        var dismissal = Dismissal(f);
+        dismissal.ActorLogin.ShouldBe("lee");
+        ReviewThreadSync.IsStateEvent(dismissal).ShouldBeTrue();
+        x.Model.Requests.ShouldBeEmpty();
+        x.Gates.ShouldBeEmpty();
+        x.Save();
+        (await x.DrainAsync()).ShouldBe(0);
+        x.Pr.Replies.ShouldBeEmpty();
     }
 
     [Test]
