@@ -85,7 +85,6 @@ public sealed partial class ImpactedClassesSelectorTests
         foreach (var name in new[]
         {
             "AgentTaskMidTurnRefineTests", "LandRefusalDeliveryWitnessTests",
-            "SessionMessageQueuePhoneHomeDropTests",
             "GrokRulesCompactionRecoveryTests", "StandingSessionSwitchConcurrencyTests",
             "CodexCliObservationGapTests", "GrokRulesReadyOrderingTests",
             "AttentionServiceTests",
@@ -95,6 +94,7 @@ public sealed partial class ImpactedClassesSelectorTests
                 .ShouldBeTrue(path + " selects " + name);
         AssertProjectOf(filters, "SessionQueueAbandonTests", "tests/Antiphon.Server.Hosting.Tests");
         AssertProjectOf(filters, "PhoneHomeOutageMentionTests", "tests/Antiphon.Server.PhoneHome.Tests");
+        AssertProjectOf(filters, "SessionMessageQueuePhoneHomeDropTests", "tests/Antiphon.Server.SessionQueue.Tests");
     }
 
     [GeneratedRegex(@"MigrateAsync\s*\(\s*(?![\w.]*(?:ct|[Tt]oken|CancellationToken\.None)\s*\))[^)\s]", RegexOptions.CultureInvariant)]

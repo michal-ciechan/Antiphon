@@ -200,6 +200,7 @@ public sealed class ReleaseImpactRuntimeTests
             "tests/Antiphon.Server.AgentTui.Tests/Antiphon.Server.AgentTui.Tests.csproj",
             "tests/Antiphon.Server.Hosting.Tests/Antiphon.Server.Hosting.Tests.csproj",
             "tests/Antiphon.Server.PhoneHome.Tests/Antiphon.Server.PhoneHome.Tests.csproj",
+            "tests/Antiphon.Server.SessionQueue.Tests/Antiphon.Server.SessionQueue.Tests.csproj",
             "tests/Antiphon.Server.Byoa.Tests/Byoa/ByoaGuideTests.cs",
             "tests/Antiphon.Server.TeamHome.Tests/TeamHome/TeamHomeApiTests.cs",
             "tests/Antiphon.Server.ApiSettings.Tests/Api/KeepSixSettingsTests.cs",
@@ -207,6 +208,8 @@ public sealed class ReleaseImpactRuntimeTests
             "tests/Antiphon.Server.AgentTui.Tests/AgentTui/AgentTuiApiTests.cs",
             "tests/Antiphon.Server.Hosting.Tests/Api/SessionQueueAbandonTests.cs",
             "tests/Antiphon.Server.PhoneHome.Tests/Application/PhoneHomeOutageMentionTests.cs",
+            // The queue uses an in-process peer, so it must stay outside the real Program host expansion.
+            "tests/Antiphon.Server.SessionQueue.Tests/Application/SessionMessageQueuePhoneHomeDropTests.cs",
             "tests/Antiphon.Tests.Support.Web/Antiphon.Tests.Support.Web.csproj",
             "tests/Antiphon.Tests.Support.Web/TestHelpers/AntiphonWebAppFactory.cs",
             "tests/Antiphon.Tests/Agents/GrokStartupReadinessTests.cs",

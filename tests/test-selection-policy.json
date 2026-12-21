@@ -209,6 +209,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.SessionQueue\\.Tests/.*$",
+      "sets": [
+        "server.sessionqueue"
+      ],
+      "full": false,
+      "id": "P-SERVER-SESSIONQUEUE"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
         "host.cleanup"
@@ -3775,6 +3784,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.SessionQueue.Tests/Antiphon.Server.SessionQueue.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5l selects SessionQueue tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.sessionqueue",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -4423,7 +4460,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "e9a97ab6d8b3f5c7afd660fec31faa22eb1abda8297b3741287d0e69029aa755",
+  "catalogHash": "11ac13703e825548f6bd7918130fca6b214480d3dda53c5f94df3b7c0bc7741c",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

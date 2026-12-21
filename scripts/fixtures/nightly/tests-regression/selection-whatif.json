@@ -39,7 +39,8 @@
       "server-apikeys",
       "server-agenttui",
       "server-hosting",
-      "server-phonehome"
+      "server-phonehome",
+      "server-sessionqueue"
     ]
   },
   "trace": [

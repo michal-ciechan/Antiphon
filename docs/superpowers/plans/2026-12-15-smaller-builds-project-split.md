@@ -362,3 +362,18 @@ The new assembly references SessionRunner, Support and Support.Web. It uses the 
 | PhoneHomeMirrorJoinTests and PhoneHomeCompletedCardTransportTests | 8 | Migrate the frozen antiphon keys in NativeLinuxPolicyWitness.cs (120, 141), their Windows baseline and the rc exclusions together with the native witness runner. |
 
 The process-spawning suites stay under the original assembly's limiters. For example, PhoneHomeMirrorJoinTests.cs starts children at lines 700 and 742. The moved classes use in-process hosts and fake transports. Both PhoneHome runs passed 213 cases. The combined listing matched all 25,630 cases (25,417 plus 213) after normalizing the generated DispatchHoldLedger GUID.
+
+### Step 5l — Session message queue
+
+| Destination | Files | Classes | Test methods |
+|---|---:|---:|---:|
+| Antiphon.Server.SessionQueue.Tests | 13 | 12 | 261 |
+| Antiphon.Tests | 2 | 2 | 14 |
+
+The new suite covers queue delivery, recovery, spill handling and supervision. Only SessionMessageQueuePhoneHomeDropTests uses PhoneHomeTestHost. It starts an in-process peer. The project references only Antiphon.Tests.Support and uses WebTestAssemblyBootstrap with WarmBridgeModel. ReleaseImpactRuntimeTests includes the queue project as a control outside the real Program host expansion. No host declaration is needed in selector-runtime-inputs.json.
+
+RemoteControlRecoveryHarness moved to Support for the queue and remote-control suites. DeliveredSpillFixture moved there for the two spill suites. Phase9DispatcherStore retains its existing link pattern. The assembly compiles the load limiter for spill recovery locally.
+
+SessionMessageQueuePtyIntegrationTests (8 methods) and SessionMessageQueueGrokPtyIntegrationTests (6) stay in Antiphon.Tests. They start real PTY sessions via DirectSessionRunnerClient (lines 105 and 242 respectively). Move these with the fake CLI and PTY host staging and the process-limiter roster. The new assembly needs no process-spawn limiter.
+
+Both runs passed all 315 cases. The 25,102 remaining cases plus 315 moved matched the 25,417 baseline after DispatchHoldLedger GUID normalization.

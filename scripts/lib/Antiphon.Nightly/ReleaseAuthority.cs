@@ -302,6 +302,7 @@ namespace Antiphon.Nightly
             ("tests/Antiphon.Server.AgentTui.Tests/Antiphon.Server.AgentTui.Tests.csproj", "server-agenttui"),
             ("tests/Antiphon.Server.Hosting.Tests/Antiphon.Server.Hosting.Tests.csproj", "server-hosting"),
             ("tests/Antiphon.Server.PhoneHome.Tests/Antiphon.Server.PhoneHome.Tests.csproj", "server-phonehome"),
+            ("tests/Antiphon.Server.SessionQueue.Tests/Antiphon.Server.SessionQueue.Tests.csproj", "server-sessionqueue"),
         };
 
         private static NightlyRefusal Refuse(string reason) => new NightlyRefusal(reason);

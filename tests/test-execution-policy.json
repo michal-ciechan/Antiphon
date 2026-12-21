@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "7c1d5c6f43f354935751993a72f1f95d7c539f98212695b87d8a33dca616f9cf",
+  "policyHash": "1481f5833cb126518d78b428170d53e880440764db4f4597eb9d292a708bcde2",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -35,7 +35,8 @@
     "server-apikeys",
     "server-agenttui",
     "server-hosting",
-    "server-phonehome"
+    "server-phonehome",
+    "server-sessionqueue"
   ],
   "profiles": {
     "nightly": {
@@ -73,7 +74,8 @@
         "server-apikeys",
         "server-agenttui",
         "server-hosting",
-        "server-phonehome"
+        "server-phonehome",
+        "server-sessionqueue"
       ],
       "description": "The unattended suites, including the standalone CARD-1564 observability assembly. E2E stays out; OptIn/Explicit still excludes.",
       "exclusions": []
@@ -116,7 +118,8 @@
         "server-apikeys",
         "server-agenttui",
         "server-hosting",
-        "server-phonehome"
+        "server-phonehome",
+        "server-sessionqueue"
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
@@ -2177,7 +2180,8 @@
     "tests/Antiphon.Server.ApiKeys.Tests/Antiphon.Server.ApiKeys.Tests.csproj",
     "tests/Antiphon.Server.AgentTui.Tests/Antiphon.Server.AgentTui.Tests.csproj",
     "tests/Antiphon.Server.Hosting.Tests/Antiphon.Server.Hosting.Tests.csproj",
-    "tests/Antiphon.Server.PhoneHome.Tests/Antiphon.Server.PhoneHome.Tests.csproj"
+    "tests/Antiphon.Server.PhoneHome.Tests/Antiphon.Server.PhoneHome.Tests.csproj",
+    "tests/Antiphon.Server.SessionQueue.Tests/Antiphon.Server.SessionQueue.Tests.csproj"
   ],
   "suites": {
     "antiphon": {
@@ -2466,6 +2470,13 @@
       "name": "Antiphon.Server.PhoneHome.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.PhoneHome.Tests",
+      "mode": "unattended"
+    },
+    "server-sessionqueue": {
+      "project": "tests/Antiphon.Server.SessionQueue.Tests/Antiphon.Server.SessionQueue.Tests.csproj",
+      "name": "Antiphon.Server.SessionQueue.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.SessionQueue.Tests",
       "mode": "unattended"
     }
   },
@@ -2814,10 +2825,16 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.PhoneHome.Tests/Antiphon.Server.PhoneHome.Tests.csproj",
       "reason": "Smaller builds step 5k gives phone-home integration tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.SessionQueue.Tests/Antiphon.Server.SessionQueue.Tests.csproj",
+      "reason": "Smaller builds step 5l gives session message queue tests their own nightly and rc suite."
     }
   ],
   "selectionCatalog": {
-    "hash": "e9a97ab6d8b3f5c7afd660fec31faa22eb1abda8297b3741287d0e69029aa755",
+    "hash": "11ac13703e825548f6bd7918130fca6b214480d3dda53c5f94df3b7c0bc7741c",
     "path": "tests/test-selection-policy.json"
   }
 }

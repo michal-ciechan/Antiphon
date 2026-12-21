@@ -1,0 +1,6 @@
+# CARD-0735: scaled clock at speed 5. Re-press-count tests keep a 3s real confirm window. Class body 101-103s on Linux (three runs at 46c3c7d8; was 95-99s, originally 292-302s).
+Antiphon.Tests.Application.SessionMessageQueueDeliveryVerificationTests
+# CARD-0501: first harness starts/migrates PostgreSQL (28.372s measured); failed-submit confirmation uses real timers.
+Antiphon.Tests.Application.SessionMessageQueueWedgedHeadTests
+# CARD-2488: first BridgeQueue harness starts/migrates PostgreSQL; seven real-timer delivery passes, class 37.8s on server2 at 425e72bd9.
+Antiphon.Tests.Application.SessionMessageQueueUnreadableDialogTests

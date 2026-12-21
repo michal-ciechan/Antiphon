@@ -59626,6 +59626,25 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.SessionQueue.Tests/Antiphon.Server.SessionQueue.Tests.csproj",
+      "classes": [
+        "ReleaseImpactRuntimeTests",
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.SessionQueue.Tests/Application/SessionMessageQueueBootWedgeTests.cs",
+      "classes": [
+        "SessionMessageQueueCodexPointerTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.SessionQueue.Tests/Application/SessionMessageQueuePhoneHomeDropTests.cs",
+      "classes": [
+        "ReleaseImpactRuntimeTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.TeamHome.Tests/Antiphon.Server.TeamHome.Tests.csproj",
       "classes": [
         "ReleaseImpactRuntimeTests",
@@ -60615,6 +60634,13 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/DeliveredSpillFixture.cs",
+      "classes": [
+        "SessionMessageQueueDeliveredSpillRecoveryTests",
+        "SessionMessageQueueDeliveredSpillTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/MockEventBus.cs",
       "classes": [
         "AgentPinnedInstructionServiceTests",
@@ -60782,6 +60808,23 @@
         "PostLandMutationWorktreeTests",
         "RolePolicyToolBundleDispatchTests",
         "RoutingPinCandidateDispatchTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/RemoteControlRecoveryHarness.cs",
+      "classes": [
+        "AgentSessionLaunchFailureTests",
+        "AgentSessionLaunchQueueOwnershipTests",
+        "RemoteControlMaintenanceQueueTests",
+        "RemoteControlModalAttentionTests",
+        "RemoteControlModalPersistenceTests",
+        "RemoteControlModalWatchTests",
+        "RemoteControlRecoveryPtyIntegrationTests",
+        "RemoteControlRecoveryTests",
+        "SessionGenerationDeliveryOverlapTests",
+        "SessionMessageQueueDeliveryVerificationTests",
+        "SessionMessageQueueInterruptedAttemptTests",
+        "SessionRuntimeActionTemporaryBlockTests"
       ]
     },
     {
@@ -63110,12 +63153,6 @@
         "C1677TempSweepTests",
         "C2126CloneFamilySweepTests",
         "C2126EvidenceRetentionTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/SessionMessageQueueBootWedgeTests.cs",
-      "classes": [
-        "SessionMessageQueueCodexPointerTests"
       ]
     },
     {
@@ -65895,13 +65932,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/TestHelpers/DeliveredSpillFixture.cs",
-      "classes": [
-        "SessionMessageQueueDeliveredSpillRecoveryTests",
-        "SessionMessageQueueDeliveredSpillTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/TestHelpers/DescendantLeakScope.cs",
       "classes": [
         "DescendantLeakScopeTests",
@@ -67303,23 +67333,6 @@
         "RemoteControlRecoveryPtyIntegrationTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewLayerReviewerCountTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/RemoteControlRecoveryHarness.cs",
-      "classes": [
-        "AgentSessionLaunchFailureTests",
-        "AgentSessionLaunchQueueOwnershipTests",
-        "RemoteControlMaintenanceQueueTests",
-        "RemoteControlModalAttentionTests",
-        "RemoteControlModalPersistenceTests",
-        "RemoteControlModalWatchTests",
-        "RemoteControlRecoveryPtyIntegrationTests",
-        "RemoteControlRecoveryTests",
-        "SessionGenerationDeliveryOverlapTests",
-        "SessionMessageQueueDeliveryVerificationTests",
-        "SessionMessageQueueInterruptedAttemptTests",
-        "SessionRuntimeActionTemporaryBlockTests"
       ]
     },
     {
