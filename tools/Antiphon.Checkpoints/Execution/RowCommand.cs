@@ -62,6 +62,8 @@ internal static class RowCommand
         repo = Path.GetFullPath(repo);
 
         // (1) Inputs. Nothing is created, read or waited for before they pass.
+        if (!ManifestValidator.IsRowId(name))
+            return row.Invalid("checkpoint name must be a portable directory name");
         var invalid = ReadInputs(options, name, repo, project, outputPath, out var input);
         if (invalid is not null)
             return row.Invalid(invalid);

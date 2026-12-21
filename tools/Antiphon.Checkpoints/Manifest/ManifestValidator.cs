@@ -9,6 +9,13 @@ public static class ManifestValidator
 
     private static readonly Regex OutputPathGuard = new(OutputPathPattern, RegexOptions.CultureInvariant);
 
+    // Row IDs become directory names and move between Unix and Windows in evidence packs.
+    internal static bool IsRowId(string id) => CheckpointOutputNames.IsPathSegment(id)
+        && Regex.IsMatch(id, @"\A[A-Za-z0-9_-][A-Za-z0-9._-]*\z", RegexOptions.CultureInvariant)
+        && !id.EndsWith('.')
+        && !Regex.IsMatch(id, @"\A(?:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\.|\z)",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
     public static void Validate(CheckpointManifest manifest, string worktreeRoot)
     {
         if (manifest.SchemaVersion != 1)
@@ -52,13 +59,15 @@ public static class ManifestValidator
                 throw new ManifestValidationException("project", $"build '{build.Id}' has no project");
         }
 
-        var cpIds = new HashSet<string>(StringComparer.Ordinal);
+        var cpIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var firstAfter = new Dictionary<string, string>(StringComparer.Ordinal);
         var firstRepeat = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var row in manifest.Checkpoints)
         {
             if (string.IsNullOrWhiteSpace(row.Id))
                 throw new ManifestValidationException("id", "checkpoint id is empty");
+            if (!IsRowId(row.Id))
+                throw new ManifestValidationException("id", "checkpoint id must be a portable directory name");
             if (!cpIds.Add(row.Id))
                 throw new ManifestValidationException("id", $"duplicate checkpoint id '{row.Id}'");
             if (row.After.Count == 0)

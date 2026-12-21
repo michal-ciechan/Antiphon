@@ -98,6 +98,8 @@ public sealed class RunScheduler
         request.State.Rows = request.Rows.Select(row => new RowProgress { Id = row.Id, State = "queued" }).ToList();
         Publish(request);
 
+        var write = new CheckpointWrite(_outputContext);
+        SafeWrite.Require(write.CreateDirectory(Path.Combine(request.RunDirectory, "rows"), write.Under(request.RunDirectory)));
         var pending = request.Rows.ToList();
         var reportedBuilds = new HashSet<string>(StringComparer.Ordinal);
         var running = new List<(CheckpointSpec Spec, Task<RowRunResult> Task, RowProgress Progress)>();
@@ -707,6 +709,7 @@ public sealed class RunScheduler
             Filter = spec.Filter,
             Command = spec.Command,
             ResultsDirectory = Path.Combine(request.RunDirectory, "rows", spec.Id),
+            RequireFreshResults = true,
             WorkingDirectory = request.WorkingDirectory,
             NoBuild = true,
             // Another scheduled project can rebuild this dependency between consumers. Keep the normal

@@ -13,6 +13,7 @@ public sealed class RowRequest
     public string? Filter { get; init; }
     public string? Command { get; init; }
     public string ResultsDirectory { get; init; } = "";
+    internal bool RequireFreshResults { get; init; }
     public string WorkingDirectory { get; init; } = "";
     public bool NoBuild { get; init; }
     internal CheckpointBuildBinding? Binding { get; init; }
@@ -128,7 +129,12 @@ public sealed class RowRunner
             return Finish(ExitCodes.Invalid, "failed", "", buffer, 0, [], null, null, false, "invalid");
         }
 
-        var resultsRefusal = SafeWrite.CreateDirectory(request.ResultsDirectory, SafeWrite.Under(request.ResultsDirectory, gitExecutable: request.GitExecutable));
+        // RowCommand has already reserved its standalone directory. A scheduled host must claim its own.
+        var write = new CheckpointWrite(_outputContext);
+        var ownership = write.Under(request.ResultsDirectory, gitExecutable: request.GitExecutable);
+        var resultsRefusal = request.RequireFreshResults
+            ? write.CreateFreshDirectory(request.ResultsDirectory, ownership)
+            : write.CreateDirectory(request.ResultsDirectory, ownership);
         if (resultsRefusal is not null)
         {
             combined.WriteLine($"CHECKPOINT {request.Name} refused: {resultsRefusal}");
