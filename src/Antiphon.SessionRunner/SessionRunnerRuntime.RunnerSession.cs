@@ -215,6 +215,20 @@ public sealed partial class SessionRunnerRuntime
             }
         }
 
+        // Called under the launch gate, which serializes all input. Capture the native turn
+        // and byte cursor together. A heartbeat or unread suffix can leave LastSequence unchanged.
+        internal GhostSeatRevision? GhostRevision()
+        {
+            if (TerminalReleaseCustodyHold is not null || _tailer is not { } tailer)
+                return null;
+            var snapshot = tailer.Snapshot();
+            if (snapshot.Readiness is not { Status: "Ready", BindingId.Length: > 0 } ready
+                || ready.ParsedThrough != ready.ObservedLength || ready.ParsedThrough <= 0
+                || !TranscriptWorkingState.IsProvenIdle(snapshot.Entries))
+                return null;
+            return new(_inputRevision, ready.BindingId, ready.ParsedThrough, snapshot.LastSequence);
+        }
+
         public DateTime? AcceptedStartedAt => _acceptedStartedAt;
 
         internal long LastSequence

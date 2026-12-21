@@ -19,7 +19,7 @@ public sealed class PhoneHomeRuntimeAdapter : IPhoneHomeRuntimeSurface
         RunnerCapabilityFeatures.TerminalSeatDeliveryEvidenceV1,
         RunnerCapabilityFeatures.WorkspaceRepositoryV1,
         RunnerCapabilityFeatures.WorkspacePublishV1,
-        RunnerCapabilityFeatures.GhostSeatReleaseV1,
+        RunnerCapabilityFeatures.GhostSeatReleaseV2,
         RunnerCapabilityFeatures.WorkspaceCardBranchV1,
         ICodexRunnerBackend.CliVersionCapability,
         RunnerCapabilityFeatures.PtyConditionalReadV1,

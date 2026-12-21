@@ -837,7 +837,7 @@ public sealed class PhoneHomeRunnerClient : IPhoneHomeRunnerClient, IVerificatio
     {
         var seat = request.Seat;
         if (_connection.RunnerStoreId != seat.RunnerStoreId || _isCurrent?.Invoke() == false
-            || _connection.Capabilities?.Features?.Contains(RunnerCapabilityFeatures.GhostSeatReleaseV1) != true)
+            || _connection.Capabilities?.Features?.Contains(RunnerCapabilityFeatures.GhostSeatReleaseV2) != true)
             throw new ConflictException("Runner cannot release this session generation.");
         var frame = await _connection.RequestAsync(PhoneHomeOperation.ReleaseGhostSlot, request, ct);
         var released = Read<RunnerSessionDto>(frame);

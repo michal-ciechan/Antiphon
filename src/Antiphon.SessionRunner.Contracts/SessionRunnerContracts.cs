@@ -158,7 +158,7 @@ public static class RunnerCapabilityFeatures
     public const string TerminalSeatDeliveryEvidenceV1 = "terminalSeatDeliveryEvidenceV1";
 
     public const string WorkspaceCardBranchV1 = "workspaceCardBranchV1";
-    public const string GhostSeatReleaseV1 = "ghostSeatReleaseV1";
+    public const string GhostSeatReleaseV2 = "ghostSeatReleaseV2";
     public const string WorkspacePublishV1 = "workspacePublishV1";
     public const string WorkspaceParkV1 = "workspaceParkV1";
 

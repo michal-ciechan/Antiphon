@@ -316,7 +316,9 @@ public sealed class GhostSeatReleaseTests
         read.RemoteSha.ShouldBe(runner.Tip);
         read.Seat.ShouldBe(new GhostSeatBinding(world.SessionId, task.Id, task.RemoteWorktreePath!,
             runner.StoreId, task.CreatedAt));
-        runner.Releases.ShouldHaveSingleItem().Seat.ShouldBe(read.Seat);
+        var released = runner.Releases.ShouldHaveSingleItem().Seat;
+        released.Revision.ShouldNotBeNull();
+        released.ShouldBe(read.Seat! with { Revision = released.Revision });
         (await world.SessionStatusAsync()).ShouldBe(SessionStatus.Stopped);
         (await world.AgentStatusAsync()).ShouldBe(AgentStatus.Stopped);
         (await world.TaskStatusAsync()).ShouldBe(AgentTaskStatus.Failed);
@@ -857,7 +859,7 @@ public sealed class GhostSeatReleaseTests
 
         public async Task BindTranscriptAsync(GhostNativeSeat native)
         {
-            Directory.Runner.Transcript = _ => Task.FromResult(native.Snapshot());
+            Directory.Runner.InspectedTranscript = Directory.Runner.Transcript = _ => Task.FromResult(native.Snapshot());
             await using var db = Open();
             var snapshot = native.Snapshot();
             snapshot.Entries.Select(e => e.Kind).ShouldBe([TranscriptKinds.UserPrompt, TranscriptKinds.TurnEnd]);
@@ -1098,7 +1100,7 @@ public sealed class GhostSeatReleaseTests
             Client.GetOverride = (id, _) => Task.FromResult(new SessionRunnerSessionDto(
                 id, 431, session.StartedAt, "Running", null, AgentExitReason.Unknown, 0,
                 AcceptedStartedAt: session.StartedAt));
-            runner.Transcript = async id =>
+            runner.InspectedTranscript = runner.Transcript = async id =>
             {
                 await using var read = Open();
                 var accepted = (await read.AgentSessions.SingleAsync(s => s.Id == id)).StartedAt;
@@ -1402,6 +1404,16 @@ public sealed class GhostSeatReleaseTests
         internal bool EchoSeat { get; set; } = true;
         internal List<GhostSlotReleaseRequest> Releases { get; } = [];
         internal Func<Guid, Task<SessionRunnerTranscriptDto>> Transcript { get; set; } = null!;
+        internal Func<Guid, Task<SessionRunnerTranscriptDto>> InspectedTranscript { get; set; } = null!;
+
+        private async Task<PhoneHomeWorkspacePublishResponse> InspectAsync(PhoneHomeWorkspacePublishRequest read)
+        {
+            if (!EchoSeat || read.Seat is not { } seat) return Answer;
+            var snapshot = await InspectedTranscript(seat.SessionId);
+            var revision = snapshot.Readiness is { BindingId: { } binding } ready
+                ? new GhostSeatRevision(0, binding, ready.ParsedThrough, snapshot.LastSequence) : null;
+            return Answer with { Seat = seat with { Revision = revision } };
+        }
 
         protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? args)
         {
@@ -1410,7 +1422,7 @@ public sealed class GhostSeatReleaseTests
                 var read = (PhoneHomeWorkspacePublishRequest)args![0]!;
                 Reads.Add(read);
                 if (Inspect is not null) return Inspect(read);
-                return Task.FromResult(Answer with { Seat = EchoSeat ? read.Seat : null });
+                return InspectAsync(read);
             }
             if (method.Name == nameof(IPhoneHomeRunnerClient.ReleaseGhostSlotAsync))
             {
@@ -1430,7 +1442,7 @@ public sealed class GhostSeatReleaseTests
         public Task<RunnerDescriptor?> DescribeAsync(string? runnerId, CancellationToken ct) =>
             Task.FromResult<RunnerDescriptor?>(new("server2", "server2", "linux", null,
                 true, true, false, 6, new("UnixPty", "unix", "test", false, [],
-                    Features: [RunnerCapabilityFeatures.WorkspacePublishV1, RunnerCapabilityFeatures.GhostSeatReleaseV1], RunnerStoreId: Runner.StoreId)));
+                    Features: [RunnerCapabilityFeatures.WorkspacePublishV1, RunnerCapabilityFeatures.GhostSeatReleaseV2], RunnerStoreId: Runner.StoreId)));
         public bool Offline { get; set; }
         public int OfflineResolves { get; private set; }
         public ISessionRunnerClient Local => client;

@@ -16,20 +16,22 @@ public sealed class PhoneHomeRunnerMirrorPublisher(ISessionRunnerDirectory runne
     // A deadline can fail without ever entering report settlement. Observe the owned ref
     // against the dispatch endpoint. A missing ref must never default to the baseline:
     // the runner would then say "equal" even though nothing was observed on origin.
-    internal async Task<bool> IsCleanAtOriginAsync(AgentTask task, GhostSeatBinding seat, ITaskProgressGit git, CancellationToken ct)
+    internal async Task<GhostSeatRevision?> InspectCleanAtOriginAsync(
+        AgentTask task, GhostSeatBinding seat, ITaskProgressGit git, CancellationToken ct)
     {
         var branch = RemoteWorkspaceService.OwnedBranch(task);
         var baseline = TaskProgressJson.TryReadBaseline(task.ProgressBaselineJson)?.Primary;
         if (branch is null || baseline?.OwnerTaskId != task.Id || baseline.FullRef != "refs/heads/" + branch
             || !GitObjectId.IsFull(baseline.LocalSha) || baseline.Remote?.EndpointFingerprint is not { Length: > 0 } fingerprint)
-            return false;
+            return null;
 
         var origin = await git.ReadAdvertisedRefAsync(baseline.CanonicalRepository, baseline.FullRef, fingerprint, ct);
         if (origin.State != ProgressRemoteState.Present || !GitObjectId.IsFull(origin.Sha))
-            return false;
+            return null;
         var mirror = await RequestAsync(task, branch, baseline.LocalSha, origin.Sha, seat, ct);
-        return mirror is { Dirty: false, Relation: "equal", DescendsFromBaseline: true, Refusal: null, Pushed: false }
-            && mirror.Seat == seat && mirror.Tip == origin.Sha;
+        return mirror is { Dirty: false, Relation: "equal", DescendsFromBaseline: true, Refusal: null, Pushed: false,
+                Seat.Revision: { InputRevision: >= 0, BindingId.Length: > 0, ParsedThrough: > 0, LastSequence: > 0 } revision }
+            && mirror.Seat == (seat with { Revision = revision }) && mirror.Tip == origin.Sha ? revision : null;
     }
 
     private async Task<PhoneHomeWorkspacePublishResponse?> RequestAsync(
@@ -41,7 +43,7 @@ public sealed class PhoneHomeRunnerMirrorPublisher(ISessionRunnerDirectory runne
         if (descriptor?.Capabilities?.Features?.Contains(RunnerCapabilityFeatures.WorkspacePublishV1) != true)
             return null;
         if (seat is not null && (descriptor is not { Available: true, DispatchEligible: true, Stale: false }
-            || !descriptor.Capabilities.Features.Contains(RunnerCapabilityFeatures.GhostSeatReleaseV1)))
+            || !descriptor.Capabilities.Features.Contains(RunnerCapabilityFeatures.GhostSeatReleaseV2)))
             return null;
         var cardBranch = DelegateBranchName.TryParse(branch, out var parsed) && parsed.CardNumber is not null;
         if (cardBranch

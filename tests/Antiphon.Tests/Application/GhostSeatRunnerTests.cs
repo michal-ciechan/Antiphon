@@ -148,9 +148,13 @@ public sealed class GhostSeatRunnerTests
                 path, branch, baseline, remote, false, seat), PhoneHomeFraming.Json);
             var reply = await dispatcher.DispatchAsync(new(PhoneHomeFrameKind.Request, 1, Guid.NewGuid(),
                 PhoneHomeOperation.WorkspacePublish, payload), default);
-            return reply.Kind == PhoneHomeFrameKind.Result && reply.Payload?.Deserialize<PhoneHomeWorkspacePublishResponse>(
-                PhoneHomeFraming.Json) is { Dirty: false, Relation: "equal", DescendsFromBaseline: true, Refusal: null, Pushed: false }
-                mirror && mirror.Tip == tip && mirror.Seat == seat;
+            if (reply.Kind != PhoneHomeFrameKind.Result || reply.Payload?.Deserialize<PhoneHomeWorkspacePublishResponse>(
+                PhoneHomeFraming.Json) is not { Dirty: false, Relation: "equal", DescendsFromBaseline: true, Refusal: null,
+                    Pushed: false, Seat.Revision: { } revision } mirror || mirror.Tip != tip)
+                return false;
+            mirror.Seat.ShouldBe(seat with { Revision = revision });
+            seat = mirror.Seat;
+            return true;
         }
 
         (await CleanAsync()).ShouldBeTrue("valid owned mirror, live session and matching origin");

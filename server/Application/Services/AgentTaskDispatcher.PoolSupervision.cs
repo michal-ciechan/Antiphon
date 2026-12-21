@@ -285,12 +285,14 @@ public sealed partial class AgentTaskDispatcher
                     using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
                     budget.CancelAfter(TimeSpan.FromSeconds(5));
                     var mirror = new PhoneHomeRunnerMirrorPublisher(_runners);
-                    if (!await mirror.IsCleanAtOriginAsync(task, seat, _progressGit, budget.Token))
+                    var revision = await mirror.InspectCleanAtOriginAsync(task, seat, _progressGit, budget.Token);
+                    if (revision is null)
                     {
                         if (!missing) _mirrorProbeCooldown?.Set(key, true, TimeSpan.FromMinutes(1));
                         continue;
                     }
-                    var observation = await _runtime.PullForDecisionAsync(sessionId, generation, budget.Token);
+                    seat = seat with { Revision = revision };
+                    var observation = await _runtime.PullForDecisionAsync(sessionId, generation, revision, budget.Token);
                     if (!observation.Complete)
                         continue;
                     heartbeat = observation.CodexTokenCountAt;

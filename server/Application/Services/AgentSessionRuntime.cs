@@ -956,12 +956,12 @@ public sealed partial class AgentSessionRuntime
 
     /// <summary>A current complete read, including duplicate replay, for a ceiling decision.</summary>
     internal async Task<bool> CatchUpForCeilingAsync(Guid sessionId, DateTime generation, CancellationToken ct) =>
-        (await PullForDecisionAsync(sessionId, generation, ct)).Complete;
+        (await PullForDecisionAsync(sessionId, generation, null, ct)).Complete;
 
     // The heartbeat is independent of transcript rows. Keep it in the observation even
     // on duplicate replay or when the best-effort database stamp failed.
     internal async Task<(bool Complete, DateTime? CodexTokenCountAt)> PullForDecisionAsync(
-        Guid sessionId, DateTime generation, CancellationToken ct)
+        Guid sessionId, DateTime generation, GhostSeatRevision? inspected, CancellationToken ct)
     {
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(TimeSpan.FromSeconds(5));
@@ -974,6 +974,9 @@ public sealed partial class AgentSessionRuntime
                 || snapshot.LastSequence != (snapshot.Entries.LastOrDefault()?.Sequence ?? 0)
                 || snapshot.Readiness is not { Status: "Ready", BindingId.Length: > 0 } readiness
                 || readiness.ParsedThrough != readiness.ObservedLength) return default;
+            if (inspected is not null && (inspected.BindingId != readiness.BindingId
+                || inspected.ParsedThrough != readiness.ParsedThrough || inspected.LastSequence != snapshot.LastSequence))
+                return default;
             if (snapshot.Entries.Count == 0)
             {
                 await using var scope = _scopeFactory.CreateAsyncScope();

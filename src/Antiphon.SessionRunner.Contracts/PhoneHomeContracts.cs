@@ -609,8 +609,12 @@ public static class PhoneHomeWorkspaceMirrorContract
 /// <summary>Remove a mirror created by <see cref="PhoneHomeOperation.WorkspaceMirror"/>.</summary>
 public sealed record PhoneHomeWorkspaceRemoveRequest(string Path, bool Force = false, string? PublishedSha = null);
 
+/// <summary>The live tailer's binding, including rows that do not advance its event sequence.</summary>
+public sealed record GhostSeatRevision(long InputRevision, string BindingId, long ParsedThrough, long LastSequence);
+
 public sealed record GhostSeatBinding(
-    Guid SessionId, Guid TaskId, string Path, Guid RunnerStoreId, DateTime AcceptedStartedAt);
+    Guid SessionId, Guid TaskId, string Path, Guid RunnerStoreId, DateTime AcceptedStartedAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GhostSeatRevision? Revision = null);
 
 public sealed record GhostSlotReleaseRequest(GhostSeatBinding Seat, string Reason);
 
