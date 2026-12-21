@@ -59518,6 +59518,41 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.PhoneHome.Tests/Antiphon.Server.PhoneHome.Tests.csproj",
+      "classes": [
+        "ReleaseImpactRuntimeTests",
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.PhoneHome.Tests/Application/PhoneHomeOutageMentionTests.cs",
+      "classes": [
+        "ReleaseImpactRuntimeTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.PhoneHome.Tests/Application/PhoneHomeStrandedQueueTests.cs",
+      "classes": [
+        "PhoneHomePendingInventoryTests",
+        "PhoneHomeSchedulePreviewTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.PhoneHome.Tests/TestHelpers/PhoneHomeHostedRunner.cs",
+      "classes": [
+        "PhoneHomeBackpressureTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.PhoneHome.Tests/TestHelpers/PhoneHomeOutageHarness.cs",
+      "classes": [
+        "PhoneHomeImmediateSendTests",
+        "PhoneHomeOutageMentionTests",
+        "PhoneHomePendingInventoryTests",
+        "PhoneHomeSchedulePreviewTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Review.Tests/Antiphon.Server.Review.Tests.csproj",
       "classes": [
         "TestSelectionCatalogTests"
@@ -60614,6 +60649,13 @@
       "classes": [
         "PhoneHomeBackpressureTests",
         "PhoneHomeConnectionTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/PhoneHomeStrandedQueueFixture.cs",
+      "classes": [
+        "AgentSessionRuntimeActivityTests",
+        "PhoneHomeOutageMentionTests"
       ]
     },
     {
@@ -62818,13 +62860,6 @@
       "path": "tests/Antiphon.Tests/Application/PhoneHomeMirrorJoinTests.cs",
       "classes": [
         "C0824BranchRefsDeliveryTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/PhoneHomeStrandedQueueTests.cs",
-      "classes": [
-        "PhoneHomePendingInventoryTests",
-        "PhoneHomeSchedulePreviewTests"
       ]
     },
     {
@@ -66758,28 +66793,6 @@
       "classes": [
         "EfProductionClockQueryTests",
         "OrchestratorInstructionsRefreshTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/PhoneHomeHostedRunner.cs",
-      "classes": [
-        "PhoneHomeBackpressureTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/PhoneHomeOutageHarness.cs",
-      "classes": [
-        "PhoneHomeImmediateSendTests",
-        "PhoneHomeOutageMentionTests",
-        "PhoneHomePendingInventoryTests",
-        "PhoneHomeSchedulePreviewTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/PhoneHomeStrandedQueueFixture.cs",
-      "classes": [
-        "AgentSessionRuntimeActivityTests",
-        "PhoneHomeOutageMentionTests"
       ]
     },
     {

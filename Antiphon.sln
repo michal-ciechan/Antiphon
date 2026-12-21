@@ -255,6 +255,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.Server.ApiSettings
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.Server.Hosting.Tests", "tests\Antiphon.Server.Hosting.Tests\Antiphon.Server.Hosting.Tests.csproj", "{9F6FF894-0935-483D-ACBD-6C6F7214E885}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.Server.PhoneHome.Tests", "tests\Antiphon.Server.PhoneHome.Tests\Antiphon.Server.PhoneHome.Tests.csproj", "{1ED942FF-F081-434F-BF1F-BBFDC24AE54A}"
+EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.Server.AgentTui.Tests", "tests\Antiphon.Server.AgentTui.Tests\Antiphon.Server.AgentTui.Tests.csproj", "{9B5C81A9-BA9F-4043-8C73-F8B6AF283419}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.Server.ApiKeys.Tests", "tests\Antiphon.Server.ApiKeys.Tests\Antiphon.Server.ApiKeys.Tests.csproj", "{67994E16-7ACF-45B9-A930-2CA1161709F3}"
@@ -1697,6 +1699,18 @@ Global
 		{9F6FF894-0935-483D-ACBD-6C6F7214E885}.Release|x64.Build.0 = Release|Any CPU
 		{9F6FF894-0935-483D-ACBD-6C6F7214E885}.Release|x86.ActiveCfg = Release|Any CPU
 		{9F6FF894-0935-483D-ACBD-6C6F7214E885}.Release|x86.Build.0 = Release|Any CPU
+		{1ED942FF-F081-434F-BF1F-BBFDC24AE54A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{1ED942FF-F081-434F-BF1F-BBFDC24AE54A}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{1ED942FF-F081-434F-BF1F-BBFDC24AE54A}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{1ED942FF-F081-434F-BF1F-BBFDC24AE54A}.Debug|x64.Build.0 = Debug|Any CPU
+		{1ED942FF-F081-434F-BF1F-BBFDC24AE54A}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{1ED942FF-F081-434F-BF1F-BBFDC24AE54A}.Debug|x86.Build.0 = Debug|Any CPU
+		{1ED942FF-F081-434F-BF1F-BBFDC24AE54A}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{1ED942FF-F081-434F-BF1F-BBFDC24AE54A}.Release|Any CPU.Build.0 = Release|Any CPU
+		{1ED942FF-F081-434F-BF1F-BBFDC24AE54A}.Release|x64.ActiveCfg = Release|Any CPU
+		{1ED942FF-F081-434F-BF1F-BBFDC24AE54A}.Release|x64.Build.0 = Release|Any CPU
+		{1ED942FF-F081-434F-BF1F-BBFDC24AE54A}.Release|x86.ActiveCfg = Release|Any CPU
+		{1ED942FF-F081-434F-BF1F-BBFDC24AE54A}.Release|x86.Build.0 = Release|Any CPU
 		{9B5C81A9-BA9F-4043-8C73-F8B6AF283419}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{9B5C81A9-BA9F-4043-8C73-F8B6AF283419}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{9B5C81A9-BA9F-4043-8C73-F8B6AF283419}.Debug|x64.ActiveCfg = Debug|Any CPU

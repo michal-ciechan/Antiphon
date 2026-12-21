@@ -232,8 +232,6 @@ Antiphon.Tests.Application.PendingSettlementDeliveryTests
 Antiphon.Tests.Application.TranscriptHotPathQueryTests
 # CARD-0698: persisted-row oracle and actual concurrent migration/rollback in owned databases.
 Antiphon.Tests.Application.TranscriptWorkingStateQueryTests
-# CARD-0696: real HTTP/phone-home outage matrices and delivery confirmation across both backends (3 measured rows >=5s).
-Antiphon.Tests.Application.PhoneHomeImmediateSendTests
 
 # CARD-0665: real landing, capture recovery and complete caller delivery (two lands per row).
 Antiphon.Tests.Application.AgentTaskLandPublicationTests
@@ -288,8 +286,6 @@ Antiphon.Tests.Application.ReviewEvidenceConsistencyTests
 Antiphon.Tests.Application.CompletionWarningDeliveryTests
 # CARD-0788: real land refusal outbox, busy caller, and recovery-cut delivery matrix.
 Antiphon.Tests.Application.LandEvidenceWarningDeliveryTests
-# CARD-0953: isolated PostgreSQL schema plus two real runner registration/retirement cycles.
-Antiphon.Tests.Application.PhoneHomeRunnerRetirementCycleTests
 # CARD-0974: isolated migrated databases, 2,000-row transcript costs and behavior oracle matrix.
 Antiphon.Tests.Application.TaskInputAttentionCostTests
 # CARD-0992: isolated PostgreSQL weak-arm boundary comparison against the frozen base loader.

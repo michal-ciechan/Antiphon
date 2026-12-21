@@ -343,3 +343,22 @@ For a new bridge suite, reference Support, grant the assembly friend access ther
 The calls in `Antiphon.Tests.Support/TestHelpers/BridgeQueueHarness.cs` at 438–439 (AgentService.CreateAsync) and 791–792 (ChannelOutboundDeliveryPump.TickAsync) use public services. The harness also composes the pump at 248–261. Defer ports until the consumer can shed that composition dependency.
 
 Split Application/PhoneHome* next. Of 37 test files with 257 test methods, 25 use PhoneHomeTestHost and 11 use BridgeQueueHarness. Follow with Application/SessionMessageQueue* (15 files, 275 methods).
+
+### Step 5k — Application phone-home tests
+
+Moved 26 classes unchanged to `tests/Antiphon.Server.PhoneHome.Tests/Application`. The original census counted files with a literal `[Test]`. Including partial declarations gives 39 source files across 31 classes.
+
+| Destination | Source files | Files with tests | Classes | Methods |
+|---|---:|---:|---:|---:|
+| PhoneHome | 32 | 30 | 26 | 189 |
+| Antiphon.Tests | 7 | 7 | 5 | 68 |
+
+The new assembly references SessionRunner, Support and Support.Web. It uses the production-runner guard and WebTestAssemblyBootstrap with WarmBridgeModel. PhoneHomeHostedRunner and PhoneHomeOutageHarness moved beside their consumers. PhoneHomeStrandedQueueFixture moved to Support because AgentSessionRuntimeActivityTests still calls ClaimCardAsync. Existing linked fixtures keep their established sharing pattern. The outage API factory boots Program, so the runtime selector includes the assembly for server changes.
+
+| Retained class | Methods | Dependency to address first |
+|---|---:|---|
+| PhoneHomeRollingRunnerTests (three partial files) | 33 | Extract RunnerSettlementSyncTests.SyncWorld and DefaultRunnerKit.Saved from the settlement and default-runner test files. |
+| PhoneHomeLaunchTransportTests and PhoneHomeRestartResumeTests | 27 | Extract SessionReconciliationServiceTests.BuildService and its private NoOpAlertService and StatedCensusProbe. Sixteen files call the builder by class name. |
+| PhoneHomeMirrorJoinTests and PhoneHomeCompletedCardTransportTests | 8 | Migrate the frozen antiphon keys in NativeLinuxPolicyWitness.cs (120, 141), their Windows baseline and the rc exclusions together with the native witness runner. |
+
+The process-spawning suites stay under the original assembly's limiters. For example, PhoneHomeMirrorJoinTests.cs starts children at lines 700 and 742. The moved classes use in-process hosts and fake transports. Both PhoneHome runs passed 213 cases. The combined listing matched all 25,630 cases (25,417 plus 213) after normalizing the generated DispatchHoldLedger GUID.
