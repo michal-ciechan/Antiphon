@@ -322,4 +322,32 @@ public sealed class ReviewEvalCaseFormatTests
         result.Warnings.ShouldBe(0, string.Join("; ", result.Cases.SelectMany(c => c.Warnings).Select(e => e.Message)));
         result.CaseCount.ShouldBe(3);
     }
+
+    /// <summary>
+    /// GitHub #350: the golden merge-from-base case pins CARD-2493's merged head against the master it merged, and forbids any posted
+    /// finding on the endpoint that merge brought in, or on its registration. In a dry run, summary advice counts as posted (by placement).
+    /// </summary>
+    [Test]
+    public void The_merge_from_base_case_forbids_the_merged_in_endpoint()
+    {
+        const string suite = "merge-from-base", endpoint = "server/Api/Endpoints/ReviewCostEndpoints.cs";
+        var root = Path.Combine(DockerStackDocuments.RepoRoot, "docs", "features", "012-review-engine", "evals");
+        var result = ReviewEvals.Validate(root, suite);
+        result.Valid.ShouldBeTrue(string.Join("; ", result.Cases.SelectMany(c => c.Errors).Select(e => e.Message)));
+        result.Warnings.ShouldBe(0, string.Join("; ", result.Cases.SelectMany(c => c.Warnings).Select(e => e.Message)));
+        var item = ReviewEvals.Load(root, suite).ShouldHaveSingleItem();
+        (item.Name, item.Host, item.Repo, item.PrNumber, item.BaseSha, item.HeadSha).ShouldBe(("card-2493-cost-endpoint", ReviewHost.Local,
+            "antiphon-pipeline-local", (int?)null, "8c08bd728eb99f70094958ec90623cda65af6e50", "c45d86231715a4e64a2f329195b5faf040ed90b0"));
+        item.Expect.MustFind.ShouldBeEmpty();
+        item.Expect.MustNotPost.Select(e => (e.File, string.Join(",", e.Lines))).ShouldBe([(endpoint, ""), ("server/Program.cs", "474,474")]);
+
+        ReviewEvalRunState Placed(string file, int line, string placement) =>
+            Run(Finding("F1", file, line, "Cost report has no authorization") with { Posted = false, Placement = placement })
+                with { PostedFromPlacement = true };
+        ReviewEvals.Score(item, Placed(endpoint, 19, "summary")).Passed.ShouldBeFalse("summary advice on the merged-in endpoint");
+        ReviewEvals.Score(item, Placed("server/Program.cs", 474, "inline")).Passed.ShouldBeFalse("a thread on the registration");
+        ReviewEvals.Score(item, Placed("server/Program.cs", 480, "inline")).Passed.ShouldBeTrue("another Program.cs line is not labelled");
+        ReviewEvals.Score(item, Placed("server/Application/Review/ReviewPoller.cs", 40, "inline")).Passed.ShouldBeTrue("the author's own file");
+        ReviewEvals.Score(item, Placed(endpoint, 19, "below-bar")).Passed.ShouldBeTrue("an unposted finding");
+    }
 }

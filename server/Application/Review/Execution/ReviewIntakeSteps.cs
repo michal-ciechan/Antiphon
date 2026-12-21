@@ -14,7 +14,14 @@ namespace Antiphon.Server.Application.Review.Execution;
 
 /// <summary>The simple-change step's output: which rules matched, or what broke them, and the policy source.</summary>
 public sealed record SimpleChangeOutput(bool Simple, string PolicySource, IReadOnlyList<string> RuleIds, IReadOnlyList<SimpleChangeFile> Files, string? Broken,
-    IReadOnlyList<SimpleChangeMismatch>? Mismatches = null);
+    IReadOnlyList<SimpleChangeMismatch>? Mismatches = null)
+{
+    /// <summary>
+    /// GitHub #365: the check ids the matched rules' lanes name, when the step answered <c>lane</c>; select takes exactly these. Null for
+    /// a <c>simple</c> or <c>normal</c> answer.
+    /// </summary>
+    public IReadOnlyList<string>? Lane { get; init; }
+}
 
 /// <summary>The intake section's code and decision nodes: intake, delta and categorise (design 4.1 to 4.3).</summary>
 public static class ReviewIntakeSteps
@@ -239,11 +246,16 @@ public static class ReviewIntakeSteps
         return NodeResult.Ok(outcome.ChangeKind, summary, outcome, usage);
     }
 
+    /// <summary>GitHub #365: the simple-change outcome of a rule with a lane; its edge goes to select, past categorise.</summary>
+    public const string LaneOutcome = "lane";
+
     /// <summary>
     /// Simple change (GitHub #86): <c>simple</c> when the repo's simple-change rules explain every file
     /// the PR changes, read from the file contents at base and head with no model call; the run then
     /// skips categorise, select and review. <c>normal</c> otherwise, naming the file and key that broke
-    /// the rules. Open findings from an earlier round always take the normal path.
+    /// the rules. Open findings from an earlier round always take the normal path. GitHub #365: <c>lane</c> when a
+    /// matched rule names checks: the run skips categorise and select takes those checks only. An open or regex finding of a
+    /// lane check keeps the lane.
     /// </summary>
     public static async Task<NodeResult> SimpleChangeAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
@@ -252,15 +264,17 @@ public static class ReviewIntakeSteps
         if (rules.Count == 0)
             return Normal("No simple-change rules apply to this repo", new(false, [], [], null));
 
+        // GitHub #365: an open or regex finding of a check some rule's lane names may still take that lane; the rest decide now.
+        var lanes = LaneOf(rules);
         // GitHub #362: an open ownership finding is not code to re-review; it does not force the normal review.
         var open = (await OpenFindingsAsync(walk, ct)).Where(f => !ReviewOwnershipFindings.IsOwnershipCheck(f.CheckId)).ToList();
-        if (open.Count > 0)
-            return Normal($"{open.Count} findings are open from an earlier round: the normal review", new(false, [], [], "open findings"));
+        if (Outside(open, lanes) is { Count: > 0 } openOutside)
+            return Normal($"{openOutside.Count} findings are open from an earlier round: the normal review", new(false, [], [], "open findings"));
 
         // GitHub #142 and CARD-2280: a file-convention or regex finding is never explained by a simple-change rule.
-        if (DeterministicNormalReason(
-                ReviewWalk.Output<ReviewerOutput>(walk.LatestOf(ReviewFileConventions.Step)),
-                ReviewWalk.Output<ReviewerOutput>(walk.LatestOf(ReviewRegexChecks.Step))) is { } reason)
+        var conventions = ReviewWalk.Output<ReviewerOutput>(walk.LatestOf(ReviewFileConventions.Step));
+        var regex = ReviewWalk.Output<ReviewerOutput>(walk.LatestOf(ReviewRegexChecks.Step));
+        if (DeterministicNormalReason(conventions, regex, lanes) is { } reason)
             return Normal(reason.Summary, new(false, [], [], reason.Broken));
 
         var range = walk.WholeRange;
@@ -297,10 +311,36 @@ public static class ReviewIntakeSteps
         if (shipped is not null)
             return Normal(shipped, verdict with { Simple = false, Broken = "shipped range" });
 
+        // GitHub #365: the lane of the rules that matched; another rule's lane takes no finding.
         var ids = string.Join(", ", verdict.RuleIds);
+        var lane = LaneOf(rules.Where(r => verdict.RuleIds.Contains(r.Id, StringComparer.Ordinal)));
+        if (Outside(open, lane) is { Count: > 0 } notLane)
+            return Normal($"{notLane.Count} findings are open from an earlier round: the normal review", verdict with { Simple = false, Broken = "open findings" });
+        if (DeterministicNormalReason(conventions, regex, lane) is { } laneReason)
+            return Normal(laneReason.Summary, verdict with { Simple = false, Broken = laneReason.Broken });
+        if (lane.Count > 0)
+            return await LaneAsync();
+
         await walk.SetStatusAsync(ReviewWalk.ReviewStatusContext, CodeHostStatusState.Success, $"Simple change ({ids}): no model review", ct);
         return NodeResult.Ok("simple", $"simple-change: {ids} ({verdict.Files.Count} files; policy: {source})",
             new SimpleChangeOutput(true, source, verdict.RuleIds, verdict.Files, null));
+
+        async Task<NodeResult> LaneAsync()
+        {
+            var checks = string.Join(", ", lane);
+            // A workflow without the lane's edge (an older or edited graph) reviews the change in full: more review, not less.
+            if (!walk.Workflow.Edges.Any(e => e.From == node.Id && e.Labels.Contains(LaneOutcome, StringComparer.Ordinal)))
+                return Normal($"simple-change {ids} names lane checks ({checks}), but the workflow has no simple-change[lane] edge: the normal review",
+                    verdict with { Simple = false, Broken = "no lane edge" });
+            var catalogue = (await walk.ChecksAsync(ct)).Checks;
+            var missing = lane.Where(id => !catalogue.Any(c => c.IsActive && string.Equals(c.Id, id, StringComparison.OrdinalIgnoreCase))).ToList();
+            if (missing.Count > 0)
+                return Normal($"simple-change {ids} names lane checks that are not active checks ({string.Join(", ", missing)}): the normal review",
+                    verdict with { Simple = false, Broken = "lane check missing" });
+            await walk.SetStatusAsync(ReviewWalk.ReviewStatusContext, CodeHostStatusState.Pending, $"Simple change ({ids}): lane checks {checks}", ct);
+            return NodeResult.Ok(LaneOutcome, $"simple-change lane: {ids} ({verdict.Files.Count} files; checks {checks}; policy: {source})",
+                new SimpleChangeOutput(true, source, verdict.RuleIds, verdict.Files, null) { Lane = lane });
+        }
 
         NodeResult Normal(string summary, SimpleChangeVerdict v) =>
             NodeResult.Ok("normal",
@@ -308,16 +348,29 @@ public static class ReviewIntakeSteps
             new SimpleChangeOutput(false, source, v.RuleIds, v.Files, v.Broken, v.Mismatches));
     }
 
+    /// <summary>GitHub #365: the distinct check ids the rules' lanes name, in rule order.</summary>
+    private static List<string> LaneOf(IEnumerable<ReviewSimpleChangeRule> rules) =>
+        rules.SelectMany(r => r.Checks ?? []).Where(id => !string.IsNullOrWhiteSpace(id)).Select(id => id.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>GitHub #365: the findings whose check is not in <paramref name="lane"/>.</summary>
+    private static List<ReviewFinding> Outside(IEnumerable<ReviewFinding> findings, IReadOnlyCollection<string> lane) =>
+        findings.Where(f => f.CheckId is not { } check || !lane.Contains(check, StringComparer.OrdinalIgnoreCase)).ToList();
+
     /// <summary>
     /// CARD-2280: conventions findings win and keep today's sentence. Regex-only findings name <c>regex checks</c>.
-    /// Neither returns null and simple-change continues.
+    /// Neither returns null and simple-change continues. GitHub #365: a regex finding of a check in <paramref name="lane"/> counts as
+    /// neither.
     /// </summary>
-    internal static (string Summary, string Broken)? DeterministicNormalReason(ReviewerOutput? conventions, ReviewerOutput? regex)
+    internal static (string Summary, string Broken)? DeterministicNormalReason(ReviewerOutput? conventions, ReviewerOutput? regex,
+        IReadOnlyCollection<string>? lane = null)
     {
         if (conventions is { Findings.Count: > 0 })
             return (FindingSentence(conventions.Findings, "file-convention"), "file conventions");
         // GitHub #362: the ownership findings ride on the regex step's output but say nothing about the code.
-        var regexFindings = regex?.Findings.Where(f => !ReviewOwnershipFindings.IsOwnershipCheck(f.Check)).ToList() ?? [];
+        // GitHub #365: a regex check a simple-change lane names is reviewed by that lane, so its finding does not end the lane.
+        var regexFindings = regex?.Findings.Where(f => !ReviewOwnershipFindings.IsOwnershipCheck(f.Check)
+            && lane?.Contains(f.Check, StringComparer.OrdinalIgnoreCase) != true).ToList() ?? [];
         if (regexFindings.Count > 0)
             return (FindingSentence(regexFindings, "regex"), "regex checks");
         return null;

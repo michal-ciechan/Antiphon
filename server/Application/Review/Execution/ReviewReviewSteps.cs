@@ -67,6 +67,12 @@ public sealed record ReviewerOutput(
     /// </summary>
     public int? LostRestarts { get; init; }
 
+    /// <summary>
+    /// GitHub #367: why this reviewer's call failed the first time (a CLI that exited with an error, a provider that refused it), when it
+    /// was started again once, in a new session; null when it never failed, and in older outputs.
+    /// </summary>
+    public string? FailureRetry { get; init; }
+
     /// <summary>GitHub #270: the shared reviewer session this group ran in; null for a group on its own one-shot call, and in older outputs.</summary>
     public ReviewerSessionUse? Session { get; init; }
 
@@ -297,8 +303,17 @@ public sealed record ReviewVerification(double? Facts, double? Worth, string? Fa
 
 public sealed record VerifyDecision(string File, int Line, string Title, string Outcome);
 
+/// <summary>GitHub #367: a reviewer group of the iteration that failed: its checks, left unverified, and why it failed.</summary>
+public sealed record ReviewFailedReviewer(string Group, IReadOnlyList<string> Checks, string Reason);
+
 public sealed record CollateOutput(IReadOnlyList<FindingCandidate> Candidates, IReadOnlyList<DroppedFinding> Dropped, IReadOnlyList<string> UnverifiedChecks)
 {
+    /// <summary>
+    /// GitHub #367: the reviewer groups (not shadow ones) of this iteration that failed; their checks are in <see cref="UnverifiedChecks"/>
+    /// and needs-human-approval sends the run to a person. Null when every group answered, and in outputs stored before it.
+    /// </summary>
+    public IReadOnlyList<ReviewFailedReviewer>? FailedReviewers { get; init; }
+
     /// <summary>
     /// GitHub #262: candidates dropped because another reviewer's open thread already raises the defect, for publish to list (and, with
     /// <c>ExternalTwin: reply</c>, reply on); null when there were none.
@@ -538,6 +553,7 @@ public static class ReviewReviewSteps
             var prefixCache = previous?.PrefixCache;
             var toolLoop = previous?.ToolLoop;
             var lostRestarts = previous?.LostRestarts ?? 0;
+            var failureRetry = previous?.FailureRetry;
             var forkBase = previous?.ForkBase;
             try
             {
@@ -575,6 +591,7 @@ public static class ReviewReviewSteps
                                 PrefixCache = prefixCache,
                                 ToolLoop = toolLoop,
                                 LostRestarts = lostRestarts == 0 ? null : lostRestarts,
+                                FailureRetry = failureRetry,
                                 Session = sessionUse,
                                 ForkBase = forkBase,
                             });
@@ -632,6 +649,19 @@ public static class ReviewReviewSteps
                         sessionUse = ReviewerSessionUse.Start($"resuming reviewer {sessionUse.After}'s session failed, so this group started a new one");
                         continue;
                     }
+                    catch (ReviewAgentRunnerException ex) when (!ex.Lost && failureRetry is null)
+                    {
+                        // GitHub #367: a reviewer that failed (a CLI that exited with an error, a provider that refused the call) is started
+                        // again once, in a new session, so one flaky call does not cost the review; only this group is paid for again.
+                        failureRetry = ex.Message;
+                        logger.LogWarning("Review run {RunId} reviewer {Group} failed ({Reason}); starting it again once",
+                            walk.Run.Id, group.Key, ex.Message);
+                        previous = null;
+                        attempt = 1;
+                        if (sessionUse is { StoreUnusable: not true, Forked: not true })
+                            sessionUse = ReviewerSessionUse.Start("the reviewer failed, so it started again in a new session");
+                        continue;
+                    }
 
                     var result = outcome.Result;
                     if (outcome.Trace is { } trace)
@@ -662,6 +692,7 @@ public static class ReviewReviewSteps
                         {
                             Model = model, DecisionAnswers = answers, Activity = activity, PrefixCache = prefixCache, ToolLoop = toolLoop,
                             LostRestarts = lostRestarts == 0 ? null : lostRestarts,
+                            FailureRetry = failureRetry,
                             Session = sessionUse,
                             ForkBase = forkBase,
                         });
@@ -681,6 +712,7 @@ public static class ReviewReviewSteps
                             PrefixCache = prefixCache,
                             ToolLoop = toolLoop,
                             LostRestarts = lostRestarts == 0 ? null : lostRestarts,
+                            FailureRetry = failureRetry,
                             Session = sessionUse,
                             ForkBase = forkBase,
                         });
@@ -712,6 +744,7 @@ public static class ReviewReviewSteps
                                 PrefixCache = prefixCache,
                                 ToolLoop = toolLoop,
                                 LostRestarts = lostRestarts == 0 ? null : lostRestarts,
+                                FailureRetry = failureRetry,
                                 Session = sessionUse,
                                 ForkBase = forkBase,
                             });
@@ -745,9 +778,15 @@ public static class ReviewReviewSteps
                     var warnings = parsed.Document.Diagnostics.Where(d => d.Severity == AbfSeverity.Warning)
                         .Select(d => d.Name is null ? d.Code : $"{d.Code} ({d.Name})").Distinct().ToList();
                     var counts = doc.Checks.GroupBy(c => c.Status).Select(g => $"{g.Count()} {g.Key}");
+                    // GitHub #367: tolerant parsing keeps the readable findings: a missing body takes the title, an unreadable one is dropped.
+                    var droppedFindings = parsed.Document.Diagnostics.Count(d => d.Code == AbfCodes.DroppedFinding);
+                    var repairedBodies = parsed.Document.Diagnostics.Count(d => d is { Code: AbfCodes.ValueRepaired, Name: "body" });
                     Complete(walk, child, ReviewNodeStatus.Succeeded,
                         $"{doc.Findings.Count} findings; checks: {string.Join(", ", counts)}"
-                        + (model.IsNotable ? $"; model: {model.Describe()}" : ""),
+                        + (repairedBodies > 0 ? $"; {repairedBodies} findings had no body, so their title is the body" : "")
+                        + (droppedFindings > 0 ? $"; {droppedFindings} unreadable findings dropped (their checks unverified)" : "")
+                        + (model.IsNotable ? $"; model: {model.Describe()}" : "")
+                        + (failureRetry is null ? "" : $"; started again once after it failed: {failureRetry}"),
                         new ReviewerOutput(doc.Findings, doc.Checks, doc.Summary, warnings, null, attempt)
                         {
                             Outstanding = doc.Outstanding.Count > 0 ? doc.Outstanding : null,
@@ -757,6 +796,7 @@ public static class ReviewReviewSteps
                             PrefixCache = prefixCache,
                             ToolLoop = toolLoop,
                             LostRestarts = lostRestarts == 0 ? null : lostRestarts,
+                            FailureRetry = failureRetry,
                             Session = sessionUse,
                             ForkBase = forkBase,
                         });
@@ -765,7 +805,8 @@ public static class ReviewReviewSteps
             }
             catch (ReviewAgentRunnerException ex)
             {
-                Complete(walk, child, ReviewNodeStatus.Failed, ex.Message, null);
+                Complete(walk, child, ReviewNodeStatus.Failed,
+                    failureRetry is null || failureRetry == ex.Message ? ex.Message : $"{ex.Message} (started again once after: {failureRetry})", null);
             }
 
             // GitHub #136: the reviewer's cache lookup (its key manifest) and the reason for a miss or hit ride beside its output.
@@ -804,12 +845,25 @@ public static class ReviewReviewSteps
         // GitHub #210: a failed shadow reviewer is a warning, never a failed review.
         foreach (var (group, child) in children.Where(c => c.Group.Shadow && c.Child.Status == ReviewNodeStatus.Failed))
             walk.Warnings.Add($"Shadow reviewer {group.Key} failed (its checks are not reported): {child.Summary}");
-        if (children.FirstOrDefault(c => !c.Group.Shadow && c.Child.Status == ReviewNodeStatus.Failed) is { Child: not null } failed)
-            return NodeResult.Fail($"Reviewer {failed.Group.Key} failed: {failed.Child.Summary}", output: record);
+        // GitHub #367: a failed reviewer no longer stops the others; the step waits for every group, then goes on with those that
+        // answered. Collate marks the failed groups' checks unverified, and needs-human-approval sends the run to a person.
         if (children.Any(c => c.Child.Status == ReviewNodeStatus.Waiting))
             return NodeResult.Poll($"{children.Count(c => c.Child.Status == ReviewNodeStatus.Succeeded)}/{children.Count} reviewers done");
-        return NodeResult.Ok(null, $"{children.Count} reviewers done: "
-            + string.Join(", ", children.Select(c => $"{c.Group.Key} {ReviewWalk.Output<ReviewerOutput>(c.Child)?.Findings.Count ?? 0}")), record);
+        var failedLive = children.Where(c => !c.Group.Shadow && c.Child.Status == ReviewNodeStatus.Failed).ToList();
+        // With no group that answered there is no review to go on with.
+        if (failedLive.Count > 0 && failedLive.Count == children.Count(c => !c.Group.Shadow))
+            return NodeResult.Fail($"Reviewer {failedLive[0].Group.Key} failed: {failedLive[0].Child.Summary}"
+                + (failedLive.Count > 1 ? $" (and {failedLive.Count - 1} more; every reviewer failed)" : ""), output: record);
+        foreach (var (group, child) in failedLive)
+            walk.Warnings.Add($"Reviewer {group.Key} failed, so its checks ({string.Join(", ", group.CheckIds)}) were not run and a person "
+                + $"decides: {child.Summary}");
+        var answered = $"{children.Count - failedLive.Count} reviewers done: "
+            + string.Join(", ", children.Except(failedLive).Select(c => $"{c.Group.Key} {ReviewWalk.Output<ReviewerOutput>(c.Child)?.Findings.Count ?? 0}"));
+        if (failedLive.Count == 0)
+            return NodeResult.Ok(null, answered, record);
+        var failures = string.Join("; ", failedLive.Select(c => $"{c.Group.Key}: {c.Child.Summary}"));
+        // Succeeded, not degraded: the review stands for the groups that answered, and the warnings name the rest.
+        return NodeResult.Ok(null, $"{answered}\n{failedLive.Count} failed (checks unverified): {failures}", record);
     }
 
     /// <summary>GitHub #342: each fork chain of the fan-out's groups (by base session), in the order its first group appears; null when none.</summary>
@@ -939,6 +993,12 @@ public static class ReviewReviewSteps
         var shadowKeys = grouping.ShadowKeys();
         var shadowOutputs = outputs.Where(o => shadowKeys.Contains(o.Group)).ToList();
         outputs.RemoveAll(o => shadowKeys.Contains(o.Group));
+        // GitHub #367: a reviewer group whose latest call failed reported nothing on its checks: they are unverified, with the reason.
+        var failedReviewers = grouping.Groups.Where(g => !g.Shadow)
+            .Select(g => (Group: g, Child: walk.Latest(childNodeId, g.Key)))
+            .Where(c => c.Child?.Status == ReviewNodeStatus.Failed)
+            .Select(c => new ReviewFailedReviewer(c.Group.Key, c.Group.CheckIds, c.Child!.Summary ?? "the reviewer failed"))
+            .OrderBy(f => f.Group, StringComparer.Ordinal).ToList();
         // GitHub #80: static-analysis findings from this iteration's AnalyseSarif step join as one more group.
         if (ReviewWalk.Output<ReviewerOutput>(walk.LatestOf(ReviewSarif.Step)) is { Findings.Count: > 0 } analysis)
             outputs.Add((ReviewSarif.Group, analysis));
@@ -952,7 +1012,7 @@ public static class ReviewReviewSteps
         var dropped = new List<DroppedFinding>();
         var kept = new Dictionary<string, FindingCandidate>(StringComparer.Ordinal);
         var files = new Dictionary<string, string?>(StringComparer.Ordinal);
-        var unverified = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var unverified = new HashSet<string>(failedReviewers.SelectMany(f => f.Checks), StringComparer.OrdinalIgnoreCase);
         var dedupe = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
         // GitHub #262: other reviewers' open threads are open twins from the first round on, before any thread sync imports them.
         var externals = await ExternalThreadsAsync(walk, open, ct);
@@ -1233,6 +1293,7 @@ public static class ReviewReviewSteps
         var summary = $"{candidates.Count} findings from {outputs.Count} reviewers"
             + (dropped.Count > 0 ? $"; {dropped.Count} dropped ({string.Join(", ", dropped.GroupBy(d => d.Reason.Split(' ')[0]).Select(g => $"{g.Count()} {g.Key}"))})" : "")
             + (shadowOutputs.Count > 0 ? $"\nShadow: {shadow.Count} findings from {shadowOutputs.Count} shadow reviewers (recorded only, never posted or counted)" : "")
+            + string.Concat(failedReviewers.Select(f => $"\nReviewer {f.Group} failed, so its checks are unverified ({string.Join(", ", f.Checks)}): {f.Reason}"))
             + (outstanding.Count > 0 ? $"\nOutstanding findings: {string.Join("; ", outstanding)}" : "")
             + (contextMetrics.Groups > 0 ? $"\nContext: {contextMetrics.Text()}" : "")
             + (coverage is { Partial: true } ? $"\nDiff coverage: {coverage.Describe()}" : "")
@@ -1249,6 +1310,7 @@ public static class ReviewReviewSteps
                 : "");
         return NodeResult.Ok(null, summary, new CollateOutput(candidates, dropped, unverified.Order(StringComparer.Ordinal).ToList())
         {
+            FailedReviewers = failedReviewers.Count > 0 ? failedReviewers : null,
             ExternalTwins = externalTwins.Count > 0 ? externalTwins : null,
             Outstanding = outstanding.Count > 0 ? outstanding : null,
             ReviewerRows = reviewerRows.Count > 0 ? reviewerRows : null,

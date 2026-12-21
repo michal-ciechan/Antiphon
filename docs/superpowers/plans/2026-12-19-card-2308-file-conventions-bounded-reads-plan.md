@@ -77,7 +77,7 @@ Min is the `[Test]` count. `[Arguments]` cases make the executed count higher.
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S2 | `tests/Antiphon.Server.Review.Tests -> bin-c2308-review/` | conventions | `/*/*/(ReviewFileConventionsTests*)\|(ScriptedCodeHostTests*)\|(ReviewRegexCheckTests*)\|(ReviewShippedRangeSelectionTests*)/*` | V-1, V-2, V-3, V-4, R-2 | 0 failed/skipped | 73 | 8 |
-| CP-2 | S2 | CP-1 | local-host | `/*/*/ReviewIntakeGitTests/C2308_*` | R-1 | 0 failed/skipped | 1 | 2 |
+| CP-2 | S2 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2308-review-rw-cp-2/` | local-host | `/*/*/ReviewIntakeGitTests/C2308_*` | R-1 | 0 failed/skipped | 1 | 2 |
 | CP-3 | S2 | `tests/Antiphon.Tests -> bin-c2308-tests/` | hosts | `/*/*/(GitHubCodeHostTests*)\|(ReviewCodeHostAuditTests*)\|(C1729LayeringGuardTests*)\|(TestLaneCategoryGuardTests*)/*` | V-5, V-6, R-2, R-3 | 0 failed/skipped | 66 | 20 |
 | CP-4 | S2 | `tests/Antiphon.Tests.Invariants -> bin-c2308-inv/` | guards | `/*/*/TestFixtureCleanupGuardTests/*` | R-3 | 0 failed/skipped | 1 | 4 |
 

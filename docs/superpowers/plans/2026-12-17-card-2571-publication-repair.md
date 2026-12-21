@@ -25,14 +25,14 @@ Use the shared polling fixture, isolated PRs, scripted HTTP and no new CLI start
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-18 | command | `tests/Antiphon.Tests -> bin-c2571-20dd-command/` | command | `/*/*/ReviewPollingApiTests/C2571_command_summary_requires_its_own_verified_receipt` | R-8 | duplicate or false receipts before fix | 6 | 14 |
-| CP-19 | history | `tests/Antiphon.Tests -> bin-c2571-20dd-history/` | command-repair | `/*/*/ReviewPollingApiTests/C2571_command_summary_requires_its_own_verified_receipt` | R-8 | 0 failed/skipped | 6 | 14 |
+| CP-18 | command | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2571-20dd-command/` | command | `/*/*/ReviewPollingApiTests/C2571_command_summary_requires_its_own_verified_receipt` | R-8 | duplicate or false receipts before fix | 6 | 14 |
+| CP-19 | history | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2571-20dd-history/` | command-repair | `/*/*/ReviewPollingApiTests/C2571_command_summary_requires_its_own_verified_receipt` | R-8 | 0 failed/skipped | 6 | 14 |
 | CP-20 | history | CP-19 | history | `/*/*/ReviewPollingApiTests/C2571_summary_never_reposts_beyond_the_github_listing_cap` | R-9 | duplicate before fix | 2 | 1 |
-| CP-21 | exhaustion | `tests/Antiphon.Tests -> bin-c2571-20dd-exhaustion/` | history-repair | `/*/*/ReviewPollingApiTests/C2571_summary_never_reposts_beyond_the_github_listing_cap` | R-9 | 0 failed/skipped | 2 | 14 |
+| CP-21 | exhaustion | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2571-20dd-exhaustion/` | history-repair | `/*/*/ReviewPollingApiTests/C2571_summary_never_reposts_beyond_the_github_listing_cap` | R-9 | 0 failed/skipped | 2 | 14 |
 | CP-22 | exhaustion | CP-21 | exhaustion | `/*/*/ReviewPollingApiTests/C2571_summary_recovers_after_exhaustion` | R-10 | stranded before fix | 5 | 1 |
-| CP-9 | repair | `tests/Antiphon.Tests -> bin-c2571-20dd-main/` | polling | `/*/*/ReviewPollingApiTests/*` | V-1, V-2, V-3, R-1, R-2, R-3, R-6 to R-10, C282 | 0 failed/skipped | 96 | 15 |
-| CP-14 | repair | CP-9 | github | `/*/*/GitHubCodeHostTests/*` | R-9 | 0 failed/skipped | 45 | 1 |
-| CP-2 | repair | CP-9 | final-guards | `/*/*/(C1729LayeringGuardTests*)\|(TestLaneCategoryGuardTests*)\|(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)/*` | Final guards | all listed, 0 failed/skipped | 86 | 2 |
+| CP-9 | repair | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2571-20dd-main-rw-cp-9/` | polling | `/*/*/ReviewPollingApiTests/*` | V-1, V-2, V-3, R-1, R-2, R-3, R-6 to R-10, C282 | 0 failed/skipped | 96 | 15 |
+| CP-14 | repair | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2571-20dd-main-rw-cp-14/` | github | `/*/*/GitHubCodeHostTests/*` | R-9 | 0 failed/skipped | 45 | 1 |
+| CP-2 | repair | tests/Antiphon.Tests -> bin-c2571-20dd-main/ | final-guards | `/*/*/(C1729LayeringGuardTests*)|(TestLaneCategoryGuardTests*)|(TestClassificationPolicyTests*)|(TestClassificationGuardTests*)|(SlowTestRegistryMergeTests*)|(SlowTestTripwireTests*)|(NativeLinuxPolicyWitnessTests*)|(MechanicalPcContractTests*)|(TaskPlatformGuidanceTests*)/*` | Final guards | all listed, 0 failed/skipped | 86 | 2 |
 | CP-3 | repair | `tests/Antiphon.Tests.Invariants -> bin-c2571-20dd-fixtures/` | fixture-cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | R-4 | all listed, 0 failed/skipped | 1 | 1 |
 | CP-4 | repair | `tests/Antiphon.E2E -> bin-c2571-20dd-contract/` | contract | `/*/*/ContractSnapshotTests/*` | R-5 | all listed, 0 failed/skipped | 8 | 4 |
 | CP-13 | repair | `tests/Antiphon.Server.Persistence.Tests -> bin-c2571-20dd-store/` | claims-and-model | `/*/*/(AppDbContextModelTests*)\|(SessionTranscriptSummaryMigrationInvariantTests*)\|(Phase9ReviewPollingStoreTests*)/*` | R-10, persistence | 0 failed/skipped | 14 | 4 |

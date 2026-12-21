@@ -145,6 +145,18 @@ function FullText({ detail }: { detail: CheckDetail }) {
   )
 }
 
+/**
+ * Where the definition came from. GitHub #366: without a run in the URL the page reads the newest live run that used the check; an eval
+ * or dry run only when no live run did, and then it says so, since its variant or enableChecks may have changed the check.
+ */
+function configuredBy(d: CheckDetail): string {
+  if (d.from !== 'run') return 'From the instance catalogue (built-in, instance and pinned sources).'
+  const kind = d.configRunKind === 'eval' ? 'eval run' : d.configRunKind === 'dry-run' ? 'dry run' : 'run'
+  if (!d.run && kind !== 'run')
+    return `As ${kind} ${short(d.configRunId)}'s configuration resolved it: no live run in the last ${d.stats.windowDays} days used this check, and an eval variant or a dry run's enableChecks may have changed it.`
+  return `As ${kind} ${short(d.configRunId)}'s configuration resolved it.`
+}
+
 function Stats({ detail }: { detail: CheckDetail }) {
   const s = detail.stats
   const tiles: [string, string][] = [
@@ -157,6 +169,8 @@ function Stats({ detail }: { detail: CheckDetail }) {
     // GitHub #335: people's reactions on the check's GitHub finding comments.
     ['Reactions', `\u{1F44D} ${s.reactionsPositive ?? 0} \u00B7 \u{1F44E} ${s.reactionsNegative ?? 0}`],
     ['Reaction precision', percent(s.reactionPrecision)],
+    // GitHub #366: eval and dry runs are counted apart, so an A/B eval does not read as production selections.
+    ['Eval and dry runs (not counted)', String(s.evalRuns ?? 0)],
   ]
   return (
     <Stack gap={4} data-testid="check-stats">
@@ -353,7 +367,7 @@ export function ReviewCheckPage() {
             {d.purpose}
           </Text>
           <Text size="xs" c="dimmed">
-            {d.from === 'run' ? `As run ${short(d.configRunId)}'s configuration resolved it.` : 'From the instance catalogue (built-in, instance and pinned sources).'}
+            {configuredBy(d)}
           </Text>
         </Stack>
         <CopyButton value={window.location.href}>

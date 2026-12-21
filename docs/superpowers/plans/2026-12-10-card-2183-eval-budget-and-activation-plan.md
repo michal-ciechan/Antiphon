@@ -424,10 +424,10 @@ One isolated build and one exact filter per row. CP-2 reuses CP-1's build. Both 
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2183-s1/` | eval-latency | `/*/*/ReviewEvalsTests/(C2183_MaxLatencySeconds_fails_when_the_run_is_slower*)\|(C2183_MaxLatencySeconds_passes_when_the_run_is_faster*)\|(C2183_SkippedBudget_is_not_a_pass_or_a_failure*)\|(C2183_SkippedBudget_stays_finished_when_the_head_moves_or_the_pr_ends*)` | V-1, V-2, V-3, R-1, R-2, R-3 | all listed, 0 failed | 4 | 14 | true |
+| CP-1 | S1 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2183-s1/` | eval-latency | `/*/*/ReviewEvalsTests/(C2183_MaxLatencySeconds_fails_when_the_run_is_slower*)|(C2183_MaxLatencySeconds_passes_when_the_run_is_faster*)|(C2183_SkippedBudget_is_not_a_pass_or_a_failure*)|(C2183_SkippedBudget_stays_finished_when_the_head_moves_or_the_pr_ends*)` | V-1, V-2, V-3, R-1, R-2, R-3 | all listed, 0 failed | 4 | 14 | true |
 | CP-2 | S1 | `CP-1` | eval-budget | `/*/*/ReviewEvalBudgetTests/(C2183_Spend_at_the_ceiling_skips_the_next_case*)\|(C2183_Spend_under_the_ceiling_walks*)\|(C2183_Default_budget_walks_one_run_at_a_time*)\|(C2183_SkippedBudget_is_finished_for_the_pruner_and_the_trace*)` | V-4, V-5, V-6, R-4, R-5, R-6 | all listed, 0 failed | 4 | 8 | true |
 | CP-3 | S1 | n/a | eval-page | `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/features/review/evals src/features/review/evals/ReviewEvalPage.test.tsx` | V-7, R-7 | `CLIENT TESTS EXIT CODE: 0`; 2 tests; the latency line and the skipped tally | n/a | 6 | true |
-| CP-4 | S2 | `tests/Antiphon.Tests -> bin-c2183-s2/` | activation-eval | `/*/*/ReviewActivationEvalTests/(C2183_A_regression_does_not_admit*)\|(C2183_The_switch_off_admits_without_an_eval*)\|(C2183_A_stale_live_hash_does_not_admit*)` | V-8, V-9, V-10, R-8, R-9, R-10 | all listed, 0 failed | 3 | 14 | true |
+| CP-4 | S2 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2183-s2/` | activation-eval | `/*/*/ReviewActivationEvalTests/(C2183_A_regression_does_not_admit*)|(C2183_The_switch_off_admits_without_an_eval*)|(C2183_A_stale_live_hash_does_not_admit*)` | V-8, V-9, V-10, R-8, R-9, R-10 | all listed, 0 failed | 3 | 14 | true |
 
 Commands, lane, and head mode are in Performance budget. CP-4 starts only after CARD-2164's Code lands.
 

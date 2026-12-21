@@ -95,8 +95,8 @@ Closed list. One build and one filter per row. Run each row once through `script
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---|---|---|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2170-red/` | c2170-assign-red | `/*/*/ReviewEndToEndApiTests/(A_refused_team_list_keeps_the_owner_handle_and_picks_a_viewer*)\|(An_allowed_team_list_picks_a_member_the_viewers_list_does_not_name*)` | V-1, V-2 | 2 executed, 0 passed, 2 failed, 0 skipped, exit 1; refusal call delta received 0; allow assignee received erin | 2 | 12 | true |
-| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2170-green/` | c2170-assign-green | `/*/*/ReviewEndToEndApiTests/(A_refused_team_list_keeps_the_owner_handle_and_picks_a_viewer*)\|(An_allowed_team_list_picks_a_member_the_viewers_list_does_not_name*)\|(Assign_at_random_picks_a_viewer_of_the_owner_team_and_never_the_author*)` | V-1, V-2, R-1 | 3 executed, 3 passed, 0 failed, 0 skipped, exit 0 | 3 | 14 | true |
+| CP-1 | S1 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2170-red/` | c2170-assign-red | `/*/*/ReviewEndToEndApiTests/(A_refused_team_list_keeps_the_owner_handle_and_picks_a_viewer*)|(An_allowed_team_list_picks_a_member_the_viewers_list_does_not_name*)` | V-1, V-2 | 2 executed, 0 passed, 2 failed, 0 skipped, exit 1; refusal call delta received 0; allow assignee received erin | 2 | 12 | true |
+| CP-2 | S2 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2170-green/` | c2170-assign-green | `/*/*/ReviewEndToEndApiTests/(A_refused_team_list_keeps_the_owner_handle_and_picks_a_viewer*)|(An_allowed_team_list_picks_a_member_the_viewers_list_does_not_name*)|(Assign_at_random_picks_a_viewer_of_the_owner_team_and_never_the_author*)` | V-1, V-2, R-1 | 3 executed, 3 passed, 0 failed, 0 skipped, exit 0 | 3 | 14 | true |
 
 `Min` is the TUnit executed-test count (one result per method, no arguments). `EstimatedMinutes` is wall clock. The rows do not share a build: they are different commits.
 

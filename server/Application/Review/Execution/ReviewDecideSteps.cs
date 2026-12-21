@@ -266,6 +266,14 @@ public static class ReviewDecideSteps
             reasons.Add($"{conceded} disputes conceded (HumanRequiredConcededDisputesAtLeast)");
         Passed(mark, $"conceded disputes {conceded} < {policy.HumanRequiredConcededDisputesAtLeast}");
 
+        // GitHub #367: a reviewer group that failed left its checks unverified; the run is never bot-approved without them.
+        var collated = ReviewWalk.Output<CollateOutput>(walk.LatestOf("CollateFindings"));
+        mark = reasons.Count;
+        foreach (var failed in collated?.FailedReviewers ?? [])
+            reasons.Add($"reviewer {failed.Group} failed, so its checks ({string.Join(", ", failed.Checks)}) were not run: {failed.Reason}");
+        if (collated is not null)
+            Passed(mark, "every reviewer group answered");
+
         if (policy.HumanRequiredWhenUnverifiedHighSeverity)
         {
             mark = reasons.Count;

@@ -142,6 +142,10 @@ public static class ReviewSelectionSteps
     public static async Task<NodeResult> SelectChecksAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
         var set = await walk.ChecksAsync(ct);
+        // GitHub #365: a simple-change lane names its checks: no trigger, no applies question.
+        if (walk.LatestOf("SimpleChange") is { Outcome: ReviewIntakeSteps.LaneOutcome } simple
+            && ReviewWalk.Output<SimpleChangeOutput>(simple) is { Lane: { Count: > 0 } lane } laneOutput)
+            return await LaneSelectionAsync(walk, set, lane, laneOutput.RuleIds, ct);
         var scope = await walk.ScopeAsync(ct);
         var diff = await walk.DiffAsync(scope, ct) ?? "";
         var selectionFiles = FilesForSelection(scope.Files, await walk.TemplateBumpRangesAsync(ct));
@@ -271,6 +275,42 @@ public static class ReviewSelectionSteps
             usage = NodeUsage.Add(usage, extra);
         var result = NodeResult.Ok(null, summary, output, usage);
         return degraded is null ? result : result.AsDegraded(degraded);
+    }
+
+    /// <summary>
+    /// GitHub #365: the selection of a simple-change lane: each active check the lane names is selected with no question, unless its
+    /// severity cannot clear the round's bar (bypass checks stay); a kind regex check was matched by regex-checks already; every other
+    /// check, shadow ones included, is left out.
+    /// </summary>
+    private static async Task<NodeResult> LaneSelectionAsync(ReviewWalk walk, ReviewCheckSet set, IReadOnlyList<string> lane,
+        IReadOnlyList<string> rules, CancellationToken ct)
+    {
+        var policy = walk.Policy;
+        var minimum = ReviewRoundsPolicy.MinSeverity(ReviewRoundsPolicy.BarFor(policy, walk.Run.Round));
+        var by = $"simple-change lane ({string.Join(", ", rules)})";
+        var records = new List<CheckSelection>();
+        foreach (var check in set.Checks.Where(c => c.IsActive || c.IsShadow))
+        {
+            if (!lane.Contains(check.Id, StringComparer.OrdinalIgnoreCase))
+                records.Add(Record(check, null, false, $"not in the {by}"));
+            else if (EvaluatedInCode(check))
+                records.Add(Record(check, null, false, "kind regex: evaluated in code by regex-checks, no model call"));
+            else if (!check.IsActive)
+                records.Add(Record(check, null, false, $"in the {by}, but status {check.Status}"));
+            else if (!ReviewRoundsPolicy.IsBypass(check.Flags, policy) && check.Severity < minimum)
+                records.Add(Record(check, null, false, $"in the {by}, but severity {check.Severity} cannot clear round {walk.Run.Round}'s bar ({minimum})"));
+            else
+                records.Add(Record(check, null, true, $"in the {by}: selected with no question"));
+        }
+
+        var output = new SelectOutput(set.Sources, set.Problems, records);
+        var picked = output.Selected;
+        await walk.SetStatusAsync(ReviewWalk.ReviewStatusContext, CodeHostStatusState.Pending, $"{picked.Count} checks selected", ct);
+        var summary = $"{set.Checks.Count} checks ({set.Sources}): the {by} selected {picked.Count} with no question"
+            + (picked.Count > 0 ? $": {string.Join(", ", picked)}" : "")
+            + (set.Problems.Count > 0 ? $"\n{set.Problems.Count} check files skipped: {string.Join("; ", set.Problems.Take(5))}" : "")
+            + (set.Guards.Count > 0 ? $"\nGuards: {string.Join(" | ", set.Guards.Select(g => g.Describe()))}" : "");
+        return NodeResult.Ok(null, summary, output);
     }
 
     /// <summary>Grouping (design 4.5) of the checks select picked in this iteration.</summary>

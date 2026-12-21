@@ -9,8 +9,8 @@ using Microsoft.Extensions.FileSystemGlobbing;
 namespace Antiphon.Server.Application.Review;
 
 /// <summary>
-/// CARD-2280: <c>kind: regex</c> over the raw added lines of a diff. One finding per active check per file,
-/// on the first matching added line. No model call.
+/// CARD-2280: <c>kind: regex</c> over the raw added lines of a diff (GitHub #365: or its removed lines, or both, by the check's
+/// <c>lines</c>). One finding per active check per file, on the first matching line. No model call.
 /// </summary>
 public static partial class ReviewRegexChecks
 {
@@ -32,7 +32,14 @@ public static partial class ReviewRegexChecks
     /// <summary>One added line of a diff: the new path, the new-file line number, and the text after the leading <c>+</c>.</summary>
     public readonly record struct AddedLine(string Path, int Line, string Text);
 
-    [GeneratedRegex("^@@ -\\d+(?:,\\d+)? \\+(?<start>\\d+)(?:,\\d+)? @@", RegexOptions.CultureInvariant)]
+    /// <summary>
+    /// GitHub #365: one changed line of a diff. An added line sits at its new-file <see cref="Line"/>. A removed line has its
+    /// <see cref="BaseLine"/>, and its <see cref="Line"/> is the new-file line where it was removed (the next line of its hunk, or the
+    /// hunk's last line when the removal ends it), where a finding on it is anchored.
+    /// </summary>
+    public readonly record struct ChangedLine(string Path, int Line, string Text, bool Removed, int BaseLine);
+
+    [GeneratedRegex("^@@ -(?<base>\\d+)(?:,\\d+)? \\+(?<start>\\d+)(?:,\\d+)? @@", RegexOptions.CultureInvariant)]
     private static partial Regex HunkHeader();
 
     /// <summary>
@@ -47,7 +54,15 @@ public static partial class ReviewRegexChecks
     /// are CRLF and one trailing CR is removed, so a CR that was in the file remains. Context, removed lines, hunk
     /// headers and <c>\ No newline</c> are not added lines. <c>+++ /dev/null</c> contributes none.
     /// </summary>
-    public static IReadOnlyList<AddedLine> AddedLines(string diff)
+    public static IReadOnlyList<AddedLine> AddedLines(string diff) =>
+        ChangedLines(diff).Where(line => !line.Removed).Select(line => new AddedLine(line.Path, line.Line, line.Text)).ToList();
+
+    /// <summary>
+    /// GitHub #365: the added and removed lines of <paramref name="diff"/>, in diff order, read as <see cref="AddedLines"/> reads the
+    /// added ones. A removed line whose text starts with <c>--</c> is skipped, as an added one starting with <c>++</c> is, and a deleted
+    /// file (<c>+++ /dev/null</c>) has no new-file line to anchor its removed lines on, so it contributes none.
+    /// </summary>
+    public static IReadOnlyList<ChangedLine> ChangedLines(string diff)
     {
         if (string.IsNullOrEmpty(diff))
             return [];
@@ -61,13 +76,24 @@ public static partial class ReviewRegexChecks
             }
         }
 
-        var lines = new List<AddedLine>();
+        var lines = new List<ChangedLine>();
+        // Removed lines with no new-file line after them yet in their hunk: anchored on the hunk's last line when it ends.
+        var trailing = new List<int>();
         string? path = null;
         var number = 0;
+        var baseNumber = 0;
+        void EndHunk()
+        {
+            foreach (var index in trailing)
+                lines[index] = lines[index] with { Line = Math.Max(1, number - 1) };
+            trailing.Clear();
+        }
+
         foreach (var line in rows)
         {
             if (line.StartsWith("diff --git ", StringComparison.Ordinal))
             {
+                EndHunk();
                 var b = line.LastIndexOf(" b/", StringComparison.Ordinal);
                 path = b >= 0 ? line[(b + 3)..] : null;
                 number = 0;
@@ -76,6 +102,7 @@ public static partial class ReviewRegexChecks
 
             if (line.StartsWith("+++ ", StringComparison.Ordinal) && line.Length > 4)
             {
+                EndHunk();
                 path = line[4..] == "/dev/null" ? null
                     : line[4..].StartsWith("b/", StringComparison.Ordinal) ? line[6..] : line[4..];
                 number = 0;
@@ -84,18 +111,33 @@ public static partial class ReviewRegexChecks
 
             if (HunkHeader().Match(line) is { Success: true } header)
             {
+                EndHunk();
                 int.TryParse(header.Groups["start"].Value, out number);
+                int.TryParse(header.Groups["base"].Value, out baseNumber);
                 continue;
             }
 
             if (number <= 0 || line.Length == 0 || line[0] is not ('+' or ' ' or '-'))
                 continue;
             if (line[0] == '+' && !line.StartsWith("+++", StringComparison.Ordinal) && path is not null)
-                lines.Add(new AddedLine(path, number, line[1..]));
+                lines.Add(new ChangedLine(path, number, line[1..], false, 0));
+            else if (line[0] == '-' && !line.StartsWith("---", StringComparison.Ordinal) && path is not null)
+            {
+                trailing.Add(lines.Count);
+                lines.Add(new ChangedLine(path, number, line[1..], true, baseNumber));
+            }
+
             if (line[0] is '+' or ' ')
+            {
                 number++;
+                trailing.Clear();
+            }
+
+            if (line[0] is '-' or ' ')
+                baseNumber++;
         }
 
+        EndHunk();
         return lines;
     }
 
@@ -119,14 +161,20 @@ public static partial class ReviewRegexChecks
 
         var findings = new List<AbfFinding>();
         var longLines = 0;
+        var longRemoved = 0;
         var filesSkipped = 0;
         IReadOnlyList<string> skippedPaths = [];
         var cappedLines = 0;
+        var cappedRemoved = 0;
         if (active.Count > 0)
         {
-            var byFile = new List<(string Path, List<AddedLine> Lines)>();
-            foreach (var line in AddedLines(diff))
+            // GitHub #365: removed lines are read only when a check matches them.
+            var removedToo = active.Any(check => check.Lines != ReviewCheck.LinesAdded);
+            var byFile = new List<(string Path, List<ChangedLine> Lines)>();
+            foreach (var line in ChangedLines(diff))
             {
+                if (line.Removed && !removedToo)
+                    continue;
                 if (byFile.Count == 0 || byFile[^1].Path != line.Path)
                     byFile.Add((line.Path, []));
                 byFile[^1].Lines.Add(line);
@@ -141,23 +189,37 @@ public static partial class ReviewRegexChecks
 
             foreach (var (path, lines) in byFile)
             {
-                var scanned = lines;
-                if (lines.Count > MaxAddedLinesPerFile)
+                // The cap counts added and removed lines apart.
+                var kept = new List<ChangedLine>(Math.Min(lines.Count, 2 * MaxAddedLinesPerFile));
+                int addedSeen = 0, removedSeen = 0;
+                foreach (var line in lines)
                 {
-                    cappedLines += lines.Count - MaxAddedLinesPerFile;
-                    scanned = lines.GetRange(0, MaxAddedLinesPerFile);
+                    if ((line.Removed ? ++removedSeen : ++addedSeen) <= MaxAddedLinesPerFile)
+                        kept.Add(line);
+                    else if (line.Removed)
+                        cappedRemoved++;
+                    else
+                        cappedLines++;
                 }
 
-                longLines += scanned.Count(line => line.Text.Length > AddedLineMaxChars);
+                longLines += kept.Count(line => !line.Removed && line.Text.Length > AddedLineMaxChars);
+                longRemoved += kept.Count(line => line.Removed && line.Text.Length > AddedLineMaxChars);
                 foreach (var check in active)
                 {
-                    if (!InScope(check, path, scanned))
+                    var scanned = check.Lines switch
+                    {
+                        ReviewCheck.LinesRemoved => kept.Where(line => line.Removed).ToList(),
+                        ReviewCheck.LinesBoth => kept,
+                        _ => kept.Where(line => !line.Removed).ToList(),
+                    };
+                    if (scanned.Count == 0 || !InScope(check, path, scanned))
                         continue;
                     var pattern = Compiled(check);
                     if (pattern is null)
                         continue;
-                    AddedLine? first = null;
+                    ChangedLine? first = null;
                     var matches = 0;
+                    var removedMatches = 0;
                     foreach (var line in scanned)
                     {
                         if (line.Text.Length > AddedLineMaxChars)
@@ -175,16 +237,30 @@ public static partial class ReviewRegexChecks
                         if (!matched)
                             continue;
                         matches++;
+                        if (line.Removed)
+                            removedMatches++;
                         first ??= line;
                     }
 
                     if (first is not { } hit)
                         continue;
-                    var body = $"{matches} added lines match; anchored to the first";
+                    var body = check.Lines switch
+                    {
+                        ReviewCheck.LinesRemoved => $"{matches} removed lines match; anchored where the first was removed (base line {hit.BaseLine})",
+                        ReviewCheck.LinesBoth => $"{matches} changed lines match ({matches - removedMatches} added, {removedMatches} removed); anchored to the first"
+                            + (hit.Removed ? $", removed at base line {hit.BaseLine}" : ""),
+                        _ => $"{matches} added lines match; anchored to the first",
+                    };
+                    if (hit.Removed)
+                        body += $"\nRemoved line: {hit.Text.Trim()}";
+                    // GitHub #365: a check that requires a human sends the run to the human gate; its finding asks for no fix.
+                    if (check.RequiresHuman)
+                        body += "\nA person must approve this PR (requiresHuman), so this finding does not wait for a fix.";
                     if (check.HumansWhy is { Length: > 0 } why)
                         body += "\n" + why;
                     findings.Add(new AbfFinding($"R{findings.Count + 1}", check.Id, check.Severity.ToString().ToLowerInvariant(), 1,
-                        hit.Path, hit.Text.Trim(), body, check.Title, check.Flags, new AbfLineRange(hit.Line, hit.Line), null, hit.Line));
+                        hit.Path, hit.Text.Trim(), body, check.Title, check.RequiresHuman ? [.. check.Flags, ReviewRoundsPolicy.HumanGateFlag] : check.Flags,
+                        new AbfLineRange(hit.Line, hit.Line), null, hit.Line));
                 }
             }
         }
@@ -194,10 +270,14 @@ public static partial class ReviewRegexChecks
             summary.Add($"{inactive} regex checks not active were not evaluated");
         if (longLines > 0)
             summary.Add($"{longLines} added lines over {AddedLineMaxChars} characters were not matched");
+        if (longRemoved > 0)
+            summary.Add($"{longRemoved} removed lines over {AddedLineMaxChars} characters were not matched");
         if (filesSkipped > 0)
             summary.Add($"{filesSkipped} files over the cap of {maxFiles} were not matched (RegexMaxFiles)");
         if (cappedLines > 0)
             summary.Add($"{cappedLines} added lines over the cap of {MaxAddedLinesPerFile} per file were not matched");
+        if (cappedRemoved > 0)
+            summary.Add($"{cappedRemoved} removed lines over the cap of {MaxAddedLinesPerFile} per file were not matched");
         // GitHub #295: the files over the cap are reported in the run's diff coverage.
         return new(findings, [], string.Join("; ", summary), [])
         {
@@ -285,7 +365,7 @@ public static partial class ReviewRegexChecks
         }
     }
 
-    private static bool InScope(ReviewCheck check, string path, IReadOnlyList<AddedLine> lines)
+    private static bool InScope(ReviewCheck check, string path, IReadOnlyList<ChangedLine> lines)
     {
         var triggers = check.Triggers;
         if (triggers.IsEmpty)

@@ -54,6 +54,11 @@ export interface CheckStats {
   shadowFinding?: number | null
   shadowUnverified?: number | null
   shadowNotApplicable?: number | null
+  /**
+   * GitHub #366: eval case runs and dry runs in the window where the check was a candidate or raised findings. The other figures
+   * and the recent runs count live runs only.
+   */
+  evalRuns?: number
   /** GitHub #335: people's reactions on the check's findings in the window. */
   reactionsPositive?: number
   reactionsNegative?: number
@@ -111,6 +116,8 @@ export interface CheckDetail {
   /** run | instance */
   from: string
   configRunId?: string | null
+  /** GitHub #366: live | eval | dry-run, the kind of configRunId; null for the instance catalogue. */
+  configRunKind?: string | null
   run?: CheckRunContext | null
   recentRuns: CheckRecentRun[]
   stats: CheckStats

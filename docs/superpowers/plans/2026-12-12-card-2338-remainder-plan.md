@@ -92,13 +92,13 @@ Use `scripts/antiphon checkpoints run --plan <plan> --after <slice> --expected-s
 | CP-4 | S2 | `tests/Antiphon.Tests -> bin-c2338-04/` | count | `/*/Antiphon.Tests.Review/(ReviewLayerReviewerCountTests*)\|(ReviewRoutedGroupingTests*)\|(ReviewEffectiveConfigTests*)/*` | V-2, V-10, R-2 | all listed, 0 failed/skipped | 19 | 18 |
 | CP-5 | S3-red | `tests/Antiphon.Tests -> bin-c2338-05/` | lock-red | `/*/Antiphon.Tests.Review/ReviewLayerDriftTests/C2338_Recorded_part_beats_reconstructed_parent` | V-3 | 1 executed, 1 fails on recorded old part text | 1 | 14 |
 | CP-6 | S3 | `tests/Antiphon.Tests -> bin-c2338-06/` | lock | `/*/Antiphon.Tests.Review/(ReviewLayerDriftTests*)\|(ReviewLayerReMergeTests*)\|(ReviewSourceConversionTests*)/*` | V-3, R-3, R-4 | all listed, 0 failed/skipped | 22 | 14 |
-| CP-7 | S4-red | `tests/Antiphon.Tests -> bin-c2338-07/` | export-red | `/*/Antiphon.Tests.Review/ReviewRepoLockTests/C2338_Exports_the_stamped_root_lock` | V-4 | 1 executed, 1 fails on expected HTTP 200 | 1 | 16 |
+| CP-7 | S4-red | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2338-07/` | export-red | `/*/Antiphon.Tests.Review/ReviewRepoLockTests/C2338_Exports_the_stamped_root_lock` | V-4 | 1 executed, 1 fails on expected HTTP 200 | 1 | 16 |
 | CP-8 | S4 | `tests/Antiphon.Tests -> bin-c2338-08/` | export | `/*/Antiphon.Tests.Review/(ReviewRepoLockTests*)\|(ReviewLayerSelectionTests*)/*` | V-4, R-5 | all listed, 0 failed/skipped | 12 | 16 |
 | CP-9 | S5-red | `tests/Antiphon.Tests -> bin-c2338-09/` | resume-red | `/*/Antiphon.Tests.Review/ReviewLayerReMergeTests/C2338_Restart_polls_the_original_pair_and_merges_the_evaluated_head` | V-5 | 1 executed, 1 fails on original pair read after restart | 1 | 14 |
 | CP-10 | S5 | `tests/Antiphon.Tests -> bin-c2338-10/` | resume | `/*/Antiphon.Tests.Review/(ReviewLayerReMergeTests*)\|(ReviewSourceWatcherTests*)\|(ReviewLayerEvidenceStoreTests*)/*` | V-5, V-6, R-3, R-6, R-7 | all listed, 0 failed/skipped | 30 | 18 |
 | CP-11 | S5 | `tests/Antiphon.Migrations.Tests -> bin-c2338-11/` | migration | `/*/Antiphon.Migrations.Tests/(ReviewLayerEvidenceMigrationTests*)\|(MigrationWindowGuardTests*)\|(WholeMigrationHistoryTests*)/*` | V-7, R-8 | all listed, 0 failed/skipped | 10 | 15 |
 | CP-12 | S5 | `CP-10` | layering | `/*/Antiphon.Tests.Invariants/C1729LayeringGuardTests/*` | V-8 | all listed, 0 failed/skipped | 11 | 1 |
-| CP-13 | S5 | `CP-10` | eval-queue | `/*/Antiphon.Tests.Review/ReviewEndToEndApiTests/C2338_Queued_layer_evidence_reaches_original_case_runs` | V-9, R-6 | all 3 argument cases, 0 failed/skipped | 3 | 4 |
+| CP-13 | S5 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2338-10-rw-cp-13/` | eval-queue | `/*/Antiphon.Tests.Review/ReviewEndToEndApiTests/C2338_Queued_layer_evidence_reaches_original_case_runs` | V-9, R-6 | all 3 argument cases, 0 failed/skipped | 3 | 4 |
 
 ## Performance budget
 
