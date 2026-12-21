@@ -973,6 +973,36 @@ picks checks.
 example `claude` logged in to a Claude subscription). There is no API key to set. If the server's
 `PATH` doesn't include `claude`, set `Cli:Command` to its full path.
 
+#### When a reviewer fails (GitHub #367)
+
+Each reviewer group answers on its own, so one failed group does not throw away the others:
+
+- **Started again once.** A reviewer call that fails (the CLI exits with an error, the provider
+  refuses the call) is started again once, in a new session. Only that group is paid for again.
+  The reviewer's summary says `started again once after it failed: <reason>`, and its output
+  keeps the first reason as `failureRetry`. A call lost in a server restart is restarted as
+  before (GitHub #247) and does not use up this retry. An answer that is not a valid
+  `review-findings` document is asked again once, as before.
+- **The review goes on without it.** When a group still fails, the review step waits for every
+  other group and then succeeds with the groups that answered. Its summary names the failed
+  groups, and each one is a run warning: `Reviewer <group> failed, so its checks (<ids>) were not
+  run and a person decides: <reason>`. Only when every group (shadow groups aside) failed does the
+  step fail, as it did before.
+- **Its checks are unverified.** Collate lists the failed groups on `failedReviewers` (group,
+  checks, reason), adds their checks to `unverifiedChecks`, and adds a line per group to its
+  summary.
+- **A person decides.** Needs-human-approval adds the reason `reviewer <group> failed, so its
+  checks (<ids>) were not run: <reason>`, so the run goes to the approval gate and is never
+  bot-approved. When every group answered, the approval rationale lists `every reviewer group
+  answered` among the rules it evaluated.
+- **One bad finding.** A reviewer answer is read in tolerant mode, which keeps the findings it can
+  read. A finding with no `body` but a `title` takes the title as its body. A finding that still
+  cannot be read (a required field missing, a bad severity) is dropped, and the check whose
+  `checks` row named only dropped findings reads as `unverified`, with the reason. The reviewer's
+  summary counts both (`1 findings had no body, so their title is the body`, `1 unreadable
+  findings dropped (their checks unverified)`), and its warnings list `value-repaired (body)` and
+  `dropped-finding (<id>)` ([block format 7.1](../../specs/block-format/v1.md)).
+
 #### CLI profiles
 
 GitHub #120. The `cli` transport, and the `claude-cli` decision and completion dialects, run one
