@@ -281,6 +281,9 @@ public static class ReviewRoundsPolicy
     /// </summary>
     public static bool IsAdvice(ReviewFinding finding, int round, ReviewPolicySettings policy)
     {
+        // AboveBar cannot reconstruct the nit cap. Keep scoped advice that Publish hid out of the approval.
+        if (finding.Placement == ReviewPlacementNames.BelowBar && IsOutOfDiffAdvice(finding))
+            return false;
         var (bar, score, carried) = HeldTo(finding, round, policy);
         return OpenStatuses.Contains(finding.Status)
             && !(carried && finding.Placement == ReviewPlacementNames.BelowBar && !finding.BypassesRoundBar)
