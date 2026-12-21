@@ -109,8 +109,37 @@ public sealed class ChannelReplyAttachmentReader : IChannelReplyAttachmentReader
             }
             finally { directory?.Dispose(); }
         }
+        if (OperatingSystem.IsMacOS())
+        {
+            // Same walk as Linux; Darwin has no O_PATH, so directories open read-only.
+            // O_NOFOLLOW rejects symlink swaps; O_NONBLOCK prevents a substituted FIFO blocking open.
+            using var root = OpenAt(-2, "/", 0x100000 | 0x1000000);
+            SafeFileHandle? directory = null;
+            try
+            {
+                var parts = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+                for (var i = 0; i < parts.Length - 1; i++)
+                {
+                    var next = OpenAt((directory ?? root).DangerousGetHandle().ToInt32(), parts[i],
+                        0x100000 | 0x100 | 0x1000000);
+                    directory?.Dispose();
+                    directory = next;
+                }
+                var file = OpenAt((directory ?? root).DangerousGetHandle().ToInt32(), parts[^1],
+                    0x4 | 0x100 | 0x1000000);
+                try
+                {
+                    if (DarwinFStat(file.DangerousGetHandle().ToInt32(), out var stat) != 0)
+                        throw new InvalidDataException("Source file metadata is unavailable.");
+                    ValidateLinuxMetadata(0x5, stat.Mode, stat.Links);
+                    return new FileStream(file, FileAccess.Read, 64 * 1024, isAsync: false);
+                }
+                catch { file.Dispose(); throw; }
+            }
+            finally { directory?.Dispose(); }
+        }
         if (!OperatingSystem.IsWindows())
-            throw new PlatformNotSupportedException("Safe source reads require Windows or Linux.");
+            throw new PlatformNotSupportedException("Safe source reads require Windows, Linux or macOS.");
         // Pin every parent without delete sharing before opening the leaf.
         // Each handle is inspected with OPEN_REPARSE_POINT, so a junction swap
         // cannot redirect the read between path validation and file open.
@@ -174,6 +203,20 @@ public sealed class ChannelReplyAttachmentReader : IChannelReplyAttachmentReader
     private static extern int NativeOpenAt(int directory, string path, int flags);
     [DllImport("libc", EntryPoint = "statx", SetLastError = true)]
     private static extern int Statx(int directory, string path, int flags, uint mask, out FileStat stat);
+
+    // Darwin struct stat with 64-bit inodes (<sys/stat.h>): 144 bytes on both architectures.
+    [StructLayout(LayoutKind.Explicit, Size = 144)]
+    private struct DarwinStat
+    {
+        [FieldOffset(4)] public ushort Mode;
+        [FieldOffset(6)] public ushort Links;
+    }
+    private static int DarwinFStat(int fd, out DarwinStat stat) =>
+        RuntimeInformation.ProcessArchitecture == Architecture.X64 ? DarwinFStatX64(fd, out stat) : DarwinFStatArm64(fd, out stat);
+    [DllImport("libc", EntryPoint = "fstat", SetLastError = true)]
+    private static extern int DarwinFStatArm64(int fd, out DarwinStat stat);
+    [DllImport("libc", EntryPoint = "fstat$INODE64", SetLastError = true)]
+    private static extern int DarwinFStatX64(int fd, out DarwinStat stat);
 
     private static SafeFileHandle OpenWindows(string path, uint access, uint share, uint flags)
     {
