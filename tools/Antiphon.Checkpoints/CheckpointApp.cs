@@ -259,6 +259,7 @@ public static class CheckpointApp
                 OwnerBound = owner.Bound,
                 SourceGuard = sourceGuard,
                 ExpectedSourceSha = request.ExpectedSourceSha,
+                BuildEnvironment = runtime.BuildEnvironment,
                 TimingRoot = Environment.GetEnvironmentVariable("ANTIPHON_TEST_TIMING_ROOT"),
                 BuildObservation = buildObservation,
             }, workCancel.Token).ConfigureAwait(false);

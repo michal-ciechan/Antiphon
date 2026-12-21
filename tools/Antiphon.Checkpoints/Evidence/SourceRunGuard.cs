@@ -1,5 +1,6 @@
 using Antiphon.HostCleanup.Checkpoints;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -67,11 +68,12 @@ public sealed class SourceRunGuard
 // The record a successful checkpoint build leaves in the project's standard obj/ (checkpoint-build-source.json): the
 // commit, source fingerprint and properties it built, and the length and write time of each built entry assembly
 // under the project's bin/. A --no-build row is verified when the record matches its source and properties and those
-// assemblies are unchanged since; nothing is hashed (operator, 2026-12-21: tracked files only, warm builds).
+// assemblies are unchanged since. Seals bind metadata only, never the contents of build outputs.
 public sealed class CheckpointBuildBinding
 {
     public const string FileName = "checkpoint-build-source.json";
 
+    [JsonRequired]
     public int Version { get; set; } = 2;
     public string RepositoryRoot { get; set; } = "";
     public string Project { get; set; } = "";
@@ -85,6 +87,7 @@ public sealed class CheckpointBuildBinding
     public BuildSeal? Seal { get; set; }
     internal BuildSeal? Reused { get; private set; }
     internal string? ReuseRefused { get; private set; }
+    private string? _environmentKey;
 
     public static CheckpointBuildBinding Expected(string root, string project,
         IReadOnlyList<string> properties, SourceObservation source)
@@ -116,10 +119,10 @@ public sealed class CheckpointBuildBinding
 
     // A miss prepares this run's seal for the ordinary successful build write. No record is changed on admission.
     // Older records still serve explicit --no-build, but cannot authorize skipping a requested build.
-    internal bool TryReuse(SourceEvidence source, string? expectedSha, string runId, string log,
+    internal bool TryReuse(SourceEvidence source, string? expectedSha, string environmentKey, string runId, string log,
         CheckpointCleanupContext context)
     {
-        if (!source.UsesHead || expectedSha is null || Commit != expectedSha || SourceState != "clean"
+        if (expectedSha is null || Commit != expectedSha || SourceState != "clean"
             || source.Start.CaptureStatus != "known" || string.IsNullOrEmpty(Fingerprint))
         {
             ReuseRefused = "source-ineligible";
@@ -134,10 +137,11 @@ public sealed class CheckpointBuildBinding
 
         var rid = RuntimeInformation.RuntimeIdentifier;
         var tool = typeof(CheckpointBuildBinding).Module.ModuleVersionId.ToString("N");
-        var check = Check(context, out var prior);
+        _environmentKey = environmentKey;
+        var check = Check(context, out var record);
+        var prior = record?.Seal;
         if (prior is not null && prior.SdkVersion == sdk && prior.RuntimeIdentifier == rid && prior.ToolBinding == tool
-            && prior.SealedAtUtc != default && !string.IsNullOrWhiteSpace(prior.ProducerRunId)
-            && !string.IsNullOrWhiteSpace(prior.ProducerBuildLog))
+            && prior.IsConsistent() && prior.BindingDigest == record!.Digest(prior, environmentKey))
         {
             Reused = prior;
             return true;
@@ -150,9 +154,17 @@ public sealed class CheckpointBuildBinding
     public string Check(CheckpointCleanupContext? context = null) =>
         Check(context ?? CheckpointCleanupDefaults.Context, out _);
 
-    private string Check(CheckpointCleanupContext context, out BuildSeal? seal)
+    // Bind the producer and the exact record together. An expired log is still a reference, never a required read.
+    private string Digest(BuildSeal seal, string environmentKey) =>
+        Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            Version, RepositoryRoot, Project, OutputPath, Properties, Commit, Fingerprint, SourceState, Assemblies,
+            environmentKey, producer = seal with { BindingDigest = null },
+        })));
+
+    private string Check(CheckpointCleanupContext context, out CheckpointBuildBinding? record)
     {
-        seal = null;
+        record = null;
         if (!context.Io.FileExists(PathName)) return "unknown";
         try
         {
@@ -165,7 +177,7 @@ public sealed class CheckpointBuildBinding
                 actual.Commit != Commit || actual.Fingerprint != Fingerprint || actual.SourceState != SourceState ||
                 !actual.Properties.SequenceEqual(Properties, StringComparer.Ordinal)) return "mismatch";
             if (actual.Assemblies.Count == 0 || !actual.Assemblies.SequenceEqual(BuiltAssemblies(Project))) return "mismatch";
-            seal = actual.Seal;
+            record = actual;
             return "verified";
         }
         catch (Exception) { return "mismatch"; }
@@ -193,8 +205,11 @@ public sealed class CheckpointBuildBinding
     {
         context ??= CheckpointCleanupDefaults.Context;
         Assemblies = BuiltAssemblies(Project);
-        if (Seal is not null)
+        if (Seal is not null && _environmentKey is not null)
+        {
             Seal = Seal with { SealedAtUtc = buildExited ?? context.Time.GetUtcNow() };
+            Seal = Seal with { BindingDigest = Digest(Seal, _environmentKey) };
+        }
         var write = new CheckpointWrite(context);
         return write.Text(PathName, JsonSerializer.Serialize(this, CheckpointApp.Json), write.Under(OutputPath));
     }
@@ -217,7 +232,31 @@ public sealed class CheckpointBuildBinding
     }
 }
 
-public sealed record BuiltAssembly(string Path, long Length, long WriteTicks);
+public sealed record BuiltAssembly(string Path, [property: JsonRequired] long Length, [property: JsonRequired] long WriteTicks);
 
-public sealed record BuildSeal(string ProducerRunId, string ProducerBuildLog, DateTimeOffset SealedAtUtc,
-    string SdkVersion, string RuntimeIdentifier, string ToolBinding);
+public sealed record BuildSeal(string ProducerRunId, string ProducerBuildLog, [property: JsonRequired] DateTimeOffset SealedAtUtc,
+    string SdkVersion, string RuntimeIdentifier, string ToolBinding)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BindingDigest { get; init; }
+
+    internal bool IsConsistent()
+    {
+        if (SealedAtUtc == default || BindingDigest is not { Length: 64 } || !BindingDigest.All(char.IsAsciiHexDigit)
+            || string.IsNullOrWhiteSpace(SdkVersion) || SdkVersion == "unknown" || string.IsNullOrWhiteSpace(RuntimeIdentifier)
+            || !Guid.TryParseExact(ToolBinding, "N", out _) || !CheckpointOutputNames.IsPathSegment(ProducerRunId))
+            return false;
+
+        // Receipts can be validated on a different OS from the producer.
+        var path = ProducerBuildLog.Replace('\\', '/');
+        if (!path.StartsWith('/') && !(path.Length > 2 && char.IsAsciiLetter(path[0]) && path[1..3] == ":/"))
+            return false;
+        var parts = path.Split('/');
+        return !parts.Any(part => part is "." or "..") && parts switch
+        {
+            [.., var run, "builds", var id, "build.log"] => run == ProducerRunId && OutputCleanup.IsIsolatedOutputId(id),
+            [.., var run, "build.log"] => run == ProducerRunId,
+            _ => false,
+        };
+    }
+}

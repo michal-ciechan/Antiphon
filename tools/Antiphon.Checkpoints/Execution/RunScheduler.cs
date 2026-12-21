@@ -28,6 +28,7 @@ public sealed class SchedulerRequest
     public bool OwnerBound { get; init; }
     public SourceRunGuard? SourceGuard { get; init; }
     public string? ExpectedSourceSha { get; init; }
+    internal Func<System.Collections.IDictionary> BuildEnvironment { get; init; } = Environment.GetEnvironmentVariables;
     public string? TimingRoot { get; init; }
     internal CheckpointBuildObservation? BuildObservation { get; init; }
     internal Func<CheckpointBuildBinding, CancellationToken, Task>? BeforeBuildReceiptWrite { get; init; }
@@ -87,6 +88,9 @@ public sealed class RunScheduler
             build => new BuildProgress { Id = build.Id, State = "pending" },
             StringComparer.Ordinal);
         AliasEquivalentBuilds(request);
+        var environmentKey = SealedBuildPolicy.EnvironmentKey(request.Manifest.Build.Reuse == "sealed",
+            request.State.Source, request.Rows.Select(row => row.Id), request.BuildEnvironment,
+            request.Rows.Any(row => row.Environment is { Count: > 0 }));
         var neededBuilds = request.Rows.Where(row => !row.IsCommand).Select(row => row.Build).ToHashSet(StringComparer.Ordinal);
         foreach (var build in buildStates.Values.Where(build => !neededBuilds.Contains(build.Id)))
             build.State = "unused";
@@ -205,7 +209,7 @@ public sealed class RunScheduler
                     if (nextBuild is not null)
                     {
                         var buildSpec = request.Manifest.Builds.First(build => build.Id == nextBuild.Build);
-                        buildTask = BuildOneAsync(request, buildSpec, buildStates[buildSpec.Id], session, budget, total.Token);
+                        buildTask = BuildOneAsync(request, buildSpec, buildStates[buildSpec.Id], environmentKey, session, budget, total.Token);
                         Publish(request);
                     }
                 }
@@ -415,6 +419,7 @@ public sealed class RunScheduler
         SchedulerRequest request,
         BuildSpec build,
         BuildProgress progress,
+        string? environmentKey,
         SlotSession session,
         RunBudgetClock budget,
         CancellationToken cancellationToken)
@@ -440,11 +445,10 @@ public sealed class RunScheduler
         observation?.RecordProperties(properties);
         var log = Path.Combine(request.RunDirectory, "builds", build.Id, "build.log");
         var binding = CheckpointBuildBinding.Expected(request.WorkingDirectory, build.Project, properties, request.State.Source.Start);
-        if (request.Manifest.Build.Reuse == "sealed" && request.SourceGuard is not null
-            && !request.Rows.Any(row => AnalyzerPolicy.IsMergeRow(row.Id)))
+        if (environmentKey is not null && request.SourceGuard is not null)
         {
             progress.Binding = binding;
-            if (binding.TryReuse(request.State.Source, request.ExpectedSourceSha, request.State.RunId, log, _outputContext))
+            if (binding.TryReuse(request.State.Source, request.ExpectedSourceSha, environmentKey, request.State.RunId, log, _outputContext))
             {
                 progress.ResolvedProperties = properties;
                 progress.Source = request.SourceGuard.Copy("verified");

@@ -179,11 +179,13 @@ internal static class RowCommand
             return new Outcome(ExitCodes.Invalid, guard.Reason);
 
         var properties = replay?.Properties;
-        if (!input.NoBuild && options.Get("reuse-sealed") == "true" && input.DotnetShim is null && !AnalyzerPolicy.IsMergeRow(name))
+        if (SealedBuildPolicy.EnvironmentKey(!input.NoBuild && options.Get("reuse-sealed") == "true",
+            source, [name], runtime.BuildEnvironment, input.DotnetShim is not null) is { } environmentKey)
         {
             properties = BuildStep.PropertyArguments(input.Properties, input.Repeat, input.CanonicalProject);
             row.Binding = CheckpointBuildBinding.Expected(repo, project, properties, start);
-            if (row.Binding.TryReuse(source, input.ExpectedSourceSha, row.RunId, Path.Combine(results, "build.log"), runtime.CleanupContext))
+            if (row.Binding.TryReuse(source, input.ExpectedSourceSha, environmentKey, row.RunId,
+                Path.Combine(results, "build.log"), runtime.CleanupContext))
             {
                 input = input with { NoBuild = true };
                 row.Build = "reused";

@@ -100,6 +100,13 @@ public static class ReportValidator
                 return "receipt_source_disagreement";
             if (fields.TryGetValue("sourceMode", out var sourceMode) ? sourceMode != row.Source.Mode : row.Source.SourceMode is not null)
                 return "receipt_source_disagreement";
+            // An explicit --no-build or a second row of an ordinary group can also print build=reused.
+            // Only a scheduled producer in state "reused" requires a seal for every consuming row.
+            if (row.Build is not null && report.Builds.Any(item => item.Id == row.Build && item.State == "reused") != (row.BuildReuse is not null)
+                || row.BuildReuse is { } seal && (!seal.IsConsistent() || !row.Source.UsesHead
+                    || SealedBuildPolicy.IsFinalRow(row.Id) || row.Command is not null || row.ReuseRefused is not null
+                    || !fields.TryGetValue("build", out var operation) || operation != "reused"))
+                return "receipt_reuse_disagreement";
             if (report.Source.CleanSource != row.Source.CleanSource
                 || row.Source.CleanSource && (row.Command is not null
                     || row.Source.ExternalInputs?.Digest != report.Source.ExternalInputs?.Digest
