@@ -1161,10 +1161,24 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
             var paths = files.Select(f => f.Path).ToHashSet(StringComparer.Ordinal);
             var kept = increment.Files.Where(f => paths.Contains(f.Path)).ToList();
             var removed = increment.Files.Count - kept.Count;
-            if (removed > 0)
-                warnings.Add($"Left out {removed} {(removed == 1 ? "path" : "paths")} outside the current PR.");
-            scope = new DeltaScope(Binding, whole with { SinceSha = since }, kept, $"changes since {ReviewIntake.Short(since)}", null)
-                { RemovedPaths = removed };
+            // After a reviewed rename, the increment deletes the new path but the PR deletes
+            // the original. An unmatched deletion on both sides makes pruning ambiguous.
+            if (removed > 0 && DeletedPaths(increment.Files).Any(path => !paths.Contains(path))
+                && DeletedPaths(files).Except(DeletedPaths(kept), StringComparer.Ordinal).Any())
+            {
+                scope = new DeltaScope(Binding, whole, files, "full review",
+                    "A deletion may refer to a file renamed in an earlier round. Reviewing the whole change.");
+            }
+            else
+            {
+                if (removed > 0)
+                    warnings.Add($"Left out {removed} {(removed == 1 ? "path" : "paths")} outside the current PR.");
+                scope = new DeltaScope(Binding, whole with { SinceSha = since }, kept, $"changes since {ReviewIntake.Short(since)}", null)
+                    { RemovedPaths = removed };
+            }
+
+            static IEnumerable<string> DeletedPaths(IEnumerable<CodeHostChangedFile> changes) =>
+                changes.Where(f => f.Status == CodeHostFileStatus.Deleted).Select(f => f.Path);
         }
 
         if (!sameBase && increment is { FilesComplete: false })
