@@ -33459,7 +33459,8 @@
       "path": "server/Application/Review/Abf/AbfModel.cs",
       "classes": [
         "AbfConformanceTests",
-        "AbfRecommendationTests"
+        "AbfRecommendationTests",
+        "AbfReviewFindingsRepairTests"
       ]
     },
     {
@@ -33467,6 +33468,7 @@
       "classes": [
         "AbfConformanceTests",
         "AbfRecommendationTests",
+        "AbfReviewFindingsRepairTests",
         "ApiReviewAgentRunnerTests",
         "ReviewFixVerifierTests"
       ]
