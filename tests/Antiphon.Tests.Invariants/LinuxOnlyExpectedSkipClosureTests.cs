@@ -34,6 +34,8 @@ public sealed class LinuxOnlyExpectedSkipClosureTests
             "tests/Antiphon.Tests/Scripts/QualificationTimingTests.Runs.cs",
         ]),
         ("ReviewEvidenceResettlementTests", ["tests/Antiphon.Tests/Application/ReviewEvidenceResettlementTests.cs"]),
+        ("SafeDeleteTrackedPathDifferentialTests",
+            ["tests/Antiphon.Tests.Checkpoints.Contracts/Checkpoints/SafeDeleteTrackedPathDifferentialTests.cs"]),
     ];
 
     [Test]
