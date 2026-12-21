@@ -53,6 +53,26 @@ public static class ReviewIntakeSteps
     }
 
     /// <summary>
+    /// GitHub #368: a run pinned to a head (an eval case's <c>headSha</c>, #212) that its reviewers cannot check out fails at the
+    /// iteration's first step, before categorise and select spend: the transport fetches the head from the PR ref, then by its SHA, and
+    /// only a head the code host no longer serves either way is refused. Refresh cannot bring such a head back, so the message says
+    /// what can. Null when the run is not pinned, its PR still has the pinned head, it is not on GitHub, or the head is reachable.
+    /// </summary>
+    internal static async Task<string?> UnreachablePinnedHeadAsync(ReviewWalk walk, CancellationToken ct)
+    {
+        var subject = walk.Run.Subject;
+        // A pinned head the PR still has is on its ref, where the reviewers fetch it as usual.
+        if (subject.Host != ReviewHost.GitHub || ReviewIntake.Pin(walk.Run.Nodes) is not { Moved: true } pin)
+            return null;
+        var probe = ReviewAgentRequest.HeadProbe(walk.Run.Id, walk.Iteration.Iteration, walk.Run.Round, subject.Repo, subject.PrNumber, pin.HeadSha,
+            subject.Host, null, walk.Overrides?.ReviewerTransport);
+        return await walk.Services.GetRequiredService<IReviewAgentRunner>().TryReachHeadAsync(probe, ct) is { } problem
+            ? $"The pinned head {pin.HeadSha} is no longer fetchable, so no reviewer could check it out: {problem.TrimEnd('.')}. Pin another head "
+              + "(the case's headSha), or use a Local commit pair."
+            : null;
+    }
+
+    /// <summary>
     /// GitHub #277: the "review is behind" notice posted while the run waited no longer applies once a round starts, so the intake of a
     /// round the executor starts after a wait edits it to name the round reviewing the new commits (a round the service starts edits it
     /// there, as its intake runs inline). A failed edit is logged and not retried.
@@ -87,6 +107,8 @@ public static class ReviewIntakeSteps
     /// </summary>
     public static async Task<NodeResult> DeltaAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
+        if (await UnreachablePinnedHeadAsync(walk, ct) is { } unreachable)
+            return NodeResult.Fail(unreachable);
         await walk.SetStatusAsync(ReviewWalk.ReviewStatusContext, CodeHostStatusState.Pending,
             $"Picked up by Antiphon (round {walk.Run.Round}, iteration {walk.Iteration.Iteration})", ct);
         var scope = await walk.ScopeAsync(ct);

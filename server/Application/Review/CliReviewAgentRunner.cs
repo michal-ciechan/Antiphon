@@ -114,6 +114,21 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
     /// <summary>CARD-2316: the handle a first launch runs under, minted now so the walk commits it before the call starts.</summary>
     public string? ReserveHandle(ReviewAgentRequest request) => HandlePrefix + Guid.NewGuid().ToString("N");
 
+    /// <summary>
+    /// GitHub #368: the head made reachable in the repository the reviewers check out (the repo row's path, a local subject's, or the
+    /// server mirror, created when missing); null when there is no such repository (the reviewers then read the pack only).
+    /// </summary>
+    public Task<string?> TryReachHeadAsync(ReviewAgentRequest probe, CancellationToken ct)
+    {
+        var options = _settings.Value;
+        if (RepoPath(probe, options) is not { } repoPath)
+            return Task.FromResult<string?>(null);
+        var remote = probe.Host == ReviewHost.GitHub
+            ? new ReviewCheckoutRemote(probe.Repo, CreateMirror: repoPath == MirrorPath(options.MirrorRoot, probe.Repo))
+            : null;
+        return _checkout.TryReachHeadAsync(repoPath, remote, probe.Host == ReviewHost.GitHub ? probe.PrNumber : null, probe.HeadSha, ct);
+    }
+
     /// <summary>CARD-2316: <paramref name="request"/>'s reservation when it is one of this runner's handles; else null.</summary>
     private static string? Reserved(ReviewAgentRequest request) =>
         request.ReservedHandle is { Length: > 0 } reserved && reserved.StartsWith(HandlePrefix, StringComparison.Ordinal) ? reserved : null;

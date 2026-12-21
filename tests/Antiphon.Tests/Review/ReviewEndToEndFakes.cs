@@ -1143,6 +1143,19 @@ public sealed class ScriptedReviewer : IReviewAgentRunner
         InnerFor = null;
         AfterRun = null;
         StopResults.Clear();
+        ReachHead = null;
+        HeadProbes.Clear();
+    }
+
+    /// <summary>GitHub #368: why a probed head cannot be checked out (null: it can); every probe is in <see cref="HeadProbes"/>.</summary>
+    public Func<ReviewAgentRequest, string?>? ReachHead { get; set; }
+
+    public ConcurrentQueue<ReviewAgentRequest> HeadProbes { get; } = new();
+
+    public Task<string?> TryReachHeadAsync(ReviewAgentRequest probe, CancellationToken ct)
+    {
+        HeadProbes.Enqueue(probe);
+        return Task.FromResult(ReachHead?.Invoke(probe));
     }
 
     /// <summary>

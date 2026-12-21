@@ -5199,6 +5199,13 @@ softExpect:                  # any expectation, all soft (for fields with no ite
   and learn cases are pinned at the head the run reviewed. The score shows each case's `reviewedHeadSha`, the PR's
   `pullRequestHeadSha` when the run started and `headMoved`, and a `reviews the pinned head` check that fails with "head moved
   since the case was written" when a run reviewed another head.
+  GitHub #368: after a force-push or rebase the pinned head is no longer on `refs/pull/<n>/head`. The reviewers' checkout (the `cli`
+  mirror or repo path, the `delegation` project checkout) then fetches it by its SHA, which GitHub and GitHub Enterprise serve for a
+  commit the repository still holds. When the PR's head has moved, the run asks the reviewers' transport for the pinned head at the
+  start of `delta`, before categorise and select spend anything. A head the host no longer serves either way fails the run there:
+  `The pinned head <sha> is no longer fetchable, so no reviewer could check it out: <why>. Pin another head (the case's headSha), or
+  use a Local commit pair.` The `api` transport checks out only for a tool loop, so it is not asked here, and its reviewers still
+  fetch by SHA when they check out.
 - `GET /api/review-evals/runs/{evalId}?baseline=<evalId>` scores each case. Each expectation passes or fails, and each case
   gets its recall on `mustFind`, its noise (posted findings that match no `mustFind`), and its cost. A case whose run is still
   going is `pending`. With `baseline`, the result also lists per case the expectations that regressed (passed in the

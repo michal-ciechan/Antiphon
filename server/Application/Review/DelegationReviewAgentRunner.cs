@@ -56,6 +56,33 @@ public sealed class DelegationReviewAgentRunner(
             : null;
     }
 
+    /// <summary>
+    /// GitHub #368: the head made reachable in the project checkout the delegated reviewers run in. A repo with no project or checkout
+    /// says nothing here: each reviewer reports that itself, as before.
+    /// </summary>
+    public async Task<string?> TryReachHeadAsync(ReviewAgentRequest probe, CancellationToken ct)
+    {
+        string repoPath;
+        try
+        {
+            (_, repoPath) = await ResolveProjectAsync(probe, settings.Value, ct);
+        }
+        catch (ReviewAgentRunnerException)
+        {
+            return null;
+        }
+
+        try
+        {
+            await tasks.EnsureHeadAsync(repoPath, probe.Host, probe.PrNumber, probe.HeadSha, ct);
+            return null;
+        }
+        catch (ReviewAgentRunnerException ex)
+        {
+            return ex.Message;
+        }
+    }
+
     public async Task<ReviewAgentResult> RunAsync(ReviewAgentRequest request, CancellationToken ct)
     {
         if (request.Handle is { Length: > 0 } handle)
