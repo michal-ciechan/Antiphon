@@ -773,6 +773,7 @@ public sealed class GhostSeatReleaseTests
         {
             var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
             var clock = new FakeTimeProvider(Now);
+            var timers = new JumpingClock(clock);
             var client = new FakeSessionRunnerClient();
             runner ??= MirrorRunner.Create();
             var directory = new SlotDirectory(client, runner);
@@ -781,11 +782,11 @@ public sealed class GhostSeatReleaseTests
             services.AddLogging();
             services.AddDbContext<AppDbContext>(o =>
             {
-                o.UseNpgsql(schema.ConnectionString);
+                o.UseNpgsql(schema.ConnectionString).AddInterceptors(timers.DbInterceptor);
                 if (boundary is not null) o.AddInterceptors(boundary);
             });
             services.AddSingleton<IEventBus, MockEventBus>();
-            services.AddSingleton<TimeProvider>(clock);
+            services.AddSingleton<TimeProvider>(timers);
             services.AddSingleton(Options.Create(new SupervisionSettings()));
             services.AddSingleton(Options.Create(new ChannelBridgeSettings()));
             services.AddSingleton(Options.Create(new DelegationSettings
@@ -893,7 +894,8 @@ public sealed class GhostSeatReleaseTests
                 },
             };
             runtime.Register(SessionId, adapter);
-            await Queue.FlushSessionAsync(SessionId, default);
+            var timers = (JumpingClock)_provider.GetRequiredService<TimeProvider>();
+            await timers.DriveAsync(Queue.FlushSessionAsync(SessionId, default));
             var row = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.AgentSessionId == SessionId);
             row.DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
             row.LastDeliveryGeneration.ShouldBe(native.Snapshot().AcceptedStartedAt);
