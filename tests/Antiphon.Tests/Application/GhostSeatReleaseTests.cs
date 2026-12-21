@@ -543,6 +543,7 @@ public sealed class GhostSeatReleaseTests
             if (runner is not null)
             {
                 runner.Client = client;
+                services.AddMemoryCache(options => options.Clock = new CacheClock(clock));
                 services.AddSingleton<ISessionRunnerClient>((IPhoneHomeRunnerClient)(object)runner);
                 services.AddSingleton<ITaskProgressGit>(runner.Git);
                 services.AddSingleton(Options.Create(new SessionStateSettings()));
@@ -984,6 +985,11 @@ public sealed class GhostSeatReleaseTests
             }
             return result;
         }
+    }
+
+    private sealed class CacheClock(TimeProvider clock) : Microsoft.Extensions.Internal.ISystemClock
+    {
+        public DateTimeOffset UtcNow => clock.GetUtcNow();
     }
 
     public class MirrorRunner : System.Reflection.DispatchProxy

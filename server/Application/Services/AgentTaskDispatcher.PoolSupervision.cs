@@ -3,6 +3,7 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -189,7 +190,7 @@ public sealed partial class AgentTaskDispatcher
     private static DateTime AsUtc(DateTime value) => FailedTaskSessionFacts.AsUtc(value);
 
     /// <summary>
-    /// CARD-1719. Release a Failed seat whose recorded mirror is clean and equal to origin.
+    /// CARD-1719/2094. Release a Failed seat whose mirror is proved clean and equal to origin.
     /// The qualified coordinator, when it owns the task, has already taken the agent out of
     /// the pool; OwnsAutomaticPath is the second fence and a hold there is not force-released.
     /// A runner that cannot be released is kept. This never calls KillAsync.
@@ -216,6 +217,7 @@ public sealed partial class AgentTaskDispatcher
         var tasks = await _store.ListTasksByIdsAsync(ownerIds, ct);
         var released = 0;
         var attempts = 0;
+        var inspections = 0;
         foreach (var row in parsed)
         {
             if (attempts >= GhostSeatRelease.MaxReleaseAttemptsPerSweep)
@@ -237,22 +239,60 @@ public sealed partial class AgentTaskDispatcher
             if (_terminalSeatRelease?.OwnsAutomaticPath(task) == true)
                 continue;
 
-            var disposition = GhostSeatRelease.Read(
-                TaskProgressJson.TryReadEvidence(task.CompletionProgressEvidenceJson)?.RemoteSync);
-            if (disposition != GhostSeatRelease.MirrorDisposition.CleanEqual)
-                continue;
             if (!GhostSeatRelease.IdleElapsed(task.CompletedAt ?? row.Agent.PoolIdleSince, now))
                 continue;
 
-            // The candidate snapshot is not release authority. Pull missed transcript activity,
-            // then re-read custody and activity before the final settlement-record read.
-            if (_runtime is not null)
+            // FailAndNotifyAsync hands the live delegate to this janitor without a report
+            // sync. Fill only a missing observation, never override an adverse inspection.
+            // Pull missed activity before reading current custody and the idle clock.
+            var sync = TaskProgressJson.TryReadEvidence(task.CompletionProgressEvidenceJson)?.RemoteSync;
+            var inspect = sync is null or { MirrorDirty: null, MirrorRelation: null, MirrorInspection: null };
+            if (inspect)
+            {
+                if (inspections >= GhostSeatRelease.MaxReleaseAttemptsPerSweep
+                    || !RemoteWorkspaceService.IsEligible(task) || task.VerificationCustodyContractVersion is not null
+                    || task.CompletedAt is not DateTime ended || sessionStartedAt[sessionId] > ended
+                    || task.AgentId != row.Agent.Id || task.RunnerId != sessionRunnerIds.GetValueOrDefault(sessionId)
+                    || string.IsNullOrWhiteSpace(task.RemoteWorktreePath) || task.ProgressBaselineJson is null
+                    || _progressGit is null || _runtime is null)
+                    continue;
+
+                // The dispatcher runs every five seconds. Pace expensive reads per attempt
+                // so an offline or dirty peer cannot monopolize the next sweep. Never cache proof.
+                var key = (nameof(GhostSeatRelease), task.Id, task.Attempt);
+                if (_mirrorProbeCooldown?.TryGetValue(key, out _) == true) continue;
+                _mirrorProbeCooldown?.Set(key, true, TimeSpan.FromMinutes(1));
+                inspections++;
+                try
+                {
+                    using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    budget.CancelAfter(TimeSpan.FromSeconds(5));
+                    var mirror = new PhoneHomeRunnerMirrorPublisher(_runners);
+                    if (!await mirror.IsCleanAtOriginAsync(task, _progressGit, budget.Token)
+                        || !await _runtime.CatchUpForCeilingAsync(sessionId, sessionStartedAt[sessionId], budget.Token))
+                        continue;
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+                {
+                    _logger.LogDebug("Failed task {TaskId} seat inspection unavailable ({Type})", task.Id, ex.GetType().Name);
+                    continue;
+                }
+            }
+            else if (GhostSeatRelease.Read(sync) != GhostSeatRelease.MirrorDisposition.CleanEqual)
+                continue;
+            else if (_runtime is not null)
                 await _runtime.CatchUpTranscriptAsync(sessionId, ct);
+
             var session = await _store.Tasks.FindSessionUntrackedSingleOrDefaultAsync(sessionId, ct);
             if (session is null || session.Status != SessionStatus.Running
                 || !SessionGeneration.Equal(session.StartedAt, sessionStartedAt.GetValueOrDefault(sessionId))
                 || session.RunnerId != sessionRunnerIds.GetValueOrDefault(sessionId)
                 || _runtime?.RemoteInventoryPending(session.RunnerId) == true)
+                continue;
+            if (inspect && (session.RunnerCwd != task.RemoteWorktreePath || session.RunnerStoreId is null
+                || session.RunnerStoreId != _runners.GetLiveStoreId(session.RunnerId)
+                || session.StandingAgentId is not null || session.CardId is not null || session.EndedAt is not null
+                || await _store.Queue.AnyPendingAsync(sessionId, ct)))
                 continue;
             var agent = await _store.SingleAgentUntrackedAsync(row.Agent.Id, ct);
             if (agent is null || !PoolDelegateRelease.CanRelease(agent)
@@ -283,8 +323,10 @@ public sealed partial class AgentTaskDispatcher
                 || current.AgentId != agent.Id || current.AgentSessionId != sessionId
                 || current.SourceLandingOperationId is not null
                 || _terminalSeatRelease?.OwnsAutomaticPath(current) == true
-                || GhostSeatRelease.Read(TaskProgressJson.TryReadEvidence(current.CompletionProgressEvidenceJson)?.RemoteSync)
-                    != GhostSeatRelease.MirrorDisposition.CleanEqual)
+                || current.CompletionProgressEvidenceJson != task.CompletionProgressEvidenceJson
+                || (inspect && (current.ConcurrencyToken != task.ConcurrencyToken || current.RunnerId != task.RunnerId
+                    || current.RemoteWorktreePath != task.RemoteWorktreePath || current.WorktreeBranch != task.WorktreeBranch
+                    || current.ProgressBaselineJson != task.ProgressBaselineJson)))
                 continue;
             // PoolIdleSince is only the fallback for an absent completion. The protected TTL
             // loop can refresh it, so taking max(completion, PoolIdleSince) would postpone forever.

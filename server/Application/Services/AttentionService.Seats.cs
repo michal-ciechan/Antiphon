@@ -203,8 +203,12 @@ public sealed partial class AttentionService
 
         var ownerIds = owners.Values.Select(owner => owner.Id).ToList();
         var tasks = await _store.LoadTasksAsync(ownerIds, ct);
-        var working = await _store.IsWorkingBatchAsync(owners.Keys.ToList(), WorkingReadCaller(), ct);
+        var heldSessions = owners.Keys.ToList();
+        var working = await _store.IsWorkingBatchAsync(heldSessions, WorkingReadCaller(), ct);
         var notices = await _store.ListFailureDelegateNoticesAsync(ownerIds, ct);
+        // FailedTaskSessionHeld replaces SeatIdle and SlotOrphan. Preserve the idle
+        // warning on that one row, even if runner inventory cannot confirm liveness.
+        var openSessions = (await _store.ListSessionsWithOpenTasksAsync(heldSessions, ct)).ToHashSet();
         var snapshot = _seats?.Current;
         var items = new List<AttentionItemDto>(owners.Count);
         foreach (var (sessionId, owner) in owners)
@@ -218,6 +222,14 @@ public sealed partial class AttentionService
             var actions = new List<AttentionAction> { AttentionAction.OpenDrawer };
             if (task.AgentId is not null)
                 actions.Add(AttentionAction.OpenAgent);
+            var unattended = "";
+            if (_attention.SeatWatchEnabled && !RunnerRequestIntent.IsDesktopBinding(session.RunnerId)
+                && !openSessions.Contains(sessionId) && task.CompletedAt is DateTime completed)
+            {
+                var age = now - (completed > session.StartedAt ? completed : session.StartedAt);
+                if (SeatOccupancyProjection.Severity(age, _attention) is not null)
+                    unattended = $"runner={session.RunnerId}, no open task for {AgeText(age)} min";
+            }
             items.Add(new AttentionItemDto(
                 AttentionKind.FailedTaskSessionHeld,
                 AlertSeverity.Warning,
@@ -226,12 +238,13 @@ public sealed partial class AttentionService
                 task.AgentId,
                 null,
                 facts.Summary,
-                facts.Activity,
-                $"notice={facts.NoticeState ?? "none"}; failure=" + (task.FailureReason ?? "unknown")
+                unattended.Length == 0 ? facts.Activity : $"{facts.Activity}, {unattended}",
+                (unattended.Length == 0 ? "" : unattended + "; ")
+                    + $"notice={facts.NoticeState ?? "none"}; failure=" + (task.FailureReason ?? "unknown")
                     + $"; activity={facts.Activity}; session={session.Id:D}; "
                     + $"agent={task.AgentId?.ToString("D") ?? "none"}; "
-                    + $"Eligible pooled Failed seats with a clean, origin-equal mirror are released after {GhostSeatRelease.IdleMinutes} idle minutes; "
-                    + "dirty, unpushed or unknown mirrors keep the seat. "
+                    + $"Eligible pooled Failed seats with a clean, origin-equal mirror are released after {GhostSeatRelease.IdleMinutes} idle minutes. "
+                    + "The runner can supply missing mirror evidence. A dirty, unpushed or unknown mirror keeps the seat. "
                     + GhostSeatRelease.AttentionToken(GhostSeatRelease.Read(
                         TaskProgressJson.TryReadEvidence(task.CompletionProgressEvidenceJson)?.RemoteSync)),
                 task.CompletedAt ?? session.StartedAt,

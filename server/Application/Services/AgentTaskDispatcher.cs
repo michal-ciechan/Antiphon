@@ -8,6 +8,7 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -24,6 +25,7 @@ namespace Antiphon.Server.Application.Services;
 public sealed partial class AgentTaskDispatcher
 {
     private readonly TerminalRunnerSeatReleaseService? _terminalSeatRelease;
+    private readonly IMemoryCache? _mirrorProbeCooldown;
     private readonly BlockedTaskSyncRecoveryService? _blockedTaskSync;
     private readonly SettlementSyncRecoveryService? _settlementSync;
     private readonly DispatchConcurrencySettingsService? _dispatchConcurrency;
@@ -244,8 +246,10 @@ public sealed partial class AgentTaskDispatcher
         IAgentKindIntegrations? kindIntegrations = null,
         // Null keeps today's unconditional running-brief handoff.
         DispatchBriefRecoveryAdmission? admission = null,
-        IGitHubReviewPickupStore? pickupStore = null)
+        IGitHubReviewPickupStore? pickupStore = null,
+        IMemoryCache? mirrorProbeCooldown = null)
     {
+        _mirrorProbeCooldown = mirrorProbeCooldown;
         _kindIntegrations = kindIntegrations ?? AgentKindIntegrations.Default;
         _admission = admission;
         _pickupStore = pickupStore;
@@ -9503,7 +9507,7 @@ public sealed partial class AgentTaskDispatcher
     /// whose session is already terminal and who have no open task — the eight CARD-0085 Worktree
     /// rows that recovery used to abandon as <c>Running</c>.</para>
     ///
-    /// <para>CARD-1719: a Failed owner whose recorded mirror is clean and equal to origin is
+    /// <para>CARD-1719/2094: a Failed owner whose mirror is proved clean and equal to origin is
     /// released through <see cref="RunnerSlotService.ReleaseForGhostSweepAsync"/> after
     /// <see cref="GhostSeatRelease.IdleMinutes"/> when the qualified coordinator does not own
     /// the task. A dirty, unpushed or unknown mirror keeps the seat.</para>
