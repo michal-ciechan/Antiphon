@@ -5468,7 +5468,7 @@ left out, and the runs are those the viewer may read (the runs list's scope).
   previous round's start. It is **at the limit** when its route went to `bot-round-limit`.
 - Each row has its PRs, rounds, rounds per PR (median, max and a sparkline, oldest first), cost and cost per PR and per
   round, push/command/other rounds, rapid follow-ups, bot-only rounds, findings raised and fixed per round, and rounds at
-  the limit. A row's cost is the sum of its runs' stored costs, and every run is in exactly one row, so each view adds up
+  the limit. A row's cost is the sum of its runs' stored costs (GitHub #357: a run's stored cost, or its node executions' sum when that is larger, as for a run from before #214 whose stored cost left out the reviewer calls), and every run is in exactly one row, so each view adds up
   to the same total.
 - A run's **team** is the author's first team by key (effective memberships, `teamBy=author`, the default) or the
   subject's first code-owner team (`teamBy=owner`); with neither it is `(no team)`. Bot authors (logins ending `[bot]`)

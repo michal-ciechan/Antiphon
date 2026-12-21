@@ -2692,20 +2692,42 @@ public sealed class GitHubCodeHost(
         return new CodeHostException(kind, $"GitHub {method} {path}: HTTP {status}: {ErrorText(body)}", status);
     }
 
-    /// <summary>GitHub's <c>{"message"}</c> or the first 300 characters of the body.</summary>
-    private static string ErrorText(string body)
+    /// <summary>
+    /// GitHub's <c>{"message"}</c> or the first 300 characters of the body. GitHub #357: with the <c>errors</c> entries GitHub names
+    /// (resource, field, code, message; a 422 on create-review names the comment it objected to), capped at 600 characters.
+    /// </summary>
+    internal static string ErrorText(string body)
     {
         try
         {
             using var doc = JsonDocument.Parse(body);
             if (doc.RootElement.ValueKind == JsonValueKind.Object && Text(doc.RootElement, "message") is { } message)
-                return message;
+            {
+                if (!doc.RootElement.TryGetProperty("errors", out var errors) || errors.ValueKind != JsonValueKind.Array)
+                    return message;
+                var entries = errors.EnumerateArray().Select(ErrorEntry).Where(e => e.Length > 0).ToList();
+                if (entries.Count == 0)
+                    return message;
+                var text = $"{message} ({string.Join("; ", entries)})";
+                return text.Length <= 600 ? text : text[..599] + "…";
+            }
         }
         catch (JsonException)
         {
         }
 
         return body.Length <= 300 ? body : body[..300];
+    }
+
+    private static string ErrorEntry(JsonElement entry)
+    {
+        if (entry.ValueKind == JsonValueKind.String)
+            return entry.GetString() ?? "";
+        if (entry.ValueKind != JsonValueKind.Object)
+            return "";
+        var where = string.Join(" ", new[] { Text(entry, "resource"), Text(entry, "field") }.Where(p => !string.IsNullOrEmpty(p)));
+        var what = string.Join(": ", new[] { Text(entry, "code"), Text(entry, "message") }.Where(p => !string.IsNullOrEmpty(p)));
+        return where.Length > 0 && what.Length > 0 ? $"{where} {what}" : where + what;
     }
 
     /// <summary>The bearer: an installation token when the host signs in as a GitHub App, else its PAT.</summary>

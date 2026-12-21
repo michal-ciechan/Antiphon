@@ -1405,6 +1405,18 @@ public partial class GitHubCodeHostTests
         (await host.StatusWritesRefusedAsync(target with { Repo = "acme/other" }, default)).ShouldBeNull("another repository is unaffected");
     }
 
+    /// <summary>GitHub #357: a 422's <c>errors</c> entries are kept in the failure text, not just GitHub's top-level message.</summary>
+    [Test]
+    public void A_422_failure_text_names_the_errors_GitHub_returned()
+    {
+        GitHubCodeHost.ErrorText("""{"message":"Unprocessable Entity","errors":[{"resource":"PullRequestReviewComment","field":"line","code":"invalid","message":"Line could not be resolved"},"Pull request review thread path is invalid"],"documentation_url":"https://docs.github.com"}""")
+            .ShouldBe("Unprocessable Entity (PullRequestReviewComment line invalid: Line could not be resolved; Pull request review thread path is invalid)");
+        GitHubCodeHost.ErrorText("""{"message":"Not Found"}""").ShouldBe("Not Found");
+        GitHubCodeHost.ErrorText("""{"message":"Validation Failed","errors":[]}""").ShouldBe("Validation Failed");
+        var many = "{\"message\":\"Unprocessable Entity\",\"errors\":[" + string.Join(",", Enumerable.Repeat("\"" + new string('x', 100) + "\"", 10)) + "]}";
+        GitHubCodeHost.ErrorText(many).Length.ShouldBe(600, "capped");
+    }
+
     [Test]
     public async Task A_status_refusal_is_not_remembered_when_StatusRefusedHours_is_zero()
     {
