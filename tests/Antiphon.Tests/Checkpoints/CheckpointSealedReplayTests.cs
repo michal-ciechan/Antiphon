@@ -39,6 +39,36 @@ public sealed class CheckpointSealedReplayTests : CheckpointTestBase
     }
 
     [Test]
+    public async Task A_second_consumer_refuses_output_replaced_by_an_intervening_project_build()
+    {
+        var fixture = new Fixture(TempDir());
+        await fixture.Row();
+        Directory.CreateDirectory(Path.Combine(fixture.Root, "Other"));
+        File.WriteAllText(Path.Combine(fixture.Root, "Other", "Other.csproj"),
+            """<Project><ItemGroup><ProjectReference Include="../App/App.csproj" /></ItemGroup></Project>""");
+        fixture.Driver.When(CheckpointFixtures.IsBuild, (request, _) =>
+        {
+            request.Arguments.ShouldContain("Other");
+            File.AppendAllText(Path.Combine(fixture.Root, "App", "bin", "Debug", "net9.0", "App.dll"), "rebuilt dependency");
+            return Task.FromResult(new DriverResult(0, "", ""));
+        });
+
+        var report = await fixture.Group(manifest =>
+        {
+            manifest.Builds.Add(new BuildSpec { Id = "bin-other", Project = "Other", OutputPath = "bin-other/" });
+            foreach (var (id, build) in new[] { ("CP-11", "bin-other"), ("CP-12", "bin-plan") })
+                manifest.Checkpoints.Add(new CheckpointSpec
+                {
+                    Id = id, Build = build, After = ["S1"], Filter = "/*/*/Sample/*", MinExecuted = 1,
+                });
+        }, ExitCodes.Invalid);
+        report.Rows.Single(row => row.Id == "CP-10").Line.ShouldContain("build=reused ");
+        report.Rows.Single(row => row.Id == "CP-11").State.ShouldBe("green");
+        report.Rows.Single(row => row.Id == "CP-12").State.ShouldBe("build_source_mismatch");
+        fixture.Driver.Count(CheckpointFixtures.IsRun).ShouldBe(3, "producer and two valid hosts");
+    }
+
+    [Test]
     [Arguments("repositoryRoot")]
     [Arguments("commit")]
     [Arguments("fingerprint")]
@@ -167,7 +197,7 @@ public sealed class CheckpointSealedReplayTests : CheckpointTestBase
             return Read(Path.Combine(Root, "results", name + "-fixture"), exit);
         }
 
-        public async Task<ReportModel> Group()
+        public async Task<ReportModel> Group(Action<CheckpointManifest>? configure = null, int expectedExit = 0)
         {
             var manifest = ManifestLoader.LoadYaml("""
                 build:
@@ -178,12 +208,14 @@ public sealed class CheckpointSealedReplayTests : CheckpointTestBase
                 checkpoints:
                   - { id: CP-10, after: [S1], build: bin-plan, filter: '/*/*/Sample/*', minExecuted: 1 }
                 """, Root);
+            configure?.Invoke(manifest);
             var run = CheckpointApp.CreateRun(manifest, new RunRequest
             {
                 Branch = "fixture", ExpectedSourceSha = _source.Commit, Source = new SourceEvidence { SourceMode = "head" },
+                Serial = configure is not null,
             }, Root, _runtime);
             var exit = await CheckpointApp.ExecuteAsync(run, CancellationToken.None, _runtime);
-            exit.ShouldBe(0, _output.ToString());
+            exit.ShouldBe(expectedExit, _output.ToString());
             return Read(run, exit);
         }
 
