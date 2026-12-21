@@ -43,6 +43,7 @@ internal static class RepositoryInvariantRosterAudit
             }
             var checkCases = assembly == project;
             var original = byOwner[name];
+            var (ordinaryProject, ordinaryOwner) = OrdinaryOwner(entry, assembly!, name[(name.IndexOf('/') + 1)..]);
             switch (entry.GetProperty("status").GetString())
             {
                 case "applied":
@@ -58,8 +59,12 @@ internal static class RepositoryInvariantRosterAudit
                         if (checkCases && original.Any(test => !Invariant(test)))
                             errors.Add(name + ": moved case still compiles in an ordinary owner");
                     }
-                    else if (checkCases && (!original.Any() || original.Any(Classified)))
-                        errors.Add(name + ": compiled SPLIT needs the extracted and retained cases");
+                    else if (checkCases)
+                    {
+                        var retained = byOwner[ordinaryProject + "/" + ordinaryOwner];
+                        if (!retained.Any() || retained.Any(Classified))
+                            errors.Add(name + ": compiled SPLIT needs the extracted and retained cases");
+                    }
                     break;
                 case "deferred":
                     if (entry.GetProperty("phase").GetString()?.EndsWith("/" + assembly, StringComparison.Ordinal) != true
@@ -68,8 +73,8 @@ internal static class RepositoryInvariantRosterAudit
                     var owners = entry.GetProperty("pendingOwners").EnumerateArray().Select(target => target.GetString()).ToArray();
                     if (owners.Length == 0 || owners.Any(string.IsNullOrWhiteSpace))
                         errors.Add(name + ": deferred disposition needs owner candidates");
-                    var candidates = owners.Prepend(name[(name.IndexOf('/') + 1)..]);
-                    var bound = candidates.SelectMany(candidate => OwnersOfDeferredCase(assembly, candidate)).ToArray();
+                    var candidates = owners.Prepend(ordinaryOwner);
+                    var bound = candidates.SelectMany(candidate => OwnersOfDeferredCase(ordinaryProject, candidate)).ToArray();
                     if (checkCases && bound.Length == 0)
                         errors.Add(name + ": no compiled ordinary owner for deferred disposition");
                     if (checkCases && bound.Any(test => Classified(test) || test.Namespace.EndsWith(".Invariants", StringComparison.Ordinal)))
@@ -129,6 +134,11 @@ internal static class RepositoryInvariantRosterAudit
         }
     }
 
+    // The census key stays pinned when the ordinary fixture moves. Both discovery and reflection use its current owner.
+    private static (string Project, string Owner) OrdinaryOwner(JsonElement entry, string project, string owner) => (
+        entry.TryGetProperty("ordinaryProject", out var movedProject) ? movedProject.GetString()! : project,
+        entry.TryGetProperty("ordinaryOwner", out var movedOwner) ? movedOwner.GetString()! : owner);
+
     private static bool Classified(LiveLaneNode test) => test.Categories.Contains(Category, StringComparer.Ordinal);
 
     private static bool Invariant(LiveLaneNode test) =>
@@ -154,7 +164,10 @@ internal static class RepositoryInvariantRosterAudit
                 if (disposition.GetProperty("status").GetString() != "applied")
                     continue;
                 var extracted = disposition.GetProperty("owner").GetString()!;
-                var before = Method(assembly, original);
+                var (ordinaryProject, ordinaryOwner) = OrdinaryOwner(disposition, project, original);
+                var ordinaryAssembly = ordinaryProject == CompiledCheckoutCases.CoreProject
+                    ? Assembly.LoadFrom(CompiledCheckoutCases.CorePath) : assembly;
+                var before = ordinaryAssembly.GetName().Name == ordinaryProject ? Method(ordinaryAssembly, ordinaryOwner) : null;
                 var after = Method(assembly, extracted);
                 if (before is null || after is null)
                 {

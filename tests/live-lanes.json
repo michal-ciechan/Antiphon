@@ -2405,6 +2405,19 @@
       "reason": "headed or real-provider experiment owned by its own canary workflow"
     },
     {
+      "project": "Antiphon.Server.ApiKeys.Tests",
+      "namespace": "Antiphon.Tests.ApiKeys",
+      "class": "ProviderEndpointProjectionTests",
+      "method": "C0167_Projection_names_match_RealCliStubEnv",
+      "arguments": [],
+      "shapes": [
+        "RealCliStub"
+      ],
+      "disposition": "diagnostic",
+      "owner": "CARD-1545",
+      "reason": "live-claude diagnostic gate"
+    },
+    {
       "project": "Antiphon.Tests",
       "namespace": "Antiphon.Tests.Agents",
       "class": "Card0168InteractiveProbeTests",
@@ -2849,19 +2862,6 @@
       "disposition": "policy-excluded",
       "owner": "CARD-2074",
       "reason": "Explicit native caller canary requires an installed Claude CLI and the opt-in local model stub."
-    },
-    {
-      "project": "Antiphon.Tests",
-      "namespace": "Antiphon.Tests.ApiKeys",
-      "class": "ProviderEndpointProjectionTests",
-      "method": "C0167_Projection_names_match_RealCliStubEnv",
-      "arguments": [],
-      "shapes": [
-        "RealCliStub"
-      ],
-      "disposition": "diagnostic",
-      "owner": "CARD-1545",
-      "reason": "live-claude diagnostic gate"
     },
     {
       "project": "Antiphon.Tests",

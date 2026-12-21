@@ -22,13 +22,17 @@ public sealed class HistoricalCheckpointCaseSelectionTests
         var root = DockerStackDocuments.RepoRoot;
         var failures = PlanCheckpointClassAudit.CheckHistoricalCases(root,
             [.. CompiledCheckoutCases.Main, .. CompiledCheckoutCases.Checkpoints, .. CompiledCheckoutCases.CheckpointContracts,
-             .. CompiledCheckoutCases.Invariants]);
+             .. CompiledCheckoutCases.Invariants, .. CompiledCheckoutCases.ApiKeys]);
         failures.ShouldBeEmpty(string.Join('\n', failures));
     }
 }
 
 internal static class CompiledCheckoutCases
 {
+    internal const string ApiKeysProject = "Antiphon.Server.ApiKeys.Tests";
+    internal const string CoreProject = "Antiphon.Server.Core.Tests";
+    internal static string CorePath => StagedPath("ref-core-census", CoreProject);
+
     private static readonly Lazy<IReadOnlyList<LiveLaneNode>> CurrentMain = new(() =>
         Discover(typeof(HistoricalCheckpointCaseSelectionTests).Assembly.Location));
     private static readonly Lazy<IReadOnlyList<LiveLaneNode>> CurrentCheckpoints = new(() =>
@@ -41,12 +45,20 @@ internal static class CompiledCheckoutCases
         Discover(StagedPath("ref-invariant-census", RepositoryInvariantRosterAudit.InvariantProject), isolate: true));
     private static readonly Lazy<IReadOnlyList<LiveLaneNode>> CurrentPersistence = new(() =>
         Discover(StagedPath("ref-persistence-census", "Antiphon.Server.Persistence.Tests"), isolate: true));
+    private static readonly Lazy<IReadOnlyList<LiveLaneNode>> CurrentHostCleanup = new(() =>
+        Discover(StagedPath("ref-hostcleanup-census", "Antiphon.HostCleanup.Tests"), isolate: true));
+    private static readonly Lazy<IReadOnlyList<LiveLaneNode>> CurrentCore = new(() => Discover(CorePath, isolate: true));
+    private static readonly Lazy<IReadOnlyList<LiveLaneNode>> CurrentApiKeys = new(() =>
+        Discover(StagedPath("ref-apikeys-census", ApiKeysProject), isolate: true));
 
     internal static IReadOnlyList<LiveLaneNode> Main => CurrentMain.Value;
     internal static IReadOnlyList<LiveLaneNode> Checkpoints => CurrentCheckpoints.Value;
     internal static IReadOnlyList<LiveLaneNode> CheckpointContracts => CurrentCheckpointContracts.Value;
     internal static IReadOnlyList<LiveLaneNode> Invariants => CurrentInvariants.Value;
     internal static IReadOnlyList<LiveLaneNode> Persistence => CurrentPersistence.Value;
+    internal static IReadOnlyList<LiveLaneNode> HostCleanup => CurrentHostCleanup.Value;
+    internal static IReadOnlyList<LiveLaneNode> Core => CurrentCore.Value;
+    internal static IReadOnlyList<LiveLaneNode> ApiKeys => CurrentApiKeys.Value;
 
     private static string StagedPath(string folder, string project) => Path.Combine(AppContext.BaseDirectory, folder, project + ".dll");
 
@@ -116,7 +128,8 @@ internal static partial class PlanCheckpointClassAudit
         // namespace in Antiphon.Tests.Checkpoints.Contracts and answer for the Checkpoints rows recorded before the split.
         string Owner(LiveLaneNode node) => node.Project switch
         {
-            RepositoryInvariantRosterAudit.InvariantProject => "Antiphon.Tests",
+            // CARD-1610 CP-51 also binds the unchanged ApiKeys cases from before the project split.
+            RepositoryInvariantRosterAudit.InvariantProject or CompiledCheckoutCases.ApiKeysProject => "Antiphon.Tests",
             CheckpointCensusAssembly.ContractsProject => CheckpointCensusAssembly.Project,
             _ => node.Project,
         };

@@ -111,7 +111,7 @@ public sealed class PlanCheckpointClassSelectionGuardTests
         // and model checks are ordinary cases of Antiphon.Server.Persistence.Tests.
         var rosterFailures = RepositoryInvariantRosterAudit.Check(root, "Antiphon.Tests",
             [.. cases, .. CompiledCheckoutCases.Checkpoints, .. CompiledCheckoutCases.CheckpointContracts, .. CompiledCheckoutCases.Invariants,
-             .. CompiledCheckoutCases.Persistence]);
+             .. CompiledCheckoutCases.Persistence, .. CompiledCheckoutCases.HostCleanup, .. CompiledCheckoutCases.Core]);
         rosterFailures.ShouldBeEmpty(string.Join('\n', rosterFailures));
         var migrationChecks = CompiledCheckoutCases.Persistence.Where(test => test.Namespace == "Antiphon.Tests.Migrations").ToArray();
         migrationChecks.ShouldNotBeEmpty("the reclassified migration and model checks compile in Persistence.Tests");
