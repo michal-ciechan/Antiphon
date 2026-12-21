@@ -1,5 +1,7 @@
 using System.Text.Json;
+using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
+using Antiphon.Server.Infrastructure.Git;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
@@ -14,6 +16,26 @@ namespace Antiphon.Tests.Application;
 [ParallelLimiter<ProcessSpawnLimit>]
 public sealed class GhostSeatRunnerTests
 {
+    [Test]
+    public async Task Exact_advertisement_leaves_remote_only_commit_off_the_server()
+    {
+        using var server = await ScratchGitRepo.CreateSeededWithOriginAsync("ghost-server", "source", "baseline");
+        using var runner = new ScratchGitRepo("ghost-writer");
+        await runner.CommitFileAsync("source", "new work");
+        var tip = (await runner.GitReadAsync("rev-parse", "HEAD")).Trim();
+        var fullRef = "refs/heads/" + RemoteWorkspaceService.OwnedBranch(Guid.NewGuid());
+        await runner.GitAsync("push", server.BareOrigin!, "HEAD:" + fullRef);
+
+        var git = new TaskProgressGit(new RepositoryMutationLease(new LandingGit()));
+        var fingerprint = (await git.EndpointFingerprintAsync(server.Path, default)).ShouldNotBeNull();
+        var observed = await git.ReadAdvertisedRefAsync(server.Path, fullRef, fingerprint, default);
+        observed.State.ShouldBe(ProgressRemoteState.Present);
+        observed.Sha.ShouldBe(tip);
+        observed.ObservationRef.ShouldBeNull();
+        (await ScratchGitRepo.GitInAsync(server.Path, "cat-file", "-e", tip)).Ok.ShouldBeFalse();
+        (await server.GitReadAsync("for-each-ref", TaskProgressGit.ProgressRefPrefix)).ShouldBeEmpty();
+    }
+
     [Test]
     [Arguments("untracked")]
     [Arguments("assume-unchanged")]

@@ -287,6 +287,9 @@ public sealed partial class AgentTaskDispatcherStore(
     public Task<Agent?> SingleAgentUntrackedAsync(Guid id, CancellationToken ct) =>
         db.Agents.AsNoTracking().SingleOrDefaultAsync(a => a.Id == id, ct);
 
+    public Task<bool> HasPendingDeliveryAsync(Guid sessionId, CancellationToken ct) =>
+        new TerminalRunnerSeatReleaseStore(db).HasPendingDeliveryAsync(sessionId, ct);
+
     public Task<bool> GhostSeatHasOpenWorkAsync(Guid agentId, Guid sessionId, CancellationToken ct) =>
         db.AgentTasks.AsNoTracking().AnyAsync(t =>
             (t.AgentId == agentId || t.AgentSessionId == sessionId)

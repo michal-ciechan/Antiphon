@@ -114,7 +114,7 @@ public sealed class GhostSeatReleaseTests
         await using var world = await World.StartAsync(boundary, runner);
         await world.SeedFailedAsync(30, null, null);
         var pull = runner.Transcript;
-        runner.Transcript = async () => (await pull()) with { CodexTokenCountAt = Now.UtcDateTime };
+        runner.Transcript = async id => (await pull(id)) with { CodexTokenCountAt = Now.UtcDateTime };
         await world.RetireAsync();
         boundary.FailedStamps.ShouldBe(1);
         world.Client.SlotReleases.ShouldBeEmpty();
@@ -162,6 +162,9 @@ public sealed class GhostSeatReleaseTests
         read.Publish.ShouldBeFalse();
         read.Branch.ShouldBe(task.WorktreeBranch);
         read.RemoteSha.ShouldBe(runner.Tip);
+        read.Seat.ShouldBe(new GhostSeatBinding(world.SessionId, task.Id, task.RemoteWorktreePath!,
+            runner.StoreId, task.CreatedAt));
+        runner.Releases.ShouldHaveSingleItem().Seat.ShouldBe(read.Seat);
         (await world.SessionStatusAsync()).ShouldBe(SessionStatus.Stopped);
         (await world.AgentStatusAsync()).ShouldBe(AgentStatus.Stopped);
         (await world.TaskStatusAsync()).ShouldBe(AgentTaskStatus.Failed);
@@ -171,6 +174,19 @@ public sealed class GhostSeatReleaseTests
         world.Client.SlotReleases.Count.ShouldBe(1);
         world.Client.KillCalls.ShouldBe(0);
         world.Stopper.Killed.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task Old_runner_cannot_authorize_release_with_an_unbound_clean_answer()
+    {
+        var runner = MirrorRunner.Create();
+        await using var world = await World.StartAsync(runner: runner);
+        await world.SeedFailedAsync(30, Mirror("equal", false), null);
+        runner.EchoSeat = false;
+        await world.RetireAsync();
+        runner.Reads.ShouldHaveSingleItem();
+        world.Client.SlotReleases.ShouldBeEmpty();
+        (await world.PendingReleaseIntentsAsync()).ShouldBeEmpty();
     }
 
     [Test]
@@ -185,7 +201,7 @@ public sealed class GhostSeatReleaseTests
         runner.Reads.ShouldBeEmpty("a missing origin ref must not be compared with the dispatch baseline");
         runner.Git.RemoteRefs[fullRef] = runner.Tip;
         var transcript = runner.Transcript;
-        runner.Transcript = async () => (await transcript()) with { AcceptedStartedAt = Now.UtcDateTime };
+        runner.Transcript = async id => (await transcript(id)) with { AcceptedStartedAt = Now.UtcDateTime };
         world.Advance(TimeSpan.FromMinutes(11));
         await world.RetireAsync();
         world.Client.SlotReleases.ShouldBeEmpty("a replacement session cannot inherit this release");
@@ -508,6 +524,7 @@ public sealed class GhostSeatReleaseTests
             : null;
         await world.SeedFailedAsync(idleMinutes: 30, mirror: mirror,
             failure: AgentTaskFailureCode.CompletedWithoutProgress);
+        if (shape == "absent") world.Directory.Runner.Git.RemoteRefs.Clear();
 
         await world.RetireAsync();
 
@@ -611,6 +628,7 @@ public sealed class GhostSeatReleaseTests
             var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
             var clock = new FakeTimeProvider(Now);
             var client = new FakeSessionRunnerClient();
+            runner ??= MirrorRunner.Create();
             var directory = new SlotDirectory(client, runner);
             var stopper = new RecordingSessionStopper { StopsSessionsIn = schema.ConnectionString };
             var services = new ServiceCollection();
@@ -646,18 +664,15 @@ public sealed class GhostSeatReleaseTests
             services.AddSingleton<SessionMessageQueueService>();
             services.AddSingleton<IDelegateSessionStopper>(stopper);
             services.AddSingleton<ISessionRunnerDirectory>(directory);
-            if (runner is not null)
-            {
-                runner.Client = client;
-                services.AddMemoryCache(options => options.Clock = new CacheClock(clock));
-                services.AddSingleton<ISessionRunnerClient>((IPhoneHomeRunnerClient)(object)runner);
-                services.AddSingleton<ITaskProgressGit>(runner.Git);
-                services.AddSingleton(Options.Create(new SessionStateSettings()));
-                services.AddSingleton<ISessionStateLoader, SessionStateLoader>();
-                services.AddSingleton<SessionStateStore>();
-                services.AddScoped<ISessionRuntimeActionStore, SessionRuntimeActionStore>();
-                services.AddSingleton<SessionRuntimeActionCoordinator>();
-            }
+            runner.Client = client;
+            services.AddMemoryCache(options => options.Clock = new CacheClock(clock));
+            services.AddSingleton<ISessionRunnerClient>((IPhoneHomeRunnerClient)(object)runner);
+            services.AddSingleton<ITaskProgressGit>(runner.Git);
+            services.AddSingleton(Options.Create(new SessionStateSettings()));
+            services.AddSingleton<ISessionStateLoader, SessionStateLoader>();
+            services.AddSingleton<SessionStateStore>();
+            services.AddScoped<ISessionRuntimeActionStore, SessionRuntimeActionStore>();
+            services.AddSingleton<SessionRuntimeActionCoordinator>();
             services.AddSingleton<DelegationWorkspaceResolver>();
             services.AddDelegationWorktreeGraph(new GitSettings
             {
@@ -838,40 +853,38 @@ public sealed class GhostSeatReleaseTests
                 DispatchedAt = now.AddMinutes(-idleMinutes),
                 CompletedAt = status == AgentTaskStatus.Blocked ? null : now.AddMinutes(-idleMinutes),
             };
-            if (Directory.Runner is { } runner)
+            var runner = Directory.Runner;
+            var session = db.AgentSessions.Local.Single();
+            var agent = db.Agents.Local.Single();
+            session.RunnerStoreId = runner.StoreId;
+            task.Role = AgentTaskRole.Debug;
+            task.RemoteWorktreePath = directory;
+            var fullRef = "refs/heads/" + task.WorktreeBranch;
+            runner.Git.RemoteRefs[fullRef] = runner.Tip;
+            task.ProgressBaselineJson = TaskProgressJson.SerializeBaseline(new(1, task.CreatedAt, task.CreatedAt,
+                new("/repo", "/repo/.git", task.Id, directory, fullRef, new string('a', 40),
+                    new(ProgressRemoteState.Missing, EndpointFingerprint: runner.Git.EndpointFingerprint)), null));
+            if (status == AgentTaskStatus.Blocked)
             {
-                var session = db.AgentSessions.Local.Single();
-                var agent = db.Agents.Local.Single();
-                session.RunnerStoreId = runner.StoreId;
-                task.Role = AgentTaskRole.Debug;
-                task.WorktreeBranch = RemoteWorkspaceService.OwnedBranch(task.Id);
-                task.RemoteWorktreePath = directory;
-                var fullRef = "refs/heads/" + task.WorktreeBranch;
-                runner.Git.RemoteRefs[fullRef] = runner.Tip;
-                task.ProgressBaselineJson = TaskProgressJson.SerializeBaseline(new(1, task.CreatedAt, task.CreatedAt,
-                    new("/repo", "/repo/.git", task.Id, directory, fullRef, new string('a', 40),
-                        new(ProgressRemoteState.Missing, EndpointFingerprint: runner.Git.EndpointFingerprint)), null));
-                if (status == AgentTaskStatus.Blocked)
-                {
-                    agent.Status = AgentStatus.Running;
-                    agent.PoolIdleSince = null;
-                    task.FailureReason = null;
-                }
-                Client.GetOverride = (id, _) => Task.FromResult(new SessionRunnerSessionDto(
-                    id, 431, session.StartedAt, "Running", null, AgentExitReason.Unknown, 0,
-                    AcceptedStartedAt: session.StartedAt));
-                runner.Transcript = async () =>
-                {
-                    await using var read = Open();
-                    var rows = await read.TranscriptEntries.Where(t => t.AgentSessionId == session.Id)
-                        .OrderBy(t => t.Sequence).ToListAsync();
-                    var entries = rows.Select(t => new SessionRunnerTranscriptEvent(session.Id, t.Sequence, t.Kind,
-                        t.Uuid, t.ParentUuid, null, t.Role, t.Text, t.ToolName, t.ToolInput, t.ToolUseId, t.ToolIsError,
-                        t.StopReason)).ToList();
-                    return new(session.Id, entries, entries.Last().Sequence, AcceptedStartedAt: session.StartedAt,
-                        Readiness: new("Ready", "c2094", entries.Count, entries.Count));
-                };
+                agent.Status = AgentStatus.Running;
+                agent.PoolIdleSince = null;
+                task.FailureReason = null;
             }
+            Client.GetOverride = (id, _) => Task.FromResult(new SessionRunnerSessionDto(
+                id, 431, session.StartedAt, "Running", null, AgentExitReason.Unknown, 0,
+                AcceptedStartedAt: session.StartedAt));
+            runner.Transcript = async id =>
+            {
+                await using var read = Open();
+                var accepted = (await read.AgentSessions.SingleAsync(s => s.Id == id)).StartedAt;
+                var rows = await read.TranscriptEntries.Where(t => t.AgentSessionId == id)
+                    .OrderBy(t => t.Sequence).ToListAsync();
+                var entries = rows.Select(t => new SessionRunnerTranscriptEvent(id, t.Sequence, t.Kind,
+                    t.Uuid, t.ParentUuid, null, t.Role, t.Text, t.ToolName, t.ToolInput, t.ToolUseId, t.ToolIsError,
+                    t.StopReason)).ToList();
+                return new(id, entries, entries.Last().Sequence, AcceptedStartedAt: accepted,
+                    Readiness: new("Ready", "c2094", entries.Count, entries.Count));
+            };
             db.AgentTasks.Add(task);
             await db.SaveChangesAsync();
             await SeedTranscriptAsync();
@@ -1159,35 +1172,44 @@ public sealed class GhostSeatReleaseTests
         internal string Tip => new('b', 40);
         internal List<PhoneHomeWorkspacePublishRequest> Reads { get; } = [];
         internal PhoneHomeWorkspacePublishResponse Answer { get; set; } = new(new string('b', 40), "equal", true, false, false, null);
-        internal Func<Task<SessionRunnerTranscriptDto>> Transcript { get; set; } = null!;
+        internal bool EchoSeat { get; set; } = true;
+        internal List<GhostSlotReleaseRequest> Releases { get; } = [];
+        internal Func<Guid, Task<SessionRunnerTranscriptDto>> Transcript { get; set; } = null!;
 
         protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? args)
         {
             if (method!.Name == nameof(IPhoneHomeRunnerClient.PublishWorkspaceAsync))
             {
-                Reads.Add((PhoneHomeWorkspacePublishRequest)args![0]!);
-                return Task.FromResult(Answer);
+                var read = (PhoneHomeWorkspacePublishRequest)args![0]!;
+                Reads.Add(read);
+                return Task.FromResult(Answer with { Seat = EchoSeat ? read.Seat : null });
+            }
+            if (method.Name == nameof(IPhoneHomeRunnerClient.ReleaseGhostSlotAsync))
+            {
+                var release = (GhostSlotReleaseRequest)args![0]!;
+                Releases.Add(release);
+                return Client.ReleaseSlotAsync(release.Seat.SessionId, release.Reason, (CancellationToken)args[1]!);
             }
             if (method.Name == nameof(ISessionRunnerClient.GetTranscriptAsync))
-                return Transcript();
+                return Transcript((Guid)args![0]!);
             return method.Invoke(Client, args);
         }
     }
 
-    private sealed class SlotDirectory(FakeSessionRunnerClient client, MirrorRunner? runner) : ISessionRunnerDirectory
+    private sealed class SlotDirectory(FakeSessionRunnerClient client, MirrorRunner runner) : ISessionRunnerDirectory
     {
-        public MirrorRunner? Runner { get; } = runner;
+        public MirrorRunner Runner { get; } = runner;
         public Task<RunnerDescriptor?> DescribeAsync(string? runnerId, CancellationToken ct) =>
-            Task.FromResult<RunnerDescriptor?>(Runner is null ? null : new("server2", "server2", "linux", null,
+            Task.FromResult<RunnerDescriptor?>(new("server2", "server2", "linux", null,
                 true, true, false, 6, new("UnixPty", "unix", "test", false, [],
-                    Features: [RunnerCapabilityFeatures.WorkspacePublishV1], RunnerStoreId: Runner.StoreId)));
+                    Features: [RunnerCapabilityFeatures.WorkspacePublishV1, RunnerCapabilityFeatures.GhostSeatReleaseV1], RunnerStoreId: Runner.StoreId)));
         public bool Offline { get; set; }
         public int OfflineResolves { get; private set; }
         public ISessionRunnerClient Local => client;
         public ISessionRunnerClient Resolve(string? runnerId)
         {
             if (!Offline)
-                return Runner is null ? client : (IPhoneHomeRunnerClient)(object)Runner;
+                return (IPhoneHomeRunnerClient)(object)Runner;
             OfflineResolves++;
             throw new ServiceUnavailableException("Runner is offline.", PhoneHomeProblemTypes.Unavailable);
         }
@@ -1198,6 +1220,6 @@ public sealed class GhostSeatReleaseTests
             Task.FromResult<SessionRunnerBinding>(SessionRunnerBinding.Local.Instance);
         public Task<RunnerInventory> GetInventoryAsync(string? runnerId, CancellationToken ct) =>
             Task.FromResult<RunnerInventory>(new RunnerInventory.Available([]));
-        public Guid? GetLiveStoreId(string? runnerId) => Runner?.StoreId;
+        public Guid? GetLiveStoreId(string? runnerId) => Runner.StoreId;
     }
 }

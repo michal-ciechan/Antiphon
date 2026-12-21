@@ -14,6 +14,11 @@ public interface ITaskProgressGit
     Task<ProgressSymbolicHead> SymbolicHeadAsync(string repository, CancellationToken ct);
     Task<string?> EndpointFingerprintAsync(string repository, CancellationToken ct);
     Task<bool> HasOriginAsync(string repository, CancellationToken ct);
+    /// <summary>Exact advertisement only. Never materialize a missing commit or write a ref.</summary>
+    Task<ProgressRemoteObservation> ReadAdvertisedRefAsync(
+        string repository, string fullRef, string expectedFingerprint, CancellationToken ct) =>
+        Task.FromResult(new ProgressRemoteObservation(ProgressRemoteState.Unavailable));
+
     Task<ProgressRemoteObservation> ObserveExactRefAsync(
         string repository, string fullRef, string? expectedFingerprint, Guid taskId, CancellationToken ct);
     Task<ProgressRemoteObservation> ObserveExactRefUnderLeaseAsync(

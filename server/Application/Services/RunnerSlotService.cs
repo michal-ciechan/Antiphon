@@ -70,14 +70,14 @@ public static partial class RunnerSlotService
         string? reason, CancellationToken ct, ICollection<Guid>? intents = null)
     {
         var text = RequireReason(reason);
-        await ReleaseOneAsync(directory, store, work, runnerId, sessionId, text, automatic: false, intents, ct);
+        await ReleaseOneAsync(directory, store, work, runnerId, sessionId, text, seat: null, intents, ct);
         return new RunnerSlotReleaseDto(1, [sessionId]);
     }
 
     internal static Task ReleaseForGhostSweepAsync(
-        ISessionRunnerDirectory directory, IRunnerSlotStore store, IUnitOfWork work, string runnerId, Guid sessionId,
+        ISessionRunnerDirectory directory, IRunnerSlotStore store, IUnitOfWork work, string runnerId, GhostSeatBinding seat,
         string reason, CancellationToken ct) =>
-        ReleaseOneAsync(directory, store, work, runnerId, sessionId, reason, automatic: true, intents: null, ct);
+        ReleaseOneAsync(directory, store, work, runnerId, seat.SessionId, reason, seat, intents: null, ct);
 
     public static async Task<RunnerSlotReleaseDto> ReleaseOrphansAsync(
         string runnerId, string? reason, CancellationToken ct, TerminalRunnerSeatReleaseService? terminalSeats = null)
@@ -380,14 +380,15 @@ public static partial class RunnerSlotService
 
     private static async Task ReleaseOneAsync(
         ISessionRunnerDirectory directory, IRunnerSlotStore store, IUnitOfWork work, string runnerId, Guid sessionId,
-        string reason, bool automatic, ICollection<Guid>? intents, CancellationToken ct)
+        string reason, GhostSeatBinding? seat, ICollection<Guid>? intents, CancellationToken ct)
     {
         // If the automatic sweep cannot resolve the runner, no command could have been sent.
         // Leave any earlier lost-response obligation alone and let the next sweep retry.
-        var runner = automatic ? directory.Resolve(runnerId) : null;
+        var runner = seat is null ? null : directory.Resolve(runnerId) as IPhoneHomeRunnerClient
+            ?? throw new ConflictException("A ghost seat needs a generation-bound runner.");
         var intent = NewIntent(sessionId, reason, PendingPrefix + runnerId);
         Guid intentId;
-        if (automatic)
+        if (seat is not null)
         {
             intentId = await RecordPendingOnceAsync(store, work, intent, ct);
         }
@@ -400,7 +401,10 @@ public static partial class RunnerSlotService
         intents?.Add(intentId);
         try
         {
-            await (runner ?? directory.Resolve(runnerId)).ReleaseSlotAsync(sessionId, reason, ct);
+            if (seat is not null)
+                await runner!.ReleaseGhostSlotAsync(new(seat, reason), ct);
+            else
+                await directory.Resolve(runnerId).ReleaseSlotAsync(sessionId, reason, ct);
         }
         catch (Exception ex) when (ex is ConflictException or RunnerProblemException)
         {

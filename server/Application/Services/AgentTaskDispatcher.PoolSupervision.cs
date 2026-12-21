@@ -210,17 +210,16 @@ public sealed partial class AgentTaskDispatcher
         DateTime now,
         CancellationToken ct)
     {
-        if (failedOwners.Count == 0 || _runners is null)
+        if (failedOwners.Count == 0 || _runners is null || _progressGit is null || _runtime is null)
             return 0;
 
         var ownerIds = failedOwners.Values.Select(owner => owner.Id).ToList();
         var tasks = await _store.ListTasksByIdsAsync(ownerIds, ct);
         var released = 0;
-        var attempts = 0;
         var inspections = 0;
         foreach (var row in parsed)
         {
-            if (attempts >= GhostSeatRelease.MaxReleaseAttemptsPerSweep)
+            if (inspections >= GhostSeatRelease.MaxReleaseAttemptsPerSweep)
                 break;
             if (row.SessionId is not Guid sessionId || !failedOwners.TryGetValue(sessionId, out var owner))
                 continue;
@@ -242,125 +241,128 @@ public sealed partial class AgentTaskDispatcher
             if (!GhostSeatRelease.IdleElapsed(task.CompletedAt ?? row.Agent.PoolIdleSince, now))
                 continue;
 
-            // FailAndNotifyAsync hands the live delegate to this janitor without a report
-            // sync. Fill only a missing observation, never override an adverse inspection.
-            // Pull missed activity before reading current custody and the idle clock.
+            // Settlement may predate a Reply. Adverse evidence vetoes release, but even
+            // a clean record needs a current observation from this recipient and checkout.
             var sync = TaskProgressJson.TryReadEvidence(task.CompletionProgressEvidenceJson)?.RemoteSync;
-            var inspect = sync is null or { MirrorDirty: null, MirrorRelation: null, MirrorInspection: null };
-            if (inspect)
+            var missing = sync is null or { MirrorDirty: null, MirrorRelation: null, MirrorInspection: null };
+            if (!missing && GhostSeatRelease.Read(sync) != GhostSeatRelease.MirrorDisposition.CleanEqual)
+                continue;
+            if (!RemoteWorkspaceService.IsEligible(task) || task.VerificationCustodyContractVersion is not null
+                || !sessionStartedAt.TryGetValue(sessionId, out var generation) || generation == default
+                || generation > (task.CompletedAt ?? row.Agent.PoolIdleSince) || (missing && task.CompletedAt is null)
+                || task.AgentId != row.Agent.Id || task.RunnerId != sessionRunnerIds.GetValueOrDefault(sessionId)
+                || string.IsNullOrWhiteSpace(task.RemoteWorktreePath) || task.ProgressBaselineJson is null)
+                continue;
+
+            var key = (nameof(GhostSeatRelease), task.Id, task.Attempt);
+            if (_mirrorProbeCooldown?.TryGetValue(key, out _) == true) continue;
+
+            // Same lock order as conditional release. Never wait behind a delivery, and
+            // retain ownership from the unresolved-attempt check through the audited stop.
+            var gate = _queue.GetLock(sessionId);
+            if (!await gate.WaitAsync(0, ct)) continue;
+            try
             {
-                if (inspections >= GhostSeatRelease.MaxReleaseAttemptsPerSweep
-                    || !RemoteWorkspaceService.IsEligible(task) || task.VerificationCustodyContractVersion is not null
-                    || task.CompletedAt is not DateTime ended || sessionStartedAt[sessionId] > ended
-                    || task.AgentId != row.Agent.Id || task.RunnerId != sessionRunnerIds.GetValueOrDefault(sessionId)
-                    || string.IsNullOrWhiteSpace(task.RemoteWorktreePath) || task.ProgressBaselineJson is null
-                    || _progressGit is null || _runtime is null)
+                if (await _store.HasPendingDeliveryAsync(sessionId, ct))
+                    continue;
+                var session = await _store.Tasks.FindSessionUntrackedSingleOrDefaultAsync(sessionId, ct);
+                if (session is null || session.Status != SessionStatus.Running
+                    || !SessionGeneration.Equal(session.StartedAt, generation)
+                    || session.RunnerId != task.RunnerId || string.IsNullOrWhiteSpace(session.RunnerId)
+                    || session.RunnerCwd != task.RemoteWorktreePath || session.RunnerStoreId is not Guid storeId
+                    || storeId == Guid.Empty || storeId != _runners.GetLiveStoreId(session.RunnerId)
+                    || session.StandingAgentId is not null || session.CardId is not null || session.EndedAt is not null
+                    || _runtime.RemoteInventoryPending(session.RunnerId))
                     continue;
 
-                // The dispatcher runs every five seconds. Pace expensive reads per attempt
-                // so an offline or dirty peer cannot monopolize the next sweep. Never cache proof.
-                var key = (nameof(GhostSeatRelease), task.Id, task.Attempt);
-                if (_mirrorProbeCooldown?.TryGetValue(key, out _) == true) continue;
-                _mirrorProbeCooldown?.Set(key, true, TimeSpan.FromMinutes(1));
+                var seat = new GhostSeatBinding(sessionId, task.Id, task.RemoteWorktreePath, storeId, generation);
                 inspections++;
+                DateTime? heartbeat;
                 try
                 {
                     using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
                     budget.CancelAfter(TimeSpan.FromSeconds(5));
                     var mirror = new PhoneHomeRunnerMirrorPublisher(_runners);
-                    if (!await mirror.IsCleanAtOriginAsync(task, _progressGit, budget.Token)
-                        || !await _runtime.CatchUpForCeilingAsync(sessionId, sessionStartedAt[sessionId], budget.Token))
+                    if (!await mirror.IsCleanAtOriginAsync(task, seat, _progressGit, budget.Token))
+                    {
+                        _mirrorProbeCooldown?.Set(key, true, TimeSpan.FromMinutes(1));
                         continue;
+                    }
+                    var observation = await _runtime.PullForDecisionAsync(sessionId, generation, budget.Token);
+                    if (!observation.Complete)
+                        continue;
+                    heartbeat = observation.CodexTokenCountAt;
                 }
                 catch (Exception ex) when (!ct.IsCancellationRequested)
                 {
+                    if (missing) _mirrorProbeCooldown?.Set(key, true, TimeSpan.FromMinutes(1));
                     _logger.LogDebug("Failed task {TaskId} seat inspection unavailable ({Type})", task.Id, ex.GetType().Name);
                     continue;
                 }
-            }
-            else if (GhostSeatRelease.Read(sync) != GhostSeatRelease.MirrorDisposition.CleanEqual)
-                continue;
-            else if (_runtime is not null)
-                await _runtime.CatchUpTranscriptAsync(sessionId, ct);
 
-            var session = await _store.Tasks.FindSessionUntrackedSingleOrDefaultAsync(sessionId, ct);
-            if (session is null || session.Status != SessionStatus.Running
-                || !SessionGeneration.Equal(session.StartedAt, sessionStartedAt.GetValueOrDefault(sessionId))
-                || session.RunnerId != sessionRunnerIds.GetValueOrDefault(sessionId)
-                || _runtime?.RemoteInventoryPending(session.RunnerId) == true)
-                continue;
-            if (inspect && (session.RunnerCwd != task.RemoteWorktreePath || session.RunnerStoreId is null
-                || session.RunnerStoreId != _runners.GetLiveStoreId(session.RunnerId)
-                || session.StandingAgentId is not null || session.CardId is not null || session.EndedAt is not null
-                || await _store.Queue.AnyPendingAsync(sessionId, ct)))
-                continue;
-            var agent = await _store.SingleAgentUntrackedAsync(row.Agent.Id, ct);
-            if (agent is null || !PoolDelegateRelease.CanRelease(agent)
-                || agent.Status != AgentStatus.Idle || agent.PoolIdleSince is null
-                || !Guid.TryParse(agent.PersistentSessionId, out var boundSession) || boundSession != sessionId
-                || await _store.Tasks.HasPoolReservationAsync(agent.Id, ct))
-                continue;
-            if (await _store.GhostSeatHasOpenWorkAsync(agent.Id, sessionId, ct))
-                continue;
-            var currentOwners = await FailedTaskSessionOwnership.CurrentOwnersAsync(_store.Tasks.FailedOwnership,
-                new Dictionary<Guid, (SessionStatus Status, DateTime StartedAt)>
-                {
-                    [sessionId] = (session.Status, session.StartedAt),
-                }, ct);
-            if (!currentOwners.TryGetValue(sessionId, out var currentOwner) || currentOwner.Id != task.Id)
-                continue;
-            var working = await _store.IsWorkingBatchAsync([sessionId], ct);
-            if (working.GetValueOrDefault(sessionId)
-                || (await SessionsWithoutTurnBoundaryAsync([sessionId], ct)).Contains(sessionId))
-                continue;
-            var activity = await _store.ReadGhostSeatActivityAsync(
-                sessionId, session.StartedAt, session.RunnerId, session.RunnerStoreId, ct);
-            if (activity?.LastTranscript is null)
-                continue;
+                var agent = await _store.SingleAgentUntrackedAsync(row.Agent.Id, ct);
+                if (agent is null || !PoolDelegateRelease.CanRelease(agent)
+                    || agent.Status != AgentStatus.Idle || agent.PoolIdleSince is null
+                    || !Guid.TryParse(agent.PersistentSessionId, out var boundSession) || boundSession != sessionId
+                    || await _store.Tasks.HasPoolReservationAsync(agent.Id, ct))
+                    continue;
+                if (await _store.GhostSeatHasOpenWorkAsync(agent.Id, sessionId, ct))
+                    continue;
+                var currentOwners = await FailedTaskSessionOwnership.CurrentOwnersAsync(_store.Tasks.FailedOwnership,
+                    new Dictionary<Guid, (SessionStatus Status, DateTime StartedAt)>
+                    {
+                        [sessionId] = (session.Status, session.StartedAt),
+                    }, ct);
+                if (!currentOwners.TryGetValue(sessionId, out var currentOwner) || currentOwner.Id != task.Id)
+                    continue;
+                var working = await _store.IsWorkingBatchAsync([sessionId], ct);
+                if (working.GetValueOrDefault(sessionId)
+                    || (await SessionsWithoutTurnBoundaryAsync([sessionId], ct)).Contains(sessionId))
+                    continue;
+                var activity = await _store.ReadGhostSeatActivityAsync(
+                    sessionId, session.StartedAt, session.RunnerId, session.RunnerStoreId, ct);
+                if (activity?.LastTranscript is null)
+                    continue;
 
-            var current = await _store.Tasks.FindTaskUntrackedSingleOrDefaultAsync(task.Id, ct);
-            if (current is null || current.Status != AgentTaskStatus.Failed || current.Attempt != task.Attempt
-                || current.AgentId != agent.Id || current.AgentSessionId != sessionId
-                || current.SourceLandingOperationId is not null
-                || _terminalSeatRelease?.OwnsAutomaticPath(current) == true
-                || current.CompletionProgressEvidenceJson != task.CompletionProgressEvidenceJson
-                || (inspect && (current.ConcurrencyToken != task.ConcurrencyToken || current.RunnerId != task.RunnerId
+                var current = await _store.Tasks.FindTaskUntrackedSingleOrDefaultAsync(task.Id, ct);
+                if (current is null || current.Status != AgentTaskStatus.Failed || current.Attempt != task.Attempt
+                    || current.AgentId != agent.Id || current.AgentSessionId != sessionId
+                    || current.SourceLandingOperationId is not null
+                    || _terminalSeatRelease?.OwnsAutomaticPath(current) == true
+                    || current.CompletionProgressEvidenceJson != task.CompletionProgressEvidenceJson
+                    || current.ConcurrencyToken != task.ConcurrencyToken || current.RunnerId != task.RunnerId
                     || current.RemoteWorktreePath != task.RemoteWorktreePath || current.WorktreeBranch != task.WorktreeBranch
-                    || current.ProgressBaselineJson != task.ProgressBaselineJson)))
-                continue;
-            // PoolIdleSince is only the fallback for an absent completion. The protected TTL
-            // loop can refresh it, so taking max(completion, PoolIdleSince) would postpone forever.
-            var since = new DateTime?[] { current.CompletedAt ?? agent.PoolIdleSince,
-                activity.LastTranscript, activity.LastSeenAt, activity.CodexTokenCountAt }.Max();
-            if (!GhostSeatRelease.IdleElapsed(since, UtcNow()))
-                continue;
+                    || current.ProgressBaselineJson != task.ProgressBaselineJson)
+                    continue;
+                // PoolIdleSince is only the fallback for an absent completion. The protected TTL
+                // loop can refresh it, so taking max(completion, PoolIdleSince) would postpone forever.
+                var since = new DateTime?[] { current.CompletedAt ?? agent.PoolIdleSince,
+                    activity.LastTranscript, activity.LastSeenAt, activity.CodexTokenCountAt, heartbeat }.Max();
+                if (!GhostSeatRelease.IdleElapsed(since, UtcNow()))
+                    continue;
 
-            var runnerId = session.RunnerId;
-            if (string.IsNullOrWhiteSpace(runnerId))
-                runnerId = current.RunnerId;
-            if (string.IsNullOrWhiteSpace(runnerId))
-                continue;
+                var reason =
+                    $"Failed task {DelegationReportFormatter.Short(task.Id)} mirror clean and equal to origin, idle since {since:O}.";
+                try
+                {
+                    await RunnerSlotService.ReleaseForGhostSweepAsync(_runners, _store.Sessions.RunnerSlots,
+                        _store.UnitOfWork, session.RunnerId, seat, reason, ct);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+                {
+                    _logger.LogWarning(ex,
+                        "Ghost seat release kept session {SessionId} for Failed task {TaskId}", sessionId, task.Id);
+                    continue;
+                }
 
-            var reason =
-                $"Failed task {DelegationReportFormatter.Short(task.Id)} mirror clean and equal to origin, idle since {since:O}.";
-            attempts++; // Failed runner calls also consume the per-sweep API budget.
-            try
-            {
-                await RunnerSlotService.ReleaseForGhostSweepAsync(_runners, _store.Sessions.RunnerSlots, _store.UnitOfWork, runnerId, sessionId, reason, ct);
+                retire.Remove(row.Agent);
+                // Release already wrote the incident and proved the seat stopped. Retain its
+                // audited agent, but never offer it to the warm-pool cap or a later raw stopper.
+                FinishPoolRetire(row.Agent, hasIncident: true, UtcNow());
+                await _store.SaveAsync(ct);
+                released++;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-            {
-                _logger.LogWarning(ex,
-                    "Ghost seat release kept session {SessionId} for Failed task {TaskId}", sessionId, task.Id);
-                continue;
-            }
-
-            retire.Remove(row.Agent);
-            // Release already wrote the incident and proved the seat stopped. Retain its
-            // audited agent, but never offer it to the warm-pool cap or a later raw stopper.
-            FinishPoolRetire(row.Agent, hasIncident: true, UtcNow());
-            await _store.SaveAsync(ct);
-            released++;
+            finally { gate.Release(); }
         }
 
         return released;

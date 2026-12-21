@@ -66,6 +66,10 @@ public class TaskProgressGit : LandingGit, ITaskProgressGit
         }
     }
 
+    public Task<ProgressRemoteObservation> ReadAdvertisedRefAsync(
+        string repository, string fullRef, string expectedFingerprint, CancellationToken ct) =>
+        ObserveExactRefCoreAsync(repository, fullRef, expectedFingerprint, pinForTask: null, null, ct);
+
     public Task<ProgressRemoteObservation> ObserveExactRefAsync(
         string repository, string fullRef, string? expectedFingerprint, Guid taskId, CancellationToken ct) =>
         ObserveExactRefCoreAsync(repository, fullRef, expectedFingerprint, taskId, null, ct);
@@ -76,7 +80,7 @@ public class TaskProgressGit : LandingGit, ITaskProgressGit
         ObserveExactRefCoreAsync(repository, fullRef, expectedFingerprint, taskId, lease, ct);
 
     private async Task<ProgressRemoteObservation> ObserveExactRefCoreAsync(
-        string repository, string fullRef, string? expectedFingerprint, Guid taskId,
+        string repository, string fullRef, string? expectedFingerprint, Guid? pinForTask,
         RepositoryLease? heldLease, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -86,24 +90,10 @@ public class TaskProgressGit : LandingGit, ITaskProgressGit
         if (!await HasOriginAsync(repository, ct))
             return new(ProgressRemoteState.NotConfigured);
 
-        string endpoint;
-        string fingerprint;
-        try
-        {
-            endpoint = await ReadEndpointAsync(repository, ct);
-            fingerprint = Fingerprint(endpoint);
-        }
-        catch (IOException)
-        {
-            return new(ProgressRemoteState.Unavailable, Reason: "source_remote_endpoint_ambiguous");
-        }
-
-        if (expectedFingerprint is { Length: > 0 }
-            && !string.Equals(expectedFingerprint, fingerprint, StringComparison.OrdinalIgnoreCase))
-            return new(ProgressRemoteState.Unavailable, EndpointFingerprint: fingerprint, Reason: "source_remote_endpoint_changed");
-
         for (var attempt = 0; attempt < 3; attempt++)
         {
+            string endpoint;
+            string fingerprint;
             ct.ThrowIfCancellationRequested();
             try
             {
@@ -131,6 +121,9 @@ public class TaskProgressGit : LandingGit, ITaskProgressGit
                 return new(ProgressRemoteState.Unavailable, EndpointFingerprint: fingerprint, Reason: "source_remote_response_invalid");
 
             var advertised = fields[0];
+            if (pinForTask is null)
+                return new(ProgressRemoteState.Present, advertised, fingerprint);
+
             var local = await RunAsync(repository, ["cat-file", "-e", advertised + "^{commit}"], ct);
             if (local.Succeeded)
                 return new(ProgressRemoteState.Present, advertised, fingerprint);
@@ -151,7 +144,7 @@ public class TaskProgressGit : LandingGit, ITaskProgressGit
             if (heldLease is null && acquiredLease is null)
                 return LeaseBusy();
 
-            var pin = $"{ProgressRefPrefix}{taskId:N}/observe-{ShaSuffix(fullRef)}";
+            var pin = $"{ProgressRefPrefix}{pinForTask:N}/observe-{ShaSuffix(fullRef)}";
             var check = await RunAsync(repository, ["check-ref-format", pin], ct);
             if (!check.Succeeded)
                 return new(ProgressRemoteState.Unavailable, EndpointFingerprint: fingerprint, Reason: "invalid_observation_ref");

@@ -171,8 +171,16 @@ internal sealed class FakeTaskProgressGit : ITaskProgressGit
         return Task.FromResult(OriginConfigured);
     }
 
+    public Task<ProgressRemoteObservation> ReadAdvertisedRefAsync(
+        string repository, string fullRef, string expectedFingerprint, CancellationToken ct) =>
+        ObserveAsync(repository, fullRef, expectedFingerprint, null, ct);
+
     public Task<ProgressRemoteObservation> ObserveExactRefAsync(
-        string repository, string fullRef, string? expectedFingerprint, Guid taskId, CancellationToken ct)
+        string repository, string fullRef, string? expectedFingerprint, Guid taskId, CancellationToken ct) =>
+        ObserveAsync(repository, fullRef, expectedFingerprint, taskId, ct);
+
+    private Task<ProgressRemoteObservation> ObserveAsync(
+        string repository, string fullRef, string? expectedFingerprint, Guid? taskId, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         Trace.Add(["ls-remote", "--refs", "--exit-code", "endpoint", fullRef]);
@@ -195,7 +203,7 @@ internal sealed class FakeTaskProgressGit : ITaskProgressGit
             return Task.FromResult(new ProgressRemoteObservation(ProgressRemoteState.Missing, EndpointFingerprint: EndpointFingerprint));
         if (ObserveAttemptsUntilStable > 0 && ObserveCalls < ObserveAttemptsUntilStable)
             return Task.FromResult(new ProgressRemoteObservation(ProgressRemoteState.Unavailable, Reason: "changed_during_confirmation"));
-        if (!LocalRefs.ContainsValue(sha))
+        if (taskId is not null && !LocalRefs.ContainsValue(sha))
         {
             var pin = $"{TaskProgressGit.ProgressRefPrefix}{taskId:N}/observe";
             Fetches.Add(pin);

@@ -955,7 +955,13 @@ public sealed partial class AgentSessionRuntime
         (await PullAndPersistAsync(sessionId, ct)).Persisted.LastStoredSeq is not null;
 
     /// <summary>A current complete read, including duplicate replay, for a ceiling decision.</summary>
-    internal async Task<bool> CatchUpForCeilingAsync(Guid sessionId, DateTime generation, CancellationToken ct)
+    internal async Task<bool> CatchUpForCeilingAsync(Guid sessionId, DateTime generation, CancellationToken ct) =>
+        (await PullForDecisionAsync(sessionId, generation, ct)).Complete;
+
+    // The heartbeat is independent of transcript rows. Keep it in the observation even
+    // on duplicate replay or when the best-effort database stamp failed.
+    internal async Task<(bool Complete, DateTime? CodexTokenCountAt)> PullForDecisionAsync(
+        Guid sessionId, DateTime generation, CancellationToken ct)
     {
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(TimeSpan.FromSeconds(5));
@@ -967,21 +973,21 @@ public sealed partial class AgentSessionRuntime
                 || snapshot.Entries.Any(e => e.SessionId != sessionId)
                 || snapshot.LastSequence != (snapshot.Entries.LastOrDefault()?.Sequence ?? 0)
                 || snapshot.Readiness is not { Status: "Ready", BindingId.Length: > 0 } readiness
-                || readiness.ParsedThrough != readiness.ObservedLength) return false;
+                || readiness.ParsedThrough != readiness.ObservedLength) return default;
             if (snapshot.Entries.Count == 0)
             {
                 await using var scope = _scopeFactory.CreateAsyncScope();
-                if (await Work(scope.ServiceProvider).HasAnyTranscriptAsync(sessionId, budget.Token)) return false;
+                if (await Work(scope.ServiceProvider).HasAnyTranscriptAsync(sessionId, budget.Token)) return default;
             }
             await StampCodexTokenCountAsync(sessionId, snapshot.CodexTokenCountAt, budget.Token);
             var persisted = await PersistTranscriptAsync(sessionId, snapshot.Entries, budget.Token);
-            return !persisted.NeedsReload && persisted.RecoveryFenceRejection is null
-                && !TryGetTranscriptPersistFailure(sessionId, out _);
+            return (!persisted.NeedsReload && persisted.RecoveryFenceRejection is null
+                && !TryGetTranscriptPersistFailure(sessionId, out _), snapshot.CodexTokenCountAt);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            _logger.LogDebug(ex, "Ceiling transcript observation is unknown for session {SessionId}", sessionId);
-            return false;
+            _logger.LogDebug(ex, "Transcript observation is unknown for session {SessionId}", sessionId);
+            return default;
         }
     }
 
