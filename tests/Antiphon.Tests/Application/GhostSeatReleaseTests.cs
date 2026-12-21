@@ -92,6 +92,35 @@ public sealed class GhostSeatReleaseTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Release_audit_cannot_stop_a_successor_generation(bool lostReply)
+    {
+        await using var world = await World.StartAsync();
+        var task = await world.SeedFailedAsync(30, Mirror("equal", false), null);
+        world.Client.ReleaseSlotOverride = async () =>
+        {
+            // The runner stopped the old generation. Its successor is registered on the
+            // server before the acknowledgement, or before the next runner inventory.
+            await world.ReplaceGenerationAsync();
+            if (lostReply) throw new HttpRequestException("release acknowledgement lost");
+            return new SessionRunnerSessionDto(world.SessionId, null, task.CreatedAt, "Exited",
+                0, AgentExitReason.KilledByRequest, 0, AcceptedStartedAt: task.CreatedAt);
+        };
+
+        await world.RetireAsync();
+        world.Directory.Runner.Releases.ShouldHaveSingleItem();
+        if (lostReply)
+        {
+            (await world.PendingReleaseIntentsAsync()).ShouldHaveSingleItem();
+            await world.ReconcileAsync();
+        }
+        (await world.PendingReleaseIntentsAsync()).ShouldBeEmpty();
+        (await world.SessionStatusAsync()).ShouldBe(SessionStatus.Running);
+        (await world.AgentStatusAsync()).ShouldBe(AgentStatus.Idle);
+    }
+
+    [Test]
     public async Task Reply_cannot_reuse_a_prior_clean_observation_after_the_workspace_changed()
     {
         var runner = MirrorRunner.Create();
@@ -694,6 +723,20 @@ public sealed class GhostSeatReleaseTests
             await using var scope = _provider.CreateAsyncScope();
             var dispatcher = scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>();
             await dispatcher.RetireIdleWarmAgentsAsync(CancellationToken.None);
+        }
+
+        public async Task ReplaceGenerationAsync()
+        {
+            await using var db = Open();
+            await db.AgentSessions.Where(s => s.Id == SessionId)
+                .ExecuteUpdateAsync(s => s.SetProperty(a => a.StartedAt, Now.UtcDateTime));
+        }
+
+        public async Task ReconcileAsync()
+        {
+            await using var db = Open();
+            await RunnerSlotService.ReconcilePendingReleasesAsync(Directory, new RunnerSlotStore(db),
+                new EfUnitOfWork(db), default, _clock);
         }
 
         public SessionMessageQueueService Queue => _provider.GetRequiredService<SessionMessageQueueService>();
