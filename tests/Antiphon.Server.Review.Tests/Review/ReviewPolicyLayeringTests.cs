@@ -26,6 +26,20 @@ public sealed class ReviewPolicyLayeringTests
     private const string Repo = "acme/widgets";
 
     [Test]
+    public void C2651_Loosening()
+    {
+        const string raise = """{ "worthSummaryBelow": 0.7 }""";
+        const string lower = """{ "worthSummaryBelow": 0.3 }""";
+        static double Apply(string json, bool admin) => ReviewPolicyLayering.ToSettings(
+            Resolve(new(), Layer("run", json, strict: true, mayLowerGates: admin)).Policy).WorthSummaryBelow;
+
+        Should.Throw<ForbiddenException>(() => Apply(raise, false), "raise-worth").Message
+            .ShouldContain("lowering the gate worthSummaryBelow (0.5 -> 0.7) needs a review policy administrator");
+        Apply(lower, false).ShouldBe(0.3);
+        Apply(raise, true).ShouldBe(0.7);
+    }
+
+    [Test]
     public void With_no_layer_above_the_instance_the_resolved_policy_is_the_instance_policy_for_the_repo()
     {
         var instance = new ReviewPolicySettings
