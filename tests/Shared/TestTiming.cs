@@ -816,6 +816,7 @@ public sealed class TestTimingSession : IDisposable
         "native-policy-read", "native-policy-roslyn-references", "native-policy-fixture-emit",
         "native-policy-fixture-emit-load", "native-policy-inspect", "checkpoint-coverage-bind",
         "git-probe-server-sources", "git-probe-server-compilation", "git-probe-bind-references",
+        "phone-home", "heartbeat and health barrier", "runner status",
     };
 
     private static string BoundOperation(string? operation) =>
