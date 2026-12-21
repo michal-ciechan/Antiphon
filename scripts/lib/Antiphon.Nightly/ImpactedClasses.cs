@@ -558,7 +558,7 @@ namespace Antiphon.Nightly
                     if (!_censusNames.Contains(className)) continue;
                     Reason(className, "skip-roster", RosterPath, null);
                     if (index.WindowsOnly.Contains(className) && !index.LinuxOnly.Contains(className)) windowsWhole.Add(className);
-                    else if (!methodsByClass.ContainsKey(className)) whole.Add(className);
+                    else whole.Add(className);
                 }
 
             var names = new SortedSet<string>(whole.Concat(methodsByClass.Keys).Concat(windowsWhole).Concat(windowsMethods.Keys), StringComparer.Ordinal);
@@ -678,7 +678,8 @@ namespace Antiphon.Nightly
             try
             {
                 using var document = JsonDocument.Parse(text.TrimStart('\uFEFF'));
-                if (!document.RootElement.TryGetProperty("entries", out var list) || list.ValueKind != JsonValueKind.Array) return entries;
+                if (document.RootElement.ValueKind != JsonValueKind.Object ||
+                    !document.RootElement.TryGetProperty("entries", out var list) || list.ValueKind != JsonValueKind.Array) return entries;
                 foreach (var entry in list.EnumerateArray())
                 {
                     if (entry.ValueKind != JsonValueKind.Object) continue;
@@ -686,7 +687,11 @@ namespace Antiphon.Nightly
                     entries.Add((Field("test"), Field("platform") + "\0" + Field("reasonPrefix") + "\0" + Field("reasonClass")));
                 }
             }
-            catch (JsonException) { }
+            catch (Exception e) when (e is JsonException || e is InvalidOperationException)
+            {
+                // GetString can reject an incomplete surrogate after parsing. A partial roster could mask the other end.
+                entries.Clear();
+            }
             return entries;
         }
 
