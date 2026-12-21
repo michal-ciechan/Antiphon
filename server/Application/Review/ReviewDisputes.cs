@@ -99,6 +99,12 @@ public static partial class ReviewDisputes
     public static ReviewFindingEvent? LatestDispute(ReviewFinding finding) =>
         finding.Events.Where(e => e.Action == ReviewFindingAction.Dispute).MaxBy(e => e.CreatedAt);
 
+    // The store has no tie-breaker. A scope claim must hold for every dispute at the latest timestamp.
+    private static bool LatestDisputesClaimOutside(ReviewFinding finding) =>
+        LatestDispute(finding) is { } latest && finding.Events
+            .Where(e => e.Action == ReviewFindingAction.Dispute && e.CreatedAt == latest.CreatedAt)
+            .All(e => e.IntentSource == ReviewReplyIntents.ScopeClassifier || ReviewReplyIntents.ClaimsOutside(e.Text, finding.Key));
+
     // A dispute can arrive during the host reads. Its settlement must cover it on the next IsPending check.
     internal static DateTime SettlementTime(ReviewFinding finding, DateTime now) =>
         LatestDispute(finding) is { } latest && latest.CreatedAt > now ? latest.CreatedAt : now;
@@ -200,8 +206,7 @@ public static partial class ReviewDisputes
         var membership = new Dictionary<Guid, bool?>();
         foreach (var finding in pending)
         {
-            var dispute = LatestDispute(finding);
-            var claim = dispute?.IntentSource == ReviewReplyIntents.ScopeClassifier || ReviewReplyIntents.ClaimsOutside(dispute?.Text, finding.Key);
+            var claim = LatestDisputesClaimOutside(finding);
             var holds = Holds(finding);
             var exhausted = holds >= Math.Max(0, settings.MaxHolds);
             if ((claim || !exhausted && decisions is not null) && inDiffAsync is not null && !ReviewThreadSync.IsExternal(finding))
@@ -586,7 +591,8 @@ public static partial class ReviewDisputes
             foreach (var e in f.Events.Where(e => !string.IsNullOrWhiteSpace(e.Text)).OrderBy(e => e.CreatedAt))
             {
                 var who = e.ActorLogin == ReviewWalk.BotLogin ? "Antiphon" : e.ActorLogin;
-                var tag = e == dispute ? " (the dispute)" : e.Action == ReviewFindingAction.Dispute ? " (an earlier dispute)" : "";
+                var tag = e.Action != ReviewFindingAction.Dispute ? ""
+                    : e.CreatedAt == dispute?.CreatedAt ? " (the dispute)" : " (an earlier dispute)";
                 thread.Append($"- {who}{tag}: {Clip(StripMarkers(e.Text!), 1200)}\n");
             }
             text.Append(Clip(thread.ToString(), ThreadChars)).Append('\n');

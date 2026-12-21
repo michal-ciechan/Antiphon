@@ -101,11 +101,15 @@ internal sealed class ReviewDisputeScope(CodeHostBinding binding, ReviewSubject 
 
         var remaining = section.AsSpan(start + 1).TrimEnd('\n');
         int additions = 0, deletions = 0;
+        int oldEnd = 0, newEnd = 0;
         foreach (var hunk in ReviewAuthorChange.Hunks(file.Path, section))
         {
+            // Empty ranges start after the named line. Both sides must skip the same unchanged lines.
+            var oldOffset = hunk.OldCount == 0 ? hunk.OldStart : hunk.OldStart - 1;
+            var newOffset = hunk.NewCount == 0 ? hunk.NewStart : hunk.NewStart - 1;
+            var gap = oldOffset - oldEnd;
             // The general hunk reader skips unrecognized rows. A negative scope decision needs the entire patch.
-            if (!remaining.StartsWith(hunk.Text, StringComparison.Ordinal)
-                || hunk.NewCount > 0 && hunk.NewStart <= 0 || hunk.OldCount > 0 && hunk.OldStart <= 0)
+            if (gap < 0 || newOffset - newEnd != gap || !remaining.StartsWith(hunk.Text, StringComparison.Ordinal))
                 return false;
             remaining = remaining[hunk.Text.Length..].TrimStart('\n');
             int left = 0, right = 0;
@@ -115,8 +119,10 @@ internal sealed class ReviewDisputeScope(CodeHostBinding binding, ReviewSubject 
                 else if (row.StartsWith('-')) { deletions++; left++; }
                 else if (!row.StartsWith('\\')) { left++; right++; }
             }
-            if (left != hunk.OldCount || right != hunk.NewCount)
+            if (left != hunk.OldCount || right != hunk.NewCount || oldOffset > int.MaxValue - left || newOffset > int.MaxValue - right)
                 return false;
+            oldEnd = oldOffset + left;
+            newEnd = newOffset + right;
         }
         return remaining.IsEmpty && additions + deletions > 0 && additions == file.Additions && deletions == file.Deletions;
     }
