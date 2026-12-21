@@ -59431,6 +59431,19 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.Hosting.Tests/Antiphon.Server.Hosting.Tests.csproj",
+      "classes": [
+        "ReleaseImpactRuntimeTests",
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Hosting.Tests/Api/SessionQueueAbandonTests.cs",
+      "classes": [
+        "ReleaseImpactRuntimeTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Integrations.Tests/Antiphon.Server.Integrations.Tests.csproj",
       "classes": [
         "TestSelectionCatalogTests"

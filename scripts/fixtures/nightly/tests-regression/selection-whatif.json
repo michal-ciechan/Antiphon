@@ -37,7 +37,8 @@
       "server-teamhome",
       "server-apisettings",
       "server-apikeys",
-      "server-agenttui"
+      "server-agenttui",
+      "server-hosting"
     ]
   },
   "trace": [

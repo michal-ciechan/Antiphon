@@ -88,11 +88,12 @@ public sealed partial class ImpactedClassesSelectorTests
             "SessionMessageQueuePhoneHomeDropTests", "PhoneHomeOutageMentionTests",
             "GrokRulesCompactionRecoveryTests", "StandingSessionSwitchConcurrencyTests",
             "CodexCliObservationGapTests", "GrokRulesReadyOrderingTests",
-            "SessionQueueAbandonTests", "AttentionServiceTests",
+            "AttentionServiceTests",
         })
             filters.Any(row => row.Item1 == "tests/Antiphon.Tests"
                 && row.Filter.Contains("(" + name + "*)", StringComparison.Ordinal))
                 .ShouldBeTrue(path + " selects " + name);
+        AssertProjectOf(filters, "SessionQueueAbandonTests", "tests/Antiphon.Server.Hosting.Tests");
     }
 
     [GeneratedRegex(@"MigrateAsync\s*\(\s*(?![\w.]*(?:ct|[Tt]oken|CancellationToken\.None)\s*\))[^)\s]", RegexOptions.CultureInvariant)]

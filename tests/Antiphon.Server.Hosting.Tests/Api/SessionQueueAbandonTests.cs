@@ -9,7 +9,6 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Security;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
-using Antiphon.Tests.Application;
 using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
 using Antiphon.SessionRunner.Contracts;

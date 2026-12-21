@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "bde5458ad19d7f27a5cc4caa6f687aecb6333152dc13ef5857456d431fa42ac7",
+  "policyHash": "9632ecb955cc418140f974182401d9a19c6f95acf264bcc94a0f5866d049c8d4",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -33,7 +33,8 @@
     "server-teamhome",
     "server-apisettings",
     "server-apikeys",
-    "server-agenttui"
+    "server-agenttui",
+    "server-hosting"
   ],
   "profiles": {
     "nightly": {
@@ -69,7 +70,8 @@
         "server-teamhome",
         "server-apisettings",
         "server-apikeys",
-        "server-agenttui"
+        "server-agenttui",
+        "server-hosting"
       ],
       "description": "The unattended suites, including the standalone CARD-1564 observability assembly. E2E stays out; OptIn/Explicit still excludes.",
       "exclusions": []
@@ -110,7 +112,8 @@
         "server-teamhome",
         "server-apisettings",
         "server-apikeys",
-        "server-agenttui"
+        "server-agenttui",
+        "server-hosting"
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
@@ -2169,7 +2172,8 @@
     "tests/Antiphon.Server.TeamHome.Tests/Antiphon.Server.TeamHome.Tests.csproj",
     "tests/Antiphon.Server.ApiSettings.Tests/Antiphon.Server.ApiSettings.Tests.csproj",
     "tests/Antiphon.Server.ApiKeys.Tests/Antiphon.Server.ApiKeys.Tests.csproj",
-    "tests/Antiphon.Server.AgentTui.Tests/Antiphon.Server.AgentTui.Tests.csproj"
+    "tests/Antiphon.Server.AgentTui.Tests/Antiphon.Server.AgentTui.Tests.csproj",
+    "tests/Antiphon.Server.Hosting.Tests/Antiphon.Server.Hosting.Tests.csproj"
   ],
   "suites": {
     "antiphon": {
@@ -2444,6 +2448,13 @@
       "name": "Antiphon.Server.AgentTui.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.AgentTui.Tests",
+      "mode": "unattended"
+    },
+    "server-hosting": {
+      "project": "tests/Antiphon.Server.Hosting.Tests/Antiphon.Server.Hosting.Tests.csproj",
+      "name": "Antiphon.Server.Hosting.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Hosting.Tests",
       "mode": "unattended"
     }
   },
@@ -2780,10 +2791,16 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.AgentTui.Tests/Antiphon.Server.AgentTui.Tests.csproj",
       "reason": "Smaller builds step 5h gives Agent TUI unit and integration tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Hosting.Tests/Antiphon.Server.Hosting.Tests.csproj",
+      "reason": "Smaller builds step 5i gives server startup and HTTP integration tests their own nightly and rc suite."
     }
   ],
   "selectionCatalog": {
-    "hash": "f2ba05c24eef0382e93566e2f4caff605d3d684ac7a31e1f5e26034274115c55",
+    "hash": "b87b7f5c2b1abd3a136c227d7ca5a40b510c7be499764dfcc7475acc0aa4504e",
     "path": "tests/test-selection-policy.json"
   }
 }

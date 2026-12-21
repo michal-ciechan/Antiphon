@@ -118,6 +118,40 @@ operator decision. Then the test half of step 2. Steps 3-5 follow the existing s
 
 ## Step 5, slice plan
 
+### Step 5 status through 5i
+
+Counts are classes and discovered cases transferred at each slice. Data rows count separately. A zero means investigation or shared infrastructure only. Totals across slices do not account for unrelated changes on master.
+
+| Slice | Destination or outcome | Classes | Cases |
+|---|---|---:|---:|
+| 5a | Antiphon.HostCleanup.Tests | 10 | 153 |
+| 5b | Instruction dependency analysis, deferred | 0 | 0 |
+| 5c | Antiphon.Tests.Support.Web | 0 | 0 |
+| 5d | Antiphon.Server.Byoa.Tests | 5 | 44 |
+| 5e | Antiphon.Server.TeamHome.Tests | 18 | 117 |
+| 5f | Antiphon.Server.ApiSettings.Tests | 5 | 39 |
+| 5g | Antiphon.Server.ApiKeys.Tests | 12 | 201 |
+| 5h | Antiphon.Server.AgentTui.Tests | 8 | 130 |
+| 5i | Antiphon.Server.Hosting.Tests | 5 | 66 |
+| **Total** | | **63** | **750** |
+
+After 5i, Antiphon.Tests discovers **25,630 cases**. At base e85a86ca9c plus this move, the directory contains 2,697 tracked C# files. MSBuild's evaluated Compile list has 2,618 inputs, including 2,549 local files and 69 external inputs. Of the local files, 2,136 contain `[Test]`. Counts below are direct type-name matches in those files and include comments. Wrappers can hide further consumers.
+
+#### Ranked next moves
+
+1. Review workflow HTTP tests. Start a Review web suite with the three ReviewWorkflow*ApiTests classes (four files, 37 methods). They use the shared factory and can reuse the existing ScriptedCodeHost link. Keep the current Review unit assembly independent of the web host.
+2. Data protection. The three Security files have 33 methods and no direct bridge or phone-home dependency. Check the key ring startup notice and settings tests together. Support.Core already supplies DockerStackDocuments.RepoRoot.
+3. Docker stack contracts. One class has 132 methods. Its factory reference reads source text. Check the repository paths and historical C1514 landing-budget fixture before moving it. Establish the base results first.
+
+#### Remaining dependencies
+
+- BridgeQueueHarness appears in 193 local test files, including 184 in Application, CallerWakeTests, ReviewPackDispatchApiTests and ReviewSignInApiTests. Ten of the 15 Application/SessionMessageQueue* test files mention it. Extract the adapter and delivery helpers with the bridge before attempting that group.
+- PhoneHomeTestHost appears in 81 files, including 80 in Application and OperatorShutdownEndpointTests. Of 37 Application/PhoneHome* test files, 25 mention that host and 11 mention the bridge. Counts can overlap. Move PhoneHomeReceiveControl with the host and verify the existing linkers.
+- A server-independent Instruction project still needs the production split described in 5b. The three current Instruction* files have 76 literal test attributes. Bundle composition, the formatter, contract providers, presets and seeding exceed the original move budget. A server-backed mirror remains possible.
+- The remaining Review folder has 224 local test files with 944 literal test attributes. Separate HTTP coverage from concrete server adapter tests before attempting a narrower production reference.
+
+### Initial harness census
+
 At 796a5729d0 the three harnesses still live in `tests/Antiphon.Tests/TestHelpers/`. Counts below are direct type-name matches in C# files with a `[Test]` attribute under Antiphon.Tests, excluding build outputs, TestHelpers and the already split Checkpoints sources. They exclude indirect users of wrappers.
 
 | Harness file | Test files | Dependencies to carry into server-tier Support |
@@ -277,3 +311,19 @@ Next candidates
 1. Hangfire and PostgreSQL startup safety (16 methods). Both use the shared factory and exercise host startup.
 2. Dashboard login and SPA fallback (10 methods). Include the messaging test client for SpaFallbackTests.
 3. SessionQueueAbandonTests (11 methods). Check the Application helpers and FakeAgentProtocolAdapter dependency first.
+
+### Step 5i, server hosting and operator HTTP coverage
+
+The five classes share the real Program host. HangfireStartupSafetyTests covers worker suppression, recurring jobs and dashboard access. OperatorDashboardLoginTests checks the login and cookie flow used by that dashboard. PostgresStartupSafetyTests exercises startup migration and seed locking. SpaFallbackTests verifies static files and route fallback. SessionQueueAbandonTests drives operator-authorized session endpoints through the host, including queue races and audit records. Hosting keeps the HTTP coverage together without making these tests part of TeamHome or API settings.
+
+All 37 methods moved with their namespaces intact. The 66 cases comprise 13 Hangfire, 3 PostgreSQL, 6 dashboard, 22 SPA and 22 queue cases. The project uses WebTestAssemblyBootstrap and the linked runner guard, in-memory Hangfire, a fake messaging client and the established FakeAgentProtocolAdapter link. The tests launch no child processes. PostgresStartupSafetyTests retains its Slow registration. The input-delivery-uncertainty selector keeps its class list and routes SessionQueueAbandonTests to Hosting via the catalog.
+
+Potential seams in `Api/SessionQueueAbandonTests.cs`
+
+| Lines | Concrete member | Narrow operation |
+|---|---|---|
+| 46, 62 | AttentionService.GetAsync | Read the operator feed without a progress probe |
+| 164, 189–193 | GrokRulesRefreshService.ReconcileAsync | Reconcile pending rules for one session |
+| 428 | AgentSessionRuntime.Register | Attach the fake protocol adapter to a session |
+
+Keep the real SessionMessageQueueService lock at lines 380–382 for the serialization race. The PostgreSQL tests likewise need the real database lifecycle.
