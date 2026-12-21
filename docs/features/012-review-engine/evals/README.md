@@ -18,6 +18,21 @@ provisioning exception, tracker key-store rollback and Watch cross-parent
 visibility each have separate dispositions in the historical reports and are
 outside these three labels.
 
+## Merge from base
+
+`merge-from-base` holds one negative case for GitHub #350: a PR branch that
+merges its base, where the base brought in an unrelated new endpoint, must
+post no finding about that endpoint.
+
+| Case | PR and history | Labels |
+| --- | --- | --- |
+| `card-2493-cost-endpoint` | CARD-2493, branch `feat/card-task-1ed9933b`. Round 1 reviewed `d969dc0caa99da59aafbfc0dd28ad9392f5a1d31`. The author merged master `8c08bd728eb99f70094958ec90623cda65af6e50` in `46afef6961187b7909dc775c7471285d4a7c004b` and pushed `c45d86231715a4e64a2f329195b5faf040ed90b0`. | The PR's whole diff, `8c08bd72...c45d8623`, is the author's 16 files. The merge brought in `server/Api/Endpoints/ReviewCostEndpoints.cs` (a new file) and its registration at `server/Program.cs:474`, which the author never touched. `mustNotPost` names both. The increment since round 1, `d969dc0c..c45d8623`, spans the merged-in files as well. |
+
+A dry run scores "posted" from placement, so summary advice on either label
+fails the case too. The end-to-end regression test for the same rule is
+`ReviewEndToEndApiTests.C2649_Merged_base_endpoint`. It builds the history in a
+scratch repository and drives both rounds.
+
 ## Run the pilot
 
 Use the [first-slice checkpoint](../../../superpowers/plans/2026-12-05-card-2272-local-eval-first-slice-plan.md#checkpoints)
