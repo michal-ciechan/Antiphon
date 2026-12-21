@@ -139,10 +139,12 @@ public sealed class QualificationRestartTests
         object[] chunks =
         [
             Chunk("g-fail", "Fx.RedTests"), Chunk("g-hit", "Fx.HitTests"), Chunk("g-cold", "Fx.ColdTests"), Chunk("g-never", "Fx.NeverTests"),
-            Chunk("g-new", "Fx.BrandNewTests"), Chunk("g-moved", "Antiphon.Tests.Fx.ColdTests"), Chunk("g-mixed", "Fx.ColdTests", "Fx.NeverTests"),
+            Chunk("g-new", "Fx.BrandNewTests"), Chunk("g-moved", "Fx.ColdTests"), Chunk("g-mixed", "Fx.ColdTests", "Fx.NeverTests"),
         ];
         var kept = RcImpactSelection.SelectChunks(plan, "tests/Antiphon.Tests", chunks, new HashSet<string>(), "antiphon");
         kept.Select(chunk => PsValue.Str(PsValue.Prop(chunk, "id"))).ShouldBe(["g-fail", "g-hit", "g-never", "g-new", "g-mixed"]);
+        var namesake = Chunk("g-moved", "Antiphon.Tests.Fx.ColdTests");
+        RcImpactSelection.SelectChunks(plan, "tests/Antiphon.Tests", [namesake], [], "antiphon").ShouldBe([namesake]);
         // Another suite's chunk of the same class is not skipped; a prior failure always runs.
         RcImpactSelection.SelectChunks(plan, "tests/Antiphon.SessionRunner.Tests", [Chunk("g-cold", "Fx.ColdTests")], new HashSet<string>(), "session-runner").Length.ShouldBe(1);
         RcImpactSelection.SelectChunks(plan, "tests/Antiphon.Tests", [Chunk("g-cold", "Fx.ColdTests")], new HashSet<string> { "g-cold" }, "antiphon").Length.ShouldBe(1);
@@ -421,10 +423,14 @@ public sealed class QualificationRestartTests
     {
         using var world = new EvidenceWorld();
         var run = world.Run();
-        world.Trx(run, "Passed");
+        var trx = world.Trx(run, "Passed");
+        var oldBytes = File.ReadAllBytes(trx);
         var marker = Path.Combine(run, "antiphon-g-one.chunk-attempt.json");
         Directory.CreateDirectory(marker);
-        using var fixture = new NightlyChunkWorld();
+        var native = FakeTestHost.NativePass(NightlyChunkWorld.Rows, NightlyChunkWorld.Nodes);
+        using var fixture = new NightlyChunkWorld(launch => launch.Arguments.Contains("antiphon-g-one.trx")
+            ? new NightlyLaunchResult { ExitCode = 1, Pid = 2, ChildrenExited = true, LogText = FakeTestHost.InvocationLog }
+            : native(launch));
         var context = fixture.Context();
         var runner = new NightlySuiteRunner(new NightlyRunState
         {
@@ -433,11 +439,13 @@ public sealed class QualificationRestartTests
             Platform = context.Platform, ProduceDiscovery = request => { fixture.Discoveries.Add(request); return null; },
         });
         var suite = new NightlyPreparedSuite(fixture.Suite(), [NightlyChunkWorld.Chunk("g-one"), NightlyChunkWorld.Chunk("g-next")]);
-        foreach (var chunk in suite.Chunks) runner.RunChunk(suite, chunk);
-        fixture.Launcher.Launches.Count.ShouldBe(2);
-        File.Exists(Path.Combine(run, "antiphon-g-next.chunk-attempt.json")).ShouldBeTrue();
+        runner.RunChunk(suite, suite.Chunks[0]);
+        File.ReadAllBytes(trx).ShouldBe(oldBytes);
         Directory.Delete(marker);
         AssertCredit(world.Plan(run), "unrun", "attempt-ambiguous");
+        runner.RunChunk(suite, suite.Chunks[1]);
+        fixture.Launcher.Launches.Count.ShouldBe(2);
+        File.Exists(Path.Combine(run, "antiphon-g-next.chunk-attempt.json")).ShouldBeTrue();
     }
 
     [Test]
