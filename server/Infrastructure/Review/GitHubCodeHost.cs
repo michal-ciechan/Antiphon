@@ -1171,7 +1171,27 @@ public sealed class GitHubCodeHost(
                 : throw new CodeHostException(CodeHostFailureKind.NotFound, $"No review thread on {target.Repo}#{target.PrNumber} starts with comment {threadId}.");
         }
 
-        using var doc = await GraphQlAsync(target, ResolveThreadMutation, new Dictionary<string, object?> { ["threadId"] = id }, ct);
+        JsonDocument doc;
+        try
+        {
+            doc = await GraphQlAsync(target, ResolveThreadMutation, new Dictionary<string, object?> { ["threadId"] = id }, ct);
+        }
+        catch (CodeHostException ex) when (ex.Kind == CodeHostFailureKind.Rejected)
+        {
+            // GitHub #356/#363: "does not have the correct permissions to execute ResolveReviewThread": an account with read access.
+            // Best effort: a permission lookup that fails never replaces the refusal itself.
+            try
+            {
+                await RememberStatusRefusalAsync(target, ct);
+            }
+            catch (Exception memo) when (memo is not OperationCanceledException)
+            {
+                logger?.LogDebug("Could not read the reviewer account's permission after a refused resolve ({Kind}).", memo.GetType().Name);
+            }
+            throw;
+        }
+
+        using var _ = doc;
         var resolved = doc.RootElement.GetProperty("data").TryGetProperty("resolveReviewThread", out var payload)
             && payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("thread", out var thread) && thread.ValueKind == JsonValueKind.Object
             && thread.TryGetProperty("isResolved", out var flag) && flag.ValueKind == JsonValueKind.True;
@@ -1549,6 +1569,16 @@ public sealed class GitHubCodeHost(
         return $"the reviewer account {who} to {target.Repo}, so no antiphon/review or antiphon/approval status is posted there "
             + "(a required status check on them cannot pass, and its approval may not count toward required reviews); grant it write "
             + $"access to post them. Checked again within {Calls.StatusRefusedHours} h (Review:CodeHostCalls:StatusRefusedHours).";
+    }
+
+    public async Task<string?> ThreadResolvesRefusedAsync(CodeHostTarget target, CancellationToken ct)
+    {
+        if (Calls.StatusRefusedHours <= 0 || await cache.RecallAsync(StatusRefusalMemo(target), _time.GetUtcNow(), ct) is not { } memo)
+            return null;
+        var parts = memo.Split('|', 2);
+        var who = parts.Length == 2 ? $"{parts[0]} has {parts[1]} access" : "the reviewer account cannot write";
+        return $"Not resolved: the reviewer account {who} to {target.Repo}, which can reply in a thread but not resolve it; grant it "
+            + "write access for threads to be resolved when fixed.";
     }
 
     /// <summary><c>POST pulls/{n}/reviews</c> with event <c>APPROVE</c> at the head.</summary>

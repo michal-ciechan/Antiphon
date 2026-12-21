@@ -10940,6 +10940,27 @@ namespace Antiphon.Server.Migrations
                     b.Property<bool>("StandingInstruction")
                         .HasColumnType("boolean");
 
+                    b.Property<DateTime?>("SyncAttemptedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("SyncAttempts")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("SyncError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("SyncErrorKind")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("SyncFailedOperation")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTime?>("SyncNextAttemptAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("SyncState")
                         .IsRequired()
                         .HasMaxLength(32)

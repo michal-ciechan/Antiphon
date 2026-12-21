@@ -567,6 +567,7 @@ public sealed class ScriptedCodeHost : ICodeHost
     public Task ResolveThreadAsync(CodeHostTarget target, string threadId, CancellationToken ct)
     {
         var pr = Of(target);
+        Interlocked.Increment(ref pr.ResolveAttempts);
         if (pr.ResolveFailure?.Invoke() is { } failure)
             throw failure;
         lock (pr)
@@ -586,6 +587,11 @@ public sealed class ScriptedCodeHost : ICodeHost
     public int StatusWriteAttempts;
 
     public Task<string?> StatusWritesRefusedAsync(CodeHostTarget target, CancellationToken ct) => Task.FromResult(StatusesRefusedReason);
+
+    /// <summary>GitHub #356/#363: the remembered reason thread resolves are skipped (a read-only reviewer account); null when none.</summary>
+    public string? ThreadResolvesRefusedReason { get; set; }
+
+    public Task<string?> ThreadResolvesRefusedAsync(CodeHostTarget target, CancellationToken ct) => Task.FromResult(ThreadResolvesRefusedReason);
 
     public async Task SetCommitStatusAsync(CodeHostTarget target, string sha, CodeHostCommitStatus status, CancellationToken ct)
     {
@@ -928,6 +934,9 @@ public sealed class ScriptedPr(int number, string title, string author, string b
     public List<(string CommentId, string Body)> Replies { get; } = [];
     public Action<string, string>? AfterReplyAccepted { get; set; }
     public Func<CodeHostException?>? ResolveFailure { get; set; }
+
+    /// <summary>GitHub #363: every resolve call, failed or not.</summary>
+    public int ResolveAttempts;
     public List<string> Resolved { get; } = [];
     public List<string> BranchUpdates { get; } = [];
     public List<(string HeadSha, string Method)> Merges { get; } = [];

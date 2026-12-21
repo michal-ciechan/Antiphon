@@ -391,6 +391,45 @@ public partial class ReviewPollingApiTests
         pr.Read(p => p.ConversationReplies.ShouldHaveSingleItem()).ShouldContain("F1 fixed");
     }
 
+    /// <summary>
+    /// GitHub #363: a refused resolve after the "Fixed." reply posted leaves the finding Failed with the reason in the findings API
+    /// (operation resolve, kind, message); Retry now (<c>POST /api/review-findings/{id}/sync/retry</c>) resolves the thread without a
+    /// second reply.
+    /// </summary>
+    [Test]
+    public async Task C363_a_refused_resolve_shows_its_reason_and_retry_now_resolves_without_a_second_reply()
+    {
+        var (client, _, id, pr) = await DisputableRunAsync(36301);
+        using var http = client;
+        factory.Decisions.Pick("fix_f1", "fixed", DecisionQuestionKind.Choice);
+        var refuse = true;
+        pr.ResolveFailure = () => refuse ? new CodeHostException(CodeHostFailureKind.Rejected, "no permission to execute ResolveReviewThread") : null;
+        (await RequestFixCheckAsync(client, id)).Verdicts.ShouldHaveSingleItem().Verdict.ShouldBe("fixed");
+
+        var deadline = DateTime.UtcNow + StepTimeout;
+        JsonElement f1;
+        while ((f1 = await FindingAsync(client, id, "F1")).GetProperty("syncState").GetString() != "Failed")
+        {
+            if (DateTime.UtcNow >= deadline)
+                throw new TimeoutException($"F1 of {id} did not fail its sync: {f1}");
+            await Task.Delay(100);
+        }
+        var issue = f1.GetProperty("syncIssue");
+        issue.GetProperty("operation").GetString().ShouldBe("resolve");
+        issue.GetProperty("kind").GetString().ShouldBe("Rejected");
+        issue.GetProperty("message").GetString().ShouldBe("no permission to execute ResolveReviewThread");
+        issue.GetProperty("attempts").GetInt32().ShouldBe(1);
+        pr.Read(p => p.Replies.Count).ShouldBe(1);
+
+        refuse = false;
+        using var retry = await client.PostAsync($"/api/review-findings/{f1.GetProperty("id").GetString()}/sync/retry", null);
+        retry.StatusCode.ShouldBe(HttpStatusCode.OK, await retry.Content.ReadAsStringAsync());
+        (await retry.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reset").GetInt32().ShouldBe(1);
+        await CheckThreadAsync(client, id, pr, "Fixed", true);
+        (await FindingAsync(client, id, "F1")).TryGetProperty("syncIssue", out var cleared).ShouldBeTrue();
+        cleared.ValueKind.ShouldBe(JsonValueKind.Null);
+    }
+
     [Test]
     [Arguments(25723, "partly", 0.9, "partly", "only partly fixed", false)]
     [Arguments(25724, "not-fixed", 0.55, "unverified", "probably not fixed", true)]

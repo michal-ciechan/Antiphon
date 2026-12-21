@@ -326,6 +326,9 @@ public static class ReviewThreadSync
         string? host, bool dismissOnResolution = false)
     {
         var on = host ?? "the code host";
+        // GitHub #363: a resolve that failed (or was skipped for access) is done once the thread is resolved, by anyone.
+        if (thread.IsResolved)
+            ReviewFindingSync.SettleResolvedThread(finding, thread.ResolvedBy, now);
         var resolvedThreadId = thread.IsResolved ? thread.ThreadId : null;
         if (finding.ObservedResolvedThreadId != resolvedThreadId)
         {

@@ -136,6 +136,9 @@ public static class ByoaRouteScopes
         new("POST", "/api/review-runs/{id}/resume", ByoaScopes.ReviewsWrite),
         new("POST", "/api/review-runs/{id}/responses", ByoaScopes.ReviewsWrite),
         new("POST", "/api/review-findings/{id}/responses", ByoaScopes.ReviewsWrite),
+        // GitHub #363: a retry posts the failed replies and resolves on the code host.
+        new("POST", "/api/review-findings/{id}/sync/retry", ByoaScopes.ReviewsWrite),
+        new("POST", "/api/review-runs/{id}/sync/retry", ByoaScopes.ReviewsWrite),
         // GitHub #190: correcting a reply's classification records a learn signal.
         new("POST", "/api/review-findings/{id}/events/{eventId}/intent", ByoaScopes.ReviewsWrite),
         new("POST", "/api/review-workflows/revisions", ByoaScopes.ReviewsWrite),

@@ -194,6 +194,12 @@ public interface ICodeHost
     /// </summary>
     Task<string?> StatusWritesRefusedAsync(CodeHostTarget target, CancellationToken ct) => Task.FromResult<string?>(null);
 
+    /// <summary>
+    /// GitHub #356/#363: why resolving review threads in this repository is skipped, or null. The same remembered refusal as
+    /// <see cref="StatusWritesRefusedAsync"/>: an account below write access can reply in a thread but not resolve it.
+    /// </summary>
+    Task<string?> ThreadResolvesRefusedAsync(CodeHostTarget target, CancellationToken ct) => Task.FromResult<string?>(null);
+
     /// <summary>Sets a commit status on <paramref name="sha"/> (design 4.11).</summary>
     Task SetCommitStatusAsync(CodeHostTarget target, string sha, CodeHostCommitStatus status, CancellationToken ct);
 

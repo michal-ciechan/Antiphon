@@ -709,7 +709,21 @@ public sealed record FindingEventDto(
     /// keeps the classifier's reading); null for a response made in Antiphon and for older rows.
     /// </summary>
     public ReplyIntentDto? Intent { get; init; }
+
+    /// <summary>GitHub #363: why this response's sync failed, or its resolve was skipped; null when it synced cleanly.</summary>
+    public ReviewSyncIssueDto? SyncIssue { get; init; }
 }
+
+/// <summary>
+/// GitHub #363: a response's code-host sync problem. <see cref="Operation"/> is <c>reply</c> (nothing posted) or <c>resolve</c> (the reply
+/// posted, the thread was not resolved), null for a note only (the thread was resolved on the code host). <see cref="Kind"/> is the
+/// failure kind (<c>Rejected</c>, <c>NotFound</c>, <c>Unavailable</c>, ...) or <c>NoAccess</c> (a resolve skipped because the reviewer
+/// account has read access, GitHub #356). <see cref="NextAttemptAt"/> is set while a failed attempt is retried with backoff.
+/// </summary>
+public sealed record ReviewSyncIssueDto(string? Operation, string? Kind, string? Message, int Attempts, DateTime? AttemptedAt, DateTime? NextAttemptAt);
+
+/// <summary>GitHub #363: a sync retry: the failed responses set pending again, and the responses the sync pass then handled.</summary>
+public sealed record ReviewSyncRetryDto(int Reset, int Handled);
 
 /// <summary>
 /// GitHub #190: a reply's classification. <see cref="Classifier"/> is <c>model</c>, <c>regex</c>, <c>regex-fallback</c> or, for a
@@ -792,6 +806,9 @@ public sealed record ReviewFindingDto(
 
     /// <summary>GitHub #320: the finding's latest fix-check verdict and a person's answer to it; null when no fix check judged it.</summary>
     public ReviewFindingFixCheckDto? FixCheck { get; init; }
+
+    /// <summary>GitHub #363: the latest response's sync failure or skipped resolve; null when there is none.</summary>
+    public ReviewSyncIssueDto? SyncIssue { get; init; }
 }
 
 /// <summary>

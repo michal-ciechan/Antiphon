@@ -118,6 +118,8 @@ internal sealed class ReviewAuditedCodeHost(
 
     public Task<string?> StatusWritesRefusedAsync(CodeHostTarget target, CancellationToken ct) => inner.StatusWritesRefusedAsync(target, ct);
 
+    public Task<string?> ThreadResolvesRefusedAsync(CodeHostTarget target, CancellationToken ct) => inner.ThreadResolvesRefusedAsync(target, ct);
+
     public Task SetCommitStatusAsync(CodeHostTarget target, string sha, CodeHostCommitStatus status, CancellationToken ct) =>
         WriteAsync(target, "status_set", sha, intent => inner.SetCommitStatusAsync(target, sha,
             status with { Description = $"{intent.Marker} {status.Description}" }, ct), ct,

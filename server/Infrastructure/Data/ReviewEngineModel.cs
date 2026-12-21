@@ -729,6 +729,9 @@ public partial class AppDbContext
             e.Property(ev => ev.Instruction).HasMaxLength(4000);
             e.Property(ev => ev.InstructionScope).HasConversion<string>().HasMaxLength(32);
             e.Property(ev => ev.InstructionPath).HasMaxLength(1000);
+            e.Property(ev => ev.SyncFailedOperation).HasMaxLength(16);
+            e.Property(ev => ev.SyncErrorKind).HasMaxLength(32);
+            e.Property(ev => ev.SyncError).HasMaxLength(1000);
             e.HasIndex(ev => new { ev.FindingId, ev.CreatedAt });
         });
 

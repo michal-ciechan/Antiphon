@@ -4792,8 +4792,10 @@ public sealed partial class ReviewService(
                 e.ReasonCategory, e.Scope, e.Text, e.SyncState, e.CreatedAt, e.ViaByoaKeyId is not null)
             {
                 Intent = IntentOf(e, corrections?.GetValueOrDefault(e.Id)),
+                SyncIssue = SyncIssueOf(e),
             }).ToList())
         {
+            SyncIssue = f.Events.OrderByDescending(e => e.CreatedAt).Select(SyncIssueOf).FirstOrDefault(i => i is not null && i.Operation is not null),
             Verification = verification,
             VerifierFacts = f.VerifierFacts,
             PlacedBy = f.PlacedBy,
@@ -4836,6 +4838,18 @@ public sealed partial class ReviewService(
     /// <c>reply-intent-correction</c>, classifier <c>user</c>) naming the signal it corrects; the finding event and the finding's
     /// status are unchanged (a status change is a response). Allowed on finished runs: it posts nothing to the code host.
     /// </summary>
+    /// <summary>GitHub #363: why an event's sync failed (or its resolve was skipped, or how it was settled); null when nothing to say.</summary>
+    private static ReviewSyncIssueDto? SyncIssueOf(ReviewFindingEvent e) =>
+        e.SyncError is null && e.SyncFailedOperation is null ? null
+        : new(e.SyncFailedOperation, e.SyncErrorKind, e.SyncError, e.SyncAttempts, e.SyncAttemptedAt, e.SyncNextAttemptAt);
+
+    /// <summary>GitHub #363: the run of a finding the viewer can see; 404 otherwise.</summary>
+    public async Task<Guid> RequireFindingRunAsync(Guid findingId, CancellationToken ct) =>
+        (await store.FindFindingAsync(Scope, findingId, ct) ?? throw reads.NotFound("Review finding", findingId)).RunId;
+
+    /// <summary>GitHub #363: 404 unless the viewer can see the run.</summary>
+    public Task RequireRunAsync(Guid runId, CancellationToken ct) => reads.RequireRunAsync(runId, viewer, ct);
+
     public async Task<ReviewFindingDto> CorrectReplyIntentAsync(Guid findingId, Guid eventId, ReplyIntentCorrectionRequest request, CancellationToken ct)
     {
         var finding = await store.FindFindingAsync(Scope, findingId, ct)

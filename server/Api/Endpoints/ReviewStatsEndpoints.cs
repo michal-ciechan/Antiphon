@@ -61,7 +61,7 @@ public static class ReviewStatsEndpoints
 
         // GitHub #358: each check's selection, spend, findings, outcomes and value; ?team=org/team&repo=owner/name narrow the runs.
         group.MapGet("/checks", async (string? team, string? repo, int? days, DateTime? since, DateTime? until, ReviewStatsQuery query,
-            IReviewCheckValueStore checks, IOptions<ReviewStatsCheckSettings> flags, CancellationToken ct) =>
+            [FromServices] IReviewCheckValueStore checks, IOptions<ReviewStatsCheckSettings> flags, CancellationToken ct) =>
             Results.Ok(await query.ChecksAsync(team, repo, days, since, until, checks, flags.Value, ct)));
 
         group.MapGet("/people/{login}", async (string login, int? days, DateTime? since, DateTime? until, ReviewStatsQuery query,
