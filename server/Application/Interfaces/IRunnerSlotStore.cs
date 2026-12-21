@@ -55,7 +55,7 @@ public interface IRunnerSlotStore
 
     void AddIncident(AgentIncident incident);
 
-    /// <summary>The desktop session row, tracked.</summary>
+    /// <summary>The desktop session row, tracked and locked for the audit transaction.</summary>
     Task<AgentSession?> FindSessionAsync(Guid sessionId, CancellationToken ct);
 
     /// <summary>The agent whose persistent-session pointer is <paramref name="sessionKey"/>, untracked.</summary>

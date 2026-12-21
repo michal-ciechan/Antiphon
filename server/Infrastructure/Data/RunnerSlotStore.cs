@@ -123,7 +123,8 @@ public sealed class RunnerSlotStore(AppDbContext db) : IRunnerSlotStore
     public void AddIncident(AgentIncident incident) => db.AgentIncidents.Add(incident);
 
     public Task<AgentSession?> FindSessionAsync(Guid sessionId, CancellationToken ct) =>
-        db.AgentSessions.FirstOrDefaultAsync(s => s.Id == sessionId, ct);
+        db.AgentSessions.FromSqlInterpolated(
+            $"""SELECT * FROM "AgentSessions" WHERE "Id" = {sessionId} FOR NO KEY UPDATE""").SingleOrDefaultAsync(ct);
 
     public Task<Guid?> FindPointerAgentIdAsync(string sessionKey, CancellationToken ct) =>
         db.Agents.AsNoTracking()

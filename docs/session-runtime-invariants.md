@@ -716,7 +716,10 @@ fetching or pinning. With `ghostSeatReleaseV1`, the runner checks the live gener
 registration store and retained checkout under its launch gate. The `Publish=false`
 inspection includes untracked files, submodules, hidden index flags, branch, exact tip
 and baseline ancestry. Only the bound answer can authorize `ReleaseGhostSlot`, which
-checks the session binding under the same gate at termination. A missing ref, baseline,
+checks the session binding under the same gate at termination. The pending intent carries
+the registration store and generation into the server audit. An acknowledgement for an
+earlier generation leaves the successor running, including after a lost reply.
+A missing ref, baseline,
 capability or proof keeps the seat. Operator force release stays separate. The sweep
 allows five inspections per pass and backs off adverse mirror answers for one minute.
 The existing FailedTaskSessionHeld row names the runner and time with

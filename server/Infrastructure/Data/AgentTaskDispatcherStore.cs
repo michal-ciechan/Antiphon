@@ -298,11 +298,12 @@ public sealed partial class AgentTaskDispatcherStore(
                 || t.Status == AgentTaskStatus.Blocked), ct);
 
     public Task<GhostSeatActivity?> ReadGhostSeatActivityAsync(
-        Guid sessionId, DateTime startedAt, string? runnerId, Guid? runnerStoreId, CancellationToken ct) =>
+        Guid sessionId, DateTime startedAt, string runnerId, Guid runnerStoreId, string checkout, CancellationToken ct) =>
         db.AgentSessions.AsNoTracking()
             .Where(s => s.Id == sessionId && s.Status == SessionStatus.Running
                 && s.StartedAt == startedAt && s.RunnerId == runnerId
-                && s.RunnerStoreId == runnerStoreId)
+                && s.RunnerStoreId == runnerStoreId && s.RunnerCwd == checkout
+                && s.StandingAgentId == null && s.CardId == null && s.EndedAt == null)
             .Select(s => new GhostSeatActivity(
                 s.LastSeenAt, s.CodexTokenCountAt,
                 db.TranscriptEntries.Where(t => t.AgentSessionId == s.Id).Max(t => (DateTime?)t.CreatedAt)))

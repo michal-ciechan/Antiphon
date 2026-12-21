@@ -27,8 +27,8 @@ namespace Antiphon.Tests.Application;
 /// <summary>
 /// CARD-1719. A Failed task with a clean, origin-equal mirror loses its runner seat after the
 /// janitor idle bound. A dirty, unpushed or unknown mirror keeps the seat and one attention
-/// row. Blocked, standing and warm-pool sessions are left alone. Release is the operator slot
-/// primitive, not a raw kill. The qualified terminal-seat coordinator stays off in this harness,
+/// row. Blocked, standing and warm-pool sessions are left alone. Release uses the generation-bound
+/// runner slot command. The qualified terminal-seat coordinator stays off in this harness,
 /// which is the production default of TerminalRunnerSeatRelease:AutomaticEnabled.
 /// </summary>
 [Category("Integration")]
@@ -435,7 +435,7 @@ public sealed class GhostSeatReleaseTests
         await f.EditAsync((task, agent) =>
         {
             task.CompletedAt = f.Now.AddMinutes(-30);
-            task.CompletionProgressEvidenceJson = Mirror("equal", false);
+            task.CompletionProgressEvidenceJson = Evidence(task.Id, Mirror("equal", false));
             agent.PoolIdleSince = f.Now.AddMinutes(-30);
         });
         if (held)
@@ -611,21 +611,15 @@ public sealed class GhostSeatReleaseTests
         (await world.AgentStatusAsync()).ShouldBe(AgentStatus.Idle);
     }
 
-    private static string Mirror(string relation, bool dirty, string? inspection = null) =>
-        TaskProgressJson.SerializeEvidence(new CompletionProgressEvidence(
-            1,
-            CompletionProgressAssessment.NoAttributedProgress,
-            "runner_reported_commit_not_pushed",
-            RemoteSync: new RemoteSyncEvidence(
-                1,
-                RemoteSettlementSyncState.Synchronized,
-                "refs/heads/feat/card-task-ghost",
-                ObservedSha: new string('a', 40),
-                ConfirmedSha: new string('a', 40),
-                MirrorSha: new string('a', 40),
-                MirrorRelation: relation,
-                MirrorDirty: dirty,
-                MirrorInspection: inspection)));
+    private static RemoteSyncEvidence Mirror(string relation, bool dirty, string? inspection = null) =>
+        new(1, RemoteSettlementSyncState.Synchronized, ObservedSha: new string('a', 40),
+            ConfirmedSha: new string('a', 40), MirrorSha: new string('a', 40),
+            MirrorRelation: relation, MirrorDirty: dirty, MirrorInspection: inspection);
+
+    private static string? Evidence(Guid taskId, RemoteSyncEvidence? mirror) =>
+        mirror is null ? null : TaskProgressJson.SerializeEvidence(new CompletionProgressEvidence(
+            1, CompletionProgressAssessment.NoAttributedProgress, "runner_reported_commit_not_pushed",
+            RemoteSync: mirror with { FullRef = "refs/heads/" + RemoteWorkspaceService.OwnedBranch(taskId) }));
 
     private sealed class World : IAsyncDisposable
     {
@@ -799,7 +793,7 @@ public sealed class GhostSeatReleaseTests
         }
 
         public async Task<AgentTask> SeedFailedAsync(
-            int idleMinutes, string? mirror, AgentTaskFailureCode? failure,
+            int idleMinutes, RemoteSyncEvidence? mirror, AgentTaskFailureCode? failure,
             AgentTaskStatus status = AgentTaskStatus.Failed, bool alwaysOn = false)
         {
             var now = _clock.GetUtcNow().UtcDateTime;
@@ -854,8 +848,8 @@ public sealed class GhostSeatReleaseTests
             db.Agents.Add(new Agent
             {
                 Id = AgentId,
-                Name = "task-ghost",
-                Slug = "task-ghost-" + AgentId.ToString("N"),
+                Name = RemoteWorkspaceService.MirrorName(_taskId),
+                Slug = RemoteWorkspaceService.MirrorName(_taskId),
                 WorkingDirectory = directory,
                 Details = "Ghost seat delegate.",
                 Status = AgentStatus.Idle,
@@ -890,7 +884,7 @@ public sealed class GhostSeatReleaseTests
                 CardId = cardId,
                 FailureCode = failure,
                 FailureReason = "runner_reported_commit_not_pushed",
-                CompletionProgressEvidenceJson = mirror,
+                CompletionProgressEvidenceJson = Evidence(_taskId, mirror),
                 Attempt = 1,
                 CreatedAt = now.AddMinutes(-idleMinutes - 1),
                 DispatchedAt = now.AddMinutes(-idleMinutes),
@@ -1029,8 +1023,9 @@ public sealed class GhostSeatReleaseTests
             await db.SaveChangesAsync();
         }
 
-        public async Task ChangeMirrorAsync(Guid taskId, string? evidence)
+        public async Task ChangeMirrorAsync(Guid taskId, RemoteSyncEvidence? mirror)
         {
+            var evidence = Evidence(taskId, mirror);
             await using var db = Open();
             await db.AgentTasks.Where(t => t.Id == taskId)
                 .ExecuteUpdateAsync(s => s.SetProperty(t => t.CompletionProgressEvidenceJson, evidence));

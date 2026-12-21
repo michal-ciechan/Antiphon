@@ -74,7 +74,7 @@ public static partial class RunnerSlotService
         return new RunnerSlotReleaseDto(1, [sessionId]);
     }
 
-    internal static Task ReleaseForGhostSweepAsync(
+    internal static Task<bool> ReleaseForGhostSweepAsync(
         ISessionRunnerDirectory directory, IRunnerSlotStore store, IUnitOfWork work, string runnerId, GhostSeatBinding seat,
         string reason, CancellationToken ct) =>
         ReleaseOneAsync(directory, store, work, runnerId, seat.SessionId, reason, seat, intents: null, ct);
@@ -152,7 +152,7 @@ public static partial class RunnerSlotService
                     }
                 }
 
-                if (await FinishAsync(store, work, runnerId, sessionId, intent.Message, ct))
+                if (await FinishAsync(store, work, runnerId, sessionId, intent.Id, intent.Message, ct))
                     finished.Add(sessionId);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -378,7 +378,13 @@ public static partial class RunnerSlotService
             : (rest, false);
     }
 
-    private static async Task ReleaseOneAsync(
+    // Keep the existing per-seat obligation key. Like the deferred kill deadline,
+    // the first line travels with the intent through a lost reply and server restart.
+    private const string GhostAuditPrefix = "[ghost-seat-v1 ";
+    private static string GhostAuditHeader(Guid storeId, DateTime generation) =>
+        FormattableString.Invariant($"{GhostAuditPrefix}{storeId:N} {generation:O}]\n");
+
+    private static async Task<bool> ReleaseOneAsync(
         ISessionRunnerDirectory directory, IRunnerSlotStore store, IUnitOfWork work, string runnerId, Guid sessionId,
         string reason, GhostSeatBinding? seat, ICollection<Guid>? intents, CancellationToken ct)
     {
@@ -386,7 +392,8 @@ public static partial class RunnerSlotService
         // Leave any earlier lost-response obligation alone and let the next sweep retry.
         var runner = seat is null ? null : directory.Resolve(runnerId) as IPhoneHomeRunnerClient
             ?? throw new ConflictException("A ghost seat needs a generation-bound runner.");
-        var intent = NewIntent(sessionId, reason, PendingPrefix + runnerId);
+        var message = seat is null ? reason : GhostAuditHeader(seat.RunnerStoreId, seat.AcceptedStartedAt) + reason;
+        var intent = NewIntent(sessionId, message, PendingPrefix + runnerId);
         Guid intentId;
         if (seat is not null)
         {
@@ -418,7 +425,7 @@ public static partial class RunnerSlotService
             throw;
         }
 
-        await FinishAsync(store, work, runnerId, sessionId, reason, ct);
+        return await FinishAsync(store, work, runnerId, sessionId, intentId, message, ct);
     }
 
     /// <summary>
@@ -427,15 +434,27 @@ public static partial class RunnerSlotService
     /// failed audit save leaves the intents pending.
     /// </summary>
     private static async Task<bool> FinishAsync(
-        IRunnerSlotStore store, IUnitOfWork work, string runnerId, Guid sessionId, string reason, CancellationToken ct)
+        IRunnerSlotStore store, IUnitOfWork work, string runnerId, Guid sessionId, Guid intentId, string reason, CancellationToken ct)
     {
         await using var transaction = await work.BeginAsync(ct, joinExisting: false);
+        var recipient = await store.FindSessionAsync(sessionId, ct);
+        if (reason.StartsWith(GhostAuditPrefix, StringComparison.Ordinal))
+        {
+            if (recipient is null || recipient.RunnerId != runnerId || recipient.RunnerStoreId is not Guid storeId
+                || !reason.StartsWith(GhostAuditHeader(storeId, recipient.StartedAt), StringComparison.Ordinal))
+            {
+                await store.MarkPendingAsync(intentId, FailedPrefix + "ghost seat generation changed before audit", ct);
+                await transaction.CommitAsync(ct);
+                return false;
+            }
+            reason = reason[(reason.IndexOf('\n') + 1)..];
+        }
         var direct = PendingPrefix + runnerId;
         var swept = PendingPrefix + OrphanMarker + runnerId;
         var claimed = await store.ClaimPendingAsync(sessionId, direct, swept, ct);
         if (claimed == 0)
             return false;
-        await AuditAsync(store, runnerId, sessionId, reason, ct);
+        await AuditAsync(store, runnerId, sessionId, recipient, reason, ct);
         await work.SaveAsync(ct);
         await transaction.CommitAsync(ct);
         return true;
@@ -478,10 +497,9 @@ public static partial class RunnerSlotService
     }
 
     private static async Task AuditAsync(
-        IRunnerSlotStore store, string runnerId, Guid sessionId, string reason, CancellationToken ct)
+        IRunnerSlotStore store, string runnerId, Guid sessionId, AgentSession? session, string reason, CancellationToken ct)
     {
         var now = DateTime.UtcNow;
-        var session = await store.FindSessionAsync(sessionId, ct);
         if (session is not null
             && session.Status is SessionStatus.Created or SessionStatus.Starting
                 or SessionStatus.Running or SessionStatus.Stopping)

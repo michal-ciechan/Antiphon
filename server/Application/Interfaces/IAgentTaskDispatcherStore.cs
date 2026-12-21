@@ -264,7 +264,7 @@ public interface IAgentTaskDispatcherStore
     Task<bool> GhostSeatHasOpenWorkAsync(Guid agentId, Guid sessionId, CancellationToken ct);
 
     Task<GhostSeatActivity?> ReadGhostSeatActivityAsync(
-        Guid sessionId, DateTime startedAt, string? runnerId, Guid? runnerStoreId, CancellationToken ct);
+        Guid sessionId, DateTime startedAt, string runnerId, Guid runnerStoreId, string checkout, CancellationToken ct);
 
     bool IsAdmissionStorageFailure(Exception ex);
 

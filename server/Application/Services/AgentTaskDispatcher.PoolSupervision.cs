@@ -271,11 +271,13 @@ public sealed partial class AgentTaskDispatcher
                     || session.RunnerId != task.RunnerId || string.IsNullOrWhiteSpace(session.RunnerId)
                     || session.RunnerCwd != task.RemoteWorktreePath || session.RunnerStoreId is not Guid storeId
                     || storeId == Guid.Empty || storeId != _runners.GetLiveStoreId(session.RunnerId)
-                    || session.StandingAgentId is not null || session.CardId is not null || session.EndedAt is not null
                     || _runtime.RemoteInventoryPending(session.RunnerId))
                     continue;
 
                 var seat = new GhostSeatBinding(sessionId, task.Id, task.RemoteWorktreePath, storeId, generation);
+                // Missing settlement observations are expensive to recover. Pace every
+                // attempt, including incomplete transcript pulls. Never cache a positive.
+                if (missing) _mirrorProbeCooldown?.Set(key, true, TimeSpan.FromMinutes(1));
                 inspections++;
                 DateTime? heartbeat;
                 try
@@ -285,7 +287,7 @@ public sealed partial class AgentTaskDispatcher
                     var mirror = new PhoneHomeRunnerMirrorPublisher(_runners);
                     if (!await mirror.IsCleanAtOriginAsync(task, seat, _progressGit, budget.Token))
                     {
-                        _mirrorProbeCooldown?.Set(key, true, TimeSpan.FromMinutes(1));
+                        if (!missing) _mirrorProbeCooldown?.Set(key, true, TimeSpan.FromMinutes(1));
                         continue;
                     }
                     var observation = await _runtime.PullForDecisionAsync(sessionId, generation, budget.Token);
@@ -295,7 +297,6 @@ public sealed partial class AgentTaskDispatcher
                 }
                 catch (Exception ex) when (!ct.IsCancellationRequested)
                 {
-                    if (missing) _mirrorProbeCooldown?.Set(key, true, TimeSpan.FromMinutes(1));
                     _logger.LogDebug("Failed task {TaskId} seat inspection unavailable ({Type})", task.Id, ex.GetType().Name);
                     continue;
                 }
@@ -320,7 +321,7 @@ public sealed partial class AgentTaskDispatcher
                     || (await SessionsWithoutTurnBoundaryAsync([sessionId], ct)).Contains(sessionId))
                     continue;
                 var activity = await _store.ReadGhostSeatActivityAsync(
-                    sessionId, session.StartedAt, session.RunnerId, session.RunnerStoreId, ct);
+                    sessionId, session.StartedAt, session.RunnerId, storeId, seat.Path, ct);
                 if (activity?.LastTranscript is null)
                     continue;
 
@@ -345,8 +346,9 @@ public sealed partial class AgentTaskDispatcher
                     $"Failed task {DelegationReportFormatter.Short(task.Id)} mirror clean and equal to origin, idle since {since:O}.";
                 try
                 {
-                    await RunnerSlotService.ReleaseForGhostSweepAsync(_runners, _store.Sessions.RunnerSlots,
-                        _store.UnitOfWork, session.RunnerId, seat, reason, ct);
+                    if (!await RunnerSlotService.ReleaseForGhostSweepAsync(_runners, _store.Sessions.RunnerSlots,
+                            _store.UnitOfWork, session.RunnerId, seat, reason, ct))
+                        continue;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
                 {
