@@ -18,6 +18,7 @@ public sealed class EphemeralHttpListenerTests
         var thief = new TcpListener(IPAddress.Loopback, 0);
         thief.Start();
         var stolen = ((IPEndPoint)thief.LocalEndpoint).Port;
+        using var thief6 = StealIPv6Loopback(stolen);
         var attempts = 0;
         HttpListener? listener = null;
         try
@@ -50,6 +51,7 @@ public sealed class EphemeralHttpListenerTests
         var thief = new TcpListener(IPAddress.Loopback, 0);
         thief.Start();
         var stolen = ((IPEndPoint)thief.LocalEndpoint).Port;
+        using var thief6 = StealIPv6Loopback(stolen);
         var attempts = 0;
         try
         {
@@ -66,6 +68,24 @@ public sealed class EphemeralHttpListenerTests
         finally
         {
             thief.Stop();
+        }
+    }
+
+    // HttpListener binds the first address localhost resolves to. That is ::1 on macOS (and in some
+    // Linux containers), where an IPv4-only thief steals nothing, so hold the same port on IPv6
+    // loopback as well. A host without IPv6 loopback has only the IPv4 thief to collide with.
+    private static TcpListener? StealIPv6Loopback(int port)
+    {
+        var thief = new TcpListener(IPAddress.IPv6Loopback, port);
+        try
+        {
+            thief.Start();
+            return thief;
+        }
+        catch (SocketException)
+        {
+            thief.Dispose();
+            return null;
         }
     }
 }

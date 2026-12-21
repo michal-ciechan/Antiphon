@@ -188,7 +188,7 @@ public sealed class PostgresSnapshotJobTests
         child.Arguments.ShouldBe(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", plain.Script, "-Plain", "-Execute", "-OneDriveCopy", "-StagingPath",
             @"C:\Users\lndco\antiphon-snapshot-staging", "-Target", "server2"]);
         child.CaptureOutput.ShouldBeTrue();
-        var send = plain.Launcher.Launches.Single(launch => Path.GetFileName(launch.FileName) == "dotnet.exe");
+        var send = plain.Launcher.Launches.Single(launch => launch.FileName == @"C:\fake\dotnet.exe");
         send.Arguments.Take(6).ShouldBe(["run", Path.Combine(plain.Root, "ClaudeBot", "scripts", "tg-send.cs"), "--", "--to", "8738110514", "--text-file"]);
         send.WorkingDirectory.ShouldBe(Path.Combine(plain.Root, "ClaudeBot"));
         plain.Out.ToString().ShouldNotContain("produced ->", Case.Sensitive, "tg-send's receipt is not printed");

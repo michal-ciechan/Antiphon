@@ -11,7 +11,7 @@
 //     index. The hash cache (CacheFileIdentity) prefers FileIdInfo's 128-bit id and falls back to that index.
 //     Unknown is never an identity.
 //   Elsewhere: lstat. S_IFLNK is a link, and so is a regular file whose nlink is above 1; dev plus ino is the identity.
-//     macOS reads the same fields through DarwinFileStat (Darwin's struct stat is not Linux's layout).
+//     FileIdentity.LStat reads Darwin's struct stat on macOS and fills the same fields.
 //   forceWindows on a non-Windows host (the WindowsAncestorSwapRefused case): the Windows attribute test from
 //     File.GetAttributes, with the identity and the link tests (which Get-Item's LinkType made there) from lstat.
 //
@@ -253,47 +253,27 @@ namespace Antiphon.Nightly
             catch (Exception) { return HistoryNodeId.UnreadableNode(); }
             bool linked = (attributes & FileAttributes.ReparsePoint) != 0;
             bool directory = (attributes & FileAttributes.Directory) != 0;
-            if (!LStat(path, out var dev, out var ino, out var nlink, out var mode)) return HistoryNodeId.UnreadableNode();
-            uint kind = mode & KindMask;
+            if (FileIdentity.LStat(path, out var stat) != 0) return HistoryNodeId.UnreadableNode();
+            uint kind = stat.Mode & KindMask;
             if (kind == KindLink) linked = true;
             if (kind == KindDirectory) directory = true;
-            if (!linked && !directory && nlink > 1) linked = true;
-            return NodeFromStat(linked, directory, dev, ino);
+            if (!linked && !directory && stat.Nlink > 1) linked = true;
+            return NodeFromStat(linked, directory, stat.Dev, stat.Ino);
         }
 
         private static HistoryNodeId ReadLstat(string path)
         {
-            if (!LStat(path, out var dev, out var ino, out var nlink, out var mode))
+            if (FileIdentity.LStat(path, out var stat) != 0)
             {
                 // ENOENT is 2 on Linux and macOS alike.
                 return Marshal.GetLastWin32Error() == 2 ? HistoryNodeId.MissingNode() : HistoryNodeId.UnreadableNode();
             }
-            uint kind = mode & KindMask;
-            var id = NodeFromStat(kind == KindLink, kind == KindDirectory, dev, ino);
+            uint kind = stat.Mode & KindMask;
+            var id = NodeFromStat(kind == KindLink, kind == KindDirectory, stat.Dev, stat.Ino);
             // A directory's nlink counts its subdirectories. A file's above 1 is a hard link.
-            if (!id.Linked && !id.Directory && nlink > 1) id.Linked = true;
+            if (!id.Linked && !id.Directory && stat.Nlink > 1) id.Linked = true;
             if (id.Linked) id.CacheId = null;
             return id;
-        }
-
-        // lstat's dev, ino, nlink and mode: Linux's struct stat, or Darwin's on macOS. False leaves errno as the last error.
-        private static bool LStat(string path, out ulong dev, out ulong ino, out ulong nlink, out uint mode)
-        {
-            if (OperatingSystem.IsMacOS())
-            {
-                bool ok = DarwinFileStat.LStat(path, out var darwin) == 0;
-                dev = darwin.Device;
-                ino = darwin.Inode;
-                nlink = darwin.Links;
-                mode = darwin.Mode;
-                return ok;
-            }
-            bool read = FileIdentity.LStat(path, out var stat) == 0;
-            dev = stat.Dev;
-            ino = stat.Ino;
-            nlink = stat.Nlink;
-            mode = stat.Mode;
-            return read;
         }
 
         private static HistoryNodeId NodeFromStat(bool linked, bool directory, ulong dev, ulong ino)
@@ -305,15 +285,12 @@ namespace Antiphon.Nightly
     }
 
     /// <summary>
-    /// libSystem's stat for macOS on arm64 and x86_64 (the layout src/Antiphon.HostCleanup.Native.MacOS/Darwin.cs
-    /// reads). x86_64 keeps the legacy 32-bit-inode stat under the plain names and exports the 64-bit-inode ABI as
-    /// name$INODE64; arm64 only has the 64-bit-inode ABI, under the plain names.
+    /// fstat(2) on macOS (arm64 and x86_64) for C1609ProofFiles' change time on an open handle; the layout
+    /// src/Antiphon.HostCleanup.Native.MacOS/Darwin.cs reads. x86_64 keeps the legacy 32-bit-inode stat under the
+    /// plain names and exports the 64-bit-inode ABI as name$INODE64; arm64 has only the 64-bit-inode ABI.
     /// </summary>
     internal static class DarwinFileStat
     {
-        private const int AtFdCwd = -2;
-        private const int AtSymlinkNoFollow = 0x20;
-
         private static readonly bool X64 = RuntimeInformation.ProcessArchitecture == Architecture.X64;
 
         // struct stat with 64-bit inodes (<sys/stat.h>, __DARWIN_64_BIT_INO_T): 144 bytes on both architectures.
@@ -331,15 +308,9 @@ namespace Antiphon.Nightly
             public ulong Device => unchecked((uint)Dev);
         }
 
-        /// <summary>lstat(2): the node itself, never a link's target.</summary>
-        internal static int LStat(string path, out Stat stat) =>
-            X64 ? FStatAtX64(AtFdCwd, path, out stat, AtSymlinkNoFollow) : FStatAtArm64(AtFdCwd, path, out stat, AtSymlinkNoFollow);
-
         /// <summary>fstat(2) on an open handle.</summary>
         internal static int FStat(SafeFileHandle handle, out Stat stat) => X64 ? FStatX64(handle, out stat) : FStatArm64(handle, out stat);
 
-        [DllImport("libc", EntryPoint = "fstatat", SetLastError = true)] private static extern int FStatAtArm64(int dirfd, string path, out Stat stat, int flags);
-        [DllImport("libc", EntryPoint = "fstatat$INODE64", SetLastError = true)] private static extern int FStatAtX64(int dirfd, string path, out Stat stat, int flags);
         [DllImport("libc", EntryPoint = "fstat", SetLastError = true)] private static extern int FStatArm64(SafeFileHandle fd, out Stat stat);
         [DllImport("libc", EntryPoint = "fstat$INODE64", SetLastError = true)] private static extern int FStatX64(SafeFileHandle fd, out Stat stat);
     }
