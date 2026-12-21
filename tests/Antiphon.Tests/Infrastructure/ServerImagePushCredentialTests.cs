@@ -131,6 +131,10 @@ public sealed class ServerImagePushCredentialTests
     [Test]
     public async Task Identity_free_rebase_fails_without_git_config_global_and_passes_with_it()
     {
+        // git builds an ident from the account name and a dotted hostname when no identity is
+        // configured. A Mac's hostname is always dotted (<name>.local), so the bare rebase succeeds
+        // there; the Linux server container this witnesses has no such fallback.
+        if (OperatingSystem.IsMacOS()) { Skip.Test("macOS git auto-detects an identity from <host>.local"); return; }
         var root = NewRoot();
         try
         {
