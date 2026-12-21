@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Antiphon.Nightly;
 using Antiphon.Tests.Scripts.Nightly;
+using LibGit2Sharp;
 using Microsoft.Extensions.Time.Testing;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
@@ -368,6 +369,16 @@ public sealed class QualificationRestartTests
         using var world = new EvidenceWorld();
         var run = world.Run(incremental: true);
         AssertCredit(world.Incremental(run, "legacy-competition"), "unrun", "attempt-ambiguous");
+    }
+
+    [Test]
+    [Arguments("before-seal")]
+    [Arguments("remaining-work")]
+    [Arguments("completed")]
+    public void C2301_Incremental_reentry_uses_the_bound_candidate_logs(string stop)
+    {
+        using var world = new EvidenceWorld();
+        world.ResumeCandidate(stop);
     }
 
     [Test]
@@ -737,13 +748,111 @@ public sealed class QualificationRestartTests
             return carry;
         }
 
+        private static RcPlannedChunk NativeChunk() => new()
+        {
+            Id = Suite + "/" + Chunk, Suite = Suite, Project = "tests/Antiphon.Tests/Antiphon.Tests.csproj",
+            Classes = [Class], Cases = [Chunk], ContentDigest = new('d', 64),
+        };
+
+        private NightlyRunOptions BindCandidate(string run, string timing)
+        {
+            var checkout = Path.Combine(Root, "checkout");
+            using var repo = new Repository(Repository.Init(checkout));
+            var author = new Signature("Fixture", "fixture@example.invalid", Started);
+            var sha = repo.Commit("fixture", author, author, new CommitOptions { AllowEmptyCommit = true }).Sha;
+            var dir = Directory.CreateDirectory(RcIncrementalCut.IncrementalRoot(Root)).FullName;
+            var approval = Path.Combine(dir, "approval.json");
+            WriteJson(approval, new
+            {
+                format = RcIncrementalCut.ApprovalFormat, replayVerdictDigest = new string('a', 64),
+                selectorHash = RcIncrementalCut.SelectorHash, trustPolicyHash = "absent", shadowRunIds = new[] { "one", "two" },
+            });
+            WriteJson(Path.Combine(dir, "last-full-sweep.json"), new { completedUtc = Stamp(Started.AddHours(-1)) });
+            var inventoryPath = Path.Combine(dir, "inventory.json");
+            var inventoryDigest = RcChunkReceipt.Seal(inventoryPath, sha, 1, []);
+            var owed = new Dictionary<string, string>();
+            var owedDigest = RcComparisonBaseline.OwedDigest(owed);
+            WriteJson(Path.Combine(dir, "comparison.json"), new { sha, inventoryPath, inventoryDigest, owed, owedDigest });
+            return RcIncrementalCut.BindTests(new NightlyTestsOptions
+            {
+                ReleaseRoot = Root, CandidateId = Candidate, LogRoot = run, TimingRoot = timing, ExpectedSha = sha,
+                RunId = RunId, Attempt = 2, RequestedSelectionMode = "Incremental",
+                SelectionAttemptPath = Path.Combine(Path.GetDirectoryName(run)!, "selection-attempt.json"),
+                IncrementalApprovalDigest = Digest(File.ReadAllBytes(approval)), IncrementalBaselineSha = sha,
+                IncrementalInventoryPath = inventoryPath, IncrementalInventoryDigest = inventoryDigest, IncrementalOwedDigest = owedDigest,
+            }, checkout, sha, "rc", "windows", Started);
+        }
+
+        public void ResumeCandidate(string stop)
+        {
+            var candidate = ReleaseGateCredit.CandidateRoot(Root, Candidate);
+            var run = Directory.CreateDirectory(Path.Combine(candidate, "attempts", RunId, "incremental-tests-" + Attempt)).FullName;
+            var timing = NightlyPaths.TimingRoot("", Path.Combine(candidate, "logs"), RunId);
+            var options = BindCandidate(run, timing);
+            var sha = options.ExpectedSha;
+            // NightlyTests writes no owner for Incremental. Only the timing directory gets the native plan.
+            var nodes = new[] { new PlainObject(("ClassName", Class), ("Type", "ReaderTests"), ("Method", "Read"), ("Uid", Chunk)) };
+            TestPhaseManifests.WritePlanned(new TestPhasePlannedRequest
+            {
+                LogRoot = run, RunId = RunId, Attempt = Attempt, Suite = Suite, SourceDigest = sha, DiscoveryNodes = nodes,
+                Groups = new[] { new PlainObject(("id", Chunk), ("classes", new[] { Class }), ("nodes", nodes)) },
+            }, new TestPhasePublicationScope { QualificationTimingRoot = timing });
+            var native = NativeChunk();
+            var remaining = new RcPlannedChunk { Id = "scripts/all" };
+            RcPlannedChunk[] roster = stop == "remaining-work" ? [native, remaining] : [native];
+            var ledger = Path.Combine(run, "rc-chunk-receipts.json");
+            var trx = Trx(run, "Passed");
+            var trxDigest = Digest(File.ReadAllBytes(trx));
+            QualificationTiming.Update(new ChunkTimingUpdate
+            {
+                LogRoot = run, TimingRoot = timing, RunId = RunId, Attempt = Attempt, Suite = Suite, Chunk = Chunk,
+                TrxPath = trx, StartedAt = Stamp(Started), CompletedAt = Stamp(Started.AddMinutes(2)), LastPhase = "complete", Terminal = true,
+            }, Started.AddMinutes(2));
+            RcIncrementalExecution Execute(Func<RcPlannedChunk, IDictionary> launch) =>
+                RcIncrementalCut.Execute(options, roster, run, launch, "windows");
+            IDictionary First(RcPlannedChunk chunk) => chunk == native ? new OrderedDictionary
+            {
+                ["result"] = "pass", ["runId"] = RunId, ["attempt"] = Attempt, ["exitCode"] = 0,
+                ["skipped"] = false, ["trx"] = trx, ["trxDigest"] = trxDigest,
+            } : throw new InvalidOperationException("stopped after first append");
+            if (stop == "remaining-work")
+                Should.Throw<InvalidOperationException>(() => Execute(First)).Message.ShouldBe("stopped after first append");
+            else
+            {
+                Execute(First).AllGreen.ShouldBeTrue();
+                if (stop == "before-seal") File.Delete(ledger); // Snapshot after the last append, before ledger publication.
+                else WriteJson(Path.Combine(run, "summary.json"), new
+                {
+                    startedAt = Stamp(Started), completedAt = Stamp(Started.AddMinutes(3)), sha, runId = RunId,
+                    selection = new { attempt = Attempt }, timingRoot = timing, timingChunks = Array.Empty<object>(),
+                    outcome = "SUCCESS", suites = new[] { new { id = Suite, chunk = Chunk, result = "pass", trx, trxDigest } },
+                });
+            }
+            var resumed = Execute(chunk =>
+            {
+                chunk.ShouldBe(remaining, "a journaled pass must not launch again");
+                return new OrderedDictionary { ["result"] = "pass" };
+            });
+            resumed.AllGreen.ShouldBeTrue(resumed.Refusal);
+            resumed.Launched.ShouldBe(stop == "remaining-work" ? new[] { remaining.Id } : Array.Empty<string>());
+            if (stop == "remaining-work") return;
+
+            var sealedBytes = File.ReadAllBytes(ledger);
+            RcIncrementalExecution Reenter() => Execute(_ => throw new InvalidOperationException("relaunched a sealed chunk"));
+            var foreign = Directory.CreateDirectory(Path.Combine(Root, "candidates", "other", "logs", "timing-" + RunId)).FullName;
+            options.TimingRoot = foreign;
+            Should.Throw<NightlyRefusal>(() => Reenter()).Message.ShouldBe(stop == "completed" ? "seed-timing-conflict" : "seed-timing-outside");
+            options.TimingRoot = timing;
+            Alternate(run, "Failed", 1);
+            var competing = Reenter();
+            competing.AllGreen.ShouldBeFalse();
+            competing.Refusal.ShouldBe("incremental-ledger-closed:" + native.Id);
+            File.ReadAllBytes(ledger).ShouldBe(sealedBytes);
+        }
+
         public PlanResult Incremental(string run, string variant)
         {
-            var roster = new RcPlannedChunk
-            {
-                Id = Suite + "/" + Chunk, Suite = Suite, Project = "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-                Classes = [Class], Cases = [Chunk], ContentDigest = new('d', 64),
-            };
+            var roster = NativeChunk();
             var inventory = Path.Combine(Root, "inventory.json");
             var options = new NightlyRunOptions
             {
