@@ -332,16 +332,147 @@ public sealed class QualificationRestartTests
     }
 
     [Test]
+    public void C2301_Review_cumulative_flags_do_not_reopen_finished_chunks()
+    {
+        AssertMasterBytes(MasterGolden("LegacyRc21"), publish: true);
+    }
+
+    [Test]
+    [Arguments("summary", "failed", "current-timeout")]
+    [Arguments("timing", "failed", "current-timeout")]
+    [Arguments("both", "failed", "current-timeout")]
+    [Arguments("foreign", "unrun", "attempt-ambiguous")]
+    [Arguments("torn", "unrun", "attempt-ambiguous")]
+    public void C2301_Review_green_trx_cannot_clear_terminal_timeout(string source, string decision, string reason)
+    {
+        using var world = new EvidenceWorld();
+        var run = world.Run();
+        var trx = world.Trx(run, "Passed");
+        world.BindResult(run, trx, passed: true);
+        if (source is "timing" or "both" or "foreign")
+            world.Terminal(run, "antiphon", "g-one", timeout: true, foreign: source == "foreign");
+        if (source is "summary" or "both" or "torn")
+            world.Close(run, source == "torn", new { id = "antiphon", chunk = "g-one", timedOut = true, skipped = false, result = "FAIL", trx });
+        var plan = world.Plan(run, world.Carry());
+        AssertCredit(plan, decision, reason);
+        var impact = RcImpactSelection.Plan(new RcImpactSelectionFile(Path.Combine(plan.Directory, QualificationRestart.SelectionFile)));
+        var chunk = NightlyChunkWorld.Chunk("g-one", EvidenceWorld.Class);
+        RcImpactSelection.SelectChunks(impact, "tests/Antiphon.Tests", [chunk], [], "antiphon").ShouldBe([chunk]);
+    }
+
+    [Test]
+    public void C2301_Review_incremental_reentry_refuses_competing_failure()
+    {
+        using var world = new EvidenceWorld();
+        var run = world.Run(incremental: true);
+        AssertCredit(world.Incremental(run, "legacy-competition"), "unrun", "attempt-ambiguous");
+    }
+
+    [Test]
+    public void C2301_Review_command_and_methodless_failures_lead_impact_dispatch()
+    {
+        using var world = new EvidenceWorld();
+        var run = world.Run();
+        world.Terminal(run, "scripts", "all", timeout: false);
+        world.Close(run, false, new { id = "scripts", chunk = "all", skipped = false, timedOut = false, exitCode = 1, result = "FAIL" });
+        var plan = world.Plan(run);
+        plan.Code.ShouldBe(0, plan.Err);
+        plan.Restart("run").Select(Id).ShouldBe(["all", "g-one"], plan.Out);
+        AssertSummary(plan, "COUNTS failed=1 unrun=1 impacted-passed=0 skipped-passed=0 carried=0",
+            "EVIDENCE scripts/all verdict=FAILED reason=current-failure");
+        var seedPath = Path.Combine(plan.Directory, QualificationRestart.SeedFile);
+        var seed = StoppedSeedFiles.Read(seedPath, "");
+        PsValue.AsArray(PsValue.Prop(seed, "failedTests")).ShouldBeEmpty();
+        world.Plan(null, seed: seedPath).Restart("run").First()!["why"]!.GetValue<string>().ShouldBe("failed");
+        var impact = RcImpactSelection.Plan(new RcImpactSelectionFile(Path.Combine(plan.Directory, QualificationRestart.SelectionFile)));
+        using var fixture = new NightlyChunkWorld();
+        var launched = new List<string>();
+        NightlyDispatch.RunImpact(new NightlyRunState { Host = fixture.Host, LogRoot = fixture.LogRoot },
+            new NightlyDispatchSteps
+            {
+                Prepare = (id, _) => new NightlyPreparedSuite(fixture.Suite(id, id != "scripts"),
+                    [id == "scripts" ? NightlyChunkWorld.Chunk() : NightlyChunkWorld.Chunk("g-one", EvidenceWorld.Class)]),
+                RunChunk = (_, chunk) => launched.Add(PsValue.Str(PsValue.Prop(chunk, "id"))),
+                Complete = _ => { },
+            }, ["antiphon", "scripts"], impact, [], [], "", seed, "");
+        launched.ShouldBe(["all", "g-one"]);
+    }
+
+    [Test]
+    public void C2301_Review_foreign_class_withholds_only_its_chunk()
+    {
+        using var world = new EvidenceWorld();
+        var golden = MasterGolden("LegacyRc21");
+        var run = world.Install(golden);
+        var path = Path.Combine(run, "antiphon-g-passed.trx");
+        File.WriteAllText(path, File.ReadAllText(path).Replace(EvidenceWorld.Class, "Other.ForeignTests", StringComparison.Ordinal));
+        var result = world.Plan(run, Path.Combine(world.Root, "carry.json"),
+            oldSha: golden["oldSha"]!.GetValue<string>(), newSha: golden["master"]!.GetValue<string>());
+        result.Code.ShouldBe(0, result.Err);
+        AssertSummary(result, "COUNTS failed=1 unrun=2 impacted-passed=1 skipped-passed=1 carried=1",
+            "EVIDENCE antiphon/g-passed verdict=UNRUN reason=trx-class-unplanned");
+        var owed = result.Restart("run").Single(row => Id(row) == "g-passed")!;
+        owed["classes"]!.AsArray().Single()!.GetValue<string>().ShouldBe(EvidenceWorld.Class);
+        result.Restart("run").First()!["why"]!.GetValue<string>().ShouldBe("failed");
+    }
+
+    [Test]
+    public void C2301_Review_unavailable_marker_keeps_dispatching_without_stale_credit()
+    {
+        using var world = new EvidenceWorld();
+        var run = world.Run();
+        world.Trx(run, "Passed");
+        var marker = Path.Combine(run, "antiphon-g-one.chunk-attempt.json");
+        Directory.CreateDirectory(marker);
+        using var fixture = new NightlyChunkWorld();
+        var context = fixture.Context();
+        var runner = new NightlySuiteRunner(new NightlyRunState
+        {
+            Host = fixture.Host, LogRoot = run, RepoRoot = context.RepoRoot, Policy = context.Policy, PolicyHash = context.PolicyHash,
+            InvocationId = "rc-stopped", Sha = EvidenceWorld.OldSha, Profile = context.Profile, Attempt = "2", StartedAt = context.StartedAt,
+            Platform = context.Platform, ProduceDiscovery = request => { fixture.Discoveries.Add(request); return null; },
+        });
+        var suite = new NightlyPreparedSuite(fixture.Suite(), [NightlyChunkWorld.Chunk("g-one"), NightlyChunkWorld.Chunk("g-next")]);
+        foreach (var chunk in suite.Chunks) runner.RunChunk(suite, chunk);
+        fixture.Launcher.Launches.Count.ShouldBe(2);
+        File.Exists(Path.Combine(run, "antiphon-g-next.chunk-attempt.json")).ShouldBeTrue();
+        Directory.Delete(marker);
+        AssertCredit(world.Plan(run), "unrun", "attempt-ambiguous");
+    }
+
+    [Test]
     public void C2301_Ordinary_layout_matches_the_master_planner_bytes()
     {
         AssertMasterBytes(MasterGolden());
         AssertMasterBytes(MasterGolden("LegacyRc21"));
     }
 
-    private static void AssertMasterBytes(JsonNode golden)
+    private static void AssertMasterBytes(JsonNode golden, bool publish = false)
     {
         using var world = new EvidenceWorld();
         var run = world.Install(golden);
+        if (publish)
+        {
+            var scope = new TestPhasePublicationScope();
+            var timing = Path.Combine(world.Root, "timing-abcdef21");
+            var context = TestPhasePublication.Open(run, timing, "abcdef21", "2", "", golden["oldSha"]!.GetValue<string>(),
+                "abcdef21", false, false, scope);
+            context.Refused.ShouldBeFalse(context.Reason);
+            try
+            {
+                foreach (var chunk in new[] { "g-failed", "g-passed", "g-impacted" })
+                {
+                    // Publication sees the cumulative flags *before* applying this chunk's exit.
+                    var verdict = PsValue.Record(("ExitCode", chunk == "g-failed" ? 1 : 0), ("coverageComplete", true),
+                        ("testsPassed", chunk == "g-failed"));
+                    TestPhaseManifests.WriteExecuted(verdict, run, Path.Combine(run, "antiphon-" + chunk + ".trx"),
+                        "antiphon", chunk, "abcdef21", "2", 60, context, scope).ShouldBeTrue();
+                }
+                TestPhasePublication.CompleteProjection(context, "failed", scope);
+            }
+            finally { TestPhasePublication.Close(context); }
+            TestPhasePublication.ReadExecutedPrefix(run, timing, "").Complete.ShouldBeTrue();
+        }
         var plan = world.Plan(run, Path.Combine(world.Root, "carry.json"),
             oldSha: golden["oldSha"]!.GetValue<string>(), newSha: golden["master"]!.GetValue<string>());
         plan.Code.ShouldBe(golden["exitCode"]!.GetValue<int>(), plan.Err);
@@ -552,6 +683,29 @@ public sealed class QualificationRestartTests
             });
         }
 
+        public void Terminal(string run, string suite, string chunk, bool timeout, bool foreign = false)
+        {
+            QualificationTiming.Update(new ChunkTimingUpdate
+            {
+                LogRoot = run, Suite = suite, Chunk = chunk, RunId = RunId, Attempt = Attempt,
+                TimingRoot = foreign ? Path.Combine(Root, "timing-other") : "",
+                StartedAt = Stamp(Started), LastPhase = timeout ? "timeout" : "complete",
+                Why = timeout ? "completed-but-hung" : "script-failed", Terminal = true,
+                TrxPath = timeout ? Path.Combine(run, TrxFile) : "",
+            }, Started.AddMinutes(2));
+            File.Exists(Path.Combine(run, suite + "-" + chunk + ".timing.json")).ShouldBeTrue();
+        }
+
+        public void Close(string run, bool torn, params object[] suites)
+        {
+            var text = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                startedAt = Stamp(Started), completedAt = Stamp(Started.AddMinutes(3)), sha = OldSha, runId = RunId,
+                selection = new { mode = "Full" }, timingChunks = Array.Empty<object>(), outcome = "TESTS", suites,
+            });
+            File.WriteAllText(Path.Combine(run, "summary.json"), torn ? text[..^3] : text);
+        }
+
         public void Active(string run, string state)
         {
             WriteJson(Path.Combine(run, "groups-planned-index.json"), new
@@ -591,6 +745,26 @@ public sealed class QualificationRestartTests
                 IncrementalOwedDigest = RcComparisonBaseline.OwedDigest(new Dictionary<string, string>()),
             };
             var journal = Path.Combine(run, "incremental-launches.jsonl");
+            if (variant == "legacy-competition")
+            {
+                var trx = Trx(run, "Passed");
+                var first = RcIncrementalCut.Execute(options, [roster], run, _ => new OrderedDictionary
+                {
+                    ["result"] = "pass", ["runId"] = RunId, ["attempt"] = Attempt, ["exitCode"] = 0,
+                    ["skipped"] = false, ["trx"] = trx, ["trxDigest"] = Digest(File.ReadAllBytes(trx)),
+                }, "windows");
+                first.AllGreen.ShouldBeTrue(first.Refusal);
+                AssertCredit(Plan(run), "skip", "");
+                RcIncrementalExecution Resume() => RcIncrementalCut.Execute(options, [roster], run,
+                    _ => throw new InvalidOperationException("relaunched a sealed chunk"), "windows");
+                Resume().AllGreen.ShouldBeTrue();
+                Alternate(run, "Failed", 5);
+                var competing = Plan(run);
+                var refused = Resume();
+                refused.Refusal.ShouldBe("incremental-ledger-closed:" + roster.Id);
+                refused.AllGreen.ShouldBeFalse();
+                return competing;
+            }
             var offset = 0;
             var clock = new FakeTimeProvider(Started);
             var native = FakeTestHost.NativePass([new NightlyTrxRow(Chunk, Class, "Read")],
