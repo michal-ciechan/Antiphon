@@ -606,21 +606,19 @@ public sealed partial class RunnerWorkspaceService
         return new PhoneHomeWorkspaceRemoveResponse(!Directory.Exists(path), Directory.Exists(path) ? path : null);
     }
 
-    /// <summary>Publish only this mirror's own branch when its tip fast-forwards the dispatch base.</summary>
-    public async Task<PhoneHomeWorkspacePublishResponse> PublishAsync(
-        PhoneHomeWorkspacePublishRequest request, CancellationToken ct)
+    private string RequireMirrorTarget(PhoneHomeWorkspacePublishRequest request)
     {
-        // CARD-1817. The whole publish is the land, including the reads before the push.
-        using var land = Activity?.EnterWorktreeOrLand();
         var path = request.Path ?? "";
         var name = Path.GetFileName(path.TrimEnd('/', '\\'));
         // CARD-0824 S1: a slot leaf is admitted only for its current lessee's own branch (by ledger).
         var slot = RunnerWorkspaceSlotPool.IsSlotLeaf(name) ? SlotPool?.SlotByPath(path) : null;
         var owner = slot is { State: WorkspaceSlotStates.Leased, TaskId: { } lessee }
+            && (request.Seat is null || lessee == request.Seat.TaskId)
             && string.Equals(slot.Branch, request.Branch, StringComparison.Ordinal)
             ? lessee.ToString("N")[..8]
             : NamePattern.IsMatch(name) ? name[5..] : null;
         if (!IsUnderRoot(path) || owner is null
+            || (request.Seat is { } seat && owner != seat.TaskId.ToString("N")[..8])
             || (!DelegateBranchName.TryParse(request.Branch, out var parsed) || parsed.Branch != request.Branch || parsed.ShortId != owner)
             || !ShaPattern.IsMatch(request.BaselineSha ?? "")
             || (request.RemoteSha is not null && !ShaPattern.IsMatch(request.RemoteSha)))
@@ -633,6 +631,41 @@ public sealed partial class RunnerWorkspaceService
             || !Directory.Exists(resolved))
             throw new PhoneHomeAdmissionException(PhoneHomeProblemTypes.UnsupportedTarget,
                 "Publish target is not a runner mirror.", 409);
+        return resolved;
+    }
+
+    // The dispatcher owns workspace mutation and the runtime owns the live session gate.
+    // This path never enters publication, even for a tip that could fast-forward origin.
+    internal async Task<PhoneHomeWorkspacePublishResponse> InspectGhostSourceAsync(
+        PhoneHomeWorkspacePublishRequest request, CancellationToken ct)
+    {
+        using var land = Activity?.EnterWorktreeOrLand();
+        var path = RequireMirrorTarget(request);
+        var fullRef = "refs/heads/" + request.Branch;
+        if (request.Publish || request.RemoteSha is null || request.Seat is not { } seat
+            || seat.Path != request.Path)
+            throw new PhoneHomeAdmissionException(PhoneHomeProblemTypes.UnsupportedTarget, "ghost_source_mismatch", 409);
+
+        var common = await InspectionGitAsync(path, ct, "rev-parse", "--path-format=absolute", "--git-common-dir");
+        if (common.ExitCode != 0 || !IsOwnedCommonDirectory(common.Stdout.Trim()))
+            return new(null, "unknown", null, false, false, "repository_unowned");
+        var (tip, failure) = await RunnerWorkspaceParkService.InspectSourceAsync(path, fullRef, InspectionGitAsync, ct);
+        if (failure is not null || tip is null || tip != request.RemoteSha)
+            return new(tip, "unknown", null, failure?.Reason == "park_dirty", false, failure?.Reason ?? "tip_changed");
+        var ancestor = await InspectionGitAsync(path, ct, "merge-base", "--is-ancestor", request.BaselineSha, tip);
+        return ancestor.ExitCode == 0
+            ? new(tip, "equal", true, false, false, null, seat)
+            : new(tip, "unknown", null, false, false, "baseline_unproved");
+    }
+
+    /// <summary>Publish only this mirror's own branch when its tip fast-forwards the dispatch base.</summary>
+    public async Task<PhoneHomeWorkspacePublishResponse> PublishAsync(
+        PhoneHomeWorkspacePublishRequest request, CancellationToken ct)
+    {
+        // CARD-1817. The whole publish is the land, including the reads before the push.
+        using var land = Activity?.EnterWorktreeOrLand();
+        RequireMirrorTarget(request);
+        var path = request.Path;
         await OwningRepositoryAsync(path, ct);
         var symbolic = await GitAsync(path, ct, "symbolic-ref", "-q", "HEAD");
         if (symbolic.ExitCode != 0 || symbolic.Stdout.Trim() != "refs/heads/" + request.Branch)

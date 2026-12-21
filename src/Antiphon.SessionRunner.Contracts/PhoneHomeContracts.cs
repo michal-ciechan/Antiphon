@@ -183,6 +183,9 @@ public enum PhoneHomeOperation
     /// knows it.
     /// </summary>
     ApplySettings = 56,
+
+    // Separate from operator ReleaseSlot. Old peers must never ignore the generation guard.
+    ReleaseGhostSlot = 57,
 }
 
 /// <summary>
@@ -606,11 +609,18 @@ public static class PhoneHomeWorkspaceMirrorContract
 /// <summary>Remove a mirror created by <see cref="PhoneHomeOperation.WorkspaceMirror"/>.</summary>
 public sealed record PhoneHomeWorkspaceRemoveRequest(string Path, bool Force = false, string? PublishedSha = null);
 
+public sealed record GhostSeatBinding(
+    Guid SessionId, Guid TaskId, string Path, Guid RunnerStoreId, DateTime AcceptedStartedAt);
+
+public sealed record GhostSlotReleaseRequest(GhostSeatBinding Seat, string Reason);
+
 public sealed record PhoneHomeWorkspacePublishRequest(
-    string Path, string Branch, string BaselineSha, string? RemoteSha, bool Publish);
+    string Path, string Branch, string BaselineSha, string? RemoteSha, bool Publish,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GhostSeatBinding? Seat = null);
 
 public sealed record PhoneHomeWorkspacePublishResponse(
-    string? Tip, string Relation, bool? DescendsFromBaseline, bool Dirty, bool Pushed, string? Refusal);
+    string? Tip, string Relation, bool? DescendsFromBaseline, bool Dirty, bool Pushed, string? Refusal,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GhostSeatBinding? Seat = null);
 
 public sealed record PhoneHomeWorkspaceRemoveResponse(bool Removed, string? Residue);
 

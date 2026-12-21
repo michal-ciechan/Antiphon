@@ -261,28 +261,35 @@ public sealed class RunnerWorkspaceParkService
         return (common, null);
     }
 
-    internal async Task<(string? Sha, WorkspaceParkResult? Failure)> InspectSourceAsync(
-        string path, WorkspaceParkBinding binding, CancellationToken ct)
+    internal Task<(string? Sha, WorkspaceParkResult? Failure)> InspectSourceAsync(
+        string path, WorkspaceParkBinding binding, CancellationToken ct) =>
+        InspectSourceAsync(path, binding.FullRef, GitAsync, ct);
+
+    internal delegate Task<(int ExitCode, string Stdout, string Stderr)> SourceRead(
+        string path, CancellationToken ct, params string[] args);
+
+    internal static async Task<(string? Sha, WorkspaceParkResult? Failure)> InspectSourceAsync(
+        string path, string fullRef, SourceRead read, CancellationToken ct)
     {
-        var symbolic = await GitAsync(path, ct, "symbolic-ref", "-q", "HEAD");
+        var symbolic = await read(path, ct, "symbolic-ref", "-q", "HEAD");
         if (symbolic.ExitCode == 1) return (null, Held("park_not_on_branch"));
         if (symbolic.ExitCode != 0) return (null, Unknown());
-        if (symbolic.Stdout.Trim() != binding.FullRef) return (null, Held("park_not_on_branch"));
-        var top = await GitAsync(path, ct, "rev-parse", "--show-toplevel");
+        if (symbolic.Stdout.Trim() != fullRef) return (null, Held("park_not_on_branch"));
+        var top = await read(path, ct, "rev-parse", "--show-toplevel");
         if (top.ExitCode != 0) return (null, Unknown());
         if (!RunnerWorkspaceService.PathsEqual(top.Stdout.Trim(), path))
             return (null, Held("park_path_unowned"));
-        var gitDir = await GitAsync(path, ct, "rev-parse", "--path-format=absolute", "--git-dir");
+        var gitDir = await read(path, ct, "rev-parse", "--path-format=absolute", "--git-dir");
         if (gitDir.ExitCode != 0) return (null, Unknown());
         if (HasActiveSequencer(gitDir.Stdout.Trim())) return (null, Held("park_sequencer_active"));
-        var head = await GitAsync(path, ct, "rev-parse", "--verify", "HEAD^{commit}");
-        var status = await GitAsync(path, ct, "status", "--porcelain=v1", "-z",
+        var head = await read(path, ct, "rev-parse", "--verify", "HEAD^{commit}");
+        var status = await read(path, ct, "status", "--porcelain=v1", "-z",
             "--untracked-files=all", "--ignore-submodules=none");
         if (head.ExitCode != 0 || !IsObjectId(head.Stdout.Trim()) || status.ExitCode != 0)
             return (null, Unknown());
         if (status.Stdout.Length != 0) return (null, Held("park_dirty"));
         // Sparse/assume-unchanged index flags can hide modified tracked source from status.
-        var flags = await GitAsync(path, ct, "ls-files", "-v", "-z");
+        var flags = await read(path, ct, "ls-files", "-v", "-z");
         if (flags.ExitCode != 0) return (null, Unknown());
         if (flags.Stdout.Split('\0', StringSplitOptions.RemoveEmptyEntries)
             .Any(line => line[0] == 'S' || char.IsLower(line[0])))

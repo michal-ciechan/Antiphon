@@ -1663,6 +1663,33 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
         finally { gate.Release(); }
     }
 
+    internal Task<PhoneHomeWorkspacePublishResponse> InspectGhostSeatAsync(
+        RunnerWorkspaceService workspace, PhoneHomeWorkspacePublishRequest request, CancellationToken ct) =>
+        WithGhostSeatAsync(request.Seat!, _ => workspace.InspectGhostSourceAsync(request, ct), ct);
+
+    internal Task<RunnerSessionDto> ReleaseGhostSlotAsync(
+        GhostSlotReleaseRequest request, TimeSpan timeout, CancellationToken ct) =>
+        WithGhostSeatAsync(request.Seat, session =>
+            ReleaseSlotUnderGateAsync(request.Seat.SessionId, session, request.Reason, timeout, ct), ct);
+
+    // Launch, input and replacement use this same gate. A stale inspection can never
+    // authorize dropping another generation, even if its session id was reused.
+    private async Task<T> WithGhostSeatAsync<T>(GhostSeatBinding seat, Func<RunnerSession, Task<T>> action, CancellationToken ct)
+    {
+        var gate = _launchLocks.GetOrAdd(seat.SessionId, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        try
+        {
+            if (!_sessions.TryGetValue(seat.SessionId, out var session) || session.HasExited
+                || session.VerificationBinding is not null || session.TerminalReleaseInProgress
+                || !SessionGeneration.Equal(session.AcceptedStartedAt, seat.AcceptedStartedAt)
+                || !RunnerWorkspaceParkService.IsSessionCheckout(seat.Path, session.CheckoutPath))
+                throw new PhoneHomeAdmissionException(PhoneHomeProblemTypes.UnsupportedTarget, "ghost_session_changed", 409);
+            return await action(session);
+        }
+        finally { gate.Release(); }
+    }
+
     private async Task<RunnerSessionDto> ReleaseSlotUnderGateAsync(
         Guid sessionId, RunnerSession? session, string reason, TimeSpan timeout, CancellationToken ct)
     {

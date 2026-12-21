@@ -85,6 +85,13 @@ public interface IPhoneHomeRuntimeSurface
         throw new PhoneHomeAdmissionException(PhoneHomeProblemTypes.UnsupportedOperation,
             "Retire is not supported on this runner.", 409);
 
+    Task<PhoneHomeWorkspacePublishResponse> InspectGhostSeatAsync(
+        RunnerWorkspaceService workspace, PhoneHomeWorkspacePublishRequest request, CancellationToken ct) =>
+        throw new PhoneHomeAdmissionException(PhoneHomeProblemTypes.UnsupportedOperation, "unsupported_operation", 501);
+
+    Task<RunnerSessionDto> ReleaseGhostSlotAsync(GhostSlotReleaseRequest request, CancellationToken ct) =>
+        throw new PhoneHomeAdmissionException(PhoneHomeProblemTypes.UnsupportedOperation, "unsupported_operation", 501);
+
     /// <summary>CARD-0653. Default refuses so an old fake cannot pretend it freed a seat.</summary>
     Task<RunnerSessionDto> ReleaseSlotAsync(Guid sessionId, string reason, CancellationToken ct) =>
         throw new PhoneHomeAdmissionException(PhoneHomeProblemTypes.UnsupportedOperation,
@@ -570,6 +577,11 @@ public sealed class PhoneHomeCommandDispatcher
                 {
                     var body = request.Payload?.Deserialize<PhoneHomeWorkspacePublishRequest>(PhoneHomeFraming.Json)
                         ?? throw new ArgumentException("Workspace publish body is required.");
+                    if (body.Seat is { } seat)
+                    {
+                        RequireGhostRecipient(seat);
+                        return Result(request, await _runtime.InspectGhostSeatAsync(Workspace(), body, ct));
+                    }
                     return Result(request, await _slots.PublishAsync(body, ct));
                 }),
                 // CARD-0604 D-19 (Cut B). Custody and the verification snapshot for a Mutation
@@ -642,6 +654,14 @@ public sealed class PhoneHomeCommandDispatcher
                         return Result(request, new TerminalSeatReleaseResult(body.SessionId, body.Release.ActionId,
                             TerminalSeatReleaseOutcome.Unsupported, null));
                     return Result(request, await _runtime.ReleaseTerminalSeatAsync(body.SessionId, body.Release, ct));
+                }),
+                PhoneHomeOperation.ReleaseGhostSlot => await MutateAsync(request, async () =>
+                {
+                    var body = request.Payload?.Deserialize<GhostSlotReleaseRequest>(PhoneHomeFraming.Json)
+                        ?? throw new ArgumentException("Ghost slot release body is required.");
+                    RequireGhostRecipient(body.Seat);
+                    ArgumentException.ThrowIfNullOrWhiteSpace(body.Reason);
+                    return Result(request, await _runtime.ReleaseGhostSlotAsync(body, ct));
                 }),
                 PhoneHomeOperation.ReleaseSlot => await ReleaseSlotAsync(request, ct),
                 PhoneHomeOperation.StopCompactionContinuation => await MutateAsync(request, async () =>
@@ -885,6 +905,15 @@ public sealed class PhoneHomeCommandDispatcher
                 stopped = (await _runtime.GetAsync(sessionId, ct)).Status == "Exited";
             return Result(request, result with { LaunchFenced = stopped });
         });
+
+    private void RequireGhostRecipient(GhostSeatBinding? seat)
+    {
+        // AgentSession.RunnerStoreId is the phone-home registration store, not the custody ledger.
+        if (seat is null || seat.SessionId == Guid.Empty || seat.TaskId == Guid.Empty
+            || seat.AcceptedStartedAt == default || string.IsNullOrWhiteSpace(seat.Path)
+            || !TryReadRegistrationStore(out var store) || seat.RunnerStoreId != store)
+            throw new PhoneHomeAdmissionException(PhoneHomeProblemTypes.UnsupportedTarget, "ghost_recipient_mismatch", 409);
+    }
 
     private Task<PhoneHomeFrame> ReleaseSlotAsync(PhoneHomeFrame request, CancellationToken ct)
     {

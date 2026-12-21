@@ -19,6 +19,7 @@ public sealed class PhoneHomeRuntimeAdapter : IPhoneHomeRuntimeSurface
         RunnerCapabilityFeatures.TerminalSeatDeliveryEvidenceV1,
         RunnerCapabilityFeatures.WorkspaceRepositoryV1,
         RunnerCapabilityFeatures.WorkspacePublishV1,
+        RunnerCapabilityFeatures.GhostSeatReleaseV1,
         RunnerCapabilityFeatures.WorkspaceCardBranchV1,
         ICodexRunnerBackend.CliVersionCapability,
         RunnerCapabilityFeatures.PtyConditionalReadV1,
@@ -188,6 +189,13 @@ public sealed class PhoneHomeRuntimeAdapter : IPhoneHomeRuntimeSurface
     public Task<RunnerKillGenerationResult> KillGenerationAsync(
         Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct) =>
         _runtime.KillGenerationAsync(sessionId, expectedAcceptedStartedAt, TimeSpan.FromSeconds(15), ct);
+
+    public Task<PhoneHomeWorkspacePublishResponse> InspectGhostSeatAsync(
+        RunnerWorkspaceService workspace, PhoneHomeWorkspacePublishRequest request, CancellationToken ct) =>
+        _runtime.InspectGhostSeatAsync(workspace, request, ct);
+
+    public Task<RunnerSessionDto> ReleaseGhostSlotAsync(GhostSlotReleaseRequest request, CancellationToken ct) =>
+        _runtime.ReleaseGhostSlotAsync(request, TimeSpan.FromSeconds(5), ct);
 
     public Task<RunnerSessionDto> ReleaseSlotAsync(Guid sessionId, string reason, CancellationToken ct) =>
         _runtime.ReleaseSlotAsync(sessionId, reason, TimeSpan.FromSeconds(5), ct);

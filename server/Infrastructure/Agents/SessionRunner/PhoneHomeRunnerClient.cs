@@ -833,6 +833,20 @@ public sealed class PhoneHomeRunnerClient : IPhoneHomeRunnerClient, IVerificatio
     public Task<SessionRunnerSessionDto> KillAsync(Guid sessionId, CancellationToken ct) =>
         ReleaseSlotAsync(sessionId, "session-stop", ct);
 
+    public async Task ReleaseGhostSlotAsync(GhostSlotReleaseRequest request, CancellationToken ct)
+    {
+        var seat = request.Seat;
+        if (_connection.RunnerStoreId != seat.RunnerStoreId || _isCurrent?.Invoke() == false
+            || _connection.Capabilities?.Features?.Contains(RunnerCapabilityFeatures.GhostSeatReleaseV1) != true)
+            throw new ConflictException("Runner cannot release this session generation.");
+        var frame = await _connection.RequestAsync(PhoneHomeOperation.ReleaseGhostSlot, request, ct);
+        var released = Read<RunnerSessionDto>(frame);
+        if (released is not { Status: "Exited" } || released.SessionId != seat.SessionId
+            || !SessionGeneration.Equal(released.AcceptedStartedAt, seat.AcceptedStartedAt))
+            throw Missing("release-ghost-slot");
+        _connection.NoteSessionGone(seat.SessionId, released.AcceptedStartedAt);
+    }
+
     public async Task<SessionRunnerSessionDto> ReleaseSlotAsync(Guid sessionId, string reason, CancellationToken ct)
     {
         var frame = await _connection.RequestAsync(

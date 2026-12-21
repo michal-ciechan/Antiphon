@@ -25,6 +25,9 @@ public interface IPhoneHomeRunnerClient : ISessionRunnerClient
 
     Task<RunnerRetireResult> RetireAsync(bool force, string reason, CancellationToken ct);
 
+    Task ReleaseGhostSlotAsync(GhostSlotReleaseRequest request, CancellationToken ct) =>
+        throw new NotSupportedException("Generation-bound slot release is unavailable.");
+
     Task<PhoneHomeWorkspaceMirrorResponse> MirrorWorkspaceAsync(
         PhoneHomeWorkspaceMirrorRequest request, CancellationToken ct);
 
