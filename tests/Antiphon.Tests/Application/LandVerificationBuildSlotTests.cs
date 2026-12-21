@@ -293,6 +293,73 @@ public sealed class LandVerificationBuildSlotTests
         lines.ShouldNotContain(l => l.StartsWith("BUILD SLOT unleased", StringComparison.Ordinal));
     }
 
+    // CARD-1470: a missed answer (no grant, no busy, no memory floor) restarts the fallback window,
+    // the same way a busy answer does. The window is measured from that answer, not from the first floor.
+    [Test]
+    public async Task C1470_a_missed_answer_restarts_the_memory_floor_fallback_window()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var polls = 0;
+        var client = new FakeSessionRunnerClient();
+        client.BuildSlotAcquire = _ =>
+        {
+            var poll = Interlocked.Increment(ref polls);
+            return poll == 4 ? null : Floor();
+        };
+        var lines = new List<string>();
+        var gate = new SessionRunnerBuildSlotGate(client, time, Options.Create(new LandingSettings
+        {
+            BuildSlotWaitMinutes = 30,
+            BuildSlotUnreachableGraceSeconds = 60,
+            BuildSlotMemoryFloorFallbackMinutes = 3,
+            BuildSlotMemoryFloorFallbackMaxCpuCount = 2,
+        }));
+
+        var pending = gate.AcquireAsync("floor", lines.Add, CancellationToken.None);
+        for (var minute = 1; minute <= 5; minute++)
+        {
+            await AdvanceOneMinuteAsync(time, () => Volatile.Read(ref polls));
+            pending.IsCompleted.ShouldBeFalse($"the missed answer at minute 3 restarts the 3-minute window, so minute {minute} must still wait");
+        }
+        time.Advance(TimeSpan.FromMinutes(1));
+        var hold = await pending.WaitAsync(TimeSpan.FromSeconds(5));
+
+        hold.Outcome.ShouldBe(BuildSlotHoldOutcome.Unleased);
+        hold.MaxCpuCount.ShouldBe(2);
+        hold.Waited.ShouldBeGreaterThanOrEqualTo(TimeSpan.FromMinutes(6));
+        lines.Count(l => l.Contains("reason=memory_floor_fallback", StringComparison.Ordinal)).ShouldBe(1);
+        lines.ShouldNotContain(l => l.StartsWith("BUILD SLOT timeout", StringComparison.Ordinal));
+        lines.ShouldNotContain(l => l.Contains("reason=runner_unreachable", StringComparison.Ordinal));
+    }
+
+    // CARD-1470: a fallback window at or above the 30-minute wait never fires. The wait deadline
+    // is checked first, so the land times out with no memory-floor fallback line.
+    [Test]
+    [Arguments(30)]
+    [Arguments(45)]
+    public async Task C1470_a_fallback_window_at_or_above_the_wait_never_fires(int fallbackMinutes)
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var client = new FakeSessionRunnerClient();
+        client.BuildSlotAcquire = _ => Floor();
+        var lines = new List<string>();
+        var gate = new SessionRunnerBuildSlotGate(client, time, Options.Create(new LandingSettings
+        {
+            BuildSlotWaitMinutes = 30,
+            BuildSlotUnreachableGraceSeconds = 60,
+            BuildSlotMemoryFloorFallbackMinutes = fallbackMinutes,
+            BuildSlotMemoryFloorFallbackMaxCpuCount = 2,
+        }));
+
+        var pending = gate.AcquireAsync("floor", lines.Add, CancellationToken.None);
+        time.Advance(TimeSpan.FromMinutes(30));
+        var hold = await pending.WaitAsync(TimeSpan.FromSeconds(5));
+
+        hold.Outcome.ShouldBe(BuildSlotHoldOutcome.Timeout);
+        lines.ShouldContain(l => l.StartsWith("BUILD SLOT timeout after 30m position=1", StringComparison.Ordinal));
+        lines.ShouldNotContain(l => l.Contains("reason=memory_floor_fallback", StringComparison.Ordinal));
+    }
+
     // CARD-1470: the fallback cpu count is bounded by the host's logical cpu count, and at least 1.
     [Test]
     [Arguments(0)]
