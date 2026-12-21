@@ -398,8 +398,11 @@ internal static class ReviewSummaryRenderer
                 var path = includeLine ? $"{finding.FilePath}:{finding.LineStart}" : finding.FilePath;
                 var location = literal ? Literal(path) : "\x60" + (inert ? ReviewCompactSummary.Inert(path) : path) + "\x60";
                 var prefix = includeLine ? $"- {key}" : $"- **{key}**";
-                var record = $"{(count == 0 ? label : "")}{prefix} {severity} · {location}: {Display(finding.Title)}{newline}"
-                    + (includeLine && details ? Details(finding, location) : "");
+                var showDetails = includeLine && details && finding.Severity >= ReviewSeverity.Minor;
+                var suffix = includeLine && !showDetails && ReviewRoundsPolicy.IsOutOfDiffAdvice(finding)
+                    ? $" — {notInline?.Invoke(finding, location)}" : "";
+                var record = $"{(count == 0 ? label : "")}{prefix} {severity} · {location}: {Display(finding.Title)}{suffix}{newline}"
+                    + (showDetails ? Details(finding, location) : "");
                 if (budget is int remaining)
                 {
                     var bytes = Encoding.UTF8.GetByteCount(record);
@@ -422,8 +425,6 @@ internal static class ReviewSummaryRenderer
         // GitHub #193: the reason is the rule that placed it (worth, analyzer placement, or the diff), server-written text.
         string Details(ReviewFinding finding, string location)
         {
-            if (finding.Severity < ReviewSeverity.Minor)
-                return "";
             var reason = notInline?.Invoke(finding, location) ?? $"{location} is outside this PR's diff";
             var block = new StringBuilder()
                 .Append("  <details><summary>Not inline: ").Append(reason).Append("</summary>")

@@ -337,11 +337,10 @@ public static class ReviewDecideSteps
         if (extensions.Blocked || extensions.Reasons.Count > 0)
             return NodeResult.Fail($"Bot approval refused: {string.Join("; ", extensions.Reasons)}.");
         var findings = await walk.Store.TrackedFindingsAsync(run, ct);
-        // GitHub #249: approval.blockAtLeast none makes every open finding advice, blockers too.
-        if (!ReviewRoundsPolicy.NoFindingBlocks(policy)
-            && findings.FirstOrDefault(f => f.Severity == ReviewSeverity.Blocker && ReviewRoundsPolicy.OpenStatuses.Contains(f.Status)) is { } blocker)
+        var blocking = findings.Where(f => ReviewRoundsPolicy.IsBlocking(f, run.Round, policy)).ToList();
+        if (blocking.FirstOrDefault(f => f.Severity == ReviewSeverity.Blocker) is { } blocker)
             return NodeResult.Fail($"Bot approval refused: blocker {blocker.Key} is open (D-21).");
-        if (findings.FirstOrDefault(f => ReviewRoundsPolicy.IsBlocking(f, run.Round, policy)) is { } open)
+        if (blocking.FirstOrDefault() is { } open)
             return NodeResult.Fail($"Bot approval refused: finding {open.Key} is open above the bar.");
         // GitHub #291: the approval question already sends an unreviewed change to a person; this holds for any graph that skips it.
         if (await ReviewCoverage.UnreviewedAsync(walk, ct) is { } unreviewed)
@@ -557,7 +556,7 @@ public static class ReviewDecideSteps
     {
         Func<string?, string?> text = inert ? ReviewCompactSummary.Inert : value => value;
         // GitHub #155 follow-up: advice the round row's FactsBlock rule held back (shown on its facts score, not blocking) says why.
-        var held = adviceWhy is { Count: > 0 } && advice.Any(f => adviceWhy.ContainsKey(f.Key));
+        var held = advice.Any(f => ReviewRoundsPolicy.IsOutOfDiffAdvice(f) || adviceWhy?.ContainsKey(f.Key) == true);
         var adviceText = advice.Count == 0 ? null
             : (noBlock ? "No finding blocks approval here (approval.blockAtLeast: none). Approved over these open findings (advice):\n"
                 : held ? "Approved over these open findings, which do not block (advice):\n"

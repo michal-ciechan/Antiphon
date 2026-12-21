@@ -372,14 +372,22 @@ public sealed class ReviewServiceStore(AppDbContext db) : IReviewServiceStore
     {
         var rows = await db.ReviewFindings.AsNoTracking()
             .Where(f => runIds.Contains(f.RunId) && open.Contains(f.Status))
+            .Select(f => new
+            {
+                f.RunId, f.Severity, f.Placement,
+                OutsideAdvice = f.Flags.Contains(ReviewOpenFindingCounts.OutOfDiffAdviceFlag),
+                WorthAdvice = f.Flags.Contains(ReviewOpenFindingCounts.WorthAdviceFlag),
+            })
             .GroupBy(f => f.RunId)
             .Select(g => new
             {
-                RunId = g.Key, Open = g.Count(), Blockers = g.Count(f => f.Severity == ReviewSeverity.Blocker),
+                RunId = g.Key, Open = g.Count(),
                 BelowBar = g.Count(f => f.Placement == ReviewOpenFindingCounts.BelowBarPlacement),
-                Advice = g.Count(f => f.Flags.Contains(ReviewOpenFindingCounts.WorthAdviceFlag)),
-                Majors = g.Count(f => f.Severity == ReviewSeverity.Major), Minors = g.Count(f => f.Severity == ReviewSeverity.Minor),
-                Nits = g.Count(f => f.Severity == ReviewSeverity.Nit),
+                Advice = g.Count(f => f.OutsideAdvice ? f.Placement != ReviewOpenFindingCounts.BelowBarPlacement : f.WorthAdvice),
+                Blockers = g.Count(f => !f.OutsideAdvice && f.Severity == ReviewSeverity.Blocker),
+                Majors = g.Count(f => !f.OutsideAdvice && f.Severity == ReviewSeverity.Major),
+                Minors = g.Count(f => !f.OutsideAdvice && f.Severity == ReviewSeverity.Minor),
+                Nits = g.Count(f => !f.OutsideAdvice && f.Severity == ReviewSeverity.Nit),
             })
             .ToListAsync(ct);
         return rows.Select(r => new ReviewOpenFindingCounts(r.RunId, r.Open, r.Blockers, r.BelowBar, r.Advice)

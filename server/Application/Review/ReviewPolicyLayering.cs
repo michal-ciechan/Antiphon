@@ -787,6 +787,8 @@ public static class ReviewPolicyLayering
         ("approval.blockMinConfidence", Loosen.Up),
         ("verifyDropBelow", Loosen.Up),
         ("factsDropBelow", Loosen.Up),
+        // GitHub #348: raising the threshold makes more out-of-diff findings nonblocking.
+        ("worthSummaryBelow", Loosen.Up),
         // GitHub #267: a major the verifier rates below this is advice that does not block.
         ("worthAdviceBelow", Loosen.Up),
         ("simpleChange", Loosen.AnyChange),

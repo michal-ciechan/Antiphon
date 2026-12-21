@@ -70,6 +70,10 @@ public static class ReviewRoundsPolicy
     /// <summary>GitHub #267: the finding carries <see cref="WorthAdviceFlag"/>.</summary>
     public static bool IsWorthAdvice(ReviewFinding finding) => finding.Flags.Contains(WorthAdviceFlag, StringComparer.Ordinal);
 
+    /// <summary>GitHub #348: the original line was outside the PR diff and the verifier did not justify a thread.</summary>
+    internal static bool IsOutOfDiffAdvice(ReviewFinding finding) =>
+        finding.Flags.Contains(ReviewOpenFindingCounts.OutOfDiffAdviceFlag, StringComparer.Ordinal);
+
     /// <summary>
     /// GitHub #266 point 5: the flag the fix check sets, with <see cref="ReviewFixVerifySettings.OutdatedLeanAdvice"/>, on an open
     /// finding whose flagged line is gone and whose check leaned outdated below the bar: advice, never blocking (<see cref="IsBlocking"/>).
@@ -191,8 +195,8 @@ public static class ReviewRoundsPolicy
     private sealed record HeldBar(ReviewRoundBarSettings Bar, double Score, string By, bool Carried);
 
     /// <summary>
-    /// Whether an open finding keeps the round from being clean: an open blocker always does (D-21),
-    /// a bypass finding always does, and any other open finding does when it clears its bar (<see cref="HeldTo"/>): this round's,
+    /// Outside advice stays nonblocking across rounds (#348). Otherwise an open blocker (D-21) or bypass finding
+    /// blocks, and any other open finding does when it clears its bar (<see cref="HeldTo"/>): this round's,
     /// or (GitHub #200, <c>Rounds:CarryForward raisedRound</c>) the bar of the earlier round that raised it, so a finding's blocking
     /// state does not flip because the round number rose. A carried finding publish placed below its round's bar (the nit cap) stays
     /// out. With <c>currentRound</c>, a round-1 nit left open is below the bar from round 2 on. The bar compares the row's placement
@@ -202,7 +206,7 @@ public static class ReviewRoundsPolicy
     /// </summary>
     public static bool IsBlocking(ReviewFinding finding, int round, ReviewPolicySettings policy)
     {
-        if (!OpenStatuses.Contains(finding.Status) || NoFindingBlocks(policy))
+        if (!OpenStatuses.Contains(finding.Status) || NoFindingBlocks(policy) || IsOutOfDiffAdvice(finding))
             return false;
         if (finding.Severity == ReviewSeverity.Blocker || finding.BypassesRoundBar)
             return true;

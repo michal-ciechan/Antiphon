@@ -95,13 +95,14 @@ public partial class ReviewEndToEndApiTests
         {
             var choices = new StringBuilder();
             var used = new HashSet<string>();
-            foreach (var block in input.Split("\n\n").Where(b => b.StartsWith("host_f", StringComparison.Ordinal)))
+            // A folded finding can itself contain a blank line before "Also raised by".
+            foreach (var block in input.Split("host_f", StringSplitOptions.RemoveEmptyEntries))
             {
                 var lines = ProxyCandidateLine().Matches(block).ToDictionary(m => m.Groups["at"].Value, m => m.Groups["id"].Value);
                 var pick = block.Contains(StaleGuide) ? lines[$"{TestPath}:1"] : lines.Values.First(v => !used.Contains(v));
                 used.Add(pick);
                 var other = lines.Values.First(v => v != pick);
-                choices.Append($"=== answer {block.Split(':')[0]}\nvalue: {pick}\nconfidence: 0.90\nreason: exercises the release\n{pick} 0.80\n{other} 0.20\n");
+                choices.Append($"=== answer host_f{block.Split(':')[0]}\nvalue: {pick}\nconfidence: 0.90\nreason: exercises the release\n{pick} 0.80\n{other} 0.20\n");
             }
             return Reply(ReviewProxyModelPicker.RequestId, choices.ToString());
         }
@@ -597,7 +598,7 @@ public partial class ReviewEndToEndApiTests
             Node(run, 1, "bot-approve").GetProperty("status").GetString().ShouldBe("Succeeded");
             pr.Status("antiphon/approval", head)!.State.ShouldBe(CodeHostStatusState.Success);
             var list = await ScopeCountsAsync(client, id, 1, 1, 0, 0);
-            list.GetProperty("currentChecks").GetProperty("state").GetString().ShouldBeOneOf("passed", "none");
+            list.GetProperty("checks").GetProperty("state").GetString().ShouldBeOneOf("passed", "none");
             list.GetProperty("clean").GetBoolean().ShouldBeTrue();
         });
     }

@@ -1754,6 +1754,7 @@ public static class ReviewReviewSteps
             return Unverified($"No verifier answered: {chainFailure ?? "the completion chain has no entry left"}{interrupted}", usage);
 
         var policy = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
+        var checks = (await walk.ChecksAsync(ct)).Checks.ToDictionary(c => c.Id, StringComparer.OrdinalIgnoreCase);
         var keptIds = new List<string>(deterministic);
         var dropped = new List<DroppedFinding>();
         var assessments = new Dictionary<string, ReviewVerification>(StringComparer.Ordinal);
@@ -1769,7 +1770,7 @@ public static class ReviewReviewSteps
                 assessments.Add(candidate.Cid, assessment);
             if (assessment.Facts is null)
                 unverifiedCount++;
-            var bypass = ReviewRoundsPolicy.IsBypass(candidate.Flags, policy);
+            var bypass = ReviewRoundsPolicy.IsBypass(EffectiveFlags(candidate, checks), policy);
             var outcome = VerifyOutcome(candidate.Severity, bypass, assessment, policy, candidate.InDiff).Outcome;
             decisions.Add(new VerifyDecision(candidate.File, candidate.Line, candidate.Title, outcome));
             if (outcome == "dropped")
@@ -1877,76 +1878,73 @@ public static class ReviewReviewSteps
 
         var created = new List<(ReviewFinding Finding, FindingCandidate Candidate)>();
         var alsoChecksByFinding = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
-        IReadOnlySet<string> noDiff = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var candidate in candidates)
-        {
-            var print = Fingerprint(candidate.File, candidate.Anchor);
-            if (findings.FirstOrDefault(f => f.RoundRaised == run.Round && f.Status != ReviewFindingStatus.Outdated
-                    && Fingerprint(f.FilePath, f.Anchor) == print && string.Equals(f.CheckId ?? "none", candidate.Check, StringComparison.OrdinalIgnoreCase))
-                is { } already)
-            {
-                created.Add((already, candidate));
-                continue;
-            }
-
-            var check = checks.GetValueOrDefault(candidate.Check);
-            // GitHub #89: a finding merged from several checks keeps every one's check-level flags, not only the kept check's.
-            var flags = candidate.Flags.Union((candidate.AlsoChecks ?? []).Prepend(candidate.Check)
-                    .SelectMany(id => checks.GetValueOrDefault(id)?.Flags ?? []))
-                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            var finding = new ReviewFinding
-            {
-                Id = Guid.NewGuid(),
-                RunId = run.Id,
-                Key = $"F{next++}",
-                CheckId = candidate.Check.Equals("none", StringComparison.OrdinalIgnoreCase) ? null : candidate.Check,
-                CheckWhy = check?.HumansWhy,
-                Severity = candidate.Severity,
-                Flags = flags,
-                BypassesRoundBar = ReviewRoundsPolicy.IsBypass(flags, policy),
-                Confidence = candidate.Confidence,
-                FilePath = candidate.File,
-                LineStart = candidate.Line,
-                LineEnd = candidate.LineEnd,
-                Anchor = candidate.Anchor,
-                Title = Truncate(candidate.Title, 1000),
-                Body = candidate.Body,
-                Suggestion = candidate.Suggestion,
-                Hunk = candidate.Hunk,
-                Status = ReviewFindingStatus.Open,
-                RoundRaised = run.Round,
-                SyncState = ReviewSyncState.NotApplicable,
-                CreatedAt = walk.Now(),
-                UpdatedAt = walk.Now(),
-            };
-            walk.Store.AddFinding(finding);
-            findings.Add(finding);
-            created.Add((finding, candidate));
-            alsoChecksByFinding.Add(finding.Key, candidate.AlsoChecks ?? []);
-        }
-
         var verifiedByFinding = new Dictionary<string, bool>(StringComparer.Ordinal);
         var verificationByFinding = new Dictionary<string, ReviewVerification>(StringComparer.Ordinal);
         var verifierSummaryOnly = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (finding, candidate) in created)
+        IReadOnlySet<string> noDiff = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var candidate in candidates)
         {
-            verifiedByFinding.TryAdd(finding.Key, IsDeterministicGroup(candidate.Group) || verified.Contains(candidate.Cid));
-            if (verification?.Assessments?.GetValueOrDefault(candidate.Cid) is not { } assessment)
+            // A previous Verify may have kept a disproved bypass, or continued without an assessment.
+            var flags = EffectiveFlags(candidate, checks);
+            var bypass = ReviewRoundsPolicy.IsBypass(flags, policy);
+            var deterministic = IsDeterministicGroup(candidate.Group);
+            var assessment = verification?.Assessments?.GetValueOrDefault(candidate.Cid);
+            var (outcome, adviceFlag) = deterministic
+                ? ("kept", null)
+                : VerifyOutcome(candidate.Severity, bypass, assessment ?? new(null, null, null, null), policy, candidate.InDiff);
+            if (outcome == "dropped")
                 continue;
-            verificationByFinding[finding.Key] = assessment;
-            // GitHub #155: the facts score is kept on the finding, so a later round's bar and the blocking rule can compare it.
-            if (!finding.Posted && assessment.Facts is { } facts)
+
+            var print = Fingerprint(candidate.File, candidate.Anchor);
+            var finding = findings.FirstOrDefault(f => f.RoundRaised == run.Round && f.Status != ReviewFindingStatus.Outdated
+                && Fingerprint(f.FilePath, f.Anchor) == print && string.Equals(f.CheckId ?? "none", candidate.Check, StringComparison.OrdinalIgnoreCase));
+            if (finding is { Posted: true })
+                continue;
+            if (finding is null)
             {
-                finding.VerifierFacts = facts;
-                // GitHub #155 follow-up: so is the worth score, for the round row's FactsBlock rule.
+                finding = new ReviewFinding
+                {
+                    Id = Guid.NewGuid(),
+                    RunId = run.Id,
+                    Key = $"F{next++}",
+                    CheckId = candidate.Check.Equals("none", StringComparison.OrdinalIgnoreCase) ? null : candidate.Check,
+                    CheckWhy = checks.GetValueOrDefault(candidate.Check)?.HumansWhy,
+                    Severity = candidate.Severity,
+                    Confidence = candidate.Confidence,
+                    FilePath = candidate.File,
+                    LineStart = candidate.Line,
+                    LineEnd = candidate.LineEnd,
+                    Anchor = candidate.Anchor,
+                    Title = Truncate(candidate.Title, 1000),
+                    Body = candidate.Body,
+                    Suggestion = candidate.Suggestion,
+                    Hunk = candidate.Hunk,
+                    Status = ReviewFindingStatus.Open,
+                    RoundRaised = run.Round,
+                    SyncState = ReviewSyncState.NotApplicable,
+                    CreatedAt = walk.Now(),
+                    UpdatedAt = walk.Now(),
+                };
+                walk.Store.AddFinding(finding);
+                findings.Add(finding);
+            }
+
+            created.Add((finding, candidate));
+            alsoChecksByFinding[finding.Key] = candidate.AlsoChecks ?? [];
+            verifiedByFinding[finding.Key] = deterministic || verified.Contains(candidate.Cid);
+            if (assessment is not null)
+            {
+                verificationByFinding[finding.Key] = assessment;
+                finding.VerifierFacts = assessment.Facts;
                 finding.VerifierWorth = assessment.Worth;
             }
-            var outcome = VerifyOutcome(finding.Severity, finding.BypassesRoundBar, assessment, policy, candidate.InDiff).Outcome;
-            if (outcome is "summary-only" or "advice")
+            if (adviceFlag is not null && !flags.Contains(adviceFlag))
+                flags.Add(adviceFlag);
+            finding.Flags = flags;
+            finding.BypassesRoundBar = bypass;
+            // Both proxy pickers share this exclusion. A deterministic result has no rating authorising a proxy.
+            if (outcome == "summary-only" || adviceFlag is not null || (deterministic && !candidate.InDiff))
                 verifierSummaryOnly.Add(finding.Key);
-            // GitHub #267: the advice decision stays with the finding, so later rounds' blocking and the run's counts see it.
-            if (outcome == "advice" && !finding.Posted && !ReviewRoundsPolicy.IsWorthAdvice(finding))
-                finding.Flags = [.. finding.Flags, ReviewRoundsPolicy.WorthAdviceFlag];
         }
 
         var nits = 0;
@@ -1955,7 +1953,7 @@ public static class ReviewReviewSteps
         var belowBar = new List<ReviewFinding>();
         // GitHub #193: in-diff findings the worth rule demoted, posted inline as advice under WorthDemotedInline, and their note.
         var advice = new Dictionary<ReviewFinding, string>();
-        foreach (var (finding, candidate) in created.Where(c => !c.Finding.Posted))
+        foreach (var (finding, candidate) in created)
         {
             // GitHub #80: with Sarif:Placement summary, analyzer findings are listed in the summary, never inline.
             var placeInline = candidate.InDiff && !(candidate.Group == ReviewSarif.Group
@@ -2286,14 +2284,27 @@ public static class ReviewReviewSteps
         }
     }
 
-    public static (string Outcome, string? AdviceFlag) VerifyOutcome(ReviewSeverity severity, bool bypass, ReviewVerification assessment, ReviewPolicySettings policy, bool inDiff)
+    // Include the primary and folded checks (#89). Reviewers and checks cannot grant the engine's scope exemption.
+    private static List<string> EffectiveFlags(FindingCandidate candidate, IReadOnlyDictionary<string, ReviewCheck> checks) =>
+        candidate.Flags.Concat((candidate.AlsoChecks ?? []).Prepend(candidate.Check)
+                .SelectMany(id => checks.GetValueOrDefault(id)?.Flags ?? []))
+            .Where(flag => !flag.Equals(ReviewOpenFindingCounts.OutOfDiffAdviceFlag, StringComparison.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    public static (string Outcome, string? AdviceFlag) VerifyOutcome(ReviewSeverity severity, bool bypass,
+        ReviewVerification assessment, ReviewPolicySettings policy, bool inDiff)
     {
-        if (assessment.Facts is null)
-            return ("unverified", null);
+        // GitHub #348: outside the whole diff even bypass findings need affirmative evidence to warrant a thread.
+        const string scope = ReviewOpenFindingCounts.OutOfDiffAdviceFlag;
+        if (assessment.Facts is not { } facts)
+            return ("unverified", inDiff ? null : scope);
+        var factsFloor = policy.FactsDropBelow ?? policy.VerifyDropBelow;
+        if (facts < factsFloor && (!inDiff || !bypass))
+            return ("dropped", null);
+        if (!inDiff && (facts == factsFloor || assessment.Worth is null || assessment.Worth < policy.WorthSummaryBelow))
+            return ("advice", scope);
         if (bypass)
             return ("kept", null);
-        if (assessment.Facts < (policy.FactsDropBelow ?? policy.VerifyDropBelow))
-            return ("dropped", null);
         if (assessment.Worth < policy.WorthSummaryBelow && severity < ReviewSeverity.Major)
             return ("summary-only", null);
         // GitHub #267, opt-in: a major the verifier rates below WorthAdviceBelow is advice (placed like a demoted minor, never blocking).
