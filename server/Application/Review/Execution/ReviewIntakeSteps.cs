@@ -83,6 +83,8 @@ public static class ReviewIntakeSteps
         await walk.SetStatusAsync(ReviewWalk.ReviewStatusContext, CodeHostStatusState.Pending,
             $"Picked up by Antiphon (round {walk.Run.Round}, iteration {walk.Iteration.Iteration})", ct);
         var scope = await walk.ScopeAsync(ct);
+        if (scope.Warning is { } warning)
+            walk.Warnings.Add(warning);
         // GitHub #137: the scope's size is counted as intake's is, without the SizeExclude files, with the total beside it.
         var size = ReviewSize.Measure(scope.Files, walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy, walk.Services.GetService<ReviewFileClassifier>());
         var summary = new StringBuilder(ReviewIntake.Summary(scope.Files, scope.Description, scope.Note, size));
@@ -161,7 +163,7 @@ public static class ReviewIntakeSteps
         }
 
         // GitHub #163: a moved base scoped by interdiff reviews the author's change only, so it is incremental too.
-        return NodeResult.Ok(scope.Range.IsIncremental || scope.Interdiff is not null ? "incremental" : "full", summary.ToString(), output, usage);
+        return NodeResult.Ok(scope.IsRelative ? "incremental" : "full", summary.ToString(), output, usage);
     }
 
     /// <summary>One batched decision call (design 4.3); later iterations only raise the blast radius and add categories.</summary>
