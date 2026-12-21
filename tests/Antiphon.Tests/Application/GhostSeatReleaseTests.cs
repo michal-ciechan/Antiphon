@@ -10,6 +10,7 @@ using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
+using Antiphon.Tests.Agents;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -35,6 +36,111 @@ namespace Antiphon.Tests.Application;
 public sealed class GhostSeatReleaseTests
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 5, 12, 0, 0, TimeSpan.Zero);
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Unresolved_input_keeps_the_recipient_until_matching_prompt_and_idle(bool recorded)
+    {
+        var runner = MirrorRunner.Create();
+        await using var world = await World.StartAsync(runner: runner);
+        await world.SeedFailedAsync(30, recorded ? Mirror("equal", false) : null, null);
+        var body = await world.InterruptInputAsync(enqueue: true);
+        await world.RetireAsync();
+        world.Client.SlotReleases.ShouldBeEmpty("Sent without a verdict still owns its recipient");
+        await world.ConfirmInputAsync(body);
+        world.Advance(TimeSpan.FromMinutes(9));
+        await world.RetireAsync();
+        world.Client.SlotReleases.ShouldBeEmpty();
+        world.Advance(TimeSpan.FromMinutes(1));
+        await world.RetireAsync();
+        world.Client.SlotReleases.ShouldHaveSingleItem().SessionId.ShouldBe(world.SessionId);
+    }
+
+    [Test]
+    public async Task Delivery_owns_the_gate_before_its_first_queue_write()
+    {
+        await using var world = await World.StartAsync(runner: MirrorRunner.Create());
+        await world.SeedFailedAsync(30, null, null);
+        var gate = world.Queue.GetLock(world.SessionId);
+        await gate.WaitAsync();
+        try { await world.RetireAsync(); }
+        finally { gate.Release(); }
+        world.Client.SlotReleases.ShouldBeEmpty();
+        world.Advance(TimeSpan.FromMinutes(1));
+        await world.RetireAsync();
+        world.Client.SlotReleases.ShouldHaveSingleItem();
+    }
+
+    [Test]
+    public async Task Release_keeps_the_recipient_gate_until_the_runner_answers()
+    {
+        await using var world = await World.StartAsync(runner: MirrorRunner.Create());
+        await world.SeedFailedAsync(30, null, null);
+        var gate = world.Queue.GetLock(world.SessionId);
+        bool? held = null;
+        world.Client.ReleaseSlotOverride = () =>
+        {
+            held = !gate.Wait(0);
+            if (held == false) gate.Release();
+            throw new HttpRequestException("lost release reply");
+        };
+        await world.RetireAsync();
+        held.ShouldBe(true);
+        gate.CurrentCount.ShouldBe(1);
+        (await world.SessionStatusAsync()).ShouldBe(SessionStatus.Running);
+    }
+
+    [Test]
+    public async Task Reply_cannot_reuse_a_prior_clean_observation_after_the_workspace_changed()
+    {
+        var runner = MirrorRunner.Create();
+        await using var world = await World.StartAsync(runner: runner);
+        var task = await world.SeedFailedAsync(300, Mirror("equal", false), null, AgentTaskStatus.Blocked);
+        runner.Answer = runner.Answer with { Dirty = true };
+        await world.ReplyAndFailAtCeilingAsync(task.Id, previouslyObserved: true);
+        world.Advance(TimeSpan.FromMinutes(10));
+        await world.RetireAsync();
+        world.Client.SlotReleases.ShouldBeEmpty();
+        runner.Reads.ShouldHaveSingleItem();
+        (await world.SessionStatusAsync()).ShouldBe(SessionStatus.Running);
+    }
+
+    [Test]
+    public async Task Duplicate_pull_with_fresh_Codex_heartbeat_and_failed_stamp_keeps_the_seat()
+    {
+        var runner = MirrorRunner.Create();
+        var boundary = new CandidateReadBoundary { FailHeartbeat = true };
+        await using var world = await World.StartAsync(boundary, runner);
+        await world.SeedFailedAsync(30, null, null);
+        var pull = runner.Transcript;
+        runner.Transcript = async () => (await pull()) with { CodexTokenCountAt = Now.UtcDateTime };
+        await world.RetireAsync();
+        boundary.FailedStamps.ShouldBe(1);
+        world.Client.SlotReleases.ShouldBeEmpty();
+        boundary.FailHeartbeat = false;
+        world.Advance(TimeSpan.FromMinutes(10));
+        await world.RetireAsync();
+        world.Client.SlotReleases.ShouldHaveSingleItem();
+    }
+
+    [Test]
+    public async Task Missing_local_object_never_fetches_or_pins_the_advertised_tip()
+    {
+        var runner = MirrorRunner.Create();
+        await using var world = await World.StartAsync(runner: runner);
+        await world.SeedFailedAsync(30, null, null);
+        var fingerprint = runner.Git.EndpointFingerprint;
+        runner.Git.EndpointFingerprint = new string('f', 64);
+        await world.RetireAsync();
+        runner.Reads.ShouldBeEmpty();
+        runner.Git.EndpointFingerprint = fingerprint;
+        world.Advance(TimeSpan.FromMinutes(1));
+        await world.RetireAsync();
+        runner.Reads.ShouldHaveSingleItem().RemoteSha.ShouldBe(runner.Tip);
+        runner.Git.Fetches.ShouldBeEmpty();
+        world.Client.SlotReleases.ShouldHaveSingleItem();
+    }
 
     [Test]
     public async Task Replied_debug_task_failed_at_ceiling_releases_its_idle_clean_runner_seat()
@@ -575,23 +681,60 @@ public sealed class GhostSeatReleaseTests
             await dispatcher.RetireIdleWarmAgentsAsync(CancellationToken.None);
         }
 
-        public async Task ReplyAndFailAtCeilingAsync(Guid id)
+        public SessionMessageQueueService Queue => _provider.GetRequiredService<SessionMessageQueueService>();
+
+        public async Task<string> InterruptInputAsync(bool enqueue)
+        {
+            await using var db = Open();
+            if (enqueue)
+            {
+                db.SessionQueuedMessages.Add(new SessionQueuedMessage
+                {
+                    Id = Guid.NewGuid(), AgentSessionId = SessionId, Body = "Please verify this result.",
+                    CreatedAt = _clock.GetUtcNow().UtcDateTime, Sequence = 1,
+                });
+                await db.SaveChangesAsync();
+            }
+            var generation = (await db.AgentSessions.SingleAsync(s => s.Id == SessionId)).StartedAt;
+            var adapter = new FakeAgentProtocolAdapter
+            {
+                AcceptedStartedAt = generation, DialogGuardEnabled = true, ClaudeComposerChrome = true,
+                ThrowOnSend = new InputDeliveryUncertainException(SessionId),
+            };
+            _provider.GetRequiredService<AgentSessionRuntime>().Register(SessionId, adapter);
+            await Queue.FlushSessionAsync(SessionId, default);
+            var row = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.AgentSessionId == SessionId);
+            row.Status.ShouldBe(QueuedMessageStatus.Sent);
+            row.DeliveryAttempts.ShouldBe(1);
+            row.LastDeliveryGeneration.ShouldBe(generation);
+            row.LastDeliveryBaselineSequence.ShouldBe(2);
+            row.DeliveryVerdict.ShouldBeNull();
+            return row.Body;
+        }
+
+        public async Task ConfirmInputAsync(string body)
+        {
+            await ActivityAsync("reply", 0, body);
+            await Queue.FlushSessionAsync(SessionId, default);
+            await using var db = Open();
+            var row = await db.SessionQueuedMessages.SingleAsync(m => m.AgentSessionId == SessionId);
+            row.DeliveryVerdict.ShouldBe(DeliveryVerdict.LateConfirmed);
+            row.DeliveryAttempts.ShouldBe(1);
+        }
+
+        public async Task ReplyAndFailAtCeilingAsync(Guid id, bool previouslyObserved = false)
         {
             await using var scope = _provider.CreateAsyncScope();
             var dispatcher = scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>();
             await dispatcher.Replies!.AnswerAsync(id, "Continue", CancellationToken.None);
             (await TaskStatusAsync()).ShouldBe(AgentTaskStatus.Working);
             await using var db = Open();
-            var reply = await db.SessionQueuedMessages.SingleAsync(m => m.AgentSessionId == SessionId);
-            reply.Status = QueuedMessageStatus.Sent;
-            reply.DeliveryVerdict = DeliveryVerdict.Delivered;
-            await db.SaveChangesAsync();
-            await ActivityAsync("reply", 0, reply.Body);
+            await ConfirmInputAsync(await InterruptInputAsync(enqueue: false));
             (await dispatcher.FailOverdueTasksAsync(CancellationToken.None)).ShouldBe(1);
             var failed = await db.AgentTasks.SingleAsync(t => t.Id == id);
             failed.FailureReason.ShouldNotBeNull();
             failed.FailureReason.ShouldContain("240-minute ceiling for role Debug");
-            failed.CompletionProgressEvidenceJson.ShouldBeNull();
+            if (!previouslyObserved) failed.CompletionProgressEvidenceJson.ShouldBeNull();
             (await AgentStatusAsync()).ShouldBe(AgentStatus.Idle);
             (await dispatcher.ReleaseUnownedPoolDelegatesAsync(CancellationToken.None)).ShouldBe(0);
             Stopper.Killed.ShouldBeEmpty();
@@ -606,7 +749,7 @@ public sealed class GhostSeatReleaseTests
             AgentId = Guid.NewGuid();
             _taskId = Guid.NewGuid();
             var cardId = Guid.NewGuid();
-            var directory = "/work/worktrees/task-ghost";
+            var directory = "/work/worktrees/" + RemoteWorkspaceService.MirrorName(_taskId);
             await using var db = Open();
             var projectId = Guid.NewGuid();
             var boardId = Guid.NewGuid();
@@ -681,7 +824,7 @@ public sealed class GhostSeatReleaseTests
                 Workspace = WorkspaceMode.Worktree,
                 WorkingDirectory = directory,
                 WorktreePath = directory,
-                WorktreeBranch = "feat/card-task-ghost",
+                WorktreeBranch = RemoteWorkspaceService.OwnedBranch(_taskId),
                 RunnerId = "server2",
                 AgentId = AgentId,
                 AgentSessionId = SessionId,
@@ -930,6 +1073,19 @@ public sealed class GhostSeatReleaseTests
         public int Calls { get; private set; }
         public List<AgentTaskStatus> MaterializedStatuses { get; } = [];
         private bool _captureMaterialization;
+        public bool FailHeartbeat { get; set; }
+        public int FailedStamps { get; private set; }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (FailHeartbeat && command.CommandText.Contains("SET \"CodexTokenCountAt\""))
+            {
+                FailedStamps++;
+                throw new IOException("simulated heartbeat write failure");
+            }
+            return ValueTask.FromResult(result);
+        }
 
         public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
             CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
