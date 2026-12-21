@@ -374,6 +374,7 @@ namespace Antiphon.Nightly
         }
 
         // statx(2) with AT_EMPTY_PATH reads the open file's change time, even if mtime was restored.
+        // macOS reads the same change time with fstat(2) on the open handle.
         [StructLayout(LayoutKind.Explicit, Size = 256)]
         private struct LinuxStatx
         {
@@ -395,8 +396,8 @@ namespace Antiphon.Nightly
             if (identity?.Known != true) throw new C1609Refusal("proof");
             try
             {
-                // Hold each original through control. Windows denies writes and deletion. On Linux
-                // unlink is possible, but the inode cannot be recycled while the descriptor is open.
+                // Hold each original through control. Windows denies writes and deletion. On Linux and
+                // macOS unlink is possible, but the inode cannot be recycled while the descriptor is open.
                 var handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read);
                 if (pin) _pins.Add(handle);
                 using var temporary = pin ? null : handle;
@@ -407,6 +408,11 @@ namespace Antiphon.Nightly
                     if (Statx(handle, "", 0x1000, ctime, out var stat) != 0 || (stat.Mask & ctime) == 0)
                         throw new C1609Refusal("proof");
                     changed = (stat.ChangeSeconds, stat.ChangeNanos);
+                }
+                else if (OperatingSystem.IsMacOS())
+                {
+                    if (DarwinFileStat.FStat(handle, out var stat) != 0) throw new C1609Refusal("proof");
+                    changed = (stat.CtimeSec, (uint)stat.CtimeNsec);
                 }
                 return new Stamp(RandomAccess.GetLength(handle), File.GetLastWriteTimeUtc(handle).Ticks, identity, changed);
             }
