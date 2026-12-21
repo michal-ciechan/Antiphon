@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Security.Cryptography;
 using System.Text;
+using Antiphon.Hosting;
 
 namespace Antiphon.Checkpoints;
 
@@ -25,6 +26,12 @@ internal static class SealedBuildPolicy
                 || key.Equals("ANTIPHON_RC_RUN_EVIDENCE", StringComparison.OrdinalIgnoreCase)
                 || key.Equals("ANTIPHON_RC_BUILD_MODE", StringComparison.OrdinalIgnoreCase))
                 return null;
+
+            // The linked PwshPrivateCache module initializer replaces this path on every tool launch.
+            // Bind its parent, leaving out only the tool's process-private leaf.
+            if (key == PwshPrivateCache.VariableName
+                && Path.GetFileName(value).StartsWith(PwshPrivateCache.DirectoryPrefix, StringComparison.Ordinal))
+                value = Path.GetDirectoryName(value) ?? value;
             entries.Add(key + "=" + value);
         }
 

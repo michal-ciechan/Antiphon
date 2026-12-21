@@ -927,8 +927,9 @@ when the clean commit, tracked fingerprint, worktree, project, output, effective
 properties (including repeat and analyzers), SDK, runtime identifier and checkpoint
 tool module match. MSBuild imports environment properties such as
 `AntiphonNativePlatforms`. A digest binds the inherited environment without writing
-its values to the record. Even an unrelated change can cause a miss. Names that
-differ only by case disable reuse.
+its values to the record. For the tool's process-private PowerShell cache it binds
+the parent directory, since each launch creates a unique child. Even an unrelated
+environment change can cause a miss. Names that differ only by case disable reuse.
 
 The tool compares the entry assemblies' paths, lengths and write times. During
 replay, the scheduler keeps builds out of the worktree until the readers finish.
