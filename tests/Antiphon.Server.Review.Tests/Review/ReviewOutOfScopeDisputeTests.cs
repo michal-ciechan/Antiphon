@@ -58,9 +58,9 @@ public sealed class ReviewOutOfScopeDisputeTests
         var dismissal = Dismissal(f);
         (dismissal.ActorLogin, dismissal.CreatedAt).ShouldBe((ReviewWalk.BotLogin, T.AddSeconds(1)));
         dismissal.Text!.ShouldContain($"{Real}:134");
-        dismissal.Text.ShouldContain("outside");
-        dismissal.Text.ShouldNotContain("finding is wrong");
-        dismissal.Text.ShouldContain(ReviewDisputes.Marker(ReviewDisputes.Conceded));
+        dismissal.Text!.ShouldContain("outside");
+        dismissal.Text!.ShouldNotContain("finding is wrong");
+        dismissal.Text!.ShouldContain(ReviewDisputes.Marker(ReviewDisputes.Conceded));
         ReviewFindingSync.Resolves(dismissal, false).ShouldBeTrue();
         (dismissal.SyncState, f.SyncState).ShouldBe((ReviewSyncState.Pending, ReviewSyncState.Pending));
         x.Gates.ShouldBeEmpty();
@@ -130,7 +130,7 @@ public sealed class ReviewOutOfScopeDisputeTests
         var request = x.Model.Requests.Single();
         Triple(request);
         var state = Section(request, "F6");
-        state.ShouldContain("Worth: 0.08", "newest-worth");
+        state.ShouldContain("Worth: 0.08", customMessage: "newest-worth");
         state.ShouldContain(prefix);
         foreach (var other in new[] { "excluded", "foreign", "stale", "0.91", "0.61" })
             state.ShouldNotContain(other);
@@ -159,7 +159,7 @@ public sealed class ReviewOutOfScopeDisputeTests
         await x.SyncAsync();
 
         var intent = x.Intents.ShouldHaveSingleItem();
-        intent.State.ShouldNotContain("F6", "bound-intent");
+        intent.State.ShouldNotContain("F6", customMessage: "bound-intent");
         var decision = x.Verdicts.ShouldHaveSingleItem();
         Triple(decision);
         intent.Questions.Select(q => q.Name).ShouldBe(["reply_1_intent", "reply_1_standing", "reply_1_scope"]);
@@ -184,7 +184,7 @@ public sealed class ReviewOutOfScopeDisputeTests
         x.Concession(f6).Classifier.ShouldBe("pr-diff");
         var dismissal = Dismissal(f9, "model-scope");
         dismissal.Text!.ShouldContain("outside");
-        dismissal.Text.ShouldContain("src/Nine.cs:77");
+        dismissal.Text!.ShouldContain("src/Nine.cs:77");
         var signal = x.Concession(f9);
         signal.FindingEventId.ShouldBe(ReviewDisputes.LatestDispute(f9)!.Id);
         (signal.Outcome, signal.Classifier, signal.Confidence).ShouldBe((ReviewReplyIntent.Other, "adjudicator", 0.95));
@@ -360,7 +360,7 @@ public sealed class ReviewOutOfScopeDisputeTests
 
             x.Model.Requests.Count.ShouldBe(1, $"{scenario}-batch");
             var state = Section(x.Verdicts.ShouldHaveSingleItem(), "F6");
-            state.ShouldContain(inside ? "PR diff: inside" : "PR diff: unknown", $"{scenario}-membership");
+            state.ShouldContain(inside ? "PR diff: inside" : "PR diff: unknown", customMessage: $"{scenario}-membership");
             f.Status.ShouldBe(ReviewFindingStatus.Disputed, "unknown-status");
             x.Waiting().ShouldBe(["F6"]);
             f.Events.Last().Text!.ShouldContain(ReviewDisputes.Marker(ReviewDisputes.Escalated));
