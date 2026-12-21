@@ -150,8 +150,12 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
         factory.Tasks.Heads.ShouldHaveSingleItem();
     }
 
+    /// <summary>
+    /// GitHub #367: a failed reviewer task is started again once, as a new task (the next attempt's identity, not the failed one polled
+    /// again); a second failure fails the node with both reasons.
+    /// </summary>
     [Test]
-    public async Task A_failed_reviewer_task_fails_the_node_with_its_reason()
+    public async Task A_failed_reviewer_task_is_started_again_once_as_a_new_task_then_fails_the_node_with_its_reason()
     {
         const int number = 302;
         factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, new string('c', 40), Files, Diff);
@@ -162,11 +166,20 @@ public class ReviewDelegationRunnerApiTests(ReviewDelegationRunnerApiTests.Facto
         var (_, _, _, taskId) = factory.Tasks.Created.ShouldHaveSingleItem(parked.GetRawText());
 
         factory.Tasks.Finish(taskId, AgentTaskStatus.Failed, null, "the worktree could not be provisioned");
+        var retried = await RunPassAsync(client, id);
+        factory.Tasks.Created.Count.ShouldBe(2, retried.GetRawText());
+        var retryId = factory.Tasks.Created.Last().Id;
+        retryId.ShouldNotBe(taskId, "the retry is a new task");
+        AssertParkedReviewer(retried, "Waiting", retryId.ToString("D"));
+
+        factory.Tasks.Finish(retryId, AgentTaskStatus.Failed, null, "the worktree could not be provisioned again");
         var run = await RunPassAsync(client, id);
         run.GetProperty("status").GetString().ShouldBe("Failed", run.GetRawText());
+        factory.Tasks.Created.Count.ShouldBe(2, "started again once, not twice");
         var reviewer = Node(run, "reviewer");
         reviewer.GetProperty("status").GetString().ShouldBe("Failed");
-        reviewer.GetProperty("summary").GetString()!.ShouldContain("failed: the worktree could not be provisioned");
+        reviewer.GetProperty("summary").GetString()!.ShouldContain("failed: the worktree could not be provisioned again");
+        reviewer.GetProperty("summary").GetString()!.ShouldContain("(started again once after: ");
         Node(run, "review").GetProperty("summary").GetString()!.ShouldContain("the worktree could not be provisioned");
     }
 

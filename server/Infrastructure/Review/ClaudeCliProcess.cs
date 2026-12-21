@@ -535,6 +535,25 @@ public sealed class GitReviewCheckout(ILogger<GitReviewCheckout> logger, IReview
     public Task AddCommitAsync(string repoPath, ReviewCheckoutRemote remote, string sha, string directory, CancellationToken ct) =>
         AddAsync(repoPath, remote, null, sha, directory, fetchSha: true, ct);
 
+    /// <summary>GitHub #368: makes the head reachable without a worktree, so a run can find out before any model call.</summary>
+    public async Task<string?> TryReachHeadAsync(string repoPath, ReviewCheckoutRemote? remote, int? prNumber, string headSha, CancellationToken ct)
+    {
+        var gate = Gate(repoPath);
+        await gate.WaitAsync(ct);
+        try
+        {
+            return await ReachAsync(repoPath, remote, prNumber, headSha, fetchSha: false, ct);
+        }
+        catch (ReviewAgentRunnerException ex)
+        {
+            return ex.Message;
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
     private async Task AddAsync(string repoPath, ReviewCheckoutRemote? remote, int? prNumber, string headSha, string directory, bool fetchSha,
         CancellationToken ct)
     {
@@ -542,36 +561,8 @@ public sealed class GitReviewCheckout(ILogger<GitReviewCheckout> logger, IReview
         await gate.WaitAsync(ct);
         try
         {
-            ReviewGitCredential? credential = null;
-            if (remote is { CreateMirror: true } && !Directory.Exists(repoPath))
-            {
-                credential = await MirrorCredentialAsync(remote.Repo, ct);
-                await CreateMirrorAsync(repoPath, new Uri(credential.WebRoot, remote.Repo.Trim() + ".git"), ct);
-            }
-
-            if (fetchSha && remote is not null && !await ResolvesAsync(repoPath, headSha, ct))
-            {
-                credential ??= await CredentialAsync(remote.Repo, ct);
-                var fetched = await GitAsync(repoPath, ["fetch", "--no-tags", "origin", headSha], FetchTimeout, ct, FetchEnvironment(credential));
-                if (!fetched.Succeeded)
-                    throw new ReviewAgentRunnerException($"Fetching {headSha} from origin into {repoPath} failed: {fetched.Diagnostic}");
-            }
-
-            if (!await ResolvesAsync(repoPath, headSha, ct))
-            {
-                if (prNumber is not { } number || number <= 0)
-                    throw new ReviewAgentRunnerException($"The reviewed head {headSha} is not in {repoPath}, and there is no PR number to fetch it by.");
-                if (remote is not null)
-                    credential ??= await CredentialAsync(remote.Repo, ct);
-                var target = $"refs/antiphon/review/pull/{number}";
-                var fetch = await GitAsync(repoPath, ["fetch", "--no-tags", "origin", $"+refs/pull/{number}/head:{target}"], FetchTimeout, ct,
-                    FetchEnvironment(credential));
-                if (!fetch.Succeeded)
-                    throw new ReviewAgentRunnerException($"Fetching refs/pull/{number}/head from origin into {repoPath} failed: {fetch.Diagnostic}");
-                if (!await ResolvesAsync(repoPath, headSha, ct))
-                    throw new ReviewAgentRunnerException($"origin's refs/pull/{number}/head does not contain {headSha} (the PR moved; Refresh the run).");
-                logger.LogInformation("Fetched PR {PrNumber} head {HeadSha} into {RepoPath} for a one-shot reviewer", number, headSha, repoPath);
-            }
+            if (await ReachAsync(repoPath, remote, prNumber, headSha, fetchSha, ct) is { } problem)
+                throw new ReviewAgentRunnerException(problem);
 
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(directory))!);
             var add = await GitAsync(repoPath, ["worktree", "add", "--detach", directory, headSha], AddTimeout, ct);
@@ -582,6 +573,59 @@ public sealed class GitReviewCheckout(ILogger<GitReviewCheckout> logger, IReview
         {
             gate.Release();
         }
+    }
+
+    /// <summary>
+    /// The commit made reachable in the repository (a missing mirror created first): by its SHA for a package commit, else from the PR ref,
+    /// then by its SHA when the ref no longer holds it. Returns why it cannot be, null when it is. Runs under the repository's gate.
+    /// </summary>
+    private async Task<string?> ReachAsync(string repoPath, ReviewCheckoutRemote? remote, int? prNumber, string headSha, bool fetchSha,
+        CancellationToken ct)
+    {
+        ReviewGitCredential? credential = null;
+        if (remote is { CreateMirror: true } && !Directory.Exists(repoPath))
+        {
+            credential = await MirrorCredentialAsync(remote.Repo, ct);
+            await CreateMirrorAsync(repoPath, new Uri(credential.WebRoot, remote.Repo.Trim() + ".git"), ct);
+        }
+
+        if (fetchSha && remote is not null && !await ResolvesAsync(repoPath, headSha, ct))
+        {
+            credential ??= await CredentialAsync(remote.Repo, ct);
+            var fetched = await GitAsync(repoPath, ["fetch", "--no-tags", "origin", headSha], FetchTimeout, ct, FetchEnvironment(credential));
+            if (!fetched.Succeeded)
+                return $"Fetching {headSha} from origin into {repoPath} failed: {fetched.Diagnostic}";
+        }
+
+        if (await ResolvesAsync(repoPath, headSha, ct))
+            return null;
+        if (prNumber is not { } number || number <= 0)
+            return $"The reviewed head {headSha} is not in {repoPath}, and there is no PR number to fetch it by.";
+        if (remote is not null)
+            credential ??= await CredentialAsync(remote.Repo, ct);
+        var target = $"refs/antiphon/review/pull/{number}";
+        var fetch = await GitAsync(repoPath, ["fetch", "--no-tags", "origin", $"+refs/pull/{number}/head:{target}"], FetchTimeout, ct,
+            FetchEnvironment(credential));
+        if (fetch.Succeeded && await ResolvesAsync(repoPath, headSha, ct))
+        {
+            logger.LogInformation("Fetched PR {PrNumber} head {HeadSha} into {RepoPath} for a one-shot reviewer", number, headSha, repoPath);
+            return null;
+        }
+
+        // GitHub #368: a force-push or rebase leaves an earlier head (an eval case's pinned headSha) off refs/pull/<n>/head, but the code
+        // host still serves the commit by its SHA.
+        var bySha = await GitAsync(repoPath, ["fetch", "--no-tags", "origin", headSha], FetchTimeout, ct, FetchEnvironment(credential));
+        if (bySha.Succeeded && await ResolvesAsync(repoPath, headSha, ct))
+        {
+            logger.LogInformation("Fetched {HeadSha} into {RepoPath} by its SHA: PR {PrNumber}'s head ref no longer holds it", headSha, repoPath, number);
+            return null;
+        }
+
+        return fetch.Succeeded
+            ? $"origin's refs/pull/{number}/head does not contain {headSha}, and origin did not serve it by its SHA either ({bySha.Diagnostic}) "
+              + "(the PR moved; Refresh the run)."
+            : $"Fetching refs/pull/{number}/head from origin into {repoPath} failed: {fetch.Diagnostic}; fetching {headSha} by its SHA failed too "
+              + $"({bySha.Diagnostic}).";
     }
 
     public async Task<string?> DiffAsync(string repoPath, ReviewCheckoutRemote? remote, int? prNumber, string fromSha, string headSha,
