@@ -32,6 +32,9 @@ public sealed class ReviewMergedBaseDeltaTests
     private static string Section(string path, string marker, int line = 1, string removed = "original") =>
         $"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -{line} +{line} @@\n-{removed}\n+{marker}\n";
 
+    private static string Delete(string path, string text) =>
+        $"diff --git a/{path} b/{path}\n--- a/{path}\n+++ /dev/null\n@@ -1 +0,0 @@\n-{text}\n";
+
     private static readonly string OldA = Section(A, "AUTHOR_OLD"), NewA = Section(A, "AUTHOR_NEW");
     private static readonly string EditA = Section(A, "AUTHOR_NEW", removed: "AUTHOR_OLD");
     private static readonly string Foreign = Section(Endpoint, "BASE_API_1") + Section(Controller, "BASE_API_2");
@@ -196,7 +199,6 @@ public sealed class ReviewMergedBaseDeltaTests
         var removed = new CodeHostChangedFile(gone, CodeHostFileStatus.Deleted, 0, 1);
         var extra = removed with { Path = restored };
         var renamed = $"diff --git a/{old} b/{z}\nrename from {old}\nrename to {z}\n--- a/{old}\n+++ b/{z}\n@@ -1 +1 @@\n-old\n+RENAME_KEPT\n";
-        static string Delete(string path, string text) => $"diff --git a/{path} b/{path}\n--- a/{path}\n+++ /dev/null\n@@ -1 +0,0 @@\n-{text}\n";
         var deletion = Delete(gone, "DELETION_KEPT");
         var back = Delete(restored, "RESTORED_ONLY");
         var history = Linear with
@@ -249,6 +251,24 @@ public sealed class ReviewMergedBaseDeltaTests
             text.ShouldContain("RENAME_KEPT");
             text.ShouldContain("DELETION_KEPT");
         }
+    }
+
+    [Test]
+    public async Task C2652_RenameThenDelete()
+    {
+        const string original = "src/Original.cs", renamed = "src/Renamed.cs";
+        var rename = new CodeHostChangedFile(renamed, CodeHostFileStatus.Renamed, 0, 0, original);
+        var deletion = new CodeHostChangedFile(original, CodeHostFileStatus.Deleted, 0, 1);
+        var patch = Delete(original, "DELETED_AFTER_RENAME");
+        using var world = new World(Linear with
+        {
+            Old = new([rename], $"diff --git a/{original} b/{renamed}\nsimilarity index 100%\nrename from {original}\nrename to {renamed}\n"),
+            Increment = new([deletion with { Path = renamed }], Delete(renamed, "DELETED_AFTER_RENAME")),
+            Now = new([deletion], patch),
+        });
+        await world.RunAsync();
+        world.Scope.Files.ShouldBe([deletion], "the PR deletion is keyed by the original path");
+        await world.CheckPacksAsync(deletion, patch);
     }
 
     [Test]
@@ -462,7 +482,9 @@ public sealed class ReviewMergedBaseDeltaTests
             (Scope.Note ?? "").ShouldNotContain(comparison);
         }
 
-        public async Task CheckPacksAsync(bool whole = false)
+        public Task CheckPacksAsync(bool whole = false) => CheckPacksAsync(Edit(A), NewA, whole);
+
+        public async Task CheckPacksAsync(CodeHostChangedFile file, string patch, bool whole = false)
         {
             var scoped = await Walk.DiffAsync(Scope, Token);
             var spans = new List<ReviewPromptSpan>();
@@ -477,15 +499,16 @@ public sealed class ReviewMergedBaseDeltaTests
 
             packs.Count(p => p.Content.Contains("BASE_HUNK")).ShouldBe(0, "shared-hunk");
             packs.Select(p => p.Ref.Group).ShouldBe(keys);
-            string[] expected = whole ? [A, Carry] : [A];
+            string[] expected = whole ? [file.Path, Carry] : [file.Path];
             ReviewDiffAnchors.Sections(scoped).Keys.ShouldBe(expected);
             ledger.Where(e => e.Source == "diff" && e.Included).Select(e => e.Path).Order().ShouldBe(expected.Order());
             foreach (var (body, reference) in packs)
             {
                 body.ShouldStartWith(prefix);
                 prefix.ShouldContain(Scope.Note.ShouldNotBeNull());
+                body.ShouldContain(ReviewIntake.FileLine(file));
                 var patches = string.Concat(reference.Spans!.Where(s => s.Source == "diff").Select(s => body.Substring(s.Start, s.Length)));
-                patches.ReplaceLineEndings("\n").ShouldContain(NewA.TrimEnd());
+                patches.ReplaceLineEndings("\n").ShouldContain(patch.TrimEnd());
                 body.Contains("CARRIED").ShouldBe(whole);
                 body.ShouldNotContain(Endpoint);
                 body.ShouldNotContain(Controller);
