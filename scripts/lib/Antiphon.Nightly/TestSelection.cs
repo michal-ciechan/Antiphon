@@ -138,7 +138,7 @@ namespace Antiphon.Nightly
             foreach (var path in Selector) selectors[path] = TestSelectionJson.Digest(TestSelectionJson.LfText(Blob(path)));
             return Ordered(("policyHash", policy.PolicyHash), ("catalogHash", catalogHash), ("selectorHash", TestSelectionJson.Digest(selectors)),
                 ("runtimeHash", TestSelectionJson.Digest(Blob("global.json"))), ("profile", profile),
-                ("platform", Path.DirectorySeparatorChar == '\\' ? "windows" : "linux"));
+                ("platform", RcReceiptScope.CurrentPlatform()));
         }
 
         /// <summary>

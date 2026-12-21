@@ -302,6 +302,7 @@ namespace Antiphon.Nightly
             try
             {
                 if (OperatingSystem.IsWindows()) return WindowsCommandLine(pid);
+                if (OperatingSystem.IsMacOS()) return DarwinCommandLine(pid);
                 var path = "/proc/" + pid.ToString(CultureInfo.InvariantCulture) + "/cmdline";
                 if (!File.Exists(path)) return null;
                 var bytes = File.ReadAllBytes(path);
@@ -346,6 +347,34 @@ namespace Antiphon.Nightly
             {
                 return null;
             }
+        }
+
+        // KERN_PROCARGS2: argc, the executable path, NUL padding, then argc NUL-terminated arguments (then the environment).
+        // The arguments joined by spaces, as the Linux /proc/<pid>/cmdline reading gives them.
+        private static string DarwinCommandLine(int pid)
+        {
+            int argMax = 0;
+            var argMaxLength = (nuint)sizeof(int);
+            if (SysCtlArgMax(new[] { 1, 8 }, 2, ref argMax, ref argMaxLength, IntPtr.Zero, 0) != 0 || argMax <= 0) return null;
+            var buffer = new byte[argMax];
+            var length = (nuint)buffer.Length;
+            if (SysCtl(new[] { 1, 49, pid }, 3, buffer, ref length, IntPtr.Zero, 0) != 0) return null;
+            var size = (int)Math.Min((ulong)buffer.Length, (ulong)length);
+            if (size < sizeof(int)) return null;
+            var argc = BitConverter.ToInt32(buffer, 0);
+            var at = sizeof(int);
+            while (at < size && buffer[at] != 0) at++;
+            while (at < size && buffer[at] == 0) at++;
+            var arguments = new List<string>();
+            while (arguments.Count < argc && at < size)
+            {
+                var end = Array.IndexOf(buffer, (byte)0, at, size - at);
+                if (end < 0) end = size;
+                arguments.Add(new UTF8Encoding(false).GetString(buffer, at, end - at));
+                at = end + 1;
+            }
+            var text = string.Join(" ", arguments);
+            return string.IsNullOrWhiteSpace(text) ? null : text;
         }
 
         // ProcessCommandLineInformation (60): the command line the process's parameters hold, as Win32_Process reads it.
@@ -508,5 +537,7 @@ namespace Antiphon.Nightly
         [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GetExitCodeProcess(IntPtr process, out uint code);
         [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GetProcessTimes(IntPtr process, out long creation, out long exit, out long kernel, out long user);
         [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
+        [DllImport("libc", EntryPoint = "sysctl", SetLastError = true)] private static extern int SysCtl(int[] name, uint nameLength, byte[] value, ref nuint valueLength, IntPtr newValue, nuint newLength);
+        [DllImport("libc", EntryPoint = "sysctl", SetLastError = true)] private static extern int SysCtlArgMax(int[] name, uint nameLength, ref int value, ref nuint valueLength, IntPtr newValue, nuint newLength);
     }
 }

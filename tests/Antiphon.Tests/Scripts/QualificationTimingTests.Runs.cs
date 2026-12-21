@@ -652,6 +652,10 @@ public sealed partial class QualificationTimingTests
     {
         private TimingRun(string profile, string runId, Func<NightlyLaunch, NightlyLaunchResult> behaviour, string timingRoot)
         {
+            // A nightly/rc run executes only on Windows or Linux: NightlyTestsPlan.ExecutionPlatform refuses any other host
+            // (unsupported-host-platform), and the policy, skip roster and receipts name only those two platforms.
+            if (OperatingSystem.IsMacOS())
+                Skip.Test("nightly/rc runs execute only on windows or linux hosts; macOS refuses unsupported-host-platform by design");
             Fixture = NightlyFixture.Create("qtiming-run");
             Launcher = new RecordingLauncher(behaviour);
             Host = Fixture.Host(launcher: Launcher, clock: TimeProvider.System);
