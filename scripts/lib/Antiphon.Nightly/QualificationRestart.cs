@@ -107,7 +107,9 @@ namespace Antiphon.Nightly
                 if (!string.Equals(pin, oldSha, StringComparison.OrdinalIgnoreCase))
                     throw new NightlyRefusal("restart-pin-mismatch: the stopped run is pinned at " + pin + ", not --old-sha " + oldSha);
 
-                var rows = Classify(seed, impact, carry, oldSha, durations);
+                var rows = Classify(seed, impact, carry, oldSha, runDirectory.Length > 0);
+                foreach (var row in rows)
+                    if (durations != null && durations.TryGetValue(row.Suite + "/" + row.Chunk, out var seconds)) row.Seconds = seconds;
                 Write(output, outDir, seed, seedPath, impact, rows, oldSha, newSha);
                 return 0;
             }
@@ -119,7 +121,7 @@ namespace Antiphon.Nightly
         }
 
         // The stopped run's chunks: failed (any failed test), passed (completed, no failure) and unrun (the rest).
-        private static List<Row> Classify(object seed, RcImpactPlan impact, List<Row> carry, string oldSha, IReadOnlyDictionary<string, double> durations)
+        private static List<Row> Classify(object seed, RcImpactPlan impact, List<Row> carry, string oldSha, bool rawEvidence)
         {
             var failed = new HashSet<string>(PsValue.AsArray(PsValue.Prop(seed, "failedTests"))
                 .Select(t => PsValue.Str(PsValue.Prop(t, "suite")) + "/" + PsValue.Str(PsValue.Prop(t, "chunk"))), StringComparer.Ordinal);
@@ -139,9 +141,8 @@ namespace Antiphon.Nightly
                 var complete = PsValue.IsTrue(PsValue.Prop(chunk, "completed"));
                 var started = PsValue.IsTrue(PsValue.Prop(chunk, "started"));
                 row.EvidenceReason = PsValue.Str(PsValue.Prop(evidence, "reason"));
-                if (durations != null && durations.TryGetValue(key, out var seconds)) row.Seconds = seconds;
                 if (state == ChunkEvidenceResolver.Failed || failed.Contains(key)) row.Why = "failed";
-                else if (state == ChunkEvidenceResolver.Passed || durations != null && state.Length == 0 && complete)
+                else if (state == ChunkEvidenceResolver.Passed || rawEvidence && state.Length == 0 && complete)
                 {
                     if (Hit(row)) row.Why = "impacted";
                     else row.PassedSha = oldSha;
@@ -151,7 +152,7 @@ namespace Antiphon.Nightly
                 else
                 {
                     var carried = CarryMatch(carry, row);
-                    if (durations == null && state.Length == 0)
+                    if (!rawEvidence && state.Length == 0)
                     {
                         row.Why = "unrun";
                         if (complete || started || carried != null) row.EvidenceReason = "seed-credit-unverified";
@@ -196,7 +197,7 @@ namespace Antiphon.Nightly
         internal static (string Selection, string Carry) Replay(object seed, RcImpactPlan impact, string incoming, string oldSha, string newSha)
         {
             var carry = string.IsNullOrEmpty(incoming) ? new List<Row>() : ReadCarry(incoming, oldSha);
-            var rendered = Render(seed, Classify(seed, impact, carry, oldSha, new Dictionary<string, double>()), oldSha, newSha);
+            var rendered = Render(seed, Classify(seed, impact, carry, oldSha, rawEvidence: true), oldSha, newSha);
             return (rendered.Selection, rendered.Carry);
         }
 

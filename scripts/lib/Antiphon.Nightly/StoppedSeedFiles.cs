@@ -276,6 +276,18 @@ namespace Antiphon.Nightly
             return export.Run(run, null, timing);
         }
 
+        // Resolve the whole stopped attempt once, before re-entry can change any of its evidence.
+        internal static HashSet<string> ReusableNative(string directory, NightlyRunOptions run)
+        {
+            var export = new SeedExport(new HistoryLinkCache(), HistoryNodeIdentity.ForceWindows, null)
+            {
+                SourceRunId = run.RunId, SourceCandidateId = run.CandidateId, SourceSha = run.ExpectedSha,
+                ResumeAttempt = run.Attempt.ToString(CultureInfo.InvariantCulture),
+            };
+            export.Run(directory, null, run.TimingRoot);
+            return export.Reusable;
+        }
+
         private sealed class SeedExport
         {
             private readonly HistoryLinkCache _links;
@@ -288,6 +300,8 @@ namespace Antiphon.Nightly
             private readonly HashSet<string> _unreadable = new(StringComparer.Ordinal);
             private readonly Dictionary<string, string> _inputIssues = new(StringComparer.Ordinal);
             public readonly Dictionary<string, double> Durations = new(StringComparer.Ordinal);
+            public readonly HashSet<string> Reusable = new(StringComparer.Ordinal);
+            public string ResumeAttempt;
             private string _root;
             private string _timing;
 
@@ -373,7 +387,6 @@ namespace Antiphon.Nightly
                 plans.Sort((a, b) => ByName(a.FullName, b.FullName));
                 if (plans.Count == 0)
                     foreach (var file in files) if (string.Equals(file.DirectoryName, planRoot, StringComparison.Ordinal) && string.Equals(file.Name, "groups-planned.json", StringComparison.Ordinal)) plans.Add(file);
-                if (plans.Count == 0) throw new NightlyRefusal("seed-plan-missing");
 
                 var observed = DateTimeOffset.MinValue;
                 var runStart = StoppedSeed.Utc(PsValue.Prop(summaryPrefix?.Document, "startedAt"));
@@ -403,8 +416,21 @@ namespace Antiphon.Nightly
                     foreach (var group in PsValue.AsArray(PsValue.Prop(document, "groups")))
                         plannedFiles.Add(PsValue.Str(PsValue.Prop(document, "suite")) + "-" + PsValue.Str(PsValue.Prop(group, "chunk")) + ".trx");
                 }
-                if (string.IsNullOrEmpty(SourceRunId)) SourceRunId = PsValue.Str(PsValue.Prop(documents[0], "runId"));
-                if (string.IsNullOrEmpty(SourceSha)) SourceSha = PsValue.Str(PsValue.Prop(documents[0], "sourceDigest"));
+                if (documents.Count > 0)
+                {
+                    if (string.IsNullOrEmpty(SourceRunId)) SourceRunId = PsValue.Str(PsValue.Prop(documents[0], "runId"));
+                    if (string.IsNullOrEmpty(SourceSha)) SourceSha = PsValue.Str(PsValue.Prop(documents[0], "sourceDigest"));
+                }
+                var resolver = new ChunkEvidenceResolver(_root, _timing, SourceRunId, SourceSha, runStart, runEnd, files, ReadChunkInput);
+                foreach (var (suite, chunk) in resolver.FailedCommands())
+                {
+                    if (!SuiteId.IsMatch(suite) || !ChunkId.IsMatch(chunk) || plannedFiles.Contains(suite + "-" + chunk + ".trx")) continue;
+                    var group = PsValue.Record(("chunk", chunk), ("classes", Array.Empty<string>()), ("plannedTestIds", Array.Empty<object>()),
+                        ("command", true));
+                    documents.Add(PsValue.Record(("version", 1), ("runId", SourceRunId), ("sourceDigest", SourceSha),
+                        ("suite", suite), ("groups", new object[] { group })));
+                }
+                if (documents.Count == 0) throw new NightlyRefusal("seed-plan-missing");
                 // A stopped run can retain a TRX whose historical group row is missing. Keep its identities
                 // independently of plan lookup; missing membership elsewhere must never erase a resolvable failure. Only
                 // supervisor per-chunk names at the supplied root are admitted, never nested discovery/diagnostic TRX files.
@@ -427,7 +453,6 @@ namespace Antiphon.Nightly
                         ("groups", new object[] { group })));
                 }
 
-                var resolver = new ChunkEvidenceResolver(_root, _timing, SourceRunId, SourceSha, runStart, runEnd, files, ReadChunkInput);
                 var chunks = new List<OrderedDictionary>();
                 var failed = new List<OrderedDictionary>();
                 var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -453,16 +478,17 @@ namespace Antiphon.Nightly
                         var classes = DispatchSchedule.OrdinalStrings(PsValue.AsArray(PsValue.Prop(group, "classes"))
                             .Select(cls => (object)NightlyClassNames.Bare(PsValue.Str(cls))).ToList());
                         var ids = PsValue.AsArray(PsValue.Prop(group, "plannedTestIds")).Select(PsValue.Str).ToArray();
-                        ChunkEvidenceResolver.Verdict verdict;
-                        verdict = resolver.Resolve(suite, chunk, PsValue.Str(PsValue.Prop(plan, "attempt")), planDigests.GetValueOrDefault(plan),
+                        var attempt = PsValue.Str(PsValue.Prop(plan, "attempt"));
+                        var verdict = resolver.Resolve(suite, chunk, attempt, planDigests.GetValueOrDefault(plan),
                             PsValue.Str(PsValue.Prop(plan, "assemblyDigest")), ids, classes);
+                        if (verdict.Journaled && attempt == ResumeAttempt) Reusable.Add(key);
                         Later(ref observed, verdict.Last);
                         Later(ref observed, verdict.Observed);
                         if (verdict.Seconds.HasValue) Durations[key] = verdict.Seconds.Value;
                         var row = new OrderedDictionary
                         {
                             { "suite", suite }, { "chunk", chunk }, { "classes", verdict.Classes ?? classes },
-                            { "membershipSource", orphan ? "trx-without-plan-row" : "plan" },
+                            { "membershipSource", orphan ? "trx-without-plan-row" : PsValue.IsTrue(PsValue.Prop(group, "command")) ? "summary" : "plan" },
                             { "completed", verdict.Completed }, { "started", verdict.State != ChunkEvidenceResolver.Untouched },
                             { "lastRunAtUtc", verdict.Last?.ToString("o", CultureInfo.InvariantCulture) },
                         };
@@ -481,7 +507,7 @@ namespace Antiphon.Nightly
                         chunks.Add(row);
                     }
                 }
-                if (string.IsNullOrEmpty(SourceRunId) || string.IsNullOrEmpty(SourceCandidateId) || !Sha40.IsMatch(SourceSha ?? "") || observed == DateTimeOffset.MinValue)
+                if (ResumeAttempt == null && (string.IsNullOrEmpty(SourceRunId) || string.IsNullOrEmpty(SourceCandidateId) || !Sha40.IsMatch(SourceSha ?? "") || observed == DateTimeOffset.MinValue))
                     throw new NightlyRefusal("seed-source-identity-or-time-missing: supply source candidate/run/sha where owner metadata is absent");
 
                 // Check read bytes, missing inputs and the historical candidate set before exposing any methods.
@@ -522,11 +548,13 @@ namespace Antiphon.Nightly
                     row["started"] = true;
                     row["unfinishedReason"] = _inputIssues.GetValueOrDefault(key) ?? reason;
                     SetVerdict(row, ChunkEvidenceResolver.Unrun, reason);
+                    Reusable.Remove(key);
                     Durations.Remove(key);
                     failed.RemoveAll(item => item["suite"] + "/" + item["chunk"] == key);
                 }
                 if (summaryPrefix != null && !string.Equals(PrefixSha(summaryPath, summaryPrefix.Length), summaryPrefix.Sha, StringComparison.Ordinal))
                     throw new NightlyRefusal("seed-summary-tampered");
+                if (ResumeAttempt != null) return null;
 
                 // Only changed evidence needs the additive replay shape. Every row has an explicit decision in that shape.
                 var extended = chunks.Any(row => row.Contains("verdict"));
@@ -595,6 +623,8 @@ namespace Antiphon.Nightly
                 }
                 try
                 {
+                    if (path == Path.Combine(_root, "summary.json") && new FileInfo(path).Length > PrefixLimit)
+                        return ("", null); // An oversized bulk summary cannot prove a terminal result.
                     var text = ReadInput(path, true);
                     _chunkInputs.TryAdd(path, key);
                     return (text, _inputs[path]);

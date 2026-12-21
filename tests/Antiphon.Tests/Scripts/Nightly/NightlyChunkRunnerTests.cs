@@ -433,12 +433,12 @@ public sealed class NightlyChunkRunnerTests
     {
         using var world = new NightlyChunkWorld();
         var marker = world.LogPath("antiphon-all.chunk-attempt.json");
-        Directory.CreateDirectory(marker);
+        File.WriteAllText(marker, "{"); // An unreadable previous generation cannot establish child custody.
         var blocked = NightlyChunkRunner.Run(world.Context(), world.Suite(), NightlyChunkWorld.Chunk());
         blocked.Error!.Message.ShouldStartWith("chunk-writer-admission:");
         world.Active.ShouldBeEmpty();
         world.Launcher.Launches.ShouldBeEmpty();
-        Directory.Delete(marker);
+        File.Delete(marker);
 
         world.Launcher.Cleanup = _ => false;
         var open = NightlyChunkRunner.Run(world.Context(), world.Suite(), NightlyChunkWorld.Chunk());

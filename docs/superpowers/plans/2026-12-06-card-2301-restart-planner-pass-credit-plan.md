@@ -146,11 +146,11 @@ The direct class is `QualificationRestartTests`. The stopped-seed and producer c
 
 ### Checkpoints
 
-The S1 lane is portable scripts integration in `tests/Antiphon.Tests.Scripts`, category `Integration`, with the normal effective runner and one isolated build. The filter resolves to one class and 28 executed cases (seven existing, one mixed-layout case, 18 matrix arguments, parity, and bare-seed replay). The roster and cost owner commands derive the count and Linux body cost from the selected TRX. Re-read the placement endpoints before a new dispatch. Leave S2 pending until its source class exists.
+The S1 lane is portable scripts integration in `tests/Antiphon.Tests.Scripts`, category `Integration`, with the normal effective runner and one isolated build. The filter resolves to one class and 38 executed cases (seven existing, one mixed-layout case, 18 matrix arguments, parity, bare-seed replay, and ten Review 70000c8d cases). The roster and cost owner commands derive the count and Linux body cost from the selected TRX. Re-read the placement endpoints before a new dispatch. Leave S2 pending until its source class exists.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-2 | S1-resolver | `tests/Antiphon.Tests.Scripts -> bin-c2301-planner-green/` | planner-green | `/*/Antiphon.Tests.Scripts/QualificationRestartTests/*` | V-1 through V-4, R-1 through R-4 | 28 passed, 0 failed/skipped | 28 | 4 |
+| CP-2 | S1-resolver | `tests/Antiphon.Tests.Scripts -> bin-c2301-planner-green/` | planner-green | `/*/Antiphon.Tests.Scripts/QualificationRestartTests/*` | V-1 through V-4, R-1 through R-4 | 38 passed, 0 failed/skipped | 38 | 4 |
 
 CP-1 is the completed TestDesign red witness, `/*/Antiphon.Tests.Scripts/QualificationRestartTests/C2301_Mixed_layout_selects_the_chunk_again`. The one authorized base class run included that exact case. It recorded the stale skip decision as an assertion failure. CP-2 is the open executable Code checkpoint. After committing the implementation, run the checkpoint tool with this plan, `--rows CP-2`, and `--expected-source-sha` equal to committed HEAD. Await the final receipt and compare the fresh TRX against the named class and count. CP-1's direct baseline run is diagnostic evidence without a checkpoint receipt.
 

@@ -321,6 +321,17 @@ namespace Antiphon.Nightly
                 var prior = new HashSet<string>(priorityMembers.Where(m => string.Equals(PsValue.Str(PsValue.Prop(m, "suite")), id, StringComparison.OrdinalIgnoreCase))
                     .SelectMany(m => Each(PsValue.Prop(m, "chunks")).Select(PsValue.Str)), StringComparer.Ordinal);
                 var all = Each(PsValue.Prop(suite, "chunks"));
+                if (plan.Restart != null)
+                {
+                    // A harness timeout or command failure has no failed test method to map.
+                    var failures = plan.Restart.Run.Where(row => row.Suite == id && row.Failed).ToArray();
+                    var ids = failures.Select(row => row.Chunk).ToHashSet(StringComparer.Ordinal);
+                    var classes = failures.SelectMany(row => row.Classes).Select(RcImpactSelection.SimpleName).ToHashSet(StringComparer.Ordinal);
+                    var failed = all.Where(chunk => ids.Contains(PsValue.Str(PsValue.Prop(chunk, "id")))
+                        || Each(PsValue.Prop(chunk, "classes")).Any(cls => classes.Contains(RcImpactSelection.SimpleName(PsValue.Str(cls)))))
+                        .Select(chunk => PsValue.Str(PsValue.Prop(chunk, "id"))).Where(prior.Add).ToArray();
+                    if (failed.Length > 0) priorityMembers = priorityMembers.Append(PsValue.Record(("suite", id), ("chunks", failed))).ToArray();
+                }
                 var chosen = RcImpactSelection.SelectChunks(plan, SuiteProject(suite), all, prior, id);
                 if (chosen.Length == 0) continue;
                 var view = PsValue.Record(("id", id), ("chunks", chosen));

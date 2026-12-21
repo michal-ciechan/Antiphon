@@ -279,6 +279,8 @@ namespace Antiphon.Nightly
             var ledgerPath = Path.Combine(attemptDirectory, "rc-chunk-receipts.json");
             var journalText = File.Exists(journalPath) ? File.ReadAllText(journalPath) : "";
             var executed = ChunkEvidenceResolver.JournalRows(journalText);
+            var reusable = roster.Any(c => !string.IsNullOrEmpty(c.Suite) && executed.ContainsKey(c.Id))
+                ? StoppedSeedFiles.ReusableNative(attemptDirectory, run) : null;
             var missingSeparator = journalText.Length > 0 && journalText[journalText.Length - 1] != '\n';
             var ledger = new List<IDictionary>();
             var byId = roster.ToDictionary(chunk => chunk.Id, StringComparer.Ordinal);
@@ -298,7 +300,9 @@ namespace Antiphon.Nightly
                 }
                 var resume = executed.TryGetValue(id, out var prior);
                 var row = resume ? (IDictionary)RcChunkReceipt.FromJson(prior) : null;
-                if (resume && !string.IsNullOrEmpty(chunk.Suite) && !ChunkEvidenceResolver.ResumeNative(attemptDirectory, run, chunk, scope, prior))
+                if (resume && !string.IsNullOrEmpty(chunk.Suite) && (!reusable.Contains(id)
+                    || Text(prior, "contentDigest") != chunk.ContentDigest || Text(prior, "platform") != scope.Platform
+                    || Text(prior, "architecture") != scope.Architecture || Text(prior, "profile") != scope.Profile))
                     resume = false;
                 if (resume && chunk.RequiresFreshInvariantExecution
                     && !RcChunkReceipt.FreshInvariant(row, run, chunk, scope, attemptDirectory).Reusable)

@@ -28,17 +28,19 @@ namespace Antiphon.Nightly
 
         internal sealed record Verdict(string State, string Reason = "", string Unfinished = "", bool Portable = false,
             DateTimeOffset? Last = null, double? Seconds = null, string[] Classes = null, TrxIdentity[] Methods = null,
-            bool Completed = false, DateTimeOffset? Observed = null);
+            bool Completed = false, DateTimeOffset? Observed = null, bool Journaled = false);
 
         private sealed record Result(string Path, string Digest, DateTimeOffset? Start, DateTimeOffset? Finish,
             string Outcome, TrxIdentity[] Rows, bool Complete, string Unfinished);
-        private sealed record Binding(string Path, string Digest, string Attempt, bool Failed, bool Complete);
+        private sealed record Binding(string Path, string Digest, string Attempt, bool Failed);
 
         private readonly string root, timingRoot, runId, sourceSha;
         private readonly DateTimeOffset? runStart, runEnd;
         private readonly Func<string, string, (string Text, string Digest)> read;
         private readonly Dictionary<string, string[]> alternates;
         private readonly Dictionary<string, List<Binding>> bindings = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, JsonElement> terminals = new(StringComparer.Ordinal);
+        private bool summaryAmbiguous;
         private readonly Dictionary<string, JsonElement> journal;
         private readonly Dictionary<string, string> incremental;
         private readonly bool incrementalRun;
@@ -62,7 +64,7 @@ namespace Antiphon.Nightly
                     active.Add(ReadJson(Path.Combine(directory, "active-chunk.json"), null));
                 IndexManifest(directory);
             }
-            if (runEnd.HasValue) IndexSummary();
+            IndexSummary();
             var planPath = Path.Combine(root, "incremental-plan.json");
             var plan = ReadJson(planPath, null, out var planDigest);
             var expectedDigest = read(planPath + ".sha256", null).Text?.Trim();
@@ -77,12 +79,27 @@ namespace Antiphon.Nightly
                     .Where(group => group.Count() == 1).ToDictionary(group => group.Key, group => Text(group.Single(), "contentDigest"), StringComparer.Ordinal);
         }
 
+        // Command suites do not publish a native group plan or TRX.
+        internal IEnumerable<(string Suite, string Chunk)> FailedCommands()
+        {
+            foreach (var row in terminals.Values)
+            {
+                var id = Text(row, "id");
+                if (id is "scripts" or "client" && TerminalFailure(row))
+                    yield return (id, Text(row, "chunk"));
+            }
+        }
+
+        private static bool TerminalFailure(JsonElement row) => True(row, "timedOut") || Text(row, "result") is "FAIL" or "TIMEOUT";
+
         internal Verdict Resolve(string suite, string chunk, string attempt, string planDigest, string assemblyDigest, string[] plannedIds, string[] classes)
         {
             var key = suite + "/" + chunk;
             var stem = suite + "-" + chunk;
             var trxName = stem + ".trx";
             var rootTrx = Path.Combine(root, trxName);
+            var fallback = read(Path.Combine(root, stem + ChunkAttempt.LockSuffix), key).Text;
+            if (!string.IsNullOrEmpty(fallback)) return new(Unrun, "attempt-ambiguous", "marker-unavailable", true);
             var timing = ReadJson(Path.Combine(root, stem + ".timing.json"), key);
             var rootTiming = timing;
             var sibling = timingRoot == null ? default : ReadJson(Path.Combine(timingRoot, stem + ".timing.json"), key);
@@ -116,8 +133,15 @@ namespace Antiphon.Nightly
 
             Verdict Gap(string reason, string unfinished = null, DateTimeOffset? last = null) =>
                 new(Unrun, reason, unfinished ?? reason, true, last ?? started, Observed: observed);
+            bool Journaled(string digest, bool passed) => incremental != null && incremental.TryGetValue(key, out var content)
+                && journal.TryGetValue(key, out var row) && Text(row, "contentDigest") == content
+                && JournalMatches(row, runId, sourceSha, attempt, key, digest, Text(marked, "launchId"))
+                && (passed ? Text(row, "result") == "pass" && !True(row, "timedOut")
+                    && (Number(row, "exitCode") == 0 || True(row, "processExitTolerated")) : TerminalFailure(row))
+                && (digest.Length == 0 || ReceiptPath(row, root, rootTrx));
             Verdict Broken(string reason) => new(Failed, reason, Portable: true, Last: Time(marked, "finishedAt")
-                ?? Time(timing, "lastPhaseUtc") ?? started, Observed: observed);
+                ?? Time(timing, "lastPhaseUtc") ?? started ?? runEnd, Observed: observed,
+                Journaled: hasMarker && Journaled(Text(marked, "trxDigest"), false));
 
             if ((rootTiming.ValueKind != JsonValueKind.Undefined && !TimingIdentity(rootTiming, suite, chunk, attempt))
                 || (sibling.ValueKind != JsonValueKind.Undefined && !TimingIdentity(sibling, suite, chunk, attempt)))
@@ -127,6 +151,26 @@ namespace Antiphon.Nightly
             if (hasMarker && !ChunkAttempt.Binds(marked, runId, sourceSha, attempt, suite, chunk, trxName)) return Gap("attempt-ambiguous");
             if (hasMarker && Time(marked, "finishedAt") == null)
                 return Gap(Has(marked, "finishedAt") ? "attempt-ambiguous" : "launch-incomplete", last: Time(marked, "startedAt"));
+            var hasTerminal = terminals.TryGetValue(key, out var terminal);
+            if (hasTerminal && (terminal.ValueKind != JsonValueKind.Object
+                || Text(terminal, "attempt").Length > 0 && attempt.Length > 0 && Text(terminal, "attempt") != attempt))
+                return Gap("attempt-ambiguous");
+            var failedTerminal = TerminalFailure(terminal);
+            if (True(terminal, "timedOut") || Text(terminal, "result") == "TIMEOUT")
+                return Broken("current-timeout");
+            // The two production timing copies need not advance together. A timeout may follow
+            // the last TRX row. A missing run/attempt on that sidecar is normal for this writer.
+            foreach (var copy in new[] { rootTiming, sibling })
+            {
+                if (Text(copy, "lastPhase") != "timeout" && Text(copy, "why") is not ("completed-but-hung" or "idle-hang" or "timeout")) continue;
+                var start = Time(copy, "startedAt");
+                var end = Time(copy, "lastPhaseUtc");
+                if (!start.HasValue || start < runStart || end < start || end > runEnd
+                    || !Identity(copy, suite, chunk, attempt) && (!runStart.HasValue || !end.HasValue))
+                    return Gap("attempt-ambiguous");
+                if (hasMarker && end < Time(marked, "startedAt")) continue;
+                return Broken("current-timeout");
+            }
             var phase = Text(timing, "lastPhase");
             var timingCurrent = Identity(timing, suite, chunk, attempt);
             candidates.TryGetValue(rootTrx, out var result);
@@ -166,21 +210,20 @@ namespace Antiphon.Nightly
                     overridden = b.Path != rootTrx || candidates.Count != 1;
                 }
                 else if (candidates.Count > (result == null ? 0 : 1)) return Gap("attempt-ambiguous");
-                if (phase == "timeout" && timingCurrent && started.HasValue && (result == null || started > result.Finish))
-                    return Broken("current-timeout");
             }
+            if (failedTerminal && (result == null || result.Unfinished.Length != 0)) return Broken("current-failure");
             if (!hasMarker && (phase == "launch" || phase == "crash" || Text(timing, "why") == "launch-failed"))
                 return timingCurrent && started.HasValue ? Broken("current-failure") : Gap("launch-incomplete");
             if (!hasMarker && myBindings.Count > 0 && !bound) return Gap("attempt-ambiguous");
             if (result == null)
-                return hasTiming || incrementalRun && journal.ContainsKey(key)
+                return hasTiming || hasTerminal || summaryAmbiguous || incrementalRun && journal.ContainsKey(key)
                     ? Gap("launch-without-current-trx") : new(Untouched);
             if (started.HasValue && (started > result.Finish || started > result.Start)) return Gap("launch-without-current-trx");
             if (!hasMarker && !bound && phase == "run" && !completed.HasValue) return Gap("launch-incomplete");
             if (classes.Length == 0)
                 classes = DispatchSchedule.OrdinalStrings(result.Rows.Select(row => (object)NightlyClassNames.Bare(row.ClassName)).ToList());
             if (result.Rows.Any(row => !classes.Contains(NightlyClassNames.Bare(row.ClassName), StringComparer.Ordinal)))
-                throw new NightlyRefusal("seed-trx-class-unplanned");
+                return Gap("trx-class-unplanned");
             // A uniquely attributable open result can identify owed classes, but supplies no terminal methods or credit.
             if (result.Unfinished.Length > 0) return Gap(result.Unfinished, last: result.Finish) with { Classes = classes };
             var finish = result.Finish ?? (bound ? completed : null);
@@ -190,22 +233,23 @@ namespace Antiphon.Nightly
             var methods = result.Rows.Where(row => Failures.Contains(row.Outcome)).ToArray();
             var manifestFailure = !hasMarker && bound && myBindings.Any(b => b.Path == result.Path && b.Digest == result.Digest && b.Failed);
             var sealedFailure = hasMarker && Text(marked, "outcome") == "failed";
-            if (methods.Length > 0 || Failures.Contains(result.Outcome) || manifestFailure || sealedFailure)
+            if (methods.Length > 0 || Failures.Contains(result.Outcome) || manifestFailure || sealedFailure || failedTerminal)
             {
                 var changed = hasMarker || overridden || !result.Complete || methods.Length == 0;
                 return new(Failed, changed ? "current-failure" : "", Portable: changed, Last: finish, Seconds: seconds,
-                    Classes: classes, Methods: methods, Completed: result.Complete || expectedCount == 0 && methods.Length > 0, Observed: observed);
+                    Classes: classes, Methods: methods, Completed: result.Complete || expectedCount == 0 && methods.Length > 0, Observed: observed,
+                    Journaled: result.Path == rootTrx && Journaled(result.Digest, false));
             }
+            if (summaryAmbiguous || hasTerminal && Text(terminal, "result") != "pass") return Gap("attempt-ambiguous");
             if (expectedCount == 0) return Gap("discovery-unverified", last: finish) with { Classes = classes };
-            if (!result.Complete || (hasMarker && Text(marked, "outcome") != "passed")
-                || !hasMarker && bound && myBindings.Any(b => b.Path == result.Path && b.Digest == result.Digest && !b.Complete))
+            // Publish runs before the local verdict. Its testsPassed and coverageComplete
+            // describe the run so far, including failures in entirely different chunks.
+            if (!result.Complete || hasMarker && Text(marked, "outcome") != "passed" || False(terminal, "coverageComplete"))
                 return Gap("short-trx", last: finish);
-            if (incrementalRun && (incremental == null || !incremental.TryGetValue(key, out var content) || !journal.TryGetValue(key, out var row)
-                || Text(row, "contentDigest") != content || !JournalMatches(row, runId, sourceSha, attempt, key, result.Digest, Text(marked, "launchId"))
-                || Text(row, "result") != "pass" || !ReceiptPath(row, root, result.Path)))
+            if (incrementalRun && (result.Path != rootTrx || !Journaled(result.Digest, true)))
                 return Gap("incremental-result-not-journaled", last: finish);
             return new(Passed, Portable: hasMarker || overridden || incrementalRun, Last: finish, Seconds: seconds, Classes: classes,
-                Completed: true, Observed: observed);
+                Completed: true, Observed: observed, Journaled: incrementalRun);
         }
 
         private void IndexManifest(string directory)
@@ -234,16 +278,20 @@ namespace Antiphon.Nightly
                 var relative = Text(row, "trx");
                 if (Text(row, "runId") != runId || Text(row, "attempt") != Text(metadata, "attempt") || !IsDigest(Text(row, "trxDigest"))
                     || relative.Length == 0 || Path.IsPathRooted(relative) || True(row, "trxMissing")) continue;
-                Bind(suite, chunk, Text(row, "attempt"), relative, Text(row, "trxDigest"), Number(row, "exitCode") is int code && code != 0,
-                    True(row, "testsPassed") && True(row, "coverageComplete"));
+                Bind(suite, chunk, Text(row, "attempt"), relative, Text(row, "trxDigest"), Number(row, "exitCode") is int code && code != 0);
             }
         }
 
         private void IndexSummary()
         {
             var summary = ReadJson(Path.Combine(root, "summary.json"), null);
+            if (summary.ValueKind == JsonValueKind.Undefined) return;
             if (Text(summary, "runId") != runId || Text(summary, "sha") != sourceSha
-                || Text(summary, "outcome") is "" or "Working" or "Running" || Time(summary, "completedAt") != runEnd) return;
+                || Text(summary, "outcome") is "" or "Working" or "Running" || Time(summary, "completedAt") != runEnd)
+            {
+                summaryAmbiguous = true;
+                return;
+            }
             var selection = summary.TryGetProperty("selection", out var selected) ? selected : default;
             var attempt = Text(summary, "attempt");
             if (attempt.Length == 0) attempt = Text(selection, "attempt");
@@ -252,15 +300,19 @@ namespace Antiphon.Nightly
                 var rowAttempt = Text(row, "attempt");
                 if (rowAttempt.Length == 0) rowAttempt = attempt;
                 var id = Text(row, "runId");
-                if (id.Length > 0 && id != runId || rowAttempt.Length == 0
-                    || Text(row, "trx").Length == 0 || !IsDigest(Text(row, "trxDigest")) || True(row, "skipped")) continue;
-                var outcome = Text(row, "result");
-                Bind(Text(row, "id"), Text(row, "chunk"), rowAttempt, Text(row, "trx"), Text(row, "trxDigest"),
-                    outcome is "FAIL" or "TIMEOUT", outcome == "pass" && !False(row, "coverageComplete"));
+                var suite = Text(row, "id");
+                var chunk = Text(row, "chunk");
+                if (suite.Length == 0 || chunk.Length == 0 || True(row, "skipped")) continue;
+                var key = suite + "/" + chunk;
+                if (id.Length > 0 && id != runId || Text(row, "sha").Length > 0 && Text(row, "sha") != sourceSha
+                    || !terminals.TryAdd(key, row))
+                    terminals[key] = default;
+                if (Text(row, "trx").Length != 0 && IsDigest(Text(row, "trxDigest")))
+                    Bind(suite, chunk, rowAttempt, Text(row, "trx"), Text(row, "trxDigest"), TerminalFailure(row));
             }
         }
 
-        private void Bind(string suite, string chunk, string attempt, string relative, string digest, bool failed, bool complete)
+        private void Bind(string suite, string chunk, string attempt, string relative, string digest, bool failed)
         {
             if (suite.Length == 0 || chunk.Length == 0 || attempt.Length == 0) return;
             string path;
@@ -269,7 +321,7 @@ namespace Antiphon.Nightly
             if (!StoppedSeedFiles.UnderRoot(path, root) || Path.GetFileName(path) != suite + "-" + chunk + ".trx") return;
             var key = suite + "/" + chunk;
             if (!bindings.TryGetValue(key, out var list)) bindings.Add(key, list = new());
-            list.Add(new(path, digest, attempt, failed, complete));
+            list.Add(new(path, digest, attempt, failed));
         }
 
         private int DiscoveryCount(string stem, string key, string assemblyDigest, string[] plannedIds)
@@ -312,6 +364,8 @@ namespace Antiphon.Nightly
         private bool TimingIdentity(JsonElement row, string suite, string chunk, string attempt) =>
             Text(row, "suite") == suite && Text(row, "chunk") == chunk
             && (Text(row, "runId").Length == 0 || Text(row, "runId") == runId)
+            && (Text(row, "timingRoot").Length == 0 || Text(row, "timingRoot") == timingRoot
+                || Text(row, "timingRoot") == Path.Combine(root, "timing") || Text(row, "timingRoot") == root)
             && (Text(row, "attempt").Length == 0 || Text(row, "attempt") == attempt);
 
         private bool Identity(JsonElement row, string suite, string chunk, string attempt) =>
@@ -332,58 +386,10 @@ namespace Antiphon.Nightly
                 Failed => started && reason is "" or "current-failure" or "current-timeout",
                 Unrun => !completed && started && reason is "attempt-ambiguous" or "evidence-changed" or "launch-incomplete"
                     or "launch-without-current-trx" or "discovery-unverified" or "short-trx" or "incremental-result-not-journaled"
-                    or "trx-open" or "trx-unreadable" or "trx-result-open",
+                    or "trx-open" or "trx-unreadable" or "trx-result-open" or "trx-class-unplanned",
                 _ => false,
             };
             if (!valid || !(PsOps.Base(PsValue.Prop(verdict, "reason")) is string)) throw new NightlyRefusal("seed-schema: chunk verdict");
-        }
-
-        // Re-entry uses the same launch and result identity as stopped-read journal attribution.
-        internal static bool ResumeNative(string root, NightlyRunOptions run, RcPlannedChunk chunk, RcReceiptScope scope, JsonElement receipt)
-        {
-            var name = chunk.Id.Replace('/', '-');
-            var trxName = name + ".trx";
-            var trx = Path.Combine(root, trxName);
-            var markerPath = Path.Combine(root, name + ChunkAttempt.FileSuffix);
-            var timingPath = Path.Combine(root, name + ".timing.json");
-            var attempt = run.Attempt.ToString(CultureInfo.InvariantCulture);
-            try
-            {
-                var links = new HistoryLinkCache();
-                foreach (var path in new[] { trx, markerPath, timingPath })
-                    StoppedSeedFiles.NoLink(links, path, HistoryNodeIdentity.ForceWindows);
-                var digest = File.Exists(trx) ? StoppedSeedFiles.Sha(trx) : "";
-                var marker = File.Exists(markerPath) ? ParseJson(File.ReadAllText(markerPath)) : default;
-                var timing = File.Exists(timingPath) ? ParseJson(File.ReadAllText(timingPath)) : default;
-                var launched = Time(timing, "startedAt");
-                var result = Text(receipt, "result");
-                if (Text(receipt, "contentDigest") != chunk.ContentDigest || result.Length == 0
-                    || Text(receipt, "platform") != scope.Platform || Text(receipt, "architecture") != scope.Architecture
-                    || Text(receipt, "profile") != scope.Profile
-                    || digest.Length > 0 && !ReceiptPath(receipt, root, trx)) return false;
-                if (marker.ValueKind != JsonValueKind.Undefined)
-                {
-                    var outcome = Text(marker, "outcome");
-                    if (!BindsMarker() || !ChunkAttempt.HasSeal(marker) || launched > Time(marker, "startedAt")
-                        || (Text(marker, "trxDigest").Length > 0 ? Text(marker, "trxDigest") != digest : result == "pass")
-                        || (Text(marker, "trxDigest").Length > 0 && digest == Text(marker, "baselineDigest"))
-                        || (result == "pass" ? outcome != "passed" : outcome is not ("failed" or "timeout"))) return false;
-                }
-                else if (digest.Length == 0 || timing.ValueKind == JsonValueKind.Null || Text(timing, "lastPhase") is "run" or "launch") return false;
-                var sealedDigest = marker.ValueKind == JsonValueKind.Undefined ? digest : Text(marker, "trxDigest");
-                if (!JournalMatches(receipt, run.RunId, run.ExpectedSha, attempt, chunk.Id, sealedDigest, Text(marker, "launchId"))) return false;
-                if (sealedDigest.Length == 0) return true;
-                var bytes = File.ReadAllBytes(trx);
-                if (TestPhaseRecords.Sha256Hex(bytes) != digest) return false;
-                var observed = ParseTrx(trx, digest, TestPhaseRecords.DecodeText(bytes), chunk.Cases.Length);
-                return observed.Unfinished.Length == 0 && observed.Finish.HasValue && !(observed.Finish < launched) && !(observed.Start < launched)
-                    && (result != "pass" || observed.Complete && observed.Rows.All(row => !Failures.Contains(row.Outcome)));
-
-                bool BindsMarker() => ChunkAttempt.Binds(marker, run.RunId, run.ExpectedSha, attempt, chunk.Suite,
-                    chunk.Id.Substring(chunk.Suite.Length + 1), trxName);
-            }
-            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException
-                || exception is XmlException || exception is ArgumentException || exception is NightlyRefusal) { return false; }
         }
 
         internal static bool ReceiptPath(JsonElement row, string root, string expected)

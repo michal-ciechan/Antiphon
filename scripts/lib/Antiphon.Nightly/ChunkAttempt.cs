@@ -12,7 +12,7 @@ namespace Antiphon.Nightly
     internal sealed class ChunkAttempt : IDisposable
     {
         internal const string FileSuffix = ".chunk-attempt.json";
-        private const string LockSuffix = ".chunk-writer.lock";
+        internal const string LockSuffix = ".chunk-writer.lock";
         private static readonly Regex Stem = new("^[a-z][a-z0-9-]*-[A-Za-z0-9_-]+$");
         internal sealed record Seal(string LaunchId, string TrxDigest);
 
@@ -44,15 +44,19 @@ namespace Antiphon.Nightly
             {
                 CheckFile(lockPath);
                 handle = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-                CheckFile(path);
                 var host = context.Host;
                 var processes = host.Processes;
                 var machine = processes.HostId();
                 var boot = processes.BootId();
                 var owned = host.Launcher is OwnedLauncher || host.Launcher is CustodyLauncher { UsesNativeJob: true };
-                if (File.Exists(path))
+                // A non-empty lease file records an earlier launch whose marker could not be
+                // published. It takes precedence over any stale seal at the usual path.
+                var marker = HistoryNodeIdentity.Read(path, HistoryNodeIdentity.ForceWindows);
+                if (marker.Linked || marker.Unreadable) throw new NightlyRefusal("chunk-writer-unreadable");
+                if (handle.Length != 0 || !marker.Missing && !marker.Directory)
                 {
-                    var previous = ChunkEvidenceResolver.ParseJson(File.ReadAllText(path));
+                    using var reader = new StreamReader(handle, leaveOpen: true);
+                    var previous = ChunkEvidenceResolver.ParseJson(handle.Length != 0 ? reader.ReadToEnd() : File.ReadAllText(path));
                     if (!Binds(previous, context.InvocationId, context.Sha, context.Attempt, suite, chunk, Path.GetFileName(trx))
                         || !HasSeal(previous) && !Retired(previous, host, machine, boot))
                         throw new NightlyRefusal("chunk-writer-custody-unproven");
@@ -67,9 +71,18 @@ namespace Antiphon.Nightly
                     ["pid"] = processes.CurrentPid, ["processStartedAt"] = processes.StartTimeUtc(processes.CurrentPid)?.ToString("o", CultureInfo.InvariantCulture),
                     ["privateJob"] = owned, ["trx"] = Path.GetFileName(trx), ["baselineDigest"] = baseline,
                 };
-                // A durable before-image is an admission prerequisite. No timing, Active or test-host
-                // side effects have occurred if admission is refused. Never queue this write.
-                Write(path, record);
+                try
+                {
+                    Write(path, record);
+                    if (handle.Length != 0) { handle.SetLength(0); handle.Flush(true); }
+                }
+                catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
+                {
+                    // Keep the exclusive handle and durable custody, but never grant credit
+                    // for this generation. The rest of the schedule can still run.
+                    WriteFallback(handle, record);
+                    path = null;
+                }
                 return new ChunkAttempt(handle, path, trx, record, startedAt);
             }
             catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException || exception is NightlyRefusal)
@@ -88,6 +101,14 @@ namespace Antiphon.Nightly
         {
             try
             {
+                if (path == null)
+                {
+                    record["finishedAt"] = Stamp(finish);
+                    record["outcome"] = "incomplete";
+                    record["trxDigest"] = "";
+                    WriteFallback(lease, record);
+                    return null;
+                }
                 var digest = Digest(trx);
                 if (digest == (string)record["baselineDigest"]) digest = "";
                 record["finishedAt"] = Stamp(finish);
@@ -148,6 +169,14 @@ namespace Antiphon.Nightly
         {
             var kind = TestPhaseFiles.Kind(path, out _);
             if (kind != "regular" && kind != "missing") throw new NightlyRefusal("chunk-writer-unreadable");
+        }
+
+        private static void WriteFallback(FileStream handle, Dictionary<string, object> record)
+        {
+            handle.Position = 0;
+            JsonSerializer.Serialize(handle, record);
+            handle.SetLength(handle.Position);
+            handle.Flush(true);
         }
 
         private static void Write(string path, Dictionary<string, object> record)
