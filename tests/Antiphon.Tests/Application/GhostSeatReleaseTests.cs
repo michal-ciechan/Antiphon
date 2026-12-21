@@ -8,6 +8,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Antiphon.Tests.Agents;
@@ -118,6 +119,128 @@ public sealed class GhostSeatReleaseTests
         (await world.PendingReleaseIntentsAsync()).ShouldBeEmpty();
         (await world.SessionStatusAsync()).ShouldBe(SessionStatus.Running);
         (await world.AgentStatusAsync()).ShouldBe(AgentStatus.Idle);
+    }
+
+    [Test]
+    [Arguments("legacy")]
+    [Arguments("store")]
+    [Arguments("generation")]
+    public async Task Conflicting_pending_intent_cannot_authorize_a_ghost_command(string conflict)
+    {
+        await using var world = await World.StartAsync();
+        var task = await world.SeedFailedAsync(30, Mirror("equal", false), null);
+        var store = conflict == "store" ? Guid.NewGuid() : world.Directory.Runner.StoreId;
+        var generation = conflict == "generation" ? task.CreatedAt.AddHours(-1) : task.CreatedAt;
+        var message = conflict == "legacy" ? "operator release"
+            : FormattableString.Invariant($"[ghost-seat-v1 {store:N} {generation:O}]\nearlier attempt");
+        await world.PendingIntentAsync(message);
+        world.Client.ReleaseSlotOverride = () => throw new HttpRequestException("release acknowledgement lost");
+
+        await world.RetireAsync();
+        var sent = world.Directory.Runner.Releases.Count;
+        await world.ReplaceGenerationAsync();
+        await world.ReconcileAsync();
+        (await world.SessionStatusAsync()).ShouldBe(SessionStatus.Running);
+        sent.ShouldBe(0, "a conflicting pending obligation must veto the command before sending");
+        (await world.IncidentCountAsync(AgentIncidentKind.RunnerSlotForceReleased)).ShouldBe(0);
+    }
+
+    [Test]
+    public async Task Ghost_acknowledgement_does_not_claim_another_generation_added_in_flight()
+    {
+        await using var world = await World.StartAsync();
+        var task = await world.SeedFailedAsync(30, Mirror("equal", false), null);
+        world.Client.ReleaseSlotOverride = async () =>
+        {
+            await world.PendingIntentAsync(FormattableString.Invariant(
+                $"[ghost-seat-v1 {world.Directory.Runner.StoreId:N} {task.CreatedAt.AddHours(1):O}]\nother attempt"));
+            return new SessionRunnerSessionDto(world.SessionId, null, task.CreatedAt, "Exited",
+                0, AgentExitReason.KilledByRequest, 0, AcceptedStartedAt: task.CreatedAt);
+        };
+        await world.RetireAsync();
+        world.Directory.Runner.Releases.ShouldHaveSingleItem();
+        (await world.PendingReleaseIntentsAsync()).ShouldBe([world.SessionId]);
+        (await world.IncidentCountAsync(AgentIncidentKind.RunnerSlotForceReleased)).ShouldBe(1);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Five_unprovable_seats_cannot_starve_the_next_candidate(bool throws)
+    {
+        var runner = MirrorRunner.Create();
+        await using var world = await World.StartAsync(runner: runner);
+        for (var i = 0; i < 6; i++)
+            await world.SeedFailedAsync(30, Mirror("equal", false), null);
+        var pull = runner.Transcript;
+        var unprovable = new HashSet<Guid>();
+        runner.Transcript = async id =>
+        {
+            if (unprovable.Count < 5) unprovable.Add(id);
+            if (!unprovable.Contains(id)) return await pull(id);
+            if (throws) throw new IOException("reader unavailable");
+            return (await pull(id)) with { Readiness = null };
+        };
+
+        await world.RetireAsync();
+        unprovable.Count.ShouldBe(5);
+        runner.Reads.Count.ShouldBe(5);
+        runner.Releases.ShouldBeEmpty();
+        // Longer than the mirror cooldown. A fixed order plus cooldown still starves the sixth.
+        world.Advance(TimeSpan.FromMinutes(2));
+        await world.RetireAsync();
+        runner.Reads.Count.ShouldBeLessThanOrEqualTo(10);
+        unprovable.ShouldNotContain(runner.Releases.ShouldHaveSingleItem().Seat.SessionId);
+    }
+
+    [Test]
+    [Arguments(AgentKind.Codex, false)]
+    [Arguments(AgentKind.Grok, false)]
+    [Arguments(AgentKind.Codex, true)]
+    public async Task Native_tailers_prove_the_idle_bound_and_preserve_unstamped_heartbeat(AgentKind kind, bool heartbeat)
+    {
+        var runner = MirrorRunner.Create();
+        var boundary = new CandidateReadBoundary { FailHeartbeat = heartbeat };
+        await using var world = await World.StartAsync(boundary, runner);
+        var task = await world.SeedFailedAsync(30, Mirror("equal", false), null, kind: kind);
+        using var temp = new ReportTempWorkspace();
+        await using var native = new GhostNativeSeat(temp.Path, world.SessionId, task.CreatedAt, kind);
+        await native.StartAsync(heartbeat ? Now.UtcDateTime : null);
+        await world.BindTranscriptAsync(native);
+        await world.ActivityAsync("session", 9);
+        await world.RetireAsync();
+        runner.Releases.ShouldBeEmpty();
+        if (heartbeat)
+        {
+            native.Snapshot().CodexTokenCountAt.ShouldBe(Now.UtcDateTime);
+            boundary.FailedStamps.ShouldBe(1);
+            world.Advance(TimeSpan.FromMinutes(9));
+            await world.RetireAsync();
+            runner.Releases.ShouldBeEmpty();
+            boundary.FailedStamps.ShouldBe(2);
+        }
+        world.Advance(TimeSpan.FromMinutes(1));
+        await world.RetireAsync();
+        runner.Releases.ShouldHaveSingleItem().Seat.SessionId.ShouldBe(world.SessionId);
+        (await world.SessionStatusAsync()).ShouldBe(SessionStatus.Stopped);
+    }
+
+    [Test]
+    [Arguments(AgentKind.Codex)]
+    [Arguments(AgentKind.Grok)]
+    public async Task Native_reader_refuses_unread_partial_and_malformed_suffixes(AgentKind kind)
+    {
+        using var temp = new ReportTempWorkspace();
+        await using var native = new GhostNativeSeat(temp.Path, Guid.NewGuid(), Now.UtcDateTime, kind);
+        await native.StartAsync();
+        native.Snapshot().Readiness?.Status.ShouldBe("Ready");
+        await File.AppendAllTextAsync(native.FilePath, "{");
+        native.Snapshot().Readiness?.Status.ShouldNotBe("Ready");
+        await native.PollAsync();
+        native.Snapshot().Readiness?.Status.ShouldNotBe("Ready");
+        await File.AppendAllTextAsync(native.FilePath, "malformed}\n");
+        await native.PollAsync();
+        native.Snapshot().Readiness?.Status.ShouldNotBe("Ready");
     }
 
     [Test]
@@ -621,7 +744,7 @@ public sealed class GhostSeatReleaseTests
             1, CompletionProgressAssessment.NoAttributedProgress, "runner_reported_commit_not_pushed",
             RemoteSync: mirror with { FullRef = "refs/heads/" + RemoteWorkspaceService.OwnedBranch(taskId) }));
 
-    private sealed class World : IAsyncDisposable
+    internal sealed class World : IAsyncDisposable
     {
         private readonly IsolatedTestSchema _schema;
         private readonly ServiceProvider _provider;
@@ -719,6 +842,67 @@ public sealed class GhostSeatReleaseTests
             await dispatcher.RetireIdleWarmAgentsAsync(CancellationToken.None);
         }
 
+        public async Task PendingIntentAsync(string message)
+        {
+            await using var db = Open();
+            db.AgentIncidents.Add(new AgentIncident
+            {
+                Id = Guid.NewGuid(), SessionId = SessionId, Kind = AgentIncidentKind.RunnerSlotReleaseIntent,
+                Severity = AlertSeverity.Warning, FailureReason = "pending:server2", Message = message,
+                CreatedAt = _clock.GetUtcNow().UtcDateTime.AddMinutes(-15),
+            });
+            await db.SaveChangesAsync();
+        }
+
+        public async Task BindTranscriptAsync(GhostNativeSeat native)
+        {
+            Directory.Runner.Transcript = _ => Task.FromResult(native.Snapshot());
+            await using var db = Open();
+            var snapshot = native.Snapshot();
+            snapshot.Entries.Select(e => e.Kind).ShouldBe([TranscriptKinds.UserPrompt, TranscriptKinds.TurnEnd]);
+            var rows = await db.TranscriptEntries.Where(e => e.AgentSessionId == SessionId)
+                .OrderBy(e => e.Sequence).ToListAsync();
+            foreach (var (row, entry) in rows.Zip(snapshot.Entries))
+            {
+                row.Uuid = entry.Uuid;
+                row.Text = entry.Text;
+                row.Role = entry.Role;
+            }
+            await db.SaveChangesAsync();
+        }
+
+        public async Task DeliverAsync(GhostNativeSeat native)
+        {
+            const string body = "Please verify this result.";
+            await using var db = Open();
+            db.SessionQueuedMessages.Add(new SessionQueuedMessage
+            {
+                Id = Guid.NewGuid(), AgentSessionId = SessionId, Body = body,
+                CreatedAt = _clock.GetUtcNow().UtcDateTime, Sequence = 1,
+            });
+            await db.SaveChangesAsync();
+            var runtime = _provider.GetRequiredService<AgentSessionRuntime>();
+            var adapter = new FakeAgentProtocolAdapter
+            {
+                AcceptedStartedAt = native.Snapshot().AcceptedStartedAt, DialogGuardEnabled = true, ClaudeComposerChrome = true,
+                BeforeInput = (input, ct) => native.Runtime.SendInputAsync(SessionId, input, ct),
+                OnSubmitted = async submitted =>
+                {
+                    await native.AppendPromptAsync(submitted);
+                    await runtime.CatchUpTranscriptAsync(SessionId, default);
+                },
+            };
+            runtime.Register(SessionId, adapter);
+            await Queue.FlushSessionAsync(SessionId, default);
+            var row = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.AgentSessionId == SessionId);
+            row.DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
+            row.LastDeliveryGeneration.ShouldBe(native.Snapshot().AcceptedStartedAt);
+            var receipt = await db.TranscriptEntries.SingleAsync(t => t.AgentSessionId == SessionId && t.Sequence == 3);
+            receipt.Kind.ShouldBe(TranscriptKinds.UserPrompt);
+            receipt.Text.ShouldBe(body);
+            native.Runtime.GetWorkingVerdict(SessionId).ShouldBe(TranscriptWorkingState.WorkingVerdict.Working);
+        }
+
         public async Task ReplaceGenerationAsync()
         {
             await using var db = Open();
@@ -794,14 +978,16 @@ public sealed class GhostSeatReleaseTests
 
         public async Task<AgentTask> SeedFailedAsync(
             int idleMinutes, RemoteSyncEvidence? mirror, AgentTaskFailureCode? failure,
-            AgentTaskStatus status = AgentTaskStatus.Failed, bool alwaysOn = false)
+            AgentTaskStatus status = AgentTaskStatus.Failed, bool alwaysOn = false,
+            AgentKind kind = AgentKind.ClaudeCode, string? root = null)
         {
             var now = _clock.GetUtcNow().UtcDateTime;
             SessionId = Guid.NewGuid();
             AgentId = Guid.NewGuid();
             _taskId = Guid.NewGuid();
             var cardId = Guid.NewGuid();
-            var directory = "/work/worktrees/" + RemoteWorkspaceService.MirrorName(_taskId);
+            var directory = root is null ? "/work/worktrees/" + RemoteWorkspaceService.MirrorName(_taskId)
+                : Path.Combine(root, RemoteWorkspaceService.MirrorName(_taskId));
             await using var db = Open();
             var projectId = Guid.NewGuid();
             var boardId = Guid.NewGuid();
@@ -833,7 +1019,7 @@ public sealed class GhostSeatReleaseTests
             {
                 Id = SessionId,
                 DefinitionName = "fake",
-                AgentKind = AgentKind.ClaudeCode,
+                AgentKind = kind,
                 Status = SessionStatus.Running,
                 RunnerId = "server2",
                 RunnerStoreId = Guid.NewGuid(),
@@ -853,7 +1039,7 @@ public sealed class GhostSeatReleaseTests
                 WorkingDirectory = directory,
                 Details = "Ghost seat delegate.",
                 Status = AgentStatus.Idle,
-                Kind = AgentKind.ClaudeCode,
+                Kind = kind,
                 ModelLevel = AgentModelLevel.Medium,
                 PoolClaudeEffort = ClaudeLaunchArgs.Effort(AgentModelLevel.Medium),
                 IsPoolDelegate = true,
@@ -871,7 +1057,7 @@ public sealed class GhostSeatReleaseTests
                 Title = "CARD-1719 ghost",
                 Goal = "the ghost seat",
                 Role = AgentTaskRole.Code,
-                AgentKind = AgentKind.ClaudeCode,
+                AgentKind = kind,
                 ModelLevel = AgentModelLevel.Medium,
                 Workspace = WorkspaceMode.Worktree,
                 WorkingDirectory = directory,
@@ -899,7 +1085,7 @@ public sealed class GhostSeatReleaseTests
             var fullRef = "refs/heads/" + task.WorktreeBranch;
             runner.Git.RemoteRefs[fullRef] = runner.Tip;
             task.ProgressBaselineJson = TaskProgressJson.SerializeBaseline(new(1, task.CreatedAt, task.CreatedAt,
-                new("/repo", "/repo/.git", task.Id, directory, fullRef, new string('a', 40),
+                new("/repo", "/repo/.git", task.Id, directory, fullRef, root is null ? new string('a', 40) : runner.Tip,
                     new(ProgressRemoteState.Missing, EndpointFingerprint: runner.Git.EndpointFingerprint)), null));
             if (status == AgentTaskStatus.Blocked)
             {
@@ -1116,7 +1302,7 @@ public sealed class GhostSeatReleaseTests
 
     // A real database read returns the old candidate snapshot while another writer commits
     // new settlement evidence. No production hook or timing race is needed for this witness.
-    private sealed class CandidateReadBoundary : DbCommandInterceptor, IMaterializationInterceptor
+    internal sealed class CandidateReadBoundary : DbCommandInterceptor, IMaterializationInterceptor
     {
         public Func<Task>? BeforeRead { get; set; }
         public Func<Task>? OnRead { get; set; }
@@ -1207,7 +1393,8 @@ public sealed class GhostSeatReleaseTests
         internal FakeSessionRunnerClient Client { get; set; } = null!;
         internal FakeTaskProgressGit Git { get; } = new();
         internal Guid StoreId { get; } = Guid.NewGuid();
-        internal string Tip => new('b', 40);
+        internal string Tip { get; set; } = new('b', 40);
+        internal Func<PhoneHomeWorkspacePublishRequest, Task<PhoneHomeWorkspacePublishResponse>>? Inspect { get; set; }
         internal List<PhoneHomeWorkspacePublishRequest> Reads { get; } = [];
         internal PhoneHomeWorkspacePublishResponse Answer { get; set; } = new(new string('b', 40), "equal", true, false, false, null);
         internal bool EchoSeat { get; set; } = true;
@@ -1220,6 +1407,7 @@ public sealed class GhostSeatReleaseTests
             {
                 var read = (PhoneHomeWorkspacePublishRequest)args![0]!;
                 Reads.Add(read);
+                if (Inspect is not null) return Inspect(read);
                 return Task.FromResult(Answer with { Seat = EchoSeat ? read.Seat : null });
             }
             if (method.Name == nameof(IPhoneHomeRunnerClient.ReleaseGhostSlotAsync))
@@ -1234,7 +1422,7 @@ public sealed class GhostSeatReleaseTests
         }
     }
 
-    private sealed class SlotDirectory(FakeSessionRunnerClient client, MirrorRunner runner) : ISessionRunnerDirectory
+    internal sealed class SlotDirectory(FakeSessionRunnerClient client, MirrorRunner runner) : ISessionRunnerDirectory
     {
         public MirrorRunner Runner { get; } = runner;
         public Task<RunnerDescriptor?> DescribeAsync(string? runnerId, CancellationToken ct) =>
