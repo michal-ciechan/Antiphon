@@ -102,6 +102,9 @@ namespace Antiphon.Nightly
     /// <summary>The desktop AppHost restart (restart-apphost.ps1's body).</summary>
     public static class AppHostRestart
     {
+        // CARD-2209: /health took 4-6s on the loaded desktop. Allow twice the high end for the shutdown response.
+        private const int ShutdownAcceptTimeoutSec = 12;
+
         private static readonly Regex Url = new Regex("^https?://", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
         /// <summary>Restarts the stack; the exit code (see the file comment). An unexpected failure is one ERROR line and exit 1.</summary>
@@ -273,8 +276,11 @@ namespace Antiphon.Nightly
             // force-kill below still runs.
             if (!options.SkipGracefulStop)
             {
-                var graceful = platform.GracefulStop("restart-apphost", 5);
-                if (graceful.Class == "accepted" && graceful.Pid.HasValue)
+                var request = new LiveStartupPhase(host, "shutdown-accept");
+                var graceful = platform.GracefulStop("restart-apphost", ShutdownAcceptTimeoutSec);
+                var accepted = graceful.Class == "accepted" && graceful.Pid.HasValue;
+                request.Stop(accepted);
+                if (accepted)
                 {
                     var exited = WaitForExit(host, platform, graceful.Pid.Value, options.GracefulStopTimeoutSec);
                     var pid = graceful.Pid.Value.ToString(CultureInfo.InvariantCulture);
@@ -284,7 +290,8 @@ namespace Antiphon.Nightly
                 }
                 else
                 {
-                    Say("  graceful stop " + graceful.Class + ": " + graceful.Detail + "; forcing");
+                    Say("  graceful stop " + graceful.Class + ": " + graceful.Detail + "; forcing (accept budget "
+                        + ShutdownAcceptTimeoutSec.ToString(CultureInfo.InvariantCulture) + "s)");
                 }
             }
 
