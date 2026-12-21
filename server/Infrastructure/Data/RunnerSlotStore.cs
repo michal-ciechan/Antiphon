@@ -94,6 +94,7 @@ public sealed class RunnerSlotStore(AppDbContext db) : IRunnerSlotStore
         db.AgentIncidents
             .Where(incident => incident.Kind == AgentIncidentKind.RunnerSlotReleaseIntent
                 && incident.SessionId == sessionId
+                && !incident.Message.StartsWith(RunnerSlotIntentMarkers.GhostAuditPrefix)
                 && (incident.FailureReason == direct || incident.FailureReason == swept))
             .ExecuteUpdateAsync(set => set.SetProperty(incident => incident.FailureReason, ReconciledMarker), ct);
 

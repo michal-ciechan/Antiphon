@@ -152,7 +152,8 @@ public static partial class RunnerSlotService
                     }
                 }
 
-                if (await FinishAsync(store, work, runnerId, sessionId, intent.Id, intent.Message, ct))
+                if (await FinishAsync(store, work, runnerId, sessionId, intent.Id, intent.Message,
+                        recoveringDirect: !fromOrphanSweep, ct))
                     finished.Add(sessionId);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -380,7 +381,7 @@ public static partial class RunnerSlotService
 
     // Keep the existing per-seat obligation key. Like the deferred kill deadline,
     // the first line travels with the intent through a lost reply and server restart.
-    private const string GhostAuditPrefix = "[ghost-seat-v1 ";
+    private const string GhostAuditPrefix = RunnerSlotIntentMarkers.GhostAuditPrefix;
     private static string GhostAuditHeader(Guid storeId, DateTime generation) =>
         FormattableString.Invariant($"{GhostAuditPrefix}{storeId:N} {generation:O}]\n");
 
@@ -392,12 +393,13 @@ public static partial class RunnerSlotService
         // Leave any earlier lost-response obligation alone and let the next sweep retry.
         var runner = seat is null ? null : directory.Resolve(runnerId) as IPhoneHomeRunnerClient
             ?? throw new ConflictException("A ghost seat needs a generation-bound runner.");
-        var message = seat is null ? reason : GhostAuditHeader(seat.RunnerStoreId, seat.AcceptedStartedAt) + reason;
+        var header = seat is null ? null : GhostAuditHeader(seat.RunnerStoreId, seat.AcceptedStartedAt);
+        var message = header + reason;
         var intent = NewIntent(sessionId, message, PendingPrefix + runnerId);
         Guid intentId;
         if (seat is not null)
         {
-            intentId = await RecordPendingOnceAsync(store, work, intent, ct);
+            intentId = await RecordPendingOnceAsync(store, work, intent, ct, ghostHeader: header);
         }
         else
         {
@@ -425,33 +427,47 @@ public static partial class RunnerSlotService
             throw;
         }
 
-        return await FinishAsync(store, work, runnerId, sessionId, intentId, message, ct);
+        return await FinishAsync(store, work, runnerId, sessionId, intentId, message, recoveringDirect: false, ct);
     }
 
     /// <summary>
-    /// Claim every pending intent for this seat and audit once. The claim is a conditional
+    /// Claim only the bound ghost intent or the ordinary unbound group. The claim is a conditional
     /// update inside the audit's transaction, so a concurrent reconcile cannot audit twice and a
     /// failed audit save leaves the intents pending.
     /// </summary>
     private static async Task<bool> FinishAsync(
-        IRunnerSlotStore store, IUnitOfWork work, string runnerId, Guid sessionId, Guid intentId, string reason, CancellationToken ct)
+        IRunnerSlotStore store, IUnitOfWork work, string runnerId, Guid sessionId, Guid intentId, string reason,
+        bool recoveringDirect, CancellationToken ct)
     {
         await using var transaction = await work.BeginAsync(ct, joinExisting: false);
         var recipient = await store.FindSessionAsync(sessionId, ct);
+        var direct = PendingPrefix + runnerId;
+        int claimed;
         if (reason.StartsWith(GhostAuditPrefix, StringComparison.Ordinal))
         {
+            var pending = await store.LockIntentAsync(intentId, ct);
+            if (pending?.SessionId != sessionId || pending.FailureReason != direct)
+                return false;
             if (recipient is null || recipient.RunnerId != runnerId || recipient.RunnerStoreId is not Guid storeId
-                || !reason.StartsWith(GhostAuditHeader(storeId, recipient.StartedAt), StringComparison.Ordinal))
+                || !pending.Message.StartsWith(GhostAuditHeader(storeId, recipient.StartedAt), StringComparison.Ordinal))
             {
                 await store.MarkPendingAsync(intentId, FailedPrefix + "ghost seat generation changed before audit", ct);
                 await transaction.CommitAsync(ct);
                 return false;
             }
-            reason = reason[(reason.IndexOf('\n') + 1)..];
+            reason = pending.Message[(pending.Message.IndexOf('\n') + 1)..];
+            claimed = await store.MarkPendingAsync(intentId, ReconciledMarker, ct);
         }
-        var direct = PendingPrefix + runnerId;
-        var swept = PendingPrefix + OrphanMarker + runnerId;
-        var claimed = await store.ClaimPendingAsync(sessionId, direct, swept, ct);
+        else
+        {
+            // A legacy direct intent has no generation. Absence from one runner's inventory
+            // cannot authorize stopping a live agent's current recipient. Keep it for review.
+            if (recoveringDirect && recipient?.Status is (SessionStatus.Created or SessionStatus.Starting
+                    or SessionStatus.Running or SessionStatus.Stopping)
+                && await store.FindPointerAgentIdAsync(sessionId.ToString("D"), ct) is not null)
+                return false;
+            claimed = await store.ClaimPendingAsync(sessionId, direct, PendingPrefix + OrphanMarker + runnerId, ct);
+        }
         if (claimed == 0)
             return false;
         await AuditAsync(store, runnerId, sessionId, recipient, reason, ct);
@@ -461,7 +477,7 @@ public static partial class RunnerSlotService
     }
 
     private static async Task<Guid> RecordPendingOnceAsync(IRunnerSlotStore store, IUnitOfWork work, AgentIncident intent,
-        CancellationToken ct, string? custodyIdentity = null)
+        CancellationToken ct, string? custodyIdentity = null, string? ghostHeader = null)
     {
         // Serialize producers of this obligation across sweeps and server instances. Keep the
         // original creation time for attention, and release the lock before any runner call.
@@ -469,7 +485,19 @@ public static partial class RunnerSlotService
         await using var transaction = await work.BeginAsync(ct);
         var lockKey = $"runner-slot-release:{intent.SessionId:D}:{custodyIdentity ?? intent.FailureReason}";
         await store.LockObligationAsync(lockKey, ct);
-        var existing = await store.FindObligationAsync(intent.SessionId, intent.FailureReason, custodyIdentity, ct);
+        Guid? existing;
+        if (ghostHeader is not null)
+        {
+            // There can be at most one reusable obligation. A second row already proves
+            // ambiguity, even if the first one happens to match.
+            var pending = await store.ListPendingPageAsync(null, intent.SessionId, null, 2, ct);
+            if (pending.Count > 1 || pending is [var prior] && (prior.FailureReason != intent.FailureReason
+                    || !prior.Message.StartsWith(ghostHeader, StringComparison.Ordinal)))
+                throw new ConflictException("Another slot release obligation holds this recipient.");
+            existing = pending.SingleOrDefault()?.IntentId;
+        }
+        else
+            existing = await store.FindObligationAsync(intent.SessionId, intent.FailureReason, custodyIdentity, ct);
         if (existing is null)
             store.AddIncident(intent);
         await work.SaveAsync(ct);

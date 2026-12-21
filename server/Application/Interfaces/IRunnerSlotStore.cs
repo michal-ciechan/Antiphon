@@ -38,7 +38,7 @@ public interface IRunnerSlotStore
     /// <summary>Save the next attempt on the locked intent without changing its identity or creation time.</summary>
     Task SetRetryMessageAsync(Guid intentId, string message, CancellationToken ct);
 
-    /// <summary>Marks every pending direct or orphan-sweep intent of the seat reconciled; the number claimed.</summary>
+    /// <summary>Claims ordinary direct and orphan-sweep intents. Bound ghost intents are settled individually.</summary>
     Task<int> ClaimPendingAsync(Guid sessionId, string direct, string swept, CancellationToken ct);
 
     /// <summary>Locks the intent row <c>FOR UPDATE SKIP LOCKED</c> and returns it untracked; null when absent or held.</summary>

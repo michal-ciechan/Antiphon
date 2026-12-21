@@ -9,6 +9,7 @@ public static class RunnerSlotIntentMarkers
 {
     /// <summary>An intent the reconcile still owes.</summary>
     public const string Pending = "pending:";
+    public const string GhostAuditPrefix = "[ghost-seat-v1 ";
     public const string KillGeneration = Pending + "kill-generation:";
     public const string Orphan = "orphan:";
     public const string Failed = "failed:";
