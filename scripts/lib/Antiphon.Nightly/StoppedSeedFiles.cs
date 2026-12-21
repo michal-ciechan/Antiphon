@@ -199,7 +199,7 @@ namespace Antiphon.Nightly
         public static string TimingRoot(string runRoot, string timingPath, string runId) =>
             ResolveTimingRoot(runRoot, timingPath, runId, HistoryNodeIdentity.ForceWindows);
 
-        private static string ResolveTimingRoot(string runRoot, string timingPath, string runId, bool forceWindows)
+        private static string ResolveTimingRoot(string runRoot, string timingPath, string runId, bool forceWindows, string candidateLogs = null)
         {
             if (string.IsNullOrWhiteSpace(timingPath)) throw new NightlyRefusal("seed-timing-missing");
             var full = HistoryLinkCache.FullPath(timingPath);
@@ -207,7 +207,7 @@ namespace Antiphon.Nightly
             if (id.Missing) throw new NightlyRefusal("seed-timing-missing");
             if (id.Unreadable) throw new NightlyRefusal("evidence-unreadable");
             if (id.Linked || !id.Directory) throw new NightlyRefusal("evidence-link");
-            var parent = HistoryLinkCache.FullPath(Path.GetDirectoryName(HistoryLinkCache.FullPath(runRoot)));
+            var parent = candidateLogs ?? HistoryLinkCache.FullPath(Path.GetDirectoryName(HistoryLinkCache.FullPath(runRoot)));
             var timingParent = HistoryLinkCache.FullPath(Path.GetDirectoryName(full));
             if (!timingParent.Equals(parent, PathComparison)) throw new NightlyRefusal("seed-timing-outside");
             if (!UnderRoot(full, parent)) throw new NightlyRefusal("seed-timing-outside");
@@ -352,32 +352,25 @@ namespace Antiphon.Nightly
                         declaredTiming = PsValue.Str(PsValue.Prop(owner, "timingRoot"));
                     }
                 }
-                var inRunPlans = 0;
-                foreach (var name in Directory.EnumerateFiles(_root))
-                {
-                    var file = Path.GetFileName(name);
-                    if (IsPlanFile(file) || string.Equals(file, "groups-planned.json", StringComparison.Ordinal)) inRunPlans++;
-                }
+                var boundTiming = !string.IsNullOrEmpty(timingRoot);
                 if (!string.IsNullOrWhiteSpace(declaredTiming))
                 {
-                    if (!string.IsNullOrEmpty(timingRoot) && !string.Equals(HistoryLinkCache.FullPath(timingRoot), HistoryLinkCache.FullPath(declaredTiming), StringComparison.Ordinal))
+                    if (boundTiming && !string.Equals(HistoryLinkCache.FullPath(timingRoot), HistoryLinkCache.FullPath(declaredTiming), StringComparison.Ordinal))
                         throw new NightlyRefusal("seed-timing-conflict");
-                    _timing = ResolveTimingRoot(_root, declaredTiming, SourceRunId, _force);
+                    timingRoot = declaredTiming;
                 }
-                else if (!string.IsNullOrEmpty(timingRoot)) _timing = ResolveTimingRoot(_root, timingRoot, SourceRunId, _force);
-                else if (inRunPlans == 0)
+                else if (!boundTiming && !Directory.EnumerateFiles(_root).Select(Path.GetFileName)
+                    .Any(file => IsPlanFile(file) || file == "groups-planned.json"))
+                    timingRoot = FindTimingSibling(_root, SourceRunId, _force);
+                if (!string.IsNullOrEmpty(timingRoot))
                 {
-                    var found = FindTimingSibling(_root, SourceRunId, _force);
-                    if (found != null) _timing = ResolveTimingRoot(_root, found, SourceRunId, _force);
-                }
-                if (_timing != null && string.IsNullOrEmpty(SourceRunId))
-                {
-                    SourceRunId = Path.GetFileName(_timing).Substring(7);
-                    _timing = ResolveTimingRoot(_root, _timing, SourceRunId, _force);
+                    var logs = ResumeAttempt != null && boundTiming ? IncrementalLogs() : null;
+                    _timing = ResolveTimingRoot(_root, timingRoot, SourceRunId, _force, logs);
+                    if (string.IsNullOrEmpty(SourceRunId)) SourceRunId = Path.GetFileName(_timing).Substring(7);
                 }
                 if (output != null && _timing != null && UnderRoot(output, _timing)) throw new NightlyRefusal("seed-output-inside-source");
 
-                // The run directory and, when plans live beside it, the timing sibling: every entry link-checked.
+                // The run directory and its admitted timing directory: every entry link-checked.
                 var walk = _links.Walk(_timing != null ? new[] { _root, _timing } : new[] { _root }, _force);
                 if (walk.Refusal != null) throw new NightlyRefusal(walk.Refusal);
                 var files = walk.Files;
@@ -600,6 +593,20 @@ namespace Antiphon.Nightly
                     stream.Flush(true);
                 }
                 return output;
+            }
+
+            // Only the selection binding can admit a separate candidate logs tree. A summary
+            // alone cannot redirect a stopped-run export outside its usual sibling boundary.
+            private string IncrementalLogs()
+            {
+                var execution = new DirectoryInfo(_root);
+                var run = execution.Parent;
+                var candidate = run?.Parent?.Parent;
+                if (candidate?.Parent?.Name != "candidates" || run.Parent.Name != "attempts"
+                    || run.Name != SourceRunId || execution.Name != "incremental-tests-" + ResumeAttempt
+                    || !string.IsNullOrEmpty(SourceCandidateId) && candidate.Name != SourceCandidateId)
+                    throw new NightlyRefusal("seed-timing-outside");
+                return Path.Combine(candidate.FullName, "logs");
             }
 
             private static bool MatchesInput(string path, string digest)

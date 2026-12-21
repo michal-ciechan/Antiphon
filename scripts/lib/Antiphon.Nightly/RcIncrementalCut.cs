@@ -88,6 +88,7 @@ namespace Antiphon.Nightly
             return new NightlyRunOptions
             {
                 RunId = options.RunId, Attempt = options.Attempt, ExpectedSha = sha, Profile = profile, SelectionMode = options.SelectionMode,
+                CandidateId = options.CandidateId, TimingRoot = options.TimingRoot,
                 RequestedSelectionMode = options.RequestedSelectionMode, IncrementalApprovalDigest = admission.ApprovalDigest,
                 IncrementalBaselineSha = admission.BaselineSha, IncrementalInventoryPath = admission.InventoryPath,
                 IncrementalInventoryDigest = admission.InventoryDigest, IncrementalOwed = admission.Owed, IncrementalOwedDigest = admission.OwedDigest,
