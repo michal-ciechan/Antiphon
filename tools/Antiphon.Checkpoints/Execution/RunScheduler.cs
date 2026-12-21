@@ -198,13 +198,13 @@ public sealed class RunScheduler
                     receipt.Source = build.Source;
                 }
 
-                // A build can write a referenced project's native output. Keep the build lane idle through
-                // replay (including the slot wait), but allow multiple readers to run together.
-                bool IsReplay(CheckpointSpec row) => !row.IsCommand && buildStates[row.Build!].State == "reused";
-                var holdsBuildLane = running.Any(item => IsReplay(item.Spec) || IsExclusive(item.Spec, request));
+                // Keep builds out through the host's slot wait and execution, but allow concurrent readers.
+                bool HoldsBuildLane(CheckpointSpec row) =>
+                    !row.IsCommand && HasSealedOutput(buildStates[row.Build!]) || IsExclusive(row, request);
+                var holdsBuildLane = running.Any(item => HoldsBuildLane(item.Spec));
                 var readyBeforeBuild = running.Count == 0 && pending.FirstOrDefault(row =>
                     row.IsCommand || buildStates.TryGetValue(row.Build ?? "", out var progress) && progress.State is "ok" or "reused") is { } ready
-                    && (IsReplay(ready) || IsExclusive(ready, request)) &&
+                    && HoldsBuildLane(ready) &&
                     (request.SerialAll || ready.IsCommand || !reportedBuilds.Contains(ready.Build ?? ""));
                 if (buildTask is null && !holdsBuildLane && !readyBeforeBuild)
                 {
@@ -805,6 +805,10 @@ public sealed class RunScheduler
         return request.SerialAll || row.Serial || IsPtyProject(project);
     }
 
+    // A referencing build can replace native output whether this run reused a seal or published it.
+    private static bool HasSealedOutput(BuildProgress build) =>
+        build.State == "reused" || build.State == "ok" && build.Binding?.Seal is not null;
+
     private static CheckpointSpec? Pick(
         List<CheckpointSpec> pending,
         int running,
@@ -823,7 +827,7 @@ public sealed class RunScheduler
                     continue;
                 if (build.State is "pending" or "building" or "failed")
                     continue;
-                if (buildInFlight && build.State == "reused")
+                if (buildInFlight && HasSealedOutput(build))
                     return null;
             }
 
