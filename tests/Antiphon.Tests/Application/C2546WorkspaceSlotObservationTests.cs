@@ -346,7 +346,10 @@ public sealed class C2546WorkspaceSlotObservationTests
     [Test]
     public async Task UpgradeKeepsRefusalsAndStuckReleasesOffTheFirstPage(CancellationToken ct)
     {
+        // Attention reads both configured inventories, even when this is the first test on the shared host.
+        await using var target = await ConnectRedirectAsync();
         await using var peer = await _host.ConnectPeerAsync();
+        _host.Directory.MarkRecovered(_host.Directory.SnapshotLive(_host.AllowedRunnerId));
         await using var rig = await ReleaseRig(peer);
         const string offline = "offline";
         await using var db = rig.NewDb();
