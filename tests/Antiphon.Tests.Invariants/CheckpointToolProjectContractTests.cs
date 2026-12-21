@@ -88,8 +88,15 @@ public sealed class CheckpointToolProjectContractTests
     [Test]
     public void host_cleanup_references_only_git_in_process()
     {
-        References(HostCleanupProject, "ProjectReference")
-            .ShouldBe(["../Antiphon.GitInProcess/Antiphon.GitInProcess.csproj"]);
+        // The native split (16107f54c5) moved checkpoint IO behind Antiphon.HostCleanup.Native with one project per OS;
+        // AntiphonNativePlatforms=all (the default) references every one of them.
+        References(HostCleanupProject, "ProjectReference").ShouldBe([
+            "../Antiphon.GitInProcess/Antiphon.GitInProcess.csproj",
+            "../Antiphon.HostCleanup.Native.Linux/Antiphon.HostCleanup.Native.Linux.csproj",
+            "../Antiphon.HostCleanup.Native.MacOS/Antiphon.HostCleanup.Native.MacOS.csproj",
+            "../Antiphon.HostCleanup.Native.Windows/Antiphon.HostCleanup.Native.Windows.csproj",
+            "../Antiphon.HostCleanup.Native/Antiphon.HostCleanup.Native.csproj",
+        ]);
     }
 
     [Test]

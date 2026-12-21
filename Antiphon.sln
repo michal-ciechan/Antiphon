@@ -262,6 +262,7 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.Server.AgentTui.Tests", "tests\Antiphon.Server.AgentTui.Tests\Antiphon.Server.AgentTui.Tests.csproj", "{9B5C81A9-BA9F-4043-8C73-F8B6AF283419}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.Server.ApiKeys.Tests", "tests\Antiphon.Server.ApiKeys.Tests\Antiphon.Server.ApiKeys.Tests.csproj", "{67994E16-7ACF-45B9-A930-2CA1161709F3}"
+EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.HostCleanup.Native", "src\Antiphon.HostCleanup.Native\Antiphon.HostCleanup.Native.csproj", "{9BE6ACB0-751E-4042-9C16-8DD2B618BA8B}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Antiphon.HostCleanup.Native.Linux", "src\Antiphon.HostCleanup.Native.Linux\Antiphon.HostCleanup.Native.Linux.csproj", "{07364AC1-FFB4-434B-8E96-987306927790}"
