@@ -18,7 +18,8 @@ public sealed record ReviewRevisionDetail(Guid Id, string Name, string Hash, Rev
     string? AuthorLogin = null);
 
 /// <summary>GitHub #226: one person an open gate's ask is addressed to by name.</summary>
-public sealed record ReviewGateAskRecipient(string SubjectId, string Login);
+/// <param name="Reason">GitHub #361: why the ask names this login (AskService.GateAsk: assigned, code owner, team, starter, widened).</param>
+public sealed record ReviewGateAskRecipient(string SubjectId, string Login, string? Reason = null);
 
 /// <summary>The newest saved instance or repository revision a new run may pin. The graph is loaded only when a guard needs it.</summary>
 public sealed record ReviewSavedRevision(Guid Id, string Name, string Hash, ReviewWorkflowScope? Scope, string? GraphJson);

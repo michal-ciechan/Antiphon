@@ -146,14 +146,62 @@ public sealed class ReviewRunSectionsTests
         int Number(Guid id) => new[] { ownAtGate, ownFixes, othersAtGate }.Single(r => r.Id == id).Subject.PrNumber!.Value;
     }
 
+    /// <summary>
+    /// GitHub #361: Mine: waiting for me is what the viewer must do: their own PR that needs them (awaiting fixes, a failed required check,
+    /// a bot PR resolved to them) and a gate asking them for themselves; Mine: waiting for approval is their own PR at someone else's gate;
+    /// a gate whose ask reached them as a team member goes to that team (the gate's team, even with no owner team); a run nobody owns (no
+    /// team, or an unresolved bot author) is Unauthored or unowned, even when the starter fallback asked the viewer.
+    /// </summary>
+    [Test]
+    public void GH361_personal_sections_split_by_what_the_viewer_must_do_and_unowned_runs_stand_apart()
+    {
+        ReviewOpenGateDto Gate(string? team = null, string[]? to = null, string[]? personally = null) =>
+            new(Guid.NewGuid(), ReviewGateKind.ApprovalGate, "approval", "Approval", null, Now)
+            {
+                TeamKey = team, AddressedTo = [.. to ?? [], .. personally ?? []], AddressedPersonally = personally ?? [],
+            };
+        var ownFixes = Run(1, ReviewRunStatus.AwaitingFixes, ReviewWaitingOn.Author, owners: ["@acme/platform"]);
+        var ownChecksFailed = Run(2, ReviewRunStatus.AtGate, ReviewWaitingOn.Humans, owners: ["@acme/platform"],
+            checks: new ReviewRunChecksDto("h", "failed", 1, 2, "CI: 1/2 passed", Now, []));
+        var ownAtGate = Run(3, ReviewRunStatus.AtGate, ReviewWaitingOn.Humans, owners: ["@acme/platform"], gate: Gate());
+        var teamAsk = Run(4, ReviewRunStatus.AtGate, ReviewWaitingOn.Humans, author: "erin", gate: Gate("acme/platform", to: ["dana"]));
+        var codeOwner = Run(5, ReviewRunStatus.AtGate, ReviewWaitingOn.Humans, owners: ["@acme/platform"], author: "erin",
+            gate: Gate("acme/platform", personally: ["dana"]));
+        var unresolvedBot = Run(6, ReviewRunStatus.AtGate, ReviewWaitingOn.Humans, owners: ["@acme/platform"], author: "release-bot[bot]",
+            resolvedBy: "unknown", openedBy: "release-bot[bot]");
+        var starterOnly = Run(7, ReviewRunStatus.AtGate, ReviewWaitingOn.Humans, author: "erin", gate: Gate(to: ["dana"]));
+        var resolvedToMe = Run(8, ReviewRunStatus.AwaitingFixes, ReviewWaitingOn.Author, owners: ["@acme/platform"], resolvedBy: "requested-by",
+            openedBy: "release-bot[bot]");
+        ReviewRunSummaryDto[] runs = [ownFixes, ownChecksFailed, ownAtGate, teamAsk, codeOwner, unresolvedBot, starterOnly, resolvedToMe];
+        IReadOnlyList<ReviewQueueSectionDto> sections =
+            [.. BuiltIns.Append(new ReviewQueueSectionDto("my-prs", "my-prs", null, "my-prs", 20, false, false, false, "built-in")).OrderBy(s => s.Order)];
+
+        var groups = ReviewRunSections.Group(runs, sections, new Dictionary<string, ReviewQueueSectionStateDto>(), "dana", ["platform"]);
+
+        groups.Where(g => g.RunIds.Count > 0).Select(g => (g.Key, string.Join(",", g.RunIds.Select(Number)))).ShouldBe(
+            [("me", "1,2,5,8"), ("my-prs", "3"), ("team:acme/platform", "4"), ("anyone", "6,7")]);
+        var context = new ReviewQueryContext("dana", ["platform"], new Dictionary<string, IReadOnlySet<string>>(), ["*[bot]"], Now);
+        runs.Where(r => ReviewRunQuery.Parse("waiting:me-personal").Matches(r, context)).Select(r => Number(r.Id)).ShouldBe([1, 2, 5, 8]);
+        runs.Where(r => ReviewRunQuery.Parse("authored:unknown").Matches(r, context)).Select(r => Number(r.Id)).ShouldBe([6]);
+        runs.Where(r => ReviewRunQuery.Parse("owner:none").Matches(r, context)).Select(r => Number(r.Id)).ShouldBe([4, 7]);
+        runs.Count(r => ReviewRunQuery.Parse("authored:resolved").Matches(r, context)).ShouldBe(7);
+        ReviewRunQuery.Problem("authored:maybe").ShouldNotBeNull().ShouldContain("resolved, unknown");
+
+        int Number(Guid id) => runs.Single(r => r.Id == id).Subject.PrNumber!.Value;
+    }
+
     private static ReviewRunSummaryDto Run(int number, ReviewRunStatus status, ReviewWaitingOn? waiting, string[]? owners = null,
-        ReviewRunEvalDto? eval = null, bool dryRun = false, string author = "dana") => new()
+        ReviewRunEvalDto? eval = null, bool dryRun = false, string author = "dana", ReviewOpenGateDto? gate = null, ReviewRunChecksDto? checks = null,
+        string? resolvedBy = null, string? openedBy = null) => new()
     {
         Id = Guid.NewGuid(),
         Subject = ReviewRunQueryTests.Subject(number, author, "acme/api", $"PR {number}") with
         {
             Owners = [.. (owners ?? []).Select(o => new ReviewOwnerDto("Team", o))],
+            AuthorResolvedBy = resolvedBy,
+            OpenedByLogin = openedBy ?? author,
         },
+        OpenGate = gate, Checks = checks,
         Status = status, Stage = ReviewStage.Review, Round = 1, BotOnlyRounds = 0, NeedsHumanApproval = null, OpenFindings = 0, OpenBlockers = 0,
         Models = [], CostUsd = 0, CostActualUsd = 0, CostEstimatedUsd = 0, BlastRadius = null, StartedAt = Now.AddHours(-1), UpdatedAt = Now,
         WaitingOn = waiting, Eval = eval, DryRun = dryRun || eval is not null,

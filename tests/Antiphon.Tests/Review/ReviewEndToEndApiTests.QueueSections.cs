@@ -1,7 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -54,8 +58,8 @@ public partial class ReviewEndToEndApiTests
                     .Select(s => (s.GetProperty("key").GetString(), s.GetProperty("name").GetString(), s.GetProperty("collapsed").GetBoolean())).ToList();
                 listed.ShouldBe(
                 [
-                    ("me", "Mine first", false), ("my-prs", "My PRs waiting on others", false), ("teams", "Waiting for my teams", false), ("other-teams", "Waiting for other teams", true),
-                    ("anyone", "Waiting for anyone", false), ("fixes", "Awaiting fixes", true), ("running", "Running", true), ("queued", "Queued", true),
+                    ("me", "Mine first", false), ("my-prs", "Mine: waiting for approval", false), ("teams", "Waiting for my teams", false), ("other-teams", "Waiting for other teams", true),
+                    ("anyone", "Unauthored or unowned", false), ("fixes", "Awaiting fixes", true), ("running", "Running", true), ("queued", "Queued", true),
                     ("failed", "Failed", false), ("evals", "Evals and dry runs", true), ("s:service accounts", "Service accounts", true),
                     ("rest", "Everything else", true), ("finished", "Finished", true),
                 ]);
@@ -110,6 +114,70 @@ public partial class ReviewEndToEndApiTests
         finally
         {
             policy.QueueSections = null;
+        }
+    }
+
+    /// <summary>
+    /// GitHub #361: <c>groupBy=sections</c> as dana (on the repo's owner team): her PR waiting on her is Mine: waiting for me, her PR at a
+    /// gate is Mine: waiting for approval, erin's PR at the gate is Waiting for the team, and a service account's PR whose author stayed
+    /// unknown is Unauthored or unowned (and <c>authored:unknown</c> lists it).
+    /// </summary>
+    [Test]
+    public async Task C361_groupBy_sections_splits_mine_to_do_mine_waiting_my_team_and_unowned()
+    {
+        const string repo = "acme/sections-361";
+        const int waitingOnMe = 36101, atGate = 36102, teamPr = 36103, botPr = 36104;
+        var settings = factory.Services.GetRequiredService<IOptions<ReviewSettings>>().Value;
+        var originalOwners = settings.Owners;
+        foreach (var (number, author) in new[] { (waitingOnMe, "dana"), (atGate, "dana"), (teamPr, "erin"), (botPr, "release-bot[bot]") })
+            factory.Host.Open(number, $"Sections {number}", author, BaseSha, HeadSha, Files, Diff);
+        factory.Decisions.OfflineButCategorise();
+        using var client = factory.CreateClient();
+        try
+        {
+            settings.Owners = new ReviewOwnerSettings
+            {
+                Fallbacks = [ReviewOwnerSettings.Fixed],
+                Repos = { [repo] = new() { Owners = ["@acme/s361-team"] } },
+            };
+            settings.Viewers["dana"] = new ReviewViewerSettings { Teams = ["acme/s361-team"] };
+            var ids = new Dictionary<int, string>();
+            foreach (var number in new[] { waitingOnMe, atGate, teamPr, botPr })
+            {
+                ids[number] = await StartAsync(client, repo, number);
+                await WaitForAsync(client, ids[number], "AtGate");
+            }
+
+            await using (var scope = factory.Services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var mine = Guid.Parse(ids[waitingOnMe]);
+                await db.ReviewRuns.Where(r => r.Id == mine).ExecuteUpdateAsync(u => u.SetProperty(r => r.WaitingOn, ReviewWaitingOn.Author));
+                var bot = await db.ReviewRuns.Include(r => r.Subject).SingleAsync(r => r.Id == Guid.Parse(ids[botPr]));
+                bot.Subject.AuthorResolvedBy = ReviewAuthorResolution.Unknown;
+                await db.SaveChangesAsync();
+            }
+
+            var path = $"/api/review-runs?repo={repo}&groupBy=sections";
+            using var response = await client.SendAsync(Request(HttpMethod.Get, path, "dana", new { }));
+            response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+            var groups = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("groups").EnumerateArray()
+                .Where(g => g.GetProperty("runIds").GetArrayLength() > 0)
+                .ToDictionary(g => g.GetProperty("key").GetString()!, g => g.GetProperty("runIds").EnumerateArray().Select(id => id.GetString()!).ToArray());
+            groups.Keys.Order(StringComparer.Ordinal).ShouldBe(["anyone", "me", "my-prs", "team:acme/s361-team"]);
+            groups["me"].ShouldBe([ids[waitingOnMe]]);
+            groups["my-prs"].ShouldBe([ids[atGate]]);
+            groups["team:acme/s361-team"].ShouldBe([ids[teamPr]]);
+            groups["anyone"].ShouldBe([ids[botPr]]);
+
+            using var unknown = await client.SendAsync(Request(HttpMethod.Get, $"/api/review-runs?repo={repo}&q=authored:unknown", "dana", new { }));
+            (await unknown.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray()
+                .Select(r => r.GetProperty("id").GetString()).ShouldBe([ids[botPr]]);
+        }
+        finally
+        {
+            settings.Owners = originalOwners;
+            settings.Viewers.Remove("dana");
         }
     }
 

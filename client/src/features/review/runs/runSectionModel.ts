@@ -2,16 +2,18 @@ import type { ReviewRunSummaryDto } from '../../../api/reviewEngine'
 import { sameTeam } from '../reviewFormat'
 
 /**
- * GitHub #226: the review runs list split by who must act, for the signed-in person:
+ * GitHub #226, #361: the runs list split by who must act, for the signed-in person:
  *
- * - **me**: a gate assigned to them (claimed, or picked for them), a gate whose ask is addressed to them by name, or a run on
- *   their own PR that waits on its author (findings to fix, a question to answer);
- * - **myPrs** (GitHub #288): their own PRs that wait on someone else (`author:@me`, waiting on a person), apart from what they review;
- * - **teams**: one group per team of theirs that owns the change (the run's resolved code owners): runs that wait on a human and
- *   that no one has claimed yet, plus runs another person claimed, shown as claimed. A run owned by two of their teams is in both;
- * - **otherTeams** (GitHub #285): one group per owner team that is not theirs, for runs that wait on a human and that none of their
- *   teams owns;
- * - **anyone**: runs that wait on a human with no owner team at all (the fallback queue);
+ * - **me** ("Mine: waiting for me", GitHub #361): a gate assigned to them (claimed, or picked for them), a gate whose ask names them for
+ *   themselves (`addressedPersonally`: assigned, or a named code owner), or their own PR (its resolved author, #346) that needs them: it
+ *   waits on its author, awaits fixes, its current checks failed, or it is behind with no round queued. A team member's ask or the
+ *   starter fallback (`addressedTo` alone) is not personal;
+ * - **myPrs** ("Mine: waiting for approval", GitHub #288): their own PRs that wait on someone else (`author:@me`, waiting on a person);
+ * - **anyone** ("Unauthored or unowned", GitHub #361): runs that wait on a person that nobody owns: the author is unresolved behind a
+ *   service account (`authorResolvedBy: unknown`), or there is no owner team and no gate team;
+ * - **teams**: one group per team of theirs the run waits on (the gate's team, else the resolved owner teams): runs that wait on a human
+ *   and that no one has claimed yet, plus runs another person claimed, shown as claimed. A run owned by two of their teams is in both;
+ * - **otherTeams** (GitHub #285): one group per such team that is not theirs, for runs that wait on a human and none of their teams has;
  * - GitHub #285 splits what is left by state: **fixes** (waiting for its author's push or recheck), **running**, **queued**, **failed**,
  *   **finished** (merged, closed or skipped) and **rest** (waiting on the bot otherwise, waiting for checks, approved);
  * - **evals** (GitHub #285): eval case runs and dry runs, before anything else, so no live section shows them.
@@ -76,11 +78,50 @@ export function claimedBy(run: ReviewRunSummaryDto): string | null {
   return run.openGate?.assigneeLogin ?? null
 }
 
-function forMe(run: ReviewRunSummaryDto, me: string): boolean {
-  if (FINISHED.has(run.status)) return false
+/** GitHub #333: the checks that say where CI stands: the latest head's when the reviewed head's could not be read, else the run's. */
+export function currentChecks(run: ReviewRunSummaryDto) {
+  const checks = run.checks
+  return checks?.unknown && checks.latest ? checks.latest : (checks ?? null)
+}
+
+/**
+ * GitHub #226/#361: "Mine: waiting for me": a gate assigned to the viewer or asking them for themselves (`addressedPersonally`), or the
+ * viewer's own PR that needs them: waiting on its author or awaiting fixes, failed checks, or behind with no round queued.
+ */
+export function forMe(run: ReviewRunSummaryDto, me: string): boolean {
+  if (FINISHED.has(run.status) || !me.trim()) return false
   const gate = run.openGate
-  if (gate && (same(gate.assigneeLogin, me) || (gate.addressedTo ?? []).some((login) => same(login, me)))) return true
-  return run.waitingOn === 'Author' && same(run.subject.authorLogin, me)
+  if (gate && (same(gate.assigneeLogin, me) || (gate.addressedPersonally ?? []).some((login) => same(login, me)))) return true
+  if (!same(run.subject.authorLogin, me)) return false
+  return (
+    run.waitingOn === 'Author' ||
+    run.status === 'AwaitingFixes' ||
+    currentChecks(run)?.state?.toLowerCase() === 'failed' ||
+    (!!run.behindHeadSha && run.pendingRound == null && run.status !== 'Running' && run.status !== 'Queued')
+  )
+}
+
+/** GitHub #361: the run's author is still unresolved behind a service account. */
+export function authorUnknown(run: ReviewRunSummaryDto): boolean {
+  return (run.subject.authorResolvedBy ?? '').toLowerCase() === 'unknown'
+}
+
+/** GitHub #361: no owner team resolved and the gate names no team. */
+export function noOwnerTeam(run: ReviewRunSummaryDto): boolean {
+  return !(run.subject.owners ?? []).some((o) => o.kind === 'Team') && !run.openGate?.teamKey?.trim()
+}
+
+/** GitHub #361: nobody owns the run: its author is unresolved, or it has no owner team (nor gate team). */
+export function unowned(run: ReviewRunSummaryDto): boolean {
+  return authorUnknown(run) || noOwnerTeam(run)
+}
+
+/** GitHub #361: why a run is in "Unauthored or unowned", each with how to fix it. */
+export function unownedReason(run: ReviewRunSummaryDto): string {
+  const reasons: string[] = []
+  if (authorUnknown(run)) reasons.push('Author unknown: add a `Requested by: @login` line to the PR')
+  if (noOwnerTeam(run)) reasons.push('No owner team: add a CODEOWNERS line or a Review:Owners fallback')
+  return reasons.join('; ')
 }
 
 type Simple = 'me' | 'myPrs' | 'anyone' | 'fixes' | 'running' | 'queued' | 'failed' | 'evals' | 'rest' | 'finished'
@@ -111,14 +152,21 @@ export function sectionRuns(runs: ReviewRunSummaryDto[], viewer: RunSectionsView
       simple[section].push(run)
       continue
     }
-    const owners = run.subject.owners.filter((o) => o.kind === 'Team').map((o) => o.name)
-    // The server says which owner teams are the viewer's (configured teams, else the code host's membership); else match here.
-    const mine = run.viewerTeams ?? (membershipKnown ? owners.filter((o) => viewer.teams.some((t) => teamMatches(o, t))) : owners)
-    if (mine.length === 0 && owners.length === 0) {
+    // GitHub #361: a run nobody owns (no owner team and no gate team, or its author unresolved) is "Unauthored or unowned".
+    if (unowned(run)) {
       simple.anyone.push(run)
       continue
     }
-    // GitHub #285: a run waiting on an owner team the viewer is not in goes under that team's name, not "Waiting for anyone".
+    // GitHub #361: the gate's team first (the team its ask went to), else the owner teams.
+    const gateTeam = run.openGate?.teamKey || null
+    const owners = gateTeam ? [gateTeam] : (run.subject.owners ?? []).filter((o) => o.kind === 'Team').map((o) => o.name)
+    // The server says which teams are the viewer's (configured teams, else the code host's membership); else match here.
+    const known =
+      gateTeam && run.viewerTeams
+        ? run.viewerTeams.some((t) => teamMatches(gateTeam, t) || teamMatches(t, gateTeam)) ? [gateTeam] : []
+        : run.viewerTeams
+    const mine = known ?? (membershipKnown ? owners.filter((o) => viewer.teams.some((t) => teamMatches(o, t))) : owners)
+    // GitHub #285: a run waiting on an owner team the viewer is not in goes under that team's name.
     const into = mine.length > 0 ? teams : otherTeams
     for (const owner of mine.length > 0 ? mine : owners) {
       const key = owner.replace(/^@/, '').toLowerCase()

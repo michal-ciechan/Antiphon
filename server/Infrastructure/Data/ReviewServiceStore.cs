@@ -513,8 +513,8 @@ public sealed class ReviewServiceStore(AppDbContext db) : IReviewServiceStore
             from a in db.Set<Ask>().AsNoTracking()
             join r in db.Set<AskRecipient>().AsNoTracking() on a.Id equals r.AskId
             where a.SubjectKind == subjectKind && a.State == AskState.Open && gateIds.Contains(a.SubjectId)
-            select new { a.SubjectId, r.Login }).ToListAsync(ct);
-        return rows.Select(row => new ReviewGateAskRecipient(row.SubjectId, row.Login)).ToList();
+            select new { a.SubjectId, r.Login, r.Reason }).ToListAsync(ct);
+        return rows.Select(row => new ReviewGateAskRecipient(row.SubjectId, row.Login, row.Reason)).ToList();
     }
 
     private static bool IsOpenRunConflict(DbUpdateException error) =>

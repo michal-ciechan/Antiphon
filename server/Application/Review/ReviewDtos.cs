@@ -335,6 +335,12 @@ public sealed record ReviewOpenGateDto(Guid Id, ReviewGateKind Kind, string? Nod
     /// <summary>GitHub #226: the logins the gate's open ask is addressed to by name (the runs list's "Waiting for me").</summary>
     public IReadOnlyList<string> AddressedTo { get; init; } = [];
 
+    /// <summary>
+    /// GitHub #361: the logins of <see cref="AddressedTo"/> asked for themselves (assigned to the gate, or a named code owner), the queue's
+    /// "Mine: waiting for me"; a team member, the review's starter (the fallback) or a widened ask is not personal.
+    /// </summary>
+    public IReadOnlyList<string> AddressedPersonally { get; init; } = [];
+
     /// <summary>GitHub #287: the team the gate waits on, so owner chips beside it show that team once, highlighted; null when none resolved.</summary>
     public string? TeamKey { get; init; }
 

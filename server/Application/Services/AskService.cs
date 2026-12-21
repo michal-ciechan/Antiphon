@@ -331,10 +331,10 @@ public sealed class AskService(
                 .Concat(members?.GetValueOrDefault(ReviewRunQuery.TeamKey(team)) ?? (IEnumerable<string>)[])
                 .Where(Askable).Distinct(StringComparer.OrdinalIgnoreCase);
         if (!string.IsNullOrWhiteSpace(gate.AssigneeLogin) && NotAuthor(gate.AssigneeLogin))
-            recipients.Add(new(gate.AssigneeLogin, "assigned to the gate"));
+            recipients.Add(new(gate.AssigneeLogin, ReviewGateAskReasons.Assigned));
         if (recipients.Count == 0)
         {
-            recipients.AddRange(gate.OwnerUsers.Where(Askable).Select(u => new AskRecipientDto(u, "code owner")));
+            recipients.AddRange(gate.OwnerUsers.Where(Askable).Select(u => new AskRecipientDto(u, ReviewGateAskReasons.CodeOwner)));
             foreach (var team in teams)
                 recipients.AddRange(MembersOf(team).Where(l => !recipients.Any(r => string.Equals(r.Login, l, StringComparison.OrdinalIgnoreCase)))
                     .Select(l => new AskRecipientDto(l, $"on team {team}")));

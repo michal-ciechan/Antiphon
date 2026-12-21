@@ -334,6 +334,11 @@ export interface ReviewOpenGateDto {
   assigneeLogin?: string | null
   /** GitHub #226: the logins the gate's open ask is addressed to by name. */
   addressedTo?: string[]
+  /**
+   * GitHub #361: the logins the gate's open ask names for themselves (assigned to the gate, or a named code owner); `addressedTo` also
+   * holds team members and the starter fallback. Only these put the run in "Mine: waiting for me". Older servers omit it.
+   */
+  addressedPersonally?: string[]
   /** GitHub #227: why the gate waits for a person, as data. */
   reasonDetails?: GateReasonDto[]
   /** GitHub #287: the team the gate waits on; owner chips beside it show it once, highlighted. */

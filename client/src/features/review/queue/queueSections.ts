@@ -83,11 +83,11 @@ const MINE = 'mine'
 
 /** The built-in sections as the server lists them with no configuration. */
 export const BUILT_IN_SECTIONS: QueueSectionDto[] = [
-  { key: 'me', name: 'Waiting for me', builtIn: 'me', order: 10, collapsed: false, hidden: false, repeat: false, source: 'built-in' },
-  { key: 'my-prs', name: 'My PRs waiting on others', builtIn: 'my-prs', order: 20, collapsed: false, hidden: false, repeat: false, source: 'built-in' },
+  { key: 'me', name: 'Mine: waiting for me', builtIn: 'me', order: 10, collapsed: false, hidden: false, repeat: false, source: 'built-in' },
+  { key: 'my-prs', name: 'Mine: waiting for approval', builtIn: 'my-prs', order: 20, collapsed: false, hidden: false, repeat: false, source: 'built-in' },
   { key: 'teams', name: 'Waiting for my teams', builtIn: 'teams', order: 30, collapsed: false, hidden: false, repeat: false, source: 'built-in' },
   { key: 'other-teams', name: 'Waiting for other teams', builtIn: 'other-teams', order: 35, collapsed: true, hidden: false, repeat: false, source: 'built-in' },
-  { key: 'anyone', name: 'Waiting for anyone', builtIn: 'anyone', order: 40, collapsed: false, hidden: false, repeat: false, source: 'built-in' },
+  { key: 'anyone', name: 'Unauthored or unowned', builtIn: 'anyone', order: 40, collapsed: false, hidden: false, repeat: false, source: 'built-in' },
   { key: 'fixes', name: 'Awaiting fixes', builtIn: 'fixes', order: 70, collapsed: true, hidden: false, repeat: false, source: 'built-in' },
   { key: 'running', name: 'Running', builtIn: 'running', order: 72, collapsed: true, hidden: false, repeat: false, source: 'built-in' },
   { key: 'queued', name: 'Queued', builtIn: 'queued', order: 74, collapsed: true, hidden: false, repeat: false, source: 'built-in' },

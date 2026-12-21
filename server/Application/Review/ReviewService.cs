@@ -4387,8 +4387,11 @@ public sealed partial class ReviewService(
             .GroupBy(g => g.RunId).ToDictionary(g => g.Key, g => g.ToList());
         // GitHub #226: who each open gate's ask is addressed to by name, for the runs list's "Waiting for me".
         var openGateIds = open.Values.SelectMany(g => g).Select(g => g.Id.ToString("D")).ToList();
-        var addressed = openGateIds.Count == 0 ? [] : (await work.OpenGateAskRecipientsAsync(AskSubjectKinds.ReviewGate, openGateIds, ct))
-            .GroupBy(x => x.SubjectId)
+        var recipients = openGateIds.Count == 0 ? [] : await work.OpenGateAskRecipientsAsync(AskSubjectKinds.ReviewGate, openGateIds, ct);
+        var addressed = recipients.GroupBy(x => x.SubjectId)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.Select(x => x.Login).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
+        // GitHub #361: and who it asks for themselves (assigned, a named code owner), apart from team members and the starter.
+        var personally = recipients.Where(x => ReviewGateAskReasons.IsPersonal(x.Reason)).GroupBy(x => x.SubjectId)
             .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.Select(x => x.Login).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
         var gates = new Dictionary<Guid, ReviewOpenGateDto?>();
         var pinned = new Dictionary<Guid, WorkflowDefinition>();
@@ -4417,7 +4420,11 @@ public sealed partial class ReviewService(
                     ViewerCannotDecideReason = rights.ViewerCannotDecideReason,
                 };
             }
-            gates[run.Id] = gate with { AddressedTo = addressed.GetValueOrDefault(gate.Id.ToString("D")) ?? [] };
+            gates[run.Id] = gate with
+            {
+                AddressedTo = addressed.GetValueOrDefault(gate.Id.ToString("D")) ?? [],
+                AddressedPersonally = personally.GetValueOrDefault(gate.Id.ToString("D")) ?? [],
+            };
         }
 
         var executingIds = runs.Where(IsExecuting).Select(r => r.Id).ToList();

@@ -5,11 +5,11 @@ in (GitHub #226, #285):
 
 | Key | Section | Order | Default | Holds |
 | --- | --- | --- | --- | --- |
-| `me` | Waiting for me | 10 | open | Gates assigned or addressed to the viewer, and the viewer's own PRs waiting on them. |
-| `my-prs` | My PRs waiting on others | 20 | open | GitHub #288: the viewer's own PRs (`author:@me`) that wait on someone else, with who each waits on. |
+| `me` | Mine: waiting for me | 10 | open | GitHub #361: what the viewer must do. Gates assigned to the viewer or asking them for themselves (a named code owner), and the viewer's own PRs (the resolved author, #346, so a bot PR resolved to them counts) that need them: waiting on the author or awaiting fixes, a failed required check, or behind with no round queued. An ask that reached the viewer as a team member, or as the review's starter (the fallback), does not put a run here. `waiting:me-personal` is the same rule. |
+| `my-prs` | Mine: waiting for approval | 20 | open | GitHub #288: the viewer's own PRs (`author:@me`) that wait on someone else, with who each waits on. |
 | `teams` | Waiting for my teams | 30 | open | One section per team of the viewer's that owns the change, for runs that wait on a person. |
 | `other-teams` | Waiting for @org/team | 35 | folded | One section per owner team the viewer is not in, for runs that wait on a person and that none of their teams owns. |
-| `anyone` | Waiting for anyone | 40 | open | Runs that wait on a person and have no owner team at all. |
+| `anyone` | Unauthored or unowned | 40 | open | GitHub #361: runs that wait on a person that nobody owns: no owner team and no gate team, or an author still unresolved behind a service account (`authored:unknown`). Each row says which is missing and how to fix it (a CODEOWNERS line, a `Requested by:` line); the #362 findings on the run say the same. |
 | `fixes` | Awaiting fixes | 70 | folded | Runs waiting for their author's push or recheck, by author. |
 | `running` | Running | 72 | folded | Running runs, with the current step (the node, and the item of a fan-out). |
 | `queued` | Queued | 74 | folded | Queued runs. |
@@ -92,10 +92,11 @@ Sections are tried in order. A run goes to the first section whose query matches
 on to the next match. A run no section took goes to the first built-in section that fits, in this order:
 
 1. **Evals and dry runs** for an eval case run or a dry run (`kind:eval` or `kind:dry-run`), so no live section shows them;
-2. **Waiting for me** when it waits on the viewer;
+2. **Mine: waiting for me** when it waits on the viewer for themselves (GitHub #361, above);
 3. **Failed**, then **Finished** (merged, closed or skipped);
-4. for a run that waits on a person: **My PRs waiting on others** when the viewer wrote it; else the section of each of the viewer's teams that owns it; else the section of each owner team
-   (**Waiting for @org/team**, folded: the viewer is not in it); else **Waiting for anyone** (no owner team);
+4. for a run that waits on a person: **Mine: waiting for approval** when the viewer wrote it; else **Unauthored or unowned** when nobody owns it (GitHub #361);
+   else the section of each of the viewer's teams it waits on (the gate's team first, else the owner teams); else the section of each owner team
+   (**Waiting for @org/team**, folded: the viewer is not in it);
 5. **Awaiting fixes** (it waits on its author), **Running**, **Queued**, or **Everything else**.
 
 A hidden section keeps its runs: they are not shown elsewhere. A built-in section with a query to match is the same runs as a list

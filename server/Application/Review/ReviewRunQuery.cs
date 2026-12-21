@@ -50,13 +50,15 @@ public sealed class ReviewRunQuery
             "The account that opened the pull request (GitHub #346): the author, or the service account when the author was resolved."),
         new("repo", "owner/name or a name, wildcards allowed", "repo:acme/*", "The repository; a value without / matches the name under any owner."),
         new("org", "an owner, wildcards allowed", "org:acme", "The repository's owner (organization or user)."),
-        new("owner", "a login, @org/team or @my-teams", "owner:@acme/payments", "A code owner of the changed paths."),
+        new("owner", "a login, @org/team, @my-teams or none", "owner:@acme/payments", "A code owner of the changed paths; none: no owner team resolved (GitHub #361)."),
+        new("authored", "resolved or unknown", "authored:unknown",
+            "GitHub #361: whether a person is known behind the pull request: resolved (a person opened it, or author resolution named one) or unknown (a service account opened it and resolution named nobody)."),
         new("label", "a label, wildcards allowed", "label:needs-*", "A label on the pull request, as intake last read it."),
         new("status", "open, queued, running, awaiting-fixes, at-gate, approved, awaiting-merge, awaiting-checks, merged, closed, failed, skipped-budget",
             "status:at-gate", "The run's status; open is any status that is not finished."),
         new("gate", "approval, human-review, merge, disputed, learn or any", "gate:merge", "The kind of the run's open gate."),
-        new("waiting", "me, my-team, anyone, author, bot or @org/team", "waiting:me",
-            "Who the run waits for: me (its gate is assigned to you, asks you, or you are the author it waits for), my-team (a person, on an owner team you are in), anyone (a person), author, bot, or @org/team (a person, on that owner team)."),
+        new("waiting", "me, me-personal, my-team, anyone, author, bot or @org/team", "waiting:me",
+            "Who the run waits for: me (its gate is assigned to you, asks you, or you are the author it waits for), me-personal (GitHub #361: the queue's \"Mine: waiting for me\": assigned to you or asking you as a named code owner, or your own PR that needs you), my-team (a person, on an owner team you are in), anyone (a person), author, bot, or @org/team (a person, on that owner team)."),
         new("kind", "live, eval or dry-run", "-kind:eval,dry-run",
             "What the run is: live (a review of a pull request that posts), eval (an eval case run) or dry-run (a dry run that is not an eval)."),
         new("severity", "blocker, major, minor or nit", "severity:blocker,major", "The run has an open finding of this severity."),
@@ -113,7 +115,8 @@ public sealed class ReviewRunQuery
         ["any"] = null,
     };
 
-    private static readonly string[] Waiting = ["me", "my-team", "anyone", "author", "bot", "@org/team"];
+    private static readonly string[] Waiting = ["me", "me-personal", "my-team", "anyone", "author", "bot", "@org/team"];
+    private static readonly string[] Authored = ["resolved", "unknown"];
     private static readonly string[] Kinds = ["live", "eval", "dry-run"];
     private static readonly string[] Severities = ["blocker", "major", "minor", "nit"];
     private static readonly string[] Sizes = ["XS", "S", "M", "L", "XL"];
@@ -363,6 +366,7 @@ public sealed class ReviewRunQuery
             "repo" => AnyOf(values, Repo),
             "org" => AnyOf(values, v => Matching(v, run => [RepoOwner(run.Subject.Repo)])),
             "owner" => AnyOf(values, Owner),
+            "authored" => AnyOf(values, AuthoredAs),
             "label" => AnyOf(values, v => Matching(v, run => run.Subject.Labels)),
             "status" => AnyOf(values, v => Statuses.TryGetValue(v, out var statuses)
                 ? new Test((run, _) => statuses.Contains(run.Status))
@@ -478,8 +482,18 @@ public sealed class ReviewRunQuery
     private static bool KnownTeam(ReviewQueryContext context, string team) =>
         context.TeamMembers.ContainsKey(TeamKey(team)) || context.TeamMembers.Keys.Any(key => SameTeam(key, team));
 
+    private static Node AuthoredAs(string value) => value.ToLowerInvariant() switch
+    {
+        "unknown" => new Test((run, _) => string.Equals(run.Subject.AuthorResolvedBy, ReviewAuthorResolution.Unknown, StringComparison.OrdinalIgnoreCase)),
+        "resolved" => new Test((run, _) => !string.Equals(run.Subject.AuthorResolvedBy, ReviewAuthorResolution.Unknown, StringComparison.OrdinalIgnoreCase)),
+        _ => throw new FormatException($"use {string.Join(", ", Authored)}."),
+    };
+
     private static Node Owner(string value)
     {
+        // GitHub #361: no owner team resolved.
+        if (value.Equals("none", StringComparison.OrdinalIgnoreCase))
+            return new Test((run, _) => run.Subject.Owners.All(o => o.Kind != "Team"));
         if (!value.StartsWith('@'))
         {
             var glob = Glob(value);
@@ -505,6 +519,7 @@ public sealed class ReviewRunQuery
             && ((run.OpenGate is { } gate && (string.Equals(gate.AssigneeLogin, me, StringComparison.OrdinalIgnoreCase)
                     || gate.AddressedTo.Contains(me, StringComparer.OrdinalIgnoreCase)))
                 || (run.WaitingOn == ReviewWaitingOn.Author && run.Subject.AuthorLogin.Equals(me, StringComparison.OrdinalIgnoreCase)))),
+        "me-personal" => new Test((run, context) => context.ViewerLogin is { } me && ReviewRunSections.ForMe(run, me)),
         "my-team" => new Test((run, context) => (run.WaitingOn == ReviewWaitingOn.Humans || run.OpenGate is not null)
             && (run.ViewerTeams is { Count: > 0 }
                 || run.Subject.Owners.Any(o => o.Kind == "Team" && context.ViewerTeams.Any(t => SameTeam(o.Name, t))))),

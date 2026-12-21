@@ -34,8 +34,8 @@ describe('GH226 run sections', () => {
     renderWithProviders(<ReviewRunsPage />)
 
     const sections = await screen.findByTestId('review-run-sections', {}, { timeout: 8000 })
-    expect(within(sections).getByText('Waiting for me')).toBeInTheDocument()
-    expect(within(sections).getByText('Waiting for anyone')).toBeInTheDocument()
+    expect(within(sections).getByText('Mine: waiting for me')).toBeInTheDocument()
+    expect(within(sections).getByText('Unauthored or unowned')).toBeInTheDocument()
     expect(within(screen.getByTestId('review-run-section-rest')).getByRole('button', { name: /^Everything else/ })).toHaveAttribute('aria-expanded', 'false')
     expectCountsMatchRows()
 
@@ -193,5 +193,52 @@ describe('GH344 ignored PRs', () => {
     await userEvent.setup().click(screen.getByTestId('review-run-bulk-unignore'))
     await waitFor(() => expect(within(section).queryAllByTestId('review-run-section-row').map((r) => r.dataset.run)).toContain(id), { timeout: 8000 })
     expect(screen.queryByTestId('review-ignored-by-me')).not.toBeInTheDocument()
+  })
+})
+
+// GitHub #361: every row shows the PR's person, and an unowned row says what is missing and how to fix it.
+describe('GH361 row author and unowned reasons', () => {
+  const run = (id: string, subject: Record<string, unknown>, o: Partial<ReviewRunSummaryDto> = {}) =>
+    ({
+      id, status: 'AtGate', stage: 'Review', waitingOn: 'Humans', openGate: null, costUsd: 0, updatedAt: '2026-12-15T09:00:00Z',
+      subject: { repo: 'acme/api', prNumber: Number(id.replace(/\D/g, '') || 1), title: `PR ${id}`, authorLogin: 'dana', openedByLogin: 'dana',
+        authorDisplayName: null, authorResolvedBy: null, owners: [], ...subject },
+      ...o,
+    }) as unknown as ReviewRunSummaryDto
+  const view = {
+    sections: BUILT_IN_SECTIONS, custom: [], isCollapsed: () => false, isHidden: () => false, setCollapsed: () => {}, setHidden: () => {},
+    ignoredMode: () => 'hide', setIgnoredMode: () => {}, removeSection: async () => {},
+  } as unknown as SectionView
+
+  it('GH361_a_row_a_bot_opened_shows_the_resolved_author_and_via_the_bot', () => {
+    const builtIn = sectionRuns(
+      [run('r1', { authorLogin: 'ana', openedByLogin: 'release-bot[bot]', authorResolvedBy: 'requested-by', owners: [{ kind: 'Team', name: '@org/billing' }] })],
+      { login: 'lee', teams: ['platform'] },
+    )
+    renderWithProviders(<RunSectionsView builtIn={builtIn} custom={new Map()} view={view} login="lee" rest={null} />)
+
+    const row = within(screen.getByTestId('review-run-section-other-team')).getByTestId('review-run-section-row')
+    const author = within(row).getByTestId('review-run-section-author')
+    expect(within(author).getByTestId('user-avatar').dataset.login).toBe('ana')
+    expect(within(author).getByTestId('review-author-resolution').textContent).toBe('via @release-bot[bot] · requested-by')
+  })
+
+  it('GH361_an_unowned_row_says_which_is_missing_and_how_to_fix_it', () => {
+    const builtIn = sectionRuns(
+      [
+        run('r2', { authorLogin: 'deps[bot]', openedByLogin: 'deps[bot]', authorResolvedBy: 'unknown', owners: [{ kind: 'Team', name: '@org/billing' }] }),
+        run('r3', {}),
+        run('r4', { authorLogin: 'deps[bot]', openedByLogin: 'deps[bot]', authorResolvedBy: 'unknown' }),
+      ],
+      { login: 'lee', teams: ['platform'] },
+    )
+    renderWithProviders(<RunSectionsView builtIn={builtIn} custom={new Map()} view={view} login="lee" rest={null} />)
+
+    const anyone = screen.getByTestId('review-run-section-anyone')
+    expect(within(anyone).getAllByTestId('review-run-section-detail').map((d) => d.textContent)).toEqual([
+      'Author unknown: add a `Requested by: @login` line to the PR',
+      'No owner team: add a CODEOWNERS line or a Review:Owners fallback',
+      'Author unknown: add a `Requested by: @login` line to the PR; No owner team: add a CODEOWNERS line or a Review:Owners fallback',
+    ])
   })
 })
