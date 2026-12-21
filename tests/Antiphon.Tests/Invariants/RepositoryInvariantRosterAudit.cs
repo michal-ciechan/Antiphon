@@ -166,7 +166,7 @@ internal static class RepositoryInvariantRosterAudit
                 var extracted = disposition.GetProperty("owner").GetString()!;
                 var (ordinaryProject, ordinaryOwner) = OrdinaryOwner(disposition, project, original);
                 var ordinaryAssembly = ordinaryProject == CompiledCheckoutCases.CoreProject
-                    ? Assembly.LoadFrom(CompiledCheckoutCases.CorePath) : assembly;
+                    ? System.Reflection.Assembly.LoadFrom(CompiledCheckoutCases.CorePath) : assembly;
                 var before = ordinaryAssembly.GetName().Name == ordinaryProject ? Method(ordinaryAssembly, ordinaryOwner) : null;
                 var after = Method(assembly, extracted);
                 if (before is null || after is null)
