@@ -33,10 +33,12 @@ public partial class ReviewEndToEndApiTests
 
     // Only the named iteration gets the injected findings. Preserve the reviewer's checks section, including passes.
     private async Task WithOutsideAsync(int number, int iteration, string picker, Report[] reports,
-        Dictionary<string, string> files, Func<HttpClient, Task> test, ScriptedFinding? initial = null)
+        Dictionary<string, string> files, Func<HttpClient, Task> test, ScriptedFinding? initial = null,
+        bool inlineAdvice = false, bool oneLine = false)
     {
         var policy = factory.Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
         var prior = (policy.ProxyAnchor, policy.ProxyAnchorPicker, policy.WorthDemotedInline, policy.SummaryOnlyDetails);
+        var layout = (policy.SummaryShape, policy.SummaryLayout);
         var respond = factory.Reviewer.Respond;
         var prompted = factory.Completions.Prompted;
         var head = ScopeSha(number, iteration);
@@ -47,8 +49,14 @@ public partial class ReviewEndToEndApiTests
         try
         {
             policy.ProxyAnchorPicker = picker;
-            policy.WorthDemotedInline = number == 265103;
-            policy.SummaryOnlyDetails = number < 265106;
+            policy.WorthDemotedInline = inlineAdvice;
+            policy.SummaryOnlyDetails = !oneLine;
+            if (oneLine)
+            {
+                // The default footer has its own coverage fold (#327), independent of finding details.
+                policy.SummaryShape = "layout";
+                policy.SummaryLayout = new() { Collapsed = false, Sections = ["findings"] };
+            }
             foreach (var (path, body) in files)
                 factory.Host.FileContents[(head, path)] = body;
             factory.Reviewer.Respond = request =>
@@ -71,6 +79,7 @@ public partial class ReviewEndToEndApiTests
         finally
         {
             (policy.ProxyAnchor, policy.ProxyAnchorPicker, policy.WorthDemotedInline, policy.SummaryOnlyDetails) = prior;
+            (policy.SummaryShape, policy.SummaryLayout) = layout;
             factory.Completions.Prompted = prompted;
             factory.Reviewer.Respond = respond;
             foreach (var path in files.Keys)
@@ -411,7 +420,7 @@ public partial class ReviewEndToEndApiTests
             round.CheckRoute(pr, security.Key, docs.Key);
             await WaitForAsync(client, id, "AwaitingFixes");
             pr.Read(p => p.Approvals.Count).ShouldBe(0);
-        });
+        }, inlineAdvice: true);
     }
 
     [Test]
@@ -586,6 +595,8 @@ public partial class ReviewEndToEndApiTests
             round.Publish.SummaryOnly.ShouldBe([blocker.Key]);
             AdviceOnly(blocker, round.Receipt, "insufficient evidence");
             round.Receipt.Review.Body.ShouldNotContain("<details>");
+            round.Receipt.Review.Body.Split('\n').Single(line => line.Contains(blocker.Title))
+                .ShouldContain("insufficient evidence", Case.Insensitive);
             (await FindingsAsync(client, id))[blocker.Key].GetProperty("placementReason").GetString()
                 .ShouldContain("insufficient evidence", Case.Insensitive);
             await ScopeCountsAsync(client, id, 1, 1, 0, 0);
@@ -600,6 +611,6 @@ public partial class ReviewEndToEndApiTests
             var list = await ScopeCountsAsync(client, id, 1, 1, 0, 0);
             list.GetProperty("checks").GetProperty("state").GetString().ShouldBeOneOf("passed", "none");
             list.GetProperty("clean").GetBoolean().ShouldBeTrue();
-        });
+        }, oneLine: true);
     }
 }
