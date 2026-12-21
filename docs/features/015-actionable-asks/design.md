@@ -291,7 +291,7 @@ Every item of "Changes to make" is built. Where the phase sections below describ
      | `review-finding` (and any other) | 24h | never | 2 days |
    - The sweep looks at an ask when its `NextDueAt` (the next step still to come, not before a deferral ends) has passed.
    - The reminder is a thread line of kind `reminder`, and the chat router posts it in each copy's thread.
-   - Widening adds the gate's code owners and owner-team members (from `Review:Viewers`; kept on the ask as `widenTo` when it opens)
+   - Widening adds the gate's code owners and team members (synced memberships and `Review:Viewers`, service accounts left out; kept on the ask as `widenTo` when it opens)
      and `WidenTo`. It never adds the PR author. Their linked chats then get the ask.
      The gate ask records reverse login matches in `loginIdentities`, while recipients and `widenTo` use the existing logins.
    - Nothing acts on its own. `Escalation` is what happens at expiry: `expire`, or `default:<action>` for agent questions only (opt
@@ -361,8 +361,10 @@ channel yet.
   - Agents answer with `POST /api/asks/{id}/reply` (`scripts/antiphon asks reply`).
 - **Producers:**
   - The sweep (`AskSweepHostedService`, every `Asks:SweepSeconds`) opens an ask for each open review gate on a real
-    (not dry) run. The recipients are the gate's assignee, else its code owners and owner-team members (from
-    `Review:Viewers`), else the person who started the run; the PR author is never asked.
+    (not dry) run. The recipients are the gate's assignee, else its code owners and the members of its team and owner teams
+    (GitHub #360: the synced team memberships with manual includes and excludes, as `author:@org/team` reads them, plus the
+    `Review:Viewers` logins that list the team), else the person who started the run. The PR author is never asked, and nor is a
+    service account (`Review:RunsList:ServiceAccounts`), as a code owner or a team member.
   - The sweep closes a gate's ask when the gate is decided on its own page (answered by the decider) or superseded
     (cancelled).
   - Each new round of grill questions opens one ask per named person (`CardGrillService`).

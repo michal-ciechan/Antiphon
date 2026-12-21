@@ -249,9 +249,11 @@ public sealed class AskService(
         if (!settings.Value.Enabled)
             return 0;
         var changes = 0;
+        IReadOnlyDictionary<string, IReadOnlySet<string>>? members = null;
         foreach (var gate in await store.ListOpenGatesWithoutAskAsync(50, ct))
         {
-            await OpenAsync(GateAsk(gate), ct);
+            members ??= await TeamMembersAsync(ct);
+            await OpenAsync(GateAsk(gate, members), ct);
             changes++;
         }
 
@@ -291,32 +293,60 @@ public sealed class AskService(
 
     // ---- review gate asks ----
 
-    internal OpenAskRequest GateAsk(AskGateCandidate gate)
+    /// <summary>
+    /// GitHub #360: each team's effective members (synced, with manual includes and excludes applied), as <c>author:@org/team</c> reads
+    /// them; empty when no store is registered or the read fails.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<string, IReadOnlySet<string>>> TeamMembersAsync(CancellationToken ct)
+    {
+        var members = new Dictionary<string, IReadOnlySet<string>>(StringComparer.OrdinalIgnoreCase);
+        if (services.GetService<IReviewCostReportStore>() is not { } teams)
+            return members;
+        try
+        {
+            foreach (var team in (await teams.TeamMembersAsync(ct)).GroupBy(m => ReviewRunQuery.TeamKey(m.TeamKey)))
+                members[team.Key] = team.Select(m => m.Login).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Gate asks: team memberships could not be read; asking Review:Viewers team members only");
+        }
+
+        return members;
+    }
+
+    internal OpenAskRequest GateAsk(AskGateCandidate gate, IReadOnlyDictionary<string, IReadOnlySet<string>>? members = null)
     {
         var review = reviewSettings.Value;
         var recipients = new List<AskRecipientDto>();
         bool NotAuthor(string login) => !string.Equals(login, gate.AuthorLogin, StringComparison.OrdinalIgnoreCase);
+        // GitHub #360: a service account (Review:RunsList:ServiceAccounts) is never asked, as a code owner or a team member.
+        var serviceAccounts = review.RunsList.EffectiveServiceAccounts;
+        bool Askable(string login) => !string.IsNullOrWhiteSpace(login) && NotAuthor(login) && !ReviewAuthorResolution.Matches(login, serviceAccounts);
+        var teams = new[] { gate.TeamKey }.Concat(gate.OwnerTeams).Where(t => !string.IsNullOrWhiteSpace(t)).Select(t => t!)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        // GitHub #360: a team's members are its synced members (with overrides) and the Review:Viewers logins that list it.
+        IEnumerable<string> MembersOf(string team) =>
+            review.Viewers.Where(v => v.Value.Teams.Contains(team, StringComparer.OrdinalIgnoreCase)).Select(v => v.Key)
+                .Concat(members?.GetValueOrDefault(ReviewRunQuery.TeamKey(team)) ?? (IEnumerable<string>)[])
+                .Where(Askable).Distinct(StringComparer.OrdinalIgnoreCase);
         if (!string.IsNullOrWhiteSpace(gate.AssigneeLogin) && NotAuthor(gate.AssigneeLogin))
             recipients.Add(new(gate.AssigneeLogin, "assigned to the gate"));
         if (recipients.Count == 0)
         {
-            recipients.AddRange(gate.OwnerUsers.Where(NotAuthor).Select(u => new AskRecipientDto(u, "code owner")));
-            var teams = new[] { gate.TeamKey }.Concat(gate.OwnerTeams).Where(t => !string.IsNullOrWhiteSpace(t)).Distinct(StringComparer.OrdinalIgnoreCase);
+            recipients.AddRange(gate.OwnerUsers.Where(Askable).Select(u => new AskRecipientDto(u, "code owner")));
             foreach (var team in teams)
-            {
-                recipients.AddRange(review.Viewers
-                    .Where(v => v.Value.Teams.Contains(team!, StringComparer.OrdinalIgnoreCase) && NotAuthor(v.Key))
-                    .Select(v => new AskRecipientDto(v.Key, $"on team {team}")));
-            }
+                recipients.AddRange(MembersOf(team).Where(l => !recipients.Any(r => string.Equals(r.Login, l, StringComparison.OrdinalIgnoreCase)))
+                    .Select(l => new AskRecipientDto(l, $"on team {team}")));
         }
 
         if (recipients.Count == 0 && !string.IsNullOrWhiteSpace(gate.StartedBy) && NotAuthor(gate.StartedBy))
             recipients.Add(new(gate.StartedBy, "started the review"));
 
         // The grill's Q7: after 24h unanswered, the ask widens to the gate's code owners and team (whoever is not asked yet).
-        var widen = gate.OwnerUsers.Where(NotAuthor).ToList();
-        foreach (var team in new[] { gate.TeamKey }.Concat(gate.OwnerTeams).Where(t => !string.IsNullOrWhiteSpace(t)).Distinct(StringComparer.OrdinalIgnoreCase))
-            widen.AddRange(review.Viewers.Where(v => v.Value.Teams.Contains(team!, StringComparer.OrdinalIgnoreCase) && NotAuthor(v.Key)).Select(v => v.Key));
+        var widen = gate.OwnerUsers.Where(Askable).ToList();
+        foreach (var team in teams)
+            widen.AddRange(MembersOf(team));
         var widenTo = widen.Where(l => !string.IsNullOrWhiteSpace(l)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
         var kind = GateLabel(gate.Kind);
