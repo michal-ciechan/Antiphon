@@ -1758,7 +1758,13 @@ public static class ReviewReviewSteps
         var keptIds = new List<string>(deterministic);
         var dropped = new List<DroppedFinding>();
         var assessments = new Dictionary<string, ReviewVerification>(StringComparer.Ordinal);
-        var decisions = new List<VerifyDecision>();
+        var outcomes = new Dictionary<string, string>(StringComparer.Ordinal);
+        string Outcome(FindingCandidate candidate, ReviewVerification assessment)
+        {
+            var bypass = ReviewRoundsPolicy.IsBypass(EffectiveFlags(candidate, checks), policy);
+            return VerifyOutcome(candidate.Severity, bypass, assessment, policy, candidate.InDiff).Outcome;
+        }
+
         var unverifiedCount = 0;
         foreach (var candidate in candidates)
         {
@@ -1770,9 +1776,8 @@ public static class ReviewReviewSteps
                 assessments.Add(candidate.Cid, assessment);
             if (assessment.Facts is null)
                 unverifiedCount++;
-            var bypass = ReviewRoundsPolicy.IsBypass(EffectiveFlags(candidate, checks), policy);
-            var outcome = VerifyOutcome(candidate.Severity, bypass, assessment, policy, candidate.InDiff).Outcome;
-            decisions.Add(new VerifyDecision(candidate.File, candidate.Line, candidate.Title, outcome));
+            var outcome = Outcome(candidate, assessment);
+            outcomes.Add(candidate.Cid, outcome);
             if (outcome == "dropped")
             {
                 dropped.Add(new DroppedFinding(candidate.Group, candidate.Check, candidate.File, candidate.Anchor,
@@ -1786,18 +1791,16 @@ public static class ReviewReviewSteps
 
         // GitHub #224: a verifier that names another candidate as the duplicate folds this finding into that one.
         var disproved = dropped.Count;
-        var stillKept = collated.Where(c => keptIds.Contains(c.Cid)).ToList();
+        var stillKept = collated.Where(c => outcomes.GetValueOrDefault(c.Cid) != "dropped").ToList();
         var (afterFold, verifierFolds) = ReviewCrossCheckDedupe.FoldVerifierDuplicates(stillKept, assessments);
-        if (verifierFolds.Count > 0)
+        foreach (var fold in verifierFolds)
         {
-            foreach (var fold in verifierFolds)
-            {
-                keptIds.Remove(fold.Folded.Cid);
-                dropped.Add(Drop(fold));
-                var at = decisions.FindIndex(d => d.File == fold.Folded.File && d.Line == fold.Folded.Line && d.Title == fold.Folded.Title);
-                if (at >= 0)
-                    decisions[at] = decisions[at] with { Outcome = "merged" };
-            }
+            keptIds.Remove(fold.Folded.Cid);
+            dropped.Add(Drop(fold));
+            outcomes[fold.Folded.Cid] = "merged";
+            // Each fold carries the updated severity and checks. Keep the survivor's own evidence.
+            if (assessments.TryGetValue(fold.Into.Cid, out var original))
+                outcomes[fold.Into.Cid] = Outcome(fold.Into, original);
         }
 
         var summary = $"{keptIds.Count - unverifiedCount} kept, {disproved} disproved"
@@ -1810,7 +1813,8 @@ public static class ReviewReviewSteps
         var degradation = unverifiedCount == 0 ? null : $"Verifier answered {candidates.Count - unverifiedCount} of {candidates.Count} findings";
         var verification = new VerifyOutput(keptIds, dropped, unverifiedCount == 0)
         {
-            ContextSelections = selections, ContextFallbacks = contextFallbacks, Assessments = assessments, Decisions = decisions,
+            ContextSelections = selections, ContextFallbacks = contextFallbacks, Assessments = assessments,
+            Decisions = candidates.Select(c => new VerifyDecision(c.File, c.Line, c.Title, outcomes[c.Cid])).ToList(),
             Candidates = verifierFolds.Count > 0 ? afterFold : null,
         };
         if (degradation is null)
