@@ -651,13 +651,16 @@ public static class ReviewReviewSteps
                     }
                     catch (ReviewAgentRunnerException ex) when (!ex.Lost && failureRetry is null)
                     {
-                        // GitHub #367: a reviewer that failed (a CLI that exited with an error, a provider that refused the call) is started
-                        // again once, in a new session, so one flaky call does not cost the review; only this group is paid for again.
+                        // GitHub #367: a reviewer that failed (a CLI that exited with an error, a provider that refused the call, a delegated
+                        // task that failed) is started again once, in a new session, so one flaky call does not cost the review; only this
+                        // group is paid for again. The retry is the group's next attempt, as a parse retry is: a delegated reviewer is a new
+                        // task (its identity names the attempt, so the same number would find the failed task again) and its artifacts are
+                        // kept apart.
                         failureRetry = ex.Message;
                         logger.LogWarning("Review run {RunId} reviewer {Group} failed ({Reason}); starting it again once",
                             walk.Run.Id, group.Key, ex.Message);
                         previous = null;
-                        attempt = 1;
+                        attempt++;
                         if (sessionUse is { StoreUnusable: not true, Forked: not true })
                             sessionUse = ReviewerSessionUse.Start("the reviewer failed, so it started again in a new session");
                         continue;
