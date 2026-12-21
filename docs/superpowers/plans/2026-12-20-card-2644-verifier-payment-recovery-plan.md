@@ -178,5 +178,5 @@ On exit 75 use `scripts/antiphon checkpoints wait --run <id> --expected-source-s
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2644-red/` | payments-red | `/*/Antiphon.Tests.Review/ReviewEndToEndApiTests/(C2309_V6c_*)\|(C2309_V6d_*)\|(C2309_V3_*)\|(C2644_pg_*)` | V-1, V-2, V-3, V-4, V-5, R-1, R-2 late refusal | 13 expected assertion failures, 0 skipped | 13 | 14 |
-| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2644-green/` | payments-green | `/*/Antiphon.Tests.Review/ReviewEndToEndApiTests/(C2309_V*)\|(C2644_pg_*)` | V-1, V-2, V-3, V-4, V-5, R-1, R-2, R-3 | all 20 passed, 0 failed or skipped | 20 | 15 |
+| CP-1 | S1 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2644-red/` | payments-red | `/*/Antiphon.Tests.Review/ReviewEndToEndApiTests/(C2309_V6c_*)|(C2309_V6d_*)|(C2309_V3_*)|(C2644_pg_*)` | V-1, V-2, V-3, V-4, V-5, R-1, R-2 late refusal | 13 expected assertion failures, 0 skipped | 13 | 14 |
+| CP-2 | S2 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2644-green/` | payments-green | `/*/Antiphon.Tests.Review/ReviewEndToEndApiTests/(C2309_V*)|(C2644_pg_*)` | V-1, V-2, V-3, V-4, V-5, R-1, R-2, R-3 | all 20 passed, 0 failed or skipped | 20 | 15 |

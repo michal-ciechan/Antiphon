@@ -636,7 +636,8 @@ public partial class ReviewEndToEndApiTests
             var body = pr.Read(p => p.ApprovalBodies.Single());
             foreach (var key in round.Publish.SummaryOnly)
                 body.ShouldContain($"{key} nit");
-            body.ShouldNotContain(capped.Key);
+            // Case-sensitive and in the summary's "<key> nit" form: a bare "F6" matches a run link's GUID one run in eight.
+            body.ShouldNotContain($"{capped.Key} nit", Case.Sensitive);
             body.ShouldNotContain(capped.FilePath);
             body.ShouldNotContain(capped.Title);
         });

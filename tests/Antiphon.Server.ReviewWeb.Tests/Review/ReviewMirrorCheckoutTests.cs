@@ -187,6 +187,63 @@ public class ReviewMirrorCheckoutGitTests
     }
 
     /// <summary>
+    /// GitHub #368: a head a force-push left off <c>refs/pull/7/head</c> (an eval case's pinned head) is fetched by its SHA after the PR ref,
+    /// as GitHub serves it; a head the host has neither way is refused with both reasons, and the probe that runs before any model call says so.
+    /// </summary>
+    [Test]
+    public async Task GH368_a_head_a_force_push_left_off_the_pr_ref_is_fetched_by_its_sha_and_a_gone_head_is_named()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "antiphon-review-mirror-tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var webRoot = Path.Combine(root, "host") + Path.DirectorySeparatorChar;
+            var work = Path.Combine(root, "author");
+            await GitAsync(root, "init", "--quiet", "-b", "main", work);
+            await File.WriteAllTextAsync(Path.Combine(work, "a.txt"), "base\n");
+            await GitAsync(work, "add", "a.txt");
+            await GitAsync(work, [.. Identity, "commit", "--quiet", "-m", "base"]);
+            await File.WriteAllTextAsync(Path.Combine(work, "a.txt"), "pinned\n");
+            await GitAsync(work, [.. Identity, "commit", "--quiet", "-am", "pinned"]);
+            var pinned = (await GitAsync(work, "rev-parse", "HEAD")).Trim();
+            var origin = Path.Combine(webRoot, "acme", "widgets.git");
+            await GitAsync(root, "init", "--quiet", "--bare", origin);
+            // As GitHub does: any commit the repository holds is served by its SHA, on a ref or not.
+            await GitAsync(origin, "config", "uploadpack.allowAnySHA1InWant", "true");
+            await GitAsync(work, "push", "--quiet", origin, "HEAD~1:refs/heads/main", "HEAD:refs/pull/7/head");
+            // The author rewrites the branch and force-pushes: the pinned commit is on no ref of origin any more.
+            await GitAsync(work, "reset", "--quiet", "--hard", "HEAD~1");
+            await File.WriteAllTextAsync(Path.Combine(work, "a.txt"), "rewritten\n");
+            await GitAsync(work, [.. Identity, "commit", "--quiet", "-am", "rewritten"]);
+            var rewritten = (await GitAsync(work, "rev-parse", "HEAD")).Trim();
+            await GitAsync(work, "push", "--quiet", "--force", origin, "HEAD:refs/pull/7/head");
+
+            var mirror = CliReviewAgentRunner.MirrorPath(Path.Combine(root, "mirrors"), "acme/widgets")!;
+            var checkout = new GitReviewCheckout(NullLogger<GitReviewCheckout>.Instance,
+                new FixedCredentials(new ReviewGitCredential(new Uri(webRoot), Token)));
+            var directory = Path.Combine(root, "worktrees", "r1");
+            var remote = new ReviewCheckoutRemote("acme/widgets", CreateMirror: true);
+
+            (await checkout.TryReachHeadAsync(mirror, remote, 7, pinned, CancellationToken.None)).ShouldBeNull("the probe fetches it by its SHA");
+            (await GitAsync(mirror, "rev-parse", "refs/antiphon/review/pull/7")).Trim().ShouldBe(rewritten, "the PR ref was fetched first");
+            await checkout.AddAsync(mirror, remote, 7, pinned, directory, CancellationToken.None);
+            (await File.ReadAllTextAsync(Path.Combine(directory, "a.txt"))).TrimEnd().ShouldBe("pinned", "the worktree is at the pinned head");
+            await checkout.RemoveAsync(mirror, directory, CancellationToken.None);
+
+            var gone = new string('d', 40);
+            var problem = (await checkout.TryReachHeadAsync(mirror, remote, 7, gone, CancellationToken.None)).ShouldNotBeNull();
+            problem.ShouldStartWith($"origin's refs/pull/7/head does not contain {gone}, and origin did not serve it by its SHA either (");
+            problem.ShouldEndWith("(the PR moved; Refresh the run).");
+            var thrown = await Should.ThrowAsync<ReviewAgentRunnerException>(() =>
+                checkout.AddAsync(mirror, remote, 7, gone, Path.Combine(root, "worktrees", "r2"), CancellationToken.None));
+            thrown.Message.ShouldBe(problem);
+        }
+        finally
+        {
+            TryDelete(root);
+        }
+    }
+
+    /// <summary>
     /// GitHub #295: the server mirror renders base...head's diff when the code host refuses it: a missing mirror is created, both commits are
     /// fetched, and a second read needs no fetch. A range that is not two commits is refused before git runs.
     /// </summary>

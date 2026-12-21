@@ -748,7 +748,7 @@ public sealed class ReviewWorkflowExecutor(
                     new
                     {
                         execution.NodeId, execution.Iteration, simple.PolicySource, simple.RuleIds,
-                        simple.Broken,
+                        simple.Broken, simple.Lane,
                         files = simple.Files.Select(file => new { file.Path, file.RuleId, file.Keys, file.Values }),
                         mismatches = simple.Mismatches?.Select(m => new { m.RuleId, m.Path, m.Key, m.Value, m.Kind, m.RequiresHuman }),
                     });

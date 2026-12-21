@@ -353,7 +353,7 @@ Head mode. The checkpoint tool takes its own slot. Do not wrap it in `build-slot
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2164-s1/` | overlay-remerge-unit | `/*/*/ReviewWorkflowOverlayReMergeTests/(C2164_Override_both_sides_is_a_conflict*)\|(C2164_ReMerge_gate_records_method_confidence_and_approver*)\|(C2164_ReviewService_trailing_parameters_and_getting_started_sentences*)` | V-1, V-2, V-3, V-4, V-5, V-6, V-7, V-8, V-13, V-14, V-16, V-17, V-18, V-19, R-1, R-2, R-3, R-4, R-5, R-6, R-8, R-9, R-11, R-12, R-13, R-14, R-15 | all listed, 0 failed | 3 | 12 | true |
-| CP-2 | S1 | `CP-1` | overlay-remerge-intake | `/*/*/ReviewEndToEndApiTests/C2164_A_rebased_overlay_keeps_the_last_good_revision_until_the_gate_is_accepted` | V-9, V-10, V-11, V-12, V-13, V-15, R-7, R-10 | all listed, 0 failed | 1 | 8 | true |
+| CP-2 | S1 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2164-s1-rw-cp-2/` | overlay-remerge-intake | `/*/*/ReviewEndToEndApiTests/C2164_A_rebased_overlay_keeps_the_last_good_revision_until_the_gate_is_accepted` | V-9, V-10, V-11, V-12, V-13, V-15, R-7, R-10 | all listed, 0 failed | 1 | 8 | true |
 
 ## Mutation pack
 

@@ -23,5 +23,5 @@ The CP-2 store is created before the run with
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial | Environment |
 |---|---|---|---|---|---|---|---:|---:|---|---|
 | CP-1 | S1 | tests/Antiphon.Tests -> bin-d80ec/ | factory-isolation | `/*/*/ProductionRunnerIsolationTests/*` | R-1 | all listed, 0 failed/skipped | 5 | 15 | false |  |
-| CP-2 | S1 | CP-1 | windows-store-sim | `/*/*/ReviewDelegationRunnerApiTests/The_reviewer_is_a_read_only_review_task_at_the_head_and_its_report_completes_the_node` | R-2 | 1 passed, 0 failed/skipped | 1 | 3 | false | APPDATA=/work/worktrees/ws-03-d4/.antiphon/usersecrets-sim |
-| CP-3 | S1 | CP-1 | reviewer-class | `/*/*/ReviewDelegationRunnerApiTests/*` | R-3 | all listed, 0 failed/skipped | 8 | 3 | false |  |
+| CP-2 | S1 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-d80ec-rw-cp-2/` | windows-store-sim | `/*/*/ReviewDelegationRunnerApiTests/The_reviewer_is_a_read_only_review_task_at_the_head_and_its_report_completes_the_node` | R-2 | 1 passed, 0 failed/skipped | 1 | 3 | false | APPDATA=/work/worktrees/ws-03-d4/.antiphon/usersecrets-sim |
+| CP-3 | S1 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-d80ec-rw-cp-3/` | reviewer-class | `/*/*/ReviewDelegationRunnerApiTests/*` | R-3 | all listed, 0 failed/skipped | 8 | 3 | false |  |

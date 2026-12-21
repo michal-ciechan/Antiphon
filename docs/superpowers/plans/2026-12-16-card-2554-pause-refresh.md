@@ -27,8 +27,8 @@ Kafka mapping and guards. No migration or native branch changes.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2554-api-red/` | api-red | `/*/Antiphon.Tests.Review/(ReviewPollingApiTests*)\|(ReviewTriggerPolicyApiTests*)\|(ReviewBotRoundLimitGateHoldTests*)/*` | V-1, V-2, V-3, R-1 | Failures on disallowed updates and commands | 72 | 15 |
-| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2554-api/` | api | `/*/Antiphon.Tests.Review/(ReviewPollingApiTests*)\|(ReviewTriggerPolicyApiTests*)\|(ReviewBotRoundLimitGateHoldTests*)/*` | V-1, V-2, V-3, R-1 | 0 failed | 72 | 15 |
-| CP-3 | S2 | CP-2 | guards | `/*/*/(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)\|(TestLaneCategoryGuardTests*)/*` | R-2 | 0 failed | 41 | 2 |
+| CP-1 | S1 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2554-api-red/` | api-red | `/*/Antiphon.Tests.Review/(ReviewPollingApiTests*)|(ReviewTriggerPolicyApiTests*)|(ReviewBotRoundLimitGateHoldTests*)/*` | V-1, V-2, V-3, R-1 | Failures on disallowed updates and commands | 72 | 15 |
+| CP-2 | S2 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2554-api-rw-cp-2/` | api | `/*/Antiphon.Tests.Review/(ReviewPollingApiTests*)|(ReviewTriggerPolicyApiTests*)|(ReviewBotRoundLimitGateHoldTests*)/*` | V-1, V-2, V-3, R-1 | 0 failed | 72 | 15 |
+| CP-3 | S2 | tests/Antiphon.Tests -> bin-c2554-api/ | guards | `/*/*/(TestClassificationGuardTests*)|(SlowTestRegistryMergeTests*)|(SlowTestTripwireTests*)|(NativeLinuxPolicyWitnessTests*)|(MechanicalPcContractTests*)|(TaskPlatformGuidanceTests*)|(C1729LayeringGuardTests*)|(TestLaneCategoryGuardTests*)/*` | R-2 | 0 failed | 41 | 2 |
 | CP-4 | S2 | `tests/Antiphon.Server.Review.Tests -> bin-c2554-query/` | query-kafka | `/*/Antiphon.Tests.Review/(ReviewRunQueryTests*)\|(ReviewPauseWordingTests*)\|(ReviewKafkaTriggerTests*)/*` | V-3, V-4 | 0 failed | 93 | 6 |
 | CP-5 | S2 | `tests/Antiphon.Tests.Invariants -> bin-c2554-fixture/` | fixture | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | R-2 | 0 failed | 1 | 2 |

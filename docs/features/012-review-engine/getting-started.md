@@ -973,6 +973,36 @@ picks checks.
 example `claude` logged in to a Claude subscription). There is no API key to set. If the server's
 `PATH` doesn't include `claude`, set `Cli:Command` to its full path.
 
+#### When a reviewer fails (GitHub #367)
+
+Each reviewer group answers on its own, so one failed group does not throw away the others:
+
+- **Started again once.** A reviewer call that fails (the CLI exits with an error, the provider
+  refuses the call) is started again once, in a new session. Only that group is paid for again.
+  The reviewer's summary says `started again once after it failed: <reason>`, and its output
+  keeps the first reason as `failureRetry`. A call lost in a server restart is restarted as
+  before (GitHub #247) and does not use up this retry. An answer that is not a valid
+  `review-findings` document is asked again once, as before.
+- **The review goes on without it.** When a group still fails, the review step waits for every
+  other group and then succeeds with the groups that answered. Its summary names the failed
+  groups, and each one is a run warning: `Reviewer <group> failed, so its checks (<ids>) were not
+  run and a person decides: <reason>`. Only when every group (shadow groups aside) failed does the
+  step fail, as it did before.
+- **Its checks are unverified.** Collate lists the failed groups on `failedReviewers` (group,
+  checks, reason), adds their checks to `unverifiedChecks`, and adds a line per group to its
+  summary.
+- **A person decides.** Needs-human-approval adds the reason `reviewer <group> failed, so its
+  checks (<ids>) were not run: <reason>`, so the run goes to the approval gate and is never
+  bot-approved. When every group answered, the approval rationale lists `every reviewer group
+  answered` among the rules it evaluated.
+- **One bad finding.** A reviewer answer is read in tolerant mode, which keeps the findings it can
+  read. A finding with no `body` but a `title` takes the title as its body. A finding that still
+  cannot be read (a required field missing, a bad severity) is dropped, and the check whose
+  `checks` row named only dropped findings reads as `unverified`, with the reason. The reviewer's
+  summary counts both (`1 findings had no body, so their title is the body`, `1 unreadable
+  findings dropped (their checks unverified)`), and its warnings list `value-repaired (body)` and
+  `dropped-finding (<id>)` ([block format 7.1](../../specs/block-format/v1.md)).
+
 #### CLI profiles
 
 GitHub #120. The `cli` transport, and the `claude-cli` decision and completion dialects, run one
@@ -2898,7 +2928,7 @@ needs `reviews.write`, and `reviews.approve` as well with `approve=true`.
 ### Simple changes
 
 Some PRs are mechanical, like a release image tag bump or a resources change. A simple-change rule
-lets such a PR skip the model review. The `simple-change` step runs after `delta`, `fix-verify` and
+lets such a PR skip the model review, or (GitHub #365) be reviewed by a few named checks only. The `simple-change` step runs after `delta`, `fix-verify` and
 `conventions`. It reads each
 changed file at the base and at the head, with no model call. A PR is simple when one rule explains
 every changed file. Its run then skips categorise, select and review and goes straight to
@@ -2967,14 +2997,64 @@ every changed file. Its run then skips categorise, select and review and goes st
   `pattern <pattern> timed out on the value of image.tag in <file>` or
   `pattern <pattern> is invalid, so the value of image.tag in <file> was not checked`. A key outside
   the rule is the normal path either way.
+- `KeyBounds` (GitHub #365) allows keys with a bound of their own, when one `ValuePattern` cannot
+  fit every key. Each entry names a dotted `Key` (as in `AllowedKeys`) and any of `Pattern` (a
+  regular expression), `Min` and `Max` (inclusive numbers), and `MaxFactor` (at least 1: how many
+  times larger or smaller than the old value the new one may be, to catch a unit mistake such as
+  seconds written as milliseconds). A changed key a bound matches is allowed, so it need not be in
+  `AllowedKeys` too, and the first matching bound alone checks its value; `ValuePattern` checks
+  the other keys. A bound with no part set allows its key with no value check. A value outside its
+  bound follows `OnPatternMismatch`, with a reason such as
+  `simple-change kafka-client-tuning: value '5000' of Kafka.Consumer.LingerMs in <file> is outside 0..1000`
+  or `... went from '50' to '600': a factor of 12, more than MaxFactor 10`. A value that is not a
+  number fails a range or factor. A new key, an old value of 0 or one that is not a number, and a
+  change of sign have no factor, so they fail `MaxFactor`. A removed key fails any bound with a
+  part set. A bound with `Min` above `Max`, `MaxFactor` below 1 or no `Key` stops startup with its
+  key. JSON files work too, since JSON is YAML:
+
+  ```json
+  {
+    "Id": "kafka-client-tuning",
+    "Files": ["**/appsettings*.json"],
+    "KeyBounds": [
+      { "Key": "**.Kafka.**.FetchMaxBytes", "Pattern": "^[0-9]{6,10}$" },
+      { "Key": "**.Kafka.**.LingerMs", "Min": 0, "Max": 1000, "MaxFactor": 10 }
+    ],
+    "OnPatternMismatch": "human"
+  }
+  ```
 - One file must be explained by one rule. Different files may match different rules.
-- The step answers `simple` or `normal`. Its summary names the rules that matched or, for
-  `normal`, the file and key or value that broke each rule. Open findings from an earlier round, a
-  file-convention finding from the `conventions` node (GitHub #142), or a file the code host cannot
-  read, always take the normal path.
+- `Checks` (GitHub #365) gives a rule a lane: check ids a PR the rule explains is still reviewed
+  by, such as a cheap model check that the new values make sense. The step then answers `lane`, and
+  its edge (`simple-change[lane] -> select`) skips categorise, so no category gate (such as `infra`)
+  fires on categories nobody asked for. Select takes exactly the lane's active checks with no
+  selector question (`the simple-change lane (kafka-client-tuning) selected 1 with no question:
+  kafka-values`), except a check whose severity cannot clear the round's bar; every other check is
+  left out. Group, packs, review, collate, verify, publish and route run as usual, so a finding at
+  or above the approval bar waits for a fix and blocks the bot approval, a lane check with
+  `requiresHuman` needs a person, and a clean round goes to `needs-human-approval` and the bot
+  approval like any other. An open finding from an earlier round, or a regex finding, keeps the lane
+  when its check is a lane check, and takes the normal path otherwise. A lane check that is not an
+  active check in the catalogue, or a workflow with no `simple-change[lane]` edge (an older or
+  edited one), takes the normal review with that reason. When several matched rules name checks,
+  the lane is all of them. A blank entry stops startup with its key.
+
+  ```json
+  {
+    "Id": "kafka-client-tuning",
+    "Files": ["**/appsettings*.json"],
+    "KeyBounds": [{ "Key": "**.Kafka.**.LingerMs", "Min": 0, "Max": 1000, "MaxFactor": 10 }],
+    "Checks": ["kafka-values"]
+  }
+  ```
+- The step answers `simple`, `lane` or `normal`. Its summary names the rules that matched (and a
+  lane's checks) or, for `normal`, the file and key or value that broke each rule. Open findings
+  from an earlier round, a file-convention finding from the `conventions` node (GitHub #142), or a
+  file the code host cannot read, always take the normal path, except as `Checks` says.
 - `SimpleChange` can also be set at the instance level (`Review:Policy:SimpleChange`). It is usually
   set per repo.
-- The optional model confirmation in GitHub #86 isn't built. The rule is deterministic only.
+- The rule itself is deterministic. A model's confirmation, the optional part of GitHub #86, is a
+  lane (`Checks`) that names a model check.
 
 ### File conventions (GitHub #142)
 
@@ -3101,6 +3181,10 @@ so the normal review posts it. Set `Review:Policy:FileConventions:Enabled` to `f
 `Repos` entry) to turn the node off.
 
 A check of `kind: regex` is a .NET regular expression over the raw added lines of the diff, evaluated in code by the `regex-checks` step. There is no model call. `pattern` is required. YAML single quotes keep the backslash, so `pattern: '\r$'` matches a CR at the end of an added line. An invalid pattern (a backreference or lookaround) is omitted when the catalogue loads, and the problem names the check file. One finding per active check per file is anchored to the first matching added line, and its body counts the rest. A regex finding makes the change not simple, the same way a file-convention finding does. Tags alone cannot scope a regex check, because tags are known only after categorise. `pattern` on a model check, and `model:` together with `kind: regex`, are errors.
+
+`lines` (GitHub #365) picks which changed lines a regex check matches: `added` (the default), `removed` or `both`. A removed line is anchored on the new-file line where it was removed (the hunk's last line when the removal ends the hunk), and the finding's body names its base line and quotes it, for example `1 removed lines match; anchored where the first was removed (base line 4)`. With `both`, the first match in diff order is the anchor and the body counts each side. A deleted file has no new-file line, so its removed lines are not matched. The added and removed lines of a file are capped at 2,000 each. `lines` on a model check is an error, and a value other than `added`, `removed` or `both` is too. Use `removed` to notice a setting someone took out, such as `security.protocol: SSL`.
+
+`requiresHuman: true` on a regex check (GitHub #365) asks for a person, not a fix. When it fires, needs-human-approval names it (`check <id> requires a human`), and its finding carries the `human-gate` flag and never blocks, whatever its severity: the run goes to the human gate instead of waiting in await-fixes. The finding is still placed as usual (inline, or in the summary), and its body and placement reason say that a person decides it. Before GitHub #365 such a finding at or above the bar parked the run in await-fixes first.
 
 ### Approval rationale and facts (GitHub #117)
 
@@ -5115,6 +5199,13 @@ softExpect:                  # any expectation, all soft (for fields with no ite
   and learn cases are pinned at the head the run reviewed. The score shows each case's `reviewedHeadSha`, the PR's
   `pullRequestHeadSha` when the run started and `headMoved`, and a `reviews the pinned head` check that fails with "head moved
   since the case was written" when a run reviewed another head.
+  GitHub #368: after a force-push or rebase the pinned head is no longer on `refs/pull/<n>/head`. The reviewers' checkout (the `cli`
+  mirror or repo path, the `delegation` project checkout) then fetches it by its SHA, which GitHub and GitHub Enterprise serve for a
+  commit the repository still holds. When the PR's head has moved, the run asks the reviewers' transport for the pinned head at the
+  start of `delta`, before categorise and select spend anything. A head the host no longer serves either way fails the run there:
+  `The pinned head <sha> is no longer fetchable, so no reviewer could check it out: <why>. Pin another head (the case's headSha), or
+  use a Local commit pair.` The `api` transport checks out only for a tool loop, so it is not asked here, and its reviewers still
+  fetch by SHA when they check out.
 - `GET /api/review-evals/runs/{evalId}?baseline=<evalId>` scores each case. Each expectation passes or fails, and each case
   gets its recall on `mustFind`, its noise (posted findings that match no `mustFind`), and its cost. A case whose run is still
   going is `pending`. With `baseline`, the result also lists per case the expectations that regressed (passed in the

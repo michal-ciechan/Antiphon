@@ -35,9 +35,9 @@ Keep checkpoint timings, TRX and command logs. No timeout changes.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2556-red/` | c2556-red | `/*/*/ReviewStatsTests/*` | V-1, V-3, V-5, R-1 | 9 executed, 4 failed | 9 | 10 |
+| CP-1 | S1 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2556-red/` | c2556-red | `/*/*/ReviewStatsTests/*` | V-1, V-3, V-5, R-1 | 9 executed, 4 failed | 9 | 10 |
 | CP-2 | S1 | CP-1 | c2556-red | `/*/*/ReviewEndToEndApiTests/(C2556_*)\|(C298_*)` | V-1, V-2, V-4, R-2 | 4 executed, 4 failed | 4 | 4 |
 | CP-3 | S1 | n/a | c2556-red | `pwsh -NoProfile -File scripts/test-client.ps1 ReviewStatsPage.test.tsx` | V-6 | 5 executed, 4 failed | n/a | 5 |
-| CP-4 | S2 | `tests/Antiphon.Tests -> bin-c2556-green/` | c2556-green | `/*/*/ReviewStatsTests/*` | V-1, V-3, V-5, R-1 | 9 executed, 0 failed | 9 | 10 |
+| CP-4 | S2 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2556-green/` | c2556-green | `/*/*/ReviewStatsTests/*` | V-1, V-3, V-5, R-1 | 9 executed, 0 failed | 9 | 10 |
 | CP-5 | S2 | CP-4 | c2556-green | `/*/*/ReviewEndToEndApiTests/(C2556_*)\|(C298_*)` | V-1, V-2, V-4, R-2 | 4 executed, 0 failed | 4 | 4 |
 | CP-6 | S2 | n/a | c2556-green | `pwsh -NoProfile -File scripts/test-client.ps1 ReviewStatsPage.test.tsx` | V-6 | 5 executed, 0 failed | n/a | 5 |

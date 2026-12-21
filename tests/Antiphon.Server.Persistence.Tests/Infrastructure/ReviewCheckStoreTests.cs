@@ -12,6 +12,7 @@ namespace Antiphon.Tests.Infrastructure;
 /// GitHub #213: <see cref="ReviewCheckStore"/>, the check page's recent-runs reads, against PostgreSQL. <c>OutputJson</c> is jsonb, so
 /// the select outputs that name a check are matched by jsonb containment (a string match became <c>jsonb LIKE jsonb</c>, which
 /// PostgreSQL rejects); the reads keep their filters: top-level outputs only, the window, the viewer's repositories, newest first.
+/// GitHub #366: live runs and eval or dry runs are read apart.
 /// </summary>
 [Category("Integration")]
 public sealed class ReviewCheckStoreTests
@@ -40,14 +41,14 @@ public sealed class ReviewCheckStoreTests
         var store = new ReviewCheckStore(db);
         var since = Now.AddDays(-90);
 
-        var all = await store.OutputsContainingAsync(ReviewRunScope.Instance, Selection, since, 10, default);
+        var all = await store.OutputsContainingAsync(ReviewRunScope.Instance, Selection, since, 10, ReviewCheckRunKinds.Live, default);
         all.Select(r => (r.RunId, r.Sequence)).ShouldBe([(theirs.Id, 1), (mine.Id, 1)]);
         all[1].OutputJson.ShouldContain("SEED-0001");
         all[1].At.ShouldBe(selected.StartedAt);
-        (await store.OutputsContainingAsync(ReviewRunScope.Instance, Selection, since, 1, default)).Single().RunId.ShouldBe(theirs.Id);
-        var scoped = await store.OutputsContainingAsync(new ReviewRunScope(["101"]), Selection, since, 10, default);
+        (await store.OutputsContainingAsync(ReviewRunScope.Instance, Selection, since, 1, ReviewCheckRunKinds.Live, default)).Single().RunId.ShouldBe(theirs.Id);
+        var scoped = await store.OutputsContainingAsync(new ReviewRunScope(["101"]), Selection, since, 10, ReviewCheckRunKinds.Live, default);
         scoped.Single().RunId.ShouldBe(mine.Id);
-        (await store.OutputsContainingAsync(ReviewRunScope.Instance, """{"candidates":[{"id":"SEED-0009"}]}""", since, 10, default))
+        (await store.OutputsContainingAsync(ReviewRunScope.Instance, """{"candidates":[{"id":"SEED-0009"}]}""", since, 10, ReviewCheckRunKinds.Live, default))
             .ShouldBeEmpty();
         db.ChangeTracker.Entries().ShouldBeEmpty();
     }
@@ -66,9 +67,41 @@ public sealed class ReviewCheckStoreTests
         var store = new ReviewCheckStore(db);
         var since = Now.AddDays(-90);
 
-        (await store.FindingsAsync(ReviewRunScope.Instance, "SEED-0001", since, 10, default)).Select(f => f.RunId).ShouldBe([theirs.Id, mine.Id]);
-        (await store.FindingsAsync(new ReviewRunScope(["101"]), "SEED-0001", since, 10, default)).Single().Key.ShouldBe("F1");
+        (await store.FindingsAsync(ReviewRunScope.Instance, "SEED-0001", since, 10, ReviewCheckRunKinds.Live, default)).Select(f => f.RunId).ShouldBe([theirs.Id, mine.Id]);
+        (await store.FindingsAsync(new ReviewRunScope(["101"]), "SEED-0001", since, 10, ReviewCheckRunKinds.Live, default)).Single().Key.ShouldBe("F1");
         db.ChangeTracker.Entries().ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task Live_runs_and_eval_or_dry_runs_are_read_apart()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var live = Seed(db, "org/mine", "101");
+        var dry = Seed(db, "org/mine", "101");
+        dry.DryRun = true;
+        var eval = Seed(db, "org/mine", "101");
+        eval.EvalId = "ab-366";
+        foreach (var run in new[] { live, dry, eval })
+        {
+            db.ReviewNodeExecutions.Add(Node(run, 1, run == live ? Now.AddHours(-2) : Now, Select(("SEED-0001", true))));
+            db.ReviewFindings.Add(Finding(run, "F1", "SEED-0001", run == live ? Now.AddHours(-2) : Now));
+        }
+
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var store = new ReviewCheckStore(db);
+        var since = Now.AddDays(-90);
+
+        (await store.OutputsContainingAsync(ReviewRunScope.Instance, Selection, since, 10, ReviewCheckRunKinds.Live, default))
+            .Select(r => r.RunId).ShouldBe([live.Id]);
+        (await store.OutputsContainingAsync(ReviewRunScope.Instance, Selection, since, 10, ReviewCheckRunKinds.EvalOrDry, default))
+            .Select(r => r.RunId).ShouldBe([dry.Id, eval.Id], ignoreOrder: true);
+        (await store.FindingsAsync(ReviewRunScope.Instance, "SEED-0001", since, 10, ReviewCheckRunKinds.Live, default))
+            .Select(f => f.RunId).ShouldBe([live.Id]);
+        (await store.FindingsAsync(new ReviewRunScope(["101"]), "SEED-0001", since, 10, ReviewCheckRunKinds.EvalOrDry, default))
+            .Select(f => f.RunId).ShouldBe([dry.Id, eval.Id], ignoreOrder: true);
+        (await store.FindingsAsync(new ReviewRunScope(["202"]), "SEED-0001", since, 10, ReviewCheckRunKinds.EvalOrDry, default)).ShouldBeEmpty();
     }
 
     /// <summary>A select step's output, camel-cased as the walk stores it.</summary>

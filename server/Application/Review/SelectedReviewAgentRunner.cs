@@ -39,6 +39,9 @@ public sealed class SelectedReviewAgentRunner(IServiceProvider services, IOption
     /// <summary>CARD-2316: the runner the request's transport picks reserves the handle (the delegation transport does not).</summary>
     public string? ReserveHandle(ReviewAgentRequest request) => Selected(request).ReserveHandle(request);
 
+    /// <summary>GitHub #368: the runner the run's transport picks (for its repo) makes the head reachable where it checks it out.</summary>
+    public Task<string?> TryReachHeadAsync(ReviewAgentRequest probe, CancellationToken ct) => Selected(probe).TryReachHeadAsync(probe, ct);
+
     private IReviewAgentRunner Selected(ReviewAgentRequest request)
     {
         if (request.Handle is { Length: > 0 } handle)

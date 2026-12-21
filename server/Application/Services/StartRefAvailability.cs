@@ -144,8 +144,9 @@ public sealed class StartRefAvailability(
     /// Review engine reviewers (design 4.7). A GitHub PR head that this repository does not have (a
     /// fork's branch is never on origin's heads) is fetched from origin's <c>refs/pull/&lt;n&gt;/head</c>
     /// into <c>refs/antiphon/review/pull/&lt;n&gt;</c>, bounded and under the same lease as a start SHA, so
-    /// a worktree can be cut at <paramref name="headSha"/>. Returns null once the commit resolves, else
-    /// why it could not be fetched.
+    /// a worktree can be cut at <paramref name="headSha"/>. When that ref no longer holds it (GitHub #368: a
+    /// force-push left an earlier, pinned head behind) it is fetched by its SHA. Returns null once the
+    /// commit resolves, else why it could not be fetched.
     /// </summary>
     public async Task<string?> TryFetchPullRequestHeadAsync(string repoPath, int prNumber, string headSha, CancellationToken ct)
     {
@@ -167,15 +168,33 @@ public sealed class StartRefAvailability(
                     _fetchTimeout - network.Elapsed, ct);
                 if (fetch.TimedOut)
                     return $"fetching refs/pull/{prNumber}/head from origin did not finish within {_fetchTimeout.TotalSeconds:0}s";
-                if (!fetch.Result!.Succeeded)
-                    return $"fetching refs/pull/{prNumber}/head from origin failed ({fetch.Result.Diagnostic})";
+                if (fetch.Result!.Succeeded && await ResolvesCommitAsync(repoPath, headSha, ct))
+                {
+                    logger.LogInformation("Fetched PR {PrNumber} head {HeadSha} from origin into {RepoPath} for a reviewer", prNumber, headSha, repoPath);
+                    return null;
+                }
+
+                // GitHub #368: a force-push or rebase leaves an earlier head (an eval case's pinned headSha) off refs/pull/<n>/head, but the
+                // code host still serves the commit by its SHA, inside the same network deadline.
+                var bySha = await RunBoundedAsync(repoPath, ["fetch", "--no-tags", "--quiet", "--no-write-fetch-head", "origin", headSha],
+                    _fetchTimeout - network.Elapsed, ct);
+                if (bySha.TimedOut)
+                    return $"fetching {headSha} from origin by its SHA did not finish within {_fetchTimeout.TotalSeconds:0}s";
+                if (bySha.Result!.Succeeded && await ResolvesCommitAsync(repoPath, headSha, ct))
+                {
+                    logger.LogInformation("Fetched {HeadSha} from origin into {RepoPath} by its SHA: PR {PrNumber}'s head ref no longer holds it",
+                        headSha, repoPath, prNumber);
+                    return null;
+                }
+
+                return fetch.Result.Succeeded
+                    ? $"origin's refs/pull/{prNumber}/head does not contain {headSha}, and origin did not serve it by its SHA either "
+                      + $"({bySha.Result.Diagnostic}) (the PR moved; Refresh the run)"
+                    : $"fetching refs/pull/{prNumber}/head from origin failed ({fetch.Result.Diagnostic}), and so did fetching {headSha} by its SHA "
+                      + $"({bySha.Result.Diagnostic})";
             }
         }
         catch (ServiceUnavailableException ex) { return ex.Message; }
-        if (!await ResolvesCommitAsync(repoPath, headSha, ct))
-            return $"origin's refs/pull/{prNumber}/head does not contain {headSha} (the PR moved; Refresh the run)";
-        logger.LogInformation("Fetched PR {PrNumber} head {HeadSha} from origin into {RepoPath} for a reviewer", prNumber, headSha, repoPath);
-        return null;
     }
 
     /// <summary>

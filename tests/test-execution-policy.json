@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "ef9ae631a5cfd3eaecf0375f81f33b61ea079f4a4f930c7ec2343a37d093bfcc",
+  "policyHash": "8c318be589fa9b22b8f50bb11e92b7d44705779cbfc23a91699015e1eb7b58e5",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -36,7 +36,8 @@
     "server-agenttui",
     "server-hosting",
     "server-phonehome",
-    "server-sessionqueue"
+    "server-sessionqueue",
+    "server-reviewweb"
   ],
   "profiles": {
     "nightly": {
@@ -75,7 +76,8 @@
         "server-agenttui",
         "server-hosting",
         "server-phonehome",
-        "server-sessionqueue"
+        "server-sessionqueue",
+        "server-reviewweb"
       ],
       "description": "The unattended suites, including the standalone CARD-1564 observability assembly. E2E stays out; OptIn/Explicit still excludes.",
       "exclusions": []
@@ -119,7 +121,8 @@
         "server-agenttui",
         "server-hosting",
         "server-phonehome",
-        "server-sessionqueue"
+        "server-sessionqueue",
+        "server-reviewweb"
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
@@ -2139,7 +2142,8 @@
     "tests/Antiphon.Server.AgentTui.Tests/Antiphon.Server.AgentTui.Tests.csproj",
     "tests/Antiphon.Server.Hosting.Tests/Antiphon.Server.Hosting.Tests.csproj",
     "tests/Antiphon.Server.PhoneHome.Tests/Antiphon.Server.PhoneHome.Tests.csproj",
-    "tests/Antiphon.Server.SessionQueue.Tests/Antiphon.Server.SessionQueue.Tests.csproj"
+    "tests/Antiphon.Server.SessionQueue.Tests/Antiphon.Server.SessionQueue.Tests.csproj",
+    "tests/Antiphon.Server.ReviewWeb.Tests/Antiphon.Server.ReviewWeb.Tests.csproj"
   ],
   "suites": {
     "antiphon": {
@@ -2435,6 +2439,13 @@
       "name": "Antiphon.Server.SessionQueue.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.SessionQueue.Tests",
+      "mode": "unattended"
+    },
+    "server-reviewweb": {
+      "project": "tests/Antiphon.Server.ReviewWeb.Tests/Antiphon.Server.ReviewWeb.Tests.csproj",
+      "name": "Antiphon.Server.ReviewWeb.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.ReviewWeb.Tests",
       "mode": "unattended"
     }
   },
@@ -2789,10 +2800,16 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.SessionQueue.Tests/Antiphon.Server.SessionQueue.Tests.csproj",
       "reason": "Smaller builds step 5l gives session message queue tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.ReviewWeb.Tests/Antiphon.Server.ReviewWeb.Tests.csproj",
+      "reason": "Smaller builds step 5m gives Review web tests their own nightly and rc suite."
     }
   ],
   "selectionCatalog": {
-    "hash": "11ac13703e825548f6bd7918130fca6b214480d3dda53c5f94df3b7c0bc7741c",
+    "hash": "8a93110d80fe7e0338fd5f27960cf6f5c5a81bb6287c414d94cee0eb1cc33590",
     "path": "tests/test-selection-policy.json"
   }
 }

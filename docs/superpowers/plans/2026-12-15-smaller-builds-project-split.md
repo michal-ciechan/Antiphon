@@ -377,3 +377,27 @@ RemoteControlRecoveryHarness moved to Support for the queue and remote-control s
 SessionMessageQueuePtyIntegrationTests (8 methods) and SessionMessageQueueGrokPtyIntegrationTests (6) stay in Antiphon.Tests. They start real PTY sessions via DirectSessionRunnerClient (lines 105 and 242 respectively). Move these with the fake CLI and PTY host staging and the process-limiter roster. The new assembly needs no process-spawn limiter.
 
 Both runs passed all 315 cases. The 25,102 remaining cases plus 315 moved matched the 25,417 baseline after DispatchHoldLedger GUID normalization.
+
+### Step 5m — Review web and database tests
+
+The remaining Review area from step 2 now uses Support.Web. The 226 files in Antiphon.Server.ReviewWeb.Tests cover 966 test methods in 76 classes, including the end-to-end API, polling, workflow, identity and code-host tests. The project uses the production-runner guard, libgit2 isolation, the shared web bootstrap with WarmBridgeModel and a local ProcessSpawnLimit. Its reviewweb-host declaration follows AntiphonWebAppFactory through Support.Web. ReleaseImpactRuntimeTests exercises that edge with ReviewWorkflowApiTests.
+
+CapacityLockProbe, FullCommandCounter and ThrowOnceSaveInterceptor moved to Support for both consumers. ReviewEndToEndFakes and ReviewTestLog retain their existing links. The live GitHub and Claude tests, staged fake CLI and PTY tests, Kafka delivery, ReviewGateAskIdentityTests (RecordingHttpHandler) and ABF conformance corpus stay in Antiphon.Tests.
+
+The first run exposed a shared counter in ReviewBotRoundLimitGateHoldTests. The gate-rights test and the behind:true search both list review runs. The counter now matches the repo query of the gate-rights request, preserving the one-call assertion for each viewer.
+
+Before the rebase, the 23,887 remaining cases plus 1,215 moved matched the 25,102 baseline by name and multiplicity after normalizing the generated task GUID in the C672 lease case. All 144 selected guards in Antiphon.Tests and seven in Antiphon.Tests.Invariants passed.
+
+#### ReviewWeb concurrency
+
+The first two runs used DOTNET_PROCESSOR_COUNT=2 and passed in 36m 36s and 28m 49s. On the eight-logical-processor desktop, TUnit 1.44 defaults to 32 parallel workers. Neither project had an assembly cap. The ReviewEndToEnd key excludes the polling and end-to-end classes from one another, but unrelated factories can boot Program alongside them. Each factory has a separate database clone on one PostgreSQL server. A default-width run reproduced timeouts and slow queries while all 177 polling cases passed alone.
+
+ReviewWeb now defaults MaximumParallelTests to one at discovery. TUnit still schedules keyed groups separately. The first corrected TRX recorded up to four overlapping cases, down from ten in the earlier successful runs. The workflow executor, class keys, process limiter, clone pool and timeout assertions are unchanged. Explicit TUnit CLI and environment overrides retain precedence.
+
+Both corrected runs passed all 1,215 cases across 76 classes with zero skips at the host processor count. Wall times including build-slot were 12m 29s and 14m 28s.
+
+#### Rebase onto 87060f5cf5
+
+ReviewEndToEndApiTests gained CheckValue, OutOfDiff and Ownership. ReviewPollingApiTests gained DryRunRouting, LateEvents and Mentions. All six partials moved with their declaring classes. ReviewGateAskRecipientTests stays with ReviewGateAskIdentityTests in Antiphon.Tests because it uses no ReviewWeb fixtures.
+
+The 23,893 remaining cases and 1,239 ReviewWeb cases matched all 25,132 baseline entries by name and multiplicity after C672 task GUID normalization. All 17 cases in the six new partials passed. The full run passed 1,231 cases and failed eight in unchanged test files. Six C2110 expectations cover the earlier summary format, C277 expects the earlier behind notice, and the C2574 fixture lacks the check-value store required by the new stats endpoint.

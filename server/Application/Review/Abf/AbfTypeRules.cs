@@ -8,7 +8,7 @@ internal static class AbfTypeRules
         switch (document.Type)
         {
             case "review-findings":
-                ReviewFindings(document, options.AssignedChecks);
+                ReviewFindings(document, options.AssignedChecks, options.Mode == AbfMode.Tolerant);
                 break;
             case "decision-request":
                 DecisionRequest(document);
@@ -28,19 +28,26 @@ internal static class AbfTypeRules
         }
     }
 
-    private static void ReviewFindings(AbfDocument document, IReadOnlyCollection<string>? assigned)
+    private static void ReviewFindings(AbfDocument document, IReadOnlyCollection<string>? assigned, bool tolerant)
     {
         var diagnostics = document.Diagnostics;
         var findings = new Dictionary<string, AbfFinding>(StringComparer.Ordinal);
+        // GitHub #367: in tolerant mode a finding that cannot be read is dropped (its errors become warnings) and its check is unverified.
+        var dropped = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var record in document.RecordsOf("finding"))
         {
             if (record.Id is null)
                 continue;
             var finding = ToFinding(record);
             if (finding is not null)
+            {
                 findings[AbfNames.Fold(record.Id)] = finding;
-            else
-                findings.Remove(AbfNames.Fold(record.Id));
+                continue;
+            }
+
+            findings.Remove(AbfNames.Fold(record.Id));
+            if (tolerant && DropFinding(document, record) is { } why)
+                dropped[AbfNames.Fold(record.Id)] = why;
         }
 
         var findingIds = document.RecordsOf("finding").Where(r => r.Id is not null)
@@ -58,6 +65,11 @@ internal static class AbfTypeRules
             checks[checkId] = new AbfCheckStatus(checkId, status, detail, ids, row.Line);
             foreach (var id in ids.Where(id => !findingIds.Contains(AbfNames.Fold(id))))
                 diagnostics.Add(new(row.Line, AbfCodes.DanglingFinding, AbfSeverity.Warning, id));
+            // GitHub #367: a check whose every finding was dropped said "finding", but nothing it found can be read: it is unverified.
+            if (ids.Count > 0 && ids.All(id => dropped.ContainsKey(AbfNames.Fold(id))))
+                checks[checkId] = new AbfCheckStatus(checkId, "unverified",
+                    $"its {(ids.Count == 1 ? "finding" : "findings")} {string.Join(", ", ids)} could not be read: "
+                    + string.Join("; ", ids.Select(id => dropped[AbfNames.Fold(id)])), [], row.Line);
         }
 
         if (checkRecords.Count > 0)
@@ -99,6 +111,33 @@ internal static class AbfTypeRules
             Summary = summary,
             Outstanding = outstanding.Values.OrderBy(o => o.Line).ToList(),
         };
+    }
+
+    /// <summary>
+    /// GitHub #367: turns the errors on a finding record that cannot be read into warnings, adds <c>dropped-finding</c> (warning), and
+    /// returns why it was dropped; null when the record carried no error (it is then left as it was).
+    /// </summary>
+    private static string? DropFinding(AbfDocument document, AbfRecord record)
+    {
+        var lines = record.Fields.SelectMany(f => f.Values).Select(v => v.Line).Append(record.Line).ToHashSet();
+        var reasons = new List<string>();
+        for (var i = 0; i < document.Diagnostics.Count; i++)
+        {
+            var diagnostic = document.Diagnostics[i];
+            // Only the record's own field errors: a document-level error (a missing checks record) can share the record's line.
+            if (diagnostic.Severity != AbfSeverity.Error || !lines.Contains(diagnostic.Line)
+                || diagnostic.Code is not (AbfCodes.MissingRequired or AbfCodes.BadEnum or AbfCodes.BadValue)
+                || record.Schema?.Fields.Any(f => f.Name == diagnostic.Name) != true)
+                continue;
+            document.Diagnostics[i] = diagnostic with { Severity = AbfSeverity.Warning };
+            reasons.Add(diagnostic.Name is null ? diagnostic.Code : $"{diagnostic.Code} ({diagnostic.Name})");
+        }
+
+        if (reasons.Count == 0)
+            return null;
+        var why = string.Join(", ", reasons.Distinct());
+        document.Diagnostics.Add(new(record.Line, AbfCodes.DroppedFinding, AbfSeverity.Warning, record.Id, $"finding {record.Id} dropped: {why}"));
+        return why;
     }
 
     private static AbfFinding? ToFinding(AbfRecord record)

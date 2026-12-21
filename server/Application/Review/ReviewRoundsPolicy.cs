@@ -84,6 +84,16 @@ public static class ReviewRoundsPolicy
     public static bool IsOutdatedLean(ReviewFinding finding) => finding.Flags.Contains(OutdatedLeanFlag, StringComparer.Ordinal);
 
     /// <summary>
+    /// GitHub #365: the flag the regex-checks step sets on a finding of a <c>kind: regex</c> check with <c>requiresHuman: true</c>. Such a
+    /// finding asks for a person, not a fix: it never blocks (<see cref="IsBlocking"/>), whatever its severity, so the run goes to the
+    /// human gate instead of waiting in await-fixes, and needs-human-approval names its check.
+    /// </summary>
+    public const string HumanGateFlag = "human-gate";
+
+    /// <summary>GitHub #365: the finding carries <see cref="HumanGateFlag"/>.</summary>
+    public static bool IsHumanGate(ReviewFinding finding) => finding.Flags.Contains(HumanGateFlag, StringComparer.Ordinal);
+
+    /// <summary>
     /// GitHub #146: a person marked the finding <c>Fixed</c> and nothing has confirmed it since: its status is <c>Fixed</c>, its
     /// latest <c>Fixed</c> event is a person's (not <see cref="Execution.ReviewWalk.BotLogin"/>'s), and no bot <c>Fixed</c>
     /// event came at or after it. Finding sync only replies on a person's <c>Fixed</c> and leaves the thread open, so such a
@@ -206,7 +216,7 @@ public static class ReviewRoundsPolicy
     /// </summary>
     public static bool IsBlocking(ReviewFinding finding, int round, ReviewPolicySettings policy)
     {
-        if (!OpenStatuses.Contains(finding.Status) || NoFindingBlocks(policy) || IsOutOfDiffAdvice(finding))
+        if (!OpenStatuses.Contains(finding.Status) || NoFindingBlocks(policy) || IsOutOfDiffAdvice(finding) || IsHumanGate(finding))
             return false;
         if (finding.Severity == ReviewSeverity.Blocker || finding.BypassesRoundBar)
             return true;

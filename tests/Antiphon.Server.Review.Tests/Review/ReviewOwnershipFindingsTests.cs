@@ -12,6 +12,7 @@ namespace Antiphon.Tests.Review;
 /// resolution could not resolve raises "Could not resolve the author" (not for an excluded author, nor for a resolved one); both are
 /// file-less, advice unless BlocksApproval, at the configured severity, and off raises neither.
 /// </summary>
+[Category("Unit")]
 public sealed class ReviewOwnershipFindingsTests
 {
     private static ReviewSubject Subject(IReadOnlyList<string>? teams = null, string? resolvedBy = null, string opener = "svc-release") => new()

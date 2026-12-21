@@ -209,6 +209,9 @@ public static class AbfCodes
     public const string DanglingFinding = "dangling-finding";
     public const string CheckStatusMismatch = "check-status-mismatch";
 
+    /// <summary>GitHub #367: tolerant mode drops a <c>finding</c> it cannot read instead of rejecting the document (warning).</summary>
+    public const string DroppedFinding = "dropped-finding";
+
     // decision-request/1 and decision-response/1
     public const string DuplicateOption = "duplicate-option";
     public const string MissingOptions = "missing-options";

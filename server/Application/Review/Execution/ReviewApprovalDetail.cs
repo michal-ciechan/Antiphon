@@ -26,6 +26,12 @@ public sealed record ApprovalDetailFacts
     /// <summary>The simple-change rules that explained the change (no model review); null for a reviewed change.</summary>
     public IReadOnlyList<string>? SimpleRules { get; init; }
 
+    /// <summary>GitHub #365: the lane checks that reviewed a simple change whose rule names them; null when no lane ran.</summary>
+    public IReadOnlyList<string>? SimpleLane { get; init; }
+
+    /// <summary>A simple change with no lane: no model review ran.</summary>
+    public bool SkippedReview => SimpleRules is not null && SimpleLane is null;
+
     public IReadOnlyList<ApprovalDetailCheck> Checks { get; init; } = [];
 
     /// <summary>Whether the needs-human-approval question was answered (no) this iteration; false when the workflow has none.</summary>
@@ -131,6 +137,7 @@ public static class ReviewApprovalDetail
             Reversal = run.BlastReversalAfterMonths,
             Exposure = run.BlastExposure,
             SimpleRules = simple is { Simple: true } ? simple.RuleIds : null,
+            SimpleLane = simple is { Simple: true, Lane.Count: > 0 } ? simple.Lane : null,
             Checks = checks,
             GatesEvaluated = verdict is not null,
             GateRules = verdict?.Evaluated ?? [],
@@ -199,7 +206,7 @@ public static class ReviewApprovalDetail
     {
         var kind = facts.ChangeKind is { Length: > 0 } changeKind ? L(changeKind) : facts.SimpleRules is not null ? "simple change" : "uncategorised change";
         var checks = facts.Checks.Count == 0
-            ? facts.SimpleRules is not null ? "no model review" : "no checks ran"
+            ? facts.SkippedReview ? "no model review" : "no checks ran"
             : $"{facts.Checks.Count(c => c.Status == "pass")} of {facts.Checks.Count} checks passed";
         return $"Why Antiphon approved: {kind} · {checks} · {(facts.GatesEvaluated ? "no human-gate rule fired" : "human-gate rules not evaluated")}";
     }
@@ -210,7 +217,8 @@ public static class ReviewApprovalDetail
         if (facts.ChangeKind is { Length: > 0 } kind)
             parts.Add(L(kind));
         if (facts.SimpleRules is { } rules)
-            parts.Add($"simple change ({string.Join(", ", rules.Select(L))})");
+            parts.Add($"simple change ({string.Join(", ", rules.Select(L))})"
+                + (facts.SimpleLane is { } lane ? $", reviewed by its lane ({string.Join(", ", lane.Select(L))})" : ""));
         parts.Add("categories: " + (facts.Categories.Count == 0 ? "none" : string.Join(", ", facts.Categories.Select(L))));
         int?[] scores = [facts.Reach, facts.Contract, facts.Data, facts.Rollback, facts.Reversal, facts.Exposure];
         parts.Add("blast radius: " + (scores.All(s => s is null) ? "not scored"
@@ -222,7 +230,7 @@ public static class ReviewApprovalDetail
     private static string Checks(ApprovalDetailFacts facts, bool full, ReviewCheckLinks.Mentions? mentions = null)
     {
         if (facts.Checks.Count == 0)
-            return facts.SimpleRules is not null ? "none: a simple change takes no model review" : "none selected";
+            return facts.SkippedReview ? "none: a simple change takes no model review" : "none selected";
         var count = (string status) => facts.Checks.Count(c => c.Status == status);
         var text = new StringBuilder($"{facts.Checks.Count} ran, {count("pass")} passed");
         if (count("n/a") is > 0 and var na)
@@ -290,7 +298,7 @@ public static class ReviewApprovalDetail
 
     private static string Verify(ApprovalDetailFacts facts) => facts.Verify switch
     {
-        null => facts.SimpleRules is not null ? "not run: a simple change takes no model review" : "not run this iteration",
+        null => facts.SkippedReview ? "not run: a simple change takes no model review" : "not run this iteration",
         { Skipped: true } => "the findings were not verified (no verifier is configured, or it failed)",
         { Kept: 0, Dropped: 0, Verified: false } => "nothing to verify",
         var v => $"{v.Kept + v.Dropped} findings checked: {v.Kept} kept, {v.Dropped} disproved and dropped"

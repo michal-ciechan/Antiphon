@@ -174,6 +174,21 @@ public sealed class ScriptedCodeHost : ICodeHost
             ? pr
             : throw new CodeHostException(CodeHostFailureKind.NotFound, $"No PR {target.PrNumber}.");
 
+    /// <summary>GitHub #350: the repository behind the target's PR (<see cref="ScriptedPr.Git"/>), or null.</summary>
+    private ScriptedGitBacking? GitOf(CodeHostTarget target) =>
+        target.PrNumber is { } n && _prs.TryGetValue(n, out var pr) ? pr.Git : null;
+
+    /// <summary>GitHub #350: the target as the Local git adapter reads it.</summary>
+    private static CodeHostTarget Local(CodeHostTarget target, ScriptedGitBacking git) => target with { LocalPath = git.Path };
+
+    /// <summary>
+    /// GitHub #350: a whole-PR read of a git-backed PR, like GitHub's <c>pulls/{n}/files</c>: from the PR's current base (the range's own for
+    /// a pinned target) to <see cref="WholeHead"/>, three-dot, so the merge base is git's.
+    /// </summary>
+    private static CodeHostRange GitRange(ScriptedPr pr, CodeHostTarget target, CodeHostRange range) => range.SinceSha is null
+        ? new CodeHostRange(target.PinnedRange ? range.BaseSha : pr.BaseSha, WholeHead(pr, target, range))
+        : range;
+
     /// <summary>Runs before a pull request read, so a test can hold a review write in flight.</summary>
     public Func<CodeHostTarget, CancellationToken, Task>? BeforeGetPullRequest { get; set; }
 
@@ -213,6 +228,8 @@ public sealed class ScriptedCodeHost : ICodeHost
         ChangedFileListings.AddOrUpdate(pr.Number, 1, (_, count) => count + 1);
         if (ListChangedFilesFailure?.Invoke(pr.Number) is { } failure)
             throw failure;
+        if (pr.Git is { } git)
+            return git.Host.ListChangedFilesAsync(Local(target, git), GitRange(pr, target, range), ct);
         lock (pr)
         {
             if (range.SinceSha is { } from && pr.Ranges.TryGetValue((from, range.HeadSha), out var scripted))
@@ -235,6 +252,8 @@ public sealed class ScriptedCodeHost : ICodeHost
         if (target.PrNumber is null)
             return Task.FromResult(RangeCommits.TryGetValue((target.Repo, baseSha, headSha), out var range) ? range : null);
         var pr = Of(target);
+        if (pr.Git is { } git)
+            return git.Host.ListCommitsAsync(Local(target, git), baseSha, headSha, ct);
         lock (pr)
         {
             if (pr.Commits.Count == 0)
@@ -328,6 +347,8 @@ public sealed class ScriptedCodeHost : ICodeHost
         }
 
         var pr = Of(target);
+        if (pr.Git is { } git)
+            return git.Host.GetDiffAsync(Local(target, git), GitRange(pr, target, range), ct);
         lock (pr)
         {
             if (range.SinceSha is { } from && pr.Ranges.TryGetValue((from, range.HeadSha), out var scripted))
@@ -357,6 +378,8 @@ public sealed class ScriptedCodeHost : ICodeHost
         if (PrComparisons.TryGetValue((target.Repo, fromRef, toRef), out var heads))
             return Task.FromResult(heads);
         var pr = Of(target);
+        if (pr.Git is { } git)
+            return git.Host.CompareAsync(Local(target, git), fromRef, toRef, ct);
         lock (pr)
         {
             if (toRef == pr.BaseTip)
@@ -383,17 +406,26 @@ public sealed class ScriptedCodeHost : ICodeHost
         if (target.PrNumber is null && RepositoryBranch is { } branch)
             return Task.FromResult(branch(target, baseRef));
         var pr = Of(target);
+        if (pr.Git is { } git)
+            return git.Host.GetBranchStateAsync(Local(target, git), baseRef, headSha, ct);
         lock (pr)
             return Task.FromResult(new CodeHostBranchState(pr.BaseTip, pr.MergeBase, pr.BaseTip == pr.MergeBase ? 0 : 1, 1));
     }
 
-    /// <summary>With <see cref="CodeHostCapabilities.CanReadFiles"/> on, the scripted files under the folder; otherwise refused.</summary>
-    public Task<IReadOnlyList<string>> ListFilesAsync(CodeHostTarget target, string sha, string directory, CancellationToken ct) =>
-        Capabilities.CanReadFiles
-            ? Task.FromResult<IReadOnlyList<string>>(FileContents.Keys
-                .Where(k => k.Sha == sha && (directory.Length == 0 || k.Path.StartsWith(directory.TrimEnd('/') + "/", StringComparison.Ordinal)))
-                .Select(k => k.Path).ToList())
-            : throw new CodeHostException(CodeHostFailureKind.Unsupported, "The scripted host reads no files.");
+    /// <summary>
+    /// With <see cref="CodeHostCapabilities.CanReadFiles"/> on, the scripted files under the folder (GitHub #350: the repository's, for a
+    /// git-backed PR); otherwise refused.
+    /// </summary>
+    public Task<IReadOnlyList<string>> ListFilesAsync(CodeHostTarget target, string sha, string directory, CancellationToken ct)
+    {
+        if (!Capabilities.CanReadFiles)
+            throw new CodeHostException(CodeHostFailureKind.Unsupported, "The scripted host reads no files.");
+        if (GitOf(target) is { } git)
+            return git.Host.ListFilesAsync(Local(target, git), sha, directory, ct);
+        return Task.FromResult<IReadOnlyList<string>>(FileContents.Keys
+            .Where(k => k.Sha == sha && (directory.Length == 0 || k.Path.StartsWith(directory.TrimEnd('/') + "/", StringComparison.Ordinal)))
+            .Select(k => k.Path).ToList());
+    }
 
     /// <summary>GitHub #232: a repo's tags (newest first); a repo with none scripted lists none (null, like a host that cannot).</summary>
     public ConcurrentDictionary<string, IReadOnlyList<CodeHostTag>> Tags { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -483,9 +515,11 @@ public sealed class ScriptedCodeHost : ICodeHost
                 ? throw failure
                 : FileContents.TryGetValue((sha, path), out var text)
                     ? Task.FromResult<string?>(text)
-                    : MissingFilesReadAsNull
-                        ? Task.FromResult<string?>(null)
-                        : throw new CodeHostException(CodeHostFailureKind.Unsupported, "The scripted host reads no files.");
+                    : GitOf(target) is { } git
+                        ? git.Host.ReadFileAsync(Local(target, git), sha, path, ct)
+                        : MissingFilesReadAsNull
+                            ? Task.FromResult<string?>(null)
+                            : throw new CodeHostException(CodeHostFailureKind.Unsupported, "The scripted host reads no files.");
 
     /// <summary>CARD-2308: every bounded read as (sha, path, cap), in order.</summary>
     public ConcurrentQueue<(string Sha, string Path, int MaxChars)> BoundedReads { get; } = new();
@@ -502,6 +536,8 @@ public sealed class ScriptedCodeHost : ICodeHost
             throw failure;
         if (FileContents.TryGetValue((sha, path), out var text))
             return Task.FromResult(CodeHostBoundedFile.Of(text, maxChars));
+        if (GitOf(target) is { } git)
+            return git.Host.ReadBoundedFileAsync(Local(target, git), sha, path, maxChars, ct);
         return MissingFilesReadAsNull
             ? Task.FromResult(CodeHostBoundedFile.Missing)
             : throw new CodeHostException(CodeHostFailureKind.Unsupported, "The scripted host reads no files.");
@@ -860,6 +896,14 @@ public sealed class ScriptedPr(int number, string title, string author, string b
     public string MergeBase { get; set; } = baseSha;
     public string HeadSha { get; set; } = headSha;
     public string UpdatedHead { get; set; } = new('e', 40);
+
+    /// <summary>
+    /// GitHub #350: a real repository answers this PR's files, diffs, comparisons, commits, branch state and file text through the Local git
+    /// adapter, so every range the engine asks for has git's merge base and history; reviews, threads and replies stay scripted. Null: the
+    /// scripted ranges answer.
+    /// </summary>
+    public ScriptedGitBacking? Git { get; set; }
+
     public CodeHostPullRequestState State { get; set; } = CodeHostPullRequestState.Open;
 
     /// <summary>GitHub #239: the merge commit a merged PR reports.</summary>
@@ -992,6 +1036,9 @@ public sealed class ScriptedPr(int number, string title, string author, string b
 
 public sealed record ScriptedReviewReceipt(CodeHostTarget Target, CodeHostReview Review, CodeHostPostedReview Posted);
 
+/// <summary>GitHub #350: the repository behind a <see cref="ScriptedPr"/>: the Local git adapter and the checkout (its <c>main</c> is the PR's base ref).</summary>
+public sealed record ScriptedGitBacking(ICodeHost Host, string Path);
+
 /// <summary>A decision model with scripted answers per question name; an unscripted question is refused (no answer).</summary>
 public sealed class ScriptedDecisions : IDecisionModel
 {
@@ -1096,6 +1143,19 @@ public sealed class ScriptedReviewer : IReviewAgentRunner
         InnerFor = null;
         AfterRun = null;
         StopResults.Clear();
+        ReachHead = null;
+        HeadProbes.Clear();
+    }
+
+    /// <summary>GitHub #368: why a probed head cannot be checked out (null: it can); every probe is in <see cref="HeadProbes"/>.</summary>
+    public Func<ReviewAgentRequest, string?>? ReachHead { get; set; }
+
+    public ConcurrentQueue<ReviewAgentRequest> HeadProbes { get; } = new();
+
+    public Task<string?> TryReachHeadAsync(ReviewAgentRequest probe, CancellationToken ct)
+    {
+        HeadProbes.Enqueue(probe);
+        return Task.FromResult(ReachHead?.Invoke(probe));
     }
 
     /// <summary>

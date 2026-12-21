@@ -57,7 +57,7 @@ The lane is portable server integration (`Antiphon.Tests`, category `Integration
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Environment |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-1 | U2 | `tests/Antiphon.Tests -> bin-c2272-local-eval/` | portable-local-review-eval | `/*/Antiphon.Tests.Review/C2272HistoricalLocalEvalTests/Seeds_and_replays_the_pipeline_local_eval` | V-1, V-2 | 1 passed, 0 failed/skipped, one Local run and one replay | 1 | 12 | `ANTIPHON_C2272_HISTORICAL=1` |
+| CP-1 | U2 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2272-local-eval/` | portable-local-review-eval | `/*/Antiphon.Tests.Review/C2272HistoricalLocalEvalTests/Seeds_and_replays_the_pipeline_local_eval` | V-1, V-2 | 1 passed, 0 failed/skipped, one Local run and one replay | 1 | 12 | `ANTIPHON_C2272_HISTORICAL=1` |
 
 Use `scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-05-card-2272-local-eval-first-slice-plan.md --rows CP-1 --expected-source-sha <committed-sha> --row-timeout 24m` on each committed witness/green tip. For red require one assertion failure in the named test with the missing canonical suite diagnostic and zero skips. A build, fixture or history-preflight failure gives no red credit. The green receipt must show the fresh identity and exact counts, and the stored report must bind the engine evidence to that receipt's SHA. Keep the unedited `CHECKPOINT` lines and both SHAs. Review may inspect or rerun at most this class's exact method.
 

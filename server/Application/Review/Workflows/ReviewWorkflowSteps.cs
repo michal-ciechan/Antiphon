@@ -34,11 +34,18 @@ internal sealed record ReviewStepContract(
     ReviewStepChain? Chain = null,
     bool AcceptsInputs = false,
     IReadOnlyList<string>? RequiredSteps = null,
-    Func<WorkflowNode, IReadOnlyList<string>>? ControlOutcomes = null)
+    Func<WorkflowNode, IReadOnlyList<string>>? ControlOutcomes = null,
+    IReadOnlyList<string>? OptionalOutputs = null)
 {
+    /// <summary>
+    /// The outcomes the node needs a route for. GitHub #365: an optional output (simple-change's <c>lane</c>) needs one only when the
+    /// node declares it in <c>outputs</c>; the step emits it only when the workflow has its edge, so an older graph still validates.
+    /// </summary>
     public IEnumerable<string?> Outcomes(WorkflowNode node) => ControlOutcomes is not null
         ? ControlOutcomes(node)
-        : Outputs.Count > 0 ? Outputs : new string?[] { null };
+        : Outputs.Count > 0
+            ? Outputs.Where(o => OptionalOutputs?.Contains(o, StringComparer.Ordinal) != true || node.ListParam("outputs").Contains(o, StringComparer.Ordinal))
+            : new string?[] { null };
 }
 
 internal static class ReviewWorkflowSteps
@@ -74,7 +81,8 @@ internal static class ReviewWorkflowSteps
         [ReviewFixVerifySteps.Step] = new(new(ReviewNodeKind.Code, [], Decision), ReviewFixVerifySteps.FixVerifyAsync),
         // CARD-2154: other reviewers' threads judged on a reviewed push (Review:Policy:AutoThreadVerdicts, off by default).
         [ReviewThreadVerdictSteps.Step] = new(new(ReviewNodeKind.Code, []), ReviewThreadVerdictSteps.ThreadVerdictsAsync),
-        ["SimpleChange"] = new(new(ReviewNodeKind.Code, ["simple", "normal"]), ReviewIntakeSteps.SimpleChangeAsync),
+        ["SimpleChange"] = new(new(ReviewNodeKind.Code, ["simple", ReviewIntakeSteps.LaneOutcome, "normal"],
+            OptionalOutputs: [ReviewIntakeSteps.LaneOutcome]), ReviewIntakeSteps.SimpleChangeAsync),
         ["Categorise"] = new(new(ReviewNodeKind.Decision, ReviewCategorisation.ChangeKinds, DecisionWithEmptyDefault), ReviewIntakeSteps.CategoriseAsync),
         [SelectChecks] = new(new(ReviewNodeKind.Decision, [], DecisionWithEmptyDefault), ReviewSelectionSteps.SelectChecksAsync),
         // GitHub #172: what each reviewer pack holds besides the diff (off by default; Review:ContextPlan:Mode).

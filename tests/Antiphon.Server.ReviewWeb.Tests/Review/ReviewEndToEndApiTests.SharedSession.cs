@@ -82,8 +82,11 @@ public partial class ReviewEndToEndApiTests
         var (ownChecks, transport, session) = (policy.OwnGroupChecks, agents.Transport, reviewers.Session);
         var charged = 0;
         // Every call is held on its first pass and answered on the next, so a group that waited for another would start a pass later.
+        // Only this run's calls: an earlier test's run still polled in the background would otherwise take the one base charge.
         factory.Reviewer.Respond = request =>
         {
+            if (request.PrNumber != number)
+                return null;
             if (request.Handle is null)
                 return ReviewAgentResult.Pending($"cli:fork-{request.GroupKey}");
             var ranBase = Interlocked.Exchange(ref charged, 1) == 0;
@@ -159,7 +162,7 @@ public partial class ReviewEndToEndApiTests
         var agents = factory.Services.GetRequiredService<IOptions<ReviewAgentSettings>>().Value;
         var reviewers = factory.Services.GetRequiredService<IOptions<ReviewReviewerSettings>>().Value;
         var (ownChecks, transport, session) = (policy.OwnGroupChecks, agents.Transport, reviewers.Session);
-        factory.Reviewer.Respond = request => request is { GroupKey: "seed-0004", Session.Fork: true }
+        factory.Reviewer.Respond = request => request.PrNumber == number && request is { GroupKey: "seed-0004", Session.Fork: true }
             ? throw new ReviewAgentRunnerException("Reviewer seed-0004 (Claude Code opus) failed: claude -p reported an error (exit 1): session is busy")
             : (ReviewAgentResult?)null;
         using var client = factory.CreateClient();
@@ -215,7 +218,7 @@ public partial class ReviewEndToEndApiTests
         var reviewers = factory.Services.GetRequiredService<IOptions<ReviewReviewerSettings>>().Value;
         var (ownChecks, transport, session) = (policy.OwnGroupChecks, agents.Transport, reviewers.Session);
         // The CLI keeps no session store: every resume fails as Claude Code does, with the public reason the CLI process gives it.
-        factory.Reviewer.Respond = request => request.Session is { Resume: true }
+        factory.Reviewer.Respond = request => request.PrNumber == number && request.Session is { Resume: true }
             ? throw new ReviewAgentRunnerException($"Reviewer {request.GroupKey} (Claude Code opus) failed: claude -p reported an error (exit 1): "
                 + ReviewReviewerSessions.NoConversationDiagnostic)
             : (ReviewAgentResult?)null;

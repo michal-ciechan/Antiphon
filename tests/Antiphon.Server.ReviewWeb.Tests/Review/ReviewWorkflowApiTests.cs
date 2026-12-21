@@ -412,7 +412,7 @@ public class ReviewWorkflowApiTests(ReviewWorkflowApiTests.Factory factory)
         steps.Keys.ShouldBe(ReviewWorkflowSteps.Names, ignoreOrder: true);
         var simple = steps["SimpleChange"];
         simple.GetProperty("kind").GetString().ShouldBe("Code");
-        simple.GetProperty("outputs").EnumerateArray().Select(output => output.GetString()).ShouldBe(["simple", "normal"]);
+        simple.GetProperty("outputs").EnumerateArray().Select(output => output.GetString()).ShouldBe(["simple", "lane", "normal"]);
         simple.GetProperty("chain").ValueKind.ShouldBe(JsonValueKind.Null);
         var verify = steps["VerifyFindings"];
         verify.GetProperty("kind").GetString().ShouldBe("Completion");
