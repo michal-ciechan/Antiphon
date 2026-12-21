@@ -89,8 +89,12 @@ has passed, the script POSTs `http://localhost:17202/api/operator/shutdown` with
 the operator token (`ANTIPHON_OPERATOR_TOKEN_FILE`, otherwise
 `%LOCALAPPDATA%\Antiphon\operator-token`). The single request has **12 seconds**
 to receive the HTTP 202 and its body, twice the longest `/health` response observed
-on the loaded desktop (4–6 seconds, CARD-2209). The `shutdown-accept` entry in
-`LIVE_TIMING` records the request duration in milliseconds and its outcome.
+on the loaded desktop (4–6 seconds, CARD-2209). The shutdown client does not
+follow redirects. A redirect triggers the same forced cleanup as other HTTP errors.
+The `shutdown-accept` entry in `LIVE_TIMING` captures the request duration in
+milliseconds and its outcome before the PID wait. The restart writes the shutdown
+report after tree and port cleanup. It waits up to 250 ms for the whole report
+and stops using that output stream if the write fails or stalls.
 After acceptance, `-GracefulStopTimeoutSec` gives the returned server PID a
 separate exit wait (default 20 seconds). A forced stop reports either the
 request failure and acceptance budget or the PID still alive after the exit wait.
