@@ -59,6 +59,13 @@ public static class ReportValidator
         if (IsLegacyDetachedPath(report.Worktree) != report.Source.CleanSource
             || report.Source.CleanSource && report.Source.ExternalInputs?.MatchesDisk() != true)
             return "receipt_external_inputs_unverified";
+        // The scheduler assigns one seal per build. Selecting a subset must not hide conflicting siblings.
+        var producerSeals = new Dictionary<string, BuildSeal?>(StringComparer.Ordinal);
+        foreach (var row in report.Rows)
+        {
+            if (row.Build is { } id && !producerSeals.TryAdd(id, row.BuildReuse) && producerSeals[id] != row.BuildReuse)
+                return "receipt_reuse_disagreement";
+        }
         var rows = selectedIds is { Count: > 0 }
             ? report.Rows.Where(row => selectedIds.Contains(row.Id, StringComparer.Ordinal)).ToList()
             : report.Rows;
