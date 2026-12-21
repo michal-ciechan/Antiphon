@@ -59,6 +59,8 @@ namespace Antiphon.Scripts
             // The herdr upstream check (GitHub #255) answers every input itself, its JSON summary the last stdout line: exit 0
             // ok or changed, 1 failed, 2 usage.
             [HerdrUpstreamCheckCommand.Name] = HerdrUpstreamCheckCommand.Run,
+            // github-issues: exit 0 printed, 1 gh failed. Usage is 2.
+            [GithubIssueQueueCommand.Name] = GithubIssueQueueCommand.Run,
             // The timing report answers every input itself: exit 0 printed, 1 the selection cannot be read (one stderr line), 2 usage.
             [TestTimingReportCommand.Name] = TestTimingReportCommand.Run,
             // The timing journal writer answers every input itself: exit 0 written or already there, 1 refused (one stderr line), 2 usage.
@@ -439,7 +441,7 @@ namespace Antiphon.Scripts
                 + " | " + TestTimingReportCommand.Usage + " | " + TestTimingEventCommand.Usage + " | " + TestSelectionCommand.Usage + " | " + ImpactedClassesCommand.Usage
                 + " | " + DerivedImpactIndexCommand.Usage + " | " + RebaseOntoCommand.Usage + " | " + QualificationEtaCommand.Usage + " | " + WatchQualCommand.Usage
                 + " | " + ExportExpectedDurationRosterCommand.Usage + " | " + SummarizeTestTraceCommand.Usage + " | " + TestTraceBreakdownCommand.Usage
-                + " | " + RefreshNightlyClassCostsCommand.Usage + " | " + DigestCommand.Usage + " | " + HerdrUpstreamCheckCommand.Usage
+                + " | " + RefreshNightlyClassCostsCommand.Usage + " | " + DigestCommand.Usage + " | " + HerdrUpstreamCheckCommand.Usage + " | " + GithubIssueQueueCommand.Usage
                 + " | " + RcQualificationStatusCommand.Usage
                 + " | " + QualificationObserveCommand.Usage + " | " + QualificationPreflightCommand.Usage + " | " + QualificationLaunchCommand.Usage
                 + " | " + QualificationStartSupervisorCommand.Usage + " | " + QualificationSuperviseCommand.Usage + " | " + QualificationStopCommand.Usage

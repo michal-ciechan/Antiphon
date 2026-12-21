@@ -11,6 +11,7 @@ AGENTS.md is the universal repository index and mandatory safety core. Read the 
 | Admitted HTTP and database read resilience | [docs/resilience.md](docs/resilience.md) |
 | Telegram/channel formatting and gateway settings | [docs/telegram.md](docs/telegram.md) |
 | Cards, delegates, landing, scopes, and tracker orchestration | [docs/orchestration-loop.md](docs/orchestration-loop.md) |
+| Working GitHub issues directly: queue, claim, push cadence, review and follow-ups | [docs/github-issue-workflow.md](docs/github-issue-workflow.md), `scripts/antiphon github-issues` |
 | Operator status, rc progress and ETA, and in-flight work | scripts/antiphon status and [antiphon-status-update](.claude/skills/antiphon-status-update/SKILL.md) |
 | Card state versus session state and decision questions | [docs/agent-card-lifecycle.md](docs/agent-card-lifecycle.md) |
 | Inspecting agents, boards, and live sessions over HTTP | [docs/ops-http.md](docs/ops-http.md); full route map [docs/antiphon-api.md](docs/antiphon-api.md) |
