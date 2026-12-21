@@ -2967,6 +2967,32 @@ every changed file. Its run then skips categorise, select and review and goes st
   `pattern <pattern> timed out on the value of image.tag in <file>` or
   `pattern <pattern> is invalid, so the value of image.tag in <file> was not checked`. A key outside
   the rule is the normal path either way.
+- `KeyBounds` (GitHub #365) allows keys with a bound of their own, when one `ValuePattern` cannot
+  fit every key. Each entry names a dotted `Key` (as in `AllowedKeys`) and any of `Pattern` (a
+  regular expression), `Min` and `Max` (inclusive numbers), and `MaxFactor` (at least 1: how many
+  times larger or smaller than the old value the new one may be, to catch a unit mistake such as
+  seconds written as milliseconds). A changed key a bound matches is allowed, so it need not be in
+  `AllowedKeys` too, and the first matching bound alone checks its value; `ValuePattern` checks
+  the other keys. A bound with no part set allows its key with no value check. A value outside its
+  bound follows `OnPatternMismatch`, with a reason such as
+  `simple-change kafka-client-tuning: value '5000' of Kafka.Consumer.LingerMs in <file> is outside 0..1000`
+  or `... went from '50' to '600': a factor of 12, more than MaxFactor 10`. A value that is not a
+  number fails a range or factor. A new key, an old value of 0 or one that is not a number, and a
+  change of sign have no factor, so they fail `MaxFactor`. A removed key fails any bound with a
+  part set. A bound with `Min` above `Max`, `MaxFactor` below 1 or no `Key` stops startup with its
+  key. JSON files work too, since JSON is YAML:
+
+  ```json
+  {
+    "Id": "kafka-client-tuning",
+    "Files": ["**/appsettings*.json"],
+    "KeyBounds": [
+      { "Key": "**.Kafka.**.FetchMaxBytes", "Pattern": "^[0-9]{6,10}$" },
+      { "Key": "**.Kafka.**.LingerMs", "Min": 0, "Max": 1000, "MaxFactor": 10 }
+    ],
+    "OnPatternMismatch": "human"
+  }
+  ```
 - One file must be explained by one rule. Different files may match different rules.
 - The step answers `simple` or `normal`. Its summary names the rules that matched or, for
   `normal`, the file and key or value that broke each rule. Open findings from an earlier round, a

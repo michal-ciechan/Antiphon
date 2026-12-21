@@ -462,6 +462,7 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             if (ReviewRationaleTemplate.Problem(rule.Rationale) is { } template)
                 problems.Add($"{key}:Rationale (rule '{rule.Id}') {template}.");
             RequireFacts(problems, $"{key}:RequireFacts", rule.RequireFacts);
+            KeyBounds(problems, key, rule);
         }
 
         if (facts is not null)
@@ -481,6 +482,28 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             if (ReviewRationaleTemplate.Problem(noHuman.Rationale) is { } template)
                 problems.Add($"{prefix}:NoHuman:Rationale {template}.");
             RequireFacts(problems, $"{prefix}:NoHuman:RequireFacts", noHuman.RequireFacts);
+        }
+    }
+
+    /// <summary>GitHub #365: a bound with no key, with Min above Max, or with MaxFactor below 1 could never be met as written.</summary>
+    private static void KeyBounds(List<string> problems, string key, ReviewSimpleChangeRule rule)
+    {
+        for (var i = 0; i < (rule.KeyBounds?.Count ?? 0); i++)
+        {
+            var bound = rule.KeyBounds![i];
+            var at = $"{key}:KeyBounds:{i}";
+            if (bound is null || string.IsNullOrWhiteSpace(bound.Key))
+            {
+                problems.Add($"{at}:Key (rule '{rule.Id}') is empty; name the dotted key the bound applies to.");
+                continue;
+            }
+
+            if (bound.Min > bound.Max)
+                problems.Add(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                    $"{at} (rule '{rule.Id}', key {bound.Key}) has Min {bound.Min} above Max {bound.Max}, so no value could pass."));
+            if (bound.MaxFactor < 1)
+                problems.Add(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                    $"{at}:MaxFactor (rule '{rule.Id}', key {bound.Key}) is {bound.MaxFactor}; it must be at least 1."));
         }
     }
 

@@ -1582,8 +1582,9 @@ public sealed class ReviewPackageSource
 
 /// <summary>
 /// One simple-change rule: every changed file must match <see cref="Files"/>, every changed YAML key must match
-/// one of <see cref="AllowedKeys"/> (dotted, <c>*</c> one segment, <c>**</c> any), and, when set, every new
-/// value must match <see cref="ValuePattern"/> (for example a release tag, not a branch or pre-release build).
+/// one of <see cref="AllowedKeys"/> (dotted, <c>*</c> one segment, <c>**</c> any) or a <see cref="KeyBounds"/> key, and, when
+/// set, every new value must match <see cref="ValuePattern"/> (for example a release tag, not a branch or pre-release build),
+/// or its key's bound.
 /// </summary>
 public sealed class ReviewSimpleChangeRule
 {
@@ -1594,6 +1595,13 @@ public sealed class ReviewSimpleChangeRule
     public List<string> AllowedKeys { get; set; } = [];
 
     public string? ValuePattern { get; set; }
+
+    /// <summary>
+    /// GitHub #365: keys allowed with a bound of their own, for example <c>{ Key: "**.LingerMs", Min: 0, Max: 1000 }</c>. A changed key
+    /// a bound's <see cref="ReviewSimpleChangeKeyBound.Key"/> matches is allowed and is checked by the first such bound alone, in
+    /// order; <see cref="ValuePattern"/> checks the other keys. A value outside its bound follows <see cref="OnPatternMismatch"/>.
+    /// </summary>
+    public List<ReviewSimpleChangeKeyBound> KeyBounds { get; set; } = [];
 
     /// <summary>
     /// GitHub #99: what a value that fails <see cref="ValuePattern"/> does when every changed key is allowed. <c>review</c>
@@ -1623,6 +1631,33 @@ public sealed class ReviewSimpleChangeRule
     /// <c>{ "app.riskCategory": ["C"] }</c>. A missing fact, or a value outside the list, needs a human (fail closed).
     /// </summary>
     public Dictionary<string, List<string>>? RequireFacts { get; set; }
+}
+
+/// <summary>
+/// GitHub #365: one key a simple-change rule allows with its own bound. Every set part must hold: the new value matches
+/// <see cref="Pattern"/>, reads as a number within <see cref="Min"/> and <see cref="Max"/>, and is at most <see cref="MaxFactor"/>
+/// times larger or smaller than the old value (a unit mistake, such as seconds written as milliseconds). A bound with no part set
+/// allows the key with no value check.
+/// </summary>
+public sealed class ReviewSimpleChangeKeyBound
+{
+    /// <summary>The dotted key pattern, as in <see cref="ReviewSimpleChangeRule.AllowedKeys"/>.</summary>
+    public string Key { get; set; } = "";
+
+    /// <summary>A regular expression the new value must match; it replaces the rule's <c>ValuePattern</c> for this key.</summary>
+    public string? Pattern { get; set; }
+
+    /// <summary>The smallest number the new value may be (inclusive).</summary>
+    public decimal? Min { get; set; }
+
+    /// <summary>The largest number the new value may be (inclusive).</summary>
+    public decimal? Max { get; set; }
+
+    /// <summary>
+    /// At least 1: how many times larger or smaller than the old value the new value may be. A new key, an old value of 0 or one that
+    /// is not a number, and a change of sign have no factor, so they fail the bound.
+    /// </summary>
+    public decimal? MaxFactor { get; set; }
 }
 
 /// <summary>
