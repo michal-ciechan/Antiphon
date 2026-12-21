@@ -49,6 +49,8 @@ public sealed class OrchestratorDispatchBudgetTests
         var store = new OccupiedStore(candidate);
         var control = new OrchestratorControlState();
         control.MarkTrackerSynced(now);
+        // The review pickup is due on the first tick and its service is null here: mark it just attempted.
+        control.TryStartPickup(now, new OrchestratorSettings().GitHubReviewPickup.PollIntervalMinutes);
         return (new OrchestratorService(
             store, new InMemoryDatabase().OpenUnitOfWork(),
             null!, null!, null!, null!, null!, null!, control, new MockEventBus(),
