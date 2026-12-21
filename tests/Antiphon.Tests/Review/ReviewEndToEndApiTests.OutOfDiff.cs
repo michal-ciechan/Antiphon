@@ -5,6 +5,7 @@ using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Execution;
+using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -34,7 +35,7 @@ public partial class ReviewEndToEndApiTests
     // Only the named iteration gets the injected findings. Preserve the reviewer's checks section, including passes.
     private async Task WithOutsideAsync(int number, int iteration, string picker, Report[] reports,
         Dictionary<string, string> files, Func<HttpClient, Task> test, ScriptedFinding? initial = null,
-        bool inlineAdvice = false, bool oneLine = false)
+        bool inlineAdvice = false, bool oneLine = false, double? worthAdviceBelow = null)
     {
         var policy = factory.Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
         var prior = (policy.ProxyAnchor, policy.ProxyAnchorPicker, policy.WorthDemotedInline, policy.SummaryOnlyDetails);
@@ -49,6 +50,7 @@ public partial class ReviewEndToEndApiTests
         try
         {
             policy.ProxyAnchorPicker = picker;
+            policy.WorthAdviceBelow = worthAdviceBelow;
             policy.WorthDemotedInline = inlineAdvice;
             policy.SummaryOnlyDetails = !oneLine;
             if (oneLine)
@@ -79,6 +81,7 @@ public partial class ReviewEndToEndApiTests
         finally
         {
             (policy.ProxyAnchor, policy.ProxyAnchorPicker, policy.WorthDemotedInline, policy.SummaryOnlyDetails) = prior;
+            policy.WorthAdviceBelow = null;
             (policy.SummaryShape, policy.SummaryLayout) = layout;
             factory.Completions.Prompted = prompted;
             factory.Reviewer.Respond = respond;
@@ -424,6 +427,40 @@ public partial class ReviewEndToEndApiTests
     }
 
     [Test]
+    public async Task C2651_Folded_security_verdict()
+    {
+        const int number = 265109;
+        var pr = factory.Host.Open(number, "Release the lease", "dana", BaseSha, ScopeSha(number), Files, Diff);
+        Report[] reports =
+        [
+            new(new("SEED-0001", "major", 0.90, Guide, "Release before saving.", StaleGuide, "Correct the sequence."), 0.90, 0.50),
+            new(new("SEED-0002", "minor", 0.85, TestPath, TestsAnchor, "Missing authorization example", "Check the caller."),
+                0.95, 0.80, Duplicate: StaleGuide),
+        ];
+        await WithOutsideAsync(number, 1, "rules", reports, new() { [Guide] = "Release before saving.\n" }, async client =>
+        {
+            var id = await StartAsync(client, ScopeRepo, number);
+            var round = await ReadScopeAsync(client, id, 1, pr, reports);
+            var survivor = round.Verify.Candidates!.Single();
+            survivor.Cid.ShouldBe(round.Collate.Candidates.Single(c => c.Title == StaleGuide).Cid);
+            survivor.InDiff.ShouldBeFalse();
+            survivor.AlsoChecks!.ShouldContain("SEED-0002");
+            round.Verify.Kept.ShouldBe([survivor.Cid]);
+            var decisions = round.Verify.Decisions!.ToDictionary(d => d.Title);
+            decisions[reports[1].Finding.Title].Outcome.ShouldBe("merged");
+            var docs = round.Findings.Single();
+            docs.BypassesRoundBar.ShouldBeTrue();
+            docs.Flags.ShouldContain("security");
+            docs.Flags.ShouldNotContain("worth-advice");
+            round.Publish.VerificationByFinding![docs.Key].ShouldBe(round.Verify.Assessments![survivor.Cid]);
+            var host = ReviewProxyAnchor.Read(docs.HostAnchorJson).ShouldNotBeNull();
+            ThreadAt(round.Receipt, docs, host.Path, host.Line).Body.ShouldContain("docs/lease.md:1");
+            round.CheckRoute(pr, docs.Key);
+            decisions[StaleGuide].Outcome.ShouldBe("kept", "folded-security-verdict");
+        }, worthAdviceBelow: 0.70);
+    }
+
+    [Test]
     public async Task C2651_Bypass_drop()
     {
         const int number = 265104;
@@ -489,22 +526,32 @@ public partial class ReviewEndToEndApiTests
         var convention = PublishCandidate("C5", "Convention", 5) with
             { InDiff = false, Group = ReviewFileConventions.Group, Severity = ReviewSeverity.Minor };
         var docs = PublishCandidate("C6", StaleGuide, 6) with { InDiff = false, File = Guide };
-        FindingCandidate[] candidates = [disproved, partial, nit, posted, convention, docs];
+        var interrupted = disproved with { Cid = "C7", Anchor = "anchor-C7", Line = 7, Title = "Interrupted bypass" };
+        FindingCandidate[] candidates = [disproved, partial, nit, posted, convention, docs, interrupted];
         var verify = new VerifyOutput(candidates.Select(c => c.Cid).ToArray(), [], false)
         {
             Assessments = new Dictionary<string, ReviewVerification>
             {
                 ["C1"] = new(0.10, 0.90, "disproved", "important"), ["C2"] = new(null, 0.80, "refused", "important"),
                 ["C3"] = new(0.90, 0.08, null, null), ["C4"] = new(0.90, 0.08, null, null), ["C6"] = new(0.90, 0.50, null, null),
+                ["C7"] = new(0.10, 0.90, "disproved", "important"),
             },
         };
         var reusedId = Guid.NewGuid();
         var postedId = Guid.NewGuid();
         ReviewNodeExecution producer = null!;
-        var fixture = await PostFixtureAsync(265105, PublishGraph(new Dictionary<string, object?>()), candidates, verify,
+        // Keep the default Publish -> Route edge so recovery exercises the persisted blocking keys.
+        var fixture = await PostFixtureAsync(265105, ReviewWorkflowYaml.LoadDefault(), candidates, verify,
             ReviewNodeStatus.FailedContinued, arrange: run =>
             {
                 producer = run.Nodes.Single(n => n.NodeId == "verify");
+                run.Findings.Add(new ReviewFinding
+                {
+                    Id = Guid.NewGuid(), RunId = run.Id, RoundRaised = 1, Key = "F3", Status = ReviewFindingStatus.Open,
+                    Title = interrupted.Title, Anchor = interrupted.Anchor, LineStart = interrupted.Line, FilePath = interrupted.File,
+                    Severity = interrupted.Severity, Confidence = interrupted.Confidence, Flags = ["security"], BypassesRoundBar = true,
+                    VerifierFacts = 0.10, VerifierWorth = 0.90, CreatedAt = run.StartedAt, UpdatedAt = run.StartedAt,
+                });
                 foreach (var c in new[] { partial, posted })
                 {
                     var old = c == posted;
@@ -546,15 +593,53 @@ public partial class ReviewEndToEndApiTests
         quiet.Flags.ShouldBe([ScopeFlag]);
         quiet.Placement.ShouldBe("below-bar");
         quiet.Posted.ShouldBeFalse();
-        foreach (var hidden in new[] { disproved, nit, posted })
+        foreach (var hidden in new[] { disproved, interrupted, nit, posted })
             receipt.Review.Body.ShouldNotContain(hidden.Title);
+        receipt.Review.Comments.ShouldNotContain(c => c.Body.Contains(interrupted.Title));
+        fixture.Output.VerificationByFinding!.Keys.ShouldNotContain("F3");
         var guide = fixture.Findings.Single(f => f.Title == docs.Title);
         (guide.FilePath, guide.LineStart).ShouldBe((Guide, 6));
         var anchor = ReviewProxyAnchor.Read(guide.HostAnchorJson).ShouldNotBeNull();
         anchor.Picker.ShouldBe("rules");
         receipt.Review.Comments.Count.ShouldBe(1);
         ThreadAt(receipt, guide, anchor.Path, anchor.Line).Body.ShouldContain("docs/lease.md:6");
+        var route = await db.ReviewNodeExecutions.AsNoTracking().SingleAsync(n => n.RunId == fixture.RunId && n.NodeId == "route");
+        ReviewWalk.Output<RouteOutput>(route)!.BlockingKeys.ShouldBe([original.Key, proven.Key, guide.Key], ignoreOrder: true);
         await ScopeCountsAsync(client, fixture.RunId.ToString(), 5, 1, 1, 2, 1, "count-once");
+    }
+
+    [Test]
+    public async Task C2651_Capped_nit_approval()
+    {
+        const int number = 265110;
+        var head = ScopeSha(number);
+        var pr = factory.Host.Open(number, "Release the lease", "dana", BaseSha, head, Files, Diff);
+        var reports = Enumerable.Range(1, 6).Select(i => new Report(
+            new("SEED-0001", "nit", 0.90, $"docs/step{i}.md", $"Release step {i}.", $"Clarify release step {i}", "Add an example."),
+            0.90, 0.08)).ToArray();
+        var files = reports.ToDictionary(r => r.Finding.File, r => r.Finding.Anchor + "\n");
+        await WithOutsideAsync(number, 1, "rules", reports, files, async client =>
+        {
+            var id = await StartAsync(client, ScopeRepo, number);
+            var round = await ReadScopeAsync(client, id, 1, pr, reports);
+            round.CheckRoute(pr);
+            var capped = round.Findings.Single(f => f.Key == round.Publish.BelowBar.Single());
+            capped.Placement.ShouldBe("below-bar");
+            capped.Posted.ShouldBeFalse();
+            capped.Flags.ShouldContain(ScopeFlag);
+            capped.Confidence.ShouldBe(0.90);
+            round.Receipt.Review.Body.ShouldNotContain(capped.Title);
+            round.Publish.SummaryOnly.Count.ShouldBe(5);
+            await ScopeCountsAsync(client, id, 6, 5, 1, 0);
+            await WaitForGateAsync(client, id, "MergeGate");
+            pr.Read(p => p.Approvals.ToArray()).ShouldBe([head]);
+            var body = pr.Read(p => p.ApprovalBodies.Single());
+            foreach (var key in round.Publish.SummaryOnly)
+                body.ShouldContain($"{key} nit");
+            body.ShouldNotContain(capped.Key, "capped-nit-approval");
+            body.ShouldNotContain(capped.FilePath);
+            body.ShouldNotContain(capped.Title);
+        });
     }
 
     [Test]
