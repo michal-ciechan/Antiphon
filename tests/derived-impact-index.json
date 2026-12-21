@@ -801,7 +801,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 435,
+      "classes": 436,
       "reason": "allowlist"
     },
     {
@@ -2251,7 +2251,7 @@
     },
     {
       "path": "global.json",
-      "classes": 52,
+      "classes": 53,
       "reason": "allowlist"
     },
     {
@@ -24285,9 +24285,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestSupport.cs",
-      "classes": 67,
+      "classes": 66,
       "reason": "cap",
-      "owed": 42,
+      "owed": 41,
       "first": [
         "TimingJournalTests",
         "CheckpointCleanSourceTests",
@@ -24311,7 +24311,6 @@
         "CheckpointLaunchCleanupTests",
         "CheckpointManifestTests",
         "CheckpointProcessIdentityTests",
-        "CheckpointReadStallWitnessTests",
         "CheckpointReceiptSafetyTests",
         "CheckpointRecoveryFixtureTests",
         "CheckpointRecoveryLinuxTests",
@@ -53764,6 +53763,20 @@
       ]
     },
     {
+      "path": "src/Antiphon.HostCleanup.Native/ICheckpointCleanupIo.cs",
+      "classes": [
+        "AnchoredPathDeleteWitnessTests",
+        "CheckpointHeldHandleTests",
+        "CheckpointWarmBuildContractTests",
+        "CheckpointWindowsAnchoredDeleteTests",
+        "CheckpointWindowsAnchoredPathDeleteWitnessTests",
+        "OutputCleanupTests",
+        "PreflightCommandLineBudgetTests",
+        "ReapedProcStatIdentityTests",
+        "UnsafeDeleteRecoveryTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj",
       "classes": [
         "CheckpointToolCommandTests",
@@ -53843,51 +53856,12 @@
       ]
     },
     {
-      "path": "src/Antiphon.HostCleanup/Checkpoints/CheckpointNativeIo.Anchored.cs",
-      "classes": [
-        "AnchoredPathDeleteWitnessTests",
-        "CheckpointAdmissionGitContractTests",
-        "CheckpointHeldHandleTests",
-        "CheckpointLargeStampTests",
-        "CheckpointReadStallWitnessTests",
-        "CheckpointStatePublicationTests",
-        "CheckpointTrackedQuestionTests",
-        "CheckpointWindowsAnchoredDeleteTests",
-        "CheckpointWindowsAnchoredPathDeleteWitnessTests",
-        "OutputCleanupContractTests",
-        "RunSchedulerTests",
-        "SafeDeleteTrackedPathDifferentialTests",
-        "ScriptsLaneRepairTests",
-        "UnsafeDeleteRecoveryTests"
-      ]
-    },
-    {
-      "path": "src/Antiphon.HostCleanup/Checkpoints/CheckpointNativeIo.OwnedTree.cs",
-      "classes": [
-        "AnchoredPathDeleteWitnessTests",
-        "CheckpointAdmissionGitContractTests",
-        "CheckpointHeldHandleTests",
-        "CheckpointLargeStampTests",
-        "CheckpointReadStallWitnessTests",
-        "CheckpointStatePublicationTests",
-        "CheckpointTrackedQuestionTests",
-        "CheckpointWindowsAnchoredDeleteTests",
-        "CheckpointWindowsAnchoredPathDeleteWitnessTests",
-        "OutputCleanupContractTests",
-        "RunSchedulerTests",
-        "SafeDeleteTrackedPathDifferentialTests",
-        "ScriptsLaneRepairTests",
-        "UnsafeDeleteRecoveryTests"
-      ]
-    },
-    {
       "path": "src/Antiphon.HostCleanup/Checkpoints/CheckpointNativeIo.cs",
       "classes": [
         "AnchoredPathDeleteWitnessTests",
         "CheckpointAdmissionGitContractTests",
         "CheckpointHeldHandleTests",
         "CheckpointLargeStampTests",
-        "CheckpointReadStallWitnessTests",
         "CheckpointStatePublicationTests",
         "CheckpointTrackedQuestionTests",
         "CheckpointWindowsAnchoredDeleteTests",
@@ -53935,20 +53909,6 @@
         "CheckpointOwnedOutputTests",
         "HostCleanupCheckpointCustodyTests",
         "HostCleanupCheckpointExtractionTests"
-      ]
-    },
-    {
-      "path": "src/Antiphon.HostCleanup/Checkpoints/ICheckpointCleanupIo.cs",
-      "classes": [
-        "AnchoredPathDeleteWitnessTests",
-        "CheckpointHeldHandleTests",
-        "CheckpointWarmBuildContractTests",
-        "CheckpointWindowsAnchoredDeleteTests",
-        "CheckpointWindowsAnchoredPathDeleteWitnessTests",
-        "OutputCleanupTests",
-        "PreflightCommandLineBudgetTests",
-        "ReapedProcStatIdentityTests",
-        "UnsafeDeleteRecoveryTests"
       ]
     },
     {
