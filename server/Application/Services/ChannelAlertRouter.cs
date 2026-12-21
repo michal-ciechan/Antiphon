@@ -35,6 +35,11 @@ public sealed class ChannelAlertRouter : IAlertRouter
     public async Task RouteAsync(Guid alertId, CancellationToken ct) =>
         _ = await TryRouteAsync(alertId, ct);
 
+    // Warning and Error still complete immediately when there's no matching destination.
+    // Otherwise the flusher alone enqueues from the ledger and releases it with the stamp.
+    public async Task<bool> TryAcceptDiskAlertAsync(Guid alertId, AlertSeverity severity, CancellationToken ct) =>
+        (await _store.ListEligibleSinksAsync(severity, ct)).Length == 0;
+
     public async Task<bool> TryRouteAsync(Guid alertId, CancellationToken ct)
     {
         if (!_settings.RoutingEnabled)
@@ -108,7 +113,7 @@ public sealed class AlertDigestFlusher
     public async Task<int> FlushDueAsync(CancellationToken ct)
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var (recovered, recoverySinks) = await EnqueuePersistedCriticalDiskAlertsAsync(now, ct);
+        var recovered = await EnqueuePersistedDiskAlertsAsync(now, ct);
         var window = TimeSpan.FromMinutes(_settings.MinMinutesBetweenSends);
         var due = _throttle.DueSinks(now, window, _settings.CriticalBypassWindow);
 
@@ -158,34 +163,36 @@ public sealed class AlertDigestFlusher
                     group.Recoverable ? null : now, ct);
         }
 
-        if (recovered.Length != 0)
+        var accepted = recovered.SelectMany(batch => _throttle.AcceptedByEverySink(batch.Sinks, batch.Alerts)).ToArray();
+        if (accepted.Length != 0)
         {
-            var delivered = _throttle.AcceptedByEverySink(recoverySinks, recovered);
-            if (delivered.Length != 0)
-            {
-                await _store.StampRecoveredAsync(delivered, now, ct);
-                _throttle.ForgetAccepted(delivered);
-            }
+            // A crash after broker acceptance but before this transaction commits can
+            // replay the same IDs. The broker and PostgreSQL do not share a transaction.
+            await _store.StampRecoveredAsync(accepted, now, ct);
+            _throttle.ForgetAccepted(accepted);
         }
         return sent;
     }
 
-    private async Task<(Guid[] Alerts, Guid[] Sinks)> EnqueuePersistedCriticalDiskAlertsAsync(DateTime now, CancellationToken ct)
+    private async Task<List<(Guid[] Alerts, Guid[] Sinks)>> EnqueuePersistedDiskAlertsAsync(DateTime now, CancellationToken ct)
     {
         if (!_settings.RoutingEnabled)
-            return ([], []);
+            return [];
         var cut = now.AddDays(-_settings.AlertRetentionDays);
-        var pending = await _store.ListPendingCriticalAsync(
+        var pending = await _store.ListPendingDiskAlertsAsync(
             cut, WorkspaceDiskPressure.AlertSource, WorkspaceDiskPressure.AlertKeyPrefix, ct);
-        if (pending.Length == 0)
-            return ([], []);
-        var sinks = await _store.ListEligibleSinksAsync(AlertSeverity.Critical, ct);
-        if (sinks.Length == 0)
-            return ([], []);
-        foreach (var alert in pending)
-        foreach (var sink in sinks)
-            _throttle.Enqueue(sink, alert);
-        return (pending.Select(alert => alert.Id).ToArray(), sinks);
+        var batches = new List<(Guid[], Guid[])>();
+        foreach (var group in pending.GroupBy(alert => alert.Severity))
+        {
+            var sinks = await _store.ListEligibleSinksAsync(group.Key, ct);
+            if (sinks.Length == 0)
+                continue;
+            foreach (var alert in group)
+            foreach (var sink in sinks)
+                _throttle.Enqueue(sink, alert, recoverable: true);
+            batches.Add((group.Select(alert => alert.Id).ToArray(), sinks));
+        }
+        return batches;
     }
 
     private static string Format(IReadOnlyList<AlertThrottle.PendingGroup> groups)

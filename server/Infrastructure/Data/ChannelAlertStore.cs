@@ -19,21 +19,21 @@ public sealed class ChannelAlertStore(AppDbContext db) : IChannelAlertStore
             .Select(channel => channel.Id)
             .ToArrayAsync(ct);
 
-    public async Task<Alert[]> ListPendingCriticalAsync(DateTime cut, string source, string keyPrefix, CancellationToken ct)
+    public async Task<Alert[]> ListPendingDiskAlertsAsync(DateTime cut, string source, string keyPrefix, CancellationToken ct)
     {
         const int batchSize = 128;
-        var critical = db.Alerts.AsNoTracking()
-            .Where(alert => alert.RoutedAt == null && alert.Severity == AlertSeverity.Critical
-                && alert.Source == source && alert.DedupKey.StartsWith(keyPrefix));
+        var unrouted = db.Alerts.AsNoTracking().Where(alert => alert.RoutedAt == null
+            && alert.Source == source && alert.DedupKey.StartsWith(keyPrefix));
         // A ledger entry retains its alert past normal age retention. Start from the pending
         // index so old disk alerts can join a bounded digest without searching alert history.
         var pending = db.WorkspaceDiskAlertStates.AsNoTracking().Where(state => state.PendingAlertId != null);
         var durable = await (from state in pending
-                             where state.Severity == AlertSeverity.Critical && state.NextAttemptAt != null
-                             join alert in critical on state.PendingAlertId equals (Guid?)alert.Id
+                             where state.NextAttemptAt != null
+                             join alert in unrouted on state.PendingAlertId equals (Guid?)alert.Id
                              orderby state.NextAttemptAt, alert.Id
                              select alert).Take(16).ToArrayAsync(ct);
-        var legacy = await critical.Where(alert => alert.CreatedAt >= cut
+        // Only legacy Critical alerts were recoverable without a ledger pointer.
+        var legacy = await unrouted.Where(alert => alert.Severity == AlertSeverity.Critical && alert.CreatedAt >= cut
                 && !pending.Any(state => state.PendingAlertId == alert.Id))
             .OrderBy(alert => alert.CreatedAt).ThenBy(alert => alert.Id)
             .Take(batchSize - durable.Length).ToArrayAsync(ct);
@@ -54,8 +54,8 @@ public sealed class ChannelAlertStore(AppDbContext db) : IChannelAlertStore
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // Match capture lock order and commit the pointer release with the broker stamp.
-        var pending = db.WorkspaceDiskAlertStates.Where(state => state.Severity == AlertSeverity.Critical
-            && state.PendingAlertId.HasValue && ids.Contains(state.PendingAlertId.Value)
+        var pending = db.WorkspaceDiskAlertStates.Where(state => state.PendingAlertId.HasValue
+            && ids.Contains(state.PendingAlertId.Value)
             && db.Alerts.Any(alert => alert.Id == state.PendingAlertId));
         await WorkspaceDiskAlertStore.ClearPendingAsync(pending, ct);
         await db.Alerts.Where(alert => ids.Contains(alert.Id) && alert.RoutedAt == null)

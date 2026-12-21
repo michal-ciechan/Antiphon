@@ -35,4 +35,8 @@ public interface IAlertRouter
         await RouteAsync(alertId, ct);
         return true;
     }
+
+    /// <summary>True releases the Warning or Error ledger pointer. A volatile queue cannot acknowledge it.</summary>
+    Task<bool> TryAcceptDiskAlertAsync(Guid alertId, AlertSeverity severity, CancellationToken ct) =>
+        TryRouteAsync(alertId, ct);
 }

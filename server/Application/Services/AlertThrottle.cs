@@ -19,12 +19,12 @@ public sealed class AlertThrottle
         public string? Detail { get; set; }
         internal HashSet<Guid> AlertIds { get; } = [];
         public int Count => AlertIds.Count;
-        internal bool Recoverable => WorkspaceDiskPressure.IsRecoverableCriticalAlert(Severity, Source, DedupKey);
+        internal bool Recoverable { get; init; }
     }
 
     private sealed class SinkState
     {
-        public Dictionary<string, PendingGroup> Pending = new(StringComparer.Ordinal);
+        public Dictionary<(string DedupKey, bool Recoverable), PendingGroup> Pending = new();
         public IReadOnlyList<PendingGroup>? Reserved;
         public HashSet<Guid> AcceptedRecoverableAlerts { get; } = [];
         public bool Sending;
@@ -35,7 +35,7 @@ public sealed class AlertThrottle
     private readonly object _gate = new();
     private readonly Dictionary<Guid, SinkState> _sinks = new();
 
-    public void Enqueue(Guid sinkChannelId, Alert alert)
+    public void Enqueue(Guid sinkChannelId, Alert alert, bool recoverable = false)
     {
         lock (_gate)
         {
@@ -45,7 +45,8 @@ public sealed class AlertThrottle
             if (sink.AcceptedRecoverableAlerts.Contains(alert.Id)
                 || sink.Reserved?.Any(group => group.AlertIds.Contains(alert.Id)) == true)
                 return;
-            if (sink.Pending.TryGetValue(alert.DedupKey, out var group))
+            var key = (alert.DedupKey, recoverable);
+            if (sink.Pending.TryGetValue(key, out var group))
             {
                 if (!group.AlertIds.Add(alert.Id))
                     return;
@@ -63,9 +64,10 @@ public sealed class AlertThrottle
                     Source = alert.Source,
                     Title = alert.Title,
                     Detail = alert.Detail,
+                    Recoverable = recoverable,
                 };
                 group.AlertIds.Add(alert.Id);
-                sink.Pending[alert.DedupKey] = group;
+                sink.Pending[key] = group;
             }
 
             if (alert.Severity == AlertSeverity.Critical)
@@ -97,7 +99,7 @@ public sealed class AlertThrottle
                     .OrderByDescending(g => g.Severity)
                     .ThenByDescending(g => g.Count)
                     .ToArray();
-                sink.Pending = new(StringComparer.Ordinal);
+                sink.Pending = new();
                 sink.HasCritical = false;
             }
             sink.Sending = true;

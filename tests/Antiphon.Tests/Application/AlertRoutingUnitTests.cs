@@ -130,7 +130,7 @@ public sealed class AlertRoutingUnitTests
             Task.FromResult(Sinks.Snapshot().Where(row => severity >= row.AlertMinSeverity)
                 .Select(row => row.Id).ToArray());
 
-        public Task<Alert[]> ListPendingCriticalAsync(DateTime cut, string source, string keyPrefix, CancellationToken ct) =>
+        public Task<Alert[]> ListPendingDiskAlertsAsync(DateTime cut, string source, string keyPrefix, CancellationToken ct) =>
             Task.FromResult(Alerts.Snapshot().Where(row => row.RoutedAt is null && row.CreatedAt >= cut
                     && row.Severity == AlertSeverity.Critical && row.Source == source
                     && row.DedupKey.StartsWith(keyPrefix, StringComparison.Ordinal))

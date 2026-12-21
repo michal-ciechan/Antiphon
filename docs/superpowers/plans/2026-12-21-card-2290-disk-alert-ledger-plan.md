@@ -13,8 +13,12 @@ from the queue. Leave the 20 GiB hold and all admission rules alone.
 
 Use the S1 I-1 through I-14 cases with the fallback scenarios replaced by
 ledger outage, later-sample restart and queue overflow witnesses. The S1
-Critical receipt is the existing broker routing stamp. Provider receipts and
-admission are outside this change. Use the existing single active flusher
+receipt for an eligible sink is the existing broker routing stamp. The flusher
+recovers Warning and Error from the ledger too. With no eligible sink, Warning
+and Error retain their existing intake-only outcome and Critical stays pending.
+Broker acceptance followed by interruption before the stamp can repeat a digest
+after restart using the same alert IDs. Provider receipts and admission are
+outside this change. Use the existing single active flusher
 handoff during rollout. Restart the server after applying the additive schema.
 
 - V-1. Force route intake refusal and replace the poller and cache. A later low
