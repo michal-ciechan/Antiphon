@@ -701,7 +701,7 @@ public sealed class QualificationRestartTests
             var text = System.Text.Json.JsonSerializer.Serialize(new
             {
                 startedAt = Stamp(Started), completedAt = Stamp(Started.AddMinutes(3)), sha = OldSha, runId = RunId,
-                selection = new { mode = "Full" }, timingChunks = Array.Empty<object>(), outcome = "TESTS", suites,
+                selection = new { mode = "Full" }, timingRoot = "", timingChunks = Array.Empty<object>(), outcome = "TESTS", suites,
             });
             File.WriteAllText(Path.Combine(run, "summary.json"), torn ? text[..^3] : text);
         }
