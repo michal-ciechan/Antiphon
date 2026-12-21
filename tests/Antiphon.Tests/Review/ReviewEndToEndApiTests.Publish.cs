@@ -155,6 +155,12 @@ public partial class ReviewEndToEndApiTests
         receipt.Review.Comments.ShouldHaveSingleItem().Body.ShouldEndWith(FixtureFindingLink(id, "F1") + Environment.NewLine);
     }
 
+    /// <summary>
+    /// CARD-2651 (GitHub #348): why an out-of-diff finding with no verifier evidence is listed, not posted inline: advice only. It ends the
+    /// one-line entry when the details fold is off, and is the fold's summary when it is on.
+    /// </summary>
+    private const string OutsideAdvice = "Outside this PR's diff — insufficient evidence for a thread. Listed as advice only.";
+
     [Test]
     public async Task C2110_S1_pg_Custom_summary_cannot_post_a_clean_or_below_bar_round()
     {
@@ -183,7 +189,7 @@ public partial class ReviewEndToEndApiTests
         review.Body.ShouldBe(Lines("Custom fixture 1", "", "Findings:", "- **F3** major · src&#47;Lease&#46;&#8203;cs: Inline control",
             "", AnswerHintLine("F1", "F2"), "Listed here only:", "- F1 nit · src&#47;Lease&#46;&#8203;cs&#58;&#8203;14: Summary nit",
             "- F2 major · src&#47;Lease&#46;&#8203;cs&#58;&#8203;55: Outside hunk",
-            "  <details><summary>Not inline: src&#47;Lease&#46;&#8203;cs&#58;&#8203;55 is outside this PR's diff</summary>", "", "  Body for C", "",
+            $"  <details><summary>Not inline: {OutsideAdvice}</summary>", "", "  Body for C", "",
             "  </details>", "", FixtureRunLink(eligible.RunId), "").ReplaceLineEndings("\n"));
         var comment = review.Comments.ShouldHaveSingleItem();
         (comment.Path, comment.Line).ShouldBe((inline.File, inline.Line));
@@ -317,7 +323,7 @@ public partial class ReviewEndToEndApiTests
         review.Body.ShouldContain("Listed here only:\n- F1 major · src&#47;Lease&#46;&#8203;cs&#58;&#8203;55: " + candidate.Title);
         var html = Markdig.Markdown.ToHtml(review.Body);
         html.ShouldContain("<li>F1 major · ");
-        html.ShouldContain(candidate.Title + "</li>");
+        html.ShouldContain($"{candidate.Title} — {OutsideAdvice}</li>");
         fixture.Findings.ShouldHaveSingleItem().Posted.ShouldBeTrue();
         review.Comments.ShouldBeEmpty();
     }
@@ -368,7 +374,7 @@ public partial class ReviewEndToEndApiTests
             var finding = fixture.Findings.ShouldHaveSingleItem();
             finding.Posted.ShouldBe(findingLine >= 0 && findingLine > detailsEnd,
                 "Publish may mark a summary-only finding posted only when it is visible in the accepted review");
-            html.ShouldContain(candidate.Title + "</li>");
+            html.ShouldContain($"{candidate.Title} — {OutsideAdvice}</li>");
             fixture.Output.SummaryOnly.ShouldBe([finding.Key]);
             finding.Posted.ShouldBeTrue();
             finding.ExternalThreadUrl.ShouldBe(receipt.Posted.Url);
@@ -461,7 +467,7 @@ public partial class ReviewEndToEndApiTests
             review.Body.ShouldBe(Lines(["**Antiphon review**, round 1 (iteration 1)", "", ..backlink, "Findings:",
                 "- **F1** major · \x60src/Lease.cs\x60: Inline <literal>", "", AnswerHintLine("F2", "F3"), "Listed here only:",
                 "- F2 nit · \x60src/Lease.cs:16\x60: Summary nit", "- F3 major · \x60src/Lease.cs:55\x60: Outside hunk",
-                "  <details><summary>Not inline: \x60src/Lease.cs:55\x60 is outside this PR's diff</summary>", "", "  Body for C", "", "  </details>", "",
+                $"  <details><summary>Not inline: {OutsideAdvice}</summary>", "", "  Body for C", "", "  </details>", "",
                 "1 more below this round's bar are kept in Antiphon.", "", note, ""]), status.ToString());
             var comment = review.Comments.ShouldHaveSingleItem();
             (comment.Path, comment.Line).ShouldBe((inline.File, inline.Line));
