@@ -221,6 +221,21 @@ describe('check links and the check page (GitHub #202)', () => {
     expect(again).not.toHaveTextContent('0%')
   })
 
+  test('GitHub #366: eval and dry runs are counted apart, and a definition from an eval run says so', async () => {
+    const fromEval: CheckDetail = { ...detail, run: null, configRunKind: 'eval', stats: { ...detail.stats, evalRuns: 66 } }
+    const first = await renderCheck(fromEval)
+    expect(screen.getByTestId('check-stats')).toHaveTextContent('Eval and dry runs (not counted)66')
+    expect(screen.getByTestId('check-page')).toHaveTextContent(
+      `As eval run ${RUN}'s configuration resolved it: no live run in the last 90 days used this check`,
+    )
+    first.unmount()
+
+    await renderCheck({ ...detail, run: null, configRunKind: 'live' })
+    expect(screen.getByTestId('check-page')).toHaveTextContent(`As run ${RUN}'s configuration resolved it.`)
+    expect(screen.getByTestId('check-page')).not.toHaveTextContent('no live run')
+    expect(screen.getByTestId('check-stats')).toHaveTextContent('Eval and dry runs (not counted)0')
+  })
+
   test('an unknown check is "No such check"', async () => {
     serve()
     window.history.replaceState(null, '', checkPagePath('NOPE'))
