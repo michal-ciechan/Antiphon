@@ -39,6 +39,8 @@ internal sealed class WorkspaceDiskAlertStore(AppDbContext db, IOptions<AlertsSe
             """).ToListAsync(ct);
 
         var inserted = new List<Alert>(states.Count);
+        Dictionary<Guid, bool>? routed = null;
+        var expired = new List<Guid>();
         foreach (var state in states)
         {
             if (state.LastSampleAt >= observation.CapturedAt)
@@ -53,12 +55,26 @@ internal sealed class WorkspaceDiskAlertStore(AppDbContext db, IOptions<AlertsSe
                 state.FirstLowAlertId = null;
             if (!crossed)
                 continue;
-            if (state.PendingAlertId is not null)
+            if (state.PendingAlertId is { } pendingId)
             {
-                state.FirstLowAlertId ??= state.PendingAlertId;
-                if (state.CoalescedCount < int.MaxValue)
-                    state.CoalescedCount++;
-                continue;
+                // A rolled-back flusher can stamp or prune A without touching the ledger.
+                // Resolve this under the volume lock, even if A's next retry isn't due.
+                routed ??= await ReadRoutingStatusAsync(states, ct);
+                if (!routed.TryGetValue(pendingId, out var alreadyRouted) && PastRetention(state, now))
+                    expired.Add(pendingId);
+                else if (!alreadyRouted)
+                {
+                    // A recent missing row still needs reconciliation by ClaimDueAsync.
+                    state.FirstLowAlertId ??= pendingId;
+                    if (state.CoalescedCount < int.MaxValue)
+                        state.CoalescedCount++;
+                    continue;
+                }
+
+                state.ClaimId = null;
+                state.ClaimUntil = null;
+                state.Attempts = 0;
+                state.CoalescedCount = 0;
             }
 
             var alert = level.Payload;
@@ -77,7 +93,25 @@ internal sealed class WorkspaceDiskAlertStore(AppDbContext db, IOptions<AlertsSe
 
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+        LogExpired(expired);
         return inserted;
+    }
+
+    private Task<Dictionary<Guid, bool>> ReadRoutingStatusAsync(List<WorkspaceDiskAlertState> states, CancellationToken ct)
+    {
+        var ids = states.Where(state => state.PendingAlertId.HasValue).Select(state => state.PendingAlertId!.Value).ToArray();
+        return db.Alerts.Where(alert => ids.Contains(alert.Id))
+            .Select(alert => new { alert.Id, Routed = alert.RoutedAt != null })
+            .ToDictionaryAsync(alert => alert.Id, alert => alert.Routed, ct);
+    }
+
+    private bool PastRetention(WorkspaceDiskAlertState state, DateTime now) =>
+        state.PendingCreatedAt is { } createdAt && createdAt < now.AddDays(-settings.Value.AlertRetentionDays);
+
+    private void LogExpired(List<Guid> expired)
+    {
+        foreach (var id in expired)
+            logger.LogWarning("Workspace disk alert {AlertId} expired: Alerts row is absent past retention; cleared pending pointer", id);
     }
 
     public async Task<IReadOnlyList<WorkspaceDiskAlertClaim>> ClaimDueAsync(DateTime now, CancellationToken ct)
@@ -94,21 +128,18 @@ internal sealed class WorkspaceDiskAlertStore(AppDbContext db, IOptions<AlertsSe
         if (due.Count == 0)
             return [];
 
-        var ids = due.Select(state => state.PendingAlertId!.Value).ToArray();
-        var alerts = await db.Alerts.AsNoTracking().Where(alert => ids.Contains(alert.Id))
-            .ToDictionaryAsync(alert => alert.Id, ct);
+        var routed = await ReadRoutingStatusAsync(due, ct);
         var claimed = new List<WorkspaceDiskAlertClaim>(due.Count);
         var quarantined = new List<Guid>();
         var expired = new List<Guid>();
-        var retentionCutoff = now.AddDays(-settings.Value.AlertRetentionDays);
         foreach (var state in due)
         {
             var id = state.PendingAlertId!.Value;
-            if (!alerts.TryGetValue(id, out var alert))
+            if (!routed.TryGetValue(id, out var alreadyRouted))
             {
                 // An older server may have stamped and then pruned this alert. The remaining
                 // payload cannot establish whether it was sent.
-                if (state.PendingCreatedAt is { } createdAt && createdAt < retentionCutoff)
+                if (PastRetention(state, now))
                 {
                     expired.Add(id);
                     continue;
@@ -123,7 +154,7 @@ internal sealed class WorkspaceDiskAlertStore(AppDbContext db, IOptions<AlertsSe
             state.ClaimId = claimId;
             state.ClaimUntil = now + ClaimDuration;
             state.NextAttemptAt = state.ClaimUntil;
-            claimed.Add(new WorkspaceDiskAlertClaim(id, state.Severity, claimId, state.Attempts, alert.RoutedAt is not null));
+            claimed.Add(new WorkspaceDiskAlertClaim(id, state.Severity, claimId, state.Attempts, alreadyRouted));
         }
 
         if (expired.Count > 0)
@@ -131,8 +162,7 @@ internal sealed class WorkspaceDiskAlertStore(AppDbContext db, IOptions<AlertsSe
                 state.PendingAlertId.HasValue && expired.Contains(state.PendingAlertId.Value)), ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        foreach (var id in expired)
-            logger.LogWarning("Workspace disk alert {AlertId} expired: Alerts row is absent past retention; cleared pending pointer", id);
+        LogExpired(expired);
         foreach (var id in quarantined)
             logger.LogWarning("Workspace disk alert {AlertId} is quarantined: Alerts row is absent; operator reconciliation required", id);
         return claimed;
