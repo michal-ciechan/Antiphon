@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
@@ -9,17 +10,21 @@ public sealed class WorkspaceDiskPressure(HostStatsCache cache, IOptions<Workspa
 {
     internal const string AlertSource = "workspace-disk";
     internal const string AlertKeyPrefix = "workspace-disk-low:";
+    private const int PercentageThreshold = 1;
+    private const int AbsoluteThreshold = 2;
+    private const int CriticalUsedPercent = 92;
 
     internal static bool IsRecoverableCriticalAlert(AlertSeverity severity, string source, string dedupKey) =>
         severity == AlertSeverity.Critical && source == AlertSource && dedupKey.StartsWith(AlertKeyPrefix, StringComparison.Ordinal);
 
-    public sealed record Reading(RunnerHostDiskDto Disk, DateTimeOffset ObservedAt, bool Warn, bool Emergency, bool Hold);
+    public sealed record Reading(RunnerHostDiskDto Disk, DateTimeOffset ObservedAt, bool Warn, bool Emergency, bool Hold)
+    {
+        internal DateTimeOffset CapturedAt { get; init; }
+        internal int WarningThresholds { get; init; }
+    }
 
     public Reading? Read(string runnerId, bool retainStaleHold = false) =>
         Read(cache, options.Value, runnerId, time.GetUtcNow(), retainStaleHold);
-
-    internal IEnumerable<Reading> ReadVolumes(string runnerId, bool retainStaleHold) =>
-        ReadVolumes(cache, options.Value, runnerId, time.GetUtcNow(), retainStaleHold);
 
     internal static Reading? Read(HostStatsCache cache, WorkspaceDiskAlarmSettings settings, string runnerId,
         DateTimeOffset now, bool retainStaleHold = false) =>
@@ -30,25 +35,83 @@ public sealed class WorkspaceDiskPressure(HostStatsCache cache, IOptions<Workspa
             .ThenBy(reading => reading.Disk.FreeBytes)
             .FirstOrDefault();
 
+    internal IEnumerable<WorkspaceDiskAlertVolume> WatchedVolumes()
+    {
+        var settings = options.Value;
+        if (!settings.Enabled)
+            yield break;
+        foreach (var (runnerId, path) in settings.Runners)
+        {
+            if (!IsWatched(runnerId, path))
+                continue;
+            yield return new(runnerId, path);
+            if (settings.IncludeRootAndTemp && path != "/")
+                yield return new(runnerId, "/");
+            if (settings.IncludeRootAndTemp && path != "/tmp")
+                yield return new(runnerId, "/tmp");
+        }
+    }
+
+    internal IEnumerable<WorkspaceDiskAlertObservation> ReadAlertObservations(string runnerId)
+    {
+        var now = time.GetUtcNow();
+        foreach (var reading in ReadVolumes(cache, options.Value, runnerId, now, retainStaleHold: false))
+        {
+            if (reading.CapturedAt == DateTimeOffset.MinValue || reading.CapturedAt > now + TimeSpan.FromMinutes(1))
+                continue;
+            var disk = reading.Disk;
+            // PostgreSQL timestamps have microsecond precision, even if the wire sample has 100 ns ticks.
+            var capturedAt = reading.CapturedAt.UtcDateTime;
+            capturedAt = capturedAt.AddTicks(-(capturedAt.Ticks % 10));
+            var free = FormattableString.Invariant($"{disk.FreeBytes / (double)(1L << 30):0.#} GiB");
+            var detail = $"{disk.Path} has {free} free. New task dispatch is {(reading.Hold ? "held" : "open")} on this runner.";
+            var critical = (AttentionService.IsWorkspaceDiskLow(disk.FreeBytes, disk.TotalBytes, CriticalUsedPercent)
+                ? PercentageThreshold : 0) | (reading.Hold ? AbsoluteThreshold : 0);
+            yield return new(new(runnerId, disk.Path), capturedAt,
+            [
+                Level(AlertSeverity.Warning, reading.WarningThresholds),
+                Level(AlertSeverity.Error, reading.Emergency ? AbsoluteThreshold : 0),
+                Level(AlertSeverity.Critical, critical),
+            ]);
+
+            WorkspaceDiskAlertLevel Level(AlertSeverity severity, int thresholds)
+            {
+                var raise = new AlertRaise(severity, AlertSource, $"Runner {runnerId} disk space is low",
+                    detail, $"{AlertKeyPrefix}{runnerId}:{disk.Path}:{severity}");
+                return new(AlertService.CreateAlert(raise, Guid.NewGuid(), capturedAt), thresholds);
+            }
+        }
+    }
+
     private static IEnumerable<Reading> ReadVolumes(HostStatsCache cache, WorkspaceDiskAlarmSettings settings,
         string runnerId, DateTimeOffset now, bool retainStaleHold)
     {
-        if (!settings.Enabled || !settings.Runners.TryGetValue(runnerId, out var volume)
-            || RunnerRequestIntent.IsDesktopAlias(runnerId) || string.IsNullOrWhiteSpace(volume))
+        if (!settings.Enabled || !settings.Runners.TryGetValue(runnerId, out var volume) || !IsWatched(runnerId, volume))
             return [];
+
         var sample = cache.Latest(runnerId);
         var disks = retainStaleHold ? cache.LatestDisks(runnerId)
             : sample?.Snapshot.Current?.Disks?.Where(HostStatsCache.IsValidDisk)
                 .Select(disk => new HostDiskStatsSample(disk, sample.ObservedAt)).ToArray() ?? [];
         return disks
             .Where(item => item.Disk.Path == volume || settings.IncludeRootAndTemp && item.Disk.Path is "/" or "/tmp")
-            .Select(item => new Reading(item.Disk, item.ObservedAt,
-                AttentionService.IsWorkspaceDiskLow(item.Disk.FreeBytes, item.Disk.TotalBytes, settings.UsedPercent)
-                    || Below(item.Disk, settings.WarnFreeGiB),
-                Below(item.Disk, settings.MinFreeGiB), Below(item.Disk, settings.HoldFreeGiB)))
+            .Select(item =>
+            {
+                var warning = (AttentionService.IsWorkspaceDiskLow(item.Disk.FreeBytes, item.Disk.TotalBytes, settings.UsedPercent)
+                    ? PercentageThreshold : 0) | (Below(item.Disk, settings.WarnFreeGiB) ? AbsoluteThreshold : 0);
+                return new Reading(item.Disk, item.ObservedAt, warning != 0,
+                    Below(item.Disk, settings.MinFreeGiB), Below(item.Disk, settings.HoldFreeGiB))
+                {
+                    CapturedAt = sample?.Snapshot.At ?? default,
+                    WarningThresholds = warning,
+                };
+            })
             .Where(reading => now - reading.ObservedAt <= TimeSpan.FromMinutes(settings.SampleFreshMinutes)
                 || retainStaleHold && reading.Hold);
     }
+
+    private static bool IsWatched(string runnerId, string volume) =>
+        !RunnerRequestIntent.IsDesktopAlias(runnerId) && !string.IsNullOrWhiteSpace(volume);
 
     private static bool Below(RunnerHostDiskDto disk, int gib) =>
         AttentionService.IsWorkspaceDiskUnderFloor(disk.FreeBytes, disk.TotalBytes, gib);
