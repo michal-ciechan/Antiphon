@@ -84,6 +84,13 @@ public static partial class ReviewCheckParser
             errors.Add($"{source}: 'kind' must be {ReviewCheck.ModelKind} or {ReviewCheck.RegexKind}, not '{kind}'.");
         var pattern = Scalar(front, "pattern");
         var regex = kind == ReviewCheck.RegexKind;
+        // GitHub #365: which changed lines a regex check matches.
+        var linesText = Scalar(front, "lines");
+        var changedLines = string.IsNullOrWhiteSpace(linesText) ? ReviewCheck.LinesAdded : linesText.Trim().ToLowerInvariant();
+        if (linesText is not null && !regex)
+            errors.Add($"{source}: 'lines' is only valid when kind is regex.");
+        else if (changedLines is not (ReviewCheck.LinesAdded or ReviewCheck.LinesRemoved or ReviewCheck.LinesBoth))
+            errors.Add($"{source}: 'lines' must be {ReviewCheck.LinesAdded}, {ReviewCheck.LinesRemoved} or {ReviewCheck.LinesBoth}, not '{changedLines}'.");
         if (regex)
         {
             if (model is not null)
@@ -178,7 +185,7 @@ public static partial class ReviewCheckParser
             triggers,
             List(front, "relatedFiles"),
             sections,
-            regex ? RegexPromptHash(pattern!, sections) : PromptHash(sections),
+            regex ? RegexPromptHash(pattern!, sections, changedLines) : PromptHash(sections),
             source,
             string.Equals(Scalar(front, "group")?.Trim(), "own", StringComparison.OrdinalIgnoreCase))
         {
@@ -187,6 +194,7 @@ public static partial class ReviewCheckParser
             Kind = kind,
             Pattern = regex ? pattern : null,
             CompiledPattern = compiled,
+            Lines = regex ? changedLines : ReviewCheck.LinesAdded,
         };
         return new ReviewCheckParseResult(check, errors, warnings);
 
@@ -273,10 +281,13 @@ public static partial class ReviewCheckParser
     /// SHA-256 over <c>kind: regex</c>, the pattern, and any <c>@model</c> sections. Editing the pattern changes it;
     /// editing <c>@humans</c> does not. Model checks keep <see cref="PromptHash(IEnumerable{ReviewCheckSection})"/>.
     /// </summary>
-    internal static string RegexPromptHash(string pattern, IEnumerable<ReviewCheckSection> sections)
+    internal static string RegexPromptHash(string pattern, IEnumerable<ReviewCheckSection> sections, string lines = ReviewCheck.LinesAdded)
     {
         var canonical = new StringBuilder();
         canonical.Append("kind: regex\n").Append(pattern).Append('\n');
+        // GitHub #365: the lines matched change what the check finds; the default leaves the hashes of earlier checks as they were.
+        if (lines != ReviewCheck.LinesAdded)
+            canonical.Append("lines: ").Append(lines).Append('\n');
         foreach (var section in sections.Where(s => s.Audience == ReviewCheck.ModelAudience))
             canonical.Append("# @model: ").Append(section.Name).Append('\n').Append(section.Body).Append('\n');
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical.ToString()))).ToLowerInvariant();
