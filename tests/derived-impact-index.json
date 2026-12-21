@@ -59712,6 +59712,118 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.ReviewWeb.Tests/Antiphon.Server.ReviewWeb.Tests.csproj",
+      "classes": [
+        "ReleaseImpactRuntimeTests",
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.ReviewWeb.Tests/Review/CodeOwnersRefreshTests.cs",
+      "classes": [
+        "WorkingTranscriptRecoveryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.ReviewWeb.Tests/Review/OidcTestProvider.cs",
+      "classes": [
+        "ReviewOidcSignInApiTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.ReviewWeb.Tests/Review/OnlyRunsExecutorScopes.cs",
+      "classes": [
+        "ReviewEndToEndApiTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.ReviewWeb.Tests/Review/ReviewChecksRefresherTests.cs",
+      "classes": [
+        "ReviewPollingApiTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.ReviewWeb.Tests/Review/ReviewCompactSummaryTests.cs",
+      "classes": [
+        "ReviewCompactSummaryWiringTests",
+        "ReviewEndToEndApiTests",
+        "ReviewSummaryTemplateFoldTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.ReviewWeb.Tests/Review/ReviewDelegationRunnerApiTests.cs",
+      "classes": [
+        "CompletionModelTests",
+        "ReviewDeckSlideTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.ReviewWeb.Tests/Review/ReviewEndToEndApiTests.ReviewerReceipts.cs",
+      "classes": [
+        "DelegationDispatchRecoveryBoundaryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.ReviewWeb.Tests/Review/ReviewExecutionTraceBuilderTests.cs",
+      "classes": [
+        "ReviewTranscriptTraceApiTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.ReviewWeb.Tests/Review/ReviewExecutorApiTests.cs",
+      "classes": [
+        "ReviewCodeHostAuditTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.ReviewWeb.Tests/Review/ReviewPackDispatchApiTests.cs",
+      "classes": [
+        "CheckpointLaunchCleanupTests",
+        "CheckpointRecoveryWindowsTests",
+        "CheckpointTaskOwnershipTests",
+        "CheckpointToolSourceTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.ReviewWeb.Tests/Review/ReviewSarifTests.cs",
+      "classes": [
+        "GitHubCodeHostTests",
+        "ReviewEndToEndApiTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.ReviewWeb.Tests/Review/ReviewWorkflowApiTests.cs",
+      "classes": [
+        "ReleaseImpactRuntimeTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.ReviewWeb.Tests/Review/ReviewWorkflowScopedSaveApiTests.NextRound.cs",
+      "classes": [
+        "ReviewSignInApiTests",
+        "ReviewWorkflowSaveGuardApiTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.ReviewWeb.Tests/Review/ReviewWorkflowScopedSaveApiTests.cs",
+      "classes": [
+        "ReviewSignInApiTests",
+        "ReviewWorkflowSaveGuardApiTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.ReviewWeb.Tests/Review/ScriptedRepoAccess.cs",
+      "classes": [
+        "ReviewEndToEndApiTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.ReviewWeb.Tests/Review/TranscriptTraceAdapterTests.cs",
+      "classes": [
+        "ReviewExecutionTraceBuilderTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj",
       "classes": [
         "TestSelectionCatalogTests"
@@ -60667,6 +60779,16 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/CapacityLockProbe.cs",
+      "classes": [
+        "AgentTaskPoolTests",
+        "C0824RefOnlyIdentityTests",
+        "CapacityLockOrderTests",
+        "ReviewEndToEndApiTests",
+        "TaskWorktreeRetirementTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/ChannelOutboundTestDriver.cs",
       "classes": [
         "ChannelBatchingTests",
@@ -60728,6 +60850,22 @@
       "classes": [
         "SessionMessageQueueDeliveredSpillRecoveryTests",
         "SessionMessageQueueDeliveredSpillTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/FullCommandCounter.cs",
+      "classes": [
+        "AttentionServiceTests",
+        "BlockedTaskParkReclaimTests",
+        "BlockedTaskParkReplyAdmissionTests",
+        "BootStallDetectionTests",
+        "C1767ReflessOverlapTests",
+        "C2441UnboundReviewAttentionTests",
+        "CardRelationshipApiTests",
+        "DelegationDispatchRecoveryBoundaryTests",
+        "ReviewSignInApiTests",
+        "StandingBootAttentionTests",
+        "StandingBootStatementBudgetTests"
       ]
     },
     {
@@ -64115,51 +64253,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Review/CodeOwnersRefreshTests.cs",
-      "classes": [
-        "WorkingTranscriptRecoveryTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Review/OidcTestProvider.cs",
-      "classes": [
-        "ReviewOidcSignInApiTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Review/OnlyRunsExecutorScopes.cs",
-      "classes": [
-        "ReviewEndToEndApiTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Review/ReviewChecksRefresherTests.cs",
-      "classes": [
-        "ReviewPollingApiTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Review/ReviewCompactSummaryTests.cs",
-      "classes": [
-        "ReviewCompactSummaryWiringTests",
-        "ReviewEndToEndApiTests",
-        "ReviewSummaryTemplateFoldTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Review/ReviewDelegationRunnerApiTests.cs",
-      "classes": [
-        "CompletionModelTests",
-        "ReviewDeckSlideTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Review/ReviewEndToEndApiTests.ReviewerReceipts.cs",
-      "classes": [
-        "DelegationDispatchRecoveryBoundaryTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Review/ReviewEndToEndFakes.cs",
       "classes": [
         "CardGrillUpstreamWatchTests",
@@ -64190,37 +64283,9 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Review/ReviewExecutionTraceBuilderTests.cs",
-      "classes": [
-        "ReviewTranscriptTraceApiTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Review/ReviewExecutorApiTests.cs",
-      "classes": [
-        "ReviewCodeHostAuditTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Review/ReviewLiveGitHubTests.cs",
       "classes": [
         "ReviewEngineScriptsTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Review/ReviewPackDispatchApiTests.cs",
-      "classes": [
-        "CheckpointLaunchCleanupTests",
-        "CheckpointRecoveryWindowsTests",
-        "CheckpointTaskOwnershipTests",
-        "CheckpointToolSourceTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Review/ReviewSarifTests.cs",
-      "classes": [
-        "GitHubCodeHostTests",
-        "ReviewEndToEndApiTests"
       ]
     },
     {
@@ -64230,32 +64295,6 @@
         "ReviewCallCapWorkflowTests",
         "ReviewCliFailureWorkflowTests",
         "ReviewWalkUnitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Review/ReviewWorkflowScopedSaveApiTests.NextRound.cs",
-      "classes": [
-        "ReviewSignInApiTests",
-        "ReviewWorkflowSaveGuardApiTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Review/ReviewWorkflowScopedSaveApiTests.cs",
-      "classes": [
-        "ReviewSignInApiTests",
-        "ReviewWorkflowSaveGuardApiTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Review/ScriptedRepoAccess.cs",
-      "classes": [
-        "ReviewEndToEndApiTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Review/TranscriptTraceAdapterTests.cs",
-      "classes": [
-        "ReviewExecutionTraceBuilderTests"
       ]
     },
     {
@@ -65662,16 +65701,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/TestHelpers/CapacityLockProbe.cs",
-      "classes": [
-        "AgentTaskPoolTests",
-        "C0824RefOnlyIdentityTests",
-        "CapacityLockOrderTests",
-        "ReviewEndToEndApiTests",
-        "TaskWorktreeRetirementTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/TestHelpers/CapacityRecoveryTestSupport.cs",
       "classes": [
         "AdmissionClass53RetryTests",
@@ -66233,22 +66262,6 @@
       "path": "tests/Antiphon.Tests/TestHelpers/FixtureFileDiagnostics.cs",
       "classes": [
         "CheckpointRecoveryWindowsTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/FullCommandCounter.cs",
-      "classes": [
-        "AttentionServiceTests",
-        "BlockedTaskParkReclaimTests",
-        "BlockedTaskParkReplyAdmissionTests",
-        "BootStallDetectionTests",
-        "C1767ReflessOverlapTests",
-        "C2441UnboundReviewAttentionTests",
-        "CardRelationshipApiTests",
-        "DelegationDispatchRecoveryBoundaryTests",
-        "ReviewSignInApiTests",
-        "StandingBootAttentionTests",
-        "StandingBootStatementBudgetTests"
       ]
     },
     {
