@@ -206,15 +206,16 @@ public class ReviewRunSummaryDto
     public required int BotOnlyRounds { get; init; }
     public required bool? NeedsHumanApproval { get; init; }
     public required int OpenFindings { get; init; }
+    /// <summary>Open blockers excluding out-of-diff advice (#348).</summary>
     public required int OpenBlockers { get; init; }
 
     /// <summary>GitHub #267: the open findings placed below their round's bar (stored, not posted, not blocking); part of <see cref="OpenFindings"/>.</summary>
     public int OpenBelowBar { get; init; }
 
-    /// <summary>GitHub #267: the open worth-advice majors (<c>WorthAdviceBelow</c>): advice, not blocking; part of <see cref="OpenFindings"/>.</summary>
+    /// <summary>Open worth-advice majors (#267) and out-of-diff advice (#348) outside <see cref="OpenBelowBar"/>.</summary>
     public int OpenAdvice { get; init; }
 
-    /// <summary>GitHub #280: the open majors, minors and nits (with <see cref="OpenBlockers"/>, the open findings by severity).</summary>
+    /// <summary>Open counts by severity (#280) exclude out-of-diff advice but still include worth-advice majors.</summary>
     public int OpenMajors { get; init; }
     public int OpenMinors { get; init; }
     public int OpenNits { get; init; }

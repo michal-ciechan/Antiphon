@@ -84,7 +84,10 @@ interface ReviewRunSummaryDto {
   openGate?: ReviewOpenGateDto | null /* The newest open gate. A queue item's own gate can differ. */
   checks?: { headSha: string; state: 'passed' | 'pending' | 'failed' | 'none' | 'off'; passed: number; total: number; summary: string; readAt: string; checks: { name: string; state: 'passed' | 'failed' | 'pending' | 'expected'; url: string | null; description: string | null /* GitHub #337: the code host's line about it */; waitsForApprovals: boolean /* GitHub #337: waiting, and its description speaks of approvals */ }[]; unknown: boolean /* GitHub #333: could not be read (CI unknown) */; latest?: /* GitHub #333: a behind run's checks on the PR's latest head, same shape */ object | null; watching: boolean /* GitHub #337: approved under WaitForChecks watch; the checks are read after the approval */; announced: string | null /* GitHub #337: the failed set a watched run last announced */ } /* GitHub #283: the required checks as await-checks last read them on the current head; absent until then or after a push */
   clean: boolean /* GitHub #283: no open finding above the bar and every required check passed on the head (checks state passed, none or off) */
-  openAdvice: number /* GitHub #267: open worth-advice majors (WorthAdviceBelow); part of openFindings, none blocks */
+  openAdvice: number /* Open worth-advice majors (#267) and visible out-of-diff advice of any severity (#348) */
+  /* Run list: openFindings includes out-of-diff advice. A below-bar row counts only in openBelowBar
+     for the clean calculation. openBlockers, openMajors, openMinors and openNits exclude all
+     out-of-diff advice. A worth-advice major still counts in openMajors. */
   models: string[] /* distinct resolved models used, e.g. 'jev-1.14.0', 'gpt-5.6-luna' */
   costUsd: number /* actual + estimated */; costActualUsd: number /* API calls */; costEstimatedUsd: number /* seat API-equivalent */
   costSupersededUsd: number /* GitHub #279: what reviewer calls a push superseded (or a close stopped) spent before they were stopped; part of costUsd */

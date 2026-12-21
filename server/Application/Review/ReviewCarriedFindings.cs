@@ -101,6 +101,8 @@ public static class ReviewCarriedFindings
 
     private static string NotBlocking(ReviewFinding f, int round, ReviewPolicySettings policy)
     {
+        if (ReviewRoundsPolicy.IsOutOfDiffAdvice(f))
+            return ReviewFindingPlacementView.OutsideAdviceReason(f, policy);
         var (bar, score, carried) = ReviewRoundsPolicy.HeldTo(f, round, policy);
         if (!ReviewRoundsPolicy.AboveBar(f.Severity, score, bypass: false, bar))
             return carried ? $"below round {f.RoundRaised.ToString(CultureInfo.InvariantCulture)}'s bar"

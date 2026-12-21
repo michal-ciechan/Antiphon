@@ -33,7 +33,7 @@ public sealed class ReviewPolicySettings
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ReviewDeckPolicySettings? Deck { get; set; }
 
-    /// <summary><c>rounds.bypassCategories</c> (D-35): posted in any round, in their own reviewer group.</summary>
+    /// <summary><c>rounds.bypassCategories</c> (D-35): bypass the posting bar in any round, subject to the outside scope rule (#348).</summary>
     public List<string>? BypassCategories { get; set; }
 
     /// <summary>
@@ -118,9 +118,16 @@ public sealed class ReviewPolicySettings
     /// <summary>A candidate check is selected when p(applies) is at or above this.</summary>
     public double SelectThreshold { get; set; } = 0.5;
 
-    /// <summary>The verifier drops a finding when p(holds) is below this (never a bypass finding alone).</summary>
+    /// <summary>Fallback for <see cref="FactsDropBelow"/>.</summary>
     public double VerifyDropBelow { get; set; } = 0.5;
+
+    /// <summary>Lower facts drop the finding unless it bypasses the bar in the diff. An outside tie stays advice (#348).</summary>
     public double? FactsDropBelow { get; set; }
+
+    /// <summary>
+    /// Lower worth demotes ordinary minors and nits in the diff. Outside it, every severity needs facts above the floor
+    /// and worth at least this high to qualify for a proxy. Missing scores keep the finding as nonblocking advice.
+    /// </summary>
     public double WorthSummaryBelow { get; set; } = 0.5;
 
     /// <summary>
@@ -128,7 +135,7 @@ public sealed class ReviewPolicySettings
     /// minor the worth rule demotes (the summary, or inline as advice with <see cref="WorthDemotedInline"/>), flagged
     /// <c>worth-advice</c>, never blocks bot approval or the human gate, and is counted apart from the run's open findings
     /// (<c>openAdvice</c>). Null (the default) keeps GitHub #108's rule: a major whose facts hold is kept whatever its worth.
-    /// Blockers are never demoted.
+    /// This setting never demotes blockers. The outside scope rule (#348) applies first, even when this is unset.
     /// </summary>
     public double? WorthAdviceBelow { get; set; }
 

@@ -30,8 +30,7 @@ public sealed record ReviewRevisionHash(Guid Id, string Hash);
 public sealed record ReviewRunPolicyHeader(Guid? WorkflowRevisionId, string? EffectivePolicy, string Repo);
 
 /// <summary>
-/// Open findings and open blockers of one run, and (GitHub #267) how many of the open ones were placed below the bar or are
-/// worth-advice majors: neither blocks, so a run with only those shows them apart from its open problems.
+/// Open includes below-bar findings and advice. Severity counts exclude out-of-diff advice (GitHub #348).
 /// </summary>
 public sealed record ReviewOpenFindingCounts(Guid RunId, int Open, int Blockers, int BelowBar = 0, int Advice = 0)
 {
@@ -45,6 +44,9 @@ public sealed record ReviewOpenFindingCounts(Guid RunId, int Open, int Blockers,
 
     /// <summary>The flag on a worth-advice major (<c>ReviewRoundsPolicy.WorthAdviceFlag</c>).</summary>
     public const string WorthAdviceFlag = "worth-advice";
+
+    /// <summary>GitHub #348: only the engine can mark an outside finding as nonblocking summary advice.</summary>
+    public const string OutOfDiffAdviceFlag = "out-of-diff-advice";
 }
 
 /// <summary>One run's actual or estimated node cost.</summary>

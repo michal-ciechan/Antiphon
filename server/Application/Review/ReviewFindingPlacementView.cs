@@ -75,7 +75,8 @@ public static class ReviewFindingPlacementView
         if (placement is Inline or Summary && !finding.Posted)
             reason += " Kept in Antiphon, not posted to the code host (a dry run, or the host takes no reviews).";
         // GitHub #155 follow-up: shown on its facts score, but its round row's FactsBlock rule keeps it from blocking.
-        if (placement is Inline or Summary && policy is not null && ReviewRoundsPolicy.FactsBlockHold(finding, finding.RoundRaised, policy) is { } held)
+        if (placement is Inline or Summary && policy is not null && !ReviewRoundsPolicy.IsOutOfDiffAdvice(finding)
+            && ReviewRoundsPolicy.FactsBlockHold(finding, finding.RoundRaised, policy) is { } held)
             reason += $" Shown as advice, not blocking: {held}.";
         return new(placement, reason, applied);
     }
@@ -128,9 +129,22 @@ public static class ReviewFindingPlacementView
         return null;
     }
 
+    // GitHub #348: explain the stored verdict even when publish had no assessment. Never quote the model as policy.
+    internal static string OutsideAdviceReason(ReviewFinding f, ReviewPolicySettings? policy, ReviewVerification? verification = null,
+        bool noDiff = false)
+    {
+        var location = noDiff ? "The code host gave no diff for this file" : "Outside this PR's diff";
+        var worth = verification?.Worth ?? f.VerifierWorth;
+        var reason = worth is { } score && score < policy?.WorthSummaryBelow
+            ? $"low worth {Number(score)}" : "insufficient evidence for a thread";
+        return $"{location} — {reason}. Listed as advice only.";
+    }
+
     private static string SummaryReason(ReviewFinding f, ReviewRoundBarSettings? bar, ReviewPolicySettings? policy, ReviewVerification? verification,
         bool noDiff = false)
     {
+        if (ReviewRoundsPolicy.IsOutOfDiffAdvice(f))
+            return OutsideAdviceReason(f, policy, verification, noDiff);
         var round = f.RoundRaised;
         var (cause, worth) = CauseOf(f, bar, policy, verification);
         return cause switch
@@ -155,6 +169,8 @@ public static class ReviewFindingPlacementView
     internal static string NotInlineReason(ReviewFinding f, ReviewPolicySettings? policy, ReviewVerification? verification, string location,
         bool noDiff = false)
     {
+        if (ReviewRoundsPolicy.IsOutOfDiffAdvice(f))
+            return OutsideAdviceReason(f, policy, verification, noDiff);
         var bar = policy is null ? null : ReviewRoundsPolicy.BarFor(policy, f.RoundRaised);
         var (cause, worth) = CauseOf(f, bar, policy, verification);
         return cause switch
