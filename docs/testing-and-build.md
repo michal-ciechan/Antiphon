@@ -914,18 +914,30 @@ checkpoint build at this source and with these properties produced it, and a str
 **Same-SHA reuse (CARD-2151).** For Code and Review in the same worktree, pass
 `--reuse-sealed --expected-source-sha <full HEAD>` on both the producing and consuming
 `row`, `run` or `start` commands. A YAML manifest can set `build.reuse: sealed` instead
-of the flag. The default is `off`. Strict, Merge, unpinned and shimmed builds stay on
-the ordinary build path. Explicit `--no-build` keeps its existing replay rules.
+of the flag. The default is `off`. Strict, Merge, qualification, unpinned and shimmed
+builds stay on the ordinary build path. This includes selected `CP-merge-*` and
+`CP-invariants-*` rows and runs with `ANTIPHON_QUALIFICATION_RUN_ID`,
+`ANTIPHON_RC_RUN_EVIDENCE` or `ANTIPHON_RC_BUILD_MODE` set. The scheduler also
+disables seals for selections containing commands or per-row environment overrides.
+Explicit `--no-build` keeps its existing replay rules.
 
 On a successful opted-in build the checkpoint tool seals the existing record in
 `obj/checkpoint-build-source.json`. A later head-mode row can skip compilation only
 when the clean commit, tracked fingerprint, worktree, project, output, effective
 properties (including repeat and analyzers), SDK, runtime identifier and checkpoint
-tool module match. It compares the entry assemblies' paths, lengths and write times.
-The row still takes a test slot, runs its own filter and writes fresh results.
+tool module match. MSBuild imports environment properties such as
+`AntiphonNativePlatforms`. A digest binds the inherited environment without writing
+its values to the record. Even an unrelated change can cause a miss. Names that
+differ only by case disable reuse.
+
+The tool compares the entry assemblies' paths, lengths and write times. During
+replay, the scheduler keeps builds out of the worktree until the readers finish.
+Each row still takes a test slot, runs its own filter and reserves fresh results.
+Use portable directory names for row IDs, unique even when compared without case.
 `build=reused` and `buildSource=verified` accompany a `rows[].buildReuse` entry in
 `report.json` with the producer run ID, build log path, seal time and toolchain.
-The log path is a reference and can expire with the producer's evidence.
+The seal binds that producer to the build record. The log path must identify the
+same producer, even after the producer's evidence expires.
 
 A missing, stale or unsealed record causes an ordinary build and a
 `rows[].reuseRefused` reason. The previous record survives a denied build slot.
