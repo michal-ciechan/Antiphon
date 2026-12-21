@@ -49,7 +49,7 @@ public class AlertRoutingTests
         verify.ChatChannels.Add(new ChatChannel
         {
             Id = Guid.NewGuid(), Provider = "slack", ExternalId = destination, Enabled = true,
-            AlertMinSeverity = AlertSeverity.Critical, CreatedAt = now, UpdatedAt = now,
+            AlertMinSeverity = AlertSeverity.Warning, CreatedAt = now, UpdatedAt = now,
         });
         await verify.SaveChangesAsync(ct);
 
@@ -102,20 +102,67 @@ public class AlertRoutingTests
 
             // Dispose the process-local throttle and intake before creating a new
             // service provider. The restarted service only has the Postgres row.
-            await using var restarted = AlertServices(dbOptions);
-            await using var delivery = restarted.CreateAsyncScope();
-            var flush = delivery.ServiceProvider.GetRequiredService<AlertDigestFlusher>();
-            (await flush.FlushDueAsync(ct)).ShouldBe(1, "the restarted flusher must pick up the persisted alert");
-            using (TestTiming.BeginPhase(TestPhaseKind.NetworkLoopback, "disk-alert-recipient"))
-                await UnifiedOutboundTransport.WaitForAsync(() => recipient.SentMessages.Count > 0);
-            var received = recipient.SentMessages.ShouldHaveSingleItem();
-            received.Channel.ShouldBe(destination);
-            received.Text!.ShouldContain(detail);
-            var routed = await verify.Alerts.AsNoTracking().SingleAsync(ct);
-            routed.Id.ShouldBe(id);
-            routed.RoutedAt.ShouldNotBeNull();
+            Guid[] crossings;
+            await using (var restarted = AlertServices(dbOptions))
+            {
+                (await FlushAsync(restarted)).ShouldBe(1, "the restarted flusher must pick up the persisted alert");
+                (await ReceiveAsync(1)).ShouldContain(detail);
+                var routed = await verify.Alerts.AsNoTracking().SingleAsync(ct);
+                routed.Id.ShouldBe(id);
+                routed.RoutedAt.ShouldNotBeNull();
+
+                // The legacy send occupies the real sink's five-minute window. Lose the
+                // entire in-memory throttle with all three ledger severities waiting.
+                await ObserveAsync(restarted, 28);
+                await ObserveAsync(restarted, 10);
+                (await FlushAsync(restarted)).ShouldBe(0);
+                crossings = await verify.Alerts.Where(a => a.Id != id).Select(a => a.Id).ToArrayAsync(ct);
+                crossings.Length.ShouldBe(3);
+                await AssertPendingAsync(crossings);
+            }
+
             clock.Advance(TimeSpan.FromMinutes(6));
-            (await flush.FlushDueAsync(ct)).ShouldBe(0);
+            var rejected = new RejectEnqueue();
+            await using (var retry = AlertServices(dbOptions, rejected))
+            {
+                await ObserveAsync(retry, 150);
+                (await FlushAsync(retry)).ShouldBe(0);
+                rejected.Attempts.ShouldBe(1);
+                await AssertPendingAsync(crossings);
+            }
+
+            // Interrupt the database stamp after real broker acceptance. The recipient
+            // sees the digest, but the next process still owes the same three IDs.
+            var interruption = new StampInterruption();
+            var interruptedOptions = new DbContextOptionsBuilder<AppDbContext>(dbOptions)
+                .AddInterceptors(interruption).Options;
+            await using (var interrupted = AlertServices(interruptedOptions))
+            {
+                await ObserveAsync(interrupted, 150);
+                interruption.Enabled = true;
+                await Should.ThrowAsync<IOException>(() => FlushAsync(interrupted));
+                await AssertPendingAsync(crossings);
+            }
+            var digest = await ReceiveAsync(2);
+            digest.ShouldContain("28 GiB free");
+            digest.ShouldContain("10 GiB free");
+            digest.Split("[workspace-disk]").Length.ShouldBe(4);
+
+            await using (var replay = AlertServices(dbOptions))
+            {
+                await ObserveAsync(replay, 150);
+                (await FlushAsync(replay)).ShouldBe(1);
+                (await ReceiveAsync(3)).ShouldBe(digest, "the unstamped send is replayed at least once");
+                (await verify.Alerts.Where(a => a.Id != id && a.RoutedAt != null)
+                    .Select(a => a.Id).ToArrayAsync(ct)).ShouldBe(crossings, ignoreOrder: true);
+                (await verify.WorkspaceDiskAlertStates.AnyAsync(s => s.PendingAlertId != null, ct)).ShouldBeFalse();
+            }
+            clock.Advance(TimeSpan.FromMinutes(6));
+            await using var settled = AlertServices(dbOptions);
+            await ObserveAsync(settled, 150);
+            (await FlushAsync(settled)).ShouldBe(0);
+            (await verify.Alerts.CountAsync(ct)).ShouldBe(4);
+            recipient.SentMessages.Count.ShouldBe(3);
         }
         finally
         {
@@ -123,13 +170,57 @@ public class AlertRoutingTests
             await gateway.StopAsync(stop.Token);
         }
 
-        ServiceProvider AlertServices(DbContextOptions<AppDbContext> options) =>
+        async Task AssertPendingAsync(Guid[] expected)
+        {
+            var ids = await verify.WorkspaceDiskAlertStates.Where(s => s.PendingAlertId != null)
+                .Select(s => s.PendingAlertId!.Value).ToArrayAsync(ct);
+            ids.ShouldBe(expected, ignoreOrder: true);
+            (await verify.Alerts.CountAsync(a => a.RoutedAt == null, ct)).ShouldBe(expected.Length);
+        }
+
+        async Task<string> ReceiveAsync(int count)
+        {
+            using (TestTiming.BeginPhase(TestPhaseKind.NetworkLoopback, "disk-alert-recipient"))
+                await UnifiedOutboundTransport.WaitForAsync(() => recipient.SentMessages.Count >= count);
+            var messages = recipient.SentMessages;
+            messages.Count.ShouldBe(count);
+            messages[^1].Channel.ShouldBe(destination);
+            return messages[^1].Text.ShouldNotBeNull();
+        }
+
+        async Task ObserveAsync(ServiceProvider services, long freeGiB)
+        {
+            clock.Advance(TimeSpan.FromSeconds(15));
+            var sample = HostStatsCacheTests.Sample(at: clock.GetUtcNow());
+            var runner = new WorkspaceDiskAlertIntakeTests.PollRunner
+            {
+                Sample = sample with { Current = sample.Current! with { Disks = [new("/work", freeGiB << 30, 200L << 30)] } },
+            };
+            var settings = Options.Create(new HostStatsSettings());
+            var cache = new HostStatsCache(settings.Value, clock);
+            var pressure = new WorkspaceDiskPressure(cache, Options.Create(new WorkspaceDiskAlarmSettings
+            {
+                Runners = new() { [WorkspaceDiskAlertIntakeTests.PollRunner.Id] = "/work" },
+            }), clock);
+            using var poller = new HostStatsPollService(runner, cache, new HostStatsPollServiceTests.EmptyCounters(),
+                services.GetRequiredService<IEventBus>(), settings, clock, NullLogger<HostStatsPollService>.Instance,
+                diskPressure: pressure, scopes: services.GetRequiredService<IServiceScopeFactory>());
+            await poller.TickOnceAsync(ct);
+        }
+
+        async Task<int> FlushAsync(ServiceProvider services)
+        {
+            await using var scope = services.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<AlertDigestFlusher>().FlushDueAsync(ct);
+        }
+
+        ServiceProvider AlertServices(DbContextOptions<AppDbContext> options, IAntiphonMessagingProducer? transport = null) =>
             new ServiceCollection()
                 .AddLogging()
                 .AddSingleton<TimeProvider>(clock)
                 .AddSingleton(Options.Create(new AlertsSettings()))
                 .AddSingleton<IEventBus, MockEventBus>()
-                .AddSingleton<IAntiphonMessagingProducer>(producer)
+                .AddSingleton<IAntiphonMessagingProducer>(transport ?? producer)
                 .AddSingleton<AlertThrottle>()
                 .AddScoped(_ => new AppDbContext(options))
                 .AddScoped<IChannelAlertStore, ChannelAlertStore>()
@@ -137,8 +228,32 @@ public class AlertRoutingTests
                 .AddScoped<IAlertStore, AlertStore>()
                 .AddScoped<IUnitOfWork, EfUnitOfWork>()
                 .AddScoped<IAlertService, AlertService>()
+                .AddScoped<AlertService>()
+                .AddScoped<IWorkspaceDiskAlertStore, WorkspaceDiskAlertStore>()
                 .AddScoped<AlertDigestFlusher>()
                 .BuildServiceProvider();
+    }
+
+    private sealed class RejectEnqueue : IAntiphonMessagingProducer
+    {
+        public int Attempts { get; private set; }
+
+        public Task SendAsync(ChannelReply reply, CancellationToken cancellationToken = default)
+        {
+            Attempts++;
+            throw new IOException("fixture broker enqueue failed");
+        }
+    }
+
+    private sealed class StampInterruption : DbTransactionInterceptor
+    {
+        public bool Enabled { get; set; }
+
+        public override ValueTask<InterceptionResult<DbTransaction>> TransactionStartingAsync(DbConnection connection,
+            TransactionStartingEventData eventData, InterceptionResult<DbTransaction> result,
+            CancellationToken cancellationToken = default) =>
+            Enabled ? throw new IOException("fixture interrupted before routing stamp")
+                : base.TransactionStartingAsync(connection, eventData, result, cancellationToken);
     }
 
     [Test]

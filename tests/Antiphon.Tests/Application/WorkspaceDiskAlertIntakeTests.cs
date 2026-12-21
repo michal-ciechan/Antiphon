@@ -175,6 +175,56 @@ public sealed class WorkspaceDiskAlertIntakeTests
         restarted.Producer.Sent.ShouldHaveSingleItem().Text.ShouldContain("80 GiB");
     }
 
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task I13_legacy_settlement_cannot_swallow_a_new_critical_crossing(bool pruned)
+    {
+        await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        var ct = deadline.Token;
+        await using var world = new IntakeWorld(database.ConnectionString, ct);
+        await world.StepAsync(80);
+        var first = (await world.AlertsAsync()).Single(alert => alert.Severity == AlertSeverity.Critical);
+        await world.StepAsync(300);
+        var recovered = await world.StateAsync(AlertSeverity.Critical);
+        recovered.Thresholds.ShouldBe(0);
+        recovered.PendingAlertId.ShouldBe(first.Id);
+
+        await world.AddCriticalSinkAsync();
+        (await world.FlushLegacyAsync()).ShouldBe(1);
+        world.Producer.Sent.ShouldHaveSingleItem().Text.ShouldContain(first.Detail!);
+        var stamp = (await world.AlertsAsync()).Single(alert => alert.Id == first.Id).RoutedAt.ShouldNotBeNull();
+        (await world.StateAsync(AlertSeverity.Critical)).PendingAlertId.ShouldBe(first.Id);
+
+        await using var restarted = new IntakeWorld(database.ConnectionString, ct);
+        restarted.Time.SetUtcNow(world.Time.GetUtcNow().AddDays(pruned ? 31 : 0));
+        if (pruned)
+        {
+            await using var db = restarted.OpenDb();
+            var cutoff = restarted.Time.GetUtcNow().UtcDateTime.AddDays(-30);
+            (await db.Alerts.Where(alert => alert.CreatedAt < cutoff).ExecuteDeleteAsync(ct)).ShouldBe(2);
+        }
+
+        await restarted.StepAsync(75);
+        var pending = await restarted.StateAsync(AlertSeverity.Critical);
+        var second = pending.PendingAlertId.ShouldNotBeNull("the fresh crossing needs its own pending alert");
+        second.ShouldNotBe(first.Id);
+        pending.FirstLowAlertId.ShouldBe(second);
+        pending.CoalescedCount.ShouldBe(0);
+        (await restarted.FlushAsync()).ShouldBe(1);
+        await restarted.StepAsync(74);
+        restarted.Time.Advance(TimeSpan.FromMinutes(6));
+        (await restarted.FlushAsync()).ShouldBe(0);
+        restarted.Producer.Sent.ShouldHaveSingleItem().Text.ShouldContain("75 GiB");
+        var critical = (await restarted.AlertsAsync()).Where(alert => alert.Severity == AlertSeverity.Critical).ToArray();
+        critical.Single(alert => alert.Id == second).RoutedAt.ShouldNotBeNull();
+        critical.Length.ShouldBe(pruned ? 1 : 2);
+        if (!pruned)
+            critical.Single(alert => alert.Id == first.Id).RoutedAt.ShouldBe(stamp);
+        (await restarted.StateAsync(AlertSeverity.Critical)).PendingAlertId.ShouldBeNull();
+    }
+
     private static async Task ExpireOldStampAndQuarantineMissingAlertAsync(IntakeWorld world, string connectionString)
     {
         await world.StepAsync(80);
@@ -821,7 +871,7 @@ public sealed class WorkspaceDiskAlertIntakeTests
                 .ExecuteUpdateAsync(update => update.SetProperty(alert => alert.RoutedAt, routedAt), ct);
     }
 
-    private sealed class PollRunner : ISessionRunnerDirectory, IRunnerHostPollClient
+    internal sealed class PollRunner : ISessionRunnerDirectory, IRunnerHostPollClient
     {
         public const string Id = "disk-alert-runner";
         public RunnerHostStatsDto? Sample { get; set; }
