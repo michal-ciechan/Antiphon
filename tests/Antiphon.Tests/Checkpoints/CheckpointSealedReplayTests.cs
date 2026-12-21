@@ -205,6 +205,53 @@ public sealed class CheckpointSealedReplayTests : CheckpointTestBase
     }
 
     [Test]
+    public async Task A_fresh_seal_keeps_referencing_builds_out_while_sibling_hosts_run()
+    {
+        var fixture = new Fixture(TempDir());
+        Directory.CreateDirectory(Path.Combine(fixture.Root, "Other"));
+        File.WriteAllText(Path.Combine(fixture.Root, "Other", "Other.csproj"),
+            """<Project><ItemGroup><ProjectReference Include="../App/App.csproj" /></ItemGroup></Project>""");
+
+        // With two lanes CP-10 must finish and the scheduler must reconsider Other while CP-11
+        // is inside its host. CP-12's admission releases CP-11 without a timing race.
+        var admitted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.BeforeResults = async (request, token) =>
+        {
+            switch (Path.GetFileName(CheckpointFixtures.ResultsDirectory(request)))
+            {
+                case "CP-11": await admitted.Task.WaitAsync(TimeSpan.FromSeconds(10), token); break;
+                case "CP-12": admitted.TrySetResult(); break;
+            }
+        };
+        fixture.Driver.When(request => CheckpointFixtures.IsBuild(request) && request.Arguments.Contains("Other"), async (_, token) =>
+        {
+            // Even if launched early, defer replacement until every reader has passed its binding check.
+            await admitted.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+            File.AppendAllText(Path.Combine(fixture.Root, "App", "bin", "Debug", "net9.0", "App.dll"), "rebuilt");
+            return new DriverResult(0, "", "");
+        });
+        var report = await fixture.Group(manifest =>
+        {
+            manifest.Parallel.MaxRows = 2;
+            manifest.Builds.Add(new BuildSpec { Id = "bin-other", Project = "Other", OutputPath = "bin-other/" });
+            foreach (var id in new[] { "CP-11", "CP-12", "CP-13" })
+                manifest.Checkpoints.Add(new CheckpointSpec
+                {
+                    Id = id, Build = id == "CP-13" ? "bin-other" : "bin-plan",
+                    After = ["S1"], Filter = "/*/*/Sample/*", MinExecuted = 1,
+                });
+        });
+
+        report.Builds.Single(build => build.Id == "bin-plan").State.ShouldBe("ok");
+        JsonNode.Parse(File.ReadAllText(fixture.Record))!["seal"]!["producerRunId"]!.GetValue<string>().ShouldBe(report.RunId);
+        report.Rows.Single(row => row.Id == "CP-11").Line.ShouldContain("build=reused ");
+        fixture.Driver.Count(CheckpointFixtures.IsBuild).ShouldBe(2);
+        fixture.Driver.MaxInFlightFor(CheckpointFixtures.IsRun).ShouldBe(2);
+        fixture.Driver.MaxInFlightFor(request => CheckpointFixtures.IsBuild(request)
+            || Path.GetFileName(CheckpointFixtures.ResultsDirectory(request)) == "CP-11").ShouldBe(1);
+    }
+
+    [Test]
     public async Task A_seal_from_a_different_build_record_is_not_interchangeable()
     {
         var fixture = new Fixture(TempDir());
@@ -230,6 +277,30 @@ public sealed class CheckpointSealedReplayTests : CheckpointTestBase
         ReportValidator.Validate(consumer, consumer.Commit).ShouldBeNull();
         row.BuildReuse = seal with { ProducerRunId = "unrelated" };
         ReportValidator.Validate(consumer, consumer.Commit).ShouldBe("receipt_reuse_disagreement");
+    }
+
+    [Test]
+    public async Task Consumers_of_one_scheduled_build_must_agree_on_the_producer_seal()
+    {
+        var fixture = new Fixture(TempDir());
+        await fixture.Row();
+        var report = await fixture.Group(manifest => manifest.Checkpoints.Add(new CheckpointSpec
+        {
+            Id = "CP-11", Build = "bin-plan", After = ["S1"], Filter = "/*/*/Sample/*", MinExecuted = 1,
+        }));
+        var seal = report.Rows[0].BuildReuse.ShouldNotBeNull();
+        report.Rows[1].BuildReuse.ShouldBe(seal);
+        File.Exists(seal.ProducerBuildLog).ShouldBeFalse();
+        ReportValidator.Validate(report, report.Commit).ShouldBeNull();
+
+        // Replace only the second consumer's seal with a genuine one from another build of the same inputs.
+        await fixture.Row(reuse: false);
+        await fixture.Row();
+        var other = (await fixture.Row()).Rows.Single().BuildReuse.ShouldNotBeNull();
+        other.ProducerRunId.ShouldNotBe(seal.ProducerRunId);
+        report.Rows[1].BuildReuse = other;
+        ReportValidator.Validate(report, report.Commit).ShouldBe("receipt_reuse_disagreement");
+        ReportValidator.Validate(report, report.Commit, [report.Rows[0].Id]).ShouldBe("receipt_reuse_disagreement");
     }
 
     [Test]
