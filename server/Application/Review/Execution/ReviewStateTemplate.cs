@@ -270,9 +270,8 @@ internal static class ReviewStateTemplate
                         return Data("diff.since_last_review()", string.Join("\n", new[] { rewritten.Note }.Concat(patchByCommit)), 5_000);
                     }
                     var delta = await ScopeAsync(token);
-                    // GitHub #163: a moved base scoped by interdiff shows the files the author changed, not the whole compare.
-                    var patch = delta.Interdiff is not null ? Window(await walk.DiffAsync(delta, token))
-                        : await DiffAsync(delta.Range with { SinceSha = delta.Range.SinceSha ?? delta.Range.BaseSha }, token);
+                    var patch = delta.IsRelative ? Window(await walk.DiffAsync(delta, token))
+                        : await DiffAsync(delta.Range with { SinceSha = delta.Range.BaseSha }, token);
                     return Data("diff.since_last_review()", delta.Note is null ? patch : $"{delta.Note}\n{patch}", 5_000);
                 },
                 ["repo.agents_md()"] = async token => Data("repo.agents_md()", await walk.ReadPinnedReviewFileAsync("AGENTS.md", token), 2_000),
@@ -494,9 +493,11 @@ internal static class ReviewStateTemplate
                             if (function == "diff.since_last_review")
                             {
                                 var delta = await ScopeAsync(token);
-                                range = delta.Range with { SinceSha = delta.Range.SinceSha ?? delta.Range.BaseSha };
                                 note = delta.Note;
-                                narrowed = delta.Interdiff is not null ? delta : null;
+                                if (delta.IsRelative)
+                                    narrowed = delta;
+                                else
+                                    range = delta.Range with { SinceSha = delta.Range.BaseSha };
                             }
                             if (function == "diff.scope")
                             {

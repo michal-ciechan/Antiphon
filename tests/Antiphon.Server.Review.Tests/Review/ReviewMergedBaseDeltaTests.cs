@@ -243,7 +243,9 @@ public sealed class ReviewMergedBaseDeltaTests
         static void CheckText(string text, string label)
         {
             text.ShouldNotContain("RESTORED_ONLY", customMessage: label);
-            text.ShouldNotContain(restored);
+            text.ShouldNotContain(restored, Case.Sensitive);
+            text.ShouldContain(gone, Case.Sensitive);
+            text.ShouldContain(z, Case.Sensitive);
             text.ShouldContain("RENAME_KEPT");
             text.ShouldContain("DELETION_KEPT");
         }

@@ -159,6 +159,9 @@ public sealed record DeltaScope(CodeHostBinding Binding, CodeHostRange Range, IR
     /// gives the diff of those files alone.
     /// </summary>
     public DeltaInterdiff? Interdiff { get; init; }
+    internal bool IsRelative => Range.IsIncremental || Interdiff is not null;
+    internal int RemovedPaths { get; init; }
+    internal string? Warning { get; init; }
 }
 
 /// <summary>GitHub #163: a moved-base round's interdiff: the previous round's base and head, and how many PR files it left out as unchanged.</summary>
@@ -1007,13 +1010,15 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
     }
 
     /// <summary>
-    /// GitHub #163: the diff of <paramref name="scope"/>: its range's diff, limited to the scope's files when an interdiff narrowed
+    /// GitHub #163: the diff of <paramref name="scope"/>: its range's diff, limited to the scope's files when a PR membership check or interdiff narrowed
     /// them; null when the host will not render it (too large).
     /// </summary>
     public async Task<string?> DiffAsync(DeltaScope scope, CancellationToken ct)
     {
+        if (scope.RemovedPaths > 0 && scope.Files.Count == 0)
+            return "";
         var diff = await DiffAsync(scope.Range, ct);
-        if (diff is null || scope.Interdiff is null)
+        if (diff is null || (scope.Interdiff is null && scope.RemovedPaths == 0))
             return diff;
         var paths = scope.Files.Select(f => f.Path).ToHashSet(StringComparer.Ordinal);
         return string.Concat(ReviewDiffAnchors.Sections(diff).Where(s => paths.Contains(s.Key)).Select(s => s.Value));
@@ -1049,67 +1054,157 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
     public const string ApprovalStatusContext = "antiphon/approval";
 
     /// <summary>
-    /// Delta (design 4.2): the whole change on the first iteration, else the change since the head of the last
-    /// iteration that was reviewed (CARD-2523: one that only intook its head reviewed nothing; with none, the whole change). An
-    /// unreachable earlier head (force push) or an unchanged head falls back to the whole change and says so. GitHub #163: after the base moved, the files whose PR diff
-    /// changed against the previous round's (an interdiff by patch id), unless Review:Policy:BaseMovedScope is full.
-    /// Computed once per walk, again after a restart.
+    /// Review the whole change on the first round. Later rounds start from the last head actually reviewed
+    /// (CARD-2523). Cache the decision, including any warning, until MoveTo advances the walk.
     /// </summary>
     public async Task<DeltaScope> ScopeAsync(CancellationToken ct)
     {
         if (_scope is not null)
             return _scope;
-        var binding = Binding;
-        var baseSha = Iteration.BaseSha ?? Run.Subject.BaseSha;
-        var headSha = Iteration.HeadSha ?? Run.Subject.HeadSha;
+        var whole = WholeRange;
         var previous = PreviousReviewedIteration();
+        var previousBase = previous?.BaseSha is { Length: > 0 } tip ? tip : whole.BaseSha;
         var since = previous?.HeadSha;
+        var moved = SameSha(previousBase, whole.BaseSha) ? null
+            : $"The base moved ({ReviewIntake.Short(previousBase)} -> {ReviewIntake.Short(whole.BaseSha)})";
+        if (since is not null && !SameSha(since, whole.HeadSha))
+            return _scope = await ChangedHeadScopeAsync(whole, previousBase, since, moved, ct);
+
+        var files = await Host.ListChangedFilesAsync(Binding.Target, whole, ct);
+        if (since is not null && moved is not null)
+            return _scope = await BaseChangeScopeAsync(files, previousBase, since, moved, false, 0, ct);
+
         string? note = null;
-        // After a rebase or a merge of the base, since...head also spans the base's own commits (live,
-        // 2026-11-23: a 5-file PR rebased onto master came back as 58 files). GitHub #163: so a moved base compares the
-        // PR's diff per file with the previous round's instead, and reviews the whole change again only when that fails or
-        // the policy says full. Open findings are checked against the author's own commits by fix-verify (GitHub #115) either way.
-        if (since is not null && previous?.BaseSha is { Length: > 0 } previousBase && !string.Equals(previousBase, baseSha, StringComparison.OrdinalIgnoreCase))
-        {
-            var moved = $"The base moved ({ReviewIntake.Short(previousBase)} -> {ReviewIntake.Short(baseSha)})";
-            if (Policy.ForRepo(Run.Subject.Repo).Policy.BaseMovedScope == ReviewBaseMovedScope.Full)
-            {
-                note = $"{moved}, so the change since {ReviewIntake.Short(since)} would include the base's own commits; reviewing the whole change.";
-            }
-            else
-            {
-                var (interdiff, why) = await InterdiffScopeAsync(binding, previousBase, since, baseSha, headSha, moved, ct);
-                if (interdiff is not null)
-                    return _scope = interdiff;
-                note = $"{moved} and the previous round's diff could not be compared ({why}); reviewing the whole change.";
-            }
-        }
-        else if (since is not null && !string.Equals(since, headSha, StringComparison.OrdinalIgnoreCase))
-        {
-            var incremental = new CodeHostRange(baseSha, headSha, since);
-            try
-            {
-                var changed = await binding.Host.ListChangedFilesAsync(binding.Target, incremental, ct);
-                return _scope = new DeltaScope(binding, incremental, changed, $"changes since {ReviewIntake.Short(since)}", null);
-            }
-            catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.NotFound or CodeHostFailureKind.InvalidRequest)
-            {
-                note = $"The last reviewed head {ReviewIntake.Short(since)} is not reachable; reviewing the whole change.";
-            }
-        }
-        else if (since is not null)
-        {
+        if (since is not null)
             note = "The head has not moved since the last iteration; reviewing the whole change.";
-        }
         else if (Run.Iterations.Any(i => i.Iteration < Iteration.Iteration && i.HeadSha != null))
-        {
-            // CARD-2523: an earlier round that stopped before its review (still queued when the head moved) reviewed nothing.
             note = "No earlier round reached its review; reviewing the whole change.";
+        return _scope = new DeltaScope(Binding, whole, files, "full review", note);
+    }
+
+    private static bool SameSha(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    // GitHub #347: a PR can merge the base even when both rounds recorded the same tip.
+    private async Task<DeltaScope> ChangedHeadScopeAsync(CodeHostRange whole, string previousBase, string since, string? moved, CancellationToken ct)
+    {
+        var target = Binding.Target;
+        var sameBase = SameSha(since, whole.BaseSha);
+        CodeHostComparison? increment = null;
+        CodeHostComparison? current = null;
+        var unknown = $"Could not establish ancestry since {ReviewIntake.Short(since)}";
+        try
+        {
+            increment = await Host.CompareAsync(target, since, whole.HeadSha, ct);
+        }
+        catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.NotFound or CodeHostFailureKind.InvalidRequest or CodeHostFailureKind.Unsupported)
+        {
+            if (ex.Kind != CodeHostFailureKind.Unsupported)
+                unknown = $"The last reviewed head {ReviewIntake.Short(since)} is not reachable";
         }
 
-        var whole = new CodeHostRange(baseSha, headSha);
-        var files = await binding.Host.ListChangedFilesAsync(binding.Target, whole, ct);
-        return _scope = new DeltaScope(binding, whole, files, "full review", note);
+        try
+        {
+            current = sameBase ? increment : await Host.CompareAsync(target, whole.BaseSha, whole.HeadSha, ct);
+        }
+        catch (CodeHostException ex) when (ex.Kind == CodeHostFailureKind.Unsupported)
+        {
+            // The live PR can still supply a whole change.
+        }
+
+        var warnings = new List<string>();
+        IReadOnlyList<CodeHostChangedFile> files;
+        if (current is { FilesComplete: true })
+            files = current.Files;
+        else
+        {
+            if (target.PinnedRange || target.PrNumber is null)
+                throw new CodeHostException(CodeHostFailureKind.TooLarge,
+                    "The current comparison is incomplete and a live PR file list cannot be used for this range.");
+            warnings.Add($"{Incomplete(whole.BaseSha, current)} Using the paged PR file list.");
+            files = await Host.ListChangedFilesAsync(target, whole, ct);
+        }
+
+        var ancestor = increment?.MergeBaseSha;
+        var rewrite = !string.IsNullOrEmpty(ancestor) && !SameSha(ancestor, since);
+        int? merged = null;
+        var forkMoved = false;
+        if (!string.IsNullOrEmpty(ancestor) && !rewrite && current?.MergeBaseSha is { Length: > 0 })
+        {
+            try
+            {
+                var old = sameBase ? new CodeHostBranchState(since, since, 0, 0)
+                    : await Host.GetBranchStateAsync(target, whole.BaseSha, since, ct);
+                if (!string.IsNullOrEmpty(old.MergeBaseSha))
+                {
+                    // For a descendant, the base commits H lacks are a subset of those S lacked.
+                    // Measure both gaps against B, even when the previous round recorded a different tip.
+                    merged = old.BehindBy - current.BehindBy;
+                    forkMoved = !SameSha(old.MergeBaseSha, current.MergeBaseSha);
+                }
+            }
+            catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.NotFound or CodeHostFailureKind.InvalidRequest or CodeHostFailureKind.Unsupported)
+            {
+                // Unknown fork: keep the moved-tip route, otherwise review the whole PR.
+            }
+        }
+
+        DeltaScope scope;
+        if (moved is not null || rewrite || forkMoved || merged > 0)
+            scope = await BaseChangeScopeAsync(files, previousBase, since, moved, rewrite, merged ?? 0, ct);
+        else if (merged is null || increment is not { FilesComplete: true })
+        {
+            var reason = merged is null ? unknown : "The incremental file list is incomplete";
+            scope = new DeltaScope(Binding, whole, files, "full review", $"{reason}; reviewing the whole change.");
+        }
+        else
+        {
+            var paths = files.Select(f => f.Path).ToHashSet(StringComparer.Ordinal);
+            var kept = increment.Files.Where(f => paths.Contains(f.Path)).ToList();
+            var removed = increment.Files.Count - kept.Count;
+            if (removed > 0)
+                warnings.Add($"Left out {removed} {(removed == 1 ? "path" : "paths")} outside the current PR.");
+            scope = new DeltaScope(Binding, whole with { SinceSha = since }, kept, $"changes since {ReviewIntake.Short(since)}", null)
+                { RemovedPaths = removed };
+        }
+
+        if (!sameBase && increment is { FilesComplete: false })
+        {
+            var recovery = scope.Interdiff is not null ? "Using the PR interdiff." : "Reviewing the whole change.";
+            warnings.Add($"{Incomplete(since, increment)} {recovery}");
+        }
+        return warnings.Count == 0 ? scope : scope with { Warning = string.Join(" ", warnings) };
+
+        string Incomplete(string from, CodeHostComparison? comparison) =>
+            $"Comparison {ReviewIntake.Short(from)}...{ReviewIntake.Short(whole.HeadSha)} returned {comparison?.Files.Count ?? 0} files. "
+            + "The file list may be truncated or missing.";
+    }
+
+    private async Task<DeltaScope> BaseChangeScopeAsync(IReadOnlyList<CodeHostChangedFile> files,
+        string previousBase, string since, string? moved, bool rewrite, int merged, CancellationToken ct)
+    {
+        var (reason, explanation) = (moved, rewrite, merged) switch
+        {
+            ({ } tip, _, _) => ("base moved", tip),
+            (_, true, _) => ("history rewritten", $"The head was rewritten since {ReviewIntake.Short(since)}"),
+            (_, _, > 0) => ("base merged", $"The head merged the base since {ReviewIntake.Short(since)}"),
+            _ => ("merge base changed", "The merge base changed"),
+        };
+        var count = merged > 0 ? $" Left out {merged} base {(merged == 1 ? "commit" : "commits")}." : "";
+        string note;
+        if (Policy.ForRepo(Run.Subject.Repo).Policy.BaseMovedScope == ReviewBaseMovedScope.Full)
+        {
+            note = moved is not null && merged == 0
+                ? $"{moved}, so the change since {ReviewIntake.Short(since)} would include the base's own commits; reviewing the whole change."
+                : $"{explanation}; reviewing the whole change (Review:Policy:BaseMovedScope full).";
+        }
+        else
+        {
+            var (interdiff, why) = await InterdiffScopeAsync(WholeRange, files, previousBase, since, reason, explanation, ct);
+            if (interdiff is not null)
+                return interdiff with { Note = interdiff.Note + count };
+            note = $"{explanation} and the previous round's diff could not be compared ({why}); reviewing the whole change.";
+        }
+        return new DeltaScope(Binding, WholeRange, files, "full review", note + count);
     }
 
     /// <summary>
@@ -1119,8 +1214,8 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
     /// in scope. Null, with the reason, when either diff cannot be read (a force push that rewrote history out of reach, or a
     /// diff too large to render).
     /// </summary>
-    private async Task<(DeltaScope? Scope, string? Why)> InterdiffScopeAsync(CodeHostBinding binding, string previousBase, string since,
-        string baseSha, string headSha, string moved, CancellationToken ct)
+    private async Task<(DeltaScope? Scope, string? Why)> InterdiffScopeAsync(CodeHostRange whole, IReadOnlyList<CodeHostChangedFile> files,
+        string previousBase, string since, string reason, string moved, CancellationToken ct)
     {
         string? before;
         try
@@ -1134,21 +1229,19 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
 
         if (before is null)
             return (null, "the code host will not render the previous round's diff (too large)");
-        var whole = new CodeHostRange(baseSha, headSha);
         var after = await DiffAsync(whole, ct);
         if (after is null)
             return (null, "the code host will not render this round's diff (too large)");
 
         var previousIds = ReviewDiffAnchors.Sections(before).ToDictionary(s => s.Key, s => FilePatchId(s.Key, s.Value), StringComparer.Ordinal);
         var current = ReviewDiffAnchors.Sections(after);
-        var files = await binding.Host.ListChangedFilesAsync(binding.Target, whole, ct);
         var changed = files.Where(file => !(current.TryGetValue(file.Path, out var section)
             && previousIds.TryGetValue(file.Path, out var id) && id == FilePatchId(file.Path, section))).ToList();
         var unchanged = files.Count - changed.Count;
-        var description = $"base moved; reviewing {Count(changed.Count)} the author changed since {ReviewIntake.Short(since)} "
+        var description = $"{reason}; reviewing {Count(changed.Count)} the author changed since {ReviewIntake.Short(since)} "
             + $"({Count(unchanged)} unchanged against the previous round)";
         var note = $"{moved}; only the files whose PR diff changed against the previous round are reviewed (Review:Policy:BaseMovedScope interdiff).";
-        return (new DeltaScope(binding, whole, changed, description, note) { Interdiff = new(previousBase, since, unchanged) }, null);
+        return (new DeltaScope(Binding, whole, changed, description, note) { Interdiff = new(previousBase, since, unchanged) }, null);
 
         static string FilePatchId(string path, string section) =>
             ReviewAuthorChange.PatchId(new Dictionary<string, string>(StringComparer.Ordinal) { [path] = section });

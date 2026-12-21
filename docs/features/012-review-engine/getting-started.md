@@ -338,14 +338,18 @@ A call that never reached its model call spent nothing.
 
 `Review:Policy:RoutedGrouping` (GitHub #153): `split` (default), `absorb` or `merge`; how routed checks are grouped (section 5.1).
 
-`Review:Policy:BaseMovedScope` (GitHub #163, also per repo and in every policy layer): `interdiff` (default) or `full`; what a
-round reviews after the author merged the base in or rebased. With `interdiff`, the previous round's PR diff (its base...its head)
-and this round's are compared file by file by patch id (added and removed lines, whitespace squashed, so moved hunks and base
-context do not count), and only the files new to the PR or whose diff changed are reviewed; delta says, for example, "base
-moved; reviewing 6 files the author changed since abc1234 (52 files unchanged against the previous round)". When the previous
-round's diff cannot be read (a force push that rewrote history out of reach, or a diff too large to render), the round reviews
-the whole change and delta says why. `full` always reviews the whole change again, as before. Fix-verify checks every open
-finding against the author's own commits whatever the scope.
+`Review:Policy:BaseMovedScope` (GitHub #163 and #347) applies when the base tip changes, the author rewrites history or
+the head takes in base commits. A merge counts even when both reviews saw the same base tip. Delta reports how many
+base commits the head picked up when it can measure that count. The default, `interdiff`, compares the previous and
+current PR patches file by file. It reviews new or changed patches, ignoring whitespace, hunk offsets and changes to
+context lines. If either diff is unavailable, delta explains why it reviewed the whole change. Set `full` in any policy
+layer, including a single repo, to review the whole change in all these cases. Fix-verify still checks open findings
+against the author's own commits.
+
+On ordinary pushes, delta keeps only paths in the current PR. It warns when GitHub omits a file list or returns a
+possibly truncated comparison (300 files). An incomplete increment triggers a whole-change review unless the round
+already calls for an interdiff. If the current comparison is incomplete, delta reads the paged PR file list. A pinned
+range or a review without a PR cannot use that live list, so the step fails with `TooLarge`.
 
 **`Review:Trace:Propagation`** (GitHub #129: reviewers join the run's trace)
 
