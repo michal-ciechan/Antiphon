@@ -276,14 +276,10 @@ namespace Antiphon.Nightly
 
             // Launch the owed chunks not launched yet (a resume never launches one twice).
             var journalPath = Path.Combine(attemptDirectory, "incremental-launches.jsonl");
-            var executed = new Dictionary<string, IDictionary>(StringComparer.Ordinal);
-            if (File.Exists(journalPath))
-                foreach (var line in File.ReadAllLines(journalPath).Where(l => l.Length > 0))
-                {
-                    using var doc = JsonDocument.Parse(line);
-                    var row = (IDictionary)RcChunkReceipt.FromJson(doc.RootElement);
-                    executed[PsValue.Str(row["chunk"])] = row;
-                }
+            var ledgerPath = Path.Combine(attemptDirectory, "rc-chunk-receipts.json");
+            var journalText = File.Exists(journalPath) ? File.ReadAllText(journalPath) : "";
+            var executed = ChunkEvidenceResolver.JournalRows(journalText);
+            var missingSeparator = journalText.Length > 0 && journalText[journalText.Length - 1] != '\n';
             var ledger = new List<IDictionary>();
             var byId = roster.ToDictionary(chunk => chunk.Id, StringComparer.Ordinal);
             foreach (var entry in entries.OrderByDescending(entry => byId[PsValue.Str(entry["chunk"])].RequiresFreshInvariantExecution))
@@ -300,12 +296,18 @@ namespace Antiphon.Nightly
                     ledger.Add(carried);
                     continue;
                 }
-                var resume = executed.TryGetValue(id, out var row);
+                var resume = executed.TryGetValue(id, out var prior);
+                var row = resume ? (IDictionary)RcChunkReceipt.FromJson(prior) : null;
+                if (resume && !string.IsNullOrEmpty(chunk.Suite) && !ChunkEvidenceResolver.ResumeNative(attemptDirectory, run, chunk, scope, prior))
+                    resume = false;
                 if (resume && chunk.RequiresFreshInvariantExecution
                     && !RcChunkReceipt.FreshInvariant(row, run, chunk, scope, attemptDirectory).Reusable)
                     resume = false;
                 if (!resume)
                 {
+                    // A sealed ledger is published evidence for this attempt. A contradiction opens
+                    // work for a fresh attempt, before the launcher can replace its fixed TRX path.
+                    if (!string.IsNullOrEmpty(chunk.Suite) && File.Exists(ledgerPath)) return Refuse(answer, "incremental-ledger-closed:" + id);
                     row = launch(chunk) ?? throw new NightlyRefusal("incremental-launch-no-row:" + id);
                     if (chunk.RequiresFreshInvariantExecution)
                     {
@@ -317,8 +319,8 @@ namespace Antiphon.Nightly
                         row["chunk"] = id;
                         RcChunkReceipt.Stamp(row, run.ExpectedSha, chunk.ContentDigest, scope);
                     }
-                    File.AppendAllText(journalPath, JsonSerializer.Serialize(Plain(row)) + "\n", new UTF8Encoding(false));
-                    executed[id] = row;
+                    File.AppendAllText(journalPath, (missingSeparator ? "\n" : "") + JsonSerializer.Serialize(Plain(row)) + "\n", new UTF8Encoding(false));
+                    missingSeparator = false;
                     answer.Launched.Add(id);
                 }
                 ledger.Add(row);
@@ -329,7 +331,7 @@ namespace Antiphon.Nightly
             answer.Reconciled = accounted.Length == roster.Count && accounted.Distinct(StringComparer.Ordinal).Count() == accounted.Length
                 && roster.All(c => accounted.Contains(c.Id, StringComparer.Ordinal));
             answer.AllGreen = answer.Reconciled && ledger.All(r => PsValue.Str(r["result"]) == "pass");
-            answer.LedgerDigest = RcChunkReceipt.Seal(Path.Combine(attemptDirectory, "rc-chunk-receipts.json"), run.ExpectedSha, run.Attempt, ledger);
+            answer.LedgerDigest = RcChunkReceipt.Seal(ledgerPath, run.ExpectedSha, run.Attempt, ledger);
             answer.Receipts.AddRange(ledger);
             answer.CoverageScope = "Incremental";
             return answer;

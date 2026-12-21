@@ -358,11 +358,16 @@ namespace Antiphon.Nightly
                 {
                     var entry = byId[planned.Id];
                     var before = state.SuiteResults.Count;
-                    runner.RunChunk(entry.Suite, entry.Chunk);
+                    var seal = runner.RunChunkWithSeal(entry.Suite, entry.Chunk);
                     if (state.SuiteResults.Count != before + 1 || !(state.SuiteResults[before] is IDictionary row))
                         throw new NightlyRefusal("incremental-launch-no-row:" + planned.Id);
                     var receipt = CopyRow(row);
                     receipt["chunk"] = planned.Id;
+                    if (seal != null)
+                    {
+                        receipt["launchId"] = seal.LaunchId;
+                        receipt["launchTrxDigest"] = seal.TrxDigest;
+                    }
                     return receipt;
                 }, state.Platform, deferFullFallback: true);
             if (execution.Receipts.Count > 0)
@@ -373,6 +378,8 @@ namespace Antiphon.Nightly
                 {
                     var entry = byId[PsValue.Str(receipt["chunk"])];
                     var row = CopyRow(receipt);
+                    row.Remove("launchId");
+                    row.Remove("launchTrxDigest");
                     row["id"] = entry.Suite.Id;
                     row["chunk"] = PsValue.Prop(entry.Chunk, "id");
                     return (object)row;
@@ -397,6 +404,7 @@ namespace Antiphon.Nightly
                 RepositoryInvariant = NightlyTestsPlan.IsInvariantChunk(chunk),
             };
             if (!suite.State.IsNative) return plan; // No case evidence is available for a carry.
+            plan.Suite = suite.Id;
             var classes = Each(PsValue.Prop(chunk, "classes")).Select(PsValue.Str).ToArray();
             var nodes = Each(PsValue.Prop(chunk, "nodes"));
             if (nodes.Length == 0) nodes = suite.State.DiscoveryNodes;

@@ -685,7 +685,7 @@ namespace Antiphon.Nightly
                     {
                         var observed = Files(files, options.LogRoot).Concat(Files(files, options.StateRoot))
                             .Where(file => file.Name != NightlyChunkIdleMonitor.HeartbeatFile
-                                && file.Name != NightlyChunkIdleMonitor.HeartbeatFile + ".tmp").ToArray();
+                                && file.Name != NightlyChunkIdleMonitor.HeartbeatFile + ".tmp" && !ChunkAttempt.IsSidecar(file.Name)).ToArray();
                         var bytes = observed.Sum(file => file.Length);
                         var trx = observed.Count(file => string.Equals(file.Extension, ".trx", StringComparison.OrdinalIgnoreCase));
                         var newest = observed.OrderByDescending(file => file.LastWriteTimeUtc).FirstOrDefault()?.Name ?? "";

@@ -400,6 +400,103 @@ public sealed class NightlyChunkRunnerTests
     }
 
     [Test]
+    public void C2301_Contending_writer_cannot_launch_or_overwrite_active()
+    {
+        NightlyChunkWorld? running = null;
+        var native = FakeTestHost.NativePass(NightlyChunkWorld.Rows, NightlyChunkWorld.Nodes);
+        using var world = new NightlyChunkWorld(launch =>
+        {
+            var owner = running!;
+            var marker = owner.LogPath("antiphon-all.chunk-attempt.json");
+            var timing = owner.LogPath("antiphon-all.timing.json");
+            var attempt = File.ReadAllBytes(marker);
+            var before = File.ReadAllBytes(timing);
+            owner.Active.Select(value => value.State).ShouldBe(["Active"]);
+            var refused = NightlyChunkRunner.Run(owner.Context(), owner.Suite(), NightlyChunkWorld.Chunk());
+            refused.Error!.Message.ShouldStartWith("chunk-writer-admission:");
+            owner.Launcher.Launches.Count.ShouldBe(1);
+            owner.Active.Select(value => value.State).ShouldBe(["Active"]);
+            File.ReadAllBytes(marker).ShouldBe(attempt);
+            File.ReadAllBytes(timing).ShouldBe(before);
+            return native(launch);
+        });
+        running = world;
+        var outcome = NightlyChunkRunner.Run(world.Context(), world.Suite(), NightlyChunkWorld.Chunk());
+        outcome.Error.ShouldBeNull();
+        world.Active.Select(value => value.State).ShouldBe(["Active", "Idle"]);
+        world.Launcher.Launches.Count.ShouldBe(1);
+        File.Exists(world.LogPath("antiphon-all.chunk-writer.lock")).ShouldBeTrue();
+    }
+
+    [Test]
+    public void C2301_Unproven_attempt_refuses_before_launch()
+    {
+        using var world = new NightlyChunkWorld();
+        var marker = world.LogPath("antiphon-all.chunk-attempt.json");
+        Directory.CreateDirectory(marker);
+        var blocked = NightlyChunkRunner.Run(world.Context(), world.Suite(), NightlyChunkWorld.Chunk());
+        blocked.Error!.Message.ShouldStartWith("chunk-writer-admission:");
+        world.Active.ShouldBeEmpty();
+        world.Launcher.Launches.ShouldBeEmpty();
+        Directory.Delete(marker);
+
+        world.Launcher.Cleanup = _ => false;
+        var open = NightlyChunkRunner.Run(world.Context(), world.Suite(), NightlyChunkWorld.Chunk());
+        open.Error!.Message.ShouldBe("owned-child still running");
+        var previous = File.ReadAllBytes(marker);
+        var reentry = NightlyChunkRunner.Run(world.Context(), world.Suite(), NightlyChunkWorld.Chunk());
+        reentry.Error!.Message.ShouldContain("chunk-writer-custody-unproven");
+        world.Launcher.Launches.Count.ShouldBe(1);
+        world.Active.Select(value => value.State).ShouldBe(["Active", "Idle"]);
+        File.ReadAllBytes(marker).ShouldBe(previous);
+    }
+
+    [Test]
+    public void C2301_Seal_requires_owned_cleanup()
+    {
+        using var world = new NightlyChunkWorld();
+        var markerPath = world.LogPath("antiphon-all.chunk-attempt.json");
+        var cleanup = false;
+        world.Launcher.Cleanup = result =>
+        {
+            result.ChildrenExited.ShouldBeTrue();
+            using var marker = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(markerPath));
+            marker.RootElement.TryGetProperty("finishedAt", out _).ShouldBeFalse();
+            marker.RootElement.GetProperty("baselineDigest").GetString().ShouldBeEmpty();
+            File.Exists(world.LogPath("antiphon-all.trx")).ShouldBeTrue();
+            cleanup = true;
+            return true;
+        };
+        var outcome = NightlyChunkRunner.Run(world.Context(), world.Suite(), NightlyChunkWorld.Chunk());
+        outcome.Error.ShouldBeNull();
+        cleanup.ShouldBeTrue();
+        using var sealedMarker = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(markerPath));
+        sealedMarker.RootElement.GetProperty("outcome").GetString().ShouldBe("passed");
+        sealedMarker.RootElement.GetProperty("trxDigest").GetString().ShouldBe(Sha256Hex(File.ReadAllBytes(world.LogPath("antiphon-all.trx"))));
+    }
+
+    [Test]
+    public void C2301_Seal_must_identify_fresh_result_bytes()
+    {
+        using var world = new NightlyChunkWorld();
+        var chunk = NightlyChunkWorld.Chunk();
+        var first = NightlyChunkRunner.Run(world.Context(), world.Suite(), chunk);
+        first.Error.ShouldBeNull();
+        var path = world.LogPath("antiphon-all.chunk-attempt.json");
+        using var initial = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(path));
+        var previous = initial.RootElement.GetProperty("trxDigest").GetString();
+        previous.ShouldNotBeNullOrEmpty();
+
+        // The fixture test host writes exactly the same TRX bytes at the same path.
+        var second = NightlyChunkRunner.Run(world.Context(), world.Suite(), chunk);
+        second.Error.ShouldBeNull();
+        using var rerun = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(path));
+        rerun.RootElement.GetProperty("launchId").GetString().ShouldNotBe(initial.RootElement.GetProperty("launchId").GetString());
+        rerun.RootElement.GetProperty("baselineDigest").GetString().ShouldBe(previous);
+        rerun.RootElement.GetProperty("trxDigest").GetString().ShouldBeEmpty();
+    }
+
+    [Test]
     public void A_client_chunk_runs_the_cli_test_client_command_and_needs_its_json()
     {
         using (var missing = new NightlyChunkWorld(_ => RecordingLauncher.Passed()))
