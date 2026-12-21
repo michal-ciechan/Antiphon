@@ -580,6 +580,8 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
                 s.Repos[ShippedDeploymentsRepo] = new() { ShippedSources = [OrdersSource] };
                 s.Repos[PackageConsumerRepo] = new() { PackageSources = [IdentityPackages] };
                 s.Repos[RationaleRepo] = new() { SimpleChange = [RationaleImageBumpRule], Facts = RationaleFacts };
+                // GitHub #362: the host turns the ownership findings off; this repo turns them on (the defaults).
+                s.Repos[OwnershipRepo] = new() { Ownership = new() { UnresolvedTeam = new(), UnresolvedAuthor = new() } };
             });
         }
     }

@@ -252,7 +252,8 @@ public static class ReviewIntakeSteps
         if (rules.Count == 0)
             return Normal("No simple-change rules apply to this repo", new(false, [], [], null));
 
-        var open = await OpenFindingsAsync(walk, ct);
+        // GitHub #362: an open ownership finding is not code to re-review; it does not force the normal review.
+        var open = (await OpenFindingsAsync(walk, ct)).Where(f => !ReviewOwnershipFindings.IsOwnershipCheck(f.CheckId)).ToList();
         if (open.Count > 0)
             return Normal($"{open.Count} findings are open from an earlier round: the normal review", new(false, [], [], "open findings"));
 
@@ -315,8 +316,10 @@ public static class ReviewIntakeSteps
     {
         if (conventions is { Findings.Count: > 0 })
             return (FindingSentence(conventions.Findings, "file-convention"), "file conventions");
-        if (regex is { Findings.Count: > 0 })
-            return (FindingSentence(regex.Findings, "regex"), "regex checks");
+        // GitHub #362: the ownership findings ride on the regex step's output but say nothing about the code.
+        var regexFindings = regex?.Findings.Where(f => !ReviewOwnershipFindings.IsOwnershipCheck(f.Check)).ToList() ?? [];
+        if (regexFindings.Count > 0)
+            return (FindingSentence(regexFindings, "regex"), "regex checks");
         return null;
     }
 

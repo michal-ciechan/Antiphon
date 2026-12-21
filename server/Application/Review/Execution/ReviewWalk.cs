@@ -288,6 +288,10 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
     public ReviewPolicySettings Policy => (_layeredPolicy ??= new(ReviewPolicyLayering.LayeredPolicyOf(Run.EffectivePolicy))).Value
         ?? Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
 
+    /// <summary><see cref="Policy"/>, or null when neither a stamped layer nor instance options exist (a bare step-level test host).</summary>
+    public ReviewPolicySettings? PolicyOrNull => (_layeredPolicy ??= new(ReviewPolicyLayering.LayeredPolicyOf(Run.EffectivePolicy))).Value
+        ?? Services.GetService<IOptions<ReviewPolicySettings>>()?.Value;
+
     private StrongBox<ReviewPolicySettings?>? _layeredPolicy;
 
     public DateTime Now() => time.GetUtcNow().UtcDateTime;

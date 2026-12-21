@@ -1103,8 +1103,10 @@ public static class ReviewReviewSteps
                 }
 
                 string? fileText = null;
-                var location = extensionLocations.GetValueOrDefault(finding)
-                    ?? ReviewDiffAnchors.Locate(diff, finding.File, finding.Anchor);
+                // GitHub #362: an ownership finding is about the whole pull request: no file, listed in the summary.
+                var runLevel = finding.File.Length == 0 && ReviewOwnershipFindings.IsOwnershipCheck(finding.Check);
+                var location = runLevel ? new ReviewAnchorLocation(0, false, null)
+                    : extensionLocations.GetValueOrDefault(finding) ?? ReviewDiffAnchors.Locate(diff, finding.File, finding.Anchor);
                 if (location is null && walk.Host.Capabilities.CanReadFiles)
                 {
                     if (!files.TryGetValue(finding.File, out fileText))
@@ -1205,7 +1207,9 @@ public static class ReviewReviewSteps
 
         // GitHub #89 and #224: the same defect found by two checks in one hunk, or within the wide window when the titles
         // overlap highly, is posted once, noting both checks. A 3-line window misses two anchors in one method.
-        var (merged, folds) = ReviewCrossCheckDedupe.Merge(kept.Values.ToList(), dedupe.CrossCheckDedupeLines, dedupe.CrossCheckDedupeTitleOverlap,
+        // GitHub #362: the file-less ownership findings are about the whole pull request, never one defect found twice: no folding.
+        var runLevelKept = kept.Values.Where(c => c.File.Length == 0 && ReviewOwnershipFindings.IsOwnershipCheck(c.Check)).ToList();
+        var (merged, folds) = ReviewCrossCheckDedupe.Merge(kept.Values.Except(runLevelKept).ToList(), dedupe.CrossCheckDedupeLines, dedupe.CrossCheckDedupeTitleOverlap,
             dedupe.CrossCheckDedupeWideLines, dedupe.CrossCheckDedupeWideTitleOverlap);
         foreach (var fold in folds)
             dropped.Add(Drop(fold));
@@ -1213,7 +1217,7 @@ public static class ReviewReviewSteps
         // GitHub #224: a cheap completion over the pairs those rules left in one file, for duplicates whose titles share few words.
         var (semanticKept, semanticUsage) = await SemanticFoldAsync(walk, numbered, dropped, dedupe, checkFlags,
             externals.Where(t => !usedThreads.Contains(t.CommentId)).ToList(), externalTwins, ct);
-        var candidates = semanticKept.Select((c, i) => c with { Cid = $"C{i + 1}" }).ToList();
+        var candidates = semanticKept.Concat(runLevelKept).Select((c, i) => c with { Cid = $"C{i + 1}" }).ToList();
         // GitHub #115: the reviewers' word on earlier findings (outstanding rows) confirms or challenges the fix check.
         var (outstanding, reviewerRows) = await ReviewFixVerifySteps.ApplyReviewerRowsAsync(walk, outputs, ct);
         var (shadow, shadowChecks) = await ShadowFindingsAsync(walk, shadowOutputs, diff, files, ct);
@@ -2011,7 +2015,7 @@ public static class ReviewReviewSteps
                     taken.Add((host.Path, host.Line));
             }
 
-            var wanting = summaryOnly.Where(finding => !created.First(c => c.Finding == finding).Candidate.InDiff
+            var wanting = summaryOnly.Where(finding => finding.FilePath.Length > 0 && !created.First(c => c.Finding == finding).Candidate.InDiff
                 && !ReviewExternalTwins.IsKeptOverTwin(created.First(c => c.Finding == finding).Candidate)
                 && finding.Severity != ReviewSeverity.Nit && !verifierSummaryOnly.Contains(finding.Key)).ToList();
             // GitHub #93: ProxyAnchorPicker model asks the cheap tier once for every proxied finding's line; the rules are the fallback.

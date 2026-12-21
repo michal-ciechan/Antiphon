@@ -84,6 +84,13 @@ public sealed class ReviewPolicySettings
     /// </summary>
     public const string DefaultSizeCountDeletedFiles = NoneSentinel;
 
+    /// <summary>
+    /// GitHub #362: the run-level findings raised when the owning team or the PR's human author cannot be resolved. Null keeps the
+    /// defaults (both on at major, shown as advice that does not hold the approval bar). Set per repo under <c>Repos:&lt;repo&gt;</c> (the
+    /// whole object) and in policy layers (<c>ownership</c>).
+    /// </summary>
+    public ReviewOwnershipSettings? Ownership { get; set; }
+
     /// <summary><c>approval.humanRequiredWhen.concededDisputes</c>.</summary>
     public int HumanRequiredConcededDisputesAtLeast { get; set; } = 2;
 
@@ -620,6 +627,7 @@ public sealed class ReviewPolicySettings
         policy.ApprovalExtensionCalls = entry.ApprovalExtensionCalls ?? ApprovalExtensionCalls;
         policy.LargeSizes = entry.LargeSizes ?? LargeSizes;
         policy.SizeCountDeletedFiles = entry.SizeCountDeletedFiles ?? SizeCountDeletedFiles;
+        policy.Ownership = entry.Ownership ?? Ownership;
         policy.SizeExclude = entry.SizeExclude is { } sizeExclude
             ? new ReviewSizeExcludeSettings { Classes = sizeExclude.Classes ?? SizeExclude?.Classes, Globs = sizeExclude.Globs ?? SizeExclude?.Globs }
             : SizeExclude;
@@ -765,6 +773,9 @@ public sealed class ReviewRepoPolicySettings
 
     /// <summary>GitHub #338: this repo's <see cref="ReviewPolicySettings.SizeCountDeletedFiles"/>; unset keeps the instance value.</summary>
     public string? SizeCountDeletedFiles { get; set; }
+
+    /// <summary>GitHub #362: this repo's <see cref="ReviewPolicySettings.Ownership"/> (replaces the instance's); unset keeps it.</summary>
+    public ReviewOwnershipSettings? Ownership { get; set; }
 
     public int? HumanRequiredExternalContractAtLeast { get; set; }
 
@@ -1844,6 +1855,61 @@ public sealed class ReviewSarifSettings
 /// GitHub #137: <c>Review:Policy:SizeExclude</c>, the files left out of the counted PR size (the size bucket the large-PR
 /// gate reads). The total over every file is recorded beside it.
 /// </summary>
+/// <summary>GitHub #362: <c>Review:Policy:Ownership</c>: the unresolved-team and unresolved-author findings.</summary>
+public sealed class ReviewOwnershipSettings
+{
+    /// <summary>No owner team resolved after CODEOWNERS and every <c>Review:Owners</c> fallback.</summary>
+    public ReviewOwnershipFlagSettings? UnresolvedTeam { get; set; }
+
+    /// <summary>A service account opened the PR and author resolution (GitHub #346) named no person.</summary>
+    public ReviewOwnershipFlagSettings? UnresolvedAuthor { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ReviewOwnershipFlagSettings Team => UnresolvedTeam ?? new();
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ReviewOwnershipFlagSettings Author => UnresolvedAuthor ?? new();
+
+    /// <summary>Why the settings cannot work, each naming its key.</summary>
+    public IEnumerable<string> Problems(string prefix) =>
+        (UnresolvedTeam?.Problems($"{prefix}:UnresolvedTeam") ?? []).Concat(UnresolvedAuthor?.Problems($"{prefix}:UnresolvedAuthor") ?? []);
+}
+
+/// <summary>GitHub #362: one ownership finding's severity (or <c>off</c>), whether it holds the approval bar, and excluded authors.</summary>
+public sealed class ReviewOwnershipFlagSettings
+{
+    public const string Off = "off";
+    public const string DefaultSeverity = "major";
+
+    /// <summary><c>nit</c>, <c>minor</c>, <c>major</c> or <c>blocker</c>; <c>off</c> raises nothing. Null is major.</summary>
+    public string? Severity { get; set; }
+
+    /// <summary>False (the default): the finding is advice and does not hold the approval bar; true: it counts like any finding.</summary>
+    public bool BlocksApproval { get; set; }
+
+    /// <summary>Opener logins (globs, <c>*</c> any run of characters) that are never flagged, for example <c>renovate*</c>.</summary>
+    public List<string>? ExcludeAuthors { get; set; }
+
+    /// <summary>The severity in force, or null when <c>off</c>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Domain.Enums.ReviewSeverity? EffectiveSeverity =>
+        string.Equals(Severity?.Trim(), Off, StringComparison.OrdinalIgnoreCase) ? null
+        : Enum.TryParse<Domain.Enums.ReviewSeverity>(Severity?.Trim() ?? DefaultSeverity, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed)
+            ? parsed
+            : Domain.Enums.ReviewSeverity.Major;
+
+    public IEnumerable<string> Problems(string prefix)
+    {
+        var value = Severity?.Trim();
+        if (value is not null && !string.Equals(value, Off, StringComparison.OrdinalIgnoreCase)
+            && !(Enum.TryParse<Domain.Enums.ReviewSeverity>(value, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed) && !int.TryParse(value, out _)))
+            yield return $"{prefix}:Severity '{Severity}' is not off, nit, minor, major or blocker.";
+        for (var i = 0; i < (ExcludeAuthors?.Count ?? 0); i++)
+            if (string.IsNullOrWhiteSpace(ExcludeAuthors![i]))
+                yield return $"{prefix}:ExcludeAuthors:{i} is blank; give a login or a glob such as renovate*.";
+    }
+}
+
 public sealed class ReviewSizeExcludeSettings
 {
     /// <summary>

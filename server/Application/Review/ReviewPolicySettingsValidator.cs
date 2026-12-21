@@ -102,6 +102,8 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
         DeckGeneration(problems, root, options.Deck);
         // GitHub #142: an unknown FileConventions severity or rule name stops startup with its key.
         problems.AddRange(options.FileConventions?.Problems($"{root}:FileConventions") ?? []);
+        // GitHub #362: an unknown ownership severity or a blank excluded author stops startup with its key.
+        problems.AddRange(options.Ownership?.Problems($"{root}:Ownership") ?? []);
         // GitHub #160: each guard names a path and sets a usable bound.
         for (var i = 0; i < (options.Guards?.Count ?? 0); i++)
         {
@@ -145,6 +147,7 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             DiffTokens(problems, $"{root}:Repos:{repo}", entry.FullDiffTokens, entry.PackShardTokenBudget, options.ReviewerContextTokens);
             PackTiers(problems, $"{root}:Repos:{repo}", entry.PackDiffTokenBudget, entry.PackTiers, options.ReviewerContextTokens);
             Size(problems, $"{root}:Repos:{repo}", entry.LargeSizes, entry.SizeExclude, entry.SizeCountDeletedFiles);
+            problems.AddRange(entry.Ownership?.Problems($"{root}:Repos:{repo}:Ownership") ?? []);
             CarryForward(problems, $"{root}:Repos:{repo}", entry.Rounds);
             DeckGeneration(problems, $"{root}:Repos:{repo}", entry.Deck);
             ReplyMinConfidence(problems, $"{root}:Repos:{repo}", entry.FixVerify?.ReplyMinConfidence);

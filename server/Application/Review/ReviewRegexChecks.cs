@@ -208,6 +208,28 @@ public static partial class ReviewRegexChecks
     /// <summary>The regex-checks step: catalogue checks, then the whole-PR diff. A missing diff does not fail the review.</summary>
     public static async Task<NodeResult> CheckAsync(ReviewWalk walk, Workflows.WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
+        // GitHub #362: the ownership findings (no owner team, no resolved author) ride on this step's output whatever the regex checks
+        // do, and an open one whose condition cleared is settled first.
+        if (walk.PolicyOrNull is not { } policy)
+            return await RegexAsync(walk, node, execution, ct);
+        var ownership = policy.ForRepo(walk.Run.Subject.Repo).Policy.Ownership;
+        var settled = await ReviewOwnershipFindings.SettleAsync(walk, ownership, ct);
+        var raised = ReviewOwnershipFindings.Raise(walk.Run.Subject, ownership, ReviewIntake.OwnersSource(walk.Run.Nodes));
+        var result = await RegexAsync(walk, node, execution, ct);
+        if (raised.Count == 0 && settled == 0)
+            return result;
+        var output = result.Output as ReviewerOutput ?? new ReviewerOutput([], [], null, []);
+        var note = string.Join("; ", new[]
+        {
+            raised.Count > 0 ? $"ownership: {string.Join(", ", raised.Select(f => f.Title))}" : null,
+            settled > 0 ? $"{settled} ownership finding{(settled == 1 ? "" : "s")} settled" : null,
+        }.OfType<string>());
+        var summary = result.Summary is { Length: > 0 } s ? $"{s}; {note}" : note;
+        return NodeResult.Ok(null, summary, output with { Findings = [.. output.Findings, .. raised] });
+    }
+
+    private static async Task<NodeResult> RegexAsync(ReviewWalk walk, Workflows.WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
+    {
         _ = node;
         _ = execution;
         ReviewCheckSet set;

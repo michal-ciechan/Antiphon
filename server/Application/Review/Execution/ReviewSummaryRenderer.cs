@@ -296,7 +296,7 @@ internal static class ReviewSummaryRenderer
             if (!nested || belowBarFindings is not { Count: > 0 })
                 return line;
             var list = string.Join(newline, belowBarFindings.Select(f =>
-                $"- {Literal(f.Key)} {f.Severity.ToString().ToLowerInvariant()} · {Literal($"{f.FilePath}:{f.LineStart}")}: {Literal(f.Title)}"));
+                $"- {Literal(f.Key)} {f.Severity.ToString().ToLowerInvariant()} · {Literal(f.FilePath.Length == 0 ? "the pull request" : $"{f.FilePath}:{f.LineStart}")}: {Literal(f.Title)}"));
             return ReviewSummaryLayout.Fold($"{belowBar.ToString(CultureInfo.InvariantCulture)} more below this round's bar",
                 $"{list}{newline}{newline}They are kept in Antiphon.", newline);
         }
@@ -395,7 +395,7 @@ internal static class ReviewSummaryRenderer
             {
                 var key = Display(finding.Key);
                 var severity = finding.Severity.ToString().ToLowerInvariant();
-                var path = includeLine ? $"{finding.FilePath}:{finding.LineStart}" : finding.FilePath;
+                var path = finding.FilePath.Length == 0 ? "the pull request" : includeLine ? $"{finding.FilePath}:{finding.LineStart}" : finding.FilePath;
                 var location = literal ? Literal(path) : "\x60" + (inert ? ReviewCompactSummary.Inert(path) : path) + "\x60";
                 var prefix = includeLine ? $"- {key}" : $"- **{key}**";
                 var record = $"{(count == 0 ? label : "")}{prefix} {severity} · {location}: {Display(finding.Title)}{newline}"
