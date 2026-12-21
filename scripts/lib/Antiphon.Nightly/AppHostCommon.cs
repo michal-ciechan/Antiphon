@@ -1076,7 +1076,7 @@ namespace Antiphon.Nightly
         private readonly DateTime _started;
         private bool _closed;
 
-        /// <summary>Starts a phase: docker-info, docker-network, container-start, restore, dependencies, build or health-wait.</summary>
+        /// <summary>Starts a phase: docker-info, docker-network, container-start, restore, dependencies, build, shutdown-accept or health-wait.</summary>
         public LiveStartupPhase(NightlyHost host, string operation)
         {
             _host = host;
@@ -1087,7 +1087,7 @@ namespace Antiphon.Nightly
         /// <summary>The phase vocabulary of an operation.</summary>
         public static string PhaseOf(string operation) => operation switch
         {
-            "health-wait" => "network-loopback",
+            "health-wait" or "shutdown-accept" => "network-loopback",
             "build" or "restore" or "dependencies" => "process-wait",
             _ => "fixture-setup",
         };
