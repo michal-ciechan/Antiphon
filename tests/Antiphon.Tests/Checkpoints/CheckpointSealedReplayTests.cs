@@ -92,6 +92,21 @@ public sealed class CheckpointSealedReplayTests : CheckpointTestBase
     }
 
     [Test]
+    public async Task A_new_process_private_powershell_cache_preserves_reuse_under_the_same_root()
+    {
+        var fixture = new Fixture(TempDir());
+        const string cache = "XDG_CACHE_HOME";
+        var first = "antiphon-pwsh-cache-1-" + Guid.NewGuid().ToString("N");
+        var next = "antiphon-pwsh-cache-2-" + Guid.NewGuid().ToString("N");
+        fixture.Variables[cache] = Path.Combine(fixture.Root, first);
+        var producer = await fixture.Row();
+        fixture.Variables[cache] = Path.Combine(fixture.Root, next);
+        AssertReplay(producer, await fixture.Group());
+        fixture.Variables[cache] = Path.Combine(fixture.Root, "elsewhere", next);
+        (await fixture.Row()).Rows.Single().Line.ShouldContain("build=ok ");
+    }
+
+    [Test]
     public async Task Case_conflicting_msbuild_environment_names_do_not_produce_a_seal()
     {
         var fixture = new Fixture(TempDir());
