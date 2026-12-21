@@ -143,7 +143,15 @@ public sealed class C2440WorkspacePoolVisibilityTests
             state.QuarantinedDirectories[0].ClosedAt = now;
             state.Slots.Add(new() { Id = "ws-03", State = WorkspaceSlotStates.Retiring });
             store.Write(state);
-            (await Should.ThrowAsync<PhoneHomeAdmissionException>(() => pool.LeaseAsync(request, ct)))
+            // With one quarantine, admission also checks free space. Read the same ledger with a
+            // controlled volume for the two refusals. The dispatcher still owns recovery and heartbeats.
+            var disk = new Antiphon.SessionRunner.Tests.FakeDisk { Free = 0 };
+            using var admission = new RunnerWorkspaceSlotPool(workspace, settings.WorkspaceSlots, settings.Capacity,
+                fleet.Clock, disk: disk);
+            (await Should.ThrowAsync<PhoneHomeAdmissionException>(() => admission.LeaseAsync(request, ct)))
+                .Message.ShouldBe(WorkspaceSlotCodes.PoolDegraded);
+            disk.Free = disk.Total;
+            (await Should.ThrowAsync<PhoneHomeAdmissionException>(() => admission.LeaseAsync(request, ct)))
                 .Message.ShouldStartWith(WorkspaceSlotCodes.BranchCheckedOut);
             var obstruction = Directory.CreateDirectory(store.LedgerPath + ".tmp");
             await Should.ThrowAsync<UnauthorizedAccessException>(() => pool.RecoverAsync(null, ct));
