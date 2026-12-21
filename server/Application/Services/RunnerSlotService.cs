@@ -138,7 +138,8 @@ public static partial class RunnerSlotService
 
                 var (runnerId, fromOrphanSweep) = ParsePending(intent.FailureReason!);
 
-                var listed = await directory.Resolve(runnerId).ListAsync(ct);
+                var runner = directory.Resolve(runnerId);
+                var listed = await runner.ListAsync(ct);
                 if (listed.Any(session => session.SessionId == sessionId))
                     continue;
                 if (fromOrphanSweep)
@@ -153,7 +154,7 @@ public static partial class RunnerSlotService
                 }
 
                 if (await FinishAsync(store, work, runnerId, sessionId, intent.Id, intent.Message,
-                        recoveringDirect: !fromOrphanSweep, ct))
+                        directRecoveryRunner: fromOrphanSweep ? null : runner, ct))
                     finished.Add(sessionId);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -382,8 +383,9 @@ public static partial class RunnerSlotService
     // Keep the existing per-seat obligation key. Like the deferred kill deadline,
     // the first line travels with the intent through a lost reply and server restart.
     private const string GhostAuditPrefix = RunnerSlotIntentMarkers.GhostAuditPrefix;
+    private static string GhostStorePrefix(Guid storeId) => $"{GhostAuditPrefix}{storeId:N} ";
     private static string GhostAuditHeader(Guid storeId, DateTime generation) =>
-        FormattableString.Invariant($"{GhostAuditPrefix}{storeId:N} {generation:O}]\n");
+        FormattableString.Invariant($"{GhostStorePrefix(storeId)}{generation:O}]\n");
 
     private static async Task<bool> ReleaseOneAsync(
         ISessionRunnerDirectory directory, IRunnerSlotStore store, IUnitOfWork work, string runnerId, Guid sessionId,
@@ -427,7 +429,7 @@ public static partial class RunnerSlotService
             throw;
         }
 
-        return await FinishAsync(store, work, runnerId, sessionId, intentId, message, recoveringDirect: false, ct);
+        return await FinishAsync(store, work, runnerId, sessionId, intentId, message, directRecoveryRunner: null, ct);
     }
 
     /// <summary>
@@ -437,7 +439,7 @@ public static partial class RunnerSlotService
     /// </summary>
     private static async Task<bool> FinishAsync(
         IRunnerSlotStore store, IUnitOfWork work, string runnerId, Guid sessionId, Guid intentId, string reason,
-        bool recoveringDirect, CancellationToken ct)
+        ISessionRunnerClient? directRecoveryRunner, CancellationToken ct)
     {
         await using var transaction = await work.BeginAsync(ct, joinExisting: false);
         var recipient = await store.FindSessionAsync(sessionId, ct);
@@ -447,6 +449,13 @@ public static partial class RunnerSlotService
         {
             var pending = await store.LockIntentAsync(intentId, ct);
             if (pending?.SessionId != sessionId || pending.FailureReason != direct)
+                return false;
+            // Only the connection that supplied the inventory can attest to its store.
+            // A replacement under the same runner id leaves the original obligation pending.
+            if (directRecoveryRunner is not null
+                && (directRecoveryRunner is not IPhoneHomeRunnerClient { RegistrationStoreId: Guid inventoryStore }
+                    || inventoryStore == Guid.Empty
+                    || !pending.Message.StartsWith(GhostStorePrefix(inventoryStore), StringComparison.Ordinal)))
                 return false;
             if (recipient is null || recipient.RunnerId != runnerId || recipient.RunnerStoreId is not Guid storeId
                 || !pending.Message.StartsWith(GhostAuditHeader(storeId, recipient.StartedAt), StringComparison.Ordinal))
@@ -462,7 +471,7 @@ public static partial class RunnerSlotService
         {
             // A legacy direct intent has no generation. Absence from one runner's inventory
             // cannot authorize stopping a live agent's current recipient. Keep it for review.
-            if (recoveringDirect && recipient?.Status is (SessionStatus.Created or SessionStatus.Starting
+            if (directRecoveryRunner is not null && recipient?.Status is (SessionStatus.Created or SessionStatus.Starting
                     or SessionStatus.Running or SessionStatus.Stopping)
                 && await store.FindPointerAgentIdAsync(sessionId.ToString("D"), ct) is not null)
                 return false;

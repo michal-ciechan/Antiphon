@@ -247,6 +247,7 @@ public sealed class PhoneHomeRunnerClient : IPhoneHomeRunnerClient, IVerificatio
     }
 
     public long? ConnectionEpoch => _connection.Epoch;
+    public Guid? RegistrationStoreId => _isCurrent?.Invoke() == true ? _connection.RunnerStoreId : null;
 
     public Task<RunnerHostPollResult<RunnerHostStatsDto>> PollHostStatsAsync(CancellationToken ct) =>
         ReadHostPollAsync<RunnerHostStatsDto>(PhoneHomeOperation.HostStats, null, ct);

@@ -1443,7 +1443,9 @@ public sealed class GhostSeatReleaseTests
 
         protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? args)
         {
-            if (method!.Name == nameof(IPhoneHomeRunnerClient.PublishWorkspaceAsync))
+            if (method!.Name == "get_" + nameof(IPhoneHomeRunnerClient.RegistrationStoreId))
+                return StoreId;
+            if (method.Name == nameof(IPhoneHomeRunnerClient.PublishWorkspaceAsync))
             {
                 var read = (PhoneHomeWorkspacePublishRequest)args![0]!;
                 Reads.Add(read);
