@@ -764,28 +764,42 @@ public sealed class NightlyTestsRunTests
     /// <summary>
     /// A Full selection attempt and its selection written as Save-ReleaseSelectionAttempt writes them (canonical JSON under
     /// &lt;release root&gt;/candidates/&lt;id&gt;/attempts/&lt;run&gt;), and the request that binds them.
+    /// An Impact attempt (CARD-2607) is sealed as Save-ReleaseSelectionAttempt seals one: effective mode and coverage scope
+    /// Impact, the impact document retained beside the attempt (restart-selection.json) with its kind and digest in the
+    /// selection, and the request naming that retained copy. <paramref name="impactJson"/> is the document (default: an
+    /// empty complete release-uncapped selection).
     /// </summary>
-    internal static ReleaseSelectionRequest SelectionFixture(NightlyFixture fixture, bool reuse = false, string runId = "run-1", string? timingRoot = null, string mode = "Full")
+    internal static ReleaseSelectionRequest SelectionFixture(NightlyFixture fixture, bool reuse = false, string runId = "run-1", string? timingRoot = null, string mode = "Full",
+        string? impactJson = null)
     {
         var releaseRoot = fixture.PathOf("releases");
         var dir = Path.Combine(releaseRoot, "candidates", "cand-1", "attempts", runId);
         var attemptPath = Path.Combine(dir, "selection-attempt.json");
         var selectionPath = Path.Combine(dir, "selection.json");
         timingRoot ??= fixture.PathOf("timing");
+        var impact = RcImpactSelection.Is(mode);
+        var scope = impact ? "Impact" : "Full";
+        var impactPath = impact ? ReleaseSelectionAttempt.Retained(attemptPath) : "";
         if (!reuse)
         {
             Directory.CreateDirectory(dir);
             var selection = new System.Collections.Specialized.OrderedDictionary
             {
-                { "format", ReleaseSelectionAttempt.SelectionFormat }, { "candidateSha", Sha }, { "baselineSha", "" }, { "requestedMode", mode }, { "effectiveMode", "Full" },
-                { "coverageScope", "Full" }, { "proposal", null }, { "fallbackReasons", new object[] { "baseline-absent" } }, { "executionEvidence", false },
+                { "format", ReleaseSelectionAttempt.SelectionFormat }, { "candidateSha", Sha }, { "baselineSha", "" }, { "requestedMode", mode }, { "effectiveMode", scope },
+                { "coverageScope", scope }, { "proposal", null }, { "fallbackReasons", new object[] { "baseline-absent" } }, { "executionEvidence", false },
             };
+            if (impact)
+            {
+                File.WriteAllText(impactPath, impactJson ?? """{ "ok": true, "mode": "release-uncapped", "schema": 1, "complete": true, "classes": [] }""");
+                selection["kind"] = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(impactPath))?["mode"]?.GetValue<string>();
+                selection["impactDigest"] = NightlyPaths.FileSha256(impactPath);
+            }
             var selectionText = NightlyDocuments.CanonicalJson(selection);
             File.WriteAllText(selectionPath, selectionText);
             var attempt = new System.Collections.Specialized.OrderedDictionary
             {
                 { "format", ReleaseSelectionAttempt.AttemptFormat }, { "repository", "michal-ciechan/Antiphon" }, { "candidateId", "cand-1" }, { "candidateRef", "rc/2026-11-21" },
-                { "candidateSha", Sha }, { "baselineSha", "" }, { "requestedMode", mode }, { "effectiveMode", "Full" }, { "coverageScope", "Full" }, { "profile", "rc" },
+                { "candidateSha", Sha }, { "baselineSha", "" }, { "requestedMode", mode }, { "effectiveMode", scope }, { "coverageScope", scope }, { "profile", "rc" },
                 { "runId", runId }, { "attempt", 1 }, { "selectionDigest", TestPhaseRecords.Sha256Text(selectionText) }, { "contract", null }, { "baselineDigest", "" },
                 { "qualificationDigest", "" }, { "trainDigest", "" }, { "fallbackReasons", new object[] { "baseline-absent" } }, { "baselineReceiptPath", "" },
                 { "qualificationPath", "" }, { "timingRoot", timingRoot }, { "releaseIntentPath", "" }, { "trainManifestPath", "" },
@@ -798,7 +812,7 @@ public sealed class NightlyTestsRunTests
             ReleaseRoot = releaseRoot, CandidateId = "cand-1", RunId = runId, SelectionMode = mode, BaselineSha = "", BaselineReceiptPath = "", QualificationPath = "",
             TimingRoot = timingRoot, TrainManifestPath = "", ReleaseIntentPath = "", SelectionAttemptPath = attemptPath,
             SelectionAttemptDigest = NightlyPaths.FileSha256(attemptPath), SelectionPath = selectionPath, SelectionDigest = TestPhaseRecords.Sha256Text(File.ReadAllText(selectionPath)),
-            Attempt = "1",
+            Attempt = "1", ImpactSelectionPath = impactPath,
         };
     }
 
