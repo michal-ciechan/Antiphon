@@ -328,6 +328,11 @@ internal static class AntiphonComposition
             .Bind(builder.Configuration.GetSection(ReviewQueueSettings.SectionName))
             .ValidateOnStart();
         builder.Services.AddSingleton<IValidateOptions<ReviewQueueSettings>, ReviewQueueSettingsValidator>();
+        // GitHub #358: when the per-check report flags a check; a negative threshold or a share outside 0..1 stops startup.
+        builder.Services.AddOptions<ReviewStatsCheckSettings>()
+            .Bind(builder.Configuration.GetSection(ReviewStatsCheckSettings.SectionName))
+            .ValidateOnStart();
+        builder.Services.AddSingleton<IValidateOptions<ReviewStatsCheckSettings>, ReviewStatsCheckSettingsValidator>();
         // GitHub #346: author resolution for pull requests a service account opened; a blank entry or a bad pattern stops startup.
         builder.Services.AddOptions<ReviewAuthorSettings>()
             .Bind(builder.Configuration.GetSection(ReviewAuthorSettings.SectionName))
@@ -1865,6 +1870,8 @@ internal static class AntiphonComposition
         // GitHub #298: the review stats (team and personal pages) and their scheduled daily and weekly digests, on once
         // Review:Policy:StatsDigests (or a layer's statsDigests) is set; a pass every five minutes.
         builder.Services.AddScoped<IReviewStatsStore, ReviewStatsStore>();
+        // GitHub #358: the per-check cost and value report's reads.
+        builder.Services.AddScoped<IReviewCheckValueStore, ReviewCheckValueStore>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Stats.ReviewStatsService>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Stats.ReviewStatsQuery>();
         builder.Services.AddHostedService<Antiphon.Server.Application.Review.Stats.ReviewStatsDigestScheduler>();

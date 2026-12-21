@@ -37,6 +37,8 @@ public static class SettingKeys
         "Review:ContextMap",
         // GitHub #344: when an ignored pull request comes back, read per list request.
         "Review:Queue",
+        // GitHub #358: the per-check report's flag thresholds, read per request.
+        "Review:Stats:Checks",
         "Review:Authors",
         // GitHub #324: read per code-host call and per reconcile check.
         "Review:CodeHostCalls",

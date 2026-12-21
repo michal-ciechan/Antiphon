@@ -135,7 +135,7 @@ public partial class ReviewEndToEndApiTests(ReviewEndToEndApiTests.Factory facto
     [Test]
     public async Task A_round_on_a_read_only_repository_skips_status_writes_with_one_line()
     {
-        const int number = 104;
+        const int number = 356;
         var pr = factory.Host.Open(number, "Tidy the lease names", "dana", BaseSha, HeadSha, Files, Diff);
         factory.Decisions.Categorise(externalContract: 0.1);
         factory.Host.StatusesRefusedReason = "the reviewer account review-bot has read access to acme/widgets, so no antiphon/review status";
