@@ -16,6 +16,7 @@ public static class CheckpointApp
         public string? RepoRoot { get; init; }
         public string? SourceBranch { get; init; }
         public Func<string, string?> EnvironmentLookup { get; init; } = Environment.GetEnvironmentVariable;
+        internal Func<System.Collections.IDictionary> BuildEnvironment { get; init; } = Environment.GetEnvironmentVariables;
         public HttpMessageHandler? OwnerHandler { get; init; }
         public Func<TimeSpan, CancellationToken, Task>? Delay { get; init; }
         public Func<TimeSpan, CancellationToken, CancellationTokenSource>? OwnerDeadline { get; init; }

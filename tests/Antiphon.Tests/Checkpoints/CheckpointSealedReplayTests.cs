@@ -72,6 +72,201 @@ public sealed class CheckpointSealedReplayTests : CheckpointTestBase
     }
 
     [Test]
+    [Arguments("AntiphonNativePlatforms", "all", "linux")]
+    [Arguments("Configuration", "Debug", "Release")]
+    [Arguments("UsePublishedPackages", "false", "true")]
+    [Arguments("DefineConstants", "ONE", "TWO")]
+    public async Task Environment_only_build_changes_miss_in_both_directions(string name, string first, string second)
+    {
+        var fixture = new Fixture(TempDir());
+        fixture.Variables[name] = first;
+        var producer = await fixture.Row();
+        AssertReplay(producer, await fixture.Group());
+        fixture.Variables[name] = second;
+        var changed = await fixture.Group();
+        changed.Builds.Single().State.ShouldBe("ok", name);
+        AssertReplay(changed, await fixture.Row());
+        fixture.Variables.Remove(name);
+        (await fixture.Row()).Rows.Single().Line.ShouldContain("build=ok ");
+        fixture.Driver.Count(CheckpointFixtures.IsBuild).ShouldBe(3);
+    }
+
+    [Test]
+    public async Task Case_conflicting_msbuild_environment_names_do_not_produce_a_seal()
+    {
+        var fixture = new Fixture(TempDir());
+        fixture.Variables["Configuration"] = "Debug";
+        fixture.Variables["configuration"] = "Release";
+        await fixture.Row();
+        (await fixture.Group()).Builds.Single().State.ShouldBe("ok");
+        JsonNode.Parse(File.ReadAllText(fixture.Record))!["seal"].ShouldBeNull();
+    }
+
+    [Test]
+    public async Task A_per_host_environment_override_cannot_select_another_configuration_for_a_seal()
+    {
+        var fixture = new Fixture(TempDir());
+        await fixture.Row();
+        var report = await fixture.Group(manifest => manifest.Checkpoints.Single().Environment["Configuration"] = "Release");
+        report.Builds.Single().State.ShouldBe("ok");
+        report.Rows.Single().BuildReuse.ShouldBeNull();
+    }
+
+    [Test]
+    [Arguments("CP-merge-subset-portable")]
+    [Arguments("CP-merge-windows-native")]
+    [Arguments("CP-invariants-portable")]
+    [Arguments("CP-invariants-windows-native")]
+    [Arguments("strict")]
+    [Arguments("qualification")]
+    public async Task Final_verification_neither_consumes_nor_publishes_seals(string context)
+    {
+        var fixture = new Fixture(TempDir());
+        var strict = context == "strict";
+        var name = context.StartsWith("CP-", StringComparison.Ordinal) ? context : "CP-ordinary";
+        await fixture.Row();
+        if (context == "qualification") fixture.Variables["ANTIPHON_QUALIFICATION_RUN_ID"] = "qualifier";
+        var standalone = await fixture.Row(strict: strict, rowId: name);
+        var standaloneSealed = JsonNode.Parse(File.ReadAllText(fixture.Record))!["seal"] is not null;
+        fixture.Variables.Clear();
+        await fixture.Row();
+        if (context == "qualification") fixture.Variables["ANTIPHON_QUALIFICATION_RUN_ID"] = "qualifier";
+        var scheduled = await fixture.Group(manifest => manifest.Checkpoints.Single().Id = name, strict: strict);
+
+        standalone.Rows.Single().Line.ShouldContain("build=ok ");
+        standaloneSealed.ShouldBeFalse();
+        scheduled.Builds.Single().State.ShouldBe("ok");
+        JsonNode.Parse(File.ReadAllText(fixture.Record))!["seal"].ShouldBeNull();
+    }
+
+    [Test]
+    public async Task A_nonserial_replay_holds_the_output_until_its_host_returns()
+    {
+        var fixture = new Fixture(TempDir());
+        await fixture.Row();
+        Directory.CreateDirectory(Path.Combine(fixture.Root, "Other"));
+        File.WriteAllText(Path.Combine(fixture.Root, "Other", "Other.csproj"),
+            """<Project><ItemGroup><ProjectReference Include="../App/App.csproj" /></ItemGroup></Project>""");
+        var consuming = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.BeforeResults = async (_, token) =>
+        {
+            consuming.TrySetResult();
+            await release.Task.WaitAsync(token);
+        };
+        fixture.Driver.When(CheckpointFixtures.IsBuild, async (request, token) =>
+        {
+            request.Arguments.ShouldContain("Other");
+            await release.Task.WaitAsync(token);
+            File.AppendAllText(Path.Combine(fixture.Root, "App", "bin", "Debug", "net9.0", "App.dll"), "replaced");
+            return new DriverResult(0, "", "");
+        });
+        var run = fixture.Group(manifest =>
+        {
+            manifest.Parallel.MaxRows = 2;
+            manifest.Builds.Add(new BuildSpec { Id = "bin-other", Project = "Other", OutputPath = "bin-other/" });
+            manifest.Checkpoints.Add(new CheckpointSpec
+            {
+                Id = "CP-11", Build = "bin-other", After = ["S1"], Filter = "/*/*/Sample/*", MinExecuted = 1,
+            });
+        });
+        try
+        {
+            await Task.WhenAny(consuming.Task, run).WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        finally
+        {
+            release.TrySetResult();
+            await run;
+        }
+        var report = await run;
+        report.Rows.Single(row => row.Id == "CP-10").BuildReuse.ShouldNotBeNull();
+        report.Rows.Single(row => row.Id == "CP-11").State.ShouldBe("green");
+        fixture.Driver.Count(CheckpointFixtures.IsBuild).ShouldBe(2);
+        fixture.Driver.Starts.Where(start => CheckpointFixtures.IsBuild(start.Request))
+            .SelectMany(start => start.InFlight).Any(CheckpointFixtures.IsRun).ShouldBeFalse();
+        fixture.Driver.Starts.Where(start => CheckpointFixtures.IsRun(start.Request))
+            .SelectMany(start => start.InFlight).Any(CheckpointFixtures.IsBuild).ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task A_seal_from_a_different_build_record_is_not_interchangeable()
+    {
+        var fixture = new Fixture(TempDir());
+        await fixture.Row(analyzers: true);
+        var first = JsonNode.Parse(File.ReadAllText(fixture.Record))!;
+        await fixture.Row();
+        var second = JsonNode.Parse(File.ReadAllText(fixture.Record))!;
+        second["seal"] = first["seal"]!.DeepClone();
+        File.WriteAllText(fixture.Record, second.ToJsonString());
+        (await fixture.Group()).Builds.Single().State.ShouldBe("ok");
+    }
+
+    [Test]
+    public async Task Receipt_validation_checks_the_producer_even_when_the_log_has_expired()
+    {
+        var fixture = new Fixture(TempDir());
+        var producer = await fixture.Group();
+        var consumer = await fixture.Row();
+        AssertReplay(producer, consumer);
+        var row = consumer.Rows.Single();
+        var seal = row.BuildReuse.ShouldNotBeNull();
+        File.Exists(seal.ProducerBuildLog).ShouldBeFalse("the fake driver writes no log");
+        ReportValidator.Validate(consumer, consumer.Commit).ShouldBeNull();
+        row.BuildReuse = seal with { ProducerRunId = "unrelated" };
+        ReportValidator.Validate(consumer, consumer.Commit).ShouldBe("receipt_reuse_disagreement");
+    }
+
+    [Test]
+    [Arguments("CP-10/.")]
+    [Arguments("cp-10")]
+    [Arguments("CP-10.")]
+    [Arguments("CP-10 ")]
+    [Arguments(@"CP-10\.")]
+    [Arguments("../CP-10")]
+    [Arguments("NUL")]
+    public async Task Aliased_results_cannot_lend_a_passing_trx_to_a_silent_second_host(string alias)
+    {
+        var fixture = new Fixture(TempDir()) { WriteTrx = invocation => invocation == 1 };
+        var error = await Should.ThrowAsync<ManifestValidationException>(() => fixture.Group(manifest =>
+        {
+            manifest.Checkpoints.Single().Serial = true;
+            manifest.Checkpoints.Add(new CheckpointSpec
+            {
+                Id = alias, Build = "bin-plan", After = ["S1"], Filter = "/*/*/Sample/*", MinExecuted = 1, Serial = true,
+            });
+        }));
+        error.Field.ShouldBe("id");
+        fixture.Driver.Calls.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task A_silent_host_in_a_distinct_row_has_no_results()
+    {
+        var fixture = new Fixture(TempDir()) { WriteTrx = invocation => invocation == 1 };
+        await fixture.Row();
+        var report = await fixture.Group(expectedExit: ExitCodes.Invalid);
+        report.Rows.Single().State.ShouldBe("no-trx");
+        fixture.Driver.Count(CheckpointFixtures.IsRun).ShouldBe(2);
+    }
+
+    [Test]
+    public async Task A_preexisting_scheduled_results_directory_is_refused_before_host_launch()
+    {
+        var fixture = new Fixture(TempDir()) { WriteTrx = _ => false };
+        var report = await fixture.Group(expectedExit: ExitCodes.Invalid, beforeExecute: run =>
+        {
+            var results = Directory.CreateDirectory(Path.Combine(run, "rows", "CP-10"));
+            CheckpointFixtures.WriteResults(Path.Combine(results.FullName, "run.trx"), ("App.Sample.stale", "Passed"));
+        });
+        fixture.Driver.Count(CheckpointFixtures.IsRun).ShouldBe(0);
+        report.Rows.Single().Passed.ShouldNotBe(1);
+    }
+
+    [Test]
+    [Arguments("missing-version")]
+    [Arguments("producer-id")]
+    [Arguments("producer-log")]
     [Arguments("repositoryRoot")]
     [Arguments("commit")]
     [Arguments("fingerprint")]
@@ -90,6 +285,9 @@ public sealed class CheckpointSealedReplayTests : CheckpointTestBase
         File.WriteAllText(kept, "warm");
         switch (changed)
         {
+            case "missing-version": record.AsObject().Remove("version"); break;
+            case "producer-id": record["seal"]!["producerRunId"] = "unrelated"; break;
+            case "producer-log": record["seal"]!["producerBuildLog"] = Path.Combine(fixture.Root, "foreign", "build.log"); break;
             case "assembly": File.AppendAllText(Path.Combine(fixture.Root, "App", "bin", "Debug", "net9.0", "App.dll"), "changed"); break;
             case "unsealed": record.AsObject().Remove("seal"); break;
             case "sdkVersion" or "runtimeIdentifier" or "toolBinding":
@@ -165,6 +363,9 @@ public sealed class CheckpointSealedReplayTests : CheckpointTestBase
         private readonly CheckpointApp.Runtime _runtime;
         private readonly StringWriter _output = new();
         private int _row;
+        public Dictionary<string, string> Variables { get; } = new(StringComparer.Ordinal);
+        public Func<DriverRequest, CancellationToken, Task>? BeforeResults { get; set; }
+        public Func<int, bool> WriteTrx { get; init; } = _ => true;
 
         public Fixture(string root)
         {
@@ -172,35 +373,40 @@ public sealed class CheckpointSealedReplayTests : CheckpointTestBase
             Directory.CreateDirectory(Path.Combine(root, "App"));
             File.WriteAllText(Path.Combine(root, "App", "App.csproj"), "<Project />");
             HostSnapshot.CachedDotnetVersion(HostSnapshot.DotnetVersionKey(root, Environment.GetEnvironmentVariables()), () => "10.0.404");
-            Driver.When(CheckpointFixtures.IsRun, (request, _) =>
+            Driver.When(CheckpointFixtures.IsRun, async (request, token) =>
             {
-                CheckpointFixtures.WriteResults(CheckpointFixtures.TrxFile(request), ("App.Sample.test", "Passed"));
-                return Task.FromResult(new DriverResult(0, "", ""));
+                if (BeforeResults is not null) await BeforeResults(request, token);
+                if (WriteTrx(Driver.Count(CheckpointFixtures.IsRun)))
+                    CheckpointFixtures.WriteResults(CheckpointFixtures.TrxFile(request), ("App.Sample.test", "Passed"));
+                return new DriverResult(0, "", "");
             });
             _runtime = new CheckpointApp.Runtime
             {
                 Driver = Driver, Slots = Slots, Output = _output, SourceCapture = _ => _source,
-                EnvironmentLookup = _ => null, HostSnapshotText = "fixture", GitSnapshotText = "fixture",
+                EnvironmentLookup = name => Variables.GetValueOrDefault(name), BuildEnvironment = () => Variables,
+                HostSnapshotText = "fixture", GitSnapshotText = "fixture",
                 RowStamp = () => "fixture",
             };
         }
 
         public async Task<ReportModel> Row(bool reuse = true, bool strict = false, bool pinned = true,
-            bool analyzers = false, int expectedExit = 0)
+            bool analyzers = false, int expectedExit = 0, string? rowId = null)
         {
-            var name = "CP-" + ++_row;
+            var name = rowId ?? "CP-" + ++_row;
             var args = new List<string> { "row", "--repo-root", Root, "--name", name, "--project", "App",
                 "--output-path", "bin-" + name + "/", "--filter", "/*/*/Sample/*", "--results-root", "results" };
             if (reuse) args.Add("--reuse-sealed");
             if (strict) args.Add("--strict-source");
             if (pinned) args.AddRange(["--expected-source-sha", _source.Commit!]);
             if (analyzers) args.Add("--analyzers");
+            if (rowId is not null) args.AddRange(["--msbuild-property", "RunAnalyzers=false"]);
             var exit = await Antiphon.Checkpoints.Program.RunAsync(args.ToArray(), _runtime);
             exit.ShouldBe(expectedExit, _output.ToString());
             return Read(Path.Combine(Root, "results", name + "-fixture"), exit);
         }
 
-        public async Task<ReportModel> Group(Action<CheckpointManifest>? configure = null, int expectedExit = 0)
+        public async Task<ReportModel> Group(Action<CheckpointManifest>? configure = null, int expectedExit = 0,
+            bool strict = false, Action<string>? beforeExecute = null)
         {
             var manifest = ManifestLoader.LoadYaml("""
                 build:
@@ -214,8 +420,9 @@ public sealed class CheckpointSealedReplayTests : CheckpointTestBase
             configure?.Invoke(manifest);
             var run = CheckpointApp.CreateRun(manifest, new RunRequest
             {
-                Branch = "fixture", ExpectedSourceSha = _source.Commit, Source = new SourceEvidence { SourceMode = "head" },
+                Branch = "fixture", ExpectedSourceSha = _source.Commit, Source = new SourceEvidence { SourceMode = strict ? "strict" : "head" },
             }, Root, _runtime);
+            beforeExecute?.Invoke(run);
             var exit = await CheckpointApp.ExecuteAsync(run, CancellationToken.None, _runtime);
             exit.ShouldBe(expectedExit, _output.ToString());
             return Read(run, exit);
