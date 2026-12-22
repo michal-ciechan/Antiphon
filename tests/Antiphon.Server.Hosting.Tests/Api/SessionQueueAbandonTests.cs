@@ -14,6 +14,7 @@ using Antiphon.Tests.TestHelpers;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Shouldly;
 using TUnit.Core;
 
@@ -240,8 +241,7 @@ public sealed class SessionQueueAbandonTests(AbandonWebAppFactory factory)
     [Arguments(false)] [Arguments(true)]
     public async Task Current_unconfirmed_listings_are_bounded_and_every_row_is_reachable(bool attentionOnly)
     {
-        // Diagnostic schedule: put the bulk session after the recoverable rules session.
-        var first = await SeedAsync(sessionId: attentionOnly ? Guid.AllBitsSet : null);
+        var first = await SeedAsync();
         var rows = Enumerable.Range(2, 1002).Select(n => new SessionQueuedMessage
         {
             Id = Guid.NewGuid(), AgentSessionId = first.AgentSessionId, Sequence = n,
@@ -303,18 +303,6 @@ public sealed class SessionQueueAbandonTests(AbandonWebAppFactory factory)
                     if (!page.GetProperty("parkedMessagesTruncated").GetBoolean()) break;
                     var next = page.GetProperty("parkedMessagesNextSkip").GetInt32();
                     next.ShouldBeGreaterThan(skip);
-                    if (skip == 0)
-                    {
-                        await Abandoned_current_rules_keep_an_explicit_fresh_start_attention_until_generation_changes();
-                        var other = _adapters.Keys.Single(id => id != first.AgentSessionId);
-                        await _rulesInput.Task.WaitAsync(TimeSpan.FromSeconds(15));
-                        await using var check = factory.Services.CreateAsyncScope();
-                        var recovery = await check.ServiceProvider.GetRequiredService<AppDbContext>().SessionQueuedMessages
-                            .SingleAsync(m => m.AgentSessionId == other && m.Sequence == 2);
-                        recovery.RulesRefreshKey.ShouldNotBeNull();
-                        recovery.Status.ShouldBe(QueuedMessageStatus.Sent);
-                        recovery.DeliveryVerdict.ShouldBeNull();
-                    }
                     skip = next;
                 } while (skip < 2000);
                 attentionIds.Distinct().Count().ShouldBe(1003);
@@ -330,8 +318,6 @@ public sealed class SessionQueueAbandonTests(AbandonWebAppFactory factory)
                 .Where(m => m.AgentSessionId == first.AgentSessionId).ExecuteDeleteAsync();
         }
     }
-
-    private readonly TaskCompletionSource _rulesInput = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     [Test]
     public async Task Abandoned_current_rules_keep_an_explicit_fresh_start_attention_until_generation_changes()
@@ -357,7 +343,6 @@ public sealed class SessionQueueAbandonTests(AbandonWebAppFactory factory)
         abandoned.DeliveryAttempts.ShouldBe(1);
         (await db.SessionQueuedMessages.CountAsync(m => m.AgentSessionId == row.AgentSessionId)).ShouldBe(1);
         session.GrokRulesGeneration = Guid.NewGuid();
-        _adapters[row.AgentSessionId].BeforeInput = (_, _) => { _rulesInput.TrySetResult(); return Task.CompletedTask; };
         var receipt = GrokRulesRefreshService.Receipt(session)! with { Generation = session.GrokRulesGeneration.Value };
         session.GrokRulesReceiptJson = JsonSerializer.Serialize(receipt);
         await db.SaveChangesAsync();
@@ -427,11 +412,11 @@ public sealed class SessionQueueAbandonTests(AbandonWebAppFactory factory)
         _adapters[row.AgentSessionId].Inputs.ShouldBeEmpty();
     }
 
-    private async Task<SessionQueuedMessage> SeedAsync(SessionStatus status = SessionStatus.Stopped, bool refinement = false, Guid? sessionId = null)
+    private async Task<SessionQueuedMessage> SeedAsync(SessionStatus status = SessionStatus.Stopped, bool refinement = false)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var session = new AgentSession { Id = sessionId ?? Guid.NewGuid(), DefinitionName = "fake", AgentKind = AgentKind.Grok,
+        var session = new AgentSession { Id = Guid.NewGuid(), DefinitionName = "fake", AgentKind = AgentKind.Grok,
             Status = status, CreatedAt = DateTime.UtcNow, StartedAt = DateTime.UtcNow, Cwd = factory.TestRoot };
         var row = new SessionQueuedMessage { Id = Guid.NewGuid(), AgentSessionId = session.Id, Sequence = 1,
             Body = "An operator must decide about this uniquely identifiable lost input reply", CreatedAt = DateTime.UtcNow,
@@ -473,6 +458,11 @@ public sealed class AbandonWebAppFactory : AntiphonWebAppFactory
     protected override void ApplyTestOverrides(IServiceCollection services)
     {
         services.Configure<PhoneHomeRunnerSettings>(o => o.OperatorTokenPath = Path.Combine(TestRoot, "test-operator-token"));
+        // Tests drive rules reconciliation explicitly. Recovering a previous case's new generation
+        // can add an unconfirmed launch message between pages of the global attention feed.
+        foreach (var worker in services.Where(d => d.ServiceType == typeof(IHostedService)
+                     && d.ImplementationType == typeof(GrokRulesRecoveryHostedService)).ToList())
+            services.Remove(worker);
     }
     public override async ValueTask DisposeAsync()
     {
