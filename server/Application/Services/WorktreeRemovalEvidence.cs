@@ -153,6 +153,10 @@ public sealed class WorktreeRemovalEvidence(IServiceScopeFactory scopes) : IWork
                 || task.RepairSourceTaskId is not null)
             || task.Status is not (AgentTaskStatus.Succeeded or AgentTaskStatus.Failed or AgentTaskStatus.Canceled))
             return null;
+        // An obligation can be declared after retirement read the owner, even at the same revision.
+        if (row.CallerIdentity == TaskWorktreeRetirementService.SystemCallerIdentity && row.ReportDigest is null
+            && !TaskWorktreeRetirementService.MatchesReportAbsence(row, task))
+            return null;
         return row;
     }
 

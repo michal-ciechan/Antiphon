@@ -329,12 +329,14 @@ public sealed class TaskWorktreeRetirementService
         && string.IsNullOrWhiteSpace(task.DeliverableBundleDir) && string.IsNullOrWhiteSpace(task.DeliverablePdfPath)
         && string.IsNullOrWhiteSpace(task.DeliverableRef) && task.DeliverableFileCount == 0;
 
+    internal static bool MatchesReportAbsence(TaskWorktreeRetirement release, AgentTask task) =>
+        release.ReleasedTaskRevision == task.ConcurrencyToken && CanReleaseWithoutReport(task);
+
     public bool SnapshotStillValid(TaskWorktreeRetirement release, AgentTask task) =>
         release.TaskAttempt == task.Attempt
         && release.TerminalStatus == task.Status
         && (release.ReportDigest is null
-            ? release.CallerIdentity == SystemCallerIdentity && release.ReleasedTaskRevision == task.ConcurrencyToken
-                && CanReleaseWithoutReport(task)
+            ? release.CallerIdentity == SystemCallerIdentity && MatchesReportAbsence(release, task)
             : string.Equals(release.ReportDigest, Digest(task.Result), StringComparison.OrdinalIgnoreCase))
         && string.Equals(FullRef(task.WorktreeBranch), release.SourceFullRef, StringComparison.Ordinal)
         && PathsEqual(task.WorktreePath, release.WorktreePath)
