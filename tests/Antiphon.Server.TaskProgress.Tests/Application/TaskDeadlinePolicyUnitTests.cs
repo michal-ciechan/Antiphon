@@ -13,7 +13,7 @@ namespace Antiphon.Tests.Application;
 /// <summary>
 /// CARD-0020 S2/S3 ceiling, phase-classification and Codex heartbeat cases over the scripted
 /// <see cref="ITaskDeadlineStore"/> (CARD-1729 Phase 9). The Working read, the boot predicate, housekeeping tails and
-/// the last-entry tie-break stay on PostgreSQL in <see cref="TaskDeadlinePolicyTests"/>.
+/// the last-entry tie-break stay on PostgreSQL in <c>TaskDeadlinePolicyTests</c>.
 /// </summary>
 [Category("Unit")]
 public sealed class TaskDeadlinePolicyUnitTests

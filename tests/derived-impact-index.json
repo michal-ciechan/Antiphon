@@ -60507,6 +60507,18 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.TaskProgress.Tests/Antiphon.Server.TaskProgress.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TaskProgress.Tests/TestHelpers/Ports/InMemoryTaskProgressStore.cs",
+      "classes": [
+        "TaskProgressPolicyUnitTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.TeamHome.Tests/Antiphon.Server.TeamHome.Tests.csproj",
       "classes": [
         "ReleaseImpactRuntimeTests",
@@ -61354,6 +61366,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Support.Core/TestHelpers/InMemoryGitRepository.cs",
+      "classes": [
+        "TaskProgressGitFidelityTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Support.Web/Antiphon.Tests.Support.Web.csproj",
       "classes": [
         "ReleaseImpactRuntimeTests"
@@ -61549,6 +61567,22 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/FakeTaskProgressGit.cs",
+      "classes": [
+        "AgentTaskLandAdmissionControlledTests",
+        "BootStallDetectionTests",
+        "C2441UnboundReviewAttentionTests",
+        "DelegationDispatchRecoveryBoundaryTests",
+        "DispatchBaseNotificationTests",
+        "PhoneHomeRollingRunnerTests",
+        "ReviewEvidenceRecoveryUnitTests",
+        "RunnerTaskSettlementTests",
+        "TaskCompletionContinuationTests",
+        "TaskCompletionProgressPolicyTests",
+        "TaskProgressGitFidelityTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/FullCommandCounter.cs",
       "classes": [
         "AttentionServiceTests",
@@ -61700,6 +61734,13 @@
         "DiagnoseProvisionerTests",
         "OutputDistillerProvisionerTests",
         "SpecialistToolPolicyTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/Ports/InMemoryTaskDeadlineStore.cs",
+      "classes": [
+        "CeilingHoldFactsUnitTests",
+        "TaskDeadlinePolicyUnitTests"
       ]
     },
     {
@@ -66997,22 +67038,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/TestHelpers/FakeTaskProgressGit.cs",
-      "classes": [
-        "AgentTaskLandAdmissionControlledTests",
-        "BootStallDetectionTests",
-        "C2441UnboundReviewAttentionTests",
-        "DelegationDispatchRecoveryBoundaryTests",
-        "DispatchBaseNotificationTests",
-        "PhoneHomeRollingRunnerTests",
-        "ReviewEvidenceRecoveryUnitTests",
-        "RunnerTaskSettlementTests",
-        "TaskCompletionContinuationTests",
-        "TaskCompletionProgressPolicyTests",
-        "TaskProgressGitFidelityTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/TestHelpers/FileLink.cs",
       "classes": [
         "ChannelOutboundStorageTests",
@@ -67155,12 +67180,6 @@
       "path": "tests/Antiphon.Tests/TestHelpers/IdentityProbeCounter.cs",
       "classes": [
         "AgentSessionRuntimeTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/InMemoryGitRepository.cs",
-      "classes": [
-        "TaskProgressGitFidelityTests"
       ]
     },
     {
@@ -67812,19 +67831,6 @@
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryStandingSpecialistSeatPolicyStore.cs",
       "classes": [
         "StandingSpecialistSeatPolicyUnitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryTaskDeadlineStore.cs",
-      "classes": [
-        "CeilingHoldFactsUnitTests",
-        "TaskDeadlinePolicyUnitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryTaskProgressStore.cs",
-      "classes": [
-        "TaskProgressPolicyUnitTests"
       ]
     },
     {

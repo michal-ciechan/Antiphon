@@ -308,6 +308,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.TaskProgress\\.Tests/.*$",
+      "sets": [
+        "server.task-progress"
+      ],
+      "full": false,
+      "id": "P-SERVER-TASK-PROGRESS"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
         "host.cleanup"
@@ -4182,6 +4191,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.TaskProgress.Tests/Antiphon.Server.TaskProgress.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5w selects task progress tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.task-progress",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": false,
+        "docker": false,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -4830,7 +4867,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "712cfcff977052961a5c989f3ab1d72518244a42381739a66a30c293dd201d79",
+  "catalogHash": "19b52220e5de771bb5a09d9788f87141799cc763d661b33d85afa3f2c9f81609",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

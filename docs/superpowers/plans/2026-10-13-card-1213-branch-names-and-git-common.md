@@ -230,7 +230,8 @@ Lane: Linux (`server2`) for both assemblies; no Windows-only witness. Build to i
 | CP-2 | S1 | CP-1 | manager | `/*/*/(WorktreeManagerTests*)|(WorktreeManagerStartRefLocalOnlyTests*)/*` | T6, T7 | all green | 20 | 4 | true |
 | CP-3 | S1 | CP-1 | health | `/*/*/(WorktreeHealthServiceTests*)|(WorktreeResidueSweepTests*)|(WorktreeResidueRegistrationTests*)/*` | T8 | all green | 15 | 4 | true |
 | CP-4 | S1 | CP-1 | ownership | `/*/*/(CardDoneWorktreeCleanupTests*)|(TaskWorktreeRetirementTests*)|(WorktreeRetirementRaceTests*)/*` | T9, T10 | all green | 10 | 5 | true |
-| CP-5 | S1 | CP-1 | sync | `/*/*/(RemoteWorktreeMirrorTests*)|(RunnerSettlementSyncTests*)|(SettlementSyncDebtPolicyTests*)|(TaskCompletionProgressPolicyTests*)/*` | T11, T12 | all green | 20 | 5 | true |
+| CP-5 | S1 | CP-1 | sync | `/*/*/(RemoteWorktreeMirrorTests*)\|(RunnerSettlementSyncTests*)\|(SettlementSyncDebtPolicyTests*)/*` | T11, T12 | Combined with CP-5-taskprogress, all green | 20 | 5 | true |
+| CP-5-taskprogress | S1 | `tests/Antiphon.Server.TaskProgress.Tests -> bin-c1213-taskprogress-cp-5/` | sync-taskprogress | `/*/*/TaskCompletionProgressPolicyTests*/*` | T11, T12 | Run all selected task progress cases. Apply the combined expectation in CP-5. | 34 | 5 | true |
 | CP-6 | S1 | CP-1 | dispatch | `/*/*/(AgentTaskDispatchBaseGuardTests*)|(WorktreeStartRefDispatchTests*)|(RemoteVerificationWorkspaceTests*)/*` | T4, T5, T16 | all green | 10 | 5 | true |
 | CP-7 | S1 | `tests/Antiphon.SessionRunner.Tests -> bin-c1213-s1r/` | runner | `/*/*/(RunnerWorkspaceServiceTests*)|(WorkspaceParkPublicationTests*)|(RunnerWorkspaceBindingTests*)/*` | T13-T15 | all green | 15 | 5 | true |
 | CP-8 | S2 | `tests/Antiphon.Tests -> bin-c1213-s2/` | fragments | `/*/*/(InstructionFragmentTests*)|(InstructionBundleTests*)/*` | T17-T25 | all green | 45 | 4 | true |

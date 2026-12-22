@@ -1096,7 +1096,7 @@ after land, including actual nonzero counts and each argument variant.
 
 | Alias | Exact class | File to implement/extend |
 |---|---|---|
-| P | `CompactionContinuationPolicyTests` | `tests/Antiphon.Tests/Application/CompactionContinuationPolicyTests.cs` |
+| P | `CompactionContinuationPolicyTests` | `tests/Antiphon.Server.TaskProgress.Tests/Application/CompactionContinuationPolicyTests.cs` |
 | D | `CheckCompactionContinuationTests` | `tests/Antiphon.Tests/Application/CheckCompactionContinuationTests.cs` |
 | A | `CheckCompactionAutomaticRestartTests` | `tests/Antiphon.Tests/Application/CheckCompactionAutomaticRestartTests.cs` |
 | F | `CheckCompactionRecoveryFlowTests` | `tests/Antiphon.Tests/Application/CheckCompactionRecoveryFlowTests.cs` |

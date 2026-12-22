@@ -203,8 +203,9 @@ namespace Antiphon.LiveLane
         /// CARD-1717 excludes the eight Linux no-follow walks from Windows rc and updates the policy hash.
         /// Merging step 5s with that exclusion resealed the policy hash and this pin.
         /// Merging step 5t with that exclusion resealed the policy hash and this pin.
+        /// Merging step 5w with the CARD-2549 exclusion resealed the policy hash and this pin.
         /// </summary>
-        public const string Pinned = "a0a65cf3e9505c7b6d3f2cd9f7503c9ea3bf908cf20898893d6b53a139f3afcd";
+        public const string Pinned = "acc05c34826812c4489eef2fc22733d6b3094cf238ff0e5cadc92fd1b48c0b65";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

@@ -50,7 +50,8 @@
       "server-worktree-cleanup",
       "server-held-events",
       "server-workspace-paths",
-      "server-receipt-scan"
+      "server-receipt-scan",
+      "server-task-progress"
     ]
   },
   "trace": [

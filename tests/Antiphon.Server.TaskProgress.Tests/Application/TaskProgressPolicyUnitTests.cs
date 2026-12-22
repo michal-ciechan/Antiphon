@@ -13,7 +13,7 @@ namespace Antiphon.Tests.Application;
 /// <summary>
 /// CARD-0153 S1 fingerprint and clock cases over the in-memory <see cref="ITaskProgressStore"/> (CARD-1729 Phase 9).
 /// The Working read is scripted here; the cases that depend on the shared Working rule (idle tails, the historical
-/// escalation shape) and the deadline pairing stay on PostgreSQL in <see cref="TaskProgressPolicyTests"/>.
+/// escalation shape) and the deadline pairing stay on PostgreSQL in <c>TaskProgressPolicyTests</c>.
 /// </summary>
 [Category("Unit")]
 public sealed class TaskProgressPolicyUnitTests

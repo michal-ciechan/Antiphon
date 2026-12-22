@@ -210,7 +210,7 @@
         "tools/Antiphon.Checkpoints/Evidence/SourceSnapshot.cs",
         "tools/Antiphon.Checkpoints/Evidence/SourceRunGuard.cs",
         "tests/Antiphon.Tests/Checkpoints/InMemoryCheckpointGit.cs",
-        "tests/Antiphon.Tests/TestHelpers/InMemoryGitRepository.cs",
+        "tests/Antiphon.Tests.Support.Core/TestHelpers/InMemoryGitRepository.cs",
         "tests/Antiphon.ScriptHarnessHost/CheckpointProbes.cs"
       ],
       "classes": [
@@ -250,8 +250,8 @@
     {
       "id": "task-progress-git-model",
       "globs": [
-        "tests/Antiphon.Tests/TestHelpers/InMemoryGitRepository.cs",
-        "tests/Antiphon.Tests/TestHelpers/FakeTaskProgressGit.cs",
+        "tests/Antiphon.Tests.Support.Core/TestHelpers/InMemoryGitRepository.cs",
+        "tests/Antiphon.Tests.Support/TestHelpers/FakeTaskProgressGit.cs",
         "tests/Antiphon.Tests/Application/TaskProgressGitFidelityTests.cs"
       ],
       "classes": [
@@ -804,7 +804,7 @@
       "id": "checkpoint-git-model-consumers",
       "globs": [
         "tests/Antiphon.Tests/Checkpoints/InMemoryCheckpointGit.cs",
-        "tests/Antiphon.Tests/TestHelpers/InMemoryGitRepository.cs"
+        "tests/Antiphon.Tests.Support.Core/TestHelpers/InMemoryGitRepository.cs"
       ],
       "classes": [
         "CheckpointLargeStampTests"

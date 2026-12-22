@@ -220,11 +220,11 @@ application policy separate from Git I/O. Existing DI supplies TimeProvider;
 update direct constructor call sites with the existing fixture clock or compatible
 optional clock injection.
 
-Extend `tests/Antiphon.Tests/TestHelpers/FakeTaskProgressGit.cs` with explicit
+Extend `tests/Antiphon.Tests.Support/TestHelpers/FakeTaskProgressGit.cs` with explicit
 commit times, path-bound HEADs, and typed unavailable outcomes. A missing fake time
 is unavailable, never 'now'. `ControlledTaskProgressGit` already intercepts real
 Git commands and should inherit the new operation. Add
-`tests/Antiphon.Tests/Application/TaskCompletionContinuationTests.cs`; extend
+`tests/Antiphon.Server.TaskProgress.Tests/Application/TaskCompletionContinuationTests.cs`; extend
 `TaskProgressGitTests.cs` for the native timestamp contract. Preserve all existing
 `TaskCompletionProgressPolicyTests`, especially C499_R13 (off-branch movement with
 no claim is insufficient), R07 (repair rewrite stays Indeterminate), V12 (backdated
@@ -438,7 +438,8 @@ methods at the base commit before assigning blame.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min |
 |---|---|---|---|---|---|---|---|
-| CP-1 | S1-S3 | `tests/Antiphon.Tests -> bin-c613/` | unit-policy | `/*/*/*/*[Category=Unit]` | V-4..V-7, R-3..R-7 unit arms | >=1 executed, new `TaskCompletionContinuationTests` and retained `TaskCompletionProgressPolicyTests` present, 0 failed | 7 |
+| CP-1 | S1-S3 | `tests/Antiphon.Tests -> bin-c613/` | unit-policy | `/*/*/*/*[Category=Unit]` | V-4..V-7, R-3..R-7 unit arms | Combined with CP-1-taskprogress, at least one case executes in each project with zero failures | 7 |
+| CP-1-taskprogress | S1-S3 | `tests/Antiphon.Server.TaskProgress.Tests -> bin-c0613-taskprogress-cp-1/` | unit-policy-taskprogress | `/*/*/(TaskCompletionContinuationTests*)\|(TaskCompletionProgressPolicyTests*)/*` | V-4..V-7, R-3..R-7 unit arms | Run all selected task progress cases. Apply the combined expectation in CP-1. | 7 |
 | CP-2 | S1-S3 | CP-1 | script-contract | `/*/*/(DelegateScriptStartRefTests*)\|(DelegateScriptRepairSourceTests*)/*` | V-1, R-1 script arms | both listed classes and all new cases, 0 failed | 2 |
 | CP-3 | S1-S3 | CP-1 | dispatch-contract | `/*/*/(WorktreeStartRefDispatchTests*)\|(RepairSourceDispatchTests*)/*` | V-2, R-1/R-2 dispatch, R-7 repair admission | both listed classes and all new cases, 0 failed | 7 |
 | CP-4 | S1-S3 | CP-1 | base-selection | `/*/*/(WorktreeBaseSelectionTests*)\|(WorktreeBaseSelectionInvariantTests*)/(C508_BasePrecedence*)\|(C508_DefaultBranchMatrix*)\|(C508_ProvisioningPreservesFailedDefault*)\|(C508_BaseFieldsUpgradeAndRoundTrip*)\|(C508_ResolverAndCommitProbe*)\|(Base_selection_migration_has_a_predecessor*)` | R-2 precedence/persistence | all five methods, 0 failed | 4 |

@@ -261,7 +261,7 @@ Slice S0 (Windows headed lane, test code only; `tests/Antiphon.Agents.Pty.Tests/
   after 10 s and the composer echoes typed text afterwards; whether a cancelled row appears is
   logged, not asserted (the server refuses on a draft regardless, P-12).
 
-Slice S1 (policy lane, no database; `tests/Antiphon.Tests/Application/MidTurnInterruptPolicyTests.cs`
+Slice S1 (policy lane, no database; `tests/Antiphon.Server.TaskProgress.Tests/Application/MidTurnInterruptPolicyTests.cs`
 and `GrokComposerScreenTests.cs`, `[Category("Unit")]`). Positive fixture `Positive()`: enabled true,
 requested true, status Working, task session A, row session A, kind Grok, session Running, runner
 found and not exited, runner generation equal to A's `StartedAt`, working true, row Pending with
@@ -555,7 +555,8 @@ result fails the row's `0 skipped` expectation. Omit `-Runner` and `-Platform`.
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial | Environment |
 |---|---|---|---|---|---|---|---:|---:|---|---|
 | CP-1 | S0 | `tests/Antiphon.Agents.Pty.Tests -> bin-c0491-canary/` | grok-interrupt-live | `/*/*/GrokMidTurnInterruptCanaryTests/*` | V-6, V-6b | 2 executed, 0 failed, 0 skipped; a real cancelled boundary and a later confirmed prompt | 2 | 24 | true | `ANTIPHON_HEADED_TESTS=1` |
-| CP-2 | S1 | `tests/Antiphon.Tests -> bin-c0491-policy/` | policy | `/*/*/(MidTurnInterruptPolicyTests*)\|(GrokComposerScreenTests*)/*` | V-1, V-2 | 41 executed, 0 failed/skipped | 41 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-2 | S1 | `tests/Antiphon.Tests -> bin-c0491-policy/` | policy | `/*/*/GrokComposerScreenTests*/*` | V-1, V-2 | Combined with CP-2-taskprogress, 41 executed, 0 failed/skipped | 8 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-2-taskprogress | S1 | `tests/Antiphon.Server.TaskProgress.Tests -> bin-c0491-taskprogress-cp-2/` | policy-taskprogress | `/*/*/MidTurnInterruptPolicyTests*/*` | V-1, V-2 | Run all selected task progress cases. Apply the combined expectation in CP-2. | 33 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-3 | S1 | CP-2 | cli-switch | `/*/*/(DelegateScriptInterruptSwitchTests*)\|(DelegateScriptRunnerSwitchTests*)/*` | V-4, R-4 | 6 executed, 0 failed/skipped | 6 | 2 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-4 | S1 | CP-2 | midturn-refine | `/*/*/AgentTaskMidTurnRefineTests/(C0491_InterruptWritesOneConditionalCtrlCAfterTheMarkedRow*)\|(C0491_RefusalKeepsTheRowPendingAndSendsNoKey*)\|(C0491_UncertainWriteLeavesTheRowPendingAndNeverRetries*)\|(C0491_ReplayOfTheSameRequestIsIdempotent*)` | V-3 (M1-M4) | 27 executed, 0 failed/skipped | 27 | 12 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-5 | S1 | CP-2 | existing-refine | `/*/*/AgentTaskRefineTests/*` | R-1 | 9 executed, 0 failed/skipped | 9 | 5 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |

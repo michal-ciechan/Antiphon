@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "683707584ba1b20cb9bc4851a4bc7a84073dac9ed653e4b16ebb4c3e4e11a043",
+  "policyHash": "ef3630bdc891fd3eec97466714a5269fab49c4e658c18e68fa9cd055e86f1369",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -46,7 +46,8 @@
     "server-worktree-cleanup",
     "server-held-events",
     "server-workspace-paths",
-    "server-receipt-scan"
+    "server-receipt-scan",
+    "server-task-progress"
   ],
   "profiles": {
     "nightly": {
@@ -95,7 +96,8 @@
         "server-worktree-cleanup",
         "server-held-events",
         "server-workspace-paths",
-        "server-receipt-scan"
+        "server-receipt-scan",
+        "server-task-progress"
       ],
       "description": "The unattended suites, including the standalone CARD-1564 observability assembly. E2E stays out; OptIn/Explicit still excludes.",
       "exclusions": []
@@ -149,7 +151,8 @@
         "server-worktree-cleanup",
         "server-held-events",
         "server-workspace-paths",
-        "server-receipt-scan"
+        "server-receipt-scan",
+        "server-task-progress"
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
@@ -2213,7 +2216,8 @@
     "tests/Antiphon.Server.WorktreeCleanup.Tests/Antiphon.Server.WorktreeCleanup.Tests.csproj",
     "tests/Antiphon.Server.HeldEvents.Tests/Antiphon.Server.HeldEvents.Tests.csproj",
     "tests/Antiphon.Server.WorkspacePaths.Tests/Antiphon.Server.WorkspacePaths.Tests.csproj",
-    "tests/Antiphon.Server.ReceiptScan.Tests/Antiphon.Server.ReceiptScan.Tests.csproj"
+    "tests/Antiphon.Server.ReceiptScan.Tests/Antiphon.Server.ReceiptScan.Tests.csproj",
+    "tests/Antiphon.Server.TaskProgress.Tests/Antiphon.Server.TaskProgress.Tests.csproj"
   ],
   "suites": {
     "antiphon": {
@@ -2579,6 +2583,13 @@
       "name": "Antiphon.Server.ReceiptScan.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.ReceiptScan.Tests",
+      "mode": "unattended"
+    },
+    "server-task-progress": {
+      "project": "tests/Antiphon.Server.TaskProgress.Tests/Antiphon.Server.TaskProgress.Tests.csproj",
+      "name": "Antiphon.Server.TaskProgress.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.TaskProgress.Tests",
       "mode": "unattended"
     }
   },
@@ -2993,10 +3004,16 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.ReceiptScan.Tests/Antiphon.Server.ReceiptScan.Tests.csproj",
       "reason": "Smaller builds step 5v gives receipt scan tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.TaskProgress.Tests/Antiphon.Server.TaskProgress.Tests.csproj",
+      "reason": "Smaller builds step 5w gives task progress tests their own nightly and rc suite."
     }
   ],
   "selectionCatalog": {
-    "hash": "712cfcff977052961a5c989f3ab1d72518244a42381739a66a30c293dd201d79",
+    "hash": "19b52220e5de771bb5a09d9788f87141799cc763d661b33d85afa3f2c9f81609",
     "path": "tests/test-selection-policy.json"
   }
 }

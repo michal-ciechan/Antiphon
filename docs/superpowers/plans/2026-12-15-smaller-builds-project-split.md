@@ -438,6 +438,7 @@ After normalizing the C672 task GUID, the 23,540 remaining cases plus 151 channe
 | CP-6 | 5t | `tests/Antiphon.Server.HeldEvents.Tests -> bin-split-5t/` | held-events | `/*/*/*/*` | Full held event assembly | All cases pass without skips | 181 | 5 |
 | CP-7 | 5u | `tests/Antiphon.Server.WorkspacePaths.Tests -> bin-split-5u/` | workspace-paths | `/*/*/*/*` | Full workspace path assembly | All 152 pass on Windows. Five drive-letter cases skip elsewhere. | 147 | 5 |
 | CP-8 | 5v | `tests/Antiphon.Server.ReceiptScan.Tests -> bin-split-5v/` | receipt-scan | `/*/*/*/*` | Full receipt scan assembly | All cases pass without skips | 153 | 5 |
+| CP-9 | 5w | `tests/Antiphon.Server.TaskProgress.Tests -> bin-split-5w/` | task-progress | `/*/*/*/*` | Full task progress assembly | All cases pass without skips | 153 | 5 |
 
 ### Step 5p — Output distillation
 
@@ -513,3 +514,15 @@ Antiphon.Server.ReceiptScan.Tests covers negative scan reuse, the session select
 LandNotificationDestinationAssertions in Support shares the in-memory store and clock assertions with AgentTaskLandNotificationRecoveryTests. The unit tests use no child processes, database or web host, so the assembly keeps default parallelism. The land-notification selector checks the new project separately. CARD-2082 keeps the original census key for C1157_RuntimeInvariantNamesTheScannedSession and checks the deferred method against the staged ReceiptScan assembly. No moved class appears in the historical case fixture or slow-test allowlist.
 
 After normalizing the C672 task GUID, the 22,486 retained cases and 153 ReceiptScan cases matched all 22,639 entries at 024705087b by name and multiplicity. All 49 retained AgentTaskLandNotificationRecoveryTests cases passed. The compiled-owner check passed before the plan assertions. Both revisions reported the same two CARD-2676 plan failures, extra nightly chunk-attempt files in eight scenarios and the missing lane category for UnavailableReadinessFixture.
+
+### Step 5w — Task progress and continuation policies
+
+Antiphon.Server.TaskProgress.Tests covers the evidence used to credit progress, decide whether a task should continue and enforce stall, deadline, interruption and compaction rules. The four-day history at origin/master ade88cbf7e showed no edits to the six unit classes, their four helpers or the corresponding policy sources. The 88 methods yielded 153 cases. Both whole runs at the default processor count passed all 153 without skips. Wall times including build-slot were 5.72 and 3.03 seconds.
+
+InMemoryGitRepository moves to Support.Core, which both checkpoint projects already reference. FakeTaskProgressGit and InMemoryTaskDeadlineStore move to Support for retained consumers. InMemoryTaskProgressStore stays with its sole consumer in TaskProgress. The Git adapter operates on an in-memory model. The tests start no child processes, database or web host and use default parallelism.
+
+The selector follows the shared Git model and adapter to their new paths. The CARD-2082 inventory marks both task completion classes STAY. No moved class appears in the historical case selections or slow-test allowlist.
+
+After normalizing the C672 task GUID, the 22,338 retained cases and 153 TaskProgress cases matched all 22,491 parent entries at 8c1b984d9c by name and multiplicity. Both checkpoint assemblies retained identical listings of 770 logic cases and 254 contract cases. Across the six classes using the checkpoint Git model, both revisions passed 57 cases and skipped the same Linux-only index age check on Windows.
+
+The plan and lane guards passed on both revisions. Nightly parity reported the same extra chunk-attempt files in eight scenarios on both revisions.

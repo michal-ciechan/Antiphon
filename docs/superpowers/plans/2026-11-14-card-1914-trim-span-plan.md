@@ -48,7 +48,8 @@ their lease. CP-2 runs red on the test-only commit, then green after the fix.
 | CP-1 | all | n/a | impact-driver-witness | `pwsh -NoProfile -File scripts/test-derived-impact-driver.ps1 -EvidenceRoot .antiphon/c1914-driver-witness` | R-3 | DRIVER WITNESS passed=3 failed=0 | n/a | 2 | true |
 | CP-2 | all | `tests/Antiphon.Tests -> bin-c1914-s2/` | trim-span-proof | `/*/*/LocalCommandRecordTests/*` | V-1, V-2 | all listed, 0 failed/skipped after the fix | 11 | 10 | true |
 | CP-3 | all | CP-2 | direct-classifiers | `/*/*/(TranscriptLocalCommandEchoTests*)\|(SubagentNotificationTests*)/*` | R-1 | all listed, 0 failed/skipped | 8 | 2 | true |
-| CP-4 | all | CP-2 | compaction-notification | `/*/*/(CompactionContinuationPolicyTests*)\|(TranscriptNormalizerTests*)/*` | R-1 | all listed, 0 failed/skipped | 52 | 2 | true |
+| CP-4 | all | CP-2 | compaction-notification | `/*/*/TranscriptNormalizerTests*/*` | R-1 | Combined with CP-4-taskprogress, all listed, 0 failed/skipped | 33 | 2 | true |
+| CP-4-taskprogress | all | `tests/Antiphon.Server.TaskProgress.Tests -> bin-c1914-taskprogress-cp-4/` | compaction-notification-taskprogress | `/*/*/CompactionContinuationPolicyTests*/*` | R-1 | Run all selected task progress cases. Apply the combined expectation in CP-4. | 19 | 2 | true |
 | CP-5 | all | CP-2 | prompt-working-contract | `/*/*/(TranscriptPromptSpanTests*)\|(TranscriptWorkingStateQueryTests*)\|(TaskReportHousekeepingTests*)/*` | R-1 | all listed, 0 failed/skipped | 32 | 3 | true |
 | CP-6 | all | CP-2 | sibling-boundaries | `/*/*/SiblingToolReportBoundaryTests/*` | R-1 | all listed, 0 failed/skipped | 26 | 3 | true |
 | CP-7 | all | CP-2 | running-converter | `/*/*/ChannelOutboundRecoveryTests/Running_converter_reconciles_after_dispatcher_death` | R-1 | exact method, 0 failed/skipped | 1 | 4 | true |
