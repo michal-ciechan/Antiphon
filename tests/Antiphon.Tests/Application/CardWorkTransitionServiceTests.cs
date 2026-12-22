@@ -171,7 +171,8 @@ public class CardWorkTransitionServiceTests
             db.Add(card);
             return card;
         }
-        AgentTask Work(Card card, AgentTaskStatus status = AgentTaskStatus.Failed, AgentTaskRole role = AgentTaskRole.Code)
+        AgentTask Work(Card card, AgentTaskStatus status = AgentTaskStatus.Failed, AgentTaskRole role = AgentTaskRole.Code,
+            AppDbContext? writer = null)
         {
             var id = Guid.NewGuid();
             var task = new AgentTask
@@ -181,7 +182,7 @@ public class CardWorkTransitionServiceTests
                 ModelLevel = AgentModelLevel.High, CreatedAt = at.AddHours(-1),
                 CompletedAt = status is AgentTaskStatus.Failed or AgentTaskStatus.Canceled or AgentTaskStatus.Succeeded ? at : null
             };
-            db.Add(task);
+            (writer ?? db).Add(task);
             return task;
         }
         void Pickup(AgentTask task) => db.Add(new GitHubReviewPickup
@@ -279,9 +280,6 @@ public class CardWorkTransitionServiceTests
         Work(failure);
         foreach (var offset in new[] { 0, 1 })
         {
-            var fallback = Case($"fallback-{offset}");
-            Work(fallback);
-            fallback.UpdatedAt = at.AddSeconds(offset);
             foreach (var kind in new[] { CardRevisionKind.Move, CardRevisionKind.Reopen })
             {
                 var c = Case(offset == 0 && kind == CardRevisionKind.Move ? "equal-move" : $"{kind}-{offset}");
@@ -289,6 +287,9 @@ public class CardWorkTransitionServiceTests
                 c.Revisions.Add(new CardRevision { Id = Guid.NewGuid(), RevisionNumber = ++c.RevisionCount,
                     Kind = kind, CreatedAt = at.AddSeconds(offset), ToStatus = c.Status, EditedBy = "human" });
             }
+            var fallback = Case($"fallback-{offset}");
+            Work(fallback);
+            fallback.UpdatedAt = at.AddSeconds(offset);
         }
         var edited = Case("edit", CardStatus.Backlog);
         Work(edited);
@@ -349,14 +350,14 @@ public class CardWorkTransitionServiceTests
                 await new AgentTaskStore(writer).LockCardForNoKeyUpdateAsync(card.Id, ct);
                 var current = await writer.Cards.SingleAsync(c => c.Id == card.Id, ct);
                 var winner = winners[label];
+                winner.Card = current;
                 writer.Attach(winner);
                 switch (label)
                 {
                     case "replacement":
                     case "winner-id":
-                        var next = Work(card, label == "replacement" ? AgentTaskStatus.Queued : AgentTaskStatus.Failed);
-                        db.Entry(next).State = EntityState.Detached;
-                        writer.Add(next);
+                        var next = Work(current, label == "replacement" ? AgentTaskStatus.Queued : AgentTaskStatus.Failed,
+                            writer: writer);
                         if (label == "replacement") replacementId = next.Id;
                         else
                         {
