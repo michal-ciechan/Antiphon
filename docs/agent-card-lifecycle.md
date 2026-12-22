@@ -139,11 +139,18 @@ over durable rows only — no session status, no transcript, no runner:
 |---|---|---|
 | a bound task is `Dispatched` / `Working` / `Blocked` | Backlog, Review | **In Progress** |
 | the newest event is a task settling `Succeeded`, and nothing is open | Backlog, In Progress | **Review** |
-| the newest event is `Failed` or `Canceled` | any | — (nothing) |
+| the newest dated settlement is `Failed` or `Canceled` and no work is pending or open | In Progress | **Backlog** |
 
-A Backlog card whose only evidence is a settle goes **straight to Review** in one move; it is never
-routed via In Progress. A `Blocked` task counts as open — the card is still being worked, by whoever
-answers the question.
+A successful settlement can take a Backlog card straight to Review. A failed or canceled
+attempt leaves Backlog and Review in place. The sweep defers a tie between success and failure.
+Check, Distill, Diagnose and GitHub review pickups are excluded throughout.
+
+For a return to Backlog, even an unstamped Dispatched, Working or Blocked task vetoes the move.
+Queued work also vetoes return without triggering a dispatch move. The writer locks the card
+against task admission and requires the scanned version, In Progress status and same winning
+task, outcome and completion time. A standard Backlog move clears the active hold, preserves
+assignment and queue position, and starts no session. The card change is broadcast after commit.
+Existing eligible cards return on the next enabled sweep.
 
 **The last word wins, and a human move is a fact.** The sweep acts only when the evidence timestamp is
 NEWER than the card's latest `Move`/`Reopen` revision (`UpdatedAt` for a card with no history). Drag a
@@ -166,7 +173,9 @@ no open bound task, no live session and no owning card session becomes a Warning
 `AttentionKind.CardStalled` row in `GET /api/attention`, naming the last bound task's outcome. Nothing
 un-stalls it automatically — move it, or start something.
 
-**The delegated-task sweep stops at Review.** CARD-1281 adds a separately gated, explicit
+**The delegated-task sweep stops at Review.** CARD-2667 adds a read-only publication warning
+with a suggested close reason or a hold. See [the operator sweep](orchestration-loop.md#7-close-the-card--orchestrator-writes-the-verdict-haiku-executes-it).
+CARD-1281 adds a separately gated, explicit
 publication close action; it is disabled by default and its routes await S6 registration.
 Closing through that action requires a current Final/Full Review, structured confirmed
 publication for the implementation Code owner, an immutable acceptance revision and no open
@@ -221,7 +230,7 @@ A `StageOutcome` finding row (CARD-0272 — a land op's own Rebase/Verify/Cleanu
 
 ### Preserved Gotcha #57
 
-- **A card with a bound task moves ITSELF, and a manual move after the evidence is respected** (CARD-0040): `AgentTask.CardId` is resolved once at creation - an explicit `scripts/antiphon delegate create --card CARD-nnnn` (422 if it names no card), else the parent/follow-up/merge task's card, else the FIRST `CARD-nnnn` in the title, never for `Role = Check`. Identifiers are unique per BOARD, so resolution walks caller-boards -> repo-matched project boards -> every board and binds only on uniqueness inside the scope that answers; ambiguity binds nothing and warns. `CardWorkTransitionService` then sweeps every 60 s over durable rows only (never session or transcript liveness): Backlog/Review -> **In Progress** while a bound task is Dispatched/Working/Blocked, Backlog/InProgress -> **Review** when the newest evidence is a `Succeeded` settle and nothing is open, and `Failed`/`Canceled` move nothing. **The edge trigger is the whole safety property**: it acts only when the evidence is NEWER than the card's last Move/Reopen row (`UpdatedAt` with no history), so a human who drags a card back is never overridden, and the sweep is idempotent because its own row becomes the new last word. The actor is `card-transitions`, NOT `system` (that name means the RunAttempt/card-spawn path), and the two paths never collide because the sweep skips every card with `OwnerSessionId != null`. An automated move calls `ApplyColumnMove` directly like `ReopenAsync`, so it cannot spawn; it sets `AutoDispatchHeldAt` on an active landing (CARD-0087) and dequeues on Review (CARD-0001). A card In Progress past `CardTransitions:StaleAfterDays` (7) with nothing open and nothing live becomes a Warning `AttentionKind.CardStalled` row - detection only, nothing un-stalls it (CARD-0153's rule). **Review -> Done is NOT automated** — CARD-0039 shipped the ranking axes; closing a card is still a human move. Pinned by `AgentTaskCardBindingTests`, `CardWorkTransitionServiceTests`, `AttentionServiceTests`.
+- **A card with a bound task moves ITSELF, and a manual move after the evidence is respected** (CARD-0040): `AgentTask.CardId` is resolved once at creation - an explicit `scripts/antiphon delegate create --card CARD-nnnn` (422 if it names no card), else the parent/follow-up/merge task's card, else the FIRST `CARD-nnnn` in the title, never for `Role = Check`. Identifiers are unique per BOARD, so resolution walks caller-boards -> repo-matched project boards -> every board and binds only on uniqueness inside the scope that answers; ambiguity binds nothing and warns. `CardWorkTransitionService` then sweeps every 60 s over durable rows only (never session or transcript liveness): Backlog/Review -> **In Progress** while a bound task is Dispatched/Working/Blocked, Backlog/InProgress -> **Review** when the newest evidence is a `Succeeded` settle and nothing is open, and InProgress -> **Backlog** after a dated `Failed`/`Canceled` settlement with no success tie or live or queued peer. The return preserves assignment and clears the hold under the admission lock. **The edge trigger protects manual moves** because it acts only when the evidence is NEWER than the card's last Move/Reopen row (`UpdatedAt` with no history), so a human who drags a card back is never overridden, and the sweep is idempotent because its own row becomes the new last word. The actor is `card-transitions`, NOT `system` (that name means the RunAttempt/card-spawn path), and the two paths never collide because the sweep skips every card with `OwnerSessionId != null`. An automated move calls `ApplyColumnMove` directly like `ReopenAsync`, so it cannot spawn; it sets `AutoDispatchHeldAt` on an active landing (CARD-0087) and dequeues on Review (CARD-0001). A card In Progress past `CardTransitions:StaleAfterDays` (7) with nothing open and nothing live becomes a Warning `AttentionKind.CardStalled` row - detection only, nothing un-stalls it (CARD-0153's rule). **Review -> Done is NOT automated** — CARD-0039 shipped the ranking axes; closing a card is still a human move. Pinned by `AgentTaskCardBindingTests`, `CardWorkTransitionServiceTests`, `AttentionServiceTests`.
 <!-- CARD-0254 preserved source ends -->
 
 ## Card-file publication (CARD-0408)

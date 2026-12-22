@@ -38,6 +38,7 @@ public interface ICardStore
     Task<Card?> FindTrackedCardAsync(Guid cardId, CancellationToken ct);
     Task<bool> HasLiveSessionAsync(Guid ownerSessionId, CancellationToken ct);
     Task<bool> HasActiveWorkflowRunAsync(Guid runId, CancellationToken ct);
+    Task<List<CardWorkTransitionTaskRow>> ReadTransitionTasksAsync(Guid cardId, CancellationToken ct);
     Task<List<Guid>> ReadTaskIdsAsync(Guid cardId, CancellationToken ct);
     object ContextIdentity { get; }
     Task<CardCompletionReceipt?> FindCompletionReceiptAsync(Guid cardId, Guid acceptanceId, CancellationToken ct);

@@ -52,6 +52,7 @@ const ALL_KINDS: AttentionKind[] = [
   'ProgressStalled',
   'CardNeedsDecision',
   'CardStalled',
+  'CardPublicationReview',
   'FailureUnacknowledged',
   'OrchestratorInvestigation',
   'OrchestratorWorkspace',
@@ -114,7 +115,7 @@ function item(overrides: Partial<AttentionItemDto> & { kind: AttentionKind }): A
 
 describe('attentionVisuals', () => {
   it('C2667_publication', () => {
-    const kind = 'CardPublicationReview' as AttentionKind
+    const kind = 'CardPublicationReview'
     const row = item({ kind, boardId: 'b', cardId: 'c', taskId: 't', conditionKey: 'card-publication:c' })
     expect(ATTENTION_VISUALS[kind], 'publication-visual').toBeDefined()
     expect(visualOf(kind).label).toBe('Card publication')
