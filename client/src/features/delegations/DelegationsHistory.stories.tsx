@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router'
 import type { AgentTaskDetailDto, AgentTaskListEnvelopeDto, AgentTaskListSummaryDto, AgentTaskSummaryDto } from '../../api/agentTasks'
 import { agentTaskKeys } from '../../api/agentTasks'
 import { boardKeys } from '../../api/boards'
@@ -22,7 +23,6 @@ const listSummary: AgentTaskListSummaryDto = {
 }
 
 const NOW = Date.parse('2026-02-03T09:14:00Z')
-Date.now = () => NOW
 
 function withHistoryData(Story: () => React.ReactElement) {
   const client = new QueryClient({
@@ -39,7 +39,7 @@ function withHistoryData(Story: () => React.ReactElement) {
   client.setQueryData(boardKeys.all, [])
   return (
     <QueryClientProvider client={client}>
-      <Story />
+      <MemoryRouter><Story /></MemoryRouter>
     </QueryClientProvider>
   )
 }
@@ -47,7 +47,7 @@ function withHistoryData(Story: () => React.ReactElement) {
 const meta: Meta<typeof DelegationsHistory> = {
   title: 'Delegations/History',
   component: DelegationsHistory,
-  parameters: { layout: 'fullscreen' },
+  parameters: { layout: 'fullscreen', now: NOW },
   decorators: [withHistoryData],
 }
 export default meta

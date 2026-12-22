@@ -26,10 +26,8 @@ function calmPipeline(dto: AgentTaskPipelineDto): AgentTaskPipelineDto {
 }
 
 // The fixture's instants are fixed, and elapsed / ago are measured against the clock, so without
-// pinning "now" every screenshot would show months of drift. Story-local and never restored: the
-// screenshot suite loads one story per page.
+// pinning "now" every screenshot would show months of drift. `now` below pins it.
 const NOW = Date.parse('2026-02-03T09:14:00Z')
-Date.now = () => NOW
 
 function withPipeline(data: AgentTaskPipelineDto) {
   return function Decorator(Story: () => React.ReactElement) {
@@ -52,7 +50,7 @@ function withPipeline(data: AgentTaskPipelineDto) {
 const meta: Meta<typeof PipelineStagesPanel> = {
   title: 'Orchestrator/Pipeline stages',
   component: PipelineStagesPanel,
-  parameters: { layout: 'padded' },
+  parameters: { layout: 'padded', now: NOW },
 }
 export default meta
 

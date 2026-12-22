@@ -19,7 +19,10 @@ const config: StorybookConfig = {
   // per-machine reverse-proxy hosts here so it works behind Caddy at storybook.antiphon.<m>.codeperf.net.
   core: {
     allowedHosts: PROXY_HOSTS,
+    disableWhatsNewNotifications: true,
   },
+  // The "Get started" list is about setting Storybook up, not about Antiphon.
+  features: { sidebarOnboardingChecklist: false },
   // The PREVIEW iframe is served by Vite, which has its own allow-list (mirrors client/vite.config.ts).
   viteFinal: (viteConfig) => {
     viteConfig.server ??= {}

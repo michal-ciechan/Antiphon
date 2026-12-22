@@ -24,7 +24,6 @@ import pipelineFixture from '../../test/fixtures/contract/pipeline.json'
  */
 // The fixtures' instants are fixed; pin the clock to them (one story per page load, as TasksSection's stories do).
 const NOW = Date.parse('2026-02-03T09:14:00Z')
-Date.now = () => NOW
 
 function seeded(): QueryClient {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity, refetchInterval: false } } })
@@ -42,7 +41,7 @@ function seeded(): QueryClient {
 
 const meta: Meta = {
   title: 'Pages/Home',
-  parameters: { layout: 'fullscreen' },
+  parameters: { layout: 'fullscreen', now: NOW },
   beforeEach: () => {
     // The mobile home's "while you were away" window starts from the last visit; start fresh so its card query is the seeded one.
     window.localStorage.removeItem(AWAY_LAST_SEEN_KEY)
