@@ -167,6 +167,8 @@ public sealed class AgentTaskLandBoundaryControlledTests
         Directory.Exists(h.Git.Source).ShouldBeTrue(name);
         await using var db = h.CreateContext();
         (await db.AgentTasks.AnyAsync(t => t.ParentTaskId == h.Git.TaskId)).ShouldBeFalse(name);
+        (await db.AgentTaskEvents.AnyAsync(e => e.Type == AgentTaskEventType.Conflicted)).ShouldBeFalse(name);
+        (await db.AgentTaskLandRequests.SingleAsync(r => r.Id == requestId)).IsPending.ShouldBeFalse(name);
         (await db.AgentTaskEvents.SingleAsync(e => e.LandRequestId == requestId && e.IsLandTerminal))
             .Type.ShouldBe(AgentTaskEventType.LandRefused, name);
     }

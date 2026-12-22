@@ -270,61 +270,67 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
                 }
                 await RecheckRemoteSourceAsync(op, ct);
                 await RecheckSourceAsync(op, ct);
-                var land = await PrepareLandWorktreeAsync(op, InputSha(op), ct);
-                op.RebaseStartedAt = Now();
-                await TransitionAsync(op, LandPhase.RebaseStarted, ct);
-                await RecheckApprovalAsync(op, request, ct);
-                await RecheckSourceAsync(op, ct);
-                var rebase = await MutateAsync(op, land,
-                    ["-c", "rebase.autoStash=false", "-c", "rebase.updateRefs=false", "rebase", op.TargetBeforeSha], ct);
-                string? regeneratedHead = null;
-                if (!rebase.Succeeded)
+                var input = InputSha(op);
+                var direct = AgentTaskLandingState.CanPrepareDirectly(op) && await IsPublicationMergeAsync(op, input, ct);
+                var land = await PrepareLandWorktreeAsync(op, input, ct);
+                string? preparedHead = input;
+                if (!direct)
                 {
-                    // Only this live invocation may abort the rebase it started.
-                    var conflicts = await git.RunAsync(land, ["diff", "--name-only", "--diff-filter=U", "-z"], ct);
-                    var files = conflicts.Succeeded ? conflicts.Output.Split('\0', StringSplitOptions.RemoveEmptyEntries) : [];
-                    // FT-5: the derived-impact index is the only conflict this land resolves, and only when
-                    // the candidate is linear. Every other path aborts first, then scans, as before.
-                    var resolved = false;
-                    if (DerivedImpactIndexRegen.IsOnlyIndex(files))
+                    op.RebaseStartedAt = Now();
+                    await TransitionAsync(op, LandPhase.RebaseStarted, ct);
+                    await RecheckApprovalAsync(op, request, ct);
+                    await RecheckSourceAsync(op, ct);
+                    var rebase = await MutateAsync(op, land,
+                        ["-c", "rebase.autoStash=false", "-c", "rebase.updateRefs=false", "rebase", op.TargetBeforeSha], ct);
+                    string? regeneratedHead = null;
+                    if (!rebase.Succeeded)
                     {
-                        var attempt = await TryResolveIndexOnlyAsync(op, land, ct);
-                        if (attempt.Refusal is not null)
-                            return attempt.Refusal;
-                        if (attempt.Continued is not null)
+                        // Only this live invocation may abort the rebase it started.
+                        var conflicts = await git.RunAsync(land, ["diff", "--name-only", "--diff-filter=U", "-z"], ct);
+                        var files = conflicts.Succeeded ? conflicts.Output.Split('\0', StringSplitOptions.RemoveEmptyEntries) : [];
+                        // FT-5: the derived-impact index is the only conflict this land resolves, and only when
+                        // the candidate is linear. Every other path aborts first, then scans, as before.
+                        var resolved = false;
+                        if (DerivedImpactIndexRegen.IsOnlyIndex(files))
                         {
-                            rebase = attempt.Continued;
-                            var regenerated = await RegenerateIndexAsync(op, land, ct);
-                            if (regenerated.Refusal is not null)
-                                return regenerated.Refusal;
-                            regeneratedHead = regenerated.Head;
-                            resolved = true;
+                            var attempt = await TryResolveIndexOnlyAsync(op, land, ct);
+                            if (attempt.Refusal is not null)
+                                return attempt.Refusal;
+                            if (attempt.Continued is not null)
+                            {
+                                rebase = attempt.Continued;
+                                var regenerated = await RegenerateIndexAsync(op, land, ct);
+                                if (regenerated.Refusal is not null)
+                                    return regenerated.Refusal;
+                                regeneratedHead = regenerated.Head;
+                                resolved = true;
+                            }
                         }
-                    }
-                    if (!resolved)
-                    {
-                        await AbortRebaseAsync(op, land, ct);
-                        // CARD-1637: a plain -Land flattens merge commits by policy. When that conflicts, a
-                        // rebase resolver would redo what the merge already resolved; name the Merge-role path.
-                        if (files.Length > 0 && await HasMergeCommitsAsync(op.RepositoryPath, op.TargetBeforeSha, InputSha(op), ct))
+                        if (!resolved)
                         {
-                            var contained = await IsAncestorAsync(op.RepositoryPath, op.TargetBeforeSha, InputSha(op), ct);
-                            op.LastReason = MergeRoleReason;
+                            await AbortRebaseAsync(op, land, ct);
+                            // CARD-1637: ordinary replay flattens internal merges. When that conflicts, a
+                            // rebase resolver would redo what the merge already resolved; name the Merge-role path.
+                            if (files.Length > 0 && await HasMergeCommitsAsync(op.RepositoryPath, op.TargetBeforeSha, InputSha(op), ct))
+                            {
+                                var contained = await IsAncestorAsync(op.RepositoryPath, op.TargetBeforeSha, InputSha(op), ct);
+                                op.LastReason = MergeRoleReason;
+                                _state.Transition(op, LandPhase.Refused, Now());
+                                // CARD-2448 D-1: return the unmerged paths so the land service blocks the owner,
+                                // leaves the request NeedsResolution and spawns the Merge-role child.
+                                return new(op, op.LastReason, files) { Detail = MergeRoleDetail(op, contained, files) };
+                            }
+                            op.LastReason = files.Length > 0 ? "rebase_conflict" : "rebase_failed";
                             _state.Transition(op, LandPhase.Refused, Now());
-                            // CARD-2448 D-1: return the unmerged paths so the land service blocks the owner,
-                            // leaves the request NeedsResolution and spawns the Merge-role child.
-                            return new(op, op.LastReason, files) { Detail = MergeRoleDetail(op, contained, files) };
+                            return new(op, op.LastReason, files);
                         }
-                        op.LastReason = files.Length > 0 ? "rebase_conflict" : "rebase_failed";
-                        _state.Transition(op, LandPhase.Refused, Now());
-                        return new(op, op.LastReason, files);
                     }
+                    preparedHead = regeneratedHead ?? rebase.RebaseHeadSha;
+                    Require(preparedHead is not null, "interrupted_rebase");
                 }
-                var rebasedHead = regeneratedHead ?? rebase.RebaseHeadSha;
-                Require(rebasedHead is not null, "interrupted_rebase");
                 await RecheckSourceAsync(op, ct);
-                Require(await CommitAsync(land, "HEAD", ct) == rebasedHead, "land_worktree_changed");
-                op.RebasedSourceSha = rebasedHead;
+                Require(await CommitAsync(land, "HEAD", ct) == preparedHead, "land_worktree_changed");
+                op.RebasedSourceSha = preparedHead;
                 await PinAsync(op, "prepared", op.RebasedSourceSha, ct);
                 op.PreparedPinned = true;
                 op.PreparedAt = Now();
@@ -846,10 +852,10 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
                 "recovery_authority_changed");
             var source = await store.FindTaskAsync(op.RecoverySourceTaskId, ct);
             var owner = await store.FindTaskAsync(op.TaskId, ct);
-            Require(source is not null && source.Workspace == WorkspaceMode.Worktree
-                && source.Role == AgentTaskRole.Code && source.RepairSourceTaskId is null
-                && source.SourceLandingOperationId is null && owner is not null
-                && source.CardId == owner.CardId && source.ProjectId == owner.ProjectId,
+            Require(source is not null && owner is not null && LandApproval.IsRecoverySource(owner, source, op.RecoveryMode)
+                && (source.Role != AgentTaskRole.Merge || LandApproval.RecoverySourceSettled(source)
+                    && FullRef(source.WorktreeBranch!) == op.RecoverySourceFullRef
+                    && source.WorktreeBaseSha == op.RecoveryStartBaseSha),
                 "recovery_source_invalid");
             try
             {
@@ -1286,6 +1292,16 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
         if (text.Length is 0 or > 40 || text.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-'))
             return "nonzero";
         return text;
+    }
+
+    private async Task<bool> IsPublicationMergeAsync(AgentTaskLanding op, string input, CancellationToken ct)
+    {
+        var result = await git.RunAsync(op.RepositoryPath, ["rev-list", "--parents", "--max-count=1", input], ct);
+        using var records = new StringReader(result.Output);
+        var ids = (records.ReadLine() ?? "").Split(' ');
+        Require(result.Succeeded && records.ReadLine() is null && ids[0] == input
+            && ids.All(id => id.Length == input.Length && GitObjectId.IsFull(id)), "merge_scan_failed");
+        return ids.Length == 3 && ids[1] == op.TargetBeforeSha;
     }
 
     private async Task<bool> HasMergeCommitsAsync(string repository, string target, string source, CancellationToken ct)

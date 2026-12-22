@@ -265,7 +265,10 @@ public sealed class AgentTaskLandAdoptionTests
         op.RecoveryOwnerRemoteAfterSha.ShouldBe(g.Merge);
         op.RecoveryRelationship.ShouldBe("Descendant");
         op.RecoveryPatchesContained.ShouldBe(true);
-        (await check.AgentTaskEvents.CountAsync(e => e.Type == AgentTaskEventType.SourceAdopted)).ShouldBe(1);
+        var adoptions = await check.AgentTaskEvents.Where(e => e.Type == AgentTaskEventType.SourceAdopted).ToListAsync();
+        adoptions.Count.ShouldBe(2);
+        adoptions.Single(e => e.AgentTaskId == f.TaskId).LandRequestId.ShouldBe(id);
+        adoptions.Single(e => e.AgentTaskId == g.HelperId).Detail.ShouldContain(id.ToString("N"));
         (await check.AgentTaskEvents.SingleAsync(e => e.LandRequestId == id && e.IsLandTerminal))
             .Type.ShouldBe(AgentTaskEventType.Landed);
         AssertPublication(h, g, op);

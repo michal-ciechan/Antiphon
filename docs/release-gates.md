@@ -24,8 +24,7 @@ Related owners: [testing and build](testing-and-build.md), [nightly watchdog](ni
 The release line is a long-lived `rc/YYYY-MM-DD` branch. The current line is
 `rc/2026-10-18` (it succeeded `rc/2026-10-15` on 2026-10-18). Bug and test fixes for code already on that line land on it.
 Features and refactors, including CARD-1311, are master-only. Every rc-line land
-is merged to master with a merge commit. That merge commit is an explicit
-exception to rebase-only landing, and `land` does not create it.
+is merged to master with a merge commit created by the Merge role.
 
 Releases are cut from the rc line. `scripts\antiphon.cmd publish-release` writes
 `vMAJOR.YYYYMMDD.PATCH-rc.K` and a GitHub pre-release. `scripts\antiphon.cmd promote-release`
@@ -56,9 +55,14 @@ fast-forwards the target; a Merge task never starts from the source side. The 20
 examples: `feat/card-task-5d75d6f6` started at master, merged `df6b422c71b0` and master
 fast-forwarded to `d5dec9555bd726ad11bb30073c1733d6b3e7bb0e`; `feat/card-task-a7accc73` started
 at the rc tip `df6b422c71b0`, merged the reviewed smoke-pin branch `feat/card-task-c8c9f3c5`, and
-`rc/2026-10-18` fast-forwarded to `81cfb267a0af5c0ddb65e8b238af355067bee9cc`. The merge commit is
-the explicit exception to rebase-only landing named above; an ordinary `land` rebases and
-cannot produce it.
+`rc/2026-10-18` fast-forwarded to `81cfb267a0af5c0ddb65e8b238af355067bee9cc`.
+
+Ordinary task `land` can preserve an existing approved two-parent merge whose first
+parent is current remote master (CARD-2605). It creates no merge and grants no new
+push authority. The [landing rules](orchestration-loop.md#reviewed-merge-publication)
+require evidence at the merge itself for evidence-backed publication. A target advance
+that leaves this verified merge unpublished requires a fresh request. The rc integration
+procedure above remains in force.
 
 For a move on master during verification or publication, follow the
 [one-advance rule for Merge attempts](orchestration-loop.md#merge-master-moves-card-2086).

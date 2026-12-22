@@ -24,6 +24,8 @@ public sealed class AgentTaskLandingState
         var permitted = (operation.Phase, next) switch
         {
             (LandPhase.Inspected, LandPhase.RecoveryPinned) => operation.SourcePinned && operation.TargetPinned,
+            (LandPhase.RecoveryPinned, LandPhase.Prepared) => IsDirectPreparation(operation)
+                && operation.VerificationSkipReason is null,
             (LandPhase.RecoveryPinned, LandPhase.RebaseStarted) => true,
             (LandPhase.RebaseStarted, LandPhase.Prepared) => operation.PreparedPinned && IsOid(operation.RebasedSourceSha),
             (LandPhase.RecoveryPinned, LandPhase.Verified) => operation.VerificationSkipReason == "exact_remote_containment",
@@ -65,9 +67,20 @@ public sealed class AgentTaskLandingState
             && CanReplaceRefused(previous, explicitRequest, leaseHeld);
     }
 
-    /// <summary>CARD-0711: schema 3, unpublished, terminal, and the target moved before publication.</summary>
+    public static bool CanPrepareDirectly(AgentTaskLanding op) =>
+        op.SchemaVersion == 3 && op.TargetFullRef == "refs/heads/master"
+        && (op.PreparationInputSha ?? op.OriginalSourceSha) == op.OriginalSourceSha
+        && op.ReviewedSourceSha == op.OriginalSourceSha;
+
+    // The protocol proves the ordered parents once. These recorded facts survive the verification window.
+    public static bool IsDirectPreparation(AgentTaskLanding op) =>
+        CanPrepareDirectly(op) && op.SourcePinned && op.TargetPinned && op.PreparedPinned
+        && op.PreparedAt is not null && op.RebaseStartedAt is null && op.RebasedSourceSha == op.OriginalSourceSha;
+
+    /// <summary>A retry against a newer target would flatten a directly prepared merge.</summary>
     public bool IsTargetRaceRefusal(AgentTaskLanding operation) =>
         operation.SchemaVersion == 3
+        && !IsDirectPreparation(operation)
         && operation.Phase == LandPhase.Refused
         && operation.Publication == LandPublicationOutcome.Refused
         && !HasPublication(operation)
