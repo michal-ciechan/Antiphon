@@ -369,6 +369,9 @@
     "tests/Antiphon.Server.Distillation.Tests/Antiphon.Server.Distillation.Tests.csproj": [
       "server"
     ],
+    "tests/Antiphon.Server.Quotas.Tests/Antiphon.Server.Quotas.Tests.csproj": [
+      "server"
+    ],
     "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj": [
       "claude-runner",
       "codex-runner",
@@ -496,6 +499,7 @@
     "tests/Antiphon.Server.Routing.Tests/Antiphon.Server.Routing.Tests.csproj",
     "tests/Antiphon.Server.Channels.Tests/Antiphon.Server.Channels.Tests.csproj",
     "tests/Antiphon.Server.Distillation.Tests/Antiphon.Server.Distillation.Tests.csproj",
+    "tests/Antiphon.Server.Quotas.Tests/Antiphon.Server.Quotas.Tests.csproj",
     "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj",
     "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj",
     "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",

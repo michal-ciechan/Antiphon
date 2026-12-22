@@ -248,7 +248,7 @@ Use the [testing/build owner](../../testing-and-build.md): TUnit via `dotnet run
 Code verification should start with the named parser/recovery/availability classes, then each new integration class and the impacted regressions. An example single-class command is:
 
 ```powershell
-dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c412/ -- --treenode-filter "/*/*/UsageLimitWallParserTests/*" --report-trx --report-trx-filename card0412-parser.trx
+dotnet run --project tests/Antiphon.Server.Quotas.Tests --property:OutputPath=bin-c412/ -- --treenode-filter "/*/*/UsageLimitWallParserTests/*" --report-trx --report-trx-filename card0412-parser.trx
 ```
 
 TestDesign must give exact filters for its final cases and destructive guard-removal positive controls; do not substitute a namespace-wide run, a build failure or zero-test discovery for red/green evidence. The amended S7 requires `pwsh -File scripts/test-client.ps1 attentionVisuals.test` unconditionally, plus an exact component test if that component is changed; browser E2E is not required.
@@ -471,7 +471,8 @@ function Invoke-C412Verification {
     $c412Filter = "/*/Antiphon.Tests.Application/$c412Class/$c412Prefix"
     $c412Stamp = [guid]::NewGuid().ToString('N')
     $c412Trx = "c412-v$V-$Tag-$c412Class-$c412Stamp.trx"
-    dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c412/ -- --treenode-filter $c412Filter --report-trx --report-trx-filename $c412Trx
+    $project = if ($c412Class -in @('UsageLimitWallParserTests', 'ModelAvailabilityTests', 'ModelAvailabilityHttpTests', 'ModelAvailabilityManualTests', 'ModelAvailabilityCreateTests')) { 'tests/Antiphon.Server.Quotas.Tests' } else { 'tests/Antiphon.Tests' }
+    dotnet run --project $project --property:OutputPath=bin-c412/ -- --treenode-filter $c412Filter --report-trx --report-trx-filename $c412Trx
     $c412Exit = $LASTEXITCODE
     Write-Host "CARD-0412 V-$V $Tag $c412Class exit=$c412Exit trx=$c412Trx"
     if (!$ExpectRed -and $c412Exit -ne 0) { throw "Expected green: $c412Trx" }
@@ -505,7 +506,8 @@ $c412Regressions = @(
 )
 foreach ($c412Class in $c412Regressions) {
   $c412Trx = 'c412-regression-{0}-{1}.trx' -f $c412Class, [guid]::NewGuid().ToString('N')
-  dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c412/ -- --treenode-filter "/*/Antiphon.Tests.Application/$c412Class/*" --report-trx --report-trx-filename $c412Trx
+  $project = if ($c412Class -in @('UsageLimitWallParserTests', 'ModelAvailabilityTests', 'ModelAvailabilityHttpTests', 'ModelAvailabilityManualTests', 'ModelAvailabilityCreateTests')) { 'tests/Antiphon.Server.Quotas.Tests' } else { 'tests/Antiphon.Tests' }
+  dotnet run --project $project --property:OutputPath=bin-c412/ -- --treenode-filter "/*/Antiphon.Tests.Application/$c412Class/*" --report-trx --report-trx-filename $c412Trx
   if ($LASTEXITCODE -ne 0) { throw "Regression failed: $c412Trx" }
 }
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c412/ -- --treenode-filter "/*/Antiphon.Tests.Application/HerdrAlwaysOnChannelParityTests/Named_AlwaysOn_herdr_agent_holds_after_three_failures_keeps_its_timeout_shell_and_resumes_only_on_explicit_retry" --report-trx --report-trx-filename c412-herdr-hold.trx

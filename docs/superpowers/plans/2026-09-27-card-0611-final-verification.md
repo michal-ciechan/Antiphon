@@ -21,7 +21,8 @@ The positive controls stay pending for method-scoped SourceLanding Mutation.
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-c611-final/` | unit | `/*/*/*/*[Category=Unit]` | V-1 | >= 1500 executed, 0 failed | 1500 | 6 |
-| CP-2 | S1 | `CP-1` | application | `/*/Antiphon.Tests.Application/(CodexDelegateDispatchTests*)\|(ModelAvailabilityTests*)\|(NamedCodexAgentLaunchTests*)\|(PinnedProfileLaunchSpecTests*)\|(DelegationRetryEventKindTests*)/*` | V-2 | Combined with CP-2-routing, CodexDelegateDispatchTests,ModelAvailabilityTests,NamedCodexAgentLaunchTests,PinnedProfileLaunchSpecTests,ComplexityRoutingWalkTests,DelegationRetryEventKindTests; 0 failed | 5 | 20 |
+| CP-2 | S1 | `CP-1` | application | `/*/Antiphon.Tests.Application/(CodexDelegateDispatchTests*)\|(NamedCodexAgentLaunchTests*)\|(PinnedProfileLaunchSpecTests*)\|(DelegationRetryEventKindTests*)/*` | V-2 | Combined with CP-2-quotas, Combined with CP-2-routing, CodexDelegateDispatchTests,ModelAvailabilityTests,NamedCodexAgentLaunchTests,PinnedProfileLaunchSpecTests,ComplexityRoutingWalkTests,DelegationRetryEventKindTests; 0 failed | 4 | 20 |
+| CP-2-quotas | S1 | `tests/Antiphon.Server.Quotas.Tests -> bin-quotas-cp-2/` | application-quotas | `/*/Antiphon.Tests.Application/ModelAvailabilityTests*/*` | V-2 | Run all selected quota cases. Apply the combined expectation in CP-2. | 1 | 20 |
 | CP-2-routing | S1 | `tests/Antiphon.Server.Routing.Tests -> bin-routing-cp-2/` | application-routing | `/*/Antiphon.Tests.Application/ComplexityRoutingWalkTests*/*` | V-2 | Run every selected routing case. Apply the combined expectation in CP-2. | 1 | 20 |
 | CP-3 | S1 | `CP-1` | agent-tui | `/*/*/(AgentTuiLaunchResolverTests*)\|(AgentTuiProfileServiceTests*)/*` | V-2 | AgentTuiLaunchResolverTests,AgentTuiProfileServiceTests; 0 failed | 2 | 20 |
 

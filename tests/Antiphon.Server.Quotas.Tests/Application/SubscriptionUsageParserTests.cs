@@ -1,5 +1,4 @@
 using Antiphon.Server.Application.Services;
-using Antiphon.Agents.Pty.Tests;
 using System.Security.Cryptography;
 using System.Text;
 using Antiphon.Server.Domain.Enums;
@@ -69,7 +68,7 @@ public sealed class SubscriptionUsageParserTests
 
     private static string ReadVendorStatusPanel()
     {
-        var fixture = File.ReadAllText(Path.Combine(CodexStartupFixtures.DirectoryPath, "v0160-status-panel.txt"))
+        var fixture = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "CodexStartup", "v0160-status-panel.txt"))
             .Replace("\r\n", "\n", StringComparison.Ordinal);
         var parts = fixture.Split("--- payload ---\n", 2, StringSplitOptions.None);
         parts.Length.ShouldBe(2, "C907-setup-vendor-panel-envelope");

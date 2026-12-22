@@ -58548,8 +58548,7 @@
         "CodexWorkingIndicatorTests",
         "RunnerCodexAdapterReadyTests",
         "RunnerCodexAdapterTurnCompleteTests",
-        "SubmitEvidenceTests",
-        "SubscriptionUsageParserTests"
+        "SubmitEvidenceTests"
       ]
     },
     {
@@ -59957,6 +59956,25 @@
         "PhoneHomeOutageMentionTests",
         "PhoneHomePendingInventoryTests",
         "PhoneHomeSchedulePreviewTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Quotas.Tests/Antiphon.Server.Quotas.Tests.csproj",
+      "classes": [
+        "ReleaseImpactRuntimeTests",
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Quotas.Tests/Application/ModelAvailabilityCreateTests.cs",
+      "classes": [
+        "Grok47RoutingNameCensusTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Quotas.Tests/Application/ModelAvailabilityHttpTests.cs",
+      "classes": [
+        "ReleaseImpactRuntimeTests"
       ]
     },
     {
@@ -63464,12 +63482,6 @@
       "path": "tests/Antiphon.Tests/Application/MatrixDefaultComplexitySettingsTests.cs",
       "classes": [
         "MatrixDefaultComplexityRoutingTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/ModelAvailabilityCreateTests.cs",
-      "classes": [
-        "Grok47RoutingNameCensusTests"
       ]
     },
     {

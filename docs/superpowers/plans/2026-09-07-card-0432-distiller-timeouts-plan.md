@@ -356,7 +356,8 @@ $c432Methods = @(
 )
 foreach ($testMethod in $c432Methods) {
     $trxName = 'c432-' + $testMethod.Replace('/', '-') + '.trx'
-    dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c432/ -- --treenode-filter "/*/*/$testMethod" --report-trx --report-trx-filename $trxName
+    $project = if ($testMethod -like 'ModelAvailabilityTests/*') { 'tests/Antiphon.Server.Quotas.Tests' } else { 'tests/Antiphon.Tests' }
+    dotnet run --project $project --property:OutputPath=bin-c432/ -- --treenode-filter "/*/*/$testMethod" --report-trx --report-trx-filename $trxName
     if ($LASTEXITCODE -ne 0) { throw "CARD-0432 regression failed: $testMethod (exit $LASTEXITCODE)" }
 }
 ```

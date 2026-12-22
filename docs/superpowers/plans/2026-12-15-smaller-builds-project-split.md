@@ -432,6 +432,7 @@ After normalizing the C672 task GUID, the 23,540 remaining cases plus 151 channe
 |---|---|---|---|---|---|---|---|---|
 | CP-1 | 5o | `tests/Antiphon.Server.Channels.Tests -> bin-split-5o/` | channels | `/*/*/*/*` | Full channel assembly | All cases pass without skips | 151 | 8 |
 | CP-2 | 5p | `tests/Antiphon.Server.Distillation.Tests -> bin-split-5p/` | distillation | `/*/*/*/*` | Full distillation assembly | All cases pass without skips | 189 | 5 |
+| CP-3 | 5q | `tests/Antiphon.Server.Quotas.Tests -> bin-split-5q/` | quotas | `/*/*/*/*` | Full quota assembly | All cases pass without skips | 171 | 5 |
 
 ### Step 5p — Output distillation
 
@@ -444,3 +445,15 @@ The historical case fixture has no moved entries. All 11 provisioner methods in 
 At the default host processor count both runs passed all 189 cases without skips. Wall times including build-slot were 47 and 37 seconds.
 
 The 23,380 remaining cases plus 189 Distillation cases matched the 23,569 baseline entries by name and multiplicity after normalizing the C672 task GUID.
+
+### Step 5q — Provider quotas and model availability
+
+Antiphon.Server.Quotas.Tests owns the quota gate, subscription usage monitor, usage and refusal parsers, evidence transport, model availability and related HTTP endpoints. None of its 14 source files changed in the four-day history at 520998188f. They cover 140 methods in 15 classes. The dispatcher and refusal acceptance suites stay with their shared dispatcher setup.
+
+The project uses Support and Support.Web, links Phase9DispatcherStore, and references SessionRunner for TranscriptSidecar. The usage parser reads the staged v0160 status panel. The quotas-host declaration covers the shared web factory. Discovery defaults MaximumParallelTests to one.
+
+No moved class occurs in the historical case selections. The five subscription parser methods in the CARD-2082 inventory are marked STAY. The existing compiled-owner staging remains sufficient.
+
+Both runs passed all 171 cases with zero skips at the host processor count. Wall times including build-slot were 60 and 57 seconds.
+
+The 23,209 remaining cases plus 171 Quotas cases matched all 23,380 baseline entries by name and multiplicity after normalizing the C672 task GUID.

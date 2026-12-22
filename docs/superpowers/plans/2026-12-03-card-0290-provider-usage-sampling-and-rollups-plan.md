@@ -60,9 +60,9 @@ Lane for all rows is the default portable Code lane with the host slot gate. Re-
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c0290-monitor/` | portable-server-monitor | `/*/Antiphon.Tests.Application/SubscriptionUsageMonitorTests/*` | V-1 | named class, 0 failed/skipped | 15 | 11 | true |
+| CP-1 | S1 | `tests/Antiphon.Server.Quotas.Tests -> bin-c0290-monitor/` | portable-server-monitor | `/*/Antiphon.Tests.Application/SubscriptionUsageMonitorTests/*` | V-1 | named class, 0 failed/skipped | 15 | 11 | true |
 | CP-2 | S1 | `tests/Antiphon.SessionRunner.Tests -> bin-c0290-probe/` | portable-runner-probe | `/*/Antiphon.SessionRunner.Tests/CodexSubscriptionUsageProbeTests/*` | V-2 | named class, 0 failed/skipped | 1 | 4 | true |
 | CP-3 | S1 | `tests/Antiphon.Migrations.Tests -> bin-c0290-migrations/` | portable-persistence-migration | `/*/Antiphon.Migrations.Tests/WholeMigrationHistoryTests/*` | V-3 | named class, 0 failed/skipped | 3 | 5 | true |
-| CP-4 | S2 | `tests/Antiphon.Tests -> bin-c0290-rollups/` | portable-server-http | `/*/Antiphon.Tests.Application/SubscriptionUsageHttpTests/*` | V-4 | named class, 0 failed/skipped | 7 | 11 | true |
+| CP-4 | S2 | `tests/Antiphon.Server.Quotas.Tests -> bin-c0290-rollups/` | portable-server-http | `/*/Antiphon.Tests.Application/SubscriptionUsageHttpTests/*` | V-4 | named class, 0 failed/skipped | 7 | 11 | true |
 | CP-5 | S3 | n/a | portable-client-routing | `sh scripts/antiphon test-client --lint-path src/features/settings --json-result-path ../.antiphon/c0290-routing-vitest.json src/features/settings/RoutingSettingsTab.test.tsx` | V-5 | exact file and new named test pass with typecheck/lint | n/a | 3 | true |
-| CP-6 | S4 | `tests/Antiphon.Tests -> bin-c0290-gate/` | portable-server-launch-gate | `/*/Antiphon.Tests.Application/SubscriptionQuotaGateTests/*` | V-6 | named class, 0 failed/skipped | 14 | 11 | true |
+| CP-6 | S4 | `tests/Antiphon.Server.Quotas.Tests -> bin-c0290-gate/` | portable-server-launch-gate | `/*/Antiphon.Tests.Application/(SubscriptionQuotaGateTests*)\|(SubscriptionQuotaGateDispatchTests*)/*` | V-6 | named class, 0 failed/skipped | 14 | 11 | true |
