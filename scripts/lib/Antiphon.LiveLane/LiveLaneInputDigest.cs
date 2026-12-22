@@ -192,6 +192,7 @@ namespace Antiphon.LiveLane
         /// standard-output witnesses, deleted confinement and ledger methods left the rc exclusions, and the policy hash was resealed.
         /// Smaller builds step 5m moved it from f1ac2e9a to 5278bea2: Review web tests became the server-reviewweb suite,
         /// and the catalog and policy hashes were resealed.
+        /// Step 5t added server-held-events and updated the catalog and policy hashes.
         /// Step 5s added server-worktree-cleanup and updated the catalog and policy hashes.
         /// Step 5r added server-boot and updated the catalog and policy hashes.
         /// Step 5q added server-quotas and updated the catalog and policy hashes.
@@ -200,8 +201,9 @@ namespace Antiphon.LiveLane
         /// Step 5n added server-routing and updated the catalog and policy hashes (5278bea2 to afbab472).
         /// CARD-1717 excludes the eight Linux no-follow walks from Windows rc and updates the policy hash.
         /// Merging step 5s with that exclusion resealed the policy hash and this pin.
+        /// Merging step 5t with that exclusion resealed the policy hash and this pin.
         /// </summary>
-        public const string Pinned = "cce59dd01393afbcb2717c1bfd6133e11c78ae71e989defbb853ba565a2e9bb6";
+        public const string Pinned = "5ef9ad623e7cde80817c46f6af1d2e40e0390260971572d636b8f2474479ca2b";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

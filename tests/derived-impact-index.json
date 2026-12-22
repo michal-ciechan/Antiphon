@@ -59959,6 +59959,18 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.HeldEvents.Tests/Antiphon.Server.HeldEvents.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.HeldEvents.Tests/Application/SessionRunnerHeldEventExitMatrixTests.cs",
+      "classes": [
+        "SessionRunnerHeldEventDeliveryTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Hosting.Tests/Antiphon.Server.Hosting.Tests.csproj",
       "classes": [
         "ReleaseImpactRuntimeTests",
@@ -63958,12 +63970,6 @@
         "PhoneHomeLaunchTransportTests",
         "PhoneHomeRestartResumeTests",
         "SessionGenerationExitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/SessionRunnerHeldEventExitMatrixTests.cs",
-      "classes": [
-        "SessionRunnerHeldEventDeliveryTests"
       ]
     },
     {

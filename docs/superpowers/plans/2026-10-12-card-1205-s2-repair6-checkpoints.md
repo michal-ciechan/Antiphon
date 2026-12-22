@@ -34,9 +34,10 @@ All PC-1..182 and variants remain pending for method-scoped SourceLanding Mutati
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| RED-1 | RepairTests | `tests/Antiphon.Tests -> bin-c1205-r6-red/` | callback-baseline | `/*/*/SessionRunnerHeldEventDeliveryTests*/(C1205_Callback_fault_preserves_original_identity*)\|(C1205_Completed_callback_has_no_abandonment*)\|(C1205_Deadline_before_late_fault_retains_abandonment*)` | T54..T56,F1 | Exactly 20 execute; 16 fault rows assertion-red, 4 controls green, 0 skipped | 20 | 6 |
+| RED-1 | RepairTests | `tests/Antiphon.Server.HeldEvents.Tests -> bin-c1205-r6-held-red/` | callback-baseline | `/*/*/SessionRunnerHeldEventDeliveryTests*/(C1205_Callback_fault_preserves_original_identity*)\|(C1205_Completed_callback_has_no_abandonment*)\|(C1205_Deadline_before_late_fault_retains_abandonment*)` | T54..T56,F1 | Exactly 20 execute; 16 fault rows assertion-red, 4 controls green, 0 skipped | 20 | 6 |
 | CP-1 | RepairFix | `tests/Antiphon.Tests -> bin-c1205-r6-green/` | gap-baseline | `/*/Antiphon.Tests.Application/TurnEndGapReproductionTests*/*` | V-1,V-2,R-1 | Exactly 2 green; T01 unchanged | 2 | 6 |
-| CP-2 | RepairFix | `CP-1` | subscription | `/*/Antiphon.Tests.Application/(TurnEndGapReproductionTests*)\|(SessionRunnerStreamReadinessTests*)\|(SessionRunnerEventPumpTests*)\|(SessionRunnerHeldEventDeliveryTests*)\|(SessionRunnerHeldEventExitMatrixTests*)/*` | V-1..7,R-1,R-6,T47..T56 | Exactly 107 green, 0 skipped | 107 | 10 |
+| CP-2 | RepairFix | `CP-1` | subscription | `/*/Antiphon.Tests.Application/(TurnEndGapReproductionTests*)\|(SessionRunnerStreamReadinessTests*)\|(SessionRunnerEventPumpTests*)/*` | V-1..7,R-1,R-6,T47..T56 | Combined with CP-2-held-events, Exactly 107 green, 0 skipped | 30 | 10 |
+| CP-2-held-events | RepairFix | `tests/Antiphon.Server.HeldEvents.Tests -> bin-c1205-s2-repair6-held/` | subscription-held-events | `/*/Antiphon.Tests.Application/(SessionRunnerHeldEventDeliveryTests*)\|(SessionRunnerHeldEventExitMatrixTests*)/*` | V-1..7,R-1,R-6,T47..T56 | Run all selected held event cases. Apply the combined expectation in CP-2. | 77 | 10 |
 | ADJ-1 | RepairFix | `CP-1` | adjacent | `/*/*/(SessionRunnerHttpClientHostStatsTests*)\|(SessionRunnerGenerationWireTests*)\|(SessionRunnerSettingsTests*)\|(SessionStateCommitTests*)\|(TranscriptWorkingStateQueryTests*)/*` | R-7 adjacent compatibility | Exactly 33 green, 0 skipped | 33 | 3 |
 
 ### Cost

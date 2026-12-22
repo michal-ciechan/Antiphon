@@ -23,9 +23,10 @@ PC-1..PC-119 stay pending for method-scoped SourceLanding Mutation.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| RED-1 | RepairTests | `tests/Antiphon.Tests -> bin-c1205-e07-red/` | repair-baseline | `/*/*/SessionRunnerHeldEventDeliveryTests*/*` | T48,T49,T50 | Exactly 4 assertion failures on unchanged production, 0 skipped | 4 | 5 |
+| RED-1 | RepairTests | `tests/Antiphon.Server.HeldEvents.Tests -> bin-c1205-e07-held-red/` | repair-baseline | `/*/*/SessionRunnerHeldEventDeliveryTests*/*` | T48,T49,T50 | Exactly 4 assertion failures on unchanged production, 0 skipped | 4 | 5 |
 | CP-1 | RepairFix | `tests/Antiphon.Tests -> bin-c1205-e07-green/` | gap-baseline | `/*/Antiphon.Tests.Application/TurnEndGapReproductionTests*/*` | V-1,V-2,R-1 | Exactly 2 green; preGraceEndCount.ShouldBe(1) unchanged | 2 | 6 |
-| CP-2 | RepairFix | `CP-1` | subscription | `/*/Antiphon.Tests.Application/(TurnEndGapReproductionTests*)\|(SessionRunnerStreamReadinessTests*)\|(SessionRunnerEventPumpTests*)\|(SessionRunnerHeldEventDeliveryTests*)/*` | V-1..7,R-1,R-6,T47..T50 | Exactly 34 green, 0 skipped | 34 | 10 |
+| CP-2 | RepairFix | `CP-1` | subscription | `/*/Antiphon.Tests.Application/(TurnEndGapReproductionTests*)\|(SessionRunnerStreamReadinessTests*)\|(SessionRunnerEventPumpTests*)/*` | V-1..7,R-1,R-6,T47..T50 | Combined with CP-2-held-events, Exactly 34 green, 0 skipped | 30 | 10 |
+| CP-2-held-events | RepairFix | `tests/Antiphon.Server.HeldEvents.Tests -> bin-c1205-s2-repair3-held/` | subscription-held-events | `/*/Antiphon.Tests.Application/SessionRunnerHeldEventDeliveryTests*/*` | V-1..7,R-1,R-6,T47..T50 | Run all selected held event cases. Apply the combined expectation in CP-2. | 4 | 10 |
 | ADJ-1 | RepairFix | `CP-1` | adjacent | `/*/*/(SessionRunnerHttpClientHostStatsTests*)\|(SessionRunnerGenerationWireTests*)\|(SessionRunnerSettingsTests*)\|(SessionStateCommitTests*)\|(TranscriptWorkingStateQueryTests*)/*` | R-7 adjacent compatibility only | Exactly 33 green, 0 skipped | 33 | 3 |
 
 ### Cost

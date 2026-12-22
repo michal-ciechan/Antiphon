@@ -47,7 +47,8 @@
       "server-distillation",
       "server-quotas",
       "server-boot",
-      "server-worktree-cleanup"
+      "server-worktree-cleanup",
+      "server-held-events"
     ]
   },
   "trace": [

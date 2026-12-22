@@ -281,6 +281,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.HeldEvents\\.Tests/.*$",
+      "sets": [
+        "server.held-events"
+      ],
+      "full": false,
+      "id": "P-SERVER-HELD-EVENTS"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
         "host.cleanup"
@@ -4071,6 +4080,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.HeldEvents.Tests/Antiphon.Server.HeldEvents.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5t selects held event tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.held-events",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": false,
+        "docker": false,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -4719,7 +4756,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "de3aace68af34f8edf9c9a004f505561860129250a4c3e06fec6cda82be680fc",
+  "catalogHash": "553ac0a2b157a4073cedaabd67029daa9c241771a4c08e8a5855315147620f6f",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

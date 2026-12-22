@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "07f7f5397fa803739a038fdefb63a792eedbb40ec929ef0c644c003448729a55",
+  "policyHash": "87a75ce544fa4da18558721ba73aea952f8aa31eebcc21e231005925415ef300",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -43,7 +43,8 @@
     "server-distillation",
     "server-quotas",
     "server-boot",
-    "server-worktree-cleanup"
+    "server-worktree-cleanup",
+    "server-held-events"
   ],
   "profiles": {
     "nightly": {
@@ -89,7 +90,8 @@
         "server-distillation",
         "server-quotas",
         "server-boot",
-        "server-worktree-cleanup"
+        "server-worktree-cleanup",
+        "server-held-events"
       ],
       "description": "The unattended suites, including the standalone CARD-1564 observability assembly. E2E stays out; OptIn/Explicit still excludes.",
       "exclusions": []
@@ -140,7 +142,8 @@
         "server-distillation",
         "server-quotas",
         "server-boot",
-        "server-worktree-cleanup"
+        "server-worktree-cleanup",
+        "server-held-events"
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
@@ -2184,7 +2187,8 @@
     "tests/Antiphon.Server.Distillation.Tests/Antiphon.Server.Distillation.Tests.csproj",
     "tests/Antiphon.Server.Quotas.Tests/Antiphon.Server.Quotas.Tests.csproj",
     "tests/Antiphon.Server.Boot.Tests/Antiphon.Server.Boot.Tests.csproj",
-    "tests/Antiphon.Server.WorktreeCleanup.Tests/Antiphon.Server.WorktreeCleanup.Tests.csproj"
+    "tests/Antiphon.Server.WorktreeCleanup.Tests/Antiphon.Server.WorktreeCleanup.Tests.csproj",
+    "tests/Antiphon.Server.HeldEvents.Tests/Antiphon.Server.HeldEvents.Tests.csproj"
   ],
   "suites": {
     "antiphon": {
@@ -2529,6 +2533,13 @@
       "name": "Antiphon.Server.WorktreeCleanup.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.WorktreeCleanup.Tests",
+      "mode": "unattended"
+    },
+    "server-held-events": {
+      "project": "tests/Antiphon.Server.HeldEvents.Tests/Antiphon.Server.HeldEvents.Tests.csproj",
+      "name": "Antiphon.Server.HeldEvents.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.HeldEvents.Tests",
       "mode": "unattended"
     }
   },
@@ -2925,10 +2936,16 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.WorktreeCleanup.Tests/Antiphon.Server.WorktreeCleanup.Tests.csproj",
       "reason": "Smaller builds step 5s gives worktree cleanup tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.HeldEvents.Tests/Antiphon.Server.HeldEvents.Tests.csproj",
+      "reason": "Smaller builds step 5t gives held event tests their own nightly and rc suite."
     }
   ],
   "selectionCatalog": {
-    "hash": "de3aace68af34f8edf9c9a004f505561860129250a4c3e06fec6cda82be680fc",
+    "hash": "553ac0a2b157a4073cedaabd67029daa9c241771a4c08e8a5855315147620f6f",
     "path": "tests/test-selection-policy.json"
   }
 }

@@ -435,6 +435,7 @@ After normalizing the C672 task GUID, the 23,540 remaining cases plus 151 channe
 | CP-3 | 5q | `tests/Antiphon.Server.Quotas.Tests -> bin-split-5q/` | quotas | `/*/*/*/*` | Full quota assembly | All cases pass without skips | 171 | 5 |
 | CP-4 | 5r | `tests/Antiphon.Server.Boot.Tests -> bin-split-5r/` | boot | `/*/*/*/*` | Full boot assembly | All cases pass without skips | 163 | 5 |
 | CP-5 | 5s | `tests/Antiphon.Server.WorktreeCleanup.Tests -> bin-split-5s/` | worktree-cleanup | `/*/*/*/*` | Full worktree cleanup assembly | All cases pass without skips | 150 | 5 |
+| CP-6 | 5t | `tests/Antiphon.Server.HeldEvents.Tests -> bin-split-5t/` | held-events | `/*/*/*/*` | Full held event assembly | All cases pass without skips | 181 | 5 |
 
 ### Step 5p — Output distillation
 
@@ -481,3 +482,13 @@ Both whole-assembly runs passed 150 cases with zero skips at the host processor 
 The 22,910 remaining cases plus 150 WorktreeCleanup cases matched all 23,060 baseline entries at d985d4d302 by name and multiplicity after normalizing the C672 task GUID. The retained cleanup suite passed 57 cases and skipped the empty junction case because Git listed the link on this host.
 
 The parent and split runs reproduced the same three guard failures. Two plan guards reported pending classes in CARD-2153 and CARD-2190. Nightly parity reported extra chunk-attempt files in eight scenarios.
+
+### Step 5t — SessionRunner held event delivery
+
+Antiphon.Server.HeldEvents.Tests owns SessionRunnerHeldEventDeliveryTests and SessionRunnerHeldEventExitMatrixTests. The four-day history at 70144dcf07 showed no edits to either class. Discovery expanded the 13 methods into 131 delivery cases and 50 exit matrix cases.
+
+The fixtures exercise SessionRunnerEventPump with in-process HTTP handlers and controlled time. Both harnesses stay private to their test classes. The assembly uses the shared PTY environment guard and default parallelism. It needs no web host or database. Neither class appears in the historical case selections or CARD-2082 inventory.
+
+The PTY guard clears inherited environment state. Neither harness launches child processes, so the assembly needs no process spawn limiter. Both whole runs passed all 181 cases with no skips at the host processor count. Wall times including build-slot were 6.4 and 3.6 seconds. The retained event pump and stream readiness classes passed all 33 cases.
+
+The 22,729 remaining cases plus 181 HeldEvents cases matched all 22,910 parent entries at 5e45a3d51c by name and multiplicity after normalizing the C672 task GUID. The parent and split reproduced the same three guard failures for CARD-2153, CARD-2190 and nightly parity.

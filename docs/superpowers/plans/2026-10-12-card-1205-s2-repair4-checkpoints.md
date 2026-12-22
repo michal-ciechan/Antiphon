@@ -36,9 +36,10 @@ iterator-unwind, not a claim that a fault before parsing carries a held payload.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| RED-1 | RepairTests | `tests/Antiphon.Tests -> bin-c1205-r4-red/` | baseline-matrix | `/*/*/SessionRunnerHeldEventExitMatrixTests*/*` | T51,T52,F1 | All 50 execute; F1 and any other defect rows assertion-red on unchanged base production; 0 skipped | 50 | 7 |
+| RED-1 | RepairTests | `tests/Antiphon.Server.HeldEvents.Tests -> bin-c1205-r4-held-red/` | baseline-matrix | `/*/*/SessionRunnerHeldEventExitMatrixTests*/*` | T51,T52,F1 | All 50 execute; F1 and any other defect rows assertion-red on unchanged base production; 0 skipped | 50 | 7 |
 | CP-1 | RepairFix | `tests/Antiphon.Tests -> bin-c1205-r4-green/` | gap-baseline | `/*/Antiphon.Tests.Application/TurnEndGapReproductionTests*/*` | V-1,V-2,R-1 | Exactly 2 green; unchanged T01 | 2 | 6 |
-| CP-2 | RepairFix | `CP-1` | subscription | `/*/Antiphon.Tests.Application/(TurnEndGapReproductionTests*)\|(SessionRunnerStreamReadinessTests*)\|(SessionRunnerEventPumpTests*)\|(SessionRunnerHeldEventDeliveryTests*)\|(SessionRunnerHeldEventExitMatrixTests*)/*` | V-1..7,R-1,R-6,T47..T52 | Exactly 84 green, 0 skipped | 84 | 10 |
+| CP-2 | RepairFix | `CP-1` | subscription | `/*/Antiphon.Tests.Application/(TurnEndGapReproductionTests*)\|(SessionRunnerStreamReadinessTests*)\|(SessionRunnerEventPumpTests*)/*` | V-1..7,R-1,R-6,T47..T52 | Combined with CP-2-held-events, Exactly 84 green, 0 skipped | 30 | 10 |
+| CP-2-held-events | RepairFix | `tests/Antiphon.Server.HeldEvents.Tests -> bin-c1205-s2-repair4-held/` | subscription-held-events | `/*/Antiphon.Tests.Application/(SessionRunnerHeldEventDeliveryTests*)\|(SessionRunnerHeldEventExitMatrixTests*)/*` | V-1..7,R-1,R-6,T47..T52 | Run all selected held event cases. Apply the combined expectation in CP-2. | 54 | 10 |
 | ADJ-1 | RepairFix | `CP-1` | adjacent | `/*/*/(SessionRunnerHttpClientHostStatsTests*)\|(SessionRunnerGenerationWireTests*)\|(SessionRunnerSettingsTests*)\|(SessionStateCommitTests*)\|(TranscriptWorkingStateQueryTests*)/*` | R-7 adjacent compatibility | Exactly 33 green, 0 skipped | 33 | 3 |
 
 ### Cost
