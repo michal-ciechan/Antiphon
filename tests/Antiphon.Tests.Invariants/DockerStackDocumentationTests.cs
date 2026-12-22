@@ -121,10 +121,18 @@ public sealed class DockerStackDocumentationTests
         before.ShouldContain("No container in **any state**, including exited and created, references", Case.Sensitive, "c2439-references");
         var references = before.IndexOf("complete `docker ps -aq` inventory and mounts", StringComparison.Ordinal);
         references.ShouldBeGreaterThan(0, "c2439-references");
-        var marker = before.IndexOf("For `dind-unknown`", StringComparison.Ordinal);
-        marker.ShouldBeGreaterThan(references, "c2439-before-removal");
+        // For PC-4, restrict the audit to dind-unknown again. Proof exchange can fail before the scan.
+        var marker = before.IndexOf("Whenever `antiphon-runner-temp_dind-data` exists, audit it regardless of the diagnosis", StringComparison.Ordinal);
+        var recovery = fallback[removal..];
+        var ready = recovery.IndexOf("An Apply audit refusal can leave an unconsumed `Ready` receipt", StringComparison.Ordinal);
+        (marker, ready).ShouldSatisfyAllConditions(
+            position => position.marker.ShouldBeGreaterThan(references, "c2439-before-removal"),
+            position => position.ready.ShouldBeGreaterThan(0, "c2439-unconsumed-ready"));
 
         var audit = before[marker..];
+        audit.ShouldContain("Skip this audit only if the volume is proven absent", Case.Sensitive, "c2439-before-removal");
+        audit.ShouldContain("Stop and retain all four volumes if you cannot establish presence or absence, " +
+            "complete the inspection or prove safe disposal", Case.Sensitive, "c2439-retain");
         audit.ShouldContain("use the `Mountpoint` from `docker volume inspect antiphon-runner-temp_dind-data`", Case.Sensitive, "c2439-read-only");
         audit.ShouldContain("Inspect the entire mount offline, read-only, without following links", Case.Sensitive, "c2439-read-only");
         audit.ShouldContain("Do not restart the nested daemon, edit inner files or prune", Case.Sensitive, "c2439-read-only");
@@ -138,15 +146,24 @@ public sealed class DockerStackDocumentationTests
         audit.ShouldContain("Also stop and retain all four volumes for container entries, links, unexpected mounts or stores, " +
             "unreadable evidence, unknown ownership or potentially valuable data", Case.Sensitive, "c2439-retain");
 
-        var recovery = fallback[removal..];
         recovery.ShouldContain("A receipt-less preview is exempt only if it meets every [lifecycle condition](#crash-resume-after-sigkill-card-1956)",
             Case.Sensitive, "c2439-lifecycle");
         before.ShouldContain("Preserve the refusal and audit evidence outside the four targets", Case.Sensitive, "c2439-close");
         recovery.ShouldContain("leave the protected `retirement/<operation-id>/receipt.json` unchanged", Case.Sensitive, "c2439-close");
+        var refused = recovery.IndexOf("`Refused` with zero effects and zero intents", StringComparison.Ordinal);
+        refused.ShouldBeGreaterThan(ready, "c2439-close");
+        // For PC-11, drop the zero-intents requirement only from Ready. The Refused and Close rules must not satisfy it.
+        var unconsumed = recovery[ready..refused];
+        unconsumed.ShouldContain("Validate the canonical receipt for this operation and require `consumed: false`, zero effects and zero intents",
+            Case.Sensitive, "c2439-unconsumed-ready");
+        unconsumed.ShouldContain("Verify a valid, complete lifecycle with every child joined", Case.Sensitive, "c2439-unconsumed-ready");
+        unconsumed.ShouldContain("Prove that the owner has exited or its PID now has different start ticks", Case.Sensitive, "c2439-unconsumed-ready");
+        unconsumed.ShouldContain("Only then can this receipt pass without Close", Case.Sensitive, "c2439-unconsumed-ready");
+        unconsumed.ShouldContain("Do not resume the operation or reuse its token", Case.Sensitive, "c2439-unconsumed-ready");
         recovery.ShouldContain("`Applying`, `Partial`, `PartialRefused`, or `Refused` with any effect or intent, " +
             "use audited `--close` after absence is proved", Case.Sensitive, "c2439-close");
         recovery.ShouldContain("Manual removal leaves gate 9 incomplete", Case.Sensitive, "c2439-fresh");
-        recovery.ShouldContain("After reconciliation and proven absence, repeat gate 9 from preview", Case.Sensitive, "c2439-fresh");
+        recovery.ShouldContain("After reconciliation and proven absence, repeat gate 9 from preview with a new operation ID", Case.Sensitive, "c2439-fresh");
         recovery.ShouldContain("Even already-absent cleanup requires a fresh Ready token for Apply", Case.Sensitive, "c2439-fresh");
         recovery.ShouldContain("Any retained temp volume blocks `deploy-temp`", Case.Sensitive, "c2439-fresh");
     }
