@@ -108,13 +108,21 @@ public sealed class TestLaneCategoryGuardTests
             */
             public sealed class UntaggedTests
             {
+                public sealed class Fixture { }
+
                 [Test]
                 public void Case() { }
+
+                public sealed class NestedTests
+                {
+                    [Test]
+                    public void NestedCase() { }
+                }
             }
             """";
 
         Should.Throw<ShouldAssertException>(() => AssertLanes([("example.cs", source)]))
-            .Message.ShouldEndWith("untagged test classes: example.cs::UntaggedTests");
+            .Message.ShouldEndWith("untagged test classes: example.cs::UntaggedTests, example.cs::NestedTests");
     }
 
     private static void AssertLanes(IEnumerable<(string Path, string Source)> sources)
