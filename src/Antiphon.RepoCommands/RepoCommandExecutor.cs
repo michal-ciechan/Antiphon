@@ -128,7 +128,7 @@ public static class RepoCommandExecutor
 
     internal sealed record GitResult(int Code, string Output, string Error);
 
-    internal static async Task<GitResult> GitAsync(string checkout, IReadOnlyList<string> args, CancellationToken ct)
+    internal static ProcessStartInfo GitStartInfo(string checkout, IReadOnlyList<string> args)
     {
         var start = new ProcessStartInfo("git")
         {
@@ -145,6 +145,12 @@ public static class RepoCommandExecutor
         foreach (var arg in args)
             start.ArgumentList.Add(arg);
         start.Environment["GIT_TERMINAL_PROMPT"] = "0";
+        return start;
+    }
+
+    internal static async Task<GitResult> GitAsync(string checkout, IReadOnlyList<string> args, CancellationToken ct)
+    {
+        var start = GitStartInfo(checkout, args);
         try
         {
             using var process = Process.Start(start) ?? throw new InvalidOperationException("git did not start");
