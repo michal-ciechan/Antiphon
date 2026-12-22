@@ -849,7 +849,7 @@ CP-16 `Min` is 8, and the regression rows plus CP-37/CP-38 run after S1-S3 on th
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial | Environment |
 |---|---|---|---|---|---|---|---:|---:|---|---|
 | CP-1 | S1-S3 | `tests/Antiphon.Tests -> bin-c1151-core/` | portable-working | `/*/*/BootStallWorkingTickCharacterizationTests/Aged_prompt_only_Working_tick_detects_without_stopping_or_requeueing*` | V-1 | 1 executed, 0 failed/skipped | 1 | 5 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-2 | S1-S3 | `CP-1` | portable-whitelist | `/*/*/BootStallPolicyTests/*` | V-2, V-18 | 14 executed (12 arguments plus the stage-boundary and accepted-prompt methods), 0 failed/skipped | 14 | 1 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-2 | S1-S3 | `tests/Antiphon.Server.Boot.Tests -> bin-c1151-boot-cp-2/` | portable-whitelist | `/*/*/BootStallPolicyTests/*` | V-2, V-18 | 14 executed (12 arguments plus the stage-boundary and accepted-prompt methods), 0 failed/skipped | 14 | 1 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-3 | S1-S3 | `CP-1` | portable-listed | `/*/*/BootStallDetectionTests/C1151_Listed_or_unknown_session_is_untouched*` | V-3 | 11 executed, 0 failed/skipped | 11 | 4 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-4 | S1-S3 | `CP-1` | portable-deadlines | `/*/*/BootStallDetectionTests/C1151_Boot_protection_survives_all_deadlines*` | V-4 | 7 executed, 0 failed/skipped | 7 | 3 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-5 | S1-S3 | `CP-1` | portable-operator | `/*/*/BootStallDetectionTests/C1151_Operator_escalation_preserves_the_attempt*` | V-5 | 5 executed, 0 failed/skipped | 5 | 3 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |

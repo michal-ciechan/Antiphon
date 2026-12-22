@@ -59763,6 +59763,25 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.Boot.Tests/Antiphon.Server.Boot.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Boot.Tests/TestHelpers/Ports/InMemoryBootReplyStore.cs",
+      "classes": [
+        "StandingBootAttentionProjectionUnitTests",
+        "StandingBootWatchObservationUnitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Boot.Tests/TestHelpers/Ports/InMemoryStandingBootAttentionStore.cs",
+      "classes": [
+        "StandingBootAttentionProjectionUnitTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Byoa.Tests/Antiphon.Server.Byoa.Tests.csproj",
       "classes": [
         "ReleaseImpactRuntimeTests",
@@ -67339,13 +67358,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryBootReplyStore.cs",
-      "classes": [
-        "StandingBootAttentionProjectionUnitTests",
-        "StandingBootWatchObservationUnitTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryCardTaskFileStore.cs",
       "classes": [
         "CardTaskFileServiceTests"
@@ -67456,12 +67468,6 @@
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryStaleWorkingTranscriptStore.cs",
       "classes": [
         "StaleWorkingTranscriptRecoveryUnitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryStandingBootAttentionStore.cs",
-      "classes": [
-        "StandingBootAttentionProjectionUnitTests"
       ]
     },
     {

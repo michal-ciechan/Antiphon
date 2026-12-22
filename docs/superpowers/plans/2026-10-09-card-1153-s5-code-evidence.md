@@ -124,7 +124,7 @@ platform skip). Run them as a separate Windows-pinned task with
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial | Environment |
 |---|---|---|---|---|---|---|---:|---:|---|---|
 | CP-26 | all | `tests/Antiphon.Tests -> bin-c1153-final-server/` | portable-s1-regression | `/*/*/DelegationDispatchRecoveryBoundaryTests/C1149_*` | R-1 | all C1149 methods and arguments, 0 failed/skipped | 49 | 7 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-27 | all | `CP-26` | portable-whitelist | `/*/*/AbsentLaunchPolicyTests/*` | R-2 | 77 executed, 0 failed/skipped | 77 | 1 | true | n/a |
+| CP-27 | all | `tests/Antiphon.Server.Boot.Tests -> bin-c1153-boot-cp-27/` | portable-whitelist | `/*/*/AbsentLaunchPolicyTests/*` | R-2 | 77 executed, 0 failed/skipped | 77 | 1 | true | n/a |
 | CP-28 | all | `CP-26` | portable-generation-wire | `/*/*/SessionRunnerGenerationWireTests/*` | R-3 | 9 executed, 0 failed/skipped | 9 | 1 | true | n/a |
 | CP-29 | all | `CP-26` | portable-boot-stall | `/*/*/BootStallWorkingTickCharacterizationTests/*` | R-6 | 3 executed, 0 failed/skipped | 3 | 2 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-30 | all | `CP-26` | portable-brief-recovery | `/*/*/DelegationBriefRecoveryTests/*` | R-7 | 3 executed, 0 failed/skipped | 3 | 1 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |

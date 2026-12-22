@@ -377,7 +377,7 @@ group per project; CP-35 and CP-36 are selected alone with `--rows` on a Windows
 | CP-39 | S3 | `CP-11` | portable-replay | `/*/*/RunnerAbsenceEvidenceContractTests/C1153_Replayed_request_is_rejected*` | V-26 | 5 executed, 0 failed/skipped | 5 | 1 | true | n/a |
 | CP-14 | S3 | `tests/Antiphon.Tests -> bin-c1153-s3-client/` | portable-client-shapes | `/*/*/SessionRunnerAbsenceEvidenceClientTests/C1153_Rejects_noncertificate_wire_shapes*` | V-12 | 14 executed, 0 failed/skipped | 14 | 5 | true | n/a |
 | CP-15 | S3 | `CP-14` | portable-client-time | `/*/*/SessionRunnerAbsenceEvidenceClientTests/C1153_Freshness_and_cancellation_are_bounded*` | V-13 | 4 executed, 0 failed/skipped | 4 | 1 | true | n/a |
-| CP-16 | S3 | `CP-14` | portable-validator-table | `/*/*/RunnerAbsenceEvidenceValidatorTests/C1153_Validator_requires_every_fact*` | V-22 | 35 executed, 0 failed/skipped | 35 | 1 | true | n/a |
+| CP-16 | S3 | `tests/Antiphon.Server.Boot.Tests -> bin-c1153-boot-cp-16/` | portable-validator-table | `/*/*/RunnerAbsenceEvidenceValidatorTests/C1153_Validator_requires_every_fact*` | V-22 | 35 executed, 0 failed/skipped | 35 | 1 | true | n/a |
 | CP-17 | S3 | `CP-14` | portable-phone-home-auth | `/*/*/PhoneHomeConnectionTests/Authentication_is_required_at_both_endpoints*` | R-10 | 1 executed, 0 failed/skipped | 1 | 1 | true | n/a |
 | CP-40 | S3 | `CP-14` | portable-client-deadline | `/*/*/SessionRunnerAbsenceEvidenceClientTests/C1153_Deadline_covers_capability_discovery*` | V-27 | 4 executed, 0 failed/skipped | 4 | 1 | true | n/a |
 | CP-41 | S1 | `CP-1` | portable-power-loss | `/*/*/RunnerAbsenceEvidenceTests/C1153_Certified_closure_survives_power_loss*` | V-28 | 11 executed, 0 failed/skipped | 11 | 1 | true | n/a |
@@ -393,7 +393,7 @@ group per project; CP-35 and CP-36 are selected alone with `--rows` on a Windows
 | CP-24 | S4 | `CP-18` | portable-rollback | `/*/*/DelegationDispatchRecoveryBoundaryTests/C1153_Certificate_failure_does_not_leak_a_hold_on_later_save*` | V-20 | 1 executed, 0 failed/skipped | 1 | 1 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-25 | S4 | `CP-18` | portable-due-ceiling | `/*/*/DelegationDispatchRecoveryBoundaryTests/C1153_Due_hold_statement_ceiling*` | V-24 | 2 executed, 0 failed/skipped; exact pins reported | 2 | 1 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-26 | all | `tests/Antiphon.Tests -> bin-c1153-final-server/` | portable-s1-regression | `/*/*/DelegationDispatchRecoveryBoundaryTests/C1149_*` | R-1 | all C1149 methods and arguments, 0 failed/skipped | 49 | 7 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-27 | all | `CP-26` | portable-whitelist | `/*/*/AbsentLaunchPolicyTests/*` | R-2 | 77 executed, 0 failed/skipped | 77 | 1 | true | n/a |
+| CP-27 | all | `tests/Antiphon.Server.Boot.Tests -> bin-c1153-boot-cp-27/` | portable-whitelist | `/*/*/AbsentLaunchPolicyTests/*` | R-2 | 77 executed, 0 failed/skipped | 77 | 1 | true | n/a |
 | CP-28 | all | `CP-26` | portable-generation-wire | `/*/*/SessionRunnerGenerationWireTests/*` | R-3 | 9 executed, 0 failed/skipped | 9 | 1 | true | n/a |
 | CP-29 | all | `CP-26` | portable-boot-stall | `/*/*/BootStallWorkingTickCharacterizationTests/*` | R-6 | 3 executed, 0 failed/skipped | 3 | 2 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-30 | all | `CP-26` | portable-brief-recovery | `/*/*/DelegationBriefRecoveryTests/*` | R-7 | 3 executed, 0 failed/skipped | 3 | 1 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |

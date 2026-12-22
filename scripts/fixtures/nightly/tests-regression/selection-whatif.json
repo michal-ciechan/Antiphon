@@ -45,7 +45,8 @@
       "server-routing",
       "server-channels",
       "server-distillation",
-      "server-quotas"
+      "server-quotas",
+      "server-boot"
     ]
   },
   "trace": [

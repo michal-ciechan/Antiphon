@@ -433,6 +433,7 @@ After normalizing the C672 task GUID, the 23,540 remaining cases plus 151 channe
 | CP-1 | 5o | `tests/Antiphon.Server.Channels.Tests -> bin-split-5o/` | channels | `/*/*/*/*` | Full channel assembly | All cases pass without skips | 151 | 8 |
 | CP-2 | 5p | `tests/Antiphon.Server.Distillation.Tests -> bin-split-5p/` | distillation | `/*/*/*/*` | Full distillation assembly | All cases pass without skips | 189 | 5 |
 | CP-3 | 5q | `tests/Antiphon.Server.Quotas.Tests -> bin-split-5q/` | quotas | `/*/*/*/*` | Full quota assembly | All cases pass without skips | 171 | 5 |
+| CP-4 | 5r | `tests/Antiphon.Server.Boot.Tests -> bin-split-5r/` | boot | `/*/*/*/*` | Full boot assembly | All cases pass without skips | 163 | 5 |
 
 ### Step 5p — Output distillation
 
@@ -457,3 +458,13 @@ No moved class occurs in the historical case selections. The five subscription p
 Both runs passed all 171 cases with zero skips at the host processor count. Wall times including build-slot were 60 and 57 seconds.
 
 The 23,209 remaining cases plus 171 Quotas cases matched all 23,380 baseline entries by name and multiplicity after normalizing the C672 task GUID.
+
+### Step 5r — Launch readiness and boot policies
+
+Antiphon.Server.Boot.Tests owns launch readiness, runner absence evidence, boot stalls, prompt delivery, reply monitoring and standing boot observations. The four-day history at adca2e552f showed no edits to the nine test classes or their two private in-memory stores. StandingBootWatchPolicyTests stays with its documentation guard to preserve the compile-time reference.
+
+The project uses Support.Core and links AbsenceCertificateShape. These unit tests run without a web host or database and use the default parallelism. No moved class occurs in the historical selections or CARD-2082 inventory, so compiled-owner staging stays unchanged.
+
+Both runs passed 163 cases with zero skips at the host processor count. Each run took 13 seconds including build-slot.
+
+The 23,046 remaining cases plus 163 Boot cases matched all 23,209 baseline entries by name and multiplicity after normalizing the C672 task GUID.

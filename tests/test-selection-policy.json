@@ -263,6 +263,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.Boot\\.Tests/.*$",
+      "sets": [
+        "server.boot"
+      ],
+      "full": false,
+      "id": "P-SERVER-BOOT"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
         "host.cleanup"
@@ -3997,6 +4006,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.Boot.Tests/Antiphon.Server.Boot.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5r selects Boot tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.boot",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": false,
+        "docker": false,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -4645,7 +4682,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "02dc8ecd7d49ba4e2852352708f646f60bd4f8230b41c66668d20ed18f6ffb2f",
+  "catalogHash": "e3b2063b5d1091d5bb05c18099daa203c53569c4f65626f6bd85d5f134e49254",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",
