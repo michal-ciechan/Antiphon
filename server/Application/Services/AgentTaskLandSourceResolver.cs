@@ -281,8 +281,12 @@ public sealed class AgentTaskLandSourceResolver(
         if (ownerObserved.Fingerprint != sourceObserved.Fingerprint)
             return await RefuseAsync(task, request, baseline, "source_remote_endpoint_changed",
                 null, ownerObserved.Sha, expected, ct);
-        if (request.RecoveryOwnerRemoteBeforeSha is not null
-            && ownerObserved.Sha != request.RecoveryOwnerRemoteBeforeSha && ownerObserved.Sha != expected)
+        // A helper's first AdvanceStarted checkpoint records the owner remote, including absence.
+        // A resumed push may already have created the ref at the reviewed tip.
+        var remoteRecorded = request.RecoveryOwnerRemoteBeforeSha is not null
+            || source.Role == AgentTaskRole.Merge && request.SourceResolutionState == LandSourceResolutionState.AdvanceStarted;
+        var beforeRemote = remoteRecorded ? request.RecoveryOwnerRemoteBeforeSha : ownerObserved.Sha;
+        if (ownerObserved.Sha != beforeRemote && ownerObserved.Sha != expected)
             return await RefuseAsync(task, request, baseline, "adopt_source_remote_changed",
                 null, ownerObserved.Sha, expected, ct);
 
@@ -324,13 +328,11 @@ public sealed class AgentTaskLandSourceResolver(
 
         // A target-start resolver carries the owner's work in its finished tip, not its starting history.
         // Prove that once, before even a resumed reset. A moved HEAD cannot prove its own adoption.
-        var beforeRemote = request.RecoveryOwnerRemoteBeforeSha ?? ownerObserved.Sha;
         string? provenAncestor = null;
         if (source.Role == AgentTaskRole.Merge)
         {
-            var savedLocal = witness?.LocalBeforeSha ?? request.RecoveryLocalBeforeSha;
-            var beforeLocal = savedLocal ?? inspected.Snapshot?.HeadSha;
-            var prior = request.RecoveryOwnerRemoteBeforeSha ?? savedLocal ?? ownerObserved.Sha ?? beforeLocal;
+            var beforeLocal = witness?.LocalBeforeSha ?? request.RecoveryLocalBeforeSha ?? inspected.Snapshot?.HeadSha;
+            var prior = beforeRemote ?? beforeLocal;
             if (request.SupersedesRequestId is Guid priorId)
             {
                 var previous = await store.FindSupersededRequestAsync(priorId, ct);
@@ -363,6 +365,7 @@ public sealed class AgentTaskLandSourceResolver(
                         expected, ownerObserved.Sha, expected, ct, detail: "recovery_checkout_unproven");
                 if (witness.LocalBeforeSha == beforeRemote) provenAncestor = beforeRemote;
                 request.RecoveryLocalBeforeSha = witness.LocalBeforeSha;
+                if (source.Role == AgentTaskRole.Merge) request.RecoveryOwnerRemoteBeforeSha = beforeRemote;
                 request.RecoveryWitnessRequestId = witness.RequestId;
                 request.RecoverySourceFingerprint = sourceObserved.Fingerprint;
                 var recoveryPinPrefix = $"refs/antiphon/land/{task.Id:N}/{request.Id:N}/adopt";
