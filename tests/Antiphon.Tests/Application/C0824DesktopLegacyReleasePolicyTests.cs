@@ -2302,7 +2302,7 @@ public sealed class C0824DesktopLegacyReleasePolicyTests
         w.Host.RetirementCut.Cut = "registration-result";
         w.Host.RetirementCut.Pause = () =>
         {
-            w.Host.RetirementCut.Cut = null;
+            w.Host.RetirementCut.Pause = null;
             probe.Refuse = true;
             return Task.CompletedTask;
         };
@@ -2502,7 +2502,7 @@ public sealed class C0824DesktopLegacyReleasePolicyTests
         {
             await using var db = w.Db();
             if (!await db.TaskWorktreeRetirements.AnyAsync(r => r.TaskId == late.Id)) return;
-            w.Host.RetirementCut.Cut = null;
+            w.Host.RetirementCut.Pause = null;
             fired = await db.AgentTasks.Where(t => t.Id == late.Id)
                 .ExecuteUpdateAsync(u => u.SetProperty(t => t.Result, "late report")) == 1;
         };
@@ -2662,7 +2662,7 @@ public sealed class C0824DesktopLegacyReleasePolicyTests
         w.Host.RetirementCut.Pause = async () =>
         {
             if ((await w.ReleasesAsync(rewound)).Count == 0) return;
-            w.Host.RetirementCut.Cut = null;
+            w.Host.RetirementCut.Pause = null;
             using (var remote = new LibGit2Sharp.Repository(w.Fixture.Remote))
             {
                 remote.Refs.Add(RescueRef(rewound), new LibGit2Sharp.ObjectId(seed), true);
