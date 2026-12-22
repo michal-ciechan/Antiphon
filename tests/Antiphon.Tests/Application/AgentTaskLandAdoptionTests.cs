@@ -1,3 +1,6 @@
+using LibGit2Sharp;
+using Git = LibGit2Sharp;
+using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Exceptions;
@@ -15,6 +18,356 @@ namespace Antiphon.Tests.Application;
 [ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class AgentTaskLandAdoptionTests
 {
+    private sealed record Publication(string Target, string Owner, string Merge, string Tree,
+        string Other, string Unrelated, Guid HelperId, string HelperRef, string HelperPath);
+
+    private static async Task<Publication> SeedPublicationAsync(LandingSafetyHarness h, bool helper, bool unrelated = false)
+    {
+        await h.InitializeAsync();
+        var f = h.Fixture;
+        var helperId = Guid.NewGuid();
+        var helperRef = $"refs/heads/feat/card-task-{helperId:N}";
+        var helperPath = Path.Combine(f.Root, "trees", "resolver");
+        using var repo = new Git.Repository(f.Source);
+        var seed = repo.Head.Tip;
+        var author = new Git.Signature("fixture", "fixture@example.invalid", DateTimeOffset.UtcNow);
+        Git.Commit Change(string text, params Git.Commit[] parents)
+        {
+            using var bytes = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(text + "\n"));
+            var definition = Git.TreeDefinition.From(seed.Tree);
+            definition.Add("keep.txt", repo.ObjectDatabase.CreateBlob(bytes), Git.Mode.NonExecutableFile);
+            return repo.ObjectDatabase.CreateCommit(author, author, text, repo.ObjectDatabase.CreateTree(definition), parents, false);
+        }
+
+        var t = Change("target", seed);
+        var r = Change("owner", seed);
+        var m = Change("resolved", t, r);
+        var x = unrelated ? Change("sibling", seed) : r;
+        var u = unrelated ? Change("unrelated", t, x) : m;
+        repo.Reset(Git.ResetMode.Hard, r);
+        var specs = new List<string> { "push", "origin", $"{t.Sha}:{f.TargetRef}", $"{(helper ? r : m).Sha}:{f.SourceRef}" };
+        if (helper)
+        {
+            await f.RequiredAsync(f.Repository, "worktree", "add", "-b", helperRef[11..], helperPath, u.Sha);
+            specs.Add(helperRef);
+            if (unrelated) specs.Add($"{m.Sha}:refs/heads/fixture-merge");
+        }
+        await f.RequiredAsync(f.Repository, specs.ToArray());
+        f.Git.Trace.Clear();
+        return new(t.Sha, r.Sha, m.Sha, m.Tree.Sha, x.Sha, u.Sha, helperId, helperRef, helperPath);
+    }
+
+    private static string? Tip(string path, string reference)
+    {
+        using var repo = new Git.Repository(path);
+        return repo.Refs[reference]?.ResolveToDirectReference().TargetIdentifier;
+    }
+
+    private static string DetachedHead(LandingSafetyHarness h)
+    {
+        using var repo = new Git.Repository(h.Verifier.Invocations.Single().Worktree);
+        repo.Info.IsHeadDetached.ShouldBeTrue();
+        return repo.Head.Tip.Sha;
+    }
+
+    private static void AssertPublication(LandingSafetyHarness h, Publication g, AgentTaskLanding op)
+    {
+        var f = h.Fixture;
+        using var remote = new Git.Repository(f.Remote);
+        var tip = remote.Branches["master"].Tip;
+        tip.Sha.ShouldBe(g.Merge);
+        tip.Tree.Sha.ShouldBe(g.Tree);
+        ((Git.Blob)tip.Tree["keep.txt"].Target).GetContentText().ShouldBe("resolved\n");
+        tip.Parents.Select(p => p.Sha).ShouldBe(new[] { g.Target, g.Owner });
+        var push = f.Git.Trace.Single(a => GitSubcommand.Of(a) == "push" && a.Any(v => v.EndsWith(":" + f.TargetRef)));
+        push.ShouldContain($"{g.Merge}:{f.TargetRef}");
+        push.ShouldNotContain(v => v.StartsWith("--force") || v == "-f");
+        Tip(f.Repository, f.TargetRef).ShouldBe(g.Merge);
+        h.Verifier.Calls.ShouldBe(1);
+        op.ApprovalKind.ShouldBe(LandApprovalKind.ReviewEvidence);
+        op.ReviewedSourceSha.ShouldBe(g.Merge);
+        op.TargetBeforeSha.ShouldBe(g.Target);
+        op.LocalTargetBeforeSha.ShouldBe(f.SeedSha);
+        op.SourcePinned.ShouldBeTrue();
+        op.TargetPinned.ShouldBeTrue();
+        op.PreparedPinned.ShouldBeTrue();
+        op.PreparedAt.ShouldNotBeNull();
+        op.RebaseStartedAt.ShouldBeNull();
+        op.RebasedSourceSha.ShouldBe(g.Merge);
+        op.VerifiedSourceSha.ShouldBe(g.Merge);
+        op.ObservedRemoteTargetSha.ShouldBe(g.Merge);
+        op.RemoteConfirmedAt.ShouldNotBeNull();
+        new AgentTaskLandingState().HasPublication(op).ShouldBeTrue();
+        op.Cleanup.ShouldBe(LandCleanupStatus.Complete, op.LastReason);
+        Directory.Exists(f.Source).ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task C2605_PublishesReviewedResolutionIntact()
+    {
+        await using var h = new LandingSafetyHarness();
+        var g = await SeedPublicationAsync(h, helper: false);
+        Guid evidence;
+        await using (var db = h.CreateContext())
+            evidence = await AddReviewAsync(db, await db.AgentTasks.SingleAsync(), g.Merge);
+        string? verified = null;
+        h.Verifier.Barrier = () => { verified = DetachedHead(h); return Task.CompletedTask; };
+        var request = await h.RequestAsync(expectedSourceSha: g.Merge, reviewEvidenceId: evidence);
+        await h.RunQueuedAsync();
+
+        Tip(h.Fixture.Remote, h.Fixture.TargetRef).ShouldBe(g.Merge);
+        verified.ShouldBe(g.Merge);
+        var op = (await h.OperationAsync()).ShouldNotBeNull();
+        AssertPublication(h, g, op);
+        op.ApprovalLandRequestId.ShouldBe(request.RequestId);
+        op.ReviewEvidenceId.ShouldBe(evidence);
+        op.SourceLocalSha.ShouldBe(g.Owner);
+        op.ExpectedDeletionSha.ShouldBe(g.Owner);
+        await using var check = h.CreateContext();
+        var stages = await check.StageOutcomes.Where(s => s.SubjectTaskId == op.TaskId && s.Source == StageOutcomeSource.Server)
+            .ToDictionaryAsync(s => s.Stage, s => s.Outcome);
+        stages[OrchestrationStage.Rebase].ShouldBe(StageOutcomeKind.Skipped);
+        stages[OrchestrationStage.Verify].ShouldBe(StageOutcomeKind.Clean);
+        (await check.AgentTasks.AnyAsync(t => t.ParentTaskId == op.TaskId)).ShouldBeFalse();
+        (await check.AgentTaskLandRequests.AnyAsync(r => r.IsPending)).ShouldBeFalse();
+        (await check.AgentTaskEvents.AnyAsync(e => e.Type == AgentTaskEventType.Conflicted)).ShouldBeFalse();
+        (await check.AgentTaskEvents.SingleAsync(e => e.LandRequestId == request.RequestId && e.IsLandTerminal))
+            .Type.ShouldBe(AgentTaskEventType.Landed);
+    }
+
+    private sealed class DropRequest : LandDeliveryBoundary
+    {
+        public Guid? Dropped { get; private set; }
+        public override bool DropWakeup(string boundary, Guid identity)
+        {
+            if (boundary != "land-request" || Dropped.HasValue) return false;
+            Dropped = identity;
+            return true;
+        }
+    }
+
+    private static async Task<(Guid? Prior, Guid Evidence)> SeedHelperAsync(
+        LandingSafetyHarness h, Publication g, string expected, bool prior)
+    {
+        var first = prior ? await h.RequestAsync(expectedSourceSha: g.Owner) : null;
+        await using var db = h.CreateContext();
+        var owner = await db.AgentTasks.SingleAsync(t => t.Id == h.Fixture.TaskId);
+        var card = await AgentTaskLandApprovalRequestTests.SeedCardAsync(db);
+        owner.CardId = card;
+        owner.ProjectId = await db.Cards.Where(c => c.Id == card).Select(c => c.Board.ProjectId).SingleAsync();
+        if (first is not null)
+        {
+            await AgentTaskLandApprovalRequestTests.SeedConflictAsync(db, owner, first.RequestId);
+            await h.SweepAsync();
+            h.Queue.PendingCount.ShouldBe(0);
+        }
+        else owner.Status = AgentTaskStatus.Blocked;
+        var helper = new AgentTask
+        {
+            Id = g.HelperId, ParentTaskId = owner.Id, RootTaskId = owner.Id, CardId = card, ProjectId = owner.ProjectId,
+            Title = "publish reviewed resolution", Goal = "resolve", Kind = AgentTaskKind.Worker,
+            Role = AgentTaskRole.Merge, Workspace = WorkspaceMode.Worktree, RepoPath = owner.RepoPath,
+            WorkingDirectory = h.Fixture.Repository, WorktreePath = g.HelperPath, WorktreeBranch = g.HelperRef[11..],
+            MergeTargetRef = "master", WorktreeBaseSha = g.Target, WorktreeBaseRequestedRef = g.Target,
+            RequestedWorktreeBaseMode = RequestedWorktreeBaseMode.Target, Status = AgentTaskStatus.Failed,
+            FailureReason = "merge_helper_unpublished", ReplyTo = AgentTaskReplyTo.None,
+            CreatedAt = DateTime.UtcNow, CompletedAt = DateTime.UtcNow,
+        };
+        db.AgentTasks.Add(helper);
+        return (first?.RequestId, await AddReviewAsync(db, helper, expected));
+    }
+
+    [Test]
+    public async Task C2605_AdoptsFailedTargetHelper()
+    {
+        await using var h = new LandingSafetyHarness();
+        var g = await SeedPublicationAsync(h, helper: true);
+        var f = h.Fixture;
+        var (prior, evidence) = await SeedHelperAsync(h, g, g.Merge, prior: true);
+        var drop = new DropRequest();
+        h.Boundary = drop;
+        LandRequestResult? accepted = null;
+        string? admission = null;
+        try { accepted = await h.RequestAsync(expectedSourceSha: g.Merge, reviewEvidenceId: evidence, adoptFromTaskId: g.HelperId); }
+        catch (ConflictException ex) { admission = ex.Code; }
+        (accepted?.Status ?? admission).ShouldBe("queued");
+        var id = accepted!.RequestId;
+        drop.Dropped.ShouldBe(id);
+        h.Queue.PendingCount.ShouldBe(0);
+        await using (var db = h.CreateContext())
+        {
+            var old = await db.AgentTaskLandRequests.SingleAsync(r => r.Id == prior);
+            old.State.ShouldBe(LandRequestState.Superseded);
+            old.IsPending.ShouldBeFalse();
+            old.TerminalEventId.ShouldNotBeNull();
+            (await db.AgentTaskLandRequests.SingleAsync(r => r.Id == id)).SupersedesRequestId.ShouldBe(prior);
+        }
+
+        await h.RestartServicesAsync();
+        async Task SweepAsync()
+        {
+            await h.SweepAsync();
+            h.Queue.Capture(DateTime.UtcNow).Waiting.Select(x => x.RequestId).ShouldBe(new Guid?[] { id });
+        }
+        await SweepAsync();
+        var leases = h.Services.GetRequiredService<IRepositoryMutationLease>();
+        await using (var held = await leases.TryAcquireAsync(f.Repository, default))
+        {
+            held.ShouldNotBeNull();
+            await h.RunQueuedAsync();
+            await using var db = h.CreateContext();
+            var pending = await db.AgentTaskLandRequests.SingleAsync(r => r.Id == id);
+            pending.State.ShouldBe(LandRequestState.Held);
+            pending.Attempt.ShouldBe(0);
+            pending.RecoveryAdoptedAt.ShouldBeNull();
+            Tip(f.Repository, f.SourceRef).ShouldBe(g.Owner);
+            Tip(f.Remote, f.SourceRef).ShouldBe(g.Owner);
+            Tip(f.Remote, f.TargetRef).ShouldBe(g.Target);
+        }
+        await SweepAsync();
+        string? verified = null, ownerAtVerify = null;
+        h.Verifier.Barrier = () =>
+        {
+            verified = DetachedHead(h);
+            ownerAtVerify = Tip(f.Remote, f.SourceRef);
+            return Task.CompletedTask;
+        };
+        await h.RunQueuedAsync();
+
+        var ownerPush = f.Git.Trace.SingleOrDefault(a => GitSubcommand.Of(a) == "push" && a.Contains($"{g.Merge}:{f.SourceRef}"));
+        ownerPush?.ShouldContain($"--force-with-lease={f.SourceRef}:{g.Owner}");
+        await using var check = h.CreateContext();
+        var request = await check.AgentTaskLandRequests.SingleAsync(r => r.Id == id);
+        request.SourceRefusalReason.ShouldBeNull();
+        var op = await check.AgentTaskLandings.SingleAsync(o => o.ApprovalLandRequestId == id);
+        op.LastReason.ShouldBeNull();
+        verified.ShouldBe(g.Merge);
+        ownerAtVerify.ShouldBe(g.Merge);
+        ownerPush.ShouldNotBeNull();
+        f.Git.Trace.Count(a => GitSubcommand.Of(a) == "update-ref" && a.Contains(f.SourceRef)
+            && a[^2] == g.Merge && a[^1] == g.Owner).ShouldBe(1);
+        (await check.AgentTaskLandings.SingleAsync(o => o.ApprovalLandRequestId == prior)).Active.ShouldBeFalse();
+        (await check.AgentTasks.SingleAsync(t => t.Id == f.TaskId)).Status.ShouldBe(AgentTaskStatus.Blocked);
+        (await check.AgentTasks.SingleAsync(t => t.Id == g.HelperId)).Status.ShouldBe(AgentTaskStatus.Failed);
+        request.RecoveryAdoptedAt.ShouldNotBeNull();
+        request.RecoverySourceFingerprint.ShouldNotBeNullOrEmpty();
+        request.RecoverySourceFingerprint.ShouldBe(op.RemoteFingerprint);
+        request.RecoverySourceTaskId.ShouldBe(g.HelperId);
+        request.RecoverySourceFullRef.ShouldBe(g.HelperRef);
+        request.RecoveryStartBaseSha.ShouldBe(g.Target);
+        request.ReviewEvidenceId.ShouldBe(evidence);
+        op.RecoverySourceTaskId.ShouldBe(g.HelperId);
+        op.RecoverySourceFullRef.ShouldBe(g.HelperRef);
+        op.RecoveryStartBaseSha.ShouldBe(g.Target);
+        op.ReviewEvidenceId.ShouldBe(evidence);
+        op.RecoveryLocalBeforeSha.ShouldBe(g.Owner);
+        op.RecoveryOwnerRemoteBeforeSha.ShouldBe(g.Owner);
+        op.RecoveryOwnerRemoteAfterSha.ShouldBe(g.Merge);
+        op.RecoveryRelationship.ShouldBe("Descendant");
+        op.RecoveryPatchesContained.ShouldBe(true);
+        (await check.AgentTaskEvents.CountAsync(e => e.Type == AgentTaskEventType.SourceAdopted)).ShouldBe(1);
+        (await check.AgentTaskEvents.SingleAsync(e => e.LandRequestId == id && e.IsLandTerminal))
+            .Type.ShouldBe(AgentTaskEventType.Landed);
+        AssertPublication(h, g, op);
+        Tip(f.Remote, g.HelperRef).ShouldBe(g.Merge);
+        Tip(g.HelperPath, g.HelperRef).ShouldBe(g.Merge);
+    }
+
+    [Test]
+    public async Task C2605_RefusesUnrelatedHelperBeforeOwnerWrite()
+    {
+        await using var h = new LandingSafetyHarness();
+        var g = await SeedPublicationAsync(h, helper: true, unrelated: true);
+        var f = h.Fixture;
+        foreach (var variant in new[] { "prior", "remote", "local", "unreadable", "canceled", "tip", "start", "reset" })
+        {
+            if (variant != "prior") await h.ResetDatabaseAsync();
+            var prior = variant is not ("remote" or "local" or "reset");
+            var local = variant == "remote" ? f.SeedSha : g.Owner;
+            var remote = variant switch { "prior" => f.SeedSha, "local" or "reset" => null, _ => g.Owner };
+            var helper = variant == "start" ? g.Merge : g.Unrelated;
+            var expected = variant == "tip" ? g.Other : helper;
+            using (var bare = new Git.Repository(f.Remote))
+            {
+                if (remote is null) bare.Refs.Remove(f.SourceRef);
+                else bare.Refs.Add(f.SourceRef, new Git.ObjectId(remote), true);
+                bare.Refs.Add(g.HelperRef, new Git.ObjectId(helper), true);
+            }
+            using (var source = new Git.Repository(f.Source))
+                source.Reset(Git.ResetMode.Hard, source.Lookup<Git.Commit>(local));
+            using (var child = new Git.Repository(g.HelperPath))
+                child.Reset(Git.ResetMode.Hard, child.Lookup<Git.Commit>(helper));
+
+            var (_, evidence) = await SeedHelperAsync(h, g, expected, prior);
+            var reason = variant switch
+            {
+                "canceled" => "recovery_source_invalid",
+                "tip" => "recovery_source_not_remote_tip",
+                "unreadable" => "adopt_source_lineage_unreadable",
+                _ => "adopt_source_lineage",
+            };
+            var offset = f.Git.Commands.Count;
+            LandRequestResult accepted;
+            try { accepted = await h.RequestAsync(expectedSourceSha: expected, reviewEvidenceId: evidence, adoptFromTaskId: g.HelperId); }
+            catch (ConflictException ex) { ex.Code.ShouldBe(reason, variant); throw; }
+            await using (var db = h.CreateContext())
+            {
+                var child = await db.AgentTasks.SingleAsync(t => t.Id == g.HelperId);
+                if (variant == "canceled") child.Status = AgentTaskStatus.Canceled;
+                if (variant == "start") child.WorktreeBaseRequestedRef = g.Other;
+                if (variant == "reset")
+                {
+                    var row = await db.AgentTaskLandRequests.SingleAsync(r => r.Id == accepted.RequestId);
+                    row.SourceResolutionState = LandSourceResolutionState.AdvanceStarted;
+                    row.SourceAdvanceChildOperation = "source-adopt-reset";
+                    row.RecoveryLocalBeforeSha = g.Owner;
+                    using var repo = new Git.Repository(f.Repository);
+                    var prefix = $"refs/antiphon/land/{f.TaskId:N}/{accepted.RequestId:N}/adopt";
+                    repo.Refs.Add(prefix + "/local-before", new Git.ObjectId(g.Owner));
+                    repo.Refs.Add(prefix + "/source", new Git.ObjectId(expected));
+                    repo.Refs.Add(f.SourceRef, new Git.ObjectId(expected), true);
+                }
+                await db.SaveChangesAsync();
+            }
+
+            var hits = 0;
+            if (variant == "unreadable")
+                f.Git.BeforeCommand = (_, a) =>
+                {
+                    if (GitSubcommand.Of(a) == "merge-base" && a.Contains("--is-ancestor") && a[^2] == g.Owner && a[^1] == expected)
+                    {
+                        hits++;
+                        return Task.FromResult<LandingGitResult?>(new(128, "", "ancestry unavailable"));
+                    }
+                    return Task.FromResult<LandingGitResult?>(null);
+                };
+            try { await h.RunQueuedAsync(); }
+            finally { f.Git.BeforeCommand = null; }
+            var attempts = f.Git.Commands.Skip(offset).ToList();
+            attempts.ShouldNotContain(c => GitSubcommand.Of(c.Arguments) == "update-ref" && c.Arguments.Contains(f.SourceRef), variant);
+            attempts.ShouldNotContain(c => GitSubcommand.Of(c.Arguments) == "reset" && c.Directory == f.Source, variant);
+            attempts.ShouldNotContain(c => GitSubcommand.Of(c.Arguments) == "push" || c.Arguments.Contains("remove"), variant);
+            await using var check = h.CreateContext();
+            var saved = await check.AgentTaskLandRequests.SingleAsync(r => r.Id == accepted.RequestId);
+            saved.SourceRefusalReason.ShouldBe(reason, variant);
+            if (variant == "unreadable") hits.ShouldBe(1, variant);
+            saved.RecoveryAdoptedAt.ShouldBeNull(variant);
+            (await check.AgentTaskEvents.AnyAsync(e => e.Type == AgentTaskEventType.SourceAdopted)).ShouldBeFalse(variant);
+            (await check.AgentTaskEvents.SingleAsync(e => e.LandRequestId == saved.Id && e.IsLandTerminal))
+                .Type.ShouldBe(AgentTaskEventType.LandRefused, variant);
+            (await check.AgentTaskLandings.CountAsync()).ShouldBe(prior ? 1 : 0, variant);
+            h.Verifier.Calls.ShouldBe(0, variant);
+            Tip(f.Remote, f.SourceRef).ShouldBe(remote, variant);
+            Tip(f.Remote, f.TargetRef).ShouldBe(g.Target, variant);
+            Tip(f.Remote, g.HelperRef).ShouldBe(helper, variant);
+            using var checkout = new Git.Repository(f.Source);
+            checkout.Head.Tip.Sha.ShouldBe(variant == "reset" ? expected : local, variant);
+            var old = (Git.Blob)checkout.Lookup<Git.Commit>(local).Tree["keep.txt"].Target;
+            checkout.Index["keep.txt"].Id.ShouldBe(old.Id, variant);
+            File.ReadAllText(Path.Combine(f.Source, "keep.txt")).ShouldBe(old.GetContentText(), variant);
+        }
+    }
+
     [Test]
     [Arguments(AgentTaskStatus.Failed)]
     [Arguments(AgentTaskStatus.Succeeded)]
@@ -582,7 +935,7 @@ public sealed class AgentTaskLandAdoptionTests
             .ShouldAllBe(o => !new AgentTaskLandingState().HasPublication(o), row + ": no publication");
     }
 
-    private static async Task<Guid> AddReviewAsync(
+    internal static async Task<Guid> AddReviewAsync(
         Antiphon.Server.Infrastructure.Data.AppDbContext db, AgentTask subject, string sha)
     {
         var row = new StageOutcome

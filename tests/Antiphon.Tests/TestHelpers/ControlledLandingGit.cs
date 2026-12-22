@@ -351,6 +351,13 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
 
     public void SetRemoteSource(string sha) => _remoteSource = sha;
 
+    public string SeedCommit(string treeFrom, params string[] parents)
+    {
+        var sha = NextOid();
+        _objects[sha] = new Commit(sha, parents, _objects[treeFrom].Tree);
+        return sha;
+    }
+
     public string AdvanceRemoteSource()
     {
         var sha = NextOid();
@@ -531,6 +538,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             ["ls-remote", "--refs", "--exit-code", var endpoint, var fullRef] =>
                 endpoint == _endpoint && (fullRef == TargetRef || fullRef == SourceRef),
             ["merge-base", "--is-ancestor", var source, var target] => LooksOid(source) && LooksOid(target),
+            ["rev-list", "--parents", "--max-count=1", var tip] => LooksOid(tip),
             // CARD-1637: the land conflict path scans target..source for a merge commit.
             ["rev-list", "--min-parents=2", "--max-count=1", var range] => IsOidRange(range),
             // CARD-1432 S2: the land ref retention list of one task.
@@ -715,6 +723,10 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
             var observed = args[^1];
             return new(IsAncestor(source, observed) ? 0 : 1, "", "");
         }
+        if (args is ["rev-list", "--parents", .., var tip])
+            return _objects.TryGetValue(tip, out var node)
+                ? new(0, string.Join(" ", node.Parents.Prepend(tip)) + "\n", "")
+                : new(128, "", "unknown object");
         if (args[0] == "rev-list") return MergeScan(args[^1]);
         if (args[0] == "update-ref") return UpdateRef(args);
         // CARD-0688 D-12: no production caller rebases or fast-forwards the task worktree any more.
@@ -1052,8 +1064,7 @@ internal sealed class ControlledLandingGit : ILandingGit, IDisposable
 
     /// <summary>
     /// Real git prints one merge commit reachable from the source and not from the target, or
-    /// nothing. Every commit this model makes has one parent, so the answer is empty unless a test
-    /// answers the scan itself through <see cref="BeforeCommand"/>.
+    /// nothing. SeedCommit can supply merges for this walk.
     /// </summary>
     private LandingGitResult MergeScan(string range)
     {
