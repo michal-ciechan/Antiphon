@@ -172,11 +172,11 @@ Post-land Mutation, one method filter each, break then restore. Code runs V/R on
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2133a/` | paste-collapse-red | `/*/Antiphon.Tests.Application/ChannelPasteCollapseSpillTests/*` | V-1, V-2, V-3, V-4, V-5, V-6, V-7, V-8, R-1, R-2 | 8 failed, 2 passed, 0 skipped | 10 | 15 |
-| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2133b/` | paste-collapse | `/*/Antiphon.Tests.Application/ChannelPasteCollapseSpillTests/*` | V-1, V-2, V-3, V-4, V-5, V-6, V-7, V-8, R-1, R-2 | all listed, 0 failed | 10 | 15 |
-| CP-3 | S2 | CP-2 | channel-batching | `/*/Antiphon.Tests.Application/ChannelBatchingTests/*` | V-11 | all listed, 0 failed | 10 | 2 |
-| CP-4 | S2 | CP-2 | queue-spill | `/*/Antiphon.Tests.Application/SessionMessageQueueSpillTests/*` | V-9, R-3, R-5 | all listed, 0 failed | 7 | 2 |
-| CP-5 | S2 | CP-2 | prompt-correlation | `/*/Antiphon.Tests.Application/ChannelPromptCorrelationTests/*` | V-10, R-4 | all listed, 0 failed | 24 | 10 |
+| CP-1 | S1 | `tests/Antiphon.Server.Channels.Tests -> bin-c2133a/` | paste-collapse-red | `/*/Antiphon.Tests.Application/ChannelPasteCollapseSpillTests/*` | V-1, V-2, V-3, V-4, V-5, V-6, V-7, V-8, R-1, R-2 | 8 failed, 2 passed, 0 skipped | 10 | 15 |
+| CP-2 | S2 | `tests/Antiphon.Server.Channels.Tests -> bin-c2133b/` | paste-collapse | `/*/Antiphon.Tests.Application/ChannelPasteCollapseSpillTests/*` | V-1, V-2, V-3, V-4, V-5, V-6, V-7, V-8, R-1, R-2 | all listed, 0 failed | 10 | 15 |
+| CP-3 | S2 | `tests/Antiphon.Tests -> bin-c2133-regression/` | channel-batching | `/*/Antiphon.Tests.Application/ChannelBatchingTests/*` | V-11 | all listed, 0 failed | 10 | 2 |
+| CP-4 | S2 | `tests/Antiphon.Server.SessionQueue.Tests -> bin-c2133-spill/` | queue-spill | `/*/Antiphon.Tests.Application/SessionMessageQueueSpillTests/*` | V-9, R-3, R-5 | all listed, 0 failed | 7 | 2 |
+| CP-5 | S2 | CP-3 | prompt-correlation | `/*/Antiphon.Tests.Application/ChannelPromptCorrelationTests/*` | V-10, R-4 | all listed, 0 failed | 24 | 10 |
 
 CP-1 is the required red observation: exit 1, 10 executed, the eight spill and refusal methods failed at the assertions named above, R-1 and R-2 passed. Fix the test only if a method does not compile or does not reach that assertion. CP-2 through CP-5 reuse nothing across S1, because the source changed. CP-3, CP-4, and CP-5 reuse the CP-2 build.
 

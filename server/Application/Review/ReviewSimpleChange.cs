@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Settings;
 using Microsoft.Extensions.FileSystemGlobbing;
@@ -34,17 +35,28 @@ public sealed record SimpleChangeVerdict(bool Simple, IReadOnlyList<string> Rule
 /// A value a simple-change rule's pattern did not accept (GitHub #99), and whether that rule then requires a human. Besides a
 /// refused value (<see cref="SimpleChangeMismatchKinds.Refused"/>), CARD-2214 records a removed value, a pattern that timed
 /// out on the PR's value, and a pattern that is not a valid regular expression, so <c>OnPatternMismatch: human</c> never fails
-/// open on them.
+/// open on them. GitHub #365: a value outside its <c>KeyBounds</c> entry is one too.
 /// </summary>
 public sealed record SimpleChangeMismatch(string RuleId, string Path, string Key, string Value, string Pattern, bool RequiresHuman)
 {
     public string Kind { get; init; } = SimpleChangeMismatchKinds.Refused;
 
+    /// <summary>GitHub #365: the value at the base, for a <c>MaxFactor</c> bound; null for a new key and for the other kinds.</summary>
+    public string? Old { get; init; }
+
+    /// <summary>GitHub #365: what a <c>KeyBounds</c> entry found (a factor, or why the bound is not usable); null otherwise.</summary>
+    public string? Detail { get; init; }
+
     public string Reason => Kind switch
     {
         SimpleChangeMismatchKinds.Removed => $"simple-change {RuleId}: the value of {Key} in {Path} was removed",
         SimpleChangeMismatchKinds.TimedOut => $"simple-change {RuleId}: pattern {Pattern} timed out on the value of {Key} in {Path}",
+        SimpleChangeMismatchKinds.Invalid when Detail is not null => $"simple-change {RuleId}: {Detail}, so the value of {Key} in {Path} was not checked",
         SimpleChangeMismatchKinds.Invalid => $"simple-change {RuleId}: pattern {Pattern} is invalid, so the value of {Key} in {Path} was not checked",
+        SimpleChangeMismatchKinds.OutOfRange => $"simple-change {RuleId}: value '{Value}' of {Key} in {Path} is outside {Pattern}",
+        SimpleChangeMismatchKinds.NotANumber => $"simple-change {RuleId}: value '{Value}' of {Key} in {Path} is not a number ({Pattern})",
+        SimpleChangeMismatchKinds.Factor =>
+            $"simple-change {RuleId}: the value of {Key} in {Path} went from {(Old is null ? "nothing" : $"'{Old}'")} to '{Value}': {Detail}",
         _ => $"simple-change {RuleId}: value '{Value}' of {Key} in {Path} does not match {Pattern}",
     };
 }
@@ -56,6 +68,15 @@ public static class SimpleChangeMismatchKinds
     public const string Removed = "removed";
     public const string TimedOut = "timed-out";
     public const string Invalid = "invalid";
+
+    /// <summary>GitHub #365: a number outside a bound's <c>Min</c> and <c>Max</c>.</summary>
+    public const string OutOfRange = "out-of-range";
+
+    /// <summary>GitHub #365: a bound with a range or factor met a value that is not a number.</summary>
+    public const string NotANumber = "not-a-number";
+
+    /// <summary>GitHub #365: a change beyond a bound's <c>MaxFactor</c>, or one with no factor (a new key, 0, a change of sign).</summary>
+    public const string Factor = "factor";
 }
 
 /// <summary>
@@ -162,56 +183,71 @@ public static class ReviewSimpleChange
         foreach (var composite in changed)
         {
             var path = (before.Leaves.GetValueOrDefault(composite) ?? after.Leaves[composite]).Path;
-            if (!rule.AllowedKeys.Any(k => KeyMatches(k, path)))
+            if (!rule.AllowedKeys.Any(k => KeyMatches(k, path)) && BoundFor(rule, path) is null)
                 return $"key {path} is not an allowed key";
             paths.Add(path);
         }
 
         // Every changed key is allowed: only now is a refused value the rule's own decision (GitHub #99). A value the pattern could
         // not accept for any reason (removed, timed out, or an invalid pattern) is a mismatch too, so a human rule fails closed.
+        // GitHub #365: a key a KeyBounds entry matches is checked by that bound alone, and ValuePattern checks the rest.
+        var requiresHuman = string.Equals(rule.OnPatternMismatch?.Trim(), "human", StringComparison.OrdinalIgnoreCase);
+        SimpleChangeMismatch Mismatch(string key, string value, string kind, string text) =>
+            new(rule.Id, file.Path, key, value, text, requiresHuman) { Kind = kind };
+
+        Regex? pattern = null;
         if (!string.IsNullOrWhiteSpace(rule.ValuePattern))
         {
-            string patternText = rule.ValuePattern;
-            var requiresHuman = string.Equals(rule.OnPatternMismatch?.Trim(), "human", StringComparison.OrdinalIgnoreCase);
-            SimpleChangeMismatch Mismatch(string key, string value, string kind) =>
-                new(rule.Id, file.Path, key, value, patternText, requiresHuman) { Kind = kind };
-
-            Regex pattern;
             try
             {
                 pattern = new Regex(rule.ValuePattern, RegexOptions.CultureInvariant, PatternTimeout);
             }
             catch (ArgumentException ex)
             {
-                mismatch = Mismatch(paths.FirstOrDefault() ?? "(no changed value)", "", SimpleChangeMismatchKinds.Invalid);
+                mismatch = Mismatch(paths.FirstOrDefault() ?? "(no changed value)", "", SimpleChangeMismatchKinds.Invalid, rule.ValuePattern);
                 return $"its ValuePattern {rule.ValuePattern} is not a valid regular expression ({ex.Message})";
             }
+        }
 
-            foreach (var composite in changed)
+        foreach (var composite in changed)
+        {
+            var path = (before.Leaves.GetValueOrDefault(composite) ?? after.Leaves[composite]).Path;
+            var bound = BoundFor(rule, path);
+            if (bound is null ? pattern is null : !HasParts(bound))
+                continue;
+            if (!after.Leaves.TryGetValue(composite, out var value) || value.Value is null)
             {
-                var path = (before.Leaves.GetValueOrDefault(composite) ?? after.Leaves[composite]).Path;
-                if (!after.Leaves.TryGetValue(composite, out var value) || value.Value is null)
+                mismatch = Mismatch(path, "", SimpleChangeMismatchKinds.Removed, bound is null ? rule.ValuePattern! : DescribeBound(bound));
+                return $"key {path} was removed";
+            }
+
+            if (bound is not null)
+            {
+                var old = before.Leaves.GetValueOrDefault(composite)?.Value;
+                if (BoundBroken(bound, path, old, value.Value, out var failure) is { } broken)
                 {
-                    mismatch = Mismatch(path, "", SimpleChangeMismatchKinds.Removed);
-                    return $"key {path} was removed";
+                    mismatch = Mismatch(path, value.Value, failure.Kind, failure.Text) with { Old = old, Detail = failure.Detail };
+                    return broken + " (KeyBounds)";
                 }
 
-                bool matches;
-                try
-                {
-                    matches = pattern.IsMatch(value.Value);
-                }
-                catch (RegexMatchTimeoutException)
-                {
-                    mismatch = Mismatch(path, value.Value, SimpleChangeMismatchKinds.TimedOut);
-                    return $"its ValuePattern {rule.ValuePattern} timed out on the value of {path}";
-                }
+                continue;
+            }
 
-                if (!matches)
-                {
-                    mismatch = Mismatch(path, value.Value, SimpleChangeMismatchKinds.Refused);
-                    return $"key {path} value '{value.Value}' does not match {rule.ValuePattern}";
-                }
+            bool matches;
+            try
+            {
+                matches = pattern!.IsMatch(value.Value);
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                mismatch = Mismatch(path, value.Value, SimpleChangeMismatchKinds.TimedOut, rule.ValuePattern!);
+                return $"its ValuePattern {rule.ValuePattern} timed out on the value of {path}";
+            }
+
+            if (!matches)
+            {
+                mismatch = Mismatch(path, value.Value, SimpleChangeMismatchKinds.Refused, rule.ValuePattern!);
+                return $"key {path} value '{value.Value}' does not match {rule.ValuePattern}";
             }
         }
 
@@ -229,6 +265,131 @@ public static class ReviewSimpleChange
     }
 
     private static readonly TimeSpan PatternTimeout = TimeSpan.FromSeconds(1);
+
+    /// <summary>GitHub #365: the first of the rule's <c>KeyBounds</c> whose key matches <paramref name="path"/>, or null.</summary>
+    private static ReviewSimpleChangeKeyBound? BoundFor(ReviewSimpleChangeRule rule, string path) =>
+        rule.KeyBounds?.FirstOrDefault(b => b is not null && !string.IsNullOrWhiteSpace(b.Key) && KeyMatches(b.Key, path));
+
+    private static bool HasParts(ReviewSimpleChangeKeyBound bound) =>
+        !string.IsNullOrWhiteSpace(bound.Pattern) || bound.Min is not null || bound.Max is not null || bound.MaxFactor is not null;
+
+    /// <summary>GitHub #365: a bound as a reason names it, for example <c>^[0-9]+$, 0..1000, MaxFactor 10</c>.</summary>
+    public static string DescribeBound(ReviewSimpleChangeKeyBound bound)
+    {
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(bound.Pattern))
+            parts.Add(bound.Pattern);
+        if (RangeText(bound) is { } range)
+            parts.Add(range);
+        if (bound.MaxFactor is { } factor)
+            parts.Add($"MaxFactor {Number(factor)}");
+        return parts.Count == 0 ? "no bound" : string.Join(", ", parts);
+    }
+
+    private static string? RangeText(ReviewSimpleChangeKeyBound bound) => (bound.Min, bound.Max) switch
+    {
+        ({ } min, { } max) => $"{Number(min)}..{Number(max)}",
+        ({ } min, null) => $">= {Number(min)}",
+        (null, { } max) => $"<= {Number(max)}",
+        _ => null,
+    };
+
+    private static string Number(decimal value) => value.ToString("0.############################", CultureInfo.InvariantCulture);
+
+    private static bool TryNumber(string text, out decimal value) =>
+        decimal.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+
+    /// <summary>GitHub #365: why a value failed its bound: the mismatch kind, the part of the bound it failed, and any detail.</summary>
+    private readonly record struct BoundFailure(string Kind, string Text, string? Detail = null);
+
+    /// <summary>
+    /// GitHub #365: null when <paramref name="value"/> keeps to <paramref name="bound"/>; else why not. The parts are checked in
+    /// order: the bound itself (Min above Max, or MaxFactor below 1, is not usable), the pattern, the number and its range, then the
+    /// factor from <paramref name="old"/>.
+    /// </summary>
+    private static string? BoundBroken(ReviewSimpleChangeKeyBound bound, string path, string? old, string value, out BoundFailure failure)
+    {
+        failure = default;
+        if (bound.Min > bound.Max || bound.MaxFactor < 1)
+        {
+            var problem = bound.Min > bound.Max ? $"has Min {Number(bound.Min!.Value)} above Max {Number(bound.Max!.Value)}"
+                : $"has MaxFactor {Number(bound.MaxFactor!.Value)} below 1";
+            failure = new(SimpleChangeMismatchKinds.Invalid, DescribeBound(bound), $"the bound for {bound.Key} {problem}");
+            return $"its bound for {bound.Key} {problem}";
+        }
+
+        if (!string.IsNullOrWhiteSpace(bound.Pattern))
+        {
+            Regex regex;
+            try
+            {
+                regex = new Regex(bound.Pattern, RegexOptions.CultureInvariant, PatternTimeout);
+            }
+            catch (ArgumentException ex)
+            {
+                failure = new(SimpleChangeMismatchKinds.Invalid, bound.Pattern);
+                return $"its bound pattern {bound.Pattern} for {bound.Key} is not a valid regular expression ({ex.Message})";
+            }
+
+            bool matches;
+            try
+            {
+                matches = regex.IsMatch(value);
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                failure = new(SimpleChangeMismatchKinds.TimedOut, bound.Pattern);
+                return $"its bound pattern {bound.Pattern} timed out on the value of {path}";
+            }
+
+            if (!matches)
+            {
+                failure = new(SimpleChangeMismatchKinds.Refused, bound.Pattern);
+                return $"key {path} value '{value}' does not match {bound.Pattern}";
+            }
+        }
+
+        if (bound.Min is null && bound.Max is null && bound.MaxFactor is null)
+            return null;
+        var numeric = string.Join(", ", new[] { RangeText(bound), bound.MaxFactor is { } f ? $"MaxFactor {Number(f)}" : null }.OfType<string>());
+        if (!TryNumber(value, out var number))
+        {
+            failure = new(SimpleChangeMismatchKinds.NotANumber, numeric);
+            return $"key {path} value '{value}' is not a number ({numeric})";
+        }
+
+        if (number < bound.Min || number > bound.Max)
+        {
+            failure = new(SimpleChangeMismatchKinds.OutOfRange, RangeText(bound)!);
+            return $"key {path} value '{value}' is outside {RangeText(bound)}";
+        }
+
+        if (bound.MaxFactor is not { } maxFactor)
+            return null;
+        var limit = $"MaxFactor {Number(maxFactor)}";
+        string? detail = null;
+        if (old is null)
+            detail = $"a new key has no old value to compare with {limit}";
+        else if (!TryNumber(old, out var previous))
+            detail = $"the old value is not a number, so {limit} cannot compare it";
+        else if (previous != number)
+        {
+            if (previous == 0 || number == 0 || Math.Sign(previous) != Math.Sign(number))
+                detail = $"a change to or from 0, or of sign, has no factor within {limit}";
+            else
+            {
+                double a = Math.Abs((double)previous), b = Math.Abs((double)number);
+                var ratio = Math.Max(a, b) / Math.Min(a, b);
+                if (ratio > (double)maxFactor)
+                    detail = $"a factor of {ratio.ToString("0.##", CultureInfo.InvariantCulture)}, more than {limit}";
+            }
+        }
+
+        if (detail is null)
+            return null;
+        failure = new(SimpleChangeMismatchKinds.Factor, limit, detail);
+        return $"key {path} went from {(old is null ? "nothing" : $"'{old}'")} to '{value}': {detail}";
+    }
 
     /// <summary>Deeper YAML (or an alias that contains itself) is not a values file: the file is refused, never walked.</summary>
     private const int MaxDepth = 64;

@@ -125,9 +125,9 @@ TUnit, not `dotnet test`. Class or test-name filters, not a namespace. Alternate
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c336/ -- --treenode-filter "/*/*/AgentSessionServiceIntegrationTests/AgentSessionService_kill_*"
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c336/ -- --treenode-filter "/*/*/AgentTaskPipelineStatusTests/last_activity_uses_transcript_after_dispatch_and_falls_back_otherwise"
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c336/ -- --treenode-filter "/*/*/DelegationBriefCeilingPtyTests/A_brief_inside_the_ceiling_arrives_whole"
-dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c336/ -- --treenode-filter "/*/*/SubscriptionQuotaGateTests/Dispatch_records_an_informational_warning_and_never_refuses_on_a_low_reading"
+dotnet run --project tests/Antiphon.Server.Quotas.Tests --property:OutputPath=bin-c336/ -- --treenode-filter "/*/*/SubscriptionQuotaGateDispatchTests/Dispatch_records_an_informational_warning_and_never_refuses_on_a_low_reading"
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c336/ -- --treenode-filter "/*/*/AgentTaskReplyIntegrationTests/the_final_message_missing_incident_is_raised_once_per_session"
-dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c336/ -- --treenode-filter "/*/*/ModelAvailabilityTests/*"
+dotnet run --project tests/Antiphon.Server.Quotas.Tests --property:OutputPath=bin-c336/ -- --treenode-filter "/*/*/ModelAvailabilityTests/*"
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c336/ -- --treenode-filter "/*/*/ModelAvailabilityDispatcherTests/*"
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c336/ -- --treenode-filter "/*/*/HangfireStartupSafetyTests/Assembly_guard_and_factory_override_disable_the_Hangfire_worker"
 ```

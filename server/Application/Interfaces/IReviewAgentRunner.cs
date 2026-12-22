@@ -37,6 +37,13 @@ public interface IReviewAgentRunner
     /// known only once the call returns.
     /// </summary>
     string? ReserveHandle(ReviewAgentRequest request) => null;
+
+    /// <summary>
+    /// GitHub #368: makes the reviewed head of <paramref name="probe"/> (<see cref="ReviewAgentRequest.HeadProbe"/>) reachable where this
+    /// transport's reviewers check it out, before any model call: from the PR ref, then by its SHA. Returns why it cannot be; null when
+    /// it is, when this transport checks nothing out, and when it cannot tell before a reviewer starts.
+    /// </summary>
+    Task<string?> TryReachHeadAsync(ReviewAgentRequest probe, CancellationToken ct) => Task.FromResult<string?>(null);
 }
 
 /// <summary>
@@ -90,6 +97,14 @@ public sealed record ReviewAgentRequest(
 
     [System.Text.Json.Serialization.JsonIgnore]
     public string SettingsGroupKey => OriginalGroupKey ?? GroupKey;
+
+    /// <summary>
+    /// GitHub #368: a request that names only where a run's reviewers check out its head (repo, PR, head, host, local path and the run's
+    /// transport), for <see cref="IReviewAgentRunner.TryReachHeadAsync"/>; it is never run.
+    /// </summary>
+    public static ReviewAgentRequest HeadProbe(Guid runId, int iteration, int round, string repo, int? prNumber, string headSha, ReviewHost host,
+        string? localPath, string? transport) =>
+        new(runId, iteration, round, "", "", "", [], repo, prNumber, headSha, 1, Host: host, LocalPath: localPath, Transport: transport);
 
     /// <summary>
     /// GitHub #232: read-only checkouts of first-party package sources to add to the reviewer's working folder (the same list for every

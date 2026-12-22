@@ -12,6 +12,11 @@
     <Compile Include="../scripts/lib/BuildDriverEnvironment.cs" Link="Infrastructure/BuildDriverEnvironment.cs" />
     <Compile Include="../scripts/lib/LeaseTempDirectory.cs" Link="Infrastructure/LeaseTempDirectory.cs" />
     <InternalsVisibleTo Include="Antiphon.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.ReviewWeb.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Routing.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Channels.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Distillation.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Quotas.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.Review.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.TeamHome.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.ApiSettings.Tests" />

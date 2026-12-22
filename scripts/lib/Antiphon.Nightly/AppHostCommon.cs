@@ -1076,7 +1076,7 @@ namespace Antiphon.Nightly
         private readonly DateTime _started;
         private bool _closed;
 
-        /// <summary>Starts a phase: docker-info, docker-network, container-start, restore, dependencies, build or health-wait.</summary>
+        /// <summary>Starts a phase: docker-info, docker-network, container-start, restore, dependencies, build, shutdown-accept or health-wait.</summary>
         public LiveStartupPhase(NightlyHost host, string operation)
         {
             _host = host;
@@ -1087,7 +1087,7 @@ namespace Antiphon.Nightly
         /// <summary>The phase vocabulary of an operation.</summary>
         public static string PhaseOf(string operation) => operation switch
         {
-            "health-wait" => "network-loopback",
+            "health-wait" or "shutdown-accept" => "network-loopback",
             "build" or "restore" or "dependencies" => "process-wait",
             _ => "fixture-setup",
         };
@@ -1095,14 +1095,22 @@ namespace Antiphon.Nightly
         /// <summary>Writes the phase's line once (to the host's output); later calls do nothing.</summary>
         public void Stop(bool succeeded)
         {
-            if (_closed) return;
+            var line = Capture(succeeded);
+            if (line != null) _host.Out.WriteLine(line);
+        }
+
+        // Close the phase now, independently of when the restart can safely write its report.
+        internal string Capture(bool succeeded)
+        {
+            if (_closed) return null;
             _closed = true;
+            var elapsedMs = (_host.UtcNow - _started).TotalMilliseconds;
             var row = new JsonObject
             {
                 ["version"] = 1, ["runId"] = RunId, ["producerPid"] = _host.Processes.CurrentPid, ["phase"] = PhaseOf(_operation), ["operation"] = _operation,
-                ["elapsedMs"] = (_host.UtcNow - _started).TotalMilliseconds, ["outcome"] = succeeded ? "completed" : "failed-or-canceled",
+                ["elapsedMs"] = elapsedMs, ["outcome"] = succeeded ? "completed" : "failed-or-canceled",
             };
-            _host.Out.WriteLine("LIVE_TIMING " + row.ToJsonString());
+            return "LIVE_TIMING " + row.ToJsonString();
         }
     }
 }

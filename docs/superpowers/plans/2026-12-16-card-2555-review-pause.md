@@ -31,15 +31,15 @@ for S5 and the S6 API group to classify any persistent failure. Keep the exact o
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2555-resume-red/` | resume-red | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/C2555_resume*` | V-1 | Supplied reasons discarded and 501 accepted | 3 | 12 |
+| CP-1 | S1 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2555-resume-red/` | resume-red | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/C2555_resume*` | V-1 | Supplied reasons discarded and 501 accepted | 3 | 12 |
 | CP-2 | S1 | n/a | form-red | `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/features/review/run src/features/review/run/RunPause.test.tsx` | V-1 | Missing Resume dialog | n/a | 6 |
-| CP-3 | S2 | `tests/Antiphon.Tests -> bin-c2555-resume/` | resume | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/*` | V-1, R-1 | 0 failed | 50 | 15 |
+| CP-3 | S2 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2555-resume/` | resume | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/*` | V-1, R-1 | 0 failed | 50 | 15 |
 | CP-4 | S2 | n/a | form | `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/features/review/run src/features/review/run/RunPause.test.tsx` | V-1, R-2 | 0 failed | n/a | 6 |
 | CP-5 | S3 | n/a | menu-red | `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/features/review/run src/features/review/run/RunPause.test.tsx` | V-2 | Missing queue menu | n/a | 6 |
 | CP-6 | S4 | n/a | menu | `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/features/review/run src/features/review/run/RunPause.test.tsx` | V-2, R-2 | 0 failed | n/a | 6 |
-| CP-7 | S5 | `tests/Antiphon.Tests -> bin-c2555-notice-red/` | notice-red | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/C2555_notice*` | V-3 | Missing comparison count | 1 | 12 |
-| CP-8 | S6 | `tests/Antiphon.Tests -> bin-c2555-notice/` | notice | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/*` | V-1, V-3, R-1 | 0 failed | 51 | 15 |
-| CP-9 | S6 | CP-8 | guards | `/*/*/(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)\|(TestLaneCategoryGuardTests*)/*` | R-3 | 0 failed | 41 | 2 |
+| CP-7 | S5 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2555-notice-red/` | notice-red | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/C2555_notice*` | V-3 | Missing comparison count | 1 | 12 |
+| CP-8 | S6 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2555-notice-rw-cp-8/` | notice | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/*` | V-1, V-3, R-1 | 0 failed | 51 | 15 |
+| CP-9 | S6 | tests/Antiphon.Tests -> bin-c2555-notice/ | guards | `/*/*/(TestClassificationGuardTests*)|(SlowTestRegistryMergeTests*)|(SlowTestTripwireTests*)|(NativeLinuxPolicyWitnessTests*)|(MechanicalPcContractTests*)|(TaskPlatformGuidanceTests*)|(C1729LayeringGuardTests*)|(TestLaneCategoryGuardTests*)/*` | R-3 | 0 failed | 41 | 2 |
 | CP-10 | S6 | `tests/Antiphon.Server.Review.Tests -> bin-c2555-wording/` | wording | `/*/Antiphon.Tests.Review/ReviewBehindNoticeTests/*` | R-2 | 0 failed | 1 | 5 |
 | CP-11 | S6 | `tests/Antiphon.Tests.Invariants -> bin-c2555-fixture/` | fixture | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | R-3 | 0 failed | 1 | 2 |
 | CP-12 | S6 | `tests/Antiphon.E2E -> bin-c2555-contracts/` | contracts | `/*/Antiphon.E2E/ContractSnapshotTests/*` | R-3 | 0 failed | 3 | 7 |

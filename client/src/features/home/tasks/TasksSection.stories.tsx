@@ -37,10 +37,8 @@ const DIR_KEY = normalizeDir('C:\\src\\antiphon')
  */
 // The fixture's instants are fixed (they have to be — a snapshot cannot move), and elapsed time is
 // measured against the clock, so without pinning "now" every screenshot would show months of drift
-// instead of the minutes the rail is designed to display. Story-local and never restored: the
-// screenshot suite loads one story per page.
+// instead of the minutes the rail is designed to display. `now` below pins it.
 const NOW = Date.parse('2026-02-03T09:14:00Z')
-Date.now = () => NOW
 
 function withContractData(Story: () => React.ReactElement) {
   const client = new QueryClient({
@@ -68,7 +66,7 @@ function withContractData(Story: () => React.ReactElement) {
 const meta: Meta<typeof TasksSection> = {
   title: 'Home/TasksSection',
   component: TasksSection,
-  parameters: { layout: 'padded' },
+  parameters: { layout: 'padded', now: NOW },
   decorators: [withContractData],
   args: { dirKeys: [DIR_KEY] },
 }

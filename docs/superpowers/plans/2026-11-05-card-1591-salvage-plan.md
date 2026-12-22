@@ -456,7 +456,8 @@ repetitions per unchanged proof selection; none required after green.`
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1591-s1/` | withheld-incident | `/*/*/(ChannelInputWithheldIncidentTests*)\|(DialogDeliveryAdmissionTests*)/*` | V-1, V-2, V-3, V-4, V-5, R-1 | all 6 methods, 0 failed/skipped | 6 | 12 |
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1591-s1/` | withheld-incident | `/*/*/DialogDeliveryAdmissionTests*/*` | V-1, V-2, V-3, V-4, V-5, R-1 | Combined with CP-1-channels, all 6 methods, 0 failed/skipped | 1 | 12 |
+| CP-1-channels | S1 | `tests/Antiphon.Server.Channels.Tests -> bin-c1591-channels-cp-1/` | withheld-incident-channels | `/*/*/ChannelInputWithheldIncidentTests*/*` | V-1, V-2, V-3, V-4, V-5, R-1 | Run all selected channel cases. Apply the combined expectation in CP-1. | 5 | 12 |
 | CP-2 | S2 | `tests/Antiphon.Tests -> bin-c1591-s2/` | idle-relaunch | `/*/*/(IdleAdoptedRelaunchTests*)\|(IdleAdoptedRelaunchFlushTests*)/*` | V-6, V-7, V-8, V-9, V-10, V-11, R-2 | all 7 methods, 0 failed/skipped | 7 | 15 |
 
 `DialogDeliveryAdmissionTests` is one method. `ChannelInputWithheldIncidentTests`

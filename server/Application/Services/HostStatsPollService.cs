@@ -6,6 +6,7 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Options;
 using Antiphon.Server.Infrastructure.HostLoad;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Infrastructure.Agents.SessionRunner;
@@ -27,13 +28,11 @@ public sealed class HostStatsPollService : BackgroundService
     private readonly Dictionary<string, HostPollState> _polls = new(StringComparer.Ordinal);
     private readonly WorkspaceDiskPressure? _diskPressure;
     private readonly IServiceScopeFactory? _scopes;
-    private sealed class DiskAlerts
-    {
-        public AlertSeverity? HighestObserved { get; set; }
-        public Dictionary<AlertSeverity, (Guid Id, AlertRaise Raise)> Pending { get; } = [];
-    }
+    private readonly Dictionary<WorkspaceDiskAlertVolume, PendingDiskObservations> _diskCaptures = [];
+    private const int MaxDiskSamplesPerVolume = 16;
 
-    private readonly Dictionary<(string Runner, string Volume), DiskAlerts> _diskAlerts = [];
+    internal int BufferedDiskObservationCount(WorkspaceDiskAlertVolume volume) =>
+        _diskCaptures.TryGetValue(volume, out var pending) ? pending.Samples.Count : 0;
 
     public HostStatsPollService(ISessionRunnerDirectory directory, HostStatsCache cache,
         IHostStatsAntiphonCounters counters, IEventBus bus, IOptions<HostStatsSettings> settings,
@@ -133,51 +132,98 @@ public sealed class HostStatsPollService : BackgroundService
         }
     }
 
-    private async Task PublishDiskAlertsAsync(IEnumerable<string> ids, CancellationToken ct)
+    private async Task PublishDiskAlertsAsync(string[] ids, CancellationToken ct)
     {
         if (_diskPressure is null || _scopes is null)
             return;
-        foreach (var id in ids)
-        foreach (var reading in _diskPressure.ReadVolumes(id, retainStaleHold: true))
+
+        var activeRunners = ids.Where(id => _directory.DrainState(id)?.RetiredAt is null).ToHashSet(StringComparer.Ordinal);
+        var watched = _diskPressure.WatchedVolumes().Where(volume => activeRunners.Contains(volume.RunnerId)).ToArray();
+        foreach (var runnerId in watched.Select(volume => volume.RunnerId).Distinct(StringComparer.Ordinal))
+        foreach (var observation in _diskPressure.ReadAlertObservations(runnerId))
         {
-            var disk = reading.Disk;
-            var volume = (id, disk.Path);
-            if (!reading.Warn && !reading.Emergency && !reading.Hold)
-            {
-                if (_diskAlerts.TryGetValue(volume, out var recovered))
-                    recovered.HighestObserved = null;
-                continue;
-            }
-
-            if (!_diskAlerts.TryGetValue(volume, out var alerts))
-                _diskAlerts.Add(volume, alerts = new DiskAlerts());
-            var severity = reading.Hold ? AlertSeverity.Critical : reading.Emergency ? AlertSeverity.Error : AlertSeverity.Warning;
-            if (alerts.HighestObserved is { } highest && highest >= severity)
-                continue;
-            alerts.HighestObserved = severity;
-            if (alerts.Pending.ContainsKey(severity))
-                continue;
-
-            var free = FormattableString.Invariant($"{disk.FreeBytes / (double)(1L << 30):0.#} GiB");
-            alerts.Pending.Add(severity, (Guid.NewGuid(), new AlertRaise(
-                severity, WorkspaceDiskPressure.AlertSource, $"Runner {id} disk space is low",
-                $"{disk.Path} has {free} free. New task dispatch is {(reading.Hold ? "held" : "open")} on this runner.",
-                $"{WorkspaceDiskPressure.AlertKeyPrefix}{id}:{disk.Path}:{severity}")));
+            if (!_diskCaptures.TryGetValue(observation.Volume, out var pending))
+                _diskCaptures.Add(observation.Volume, pending = new());
+            if (pending.Add(observation) is { } evicted)
+                _logger.LogWarning("Workspace disk alert buffer full for {RunnerId} {VolumePath}; evicted observation {CapturedAt}",
+                    evicted.Volume.RunnerId, evicted.Volume.VolumePath, evicted.CapturedAt);
         }
 
-        foreach (var (volume, alerts) in _diskAlerts.ToArray())
+        await RunDiskAlertPhaseAsync("capture", async token =>
         {
-            // Intake can persist before acknowledging routing. Each observed escalation keeps
-            // its own payload and identity until accepted, including after disk recovery.
-            foreach (var (severity, pending) in alerts.Pending.OrderByDescending(entry => entry.Key).ToArray())
+            foreach (var (volume, pending) in _diskCaptures.ToArray())
             {
-                await using var scope = _scopes.CreateAsyncScope();
-                if (await scope.ServiceProvider.GetRequiredService<IAlertService>()
-                        .TryRaiseAsync(pending.Id, pending.Raise, ct))
-                    alerts.Pending.Remove(severity);
+                await CaptureDiskObservationsAsync(volume, pending, token);
+                if (pending.Samples.Count == 0)
+                    _diskCaptures.Remove(volume);
             }
-            if (alerts.HighestObserved is null && alerts.Pending.Count == 0)
-                _diskAlerts.Remove(volume);
+        }, ct);
+
+        await RunDiskAlertPhaseAsync("replay", async token =>
+        {
+            await using var scope = _scopes.CreateAsyncScope();
+            var store = scope.ServiceProvider.GetRequiredService<IWorkspaceDiskAlertStore>();
+            var claimed = await store.ClaimDueAsync(_time.GetUtcNow().UtcDateTime, token);
+            if (claimed.Count > 0)
+            {
+                var routing = scope.ServiceProvider.GetRequiredService<IOptions<AlertsSettings>>().Value;
+                var router = scope.ServiceProvider.GetRequiredService<IAlertRouter>();
+                foreach (var claim in claimed)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var accepted = !routing.RoutingEnabled || claim.AlreadyRouted;
+                    if (!accepted && claim.Severity != AlertSeverity.Critical)
+                    {
+                        try { accepted = await router.TryAcceptDiskAlertAsync(claim.AlertId, claim.Severity, token); }
+                        catch (Exception ex) when (ex is not OperationCanceledException)
+                        {
+                            _logger.LogWarning(ex, "Workspace disk alert routing failed for {AlertId}", claim.AlertId);
+                        }
+                    }
+                    await store.SettleAsync(claim, accepted, _time.GetUtcNow().UtcDateTime, token);
+                }
+            }
+            await store.PruneRetiredAsync(watched, token);
+        }, ct);
+    }
+
+    private async Task CaptureDiskObservationsAsync(WorkspaceDiskAlertVolume volume, PendingDiskObservations pending,
+        CancellationToken ct)
+    {
+        while (pending.Samples.Count > 0)
+        {
+            ct.ThrowIfCancellationRequested();
+            await using var scope = _scopes!.CreateAsyncScope();
+            var store = scope.ServiceProvider.GetRequiredService<IWorkspaceDiskAlertStore>();
+            IReadOnlyList<Alert> inserted;
+            try
+            {
+                inserted = await store.CaptureAsync(pending.Samples[0], _time.GetUtcNow().UtcDateTime, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Workspace disk alert capture failed for {RunnerId}", volume.RunnerId);
+                return;
+            }
+
+            pending.Samples.RemoveAt(0);
+            if (inserted.Count > 0)
+            {
+                var alerts = scope.ServiceProvider.GetRequiredService<AlertService>();
+                foreach (var alert in inserted)
+                    await alerts.PublishPersistedAsync(alert, ct);
+            }
+        }
+    }
+
+    private async Task RunDiskAlertPhaseAsync(string phase, Func<CancellationToken, Task> run, CancellationToken ct)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(5));
+        try { await run(deadline.Token); }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "Workspace disk alert {Phase} failed; the next tick can retry", phase);
         }
     }
 
@@ -294,5 +340,58 @@ public sealed class HostStatsPollService : BackgroundService
         public RunnerHostPollBackoff Backoff { get; } = new(time);
         public bool Unavailable { get; set; }
         public bool DirectoryOffline { get; set; }
+    }
+
+    private sealed class PendingDiskObservations
+    {
+        public List<WorkspaceDiskAlertObservation> Samples { get; } = [];
+
+        public WorkspaceDiskAlertObservation? Add(WorkspaceDiskAlertObservation observation)
+        {
+            if (Samples.Count > 0 && Samples[^1].CapturedAt >= observation.CapturedAt)
+                return null;
+            Samples.Add(observation);
+
+            // Preserve both ends of a run of equal readings. A peer watermark can make
+            // the first sample stale while the last still establishes a transition.
+            if (Samples.Count >= 3 && SameThresholds(Samples[^3], Samples[^2])
+                && SameThresholds(Samples[^2], observation))
+                Samples.RemoveAt(Samples.Count - 2);
+            if (Samples.Count <= MaxDiskSamplesPerVolume)
+                return null;
+
+            // Allow the oldest sample to retry an uncertain transaction, and preserve each
+            // threshold's newest first-low sample and the preceding observation. Only older
+            // intermediate observations can be evicted.
+            var latestRises = new Dictionary<(AlertSeverity Severity, int ThresholdBit), int>();
+            var previous = Samples[0].Levels.ToDictionary(level => level.Payload.Severity, level => level.Thresholds);
+            for (var i = 1; i < Samples.Count; i++)
+            {
+                foreach (var level in Samples[i].Levels)
+                {
+                    var severity = level.Payload.Severity;
+                    var risen = level.Thresholds & ~previous[severity];
+                    previous[severity] = level.Thresholds;
+                    while (risen != 0)
+                    {
+                        var bit = risen & -risen;
+                        latestRises[(severity, bit)] = i;
+                        risen &= ~bit;
+                    }
+                }
+            }
+
+            // There are five threshold bits across the three severities, so at most
+            // ten interior indexes are protected and a 17th sample always has a victim.
+            var evict = Enumerable.Range(1, Samples.Count - 2)
+                .First(index => !latestRises.Values.Any(rise => index == rise || index == rise - 1));
+            var evicted = Samples[evict];
+            Samples.RemoveAt(evict);
+            return evicted;
+        }
+
+        private static bool SameThresholds(WorkspaceDiskAlertObservation first, WorkspaceDiskAlertObservation second) =>
+            first.Levels.Select(level => level.Thresholds)
+                .SequenceEqual(second.Levels.Select(level => level.Thresholds));
     }
 }

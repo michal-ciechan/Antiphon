@@ -377,3 +377,83 @@ RemoteControlRecoveryHarness moved to Support for the queue and remote-control s
 SessionMessageQueuePtyIntegrationTests (8 methods) and SessionMessageQueueGrokPtyIntegrationTests (6) stay in Antiphon.Tests. They start real PTY sessions via DirectSessionRunnerClient (lines 105 and 242 respectively). Move these with the fake CLI and PTY host staging and the process-limiter roster. The new assembly needs no process-spawn limiter.
 
 Both runs passed all 315 cases. The 25,102 remaining cases plus 315 moved matched the 25,417 baseline after DispatchHoldLedger GUID normalization.
+
+### Step 5m — Review web and database tests
+
+The remaining Review area from step 2 now uses Support.Web. The 226 files in Antiphon.Server.ReviewWeb.Tests cover 966 test methods in 76 classes, including the end-to-end API, polling, workflow, identity and code-host tests. The project uses the production-runner guard, libgit2 isolation, the shared web bootstrap with WarmBridgeModel and a local ProcessSpawnLimit. Its reviewweb-host declaration follows AntiphonWebAppFactory through Support.Web. ReleaseImpactRuntimeTests exercises that edge with ReviewWorkflowApiTests.
+
+CapacityLockProbe, FullCommandCounter and ThrowOnceSaveInterceptor moved to Support for both consumers. ReviewEndToEndFakes and ReviewTestLog retain their existing links. The live GitHub and Claude tests, staged fake CLI and PTY tests, Kafka delivery, ReviewGateAskIdentityTests (RecordingHttpHandler) and ABF conformance corpus stay in Antiphon.Tests.
+
+The first run exposed a shared counter in ReviewBotRoundLimitGateHoldTests. The gate-rights test and the behind:true search both list review runs. The counter now matches the repo query of the gate-rights request, preserving the one-call assertion for each viewer.
+
+Before the rebase, the 23,887 remaining cases plus 1,215 moved matched the 25,102 baseline by name and multiplicity after normalizing the generated task GUID in the C672 lease case. All 144 selected guards in Antiphon.Tests and seven in Antiphon.Tests.Invariants passed.
+
+#### ReviewWeb concurrency
+
+The first two runs used DOTNET_PROCESSOR_COUNT=2 and passed in 36m 36s and 28m 49s. On the eight-logical-processor desktop, TUnit 1.44 defaults to 32 parallel workers. Neither project had an assembly cap. The ReviewEndToEnd key excludes the polling and end-to-end classes from one another, but unrelated factories can boot Program alongside them. Each factory has a separate database clone on one PostgreSQL server. A default-width run reproduced timeouts and slow queries while all 177 polling cases passed alone.
+
+ReviewWeb now defaults MaximumParallelTests to one at discovery. TUnit still schedules keyed groups separately. The first corrected TRX recorded up to four overlapping cases, down from ten in the earlier successful runs. The workflow executor, class keys, process limiter, clone pool and timeout assertions are unchanged. Explicit TUnit CLI and environment overrides retain precedence.
+
+Both corrected runs passed all 1,215 cases across 76 classes with zero skips at the host processor count. Wall times including build-slot were 12m 29s and 14m 28s.
+
+#### Rebase onto 87060f5cf5
+
+ReviewEndToEndApiTests gained CheckValue, OutOfDiff and Ownership. ReviewPollingApiTests gained DryRunRouting, LateEvents and Mentions. All six partials moved with their declaring classes. ReviewGateAskRecipientTests stays with ReviewGateAskIdentityTests in Antiphon.Tests because it uses no ReviewWeb fixtures.
+
+The 23,893 remaining cases and 1,239 ReviewWeb cases matched all 25,132 baseline entries by name and multiplicity after C672 task GUID normalization. All 17 cases in the six new partials passed. The full run passed 1,231 cases and failed eight in unchanged test files. Six C2110 expectations cover the earlier summary format, C277 expects the earlier behind notice, and the C2574 fixture lacks the check-value store required by the new stats endpoint.
+
+### Step 5n — Complexity routing and routing pins
+
+Antiphon.Server.Routing.Tests owns 21 Application files with 193 test methods in 22 classes. The four-day history at 0b87111576 included 234 Review paths and 102 Application paths. None of the selected Complexity or RoutingPin files, shared stores or four remaining fixture callers changed in that window.
+
+InMemoryComplexityChainStore and InMemoryModelAvailabilityStore moved to Support. RoutingPinFixture now provides the card seeding helper previously on RoutingPinServiceTests. RolePolicyEndpointTests, AgentTaskReplyC527Tests, DispatchHeldAttentionTests and MatrixDefaultComplexityCreateTests use it from Antiphon.Tests. WallRerouteFixture and Phase9DispatcherStore retain the linked helper pattern.
+
+The routing-host declaration tracks the shared web factory. The assembly uses the production runner guard, libgit2 isolation and Support.Web bootstrap. As in ReviewWeb, the discovery hook defaults MaximumParallelTests to one to limit concurrent database clones and web hosts. Both runs passed 200 of 200 cases with zero skips at the host processor count, taking 1m 22s and 1m 19s including build-slot.
+
+All 49 checkpoint rows selecting moved classes resolve to the Routing project. Mixed selections have separate project filters. Neither the historical case selections nor the card 2082 candidate roster includes a moved class, so their compiled owners and staging remain unchanged.
+
+The 23,690 remaining cases plus 200 Routing cases matched all 23,890 baseline entries by name and multiplicity after normalizing the C672 task GUID.
+
+### Step 5o — Channel ingress and agent messaging
+
+Antiphon.Server.Channels.Tests owns the inbound debouncer, recovery and incident tests, channel contracts, paste collapse, machine-turn matching, agent and chat channel services, and the consumer identity and preamble endpoints. The four-day history at 472cd552db included 567 paths in Antiphon.Tests. None of the 16 selected files or two in-memory stores changed in that window. The outbound driver changed, so the outbound suites remain in place.
+
+The 14 classes use the shared bridge queue, dialog and PostgreSQL fixtures. InMemoryChatChannelStore and InMemoryChannelIngressIncidentStore moved to Support. The web bootstrap and discovery hook follow Routing, with MaximumParallelTests defaulting to one. The channels-host declaration follows AntiphonWebAppFactory. The slow-test registry entries for inbound recovery and withheld input moved with their classes.
+
+The historical case fixture contains no moved classes. All 34 inbound recovery methods in the CARD-2082 candidate inventory have the STAY disposition, outside its MOVE and SPLIT audit. No additional compiled-owner staging is required.
+
+Both runs passed all 151 cases across 123 methods with zero skips at the host processor count. Wall times including build-slot were 2m 31s and 2m 30s.
+
+After normalizing the C672 task GUID, the 23,540 remaining cases plus 151 channel cases matched the 23,691 baseline entries by name and multiplicity.
+
+### Checkpoints
+
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
+|---|---|---|---|---|---|---|---|---|
+| CP-1 | 5o | `tests/Antiphon.Server.Channels.Tests -> bin-split-5o/` | channels | `/*/*/*/*` | Full channel assembly | All cases pass without skips | 151 | 8 |
+| CP-2 | 5p | `tests/Antiphon.Server.Distillation.Tests -> bin-split-5p/` | distillation | `/*/*/*/*` | Full distillation assembly | All cases pass without skips | 189 | 5 |
+| CP-3 | 5q | `tests/Antiphon.Server.Quotas.Tests -> bin-split-5q/` | quotas | `/*/*/*/*` | Full quota assembly | All cases pass without skips | 171 | 5 |
+
+### Step 5p — Output distillation
+
+Antiphon.Server.Distillation.Tests covers the output gate, policy, admission, deadlines, queue, requests, provisioning, service and HTTP endpoint. Its nine classes contain 67 methods and 189 cases. None of the nine test files or two shared helpers changed in the four-day history at 8d09ed6e22.
+
+OutputDistillationHarness and InMemoryStandingSpecialistStore moved to Support for both assemblies. Delivery, apply races, dispatch and producer tests remain with their process limiters and settlement or dispatcher fixtures. Cleanup still uses the specialist deadline test helper. The new assembly shares the web bootstrap and defaults MaximumParallelTests to one during discovery. The distillation-host declaration covers the real server used by DistillationEndpointTests.
+
+The historical case fixture has no moved entries. All 11 provisioner methods in the CARD-2082 inventory are marked STAY, outside its MOVE and SPLIT audit. The existing compiled-owner staging remains sufficient.
+
+At the default host processor count both runs passed all 189 cases without skips. Wall times including build-slot were 47 and 37 seconds.
+
+The 23,380 remaining cases plus 189 Distillation cases matched the 23,569 baseline entries by name and multiplicity after normalizing the C672 task GUID.
+
+### Step 5q — Provider quotas and model availability
+
+Antiphon.Server.Quotas.Tests owns the quota gate, subscription usage monitor, usage and refusal parsers, evidence transport, model availability and related HTTP endpoints. None of its 14 source files changed in the four-day history at 520998188f. They cover 140 methods in 15 classes. The dispatcher and refusal acceptance suites stay with their shared dispatcher setup.
+
+The project uses Support and Support.Web, links Phase9DispatcherStore, and references SessionRunner for TranscriptSidecar. The usage parser reads the staged v0160 status panel. The quotas-host declaration covers the shared web factory. Discovery defaults MaximumParallelTests to one.
+
+No moved class occurs in the historical case selections. The five subscription parser methods in the CARD-2082 inventory are marked STAY. The existing compiled-owner staging remains sufficient.
+
+Both runs passed all 171 cases with zero skips at the host processor count. Wall times including build-slot were 60 and 57 seconds.
+
+The 23,209 remaining cases plus 171 Quotas cases matched all 23,380 baseline entries by name and multiplicity after normalizing the C672 task GUID.

@@ -8,9 +8,9 @@ Run `scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-16-c
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2574-red/` | red | `/*/Antiphon.Tests.Review/GitHubCodeHostTests/*` | V-1, V-2, V-3, V-4, R-1 | 61 existing cases pass, 4 new cases fail | 65 | 14 | false |
-| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2574-green/` | green | `/*/Antiphon.Tests.Review/GitHubCodeHostTests/*` | V-1, V-2, V-3, V-4, R-1 | 65 passed | 65 | 14 | false |
-| CP-3 | S2 | CP-2 | guards | `/*/Antiphon.Tests.Invariants/(C1729LayeringGuardTests*)\|(TestLaneCategoryGuardTests*)/*` | R-2 | 14 passed | 14 | 2 | false |
+| CP-1 | S1 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2574-red/` | red | `/*/Antiphon.Tests.Review/GitHubCodeHostTests/*` | V-1, V-2, V-3, V-4, R-1 | 61 existing cases pass, 4 new cases fail | 65 | 14 | false |
+| CP-2 | S2 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2574-green-rw-cp-2/` | green | `/*/Antiphon.Tests.Review/GitHubCodeHostTests/*` | V-1, V-2, V-3, V-4, R-1 | 65 passed | 65 | 14 | false |
+| CP-3 | S2 | tests/Antiphon.Tests -> bin-c2574-green/ | guards | `/*/Antiphon.Tests.Invariants/(C1729LayeringGuardTests*)|(TestLaneCategoryGuardTests*)/*` | R-2 | 14 passed | 14 | 2 | false |
 | CP-4 | S2 | `tests/Antiphon.Tests.Invariants -> bin-c2574-cleanup/` | guards | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | 1 passed | 1 | 2 | false |
 
 ### Verification

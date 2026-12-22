@@ -71,6 +71,7 @@ full-class rerun plus the affected classes at S2; CP-3 is the Final Unit lane.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c967-red/` | retired-baseline | `/*/*/ModelAvailabilityHttpTests*/Retired_manual_hold_is_listed_and_DELETE_clears_persisted_row` | V-1 | 4 executed, intended 422 versus 204 failures | 4 | 3 |
-| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c967-final/` | affected | `/*/*/(ModelAvailabilityTests*)\|(ModelAvailabilityManualTests*)\|(ModelAvailabilityCreateTests*)\|(ModelAvailabilityDispatcherTests*)\|(ModelAvailabilityHttpTests*)\|(ModelAvailabilityScriptTests*)\|(ModelAliasTests*)/*` | V-1,V-2,V-3,V-4,R-1 | all listed, 0 failed | 7 | 5 |
+| CP-1 | S1 | `tests/Antiphon.Server.Quotas.Tests -> bin-c967-red/` | retired-baseline | `/*/*/ModelAvailabilityHttpTests*/Retired_manual_hold_is_listed_and_DELETE_clears_persisted_row` | V-1 | 4 executed, intended 422 versus 204 failures | 4 | 3 |
+| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c967-final/` | affected | `/*/*/(ModelAvailabilityDispatcherTests*)\|(ModelAvailabilityScriptTests*)\|(ModelAliasTests*)/*` | V-1,V-2,V-3,V-4,R-1 | Combined with CP-2-quotas, all listed, 0 failed | 3 | 5 |
+| CP-2-quotas | S2 | `tests/Antiphon.Server.Quotas.Tests -> bin-quotas-cp-2/` | affected-quotas | `/*/*/(ModelAvailabilityTests*)\|(ModelAvailabilityManualTests*)\|(ModelAvailabilityCreateTests*)\|(ModelAvailabilityHttpTests*)/*` | V-1,V-2,V-3,V-4,R-1 | Run all selected quota cases. Apply the combined expectation in CP-2. | 4 | 5 |
 | CP-3 | S2 | CP-2 | unit | `/*/*/*/*[Category=Unit]` | R-2 | >= 1 executed, 0 failed | 1 | 3 |

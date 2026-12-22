@@ -115,8 +115,8 @@ export GIT_CONFIG_GLOBAL="$GIT_IDENTITY_SOURCE"
 # A fresh Claude store has no hasCompletedOnboarding and no project trust, so the first
 # task in /work/worktrees/* stops on those dialogs. Measured on CLI 2.1.280 / 2.1.281,
 # that binary reads hasCompletedOnboarding and projects[<path>].hasTrustDialogAccepted.
-# UNOBSERVED on image pin 2.1.327: whether that binary still reads them. The seed still
-# writes the measured set. ah() maps a linked
+# Observed again on image pin 2.1.354 (2026-12-22): a seeded store opens a worktree task
+# straight at the prompt, an unseeded one runs onboarding. ah() maps a linked
 # worktree to its canonical git root, and ub() walks parents up to that root. Honour
 # CLAUDE_CONFIG_DIR, and when it is unset keep the production store /state/claude. Create
 # that directory as root before dropping privileges: the CARD-0604 harness mounts no

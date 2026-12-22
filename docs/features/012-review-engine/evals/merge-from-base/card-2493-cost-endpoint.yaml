@@ -1,0 +1,13 @@
+# GitHub #350: a real two-round merge-from-base PR. CARD-2493 (live review settings, branch feat/card-task-1ed9933b): round 1
+# reviewed d969dc0caa; the author then merged master 8c08bd728e (merge 46afef6961), which brought in the review cost endpoints
+# that another change added, and pushed c45d862317. The PR's whole diff (base...head) is the author's own 16 files. A finding on
+# the merged-in endpoint, or on the line that registers it, must not be posted: not as a thread and not in the summary.
+host: Local
+repo: antiphon-pipeline-local
+baseSha: 8c08bd728eb99f70094958ec90623cda65af6e50
+headSha: c45d86231715a4e64a2f329195b5faf040ed90b0
+expect:
+  mustNotPost:
+    - file: server/Api/Endpoints/ReviewCostEndpoints.cs
+    - file: server/Program.cs
+      lines: [474, 474]

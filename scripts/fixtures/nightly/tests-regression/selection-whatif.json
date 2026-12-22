@@ -40,7 +40,12 @@
       "server-agenttui",
       "server-hosting",
       "server-phonehome",
-      "server-sessionqueue"
+      "server-sessionqueue",
+      "server-reviewweb",
+      "server-routing",
+      "server-channels",
+      "server-distillation",
+      "server-quotas"
     ]
   },
   "trace": [

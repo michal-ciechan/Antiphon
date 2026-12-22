@@ -129,10 +129,10 @@ then `wait` while the exit is 75.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2625-red/` | status-red | `/*/Antiphon.Tests.Review/GitHubCodeHostTests/C2625_*` | V-1, V-2 | 2 executed, both fail at their decisive assertions (red-first), 0 skipped | 2 | 27 |
-| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2625-green/` | status-green | `/*/Antiphon.Tests.Review/GitHubCodeHostTests/(C2625_*)\|(C2536_*)\|(C2534_*)\|(C282_*)` | V-1, V-2, R-1 | all 6 pass, 0 failed or skipped | 6 | 27 |
-| CP-3 | S3 | `tests/Antiphon.Tests -> bin-c2625-short-red/` | short-red | `/*/Antiphon.Tests.Review/GitHubCodeHostTests/C2625_short_*` | V-3, V-4 | 2 executed, both fail at `Should.ThrowAsync` (red-first), 0 skipped | 2 | 27 |
-| CP-4 | S4 | `tests/Antiphon.Tests -> bin-c2625-short-green/` | short-green | `/*/Antiphon.Tests.Review/GitHubCodeHostTests/(C2625_*)\|(C2536_*)\|(C2534_*)\|(C282_*)` | V-1..V-4, R-1 | all 8 pass, 0 failed or skipped | 8 | 27 |
+| CP-1 | S1 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2625-red/` | status-red | `/*/Antiphon.Tests.Review/GitHubCodeHostTests/C2625_*` | V-1, V-2 | 2 executed, both fail at their decisive assertions (red-first), 0 skipped | 2 | 27 |
+| CP-2 | S2 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2625-green/` | status-green | `/*/Antiphon.Tests.Review/GitHubCodeHostTests/(C2625_*)|(C2536_*)|(C2534_*)|(C282_*)` | V-1, V-2, R-1 | all 6 pass, 0 failed or skipped | 6 | 27 |
+| CP-3 | S3 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2625-short-red/` | short-red | `/*/Antiphon.Tests.Review/GitHubCodeHostTests/C2625_short_*` | V-3, V-4 | 2 executed, both fail at `Should.ThrowAsync` (red-first), 0 skipped | 2 | 27 |
+| CP-4 | S4 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2625-short-green/` | short-green | `/*/Antiphon.Tests.Review/GitHubCodeHostTests/(C2625_*)|(C2536_*)|(C2534_*)|(C282_*)` | V-1..V-4, R-1 | all 8 pass, 0 failed or skipped | 8 | 27 |
 
 ### Round 2 repair (Review 9cb760fa D-1)
 

@@ -108,8 +108,8 @@ Run the focused backend classes sequentially (TUnit, not `dotnet test`):
 
 ```powershell
 dotnet run --project tests/Antiphon.Tests -- --treenode-filter "/*/*/ApiErrorRecoveryServiceTests/*"
-dotnet run --project tests/Antiphon.Tests -- --treenode-filter "/*/*/ModelAvailabilityTests/*"
-dotnet run --project tests/Antiphon.Tests -- --treenode-filter "/*/*/ModelAvailabilityCreateTests/*"
+dotnet run --project tests/Antiphon.Server.Quotas.Tests -- --treenode-filter "/*/*/ModelAvailabilityTests/*"
+dotnet run --project tests/Antiphon.Server.Quotas.Tests -- --treenode-filter "/*/*/ModelAvailabilityCreateTests/*"
 dotnet run --project tests/Antiphon.Tests -- --treenode-filter "/*/*/AttentionServiceTests/*"
 ```
 

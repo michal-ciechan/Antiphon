@@ -309,7 +309,7 @@ Integration rows need the shared test Postgres (isolated schema per test) and a 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1219-s1/` | mapper-transcript-events | `/*/*/RunnerContractMapperTranscriptEventTests/*` | V-1, V-2 | all listed, 0 failed | 6 | 8 | false |
-| CP-2 | S1 | CP-1 | quota-wire-regression | `/*/*/QuotaEvidenceWireTests/*` | R-1 | all listed, 0 failed | 4 | 2 | true |
+| CP-2 | S1 | `tests/Antiphon.Server.Quotas.Tests -> bin-quotas-cp-2/` | quota-wire-regression | `/*/*/QuotaEvidenceWireTests/*` | R-1 | all listed, 0 failed | 4 | 2 | true |
 | CP-3 | S2 | `tests/Antiphon.Tests -> bin-c1219-s2/` | replay-guard | `/*/*/TranscriptIncidentReplayGuardTests/*` | V-3 | all listed, 0 failed | 5 | 8 | false |
 | CP-4 | S2 | CP-3 | pump-transcript-incidents | `/*/*/PhoneHomeTranscriptIncidentTests/*` | V-4, V-5, V-6 | all listed, 0 failed | 5 | 4 | true |
 | CP-5 | S2 | CP-3 | pump-regression | `/*/*/PhoneHomeEventPumpTests/*` | R-2 | all listed, 0 failed | 8 | 4 | true |

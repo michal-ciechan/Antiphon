@@ -23,10 +23,9 @@ const boards = boardsBacklogFixture as BoardSummaryDto[]
  * MoveMenu kebab stays off — that verb is S2's tests, not this screenshot.
  */
 // The fixture's instants are fixed (they have to be — a snapshot cannot move), and age is measured
-// against the clock, so without pinning "now" every screenshot would show months of drift. Story-
-// local and never restored: the screenshot suite loads one story per page.
+// against the clock, so without pinning "now" every screenshot would show months of drift. `now`
+// below pins it.
 const NOW = Date.parse('2026-02-03T09:14:00Z')
-Date.now = () => NOW
 
 function seedClient(): QueryClient {
   const client = new QueryClient({
@@ -55,7 +54,7 @@ function withContractData(Story: () => React.ReactElement) {
 const meta: Meta<typeof BacklogSection> = {
   title: 'Orchestrator/Backlog',
   component: BacklogSection,
-  parameters: { layout: 'padded' },
+  parameters: { layout: 'padded', now: NOW },
   decorators: [withContractData],
 }
 export default meta

@@ -270,10 +270,13 @@ until its Verification design exists and the caller has accepted D-1/D-2/D-3.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1-S2 | `tests/Antiphon.Tests -> bin-c1021-policy/` | any-policy | `/*/*/(WindowsGrokRoutingPolicyTests*)\|(RoutingPinCandidateCreateTests*)\|(TaskPlatformPlacementTests*)/*` | R-1 | All 44 named-class results; 0 failed/skipped | 44 | 9 |
-| CP-2 | S1-S2 | `tests/Antiphon.Tests -> bin-c1021-create/` | any-create | `/*/*/(DefaultRunnerCreateTests*)\|(DefaultRunnerPinTests*)\|(ComplexityCreateTests*)/*` | R-2 | All 27 named-class results; 0 failed/skipped | 27 | 9 |
+| CP-1 | S1-S2 | `tests/Antiphon.Tests -> bin-c1021-policy/` | any-policy | `/*/*/(WindowsGrokRoutingPolicyTests*)\|(TaskPlatformPlacementTests*)/*` | R-1 | Combined with CP-1-routing, All 44 named-class results; 0 failed/skipped | 27 | 9 |
+| CP-1-routing | S1-S2 | `tests/Antiphon.Server.Routing.Tests -> bin-routing-cp-1/` | any-policy-routing | `/*/*/RoutingPinCandidateCreateTests*/*` | R-1 | Run every selected routing case. Apply the combined expectation in CP-1. | 17 | 9 |
+| CP-2 | S1-S2 | `tests/Antiphon.Tests -> bin-c1021-create/` | any-create | `/*/*/(DefaultRunnerCreateTests*)\|(DefaultRunnerPinTests*)/*` | R-2 | Combined with CP-2-routing, All 27 named-class results; 0 failed/skipped | 13 | 9 |
+| CP-2-routing | S1-S2 | `tests/Antiphon.Server.Routing.Tests -> bin-routing-cp-2/` | any-create-routing | `/*/*/ComplexityCreateTests*/*` | R-2 | Run every selected routing case. Apply the combined expectation in CP-2. | 14 | 9 |
 | CP-3 | S1-S2 | `tests/Antiphon.Tests -> bin-c1021-exhaustion/` | any-exhaustion | `/*/*/RoutingExhaustedPlacementTests/*` | V-1..V-7 | All 24 proposed results after freeze; 0 failed/skipped | 24 | 10 |
-| CP-4 | S1-S2 | `tests/Antiphon.Tests -> bin-c1021-recovery/` | any-recovery | `/*/*/(RoutingPinCandidateDispatchTests*)\|(ComplexityDispatcherTests*)\|(ComplexityAttentionTests*)\|(DefaultRunnerRerouteTests*)/*` | R-3 | All 42 named-class results; 0 failed/skipped | 42 | 12 |
+| CP-4 | S1-S2 | `tests/Antiphon.Tests -> bin-c1021-recovery/` | any-recovery | `/*/*/DefaultRunnerRerouteTests*/*` | R-3 | Combined with CP-4-routing, All 42 named-class results; 0 failed/skipped | 12 | 12 |
+| CP-4-routing | S1-S2 | `tests/Antiphon.Server.Routing.Tests -> bin-routing-cp-4/` | any-recovery-routing | `/*/*/(RoutingPinCandidateDispatchTests*)\|(ComplexityDispatcherTests*)\|(ComplexityAttentionTests*)/*` | R-3 | Run every selected routing case. Apply the combined expectation in CP-4. | 30 | 12 |
 | CP-5 | S1-S2 | `tests/Antiphon.Tests -> bin-c1021-platform/` | any-platform | `/*/*/TaskPlatformDispatchTests/*` | R-4 | All 11 named-class results; 0 failed/skipped | 11 | 8 |
 
 Run one checkpoint-tool selection per committed slice group through
@@ -826,10 +829,13 @@ silently included. Use these exact filters, not the superseded 148 proposal.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1-S2 | `tests/Antiphon.Tests -> bin-c1021-policy/` | any-policy | `/*/*/(WindowsGrokRoutingPolicyTests*)\|(RoutingPinCandidateCreateTests*)\|(TaskPlatformPlacementTests*)/*` | R-1 | all 44 listed results, 0 failed/skipped | 44 | 9 |
-| CP-2 | S1-S2 | `tests/Antiphon.Tests -> bin-c1021-create/` | any-create | `/*/*/(DefaultRunnerCreateTests*)\|(DefaultRunnerPinTests*)\|(ComplexityCreateTests*)/*` | R-2 | all 27 listed results, 0 failed/skipped | 27 | 9 |
+| CP-1 | S1-S2 | `tests/Antiphon.Tests -> bin-c1021-policy/` | any-policy | `/*/*/(WindowsGrokRoutingPolicyTests*)\|(TaskPlatformPlacementTests*)/*` | R-1 | Combined with CP-1-routing, all 44 listed results, 0 failed/skipped | 27 | 9 |
+| CP-1-routing | S1-S2 | `tests/Antiphon.Server.Routing.Tests -> bin-routing-cp-1/` | any-policy-routing | `/*/*/RoutingPinCandidateCreateTests*/*` | R-1 | Run every selected routing case. Apply the combined expectation in CP-1. | 17 | 9 |
+| CP-2 | S1-S2 | `tests/Antiphon.Tests -> bin-c1021-create/` | any-create | `/*/*/(DefaultRunnerCreateTests*)\|(DefaultRunnerPinTests*)/*` | R-2 | Combined with CP-2-routing, all 27 listed results, 0 failed/skipped | 13 | 9 |
+| CP-2-routing | S1-S2 | `tests/Antiphon.Server.Routing.Tests -> bin-routing-cp-2/` | any-create-routing | `/*/*/ComplexityCreateTests*/*` | R-2 | Run every selected routing case. Apply the combined expectation in CP-2. | 14 | 9 |
 | CP-3 | S1-S2 | `tests/Antiphon.Tests -> bin-c1021-exhaustion/` | any-exhaustion | `/*/*/RoutingExhaustedPlacementTests/*` | V-1..V-11 | all 54 argument-expanded results, 0 failed/skipped | 54 | 15 |
-| CP-4 | S1-S2 | `tests/Antiphon.Tests -> bin-c1021-recovery/` | any-recovery | `/*/*/(RoutingPinCandidateDispatchTests*)\|(ComplexityDispatcherTests*)\|(ComplexityAttentionTests*)\|(DefaultRunnerRerouteTests*)/*` | R-3 | all 42 listed results, 0 failed/skipped | 42 | 12 |
+| CP-4 | S1-S2 | `tests/Antiphon.Tests -> bin-c1021-recovery/` | any-recovery | `/*/*/DefaultRunnerRerouteTests*/*` | R-3 | Combined with CP-4-routing, all 42 listed results, 0 failed/skipped | 12 | 12 |
+| CP-4-routing | S1-S2 | `tests/Antiphon.Server.Routing.Tests -> bin-routing-cp-4/` | any-recovery-routing | `/*/*/(RoutingPinCandidateDispatchTests*)\|(ComplexityDispatcherTests*)\|(ComplexityAttentionTests*)/*` | R-3 | Run every selected routing case. Apply the combined expectation in CP-4. | 30 | 12 |
 | CP-5 | S1-S2 | `tests/Antiphon.Tests -> bin-c1021-platform/` | any-platform | `/*/*/TaskPlatformDispatchTests/*` | R-4 | all 11 listed results, 0 failed/skipped | 11 | 8 |
 
 Importer contract: exact nine headers, escaped OR pipes, positive integer minutes,

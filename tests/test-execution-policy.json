@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "ef9ae631a5cfd3eaecf0375f81f33b61ea079f4a4f930c7ec2343a37d093bfcc",
+  "policyHash": "e7cbfbe6b73bbdf8c2e6c895a2cdad68e2cec22827a87b260b4c13183e27efe2",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -36,7 +36,12 @@
     "server-agenttui",
     "server-hosting",
     "server-phonehome",
-    "server-sessionqueue"
+    "server-sessionqueue",
+    "server-reviewweb",
+    "server-routing",
+    "server-channels",
+    "server-distillation",
+    "server-quotas"
   ],
   "profiles": {
     "nightly": {
@@ -75,7 +80,12 @@
         "server-agenttui",
         "server-hosting",
         "server-phonehome",
-        "server-sessionqueue"
+        "server-sessionqueue",
+        "server-reviewweb",
+        "server-routing",
+        "server-channels",
+        "server-distillation",
+        "server-quotas"
       ],
       "description": "The unattended suites, including the standalone CARD-1564 observability assembly. E2E stays out; OptIn/Explicit still excludes.",
       "exclusions": []
@@ -119,7 +129,12 @@
         "server-agenttui",
         "server-hosting",
         "server-phonehome",
-        "server-sessionqueue"
+        "server-sessionqueue",
+        "server-reviewweb",
+        "server-routing",
+        "server-channels",
+        "server-distillation",
+        "server-quotas"
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
@@ -2139,7 +2154,12 @@
     "tests/Antiphon.Server.AgentTui.Tests/Antiphon.Server.AgentTui.Tests.csproj",
     "tests/Antiphon.Server.Hosting.Tests/Antiphon.Server.Hosting.Tests.csproj",
     "tests/Antiphon.Server.PhoneHome.Tests/Antiphon.Server.PhoneHome.Tests.csproj",
-    "tests/Antiphon.Server.SessionQueue.Tests/Antiphon.Server.SessionQueue.Tests.csproj"
+    "tests/Antiphon.Server.SessionQueue.Tests/Antiphon.Server.SessionQueue.Tests.csproj",
+    "tests/Antiphon.Server.ReviewWeb.Tests/Antiphon.Server.ReviewWeb.Tests.csproj",
+    "tests/Antiphon.Server.Routing.Tests/Antiphon.Server.Routing.Tests.csproj",
+    "tests/Antiphon.Server.Channels.Tests/Antiphon.Server.Channels.Tests.csproj",
+    "tests/Antiphon.Server.Distillation.Tests/Antiphon.Server.Distillation.Tests.csproj",
+    "tests/Antiphon.Server.Quotas.Tests/Antiphon.Server.Quotas.Tests.csproj"
   ],
   "suites": {
     "antiphon": {
@@ -2435,6 +2455,41 @@
       "name": "Antiphon.Server.SessionQueue.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.SessionQueue.Tests",
+      "mode": "unattended"
+    },
+    "server-reviewweb": {
+      "project": "tests/Antiphon.Server.ReviewWeb.Tests/Antiphon.Server.ReviewWeb.Tests.csproj",
+      "name": "Antiphon.Server.ReviewWeb.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.ReviewWeb.Tests",
+      "mode": "unattended"
+    },
+    "server-routing": {
+      "project": "tests/Antiphon.Server.Routing.Tests/Antiphon.Server.Routing.Tests.csproj",
+      "name": "Antiphon.Server.Routing.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Routing.Tests",
+      "mode": "unattended"
+    },
+    "server-channels": {
+      "project": "tests/Antiphon.Server.Channels.Tests/Antiphon.Server.Channels.Tests.csproj",
+      "name": "Antiphon.Server.Channels.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Channels.Tests",
+      "mode": "unattended"
+    },
+    "server-distillation": {
+      "project": "tests/Antiphon.Server.Distillation.Tests/Antiphon.Server.Distillation.Tests.csproj",
+      "name": "Antiphon.Server.Distillation.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Distillation.Tests",
+      "mode": "unattended"
+    },
+    "server-quotas": {
+      "project": "tests/Antiphon.Server.Quotas.Tests/Antiphon.Server.Quotas.Tests.csproj",
+      "name": "Antiphon.Server.Quotas.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Quotas.Tests",
       "mode": "unattended"
     }
   },
@@ -2789,10 +2844,40 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.SessionQueue.Tests/Antiphon.Server.SessionQueue.Tests.csproj",
       "reason": "Smaller builds step 5l gives session message queue tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.ReviewWeb.Tests/Antiphon.Server.ReviewWeb.Tests.csproj",
+      "reason": "Smaller builds step 5m gives Review web tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Routing.Tests/Antiphon.Server.Routing.Tests.csproj",
+      "reason": "Smaller builds step 5n gives complexity and routing pin tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Channels.Tests/Antiphon.Server.Channels.Tests.csproj",
+      "reason": "Smaller builds step 5o gives channel ingress and agent messaging tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Distillation.Tests/Antiphon.Server.Distillation.Tests.csproj",
+      "reason": "Smaller builds step 5p gives output distillation tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Quotas.Tests/Antiphon.Server.Quotas.Tests.csproj",
+      "reason": "Smaller builds step 5q gives provider quota and model availability tests their own nightly and rc suite."
     }
   ],
   "selectionCatalog": {
-    "hash": "11ac13703e825548f6bd7918130fca6b214480d3dda53c5f94df3b7c0bc7741c",
+    "hash": "02dc8ecd7d49ba4e2852352708f646f60bd4f8230b41c66668d20ed18f6ffb2f",
     "path": "tests/test-selection-policy.json"
   }
 }

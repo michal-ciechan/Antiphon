@@ -304,7 +304,8 @@ Portable rows; the orchestrator reads `GET /api/runner-defaults` and
 | CP-3 | S2 | `tests/Antiphon.Tests -> bin-c1362-s2/` | queue-wedged | `/*/*/SessionMessageQueueWedgedHeadTests/*` | R-2 | all listed, 0 failed | 34 | 20 |
 | CP-4 | S2 | CP-3 | expectations | `/*/*/ExpectationSchedulingTests/*` | R-2 | 5 executed, 0 failed | 5 | 3 |
 | CP-5 | S2 | CP-3 | pin-s2 | `/*/*/RunnerReadSourcePinTests/S2_queue_service_awaits_runner_reads` | R-5 | 1 executed, 0 failed | 1 | 2 |
-| CP-6 | S3 | `tests/Antiphon.Tests -> bin-c1362-s3/` | sweeps | `/*/*/BootReplyWatchdogTests/*\|/*/*/RemoteControlRecoveryTests/*\|/*/*/AgentChannelServiceIntegrationTests/*\|/*/*/SubscriptionUsageMonitorTests/*` | R-3 | 49 executed, 0 failed | 49 | 18 |
+| CP-6 | S3 | `tests/Antiphon.Tests -> bin-c1362-s3/` | sweeps | `/*/*/(BootReplyWatchdogTests)\|(RemoteControlRecoveryTests)/*` | R-3 | Combined with CP-6-quotas, Combined with CP-6-channels, 49 executed, 0 failed | 20 | 18 |
+| CP-6-quotas | S3 | `tests/Antiphon.Server.Quotas.Tests -> bin-quotas-cp-6/` | sweeps-quotas | `/*/*/SubscriptionUsageMonitorTests/*` | R-3 | Run all selected quota cases. Apply the combined expectation in CP-6. | 12 | 18 |
 | CP-7 | S3 | CP-6 | policy-refresh | `/*/*/PolicyRefreshServiceTests/*` | R-3 | all listed, 0 failed | 21 | 5 |
 | CP-8 | S3 | CP-6 | pin-s3 | `/*/*/RunnerReadSourcePinTests/S3_sweeps_and_endpoints_await_runner_reads` | R-5 | 1 executed, 0 failed | 1 | 2 |
 | CP-9 | S4 | `tests/Antiphon.SessionRunner.Tests -> bin-c1362-runner/` | runner-timing | `/*/*/RunnerRequestTimingTests/*` | V-3 | 4 executed, 0 failed | 4 | 6 |
@@ -674,6 +675,7 @@ filters use the CARD-0403 form with the namespace segment; verify each class in 
 | CP-7 | S4 | `tests/Antiphon.SessionRunner.Tests -> bin-c1362-s4/` | runner-timing | `/*/*/RunnerRequestTimingTests/*` | V-3a, V-3b, V-3c, V-3d, V-3e | all 5 methods, 0 failed/skipped | 5 | 5 |
 | CP-8 | S5 | `tests/Antiphon.Tests -> bin-c1362-s5/` | pin-all | `/*/*/RunnerReadSourcePinTests/*` | R-5 | all 3 methods, 0 failed/skipped | 3 | 6 |
 | CP-9 | S5 | CP-8 | runtime-and-watchdog | `/*/Antiphon.Tests.Application/(AgentSessionRuntimeTests*)\|(WatchdogServiceTests*)/*` | R-4, R-1 | all listed (23 + 10 methods, 39 results), 0 failed | 39 | 10 |
+| CP-6-channels | S3 | `tests/Antiphon.Server.Channels.Tests -> bin-c1362-channels-cp-6/` | sweeps-channels | `/*/*/AgentChannelServiceIntegrationTests/*` | R-3 | Run all selected channel cases. Apply the earlier table’s combined expectation in CP-6. | 17 | 18 |
 
 Union of `Covers`: V-1, V-2a, V-2b, V-3a..e, R-1..R-5, the whole ordinary scope. A red row
 is fixed and rerun as the same row. The S2 carry-over clause in the Plan (list-family sites

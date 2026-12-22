@@ -474,8 +474,8 @@ Run `dotnet run --project tools/Antiphon.Checkpoints -- run --plan docs/superpow
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1-red | `tests/Antiphon.Tests -> bin-c2188-oidc-red/` | oidc-red | `/*/*/OidcSignInCoreTests/*` | V-1–V-59, R-1–R-8 | 59 executed, 4 passed, 55 intentional assertion failures, 0 skipped, row exit 1 | 59 | 14 |
-| CP-2 | S1 | `tests/Antiphon.Tests -> bin-c2188-oidc/` | oidc-green | `/*/*/OidcSignInCoreTests/*` | V-1–V-59, R-1–R-8 | 59 executed, 59 passed, 0 failed/skipped, row exit 0 | 59 | 14 |
+| CP-1 | S1-red | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2188-oidc-red/` | oidc-red | `/*/*/OidcSignInCoreTests/*` | V-1–V-59, R-1–R-8 | 59 executed, 4 passed, 55 intentional assertion failures, 0 skipped, row exit 1 | 59 | 14 |
+| CP-2 | S1 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2188-oidc/` | oidc-green | `/*/*/OidcSignInCoreTests/*` | V-1–V-59, R-1–R-8 | 59 executed, 59 passed, 0 failed/skipped, row exit 0 | 59 | 14 |
 
 ## Restart and migration
 

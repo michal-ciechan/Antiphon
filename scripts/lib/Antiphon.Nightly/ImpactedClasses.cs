@@ -550,6 +550,16 @@ namespace Antiphon.Nightly
                         }
                 }
             }
+            // The expected-skip roster is diff-aware: an entry the range adds, removes or changes selects its class for fresh
+            // execution, so a restart never carries a chunk whose skip verdict the range changed (repair of Impact 9bdb52ca).
+            if (distinct.Contains(RosterPath))
+                foreach (var className in RosterClasses())
+                {
+                    if (!_censusNames.Contains(className)) continue;
+                    Reason(className, "skip-roster", RosterPath, null);
+                    if (index.WindowsOnly.Contains(className) && !index.LinuxOnly.Contains(className)) windowsWhole.Add(className);
+                    else whole.Add(className);
+                }
 
             var names = new SortedSet<string>(whole.Concat(methodsByClass.Keys).Concat(windowsWhole).Concat(windowsMethods.Keys), StringComparer.Ordinal);
             var entries = new List<ImpactedRecord>();
@@ -601,24 +611,88 @@ namespace Antiphon.Nightly
         // two-ended range (--path, --file-list, a single revision) or when either end cannot be read, it is whole.
         private SolutionImpactResult SolutionDecision()
         {
-            var range = (_options.Range ?? "").Trim();
-            if (range.Length == 0) return SolutionImpactResult.WholeBecause("sln-no-range");
-            var three = range.IndexOf("...", StringComparison.Ordinal);
-            var two = range.IndexOf("..", StringComparison.Ordinal);
-            if (two < 0) return SolutionImpactResult.WholeBecause("sln-range-unsupported");
-            var cut = three >= 0 ? three : two;
-            var oldRef = range.Substring(0, cut);
-            var newRef = range.Substring(cut + (three >= 0 ? 3 : 2));
-            if (oldRef.Length == 0 || newRef.Length == 0 || newRef.Contains("..", StringComparison.Ordinal)) return SolutionImpactResult.WholeBecause("sln-range-unsupported");
-            if (three >= 0)
-            {
-                var mergeBase = Git("merge-base", oldRef, newRef);
-                if (mergeBase.Exit != 0 || mergeBase.Stdout.Trim().Length == 0) return SolutionImpactResult.WholeBecause("sln-unreadable:old");
-                oldRef = mergeBase.Stdout.Trim();
-            }
+            var (oldRef, newRef, why) = RangeEnds();
+            if (why.Length > 0) return SolutionImpactResult.WholeBecause("sln-" + why);
             var before = Git("show", oldRef + ":" + SolutionImpact.SolutionPath);
             var after = Git("show", newRef + ":" + SolutionImpact.SolutionPath);
             return SolutionImpact.Classify(before.Exit == 0 ? before.Stdout : null, after.Exit == 0 ? after.Stdout : null);
+        }
+
+        // The two ends of the --range (a..b, or a...b from the merge base), or why there are none: no-range, range-unsupported
+        // or unreadable:old.
+        private (string Old, string New, string Why) RangeEnds()
+        {
+            var range = (_options.Range ?? "").Trim();
+            if (range.Length == 0) return ("", "", "no-range");
+            var three = range.IndexOf("...", StringComparison.Ordinal);
+            var two = range.IndexOf("..", StringComparison.Ordinal);
+            if (two < 0) return ("", "", "range-unsupported");
+            var cut = three >= 0 ? three : two;
+            var oldRef = range.Substring(0, cut);
+            var newRef = range.Substring(cut + (three >= 0 ? 3 : 2));
+            if (oldRef.Length == 0 || newRef.Length == 0 || newRef.Contains("..", StringComparison.Ordinal)) return ("", "", "range-unsupported");
+            if (three >= 0)
+            {
+                var mergeBase = Git("merge-base", oldRef, newRef);
+                if (mergeBase.Exit != 0 || mergeBase.Stdout.Trim().Length == 0) return ("", "", "unreadable:old");
+                oldRef = mergeBase.Stdout.Trim();
+            }
+            return (oldRef, newRef, "");
+        }
+
+        private const string RosterPath = "tests/expected-platform-skips.json";
+
+        // The simple class names of the roster entries (platform, test, reasonPrefix, reasonClass) that differ between the
+        // two ends of the range. An end that cannot be read, or a run without two ends, counts as an empty roster there, so
+        // every entry of the other end is selected.
+        private IEnumerable<string> RosterClasses()
+        {
+            var (oldRef, newRef, why) = RangeEnds();
+            string Show(string reference)
+            {
+                var shown = Git("show", reference + ":" + RosterPath);
+                return shown.Exit == 0 ? shown.Stdout : "";
+            }
+            string current = "";
+            if (why.Length > 0)
+            {
+                var path = Path.Combine(_repo, RosterPath);
+                if (_options.PinnedInputs != null) _options.PinnedInputs.TryGetValue(RosterPath, out current);
+                else if (File.Exists(path)) current = File.ReadAllText(path);
+            }
+            var before = RosterEntries(why.Length > 0 ? "" : Show(oldRef));
+            var after = RosterEntries(why.Length > 0 ? current ?? "" : Show(newRef));
+            var changed = new HashSet<(string Test, string Key)>(before);
+            changed.SymmetricExceptWith(after);
+            return changed.Select(entry =>
+            {
+                var method = entry.Test.LastIndexOf('.');
+                var type = method > 0 ? entry.Test.Substring(0, method) : "";
+                return type.Substring(type.LastIndexOf('.') + 1);
+            }).Where(name => name.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+        }
+
+        private static HashSet<(string Test, string Key)> RosterEntries(string text)
+        {
+            var entries = new HashSet<(string Test, string Key)>();
+            try
+            {
+                using var document = JsonDocument.Parse(text.TrimStart('\uFEFF'));
+                if (document.RootElement.ValueKind != JsonValueKind.Object ||
+                    !document.RootElement.TryGetProperty("entries", out var list) || list.ValueKind != JsonValueKind.Array) return entries;
+                foreach (var entry in list.EnumerateArray())
+                {
+                    if (entry.ValueKind != JsonValueKind.Object) continue;
+                    string Field(string name) => entry.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : "";
+                    entries.Add((Field("test"), Field("platform") + "\0" + Field("reasonPrefix") + "\0" + Field("reasonClass")));
+                }
+            }
+            catch (Exception e) when (e is JsonException || e is InvalidOperationException)
+            {
+                // GetString can reject an incomplete surrogate after parsing. A partial roster could mask the other end.
+                entries.Clear();
+            }
+            return entries;
         }
 
         private readonly Dictionary<string, string> _assemblies = new Dictionary<string, string>(StringComparer.Ordinal);

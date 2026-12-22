@@ -338,7 +338,7 @@ dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card-0398/ -
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card-0398/ -- --treenode-filter "/*/*/AgentTaskCallerResolutionTests/*"
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card-0398/ -- --treenode-filter "/*/*/AgentTaskAgentKindTests/*"
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card-0398/ -- --treenode-filter "/*/*/RemoteControlPolicyTests/*"
-dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card-0398/ -- --treenode-filter "/*/*/ModelAvailabilityCreateTests/*"
+dotnet run --project tests/Antiphon.Server.Quotas.Tests --property:OutputPath=bin-card-0398/ -- --treenode-filter "/*/*/ModelAvailabilityCreateTests/*"
 ```
 
 Forward slash on `OutputPath`. Delete the ~12 `bin-card-0398` directories afterwards.

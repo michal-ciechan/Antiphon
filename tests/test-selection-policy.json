@@ -218,6 +218,51 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.ReviewWeb\\.Tests/.*$",
+      "sets": [
+        "server.reviewweb"
+      ],
+      "full": false,
+      "id": "P-SERVER-REVIEWWEB"
+    },
+    {
+      "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.Routing\\.Tests/.*$",
+      "sets": [
+        "server.routing"
+      ],
+      "full": false,
+      "id": "P-SERVER-ROUTING"
+    },
+    {
+      "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.Channels\\.Tests/.*$",
+      "sets": [
+        "server.channels"
+      ],
+      "full": false,
+      "id": "P-SERVER-CHANNELS"
+    },
+    {
+      "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.Distillation\\.Tests/.*$",
+      "sets": [
+        "server.distillation"
+      ],
+      "full": false,
+      "id": "P-SERVER-DISTILLATION"
+    },
+    {
+      "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.Quotas\\.Tests/.*$",
+      "sets": [
+        "server.quotas"
+      ],
+      "full": false,
+      "id": "P-SERVER-QUOTAS"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
         "host.cleanup"
@@ -3812,6 +3857,146 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.ReviewWeb.Tests/Antiphon.Server.ReviewWeb.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5m selects ReviewWeb tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.reviewweb",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
+        "tests/Antiphon.Server.Routing.Tests/Antiphon.Server.Routing.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5n selects Routing tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.routing",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
+        "tests/Antiphon.Server.Channels.Tests/Antiphon.Server.Channels.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5o selects Channels tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.channels",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
+        "tests/Antiphon.Server.Distillation.Tests/Antiphon.Server.Distillation.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5p selects Distillation tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.distillation",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
+        "tests/Antiphon.Server.Quotas.Tests/Antiphon.Server.Quotas.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5q selects Quotas tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.quotas",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -4460,7 +4645,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "11ac13703e825548f6bd7918130fca6b214480d3dda53c5f94df3b7c0bc7741c",
+  "catalogHash": "02dc8ecd7d49ba4e2852352708f646f60bd4f8230b41c66668d20ed18f6ffb2f",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

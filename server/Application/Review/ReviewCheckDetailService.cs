@@ -41,6 +41,12 @@ public sealed record ReviewCheckStats(int WindowDays, int RunsSelected, int Runs
 
     /// <summary>GitHub #335: positive reactions over positive and negative; null without any.</summary>
     public double? ReactionPrecision { get; init; }
+
+    /// <summary>
+    /// GitHub #366: the eval case runs and dry runs in the window where the check was a candidate or raised findings. Every other figure
+    /// and the recent runs count live runs only, so an A/B eval that forces the check on does not read as production selections.
+    /// </summary>
+    public int EvalRuns { get; init; }
 }
 
 /// <summary>
@@ -107,8 +113,15 @@ public sealed class ReviewCheckDetailDto
     /// <summary><c>run</c> or <c>instance</c>.</summary>
     public required string From { get; init; }
 
-    /// <summary>The run whose configuration the check was read from (the requested run, or the newest run that used it).</summary>
+    /// <summary>The run whose configuration the check was read from (the requested run, or the newest live run that used it).</summary>
     public Guid? ConfigRunId { get; init; }
+
+    /// <summary>
+    /// GitHub #366: <c>live</c>, <c>eval</c> or <c>dry-run</c>, the kind of <see cref="ConfigRunId"/>; null for the instance catalogue.
+    /// A check only a layer bundle or a repo defines is read from the newest live run that used it, and from an eval or dry run only
+    /// when no live run in the window did, since an eval variant or a dry run's enableChecks may have changed its status.
+    /// </summary>
+    public string? ConfigRunKind { get; init; }
 
     public ReviewCheckRunContext? Run { get; init; }
     public IReadOnlyList<ReviewCheckRecentRun> RecentRuns { get; init; } = [];
@@ -121,7 +134,8 @@ public sealed class ReviewCheckDetailDto
 /// read rules apply: a run the viewer cannot read is not found). Without one, the instance catalogue's check (built-in, instance and
 /// pinned sources, which every review reader may see); a check only a layer bundle or a repo defines is read from the newest run in the
 /// viewer's scope that used it, so a repo-layer check is visible only to viewers who can read that repo. Recent runs and rates count
-/// only runs in the viewer's scope.
+/// only runs in the viewer's scope. GitHub #366: and only live runs; eval case runs and dry runs are counted apart
+/// (<see cref="ReviewCheckStats.EvalRuns"/>) and give the definition only when no live run used the check.
 /// </summary>
 public sealed class ReviewCheckDetailService(
     ReviewEffectiveConfigService config,
@@ -148,11 +162,9 @@ public sealed class ReviewCheckDetailService(
             throw reads.NotFound("Review check", id);
         var scope = reads.ScopeFor(viewer);
         var since = time.GetUtcNow().UtcDateTime.AddDays(-WindowDays);
-        var selectOutputs = await store.OutputsContainingAsync(scope, ReviewCheckDetails.CandidateSelection(id), since, MaxRows, ct);
-        // The select query is capped at 500. A collate row for the same check can sit outside that list, so it is a second read at the same bound.
-        var shadowOutputs = await store.OutputsContainingAsync(scope, ReviewCheckDetails.ShadowCheckSelection(id), since, MaxRows, ct);
-        var findings = await store.FindingsAsync(scope, id, since, MaxRows, ct);
-        var outputs = selectOutputs.Concat(shadowOutputs).ToList();
+        // GitHub #366: live runs and eval or dry runs are read apart; only live runs make the recent runs and rates.
+        var live = await ReadAsync(scope, id, since, ReviewCheckRunKinds.Live, ct);
+        var evalOrDry = await ReadAsync(scope, id, since, ReviewCheckRunKinds.EvalOrDry, ct);
 
         ReviewCheckDetailDto? detail = null;
         if (runId is { } requested)
@@ -161,23 +173,26 @@ public sealed class ReviewCheckDetailService(
             detail = ReviewCheckDetails.Instance(local, ReviewModelRouting.Resolve(local, reviewers.Value));
         else
         {
-            // A check only a layer bundle or a repo defines: as the newest run in the viewer's scope that used it resolved it.
-            foreach (var candidate in ReviewCheckDetails.RunsNewestFirst(id, outputs, findings).Take(3))
-            {
-                if ((detail = await FromRunAsync(id, candidate, ct)) is not null)
-                    break;
-            }
-
-            if (detail is null)
-                throw reads.NotFound("Review check", id);
+            // A check only a layer bundle or a repo defines: as the newest live run in the viewer's scope that used it resolved it, and
+            // as the newest eval or dry run only when no live run did (an eval variant may force a status the instance does not use).
+            detail = await NewestDefinitionAsync(id, live, ct) ?? await NewestDefinitionAsync(id, evalOrDry, ct)
+                ?? throw reads.NotFound("Review check", id);
         }
 
-        var runIds = ReviewCheckDetails.RunsNewestFirst(detail.Id, outputs, findings).Take(MaxRecentRuns).ToList();
+        var runIds = ReviewCheckDetails.RunsNewestFirst(detail.Id, live.Outputs, live.Findings).Take(MaxRecentRuns).ToList();
+        if (detail.ConfigRunId is { } configRun && !runIds.Contains(configRun))
+            runIds.Add(configRun);
         var listed = runIds.Count == 0 ? [] : await runs.RunsAsync(scope, runIds, ct);
-        var (recent, stats) = ReviewCheckDetails.History(detail.Id, outputs, findings, listed, WindowDays);
+        var (recent, stats) = ReviewCheckDetails.History(detail.Id, live.Outputs, live.Findings, listed, WindowDays);
+        stats = stats with { EvalRuns = ReviewCheckDetails.RunsNewestFirst(detail.Id, evalOrDry.Outputs, evalOrDry.Findings).Count() };
+        var configKind = detail.ConfigRunId is { } config ? listed.FirstOrDefault(r => r.Id == config) is { } configured
+            ? ReviewCheckDetails.RunKind(configured) : null : null;
         ReviewCheckRunContext? context = null;
         if (runId is { } contextRun && await runs.FindRunAsync(scope, contextRun, ReviewRunGraph.Walk, tracked: false, ct) is { } run)
+        {
             context = ReviewCheckDetails.RunContext(detail.Id, run, await runs.FindingsAsync(scope, run.Id, null, ct));
+            configKind = ReviewCheckDetails.RunKind(run);
+        }
         return new ReviewCheckDetailDto
         {
             Id = detail.Id, Title = detail.Title, Category = detail.Category, Severity = detail.Severity, Status = detail.Status,
@@ -186,10 +201,38 @@ public sealed class ReviewCheckDetailService(
             Action = detail.Action, Source = detail.Source, File = detail.File, Link = detail.Link, Commit = detail.Commit,
             CommitLink = detail.CommitLink, PromptHash = detail.PromptHash, DerivedFrom = detail.DerivedFrom, Replaced = detail.Replaced,
             PatchedBy = detail.PatchedBy, Fields = detail.Fields, Lock = detail.Lock, Guard = detail.Guard, Layers = detail.Layers,
-            Sections = detail.Sections, Text = detail.Text, From = detail.From, ConfigRunId = detail.ConfigRunId, Problems = detail.Problems,
+            Sections = detail.Sections, Text = detail.Text, From = detail.From, ConfigRunId = detail.ConfigRunId, ConfigRunKind = configKind,
+            Problems = detail.Problems,
             Run = context, RecentRuns = recent, Stats = stats,
         };
     }
+
+    /// <summary>The check's select outputs (and, for live runs, its collate shadow rows) and findings in the window, from runs of <paramref name="kinds"/>.</summary>
+    private async Task<RunRows> ReadAsync(ReviewRunScope scope, string id, DateTime since, ReviewCheckRunKinds kinds, CancellationToken ct)
+    {
+        var selectOutputs = await store.OutputsContainingAsync(scope, ReviewCheckDetails.CandidateSelection(id), since, MaxRows, kinds, ct);
+        // The select query is capped at 500. A collate row for the same check can sit outside that list, so it is a second read at the same bound.
+        // Eval and dry runs are only counted, and a shadow check is a select candidate too, so they need no collate read.
+        var shadowOutputs = kinds == ReviewCheckRunKinds.Live
+            ? await store.OutputsContainingAsync(scope, ReviewCheckDetails.ShadowCheckSelection(id), since, MaxRows, kinds, ct)
+            : [];
+        var findings = await store.FindingsAsync(scope, id, since, MaxRows, kinds, ct);
+        return new(selectOutputs.Concat(shadowOutputs).ToList(), findings);
+    }
+
+    /// <summary>The check as the newest of the three newest runs in <paramref name="rows"/> whose configuration holds it resolved it.</summary>
+    private async Task<ReviewCheckDetailDto?> NewestDefinitionAsync(string id, RunRows rows, CancellationToken ct)
+    {
+        foreach (var candidate in ReviewCheckDetails.RunsNewestFirst(id, rows.Outputs, rows.Findings).Take(3))
+        {
+            if (await FromRunAsync(id, candidate, ct) is { } detail)
+                return detail;
+        }
+
+        return null;
+    }
+
+    private sealed record RunRows(List<ReviewCheckOutputRow> Outputs, List<ReviewCheckFindingRow> Findings);
 
     /// <summary>The check as <paramref name="runId"/>'s stamped configuration resolved it; null when the run's checks do not hold it.</summary>
     private async Task<ReviewCheckDetailDto?> FromRunAsync(string id, Guid runId, CancellationToken ct)
@@ -290,6 +333,9 @@ public static class ReviewCheckDetails
 
         return check.Id;
     }
+
+    /// <summary>GitHub #366: <c>eval</c> (an eval case run), <c>dry-run</c> or <c>live</c>, as the run list names a run's kind.</summary>
+    public static string RunKind(ReviewRun run) => run.EvalId is not null ? "eval" : run.DryRun ? "dry-run" : "live";
 
     /// <summary>The runs a check was a candidate in or raised findings in, newest first.</summary>
     public static IEnumerable<Guid> RunsNewestFirst(string id, IReadOnlyList<ReviewCheckOutputRow> outputs, IReadOnlyList<ReviewCheckFindingRow> findings) =>

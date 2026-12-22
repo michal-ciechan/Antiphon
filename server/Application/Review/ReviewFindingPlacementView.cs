@@ -78,8 +78,13 @@ public static class ReviewFindingPlacementView
         if (placement is Inline or Summary && policy is not null && !ReviewRoundsPolicy.IsOutOfDiffAdvice(finding)
             && ReviewRoundsPolicy.FactsBlockHold(finding, finding.RoundRaised, policy) is { } held)
             reason += $" Shown as advice, not blocking: {held}.";
+        if (placement is Inline or Summary && ReviewRoundsPolicy.IsHumanGate(finding))
+            reason += $" Not blocking: {HumanGateReason}.";
         return new(placement, reason, applied);
     }
+
+    /// <summary>GitHub #365: why a finding of a regex check that requires a human does not block.</summary>
+    internal const string HumanGateReason = "its regex check requires a human, so a person decides it at the human gate instead of waiting for a fix";
 
     private static string BelowBarReason(ReviewFinding f, ReviewRoundBarSettings? bar, ReviewRoundBarDto? applied)
     {

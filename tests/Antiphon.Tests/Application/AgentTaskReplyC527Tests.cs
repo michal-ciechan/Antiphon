@@ -182,7 +182,7 @@ public partial class AgentTaskReplyIntegrationTests
         Guid cardId;
         await using (var db = CreateContext())
         {
-            var card = await RoutingPinServiceTests.SeedCardAsync(db, "CARD-0527T");
+            var card = await RoutingPinFixture.SeedCardAsync(db, "CARD-0527T");
             cardId = card.Id;
             var task = await db.AgentTasks.SingleAsync(t => t.Id == seeded.Task.Id);
             task.CardId = card.Id;

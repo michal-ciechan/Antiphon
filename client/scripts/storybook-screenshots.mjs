@@ -23,7 +23,8 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
 
 const clientDir = join(dirname(fileURLToPath(import.meta.url)), '..')
-const outDir = join(clientDir, '..', 'docs', 'ui-screenshots')
+// SCREENSHOTS_OUT writes somewhere else (a scratch folder for a quick look); the default is the committed set.
+const outDir = process.env.SCREENSHOTS_OUT ?? join(clientDir, '..', 'docs', 'ui-screenshots')
 const storybookUrl = process.env.STORYBOOK_URL ?? 'http://localhost:17209'
 const cdpUrl = process.env.BU_CDP_URL ?? 'http://localhost:9222'
 const filters = process.argv.slice(2)
@@ -120,7 +121,7 @@ async function main() {
     ...allStories.map((s) => `## ${s.title} — ${s.name}\n\n![${s.id}](./${s.id}.png)\n`),
   ].join('\n')
   writeFileSync(join(outDir, 'README.md'), readme)
-  console.log(`Wrote ${manifest.length} screenshots + README to docs/ui-screenshots/`)
+  console.log(`Wrote ${manifest.length} screenshots + README to ${outDir}`)
 
   if (storybookChild) storybookChild.kill()
   process.exit(0)

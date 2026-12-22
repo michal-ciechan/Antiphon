@@ -267,7 +267,7 @@ namespace Antiphon.Nightly
         {
             try
             {
-                var answer = AppHostHttp.Post(url, null, body, timeoutSec);
+                var answer = AppHostHttp.Post(url, null, body, timeoutSec, allowAutoRedirect: true);
                 return answer.Status >= 200 && answer.Status < 300
                     ? new AppHostHttpAnswer(answer.Status, answer.Body, null)
                     : new AppHostHttpAnswer(answer.Status, null, "Response status code does not indicate success: " + answer.Status.ToString(CultureInfo.InvariantCulture) + ".");
@@ -406,10 +406,14 @@ namespace Antiphon.Nightly
             }
         }
 
-        /// <summary>One JSON POST with the headers within the timeout: the status and body. A transport failure throws.</summary>
-        public static NightlyReportHttpResponse Post(string uri, IReadOnlyDictionary<string, string> headers, string body, int timeoutSec)
+        /// <summary>One shutdown POST. Return redirects as failures without replaying the POST or forwarding its headers.</summary>
+        public static NightlyReportHttpResponse Post(string uri, IReadOnlyDictionary<string, string> headers, string body, int timeoutSec) =>
+            Post(uri, headers, body, timeoutSec, allowAutoRedirect: false);
+
+        // Only the SignalR negotiation probe follows redirects. Each call has a fresh handler and a single send.
+        internal static NightlyReportHttpResponse Post(string uri, IReadOnlyDictionary<string, string> headers, string body, int timeoutSec, bool allowAutoRedirect)
         {
-            using var handler = new SocketsHttpHandler { UseProxy = false };
+            using var handler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = allowAutoRedirect };
             using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(Math.Max(1, timeoutSec)) };
             using var request = new HttpRequestMessage(HttpMethod.Post, uri);
             foreach (var header in headers ?? new Dictionary<string, string>()) request.Headers.TryAddWithoutValidation(header.Key, header.Value);

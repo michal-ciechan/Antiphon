@@ -51,7 +51,7 @@ public sealed class VerifyDindRunnerScriptTests
         var run = world.Run();
         run.Exit.ShouldBe(0, run.Output);
         run.Lines.ShouldBe([
-            "C604 HARNESS: image=" + Image + " nested=yes egress=yes loopback=200 launchMs=1200 key=ok restart=ok refusal=ok containment=skipped claude=2.1.327 claudeAuth=logged-out",
+            "C604 HARNESS: image=" + Image + " nested=yes egress=yes loopback=200 launchMs=1200 key=ok restart=ok refusal=ok containment=skipped claude=2.1.354 claudeAuth=logged-out",
             "C604 HARNESS EXIT CODE: 0"]);
         world.Evidence("graded.txt").ShouldBe(
             "claude=True\nclaudeAuth=True\negress=True\nkey=True\nlaunch=True\nloopback=True\nnested=True\nrefusal=True\nrestart=True\n");
@@ -185,14 +185,14 @@ public sealed class VerifyDindRunnerScriptTests
         world.Commands.ShouldContain("docker exec " + Container + " sh -c mkdir -p /tmp/state/claude && chown 1654:1654 /tmp/state/claude");
         world.Commands.ShouldContain("docker " + string.Join(" ", claudeEnv) + " claude --version");
         world.Commands.ShouldContain("docker " + string.Join(" ", claudeEnv) + " claude auth status --json");
-        DindRunnerHarness.ClaudeVersion.ShouldBe("2.1.327");
+        DindRunnerHarness.ClaudeVersion.ShouldBe("2.1.354");
         foreach (var name in new[] { "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "credentials.json" })
             world.Launches.SelectMany(launch => launch.Arguments).ShouldAllBe(argument => !argument.Contains(name, StringComparison.Ordinal), "the harness never passes " + name);
 
         var signedIn = new World { ClaudeAuthExit = 0 };
         var refused = signedIn.Run();
         refused.Exit.ShouldBe(1);
-        refused.Lines[1].ShouldContain(" claude=2.1.327 claudeAuth=unexpected");
+        refused.Lines[1].ShouldContain(" claude=2.1.354 claudeAuth=unexpected");
         var older = new World { ClaudeVersionText = "2.1.300 (Claude Code)\n" };
         older.Run().Lines[0].ShouldBe("C604 HARNESS NOTE: observations not ok: claude");
     }
@@ -280,7 +280,7 @@ public sealed class VerifyDindRunnerScriptTests
         public string LaunchBody { get; init; } = "{\"sessionId\":\"s\"}";
         public TimeSpan LaunchElapsed { get; init; } = TimeSpan.FromMilliseconds(1200);
         public int ClaudeAuthExit { get; init; } = 1;
-        public string ClaudeVersionText { get; init; } = "2.1.327 (Claude Code)\n";
+        public string ClaudeVersionText { get; init; } = "2.1.354 (Claude Code)\n";
         public string Capabilities { get; init; } = "{\"backends\":[\"linux-cgroup-v1\"]}";
         public string Residue { get; init; } = "status=ok\ncurrent=0\n";
 

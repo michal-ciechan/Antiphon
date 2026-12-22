@@ -1086,7 +1086,7 @@ diff and the V-7 CLI binder probe are manual checks specified above.
 | CP-3 | S1-S3 | CP-1 | launch-and-delegate | `/*/Antiphon.Tests.Application/(AgentSystemPromptLaunchTests*)\|(DelegateBundleLaunchTests*)/*` | V-3, V-4, R-2, R-4 | both classes, 0 failed | 35 | 12 |
 | CP-4 | S1-S3 | CP-1 | policy-refresh | `/*/*/PolicyRefreshServiceTests/(Phone_*)\|(RefreshPolicyAsync_working_is_409_session_working_even_with_force*)\|(RefreshPolicyAsync_notify_lane_returns_notified*)\|(Unbound_transcript_is_Notify_not_a_kill*)\|(Codex_is_Notify_not_a_kill*)\|(Herdr_null_stamp_does_nothing*)` | V-6, R-4 | all seven methods, 0 failed | 7 | 7 |
 | CP-5 | S1-S3 | CP-1 | worker-report | `/*/*/AgentTaskReplyIntegrationTests/Phone_parent_preserves_worker_table_and_stage_handoff` | V-5, R-2, R-6 | one method, 0 failed | 1 | 4 |
-| CP-6 | S1-S3 | CP-1 | channel-contracts | `/*/*/ChannelContractsTests/*` | V-8, R-1, R-6 | full class, 0 failed | 14 | 3 |
+| CP-6 | S1-S3 | `tests/Antiphon.Server.Channels.Tests -> bin-c0417-channels-cp-6/` | channel-contracts | `/*/*/ChannelContractsTests/*` | V-8, R-1, R-6 | full class, 0 failed | 14 | 3 |
 | CP-7 | S1-S3 | CP-1 | attach-inline | `/*/*/ChannelBridgeTests/An_attach_marker_sends_the_file_inline_and_strips_the_marker_line` | V-8, R-6 | one method, 0 failed | 1 | 3 |
 | CP-8 | S1-S3 | CP-1 | marker-only | `/*/*/ChannelBridgeTests/A_marker_only_reply_sends_the_document_with_no_text` | V-8, R-6 | one method, 0 failed | 1 | 3 |
 | CP-9 | S1-S3 | CP-1 | unsourced-turn | `/*/*/ChannelBridgeTests/A_turn_the_bridge_did_not_start_sends_no_reply` | V-8, R-6 | one method, 0 failed | 1 | 3 |

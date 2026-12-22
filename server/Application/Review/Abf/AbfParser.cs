@@ -162,6 +162,8 @@ public static class AbfParser
         if (schema is null)
             return;
 
+        if (options.Mode == AbfMode.Tolerant && document.Type == "review-findings")
+            RepairFindingBodies(document);
         AbfValidation.Validate(document, schema);
         AbfTypeRules.Validate(document, options);
     }
@@ -259,6 +261,25 @@ public static class AbfParser
         }
 
         record.Rows.Add(new AbfRow(line, text, values));
+    }
+
+    /// <summary>
+    /// GitHub #367: in tolerant mode a <c>finding</c> with no <c>body</c> but a <c>title</c> takes the title as its body
+    /// (<c>value-repaired</c>, warning), so one terse finding does not reject the reviewer's whole answer.
+    /// </summary>
+    private static void RepairFindingBodies(AbfDocument document)
+    {
+        foreach (var record in document.RecordsOf("finding"))
+        {
+            static bool Present(AbfField? field) => field is not null && field.Values.Any(v => v.Value.Trim().Length > 0);
+            if (Present(record.Fields.FirstOrDefault(f => f.Name == "body"))
+                || record.Fields.FirstOrDefault(f => f.Name == "title") is not { } title || !Present(title))
+                continue;
+            var last = title.Values.Last(v => v.Value.Trim().Length > 0);
+            AddValue(record, "body", last.Value, last.Line);
+            document.Diagnostics.Add(new(last.Line, AbfCodes.ValueRepaired, AbfSeverity.Warning, "body",
+                $"finding {record.Id} had no body, so its title is the body"));
+        }
     }
 
     /// <summary>Adds a value under the field whose fold matches, keeping the first spelling. Returns that spelling.</summary>

@@ -296,7 +296,7 @@ A one-line XML note on `BootstrapBody` / `RestartResumeBody`: delivered text is
 **Verify** (class filters, not a namespace — `docs/testing-and-build.md` Gotcha #18):
 
 ```text
-dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c0189/ --treenode-filter "/*/*/ChannelContractsTests/*"
+dotnet run --project tests/Antiphon.Server.Channels.Tests --property:OutputPath=bin-c0189/ -- --treenode-filter "/*/*/ChannelContractsTests/*"
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c0189/ --treenode-filter "/*/*/AgentSystemPromptLaunchTests/*"
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c0189/ --treenode-filter "/*/*/AgentSessionLaunchFailureTests/*"
 dotnet run --project tests/Antiphon.SessionRunner.Tests --property:OutputPath=bin-c0189/ --treenode-filter "/*/*/PromptSubmissionMatchTests/*"
@@ -309,3 +309,9 @@ Run the two projects sequentially. Delete the `bin-c0189/` trees after. Forward 
 Done when: two same-named self-forked incarnations with tagged launch notes bind only their own
 file; every launch-path test expects the prefix; the frozen ritual strings are unchanged; READY /
 NO_REPLY still terminate the bodies.
+
+### Checkpoints
+
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
+|---|---|---|---|---|---|---|---|---|
+| CP-1 | verification | `tests/Antiphon.Server.Channels.Tests -> bin-c0189-channels-cp-1/` | channels | `/*/*/ChannelContractsTests/*` | ChannelContractsTests | All selected cases pass | 14 | 5 |

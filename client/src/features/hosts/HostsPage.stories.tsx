@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router'
 import { hostKeys, type HostStats } from '../../api/hosts'
 import { HostsPage } from './HostsPage'
 
@@ -24,7 +25,7 @@ queryClient.setQueryData(hostKeys.stats, [sample, {
 }])
 const meta: Meta<typeof HostsPage> = {
   title: 'Pages/Hosts', component: HostsPage, args: { live: false },
-  decorators: [(Story) => <QueryClientProvider client={queryClient}><Story /></QueryClientProvider>],
+  decorators: [(Story) => <QueryClientProvider client={queryClient}><MemoryRouter><Story /></MemoryRouter></QueryClientProvider>],
 }
 export default meta
 type Story = StoryObj<typeof HostsPage>

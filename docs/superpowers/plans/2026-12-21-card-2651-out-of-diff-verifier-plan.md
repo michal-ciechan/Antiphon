@@ -497,6 +497,6 @@ On exit 75 run `scripts/antiphon checkpoints wait --run <id> --expected-source-s
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S1 | `tests/Antiphon.Server.Review.Tests -> bin-c2651-unit-red/` | scope-unit-red | `/*/Antiphon.Tests.Review/(ReviewVerificationTests*)\|(ReviewPolicyLayeringTests*)/*` | V-1, V-2, V-3, V-4 | 26 passed, 5 expected assertion failures, 0 skipped | 31 | 6 |
-| CP-2 | S1 | `tests/Antiphon.Tests -> bin-c2651-engine-red/` | scope-engine-red | `/*/Antiphon.Tests.Review/ReviewEndToEndApiTests/C2651_*` | R-1, R-2, R-3, R-4 | 7 expected assertion failures, 0 skipped | 7 | 13 |
+| CP-2 | S1 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2651-engine-red/` | scope-engine-red | `/*/Antiphon.Tests.Review/ReviewEndToEndApiTests/C2651_*` | R-1, R-2, R-3, R-4 | 7 expected assertion failures, 0 skipped | 7 | 13 |
 | CP-3 | S2 | `tests/Antiphon.Server.Review.Tests -> bin-c2651-unit-green/` | scope-unit-green | `/*/Antiphon.Tests.Review/(ReviewVerificationTests*)\|(ReviewPolicyLayeringTests*)/*` | V-1, V-2, V-3, V-4 | 31 passed, 0 failed or skipped | 31 | 6 |
-| CP-4 | S2 | `tests/Antiphon.Tests -> bin-c2651-engine-green/` | scope-engine-green | `/*/Antiphon.Tests.Review/ReviewEndToEndApiTests/C2651_*` | R-1, R-2, R-3, R-4 | 7 passed, 0 failed or skipped | 7 | 13 |
+| CP-4 | S2 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2651-engine-green/` | scope-engine-green | `/*/Antiphon.Tests.Review/ReviewEndToEndApiTests/C2651_*` | R-1, R-2, R-3, R-4 | 7 passed, 0 failed or skipped | 7 | 13 |

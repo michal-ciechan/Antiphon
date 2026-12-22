@@ -255,7 +255,8 @@ add `## Verification design` before Code is commissioned.
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S1-S2 | `tests/Antiphon.Tests -> bin-c1011-any/` | any-unit | `/*/*/*/*[Category=Unit]` | V-1, R-1 | Full Unit roster; InstructionBundleTests and TaskPlatformGuidanceTests present; 0 failed | 42 | 15 |
-| CP-2 | S1-S2 | CP-1 | any-routing | `/*/*/(WindowsGrokRoutingPolicyTests\|RoutingPinCandidateCreateTests)/*` | V-2, R-2 | New 12-case matrix plus all 17 existing create cases; 0 failed/skipped | 29 | 5 |
+| CP-2 | S1-S2 | CP-1 | any-routing | `/*/*/WindowsGrokRoutingPolicyTests/*` | V-2, R-2 | Combined with CP-2-routing, New 12-case matrix plus all 17 existing create cases; 0 failed/skipped | 12 | 5 |
+| CP-2-routing | S1-S2 | `tests/Antiphon.Server.Routing.Tests -> bin-routing-cp-2/` | any-routing-pins | `/*/*/RoutingPinCandidateCreateTests/*` | V-2, R-2 | Run every selected routing case. Apply the combined expectation in CP-2. | 17 | 5 |
 | CP-3 | S1-S2 | `tests/Antiphon.Tests -> bin-c1011-win/` | windows-native | `/*/*/RunnerGrokAdapterReadyTestsPty/*` | V-3, R-3 | Existing 2 marker cases plus 2 new Windows backend cases; 0 failed/skipped | 4 | 7 |
 | CP-4 | S1-S2 | CP-3 | windows-bundle-cap | `/*/*/InstructionBundleTests/orchestrator_bundle_points_to_operational_autonomy_without_growing` | V-4, R-1 | Both newline cases execute; normalized length <= 14310; 0 failed/skipped | 2 | 2 |
 
@@ -993,14 +994,14 @@ validates the complete required affected selection CP-1..6 at C; the full Unit
 receipt at A remains attached with its original failures/skips. No WQ gate is
 relaxed and no test assertion is weakened to obtain a pass.
 
-The preparatory X proof uses the active CP-2 filter/minimum with its own build;
-this explicit single-row exception is run through the slot-owning driver:
+The preparatory X proof splits the 44-case minimum between the two compiled owners. Run both filters through the slot-owning driver.
 
 ```powershell
-pwsh -NoProfile -File scripts/run-checkpoint.ps1 -Name CP-2-X -Project tests/Antiphon.Tests -OutputPath bin-c1011-x/ -Filter '/*/*/(WindowsGrokRoutingPolicyTests*)|(RoutingPinCandidateCreateTests*)|(TaskPlatformPlacementTests*)/*' -MinExecuted 44 -ExpectedSourceSha (git rev-parse HEAD) -ResultsRoot .antiphon/c1011-x
+pwsh -NoProfile -File scripts/run-checkpoint.ps1 -Name CP-2-X -Project tests/Antiphon.Tests -OutputPath bin-c1011-x/ -Filter '/*/*/(WindowsGrokRoutingPolicyTests*)|(TaskPlatformPlacementTests*)/*' -MinExecuted 27 -ExpectedSourceSha (git rev-parse HEAD) -ResultsRoot .antiphon/c1011-x
+pwsh -NoProfile -File scripts/run-checkpoint.ps1 -Name CP-2-X-Routing -Project tests/Antiphon.Server.Routing.Tests -OutputPath bin-c1011-x-routing/ -Filter '/*/*/(RoutingPinCandidateCreateTests*)/*' -MinExecuted 17 -ExpectedSourceSha (git rev-parse HEAD) -ResultsRoot .antiphon/c1011-x-routing
 ```
 
-Run only after committing X; retain its clean receipt. It is not final C evidence.
+Run only after committing X; retain both clean receipts. It is not final C evidence.
 
 **Windows commissions and SHA binding.** The caller commissions separate Debug
 tasks with `-Role Debug -Platform Windows -Worktree -StartRef
@@ -1112,7 +1113,8 @@ repository build/test was run by TestDesign.
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | C-final | `tests/Antiphon.Tests -> bin-c1011-any/` | any-guidance-unit | `/*/*/(InstructionBundleTests*)\|(TaskPlatformGuidanceTests*)\|(RunnerDefaultGuidanceTests*)\|(StandingPipelinePolicyDocumentationTests*)\|(RunnerGrokAdapterTrustPromptTests*)/*` | V-1, R-1, R-3 | 90 results; all five C1011 guards green; 0 failed/skipped | 90 | 8 |
-| CP-2 | C-final | CP-1 | any-routing | `/*/*/(WindowsGrokRoutingPolicyTests*)\|(RoutingPinCandidateCreateTests*)\|(TaskPlatformPlacementTests*)/*` | V-2, R-2 | 12 matrix incl. 2 Linux refusals + 17 create + 15 placement; 0 failed/skipped | 44 | 6 |
+| CP-2 | C-final | CP-1 | any-routing | `/*/*/(WindowsGrokRoutingPolicyTests*)\|(TaskPlatformPlacementTests*)/*` | V-2, R-2 | Combined with CP-2-routing, 12 matrix incl. 2 Linux refusals + 17 create + 15 placement; 0 failed/skipped | 27 | 6 |
+| CP-2-routing | C-final | `tests/Antiphon.Server.Routing.Tests -> bin-routing-cp-2/` | any-routing-pins | `/*/*/RoutingPinCandidateCreateTests*/*` | V-2, R-2 | Run every selected routing case. Apply the combined expectation in CP-2. | 17 | 6 |
 | CP-3 | C-final | `tests/Antiphon.Tests -> bin-c1011-win/` | windows-native | `/*/*/RunnerGrokAdapterReadyTestsPty/(Fake_dashboard_marker_reaches_ready_and_complete_first_prompt*)\|(C1011_windows_backends_reach_ready_and_complete_prompt*)` | V-3, R-3 | Entire ordinary class: 2 marker + 2 backend results; paid Explicit excluded; 0 failed/skipped | 4 | 7 |
 | CP-4 | C-final | CP-3 | windows-bundle-cap | `/*/*/InstructionBundleTests/orchestrator_bundle_points_to_operational_autonomy_without_growing*` | V-1, R-1 | LF and CRLF; cap <=14310, frozen raw edit 14116; 0 failed/skipped | 2 | 1 |
 | CP-5 | C-final | CP-3 | windows-queue-recovery | `/*/*/SessionQueueReceiptPlumbingTests/*` | V-4, R-4 | Entire class 20 results incl. six cuts/idle, pump recovery/disposal, Esc and paste; 0 failed/skipped | 20 | 12 |
@@ -1452,7 +1454,8 @@ WQ-3 is separate. All historical evidence remains bound to its actual SHA.
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | C-final | `tests/Antiphon.Tests -> bin-c1011-any/` | any-guidance-unit | `/*/*/(InstructionBundleTests*)\|(TaskPlatformGuidanceTests*)\|(RunnerDefaultGuidanceTests*)\|(StandingPipelinePolicyDocumentationTests*)\|(RunnerGrokAdapterTrustPromptTests*)/*` | V-1, R-1, R-3 | 90 results incl. amended owner clauses and all four trust cases; 0 failed/skipped | 90 | 8 |
-| CP-2 | C-final | `tests/Antiphon.Tests -> bin-c1011-routing/` | any-routing | `/*/*/(WindowsGrokRoutingPolicyTests*)\|(RoutingPinCandidateCreateTests*)\|(TaskPlatformPlacementTests*)/*` | V-2, R-2 | 12 matrix + 17 create + 15 placement; 0 failed/skipped | 44 | 9 |
+| CP-2 | C-final | `tests/Antiphon.Tests -> bin-c1011-routing/` | any-routing | `/*/*/(WindowsGrokRoutingPolicyTests*)\|(TaskPlatformPlacementTests*)/*` | V-2, R-2 | Combined with CP-2-routing, 12 matrix + 17 create + 15 placement; 0 failed/skipped | 27 | 9 |
+| CP-2-routing | C-final | `tests/Antiphon.Server.Routing.Tests -> bin-routing-cp-2/` | any-routing-pins | `/*/*/RoutingPinCandidateCreateTests*/*` | V-2, R-2 | Run every selected routing case. Apply the combined expectation in CP-2. | 17 | 9 |
 | CP-3 | C-final | `tests/Antiphon.Tests -> bin-c1011-win/` | windows-native | `/*/*/RunnerGrokAdapterReadyTestsPty/(Fake_dashboard_marker_reaches_ready_and_complete_first_prompt*)\|(C1011_windows_backends_reach_ready_and_complete_prompt*)` | V-3, R-3 | 2 marker + 2 fake backend results; renamed paid Explicit excluded; 0 failed/skipped | 4 | 7 |
 | CP-4 | C-final | `tests/Antiphon.Tests -> bin-c1011-cap/` | windows-bundle-cap | `/*/*/InstructionBundleTests/orchestrator_bundle_points_to_operational_autonomy_without_growing*` | V-1, R-1 | LF and CRLF; cap <=14310, held edit 14116; 0 failed/skipped | 2 | 4 |
 | CP-5 | C-final | `tests/Antiphon.Tests -> bin-c1011-queue/` | windows-queue-recovery | `/*/*/SessionQueueReceiptPlumbingTests/*` | V-4, R-4 | Full 20-result class including six cuts/eligible recipient; 0 failed/skipped | 20 | 15 |

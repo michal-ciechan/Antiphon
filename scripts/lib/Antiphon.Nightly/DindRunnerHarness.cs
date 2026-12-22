@@ -11,7 +11,7 @@
 // prune or a project sweep). Each step's docker command and output go to <evidence-root>/<stamp>/<name>.txt (evidence root
 // default .antiphon/c604-harness under the checkout). The throwaway key (ssh-keygen, empty passphrase), phone-home secret and git
 // identity are written there, registered nowhere, mounted read-only and deleted at the end. Claude is probed as uid 1654 against a
-// fresh store with no credential of any kind (CARD-0628 G-4): version 2.1.327 and the signed-out verdict. The launch grade is the
+// fresh store with no credential of any kind (CARD-0628 G-4): version 2.1.354 and the signed-out verdict. The launch grade is the
 // HTTP status of POST /sessions (2xx), never its elapsed time (CARD-1178), and /tmp/state is uid 1654's before the POST.
 //
 // Lines: "C604 HARNESS NOTE: <reason>" (when there is one), "C604 HARNESS: image=... nested=... egress=... loopback=...
@@ -106,7 +106,7 @@ namespace Antiphon.Nightly
         public static readonly IReadOnlyList<int> ForbiddenPorts = new[] { 17202, 17203, 17204, 17205 };
 
         /// <summary>The pinned Claude Code version the image must carry (CARD-0628).</summary>
-        public const string ClaudeVersion = "2.1.327";
+        public const string ClaudeVersion = "2.1.354";
 
         /// <summary>The Dockerfile of the image, relative to the checkout.</summary>
         public const string Dockerfile = "docker/session-runner-grok/Dockerfile";

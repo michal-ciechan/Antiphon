@@ -128,7 +128,7 @@ public sealed class RolePolicyEndpointTests
         await using (var scope = _factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            cardId = (await RoutingPinServiceTests.SeedCardAsync(db, "CARD-9097")).Id;
+            cardId = (await RoutingPinFixture.SeedCardAsync(db, "CARD-9097")).Id;
         }
 
         using var client = _factory.CreateClient();

@@ -279,7 +279,7 @@ Expect 1 executed, 1 failed, 0 skipped, at the same assertion with actual 0. Rea
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S2 | `tests/Antiphon.Tests -> bin-c2412-replies/` | summary-replies | `/*/Antiphon.Tests.Review/(ReviewConversationRepliesTests*)\|(ReviewSummaryDetailsTests*)/*` | V-1, V-2, V-3, V-4, V-5, V-7, R-1, R-2, R-3 | all listed, 0 failed | 19 | 12 |
-| CP-2 | S2 | `CP-1 (-NoBuild)` | summary-reply-sync | `/*/Antiphon.Tests.Review/ReviewConversationReplySyncTests/*` | V-6, R-4, R-5 | all listed, 0 failed | 2 | 12 |
+| CP-2 | S2 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2412-replies-rw-cp-2/` | summary-reply-sync | `/*/Antiphon.Tests.Review/ReviewConversationReplySyncTests/*` | V-6, R-4, R-5 | all listed, 0 failed | 2 | 12 |
 
 CP-1 `Min` is the 12 new unit methods plus the 7 methods in `ReviewSummaryDetailsTests`. CP-2 `Min` is the two sync methods. CP-2 reuses `bin-c2412-replies/` and writes a fresh results directory. Head mode, `--expected-source-sha` the committed HEAD.
 

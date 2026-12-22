@@ -2,8 +2,10 @@
 // /work/worktrees/* does not stop on onboarding or the trust dialog.
 //
 // The quoted version tracks ARG CLAUDE_CODE_VERSION and is written only when absent.
-// UNOBSERVED on 2.1.327: the key set below was measured on desktop 2.1.281 and image
-// pin 2.1.280. This file does not re-measure those keys.
+// Measured on desktop 2.1.281 and image pin 2.1.280; observed again on 2.1.354 (2026-12-22):
+// a store seeded by this file, with lastOnboardingVersion 2.1.327 or 2.1.354, opened the
+// 2.1.354 TUI in /work/worktrees/<task> straight at the prompt (no onboarding, trust or
+// bypass-permissions dialog); an unseeded store ran the onboarding flow instead.
 //   hasCompletedOnboarding must be true or the first-run flow runs again.
 //   projects[<path>].hasTrustDialogAccepted === true is the trust flag (Qke).
 //   ah() maps a directory inside a git repo to its canonical git root, which for a
@@ -18,7 +20,7 @@
 import { readFileSync, writeFileSync, mkdirSync, renameSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-const pinnedOnboardingVersion = "2.1.327";
+const pinnedOnboardingVersion = "2.1.354";
 const trustPaths = ["/work/repos/antiphon", "/work/worktrees"];
 const dir = process.env.CLAUDE_CONFIG_DIR || "/state/claude";
 

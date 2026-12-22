@@ -13,7 +13,10 @@
     "test:watch": "vitest",
     "storybook": "storybook dev -p 17209 --no-open",
     "build-storybook": "storybook build",
-    "screenshots": "node scripts/storybook-screenshots.mjs"
+    "screenshots": "node scripts/storybook-screenshots.mjs",
+    "cdp-browser": "node scripts/cdp-browser.mjs",
+    "cdp-screenshot": "node scripts/cdp-screenshot.mjs",
+    "grill": "node scripts/grill.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

@@ -921,8 +921,24 @@ $c419Classes = @(
     'PolledCompletionNoteShrinkTests', 'DistillationEndpointTests',
     'SessionMessageQueueSpillTests', 'PtyDeliveryCeilingsTests'
 )
+$c419Distillation = @(
+    'OutputDistillationPolicyTests',
+    'OutputDistillationTests',
+    'OutputDistillationAdmissionTests',
+    'OutputDistillationDeadlineTests',
+    'OutputDistillationQueueTests',
+    'OutputDistillationGateTests',
+    'DistillationEndpointTests'
+)
 foreach ($c419Class in $c419Classes) {
-    dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c419/ -- --treenode-filter "/*/*/$c419Class/*" --report-trx --report-trx-filename "$c419Run-$c419Class.trx"
+    $project = if ($c419Class -eq 'SessionMessageQueueSpillTests') {
+        'tests/Antiphon.Server.SessionQueue.Tests'
+    } elseif ($c419Class -in $c419Distillation) {
+        'tests/Antiphon.Server.Distillation.Tests'
+    } else {
+        'tests/Antiphon.Tests'
+    }
+    dotnet run --project $project --property:OutputPath=bin-c419/ -- --treenode-filter "/*/*/$c419Class/*" --report-trx --report-trx-filename "$c419Run-$c419Class.trx"
     if ($LASTEXITCODE -ne 0) { throw "$c419Class failed: exit $LASTEXITCODE" }
 }
 dotnet run --project tests/Antiphon.E2E --property:OutputPath=bin-c419-live/ -- --treenode-filter "/*/*/OutputDistillationCanaryGuardTests/*" --report-trx --report-trx-filename "$c419Run-canary-guards.trx"

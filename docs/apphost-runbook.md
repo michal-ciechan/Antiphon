@@ -87,13 +87,20 @@ restart remains the command above.
 Before that force-kill, and only after the restart lock is held and SHA admission
 has passed, the script POSTs `http://localhost:17202/api/operator/shutdown` with
 the operator token (`ANTIPHON_OPERATOR_TOKEN_FILE`, otherwise
-`%LOCALAPPDATA%\Antiphon\operator-token`) and waits up to `-GracefulStopTimeoutSec`
-(default 20) for the returned server PID to exit. It prints
-`graceful stop accepted; server PID ...` or `graceful stop <class>: <detail>; forcing`.
-`-SkipGracefulStop` goes straight to the kill. The first restart after this change
-lands still talks to the previous server, which answers 404 (`unsupported`); the
-script prints that and force-kills. Exit codes and both locks are unchanged, and
-the graceful wait is not charged against `TimeoutSec`. The token is never printed.
+`%LOCALAPPDATA%\Antiphon\operator-token`). The single request has **12 seconds**
+to receive the HTTP 202 and its body, twice the longest `/health` response observed
+on the loaded desktop (4–6 seconds, CARD-2209). The shutdown client does not
+follow redirects. A redirect triggers the same forced cleanup as other HTTP errors.
+The `shutdown-accept` entry in `LIVE_TIMING` captures the request duration in
+milliseconds and its outcome before the PID wait. The restart writes the shutdown
+report after tree and port cleanup. It waits up to 250 ms for the whole report
+and stops using that output stream if the write fails or stalls.
+After acceptance, `-GracefulStopTimeoutSec` gives the returned server PID a
+separate exit wait (default 20 seconds). A forced stop reports either the
+request failure and acceptance budget or the PID still alive after the exit wait.
+`-SkipGracefulStop` goes straight to the kill. If an older server answers 404,
+the script reports `unsupported` and forces the stop. Exit codes and both locks
+are unchanged. Neither wait counts against `TimeoutSec`. The token is never printed.
 
 **Job Object rule:** do not launch AppHost as a child of an agent tool job or
 nested shell inside a kill-on-close Windows Job Object. Closing that job can kill
