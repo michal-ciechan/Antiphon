@@ -63,12 +63,14 @@ public sealed class DesktopLegacyReleasePolicyService
     private readonly GitSettings _gitSettings;
     private readonly TimeProvider _clock;
     private readonly ILogger<DesktopLegacyReleasePolicyService> _logger;
+    private readonly WorkspaceDiskPressure? _pressure;
 
     public DesktopLegacyReleasePolicyService(IDesktopLegacyReleaseStore store, IUnitOfWork work,
         TaskWorktreeRetirementService retirement, ILandingGit git,
         IRepositoryMutationLease leases, IOptionsMonitor<WorktreeLegacyReleaseSettings> settings,
         IOptionsMonitor<RunnerWorktreeRetentionSettings> retention,
-        IOptions<GitSettings> gitSettings, TimeProvider clock, ILogger<DesktopLegacyReleasePolicyService> logger)
+        IOptions<GitSettings> gitSettings, TimeProvider clock, ILogger<DesktopLegacyReleasePolicyService> logger,
+        WorkspaceDiskPressure? pressure = null)
     {
         _store = store;
         _work = work;
@@ -80,6 +82,7 @@ public sealed class DesktopLegacyReleasePolicyService
         _gitSettings = gitSettings.Value;
         _clock = clock;
         _logger = logger;
+        _pressure = pressure;
     }
 
     /// <summary>Test-only (S-4): invoked with the row's task id (or empty) after each candidate row is recorded.</summary>
@@ -124,7 +127,13 @@ public sealed class DesktopLegacyReleasePolicyService
 
     internal static string CheckCursorKey(Guid taskId) => "desktop-legacy-check:" + taskId.ToString("N");
 
-    public async Task<TickResult> RunTickAsync(CancellationToken ct, bool preview = false)
+    public Task<TickResult> RunTickAsync(CancellationToken ct, bool preview = false) =>
+        RunTickCoreAsync(preview, scheduled: false, ct);
+
+    internal Task<TickResult> RunScheduledAsync(CancellationToken ct) =>
+        RunTickCoreAsync(preview: false, scheduled: true, ct);
+
+    private async Task<TickResult> RunTickCoreAsync(bool preview, bool scheduled, CancellationToken ct)
     {
         var read = ReadSettings(_settings, _logger);
         // G-1: a disabled tick does nothing at all. T-D-8: the operator preview runs while disabled.
@@ -134,10 +143,15 @@ public sealed class DesktopLegacyReleasePolicyService
         // G-5: the preview is dry whatever Execute says.
         var execute = settings.Execute && !preview;
         var tickStarted = Now();
+        var reading = scheduled ? _pressure?.Read(RunnerPlatformWire.DesktopId) : null;
+        var pressure = reading is { Warn: true } or { Emergency: true } or { Hold: true };
+        if (scheduled && !pressure && await _store.HasRecentRunAsync(Scope, tickStarted.AddMinutes(-45), ct))
+            return new TickResult(null, 0, 0, 0, 0, 0, "recent_tick");
+
         var run = new WorktreeResidueRun
         {
             Id = Guid.NewGuid(), StartedAt = tickStarted, Execute = execute, Preview = preview,
-            ActionBudget = settings.MaxReleasesPerTick, Scope = Scope,
+            ActionBudget = pressure ? settings.MaxReleasesPerTick : Math.Min(50, settings.MaxReleasesPerTick), Scope = Scope,
         };
         _store.AddRun(run);
         await _work.SaveAsync(ct);
@@ -198,17 +212,19 @@ public sealed class DesktopLegacyReleasePolicyService
             else
                 due.Add((task, retry is null ? check!.Last : check is null ? retry.Last : Max(retry.Last, check.Last)));
         }
+        var unseen = ordered.Count;
         ordered.AddRange(due.OrderBy(r => r.Last).ThenBy(r => r.Task.CompletedAt).Select(r => r.Task));
 
         var prechecks = 0;
         var wrote = false;
         var filed = 0;
         var retired = 0;
+        var leaseDeferrals = 0;
         string? stopped = null;
         foreach (var candidate in ordered)
         {
             // G-7/G-9 (D-2): the cap bounds the pre-checks, whatever their outcome, before any per-candidate git call.
-            if (prechecks >= settings.MaxReleasesPerTick)
+            if (prechecks >= run.ActionBudget)
             {
                 await CursorRowAsync(run, rowCursors, candidate, WorktreeResidueCandidateOutcome.Deferred, "over_cap", preview, ct);
                 continue;
@@ -229,6 +245,7 @@ public sealed class DesktopLegacyReleasePolicyService
             wrote = outcome.Wrote;
             if (outcome.Filed) filed++;
             if (outcome.Retired) retired++;
+            if (outcome.LeaseDeferred) leaseDeferrals++;
             if (outcome.Stopped is not null)
             {
                 stopped = outcome.Stopped;
@@ -244,9 +261,12 @@ public sealed class DesktopLegacyReleasePolicyService
 
         run.FinishedAt = Now();
         await _work.SaveAsync(ct);
+        var unseenChecked = Math.Min(unseen, prechecks);
         _logger.LogInformation(
-            "Desktop legacy release run {RunId} preview={Preview} execute={Execute} examined {Examined} eligible {Eligible} backedOff {BackedOff} filed {Filed} retired {Retired}{Stopped}",
-            run.Id, preview, execute, candidates.Count, eligible.Count, backedOff, filed, retired, stopped is null ? "" : " stopped=" + stopped);
+            "Desktop legacy release run {RunId} preview={Preview} execute={Execute} mode={Mode} budget={Budget} checks={Checks} unseen={Unseen} due={Due} leaseDeferrals={LeaseDeferrals} elapsedMs={ElapsedMs} examined {Examined} eligible {Eligible} backedOff {BackedOff} filed {Filed} retired {Retired}{Stopped}",
+            run.Id, preview, execute, pressure ? "pressure" : "ordinary", run.ActionBudget, prechecks, unseenChecked,
+            prechecks - unseenChecked, leaseDeferrals, (run.FinishedAt.Value - tickStarted).TotalMilliseconds,
+            candidates.Count, eligible.Count, backedOff, filed, retired, stopped is null ? "" : " stopped=" + stopped);
         return new TickResult(run.Id, candidates.Count, eligible.Count, filed, retired, backedOff, stopped);
     }
 

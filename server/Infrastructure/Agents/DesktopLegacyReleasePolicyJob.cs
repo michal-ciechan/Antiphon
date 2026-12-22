@@ -16,7 +16,7 @@ public sealed class DesktopLegacyReleasePolicyJob(DesktopLegacyReleasePolicyServ
     [DisableConcurrentExecution(timeoutInSeconds: 600)]
     public async Task RunAsync(CancellationToken ct)
     {
-        var result = await service.RunTickAsync(ct);
+        var result = await service.RunScheduledAsync(ct);
         logger.LogInformation(
             "Desktop legacy release tick examined={Examined} eligible={Eligible} backedOff={BackedOff} filed={Filed} retired={Retired} stopped={Stopped} run={RunId}",
             result.Examined, result.Eligible, result.BackedOff, result.Filed, result.Retired, result.Stopped ?? "-", result.RunId);
