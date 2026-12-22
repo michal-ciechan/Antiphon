@@ -46,7 +46,8 @@
       "server-channels",
       "server-distillation",
       "server-quotas",
-      "server-boot"
+      "server-boot",
+      "server-worktree-cleanup"
     ]
   },
   "trace": [

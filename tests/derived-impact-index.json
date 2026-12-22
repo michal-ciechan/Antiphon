@@ -60347,6 +60347,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.WorktreeCleanup.Tests/Antiphon.Server.WorktreeCleanup.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.SessionRunner.Tests/A2A/ClaudeA2ATestFakes.cs",
       "classes": [
         "ClaudeA2AEndpointTests",

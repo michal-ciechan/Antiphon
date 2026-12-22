@@ -189,7 +189,7 @@ public sealed class WorktreeGuardedCleanupTests
     public async Task C443_RetryUsesBoundedCommittedCapture()
     {
         await using var h = await RemovalHarness.CreateAsync(); h.Clock.Controlled = true;
-        h.Probe.Observations = Antiphon.Tests.Application.WorktreeCleanupPresentationTests.Capture(32).Native.Observations;
+        h.Probe.Observations = Antiphon.Tests.TestHelpers.WorktreeCleanupFixture.Capture(32).Native.Observations;
         h.OnRemove = async count => {
             if (count != 2) return;
             var row = await h.RowAsync();
