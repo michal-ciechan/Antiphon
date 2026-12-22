@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "44d895ad02c2bb0293499a055cfb2e1ec56402e3113251aebe54620f647ce705",
+  "policyHash": "0c63c4ca67bf3c392d2657b5aefe8eff55f1cd53487842621d0fe36d16741881",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -45,7 +45,8 @@
     "server-boot",
     "server-worktree-cleanup",
     "server-held-events",
-    "server-workspace-paths"
+    "server-workspace-paths",
+    "server-receipt-scan"
   ],
   "profiles": {
     "nightly": {
@@ -93,7 +94,8 @@
         "server-boot",
         "server-worktree-cleanup",
         "server-held-events",
-        "server-workspace-paths"
+        "server-workspace-paths",
+        "server-receipt-scan"
       ],
       "description": "The unattended suites, including the standalone CARD-1564 observability assembly. E2E stays out; OptIn/Explicit still excludes.",
       "exclusions": []
@@ -146,7 +148,8 @@
         "server-boot",
         "server-worktree-cleanup",
         "server-held-events",
-        "server-workspace-paths"
+        "server-workspace-paths",
+        "server-receipt-scan"
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
@@ -2192,7 +2195,8 @@
     "tests/Antiphon.Server.Boot.Tests/Antiphon.Server.Boot.Tests.csproj",
     "tests/Antiphon.Server.WorktreeCleanup.Tests/Antiphon.Server.WorktreeCleanup.Tests.csproj",
     "tests/Antiphon.Server.HeldEvents.Tests/Antiphon.Server.HeldEvents.Tests.csproj",
-    "tests/Antiphon.Server.WorkspacePaths.Tests/Antiphon.Server.WorkspacePaths.Tests.csproj"
+    "tests/Antiphon.Server.WorkspacePaths.Tests/Antiphon.Server.WorkspacePaths.Tests.csproj",
+    "tests/Antiphon.Server.ReceiptScan.Tests/Antiphon.Server.ReceiptScan.Tests.csproj"
   ],
   "suites": {
     "antiphon": {
@@ -2551,6 +2555,13 @@
       "name": "Antiphon.Server.WorkspacePaths.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.WorkspacePaths.Tests",
+      "mode": "unattended"
+    },
+    "server-receipt-scan": {
+      "project": "tests/Antiphon.Server.ReceiptScan.Tests/Antiphon.Server.ReceiptScan.Tests.csproj",
+      "name": "Antiphon.Server.ReceiptScan.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.ReceiptScan.Tests",
       "mode": "unattended"
     }
   },
@@ -2959,10 +2970,16 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.WorkspacePaths.Tests/Antiphon.Server.WorkspacePaths.Tests.csproj",
       "reason": "Smaller builds step 5u gives workspace path tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.ReceiptScan.Tests/Antiphon.Server.ReceiptScan.Tests.csproj",
+      "reason": "Smaller builds step 5v gives receipt scan tests their own nightly and rc suite."
     }
   ],
   "selectionCatalog": {
-    "hash": "46ed744bdb0e09861ed1f9db6d4d74535b2ad261e28b218419ae8d688d6de5b7",
+    "hash": "712cfcff977052961a5c989f3ab1d72518244a42381739a66a30c293dd201d79",
     "path": "tests/test-selection-policy.json"
   }
 }

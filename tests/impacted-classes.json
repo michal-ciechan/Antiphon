@@ -299,6 +299,7 @@
         "AgentTaskLandReceiptWatermarkSafetyTests",
         "AgentTaskLandReceiptWatermarkTests",
         "ExpectationDebtTests",
+        "LandNotificationDestinationUnitTests",
         "LandReceiptScanCacheTests",
         "PreDispatchFailureDeliveryTests",
         "ReceiptScanDestinationIntegrationTests"

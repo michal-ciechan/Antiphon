@@ -472,6 +472,9 @@
     ],
     "tests/Antiphon.Server.WorkspacePaths.Tests/Antiphon.Server.WorkspacePaths.Tests.csproj": [
       "server"
+    ],
+    "tests/Antiphon.Server.ReceiptScan.Tests/Antiphon.Server.ReceiptScan.Tests.csproj": [
+      "server"
     ]
   },
   "batches": [
@@ -516,6 +519,7 @@
     "tests/Antiphon.Server.WorktreeCleanup.Tests/Antiphon.Server.WorktreeCleanup.Tests.csproj",
     "tests/Antiphon.Server.HeldEvents.Tests/Antiphon.Server.HeldEvents.Tests.csproj",
     "tests/Antiphon.Server.WorkspacePaths.Tests/Antiphon.Server.WorkspacePaths.Tests.csproj",
+    "tests/Antiphon.Server.ReceiptScan.Tests/Antiphon.Server.ReceiptScan.Tests.csproj",
     "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj",
     "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj",
     "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",

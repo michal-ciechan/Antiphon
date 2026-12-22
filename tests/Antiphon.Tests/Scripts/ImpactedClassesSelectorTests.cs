@@ -447,6 +447,9 @@ public sealed partial class ImpactedClassesSelectorTests
         ("tests/Antiphon.Tests/Checkpoints/PhaseJournalKillDiagnosticTests.cs", "spawn-limit-rosters", "ProcessSpawnLimitTests", false),
     ];
 
+    private static readonly string[] ReceiptScanClasses =
+        ["LandNotificationDestinationUnitTests", "LandReceiptScanCacheTests"];
+
     private static readonly string[] LandNotificationClasses =
     [
         "AgentTaskLandHeldNotificationTests", "AgentTaskLandNotificationParkFollowUpTests",
@@ -454,13 +457,13 @@ public sealed partial class ImpactedClassesSelectorTests
         "AgentTaskLandNotificationRecoveryTests", "AgentTaskLandNotificationRescanTests",
         "AgentTaskLandReceiptTests",
         "AgentTaskLandReceiptWatermarkSafetyTests", "AgentTaskLandReceiptWatermarkTests",
-        "ExpectationDebtTests", "LandReceiptScanCacheTests", "PreDispatchFailureDeliveryTests",
+        "ExpectationDebtTests", "PreDispatchFailureDeliveryTests",
         "ReceiptScanDestinationIntegrationTests",
     ];
 
     // CARD-1820. Undeclared classes stay on this Linux row. The hand windows:only e2e class does not.
     private const string LandNotificationDerivedFilter =
-        "/*/*/(AgentTaskDispatchBaseGuardTests*)"
+        "/*/*/(AgentTaskCommitEndpointTests*)|(AgentTaskDispatchBaseGuardTests*)"
         + "|(AgentTaskLandHeldNotificationTests*)|(AgentTaskLandMonitoringTests*)"
         + "|(AgentTaskLandNotificationParkFollowUpTests*)|(AgentTaskLandNotificationPersistenceTests*)"
         + "|(AgentTaskLandNotificationReconcileLoadTests*)|(AgentTaskLandNotificationRecoveryTests*)"
@@ -475,7 +478,7 @@ public sealed partial class ImpactedClassesSelectorTests
         + "|(CheckNoteDeliveryHandoffTests*)"
         + "|(CompletionNoteDurableSweepTests*)|(DataRetentionServiceTests*)"
         + "|(DispatchBaseNotificationTests*)|(ExpectationDebtTests*)"
-        + "|(LandEvidenceWarningDeliveryTests*)|(LandNotificationDestinationUnitTests*)|(LandReceiptScanCacheTests*)"
+        + "|(LandEvidenceWarningDeliveryTests*)"
         + "|(LegacyCheckNotePublicationTests*)|(LinkedUnattemptedQueueWakeTests*)|(PendingSettlementDeliveryTests*)"
         + "|(PostLandMutationDeliveryTests*)|(PreDispatchFailureDeliveryTests*)"
         + "|(ReceiptScanDestinationIntegrationTests*)|(RunnerTaskSettlementTests*)"
@@ -597,6 +600,7 @@ public sealed partial class ImpactedClassesSelectorTests
         // The printed treenodeFilter stays the Antiphon.Tests row; the E2E row is the Linux probe only.
         FilterRows(json.RootElement, "filters").ShouldBe([
             ("tests/Antiphon.E2E", e2e),
+            ("tests/Antiphon.Server.ReceiptScan.Tests", "/*/*/(LandNotificationDestinationUnitTests*)|(LandReceiptScanCacheTests*)/*"),
             ("tests/Antiphon.Tests", LandNotificationDerivedFilter),
         ]);
         FilterRows(json.RootElement, "windowsFilters").ShouldBe([
@@ -661,7 +665,7 @@ public sealed partial class ImpactedClassesSelectorTests
             lane.ShouldBe(row.Windows ? "required" : null, row.Kind + " windows lane");
         }
 
-        Strings(kinds["land-notification"], "classes").ShouldBe(LandNotificationClasses, ignoreOrder: true);
+        Strings(kinds["land-notification"], "classes").ShouldBe(LandNotificationClasses.Concat(ReceiptScanClasses), ignoreOrder: true);
         Strings(kinds["server-git-start-sites"], "globs").ShouldBe(ServerGitStartSites, ignoreOrder: true);
         var migrations = Strings(kinds["migrations"], "classes");
         foreach (var name in DowngradeCallerClasses)
@@ -697,6 +701,7 @@ public sealed partial class ImpactedClassesSelectorTests
         }
 
         // The why-missed witnesses stay required as reverse edges change with the checkout.
+        AssertWhyMissedClassFilter(filters, "tests/Antiphon.Server.ReceiptScan.Tests", ReceiptScanClasses);
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Tests",
             [.. LandNotificationClasses, "ServerGitProcessTests", "TestSelectionTests", "ProcessSpawnLimitTests"]);
         filters.ShouldContain(("tests/Antiphon.Tests", LinuxOnlyCensusFilter));

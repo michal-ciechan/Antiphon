@@ -5,20 +5,11 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Tests.TestHelpers.Ports;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
-using TUnit.Core;
 
-namespace Antiphon.Tests.Application;
+namespace Antiphon.Tests.TestHelpers;
 
-[Category("Unit")]
-public sealed class LandNotificationDestinationUnitTests
+internal static class LandNotificationDestinationAssertions
 {
-    [Test]
-    [Arguments("none")]
-    [Arguments("missing")]
-    [Arguments("stopped")]
-    [Arguments("failed")]
-    public Task Destination_snapshots_remain_owed(string state) => AssertDestinationAsync(state);
-
     internal static async Task AssertDestinationAsync(string state)
     {
         var clock = new FakeTimeProvider(DateTimeOffset.UnixEpoch);

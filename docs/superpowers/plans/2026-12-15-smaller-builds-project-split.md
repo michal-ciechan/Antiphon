@@ -437,6 +437,7 @@ After normalizing the C672 task GUID, the 23,540 remaining cases plus 151 channe
 | CP-5 | 5s | `tests/Antiphon.Server.WorktreeCleanup.Tests -> bin-split-5s/` | worktree-cleanup | `/*/*/*/*` | Full worktree cleanup assembly | All cases pass without skips | 150 | 5 |
 | CP-6 | 5t | `tests/Antiphon.Server.HeldEvents.Tests -> bin-split-5t/` | held-events | `/*/*/*/*` | Full held event assembly | All cases pass without skips | 181 | 5 |
 | CP-7 | 5u | `tests/Antiphon.Server.WorkspacePaths.Tests -> bin-split-5u/` | workspace-paths | `/*/*/*/*` | Full workspace path assembly | All 152 pass on Windows. Five drive-letter cases skip elsewhere. | 147 | 5 |
+| CP-8 | 5v | `tests/Antiphon.Server.ReceiptScan.Tests -> bin-split-5v/` | receipt-scan | `/*/*/*/*` | Full receipt scan assembly | All cases pass without skips | 153 | 5 |
 
 ### Step 5p — Output distillation
 
@@ -504,3 +505,11 @@ No moved class occurs in the historical checkpoint case selections. The CARD-208
 
 After normalizing the C672 task GUID, the 22,628 retained cases and 152 WorkspacePaths cases matched all 22,780 parent entries at 8db3a3d721 by name and multiplicity. Both revisions reported the same two plan guard failures for CARD-2531 and the same nightly parity failure for extra chunk-attempt files in eight scenarios.
 Both also reported the same missing lane category for UnavailableReadinessFixture. All 83 retained ProjectReadinessTests cases passed.
+
+### Step 5v — Land receipt scans and notification destinations
+
+Antiphon.Server.ReceiptScan.Tests covers negative scan reuse, the session selected for receipt evidence and notification destinations that remain owed. The four days ending at origin/master 2a9b41b82f showed no edits to the three test files, the retained AgentTaskLandNotificationRecoveryTests or the receipt scan and notification service sources. Seven test methods yielded 153 cases, with 115 in LandReceiptScanCacheTests, 34 in ReceiptScanDestinationTests and four in LandNotificationDestinationUnitTests. Both whole runs at the default processor count passed all 153 cases without skips. Wall times including build-slot were 5.75 and 2.88 seconds.
+
+LandNotificationDestinationAssertions in Support shares the in-memory store and clock assertions with AgentTaskLandNotificationRecoveryTests. The unit tests use no child processes, database or web host, so the assembly keeps default parallelism. The land-notification selector checks the new project separately. CARD-2082 keeps the original census key for C1157_RuntimeInvariantNamesTheScannedSession and checks the deferred method against the staged ReceiptScan assembly. No moved class appears in the historical case fixture or slow-test allowlist.
+
+After normalizing the C672 task GUID, the 22,486 retained cases and 153 ReceiptScan cases matched all 22,639 entries at 024705087b by name and multiplicity. All 49 retained AgentTaskLandNotificationRecoveryTests cases passed. The compiled-owner check passed before the plan assertions. Both revisions reported the same two CARD-2676 plan failures, extra nightly chunk-attempt files in eight scenarios and the missing lane category for UnavailableReadinessFixture.

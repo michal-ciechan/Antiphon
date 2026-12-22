@@ -299,6 +299,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.ReceiptScan\\.Tests/.*$",
+      "sets": [
+        "server.receipt-scan"
+      ],
+      "full": false,
+      "id": "P-SERVER-RECEIPT-SCAN"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
         "host.cleanup"
@@ -4145,6 +4154,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.ReceiptScan.Tests/Antiphon.Server.ReceiptScan.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5v selects receipt scan tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.receipt-scan",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": false,
+        "docker": false,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -4793,7 +4830,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "46ed744bdb0e09861ed1f9db6d4d74535b2ad261e28b218419ae8d688d6de5b7",
+  "catalogHash": "712cfcff977052961a5c989f3ab1d72518244a42381739a66a30c293dd201d79",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

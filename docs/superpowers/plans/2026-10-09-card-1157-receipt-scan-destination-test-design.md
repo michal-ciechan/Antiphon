@@ -531,10 +531,10 @@ reuses its slice's build. Serial rows. Omit `-Runner` and `-Platform`.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial | Environment |
 |---|---|---|---|---|---|---|---:|---:|---|---|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1157-policy/` | policy | `/*/*/ReceiptScanDestinationTests/C1157_FollowsQueueDestinationOnlyWhenEveryPositiveHolds*` | V-1 | 29 executed, 0 failed/skipped | 29 | 5 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-1 | S1 | `tests/Antiphon.Server.ReceiptScan.Tests -> bin-c1157-policy/` | policy | `/*/*/ReceiptScanDestinationTests/C1157_FollowsQueueDestinationOnlyWhenEveryPositiveHolds*` | V-1 | 29 executed, 0 failed/skipped | 29 | 5 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-2 | S2 | `tests/Antiphon.Tests -> bin-c1157-follow/` | pg-watermark | `/*/*/AgentTaskLandReceiptWatermarkTests/*` | V-3, R-1 | 36 executed, 0 failed/skipped | 36 | 10 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-3 | S2 | CP-2 | policy-binding | `/*/*/ReceiptScanDestinationTests/(C1157_RuntimeInvariantNamesTheScannedSession*)\|(C1157_ProofBindsTheScannedSession*)` | V-4, V-5 | 5 executed, 0 failed/skipped | 5 | 2 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-4 | S2 | CP-2 | policy-cache | `/*/*/LandReceiptScanCacheTests/*` | R-3 | 115 executed, 0 failed/skipped | 115 | 3 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-3 | S2 | `tests/Antiphon.Server.ReceiptScan.Tests -> bin-c1157-receiptscan-cp-3/` | policy-binding | `/*/*/ReceiptScanDestinationTests/(C1157_RuntimeInvariantNamesTheScannedSession*)\|(C1157_ProofBindsTheScannedSession*)` | V-4, V-5 | 5 executed, 0 failed/skipped | 5 | 2 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-4 | S2 | `tests/Antiphon.Server.ReceiptScan.Tests -> bin-c1157-receiptscan-cp-4/` | policy-cache | `/*/*/LandReceiptScanCacheTests/*` | R-3 | 115 executed, 0 failed/skipped | 115 | 3 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-5 | S3 | `tests/Antiphon.Tests -> bin-c1157-dest/` | pg-destination | `/*/*/ReceiptScanDestinationIntegrationTests/*` | V-2 | 23 executed, 0 failed/skipped | 23 | 12 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-6 | S3 | CP-5 | pg-safety | `/*/*/AgentTaskLandReceiptWatermarkSafetyTests/*` | R-2 | 18 executed, 0 failed/skipped | 18 | 7 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-7 | S3 | CP-5 | pg-receipts | `/*/Antiphon.Tests.Application/(AgentTaskLandReceiptTests*)\|(AgentTaskLandQueuedReceiptTests*)/*` | R-4 | 64 executed including all 12 C1073 results, 0 failed/skipped | 64 | 5 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |

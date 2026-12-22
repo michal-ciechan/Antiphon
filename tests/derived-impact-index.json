@@ -6088,21 +6088,20 @@
     },
     {
       "path": "server/Application/Services/AgentTaskLandNotificationService.cs",
-      "classes": 43,
+      "classes": 42,
       "reason": "cap",
-      "owed": 18,
+      "owed": 17,
       "first": [
-        "AgentTaskCommitEndpointTests",
         "AgentTaskWorktreeLockOutcomeTests",
         "C0747LandNoteExpireEndpointTests",
         "CapacityRecoveryTaskTests",
         "DispatchHoldVisibilityTests",
         "RepositoryMutationLeaseOwnerTests",
         "RolePolicyToolBundleDispatchTests",
-        "DerivedImpactIndexTests"
+        "DerivedImpactIndexTests",
+        "ImpactedClassesSelectorTests"
       ],
       "owedClasses": [
-        "AgentTaskCommitEndpointTests",
         "AgentTaskLandNotificationParkFollowUpTests",
         "AgentTaskLandNotificationReconcileLoadTests",
         "AgentTaskLandNotificationRecoveryTests",
@@ -6937,18 +6936,18 @@
     },
     {
       "path": "server/Application/Services/CompletionNoteWork.cs",
-      "classes": 47,
+      "classes": 46,
       "reason": "cap",
-      "owed": 22,
+      "owed": 21,
       "first": [
-        "LandNotificationDestinationUnitTests",
         "LegacyCheckNotePublicationTests",
         "ReceiptScanDestinationIntegrationTests",
         "RunnerAlarmCoordinatorTests",
         "RunnerAlarmHostedServiceTests",
         "RunnerStateAlarmExclusionTests",
         "OutputDistillationDeliveryTests",
-        "AgentTaskWorktreeLockOutcomeTests"
+        "AgentTaskWorktreeLockOutcomeTests",
+        "OutputDistillationProducerTests"
       ],
       "owedClasses": [
         "AgentTaskDispatchBaseGuardTests",
@@ -6959,7 +6958,6 @@
         "C0824RefOnlyReceiptTests",
         "CapacityRecoveryTaskTests",
         "DispatchHoldVisibilityTests",
-        "LandNotificationDestinationUnitTests",
         "LegacyCheckNotePublicationTests",
         "LinkedUnattemptedQueueWakeTests",
         "OutputDistillationDeliveryTests",
@@ -11435,9 +11433,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 578,
+      "classes": 577,
       "reason": "cap",
-      "owed": 553,
+      "owed": 552,
       "first": [
         "LaunchEnvLayersIntegrationTests",
         "RoutingPinCandidateDispatchTests",
@@ -11739,7 +11737,6 @@
         "LandGeneratedArtifactTests",
         "LandMergeBranchWitnessTests",
         "LandMergeWriterTests",
-        "LandNotificationDestinationUnitTests",
         "LandRefRetentionTests",
         "LandRestartReplayTests",
         "LandingRemovalPolicyControlTests",
@@ -12006,18 +12003,18 @@
     },
     {
       "path": "server/Domain/Entities/AgentTaskLandNotification.cs",
-      "classes": 57,
+      "classes": 56,
       "reason": "cap",
-      "owed": 32,
+      "owed": 31,
       "first": [
         "SettlementSyncRecoveryTests",
-        "LandNotificationDestinationUnitTests",
         "AgentTaskLandReceiptWatermarkTests",
         "VerificationRoundDeliveryTests",
         "AgentTaskLandQueuedReceiptTests",
         "C0747LandReceiptReplayTests",
         "C0824RefOnlyLandingTests",
-        "AgentTaskLandHeldNotificationTests"
+        "AgentTaskLandHeldNotificationTests",
+        "CheckCompactionContinuationUnitTests"
       ],
       "owedClasses": [
         "AgentTaskLandHeldNotificationTests",
@@ -12034,7 +12031,6 @@
         "DispatchBaseWarningIntentUnitTests",
         "EntityScalarSnapshotTests",
         "LandEvidenceWarningDeliveryTests",
-        "LandNotificationDestinationUnitTests",
         "LegacyCheckNotePublicationUnitTests",
         "MergeHelperOutcomeUnitTests",
         "PendingSettlementDeliveryTests",
@@ -12056,9 +12052,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTaskLandRequest.cs",
-      "classes": 72,
+      "classes": 71,
       "reason": "cap",
-      "owed": 47,
+      "owed": 46,
       "first": [
         "AgentTaskLandQueueAgingTests",
         "AgentTaskLandRefusedRetryTests",
@@ -12090,7 +12086,6 @@
         "ExpectationSnapshotTests",
         "InterimVerificationLandGuardTests",
         "LandConflictResolverSpawnTests",
-        "LandNotificationDestinationUnitTests",
         "LandRefRetentionTests",
         "LandRequestWriteDiagnosticTests",
         "LandVerificationBuildSlotTests",
@@ -13275,9 +13270,9 @@
     },
     {
       "path": "server/Domain/Entities/SessionQueuedMessage.cs",
-      "classes": 212,
+      "classes": 211,
       "reason": "cap",
-      "owed": 187,
+      "owed": 186,
       "first": [
         "StandingRestartEscalationTests",
         "AgentSessionLaunchQueueOwnershipTests",
@@ -13374,7 +13369,6 @@
         "GrokRulesTransactionTests",
         "HerdrAlwaysOnChannelParityTests",
         "KeepSixReminderTests",
-        "LandNotificationDestinationUnitTests",
         "LandReceiptScanCacheTests",
         "LaunchHandoffDeadlineTests",
         "LinkedUnattemptedQueueWakeTests",
@@ -23912,9 +23906,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/Ports/InMemoryTransactions.cs",
-      "classes": 79,
+      "classes": 78,
       "reason": "cap",
-      "owed": 54,
+      "owed": 53,
       "first": [
         "RemoteWorkspaceReadinessUnitTests",
         "SessionReconciliationPolicyTests",
@@ -23951,7 +23945,6 @@
         "HostBudgetServiceTests",
         "InterimVerificationAdmissionUnitTests",
         "KeepSixValidationTests",
-        "LandNotificationDestinationUnitTests",
         "LandingProtocolGuardUnitTests",
         "LegacyCheckNotePublicationUnitTests",
         "OrchestratorDispatchBudgetTests",
@@ -32811,12 +32804,6 @@
       ]
     },
     {
-      "path": "server/Application/Interfaces/ILandNotificationStore.cs",
-      "classes": [
-        "LandNotificationDestinationUnitTests"
-      ]
-    },
-    {
       "path": "server/Application/Interfaces/ILandingGit.cs",
       "classes": [
         "C1729LayeringGuardTests",
@@ -37939,6 +37926,7 @@
     {
       "path": "server/Application/Services/AgentTaskLandNotificationService.cs",
       "classes": [
+        "AgentTaskCommitEndpointTests",
         "AgentTaskDispatchBaseGuardTests",
         "AgentTaskLandMonitoringTests",
         "AgentTaskLandPublicationTests",
@@ -37955,7 +37943,6 @@
         "DataRetentionServiceTests",
         "DispatchBaseNotificationTests",
         "LandEvidenceWarningDeliveryTests",
-        "LandNotificationDestinationUnitTests",
         "LegacyCheckNotePublicationTests",
         "LinkedUnattemptedQueueWakeTests",
         "PendingSettlementDeliveryTests",
@@ -40953,7 +40940,6 @@
       "classes": [
         "AgentTaskLandMonitoringTests",
         "LandFailureDiagnosticTests",
-        "LandNotificationDestinationUnitTests",
         "WorktreeCleanupPresentationTests"
       ]
     },
@@ -60149,6 +60135,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.ReceiptScan.Tests/Antiphon.Server.ReceiptScan.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Review.Tests/Antiphon.Server.Review.Tests.csproj",
       "classes": [
         "TestSelectionCatalogTests"
@@ -61420,6 +61412,13 @@
         "ReviewSignInApiTests",
         "StandingBootAttentionTests",
         "StandingBootStatementBudgetTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/LandNotificationDestinationAssertions.cs",
+      "classes": [
+        "AgentTaskLandNotificationRecoveryTests",
+        "LandNotificationDestinationUnitTests"
       ]
     },
     {
@@ -63677,12 +63676,6 @@
         "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
         "ReleaseImpactEvaluationTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/LandNotificationDestinationUnitTests.cs",
-      "classes": [
-        "AgentTaskLandNotificationRecoveryTests"
       ]
     },
     {
