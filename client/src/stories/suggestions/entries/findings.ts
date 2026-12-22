@@ -98,24 +98,28 @@ export default [
     parts: ['Two columns', 'Says if it stops the merge', 'Two answers', 'Suggest a rule when the person wins', 'Author settles minor ones'],
   },
   {
-    id: 'rule-changes', area: 'Findings and decisions', title: 'A page of suggested rule changes',
-    asked: 'There should be outstanding rule changes suggested for reviews: could be another pull request, or some other view.',
+    id: 'rule-changes', area: 'Findings and decisions', title: 'Rule changes: suggested, and merged over time',
+    asked: 'There should be outstanding rule changes suggested for reviews. Do both: Antiphon opens the pull requests, and I can track what is '
+      + 'suggested separately and see merged rule changes over time.',
     changed: [
-      'New page. The left lists each suggested change with its check, how many disputes led to it, and how often the check was dismissed.',
-      'The right shows why, the change itself, the disputes with what people said, and the result on old reviews.',
-      'You can open a pull request with it, edit it, or dismiss it. Nothing changes until a pull request is merged.',
-      'Ones already in a pull request are a second group. Finished ones are folded.',
+      'Suggested, Merged and Not used are three tabs, so what is still open is never mixed with what is done.',
+      'Suggested: “Needs you” first, then what Antiphon is moving by itself. It tests a change and opens the pull request without waiting. You '
+        + 'can approve, edit or dismiss, or open the pull request early.',
+      'Each change shows how far it is: suggested, tested, pull request, merged. Below are why, the change, and the disputes behind it.',
+      'Merged: every change by month, with who merged it and how often people dismissed that check before and since.',
+      'A chart shows how often people dismissed findings, week by week, with a mark where a change was merged.',
     ],
-    needs: 'The server already writes these suggestions, tests them and opens pull requests by itself; no page shows them. New: a place '
-      + 'in the menu, buttons for one suggestion (open, edit, dismiss), '
-      + 'and the disputes and dismissal counts with each one. Because it opens pull requests by itself today, decide if it should wait '
-      + 'for this page.',
+    needs: 'The server already writes the suggestions, tests them and opens the pull requests. New on the server: buttons to edit, dismiss or '
+      + 'open early, the disputes with each change, when and by whom it was merged, and the dismissal counts before and since. It sends only the '
+      + 'newest 100, and does not notice a pull request that somebody merges on GitHub. Also a place in the menu.',
     stories: [
-      { id: 'review-suggested-rule-changes--waiting', name: 'Suggested rule changes', height: 800 },
-      { id: 'review-suggested-rule-changes--on-phone', name: 'On a phone', phone: true, height: 700 },
+      { id: 'review-suggested-rule-changes--waiting', name: 'Suggested', height: 800 },
+      { id: 'review-suggested-rule-changes--merged', name: 'Merged over time', height: 720 },
+      { id: 'review-suggested-rule-changes--on-phone', name: 'Suggested, on a phone', phone: true, height: 700 },
+      { id: 'review-suggested-rule-changes--merged-on-phone', name: 'Merged, on a phone', phone: true, height: 800 },
     ],
-    parts: ['The list with dismissal counts', 'Why', 'The change', 'Tried on old reviews', 'Disputes that led to it',
-      'Open a pull request, edit, dismiss'],
+    parts: ['Suggested and merged apart', 'How far each change is', 'Dismissal counts', 'Tried on old reviews', 'Disputes that led to it',
+      'Before and since the merge', 'The weekly chart'],
   },
   {
     id: 'tick', area: 'Bugs', title: 'Only an approval gets the green tick',

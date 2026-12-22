@@ -5,7 +5,7 @@ import { useSuggestion } from '../../../shared/suggestions'
 import { NOW, httpApi, storyFrame } from '../run/runStorySeed'
 import type { RuleChange } from './ruleChange'
 import { RuleChanges } from './RuleChanges'
-import { RULE_CHANGES } from './ruleChangeSeed'
+import { DISMISSED_WEEKS, RULE_CHANGES } from './ruleChangeSeed'
 
 /** Changes to the checks that lost disputes suggest. The app has no such page yet. */
 const meta: Meta = { title: 'Review/Suggested rule changes', parameters: { layout: 'fullscreen' }, beforeEach: () => httpApi() }
@@ -27,20 +27,30 @@ function Page({ start }: { start: RuleChange[] }) {
     )
   return (
     <Box p="md">
-      <RuleChanges items={items} now={NOW} onAct={(c, action, text) =>
+      <RuleChanges items={items} weeks={items.length ? DISMISSED_WEEKS : []} now={NOW} onAct={(c, action, text) =>
         setItems((all) => all.map((x) => x.id !== c.id ? x
           : action === 'edit' ? { ...x, patchText: text ?? x.patchText }
             : action === 'dismiss' ? { ...x, status: 'rejected' }
-              : { ...x, status: 'awaiting-eval', problem: null, pullRequestNumber: 641,
-                pullRequestUrl: 'https://github.com/lumen/payments-api/pull/641' }))} />
+              : { ...x, problem: null, pullRequestNumber: x.pullRequestNumber ?? 641,
+                pullRequestUrl: x.pullRequestUrl ?? 'https://github.com/lumen/payments-api/pull/641',
+                ...(action === 'approve' ? { status: 'merged', mergedAt: new Date(NOW).toISOString(), mergedBy: 'Hugo Martin' }
+                  : { status: 'awaiting-eval' }) }))} />
     </Box>
   )
 }
 
 const page = (start: RuleChange[]) => storyFrame(<Page start={start} />)
 
-/** Three wait for somebody, one is being tested in a pull request, one is merged. */
+/** Two need a person, two move by themselves. */
 export const Waiting: Story = { render: () => page(RULE_CHANGES) }
+
+/** What was merged in the last months, and whether people dismiss those checks less since. */
+export const Merged: Story = { ...Waiting, play: async ({ canvas, userEvent }) => {
+  const tab = canvas.queryByText(/^Merged \d/)
+  if (tab) await userEvent.click(tab)
+} }
+
+export const MergedOnPhone: Story = { ...Merged, globals: { viewport: { value: 'iphone12' } } }
 
 /** Nothing has been suggested. */
 export const Empty: Story = { render: () => page([]) }

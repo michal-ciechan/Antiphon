@@ -1,5 +1,5 @@
-/** In the order they are reviewed: the screens used most first, the small repairs last. */
-const AREAS = ['Review page', 'Findings and decisions', 'Review list', 'Needs you', 'Cockpit', 'Menu', 'Transcripts', 'Bugs'] as const
+/** In the order they go live, as the owner agreed: the repairs, then the review page, then the rest. */
+const AREAS = ['Bugs', 'Review page', 'Findings and decisions', 'Review list', 'Needs you', 'Cockpit', 'Menu', 'Transcripts'] as const
 export type Area = (typeof AREAS)[number]
 
 export interface Suggestion {

@@ -27,4 +27,8 @@ the simpler, roomier style of the pack. Nothing changes in the app until it has 
 | Asking people | Compare versions with other people, note which parts they use, and send the result to GitHub issues |
 | Bugs | Fix all 17, each shown before and after |
 
-Not answered: what to build first. The pack suggested the review page.
+Decided later the same day:
+
+- **Rule changes: both.** Antiphon keeps testing suggested rule changes and opening their pull requests by itself. What is still suggested is tracked
+  apart from what was merged, and merged changes can be followed over time.
+- **Order of going live:** the bug fixes, then the review page. Each still waits for the final look in Storybook.

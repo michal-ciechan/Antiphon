@@ -1,5 +1,6 @@
 import { ago } from '../run/runStorySeed'
-import type { RuleChange, RuleChangeDispute } from './ruleChange'
+import type { DismissedWeek } from './MergedRuleChanges'
+import type { Outcome, RuleChange, RuleChangeDispute } from './ruleChange'
 
 const dispute = (prNumber: number, findingKey: string, title: string, login: string, name: string, said: string, days: number,
   more: Partial<RuleChangeDispute> = {}): RuleChangeDispute => ({
@@ -14,10 +15,25 @@ const base: Omit<RuleChange, 'id' | 'summary' | 'why'> = {
     replay: null,
 }
 
+const DAY = 24 * 60
+const merged = (n: number, days: number, checkId: string, checkTitle: string, summary: string, why: string, mergedBy: string | null,
+  before: Outcome, since: Outcome, more: Partial<RuleChange> = {}): RuleChange => ({
+  ...base, id: `rc-m${n}`, status: 'merged', checkId, checkTitle, summary, why, mergedBy, before, since, mergedAt: ago(days * DAY),
+  createdAt: ago((days + 3) * DAY), pullRequestNumber: 640 - days, pullRequestUrl: `https://github.com/lumen/payments-api/pull/${640 - days}`,
+  filePath: `.antiphon/review/checks/${checkId}.patch.md`, patchText: ['@@ -9,1 +9,2 @@ # @reviewer: do-not-flag', ' - Generated code.', `+- ${summary}.`].join('\n'),
+  replay: { falseAlarmsGone: before.dismissed, falseAlarms: before.dismissed, realLost: 0, real: 4 }, ...more,
+})
+const of = (dismissed: number, raised: number): Outcome => ({ dismissed, raised })
+
+/** Twelve weeks of findings over every check. */
+export const DISMISSED_WEEKS: DismissedWeek[] = [[21, 58], [24, 63], [20, 55], [19, 60], [17, 57], [18, 66], [13, 52], [14, 61], [12, 59], [9, 54],
+  [10, 62], [8, 51]].map(([dismissed, raised], i) => ({ start: ago((12 - i) * 7 * DAY), dismissed, raised }))
+
 /** Suggested changes in every state, for payments-api and its team. */
 export const RULE_CHANGES: RuleChange[] = [
   {
-    ...base, id: 'rc-1', checkId: 'CHK-0142', checkTitle: 'A lock must cover the save', raised: 14, dismissed: 9, createdAt: ago(95),
+    ...base, id: 'rc-1', status: 'gated', pullRequestNumber: 638, pullRequestUrl: 'https://github.com/lumen/payments-api/pull/638',
+    checkId: 'CHK-0142', checkTitle: 'A lock must cover the save', raised: 14, dismissed: 9, createdAt: ago(95),
       pathGlob: 'src/Refunds/**',
     summary: 'Do not raise it when a row version already rejects the second save',
     why: 'Three times the author showed that the table has a row version, set for all entities in ConfigureConventions. The second save '
@@ -44,7 +60,7 @@ export const RULE_CHANGES: RuleChange[] = [
     why: 'The team bumps the version once per release, not per field. Two partner SDKs pin the version, so somebody should agree that '
       + 'they may see a new field late.',
     filePath: '.antiphon/review/context/notes.md',
-      problem: 'Needs a person: Antiphon was only 55% sure that this is a rule and not a one-off.',
+      problem: 'Antiphon was only 55% sure that this is a rule and not a one-off, so it did not open a pull request.',
     patchText: ['@@ -0,0 +4,3 @@ ## CHK-0219', '+Applies to src/Api/Contracts/** only.',
       '+An additive, optional field does not need an `info.version` bump: the version is', '+bumped once per release.'].join('\n'),
     disputes: [
@@ -77,11 +93,31 @@ export const RULE_CHANGES: RuleChange[] = [
       '+- One-off scripts under `tools/`: they run by hand and no test fakes their clock.'].join('\n'),
     disputes: [dispute(577, 'F9', 'DateTime.UtcNow in the backfill script', 'lnovak', 'Lena Novak', 'It runs once.', 24)],
   },
+  merged(1, 5, 'CHK-0402', 'Retry windows', 'Read the SDK retry window from RefundOptions', 'The window moved to configuration in 3.3.0.',
+    'Alice Smith', of(3, 6), of(0, 2), { kind: 'context-note', disputes: [
+      dispute(571, 'F1', 'Key TTL is shorter than the retry window', 'asmith', 'Alice Smith', 'It is read from options now.', 9)] }),
+  merged(2, 16, 'CHK-0118', 'Log without personal data', 'Do not raise it for hashed customer ids', 'The hash cannot be turned back into a customer.',
+    'Hugo Martin', of(7, 15), of(1, 9)),
+  merged(3, 19, 'CHK-0077', 'Every endpoint checks a role', 'Health endpoints need no role', 'They return only up or down.', 'Lena Novak',
+    of(5, 8), of(0, 6)),
+  merged(4, 33, 'CHK-0305', 'Tests assert something', 'Count snapshot files as an assertion', 'The snapshot is compared by the test runner.',
+    'Hugo Martin', of(6, 21), of(6, 23), { kind: 'example' }),
+  merged(5, 41, 'CHK-0251', 'No blocking calls', 'Do not raise it in Program.cs', 'Start-up code runs once, before any request.', 'Alice Smith',
+    of(8, 14), of(1, 12)),
+  merged(6, 48, 'CHK-0166', 'Names say what they hold', 'Make it minor in generated clients', 'Nobody edits generated clients by hand.', 'Chen Wei',
+    of(4, 18), of(9, 20), { kind: 'severity' }),
+  merged(7, 66, 'CHK-0090', 'Money is a decimal', 'Do not raise it for exchange rates', 'A rate is not an amount and needs more digits.', 'Lena Novak',
+    of(6, 11), of(1, 13), { layerKind: 'team', repos: ['lumen/payments-api', 'lumen/ledger'], layerRepo: 'lumen/review-layers',
+      pullRequestNumber: 41, pullRequestUrl: 'https://github.com/lumen/review-layers/pull/41' }),
   {
-    ...base, id: 'rc-5', checkId: 'CHK-0402', checkTitle: 'Retry windows', raised: 6, dismissed: 1, status: 'merged',
-      createdAt: ago(12 * 24 * 60),
-    summary: 'Read the SDK retry window from RefundOptions', why: 'The window moved to configuration in 3.3.0.', pullRequestNumber: 595,
-      pullRequestUrl: 'https://github.com/lumen/payments-api/pull/595',
-    disputes: [dispute(571, 'F1', 'Key TTL is shorter than the retry window', 'asmith', 'Alice Smith', 'It is read from options now.', 26)],
+    ...base, id: 'rc-u1', status: 'rejected', checkId: 'CHK-0201', checkTitle: 'Errors keep their cause', raised: 12, dismissed: 3,
+    createdAt: ago(8 * DAY), summary: 'Do not raise it in catch blocks that log', why: 'Two authors said that the log line is enough.',
+    problem: 'Dismissed by Hugo Martin: the caller still loses the cause.',
+    disputes: [dispute(583, 'F2', 'The original error is lost', 'ksato', 'Kenji Sato', 'It is in the log.', 9, { won: 'antiphon' })],
+  },
+  {
+    ...base, id: 'rc-u2', status: 'failed', checkId: 'CHK-0142', checkTitle: 'A lock must cover the save', raised: 14, dismissed: 9,
+    createdAt: ago(20 * DAY), summary: 'Do not raise it in payout jobs', why: 'One author said that only one job runs at a time.',
+    problem: 'Its test missed 2 of 5 real problems, so Antiphon did not open a pull request.', replay: { falseAlarmsGone: 3, falseAlarms: 9, realLost: 2, real: 5 },
   },
 ]

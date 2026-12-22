@@ -30,7 +30,7 @@ const preview: Preview = {
     // Device presets in the viewport toolbar (pick one to see its dimensions / test mobile layouts).
     viewport: { options: INITIAL_VIEWPORTS },
     // The sidebar's order: what to read first, then the app, then old design proposals.
-    options: { storySort: { order: ['Suggestions', ['Start here', 'Everything together', 'Review page', 'Findings and decisions', 'Review list', 'Needs you', 'Cockpit', 'Menu', 'Transcripts', 'Bugs', 'Ask people'], 'Grill me', ['Start here', 'All options'], 'Pages', 'Review', 'Agents', '*', 'Scenarios', 'Proposals'] } },
+    options: { storySort: { order: ['Suggestions', ['Start here', 'Everything together', 'Bugs', 'Review page', 'Findings and decisions', 'Review list', 'Needs you', 'Cockpit', 'Menu', 'Transcripts', 'Ask people'], 'Grill me', ['Start here', 'All options'], 'Pages', 'Review', 'Agents', '*', 'Scenarios', 'Proposals'] } },
   },
   decorators: [
     (Story, { globals }) => (

@@ -7,6 +7,9 @@ import { VERDICTS, decisionsText, loadDecisions, saveDecision, type Decisions, t
 
 const COLOR: Record<Verdict, string> = { use: 'green', change: 'yellow', keep: 'gray' }
 
+/** The order agreed with the owner. */
+const GOES_LIVE: Record<string, string> = { Bugs: 'Goes live first', 'Review page': 'Goes live second' }
+
 /** One suggestion: what was asked, what changed, before and after, and the final say. */
 export function SuggestionPage({ id }: { id: string }) {
   const s = suggestion(id)
@@ -52,6 +55,12 @@ export function SuggestionIndex() {
   const [copied, setCopied] = useState('')
   const [open, setOpen] = useState<string | null>(null)
   const text = decisionsText(SUGGESTIONS, decisions)
+  const of = (area: string) => SUGGESTIONS.filter((s) => s.area === area)
+  const unanswered = (area: string) => of(area).filter((s) => !decisions[s.id]?.verdict)
+  const acceptRest = (area: string) => {
+    unanswered(area).forEach((s) => saveDecision(s.id, { ...decisions[s.id], verdict: 'use' }))
+    setDecisions(loadDecisions())
+  }
   const left = SUGGESTIONS.filter((s) => !decisions[s.id]?.verdict).length
   if (open)
     return (
@@ -75,10 +84,15 @@ export function SuggestionIndex() {
       </Group>
       {areas().map((area) => (
         <Paper key={area} withBorder p="sm">
-          <Text fw={600} mb={4}>{area}</Text>
+          <Group gap="sm" mb={4}>
+            <Text fw={600}>{area}</Text>
+            {GOES_LIVE[area] && <Badge variant="light" tt="none">{GOES_LIVE[area]}</Badge>}
+            {unanswered(area).length > 0 && <Button size="compact-xs" variant="default" ml="auto" onClick={() => acceptRest(area)}>
+              Use {unanswered(area).length === of(area).length ? 'all' : 'the other'} {unanswered(area).length}</Button>}
+          </Group>
           <Table verticalSpacing={6}>
             <Table.Tbody>
-              {SUGGESTIONS.filter((s) => s.area === area).map((s) => {
+              {of(area).map((s) => {
                 const d = decisions[s.id]
                 return (
                   <Table.Tr key={s.id}>
