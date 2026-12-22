@@ -1859,19 +1859,37 @@ public class AgentSessionLaunchFailureTests
         }
     }
 
-    [Test]
-    [Timeout(10_000)]
-    public async Task Unavailable_readiness_enrichment_preserves_failure(CancellationToken ct)
+    // A cold bridge can take longer than the readiness test's entire deadline. Let TUnit
+    // prepare this case's stopped session before it starts timing the failed resume.
+    public sealed class UnavailableReadinessFixture : TUnit.Core.Interfaces.IAsyncInitializer, IAsyncDisposable
     {
-        var lookup = new ReadinessFullnessRead(_ =>
+        private readonly ReadinessFullnessRead _lookup = new(_ =>
             Task.FromException(new InvalidOperationException("Fullness query unavailable")));
-        var adapter = new FakeAgentProtocolAdapter { ReadyResult = false };
-        await using var fixture = await LaunchFixture.CreateAsync(adapter, db => db.AddInterceptors(lookup));
-        await fixture.PrepareDirectResumeAsync();
+        private LaunchFixture? _fixture;
 
+        public bool LookupEntered => _lookup.Entered;
+
+        public async Task InitializeAsync()
+        {
+            var adapter = new FakeAgentProtocolAdapter { ReadyResult = false };
+            _fixture = await LaunchFixture.CreateAsync(adapter, db => db.AddInterceptors(_lookup));
+            await _fixture.PrepareDirectResumeAsync();
+        }
+
+        public Task ResumeDirectAsync(CancellationToken ct) => _fixture!.ResumeDirectAsync(ct);
+
+        public ValueTask DisposeAsync() => _fixture?.DisposeAsync() ?? ValueTask.CompletedTask;
+    }
+
+    [Test]
+    [ClassDataSource<UnavailableReadinessFixture>]
+    [Timeout(10_000)]
+    public async Task Unavailable_readiness_enrichment_preserves_failure(
+        UnavailableReadinessFixture fixture, CancellationToken ct)
+    {
         (await Should.ThrowAsync<InvalidOperationException>(fixture.ResumeDirectAsync(ct).WaitAsync(ct))).Message
             .ShouldBe(AgentSessionService.NotReadyBase);
-        lookup.Entered.ShouldBeTrue();
+        fixture.LookupEntered.ShouldBeTrue();
         ct.IsCancellationRequested.ShouldBeFalse();
     }
 
