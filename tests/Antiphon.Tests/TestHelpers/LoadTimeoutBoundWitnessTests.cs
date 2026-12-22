@@ -79,19 +79,19 @@ public sealed class LoadTimeoutBoundWitnessTests
     [Test]
     public async Task Restart_scan_idle_allows_a_loaded_resume_but_still_bounds_a_stuck_launch()
     {
-        LoadTimeoutBounds.RestartScanIdleWallCap(TimeSpan.Zero).ShouldBe(TimeSpan.FromSeconds(8));
+        LoadTimeoutBounds.RestartScanIdleWallCap(TimeSpan.FromSeconds(1)).ShouldBe(TimeSpan.FromSeconds(8));
 
         var wall = new FakeTimeProvider();
         var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var loaded = LoadTimeoutBounds.RestartScanIdleWallCap(TimeSpan.FromSeconds(6));
+        var loaded = LoadTimeoutBounds.RestartScanIdleWallCap(TimeSpan.FromSeconds(2.5));
         var idle = LoadTimeoutWait.UntilSignaledAsync(
             resume.Task, clock: null, budget: null, wallCap: loaded, wallClock: wall, label: "restart scan idle");
         wall.Advance(TimeSpan.FromSeconds(10));
         resume.SetResult();
         await idle;
+        loaded.ShouldBe(TimeSpan.FromSeconds(15));
 
         var maximum = LoadTimeoutBounds.RestartScanIdleWallCap(TimeSpan.FromMinutes(1));
-        loaded.ShouldBeLessThan(maximum);
         maximum.ShouldBe(TimeSpan.FromSeconds(20));
         var stuck = LoadTimeoutWait.UntilSignaledAsync(
             new TaskCompletionSource().Task, clock: null, budget: null, wallCap: maximum, wallClock: wall,
