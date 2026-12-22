@@ -913,8 +913,9 @@ To add an origin later, rewrite the whole file with the same `jq -ncS` command a
 complete list. A hand edit that changes the canonical bytes refuses `registry-invalid`.
 `>` keeps the mode of an existing file, so check `ls -l` for `-rw-------`.
 
-A refusal from the inventory exchange names its cause and the host file that holds the
-detail. The coordinator console shows only the `DIAGNOSIS=` line.
+The coordinator console shows only the `DIAGNOSIS=` line. Use it to distinguish
+inventory and proof exchange failures from nested Docker (dind) refusals. For
+inventory details, read the host file named in the diagnosis.
 
 | Diagnosis | Cause and next step |
 |---|---|
@@ -925,6 +926,7 @@ detail. The coordinator console shows only the `DIAGNOSIS=` line.
 | `RecycleOriginMoved reason=withdrawn-ref repo=<repo> ref=<ref> old=<sha> new=<sha-or-deleted>` | Retryable publication change (CARD-1986). A depended ref disappeared or rewound, a tag moved, or a depended ref raced the final ancestry read. Start a fresh preview and apply with its new token after publication settles; never reuse the refused token. A fast-forward is accepted only after Git proves ancestry. Unrelated branch changes and new branches do not invalidate a proof bound to the audited objects. Local changes in the retiring volume still fail the independent inventory/audit checks. |
 | `RecycleGitAuditUnknown reason=unapproved-origin detail=<private-origins.txt>` | An inventory origin is not listed. `sed -n 's/^C1008_PRIVATE_ORIGIN .* origin=\([^ ]*\) .*/\1/p' <private-origins.txt> \| sort -u` lists the exact strings. Review each one before adding it. |
 | `RecycleGitAuditUnknown reason=proof-exchange stage=<stage>` | The registry passed and the desktop proof exchange failed. `request` means the host's proof-set check failed before it sent the request. `response` means no reply came within 600 s, or the desktop coordinator stopped. `binding` means the reply did not match the request or the inventory digest. `freshness` means the proof failed custody or age checks. `digest` means the proof set digest differed. `record` means the host could not persist the exchange. On the desktop, read `remote-output.txt` (`transport-exit`, `failure-line`, `failure-script`, `failure-reason`), `coordinator-exchanges.jsonl` and the `exchange-*` directories under `.antiphon/rolling-server2/<run-id>/`. `failure-script` is the throwing script's leaf name and `failure-reason` can identify a [deadline](#host-freshness-fence-and-diagnostics-2026-11-16) or another refusal such as `proof`, `protocol`, `git` or `other`. |
+| `RecycleGitAuditUnknown reason=dind-unknown` | Preview can refuse before publishing Ready or writing a receipt. Apply can report `RecycleGitAuditUnknown audit check=dind status=0 repo=. reason=dind-unknown`. Here `status=0` still means refusal. Nonempty inner data, container entries or unknown stores can trigger it. `--accept-listed-loss` cannot waive this refusal. At gate 9, run one fresh preview. Apply only if Ready. If refusal persists, open a Debug task. For retired temp only, see the [audited manual removal fallback](#audited-manual-removal-fallback-2026-11-16). |
 
 `RecycleUnpublishedWork` and `RecycleWorktreeDirty` from the inventory keep their bare form.
 A bare `RecycleGitAuditUnknown` from this step means the host could not create or record
@@ -1030,18 +1032,37 @@ Before touching any target, record and check all of the following:
    `antiphon-runner-temp_runner-state`, `antiphon-runner-temp_dind-data`,
    `antiphon-runner-temp_runner-tmp`, `antiphon-runner-temp_work`. Inspect the
    complete `docker ps -aq` inventory and mounts, not only running containers.
-2. Inventory every repository and registered worktree in the temp work volume,
+2. For `dind-unknown`, use the `Mountpoint` from
+   `docker volume inspect antiphon-runner-temp_dind-data`. Inspect the entire
+   mount offline, read-only, without following links. Do not restart the nested
+   daemon, edit inner files or prune. Outside writes during recovery are
+   unsupported and can invalidate the inventory.
+
+   - Record the operation ID and outer volume identity (name, creation time and
+     mount path). Document that `containers/` is empty and inventory every
+     `volumes/<id>/_data` tree including hidden entries. Keep the evidence outside
+     the four targets and omit secrets.
+   - Require proof linking every payload to a finished disposable fixture. For
+     example, match each inner volume ID to the creating test run's records,
+     completion status and cleanup policy. An empty `containers/` and no `.git`
+     are insufficient proof, as is a PostgreSQL marker such as `PG_VERSION`.
+   - Stop and retain all four volumes for any inner `.git` of any type. Also stop
+     and retain all four volumes for container entries, links, unexpected mounts
+     or stores, unreadable evidence, unknown ownership or potentially valuable
+     data. If any proof is missing, keep the volumes.
+
+3. Inventory every repository and registered worktree in the temp work volume,
    including quarantined directories and audit findings. Refresh origin refs;
    require each worktree's tracked/untracked status to be clean and
    `git rev-list --count HEAD --not --remotes=origin` to be zero. Unknown or missing
    worktree evidence stops removal.
-3. Check **every commit named by the audit findings**, including branch/reflog
+4. Check **every commit named by the audit findings**, including branch/reflog
    findings, against the freshly fetched origin branches. Use
    `git for-each-ref --contains <full-sha> refs/remotes/origin/` and require an
    actual origin branch, not just a remote HEAD alias. Checking current HEAD alone
    does not prove these commits published. Require `git stash list` to be empty
    in every repository. Unpublished commits, dirt or stashes stop removal.
-4. Make a tar copy of the shared repository in that work volume (normally
+5. Make a tar copy of the shared repository in that work volume (normally
    `/work/repos/antiphon`, including its Git metadata) to a protected host path
    **outside** the volumes. Check tar exit status and list the archive to verify
    it is readable; retain its path with the audit. A tar is recovery evidence,
@@ -1059,12 +1080,21 @@ docker volume rm -- antiphon-runner-temp_work
 
 Verify that inspection of each exact name reports absent and that all four names
 are absent from `docker volume ls`. Retain the archive, audits and removal outcomes;
-never use `down -v`, prune or a name-pattern sweep. The fallback leaves the protected
-`retirement/<operation-id>/receipt.json` in the state the failed attempt wrote.
+never use `down -v`, prune or a name-pattern sweep.
+
+A receipt-less preview is exempt only if it meets every
+[lifecycle condition](#crash-resume-after-sigkill-card-1956) for Close and the
+clearable check. Stop if any condition fails or cannot be verified.
+
+If a receipt exists, leave the protected `retirement/<operation-id>/receipt.json` unchanged.
 Confirm it is `Refused` with zero effects and zero intents, or `Completed` with one
 recorded effect per target. If it remains `Applying`, `Partial`, `PartialRefused`,
-or `Refused` with any effect or intent, use audited `--close` after absence is proved,
-rather than rewriting it. The fallback itself does not mark a sanctioned Apply Completed.
+or `Refused` with any effect or intent, use audited `--close` after absence is proved.
+The fallback itself does not mark a sanctioned Apply Completed.
+
+Manual removal leaves gate 9 incomplete. After reconciliation and proven absence,
+repeat gate 9 from preview. Even already-absent cleanup requires a fresh Ready
+token for Apply. Any retained temp volume blocks `deploy-temp`.
 
 The next `deploy-temp` still runs its admission gate:
 `c1609_temp_retirement_clearable` in [c590-remote.sh](../scripts/c590-remote.sh)
