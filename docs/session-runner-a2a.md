@@ -146,6 +146,7 @@ $logs = 'C:\Antiphon\standalone\logs'
 & "$bin\Antiphon.SessionRunner.exe" --urls http://localhost:17291 `
   --SessionRunner:SessionLogPath $logs --Serilog:LogPath $logs `
   --SessionRunner:Herdr:Enabled false --SessionRunner:CpuWatchdogEnabled false `
+  --SessionRunner:HostStats:Enabled false `
   --SessionRunner:A2A:Enabled true --SessionRunner:A2A:WorkspaceRoot C:\src `
   --SessionRunner:A2A:Sandbox danger-full-access --SessionRunner:A2A:TurnTimeoutMinutes 60 `
   --SessionRunner:A2A:GrokExecutable C:\Users\lndco\.grok\bin\grok.exe
@@ -154,6 +155,28 @@ $logs = 'C:\Antiphon\standalone\logs'
 `grok login` must have been run once as the same Windows user, and Claude Code signed in (`claude`, then `/login`) for
 the Claude agent; add `--SessionRunner:A2A:ClaudeModel opus` to pin Opus. The startup log line names the agents, the
 default, the sandbox and the workspace.
+
+Keep `HostStats:Enabled false` on this runner (measured 2026-12-22 on `0c4c4a78b7`). Private memory after four Claude
+turns and 30 seconds idle:
+
+- 114 MB with the defaults;
+- 30 MB with host stats off;
+- 24 MB with the three runtime variables below as well.
+
+With host stats on, the runner writes a host-load sample every 5 seconds to `%LOCALAPPDATA%\antiphon\host-load`. This
+is the desktop runner's default spool too. The runner keeps every unacknowledged sample in memory. Only the server's
+phone-home acknowledges samples, and no server reads a standalone runner. So the runner holds the whole 24-hour cap:
+about 17,000 samples, around 85 MB.
+
+Set these in the runner's environment: `DOTNET_GCgen0size=0x200000`, `DOTNET_TieredPGO=0` and
+`DOTNET_GCConserveMemory=7`. ReadyToRun and invariant globalization made no difference.
+
+The process that starts the runner adds to the total:
+
+- a hidden `pwsh` that tees the console costs about 47 MB;
+- `cmd.exe` costs a few MB.
+
+The console output is not needed: the runner's own `session-runner-<date>.log` gets the same lines.
 
 ## Example requests
 
