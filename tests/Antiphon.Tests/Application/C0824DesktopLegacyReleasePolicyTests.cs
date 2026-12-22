@@ -2693,6 +2693,17 @@ public sealed class C0824DesktopLegacyReleasePolicyTests
         (await w.RetryCursorAsync(rewound))!.NotBefore!.Value.ShouldBeGreaterThan(w.Now);
         await AssertPendingAsync(w, rewound, before);
         await w.AssertRetiredAsync(control, origin);
+
+        // Bypass selection to exercise the filing transaction's own destination allowlist.
+        var direct = await w.AddTaskAsync(shape: "base-only");
+        var owner = await OwnerAsync(w, direct);
+        await using var scope = w.Host.Services.CreateAsyncScope();
+        var service = scope.ServiceProvider.GetRequiredService<TaskWorktreeRetirementService>();
+        var foreign = await Should.ThrowAsync<ConflictException>(() => service.ReleaseSystemAsync(direct.Id,
+            new(owner.ConcurrencyToken, LocalTip(direct), "system", DestinationFullRef: RescueRef(rewound)), default));
+        foreign.Code.ShouldBe("remote_unverified");
+        (await w.ReleasesAsync(direct)).ShouldBeEmpty();
+        (await w.OriginRefsAsync()).ShouldBe(origin);
     }
 
     private static AgentTask Bare(Guid id, DateTime now, Action<AgentTask>? seed = null)

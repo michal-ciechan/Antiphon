@@ -17,11 +17,11 @@ namespace Antiphon.Server.Application.Services;
 
 /// <summary>
 /// CARD-0824 S4a (amendment §3.2, test design T-D-1..T-D-8). The automatic release of terminal desktop
-/// <c>card-task-&lt;id8&gt;</c> worktrees. Each hourly tick reads the candidates from one DB query (oldest
+/// <c>card-task-&lt;id8&gt;</c> worktrees. Each tick reads the candidates from one DB query (oldest
 /// <c>CompletedAt</c> first), holds every task a server fact keeps (live, settling, land, sync debt, shared
-/// path, live session, missing report, open dependent, leased slot, a release someone else filed), then for at
+/// path, live session, unresolved report, open dependent, leased slot, a release someone else filed), then for at
 /// most <c>MaxReleasesPerTick</c> candidates runs a read-only pre-check (leaf, root, reparse point, main worktree,
-/// clean status, HEAD on the branch, the source contained in its own origin branch or else the target) and
+/// clean status, HEAD on the branch, publication on origin including an exact task rescue) and
 /// files a SYSTEM release through <see cref="TaskWorktreeRetirementService.ReleaseSystemAsync"/>, retired
 /// through <see cref="TaskWorktreeRetirementService.TryRetireAsync"/> only: the guarded removal re-proves every
 /// fact under the repository lease. A dirty or unpushed tree is never removed; its Held row (path, branch, head,
@@ -253,7 +253,7 @@ public sealed class DesktopLegacyReleasePolicyService
     /// <summary><c>Wrote</c>: the candidate filed a release or ran the guarded removal (the pause follows it).
     /// <c>Stopped</c> is set when the switch or the tick budget refused this row after its pre-check; the row is
     /// already written, so the tick breaks without a second deferred row.</summary>
-    private sealed record ActOutcome(bool Wrote, bool Filed, bool Retired, string? Stopped = null);
+    private sealed record ActOutcome(bool Wrote, bool Filed, bool Retired, string? Stopped = null, bool LeaseDeferred = false);
 
     private async Task<ActOutcome> ActAsync(WorktreeResidueRun run, AgentTask candidate, WorktreeLegacyReleaseSettings settings,
         string root, bool execute, Dictionary<string, WorktreeResidueCandidateCursor> rowCursors,
@@ -343,7 +343,7 @@ public sealed class DesktopLegacyReleasePolicyService
                 try
                 {
                     var dto = await _retirement.ReleaseSystemAsync(fresh.Id,
-                        new SystemReleaseRequest(fresh.ConcurrencyToken, check!.Head!, ReleaseReason, dispositions), ct);
+                        new SystemReleaseRequest(fresh.ConcurrencyToken, check!.Head!, ReleaseReason, dispositions, check.OriginRef), ct);
                     filedNow = true;
                     release = await _store.GetRetirementAsync(dto.Id, ct);
                 }
@@ -356,10 +356,6 @@ public sealed class DesktopLegacyReleasePolicyService
                     return new(false, false, false);
                 }
             }
-            // An executing pass resets a held state it already has (no new cursor per filing), once a release stands.
-            if (check is not null && taskCursors.ContainsKey(CheckCursorKey(fresh.Id)))
-                RecordCheck(taskCursors, fresh, "passed", settled: false, settings);
-
             stage = "retire_failed";
             WorktreeRemoval removed;
             try
@@ -368,15 +364,17 @@ public sealed class DesktopLegacyReleasePolicyService
             }
             catch (WorkspaceAdmissionBusyException)
             {
-                await RowAsync(run, WorktreeResidueCandidateOutcome.Deferred, WorkspaceAdmissionBusyException.ProblemCode,
-                    fresh, release.Id, ct);
-                return new(filedNow, filedNow, false);
+                removed = new(false, false, false, WorkspaceAdmissionBusyException.ProblemCode);
             }
-            if (removed.Residue == "repository_lease_required")
+            // Busy work, including a command awaiting finalization, goes behind unseen work without a refusal.
+            // Otherwise reset only an existing check cursor after a pass.
+            var busy = removed.Residue is "repository_lease_required" or WorkspaceAdmissionBusyException.ProblemCode;
+            if (busy || (check is not null && taskCursors.ContainsKey(CheckCursorKey(fresh.Id))))
+                RecordCheck(taskCursors, fresh, "passed", settled: false, settings);
+            if (busy)
             {
-                // G-59: a busy repository is a deferral; no attempt is counted.
-                await RowAsync(run, WorktreeResidueCandidateOutcome.Deferred, "repository_lease_required", fresh, release.Id, ct);
-                return new(filedNow, filedNow, false);
+                await RowAsync(run, WorktreeResidueCandidateOutcome.Deferred, removed.Residue!, fresh, release.Id, ct);
+                return new(filedNow, filedNow, false, LeaseDeferred: true);
             }
             var row = new WorktreeResidueRunCandidate();
             if (removed.IsClean)
@@ -486,26 +484,39 @@ public sealed class DesktopLegacyReleasePolicyService
             var target = FullRef(string.IsNullOrWhiteSpace(task.MergeTargetRef)
                 ? (string.IsNullOrWhiteSpace(_gitSettings.DefaultBranch) ? "master" : _gitSettings.DefaultBranch)
                 : task.MergeTargetRef);
-            var listed = await _git.RunAsync(task.RepoPath!, ["ls-remote", "origin", source, target], ct);
+            var rescue = TaskWorktreeRetirementService.RescueRef(task.Id);
+            var listed = await _git.RunAsync(task.RepoPath!, ["ls-remote", "origin", source, target, rescue], ct);
             if (!listed.Succeeded)
                 return new("remote_unverified", headSha);
-            var tips = listed.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries)
-                .Select(line => line.TrimEnd('\r').Split('\t'))
-                .Where(parts => parts.Length == 2)
-                .GroupBy(parts => parts[1], StringComparer.Ordinal)
-                .ToDictionary(g => g.Key, g => g.First()[0], StringComparer.Ordinal);
+            var tips = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var line in listed.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var parts = line.TrimEnd('\r').Split('\t');
+                if (parts.Length != 2 || !GitObjectId.IsFull(parts[0]) || string.IsNullOrWhiteSpace(parts[1])
+                    || !tips.TryAdd(parts[1], parts[0]))
+                    return new("remote_unverified", headSha);
+            }
             var originRef = tips.ContainsKey(source) ? source : target;
-            if (!tips.TryGetValue(originRef, out var tip) || !GitObjectId.IsFull(tip))
-                return new(tips.ContainsKey(target) || tips.ContainsKey(source) ? "remote_unverified" : "unpushed", headSha, originRef);
-            // Only an origin object already present locally is compared; nothing is fetched (G-6).
-            if (await ResolveOrNullAsync(repository, tip, ct) is null)
-                return new("remote_unverified", headSha, originRef, tip);
-            bool contained;
-            try { contained = await repository.IsAncestorAsync(headSha, tip, ct); }
-            catch (GitCommandException) { return new("remote_unverified", headSha, originRef, tip); }
-            if (!contained)
-                return new("unpushed", headSha, originRef, tip);
-            return new(null, headSha, originRef, tip);
+            var reason = "unpushed";
+            if (tips.TryGetValue(originRef, out var tip))
+            {
+                // Only compare objects already available locally. A rescue needs exact equality, never a fetch.
+                if (tip == headSha) return new(null, headSha, originRef, tip);
+                if (await ResolveOrNullAsync(repository, tip, ct) is null)
+                    reason = "remote_unverified";
+                else
+                {
+                    try
+                    {
+                        if (await repository.IsAncestorAsync(headSha, tip, ct))
+                            return new(null, headSha, originRef, tip);
+                    }
+                    catch (GitCommandException) { reason = "remote_unverified"; }
+                }
+            }
+            return tips.GetValueOrDefault(rescue) == headSha
+                ? new(null, headSha, rescue, headSha)
+                : new(reason, headSha, originRef, tip);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or TimeoutException)
         {
@@ -550,7 +561,7 @@ public sealed class DesktopLegacyReleasePolicyService
         if ((task.AgentSessionId is { } bound && facts.LiveSessions.Contains(bound)) || facts.LiveSessionTasks.Contains(task.Id))
             return "live_session";
         // G-19: the system never sets MissingReportReviewed.
-        if (string.IsNullOrWhiteSpace(task.Result))
+        if (string.IsNullOrWhiteSpace(task.Result) && !TaskWorktreeRetirementService.CanReleaseWithoutReport(task))
             return "report_missing";
         // G-20/G-21 (T-D-5): deleting the local branch could break a dependent's worktree creation. Review 1dcb8d90 D-1:
         // a queued task names its base only in WorktreeBaseRequestedRef (delegate --start-ref) or

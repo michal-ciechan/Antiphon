@@ -23,7 +23,8 @@ public sealed record SystemReleaseRequest(
     Guid ExpectedTaskRevision,
     string SourceSha,
     string Reason,
-    IReadOnlyList<WorktreeHandoffDispositionDto>? HandoffDispositions = null);
+    IReadOnlyList<WorktreeHandoffDispositionDto>? HandoffDispositions = null,
+    string? DestinationFullRef = null);
 
 public sealed record WorktreeRetirementDto(
     Guid Id,
