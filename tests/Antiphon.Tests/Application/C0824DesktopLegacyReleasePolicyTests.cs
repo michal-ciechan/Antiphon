@@ -2552,6 +2552,53 @@ public sealed class C0824DesktopLegacyReleasePolicyTests
     }
 
     [Test]
+    public async Task C2672_LateDeliverable()
+    {
+        await using var w = await DesktopLegacyWorld.CreateAsync();
+        var late = await w.AddTaskAsync(t => t.Result = null, ageHours: 60);
+        var control = await w.AddTaskAsync(t => t.Result = null);
+        const string output = "bin-test/a.dll";
+        var classifier = w.Host.Services.GetRequiredService<WorktreeIgnoredContentClassifier>();
+        classifier.Classify([output]).Disposable.ShouldContain(output);
+        byte[] bytes = [42];
+        foreach (var task in new[] { late, control })
+        {
+            Directory.CreateDirectory(Path.Combine(task.Path, "bin-test"));
+            await File.WriteAllBytesAsync(Path.Combine(task.Path, output), bytes);
+        }
+        var deliverable = Path.Combine(late.Path, output);
+        var origin = await w.OriginRefsAsync();
+        await using var scope = w.Host.Services.CreateAsyncScope();
+        var retirement = scope.ServiceProvider.GetRequiredService<TaskWorktreeRetirementService>();
+        retirement.DesktopBoundaryAsync = async (site, id, ct) =>
+        {
+            if (site != "unsafe:retire-action" || id != late.Id) return;
+            retirement.DesktopBoundaryAsync = null;
+            // After the owner read, change only the declaration. The bytes and revision stay put.
+            await using var db = w.Db();
+            await db.AgentTasks.Where(t => t.Id == id)
+                .ExecuteUpdateAsync(u => u.SetProperty(t => t.DeliverablePath, deliverable), ct);
+        };
+
+        var tick = await scope.ServiceProvider.GetRequiredService<DesktopLegacyReleasePolicyService>()
+            .RunTickAsync(default);
+
+        var owner = await OwnerAsync(w, late);
+        owner.DeliverablePath.ShouldBe(deliverable);
+        var receipt = (await w.ReleasesAsync(late)).Single();
+        owner.ConcurrencyToken.ShouldBe(receipt.ReleasedTaskRevision);
+        AssertMissingReportReceipt(receipt, late.FullRef);
+        var row = await w.RowAsync(tick.RunId, late);
+        row.Outcome.ShouldBe("Refused", "a newly declared deliverable invalidates blank SYSTEM authority");
+        row.ReasonCode.ShouldBe("retirement_receipt_mismatch");
+        row.RetirementId.ShouldBe(receipt.Id);
+        (await File.ReadAllBytesAsync(deliverable)).ShouldBe(bytes);
+        (await w.RegisteredAsync(late.Path)).ShouldBeTrue();
+        (await w.BranchExistsAsync(late)).ShouldBeTrue();
+        await w.AssertRetiredAsync(control, origin);
+    }
+
+    [Test]
     public async Task C2672_Rescue()
     {
         await using var w = await DesktopLegacyWorld.CreateAsync();
