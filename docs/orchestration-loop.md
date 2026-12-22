@@ -3414,7 +3414,7 @@ Keep the task history check and run `scripts/antiphon evidence-diff --base <T> -
 if the ranges differ. At M apply `scripts/antiphon land-graph-audit --check` and the
 [land-graph refresh rule](#land-graph-refresh). Report inherited drift and renew approval
 and proof after any tip change. Reuse valid receipts at M or run the missing required
-selection in an isolated checkout pinned to M, with head proof for Code/Review and strict
+selection in the assigned worktree pinned to M, with head proof for Code/Review and strict
 proof where Merge requires it. Run
 `scripts/antiphon checkpoints validate --evidence <report.json> --expected-source-sha <M> --rows <ids>`
 and the applicable pack checks. Record the selection, counts, SHA, clean status and build
