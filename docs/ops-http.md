@@ -240,6 +240,27 @@ The `delegate`, `status-snapshot`, `checkpoint-task` and `card` commands (`scrip
 | Host build slots (CARD-0589) | GET | `:17204/build-slots` (desktop). On server2, use the [shared broker probe](docker-stack.md#shared-build-slot-broker-probe) at `ANTIPHON_BUILD_SLOTS_URL`. The runner loopback reports only its local broker state. The endpoint lists budget, occupancy, live memory vs floor, leases with `holderAlive`, FIFO waiters. `GET .../build-slots/metrics` (CARD-1489): read-only 3-hour grant/release/reap/refusal counts and wait/held statistics; on server2 poll `ANTIPHON_BUILD_SLOTS_URL` (the shared broker). `POST`/`DELETE :17204/build-slots[/{leaseId}]` are for `scripts/run-checkpoint.ps1` (its row verb), `scripts/build-slot.ps1` and the land verifier, never by hand; a `BUILD SLOT unleased` line in a report means the runner did not answer. Owner: [testing-and-build.md](testing-and-build.md) Build slots |
 | Live runner sessions / rendered screen | GET | `:17204/sessions`, `:17204/sessions/{id}/snapshot` (CARD-0514: snapshot may include `acceptedStartedAt`; automatic RC uses `POST :17204/sessions/{id}/conditional-input` when `/capabilities` lists `conditionalMaintenanceInputV1`, never raw `/input`) |
 
+### Abandon a Held desktop sync debt (CARD-2531)
+
+After server activation, use this only when the desktop fast-forward can be given up.
+**Preserve the source and any needed local work first.** Abandonment can remove the
+last protection against later cleanup. Age and slot release alone leave a Held debt open.
+
+1. In `GET /api/attention`, find the Held warning with condition key
+   `settlement-sync-debt:<debtId>`. Copy its task ID and the exact `attempt` and
+   `source` in its evidence. Earlier attempts remain visible here even when
+   `GET /api/agent-tasks/{id}` shows another debt or none. Investigate a missing task
+   or incomplete SHA separately.
+2. Load the server's owner-only operator token file into the `X-Antiphon-Operator-Token`
+   header in memory. Keep the credential out of the command line, reason and logs.
+   Send `POST /api/agent-tasks/{id}/sync-debts/{debtId}/abandon` with
+   `expectedAttempt`, `expectedSourceSha` and a short printable `reason` explaining
+   where the work was preserved. See the [request contract](antiphon-api.md#held-sync-debt-abandonment-card-2531).
+3. Save the returned `auditEventId`. If the response is lost or a retry reports a
+   conflict, read the task timeline. Match the Warning's JSON detail by task, debt,
+   settlement, attempt, source and `Abandoned` disposition. Check the remaining warning
+   IDs before taking further action. A missed dashboard notification needs a fresh read.
+
 Runner workspace phone-home (CARD-0779): operation `WorkspacePublish = 32` is sent only when
 `GET /api/session-runners` advertises `workspacePublishV1`. Settlement asks the runner to push
 its owned mirror branch with an ordinary fast-forward refspec, then re-observes origin before

@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -36,6 +38,59 @@ public sealed class SettlementSyncRecoveryService(ISettlementSyncRecoveryStore s
     private const int HeldRecheckMinutes = 60;
 
     internal Func<string, CancellationToken, Task>? BoundaryAsync { get; set; }
+
+    public async Task<AbandonSyncDebtReceipt> AbandonAsync(Guid taskId, Guid debtId, int expectedAttempt,
+        string expectedSourceSha, string reason, IAgentTaskStore tasks, CancellationToken ct)
+    {
+        static ConflictException Changed() => new("The task or sync debt has changed.", "sync_debt_changed");
+
+        var auditId = Guid.NewGuid();
+        const string disposition = nameof(AgentTaskSyncDebtState.Abandoned);
+        AgentTask task;
+        await using (var tx = await work.BeginAsync(ct, joinExisting: false))
+        {
+            if (!await LockTaskAsync(taskId, ct)) throw new NotFoundException(nameof(AgentTask), taskId);
+            task = await store.FindTaskAsync(taskId, ct) ?? throw new NotFoundException(nameof(AgentTask), taskId);
+            var debt = await store.FindDebtAsync(debtId, ct);
+            if (debt is null || debt.TaskId != taskId)
+                throw new NotFoundException(nameof(AgentTaskSyncDebt), debtId);
+
+            // An earlier attempt still owns its own obligation, even after slot release.
+            if (task.Status is not (AgentTaskStatus.Succeeded or AgentTaskStatus.Failed or AgentTaskStatus.Canceled)
+                || debt.State != AgentTaskSyncDebtState.Held || debt.ConfirmedSha != null || debt.SourceReadyAt != null
+                || debt.Attempt != expectedAttempt || debt.Attempt > task.Attempt || debt.SourceSha != expectedSourceSha)
+                throw Changed();
+
+            var now = clock.GetUtcNow().UtcDateTime;
+            if (await store.MarkTerminalAsync(debt, AgentTaskSyncDebtState.Abandoned,
+                RemoteSettlementSyncReasons.SettlementSyncAbandoned, null, now, ct) != 1)
+                throw Changed();
+
+            tasks.AddTaskEvent(new AgentTaskEvent
+            {
+                Id = auditId, AgentTaskId = taskId, Type = AgentTaskEventType.Warning, At = now,
+                Detail = JsonSerializer.Serialize(new
+                {
+                    actor = "operator", at = now, taskId, debtId, settlementEventId = debt.SettlementEventId,
+                    attempt = debt.Attempt, sourceSha = debt.SourceSha, previousReasonCode = debt.ReasonCode,
+                    disposition, reason,
+                }),
+            });
+            await work.SaveAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+
+        try
+        {
+            await events.PublishToGroupAsync("dashboard", "AgentTaskChanged", new { taskId, rootId = task.RootTaskId }, ct);
+        }
+        catch (Exception ex)
+        {
+            // The committed warning is available on the next task read.
+            logger.LogWarning("Settlement sync debt {DebtId} abandonment publish missed ({Type})", debtId, ex.GetType().Name);
+        }
+        return new(debtId, disposition, auditId);
+    }
 
     public async Task<int> SweepAsync(CancellationToken ct)
     {
@@ -215,7 +270,14 @@ public sealed class SettlementSyncRecoveryService(ISettlementSyncRecoveryStore s
             || task.WorktreePath != claim.Task.WorktreePath
             || task.DesktopWorkspaceKind != claim.Task.DesktopWorkspaceKind
             || task.TaskRefWorkspaceBindingId != claim.Task.TaskRefWorkspaceBindingId
-            || task.ConcurrencyToken != claim.Task.ConcurrencyToken
+            // Checkout metadata can rotate the task token. RefOnly still binds its captured revision below.
+            || task.WorktreeBranch != claim.Task.WorktreeBranch
+            || task.WorkingDirectory != claim.Task.WorkingDirectory
+            || task.Workspace != claim.Task.Workspace
+            || task.Role != claim.Task.Role
+            || task.SourceLandingOperationId != claim.Task.SourceLandingOperationId
+            || task.RemoteWorkspaceSlotId != claim.Task.RemoteWorkspaceSlotId
+            || task.RemoteWorkspaceSlotGeneration != claim.Task.RemoteWorkspaceSlotGeneration
             || task.RepoPath != claim.Task.RepoPath
             || task.RunnerId != claim.Task.RunnerId
             || task.RemoteWorktreePath != claim.Task.RemoteWorktreePath
