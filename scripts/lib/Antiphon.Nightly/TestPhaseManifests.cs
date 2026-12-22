@@ -97,7 +97,7 @@ namespace Antiphon.Nightly
         public string PolicyDigest { get; set; } = "";
         public string CostFileDigest { get; set; } = "";
         public string AssemblyId { get; set; } = "";
-        /// <summary>The launch groups (id, classes, nodes, exactFilter or groupFilter, seconds).</summary>
+        /// <summary>The launch groups (id, classes, nodes, exactFilter, methodFilter or groupFilter, seconds).</summary>
         public object Groups { get; set; }
         public object DiscoveryNodes { get; set; }
         public object ProfileExclusions { get; set; }
@@ -327,6 +327,7 @@ namespace Antiphon.Nightly
                 var pricing = bases.Count == 1 ? bases[0] : bases.Count > 1 ? "mixed" : "model";
                 var filter = "";
                 if (Has(group, "exactFilter") && !string.IsNullOrWhiteSpace(Text(group, "exactFilter"))) filter = Text(group, "exactFilter");
+                else if (Has(group, "methodFilter") && !string.IsNullOrWhiteSpace(Text(group, "methodFilter"))) filter = Text(group, "methodFilter");
                 else if (Has(group, "groupFilter")) filter = Text(group, "groupFilter");
                 object seconds = 0;
                 if (Has(group, "seconds") && PsValue.Prop(group, "seconds") != null) seconds = PsValue.Double(PsValue.Prop(group, "seconds"));

@@ -2173,7 +2173,9 @@ is kept as the row's `otherSample`, and classes the TRX files do not name keep t
 
 **Windows rc profile watchdogs.** `tests/test-execution-policy.json` `watchdogs` are `antiphon`
 3600000 ms, `session-runner` 1800000 ms and `e2e` 7200000 ms. The cap applies per generated
-launch; profile-aware rc suites can have multiple class/method launch groups. A watchdog kill
+launch; profile-aware rc suites can have multiple class/method launch groups. A class with some
+methods excluded runs its other methods in one launch, except a method whose name prefixes a
+sibling's (its filter would run the sibling too), which launches alone. A watchdog kill
 deletes that launch's process before TUnit writes its TRX, so a timed-out launch is
 `missing-trx` / `coverageComplete=false` whatever its tests did. The numbers come from the
 2026-10-18/19 gate logs. Session-runner went from 20 to 30 minutes because the expanded suite
