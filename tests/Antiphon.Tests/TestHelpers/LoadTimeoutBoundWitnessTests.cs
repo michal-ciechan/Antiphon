@@ -77,6 +77,30 @@ public sealed class LoadTimeoutBoundWitnessTests
     }
 
     [Test]
+    public async Task Restart_scan_idle_allows_a_loaded_resume_but_still_bounds_a_stuck_launch()
+    {
+        LoadTimeoutBounds.RestartScanIdleWallCap(TimeSpan.Zero).ShouldBe(TimeSpan.FromSeconds(8));
+
+        var wall = new FakeTimeProvider();
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var loaded = LoadTimeoutBounds.RestartScanIdleWallCap(TimeSpan.FromSeconds(6));
+        var idle = LoadTimeoutWait.UntilSignaledAsync(
+            resume.Task, clock: null, budget: null, wallCap: loaded, wallClock: wall, label: "restart scan idle");
+        wall.Advance(TimeSpan.FromSeconds(10));
+        resume.SetResult();
+        await idle;
+
+        var maximum = LoadTimeoutBounds.RestartScanIdleWallCap(TimeSpan.FromMinutes(1));
+        loaded.ShouldBeLessThan(maximum);
+        maximum.ShouldBe(TimeSpan.FromSeconds(20));
+        var stuck = LoadTimeoutWait.UntilSignaledAsync(
+            new TaskCompletionSource().Task, clock: null, budget: null, wallCap: maximum, wallClock: wall,
+            label: "restart scan idle");
+        wall.Advance(maximum);
+        (await Should.ThrowAsync<TimeoutException>(stuck)).Message.ShouldContain("restart scan idle");
+    }
+
+    [Test]
     public async Task Phone_home_signal_wait_accepts_a_late_hook_and_rejects_one_that_never_runs()
     {
         var oldClock = new FakeTimeProvider();
