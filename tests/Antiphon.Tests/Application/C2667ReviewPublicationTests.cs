@@ -39,12 +39,14 @@ public sealed class C2667ReviewPublicationTests(C2667ReviewPublicationTests.Fixt
     {
         private readonly CardReadApiFixture _root = new();
         public AppDbContext Writer() => _root.Writer();
-        public HttpClient Client { get; }
-        public IServiceProvider Services { get; }
+        public HttpClient Client { get; private set; } = null!;
+        public IServiceProvider Services { get; private set; } = null!;
         public List<(string Sql, object?[] Parameters)> Commands { get; } = [];
 
-        public Fixture()
+        // TUnit creates data sources during discovery, before the assembly runner guard.
+        public void Start()
         {
+            if (Client != null) return;
             var child = _root.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
             {
                 services.RemoveAll<IHostedService>();
@@ -67,6 +69,7 @@ public sealed class C2667ReviewPublicationTests(C2667ReviewPublicationTests.Fixt
     [Before(Test)]
     public async Task Setup()
     {
+        fixture.Start();
         _db = fixture.Writer();
         using var scope = fixture.Services.CreateScope();
         foreach (var cache in scope.ServiceProvider.GetServices<IResettableCache>()) cache.Clear();
