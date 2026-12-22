@@ -23,7 +23,7 @@ internal sealed class CompletedCardRemovalFixture(CompletedCardCleanupFixture ca
 
     public static async Task<CompletedCardRemovalFixture> CreateAsync()
     {
-        var h = new CompletedCardRemovalFixture(await CompletedCardCleanupFixture.CreateAsync());
+        var h = new CompletedCardRemovalFixture(await CompletedCardCleanupFixture.CreateAsync(seedReport: true));
         try
         {
             if (Environment.GetEnvironmentVariable("ANTIPHON_C2677_CONTENTION") == "1")
