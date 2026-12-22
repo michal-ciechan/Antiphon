@@ -1,13 +1,13 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.RegularExpressions;
-using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.TestHelpers;
 using Shouldly;
 
 namespace Antiphon.SessionRunner.Tests;
 
 /// <summary>
-/// CARD-0502: shared random-port <c>Antiphon.SessionRunner.exe</c> host, extracted from
+/// CARD-0502: shared random-port session runner, extracted from
 /// <c>RunnerCustodyCrashTests.HttpRunner</c>. Never binds 17204.
 /// </summary>
 public sealed class LocalHttpRunner : IAsyncDisposable
@@ -19,33 +19,43 @@ public sealed class LocalHttpRunner : IAsyncDisposable
     public HttpClient Http { get; private set; } = null!;
     public Uri Address { get; private set; } = null!;
 
-    private LocalHttpRunner(SessionRunnerSettings settings)
+    private LocalHttpRunner(ProcessStartInfo info)
     {
-        Directory.CreateDirectory(settings.SessionLogPath);
         _evidence = Path.Combine(AppContext.BaseDirectory, "TestOutput", "Logs", "LocalHttpRunner", Guid.NewGuid().ToString("N") + ".log");
         Directory.CreateDirectory(Path.GetDirectoryName(_evidence)!);
-        var info = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "Antiphon.SessionRunner.exe"))
+        _process = new Process { StartInfo = info };
+        _process.OutputDataReceived += (_, e) => Capture(e.Data);
+        _process.ErrorDataReceived += (_, e) => Capture(e.Data);
+    }
+
+    internal static ProcessStartInfo Prepare(string fixtureRoot, SessionRunnerSettings settings) =>
+        Prepare(RunnerChildDirectories.Create(fixtureRoot, settings.SessionLogPath, settings.ResolvedPtyHostDir));
+
+    internal static ProcessStartInfo Prepare(RunnerChildDirectories directories)
+    {
+        Directory.CreateDirectory(directories.LogPath);
+        var windows = OperatingSystem.IsWindows();
+        var info = new ProcessStartInfo(windows ? Path.Combine(AppContext.BaseDirectory, "Antiphon.SessionRunner.exe") : "dotnet")
         {
-            WorkingDirectory = settings.SessionLogPath,
+            WorkingDirectory = directories.LogPath,
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
+        if (!windows) info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "Antiphon.SessionRunner.dll"));
         foreach (var arg in new[]
                  {
                      "--urls", "http://127.0.0.1:0",
-                     "--SessionRunner:SessionLogPath", settings.SessionLogPath,
                      "--SessionRunner:Herdr:Enabled", "false",
                      "--SessionRunner:PtyBackend", "modern",
                      "--SessionRunner:CpuWatchdogEnabled", "false",
                      "--SessionRunner:PtyHostLingerHours", "0.02",
-                     "--Serilog:LogPath", Path.Combine(settings.SessionLogPath, "server-logs"),
+                     "--Serilog:LogPath", Path.Combine(directories.LogPath, "server-logs"),
                  })
             info.ArgumentList.Add(arg);
-        _process = new Process { StartInfo = info };
-        _process.OutputDataReceived += (_, e) => Capture(e.Data);
-        _process.ErrorDataReceived += (_, e) => Capture(e.Data);
+        directories.ApplyTo(info);
+        return info;
     }
 
     private void Capture(string? line)
@@ -56,29 +66,35 @@ public sealed class LocalHttpRunner : IAsyncDisposable
         if (match.Success) _listening.TrySetResult(match.Groups[1].Value);
     }
 
-    public static async Task<LocalHttpRunner> StartAsync(SessionRunnerSettings settings)
+    internal static async Task<LocalHttpRunner> StartAsync(ProcessStartInfo info, CancellationToken ct = default)
     {
-        var runner = new LocalHttpRunner(settings);
+        var runner = new LocalHttpRunner(info);
+        bool started = false;
         try
         {
-            runner._process.Start().ShouldBeTrue();
+            using (TestTrace.Span("LocalHttpRunner spawn"))
+                started = runner._process.Start();
+            started.ShouldBeTrue();
             runner._process.BeginOutputReadLine();
             runner._process.BeginErrorReadLine();
-            var address = await runner._listening.Task.WaitAsync(TimeSpan.FromSeconds(30));
-            new Uri(address).Port.ShouldNotBe(17204);
-            runner.Address = new Uri(address);
+            using (TestTrace.Span("LocalHttpRunner readiness"))
+                runner.Address = new Uri(await runner._listening.Task.WaitAsync(TimeSpan.FromSeconds(30), ct));
+            runner.Address.Port.ShouldBeGreaterThan(0);
+            runner.Address.Port.ShouldNotBe(17204);
             runner.Http = new HttpClient { BaseAddress = runner.Address, Timeout = TimeSpan.FromSeconds(20) };
             return runner;
         }
         catch
         {
-            await runner.DisposeAsync();
+            if (started) await runner.DisposeAsync();
+            else runner._process.Dispose();
             throw;
         }
     }
 
     public async Task CrashAsync()
     {
+        using var span = TestTrace.Span("LocalHttpRunner exit and output drain");
         if (!_process.HasExited) _process.Kill();
         await _process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
     }
@@ -88,6 +104,7 @@ public sealed class LocalHttpRunner : IAsyncDisposable
         await CrashAsync();
         Http?.Dispose();
         _process.Dispose();
+        using var span = TestTrace.Span("LocalHttpRunner save output");
         await File.WriteAllLinesAsync(_evidence, _output);
     }
 }

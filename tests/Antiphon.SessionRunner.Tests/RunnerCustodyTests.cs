@@ -234,7 +234,8 @@ public class RunnerCustodyTests
 
     internal sealed class CustodyFixture : IAsyncDisposable
     {
-        private readonly string _root = Path.Combine(Path.GetTempPath(), "antiphon-runner-custody", Guid.NewGuid().ToString("N"));
+        public string Root { get; } = Path.Combine(Path.GetTempPath(), "antiphon-runner-custody", Guid.NewGuid().ToString("N"));
+        public RunnerChildDirectories Directories { get; }
         public SessionRunnerSettings Settings { get; }
         public VerificationExecutionBinding Binding { get; }
         public RunnerLaunchRequest Request { get; set; }
@@ -246,13 +247,15 @@ public class RunnerCustodyTests
         {
             if (!OperatingSystem.IsWindows() || PtyBackendPolicy.Resolve("modern").Backend != PtyBackend.ModernConPty)
                 throw new SkipTestException("Requires Windows and the shipped modern ConPTY backend");
-            Settings = new() { SessionLogPath = Path.Combine(_root, "runtime"), PtyBackend = "modern", PtyHostLingerHours = 0.02 };
+            var runtime = Path.Combine(Root, "runtime");
+            Directories = RunnerChildDirectories.Create(Root, runtime, Path.Combine(runtime, "pty-hosts"));
+            Settings = new() { SessionLogPath = Directories.LogPath, PtyHostDir = Directories.PtyHostDir, PtyBackend = "modern", PtyHostLingerHours = 0.02 };
             Runtime = NewRuntime();
             var now = DateTime.UtcNow;
             Binding = new(Guid.NewGuid(), new(Guid.NewGuid(), Guid.NewGuid(), new string('a', 40)),
                 new(Guid.NewGuid(), new DateTime(now.Ticks - now.Ticks % 10, DateTimeKind.Utc)),
-                new(_root, Path.Combine(_root, ".git"), Path.Combine(_root, "snapshot"),
-                    Path.Combine(_root, ".git", "worktrees", "snapshot"), "feat/test", Guid.NewGuid()),
+                new(Root, Path.Combine(Root, ".git"), Path.Combine(Root, "snapshot"),
+                    Path.Combine(Root, ".git", "worktrees", "snapshot"), "feat/test", Guid.NewGuid()),
                 VerificationCustodyBackends.WindowsJob, RunnerStoreId: Runtime.RunnerStoreId);
             Directory.CreateDirectory(Binding.Creation.WorktreePath);
             Request = new(Binding.Generation.SessionId, Path.Combine(Environment.SystemDirectory, "cmd.exe"),
@@ -286,9 +289,9 @@ public class RunnerCustodyTests
                 Host.Dispose();
             }
             // Exact fixture-owned path. Child shutdown can briefly hold console files.
-            for (var attempt = 0; attempt < 20 && Directory.Exists(_root); attempt++)
+            for (var attempt = 0; attempt < 20 && Directory.Exists(Root); attempt++)
             {
-                try { Directory.Delete(_root, recursive: true); }
+                try { Directory.Delete(Root, recursive: true); }
                 catch (IOException) { await Task.Delay(100); }
                 catch (UnauthorizedAccessException) { await Task.Delay(100); }
             }

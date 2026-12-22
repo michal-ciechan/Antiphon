@@ -16,7 +16,8 @@ public class RunnerCustodyCrashTests
     public async Task Actual_runner_crash_adopts_same_host_and_http_read_does_not_seal()
     {
         await using var fixture = new RunnerCustodyTests.CustodyFixture();
-        await using var first = await LocalHttpRunner.StartAsync(fixture.Settings);
+        var start = LocalHttpRunner.Prepare(fixture.Directories);
+        await using var first = await LocalHttpRunner.StartAsync(start);
         var capability = (await first.Http.GetFromJsonAsync<RunnerCapabilitiesDto>("/capabilities"))!;
         capability.Features!.ShouldContain(RunnerCapabilityFeatures.VerificationCustodyV1);
         capability.VerificationCustodyBackend.ShouldBe("windows-job-v1");
@@ -27,7 +28,7 @@ public class RunnerCustodyCrashTests
         fixture.OwnHost(dto);
         await first.CrashAsync();
         fixture.Host!.HasExited.ShouldBeFalse();
-        await using var second = await LocalHttpRunner.StartAsync(fixture.Settings);
+        await using var second = await LocalHttpRunner.StartAsync(start);
         (await second.Http.GetFromJsonAsync<RunnerCapabilitiesDto>("/capabilities"))!.RunnerStoreId.ShouldBe(capability.RunnerStoreId);
         var adopted = await second.Http.GetFromJsonAsync<RunnerSessionDto>($"/sessions/{dto.SessionId:D}");
         adopted!.Pid.ShouldBe(dto.Pid);
@@ -54,7 +55,8 @@ public class RunnerCustodyCrashTests
     public async Task Producer_receipt_survives_both_process_crashes_before_runner_import(bool holdPublicationHandle)
     {
         await using var fixture = new RunnerCustodyTests.CustodyFixture();
-        await using var first = await LocalHttpRunner.StartAsync(fixture.Settings);
+        var start = LocalHttpRunner.Prepare(fixture.Directories);
+        await using var first = await LocalHttpRunner.StartAsync(start);
         using var created = await first.Http.PostAsJsonAsync("/sessions", fixture.Request);
         created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
         var dto = (await created.Content.ReadFromJsonAsync<RunnerSessionDto>())!;
@@ -79,7 +81,7 @@ public class RunnerCustodyCrashTests
         if (holdPublicationHandle)
             Should.Throw<IOException>(() => File.ReadAllBytes(path)).HResult.ShouldBe(unchecked((int)0x80070020));
 
-        await using var second = await LocalHttpRunner.StartAsync(fixture.Settings);
+        await using var second = await LocalHttpRunner.StartAsync(start);
         var final = await second.Http.GetFromJsonAsync<VerificationCustodyStatus>(ReadRoute(fixture.Binding));
         final!.State.ShouldBe(VerificationCustodyState.Exited);
         final.Receipt.ShouldBe(producer.Receipt);
