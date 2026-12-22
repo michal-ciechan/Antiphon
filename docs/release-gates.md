@@ -217,9 +217,12 @@ pin, policy hash, planned roots, executable, exact argv and result. Join that
 record to the existing setup, build and per-suite planning phases and to
 `dispatch-schedule.json` in the same run. A source or required-host proof
 failure after the build stops discovery. If an optimization-only failure
-needs a clean retry, retain its logs and start a fresh run at the same pin
+needs a whole-solution retry, retain its logs and start a fresh run at the same pin
 with `ANTIPHON_RC_BUILD_MODE=clean` after the previous native owner releases
-its lock. The new launch takes its own build slot.
+its lock. The new launch takes its own build slot. `clean` names the build's
+scope, not its outputs: the sync keeps every `bin/` and `obj/`, so it builds
+warm. To build from nothing, delete the checkout's `bin/` and `obj/` folders
+first.
 
 The next eligible Windows Impact run should witness the detached handoff,
 the MSBuild closure and staged helper files. Compare its discovered UIDs
