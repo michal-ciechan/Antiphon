@@ -568,7 +568,6 @@ public sealed class C2531HeldSyncDebtTests(C2531Factory factory)
     private async Task<C2531Subject> SeedAsync(Action<AgentTask, AgentTaskSyncDebt>? configure = null,
         bool evidence = false, bool sibling = false, bool orphan = false, string? path = null)
     {
-        _ = factory.Services;
         using var span = TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "debt seed");
         await using var db = factory.Db();
         var (task, debt) = C2531Seed.Pair(Cutoff, path ?? Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
@@ -744,6 +743,16 @@ internal sealed class C2531Subject : IDisposable
 
 public sealed class C2531Factory : AntiphonWebAppFactory
 {
+    // Every case seeds first. Serialize first use of WebApplicationFactory so the
+    // dashboard socket and all concurrent HTTP requests share one hub lifetime.
+    private readonly Lazy<DbContextOptions<AppDbContext>> _options;
+
+    public C2531Factory() => _options = new(() =>
+    {
+        _ = Services;
+        return TestDbFixture.CreateDbContextOptions(ConnectionString);
+    });
+
     internal ConcurrentDictionary<Guid, C2531Subject> Subjects { get; } = new();
     internal string Credential { get; private set; } = "";
     internal string TaskCredential { get; } = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
@@ -752,7 +761,7 @@ public sealed class C2531Factory : AntiphonWebAppFactory
 
     internal AppDbContext Db()
     {
-        var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(ConnectionString));
+        var db = new AppDbContext(_options.Value);
         db.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.NoTracking;
         return db;
     }
