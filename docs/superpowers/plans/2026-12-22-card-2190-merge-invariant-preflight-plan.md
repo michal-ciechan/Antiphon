@@ -207,9 +207,9 @@ Run the applicable line only, using the assigned worktree and native outputs. Th
 ```sh
 plan=docs/superpowers/plans/2026-12-22-card-2190-merge-invariant-preflight-plan.md
 sha=$(git rev-parse HEAD)
-# S1
+  # S1
 scripts/antiphon checkpoints run --plan "$plan" --rows CP-1 --expected-source-sha "$sha" --row-timeout 4m --total-timeout 4m --hard-wall-timeout 16m --total-timeout-override-reason "CARD-2190 one row at twice project p95" --max-wait 570s
-# S2
+  # S2
 scripts/antiphon checkpoints run --plan "$plan" --rows CP-2 --expected-source-sha "$sha" --row-timeout 29m --total-timeout 29m --hard-wall-timeout 35m --total-timeout-override-reason "CARD-2190 one row at twice project p95" --max-wait 570s
 ```
 
