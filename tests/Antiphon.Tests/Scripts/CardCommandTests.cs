@@ -73,7 +73,7 @@ public sealed class CardCommandTests
             git.Calls[0].Arguments.Any(a => a is "rev-list" or "log").ShouldBeTrue();
             var parts = result.Output.Split("Unverified");
             parts.Length.ShouldBe(2, result.Output);
-            parts[0].ShouldNotContain("CARD-0003", "source-only");
+            parts[0].Contains("CARD-0003").ShouldBeFalse("source-only");
             parts[0].ShouldNotContain(absent);
             parts[0].ShouldContain(tip);
             var rows = Lines(parts[0]).Where(l => l.Contains("CARD-")).ToArray();
@@ -119,7 +119,7 @@ public sealed class CardCommandTests
         {
             var result = Run(http, git, "--board", BoardId);
             result.Exit.ShouldNotBe(0, label);
-            result.Error.ToLowerInvariant().ShouldContain("incomplete", label);
+            result.Error.Contains("incomplete", StringComparison.OrdinalIgnoreCase).ShouldBeTrue(label);
             result.Output.ShouldBeEmpty(label);
         }
         Incomplete("walk-failed", Http(), new FakeGit(history, 1));
