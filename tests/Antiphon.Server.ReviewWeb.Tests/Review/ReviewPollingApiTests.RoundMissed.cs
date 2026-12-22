@@ -33,7 +33,7 @@ public partial class ReviewPollingApiTests
                 ? throw new CodeHostException(CodeHostFailureKind.Unavailable, "GitHub is down for this read")
                 : Task.CompletedTask;
             world.Clock.Advance(TimeSpan.FromSeconds(120));
-            await UntilAsync(() => world.BehindNotices() > 0, "the recheck notice after the failed debounced refresh");
+            await world.WaitForRecheckAsync(ReviewService.BehindDescription);
             factory.Host.BeforeGetPullRequest = null;
 
             world.BehindNotices().ShouldBe(1);
@@ -106,7 +106,7 @@ public partial class ReviewPollingApiTests
             try
             {
                 world.Clock.Advance(TimeSpan.FromSeconds(120));
-                await UntilAsync(() => world.BehindNotices() > 0, "the recheck notice after the refused debounced round");
+                await world.WaitForRecheckAsync(ReviewPause.StatusDescription("dana"));
 
                 world.BehindNotices().ShouldBe(1);
                 world.Pr.Status(ReviewWalk.ApprovalStatusContext, FixedHeadSha).ShouldNotBeNull()
@@ -183,6 +183,11 @@ public partial class ReviewPollingApiTests
 
         public int BehindNotices() => Pr.Read(x => x.ConversationReplies.Count(body => body.Contains("review is behind", StringComparison.Ordinal)
             || body.Contains("/antiphon recheck", StringComparison.Ordinal)));
+
+        // The poller can post the notice under the PR lease. The status drains after the lease is released.
+        public Task WaitForRecheckAsync(string description) => UntilAsync(() => BehindNotices() > 0
+            && Pr.Status(ReviewWalk.ApprovalStatusContext, FixedHeadSha) is { State: CodeHostStatusState.Pending } status
+            && status.Description == description, $"the recheck notice and pending status '{description}'");
 
         public async Task<int> IterationsAsync() =>
             (await Client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{Id}")).GetProperty("iterations").GetArrayLength();
