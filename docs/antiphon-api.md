@@ -748,6 +748,7 @@ POST   /api/agent-tasks/worktree-residue/runner-retention/{runnerId}/preview  CA
 POST   /api/agent-tasks/worktree-residue/runner-retention/{runnerId}/execute  CARD-1794 operator-only one-shot Execute retention tick for an allow-listed runner; CARD-1796 202 { runnerId, runId }, tick runs in the background, 409 tick_in_progress while another tick runs (CARD-1804: in any server process on the database); the run exists at the 202 and always gets finishedAt.
 GET    /api/agent-tasks/worktree-residue/runs/{runId}  durable run/candidate page (`page`).
 POST   /api/agent-tasks/{id}/worktree-retirement  record NoFurtherWorkspaceUse release. Does not delete.
+POST   /api/agent-tasks/{id}/sync-debts/{debtId}/abandon  operator only, AbandonSyncDebtRequest
 DELETE /api/agent-tasks/{id}/worktree-retirement/{retirementId}  revoke only before claim/intent.
 ```
 
@@ -930,6 +931,28 @@ stop release reconciliation and sync-debt recovery. Parking never stops a Workin
 session.
 
 CARD-1082. Task detail includes syncDebt (id, state, sourceSha, confirmedSha, reasonCode, attempts, nextAttemptAt, sourceReadyAt) when the current attempt settled with a sync debt row. Pending is never Confirmed. Delegation:RunnerSyncDebtOnSettlement defaults to true. The row's reasonCode identifies runner_sync_lease_busy or workspace_admission_busy (CARD-2397). For a Pending debt, the workspace note contains desktop-sync=pending and the caller warning says synced later. With sync debt enabled, a correlated complete report can settle with Pending debt on admission expiry only when the server sees a full tip on the task's own ref that differs from the baseline. The tip must descend from the baseline or await fetch because the repository lease is busy. A Succeeded or Failed settlement with that debt needs no Reply. For a `done` report, check whether admission was still busy. At expiry, a missing, unchanged or unreadable ref leaves an otherwise successful task Blocked on `workspace_admission_busy` without debt. If admission is still busy at expiry, a marked runner Review with an evidence block repairing an active unbound Delegate finding also stays Blocked without debt. Wait for workspace admission to clear, then Reply for a fresh full completion report. Binding that repair, including from stored evidence, requires a successful inspection of a clean mirror at the confirmed reviewed SHA. If desktop sync succeeds despite a refused inspection, the Review can settle with `next=decide` and the finding stays unbound. GET /api/attention adds SessionDisagreement keyed settlement-sync-debt: for Held debt and for Pending debt older than the threshold. RunnerSyncDebtAttentionMinutes defaults to 30.
+
+### Held sync debt abandonment (CARD-2531)
+
+Preserve needed work before calling this route. Use the task GUID and the debt GUID from
+the `settlement-sync-debt:<debtId>` attention warning. Read `X-Antiphon-Operator-Token`
+from the operator credential file. The JSON body requires a positive `expectedAttempt`
+and the full lowercase 40- or 64-digit hexadecimal `expectedSourceSha` from that warning's
+evidence. The trimmed `reason` must contain 1–200 printable UTF-16 code units. The server rejects
+control, format, line and paragraph separator characters and the credential in any casing.
+
+| HTTP | Result |
+|---|---|
+| 200 | `{ debtId, state: "Abandoned", auditEventId }`. The debt and one operator Warning committed together. |
+| 403 | `operator_token_required` includes task-only callers. |
+| 404 | `not_found` for a missing task or debt or another task's debt. |
+| 422 | `validation_failed` with field errors. |
+| 409 | `sync_debt_changed` for a nonterminal task, non-Held or confirmed debt, mismatched selector, future attempt, lost update or replay. |
+
+Succeeded, Failed and Canceled tasks can relinquish a current or earlier attempt.
+The debt records `settlement_sync_abandoned` with no retry, confirmation or ready time.
+If the response is lost, [check the timeline](ops-http.md#abandon-a-held-desktop-sync-debt-card-2531)
+for the matching settlement and debt before retrying.
 
 Host budgets are separate from the sampled host stats. A local budget overrides
 `Delegation:MaxConcurrentTasks`; a runner's effective limit is the minimum of its configured

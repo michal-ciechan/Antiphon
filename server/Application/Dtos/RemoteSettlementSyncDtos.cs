@@ -2,6 +2,10 @@ using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Application.Dtos;
 
+public sealed record AbandonSyncDebtRequest(int? ExpectedAttempt, string? ExpectedSourceSha, string? Reason);
+
+public sealed record AbandonSyncDebtReceipt(Guid DebtId, string State, Guid AuditEventId);
+
 /// <summary>
 /// CARD-0657 D-1. What preparing a runner-bound Worktree task's canonical desktop checkout found.
 /// Only <see cref="Synchronized"/> and <see cref="NoPushedProgress"/> carry a confirmed desktop
@@ -124,6 +128,8 @@ public static class RemoteSettlementSyncReasons
 
     /// <summary>CARD-1082 D-5. The desktop checkout was confirmed at the debt's recorded source.</summary>
     public const string SettlementSyncReady = "settlement_sync_ready";
+
+    public const string SettlementSyncAbandoned = "settlement_sync_abandoned";
 
     /// <summary>CARD-1446 D-2. The Pending retries reached <c>Delegation:RunnerSyncDebtMaxAttempts</c>; Held before Git.</summary>
     public const string SettlementSyncAttemptsExhausted = "settlement_sync_attempts_exhausted";

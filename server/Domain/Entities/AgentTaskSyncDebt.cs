@@ -1,8 +1,8 @@
 namespace Antiphon.Server.Domain.Entities;
 
 /// <summary>
-/// CARD-1082 D-5. One settled attempt's owed desktop fast-forward. The sweep owns the mutable
-/// state; settlement evidence stays immutable. No cascading foreign keys.
+/// One settled attempt's owed desktop fast-forward. The sweep owns recovery. An operator can
+/// abandon a Held obligation without confirming the source or changing settlement evidence.
 /// </summary>
 public enum AgentTaskSyncDebtState
 {
@@ -10,6 +10,7 @@ public enum AgentTaskSyncDebtState
     Ready = 1,
     Held = 2,
     Superseded = 3,
+    Abandoned = 4,
 }
 
 public sealed class AgentTaskSyncDebt
