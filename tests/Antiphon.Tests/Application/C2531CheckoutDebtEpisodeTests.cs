@@ -88,7 +88,7 @@ public sealed class C2531CheckoutDebtEpisodeTests
             db.ChangeTracker.Clear();
         }
 
-        (await store.ListDueAsync(now, ct)).ShouldBe(new[] { debt.Id }, "one due episode");
+        (await store.ListDueAsync(now, ct)).ToArray().ShouldBe(new[] { debt.Id }, "one due episode");
         var events = new MockEventBus();
         var sweep = C2531Seed.Sweep(db, clock, events);
         var stages = new List<string>();
@@ -162,7 +162,7 @@ public sealed class C2531CheckoutDebtEpisodeTests
             result.ReasonCode.ShouldBe("competitor", "winner-reason");
             result.NextAttemptAt.ShouldBe(winnerRetry, "winner retry");
             JsonSerializer.Serialize(result).ShouldBe(winner, "winner image");
-            stages.ShouldBe(new[] { "claimed", "synced" }, "stale claim");
+            stages.ToArray().ShouldBe(new[] { "claimed", "synced" }, "stale claim");
             events.PublishedEvents.ShouldBeEmpty("no stale publish");
         }
         else
@@ -171,7 +171,7 @@ public sealed class C2531CheckoutDebtEpisodeTests
             result.State.ShouldBe(retry ? AgentTaskSyncDebtState.Pending : AgentTaskSyncDebtState.Held, label);
             result.ReasonCode.ShouldBe(retry ? "runner_sync_dependency_unavailable" : "settlement_sync_episode_changed", "result");
             result.NextAttemptAt.ShouldBe(now.AddMinutes(retry ? 1 : 60), "deadline");
-            stages.ShouldBe(new[] { "claimed", "synced", "saved" }, "recovery boundaries");
+            stages.ToArray().ShouldBe(new[] { "claimed", "synced", "saved" }, "recovery boundaries");
             events.PublishedEvents.Count.ShouldBe(1, "save publish");
         }
         result.Attempts.ShouldBe(0, "no admission");
