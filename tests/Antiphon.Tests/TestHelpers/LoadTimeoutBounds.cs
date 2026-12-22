@@ -29,6 +29,8 @@ public static class LoadTimeoutBounds
     /// </summary>
     public static readonly TimeSpan RestartScanIdleWait = TimeSpan.FromSeconds(8);
 
+    public static TimeSpan RestartScanIdleWallCap(TimeSpan scanElapsed) => RestartScanIdleWait;
+
     /// <summary>
     /// Phone-home signal bound. Was 5s. Measured whole-test passes were 7-19s,
     /// so 20s covers that latency. A publish before the sender subscribes is
