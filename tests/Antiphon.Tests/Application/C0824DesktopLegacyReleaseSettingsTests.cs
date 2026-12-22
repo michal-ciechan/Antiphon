@@ -28,26 +28,38 @@ public sealed class C0824DesktopLegacyReleaseSettingsTests
         defaults.Enabled.ShouldBeTrue();
         defaults.Execute.ShouldBeTrue();
         defaults.MinTerminalHours.ShouldBe(48);
-        defaults.MaxReleasesPerTick.ShouldBe(25);
+        defaults.MaxReleasesPerTick.ShouldBe(100);
         defaults.PauseBetweenSeconds.ShouldBe(5);
-        defaults.MaxTickMinutes.ShouldBe(20);
+        defaults.MaxTickMinutes.ShouldBe(25);
         defaults.RefusedRecheckMinutes.ShouldBe(60);
         defaults.RefusedRecheckMaxHours.ShouldBe(24);
         defaults.MaxRefusedAttempts.ShouldBe(5);
         defaults.SalvageRefRetentionDays.ShouldBe(30);
         defaults.RecurringJobId.ShouldBe("antiphon:desktop-legacy-release");
-        defaults.Cron.ShouldBe("15 * * * *");
+        defaults.Cron.ShouldBe("15,45 * * * *");
 
         var shipped = Path.Combine(RepositoryRoot(), "server", "appsettings.json");
         File.Exists(shipped).ShouldBeTrue(shipped);
         var configuration = new ConfigurationBuilder().AddJsonFile(shipped, optional: false, reloadOnChange: false).Build();
+        var section = configuration.GetRequiredSection(WorktreeLegacyReleaseSettings.SectionName);
+        section.GetValue<bool>("Enabled").ShouldBeTrue();
+        section.GetValue<bool>("Execute").ShouldBeTrue();
+        section.GetValue<int>("MinTerminalHours").ShouldBe(48);
+        section.GetValue<int>("MaxReleasesPerTick").ShouldBe(100);
+        section.GetValue<int>("PauseBetweenSeconds").ShouldBe(5);
+        section.GetValue<int>("MaxTickMinutes").ShouldBe(25);
+        section["Cron"].ShouldBe("15,45 * * * *");
+        section["RecurringJobId"].ShouldBe("antiphon:desktop-legacy-release");
         await using var provider = Provider(configuration);
         var bound = provider.GetRequiredService<IOptions<WorktreeLegacyReleaseSettings>>().Value;
         bound.Enabled.ShouldBeTrue();
         bound.Execute.ShouldBeTrue();
         bound.MinTerminalHours.ShouldBe(48);
-        bound.MaxReleasesPerTick.ShouldBe(25);
-        bound.Cron.ShouldBe("15 * * * *");
+        bound.MaxReleasesPerTick.ShouldBe(100);
+        bound.PauseBetweenSeconds.ShouldBe(5);
+        bound.MaxTickMinutes.ShouldBe(25);
+        bound.Cron.ShouldBe("15,45 * * * *");
+        bound.RecurringJobId.ShouldBe("antiphon:desktop-legacy-release");
     }
 
     /// <summary>V-2/G-60: each out-of-range value fails Validate naming its key; the paired valid value passes.</summary>
