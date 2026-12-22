@@ -195,6 +195,14 @@ Ordinary plus PC floor **450 min**, **483 min** including Code red. Reserve anot
 3. **Scaling and concurrency (7–10).** Share imported rows and index builds by ID. One pass over rows and a fixed roster avoid a nested project scan. Doubling input roughly doubles work. Independent cases can overlap with private files, tasks and writers. No process limiter. Keep builds serial.
 4. **Builds and scope (11–12).** Two distinct projects, at most two cold builds, one build and host per row per SHA. Reuse warm intermediates. All five Scripts methods share one build, saving four extra 2-minute runs per pass versus method-by-method Code runs. One formatter method covers all six cases. Leave downstream consumers to rc.
 
+### Review 91eb57f3 repair (S3, D-1)
+
+The API goal lacks the formatted Merge checks. Refuse a failed local spill before queue insertion for the same writable Merge tasks that receive those checks. Leave inline delivery, runner spills, other roles and existing publication authority unchanged.
+
+**CP-3 · Integration · V-3/R-3.** Exercise the real brief producer through `EnsureDispatchBriefAsync` for an idle and a busy resolver. Obstruct the local spill directory with a file. R-3 requires an IO refusal with zero queued rows, submissions or prompts. Red expects both cases to fail because the API pointer was accepted. V-3 reopens the queue after removing the obstruction for the same task, attempt, session and generation. Require one delivered pointer, one complete matching recipient UserPrompt, the same row recognized as Received and the full spill with a single scan instruction and the resolver restrictions.
+
+This repair adds only CP-3 to the original S1/S2 history. Use the CP-2 command with `--rows CP-3` on the red and fixed commits. Budget each pass at the same project's provisional 29 min execution and 6 min admission, expected 10 min. Share assembly Postgres, clone per case, use the existing in-process adapter and the class limiter. No per-case child processes or sleeps. Keep all 16 controls pending for SourceLanding Mutation.
+
 ### Checkpoints
 
 Closed list, portable **Any**. Min is the executed-result floor (`--min-executed`). Commit and push each compiling red slice before its fix. Run only its row on that SHA and repeat it on the pushed fix. Neither filter had a competing declaration at inspection.
@@ -219,3 +227,4 @@ On exit 75 repeat `scripts/antiphon checkpoints wait --run <id> --expected-sourc
 |---|---|---|---|---|---|---|---:|---:|---|
 | CP-1 | S1 | `tests/Antiphon.Tests.Scripts -> bin-c2190-command/` | portable-command | `/*/Antiphon.Tests.Scripts/QualificationInvariantPreflightTests/*` | V-1, R-1 | 5 passed, 0 failed, 0 skipped | 5 | 4 | true |
 | CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2190-brief/` | portable-brief | `/*/Antiphon.Tests.Application/DelegationReportFormatterTests/C2190_merge_brief_requires_final_tree_guards_once*` | V-2, R-2 | 6 passed, 0 failed, 0 skipped | 6 | 29 | true |
+| CP-3 | S3 | `tests/Antiphon.Tests -> bin-c2190-spill/` | portable-spill | `/*/Antiphon.Tests.Application/DelegationDispatchRecoveryBoundaryTests/C2190_Merge_spill_failure_refuses_goal_only_dispatch_then_recovers*` | V-3, R-3 | 2 passed, 0 failed, 0 skipped | 2 | 29 | true |
