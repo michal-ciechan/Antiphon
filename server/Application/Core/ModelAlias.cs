@@ -162,15 +162,17 @@ public static class ModelAlias
 
     // "opus 5 5" / "claude opus 5 5" are what Fold() makes of an "Opus 5.5" usage-limit hold
     // line (and of "claude-opus-5-5"); without them the CARD-0022/0309 hold path had no alias.
+    // "opus 5 6" is the same for Opus 5.6, which Claude Code 2.1.354+ resolves the opus alias to.
     private static bool IsOpus(string folded) =>
-        folded is "opus" or "opus 5" or "opus 5 5"
-            or "claude opus" or "claude opus 5" or "claude opus 5 5";
+        folded is "opus" or "opus 5" or "opus 5 5" or "opus 5 6"
+            or "claude opus" or "claude opus 5" or "claude opus 5 5" or "claude opus 5 6";
 
     // "sonnet 5 5" / "claude sonnet 5 5" are the same fold for a "Sonnet 5.5" hold line and for
-    // "claude-sonnet-5-5" (Claude Code 2.1.284+ resolves the sonnet alias to it).
+    // "claude-sonnet-5-5" (Claude Code 2.1.284+ resolves the sonnet alias to it); "sonnet 5 6"
+    // likewise for Sonnet 5.6 (Claude Code 2.1.354+).
     private static bool IsSonnet(string folded) =>
-        folded is "sonnet" or "sonnet 5" or "sonnet 5 5"
-            or "claude sonnet" or "claude sonnet 5" or "claude sonnet 5 5";
+        folded is "sonnet" or "sonnet 5" or "sonnet 5 5" or "sonnet 5 6"
+            or "claude sonnet" or "claude sonnet 5" or "claude sonnet 5 5" or "claude sonnet 5 6";
 
     private static bool IsHaiku(string folded) =>
         folded is "haiku" or "haiku 4 5" or "haiku 45" or "claude haiku" or "claude haiku 4 5" or "claude haiku 45";

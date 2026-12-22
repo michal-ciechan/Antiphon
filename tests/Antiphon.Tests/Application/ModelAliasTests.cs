@@ -26,6 +26,8 @@ public class ModelAliasTests
     [Arguments("Sonnet 5.5", "sonnet")]
     [Arguments("claude-sonnet-5.5", "sonnet")]
     [Arguments("claude-sonnet-5-5", "sonnet")]
+    [Arguments("claude-opus-5-6", "opus")]
+    [Arguments("claude-sonnet-5-6", "sonnet")]
     [Arguments("haiku", "haiku")]
     [Arguments("Haiku 4.5", "haiku")]
     [Arguments("claude-haiku-4-5", "haiku")]
@@ -87,12 +89,32 @@ public class ModelAliasTests
     }
 
     /// <summary>
-    /// The 5.5 arms must stay exact: an unreleased point release is still unknown text, so the
+    /// Opus 5.6 and Sonnet 5.6 (Claude Code 2.1.354+ resolves the opus and sonnet aliases to them):
+    /// a usage-limit hold line or a session model naming either must still key on the family alias.
+    /// </summary>
+    [Test]
+    [Arguments("Opus 5.6", "opus")]
+    [Arguments("opus-5-6", "opus")]
+    [Arguments("Claude Opus 5.6", "opus")]
+    [Arguments("claude-opus-5-6", "opus")]
+    [Arguments("claude_opus_5_6", "opus")]
+    [Arguments("Sonnet 5.6", "sonnet")]
+    [Arguments("sonnet-5-6", "sonnet")]
+    [Arguments("Claude Sonnet 5.6", "sonnet")]
+    [Arguments("claude-sonnet-5-6", "sonnet")]
+    [Arguments("claude_sonnet_5_6", "sonnet")]
+    public void Normalize_maps_5_6_hold_text(string raw, string expected)
+    {
+        ModelAlias.Normalize(AgentKind.ClaudeCode, raw).ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// The point-release arms must stay exact: an unreleased point release is still unknown text, so the
     /// caller falls back to the session's launch alias instead of holding a guessed model.
     /// </summary>
     [Test]
     [Arguments("Opus 6")]
-    [Arguments("opus 5.6")]
+    [Arguments("opus 5.7")]
     [Arguments("claude-opus-5-9")]
     public void Normalize_returns_null_for_unrecognised_opus_point_release(string raw)
     {
@@ -101,7 +123,7 @@ public class ModelAliasTests
 
     [Test]
     [Arguments("Sonnet 6")]
-    [Arguments("sonnet 5.6")]
+    [Arguments("sonnet 5.7")]
     [Arguments("claude-sonnet-5-9")]
     public void Normalize_returns_null_for_unrecognised_sonnet_point_release(string raw)
     {

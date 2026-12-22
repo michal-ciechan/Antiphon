@@ -70,8 +70,8 @@ RUN apt-get update \
 # No credential is ever a layer: claude signs in at run time from CLAUDE_CODE_OAUTH_TOKEN
 # (`claude setup-token`) or ANTHROPIC_API_KEY in the container's environment.
 ARG INSTALL_CLAUDE_CODE=false
-ARG CLAUDE_CODE_VERSION=2.1.327
-ARG CLAUDE_CODE_SHA256=343c744baa14bfd38286a7cb90871051f04379956da6c5b803a9e66019a76ac9
+ARG CLAUDE_CODE_VERSION=2.1.354
+ARG CLAUDE_CODE_SHA256=90de4f327e39b750d9592f5c5254b398f43b5dbc6faa91dc688b7006966ed7e5
 RUN if [ "${INSTALL_CLAUDE_CODE}" = "true" ]; then \
       mkdir -p /tmp/claude-install \
    && curl -fsSL -o /tmp/claude-install/claude "https://downloads.claude.ai/claude-code-releases/${CLAUDE_CODE_VERSION}/linux-x64/claude" \
