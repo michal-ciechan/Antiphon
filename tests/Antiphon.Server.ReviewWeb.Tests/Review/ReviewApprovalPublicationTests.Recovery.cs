@@ -121,6 +121,7 @@ public sealed partial class ReviewApprovalPublicationTests
             (await HistoryAsync(other, ct)).Single().Sequence.ShouldBe(newer.Sequence);
             (await HistoryAsync(free, ct)).Single().Sequence.ShouldBe(available.Sequence);
             await ServiceAsync(service => service.CloseAsync(first.Id, null, ct));
+            factory.Cut.ResultObserved = false;
             factory.Cut.AfterResult = async () =>
             {
                 (await HistoryAsync(other, ct)).Single().Delivery.ShouldBe(ReviewApprovalDelivery.PendingPublish, "own-result");
@@ -142,6 +143,29 @@ public sealed partial class ReviewApprovalPublicationTests
     private async Task UncertaintyAsync(CancellationToken ct)
     {
         var audit = factory.Audit.Value;
+        var interrupted = await SeedAsync(ct);
+        var unsent = await CutRoundAsync(interrupted, ct, "attempt");
+        using (var stop = CancellationTokenSource.CreateLinkedTokenSource(ct))
+        {
+            Host.BeforeStatus = (_, _, token) =>
+            {
+                stop.Cancel();
+                token.ThrowIfCancellationRequested();
+                return Task.CompletedTask;
+            };
+            try { await Should.ThrowAsync<OperationCanceledException>(() => SendAsync(unsent, stop.Token)); }
+            finally { Host.BeforeStatus = null; }
+        }
+        var sending = (await HistoryAsync(interrupted, ct)).Single();
+        (sending.Attempts, sending.Outcome).ShouldBe((1, "sending"), "attempt");
+        interrupted.Current()!.State.ShouldBe(CodeHostStatusState.Success);
+        await RecoverAsync(ct);
+        interrupted.Current().ShouldBe(interrupted.Withdrawal);
+        var reads = factory.Reads;
+        await RecoverAsync(ct);
+        factory.Reads.ShouldBe(reads);
+        interrupted.Pr.Statuses.Count.ShouldBe(2);
+
         var seed = await SeedAsync(ct);
         var target = new CodeHostTarget("github", ReviewHost.GitHub, Repo, seed.Number, Repository: Identity);
         var text = new string('x', 180);
@@ -230,12 +254,20 @@ public sealed partial class ReviewApprovalPublicationTests
         {
             for (var n = 1; n <= 7; n++)
             {
-                await SendAsync(pending, ct);
-                var row = (await HistoryAsync(failed, ct)).Single();
+                // Observe the committed retry before the drain can select the same row again on a zero delay.
+                ReviewApprovalIntent? retry = null;
+                factory.Cut.AfterResult = async () =>
+                {
+                    retry = (await HistoryAsync(failed, ct)).Single();
+                    var scheduled = retry.NextAttemptAt - Now;
+                    (scheduled > TimeSpan.Zero && scheduled <= TimeSpan.FromMinutes(15)).ShouldBeTrue("retry-delay");
+                };
+                try { await SendAsync(pending, ct); }
+                finally { factory.Cut.AfterResult = null; }
+                var row = retry.ShouldNotBeNull("retry-delay");
                 row.Attempts.ShouldBe(n);
                 row.Outcome.ShouldBe("Unavailable");
                 var delay = row.NextAttemptAt!.Value - Now;
-                (delay > TimeSpan.Zero && delay <= TimeSpan.FromMinutes(15)).ShouldBeTrue("retry-delay");
                 Clock.Advance(delay - TimeSpan.FromMilliseconds(1));
                 await SendAsync(pending, ct);
                 (await HistoryAsync(failed, ct)).Single().Attempts.ShouldBe(n);
