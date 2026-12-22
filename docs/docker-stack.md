@@ -1398,6 +1398,14 @@ so an override can empty it), age `MinTerminalHours=12`, at most `MaxRemovalsPer
   budget. Below 20 GiB (`HoldFreeGiB`) new delegated launches and workspace preparation wait on that runner
   until a fresh sample recovers. The host poller routes each new incident and escalation through the existing alert
   sinks, including Telegram channels subscribed at the corresponding severity.
+- **Desktop disk floor (CARD-2639).** The server uses the lowest free space on `C:\` in the latest
+  fresh desktop snapshot. Set the drive under `WorkspaceDiskAlarm:Runners:desktop`. Personal data
+  shares this drive, so only the absolute floors apply. Below 60 GiB the server warns, below 40 GiB
+  it raises an Error and below 20 GiB it sends a Critical alert and holds queued desktop Worktree tasks.
+  Shared, ReadOnly, remote and running tasks remain unaffected. A fresh reading of at least 20 GiB
+  releases the hold even if a previously low path disappears. After the first poll attempt, a missing
+  or stale drive reading leaves dispatch open and raises `workspace-disk-unreadable:desktop` with
+  one log warning until recovery. Listing the desktop here never starts a cleanup job.
 - **Runner-side recent use:** the runner keeps a tree it mirrored, or launched a session in, within the last
   `PhoneHome:RetentionRecentUseMinutes` (10), and any tree one of its live sessions runs in
   (`recently_mirrored`, `workspace_in_use`). That covers a task re-dispatched between the server's reread

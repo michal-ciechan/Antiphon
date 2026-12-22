@@ -140,13 +140,26 @@ public sealed class HostStatsPollService : BackgroundService
         var activeRunners = ids.Where(id => _directory.DrainState(id)?.RetiredAt is null).ToHashSet(StringComparer.Ordinal);
         var watched = _diskPressure.WatchedVolumes().Where(volume => activeRunners.Contains(volume.RunnerId)).ToArray();
         foreach (var runnerId in watched.Select(volume => volume.RunnerId).Distinct(StringComparer.Ordinal))
-        foreach (var observation in _diskPressure.ReadAlertObservations(runnerId))
         {
-            if (!_diskCaptures.TryGetValue(observation.Volume, out var pending))
-                _diskCaptures.Add(observation.Volume, pending = new());
-            if (pending.Add(observation) is { } evicted)
-                _logger.LogWarning("Workspace disk alert buffer full for {RunnerId} {VolumePath}; evicted observation {CapturedAt}",
-                    evicted.Volume.RunnerId, evicted.Volume.VolumePath, evicted.CapturedAt);
+            var observations = _diskPressure.ReadAlertObservations(runnerId, out var unreadable);
+            var state = _polls[runnerId];
+            if (unreadable != state.DriveUnreadable)
+            {
+                state.DriveUnreadable = unreadable;
+                if (unreadable)
+                    _logger.LogWarning("Runner {HostId} reported no fresh sample of its watched drive. Worktree dispatch stays open", runnerId);
+                else
+                    _logger.LogInformation("Runner {HostId} drive root is readable again for the disk alarm", runnerId);
+            }
+
+            foreach (var observation in observations)
+            {
+                if (!_diskCaptures.TryGetValue(observation.Volume, out var pending))
+                    _diskCaptures.Add(observation.Volume, pending = new());
+                if (pending.Add(observation) is { } evicted)
+                    _logger.LogWarning("Workspace disk alert buffer full for {RunnerId} {VolumePath}; evicted observation {CapturedAt}",
+                        evicted.Volume.RunnerId, evicted.Volume.VolumePath, evicted.CapturedAt);
+            }
         }
 
         await RunDiskAlertPhaseAsync("capture", async token =>
@@ -340,6 +353,7 @@ public sealed class HostStatsPollService : BackgroundService
         public RunnerHostPollBackoff Backoff { get; } = new(time);
         public bool Unavailable { get; set; }
         public bool DirectoryOffline { get; set; }
+        public bool DriveUnreadable { get; set; }
     }
 
     private sealed class PendingDiskObservations

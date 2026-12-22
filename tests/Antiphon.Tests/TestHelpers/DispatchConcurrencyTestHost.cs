@@ -506,7 +506,8 @@ public sealed class ConcurrencyDispatchWorld : IAsyncDisposable
         return Dispatcher.TickAsync(CancellationToken.None);
     }
 
-    public AgentTaskDispatcher DispatcherWith(AppDbContext db, RecordingLaunchSink? launches = null)
+    public AgentTaskDispatcher DispatcherWith(AppDbContext db, RecordingLaunchSink? launches = null,
+        WorkspaceDiskPressure? diskPressure = null)
     {
         var options = Options.Create(Shop.Settings);
         var concurrency = Shop.Service(db);
@@ -545,7 +546,8 @@ public sealed class ConcurrencyDispatchWorld : IAsyncDisposable
             hostBudgets: new HostBudgetService(new Antiphon.Server.Infrastructure.Data.HostBudgetStore(db), new Antiphon.Server.Infrastructure.Data.EfUnitOfWork(db), new Antiphon.Server.Infrastructure.Data.EfAdvisoryLocks(db), Runners, options, Shop.Clock),
             remoteWorkspace: remote,
             dispatchWarnings: CreateDispatchWarningIntentService(db, Shop.Clock),
-            dispatchConcurrency: concurrency);
+            dispatchConcurrency: concurrency,
+            diskPressure: diskPressure);
     }
 
     public async Task<AgentTask> InsertAsync(
