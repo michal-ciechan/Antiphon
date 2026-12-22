@@ -115,9 +115,18 @@ public sealed partial class ReviewApprovalPublicationTests
         var poller = factory.Services.GetRequiredService<ReviewPoller>();
         Task PauseAsync(Seed current, bool pause) => ServiceAsync(async service =>
             await poller.ChangePauseAsync(await service.GetRunAsync(current.Id, ct), pause, "editing", "lee", ct));
+        async Task<ReviewTriggerOverride> PauseRowAsync()
+        {
+            await using var read = Scope();
+            var overrides = read.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
+            return ReviewPause.Of(await overrides.ActiveOverridesAsync(Identity.Key, seed.Number, ct)).ShouldNotBeNull();
+        }
+        var prior = await PauseRowAsync();
         factory.Cut.Arm("review_trigger_override", rollback: true);
         await Should.ThrowAsync<Interrupted>(() => PauseAsync(seed, false));
         factory.Cut.Hits.ShouldBe(1);
+        var restored = await PauseRowAsync();
+        (restored.Id, restored.Actor, restored.Reason, restored.RemovedAt).ShouldBe((prior.Id, "lee", "editing", (DateTimeOffset?)null));
         (await HistoryAsync(seed, ct)).Count.ShouldBe(2);
         seed.Current(behind)!.Description.ShouldBe(ReviewPause.StatusDescription("lee"));
         await PauseAsync(seed, false);
@@ -270,6 +279,48 @@ public sealed partial class ReviewApprovalPublicationTests
             seed.Current()!.State.ShouldBe(CodeHostStatusState.Failure, "watch-order");
             seed.Pr.ConversationReplies.Last().ShouldContain("lint");
             Comments().ShouldBe(2, "watch-order");
+
+            // A repeat of the announced failure must cancel a queued restoration, even without a new comment.
+            var failed = Host.Checks[seed.Head];
+            await using (var sender = Scope())
+            {
+                await using var tx = await Db(sender).Database.BeginTransactionAsync(ct);
+                await sender.ServiceProvider.GetRequiredService<IAdvisoryLocks>().AcquireAsync(
+                    ReviewApprovalPublisher.SenderKey(Identity.Key, seed.Head), ct);
+                Host.Checks[seed.Head] = [new("build", CodeHostCheckState.Passed), new("lint", CodeHostCheckState.Passed)];
+                await RefreshAsync();
+                var queued = (await HistoryAsync(seed, ct)).Last();
+                (queued.State, queued.Delivery).ShouldBe(("Success", ReviewApprovalDelivery.PendingPublish));
+                Host.Checks[seed.Head] = failed;
+                await RefreshAsync();
+            }
+            await RecoverAsync(ct);
+            var afterRepeat = seed.Current()!.State;
+            Comments().ShouldBe(2);
+
+            // Drop the first callback after the host accepted Failure. A fresh watch read must finish it exactly once.
+            Host.Checks[seed.Head] = [new("build", CodeHostCheckState.Failed), new("lint", CodeHostCheckState.Passed)];
+            Host.BeforeConversationReply = (_, _) => throw new Interrupted();
+            try { await Should.ThrowAsync<Interrupted>(() => ServiceAsync(service => service.RefreshAsync(seed.Id, ct))); }
+            finally { Host.BeforeConversationReply = null; }
+            var confirmed = (await HistoryAsync(seed, ct)).Last();
+            (confirmed.State, confirmed.Delivery).ShouldBe(("Failure", ReviewApprovalDelivery.Published));
+            Comments().ShouldBe(2);
+            await RefreshAsync();
+            await RefreshAsync();
+            Comments().ShouldBe(3);
+            (await HistoryAsync(seed, ct)).Last().Sequence.ShouldBe(confirmed.Sequence);
+            ReviewChecksWait.Snapshot((await ReadRunAsync(seed, ct)).ChecksJson, seed.Head)!.Announced.ShouldBe(seed.Head + ":build");
+
+            var peer = await SeedAsync(ct, sha: seed.Head);
+            await RoundAsync(peer, ct);
+            Host.Checks[seed.Head] = [new("build", CodeHostCheckState.Passed), new("lint", CodeHostCheckState.Passed)];
+            await RefreshAsync();
+            var last = factory.Applied.Last(a => a.Target.Repository == Identity && a.Sha == seed.Head && a.Status.Context == Context);
+            last.ShouldSatisfyAllConditions(
+                _ => afterRepeat.ShouldBe(CodeHostStatusState.Failure, "repeated failure"),
+                applied => applied.Status.ShouldBe(peer.Withdrawal, "watch superseded"),
+                applied => applied.Target.PrNumber.ShouldBe(peer.Number));
         }
         finally
         {
@@ -280,27 +331,33 @@ public sealed partial class ReviewApprovalPublicationTests
         }
     }
 
+    private async Task<Seed> DryPromotionAsync(CancellationToken ct)
+    {
+        var seed = await SeedAsync(ct, ReviewRunStatus.Closed);
+        await using (var scope = Scope())
+        {
+            var walk = await WalkAsync(scope, seed, ct);
+            walk.Run.DryRun = true;
+            walk.Run.GitHubRepositoryKey = null;
+            walk.Run.GitHubPrNumber = null;
+            var stop = walk.NewExecution("await-fixes", ReviewNodeKind.Wait);
+            stop.Outcome = "would-wait";
+            stop.Status = ReviewNodeStatus.Succeeded;
+            await walk.SetStatusAsync(Context, CodeHostStatusState.Pending, "first", ct);
+            await walk.SetStatusAsync(Context, CodeHostStatusState.Success, "last", ct);
+            await walk.SetStatusAsync(Context, CodeHostStatusState.Pending, "other head", ct, new string('6', 40));
+            await Db(scope).SaveChangesAsync(ct);
+        }
+        seed.Pr.Statuses.ShouldBeEmpty("promotion");
+        (await HistoryAsync(seed, ct)).ShouldBeEmpty("promotion");
+        return seed;
+    }
+
     private async Task PromotionAsync(CancellationToken ct)
     {
         foreach (var required in new[] { false, true })
         {
-            var seed = await SeedAsync(ct, ReviewRunStatus.Closed);
-            await using (var scope = Scope())
-            {
-                var walk = await WalkAsync(scope, seed, ct);
-                walk.Run.DryRun = true;
-                walk.Run.GitHubRepositoryKey = null;
-                walk.Run.GitHubPrNumber = null;
-                var stop = walk.NewExecution("await-fixes", ReviewNodeKind.Wait);
-                stop.Outcome = "would-wait";
-                stop.Status = ReviewNodeStatus.Succeeded;
-                await walk.SetStatusAsync(Context, CodeHostStatusState.Pending, "first", ct);
-                await walk.SetStatusAsync(Context, CodeHostStatusState.Success, "last", ct);
-                await walk.SetStatusAsync(Context, CodeHostStatusState.Pending, "other head", ct, new string('6', 40));
-                await Db(scope).SaveChangesAsync(ct);
-            }
-            seed.Pr.Statuses.ShouldBeEmpty("promotion");
-            (await HistoryAsync(seed, ct)).ShouldBeEmpty("promotion");
+            var seed = await DryPromotionAsync(ct);
             Policy.StatusesRequired = required;
             Host.RefuseStatuses = required;
             try

@@ -162,6 +162,7 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
         seed.Current().ShouldBe(seed.Withdrawal, "startup");
         await StartupAndTickAsync(ct);
         await WithdrawalCutsAsync(ct);
+        await ReplacementIntakeAsync(ct);
     }
 
     private static async Task<bool> ApproveAsync(ReviewWalk walk, CancellationToken ct)
@@ -238,6 +239,7 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
         await ContentionAsync(close: true, ct);
         await ContentionAsync(close: false, ct);
         await DeadlineAsync(ct);
+        await ContestedPromotionAsync(ct);
     }
 
     [Test]
@@ -261,6 +263,7 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
         await UncertaintyAsync(ct);
         await RetriesAsync(ct);
         await PagingAsync(ct);
+        await CourtesyRestartAsync(ct);
     }
 
     [Test]
@@ -281,6 +284,7 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
         (await ReadRunAsync(seed, ct)).Nodes.MaxBy(n => n.Sequence)!.OutputJson.ShouldBeNull();
         lost.ShouldBeTrue();
         await RequiredAsync(ct);
+        await RequiredProducersAsync(ct);
     }
 
     [Test]
@@ -301,8 +305,8 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
         seed.Current()!.State.ShouldBe(CodeHostStatusState.Success);
         await TargetsAsync(seed, behind, ct);
         await BranchAsync(ct);
-        await WatchAsync(ct);
         await PromotionAsync(ct);
+        await WatchAsync(ct);
     }
 
     private sealed class Interrupted : Exception;
@@ -320,6 +324,7 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
         internal int AuditFaults;
         internal Func<Task>? AfterResult;
         internal bool ResultObserved;
+        internal TaskCompletionSource? SenderWaiting;
         internal void Arm(string statement, bool rollback)
         {
             Hits = 0;
@@ -375,6 +380,15 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
                 cut.AuditFaults++;
                 throw new Interrupted();
             }
+            return new(result);
+        }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command, CommandEventData eventData,
+            InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (cut.SenderWaiting is { } waiting && command.CommandText.Contains("pg_advisory_xact_lock(")
+                && command.Parameters.Cast<DbParameter>().Any(p => p.Value is string key && key.StartsWith("review-approval:")))
+                waiting.TrySetResult();
             return new(result);
         }
 

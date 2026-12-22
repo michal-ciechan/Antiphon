@@ -710,6 +710,8 @@ public sealed class ScriptedCodeHost : ICodeHost
         lock (pr)
         {
             pr.BranchUpdates.Add(expectedHeadSha);
+            if (pr.AsyncBranchUpdate)
+                return Task.FromResult(new CodeHostBranchUpdate(true, null, "Update queued."));
             pr.HeadSha = pr.UpdatedHead;
             pr.MergeBase = pr.BaseTip;
             return Task.FromResult(new CodeHostBranchUpdate(true, pr.HeadSha, "Updating pull request branch."));
@@ -904,6 +906,7 @@ public sealed class ScriptedPr(int number, string title, string author, string b
     public string BaseTip { get; set; } = baseSha;
     public string MergeBase { get; set; } = baseSha;
     public string HeadSha { get; set; } = headSha;
+    public bool AsyncBranchUpdate { get; set; }
     public string UpdatedHead { get; set; } = new('e', 40);
 
     /// <summary>

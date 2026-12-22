@@ -250,6 +250,24 @@ public sealed partial class ReviewApprovalPublicationTests
             seed.Current().ShouldBeNull();
         }
 
+        var retired = await SeedAsync(ct, ReviewRunStatus.Running);
+        await using (var scope = Scope())
+        {
+            var stale = await WalkAsync(scope, retired, ct);
+            await PushAsync(retired, new string('7', 40), ct);
+            await PushAsync(retired, retired.Head, ct);
+            var before = await ReadRunAsync(retired, ct);
+            before.ExecutorClaimId.ShouldBe(stale.ClaimId);
+            before.Subject.HeadSha.ShouldBe(retired.Head);
+            before.Iterations.Max(i => i.Iteration).ShouldBe(3);
+            var successor = new ReviewIteration { Id = Guid.NewGuid(), RunId = retired.Id, Iteration = 2, Round = 4,
+                Trigger = "push", StartedAt = stale.Now() };
+            Db(scope).Add(successor);
+            stale.MoveTo(successor);
+            (await stale.SaveIfOpenAsync(ct)).ShouldBeFalse("retired predecessor");
+            (await ReadRunAsync(retired, ct)).Iterations.Any(i => i.Id == successor.Id).ShouldBeFalse();
+        }
+
         foreach (var executor in new[] { false, true })
         {
             var seed = await SeedAsync(ct, ReviewRunStatus.Running);
@@ -276,5 +294,34 @@ public sealed partial class ReviewApprovalPublicationTests
             }
             seed.Current()!.State.ShouldBe(CodeHostStatusState.Pending, "return-pending");
         }
+
+        var outcomes = new List<(ReviewGateDecision Decision, ReviewApprovalDelivery Delivery, CodeHostStatusState? Status)>();
+        foreach (var decision in new[] { ReviewGateDecision.Close, ReviewGateDecision.AnotherRound })
+        {
+            var close = decision == ReviewGateDecision.Close;
+            var seed = close ? await DecisionAsync(ct) : await SeedAsync(ct, ReviewRunStatus.AtGate);
+            if (close)
+            {
+                Host.RefuseStatuses = true;
+                try { await ExecuteAsync(seed, ct); }
+                finally { Host.RefuseStatuses = false; }
+            }
+            else
+                await StageAsync(seed, CodeHostStatusState.Success, "unsent", ct);
+            var prior = (await HistoryAsync(seed, ct)).Single();
+            prior.Delivery.ShouldBe(ReviewApprovalDelivery.PendingPublish);
+            await using var read = Scope();
+            var gate = await Db(read).ReviewGates.SingleAsync(g => g.RunId == seed.Id && g.Status != ReviewQueueItemStatus.Done, ct);
+            gate.Kind.ShouldBe(close ? ReviewGateKind.MergeGate : ReviewGateKind.ReviewGate);
+            await ServiceAsync(service => service.DecideAsync(gate.Id, new GateDecisionRequest(decision), ct));
+            var run = await ReadRunAsync(seed, ct);
+            run.Status.ShouldBe(close ? ReviewRunStatus.Closed : ReviewRunStatus.Queued);
+            run.Iterations.Count.ShouldBe(close ? 1 : 2);
+            var delivery = (await HistoryAsync(seed, ct)).Single(i => i.Sequence == prior.Sequence).Delivery;
+            await RecoverAsync(ct);
+            outcomes.Add((decision, delivery, seed.Current()?.State));
+        }
+        outcomes.ShouldAllBe(o => o.Delivery == ReviewApprovalDelivery.Superseded && o.Status != CodeHostStatusState.Success,
+            "gate retirement");
     }
 }

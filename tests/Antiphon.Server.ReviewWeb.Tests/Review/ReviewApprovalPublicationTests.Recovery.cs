@@ -69,15 +69,24 @@ public sealed partial class ReviewApprovalPublicationTests
         replacement.Current().ShouldBe(replacement.Withdrawal);
         (await HistoryAsync(replacement, ct)).Single().Sequence.ShouldBe(replaced.Sequence);
 
-        var isolated = new List<long>();
+        var isolated = new List<(Seed Peer, CodeHostRepositoryIdentity Identity, long Sequence)>();
         foreach (var identity in new[] { Identity, Identity with { Id = 2295 }, Identity with { Issuer = new Uri("https://other.test/") } })
         {
             var peer = await SeedAsync(ct, sha: first.Head, repository: identity);
-            isolated.Add((await StageAsync(peer, CodeHostStatusState.Pending, "independent", ct)).Sequence);
+            isolated.Add((peer, identity, (await StageAsync(peer, CodeHostStatusState.Pending, "independent", ct)).Sequence));
         }
         (await store.DueAsync(Now, 100, ct)).Where(i => i.Sha == first.Head).Select(i => i.Sequence)
-            .ShouldBe(isolated, "key-set");
+            .ShouldBe(isolated.Select(i => i.Sequence), "key-set");
         await Publisher(scope).RecoverAsync(ct);
+        var applied = factory.Applied.Where(a => a.Sha == first.Head).ToLookup(a => a.Target.Repository);
+        foreach (var (peer, identity, _) in isolated)
+        {
+            var target = new CodeHostTarget("github", ReviewHost.GitHub, Repo, peer.Number, Repository: identity);
+            var expected = new CodeHostCommitStatus(Context, CodeHostStatusState.Pending, "independent", peer.Link);
+            var write = applied[identity].ShouldHaveSingleItem("recipient");
+            (write.Target, write.Status).ShouldBe((target, expected), "recipient");
+            (await Host.CurrentStatusAsync(target, peer.Head, Context, ct)).ShouldBe(expected, "recipient");
+        }
 
         var alias = await SeedAsync(ct);
         var pending = await CutRoundAsync(alias, ct, "binding");
