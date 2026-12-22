@@ -24706,14 +24706,14 @@
       "reason": "cap",
       "owed": 53,
       "first": [
+        "ClientChecksTests",
         "ReleaseGateRunTests",
         "CliEntryTests",
         "NightlyHostTests",
         "NightlyRunParityTests",
         "NightlyRunTests",
         "NightlyTestsPlanTests",
-        "RcFailureHistoryTests",
-        "RcImpactSelectionTests"
+        "RcFailureHistoryTests"
       ],
       "owedClasses": [
         "AwayDigestSendTests",
@@ -24726,11 +24726,11 @@
         "CheckpointValidatorCommandTests",
         "CliEntryTests",
         "CliLauncherTests",
+        "ClientChecksTests",
         "DaemonBuildCheckTests",
         "DaemonSupervisorTests",
         "DelegateWatchScriptTests",
         "DesktopAppHostProcessLifetimeTests",
-        "ExpectedPlatformSkipRosterInvariantTests",
         "IncrementalSelectionSoundnessTests",
         "LinuxCompilerMeasureTests",
         "LiveLaneGateScanTests",
@@ -24777,14 +24777,14 @@
       "reason": "cap",
       "owed": 38,
       "first": [
+        "ExpectedPlatformSkipRosterTests",
         "QualificationStopTests",
         "RcFailedFirstPlannerTests",
         "ReleaseGateRegistrationTests",
         "ReleaseImpactEnvelopeTests",
         "ChangeAwareReleaseTests",
         "LongPathsCheckoutScriptTests",
-        "NightlyPrerequisiteTests",
-        "RcRosterRepairTests"
+        "NightlyPrerequisiteTests"
       ],
       "owedClasses": [
         "AwayDigestSendInvariantTests",
@@ -24792,7 +24792,7 @@
         "C599SnapshotTests",
         "ChangeAwareReleaseTests",
         "DaemonBuildCheckTests",
-        "ExpectedPlatformSkipRosterInvariantTests",
+        "ExpectedPlatformSkipRosterTests",
         "IncrementalSelectionSoundnessTests",
         "LongPathsCheckoutScriptTests",
         "MechanicalPcRehearsalTests",
@@ -64707,6 +64707,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/Infrastructure/WorktreeNoFollowDeleteTests.cs",
+      "classes": [
+        "ExpectedPlatformSkipRosterInvariantTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/Infrastructure/WorktreeRemovalAuthorityTests.cs",
       "classes": [
         "ProcessSpawnLimitTests"
@@ -65312,7 +65318,7 @@
         "BuildSlotScriptTests",
         "CheckpointToolCommandTests",
         "ClassCostMeasurementTests",
-        "ClientChecksTests",
+        "ExpectedPlatformSkipRosterInvariantTests",
         "ExpectedPlatformSkipRosterTests",
         "LandAuditToolResolverTests",
         "LandGraphCommandTests",
@@ -65348,7 +65354,7 @@
       "classes": [
         "C1514LandingSplitBudgetTests",
         "ClassCostMeasurementTests",
-        "ExpectedPlatformSkipRosterTests",
+        "ExpectedPlatformSkipRosterInvariantTests",
         "NightlyChunkRunnerTests",
         "NightlyDiscoveryParserTests",
         "NightlyExecutionDiagnosticTests",
@@ -66513,6 +66519,7 @@
         "CheckpointTempScopeTests",
         "CheckpointTimingHarnessTests",
         "CheckpointWindowsReadModeTests",
+        "GrokRulesReadyOrderingTests",
         "HostCleanupCheckpointAuthorityTests",
         "HostCleanupCheckpointReadDeadlineTests",
         "HttpResilienceRegistrationTests",
