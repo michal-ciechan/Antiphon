@@ -18,6 +18,8 @@ import { FINISHED_STATUSES } from '../runs/runFilters'
 import { useReconcileReviewRun } from '../useReview'
 import { checkedPrUrl } from '../../../shared/prLinks'
 import { RenderedMarkdown } from '../../../shared/RenderedMarkdown'
+import { useSuggestion } from '../../../shared/suggestions'
+import { RunHeaderNext } from './next/RunHeaderNext'
 
 /** GitHub #66: reply on and resolve the PR's review threads against the current head; works on a merged or closed run too. */
 function ReconcileButton({ runId }: { runId: string }) {
@@ -199,6 +201,10 @@ export function RunHeader({
   onRequestRound?: () => void
   onCloseRun?: () => void
 }) {
+  // Waiting for approval (src/stories/suggestions): one sentence, a step track and a menu in place of badges and ten buttons.
+  const next = useSuggestion('run-header')
+  if (next) return <RunHeaderNext run={run} now={now} onRefresh={onRefresh} refreshing={refreshing} onRequestRound={onRequestRound}
+    onCloseRun={onCloseRun} />
   const s = run.subject
   // CARD-2537: the host link takes the same checked URL as the reference, never the stored one as given.
   const hostUrl = checkedPrUrl(s.repo, s.prNumber, s.url)

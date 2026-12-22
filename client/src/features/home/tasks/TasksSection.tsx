@@ -33,11 +33,14 @@ export function TasksSection({
   dirKeys,
   workspaceAgents = [],
   onSelectAgent,
+  onOpenItem,
   style,
 }: {
   dirKeys: string[]
   workspaceAgents?: AgentSummaryDto[]
   onSelectAgent?: (agentId: string) => void
+  /** Opens a task somewhere else than in the modal here. */
+  onOpenItem?: (item: HomeTaskItemDto) => void
   style?: CSSProperties
 }) {
   const homeTasks = useHomeTasks()
@@ -136,7 +139,7 @@ export function TasksSection({
                     pipelineRow={pipelineRowFor(item, pipeline.data)}
                     pipeline={pipeline.data ?? null}
                     now={now}
-                    onOpen={() => setOpenItem(item)}
+                    onOpen={() => (onOpenItem ?? setOpenItem)(item)}
                     onOpenTask={(taskId) =>
                       setOpenItem({
                         ...item,

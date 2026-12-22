@@ -21,6 +21,7 @@ import {
   useKeepSix,
   usePutKeepSix,
 } from '../../api/keepSix'
+import { PhoneTable } from '../../shared/PhoneTable'
 
 const BADGE_COLOR: Record<string, string> = {
   off: 'gray',
@@ -138,7 +139,10 @@ export function KeepSixPanel() {
         {rows.length === 0 ? (
           <Text size="sm" c="dimmed">No standing orchestrators.</Text>
         ) : (
-          <Table striped highlightOnHover>
+          <PhoneTable phone={{ rows: ['grow', 'fit', 'fit', { as: 'fit', label: 'In flight' }, { as: 'fit', label: 'Dispatchable' },
+            { as: 'fit', label: 'Reminder' }, { as: 'fit', label: 'Dispatch' }, { as: 'fit', label: 'Completion' },
+            { as: 'fit', label: 'Hold' }, { as: 'fit', label: 'Target' }] }}
+            striped highlightOnHover>
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>Orchestrator</Table.Th>
@@ -208,7 +212,7 @@ export function KeepSixPanel() {
                 </Table.Tr>
               ))}
             </Table.Tbody>
-          </Table>
+          </PhoneTable>
         )}
       </Stack>
     </Paper>

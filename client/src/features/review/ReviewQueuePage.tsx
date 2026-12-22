@@ -25,6 +25,8 @@ import { placeInSections, splitIgnored, useSectionView } from './queue/queueSect
 import { AddSectionButton, IgnoredByMe, SectionBlocks, type SectionBlock } from './runs/RunSections'
 import { IgnoreBackBadge, IgnoreButton, IgnoredModeControl, IgnoresChip } from './components/RunIgnore'
 import ignoreClasses from './components/RunIgnore.module.css'
+import { useSuggestion } from '../../shared/suggestions'
+import { NeedsYouPage } from '../teamHome/NeedsYouList'
 import { useSetUrlParam } from '../../shared/useUrlState'
 import { useReviewLiveUpdates } from './reviewApi'
 import { GATE_KIND_META, SLA_META } from './reviewMeta'
@@ -465,6 +467,21 @@ function QueueBody({ viewer }: { viewer: ReviewViewerDto }) {
 
 /** /review-queue — gates waiting on people: Mine / My teams / All, sorted by SLA pressure, for the `GET /api/review-me` viewer. */
 export function ReviewQueuePage() {
+  return useSuggestion('needs-you-links') ? <QueueInNeedsYou /> : <ReviewQueuePageToday />
+}
+
+function QueueInNeedsYou() {
+  useReviewLiveUpdates()
+  return (
+    <Box p="md">
+      <NeedsYouPage category="reviews" now={useNow()}>
+        <Anchor component={Link} to="/reviews" size="sm">Every review, with filters and who has each</Anchor>
+      </NeedsYouPage>
+    </Box>
+  )
+}
+
+function ReviewQueuePageToday() {
   useReviewLiveUpdates()
   const me = useReviewMe()
   return (

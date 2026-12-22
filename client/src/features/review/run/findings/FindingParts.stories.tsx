@@ -91,6 +91,12 @@ export const SubmitBarIncomplete: Story = { render: () => bar({ ...READY, [idOf(
 /** A local review: replies are kept in Antiphon only. */
 export const SubmitBarLocalReview: Story = { render: () => bar(READY, { hostless: true }) }
 
+/** The pointer is on the signature: how the replies are sent, and what happens when one is not taken. */
+export const SubmitBarHowItSends: Story = {
+  render: () => <Box pt={180}>{bar(READY)}</Box>,
+  play: async ({ canvasElement }) => userEvent.hover(await within(canvasElement).findByText(/^signed/)),
+}
+
 /** Three replies on a phone. */
 export const SubmitBarOnPhone: Story = { globals: { viewport: { value: 'iphone12' } }, render: () => bar(READY) }
 

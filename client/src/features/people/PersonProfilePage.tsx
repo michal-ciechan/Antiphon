@@ -25,6 +25,7 @@ import { useReviewRuns } from '../review/useReview'
 import { AvatarUploader } from './AvatarUploader'
 import { IconPicker } from './IconPicker'
 import { aliasError } from './profileForm'
+import { PhoneTable } from '../../shared/PhoneTable'
 
 /**
  * GitHub #289: `/people/<login>`: who a person is (identities, teams, local time), the avatar and alias editor (for the person, or an
@@ -266,7 +267,9 @@ function GateList({ id, title, empty, gates, who }: { id: string; title: string;
           {empty}
         </Text>
       ) : (
-        <Table data-testid={`person-gates-${id}`}>
+        <PhoneTable
+          phone={{ rows: [{ as: 'fit', order: 1 }, 'line', { as: 'fit', order: 1 }, { as: 'grow', order: 1 }, { as: 'fit', order: 1 }] }}
+          data-testid={`person-gates-${id}`}>
           <Table.Tbody>
             {gates.map((g) => (
               <Table.Tr key={g.gateId}>
@@ -298,7 +301,7 @@ function GateList({ id, title, empty, gates, who }: { id: string; title: string;
               </Table.Tr>
             ))}
           </Table.Tbody>
-        </Table>
+        </PhoneTable>
       )}
     </Stack>
   )
@@ -322,7 +325,8 @@ function OpenRuns({ login }: { login: string }) {
           No open runs.
         </Text>
       ) : (
-        <Table data-testid="person-open-runs">
+        <PhoneTable
+          phone={{ rows: [{ as: 'fit', order: 1 }, 'line', { as: 'fit', order: 1 }] }} data-testid="person-open-runs">
           <Table.Tbody>
             {items.map((run) => (
               <Table.Tr key={run.id}>
@@ -340,7 +344,7 @@ function OpenRuns({ login }: { login: string }) {
               </Table.Tr>
             ))}
           </Table.Tbody>
-        </Table>
+        </PhoneTable>
       )}
     </Stack>
   )

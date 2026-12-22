@@ -160,12 +160,14 @@ function TreeRow({
   place,
   onSelect,
   onToggle,
+  name,
 }: {
   row: TraceRow
   selected: boolean
   place: (span: TranscriptSpan) => TimelineMark
   onSelect: (span: TranscriptSpan) => void
   onToggle: (span: TranscriptSpan) => void
+  name: string
 }) {
   const { span, depth, hasChildren, expanded } = row
   const mark = place(span)
@@ -188,7 +190,7 @@ function TreeRow({
       aria-level={depth + 1}
       aria-expanded={hasChildren ? expanded : undefined}
       aria-selected={selected}
-      aria-label={span.title}
+      aria-label={name}
       tabIndex={0}
       data-span-id={span.id}
       onClick={() => onSelect(span)}
@@ -214,7 +216,7 @@ function TreeRow({
     >
       {hasChildren ? (
         <UnstyledButton
-          aria-label={`${expanded ? 'Collapse' : 'Expand'} ${span.title}`}
+          aria-label={`${expanded ? 'Collapse' : 'Expand'} ${name}`}
           onClick={(event) => {
             event.stopPropagation()
             onToggle(span)
@@ -226,8 +228,8 @@ function TreeRow({
       ) : (
         <Box w={14} style={{ flexShrink: 0 }} />
       )}
-      <Text size="xs" fw={500} truncate="end" title={span.title} style={{ minWidth: 60, flexShrink: 1 }}>
-        {span.title}
+      <Text size="xs" fw={500} truncate="end" title={name === span.title ? name : `${name} (${span.title})`} style={{ minWidth: 60, flexShrink: 1 }}>
+        {name}
       </Text>
       <SpanBadges span={span} />
       <Box style={{ flexGrow: 1 }} />
@@ -261,6 +263,7 @@ export function TraceTreeView({
   onSelect,
   onToggle,
   height = TRACE_TREE_HEIGHT,
+  names,
 }: {
   rows: TraceRow[]
   selectedId: string | null
@@ -269,6 +272,7 @@ export function TraceTreeView({
   onSelect: (span: TranscriptSpan) => void
   onToggle: (span: TranscriptSpan) => void
   height?: number
+  names?: (span: TranscriptSpan) => string
 }) {
   const scrollRef = useRef<HTMLDivElement>(null)
   // TanStack Virtual returns imperative scroll/measurement functions; this component deliberately
@@ -314,6 +318,7 @@ export function TraceTreeView({
                 place={place}
                 onSelect={onSelect}
                 onToggle={onToggle}
+                name={names?.(row.span) ?? row.span.title}
               />
             </Box>
           )

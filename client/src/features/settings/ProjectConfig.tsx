@@ -61,6 +61,7 @@ import { useAgentTuiRunnerTypes } from '../../api/agentTui'
 import { PendingRead } from './PendingRead'
 import { pendingReadLabel } from './routingSettingsModel'
 import { envToText, parseEnvironmentText } from '../../shared/environmentText'
+import { PhoneTable } from '../../shared/PhoneTable'
 import { notifications } from '@mantine/notifications'
 
 export function ProjectConfig() {
@@ -287,7 +288,9 @@ function ProjectList({ projects }: { projects: ProjectDto[] }) {
               {filteredProjects.length} project{filteredProjects.length === 1 ? '' : 's'}
             </Text>
           </Group>
-          <Table striped highlightOnHover>
+          <PhoneTable phone={{ rows: ['grow', { as: 'line', order: 1 }, { as: 'fit', order: 2, label: 'Boards' },
+            { as: 'fit', order: 2, label: 'Context' },
+            { as: 'fit', order: 2 }, 'fit'] }} striped highlightOnHover>
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>Name</Table.Th>
@@ -371,7 +374,7 @@ function ProjectList({ projects }: { projects: ProjectDto[] }) {
                 </Table.Tr>
               ))}
             </Table.Tbody>
-          </Table>
+          </PhoneTable>
           {filteredProjects.length > 25 && (
             <Group justify="center" p="sm">
               <Pagination value={currentPage} onChange={setPage} total={totalPages} />

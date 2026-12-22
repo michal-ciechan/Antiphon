@@ -12,6 +12,7 @@ import { currentReviewApiMode } from '../reviewApi'
 import { SetBy } from '../run/SetBy'
 import { RunContextLine } from './CheckLink'
 import { severityColor, useCheckDetail } from './useCheckDetail'
+import { PhoneTable } from '../../../shared/PhoneTable'
 
 const short = (sha: string | null | undefined) => (sha ? sha.slice(0, 12) : '')
 const percent = (rate: number | null | undefined) => (rate == null ? 'n/a' : `${Math.round(rate * 100)}%`)
@@ -252,7 +253,9 @@ function RecentRuns({ detail }: { detail: CheckDetail }) {
       </Text>
     )
   return (
-    <Table withTableBorder striped fz="xs" data-testid="check-recent-runs">
+    <PhoneTable
+      phone={{ rows: ['line', { as: 'fit', label: 'Selected' }, { as: 'fit', label: 'Shadow' }, { as: 'line', order: 1 }, { as: 'fit', label: 'Findings' }, 'fit'] }}
+      withTableBorder striped fz="xs" data-testid="check-recent-runs">
       <Table.Thead>
         <Table.Tr>
           <Table.Th>Run</Table.Th>
@@ -283,7 +286,7 @@ function RecentRuns({ detail }: { detail: CheckDetail }) {
           </Table.Tr>
         ))}
       </Table.Tbody>
-    </Table>
+    </PhoneTable>
   )
 }
 

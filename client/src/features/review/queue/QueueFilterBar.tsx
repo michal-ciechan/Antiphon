@@ -1,5 +1,5 @@
 import { ActionIcon, Button, Chip, Code, Group, Popover, Stack, Table, Text, TextInput, Tooltip, UnstyledButton } from '@mantine/core'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { TbAlertTriangle, TbBookmark, TbClock, TbFilter, TbFlag, TbHelp, TbRobot, TbStar, TbUser, TbUsers, TbX } from 'react-icons/tb'
 import { getApiErrorMessage } from '../../../api/client'
 import type { QualifierHelp, QueueChip } from './queueFilters'
@@ -113,6 +113,7 @@ export function QueueFilterBar({
   saveError,
   qualifiers,
   invalid,
+  extra,
 }: {
   chips: QueueChip[]
   onToggle: (name: string) => void
@@ -123,6 +124,8 @@ export function QueueFilterBar({
   saveError: unknown
   qualifiers: QualifierHelp[]
   invalid: string | null
+  /** More chips, after these. */
+  extra?: ReactNode
 }) {
   return (
     <Stack gap={4}>
@@ -151,6 +154,7 @@ export function QueueFilterBar({
             </Tooltip>
           )
         })}
+        {extra}
         <SaveFilter query={search} onSave={onSave} saving={saving} error={saveError} />
         {qualifiers.length > 0 && <QueryHelp qualifiers={qualifiers} />}
       </Group>

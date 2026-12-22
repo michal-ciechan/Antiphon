@@ -1,5 +1,6 @@
 import { Badge, Code, Group, Stack, Text, Tooltip } from '@mantine/core'
 import type { RiskTier } from '../../../api/reviewPolicy'
+import { usePhoneSuggestion } from '../../../shared/usePhone'
 import { LayerLabelText } from './LayerLabelText'
 
 /**
@@ -8,6 +9,7 @@ import { LayerLabelText } from './LayerLabelText'
  * `compact` is the one-line form for the effective config overview.
  */
 export function RiskTierPanel({ tier, compact = false }: { tier?: RiskTier | null; compact?: boolean }) {
+  const phone = usePhoneSuggestion('phone-wide')
   if (!tier) return null
   // GitHub #248: the canonical name, then the aliases that named it.
   const aliases = tier.namedAs?.length ? ` (${tier.namedAs.length === 1 ? 'alias' : 'aliases'} ${tier.namedAs.join(', ')})` : ''
@@ -51,7 +53,7 @@ export function RiskTierPanel({ tier, compact = false }: { tier?: RiskTier | nul
         <Text size="xs" data-testid="policy-risk-tier-files">
           Files in it:{' '}
           {tier.files.map((f) => (
-            <Code key={f} mr={4}>
+            <Code key={f} mr={4} style={phone ? { overflowWrap: 'anywhere' } : undefined}>
               {f}
             </Code>
           ))}

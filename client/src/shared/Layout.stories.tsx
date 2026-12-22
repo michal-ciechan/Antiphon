@@ -3,6 +3,7 @@ import type { Meta, StoryObj } from '@storybook/react'
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { expect, userEvent, within } from 'storybook/test'
+import type { AgentTaskListSummaryDto } from '../api/agentTasks'
 import { byoaContextReset } from '../features/byoa/byoaSeed'
 import { TeamHomePage } from '../features/teamHome/TeamHomePage'
 import { seedGuides } from '../features/guides/guidesSeed'
@@ -18,6 +19,10 @@ import { Layout } from './Layout'
 const meta: Meta<typeof Layout> = {
   title: 'Shell/Navigation',
   component: Layout,
+  decorators: [
+    // Undoes Storybook's own margin, which before-and-after frames (`bare`) already leave out.
+    (Story, { globals }) => <div style={{ margin: globals.bare === 'on' ? 0 : '-2rem' }}><Story /></div>,
+  ],
   parameters: {
     layout: 'fullscreen',
     viewport: {
@@ -34,6 +39,8 @@ export default meta
 
 type Story = StoryObj<typeof Layout>
 
+const RUNNING_WORK: AgentTaskListSummaryDto = { active: 9, blocked: 2, runs: 3, totalCostUsd: 31.4, byStatus: { Working: 5, Blocked: 2, Queued: 2 } }
+
 /** Header data and the live connection's state; both go back to how they were when the story unmounts. */
 function chrome(status: ConnectionStatus = 'connected', routes: StubRoutes = {}) {
   return () => {
@@ -43,7 +50,7 @@ function chrome(status: ConnectionStatus = 'connected', routes: StubRoutes = {})
     window.localStorage.removeItem(LENS_STORAGE_KEY)
     const before = useConnectionStore.getState().status
     useConnectionStore.getState().setStatus(status)
-    const restore = stubApi({ ...CHROME_ROUTES, ...routes })
+    const restore = stubApi({ ...CHROME_ROUTES, 'GET /api/agent-tasks/summary': RUNNING_WORK, ...routes })
     return () => {
       restore()
       byoaContextReset()
@@ -69,19 +76,17 @@ function PageName({ children }: { children: string }) {
 
 function App({ path, client }: { path: string; client?: QueryClient }) {
   return (
-    <div style={{ margin: '-2rem' }}>
-      <QueryClientProvider client={client ?? storyClient()}>
-        <MemoryRouter initialEntries={[path]}>
-          <Routes>
-            <Route element={<Layout />}>
-              <Route index element={<TeamHomePage />} />
-              <Route path="reviews" element={<PageName>Review runs</PageName>} />
-              <Route path="*" element={<PageName>Page</PageName>} />
-            </Route>
-          </Routes>
-        </MemoryRouter>
-      </QueryClientProvider>
-    </div>
+    <QueryClientProvider client={client ?? storyClient()}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route element={<Layout />}>
+            <Route index element={<TeamHomePage />} />
+            <Route path="reviews" element={<PageName>Review runs</PageName>} />
+            <Route path="*" element={<PageName>Page</PageName>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>
   )
 }
 
@@ -125,7 +130,7 @@ export const PhoneMenuOpen: Story = {
   beforeEach: chrome(),
   render: () => <App path="/reviews" />,
   play: async ({ canvasElement }) => {
-    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Toggle navigation menu' }))
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: /^(Toggle navigation menu|More)$/ }))
     await expect(await within(document.body).findByRole('dialog', { name: 'Menu' })).toBeInTheDocument()
   },
 }

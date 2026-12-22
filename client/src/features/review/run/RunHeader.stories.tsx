@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react'
+import { userEvent, within } from 'storybook/test'
 import type { ReviewOpenGateDto, ReviewRunDetailDto } from '../../../api/reviewEngine'
 import { NOW, ago, httpApi, requiredChecks, seededGate, seededRun, storyFrame } from './runStorySeed'
 import { RunHeader } from './RunHeader'
@@ -131,6 +132,24 @@ export const DryRun: Story = {
         ],
       }),
     ),
+}
+
+/** What it cost, pointed at. */
+export const CostExplained: Story = {
+  ...WaitingOnHuman,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.hover(canvas.queryByTestId('run-cost') ?? (await canvas.findByText(/^≈?\$6$/)))
+  },
+}
+
+/** Everything else that can be done to a review, opened where it is behind a menu. */
+export const MoreActions: Story = {
+  ...WaitingOnHuman,
+  play: async ({ canvasElement }) => {
+    const more = within(canvasElement).queryByTestId('run-more-actions')
+    if (more) await userEvent.click(more)
+  },
 }
 
 /** Waiting on a human, on a phone. */

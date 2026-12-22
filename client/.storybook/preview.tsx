@@ -4,6 +4,7 @@ import { Notifications } from '@mantine/notifications'
 import { INITIAL_VIEWPORTS } from 'storybook/viewport'
 import '@mantine/core/styles.css'
 import '@mantine/notifications/styles.css'
+import { SuggestionContext, parseSuggestions } from '../src/shared/suggestions'
 import { theme } from '../src/theme'
 
 const preview: Preview = {
@@ -17,18 +18,30 @@ const preview: Preview = {
       Date.now = realNow
     }
   },
+  // Which waiting UI changes (src/stories/suggestions) a story shows. `off` is the app as it is today.
+  initialGlobals: { suggest: 'off', bare: 'off' },
+  globalTypes: {
+    suggest: {
+      description: 'Show the app with the suggested changes',
+      toolbar: { icon: 'lightning', dynamicTitle: true, items: [{ value: 'off', title: 'Today' }, { value: 'all', title: 'All suggestions' }] },
+    },
+  },
   parameters: {
     // Device presets in the viewport toolbar (pick one to see its dimensions / test mobile layouts).
     viewport: { options: INITIAL_VIEWPORTS },
     // The sidebar's order: what to read first, then the app, then old design proposals.
-    options: { storySort: { order: ['Grill me', ['Start here', 'All options'], 'Pages', 'Review', 'Agents', '*', 'Scenarios', 'Proposals'] } },
+    options: { storySort: { order: ['Suggestions', ['Start here', 'Everything together', 'Review page', 'Findings and decisions', 'Review list', 'Needs you', 'Cockpit', 'Menu', 'Transcripts', 'Bugs', 'Ask people'], 'Grill me', ['Start here', 'All options'], 'Pages', 'Review', 'Agents', '*', 'Scenarios', 'Proposals'] } },
   },
   decorators: [
-    (Story) => (
+    (Story, { globals }) => (
       <MantineProvider theme={theme} defaultColorScheme="dark">
         <Notifications position="top-right" />
-        <div style={{ padding: '2rem', background: '#141517', minHeight: '100vh' }}>
-          <Story />
+        {/* Before-and-after frames set `bare`: Storybook's own margins would take a quarter of a phone's width. */}
+        {globals.bare === 'on' && <style>{'body.sb-main-padded { padding: 0 !important; }'}</style>}
+        <div style={{ padding: globals.bare === 'on' ? 0 : '2rem', background: '#141517', minHeight: '100vh' }}>
+          <SuggestionContext.Provider value={parseSuggestions(globals.suggest)}>
+            <Story />
+          </SuggestionContext.Provider>
         </div>
       </MantineProvider>
     ),

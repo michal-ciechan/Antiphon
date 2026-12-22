@@ -8,7 +8,10 @@ import {
   useSetChatLinkEnabled,
   type AskActionDto, type AskDto, type AskListState, type AskPreferencesDto, type AskPreferencesUpdate, type FindingDelivery,
 } from '../../api/asks'
+import { useSuggestion } from '../../shared/suggestions'
 import { GuideLink } from '../guides/GuideLink'
+import { useNow } from '../review/useNow'
+import { NeedsYouPage, QuietFold } from '../teamHome/NeedsYouList'
 
 // GitHub #183: the asks inbox. Open asks for the viewer with the kind's actions as buttons and a command box (the same commands
 // every channel parses), the thread with prompts and agent replies, and the answered, expired and cancelled history. The older
@@ -17,6 +20,29 @@ import { GuideLink } from '../guides/GuideLink'
 const STATE_COLOR: Record<string, string> = { Open: 'blue', Answered: 'green', Expired: 'gray', Cancelled: 'gray' }
 
 export function AsksPage() {
+  return useSuggestion('needs-you-links') ? <AsksInNeedsYou /> : <AsksPageToday />
+}
+
+/** What only the Inbox had stays below the list: the answered asks, and how asks reach the viewer. */
+function AsksInNeedsYou() {
+  return (
+    <NeedsYouPage category="questions" now={useNow()}>
+      <QuietFold title="Answered earlier" hint="who answered, and what"><AnsweredAsks /></QuietFold>
+      <QuietFold title="How questions reach you" hint="chat accounts, quiet hours and digests"><ChatAccounts /></QuietFold>
+    </NeedsYouPage>
+  )
+}
+
+function AnsweredAsks() {
+  const asks = useAsks('history')
+  if (asks.isLoading) return <Loader size="sm" aria-label="Loading answered questions" />
+  if (asks.isError)
+    return <Alert color="red" title="Could not load them">{getApiErrorMessage(asks.error, 'No response from the server.')}</Alert>
+  if (!asks.data?.length) return <Text size="sm" c="dimmed">No answered questions yet.</Text>
+  return <Stack gap="xs">{asks.data.map((ask) => <AskCard key={ask.id} ask={ask} />)}</Stack>
+}
+
+function AsksPageToday() {
   const [state, setState] = useState<AskListState>('open')
   const asks = useAsks(state)
   const inbox = useInbox()

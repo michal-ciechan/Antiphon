@@ -1,4 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react'
+import { userEvent, within } from 'storybook/test'
+import { status } from '../../stories/support/stubApi'
 import { inApp, storyApi } from '../agents/agentsSeed'
 import { BlockedQuestionCard } from './BlockedQuestionCard'
 import { BLOCKED_DETAIL, NO_MODEL_DETAIL, SECOND_ROUND, blocked, taskRoutes } from './taskSeed'
@@ -69,3 +71,17 @@ export const Compact: Story = { args: { variant: 'compact', onAnswered: () => {}
 
 /** Phone. */
 export const OnPhone: Story = { globals: { viewport: { value: 'iphone12' } } }
+
+/** Cancel is pressed and the server refuses. */
+export const CancelRefused: Story = {
+  ...CostLimitReached,
+  beforeEach: () => storyApi({
+    'POST /api/agent-tasks/:id/cancel': status(409, {
+      title: 'Conflict', detail: 'Its last commit is still being saved. Try again in a minute.',
+    }),
+    ...taskRoutes(BLOCKED_DETAIL),
+  }),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Cancel' }))
+  },
+}

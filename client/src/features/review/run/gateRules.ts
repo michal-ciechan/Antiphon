@@ -1,3 +1,4 @@
+import { TbArrowsSplit2, TbCircleCheck, TbCircleMinus, TbCircleX, TbRefresh } from 'react-icons/tb'
 import type { GateDecision, GateKind, ReviewGateDto, ReviewRunDetailDto } from '../../../api/reviewEngine'
 
 /**
@@ -90,4 +91,27 @@ export function settledPhrase(settled: string | null | undefined): string | null
 
 export function decisionCopy(kind: GateKind) {
   return kind === 'DisputedFindings' ? DECISION_COPY.DisputedFindings : kind === 'MergeGate' ? DECISION_COPY.MergeGate : DECISION_COPY.default
+}
+
+/** What a decision looks like once taken: only an approval gets the green tick. */
+export function decidedLook(outcome: GateDecision | 'mixed' | 'superseded' | null | undefined) {
+  switch (outcome) {
+    case 'Approve': return { icon: TbCircleCheck, color: 'success' }
+    case 'AnotherRound': return { icon: TbRefresh, color: 'warning' }
+    case 'Close': return { icon: TbCircleX, color: 'gray' }
+    case 'mixed': return { icon: TbArrowsSplit2, color: 'active' }
+    default: return { icon: TbCircleMinus, color: 'gray' }
+  }
+}
+
+const SETTLED_AS: Record<string, GateDecision> = { upheld: 'Approve', kept: 'AnotherRound', closed: 'Close' }
+
+/** How a decided gate looks: by its decision, or by what was ruled on each disputed finding it lists. */
+export function decidedGateLook(gate: ReviewGateDto) {
+  const ruled = new Set(
+    gate.kind === 'DisputedFindings'
+      ? (gate.reasonDetails ?? []).flatMap((r) => (r.kind === 'disputed-finding' && r.settled && SETTLED_AS[r.settled] ? [SETTLED_AS[r.settled]] : []))
+      : [],
+  )
+  return decidedLook(ruled.size > 1 ? 'mixed' : ([...ruled][0] ?? gate.decision ?? 'superseded'))
 }

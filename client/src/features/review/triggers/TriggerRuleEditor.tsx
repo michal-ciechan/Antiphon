@@ -5,8 +5,11 @@ import { TriggerRepoFileDetails } from './TriggerRepoFileDetails'
 import { CapBanner } from './CapBanner'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
+import { useSuggestion } from '../../../shared/suggestions'
 import { reviewTriggerApi, type TriggerApplicability, type TriggerRule, type TriggerRuleScope, type TriggerRuleSettings } from '../../../api/reviewEngine'
-import { isLiveReview, ruleOrigin, triggerDate, triggerError, triggerQueries, triggerValue, useTriggerQuery, useTriggerRule } from './useTriggerPolicy'
+import {
+  isLiveReview, ruleOrigin, triggerDate, triggerError, triggerQueries, triggerSettingText, triggerValue, useTriggerQuery, useTriggerRule,
+} from './useTriggerPolicy'
 
 interface RuleField {
   key: keyof TriggerRuleSettings
@@ -49,6 +52,14 @@ const fields: RuleField[] = [
   { key: 'reviewRequestTeamsMembership', label: 'Bot must be a member of those teams', choices: ['required', 'not-required'] },
 ]
 
+/** Settings with inputs of their own above, named here for the history. */
+const otherLabels: Partial<Record<keyof TriggerRuleSettings, string>> = {
+  notify: 'Notify', notifyAtPercent: 'Warn at (% of each limit)', notifyAtUsd: 'Warn at spend (USD)', selector: 'Repositories',
+  maxRunsPerDay: 'Maximum runs per day', maxRoundsPerDay: 'Maximum rounds per day', maxUsdPerDay: 'Maximum spend per day (USD)',
+  lockedFields: 'Locked', appliesTo: 'Applies to', ownerPosition: 'Code owner position', enrollBySelector: 'Enroll repositories by selector',
+  reason: 'Override reason', requireLabel: 'Required label',
+}
+
 /** Fields only the instance rule may set. */
 const instanceOnly: (keyof TriggerRuleSettings)[] = ['commandsOnUnenrolledRepos', 'reviewRequestTeams', 'reviewRequestTeamsMembership']
 
@@ -61,7 +72,16 @@ function toSetting(field: RuleField, value: string) {
   }
 }
 
+const fieldName = (key: keyof TriggerRuleSettings) => fields.find((item) => item.key === key)?.label ?? otherLabels[key] ?? key
+
+function fieldText(key: keyof TriggerRuleSettings, settings: TriggerRuleSettings): string {
+  if (settings[key] == null) return 'Inherited'
+  if (key === 'lockedFields') return settings.lockedFields?.map(fieldName).join(', ') || 'None'
+  return triggerSettingText(key, settings)
+}
+
 function RuleRevisions({ revisions }: { revisions: TriggerRule[] }) {
+  const inWords = useSuggestion('object')
   return (
     <Stack gap="xs">
       <Title order={3}>Revisions</Title>
@@ -74,7 +94,11 @@ function RuleRevisions({ revisions }: { revisions: TriggerRule[] }) {
         return (
           <Paper key={rule.origin.revision} withBorder p="sm">
             <Text fw={600} size="sm">Revision {rule.origin.revision} · {rule.updatedBy} · {triggerDate(rule.updatedAt)}</Text>
-            {rule.deleted ? <Text size="sm">Deleted rule</Text> : changes.length ? changes.map((field) => (
+            {rule.deleted ? <Text size="sm">Deleted rule</Text> : changes.length ? changes.map((field) => inWords && field !== 'paths' ? (
+              <Text key={field} size="sm">
+                {fieldName(field)} · {fieldText(field, previous)} → {fieldText(field, rule.settings)}
+              </Text>
+            ) : (
               <Text key={field} size="sm">
                 {field === 'paths' ? 'Files and owners' : fields.find((item) => item.key === field)?.label ?? field} · {previous[field] == null ? 'Inherited' : (field === 'paths' ? JSON.stringify(previous.paths) : triggerValue(previous[field]))}
                 {' → '}{rule.settings[field] == null ? 'Inherited' : (field === 'paths' ? JSON.stringify(rule.settings.paths) : triggerValue(rule.settings[field]))}

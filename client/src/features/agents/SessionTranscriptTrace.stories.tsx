@@ -20,6 +20,11 @@ export const Trace: Story = {
   beforeEach: () => storyApi({ 'GET /api/sessions/:id/transcript/trace': otlpDocument(oneShotReviewerSpans()) }),
 }
 
+/** The same session with its text, which the new viewer always asks for. */
+export const WithText: Story = {
+  beforeEach: () => storyApi({ 'GET /api/sessions/:id/transcript/trace': otlpDocument(oneShotReviewerSpans(true)) }),
+}
+
 /** The session has no stored transcript. */
 export const NothingStored: Story = {
   beforeEach: () => storyApi({ 'GET /api/sessions/:id/transcript/trace': status(404, { title: 'No transcript' }) }),

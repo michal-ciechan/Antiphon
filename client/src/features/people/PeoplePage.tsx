@@ -12,6 +12,8 @@ import {
 import { useMe } from '../../api/teamHome'
 import { avatarIconUrl } from '../../shared/people/avatars'
 import { UserAvatar } from '../../shared/people/UserAvatar'
+import { PhoneTable } from '../../shared/PhoneTable'
+import { usePhoneSuggestion } from '../../shared/usePhone'
 
 /** How an avatar was set, as people read it. */
 const SOURCES: Record<string, string> = {
@@ -27,6 +29,7 @@ const SOURCES: Record<string, string> = {
  * the random pick and the picker, for service accounts say) and reset a person's avatar.
  */
 export function PeoplePage() {
+  const phone = usePhoneSuggestion('phone-wide')
   const me = useMe()
   const isOperator = me.data?.isOperator ?? false
   const people = usePeople()
@@ -61,7 +64,7 @@ export function PeoplePage() {
               {(people.data ?? []).map((p) => (
                 <Table.Tr key={p.login} data-login={p.login}>
                   <Table.Td>
-                    <Group gap="xs" wrap="nowrap">
+                    <Group gap={phone ? '2px 10px' : 'xs'} wrap={phone ? 'wrap' : 'nowrap'}>
                       <UserAvatar login={p.login} displayName={p.displayName} withName />
                       {p.isOperator && <Badge variant="light" size="xs">operator</Badge>}
                     </Group>
@@ -98,7 +101,7 @@ function PendingUploads() {
           {uploads.isError ? 'Uploads are not available.' : 'No picture waits for approval.'}
         </Text>
       ) : (
-        <Table>
+        <PhoneTable phone={{ rows: ['fit', 'grow', { as: 'line', order: 1 }, 'fit'] }}>
           <Table.Tbody>
             {list.map((u) => (
               <Table.Tr key={u.login} data-login={u.login}>
@@ -119,7 +122,7 @@ function PendingUploads() {
               </Table.Tr>
             ))}
           </Table.Tbody>
-        </Table>
+        </PhoneTable>
       )}
     </Stack>
   )

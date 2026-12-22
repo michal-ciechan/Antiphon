@@ -6,7 +6,9 @@ import { PEOPLE_ROUTES, storyClient } from '../../shared/chromeSeed'
 import { NEVER, status, stubApi, type StubRoutes } from '../../stories/support/stubApi'
 import { BUSY_ITEMS, needsMe, STORY_NOW } from './needsMeSeed'
 import { NeedsMePane } from './NeedsMePane'
+import { NOW } from '../agents/agentsSeed'
 import { LENS_STORAGE_KEY } from './needsMeVisuals'
+import { veryBusyRoutes } from './needsYouSeed'
 
 /** Needs me on its own, for the days the home page's story does not show: a full one, an empty one, and when it cannot load. */
 const meta: Meta<typeof NeedsMePane> = {
@@ -62,3 +64,8 @@ export const ActionRefused: Story = {
 }
 
 export const BusyOnPhone: Story = { globals: { viewport: { value: 'iphone12' } }, beforeEach: answers(needsMe(BUSY_ITEMS, true)) }
+
+/** Forty things after a day off: reviews, fixes, questions with options, card decisions, the team's, machines and notes. */
+export const VeryBusy: Story = { args: { now: NOW }, beforeEach: answers(null, veryBusyRoutes()) }
+
+export const VeryBusyOnPhone: Story = { ...VeryBusy, globals: { viewport: { value: 'iphone12' } } }

@@ -20,6 +20,16 @@ import { ShadowFindings } from './ShadowFindings'
 import { groupFindings } from './findingGroups'
 import { FIX_BUCKETS, fixBucket, fixCounts, type FixBucket } from './fixStatus'
 import { SubmitBar } from './SubmitBar'
+import { FindingsTabNext } from './FindingsTabNext'
+import { useSuggestion } from '../../../../shared/suggestions'
+
+type FindingsTabProps = Parameters<typeof FindingsTabToday>[0]
+
+export function FindingsTab(props: FindingsTabProps) {
+  const grouped = useSuggestion('findings-groups')
+  const inList = useSuggestion('decide-in-list')
+  return grouped || inList ? <FindingsTabNext {...props} /> : <FindingsTabToday {...props} />
+}
 
 /**
  * The PR review split view (design §11.2): findings list, the selected finding with its composer,
@@ -29,7 +39,7 @@ import { SubmitBar } from './SubmitBar'
  * keeps the default selection. GitHub #265: selecting a finding writes its key back to `?finding=` (replacing the history
  * entry), so a reload or a copied link shows the same finding; it never scrolls again.
  */
-export function FindingsTab({
+function FindingsTabToday({
   run,
   findings,
   viewer,

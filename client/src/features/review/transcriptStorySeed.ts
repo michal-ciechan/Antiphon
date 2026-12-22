@@ -55,6 +55,8 @@ const ANSWER = JSON.stringify(
   2,
 )
 
+const CLEAN = JSON.stringify({ findings: [], checks: { 'CHK-0311': 'pass', 'CHK-0033': 'pass' } }, null, 2)
+
 const agent = { 'gen_ai.operation.name': 'invoke_agent', 'openinference.span.kind': 'AGENT' }
 
 /** `content` is what "Show content" adds; a `running` reviewer stops at its sub-agent. */
@@ -62,6 +64,7 @@ export function reviewerTranscript(
   content: boolean, state: 'done' | 'failed' | 'running' = 'done', group = 'concurrency',
 ): FixtureSpan[] {
   const text = (values: Record<string, FixtureAttr>) => (content ? values : {})
+  const answer = group === 'security' ? CLEAN : ANSWER
   const chat = (id: string, start: number, end: number, tokens: [number, number], attrs: Record<string, FixtureAttr> = {},
     events: FixtureSpan['events'] = []): FixtureSpan => ({
     id, parent: 'attempt-2', name: 'chat opus', start, end, kind: 3, events,
@@ -125,7 +128,7 @@ export function reviewerTranscript(
         ...text({
           'input.value': `Review lumen/payments-api#612 as the ${group} reviewer. ` +
             'Read the context pack first, then answer with review-findings/1.',
-          ...(state === 'done' ? { 'output.value': ANSWER, 'output.mime_type': 'application/json' } : {}),
+          ...(state === 'done' ? { 'output.value': answer, 'output.mime_type': 'application/json' } : {}),
         }),
       },
     },
@@ -167,7 +170,7 @@ export function reviewerTranscript(
   if (state === 'running') return [...attempts, ...steps]
   const last = chat('answer', 95_400, 147_500, [152_300, 3_380], {
     ...(state === 'failed' ? { 'antiphon.content.truncated': true } : {}),
-    ...text({ 'output.value': state === 'failed' ? `${ANSWER.slice(0, 180)}\n...[antiphon: 9412 characters truncated]...` : ANSWER }),
+    ...text({ 'output.value': state === 'failed' ? `${ANSWER.slice(0, 180)}\n…[antiphon: 9412 characters truncated]…` : answer }),
   }, [
     { name: 'antiphon.compaction', at: 96_000,
       attrs: { 'antiphon.compaction.trigger': 'auto', 'antiphon.compaction.tokens_before': 152_300 } },
@@ -189,16 +192,20 @@ export function transcriptRoutes(run: ReviewRunDetailDto, state: 'done' | 'faile
   const artifacts: ExecutionArtifactsDto = {
     executionId: execution.id,
     kind: 'Agent',
-    items: [1, 2].map((attempt) => ({ part: 'transcript', attempt, taskId: null, available: true, reason: null })),
+    items: [1, 2].flatMap((attempt) => (['input', 'output', 'transcript'] as const).map((part) => ({
+      part, attempt, taskId: null, available: part !== 'output' || attempt === 2, reason: part !== 'output' || attempt === 2 ? null : 'the attempt gave no answer',
+    }))),
   }
   const status = state === 'done' ? 'Succeeded' : state === 'failed' ? 'Failed' : 'Running'
   const withState: ReviewRunDetailDto = { ...run, nodes: run.nodes.map((n) => (n.id === execution.id ? { ...n, status } : n)) }
   return {
     'GET /api/review-runs/:id': withState,
     'GET /api/review-runs/:id/executions/:executionId/artifacts': artifacts,
+    'GET /api/review-runs/:id/executions/:executionId/artifacts/output': { text: `${ANSWER}\n(the whole answer, as the server kept it)`, nextOffset: null },
     'GET /api/review-runs/:id/executions/:executionId/trace': ({ url }: StubCall) => {
       const attempt = url.searchParams.get('attempt')
-      const spans = reviewerTranscript(url.searchParams.get('content') === 'true', state, execution.itemKey ?? undefined)
+      const asked = run.nodes.find((n) => url.pathname.includes(n.id)) ?? execution
+      const spans = reviewerTranscript(url.searchParams.get('content') === 'true', asked.id === execution.id ? state : 'done', asked.itemKey ?? undefined)
       if (!attempt) return otlpDocument(spans)
       const other = `attempt-${attempt === '1' ? 2 : 1}`
       const kept = new Set(spans.filter((s) => s.id === other).map((s) => s.id))

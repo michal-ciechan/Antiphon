@@ -56,6 +56,7 @@ import {
   useStopAgent,
 } from '../../api/agents'
 import { getApiErrorMessage } from '../../api/client'
+import { useSuggestion } from '../../shared/suggestions'
 import { useBoards } from '../../api/boards'
 import { useProjectReadinessList, type ProjectReadinessDto } from '../../api/projectSetup'
 import { ProjectReadinessPanel } from '../settings/ProjectReadinessPanel'
@@ -68,13 +69,14 @@ import { AgentCliModal } from './AgentCliModal'
 import { AgentCreateModal } from './AgentCreateModal'
 import { AgentSettingsModal } from './AgentSettingsModal'
 import { ProjectSetupModal } from '../settings/ProjectSetupModal'
+import { PhoneTable } from '../../shared/PhoneTable'
 
 export function AgentsPage() {
   const agents = useAgentList()
   const boards = useBoards()
   // ?agent=<id> deep-links a specific agent — how the delegations board points at the delegate
   // that ran a task.
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(searchParams.get('agent'))
   const effectiveSelectedAgentId = selectedAgentId ?? agents.data?.[0]?.id ?? null
   const selected = useAgent(effectiveSelectedAgentId)
@@ -92,7 +94,8 @@ export function AgentsPage() {
   const [addWorkOpen, setAddWorkOpen] = useState(false)
   const [settingsAgent, setSettingsAgent] = useState<AgentSummaryDto | null>(null)
   const [terminalAgent, setTerminalAgent] = useState<AgentSummaryDto | null>(null)
-  const [incidentsOpen, setIncidentsOpen] = useState(false)
+  const incidentsLink = useSuggestion('dead-links') && searchParams.get('incidents') === '1'
+  const [incidentsOpen, setIncidentsOpen] = useState(incidentsLink)
   const [attachOpen, setAttachOpen] = useState(false)
   const [attachPaneId, setAttachPaneId] = useState('')
   const startAgent = useStartAgent(selectedAgentId ?? '')
@@ -103,6 +106,22 @@ export function AgentsPage() {
   useByoaPageContext(
     agentsContribution(agents.data ?? [], (agents.data ?? []).find((agent) => agent.id === effectiveSelectedAgentId) ?? null),
   )
+
+  // The transcript's "See incidents" link also arrives while this page is already open.
+  const [seenIncidentsLink, setSeenIncidentsLink] = useState(incidentsLink)
+  if (incidentsLink !== seenIncidentsLink) {
+    setSeenIncidentsLink(incidentsLink)
+    if (incidentsLink) {
+      setSelectedAgentId(searchParams.get('agent'))
+      setTerminalAgent(null)
+      setIncidentsOpen(true)
+    }
+  }
+  const closeIncidents = () => {
+    setIncidentsOpen(false)
+    if (!incidentsLink) return
+    setSearchParams((params) => { params.delete('incidents'); return params }, { replace: true })
+  }
 
   // Default to the first agent once the list arrives — adjusted during render, not in an effect,
   // so the page never paints a frame with nothing selected.
@@ -292,7 +311,7 @@ export function AgentsPage() {
 
             <StandingSessionRecovery key={selected.data.id} agent={selected.data} />
 
-            <Table>
+            <PhoneTable phone={{ rows: ['fit', 'line', { as: 'fit', order: 1 }, { as: 'fit', order: 1 }] }}>
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>Position</Table.Th>
@@ -322,7 +341,7 @@ export function AgentsPage() {
                   </Table.Tr>
                 )}
               </Table.Tbody>
-            </Table>
+            </PhoneTable>
 
             <FilesReviewPanel agentId={selected.data.id} showExpand />
           </Paper>
@@ -394,7 +413,7 @@ export function AgentsPage() {
 
       <Drawer
         opened={incidentsOpen}
-        onClose={() => setIncidentsOpen(false)}
+        onClose={closeIncidents}
         title={`Incidents — ${selected.data?.name ?? ''}`}
         position="right"
         size="lg"
@@ -455,6 +474,7 @@ export const AgentCard = memo(function AgentCard({
   // the terminal. The swallow belongs to the press that set it: every new press and every menu
   // close clear it, so it can never eat a later, genuine left-click (Review 74b6b98b D-1).
   const swallowClick = useRef(false)
+  const nameOnTop = useSuggestion('agent-names')
   const iconAnchor = () => {
     const rect = terminalRef.current?.getBoundingClientRect()
     return { x: rect?.left ?? 0, y: rect?.bottom ?? 0 }
@@ -482,13 +502,42 @@ export const AgentCard = memo(function AgentCard({
         aria-label={`Agent ${agent.name}`}
         aria-pressed={isSelected}
         onClick={() => onSelect(agent.id)}
-        style={{ display: 'block', width: '100%' }}
+        style={{ display: 'block', width: '100%', height: nameOnTop ? '100%' : undefined }}
       >
         <Paper
           withBorder
-          p="md"
+          p={nameOnTop ? 'sm' : 'md'}
+          h={nameOnTop ? '100%' : undefined}
           style={{ outline: isSelected ? '1px solid var(--mantine-color-active-5)' : undefined }}
         >
+          {nameOnTop ? (
+          <Stack gap={6}>
+            <Text fw={700} pr={56} style={{ overflowWrap: 'anywhere' }}>
+              {agent.name}
+            </Text>
+            <Text size="xs" c="dimmed" lineClamp={1} title={agent.workingDirectory}>
+              {agent.workingDirectory}
+            </Text>
+            <Group justify="space-between" align="flex-start" wrap="nowrap" gap="xs">
+              <Group gap={4}>
+                <AgentActivityBadge agent={agent} />
+                {agent.liveSession && <HerdrStatusBadge session={agent.liveSession} working={agent.working} size="xs" />}
+                {agent.liveSession?.agentKind === 'ClaudeCode' && (
+                  <SessionContextBadge
+                    fullness={agent.liveSession.contextFullness}
+                    state={agent.liveSession.contextFullnessState}
+                    size="xs"
+                  />
+                )}
+                <SupervisionBadge agent={agent} compact />
+                <ReplyStyleBadge agent={agent} />
+                <AgentReadinessChip projectId={projectId} readiness={readiness} agentId={agent.id} />
+                <BundleDriftBadge agent={agent} />
+              </Group>
+              <Text size="sm" style={{ whiteSpace: 'nowrap' }}>{agent.queueLength} queued</Text>
+            </Group>
+          </Stack>
+          ) : (
           <Stack gap="xs">
             <Group justify="space-between" align="flex-start" wrap="nowrap" pr={56}>
               <Text fw={700} lineClamp={1} style={{ flex: 1, minWidth: 0 }}>
@@ -515,6 +564,7 @@ export const AgentCard = memo(function AgentCard({
             </Text>
             <Text size="sm">{agent.queueLength} queued</Text>
           </Stack>
+          )}
         </Paper>
       </UnstyledButton>
       <Tooltip

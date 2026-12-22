@@ -27,6 +27,16 @@ export const PickAConversation: Story = {
   },
 }
 
+/** "Open" pressed on an earlier conversation, to read it before choosing. Today it is a link to an address the app does not have. */
+export const ReadAConversation: Story = {
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Resume previous conversation' }))
+    await screen.findByText(/Unavailable/)
+    const [open] = screen.queryAllByRole('button', { name: /^Open / })
+    if (open) await userEvent.click(open)
+  },
+}
+
 /** Confirming a fresh start, which leaves the old conversation behind. */
 export const ConfirmAFreshStart: Story = {
   play: async ({ canvasElement }) => {

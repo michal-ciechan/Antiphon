@@ -93,3 +93,20 @@ export const History: Story = {
 }
 
 export const OnPhone: Story = { globals: { viewport: { value: 'iphone12' } }, beforeEach: credentials(CREDENTIALS) }
+
+/** Revoke was pressed once on a key that is in use. */
+export const RevokePressed: Story = {
+  beforeEach: () => {
+    let list = CREDENTIALS
+    return credentials(CREDENTIALS, {
+      'GET /api/credentials': () => list,
+      'DELETE /api/credentials/:id': ({ params }) => {
+        list = list.map((c) => (c.id === params.id ? { ...c, status: 'revoked', canManage: false, canRevoke: false } : c))
+        return undefined
+      },
+    })()
+  },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByTestId('credential-revoke-alice'))
+  },
+}

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { ApiError, getApiErrorMessage } from '../../../api/client'
-import { reviewTriggerApi, type TriggerDecision, type TriggerRuleOrigin } from '../../../api/reviewEngine'
+import { reviewTriggerApi, type TriggerDecision, type TriggerRuleOrigin, type TriggerRuleSettings } from '../../../api/reviewEngine'
 import { currentReviewApiMode } from '../reviewApi'
 
 export const triggerQueries = ['reviewTriggerPolicy'] as const
@@ -26,6 +26,19 @@ export const triggerError = (error: unknown) => getApiErrorMessage(error, 'Could
 export const triggerDate = (date?: string | null) => date ? new Date(date).toLocaleString() : '—'
 export const triggerValue = (value: unknown) =>
   Array.isArray(value) ? value.join(', ') || 'None' : value == null ? '—' : String(value)
+
+/** Suggestion `object`: the settings that are objects or percentages, in words. */
+export function triggerSettingText(key: keyof TriggerRuleSettings, settings: TriggerRuleSettings): string {
+  const { notify, selector } = settings
+  if (key === 'notify') return [notify?.channel, ...(notify?.users ?? []).map((user) => `@${user}`)].filter(Boolean).join(', ') || 'Nobody'
+  if (key === 'notifyAtPercent') return settings.notifyAtPercent?.map((percent) => `${percent}%`).join(', ') || 'None'
+  if (key === 'selector') {
+    const { topic, customProperty: property, layerTeam } = selector ?? {}
+    return [topic && `topic ${topic}`, property && `${property.name} is ${property.value}`, layerTeam && `layer team ${layerTeam}`]
+      .filter(Boolean).join(', ') || 'None'
+  }
+  return triggerValue(settings[key])
+}
 
 export function decidingRule(decision: TriggerDecision) {
   const { decidingScope, decidingKey, decidingSource, decidingRevision } = decision

@@ -41,8 +41,14 @@ import {
   type SessionTranscriptPayload,
   type TranscriptEntryDto,
 } from '../../api/sessions'
+import { RawButtons } from '../trace-viewer/RawButtons'
+import { TranscriptDownload } from '../trace-viewer/TranscriptDownload'
+import { rawFile } from '../trace-viewer/readerDownloads'
+import { SessionTranscriptReader } from './SessionTranscriptReader'
 import { SessionTranscriptTrace } from './SessionTranscriptTrace'
+import { readerFromEntries } from './sessionReader'
 import { SmartComposer } from './SmartComposer'
+import { useSuggestion } from '../../shared/suggestions'
 import {
   buildTurns,
   computeTurnMetrics,
@@ -99,6 +105,13 @@ function ThinkingRow({ entry }: { entry: TranscriptEntryDto }) {
 }
 
 function ToolRow({ call, result }: { call: TranscriptEntryDto; result?: TranscriptEntryDto }) {
+  const downloads = useSuggestion('transcript-downloads')
+  const raw = (part: 'input' | 'output', text: string) => downloads && (
+    <Group gap={4} justify="space-between">
+      <Text size="xs" fw={600}>{part === 'input' ? 'Input' : 'Output'}</Text>
+      <RawButtons file={rawFile(`step-${call.sequence}-${(call.toolName ?? 'tool').toLowerCase()}-${part}`, text)} label={`raw ${part}`} download />
+    </Group>
+  )
   const [open, { toggle }] = useDisclosure(false)
   const isError = result?.toolIsError === true
   // Wall-clock of the call: tool_use written → tool_result written (includes any permission wait).
@@ -135,11 +148,13 @@ function ToolRow({ call, result }: { call: TranscriptEntryDto; result?: Transcri
       </UnstyledButton>
       <Collapse in={open}>
         <Stack gap={4} pl={26} pt={4}>
+          {call.toolInput && raw('input', call.toolInput)}
           {call.toolInput && (
             <Code block fz="xs">
               {call.toolInput}
             </Code>
           )}
+          {result?.text && raw('output', result.text)}
           {result?.text && (
             <Code block fz="xs" color={isError ? 'red' : undefined}>
               {result.text}
@@ -149,6 +164,11 @@ function ToolRow({ call, result }: { call: TranscriptEntryDto; result?: Transcri
       </Collapse>
     </Box>
   )
+}
+
+function SessionDownload({ sessionId, entries }: { sessionId: string; entries: TranscriptEntryDto[] }) {
+  const doc = useMemo(() => (entries.length ? readerFromEntries(entries, `session-${sessionId.slice(0, 8)}`) : null), [entries, sessionId])
+  return <TranscriptDownload doc={doc} icon />
 }
 
 export function SessionTranscriptPanel({
@@ -184,6 +204,9 @@ export function SessionTranscriptPanel({
    */
   traceToggle?: boolean
 }) {
+  const realLink = useSuggestion('dead-links')
+  const reader = useSuggestion('transcript-session')
+  const downloads = useSuggestion('transcript-downloads')
   const [view, setView] = useState<'live' | 'trace'>('live')
   const [entries, setEntries] = useState<TranscriptEntryDto[]>(initialEntries ?? [])
   const [loading, setLoading] = useState(initialEntries == null)
@@ -345,6 +368,17 @@ export function SessionTranscriptPanel({
     </Badge>
   )
 
+  // With nothing to read yet, the panel below says why.
+  if (reader && entries.length > 0)
+    return (
+      <SessionTranscriptReader sessionId={sessionId} entries={entries} fitHeight={fitHeight} viewportRef={viewportRef} tree={traceToggle}
+        onScroll={() => {
+          const v = viewportRef.current
+          if (v) stickToBottom.current = v.scrollHeight - v.scrollTop - v.clientHeight < 120
+        }}
+        footer={withComposer && <SmartComposer sessionId={sessionId} defaultMode="send-now" collapsible={composerCollapsed} />} />
+    )
+
   return (
     <Stack gap="xs" style={fitHeight ? { minHeight: 0, height: '100%', flexGrow: 1 } : { minHeight: 0 }}>
       <Group justify="space-between">
@@ -380,6 +414,7 @@ export function SessionTranscriptPanel({
               <TbCopy size={16} />
             </ActionIcon>
           </Tooltip>
+          {downloads && <SessionDownload sessionId={sessionId} entries={entries} />}
         </Group>
       </Group>
 
@@ -408,7 +443,7 @@ export function SessionTranscriptPanel({
               This session has no transcript bound. Messages are typed into the terminal but nothing
               can be read back — the agent will look idle with 0 turns regardless of what it does.{' '}
               {agentId ? (
-                <Anchor component={Link} to={`/agents/${agentId}?tab=incidents`} size="sm">
+                <Anchor component={Link} to={realLink ? `/agents?agent=${agentId}&incidents=1` : `/agents/${agentId}?tab=incidents`} size="sm">
                   See incidents.
                 </Anchor>
               ) : (

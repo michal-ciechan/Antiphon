@@ -38,6 +38,7 @@ import {
 } from 'react-icons/tb'
 import { DelegateModal } from '../delegations/DelegateModal'
 import { IgnorePathModal } from './IgnorePathModal'
+import { usePhoneSuggestion } from '../../shared/usePhone'
 import { RenderedMarkdownReview } from './RenderedMarkdownReview'
 import { SelectionComposer, SelectionDelegate } from './SelectionDelegate'
 import {
@@ -140,6 +141,7 @@ export function FilesReviewPanel({
    */
   selection?: FilesViewSelection
 }) {
+  const phone = usePhoneSuggestion('phone-wide')
   // Baseline defaults to the latest "work completed" checkpoint; the server degrades to HEAD
   // when none exists (the response's baseline.kind says which actually applied).
   const [since, setSince] = useState<string>('checkpoint')
@@ -421,12 +423,12 @@ export function FilesReviewPanel({
       </Group>
       {baselineCaption}
 
-      <Group align="flex-start" gap="md" wrap="nowrap">
-        <Paper withBorder p="xs" w={340} style={{ flexShrink: 0 }}>
+      <Group align="flex-start" gap={phone ? 'xs' : 'md'} wrap={phone ? 'wrap' : 'nowrap'}>
+        <Paper withBorder p="xs" w={phone ? '100%' : 340} style={{ flexShrink: 0 }}>
           <ScrollArea.Autosize mah={heights.tree}>{treeContent}</ScrollArea.Autosize>
         </Paper>
 
-        <Box style={{ flexGrow: 1, minWidth: 0 }}>{viewer}</Box>
+        <Box w={phone ? '100%' : undefined} style={{ flexGrow: 1, minWidth: 0 }}>{viewer}</Box>
       </Group>
 
       {contextMenuEl}

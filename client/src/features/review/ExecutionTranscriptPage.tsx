@@ -12,9 +12,13 @@ import { TraceViewer } from '../trace-viewer/TraceViewer'
 import { FakeApiBanner } from './components/FakeApiBanner'
 import { QueryErrorAlert } from './components/ReviewProblem'
 import { reviewApi, useReviewLiveUpdates } from './reviewApi'
-import { parseAttempt } from './transcriptLink'
+import { parseAttempt, transcriptPagePath } from './transcriptLink'
 import { useExecutionTrace, useReviewRun } from './useReview'
 import { ReviewDownloadMenu } from './run/download/ReviewDownloadMenu'
+import { useSuggestion } from '../../shared/suggestions'
+import { ExecutionDownload } from './ExecutionDownload'
+import { ExecutionTranscriptReader } from './ExecutionTranscriptReader'
+import { ReviewerSwitch } from './ReviewerSwitch'
 
 /** Room left for the header and toolbar above the span tree. */
 const CHROME_PX = 300
@@ -28,6 +32,12 @@ const MIN_TREE_PX = 420
  * pasted link signs in first and comes back here (the API client's 401 redirect keeps the path and query).
  */
 export function ExecutionTranscriptPage() {
+  return useSuggestion('transcript-page') ? <ExecutionTranscriptReader /> : <ExecutionTranscriptTreePage />
+}
+
+function ExecutionTranscriptTreePage() {
+  const downloads = useSuggestion('transcript-downloads')
+  const reviewers = useSuggestion('transcript-reviewers')
   useReviewLiveUpdates()
   const { runId = '', executionId = '' } = useParams<{ runId: string; executionId: string }>()
   const [params, setParams] = useSearchParams()
@@ -129,9 +139,13 @@ export function ExecutionTranscriptPage() {
           </Group>
         </Stack>
         <Group gap={6} wrap="nowrap">
-          <ReviewDownloadMenu runId={runId} target={{ executions: [execution.id] }}
-            label={`${execution.nodeId}${execution.itemKey ? ` · ${execution.itemKey}` : ''} iteration ${execution.iteration}`}
-            variant="button" buttonSize="compact-xs" testId="transcript-page-download" />
+          {downloads ? (
+            <ExecutionDownload run={run.data} execution={execution} attempt={attempt} />
+          ) : (
+            <ReviewDownloadMenu runId={runId} target={{ executions: [execution.id] }}
+              label={`${execution.nodeId}${execution.itemKey ? ` · ${execution.itemKey}` : ''} iteration ${execution.iteration}`}
+              variant="button" buttonSize="compact-xs" testId="transcript-page-download" />
+          )}
           <CopyButton value={window.location.href}>
             {({ copied, copy }) => (
               <Button size="compact-xs" variant="light" onClick={copy} leftSection={copied ? <TbCheck size={12} /> : <TbLink size={12} />}>
@@ -141,6 +155,7 @@ export function ExecutionTranscriptPage() {
           </CopyButton>
         </Group>
       </Group>
+      {reviewers && <ReviewerSwitch nodes={run.data.nodes} current={execution} to={(id) => transcriptPagePath(runId, id, { content })} />}
       <TraceViewer
         document={trace.data}
         loading={trace.isPending}

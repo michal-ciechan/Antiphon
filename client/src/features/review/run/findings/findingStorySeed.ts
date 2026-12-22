@@ -8,7 +8,8 @@ import type {
   ReviewShadowCheckDto,
   ReviewShadowFindingDto,
 } from '../../../../api/reviewEngine'
-import { ago, seededFinding } from '../runStorySeed'
+import { ago, seededFinding, seededFindings } from '../runStorySeed'
+import type { ExplainedFinding } from './dispute'
 
 /** Findings of payments-api#612 and #618 in the states a person answers them in, for the finding stories. */
 
@@ -216,3 +217,41 @@ export const SHADOW_CHECKS: ReviewShadowCheckDto[] = [
   { iteration: 3, group: 'shadow-concurrency', checkId: 'LEARN-0011', status: 'pass', detail: 'Every retry has a bounded delay' },
   { iteration: 3, group: 'shadow-api', checkId: 'LEARN-0012', status: 'unverified', detail: 'The reviewer ran out of turns' },
 ]
+
+/** What goes wrong and what in the code causes it, apart. The server sends one text today, so only these stories have both. */
+const EXPLAINED: Record<string, { harm: string; fault: string }> = {
+  F1: {
+    harm: "Merchant B gets Merchant A's refund id and amount back, and **B's refund never runs**. "
+      + "Likely, not theoretical: client SDKs default the key to the order number.",
+    fault: 'The cache key is built from `Idempotency-Key` alone (line 42). It leaves out the merchant, so two merchants share one entry.',
+  },
+  F3: {
+    harm: '**A payment can be refunded twice** when two partial refunds arrive at the same moment.',
+    fault: '`SaveChangesAsync` runs after the `using` block has released the lock (line 92), '
+      + 'so both requests can pass the balance check before either saves.',
+  },
+  F5: {
+    harm: 'Checkout and two partner SDKs **will not see the new field**, and the changelog will miss it.',
+    fault: '`PartialAmount` is new in the contract, but `info.version` in `openapi.yaml` is still 3.4.0.',
+  },
+  F6: {
+    harm: 'Merchants **reconcile against the wrong number** when the PSP settles less than was asked (fees, FX rounding).',
+    fault: '`RefundCompleted` is published with `request.PartialAmount`. It should carry `refund.SettledAmount`.',
+  },
+}
+
+export const explained = <T extends ReviewFindingDto>(f: T): T & ExplainedFinding => ({ ...f, ...EXPLAINED[f.key] })
+
+/** Every finding of payments-api#612, with the lock race disputed twice by the author and the version bump disputed once. */
+export const REFUND_FINDINGS: ExplainedFinding[] = seededFindings(612).map((f) =>
+  explained(f.key === 'F3' ? DISPUTED : f.key === 'F5' ? {
+    ...f,
+    status: 'Disputed',
+    events: [
+      event('Dispute', 'asmith', 'Alice Smith', 160,
+        'Additive fields do not need a version bump in this repo. We bump once per release.', {
+        reasonCategory: 'ByDesign', intent: intent('ByDesign'),
+      }),
+      event('Reply', 'antiphon[bot]', 'Antiphon', 157, 'Held. The two partner SDKs pin `info.version`, so they miss the field until it changes.'),
+    ],
+  } : f))

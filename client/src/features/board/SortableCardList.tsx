@@ -21,6 +21,7 @@ import { usePlaceCard } from '../../api/boards'
 import { getApiErrorMessage } from '../../api/client'
 import { CardRow } from './CardRow'
 import { placementFromReorder } from './placementFromReorder'
+import { useEditorName } from './useEditorName'
 
 interface SortableCardListProps {
   cards: CardDto[]
@@ -44,6 +45,7 @@ export function SortableCardList({
   renderItem,
 }: SortableCardListProps) {
   const placeCard = usePlaceCard(boardId)
+  const editor = useEditorName()
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 5 } }),
@@ -68,7 +70,7 @@ export function SortableCardList({
           concurrencyToken: placement.concurrencyToken,
           before: placement.before,
           after: placement.after,
-          editedBy: 'operator',
+          editedBy: editor,
         },
         orderedIds: placement.orderedIds,
       },
@@ -97,7 +99,7 @@ export function SortableCardList({
                         before: placement.previousNeighbour ? undefined : placement.previousNext?.identifier,
                         importance: moved.importance,
                         urgency: moved.urgency,
-                        editedBy: 'operator',
+                        editedBy: editor,
                         reason: 'Undo reorder',
                       },
                     })

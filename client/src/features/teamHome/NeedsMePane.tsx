@@ -12,6 +12,8 @@ import {
 } from '../../api/teamHome'
 import { AttentionRow } from '../attention/AttentionPanel'
 import { formatRelativeAgo } from '../home/tasks/homeTasksModel'
+import { useSuggestion } from '../../shared/suggestions'
+import { NeedsYouList } from './NeedsYouList'
 import { AUDIENCE_LABEL, KIND_META, LENS_STORAGE_KEY } from './needsMeVisuals'
 import { PushToggle } from './PushToggle'
 
@@ -30,6 +32,10 @@ function storedLens(): NeedsMeLens {
  * Operators also see a Fleet group with Attention's rows and actions.
  */
 export function NeedsMePane({ now }: { now: number }) {
+  return useSuggestion('needs-you') ? <NeedsYouList now={now} /> : <NeedsMePaneToday now={now} />
+}
+
+function NeedsMePaneToday({ now }: { now: number }) {
   const [lens, setLens] = useState<NeedsMeLens>(storedLens)
   const needs = useNeedsMe(lens)
   const choose = (value: string) => {

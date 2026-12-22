@@ -348,7 +348,7 @@ const FINISHED_STATUSES = new Set(['Merged', 'Closed'])
 
 /** The runs list over `runs`: `active=true` leaves the finished ones out and says how many there are. */
 export const runsRoutes = (runs: ReviewRunSummaryDto[], sections: QueueSectionsDto = BUILT_IN_ONLY): StubRoutes => ({
-  ...queueRoutes(QUEUE, sections),
+  ...queueRoutes({ ...QUEUE, All: gated(runs).map((r) => queueItem(r)) }, sections),
   'GET /api/review-runs': ({ url }: StubCall): ReviewRunListResult => {
     const activeOnly = url.searchParams.get('active') === 'true'
     const finished = runs.filter((r) => FINISHED_STATUSES.has(r.status))

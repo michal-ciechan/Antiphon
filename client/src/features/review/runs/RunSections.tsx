@@ -35,6 +35,9 @@ import { RunHealthBadge } from '../components/RunHealthBadge'
 import { QueuePositionBadge } from '../components/QueuePositionBadge'
 import { byQueuePosition } from '../components/queuePosition'
 import { CostText } from '../components/CostText'
+import { useSuggestion } from '../../../shared/suggestions'
+import { RunAuthor } from './RunAuthor'
+import classes from './RunSections.module.css'
 
 /** One section on screen: its key (in the URL and the remembered choices), title, count and body. */
 export interface SectionBlock {
@@ -373,6 +376,7 @@ export function AddSectionButton({ view, suggestedQuery }: { view: SectionView; 
  */
 function RowAuthor({ run }: { run: ReviewRunSummaryDto }) {
   const s = run.subject
+  if (useSuggestion('initials')) return <RunAuthor run={run} />
   return (
     <Group gap={4} wrap="nowrap" data-testid="review-run-section-author" style={{ minWidth: 0 }}>
       <UserAvatar login={s.authorLogin} displayName={s.authorDisplayName} size="xs" room="medium" />
@@ -425,6 +429,7 @@ function SectionRows({
   /** GitHub #285: one more cell, before the owners (the current step, the failure reason, the author or the eval case) */
   detail?: (run: ReviewRunSummaryDto) => ReactNode
 }) {
+  const stacked = useSuggestion('phone-runs')
   const assign = useAssignGate()
   const ignore = useIgnoreRun(login)
   const ignoreKey = useIgnoreKey(login)
@@ -468,7 +473,7 @@ function SectionRows({
           </Button>
         </Group>
       )}
-    <Table verticalSpacing={4} highlightOnHover>
+    <Table verticalSpacing={4} highlightOnHover className={stacked ? classes.stacked : undefined}>
       <Table.Tbody>
         {runs.map((run, index) => {
           const claimer = claimedBy(run)
@@ -486,7 +491,7 @@ function SectionRows({
               <Table.Td w={140}>
                 <RunPrRef run={run} size="sm" dimmed={false} />
               </Table.Td>
-              <Table.Td>
+              <Table.Td className={stacked ? classes.titleCell : undefined}>
                 <Group gap={6} wrap="nowrap">
                   {run.ignoredByMe && (
                     <Tooltip label="You ignore this PR">

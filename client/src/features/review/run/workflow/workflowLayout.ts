@@ -80,7 +80,7 @@ export function parseNodeId(id: string): { stepId: string; item: string | null }
 }
 
 /** Back edges for layout: the graph's own flags, plus any DFS back edge that still closes a cycle. */
-function layoutBackEdges(graph: WorkflowGraphDto): Set<WorkflowEdgeDto> {
+export function layoutBackEdges(graph: WorkflowGraphDto): Set<WorkflowEdgeDto> {
   const back = new Set(graph.edges.filter((e) => e.isBackEdge))
   const adj = new Map<string, WorkflowEdgeDto[]>()
   for (const e of graph.edges) if (!back.has(e)) adj.set(e.from, [...(adj.get(e.from) ?? []), e])

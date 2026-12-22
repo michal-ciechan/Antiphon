@@ -7,6 +7,7 @@ import { Fragment, useState } from 'react'
 import { Link } from 'react-router'
 import { getApiErrorMessage } from '../../../api/client'
 import { reviewCostsApi, type CostFilter, type CostRow, type CostTeamBy, type CostView } from '../../../api/reviewCosts'
+import { PhoneTable } from '../../../shared/PhoneTable'
 
 const usd = (value: number) => `$${value.toFixed(value >= 10 ? 2 : 4)}`
 const day = (iso: string) => iso.slice(0, 10)
@@ -45,7 +46,8 @@ function RunRounds({ runId, teamBy }: { runId: string; teamBy: CostTeamBy }) {
   const data = detail.data
   if (!data) return null
   return (
-    <Table withTableBorder fz="xs" aria-label={`Rounds of ${prLabel(data.run.repo, data.run.prNumber, false)}`}>
+    <PhoneTable phone={{ scroll: 640 }} withTableBorder fz="xs"
+      aria-label={`Rounds of ${prLabel(data.run.repo, data.run.prNumber, false)}`}>
       <Table.Thead>
         <Table.Tr>
           <Table.Th>Round</Table.Th><Table.Th>Trigger</Table.Th><Table.Th>Started</Table.Th><Table.Th>Since previous</Table.Th>
@@ -76,7 +78,7 @@ function RunRounds({ runId, teamBy }: { runId: string; teamBy: CostTeamBy }) {
         ))}
       </Table.Tbody>
       {data.otherCostUsd !== 0 && <Table.Caption>Cost outside every round: {usd(data.otherCostUsd)}</Table.Caption>}
-    </Table>
+    </PhoneTable>
   )
 }
 
@@ -161,7 +163,7 @@ export function ReviewCostsPage() {
         </Text>
       )}
       {report.data && (
-        <Table striped highlightOnHover aria-label="Review costs">
+        <PhoneTable phone={{ scroll: 1200 }} striped highlightOnHover aria-label="Review costs">
           <Table.Thead>
             <Table.Tr>
               {header('key', view === 'authors' ? 'Author' : view === 'teams' ? 'Team' : 'Repository')}
@@ -209,7 +211,7 @@ export function ReviewCostsPage() {
               </Fragment>
             ))}
           </Table.Tbody>
-        </Table>
+        </PhoneTable>
       )}
     </Stack>
   )

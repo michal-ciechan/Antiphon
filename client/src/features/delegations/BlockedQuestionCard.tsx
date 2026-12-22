@@ -29,6 +29,7 @@ import {
 } from '../../api/agentTasks'
 import { attentionKeys } from '../../api/attention'
 import { getApiErrorMessage } from '../../api/client'
+import { useSuggestion } from '../../shared/suggestions'
 import { RenderedMarkdown } from '../../shared/RenderedMarkdown'
 import { formatCost, shortId } from './taskVisuals'
 
@@ -180,6 +181,25 @@ function ReplySection({
   const escalate = useEscalateAgentTask()
   const retry = useRetryAgentTask()
   const queryClient = useQueryClient()
+  const sayFailure = useSuggestion('silent')
+  const [failure, setFailure] = useState<string | null>(null)
+  const settle = (fallback: string) => ({
+    onSuccess: onAnswered,
+    ...(sayFailure
+      ? {
+          onError: (error: unknown) => {
+            // The refusal is usually a task that moved on: show where it is now.
+            void queryClient.invalidateQueries({ queryKey: agentTaskKeys.detail(summary.id) })
+            setFailure(`${fallback}. ${getApiErrorMessage(error, 'The server did not answer')}`)
+          },
+        }
+      : {}),
+  })
+  const failureText = failure && (
+    <Text size="sm" c="red" mt="xs" role="alert">
+      {failure}
+    </Text>
+  )
 
   useEffect(() => {
     roundWhenOpened.current = blocked.round
@@ -236,7 +256,7 @@ function ReplySection({
             variant="light"
             color="danger"
             loading={cancel.isPending}
-            onClick={() => cancel.mutate(summary.id, { onSuccess: onAnswered })}
+            onClick={() => { setFailure(null); cancel.mutate(summary.id, settle('The task was not cancelled')) }}
           >
             Cancel
           </Button>
@@ -244,11 +264,12 @@ function ReplySection({
             size="xs"
             variant="light"
             loading={escalate.isPending}
-            onClick={() => escalate.mutate({ id: summary.id }, { onSuccess: onAnswered })}
+            onClick={() => { setFailure(null); escalate.mutate({ id: summary.id }, settle('The task was not escalated')) }}
           >
             Escalate
           </Button>
         </Group>
+        {failureText}
       </Alert>
     )
   }
@@ -262,10 +283,11 @@ function ReplySection({
           variant="light"
           mt="sm"
           loading={retry.isPending}
-          onClick={() => retry.mutate(summary.id, { onSuccess: onAnswered })}
+          onClick={() => { setFailure(null); retry.mutate(summary.id, settle('The task was not retried')) }}
         >
           Retry
         </Button>
+        {failureText}
       </Alert>
     )
   }

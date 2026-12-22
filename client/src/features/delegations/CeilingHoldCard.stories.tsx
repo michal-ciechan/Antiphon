@@ -1,4 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react'
+import { userEvent, within } from 'storybook/test'
+import { status } from '../../stories/support/stubApi'
 import { inApp, storyApi } from '../agents/agentsSeed'
 import { CeilingHoldCard } from './CeilingHoldCard'
 import { WORKING_DETAIL, hold, taskRoutes } from './taskSeed'
@@ -24,5 +26,19 @@ export const LastLimit: Story = {
       ...WORKING_DETAIL,
       ceilingHold: hold({ capReached: true, nextCeilingMinutes: 720, phaseKind: null, phaseLimitMinutes: null, phaseDeadlineAt: null }),
     },
+  },
+}
+
+/** Cancel is pressed and the server refuses. */
+export const CancelRefused: Story = {
+  ...TimeIsUp,
+  beforeEach: () => storyApi({
+    'POST /api/agent-tasks/:id/cancel': status(409, {
+      title: 'Conflict', detail: 'Its last commit is still being saved. Try again in a minute.',
+    }),
+    ...taskRoutes(WORKING_DETAIL),
+  }),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Cancel' }))
   },
 }

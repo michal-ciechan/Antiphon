@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { TbChevronDown, TbChevronRight, TbCloudOff, TbFileCode, TbInfoCircle, TbPresentation, TbRefresh } from 'react-icons/tb'
 import { PlacementScores, VerificationDetails } from './VerificationDetails'
 import type { FindingEventDto, ReviewFindingDto, ReviewSubjectDto } from '../../../../api/reviewEngine'
+import { useSuggestion } from '../../../../shared/suggestions'
 import { RenderedMarkdown } from '../../../../shared/RenderedMarkdown'
 import { checkedPrUrl, linkifyPrRefs } from '../../../../shared/prLinks'
 import { CheckLink } from '../../checks/CheckLink'
@@ -19,15 +20,20 @@ import type { Draft } from './drafts'
 import { FindingReactions } from './FindingReactions'
 import { ReplyIntentLine } from './ReplyIntentLine'
 import { ResponseComposer } from './ResponseComposer'
+import { STOPPED_WORDS } from './retryWords'
 import { ViaByoaMark } from '../../../byoa/ViaByoaMark'
 import { FixCheckPanel } from './FixCheckPanel'
+import { isDisputed, type ExplainedFinding } from './dispute'
+import { DisputeSides } from './DisputeSides'
+import { FindingDetailNext } from './FindingDetailNext'
+import type { RowRuling } from './rulings'
 
 function lines(f: ReviewFindingDto): string {
   if (f.lineStart === null) return ''
   return f.lineEnd !== null && f.lineEnd !== f.lineStart ? `:${f.lineStart}-${f.lineEnd}` : `:${f.lineStart}`
 }
 
-function EventRow({ e, now, finding }: { e: FindingEventDto; now: number; finding: ReviewFindingDto }) {
+export function EventRow({ e, now, finding }: { e: FindingEventDto; now: number; finding: ReviewFindingDto }) {
   const m = ACTION_META[e.action]
   const detail = [
     e.reasonCategory ? REASON_META[e.reasonCategory].label.toLowerCase() : null,
@@ -106,8 +112,9 @@ function WhyCheck({ f }: { f: ReviewFindingDto }) {
  * resolved), the reason, the kind and the last attempt, and what fixes a permission problem. "Retry now"
  * calls the finding's sync retry route; Refresh does not retry. A NoAccess skip on a synced finding is a quiet note.
  */
-function SyncIssueAlert({ finding: f }: { finding: ReviewFindingDto }) {
+export function SyncIssueAlert({ finding: f }: { finding: ReviewFindingDto }) {
   const retry = useRetryFindingSync(f.runId)
+  const plainRetry = useSuggestion('retry-words')
   const issue = f.syncIssue ?? null
   const fix = issue && isPermissionIssue(issue) ? SYNC_PERMISSION_FIX : null
   const attempts = issue ? syncIssueAttempts(issue) : ''
@@ -147,7 +154,9 @@ function SyncIssueAlert({ finding: f }: { finding: ReviewFindingDto }) {
         </Text>
       )}
       <Text size="xs" mt={2}>
-        The finding is never resolved in Antiphon alone, and a failed sync is not retried on its own.
+        {plainRetry
+          ? STOPPED_WORDS
+          : 'The finding is never resolved in Antiphon alone, and a failed sync is not retried on its own.'}
       </Text>
       <Button
         mt={6}
@@ -165,11 +174,19 @@ function SyncIssueAlert({ finding: f }: { finding: ReviewFindingDto }) {
   )
 }
 
+type FindingDetailProps = Parameters<typeof FindingDetailToday>[0]
+
+/** The selected finding. The two waiting layouts are in FindingDetailNext.tsx and DisputeSides.tsx. */
+export function FindingDetail({ ruling, ...props }: FindingDetailProps & { ruling?: RowRuling }) {
+  const next = useSuggestion('finding-detail')
+  return next ? <FindingDetailNext {...props} ruling={ruling} /> : <FindingDetailToday {...props} ruling={ruling} />
+}
+
 /**
  * The middle pane: the finding, its diff hunk at the reviewed head (or the bare anchor when the
  * anchor is in unchanged code), the suggestion, the check's @humans text, the thread and the composer.
  */
-export function FindingDetail({
+function FindingDetailToday({
   finding: f,
   subject,
   draft,
@@ -177,7 +194,9 @@ export function FindingDetail({
   actorName,
   isAuthor,
   now,
+  ruling,
 }: {
+  ruling?: RowRuling
   finding: ReviewFindingDto
   subject: ReviewSubjectDto
   draft: Draft | undefined
@@ -186,6 +205,7 @@ export function FindingDetail({
   isAuthor: boolean
   now: number
 }) {
+  const sides = useSuggestion('dispute-sides') && isDisputed(f)
   return (
     <Stack gap="sm" data-testid="review-finding-detail">
       <Box>
@@ -236,6 +256,10 @@ export function FindingDetail({
       </Box>
 
       <SyncIssueAlert finding={f} />
+      {sides && (
+        <DisputeSides finding={f} claim={(f as ExplainedFinding).fault ?? f.body} subject={subject} draft={draft} onDraft={onDraft} ruling={ruling}
+          isAuthor={isAuthor} now={now} />
+      )}
 
       {f.hunk ? (
         <DiffHunk hunk={f.hunk} highlight={{ start: f.lineStart, end: f.lineEnd }} />

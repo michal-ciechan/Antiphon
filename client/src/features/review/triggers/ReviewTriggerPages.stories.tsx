@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react'
+import { within } from 'storybook/test'
 import type { CapNotice, TriggerRule, TriggerRuleOrigin, TriggerRuleSettings } from '../../../api/reviewEngine'
 import { status, type StubRoutes } from '../../../stories/support/stubApi'
 import { apiPage, daysAgo, hoursAgo, minutesAgo, serveReviewApi } from '../apiPageSeed'
@@ -74,6 +75,18 @@ type Story = StoryObj
 /** An organisation's rule (`/reviews/rules/org?key=lumen`): when reviews start, the daily caps, and who is told. */
 export const OrgRule: Story = { beforeEach: serveReviewApi(ruleRoutes(ORG_RULE,
   { start: 'Command', updates: 'Command', skipAuthors: ['renovate[bot]'] })), render: () => rulePage('/reviews/rules/org?key=lumen') }
+
+/** The same rule, scrolled to its history: revision 1 told a wider group. */
+export const OrgRuleHistory: Story = {
+  beforeEach: serveReviewApi(ruleRoutes(ORG_RULE, {
+    start: 'Command', updates: 'Command', skipAuthors: ['renovate[bot]'], notifyAtPercent: [90], notify: { users: ['asmith', 'hmartin'] },
+    selector: { topic: 'payments', layerTeam: 'lumen/payments-core' },
+  })),
+  render: () => rulePage('/reviews/rules/org?key=lumen'),
+  play: async ({ canvasElement }) => {
+    (await within(canvasElement).findByRole('heading', { name: 'Revisions' })).scrollIntoView()
+  },
+}
 
 /** A rule link without a key. */
 export const RuleLinkBroken: Story = { beforeEach: serveReviewApi(), render: () => rulePage('/reviews/rules/repo') }

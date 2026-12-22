@@ -8,6 +8,7 @@ import { useBranchDiff } from '../../api/projects'
 import { DeleteWorkflowModal } from './DeleteWorkflowModal'
 import { useApproveGate, useRejectGate, usePromptAgent, useAddComment } from '../../api/gates'
 import { useGoBack, useAffectedStages, useSubmitCascade, type AffectedStageDto, type CascadeDecision } from '../../api/cascade'
+import { usePhoneSuggestion } from '../../shared/usePhone'
 import { StagePipeline } from './StagePipeline'
 import { ContextPanel, type ContextTab } from './ContextPanel'
 import { ConversationView } from './ConversationView'
@@ -96,7 +97,10 @@ export function WorkflowDetailPage() {
   const [selectedVersion, setSelectedVersion] = useState<number | null>(null)
 
   // Layout mode: 'split' = default, 'panel' = right panel fills width, 'conversation' = left fills width
-  const [layoutMode, setLayoutMode] = useState<'split' | 'panel' | 'conversation'>('split')
+  const [chosenLayout, setLayoutMode] = useState<'split' | 'panel' | 'conversation'>('split')
+  // A phone has no room for two panes: show what is being approved, and the side panel at a tap.
+  const phone = usePhoneSuggestion('phone-approve')
+  const layoutMode = phone && chosenLayout === 'split' ? 'conversation' : chosenLayout
 
   // Artifact modal state — opened when user clicks an artifact in the Outputs tab
   const [modalArtifact, setModalArtifact] = useState<ArtifactDto | null>(null)
@@ -322,7 +326,7 @@ export function WorkflowDetailPage() {
   }
 
   return (
-    <Box style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - 56px - 2 * var(--mantine-spacing-md))' }}>
+    <Box style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - var(--app-shell-header-offset, 56px) - 2 * var(--mantine-spacing-md))' }}>
       {/* Header: workflow info + StagePipeline */}
       <Box style={{ flexShrink: 0, paddingBottom: 'var(--mantine-spacing-sm)' }}>
         <Group justify="space-between" mb="xs">
@@ -343,7 +347,7 @@ export function WorkflowDetailPage() {
                   { mode: 'split', icon: <TbColumns2 size={16} />, label: 'Split view' },
                   { mode: 'conversation', icon: <TbLayoutSidebarRightCollapse size={16} />, label: 'Conversation view' },
                 ] as const
-              ).map(({ mode, icon, label }) => (
+              ).filter(({ mode }) => !phone || mode !== 'split').map(({ mode, icon, label }) => (
                 <Tooltip key={mode} label={label} withArrow>
                   <UnstyledButton
                     onClick={() => setLayoutMode(mode)}
@@ -447,7 +451,7 @@ export function WorkflowDetailPage() {
           diffOldLabel={diffOldLabel}
           diffNewLabel={diffNewLabel}
           layoutMode={layoutMode}
-          onLayoutModeChange={setLayoutMode}
+          onLayoutModeChange={phone ? (next) => setLayoutMode(next === 'split' ? 'panel' : next) : setLayoutMode}
           onSelectAuditRecord={handleSelectAuditRecord}
         />
       </Box>

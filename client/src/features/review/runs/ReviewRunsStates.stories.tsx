@@ -6,7 +6,7 @@ import type { DryRunBulkPublishDto, DryRunPublishItemDto, ReviewRunSummaryDto } 
 import { status } from '../../../stories/support/stubApi'
 import { apiPage, daysAgo, serveReviewApi, STORY_NOW } from '../apiPageSeed'
 import { runIdFor } from '../fake/seed'
-import { BUSY_RUNS, EVERY_SECTION, KPIS, POLLING, POLLING_FAILED, runsRoutes } from '../queue/queueSeed'
+import { BUSY_RUNS, CUSTOM_SECTIONS, EVERY_SECTION, KPIS, POLLING, POLLING_FAILED, runsRoutes } from '../queue/queueSeed'
 import { ReviewRunsPage } from '../ReviewRunsPage'
 import { EMPTY_RUNS_FILTERS, useReviewUiStore } from '../useReviewUiStore'
 import { PollingStrip } from './PollingStrip'
@@ -69,6 +69,25 @@ export const SectionsByDefault: Story = { beforeEach: serve(EVERY_SECTION), rend
 
 /** 72 runs, 57 of them at a gate, in sections. */
 export const SectionsVeryBusy: Story = { beforeEach: serve([...EVERY_SECTION, ...BUSY_RUNS]), render: () => list('?group=sections') }
+
+const REFUND_RUNS = EVERY_SECTION.map((r) => (
+  /refund/i.test(r.subject.title) ? { ...r, sections: [...(r.sections ?? []), 'my:refunds'] } : r))
+
+const TWO_SECTIONS = {
+  ...CUSTOM_SECTIONS, sections: CUSTOM_SECTIONS.sections.map((s) => (s.key === 'my:refunds' ? { ...s, name: 'Refund work' } : s)),
+}
+
+/** Two custom sections: Hotfixes, set up for the team, and Refunds, which Alice made. */
+export const CustomSections: Story = {
+  beforeEach: serve(REFUND_RUNS, runsRoutes(REFUND_RUNS, TWO_SECTIONS)),
+  render: () => list('?group=sections'),
+}
+
+/** A link with the Refund work section chosen; it filters only where sections are saved filters. */
+export const OneSavedFilter: Story = { ...CustomSections, render: () => list('?group=sections&saved=my:refunds') }
+
+/** 72 runs on a phone. */
+export const VeryBusyOnPhone: Story = { ...SectionsVeryBusy, globals: { viewport: { value: 'iphone12' } } }
 
 /** The sections on a phone. */
 export const SectionsOnPhone: Story = { ...SectionsByDefault, globals: { viewport: { value: 'iphone12' } } }

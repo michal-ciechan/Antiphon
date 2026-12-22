@@ -339,3 +339,8 @@ export function useSectionView() {
 }
 
 export type SectionView = ReturnType<typeof useSectionView>
+
+/** Suggestion `runs-saved-filters`: the URL parameter with the keys of the custom sections in use as filters. */
+export const SAVED_PARAM = 'saved'
+
+export const savedKeysOf = (params: URLSearchParams) => readKeysParam(params.get(SAVED_PARAM)) ?? []

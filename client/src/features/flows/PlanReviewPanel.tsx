@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 import { TbGitCommit, TbMessagePlus, TbSend } from 'react-icons/tb'
 import { getApiErrorMessage } from '../../api/client'
 import { useAddPlanComment, usePlanComments, usePlanDiff, usePlanRevisions, useSendPlanComments } from '../../api/flows'
+import { usePhoneSuggestion } from '../../shared/usePhone'
 import { formatRelativeAgo } from '../home/tasks/homeTasksModel'
 
 /**
@@ -28,6 +29,7 @@ export function PlanReviewPanel({
   onToggle: () => void
   now?: number
 }) {
+  const phone = usePhoneSuggestion('phone-wide')
   const [mountedAt] = useState(() => Date.now())
   const now = nowProp ?? mountedAt
   const comments = usePlanComments(path, file)
@@ -116,14 +118,14 @@ export function PlanReviewPanel({
         {(comments.data ?? []).length > 0 && (
           <Stack gap={4} data-testid="plan-comments">
             {(comments.data ?? []).map((c) => (
-              <Group key={c.id} gap={6} wrap="nowrap" align="flex-start">
+              <Group key={c.id} gap={phone ? '2px 6px' : 6} wrap={phone ? 'wrap' : 'nowrap'} align="flex-start">
                 <Badge size="xs" variant="light" color={c.state === 'open' ? 'orange' : 'gray'} style={{ flexShrink: 0 }}>
                   {c.state}
                 </Badge>
-                <Text size="xs" fw={600} style={{ flexShrink: 0 }}>
+                <Text size="xs" fw={600} style={phone ? { flex: 1 } : { flexShrink: 0 }}>
                   {c.section || '(intro)'}
                 </Text>
-                <Text size="xs" style={{ flex: 1 }}>
+                <Text size="xs" style={phone ? { flex: '1 0 100%', order: 1 } : { flex: 1 }}>
                   {c.body}
                 </Text>
                 <Text size="xs" c="dimmed" style={{ flexShrink: 0 }}>

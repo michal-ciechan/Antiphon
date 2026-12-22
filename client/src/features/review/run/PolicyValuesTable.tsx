@@ -2,11 +2,12 @@ import { Badge, Code, Table, Text } from '@mantine/core'
 import type { PolicyValue } from '../../../api/reviewPolicy'
 import { LayerLabelText } from './LayerLabelText'
 import { SOURCE_COLORS, showPolicyValue } from './policySource'
+import { PhoneTable } from '../../../shared/PhoneTable'
 
 /** GitHub #160: effective policy values, each with the layer it came from. Shared by the run's Policy tab and the policy preview. */
 export function PolicyValuesTable({ values }: { values: PolicyValue[] }) {
   return (
-    <Table striped withTableBorder fz="xs">
+    <PhoneTable phone={{ rows: ['fit', 'grow', 'line'] }} striped withTableBorder fz="xs">
       <Table.Thead>
         <Table.Tr>
           <Table.Th>Setting</Table.Th>
@@ -35,6 +36,6 @@ export function PolicyValuesTable({ values }: { values: PolicyValue[] }) {
           </Table.Tr>
         ))}
       </Table.Tbody>
-    </Table>
+    </PhoneTable>
   )
 }

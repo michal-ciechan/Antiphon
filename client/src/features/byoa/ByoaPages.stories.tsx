@@ -86,3 +86,20 @@ export const Guide: Story = { parameters: { path: '/byoa/reviews' }, beforeEach:
 
 /** A link to a guide that is not there. */
 export const NoSuchGuide: Story = { parameters: { path: '/byoa/pull-requests' }, beforeEach: keys([]) }
+
+/** Revoke was pressed once on a key that is in use. */
+export const RevokePressed: Story = {
+  beforeEach: () => {
+    let list = KEYS
+    return keys(KEYS, {
+      'GET /api/byoa/keys': () => list,
+      'POST /api/byoa/keys/:id/revoke': ({ params }) => {
+        list = list.map((k) => (k.id === params.id ? { ...k, status: 'revoked' } : k))
+        return undefined
+      },
+    })()
+  },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByTestId('byoa-revoke-laptop'))
+  },
+}

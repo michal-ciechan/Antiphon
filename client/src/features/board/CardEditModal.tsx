@@ -7,6 +7,7 @@ import { displayIdentifier } from '../../shared/cardIdentifier'
 import { usePrivateNotes, type CardFileVisibility } from '../../api/cardFiles'
 import { CardFilePolicyText, PRIVATE_NOTES_LABEL } from './CardFilePrivacy'
 import { LimitCounter } from './LimitCounter'
+import { useEditorName } from './useEditorName'
 
 interface CardEditModalProps {
   boardId: string
@@ -45,6 +46,7 @@ function sameLabels(a: string[], b: string[]): boolean {
  */
 export function CardEditModal({ boardId, card, onClose }: CardEditModalProps) {
   const updateContent = useUpdateCardContent(boardId)
+  const editor = useEditorName()
   const [visibility, setVisibility] = useState<CardFileVisibility>(card.cardFileVisibility ?? 'Inherit')
   const [notesOpen, setNotesOpen] = useState(false)
   const [notesDraft, setNotesDraft] = useState<string | undefined>(undefined)
@@ -104,7 +106,7 @@ export function CardEditModal({ boardId, card, onClose }: CardEditModalProps) {
           labels: sameLabels(nextLabels, card.labels) ? null : nextLabels,
           // Self-reported and never authenticated. The web UI is the operator's surface; agents
           // hit the API directly and name themselves.
-          editedBy: 'operator',
+          editedBy: editor,
         },
       },
       {
