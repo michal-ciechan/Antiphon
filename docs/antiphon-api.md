@@ -246,6 +246,7 @@ GET    /api/home/tasks                       read-only home-rail projection of c
 GET    /api/cards                            list (?boardId=|status=|updatedSince=, at least one; ?limit=&pageToken=&includeArchived=) → { cards, truncated, nextPageToken }. Bounded summary pages in updatedAt DESC, id ASC order; default excludes archived cards. A continuation binds the scope and limit. Unfiltered is 400.
 GET    /api/cards/search                     literal case-insensitive substring search (?q= required; ?boardId=&status=&limit=&pageToken=&includeArchived=) → { cards, total, truncated, nextPageToken }. Searches identifier, alias, title, full description, decoded labels, full terminal reason and the linked tracker issue (`externalIssue` key, URL and author) across all boards/statuses unless scoped. Reference forms match exactly, never as a substring of another number: `183`/`#183` = card CARD-0183, a foreign identifier ending `-183`, or tracker issue #183; `CARD-0183`/`card 183` = the card only; `GH-183`, `gh #183`, `issue 183`, `github issue 183` = the issue only; a pasted `https://.../issues/183` URL = the issue with that URL (query/fragment/trailing slash ignored). Reference forms still match the text fields (alias, title, description, labels, terminal reason, issue author) as substrings. Results are ranked: exact identifier/issue reference first, then title matches, then the rest, newest first within each rank; the page token carries the rank. `total` counts all matches before cursor and limit. Private notes, comments, revisions and archive reason are excluded.
 GET    /api/cards/limits                     title/description/reason/actor length ceilings plus importanceValues / urgencyValues (enum names)
+GET    /api/cards/review-publications?boardId=<guid>  actionable unarchived Review cards on the required board, with publication evidence and holds
 GET    /api/cards/{id}                       one card  (?boardId=&cwd=)
 GET    /api/cards/{id}/thread                card + its plans, tasks and commits (read-only projection)  (?boardId=&cwd=)
 PATCH  /api/cards/{id}                       move (column + concurrencyToken + reason, optional spawn)  (?boardId=&cwd=)
@@ -1839,6 +1840,15 @@ POST   /api/operator/dashboard-sessions      one-time Hangfire dashboard login l
 GET    /api/operator/dashboard-login?nonce=  redeems the link once; sets the /hangfire session cookie, 302 to /hangfire
 POST   /api/operator/always-on/recover       GitHub #188: resume every AlwaysOn Herdr seat with its prior session, hold NativeSessionMissing seats, report per seat; body `{dryRun, resetHerdrFailureHold}` (defaults false, true); needs X-Antiphon-Operator-Token; no BYOA scope (see herdr-sessions.md)
 ```
+
+`CardPublicationReview` (71) is a Warning keyed by `card-publication:{cardId:D}` with only
+`OpenCard`. Its headline is **Consider Done**, **Hold** or **Publication unconfirmed**.
+The evidence explains why. Published work in InProgress always stays on hold.
+The board GET returns the Review subset as an array of `boardId`, `cardId`, `identifier`,
+`status`, `disposition`, `reason` and `operations`. Each operation has `taskId`, `role`,
+`sourceSha` (original C), `operationId` (O), `verifiedSha` (published L), `confirmedAt`,
+`cleanup` and nullable `reviewEvidenceId`. Only confirmed origin/master operations qualify.
+Neither read changes a card or asserts current ancestry, activation or verification success.
 
 `GET /api/attention` includes `CardNeedsDecision` rows for cards currently in the Needs decision
 state. Each row carries the card and board IDs, the move/reopen reason as its evidence, and the

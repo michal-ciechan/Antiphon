@@ -2366,6 +2366,18 @@ its own. Deployment authorization does not authorize test messages.
 
 ## 7. Close the card — orchestrator writes the verdict, haiku executes it
 
+Run `scripts/antiphon card landed-review --board Antiphon` in the intended checkout to
+find Review cards with confirmed publications reachable from local `origin/master`.
+The report includes holds and prints the observed tracking tip. It never fetches or writes.
+An unverified L may reflect stale or shallow history. Check verified L after a rebase,
+since the original C can be absent. A nonzero exit means the report is incomplete.
+
+Open the card from the `CardPublicationReview` warning. Check remaining slices in the text,
+the latest Review, acceptance, deployment and companion obligations before adopting a
+**Consider Done** draft. Add the actual verification disposition to the terminal reason.
+Resolve holds or missing publication evidence first. Idle failed or canceled attempts may
+already have [returned to Backlog](agent-card-lifecycle.md#delegated-work--cards-move-themselves-card-0040).
+
 For implementation cards, Done may precede Mutation only after ordinary Review, confirmed
 publication, a linked pending companion and all explicit deployment/acceptance conditions.
 Name pending verification in the close reason; never call pending PCs clean. The companion

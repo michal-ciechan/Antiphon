@@ -431,7 +431,15 @@ public enum AttentionKind
     WorkspaceSlotPoolDegraded = 68,
     /// <summary>Runner observation of a delayed workspace slot transition. Warning only.</summary>
     WorkspaceSlotTransitionStuck = 70,
+    /// <summary>A publication proposal, hold or unconfirmed handoff. Only opens the card.</summary>
+    CardPublicationReview = 71,
 }
+
+public sealed record CardPublicationDto(Guid BoardId, Guid CardId, string Identifier, CardStatus Status,
+    string Disposition, string Reason, IReadOnlyList<CardPublicationOperationDto> Operations);
+
+public sealed record CardPublicationOperationDto(Guid TaskId, AgentTaskRole Role, Guid OperationId,
+    string SourceSha, string VerifiedSha, DateTime ConfirmedAt, LandCleanupStatus Cleanup, Guid? ReviewEvidenceId);
 
 /// <summary>
 /// Which of the verbs the server already serves apply to a row (CARD-0035 §D3). No new server verbs

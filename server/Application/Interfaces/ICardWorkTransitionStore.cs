@@ -21,7 +21,10 @@ public interface ICardWorkTransitionStore
     Task<List<CardWorkTransitionRevisionRow>> ListMoveRevisionsAsync(List<Guid> cardIds, CancellationToken ct);
 }
 
-public sealed record CardWorkTransitionCandidateRow(Guid Id, string Identifier, CardStatus Status, DateTime UpdatedAt);
+public sealed record CardWorkTransitionCandidateRow(Guid Id, string Identifier, CardStatus Status, DateTime UpdatedAt)
+{
+    public Guid ConcurrencyToken { get; init; }
+}
 
 public sealed record CardWorkTransitionTaskRow(Guid Id, Guid CardId, AgentTaskRole Role, AgentModelLevel ModelLevel,
     AgentTaskStatus Status, DateTime? DispatchedAt, DateTime? CompletedAt);

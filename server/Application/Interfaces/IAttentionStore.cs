@@ -192,6 +192,10 @@ public interface IAttentionStore
     /// <summary>Move or Reopen revisions into NeedsDecision whose card is still there and not archived.</summary>
     Task<List<CardRevision>> ListNeedsDecisionMovesAsync(CancellationToken ct) => throw new NotSupportedException();
 
+    /// <summary>Bound work and its evidence for Attention, or Review alone on one board.</summary>
+    Task<CardPublicationFacts> ReadCardPublicationsAsync(Guid? boardId, string[] automatedActors, CancellationToken ct) =>
+        throw new NotSupportedException();
+
     /// <summary>Unrated non-operator imports still Auto and in Backlog.</summary>
     Task<List<ExternalIssueRef>> ListImportedIssueReviewsAsync(CancellationToken ct) => throw new NotSupportedException();
 
@@ -436,6 +440,15 @@ public interface IAttentionStore
     Task<List<AttentionUnboundReviewRow>> ListUnboundReviewsAsync(DateTime cardlessSince, CancellationToken ct) =>
         throw new NotSupportedException();
 }
+
+public sealed record CardPublicationFacts(List<PublicationCard> Cards, List<PublicationTask> Tasks,
+    List<AgentTaskLanding> Operations, List<StageOutcome> Reviews);
+
+public sealed record PublicationCard(Guid Id, Guid BoardId, string Identifier, CardStatus Status,
+    bool Owned, bool Blocked, DateTime? ManualMoveAt);
+
+public sealed record PublicationTask(Guid Id, Guid CardId, AgentTaskRole Role, WorkspaceMode Workspace,
+    AgentTaskStatus Status, DateTime? CompletedAt, PipelineHandoffKind? NextStage, bool Pending);
 
 public sealed record AttentionUnboundReviewRow(
     Guid ReviewId, Guid OutcomeId, Guid? CardId, Guid? BoardId, string Title, DateTime RecordedAt);

@@ -40,6 +40,9 @@ public static class CardEndpoints
             CardService.MaxAliasLength,
             CardService.MaxAliasWords)));
 
+        cards.MapGet("/review-publications", async (Guid boardId, AttentionService service, CancellationToken ct) =>
+            Results.Ok(await service.CardPublicationsAsync(boardId, ct)));
+
         cards.MapGet("/", async (
             DateTime? updatedSince,
             CardStatus? status,

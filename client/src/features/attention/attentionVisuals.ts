@@ -243,6 +243,10 @@ export const ATTENTION_VISUALS: Record<AttentionKind, AttentionVisual> = {
     icon: TbHelpCircle,
     hint: 'A card is parked on a decision only a person can make. Move it when you have decided.',
   },
+  CardPublicationReview: {
+    label: 'Card publication', color: 'warning', icon: TbGitCommit,
+    hint: 'Check the published work, remaining scope, and verification before deciding whether to close this card.',
+  },
   CardStalled: {
     label: 'Stalled card',
     color: 'warning',
