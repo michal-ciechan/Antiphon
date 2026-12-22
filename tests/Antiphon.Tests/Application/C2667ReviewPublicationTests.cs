@@ -34,38 +34,6 @@ public sealed class C2667ReviewPublicationTests(C2667ReviewPublicationTests.Fixt
     private BoardDetailDto _board = null!;
     private int _number;
 
-    // Only the child boots. No worker can move a seeded card or consume a request.
-    public sealed class Fixture : DbCommandInterceptor, IAsyncDisposable
-    {
-        private readonly CardReadApiFixture _root = new();
-        public AppDbContext Writer() => _root.Writer();
-        public HttpClient Client { get; private set; } = null!;
-        public IServiceProvider Services { get; private set; } = null!;
-        public List<(string Sql, object?[] Parameters)> Commands { get; } = [];
-
-        // TUnit creates data sources during discovery, before the assembly runner guard.
-        public void Start()
-        {
-            if (Client != null) return;
-            var child = _root.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
-            {
-                services.RemoveAll<IHostedService>();
-                services.AddDbContext<AppDbContext>(o => o.AddInterceptors(this));
-            }));
-            Client = child.CreateClient();
-            Services = child.Services;
-        }
-
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
-            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
-        {
-            Commands.Add((command.CommandText, command.Parameters.Cast<DbParameter>().Select(p => p.Value).ToArray()));
-            return new(result);
-        }
-
-        public ValueTask DisposeAsync() => _root.DisposeAsync();
-    }
-
     [Before(Test)]
     public async Task Setup()
     {
@@ -523,5 +491,37 @@ public sealed class C2667ReviewPublicationTests(C2667ReviewPublicationTests.Fixt
                 Advice(tied, Draft, "latest-id");
             });
         }
+    }
+
+    // Only the child boots. No worker can move a seeded card or consume a request.
+    public sealed class Fixture : DbCommandInterceptor, IAsyncDisposable
+    {
+        private readonly CardReadApiFixture _root = new();
+        public AppDbContext Writer() => _root.Writer();
+        public HttpClient Client { get; private set; } = null!;
+        public IServiceProvider Services { get; private set; } = null!;
+        public List<(string Sql, object?[] Parameters)> Commands { get; } = [];
+
+        // TUnit creates data sources during discovery, before the assembly runner guard.
+        public void Start()
+        {
+            if (Client != null) return;
+            var child = _root.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IHostedService>();
+                services.AddDbContext<AppDbContext>(o => o.AddInterceptors(this));
+            }));
+            Client = child.CreateClient();
+            Services = child.Services;
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Commands.Add((command.CommandText, command.Parameters.Cast<DbParameter>().Select(p => p.Value).ToArray()));
+            return new(result);
+        }
+
+        public ValueTask DisposeAsync() => _root.DisposeAsync();
     }
 }
