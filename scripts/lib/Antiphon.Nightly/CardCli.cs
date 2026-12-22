@@ -608,7 +608,12 @@ namespace Antiphon.Nightly
                         if (!seen.Add(id)) continue;
                         var evidence = $"C={source} O={id:D} L={verified}";
                         if (history.Contains(verified)) hits.Add(evidence);
-                        else misses.Add(name + "  " + evidence);
+                        else
+                        {
+                            misses.Add(name + "  " + evidence);
+                            // The wire disposition is card-wide. Any miss could be the proposed operation.
+                            if (disposition == "Consider Done") disposition = "Partial match";
+                        }
                     }
                     if (hits.Count > 0)
                         matches.Add(name + "  " + disposition + (disposition == "Hold" ? " - " + reason : "")
