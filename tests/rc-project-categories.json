@@ -363,6 +363,9 @@
     "tests/Antiphon.Server.Routing.Tests/Antiphon.Server.Routing.Tests.csproj": [
       "server"
     ],
+    "tests/Antiphon.Server.Channels.Tests/Antiphon.Server.Channels.Tests.csproj": [
+      "server"
+    ],
     "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj": [
       "claude-runner",
       "codex-runner",
@@ -488,6 +491,7 @@
     "tests/Antiphon.Server.SessionQueue.Tests/Antiphon.Server.SessionQueue.Tests.csproj",
     "tests/Antiphon.Server.ReviewWeb.Tests/Antiphon.Server.ReviewWeb.Tests.csproj",
     "tests/Antiphon.Server.Routing.Tests/Antiphon.Server.Routing.Tests.csproj",
+    "tests/Antiphon.Server.Channels.Tests/Antiphon.Server.Channels.Tests.csproj",
     "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj",
     "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj",
     "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",

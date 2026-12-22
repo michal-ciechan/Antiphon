@@ -59767,6 +59767,19 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.Channels.Tests/Antiphon.Server.Channels.Tests.csproj",
+      "classes": [
+        "ReleaseImpactRuntimeTests",
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Channels.Tests/Application/ChannelConsumerIdentityEndpointTests.cs",
+      "classes": [
+        "ReleaseImpactRuntimeTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj",
       "classes": [
         "TestSelectionCatalogTests"
@@ -61255,6 +61268,19 @@
         "ApiKeyEnvResolverTests",
         "TrackerCardStatePushServiceUnitTests",
         "TrackerTokenResolverUnitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/Ports/InMemoryChannelIngressIncidentStore.cs",
+      "classes": [
+        "ChannelIngressIncidentServiceTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/Ports/InMemoryChatChannelStore.cs",
+      "classes": [
+        "ChatChannelServiceTests",
+        "TrackerSyncNotifierTests"
       ]
     },
     {
@@ -67250,19 +67276,6 @@
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryCardTaskFileStore.cs",
       "classes": [
         "CardTaskFileServiceTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryChannelIngressIncidentStore.cs",
-      "classes": [
-        "ChannelIngressIncidentServiceTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryChatChannelStore.cs",
-      "classes": [
-        "ChatChannelServiceTests",
-        "TrackerSyncNotifierTests"
       ]
     },
     {

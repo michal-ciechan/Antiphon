@@ -71,6 +71,7 @@ Restart: none. Manual acceptance is inspection of timer/cancellation ordering.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial | Environment |
 |---|---|---|---|---|---|---|---:|---:|---|---|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1709-shutdown/` | affected-integration | `/*/*/(TaskSupervisionReceiptTests*)\|(CompletionNoteDurableSweepTests*)\|(ChannelBridge*)\|(ChannelInboundRecoveryTests*)\|(ChannelInputWithheldIncidentTests*)/*` | V-1, R-1, R-2 | all listed, 0 failed | 50 | 22 | true | `TEMP=/tmp` |
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1709-shutdown/` | affected-integration | `/*/*/(TaskSupervisionReceiptTests*)\|(CompletionNoteDurableSweepTests*)\|(ChannelBridge*)/*` | V-1, R-1, R-2 | Combined with CP-1-channels, all listed, 0 failed | 1 | 22 | true | `TEMP=/tmp` |
+| CP-1-channels | S1 | `tests/Antiphon.Server.Channels.Tests -> bin-c1709-channels-cp-1/` | affected-integration-channels | `/*/*/(ChannelBridgeServiceUnitTests*)\|(ChannelInboundRecoveryTests*)\|(ChannelInputWithheldIncidentTests*)/*` | V-1, R-1, R-2 | Run all selected channel cases. Apply the combined expectation in CP-1. | 49 | 22 | true | `TEMP=/tmp` |
 | CP-2 | S1 | CP-1 | classification-guards | `/*/*/(TestClassificationPolicy*)\|(TestClassificationGuard*)\|(SlowTestRegistryMerge*)\|(SlowTestTripwire*)/*` | R-3 | all listed, 0 failed | 4 | 2 | true | `TEMP=/tmp` |
 | CP-3 | S1 | CP-1 | whole-unit | `/*/*/*/*[Category=Unit]` | R-4 | >= 1 executed, 0 failed | 1 | 28 | true | `TEMP=/tmp` |

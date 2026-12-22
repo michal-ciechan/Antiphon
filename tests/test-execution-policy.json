@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "8bf6ecec974a78f3f65444426c176b74764865d4640d85339a5eb4a8312d395c",
+  "policyHash": "346864e65364edea00efe06cf7802f45b7fd34da09b801a53722ebc6a01d3d09",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -38,7 +38,8 @@
     "server-phonehome",
     "server-sessionqueue",
     "server-reviewweb",
-    "server-routing"
+    "server-routing",
+    "server-channels"
   ],
   "profiles": {
     "nightly": {
@@ -79,7 +80,8 @@
         "server-phonehome",
         "server-sessionqueue",
         "server-reviewweb",
-        "server-routing"
+        "server-routing",
+        "server-channels"
       ],
       "description": "The unattended suites, including the standalone CARD-1564 observability assembly. E2E stays out; OptIn/Explicit still excludes.",
       "exclusions": []
@@ -125,7 +127,8 @@
         "server-phonehome",
         "server-sessionqueue",
         "server-reviewweb",
-        "server-routing"
+        "server-routing",
+        "server-channels"
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
@@ -2147,7 +2150,8 @@
     "tests/Antiphon.Server.PhoneHome.Tests/Antiphon.Server.PhoneHome.Tests.csproj",
     "tests/Antiphon.Server.SessionQueue.Tests/Antiphon.Server.SessionQueue.Tests.csproj",
     "tests/Antiphon.Server.ReviewWeb.Tests/Antiphon.Server.ReviewWeb.Tests.csproj",
-    "tests/Antiphon.Server.Routing.Tests/Antiphon.Server.Routing.Tests.csproj"
+    "tests/Antiphon.Server.Routing.Tests/Antiphon.Server.Routing.Tests.csproj",
+    "tests/Antiphon.Server.Channels.Tests/Antiphon.Server.Channels.Tests.csproj"
   ],
   "suites": {
     "antiphon": {
@@ -2457,6 +2461,13 @@
       "name": "Antiphon.Server.Routing.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.Routing.Tests",
+      "mode": "unattended"
+    },
+    "server-channels": {
+      "project": "tests/Antiphon.Server.Channels.Tests/Antiphon.Server.Channels.Tests.csproj",
+      "name": "Antiphon.Server.Channels.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Channels.Tests",
       "mode": "unattended"
     }
   },
@@ -2823,10 +2834,16 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.Routing.Tests/Antiphon.Server.Routing.Tests.csproj",
       "reason": "Smaller builds step 5n gives complexity and routing pin tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Channels.Tests/Antiphon.Server.Channels.Tests.csproj",
+      "reason": "Smaller builds step 5o gives channel ingress and agent messaging tests their own nightly and rc suite."
     }
   ],
   "selectionCatalog": {
-    "hash": "5bd34c47a65f6967e456efd3ee5a3880fd5cc91a65c345f3d738e5f0590670d8",
+    "hash": "279de8e8c84296fccb2caa477edad2c7ab06943532bfb1e8a26dfdd83a5b2eca",
     "path": "tests/test-selection-policy.json"
   }
 }

@@ -236,6 +236,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.Channels\\.Tests/.*$",
+      "sets": [
+        "server.channels"
+      ],
+      "full": false,
+      "id": "P-SERVER-CHANNELS"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
         "host.cleanup"
@@ -3886,6 +3895,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.Channels.Tests/Antiphon.Server.Channels.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5o selects Channels tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.channels",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -4534,7 +4571,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "5bd34c47a65f6967e456efd3ee5a3880fd5cc91a65c345f3d738e5f0590670d8",
+  "catalogHash": "279de8e8c84296fccb2caa477edad2c7ab06943532bfb1e8a26dfdd83a5b2eca",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

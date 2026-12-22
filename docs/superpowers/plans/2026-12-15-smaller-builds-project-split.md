@@ -413,3 +413,21 @@ The routing-host declaration tracks the shared web factory. The assembly uses th
 All 49 checkpoint rows selecting moved classes resolve to the Routing project. Mixed selections have separate project filters. Neither the historical case selections nor the card 2082 candidate roster includes a moved class, so their compiled owners and staging remain unchanged.
 
 The 23,690 remaining cases plus 200 Routing cases matched all 23,890 baseline entries by name and multiplicity after normalizing the C672 task GUID.
+
+### Step 5o — Channel ingress and agent messaging
+
+Antiphon.Server.Channels.Tests owns the inbound debouncer, recovery and incident tests, channel contracts, paste collapse, machine-turn matching, agent and chat channel services, and the consumer identity and preamble endpoints. The four-day history at 472cd552db included 567 paths in Antiphon.Tests. None of the 16 selected files or two in-memory stores changed in that window. The outbound driver changed, so the outbound suites remain in place.
+
+The 14 classes use the shared bridge queue, dialog and PostgreSQL fixtures. InMemoryChatChannelStore and InMemoryChannelIngressIncidentStore moved to Support. The web bootstrap and discovery hook follow Routing, with MaximumParallelTests defaulting to one. The channels-host declaration follows AntiphonWebAppFactory. The slow-test registry entries for inbound recovery and withheld input moved with their classes.
+
+The historical case fixture contains no moved classes. All 34 inbound recovery methods in the CARD-2082 candidate inventory have the STAY disposition, outside its MOVE and SPLIT audit. No additional compiled-owner staging is required.
+
+Both runs passed all 151 cases across 123 methods with zero skips at the host processor count. Wall times including build-slot were 2m 31s and 2m 30s.
+
+After normalizing the C672 task GUID, the 23,540 remaining cases plus 151 channel cases matched the 23,691 baseline entries by name and multiplicity.
+
+### Checkpoints
+
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
+|---|---|---|---|---|---|---|---|---|
+| CP-1 | 5o | `tests/Antiphon.Server.Channels.Tests -> bin-split-5o/` | channels | `/*/*/*/*` | Full channel assembly | All cases pass without skips | 151 | 8 |

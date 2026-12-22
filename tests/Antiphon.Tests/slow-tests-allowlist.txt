@@ -160,8 +160,6 @@ Antiphon.Tests.Application.AgentTaskLandCheckpointWorkerTests
 Antiphon.Tests.Application.AgentTaskLandCleanupSafetyTests
 # CARD-0484: ChannelBridge observed cost; rebaseline after the pending fix. No timeout tuning here.
 Antiphon.Tests.Application.ChannelBridgeTests
-# CARD-0593: isolated migrated database, wake deadline and recovery boundaries.
-Antiphon.Tests.Application.ChannelInboundRecoveryTests
 # CARD-0495: default version-probe timeout is 5s by contract (C495_VersionProbeDefaultTimeoutIsFiveSeconds).
 Antiphon.Tests.Application.DelegateScriptLandCompatibilityTests
 # CARD-0476 fresh-process lazy DB probes, Docker cold start
@@ -405,9 +403,6 @@ Antiphon.Tests.Application.LandGeneratedArtifactTests
 
 # CARD-1637: real Git land runs over isolated PostgreSQL (DelegationWorktreeTests land graph); merge-branch mutation witnesses.
 Antiphon.Tests.Application.LandMergeBranchWitnessTests
-
-# CARD-1591: isolated PostgreSQL channel producer, incident, lock-contention and 340-row backlog witnesses.
-Antiphon.Tests.Application.ChannelInputWithheldIncidentTests
 
 # CARD-0824 S5b-1: real Git, isolated PostgreSQL, full desktop consumer matrix and real loopback mirror queue/recovery.
 Antiphon.Tests.Application.C0824RefOnlyCleanupTests
