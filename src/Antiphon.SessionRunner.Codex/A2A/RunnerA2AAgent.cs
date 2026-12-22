@@ -4,7 +4,7 @@ using A2A;
 namespace Antiphon.SessionRunner.Agent2Agent;
 
 /// <summary>
-/// The endpoint's one <see cref="IAgentHandler"/>: routes each task to Grok or Codex. A new context takes the agent its
+/// The endpoint's one <see cref="IAgentHandler"/>: routes each task to Grok, Codex or Claude. A new context takes the agent its
 /// first message names in the <c>antiphon.agent</c> metadata key, or <see cref="RunnerA2ASettings.DefaultAgent"/>; the
 /// context then stays with that agent, whose session it holds. A later message may repeat the name or omit it; naming the
 /// other agent is rejected (start a new context instead).

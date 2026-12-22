@@ -8,7 +8,7 @@ namespace Antiphon.SessionRunner.Agent2Agent;
 /// <summary>One agent the A2A endpoint routes tasks to (<see cref="RunnerA2AAgent"/>).</summary>
 public interface IRunnerA2AAgent : IAgentHandler
 {
-    /// <summary>The <c>antiphon.agent</c> value that selects it: <c>grok</c> or <c>codex</c>.</summary>
+    /// <summary>The <c>antiphon.agent</c> value that selects it: <c>grok</c>, <c>codex</c> or <c>claude</c>.</summary>
     string Name { get; }
 
     /// <summary>True while the agent holds this A2A context (it ran a turn there and has not evicted it).</summary>
@@ -24,13 +24,13 @@ public sealed class RunnerA2ATurnSlots(RunnerA2ASettings settings)
     public SemaphoreSlim Slots { get; } = new(settings.MaxConcurrentTurns, settings.MaxConcurrentTurns);
 }
 
-/// <summary>A context's state: its working directory and the agent's own conversation (Codex thread, Grok session).</summary>
+/// <summary>A context's state: its working directory and the agent's own conversation (Codex thread, Grok or Claude session).</summary>
 public sealed class HeadlessA2AContext
 {
     public SemaphoreSlim Gate { get; } = new(1, 1);
     public string? Cwd { get; set; }
 
-    /// <summary>The Codex thread id or the Grok session id.</summary>
+    /// <summary>The Codex thread id, or the Grok or Claude session id.</summary>
     public string? SessionId { get; set; }
 
     /// <summary>True once the session exists in the agent's store, so the next turn resumes it.</summary>

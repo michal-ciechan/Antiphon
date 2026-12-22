@@ -1,16 +1,21 @@
 namespace Antiphon.SessionRunner.Agent2Agent;
 
 /// <summary>
-/// SessionRunner:A2A. An optional Agent2Agent endpoint backed by headless Grok (<c>grok -p</c>) and Codex
-/// (<c>codex exec</c>) turns. Off by default; nothing else in the runner reads these settings.
+/// SessionRunner:A2A. An optional Agent2Agent endpoint backed by headless Grok (<c>grok -p</c>), Codex
+/// (<c>codex exec</c>) and Claude Code (<c>claude -p</c>) turns. Off by default; nothing else in the runner reads these
+/// settings.
 /// </summary>
 public sealed class RunnerA2ASettings
 {
     public const string SectionName = "SessionRunner:A2A";
     public const string GrokAgent = "grok";
     public const string CodexAgent = "codex";
+    public const string ClaudeAgent = "claude";
     public static readonly string[] Sandboxes = ["read-only", "workspace-write", "danger-full-access"];
-    public static readonly string[] KnownAgents = [GrokAgent, CodexAgent];
+    public static readonly string[] KnownAgents = [GrokAgent, CodexAgent, ClaudeAgent];
+
+    /// <summary>The <c>--effort</c> levels Claude Code 2.1.354 accepts. It ignores any other value without a warning.</summary>
+    public static readonly string[] ClaudeEfforts = ["low", "medium", "high", "xhigh", "max"];
 
     public bool Enabled { get; set; }
 
@@ -24,17 +29,18 @@ public sealed class RunnerA2ASettings
     public string? WorkspaceRoot { get; set; }
 
     /// <summary>
-    /// The agents this endpoint serves, comma-separated (<c>grok</c>, <c>codex</c>). A message picks one with the
-    /// <c>antiphon.agent</c> metadata key; without it a new context gets <see cref="DefaultAgent"/>.
+    /// The agents this endpoint serves, comma-separated (<c>grok</c>, <c>codex</c>, <c>claude</c>). A message picks one
+    /// with the <c>antiphon.agent</c> metadata key; without it a new context gets <see cref="DefaultAgent"/>.
     /// </summary>
-    public string Agents { get; set; } = "grok,codex";
+    public string Agents { get; set; } = "grok,codex,claude";
 
     /// <summary>The agent of a new context whose first message names none.</summary>
     public string DefaultAgent { get; set; } = GrokAgent;
 
     /// <summary>
     /// What the agent may do: <c>read-only</c>, <c>workspace-write</c> or <c>danger-full-access</c>. Codex takes it as its
-    /// <c>sandbox_mode</c>; Grok maps it to a permission mode and sandbox profile (<see cref="GrokSandbox"/>).
+    /// <c>sandbox_mode</c>; Grok maps it to a permission mode and sandbox profile (<see cref="GrokSandbox"/>); Claude maps
+    /// it to a permission mode.
     /// </summary>
     public string Sandbox { get; set; } = "read-only";
 
@@ -70,6 +76,24 @@ public sealed class RunnerA2ASettings
     /// <summary>Grok <c>--max-turns</c> per A2A task. Unset leaves Grok's own limit.</summary>
     public int? GrokMaxTurns { get; set; }
 
+    /// <summary>The claude CLI (native claude.exe on Windows).</summary>
+    public string ClaudeExecutable { get; set; } = "claude";
+
+    /// <summary>Claude <c>--model</c> (<c>opus</c>, <c>sonnet</c>, a full model id). Unset uses Claude Code's default.</summary>
+    public string? ClaudeModel { get; set; }
+
+    /// <summary>Claude <c>--effort</c>, one of <see cref="ClaudeEfforts"/>. Unset uses Claude Code's default.</summary>
+    public string? ClaudeEffort { get; set; }
+
+    /// <summary>Claude <c>--max-turns</c> per A2A task. Unset leaves Claude Code without a limit.</summary>
+    public int? ClaudeMaxTurns { get; set; }
+
+    /// <summary>
+    /// CLAUDE_CONFIG_DIR for the turns: where Claude Code keeps its sign-in, settings and sessions. Unset keeps the
+    /// runner's own environment (CLAUDE_CONFIG_DIR if set, else <c>~/.claude</c>).
+    /// </summary>
+    public string? ClaudeConfigDir { get; set; }
+
     public int MaxConcurrentTurns { get; set; } = 2;
     public int TurnTimeoutMinutes { get; set; } = 30;
 
@@ -77,8 +101,9 @@ public sealed class RunnerA2ASettings
     public int MaxContexts { get; set; } = 1000;
 
     /// <summary>
-    /// Lets a new context continue an existing Codex thread (antiphon.codex.threadId) or Grok session
-    /// (antiphon.grok.sessionId), including the user's own interactive sessions. Off by default.
+    /// Lets a new context continue an existing Codex thread (antiphon.codex.threadId), Grok session
+    /// (antiphon.grok.sessionId) or Claude session (antiphon.claude.sessionId), including the user's own interactive
+    /// sessions. Off by default.
     /// </summary>
     public bool AllowThreadAttach { get; set; }
 
@@ -116,6 +141,12 @@ public sealed class RunnerA2ASettings
             throw new InvalidOperationException($"{SectionName}:GrokExecutable is required.");
         if (GrokMaxTurns is < 1)
             throw new InvalidOperationException($"{SectionName}:GrokMaxTurns must be at least 1.");
+        if (Serves(ClaudeAgent) && string.IsNullOrWhiteSpace(ClaudeExecutable))
+            throw new InvalidOperationException($"{SectionName}:ClaudeExecutable is required.");
+        if (ClaudeEffort is not null && !ClaudeEfforts.Contains(ClaudeEffort, StringComparer.Ordinal))
+            throw new InvalidOperationException($"{SectionName}:ClaudeEffort must be one of {string.Join(", ", ClaudeEfforts)}.");
+        if (ClaudeMaxTurns is < 1)
+            throw new InvalidOperationException($"{SectionName}:ClaudeMaxTurns must be at least 1.");
         if (MaxConcurrentTurns < 1)
             throw new InvalidOperationException($"{SectionName}:MaxConcurrentTurns must be at least 1.");
         if (TurnTimeoutMinutes < 1)

@@ -15,8 +15,8 @@ internal sealed record FakeTurn(string[] Lines, int ExitCode = 0, string Stderr 
     public bool Killed { get; set; }
 }
 
-/// <summary>A fake grok and codex launcher: no process starts; each Start takes the next scripted turn.</summary>
-internal sealed class FakeTurnLauncher : IGrokTurnLauncher, ICodexTurnLauncher
+/// <summary>A fake grok, codex and claude launcher: no process starts; each Start takes the next scripted turn.</summary>
+internal sealed class FakeTurnLauncher : IGrokTurnLauncher, ICodexTurnLauncher, IClaudeTurnLauncher
 {
     private readonly ConcurrentQueue<FakeTurn> _turns = new();
     public ConcurrentQueue<HeadlessTurnStartInfo> Starts { get; } = new();
@@ -35,7 +35,7 @@ internal sealed class FakeTurnLauncher : IGrokTurnLauncher, ICodexTurnLauncher
         var promptFile = info.Arguments.SkipWhile(arg => arg != "--prompt-file").Skip(1).FirstOrDefault();
         Prompts.Enqueue(promptFile is not null ? File.ReadAllText(promptFile) : info.Stdin ?? "");
         if (!_turns.TryDequeue(out var turn)) throw new InvalidOperationException("No scripted turn left.");
-        // Grok echoes its session id on the end line; the fake echoes the one it was given.
+        // Grok echoes its session id on the end line (Claude on every line); the fake echoes the one it was given.
         var session = info.Arguments.SkipWhile(arg => arg is not ("--session-id" or "--resume")).Skip(1).FirstOrDefault();
         return new FakeProcess(turn, line => session is null ? line : line.Replace(GrokLines.Session, session, StringComparison.Ordinal));
     }
