@@ -217,6 +217,49 @@ public sealed partial class ReviewApprovalPublicationTests
         finally { Policy.StatusesRequired = false; }
     }
 
+    private async Task LivePromotionCorrectionAsync(CancellationToken ct)
+    {
+        var seed = await DryPromotionAsync(ct);
+        var peer = await SeedAsync(ct, sha: seed.Head);
+        CodeHostTarget? origin = null;
+        CodeHostCommitStatus? late = null;
+        Host.BeforeStatus = (target, status, _) =>
+        {
+            (origin, late) = (target, status);
+            throw new CodeHostException(CodeHostFailureKind.Unavailable, "abandoned withdrawal");
+        };
+        try { await RoundAsync(peer, ct); }
+        finally { Host.BeforeStatus = null; }
+        late.ShouldBe(peer.Withdrawal);
+
+        Policy.StatusesRequired = true;
+        try { await ServiceAsync(service => service.PromoteDryRunAsync(seed.Id, true, ct)); }
+        finally { Policy.StatusesRequired = false; }
+        (await ReadRunAsync(seed, ct)).DryRun.ShouldBeFalse();
+        var promotion = (await HistoryAsync(seed, ct)).ShouldHaveSingleItem();
+        (promotion.Required, promotion.Delivery).ShouldBe((true, ReviewApprovalDelivery.Published));
+        promotion.NextAttemptAt.ShouldNotBeNull().ShouldBeGreaterThan(Now);
+        var success = new CodeHostCommitStatus(Context, CodeHostStatusState.Success, "last", seed.Link);
+        seed.Current().ShouldBe(success);
+
+        // The two PRs share one commit status, even though each has its own run link.
+        var recipient = origin.ShouldNotBeNull();
+        await Host.SetCommitStatusAsync(recipient, peer.Head, late.ShouldNotBeNull(), ct);
+        Host.BeforeStatus = (_, _, _) => throw new CodeHostException(CodeHostFailureKind.Unavailable, "correction offline");
+        try { await RecoverAsync(ct); }
+        finally { Host.BeforeStatus = null; }
+        var retry = (await HistoryAsync(seed, ct)).ShouldHaveSingleItem();
+        (retry.Sequence, retry.Attempts, retry.Outcome).ShouldBe((promotion.Sequence, 2, "Unavailable"));
+        retry.NextAttemptAt.ShouldNotBeNull().ShouldBeGreaterThan(Now);
+        (await Host.CurrentStatusAsync(recipient, seed.Head, Context, ct)).ShouldBe(peer.Withdrawal);
+
+        await RecoverAsync(ct);
+        (await Host.CurrentStatusAsync(recipient, seed.Head, Context, ct)).ShouldBe(success, "live promotion correction");
+        factory.Applied.Where(a => a.Sha == seed.Head).Select(a => a.Status).ShouldBe(new[] { success, peer.Withdrawal, success });
+        var restored = (await HistoryAsync(seed, ct)).ShouldHaveSingleItem();
+        (restored.Sequence, restored.Delivery).ShouldBe((promotion.Sequence, ReviewApprovalDelivery.Published));
+    }
+
     private async Task UnavailablePromotionAsync(bool interrupt, CancellationToken ct)
     {
         var seed = await DryPromotionAsync(ct);

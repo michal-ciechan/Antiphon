@@ -268,6 +268,7 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
         await CourtesyRestartAsync(ct);
         await WatchRecoveryAsync(waived: true, withdraw: false, ct);
         await InterruptedPromotionAttemptAsync(ct);
+        await LivePromotionCorrectionAsync(ct);
     }
 
     [Test]
