@@ -58,53 +58,80 @@ public sealed class ReviewApprovalPublisher(IReviewApprovalStore store, CodeHost
         var latest = await Store.LatestAsync(Key(target), head.ToLowerInvariant(), ct);
         if (latest?.RunId != run.Id || latest.Iteration != iteration || latest.Delivery == Superseded)
             latest = null;
-        var checks = ReviewChecksWait.Snapshot(run.ChecksJson, head);
-        if (checks?.State == "pending")
+        var checks = change.Checks;
+        var decision = change.Current;
+        var failure = latest?.State == nameof(CodeHostStatusState.Failure) ? latest : null;
+        if (change.Previous is { Comment: { } text } prior && prior.Announcement != decision?.Announcement
+            && failure?.Delivery == Published && failure.Description == prior.Description)
+            change.ConfirmedComments.Enqueue(text);
+
+        // A waiver ends on green without a POST. Keep a real announcement while its restoration is still queued.
+        if (decision?.State == CodeHostStatusState.Success && failure is null
+            && latest is not { Description: ReviewChecksWatch.Restored, Delivery: PendingPublish })
+            checks = checks with { Announced = null };
+        run.ChecksJson = change.Keep(checks, pending: true);
+        if (decision is null)
+            return null;
+        if (checks.State == "pending")
         {
             // A saved notice can finish its own Failure, never issue a new decision over another owner.
-            return latest?.State == nameof(CodeHostStatusState.Failure) && latest.Description == change.Description ? latest : null;
+            return failure?.Description == decision.Description ? failure : null;
         }
-        if (change.State == CodeHostStatusState.Success)
+        if (decision.State == CodeHostStatusState.Success)
         {
             // Only this watch's Failure authorizes restoration. A comment (including a waiver) never does.
-            if (latest?.State != nameof(CodeHostStatusState.Failure))
-            {
-                if (latest?.Description == ReviewChecksWatch.Restored && latest.Delivery == Published && checks?.Announced is not null)
-                    run.ChecksJson = ReviewWalk.ToJson(checks with { Announced = null });
+            if (failure is null)
                 return null;
-            }
         }
-        else if (change.Comment is null && latest?.Description != ReviewChecksWatch.Restored)
+        else if (decision.Comment is null && latest?.Description != ReviewChecksWatch.Restored)
             return null;
-        else if (latest?.State == nameof(CodeHostStatusState.Failure) && latest.Description == change.Description && latest.Delivery == Published)
-            return latest;
-        return Stage(run, iteration, head, change.State, change.Description, link: false);
+        else if (failure?.Description == decision.Description && failure.Delivery == Published)
+            return failure;
+        return Stage(run, iteration, head, decision.State, decision.Description, link: false);
     }
 
     internal Task WatchCommittedAsync(ReviewRun run, ReviewChecksWatch.Change change, ReviewApprovalIntent? intent, CancellationToken ct)
     {
         var observed = run.ChecksJson;
-        if (change.State == CodeHostStatusState.Failure && change.Comment is null)
+        var decision = change.Current;
+        var comments = change.ConfirmedComments;
+        if (comments.Count == 0 && (intent is null || decision is { State: CodeHostStatusState.Failure, Comment: null }))
             return AfterCommitAsync(intent, ct);
-        return AfterCommitAsync(intent, ct, async () =>
+        return AfterCommitAsync(async () =>
         {
             await using var scope = scopes.CreateAsyncScope();
             var services = scope.ServiceProvider;
             var work = services.GetRequiredService<IUnitOfWork>();
             var runs = services.GetRequiredService<IReviewServiceStore>();
             var hosts = services.GetRequiredService<CodeHostRouter>();
-            var binding = hosts.AuditWrites(hosts.Resolve(run.Subject), run.Id, intent!.Sha);
-            if (change.Comment is not null && binding.Host.Capabilities.CanPostConversation)
+            var binding = hosts.AuditWrites(hosts.Resolve(run.Subject), run.Id, change.Checks.HeadSha);
+            var before = comments.Count;
+            try
             {
-                try { await binding.Host.PostConversationCommentAsync(binding.Target, change.Comment, ct); }
-                catch (CodeHostException) { return; }
+                while (comments.TryPeek(out var text))
+                {
+                    if (binding.Host.Capabilities.CanPostConversation)
+                        await binding.Host.PostConversationCommentAsync(binding.Target, text, ct);
+                    comments.Dequeue();
+                }
             }
+            catch (CodeHostException) { /* Keep unsent notices without holding up the current status. */ }
+            var confirmed = intent is not null && await DriveAsync(intent, ct) == Published;
+            if (confirmed && decision?.Comment is { } comment && binding.Host.Capabilities.CanPostConversation)
+            {
+                try { await binding.Host.PostConversationCommentAsync(binding.Target, comment, ct); }
+                catch (CodeHostException) { confirmed = false; }
+            }
+            if (!confirmed && before == comments.Count)
+                return;
             await using var transaction = await work.BeginAsync(ct);
             await runs.LockRunWriteAsync(run.Id, ct);
             var current = await runs.GetRunTrackedAsync(run.Id, ct);
-            if (current.ChecksJson != observed || ReviewChecksWait.Snapshot(observed, intent.Sha) is not { } checks)
+            if (current.ChecksJson != observed || ReviewChecksWait.Snapshot(observed, change.Checks.HeadSha) is not { } checks)
                 return;
-            current.ChecksJson = ReviewWalk.ToJson(checks with { Announced = change.Announcement });
+            if (confirmed)
+                checks = checks with { Announced = decision?.Announcement };
+            current.ChecksJson = change.Keep(checks, pending: !confirmed);
             await work.SaveAsync(ct);
             await transaction.CommitAsync(ct);
             run.ChecksJson = current.ChecksJson;
@@ -138,20 +165,15 @@ public sealed class ReviewApprovalPublisher(IReviewApprovalStore store, CodeHost
         }
     }
 
-    internal Task AfterCommitAsync(ReviewApprovalIntent? intent, CancellationToken ct, Func<Task>? confirmed = null)
-    {
-        if (intent is null)
-            return Task.CompletedTask;
-        if (Active.Value is not { } batch)
-            return SendAsync();
-        batch.Pending.Add(SendAsync);
-        return Task.CompletedTask;
+    internal Task AfterCommitAsync(ReviewApprovalIntent? intent, CancellationToken ct) =>
+        intent is null ? Task.CompletedTask : AfterCommitAsync(() => DriveAsync(intent, ct));
 
-        async Task SendAsync()
-        {
-            if (await DriveAsync(intent, ct) == Published && confirmed is not null)
-                await confirmed();
-        }
+    private static Task AfterCommitAsync(Func<Task> send)
+    {
+        if (Active.Value is not { } batch)
+            return send();
+        batch.Pending.Add(send);
+        return Task.CompletedTask;
     }
 
     internal async Task RecoverAsync(CancellationToken ct, int limit = BatchSize)
@@ -170,9 +192,9 @@ public sealed class ReviewApprovalPublisher(IReviewApprovalStore store, CodeHost
     internal static string SenderKey(string key, string sha) => $"review-approval:{key}:{sha}";
 
     internal Task<ReviewApprovalDelivery> DriveAsync(ReviewApprovalIntent request, CancellationToken ct) =>
-        DriveAsync(request, waitForSender: false, ct);
+        DriveAsync(request, requiredPromotion: false, ct);
 
-    internal async Task<ReviewApprovalDelivery> DriveAsync(ReviewApprovalIntent request, bool waitForSender, CancellationToken ct)
+    internal async Task<ReviewApprovalDelivery> DriveAsync(ReviewApprovalIntent request, bool requiredPromotion, CancellationToken ct)
     {
         await using var owner = scopes.CreateAsyncScope();
         var services = owner.ServiceProvider;
@@ -180,7 +202,7 @@ public sealed class ReviewApprovalPublisher(IReviewApprovalStore store, CodeHost
         var locks = services.GetRequiredService<IAdvisoryLocks>();
         var key = SenderKey(request.RepositoryKey, request.Sha);
         // A required promotion needs the current sender's verdict before it can make the run live.
-        if (waitForSender)
+        if (requiredPromotion)
             await locks.AcquireAsync(key, ct);
         else if (!await locks.TryAcquireAsync(key, ct))
             return PendingPublish;
@@ -188,10 +210,10 @@ public sealed class ReviewApprovalPublisher(IReviewApprovalStore store, CodeHost
         // Separate connection for autocommitted attempt and completion. No business or delivery row lock spans I/O.
         await using var delivery = scopes.CreateAsyncScope();
         var sender = delivery.ServiceProvider.GetRequiredService<ReviewApprovalPublisher>();
-        return await sender.DrainAsync(request, ct);
+        return await sender.DrainAsync(request, requiredPromotion, ct);
     }
 
-    private async Task<ReviewApprovalDelivery> DrainAsync(ReviewApprovalIntent request, CancellationToken ct)
+    private async Task<ReviewApprovalDelivery> DrainAsync(ReviewApprovalIntent request, bool requiredPromotion, CancellationToken ct)
     {
         while (await store.LatestAsync(request.RepositoryKey, request.Sha, ct) is { } latest)
         {
@@ -200,7 +222,15 @@ public sealed class ReviewApprovalPublisher(IReviewApprovalStore store, CodeHost
                 await DeliverAsync(latest, ct);
                 continue;
             }
-            return latest.Sequence == request.Sequence ? latest.Delivery : Superseded;
+            if (latest.Sequence != request.Sequence)
+                return Superseded;
+            if (requiredPromotion && latest.Delivery == PendingPublish)
+            {
+                // Revoke this replay before releasing the sender. Only a new promotion may authorize another attempt.
+                await store.CompleteAsync(latest, Superseded, latest.Outcome ?? "unavailable", null, latest.UncertainUntil, ct);
+                throw new CodeHostException(CodeHostFailureKind.Unavailable, "Required approval unavailable. Retry promotion to finish.");
+            }
+            return latest.Delivery;
         }
         return Superseded;
     }

@@ -37,16 +37,18 @@ public static class ReviewChecksWatch
     internal static async Task<Change?> RefreshAsync(ICodeHost host, CodeHostTarget target, ReviewRun run, int iteration,
         ReviewChecksWait.Spec spec, string head, DateTime now, CancellationToken ct)
     {
-        var announced = ReviewChecksWait.Snapshot(run.ChecksJson, head)?.Announced;
+        // Both callers established Watching on this head. Read the private delivery fields with the announcement key.
+        var prior = JsonSerializer.Deserialize<Notice>(run.ChecksJson!, ReviewWalk.Json)!;
+        var announced = prior.Announced;
         var state = await ReviewChecksWait.ReadStateAsync(host, target, run.Subject.BaseRef, head, spec, ct);
-        Change? change = null;
+        Decision? decision = null;
         var status = spec.OnFailure == ReviewChecksWait.WatchStatus && host.Capabilities.SupportsCommitStatuses && !run.DryRun;
         if (state.Verdict == ReviewChecksWait.Verdict.Failed)
         {
             var key = ReviewChecksWait.FailureKey(state, head);
             // An announcement only deduplicates the comment. The same failure may overtake a queued restoration.
             if (status)
-                change = new(CodeHostStatusState.Failure, Cap("A required check failed after approval: "
+                decision = new(CodeHostStatusState.Failure, Cap("A required check failed after approval: "
                     + string.Join(", ", state.Failed.Select(c => c.Name))), key, key == announced ? null : FailureComment(state, spec.OnFailure, head));
             else
                 announced = await AnnounceAsync(host, target, run, state, spec, head, announced, ct);
@@ -54,35 +56,40 @@ public static class ReviewChecksWatch
         else if (state.Verdict == ReviewChecksWait.Verdict.Passed)
         {
             if (status)
-                change = new(CodeHostStatusState.Success, Restored, null, null);
+                decision = new(CodeHostStatusState.Success, Restored, null, null);
             else
                 announced = null;
         }
-        else if (status && run.ChecksJson is { } prior)
-        {
-            // A rerun may already be pending when the watch resumes. It no longer names the failed checks.
-            change = JsonSerializer.Deserialize<Notice>(prior, ReviewWalk.Json)?.PendingFailure;
-        }
+        else if (status)
+            decision = prior.PendingFailure;
 
         var checks = ReviewChecksWait.Kept(state, spec, head, now) with { Watching = true, Announced = announced };
-        if (change?.Comment is not null)
-        {
-            // Keep the exact notice beside the observation until WatchCommittedAsync saves the announcement key.
-            // The private field is not part of the checks API. A successful callback writes the plain snapshot.
-            var saved = JsonSerializer.SerializeToNode(checks, ReviewWalk.Json)!;
-            saved["pendingFailure"] = JsonSerializer.SerializeToNode(change, ReviewWalk.Json);
-            run.ChecksJson = saved.ToJsonString();
-        }
-        else
-            run.ChecksJson = ReviewWalk.ToJson(checks);
         Follow(run, iteration, state);
-        return change;
+        if (decision is not null || prior.ConfirmedComments is { Count: > 0 })
+            return new(checks, decision, prior.PendingFailure, prior.ConfirmedComments ?? new());
+        run.ChecksJson = ReviewWalk.ToJson(checks);
+        return null;
     }
 
     internal const string Restored = "Approved by Antiphon; the required checks passed";
 
-    private sealed record Notice(Change? PendingFailure);
-    internal sealed record Change(CodeHostStatusState State, string Description, string? Announcement, string? Comment);
+    private sealed record Notice(string? Announced, Decision? PendingFailure, Queue<string>? ConfirmedComments);
+    internal sealed record Decision(CodeHostStatusState State, string Description, string? Announcement, string? Comment);
+    internal sealed record Change(ReviewRunChecksDto Checks, Decision? Current, Decision? Previous, Queue<string> ConfirmedComments)
+    {
+        // Persist the exact text until the comment succeeds, independently of the newest observation.
+        internal string Keep(ReviewRunChecksDto checks, bool pending)
+        {
+            if ((!pending || Current?.Comment is null) && ConfirmedComments.Count == 0)
+                return ReviewWalk.ToJson(checks);
+            var saved = JsonSerializer.SerializeToNode(checks, ReviewWalk.Json)!;
+            if (pending && Current?.Comment is not null)
+                saved["pendingFailure"] = JsonSerializer.SerializeToNode(Current, ReviewWalk.Json);
+            if (ConfirmedComments.Count != 0)
+                saved["confirmedComments"] = JsonSerializer.SerializeToNode(ConfirmedComments, ReviewWalk.Json);
+            return saved.ToJsonString();
+        }
+    }
 
     /// <summary>The PR comment for a check that failed after the approval, and what Antiphon did about it.</summary>
     public static string FailureComment(ReviewChecksWait.State state, string onFailure, string head) =>

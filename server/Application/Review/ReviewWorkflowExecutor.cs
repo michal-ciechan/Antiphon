@@ -269,9 +269,12 @@ public sealed class ReviewWorkflowExecutor(
         {
             await WalkAsync(services, runId, claimId, ct);
         }
-        catch (ApprovalPendingException)
+        catch (ApprovalPendingException pending)
         {
-            logger.LogInformation("Review run {RunId} will resume after required status delivery", runId);
+            if (pending.InnerException is { } error)
+                logger.LogWarning(error, "Review run {RunId} will resume required status delivery after lease expiry", runId);
+            else
+                logger.LogInformation("Review run {RunId} will resume after required status delivery", runId);
         }
         catch (RunFinishedUnderWalkException finished)
         {

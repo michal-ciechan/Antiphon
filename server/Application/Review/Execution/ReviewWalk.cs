@@ -143,7 +143,7 @@ public sealed class ClaimLostException(Guid runId)
     internal VerifyPayment? Payment { get; init; }
 }
 
-internal sealed class ApprovalPendingException : Exception;
+internal sealed class ApprovalPendingException(Exception? cause = null) : Exception("Approval publication is unconfirmed.", cause);
 internal sealed class ApprovalRefusedException : Exception
 {
     public ApprovalRefusedException() : base($"status {ReviewWalk.ApprovalStatusContext} not posted: refused or superseded") { }
@@ -1144,27 +1144,34 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
             decision ??= approvals.Stage(Run, Iteration.Iteration, sha, state, description, required, execution?.Id);
         }
 
-        // This save leaves the execution at its unfinished frontier. Re-entry consumes its original confirmation.
-        if (!await SaveAsync(null, StageAsync, ct))
-            throw new RunFinishedUnderWalkException();
-        if (decision is null)
-            return false;
-        var result = await publisher.DriveAsync(decision, ct);
-        if (result == ReviewApprovalDelivery.Published)
-            return true;
-        if (decision.Required || required)
+        try
         {
-            if (result == ReviewApprovalDelivery.PendingPublish)
+            // This save leaves the execution at its unfinished frontier. Re-entry consumes its original confirmation.
+            if (!await SaveAsync(null, StageAsync, ct))
+                throw new RunFinishedUnderWalkException();
+            if (decision is null)
+                return false;
+            var result = await publisher.DriveAsync(decision, ct);
+            if (result == ReviewApprovalDelivery.Published)
+                return true;
+            if (decision.Required || required)
             {
+                if (result != ReviewApprovalDelivery.PendingPublish)
+                    throw new ApprovalRefusedException();
                 Run.Status = ReviewRunStatus.Queued;
                 if (!await SaveIfOpenAsync(ct))
                     throw new RunFinishedUnderWalkException();
                 throw new ApprovalPendingException();
             }
-            throw new ApprovalRefusedException();
+            Warnings.Add($"status {ApprovalStatusContext} not posted: refused, superseded or pending delivery");
+            return false;
         }
-        Warnings.Add($"status {ApprovalStatusContext} not posted: refused, superseded or pending delivery");
-        return false;
+        catch (Exception ex) when ((ex is not OperationCanceledException || !ct.IsCancellationRequested) && (required || decision?.Required == true)
+            && ex is not (ApprovalPendingException or ApprovalRefusedException or ClaimLostException or RunFinishedUnderWalkException))
+        {
+            // The commit may have succeeded. Leave the durable frontier to lease recovery in a fresh scope.
+            throw new ApprovalPendingException(ex);
+        }
     }
 
     private bool _statusRefusalNoted;

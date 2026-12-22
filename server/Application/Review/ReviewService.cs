@@ -1990,9 +1990,7 @@ public sealed partial class ReviewService(
                     if (intent is not null)
                     {
                         required |= intent.Required;
-                        var outcome = await Approvals.DriveAsync(intent, waitForSender: required, ct);
-                        if (required && outcome == ReviewApprovalDelivery.PendingPublish)
-                            throw new CodeHostException(CodeHostFailureKind.Unavailable, "Required approval is pending. Retry promotion to finish.");
+                        var outcome = await Approvals.DriveAsync(intent, requiredPromotion: required, ct);
                         if (required && outcome != ReviewApprovalDelivery.Published)
                             throw new CodeHostException(CodeHostFailureKind.Rejected, "Required approval status was not published.");
                     }
