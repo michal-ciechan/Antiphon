@@ -150,7 +150,6 @@ public partial class ReviewEndToEndApiTests
         pr.Read(p => p.Approvals.Count).ShouldBe(0, "replay-votes");
         saved.OutputJson.ShouldBe(output, "replay-output");
 
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var gate = new ReviewGate
         {
             Id = Guid.NewGuid(), RunId = id, NodeId = saved.NodeId, Iteration = saved.Iteration, Kind = ReviewGateKind.ApprovalGate,
@@ -169,6 +168,7 @@ public partial class ReviewEndToEndApiTests
         pr.Status("antiphon/approval", HeadSha).ShouldNotBeNull().Description.ShouldBe("Approved by lee on GitHub (review 93401)", "host-attribution");
 
         // Keep the queued state private to this transaction so the dismissal always precedes the next executor call.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         gate.HostApprovalJson = ReviewHostApproval.Serialize(new("lee", "93402", HeadSha, walk.Now(), ReviewHostApproval.Approved, HeadSha, 0, walk.Now()));
         await db.SaveChangesAsync(ct);
         await db.ReviewRuns.Where(r => r.Id == id).ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, ReviewRunStatus.Queued), ct);
@@ -176,6 +176,9 @@ public partial class ReviewEndToEndApiTests
         var dismissal = await service.PlanHostApprovalAsync(id, new("93402", "lee", "dismissed", HeadSha, "dismissed", "MEMBER"), ct);
         dismissal.Changed.ShouldBeTrue("host-dismissal");
         ReviewHostApproval.Read(gate.HostApprovalJson).ShouldNotBeNull().DismissedAt.ShouldNotBeNull("host-dismissed-at");
+        await db.ReviewRuns.Where(r => r.Id == id).ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, ReviewRunStatus.AtGate), ct);
+        // The status sender observes only decisions committed by the owning transaction.
+        await transaction.CommitAsync(ct);
         writes = StatusWrites();
         await CheckAsync("dismissed-host", gate.Id);
         (StatusWrites() - writes).ShouldBe(1, "dismissed-host-status");
@@ -193,7 +196,6 @@ public partial class ReviewEndToEndApiTests
             lock (pr)
                 pr.HeadSha = HeadSha;
         }
-        await transaction.RollbackAsync(ct);
 
         async Task CheckAsync(string scenario, Guid outputId, string? expected = null)
         {

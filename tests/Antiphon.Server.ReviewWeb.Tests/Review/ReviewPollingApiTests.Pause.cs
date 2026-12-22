@@ -613,7 +613,11 @@ public partial class ReviewPollingApiTests
         {
             await using var scope = factory.Services.CreateAsyncScope();
             var started = DateTime.UtcNow.AddMinutes(-1);
-            await scope.ServiceProvider.GetRequiredService<AppDbContext>().ReviewRuns.Where(r => r.Id == id)
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Add(new ReviewIteration { Id = Guid.NewGuid(), RunId = id, Iteration = 1, Round = 1, Trigger = "opened",
+                HeadSha = HeadSha, BaseSha = BaseSha, StartedAt = started });
+            await db.SaveChangesAsync();
+            await db.ReviewRuns.Where(r => r.Id == id)
                 .ExecuteUpdateAsync(update => update.SetProperty(r => r.BehindHeadSha, FixedHeadSha).SetProperty(r => r.StartedAt, started));
             if (newerDryRun)
                 dryId = await SeedPauseRunAsync(number, dryRun: true);
@@ -626,6 +630,9 @@ public partial class ReviewPollingApiTests
             var resumed = pr.Status(ReviewWalk.ApprovalStatusContext, FixedHeadSha).ShouldNotBeNull();
             resumed.State.ShouldBe(CodeHostStatusState.Pending);
             resumed.Description.ShouldBe(ReviewService.BehindDescription);
+            var published = await db.ReviewApprovalIntents.Where(i => i.RunId == id && i.Iteration == 1 && i.Sha == FixedHeadSha)
+                .OrderBy(i => i.Sequence).Select(i => i.Description).ToListAsync();
+            published.ShouldBe(new[] { ReviewPause.StatusDescription("dana"), ReviewService.BehindDescription });
         }
         finally
         {
