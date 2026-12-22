@@ -11,7 +11,8 @@ using static Antiphon.Server.Domain.Entities.ReviewApprovalDelivery;
 namespace Antiphon.Server.Application.Review;
 
 /// <summary>Business writers append under their run lock. Only the target's sender takes the publication lock.</summary>
-public sealed class ReviewApprovalPublisher(IReviewApprovalStore store, CodeHostRouter router, IServiceScopeFactory scopes,
+public sealed class ReviewApprovalPublisher(
+    IReviewApprovalStore store, IReviewServiceStore runStore, CodeHostRouter router, IServiceScopeFactory scopes,
     IOptions<ReviewSettings> settings, IOptions<ReviewCodeHostSettings> hosts, IOptions<ReviewKafkaEventSettings> audit,
     TimeProvider time, ILogger<ReviewApprovalPublisher> logger)
 {
@@ -232,10 +233,12 @@ public sealed class ReviewApprovalPublisher(IReviewApprovalStore store, CodeHost
         {
             if (latest.Delivery != Superseded && latest.NextAttemptAt <= Now)
             {
-                // Only a workflow execution can retry a required status. Recovery has no promotion caller.
-                var promotion = latest.Delivery == PendingPublish && (latest is { Required: true, ExecutionId: null }
-                    || requiredPromotion && latest.Sequence == request.Sequence);
-                await DeliverAsync(latest, promotion, ct);
+                // A failed correction also becomes PendingPublish. Only a live run may repeat a promotion POST.
+                var promotion = latest is { Required: true, ExecutionId: null }
+                    || requiredPromotion && latest.Sequence == request.Sequence;
+                var dryPromotion = promotion
+                    && (latest.Attempts == 0 || (await runStore.GetRunTrackedAsync(latest.RunId, ct)).DryRun);
+                await DeliverAsync(latest, dryPromotion, ct);
                 continue;
             }
             if (latest.Sequence != request.Sequence)
@@ -247,7 +250,7 @@ public sealed class ReviewApprovalPublisher(IReviewApprovalStore store, CodeHost
         return Superseded;
     }
 
-    private async Task DeliverAsync(ReviewApprovalIntent intent, bool requiredPromotion, CancellationToken ct)
+    private async Task DeliverAsync(ReviewApprovalIntent intent, bool dryPromotion, CancellationToken ct)
     {
         var now = Now;
         var uncertain = await store.UncertainUntilAsync(intent.RepositoryKey, intent.Sha, now, ct);
@@ -276,7 +279,7 @@ public sealed class ReviewApprovalPublisher(IReviewApprovalStore store, CodeHost
                     return;
                 }
                 // An interrupted promotion may confirm the first attempt, never repeat the POST on a dry run.
-                if (requiredPromotion)
+                if (dryPromotion)
                     throw new CodeHostException(CodeHostFailureKind.Unavailable, "Required promotion was not confirmed.");
             }
             if (await binding.Host.StatusWritesRefusedAsync(target, budget.Token) is not null)
@@ -297,7 +300,7 @@ public sealed class ReviewApprovalPublisher(IReviewApprovalStore store, CodeHost
             var refused = failure?.Kind is CodeHostFailureKind.Rejected or CodeHostFailureKind.NotFound or CodeHostFailureKind.InvalidRequest;
             if (sending && !refused && (uncertain is null || until > uncertain))
                 uncertain = until;
-            var revoke = requiredPromotion || intent.Required && refused;
+            var revoke = dryPromotion || intent.Required && refused;
             DateTime? due = revoke ? null : Now.AddSeconds(Math.Min(900, 30 << Math.Min(5, intent.Attempts)));
             var reason = failure?.Kind.ToString() ?? (ex is OperationCanceledException ? "timeout" : "unavailable");
             await store.CompleteAsync(intent, revoke ? Superseded : PendingPublish, reason, due, uncertain, ct);
