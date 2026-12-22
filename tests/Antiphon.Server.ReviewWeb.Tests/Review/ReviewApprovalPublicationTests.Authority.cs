@@ -157,7 +157,7 @@ public sealed partial class ReviewApprovalPublicationTests
             waiting.ShouldSatisfyAllConditions(
                 r => r.Nodes.MaxBy(n => n.Sequence)!.NodeId.ShouldBe("bot-approve", "unconfirmed frontier"),
                 r => r.Nodes.Single(n => n.NodeId == "bot-approve").Status.ShouldBe(ReviewNodeStatus.Running),
-                r => r.Gates.ShouldBeEmpty(),
+                r => r.Status.ShouldBe(ReviewRunStatus.Running),
                 _ => bot.Pr.Merges.ShouldBeEmpty());
 
             await RecoverAsync(ct);
