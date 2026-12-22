@@ -20740,9 +20740,9 @@
     },
     {
       "path": "server/Infrastructure/Git/LandingGit.cs",
-      "classes": 81,
+      "classes": 82,
       "reason": "cap",
-      "owed": 56,
+      "owed": 57,
       "first": [
         "LandNonCodeSkipTests",
         "LibGit2VsGitInspectionTests",
@@ -20793,6 +20793,7 @@
         "LibGit2VsGitWorkingTreeVerdictTests",
         "LibGit2VsGitWorktreeListTests",
         "PhoneHomeLaunchTransportTests",
+        "PhoneHomeRestartResumeTests",
         "PhoneHomeTaskDispatchProjectionTests",
         "PipelineSpeedIntegrationTests",
         "RepairSourceDispatchTests",
@@ -24656,18 +24657,18 @@
     },
     {
       "path": "tests/Antiphon.Tests/Scripts/Nightly/NightlyFixture.cs",
-      "classes": 77,
+      "classes": 78,
       "reason": "cap",
-      "owed": 52,
+      "owed": 53,
       "first": [
+        "ReleaseGateRunTests",
         "CliEntryTests",
         "NightlyHostTests",
         "NightlyRunParityTests",
         "NightlyRunTests",
         "NightlyTestsPlanTests",
         "RcFailureHistoryTests",
-        "RcImpactSelectionTests",
-        "TestTimingsTwinTests"
+        "RcImpactSelectionTests"
       ],
       "owedClasses": [
         "AwayDigestSendTests",
@@ -24710,6 +24711,7 @@
         "ReleaseGateFollowupTests",
         "ReleaseGateLibraryTests",
         "ReleaseGateRegistrationTests",
+        "ReleaseGateRunTests",
         "ReleaseSelectionHopSeedTests",
         "ReleaseStatusTests",
         "ReleaseTagAllocatorTests",
@@ -24957,9 +24959,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs",
-      "classes": 158,
+      "classes": 159,
       "reason": "cap",
-      "owed": 133,
+      "owed": 134,
       "first": [
         "AgentTaskLandRemoteSourceRetentionATests",
         "AgentTaskLandRemoteSourceRetentionBTests",
@@ -25065,6 +25067,7 @@
         "ProjectSetupServiceTests",
         "ProjectSetupValidationTests",
         "PublishedCardCompletionTests",
+        "QualificationRestartTests",
         "RcChunkInputDigestTests",
         "RcDirtyLaunchOrderTests",
         "RcHistoricalAdmissionTests",
@@ -27000,16 +27003,17 @@
       "reason": "cap",
       "owed": 33,
       "first": [
+        "C1818GcOwnerRobustnessTests",
         "C487ReadOnlyCleanupWitnessTests",
         "CardCliE2ETests",
         "CardReviewServiceIntegrationTests",
         "CheckpointShapeConflictTests",
         "CheckpointTaskScriptTests",
         "CheckpointWindowsAnchoredDeleteTests",
-        "ContractSnapshotTests",
-        "DelegateCheckProbeTests"
+        "ContractSnapshotTests"
       ],
       "owedClasses": [
+        "C1818GcOwnerRobustnessTests",
         "C487ReadOnlyCleanupWitnessTests",
         "CardCliE2ETests",
         "CardReviewServiceIntegrationTests",
@@ -27034,7 +27038,6 @@
         "PhoneHomeMirrorJoinTests",
         "ProjectReadinessTests",
         "ProjectSetupServiceTests",
-        "QualificationRestartTests",
         "RcHistoricalEvidenceTests",
         "RemoteScriptContractTests",
         "RepositoryChildRecoveryCommandTests",
@@ -58187,6 +58190,7 @@
         "BlockedParkWireTests",
         "LandGraphEvaluationTests",
         "LandNonCodeSkipTests",
+        "QualificationRestartTests",
         "RcProjectSelectionTests",
         "ReleaseImpactEnvelopeTests",
         "ReleaseImpactEvaluationTests",
@@ -61812,6 +61816,7 @@
         "NightlyPolicyTests",
         "NightlyPrerequisiteTests",
         "PlanCoverageBindingInvariantTests",
+        "QualificationRestartTests",
         "RcImpactSelectionTests",
         "RcInputOwnersMapTests",
         "ReleaseGateE2EEvidenceTests",
@@ -65109,7 +65114,8 @@
       "path": "tests/Antiphon.Tests/Scripts/Nightly/FakeTestHost.cs",
       "classes": [
         "NightlyChunkRunnerTests",
-        "NightlyTestHelpersTests"
+        "NightlyTestHelpersTests",
+        "QualificationRestartTests"
       ]
     },
     {
@@ -65127,6 +65133,7 @@
       "classes": [
         "C2607ImpactReleaseTests",
         "NightlyChunkRunnerTests",
+        "QualificationRestartTests",
         "RcFullWatchdogTests",
         "ReleaseGateE2EEvidenceTests"
       ]
@@ -65164,6 +65171,7 @@
         "NightlyTestHelpersTests",
         "NightlyTestsParityTests",
         "NightlyTestsRunTests",
+        "QualificationRestartTests",
         "RcFailedFirstExecutionTests",
         "ReleaseCandidateGitTests",
         "ReleaseCandidateTests",
@@ -65171,7 +65179,6 @@
         "ReleaseGatePlatformTests",
         "ReleaseGatePolicyTests",
         "ReleaseGatePublicationAuthorityTests",
-        "ReleaseGateRunTests",
         "RunnerRestartOsTests"
       ]
     },
@@ -68727,7 +68734,6 @@
         "C0824WorkspaceSlotResetTests",
         "C1441RunnerGitMaintenanceTests",
         "C1817RunnerRepositoryMaintenanceTests",
-        "C1818GcOwnerRobustnessTests",
         "CompletedCardWorkspaceRemovalTests",
         "GitRepositoryContractTests",
         "GitWorkspaceRepositoryProbeTests",
@@ -68738,6 +68744,7 @@
         "OutputCleanupContractTests",
         "PostLandEarlyWarningTests",
         "QualificationCheckoutSourceTests",
+        "QualificationRestartTests",
         "ReportBudgetWorkspacePortabilityTests",
         "ReviewLoopTests",
         "RollingVolumeRecycleScriptTests",
@@ -68855,6 +68862,7 @@
         "HerdrLabelFollowSchedulingTests",
         "InboxConversationMigrationTests",
         "PhoneHomeLaunchTransportTests",
+        "PhoneHomeRestartResumeTests",
         "ReviewEvidenceResettlementTests",
         "ReviewLayerReviewerCountTests",
         "TestTraceSummaryTests"
@@ -68872,6 +68880,7 @@
         "HerdrLabelFollowSchedulingTests",
         "InboxConversationMigrationTests",
         "PhoneHomeLaunchTransportTests",
+        "PhoneHomeRestartResumeTests",
         "ReviewEvidenceResettlementTests",
         "ReviewLayerReviewerCountTests",
         "TestTraceSummaryTests"
