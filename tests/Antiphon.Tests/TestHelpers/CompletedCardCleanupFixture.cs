@@ -337,6 +337,8 @@ internal sealed class CompletedCardCleanupFixture : IAsyncDisposable
     private async Task DiagnoseAsync(WorktreeRemoval result)
     {
         Console.WriteLine($"C1017_CLEANUP task={TaskId} endpoint={EndpointId} result={JsonSerializer.Serialize(result)}");
+        if (result.Residue == "artifact_unpreserved" && ReportLog.Text is { Length: > 0 } warning)
+            Console.WriteLine(warning);
         if (result.IsClean || !OperatingSystem.IsWindows()) return;
         try
         {
