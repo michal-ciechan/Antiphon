@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "143427166e08e9214f79127626998d8dd79741cd31f6e375438e0f74785f30c1",
+  "policyHash": "ecf8f6e17dcabc456b963daba520a38f2cffca7a1184016991373ba40a210427",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -1915,6 +1915,23 @@
           ],
           "reason": "Separate manual CARD-1605 measurement obligation: commission ANTIPHON_REPORT_STORE_MEASUREMENTS=1 on native Linux and retain normal/contended phase samples; enabling it on Windows cannot run its Linux executable.",
           "owner": "CARD-1605"
+        },
+        {
+          "suite": "antiphon",
+          "class": "WorktreeNoFollowDeleteTests",
+          "methods": [
+            "C1717_B2_ReusedInodeIsANewDirectoryIdentity",
+            "C1717_B3_BytesChangedDuringTheWalkAreKept",
+            "C1717_B3_LateRepositoryMarkerAboveTheWalkStopsIt",
+            "C1717_B3_LateRepositoryMarkerStopsTheWalk",
+            "C1717_B3_NameAddedToAnUnwalkedDirectoryHolds",
+            "C1717_B3_NameAddedToTheWalkedDirectoryHolds",
+            "C1717_B3_WriteThroughAnOpenHandleDuringTheHashIsKept",
+            "C1717_D5_ExchangedSymlinkDoesNotDeleteOutsideFiles"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: the no-follow walk exercises Linux inode reuse, directory descriptors, inotify and renameat2. The Windows deny-write witness remains required on Windows.",
+          "owner": "CARD-1717"
         },
         {
           "suite": "antiphon",

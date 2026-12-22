@@ -197,8 +197,9 @@ namespace Antiphon.LiveLane
         /// Step 5p added server-distillation and updated the catalog and policy hashes.
         /// Step 5o added server-channels and updated the catalog and policy hashes.
         /// Step 5n added server-routing and updated the catalog and policy hashes (5278bea2 to afbab472).
+        /// CARD-1717 excludes the eight Linux no-follow walks from Windows rc and updates the policy hash.
         /// </summary>
-        public const string Pinned = "d4ec3d26291ff8a5f2a6ad283f60c62a66e1dc6fc21999faeec1cfb01233652b";
+        public const string Pinned = "8c19e6d19e3b1c5f6d968f26e6b71c8d79cd5ae5d2d5e5c8a46f351150a18e67";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";
