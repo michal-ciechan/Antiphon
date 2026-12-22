@@ -648,11 +648,10 @@ scripts/antiphon test-duration-tripwire --trx path/to/run.trx
 
 On Windows run `scripts\antiphon.cmd test-duration-tripwire --trx path\to\run.trx`. Exit 0 is clean, 1 names an unlisted slow or unresolved row, and 2 is invalid input. The allowlist is `tests/Antiphon.Tests/slow-tests-allowlist.txt` (exact simple or fully-qualified class names, case-insensitive; `--allowlist <file>` reads another). A class marked `Slow` must be registered there by fully-qualified name when it is added: `TestClassificationGuardTests.Registry_matches_compiled_metadata` fails with a first line `missing classes:` that names every Slow class absent from that file. A row for a class that is not Slow is `unmarked-registered` and fails the same guard. Every test class is tagged `Unit` xor `Integration` (`TestLaneCategoryGuardTests`).
 
-A `Slow`-registered class is waived from a Merge's own verification: Merge runs only its subject's
-narrow witness rows, never a waived whole-class row. See
-[Merge verification is short (2026-11-18)](orchestration-loop.md#merge-verification-is-short-2026-11-18)
-for the former Merge scope. The [2026-11-30 standing rule](orchestration-loop.md#standing-operating-rules)
-sets the current scope: a Merge compiles once and runs a class only for a hand-resolved conflict. Put broad and repeated checks in rc qualification.
+The `Slow` registry waives whole-class runs under the former Merge selection.
+Under [standing rule 8](orchestration-loop.md#standing-operating-rules), compile once,
+test hand-resolved conflicts and run the [three Antiphon source scans](orchestration-loop.md#merge-verification-is-short-2026-11-18)
+once per final batch SHA. Put broad and repeated checks in rc qualification.
 
 For this Antiphon.Tests registry, `## ` header comments belong only at the top.
 Each fully-qualified class row must immediately follow its own single-`#`,
