@@ -98,6 +98,7 @@ namespace Antiphon.Scripts
             // stopped, 2 dry run or refused, 3 incomplete, 4 lock retained, 5 not Windows. Usage is 2 for each.
             [QualificationObserveCommand.Name] = QualificationObserveCommand.Run,
             [QualificationPreflightCommand.Name] = QualificationPreflightCommand.Run,
+            [QualificationInvariantPreflightCommand.Name] = QualificationInvariantPreflightCommand.Run,
             [QualificationLaunchCommand.Name] = QualificationLaunchCommand.Run,
             [QualificationStartSupervisorCommand.Name] = QualificationStartSupervisorCommand.Run,
             [QualificationSuperviseCommand.Name] = QualificationSuperviseCommand.Run,
@@ -443,7 +444,7 @@ namespace Antiphon.Scripts
                 + " | " + ExportExpectedDurationRosterCommand.Usage + " | " + SummarizeTestTraceCommand.Usage + " | " + TestTraceBreakdownCommand.Usage
                 + " | " + RefreshNightlyClassCostsCommand.Usage + " | " + DigestCommand.Usage + " | " + HerdrUpstreamCheckCommand.Usage + " | " + GithubIssueQueueCommand.Usage
                 + " | " + RcQualificationStatusCommand.Usage
-                + " | " + QualificationObserveCommand.Usage + " | " + QualificationPreflightCommand.Usage + " | " + QualificationLaunchCommand.Usage
+                + " | " + QualificationObserveCommand.Usage + " | " + QualificationPreflightCommand.Usage + " | " + QualificationInvariantPreflightCommand.Usage + " | " + QualificationLaunchCommand.Usage
                 + " | " + QualificationStartSupervisorCommand.Usage + " | " + QualificationSuperviseCommand.Usage + " | " + QualificationStopCommand.Usage
                 + " | " + StatusSnapshotCommand.Usage + " | " + SelectRcProjectBatchesCommand.Usage + " | " + RcSelectionReplayCommand.Usage
                 + " | " + DeployNightlyWatchdogCommand.Usage + " | " + ReleaseStatusCommand.Usage + " | " + RegisterReleaseGatesCommand.Usage
