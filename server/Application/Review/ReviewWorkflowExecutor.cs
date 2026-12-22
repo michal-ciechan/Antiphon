@@ -539,7 +539,7 @@ public sealed class ReviewWorkflowExecutor(
                         {
                             await ReviewDecideSteps.ApplyGateApprovalAsync(walk, frontier, ct);
                         }
-                        catch (CodeHostException ex)
+                        catch (Exception ex) when (ex is CodeHostException or ApprovalRefusedException)
                         {
                             frontier.Status = ReviewNodeStatus.Failed;
                             frontier.Summary = $"Code host: {ex.Message}";
@@ -588,6 +588,7 @@ public sealed class ReviewWorkflowExecutor(
         await SaveAndPublishAsync(walk, ct);
 
         NodeResult result;
+        var approvalRefused = false;
         walk.Warnings.Clear();
         walk.TemplateRender = null;
         // GitHub #157: the run's credential profile for this step's model calls (its key, base URL and headers; refused past its
@@ -625,6 +626,11 @@ public sealed class ReviewWorkflowExecutor(
         {
             await ReleaseAsync(walk, execution);
             throw;
+        }
+        catch (ApprovalRefusedException ex)
+        {
+            approvalRefused = true;
+            result = NodeResult.Fail($"Code host: {ex.Message}");
         }
         catch (Exception ex) when (ex is not (ApprovalPendingException or ClaimLostException or RunFinishedUnderWalkException or VerifyPaymentSaveException))
         {
@@ -666,7 +672,7 @@ public sealed class ReviewWorkflowExecutor(
 
         // onFailure: continue (Review:Policy:OnFailure or the workflow) turns a failure into a fallback:
         // the run goes on along the node's fallback output, else its unlabelled edge.
-        if (result.Kind == NodeResultKind.Failed && walk.ContinuesOnFailure(node))
+        if (result.Kind == NodeResultKind.Failed && !approvalRefused && walk.ContinuesOnFailure(node))
             result = new NodeResult(NodeResultKind.Succeeded, ReviewWorkflowRouting.FailureOutcome(node), "Continued without this step.", result.Output, result.Usage)
             {
                 Degraded = result.Summary,

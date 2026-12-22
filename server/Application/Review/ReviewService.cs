@@ -601,8 +601,12 @@ public sealed partial class ReviewService(
         }
         run.Iterations.Add(iteration);
         run.Nodes.Add(intakeNode);
+        ReviewApprovalIntent? returning;
         for (var conflicts = 0; ; conflicts++)
         {
+            // The open-run insert saves the tracked intent atomically and discards it on a lost race.
+            returning = openKey is not null && run.Status == ReviewRunStatus.Queued
+                ? await Approvals.ReenterAsync(run, iteration.Iteration, ct) : null;
             // A concurrent intake inserted the PR's open run first. Inside a caller's transaction (a
             // polling claim) PostgreSQL has aborted it, so the whole claim rolls back and the next
             // pass finds the open run (GH-56 D-9). Outside one, the open-run unique index is captured,
@@ -617,6 +621,8 @@ public sealed partial class ReviewService(
 
         if (openKey is not null && !unit.InTransaction)
             triggerSnapshot?.TrackingChanged();
+        if (returning is not null)
+            await Approvals.AfterCommitAsync(returning, ct);
         await PublishAsync(run.Id, ct);
         executor.Wake();
         return await GetRunAsync(run.Id, ct);
@@ -1949,6 +1955,7 @@ public sealed partial class ReviewService(
             .OfType<(string Context, CodeHostStatusState State, string Description)>()
             .GroupBy(s => s.Context, StringComparer.Ordinal)
             .Select(g => g.Last())
+            .OrderBy(s => s.Context == ReviewWalk.ApprovalStatusContext)
             .ToList();
         if (statuses.Count == 0 || run.Subject.Host != ReviewHost.GitHub)
             return;
@@ -1959,11 +1966,11 @@ public sealed partial class ReviewService(
         var link = ReviewRunUrl.Create(settings.Value.PublicBaseUrl, run.Id);
         foreach (var status in statuses)
         {
+            var required = PolicyFor(run).ForRepo(run.Subject.Repo).Policy.StatusesRequired;
             try
             {
                 if (status.Context == ReviewWalk.ApprovalStatusContext)
                 {
-                    var required = PolicyFor(run).ForRepo(run.Subject.Repo).Policy.StatusesRequired;
                     ReviewApprovalIntent? intent;
                     await using (var transaction = await unit.BeginAsync(ct, joinExisting: false))
                     {
@@ -1973,14 +1980,21 @@ public sealed partial class ReviewService(
                         var iteration = current.Iterations.MaxBy(i => i.Iteration)!;
                         if (!Same(head, iteration.HeadSha ?? current.Subject.HeadSha))
                             throw new ConflictException("The reviewed head changed before promotion.", "review_head_changed");
-                        intent = Approvals.Stage(current, iteration.Iteration, head, status.State, status.Description, required, promotion: true);
+                        // A settled dry run has no other live status producer. Resume the authorized replay after interruption.
+                        intent = await Approvals.Store.ForStepAsync(id, iteration.Iteration, null, status.State.ToString(), ct);
+                        if (intent is null || intent.Delivery == ReviewApprovalDelivery.Superseded)
+                            intent = Approvals.Stage(current, iteration.Iteration, head, status.State, status.Description, required, promotion: true);
                         await unit.SaveAsync(ct);
                         await transaction.CommitAsync(ct);
                     }
-                    if (intent is not null && await Approvals.DriveAsync(intent, ct) != ReviewApprovalDelivery.Published && required)
+                    if (intent is not null)
                     {
-                        await Approvals.Store.CompleteAsync(intent, ReviewApprovalDelivery.Superseded, "promotion_failed", null, null, ct);
-                        throw new CodeHostException(CodeHostFailureKind.Rejected, "Required approval status was not published.");
+                        required |= intent.Required;
+                        var outcome = await Approvals.DriveAsync(intent, waitForSender: required, ct);
+                        if (required && outcome == ReviewApprovalDelivery.PendingPublish)
+                            throw new CodeHostException(CodeHostFailureKind.Unavailable, "Required approval is pending. Retry promotion to finish.");
+                        if (required && outcome != ReviewApprovalDelivery.Published)
+                            throw new CodeHostException(CodeHostFailureKind.Rejected, "Required approval status was not published.");
                     }
                 }
                 else if (status.Context == ReviewWalk.ReviewStatusContext)
@@ -1988,7 +2002,7 @@ public sealed partial class ReviewService(
             }
             catch (CodeHostException ex)
             {
-                if (PolicyFor(run).ForRepo(run.Subject.Repo).Policy.StatusesRequired)
+                if (required)
                     throw CodeHostRouter.ToHttp(ex);
                 logger?.LogInformation("Review run {RunId}: the recorded {Context} status was not posted on promotion: {Reason}", id, status.Context, ex.Message);
             }
@@ -3965,6 +3979,8 @@ public sealed partial class ReviewService(
         await using (var transaction = await unit.BeginAsync(ct, joinExisting: false))
         {
             var current = await LockOpenGateAsync(gate, ct);
+            if (decision.Transition is ReviewGateTransition.Close or ReviewGateTransition.StartIteration)
+                await Approvals.Store.RetireAsync(run.Id, ct);
 
             // CARD-2410: the early BehindHeadSha read is stale once a hold commits in the gap before this lock.
             // The tracked gate is already staged Done; the hold predicate has to see the locked row.

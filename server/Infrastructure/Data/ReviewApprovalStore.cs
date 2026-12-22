@@ -1,5 +1,7 @@
+using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Infrastructure.Data;
@@ -19,11 +21,23 @@ public sealed class ReviewApprovalStore(AppDbContext db) : IReviewApprovalStore
             .ExecuteUpdateAsync(set => set.SetProperty(i => i.Delivery, ReviewApprovalDelivery.Superseded)
                 .SetProperty(i => i.NextAttemptAt, (DateTime?)null), ct);
 
-    public Task<bool> HasApprovalAsync(string repository, string sha, CancellationToken ct) =>
-        History.AnyAsync(i => i.RepositoryKey == repository && i.Sha == sha && i.State == nameof(CodeHostStatusState.Success), ct);
+    public async Task<bool> HasApprovalAsync(string repository, string sha, CancellationToken ct)
+    {
+        if (await History.AnyAsync(i => i.RepositoryKey == repository && i.Sha == sha && i.State == nameof(CodeHostStatusState.Success), ct))
+            return true;
 
-    public Task<ReviewApprovalIntent?> ForStepAsync(Guid execution, string state, CancellationToken ct) =>
-        History.Where(i => i.ExecutionId == execution && i.State == state).OrderByDescending(i => i.Sequence).FirstOrDefaultAsync(ct);
+        // Before the ledger, the successful node kept the approved SHA even after the subject moved or the run closed.
+        var approval = JsonSerializer.Serialize(new { approvedSha = sha });
+        var carry = JsonSerializer.Serialize(new { origin = "approved", newHead = sha });
+        return await db.ReviewRuns.AnyAsync(r => !r.DryRun && r.Subject.ProviderRepositoryKey == repository
+            && (r.Status == ReviewRunStatus.Approved && r.Subject.HeadSha == sha
+                || r.Nodes.Any(n => n.Status == ReviewNodeStatus.Succeeded && n.OutputJson != null
+                    && (EF.Functions.JsonContains(n.OutputJson, approval) || EF.Functions.JsonContains(n.OutputJson, carry)))), ct);
+    }
+
+    public Task<ReviewApprovalIntent?> ForStepAsync(Guid run, int iteration, Guid? execution, string state, CancellationToken ct) =>
+        History.Where(i => i.RunId == run && i.Iteration == iteration && i.ExecutionId == execution && i.State == state)
+            .OrderByDescending(i => i.Sequence).FirstOrDefaultAsync(ct);
 
     // A newer decision masks every older one, including while delayed or after retirement.
     public Task<List<ReviewApprovalIntent>> DueAsync(DateTime now, int limit, CancellationToken ct) =>

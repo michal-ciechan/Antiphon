@@ -67,6 +67,9 @@ public static class ReviewBranchSteps
     /// </summary>
     public static async Task<NodeResult> BaseDriftAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
+        if (ReviewWalk.Output<ApprovalStep<BaseDriftOutput>>(execution) is { Output: not null } saved)
+            return await walk.CompleteApprovalAsync(execution, saved, ct);
+
         var policy = walk.Policy;
         var reviewed = walk.Iteration.BaseSha ?? walk.Run.Subject.BaseSha;
         var state = await walk.Host.GetBranchStateAsync(walk.Binding.Target, walk.Run.Subject.BaseRef, walk.HeadSha, ct);
@@ -108,14 +111,15 @@ public static class ReviewBranchSteps
         if (affected)
         {
             steer = $"Base moved {range}: review as if rebased onto the new base; check interactions with these files: {string.Join(", ", overlap)}.";
-            await walk.SetStatusAsync(ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Pending,
-                $"Base moved {range}; re-reviewing before approval", ct);
-            walk.Run.Status = ReviewRunStatus.Running;
         }
 
-        return NodeResult.Ok(affected ? "affected" : "unaffected",
-            $"Base {range}: {overlap.Count} overlapping files; p(affects)={p:0.00} vs {policy.BaseDriftAffectedThreshold:0.00}: {(affected ? "affected" : "unaffected")}",
-            new BaseDriftOutput(compared, tip, baseFiles, overlap, p, affected ? "affected" : "unaffected", steer), usage);
+        var outcome = affected ? "affected" : "unaffected";
+        var summary = $"Base {range}: {overlap.Count} overlapping files; p(affects)={p:0.00} vs {policy.BaseDriftAffectedThreshold:0.00}: {outcome}";
+        var output = new BaseDriftOutput(compared, tip, baseFiles, overlap, p, outcome, steer);
+        if (!affected)
+            return NodeResult.Ok(outcome, summary, output, usage);
+        return await walk.CompleteApprovalAsync(execution, new ApprovalStep<BaseDriftOutput>(walk.HeadSha, CodeHostStatusState.Pending,
+            $"Base moved {range}; re-reviewing before approval", outcome, summary, output, usage), ct);
     }
 
     /// <summary>
@@ -127,6 +131,9 @@ public static class ReviewBranchSteps
     /// </summary>
     public static async Task<NodeResult> UpdateBranchAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
+        if (ReviewWalk.Output<ApprovalStep<BranchUpdateOutput>>(execution) is { Output: not null } saved)
+            return await walk.CompleteApprovalAsync(execution, saved, ct);
+
         var before = walk.Before(execution);
         var origin = before?.NodeId is { } previous && walk.Workflow.Node(previous)?.Kind == ReviewNodeKind.Wait ? "open" : "approved";
         var fromHead = walk.HeadSha;
@@ -146,9 +153,10 @@ public static class ReviewBranchSteps
             summary.Append($"; new head {ReviewIntake.Short(newHead)} (base-only)");
             if (origin == "approved")
             {
-                await walk.SetStatusAsync(ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Success,
-                    "Approval carried forward (base-only update)", ct, newHead);
                 summary.Append("; approval carried forward");
+                return await walk.CompleteApprovalAsync(execution, new ApprovalStep<BranchUpdateOutput>(newHead,
+                    CodeHostStatusState.Success, "Approval carried forward (base-only update)", origin, summary.ToString(),
+                    new BranchUpdateOutput(origin, fromHead, newHead, "updated", update.Message)), ct);
             }
         }
         else if (update.NewHeadSha is null)

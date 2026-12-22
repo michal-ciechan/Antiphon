@@ -143,9 +143,17 @@ public sealed class ClaimLostException(Guid runId)
     internal VerifyPayment? Payment { get; init; }
 }
 
-/// <summary>A terminal run refused the walk's changes. A priced finish still needs settlement.</summary>
 internal sealed class ApprovalPendingException : Exception;
+internal sealed class ApprovalRefusedException : Exception
+{
+    public ApprovalRefusedException() : base($"status {ReviewWalk.ApprovalStatusContext} not posted: refused or superseded") { }
+}
 
+// Saved with the intent on the unfinished node. A retry must not repeat the vote, branch update or drift decision.
+internal sealed record ApprovalStep<T>(string Head, CodeHostStatusState State, string Description, string? Outcome,
+    string Summary, T Output, NodeUsage? Usage = null, string? Watch = null);
+
+/// <summary>A terminal run refused the walk's changes. A priced finish still needs settlement.</summary>
 internal sealed class RunFinishedUnderWalkException(VerifyPayment? payment = null) : Exception
 {
     public VerifyPayment? Payment { get; } = payment;
@@ -1105,6 +1113,24 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
         await Services.GetRequiredService<ReviewApprovalPublisher>().WatchCommittedAsync(Run, change, intent, ct);
     }
 
+    internal async Task<NodeResult> CompleteApprovalAsync<T>(ReviewNodeExecution execution, ApprovalStep<T> step, CancellationToken ct)
+    {
+        if (!string.Equals(step.Head, HeadSha, StringComparison.OrdinalIgnoreCase))
+            throw new ApprovalRefusedException();
+        if (!Run.DryRun && execution.OutputJson is null)
+            execution.OutputJson = ToJson(step);
+        await SetStatusAsync(ApprovalStatusContext, step.State, step.Description, ct, step.Head);
+        if (step.Output is ApprovalRecord)
+        {
+            Run.Status = ReviewRunStatus.Approved;
+            if (step.Watch is not null)
+                Run.ChecksJson = step.Watch;
+        }
+        else if (step.Output is BaseDriftOutput)
+            Run.Status = ReviewRunStatus.Running;
+        return NodeResult.Ok(step.Outcome, step.Summary, step.Output, step.Usage);
+    }
+
     private async Task<bool> SetApprovalAsync(CodeHostStatusState state, string description, string sha, CancellationToken ct)
     {
         var publisher = Services.GetRequiredService<ReviewApprovalPublisher>();
@@ -1113,8 +1139,8 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
         ReviewApprovalIntent? decision = null;
         async Task StageAsync(ReviewApprovalPublisher approvals)
         {
-            if (required && execution is not null)
-                decision = await approvals.Store.ForStepAsync(execution.Id, state.ToString(), ct);
+            if (execution is not null)
+                decision = await approvals.Store.ForStepAsync(Run.Id, Iteration.Iteration, execution.Id, state.ToString(), ct);
             decision ??= approvals.Stage(Run, Iteration.Iteration, sha, state, description, required, execution?.Id);
         }
 
@@ -1126,7 +1152,7 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
         var result = await publisher.DriveAsync(decision, ct);
         if (result == ReviewApprovalDelivery.Published)
             return true;
-        if (required)
+        if (decision.Required || required)
         {
             if (result == ReviewApprovalDelivery.PendingPublish)
             {
@@ -1135,7 +1161,7 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
                     throw new RunFinishedUnderWalkException();
                 throw new ApprovalPendingException();
             }
-            throw new CodeHostException(CodeHostFailureKind.Rejected, $"status {ApprovalStatusContext} not posted: refused or superseded");
+            throw new ApprovalRefusedException();
         }
         Warnings.Add($"status {ApprovalStatusContext} not posted: refused, superseded or pending delivery");
         return false;

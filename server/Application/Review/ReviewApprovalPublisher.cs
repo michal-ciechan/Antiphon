@@ -56,11 +56,22 @@ public sealed class ReviewApprovalPublisher(IReviewApprovalStore store, CodeHost
         var target = router.Resolve(run.Subject).Target;
         var head = run.Subject.HeadSha;
         var latest = await Store.LatestAsync(Key(target), head.ToLowerInvariant(), ct);
-        if (change.State == CodeHostStatusState.Success && ReviewChecksWait.Snapshot(run.ChecksJson, head)?.Announced is null
-            && (latest?.RunId != run.Id || latest.Iteration != iteration || latest.State != nameof(CodeHostStatusState.Failure)))
+        var current = latest?.RunId == run.Id && latest.Iteration == iteration && latest.Delivery != Superseded;
+        // Only this watch's Failure authorizes restoration. A comment (including a waiver) never does.
+        if (change.State == CodeHostStatusState.Success && (!current || latest!.State != nameof(CodeHostStatusState.Failure)))
+        {
+            // A worker may have confirmed restoration without a live watch callback.
+            if (current && latest!.Description == ReviewChecksWatch.Restored && latest.Delivery == Published
+                && ReviewChecksWait.Snapshot(run.ChecksJson, head) is { Announced: not null } checks)
+                run.ChecksJson = ReviewWalk.ToJson(checks with { Announced = null });
             return null;
-        if (latest?.RunId == run.Id && latest.Iteration == iteration && latest.Description == change.Description
-            && latest.Delivery == Published)
+        }
+        if (change.State == CodeHostStatusState.Failure && change.Comment is null
+            && (!current || latest!.Description != ReviewChecksWatch.Restored))
+            return null;
+        // The persisted failed observation and missing announcement survive interruption. A fresh watch
+        // can finish the comment against the confirmed sequence, without posting the status a second time.
+        if (current && latest!.State == change.State.ToString() && latest.Description == change.Description && latest.Delivery == Published)
             return latest;
         return Stage(run, iteration, head, change.State, change.Description, link: false);
     }
@@ -68,6 +79,8 @@ public sealed class ReviewApprovalPublisher(IReviewApprovalStore store, CodeHost
     internal Task WatchCommittedAsync(ReviewRun run, ReviewChecksWatch.Change change, ReviewApprovalIntent? intent, CancellationToken ct)
     {
         var observed = run.ChecksJson;
+        if (change.State == CodeHostStatusState.Failure && change.Comment is null)
+            return AfterCommitAsync(intent, ct);
         return AfterCommitAsync(intent, ct, async () =>
         {
             await using var scope = scopes.CreateAsyncScope();
@@ -151,12 +164,20 @@ public sealed class ReviewApprovalPublisher(IReviewApprovalStore store, CodeHost
 
     internal static string SenderKey(string key, string sha) => $"review-approval:{key}:{sha}";
 
-    internal async Task<ReviewApprovalDelivery> DriveAsync(ReviewApprovalIntent request, CancellationToken ct)
+    internal Task<ReviewApprovalDelivery> DriveAsync(ReviewApprovalIntent request, CancellationToken ct) =>
+        DriveAsync(request, waitForSender: false, ct);
+
+    internal async Task<ReviewApprovalDelivery> DriveAsync(ReviewApprovalIntent request, bool waitForSender, CancellationToken ct)
     {
         await using var owner = scopes.CreateAsyncScope();
         var services = owner.ServiceProvider;
         await using var lease = await services.GetRequiredService<IUnitOfWork>().BeginAsync(ct);
-        if (!await services.GetRequiredService<IAdvisoryLocks>().TryAcquireAsync(SenderKey(request.RepositoryKey, request.Sha), ct))
+        var locks = services.GetRequiredService<IAdvisoryLocks>();
+        var key = SenderKey(request.RepositoryKey, request.Sha);
+        // A required promotion needs the current sender's verdict before it can make the run live.
+        if (waitForSender)
+            await locks.AcquireAsync(key, ct);
+        else if (!await locks.TryAcquireAsync(key, ct))
             return PendingPublish;
 
         // Separate connection for autocommitted attempt and completion. No business or delivery row lock spans I/O.

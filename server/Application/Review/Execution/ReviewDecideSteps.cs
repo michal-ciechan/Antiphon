@@ -366,6 +366,9 @@ public static class ReviewDecideSteps
     /// </summary>
     public static async Task<NodeResult> BotApproveAsync(ReviewWalk walk, WorkflowNode node, ReviewNodeExecution execution, CancellationToken ct)
     {
+        if (ReviewWalk.Output<ApprovalStep<ApprovalRecord>>(execution) is { Output: not null } saved)
+            return await walk.CompleteApprovalAsync(execution, saved, ct);
+
         var run = walk.Run;
         var policy = walk.Policy.ForRepo(run.Subject.Repo).Policy;
         var extensions = await ApprovalExtensionsAsync(walk, policy.ApprovalExtensionCalls, ct);
@@ -434,13 +437,9 @@ public static class ReviewDecideSteps
             approved = true;
         }
 
-        await walk.SetStatusAsync(ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Success, "Approved by Antiphon", ct);
-        run.Status = ReviewRunStatus.Approved;
         // A green check can fail on a rerun. Watch the head for both posted and reused bot approvals.
         var watched = !run.DryRun && (approved || already is not null) && checks?.Spec.Mode == ReviewChecksWait.Watch;
-        if (watched)
-            run.ChecksJson = ReviewChecksWatch.Start(checks!.State, checks.Spec, walk.HeadSha, walk.Now());
-        return NodeResult.Ok(null,
+        var step = new ApprovalStep<ApprovalRecord>(walk.HeadSha, CodeHostStatusState.Success, "Approved by Antiphon", null,
             (already is not null ? $"Approved: {already}; no second approval posted" : $"Approved {ReviewIntake.Short(walk.HeadSha)}{(approved ? "" : " (the code host takes no approvals)")}")
             + $"; not checked: {string.Join(", ", notChecked)}"
             + (watched && checks!.State.Verdict == ReviewChecksWait.Verdict.Failed ? "; CI failure waived for approval (FailedChecksBlock off)" : "")
@@ -452,7 +451,8 @@ public static class ReviewDecideSteps
             {
                 Rationale = rationale,
                 BotApproval = run.DryRun ? null : approved ? "posted" : already is not null ? "existing" : "unsupported",
-            });
+            }, Watch: watched ? ReviewChecksWatch.Start(checks!.State, checks.Spec, walk.HeadSha, walk.Now()) : null);
+        return await walk.CompleteApprovalAsync(execution, step, ct);
     }
 
     /// <summary>

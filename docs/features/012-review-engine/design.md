@@ -1044,6 +1044,10 @@ Each live approval decision is stored with the transition that authorized it. Th
 
 The publisher attempts delivery after commit and after releasing business locks. A separate PostgreSQL advisory lock serializes senders for that target. Startup and 30-second passes retry due decisions independently of Kafka, with capped backoff and respect for the host's refusal memo. Required approval steps wait for their own confirmation and lose authority on refusal. Courtesy refusals warn and leave delivery recoverable.
 
+A gate close or another round retires unsent decisions in the gate transaction. New live intake checks earlier approval records too, including successful nodes from before the ledger. It creates only the new withdrawal. An unfinished step resumes its saved status sequence under either policy. A required refusal stops the walk even when the node allows fallback. An interrupted promotion can be retried against its recorded decision. A required promotion waits for an active sender before going live.
+
+A watch records failed checks independently of its last announced set. A repeated failure can replace a queued restoration without another comment. Only the watch that owns the latest Failure can restore Success. After interruption a fresh watch read can finish an outstanding announcement against the confirmed status. The delivery worker sends statuses only.
+
 A lost acknowledgement triggers a fresh comparison of the current context, including URL and rendered description. An overtaking decision gets a verification after the outstanding request deadline. Host refusal can leave the prior status visible. A crash can duplicate remote history, and a host applying an abandoned request after the last verification can still reorder statuses. Drain legacy writers before activation and reconcile unresolved decisions before rollback.
 
 `ICodeHost` exposes `SupportsCheckRuns`. A later GitHub App adapter can switch to check runs, which

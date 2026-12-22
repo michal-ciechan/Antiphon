@@ -43,16 +43,17 @@ public static class ReviewChecksWatch
         if (state.Verdict == ReviewChecksWait.Verdict.Failed)
         {
             var key = ReviewChecksWait.FailureKey(state, head);
-            if (status && key != announced)
+            // An announcement only deduplicates the comment. The same failure may overtake a queued restoration.
+            if (status)
                 change = new(CodeHostStatusState.Failure, Cap("A required check failed after approval: "
-                    + string.Join(", ", state.Failed.Select(c => c.Name))), key, FailureComment(state, spec.OnFailure, head));
-            else if (!status)
+                    + string.Join(", ", state.Failed.Select(c => c.Name))), key, key == announced ? null : FailureComment(state, spec.OnFailure, head));
+            else
                 announced = await AnnounceAsync(host, target, run, state, spec, head, announced, ct);
         }
         else if (state.Verdict == ReviewChecksWait.Verdict.Passed)
         {
             if (status)
-                change = new(CodeHostStatusState.Success, "Approved by Antiphon; the required checks passed", null, null);
+                change = new(CodeHostStatusState.Success, Restored, null, null);
             else
                 announced = null;
         }
@@ -60,6 +61,8 @@ public static class ReviewChecksWatch
         Follow(run, iteration, state);
         return change;
     }
+
+    internal const string Restored = "Approved by Antiphon; the required checks passed";
 
     internal sealed record Change(CodeHostStatusState State, string Description, string? Announcement, string? Comment);
 
