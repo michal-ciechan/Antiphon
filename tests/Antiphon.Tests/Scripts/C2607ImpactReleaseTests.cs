@@ -141,6 +141,8 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         w.OnHop = options => received = options;
         w.Settle(o =>
         {
+            // The recording launcher has no Git stdout or build outputs for selected-mode preparation.
+            o.RcBuildMode = RcPrerequisiteBuild.Clean;
             o.SelectionAttemptPath = bound.SelectionAttemptPath;
             o.SelectionAttemptDigest = bound.SelectionAttemptDigest;
             o.SelectionPath = bound.SelectionPath;
