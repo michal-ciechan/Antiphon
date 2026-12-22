@@ -301,7 +301,7 @@ internal sealed class CompletedCardMirrorFixture : IAsyncDisposable
     // list, read under the semaphore's own lock object).
     private int MutationLockWaiters()
     {
-        var gate = (SemaphoreSlim)typeof(PhoneHomeCommandDispatcher).GetField("MutationLock", BindingFlags.NonPublic | BindingFlags.Instance)
+        var gate = (SemaphoreSlim)typeof(PhoneHomeCommandDispatcher).GetProperty("MutationLock", BindingFlags.NonPublic | BindingFlags.Instance)
             .ShouldNotBeNull().GetValue(_dispatcher)!;
         var lockObject = typeof(SemaphoreSlim).GetField("m_lockObjAndDisposed", BindingFlags.NonPublic | BindingFlags.Instance)
             .ShouldNotBeNull().GetValue(gate)!;
