@@ -65,7 +65,7 @@ public sealed class C2639DesktopDiskFloorTests
         Record(cache, Desktop, clock.GetUtcNow(), (RunnerCwd, 12 * GiB, 1862 * GiB), (RunnerLogs, 10 * GiB, 1862 * GiB));
 
         var reading = pressure.Read(Desktop).ShouldNotBeNull("desktop reading");
-        pressure.ReadAlertObservations(Desktop).ShouldHaveSingleItem("one-reading-per-volume");
+        pressure.ReadAlertObservations(Desktop, out _).ShouldHaveSingleItem("one-reading-per-volume");
         reading.Disk.Path.ShouldBe(@"C:\");
         reading.Disk.FreeBytes.ShouldBe(10 * GiB, "lowest-free-wins");
         reading.Hold.ShouldBeTrue("hold");
@@ -100,7 +100,7 @@ public sealed class C2639DesktopDiskFloorTests
         Record(cache, Desktop, clock.GetUtcNow(), (path, 10 * GiB, 100 * GiB));
         var pressure = new WorkspaceDiskPressure(cache, Options.Create(Settings()), clock);
 
-        var readings = pressure.ReadAlertObservations(Desktop).ToArray();
+        var readings = pressure.ReadAlertObservations(Desktop, out _).ToArray();
         if (matches)
             readings.ShouldHaveSingleItem(path).Volume.VolumePath.ShouldBe(@"C:\");
         else
@@ -122,7 +122,7 @@ public sealed class C2639DesktopDiskFloorTests
         var healthy = pressure.Read(Desktop).ShouldNotBeNull("75-gib-reads");
         (healthy.Warn || healthy.Emergency || healthy.Hold).ShouldBeFalse("96-percent-75-gib-raises-nothing");
 
-        pressure.ReadAlertObservations(Desktop).Single().Levels.ShouldAllBe(level => level.Thresholds == 0);
+        pressure.ReadAlertObservations(Desktop, out _).Single().Levels.ShouldAllBe(level => level.Thresholds == 0);
         pressure.WatchedVolumes().Where(v => v.RunnerId == Desktop).ShouldHaveSingleItem().VolumePath.ShouldBe(@"C:\");
 
         clock.Advance(TimeSpan.FromSeconds(5));
@@ -144,7 +144,7 @@ public sealed class C2639DesktopDiskFloorTests
             ActiveLevels().Length.ShouldBe(free >= 60 * GiB ? 0 : free >= 40 * GiB ? 1 : free >= 20 * GiB ? 2 : 3);
         }
 
-        AlertSeverity[] ActiveLevels() => pressure.ReadAlertObservations(Desktop).Single().Levels
+        AlertSeverity[] ActiveLevels() => pressure.ReadAlertObservations(Desktop, out _).Single().Levels
             .Where(level => level.Thresholds != 0).Select(level => level.Payload.Severity).ToArray();
 
         Record(cache, "server2", clock.GetUtcNow(), ("/work", 75 * GiB, 1862 * GiB));
@@ -292,7 +292,7 @@ public sealed class C2639DesktopDiskFloorTests
         var cache = new HostStatsCache(new HostStatsSettings(), clock);
         var pressure = new WorkspaceDiskPressure(cache, Options.Create(Settings()), clock);
         Record(cache, Desktop, Now, (RunnerCwd, 12 * GiB, 1862 * GiB), (RunnerLogs, 10 * GiB, 1862 * GiB));
-        var observation = pressure.ReadAlertObservations(Desktop).ShouldHaveSingleItem("one observation per drive");
+        var observation = pressure.ReadAlertObservations(Desktop, out _).ShouldHaveSingleItem("one observation per drive");
         var critical = observation.Levels.Where(level => level.Payload.Severity == AlertSeverity.Critical)
             .ShouldHaveSingleItem();
         critical.Thresholds.ShouldNotBe(0);

@@ -107,7 +107,7 @@ Their estimates are provisional pending the first Linux run. Inspect the TRX for
   `RemoteHoldForAsync` call (`:1132`), hold a task with no runner binding and
   `Workspace == WorkspaceMode.Worktree` when `_diskPressure.Read("desktop", retainStaleHold: true)`
   is `{ Hold: true }`. It uses the same `HoldKind.RunnerDisk`, the same deduplicated held trace and
-  the detail `runner_disk_low: desktop C:\ has <n> free bytes`. Shared and None desktop tasks are not
+  the detail `runner_disk_low: desktop C:\ has <n> free bytes`. Shared and ReadOnly desktop tasks are not
   held, so a housekeeping Custom can still be dispatched to free space. Rejected:
   - Holding every dispatch, server2 included, while the desktop is low. That would stop the whole
     fleet because of a personal download, and a server2 task writes only a small metadata file on
@@ -135,8 +135,8 @@ Their estimates are provisional pending the first Linux run. Inspect the TRX for
 
 | Risk | Blocker class | Mitigation |
 |---|---|---|
-| A stale desktop sample keeps desktop Worktree tasks held after space is freed. | Availability | `retainStaleHold: true` matches server2 behaviour. A fresh sample (about 5 s poll) above 20 GiB releases the hold. If the desktop runner is down, desktop tasks cannot run anyway. The held trace names the reason, and the existing held-age escalation surfaces it. |
-| The hold blocks the housekeeping that would free space. | Availability | D-4 exempts Shared and None workspaces. V-5 guards this. |
+| A stale desktop sample keeps desktop Worktree tasks held after space is freed. | Availability | Drive roots use only the latest fresh snapshot. A missing drive opens the hold immediately with a warning. A fresh reading at or above 20 GiB releases the hold. Linux keeps its retained holds. |
+| The hold blocks the housekeeping that would free space. | Availability | D-4 exempts Shared and ReadOnly workspaces. V-5 guards this. |
 | A typo in the desktop key (`Desktop`) silently disables the alarm. | Availability | The validator refuses non-canonical desktop alias keys (V-9 cases). |
 | Drive-root matching also catches an unrelated Linux path. | Data integrity (false hold) | Drive-root mode applies only to an `X:\` value. Linux values keep exact matching, and the existing `A_volume_that_only_shares_the_prefix_does_not_count` stays green. |
 | Listing the desktop starts automatic deletion. | Custody | No code path deletes. The retention service keeps its own allow-list (D-5). A Review check: the diff contains no `Delete`, `Remove` or sweep call. |
@@ -187,10 +187,12 @@ needed.
 | V-2 | `Drive_root_match_is_letter_exact` (5 Arguments) | Volume `C:\` against paths `c:\x` (match), `C:\` (match), `D:\x` (none), `C:x` (none, drive-relative), `/c/x` (none). | Match or no reading, as listed. | The two match cases are red. The three none cases are guards (PC-2). |
 | V-3 | `Drive_root_uses_absolute_floors_not_percent` | Desktop at 96% used: 75 GiB free gives no reading flagged. 50 GiB free gives Warn only. Control: server2 `/work` at 96% used gives Warn. | As stated. | The 50 GiB case is red (no reading). |
 | V-4 | `Desktop_worktree_task_holds_below_floor_and_releases_on_recovery` | `ConcurrencyDispatchWorld` with pressure. Desktop sample 10 GiB free. One desktop `Worktree` Custom. Tick. Then a fresh sample at 30 GiB. Tick. | First tick: `Queued`, 0 launches, one held row whose detail contains `runner_disk_low: desktop C:\`. Second tick: `Dispatched`, 1 launch. | No desktop hold exists, so the task dispatches on the first tick. |
-| V-5 | `Desktop_shared_task_is_not_held` (guard) | Same low sample. One desktop `Shared` Custom. | `Dispatched` on the first tick. | Green on master. PC-3 makes it red. |
+| V-5 | `Desktop_shared_task_is_not_held` (guard) | Same low sample. One desktop Custom per workspace mode (Shared, ReadOnly). | `Dispatched` on the first tick. | Green on master. PC-3 makes it red. |
 | V-6 | `Server2_task_ignores_the_desktop_floor` (guard) | Low desktop sample. Healthy server2 `/work`. One `runnerId: server2` Worktree task. | Not held with `runner_disk_low: desktop`. It reaches the same state as with a healthy desktop. | Green on master. PC-4 makes it red. |
-| V-7 | `Desktop_alert_publishes_once_per_volume` | `HostStatsPollService` harness as in `HostStatsPollServiceTests` (`:76`). Desktop listed. Two C: paths at 10 GiB. One tick. | Exactly one Critical `AlertRaise` with dedup key `workspace-disk-low:desktop:C:\:Critical`. | No alert. |
+| V-7 | `Desktop_alert_publishes_once_per_volume` | Desktop listed. Two C: paths at 12 and 10 GiB. Inspect the observation before capture. | Exactly one active Critical level with dedup key `workspace-disk-low:desktop:C:\:Critical`. | No alert. |
 
+V-8 is `Failed_first_poll_warns_once_until_the_desktop_drive_is_readable`.
+V-10 is `Desktop_critical_alert_reaches_the_recipient_after_routing_recovers`.
 V-9 (the validator cases) lives in `C1677DiskAlarmTests.Settings_validator_refuses_unsafe_values`,
 as listed under Existing tests affected. `desktop-listed` and `desktop-drive-root` are red on master.
 
@@ -202,18 +204,10 @@ as listed under Existing tests affected. `desktop-listed` and `desktop-drive-roo
 
 ### Positive controls (method-scoped SourceLanding Mutation after Review)
 
-| PC | Mutation | Filter | Must fail |
-|---|---|---|---|
-| PC-1 | Restore the desktop-alias early return in `ReadVolumes`. | `/*/*/C2639DesktopDiskFloorTests/Desktop_drive_root_reads_both_C_paths_as_one_volume` | V-1 |
-| PC-2 | Match a drive root by `StartsWith(letter)`, dropping the `:\` check. | `/*/*/C2639DesktopDiskFloorTests/Drive_root_match_is_letter_exact` | the `C:x` case |
-| PC-3 | Drop the `Workspace == Worktree` condition from the desktop hold. | `/*/*/C2639DesktopDiskFloorTests/Desktop_shared_task_is_not_held` | V-5 |
-| PC-4 | Apply the desktop hold to runner-bound tasks too. | `/*/*/C2639DesktopDiskFloorTests/Server2_task_ignores_the_desktop_floor` | V-6 |
-| PC-5 | Remove the per-volume collapse (one reading per matching path). | `/*/*/C2639DesktopDiskFloorTests/Desktop_alert_publishes_once_per_volume` | V-7 |
-| PC-6 | Read retained paths for drive-root holds. | `/*/*/C2639DesktopDiskFloorTests/Desktop_worktree_task_holds_below_floor_and_releases_on_recovery` | V-4 missing one or both paths |
-| PC-7 | Require a successful snapshot before warning. | `/*/*/C2639DesktopDiskFloorTests/Failed_first_poll_warns_once_until_the_desktop_drive_is_readable` | V-8 |
-| PC-8 | Apply the Critical percentage threshold to drive roots. | `/*/*/C2639DesktopDiskFloorTests/Drive_root_uses_absolute_floors_not_percent` | V-3 healthy observation |
-| PC-9 | Drop the pending desktop Critical on recovery before settlement. | `/*/*/C2639DesktopDiskFloorTests/Desktop_critical_alert_reaches_the_recipient_after_routing_recovers` | V-10 pending ID |
-| PC-10 | Misroute the disk digest to a different conversation. | `/*/*/C2639DesktopDiskFloorTests/Desktop_critical_alert_reaches_the_recipient_after_routing_recovers` | V-10 destination |
+The [mutation candidate](../mutations/2026-12-22-card-2639-desktop-disk-candidate.md) gives the exact methods
+and expected failures for PC-1 through PC-10. PC-1 through PC-5 retain the original guards.
+PC-6 and PC-7 cover the two availability blockers. PC-8 through PC-10 cover Critical selection,
+durability during recovery and recipient routing.
 
 Restore each mutation and run the same method green.
 
