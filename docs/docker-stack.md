@@ -1032,7 +1032,15 @@ Before touching any target, record and check all of the following:
    `antiphon-runner-temp_runner-state`, `antiphon-runner-temp_dind-data`,
    `antiphon-runner-temp_runner-tmp`, `antiphon-runner-temp_work`. Inspect the
    complete `docker ps -aq` inventory and mounts, not only running containers.
-2. For `dind-unknown`, use the `Mountpoint` from
+2. Whenever `antiphon-runner-temp_dind-data` exists, audit it regardless of the
+   diagnosis. A state failure can mask `dind-unknown`, and proof exchange can
+   fail before the scan. Skip this audit only if the volume is proven absent
+   by both a no-such-volume result from inspection and a successful volume
+   listing that omits the exact name.
+   Stop and retain all four volumes if you cannot establish presence or absence,
+   complete the inspection or prove safe disposal.
+
+   For the audit, use the `Mountpoint` from
    `docker volume inspect antiphon-runner-temp_dind-data`. Inspect the entire
    mount offline, read-only, without following links. Do not restart the nested
    daemon, edit inner files or prune. Outside writes during recovery are
@@ -1049,7 +1057,7 @@ Before touching any target, record and check all of the following:
    - Stop and retain all four volumes for any inner `.git` of any type. Also stop
      and retain all four volumes for container entries, links, unexpected mounts
      or stores, unreadable evidence, unknown ownership or potentially valuable
-     data. If any proof is missing, keep the volumes.
+     data.
 
 3. Inventory every repository and registered worktree in the temp work volume,
    including quarantined directories and audit findings. Refresh origin refs;
@@ -1087,14 +1095,24 @@ A receipt-less preview is exempt only if it meets every
 clearable check. Stop if any condition fails or cannot be verified.
 
 If a receipt exists, leave the protected `retirement/<operation-id>/receipt.json` unchanged.
-Confirm it is `Refused` with zero effects and zero intents, or `Completed` with one
-recorded effect per target. If it remains `Applying`, `Partial`, `PartialRefused`,
-or `Refused` with any effect or intent, use audited `--close` after absence is proved.
+
+- An Apply audit refusal can leave an unconsumed `Ready` receipt because Apply
+  audits before consuming the preview. Validate the canonical receipt for this
+  operation and require `consumed: false`, zero effects and zero intents. Verify
+  a valid, complete lifecycle with every child joined. Prove that the owner has
+  exited or its PID now has different start ticks. Only then can this receipt
+  pass without Close. Stop if any check fails or is uncertain. Do not resume the
+  operation or reuse its token.
+- Otherwise, confirm it is `Refused` with zero effects and zero intents, or
+  `Completed` with one recorded effect per target. If it remains `Applying`,
+  `Partial`, `PartialRefused`, or `Refused` with any effect or intent, use
+  audited `--close` after absence is proved.
+
 The fallback itself does not mark a sanctioned Apply Completed.
 
 Manual removal leaves gate 9 incomplete. After reconciliation and proven absence,
-repeat gate 9 from preview. Even already-absent cleanup requires a fresh Ready
-token for Apply. Any retained temp volume blocks `deploy-temp`.
+repeat gate 9 from preview with a new operation ID. Even already-absent cleanup
+requires a fresh Ready token for Apply. Any retained temp volume blocks `deploy-temp`.
 
 The next `deploy-temp` still runs its admission gate:
 `c1609_temp_retirement_clearable` in [c590-remote.sh](../scripts/c590-remote.sh)
