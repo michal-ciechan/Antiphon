@@ -135,7 +135,9 @@ public sealed class C2531HeldSyncDebtTests(C2531Factory factory)
 
         // Recover via a fresh reader without using the POST receipt, even on the prior attempt.
         using var client = factory.CreateClient();
-        var detail = await client.GetFromJsonAsync<JsonElement>($"/api/agent-tasks/{s.Task.Id}", ct);
+        JsonElement detail;
+        using (TestTiming.BeginPhase(TestPhaseKind.NetworkLoopback, "after"))
+            detail = await client.GetFromJsonAsync<JsonElement>($"/api/agent-tasks/{s.Task.Id}", ct);
         var item = detail.GetProperty("events").EnumerateArray().Single(e => e.GetProperty("type").GetString() == "Warning");
         item.GetProperty("detail").GetString().ShouldBe(audit.Detail, "timeline audit");
         item.GetProperty("at").GetDateTime().ShouldBe(audit.At, "timeline time");
@@ -187,7 +189,7 @@ public sealed class C2531HeldSyncDebtTests(C2531Factory factory)
 
     private async Task ViewsAsync(C2531Subject s, bool before, DateTime? time = null)
     {
-        using var span = TestTiming.BeginPhase(TestPhaseKind.DbSnapshot, "debt consumers");
+        using var span = TestTiming.BeginPhase(TestPhaseKind.DbSnapshot, "source-snapshot");
         var now = time ?? Cutoff.AddDays(3);
         var id = s.Task.Id;
         var when = before ? "before" : "after";
@@ -224,6 +226,7 @@ public sealed class C2531HeldSyncDebtTests(C2531Factory factory)
     public async Task OperatorRequired()
     {
         using var s = await SeedAsync();
+        using var unknown = await SeedAsync(orphan: true);
         var project = new Project { Id = Guid.NewGuid(), Name = "credential", LocalRepositoryPath = s.Task.RepoPath };
         await using (var db = factory.Db())
         {
@@ -238,13 +241,14 @@ public sealed class C2531HeldSyncDebtTests(C2531Factory factory)
             await db.SaveChangesAsync(Ct);
         }
         var before = await ImageAsync(s);
+        var orphanBefore = await ImageAsync(unknown);
         foreach (var label in new[] { "task-only", "missing", "wrong", "task-plus-wrong", "unknown-invalid" })
         {
-            using var response = await PostAsync(s, Ct, label == "unknown-invalid" ? "" : "valid",
-                taskId: label == "unknown-invalid" ? Guid.NewGuid() : null, auth: label);
+            var target = label == "unknown-invalid" ? unknown : s;
+            using var response = await PostAsync(target, Ct, target == unknown ? "" : "valid", auth: label);
             await ErrorAsync(response, HttpStatusCode.Forbidden, "operator_token_required", label);
-            s.Accesses.Count.ShouldBe(0, "no recovery lookup");
-            await UnchangedAsync(s, before, label);
+            target.Accesses.Count.ShouldBe(0, "no recovery lookup");
+            await UnchangedAsync(target, target == unknown ? orphanBefore : before, label);
         }
         factory.Log.Leaked.ShouldBeFalse("credential in log");
     }
@@ -480,7 +484,7 @@ public sealed class C2531HeldSyncDebtTests(C2531Factory factory)
 
     private async Task BlockedAsync(C2531Subject s, int holder, Task<HttpResponseMessage> request, CancellationToken ct)
     {
-        using var span = TestTiming.BeginPhase(TestPhaseKind.DbSnapshot, "lock owner");
+        using var span = TestTiming.BeginPhase(TestPhaseKind.DbSnapshot, "wait");
         var entered = s.Waiter!.Task;
         await Task.WhenAny(entered, request).WaitAsync(ct);
         entered.IsCompleted.ShouldBeTrue("access before completion");
@@ -543,7 +547,7 @@ public sealed class C2531HeldSyncDebtTests(C2531Factory factory)
     private async Task<HttpResponseMessage> PostAsync(C2531Subject s, CancellationToken ct, string reason = "preserved",
         object? body = null, Guid? taskId = null, Guid? debtId = null, string auth = "operator")
     {
-        using var span = TestTiming.BeginPhase(TestPhaseKind.NetworkLoopback, "abandon");
+        using var span = TestTiming.BeginPhase(TestPhaseKind.NetworkLoopback, "run");
         using var client = factory.CreateClient();
         if (auth is "task-only" or "task-plus-wrong")
             client.DefaultRequestHeaders.Add(AgentTaskEndpoints.TokenHeader, factory.TaskCredential);
@@ -568,8 +572,8 @@ public sealed class C2531HeldSyncDebtTests(C2531Factory factory)
     private async Task<C2531Subject> SeedAsync(Action<AgentTask, AgentTaskSyncDebt>? configure = null,
         bool evidence = false, bool sibling = false, bool orphan = false, string? path = null)
     {
-        using var span = TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "debt seed");
         await using var db = factory.Db();
+        using var span = TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "seed");
         var (task, debt) = C2531Seed.Pair(Cutoff, path ?? Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
         task.RootTaskId = Guid.NewGuid();
         debt.Attempts = 3;
@@ -626,7 +630,7 @@ public sealed class C2531HeldSyncDebtTests(C2531Factory factory)
 
     private async Task<Image> ImageAsync(C2531Subject s)
     {
-        using var span = TestTiming.BeginPhase(TestPhaseKind.DbSnapshot, "debt and history");
+        using var span = TestTiming.BeginPhase(TestPhaseKind.DbSnapshot, "span");
         await using var db = factory.Db();
         var id = s.Task.Id;
         var debts = await db.AgentTaskSyncDebts.Where(d => d.TaskId == id).ToListAsync(Ct);
@@ -665,7 +669,7 @@ public sealed class C2531HeldSyncDebtTests(C2531Factory factory)
 
         private async Task JoinAsync(string invocationId)
         {
-            using var span = TestTiming.BeginPhase(TestPhaseKind.NetworkLoopback, "dashboard barrier");
+            using var span = TestTiming.BeginPhase(TestPhaseKind.NetworkLoopback, "wait");
             await SendAsync(new { type = 1, invocationId, target = "JoinGroup", arguments = new[] { "dashboard" } });
             while (true)
             {
