@@ -151,7 +151,10 @@ public sealed class CheckpointSourceGitBoundsTests : CheckpointTestBase
         {
             var ready = await process.StandardOutput.ReadLineAsync(cancellationToken).AsTask()
                 .WaitAsync(TimeSpan.FromSeconds(20), cancellationToken);
-            ready.ShouldBe("C1233_READY " + wrapperIdentity, "capture readiness is bound to the child PID/start/nonce");
+            ready.ShouldBe("C1233_READY " + wrapperIdentity, ready is null
+                ? "Capture closed stdout before readiness. Child stderr follows.\n" +
+                    await error.WaitAsync(TimeSpan.FromSeconds(2), cancellationToken)
+                : "capture readiness is bound to the child PID/start/nonce");
             var output = process.StandardOutput.ReadToEndAsync(cancellationToken);
             completion = Task.WhenAll(process.WaitForExitAsync(cancellationToken), output, error);
             var watchdog = false;
