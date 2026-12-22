@@ -2117,7 +2117,9 @@ operator-run qualification publishes its receipt.
 It syncs an **isolated** clone at `C:\Antiphon\nightly\checkout` to
 `origin/master` (never `C:\src\Antiphon`, never a worktree), builds (`npm ci`,
 `npm run build`, client lint, `dotnet build Antiphon.sln`), then runs the
-policy suites sequentially (native project groups one at a time). Logs live
+policy suites sequentially (native project groups one at a time). The sync's
+`git clean -fdx` keeps `bin-launcher/` and every project's `bin/` and `obj/`, so the
+build is warm, and removes everything else untracked (`node_modules` included). Logs live
 under `<StateRoot>\logs\<yyyy-MM-dd-HHmm>-<runId>\` (`summary.json`, per-suite
 logs, `build.log`). Headed/live opt-in names are cleared in child environments;
 `ANTIPHON_BROKER_TESTS=1` is set only for the messaging suite.

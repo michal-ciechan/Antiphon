@@ -826,7 +826,9 @@ The nightly bootstrap sets `core.longpaths=true` in its owned clone before reset
 cleanup (and during a new clone). Windows' `LongPathsEnabled` alone does not opt Git
 into long fixture paths. Its `git clean -fdx` excludes the root
 `.antiphon-nightly-owned` and `.antiphon-release-owned` files, preserving their bytes
-for the self-reexec and later ownership checks. An unmarked existing clone still
+for the self-reexec and later ownership checks. It also keeps `/bin-launcher/` and every
+`bin/` and `obj/` directory outside `node_modules`, so the next `dotnet build` is warm;
+every other untracked or ignored file is removed. An unmarked existing clone still
 refuses; do not mark an arbitrary clone to bypass that check. Recovery of a proven
 release checkout must retain the failed run's evidence and verify its origin and
 exact HEAD. The documented `-NoSync` hop can run a separately prepared, cleaned,
