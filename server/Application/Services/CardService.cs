@@ -1186,6 +1186,10 @@ public sealed class CardService : IScheduledCardActions
         return new("completed", receipt);
     }
 
+    // The sweep reuses this unit of work. A rollback alone leaves the failed move
+    // and its revision tracked for the next card's save.
+    internal void DiscardFailedAutomatedMove() => _work.Discard();
+
     /// <summary>
     /// Moves a card because DELEGATED WORK said so (CARD-0040) — the sweep's only writer.
     /// </summary>

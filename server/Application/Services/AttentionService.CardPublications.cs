@@ -49,14 +49,19 @@ public sealed partial class AttentionService
         CardPublicationDto Row(string disposition, string reason) =>
             new(card.BoardId, card.Id, card.Identifier, card.Status, disposition, reason, operations);
         CardPublicationDto Hold(string reason) => Row("Hold", reason);
+        static bool IsDeliverable(AgentTaskRole role) => role is AgentTaskRole.Code or AgentTaskRole.Merge
+            or AgentTaskRole.Docs or AgentTaskRole.Custom or AgentTaskRole.Debug or AgentTaskRole.Commit;
 
         var latest = work.Where(t => AgentTaskService.IsSettled(t.Status) && t.CompletedAt != null)
             .MaxBy(t => (t.CompletedAt, t.Id));
         var busy = work.FirstOrDefault(t => t.Status is AgentTaskStatus.Queued or AgentTaskStatus.Dispatched
             or AgentTaskStatus.Working or AgentTaskStatus.Blocked);
+        // Code and Merge warrant a warning on their own. Once a slice is published,
+        // every deliverable must be accounted for before proposing Done.
         var published = operations.Select(o => o.TaskId).ToHashSet();
-        var missing = work.FirstOrDefault(t => t.Role is AgentTaskRole.Code or AgentTaskRole.Merge
-            && t.Workspace == WorkspaceMode.Worktree && t.Status == AgentTaskStatus.Succeeded && !published.Contains(t.Id));
+        var missing = work.FirstOrDefault(t => t.Workspace == WorkspaceMode.Worktree
+            && t.Status == AgentTaskStatus.Succeeded && !published.Contains(t.Id)
+            && (operations.Count == 0 ? t.Role is AgentTaskRole.Code or AgentTaskRole.Merge : IsDeliverable(t.Role)));
 
         if (operations.Count == 0)
         {
@@ -96,8 +101,7 @@ public sealed partial class AttentionService
         }
 
         var match = operations.Where(o => o.TaskId == subject && (source == null || o.SourceSha == source)
-                && o.Role is AgentTaskRole.Code or AgentTaskRole.Merge or AgentTaskRole.Docs
-                    or AgentTaskRole.Custom or AgentTaskRole.Debug or AgentTaskRole.Commit)
+                && IsDeliverable(o.Role))
             .MaxBy(o => (o.ConfirmedAt, o.OperationId));
         if (match == null) return Hold($"No confirmed deliverable matches the latest subject {subject:D} and source.");
         if (card.ManualMoveAt > match.ConfirmedAt) return Hold("A manual move or reopen followed publication.");

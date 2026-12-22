@@ -124,6 +124,7 @@ public sealed class CardWorkTransitionService
             }
             catch (Exception ex)
             {
+                _cards.DiscardFailedAutomatedMove();
                 _logger.LogWarning(
                     ex, "Automated move of card {Identifier} to {Target} failed", card.Identifier, decision.Target);
             }
