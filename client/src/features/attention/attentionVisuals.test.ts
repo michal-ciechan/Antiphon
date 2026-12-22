@@ -113,6 +113,20 @@ function item(overrides: Partial<AttentionItemDto> & { kind: AttentionKind }): A
 }
 
 describe('attentionVisuals', () => {
+  it('C2667_publication', () => {
+    const kind = 'CardPublicationReview' as AttentionKind
+    const row = item({ kind, boardId: 'b', cardId: 'c', taskId: 't', conditionKey: 'card-publication:c' })
+    expect(ATTENTION_VISUALS[kind], 'publication-visual').toBeDefined()
+    expect(visualOf(kind).label).toBe('Card publication')
+    expect(visualOf(kind).color).toBe('warning')
+    expect(homeBucketOf(row)).toBe('review')
+    expect(keyOf(row)).toBe('card-publication:c')
+    expect(keyOf({ ...row, headline: 'Consider Done' })).toBe(keyOf(row))
+    expect(keyOf({ ...row, cardId: 'd', conditionKey: 'card-publication:d' })).not.toBe(keyOf(row))
+    expect(targetOf(row)).toBe('/boards/b?card=c')
+    expect(targetOf(item({ kind }))).toBeNull()
+  })
+
   it('C2440 draws a workspace pool warning', () => {
     const visual = visualOf('WorkspaceSlotPoolDegraded')
     expect(visual.color).toBe('warning')
