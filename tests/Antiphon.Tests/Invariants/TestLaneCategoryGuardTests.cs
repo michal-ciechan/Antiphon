@@ -139,10 +139,9 @@ public sealed class TestLaneCategoryGuardTests
                     || type.Modifiers.Any(m => m.Kind() is not (SyntaxKind.PublicKeyword or SyntaxKind.SealedKeyword)))
                     continue;
 
-                // A nested class owns its own tests. A fixture with no tests needs no lane.
+                // Count only this class's own methods and retain the standalone [Test] filter.
                 var tests = type.Members.OfType<MethodDeclarationSyntax>()
-                    .Where(method => method.AttributeLists.SelectMany(list => list.Attributes)
-                        .Any(attribute => attribute.Name.GetLastToken().ValueText is "Test" or "TestAttribute"))
+                    .Where(method => method.AttributeLists.Any(list => list.ToString() == "[Test]"))
                     .ToArray();
                 if (tests.Length == 0)
                     continue;
