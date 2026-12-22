@@ -1,6 +1,7 @@
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Infrastructure.Files;
 using Antiphon.Server.Infrastructure.Git;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -25,15 +26,60 @@ internal sealed class CompletedCardRemovalFixture(CompletedCardCleanupFixture ca
         var h = new CompletedCardRemovalFixture(await CompletedCardCleanupFixture.CreateAsync());
         try
         {
-            await Should.ThrowAsync<IntentPause>(() => h.Card.CleanupAsync(e =>
-                e.AfterIntentAsync = _ => throw new IntentPause()));
+            if (Environment.GetEnvironmentVariable("ANTIPHON_C2677_CONTENTION") == "1")
+                await h.AdmitWithContendedPublicationAsync();
+            else
+                await h.AdmitAsync();
             await using var db = h.Host.CreateContext();
             h.Retirement = await db.TaskWorktreeRetirements.AsNoTracking().SingleAsync(r => r.TaskId == h.Card.TaskId && r.Active);
             h.Retirement.CommandIntentId.ShouldNotBeNull();
             h.Git.Git.Trace.Clear(); h.Git.Git.Commands.Clear();
             return h;
         }
-        catch { await h.DisposeAsync(); throw; }
+        catch
+        {
+            if (h.Card.ReportLog.Text.Length != 0) Console.WriteLine(h.Card.ReportLog.Text);
+            await h.DisposeAsync();
+            throw;
+        }
+    }
+
+    private Task AdmitAsync() => Should.ThrowAsync<IntentPause>(() => Card.CleanupAsync(e =>
+        e.AfterIntentAsync = _ => throw new IntentPause()));
+
+    // Temporary CARD-2677 reproduction. A different task and checkout own the same publication stripe.
+    private async Task AdmitWithContendedPublicationAsync()
+    {
+        await using var other = new ReportWorkspace();
+        await other.InitializeAsync();
+        var peer = other.Task("unrelated fixture report");
+        while (Math.Abs(peer.Id.GetHashCode() % 64) != Math.Abs(Card.TaskId.GetHashCode() % 64))
+            peer.Id = Guid.NewGuid();
+        var writer = other.Store();
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        writer.BeforeIoAsync = async (phase, token) =>
+        {
+            if (phase != "publication-move") return;
+            held.TrySetResult();
+            await release.Task.WaitAsync(token);
+        };
+        var contender = (AgentReportStore)Host.Services.GetRequiredService<IAgentReportStore>();
+        contender.PublicationAdmissionPending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = writer.StoreAsync(peer, CancellationToken.None);
+        try
+        {
+            await held.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            await AdmitAsync();
+        }
+        finally
+        {
+            release.TrySetResult();
+            var result = await pending;
+            var queued = contender.PublicationAdmissionPending.Task;
+            Console.WriteLine($"C2677 peer={peer.Id} task={Card.TaskId} queued={queued.IsCompletedSuccessfully && queued.Result} peerStored={result.Succeeded}");
+            result.Succeeded.ShouldBeTrue(result.Reason);
+        }
     }
 
     public async Task<RepositoryLease> LeaseAsync()
