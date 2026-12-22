@@ -732,6 +732,97 @@ public class DelegationReportFormatterTests
         brief.ShouldNotContain(DelegationReportFormatter.LandResolverGitOverrideLine);
     }
 
+    [Test]
+    [Arguments("manual")]
+    [Arguments("resolver")]
+    [Arguments("shared")]
+    [Arguments("readonly")]
+    [Arguments("code")]
+    [Arguments("review")]
+    public void C2190_merge_brief_requires_final_tree_guards_once(string scenario)
+    {
+        var resolver = scenario == "resolver";
+        var runner = scenario is "manual" or "code";
+        var task = resolver
+            ? C2619LandShapedTask(AgentTaskRole.Merge, WorkspaceMode.Worktree, missingStartRef: false, runnerBound: false)
+            : NewTask();
+        task.RepoPath = @"C:\src\Antiphon";
+        task.Goal = "Prepare change 2190 for " + scenario + ".";
+        task.Role = scenario switch
+        {
+            "code" => AgentTaskRole.Code,
+            "review" => AgentTaskRole.Review,
+            _ => AgentTaskRole.Merge
+        };
+        task.Workspace = scenario switch
+        {
+            "readonly" => WorkspaceMode.ReadOnly,
+            "shared" => WorkspaceMode.Shared,
+            _ => WorkspaceMode.Worktree
+        };
+        task.CommitOnSettle = runner ? CommitOnSettlePolicy.Always : CommitOnSettlePolicy.Never;
+        if (runner)
+        {
+            task.RunnerId = "server2";
+            task.RemoteWorktreePath = "/work/worktrees/ws-1";
+            task.WorktreeBranch = "feat/card-task-7f3a2b91";
+            task.WorktreeBaseSha = new string('a', 40);
+        }
+        if (scenario == "shared")
+        {
+            task.ParentTaskId = Guid.NewGuid();
+            task.RequestedWorktreeBaseMode = RequestedWorktreeBaseMode.Auto;
+        }
+        AgentTaskService.IsLandResolverChild(task).ShouldBe(resolver);
+
+        var brief = DelegationReportFormatter.BuildBrief(task, Settings).ReplaceLineEndings("\n");
+        const string command = "qualification-invariant-preflight";
+        int Count(string phrase) => brief.Split(phrase, StringSplitOptions.None).Length - 1;
+        var expected = scenario is "manual" or "resolver" or "shared";
+        Count(command).ShouldBe(expected ? 1 : 0, "instruction-count " + scenario);
+        brief.ShouldStartWith(DelegationReportFormatter.TaskMarker(task.Id));
+        brief.ShouldContain(task.Goal);
+        if (expected)
+        {
+            var instruction = brief.Split('\n').Single(line => line.Contains(command, StringComparison.Ordinal));
+            foreach (var phrase in new[] { "Antiphon repository only", "TestLaneCategoryGuardTests",
+                "TestFixtureCleanupGuardTests", "DerivedImpactIndexInvariantTests", "--merge",
+                "--expected-source-sha", "once", "final committed tree", "before publication", "Stop on a new failure" })
+                instruction.ShouldContain(phrase, Case.Sensitive);
+            instruction.ShouldContain("or missing proof", Case.Sensitive, "proof-required " + scenario);
+        }
+
+        var publish = DelegationReportFormatter.LandResolverPublishLine;
+        var gitOverride = DelegationReportFormatter.LandResolverGitOverrideLine;
+        Count(gitOverride).ShouldBe(resolver ? 1 : 0, "override-scope " + scenario);
+        Count(publish).ShouldBe(resolver ? 1 : 0);
+        if (resolver)
+        {
+            brief.IndexOf(gitOverride, StringComparison.Ordinal).ShouldBeGreaterThan(brief.IndexOf(publish, StringComparison.Ordinal));
+            brief.ShouldContain("never force-push the target");
+        }
+        Count("--- runner branch contract ---").ShouldBe(runner ? 1 : 0);
+        if (runner)
+        {
+            brief.ShouldContain(BranchProtections);
+            Count("git push ").ShouldBe(1);
+            brief.ShouldContain("git push origin HEAD:refs/heads/" + task.WorktreeBranch + "`");
+        }
+        if (scenario == "shared")
+        {
+            brief.ShouldContain("push instructions in the goal for its named branch and remote lease");
+            brief.ShouldContain("Never push a landing target by hand when the server owns its Land operation");
+        }
+        if (scenario == "readonly") brief.ShouldContain("Do NOT modify any files");
+        Count(DelegationReportFormatter.DoNotCommitLine).ShouldBe(scenario == "review" ? 1 : 0);
+        brief.ShouldNotContain(DelegationReportFormatter.SharedWriteCommitLine);
+
+        const string spill = ".antiphon/inbox/2190.md";
+        var pointer = DelegationReportFormatter.BuildBriefPointer(task, Settings, spill, brief.Length);
+        pointer.ShouldContain(spill);
+        pointer.ShouldNotContain(command);
+    }
+
     /// <summary>The land child row shape of the C2583 tests, varied on one axis at a time.</summary>
     private static AgentTask C2619LandShapedTask(AgentTaskRole role, WorkspaceMode workspace, bool missingStartRef,
         bool runnerBound)
