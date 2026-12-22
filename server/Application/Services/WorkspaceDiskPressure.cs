@@ -45,6 +45,8 @@ public sealed class WorkspaceDiskPressure(HostStatsCache cache, IOptions<Workspa
             if (!IsWatched(runnerId, path))
                 continue;
             yield return new(runnerId, path);
+            if (WorkspaceDiskAlarmSettings.IsDriveRoot(path))
+                continue;
             if (settings.IncludeRootAndTemp && path != "/")
                 yield return new(runnerId, "/");
             if (settings.IncludeRootAndTemp && path != "/tmp")
@@ -64,8 +66,10 @@ public sealed class WorkspaceDiskPressure(HostStatsCache cache, IOptions<Workspa
             var capturedAt = reading.CapturedAt.UtcDateTime;
             capturedAt = capturedAt.AddTicks(-(capturedAt.Ticks % 10));
             var free = FormattableString.Invariant($"{disk.FreeBytes / (double)(1L << 30):0.#} GiB");
-            var detail = $"{disk.Path} has {free} free. New task dispatch is {(reading.Hold ? "held" : "open")} on this runner.";
-            var critical = (AttentionService.IsWorkspaceDiskLow(disk.FreeBytes, disk.TotalBytes, CriticalUsedPercent)
+            var dispatch = !reading.Hold ? "open" : runnerId == RunnerPlatformWire.DesktopId ? "held for Worktree tasks" : "held";
+            var detail = $"{disk.Path} has {free} free. New task dispatch is {dispatch} on this runner.";
+            var critical = (!WorkspaceDiskAlarmSettings.IsDriveRoot(disk.Path)
+                && AttentionService.IsWorkspaceDiskLow(disk.FreeBytes, disk.TotalBytes, CriticalUsedPercent)
                 ? PercentageThreshold : 0) | (reading.Hold ? AbsoluteThreshold : 0);
             yield return new(new(runnerId, disk.Path), capturedAt,
             [
@@ -89,29 +93,48 @@ public sealed class WorkspaceDiskPressure(HostStatsCache cache, IOptions<Workspa
         if (!settings.Enabled || !settings.Runners.TryGetValue(runnerId, out var volume) || !IsWatched(runnerId, volume))
             return [];
 
+        var drive = WorkspaceDiskAlarmSettings.IsDriveRoot(volume);
         var sample = cache.Latest(runnerId);
         var disks = retainStaleHold ? cache.LatestDisks(runnerId)
             : sample?.Snapshot.Current?.Disks?.Where(HostStatsCache.IsValidDisk)
                 .Select(disk => new HostDiskStatsSample(disk, sample.ObservedAt)).ToArray() ?? [];
+        var freshFor = TimeSpan.FromMinutes(settings.SampleFreshMinutes);
+        if (drive)
+        {
+            // Paths on a Windows drive are alternate readings of a single volume.
+            var lowest = disks.Where(item => item.Disk.Path.StartsWith(volume, StringComparison.OrdinalIgnoreCase)
+                    && now - item.ObservedAt <= freshFor)
+                .MinBy(item => item.Disk.FreeBytes);
+            return lowest is null ? [] : [ReadingFor(lowest.Disk with { Path = volume }, lowest.ObservedAt)];
+        }
+
         return disks
             .Where(item => item.Disk.Path == volume || settings.IncludeRootAndTemp && item.Disk.Path is "/" or "/tmp")
-            .Select(item =>
+            .Select(item => ReadingFor(item.Disk, item.ObservedAt))
+            .Where(reading => now - reading.ObservedAt <= freshFor || retainStaleHold && reading.Hold);
+
+        Reading ReadingFor(RunnerHostDiskDto disk, DateTimeOffset observedAt)
+        {
+            var warning = (!drive && AttentionService.IsWorkspaceDiskLow(disk.FreeBytes, disk.TotalBytes, settings.UsedPercent)
+                ? PercentageThreshold : 0) | (Below(disk, settings.WarnFreeGiB) ? AbsoluteThreshold : 0);
+            return new Reading(disk, observedAt, warning != 0,
+                Below(disk, settings.MinFreeGiB), Below(disk, settings.HoldFreeGiB))
             {
-                var warning = (AttentionService.IsWorkspaceDiskLow(item.Disk.FreeBytes, item.Disk.TotalBytes, settings.UsedPercent)
-                    ? PercentageThreshold : 0) | (Below(item.Disk, settings.WarnFreeGiB) ? AbsoluteThreshold : 0);
-                return new Reading(item.Disk, item.ObservedAt, warning != 0,
-                    Below(item.Disk, settings.MinFreeGiB), Below(item.Disk, settings.HoldFreeGiB))
-                {
-                    CapturedAt = sample?.Snapshot.At ?? default,
-                    WarningThresholds = warning,
-                };
-            })
-            .Where(reading => now - reading.ObservedAt <= TimeSpan.FromMinutes(settings.SampleFreshMinutes)
-                || retainStaleHold && reading.Hold);
+                CapturedAt = sample?.Snapshot.At ?? default,
+                WarningThresholds = warning,
+            };
+        }
     }
 
+    // Only called when no reading was available. Keep an unattempted poll quiet.
+    internal bool MissingDrive(string runnerId) =>
+        MissingDrive(cache, runnerId, options.Value.Runners[runnerId]);
+
+    internal static bool MissingDrive(HostStatsCache cache, string runnerId, string volume) =>
+        WorkspaceDiskAlarmSettings.IsDriveRoot(volume) && cache.Latest(runnerId) is not null;
+
     private static bool IsWatched(string runnerId, string volume) =>
-        !RunnerRequestIntent.IsDesktopAlias(runnerId) && !string.IsNullOrWhiteSpace(volume);
+        !WorkspaceDiskAlarmSettings.IsNonCanonicalDesktopKey(runnerId) && !string.IsNullOrWhiteSpace(volume);
 
     private static bool Below(RunnerHostDiskDto disk, int gib) =>
         AttentionService.IsWorkspaceDiskUnderFloor(disk.FreeBytes, disk.TotalBytes, gib);

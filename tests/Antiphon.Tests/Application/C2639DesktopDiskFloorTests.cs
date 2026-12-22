@@ -297,7 +297,7 @@ public sealed class C2639DesktopDiskFloorTests
             .ShouldHaveSingleItem();
         critical.Thresholds.ShouldNotBe(0);
         critical.Payload.DedupKey.ShouldBe(@"workspace-disk-low:desktop:C:\:Critical");
-        critical.Payload.Detail.ShouldContain("10 GiB free");
+        critical.Payload.Detail.ShouldNotBeNull().ShouldContain("10 GiB free");
     }
 
     [Test]
@@ -405,8 +405,13 @@ public sealed class C2639DesktopDiskFloorTests
                 messages.Count.ShouldBe(count);
                 messages[^1].Channel.ShouldBe(transport.Conversation);
                 messages[^1].Text.ShouldBe(Message(freeGiB));
-                (await critical.SingleAsync(a => a.Id == id, ct)).RoutedAt.ShouldNotBeNull();
+                var routed = await critical.SingleAsync(a => a.Id == id, ct);
+                routed.RoutedAt.ShouldNotBeNull();
+                routed.Source.ShouldBe("workspace-disk");
+                routed.Detail.ShouldNotBeNull().ShouldContain($"{freeGiB} GiB free");
                 (await ledger.SingleAsync(ct)).PendingAlertId.ShouldBeNull();
+                Console.WriteLine($"Desktop delivery id={id} captured={routed.CreatedAt:O} key={routed.DedupKey} "
+                    + $"topic={transport.Topic} sink={messages[^1].Channel} receipt={count} freeGiB={freeGiB}");
             }
 
             static string Message(int freeGiB) => "Antiphon alerts:\n🔴 [workspace-disk] Runner desktop disk space is low — "

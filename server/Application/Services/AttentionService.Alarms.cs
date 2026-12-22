@@ -130,12 +130,33 @@ public sealed partial class AttentionService
         var retention = WorkspaceRetentionMode(_configuration);
         foreach (var runnerId in settings.Runners.Keys.Order(StringComparer.Ordinal))
         {
-            if (WorkspaceDiskPressure.Read(_hostStats, settings, runnerId, now) is not { } reading
-                || !reading.Warn && !reading.Emergency)
+            var reading = WorkspaceDiskPressure.Read(_hostStats, settings, runnerId, now);
+            var root = settings.Runners[runnerId];
+            if (reading is null && WorkspaceDiskPressure.MissingDrive(_hostStats, runnerId, root))
+            {
+                items.Add(new AttentionItemDto(
+                    AttentionKind.WorkspaceDiskLow, AlertSeverity.Warning,
+                    null, null, null, null,
+                    $"Runner {runnerId} disk free space unreadable",
+                    $"Runner {runnerId} has no fresh reading for {root}. "
+                        + "The disk alarm cannot see this volume and its dispatch hold is open.",
+                    $"runner={runnerId}; path={root}; state=unreadable; sampleFreshMinutes={settings.SampleFreshMinutes}",
+                    now.UtcDateTime, null, [AttentionAction.OpenDrawer],
+                    ConditionKey: $"workspace-disk-unreadable:{runnerId}"));
+                continue;
+            }
+            if (reading is null || !reading.Warn && !reading.Emergency)
                 continue;
             var disk = reading.Disk;
             var volume = disk.Path;
             var underFloor = reading.Emergency;
+            // CARD-2639 D-5: the server2 retention mode does not apply to the desktop.
+            var desktop = string.Equals(runnerId, RunnerPlatformWire.DesktopId, StringComparison.Ordinal);
+            var retentionText = desktop ? "manual on the desktop (CARD-2401)" : retention;
+            var retentionEvidence = desktop ? "Manual" : retention;
+            var alarmAt = WorkspaceDiskAlarmSettings.IsDriveRoot(root)
+                ? $"alarm below {settings.WarnFreeGiB} GiB free"
+                : $"alarm at {settings.UsedPercent}% used or below {settings.WarnFreeGiB} GiB free";
 
             var usedPercent = (int)((Int128)100 * (disk.TotalBytes - disk.FreeBytes) / disk.TotalBytes);
             var freeGiB = (disk.FreeBytes / (double)(1L << 30)).ToString("0.#", CultureInfo.InvariantCulture);
@@ -148,13 +169,13 @@ public sealed partial class AttentionService
                     ? $"Runner {runnerId} worktree disk {usedPercent}% used, {freeGiB} GiB free"
                     : $"Runner {runnerId} worktree disk {usedPercent}% used",
                 underFloor
-                    ? $"{volume} has {freeGiB} GiB free of {totalGiB} GiB, below the {settings.MinFreeGiB} GiB floor. Worktree retention is {retention}."
-                    : $"{volume} has {freeGiB} GiB free of {totalGiB} GiB (alarm at {settings.UsedPercent}% used or below {settings.WarnFreeGiB} GiB free). Worktree retention is {retention}.",
+                    ? $"{volume} has {freeGiB} GiB free of {totalGiB} GiB, below the {settings.MinFreeGiB} GiB floor. Worktree retention is {retentionText}."
+                    : $"{volume} has {freeGiB} GiB free of {totalGiB} GiB ({alarmAt}). Worktree retention is {retentionText}.",
                 $"runner={runnerId}; path={volume}; usedPercent={usedPercent}; threshold={settings.UsedPercent}; "
                     + $"freeBytes={disk.FreeBytes.ToString(CultureInfo.InvariantCulture)}; "
                     + $"totalBytes={disk.TotalBytes.ToString(CultureInfo.InvariantCulture)}; "
                     + $"minFreeBytes={minFreeBytes.ToString(CultureInfo.InvariantCulture)}; "
-                    + $"observedAt={reading.ObservedAt:O}; retention={retention}",
+                    + $"observedAt={reading.ObservedAt:O}; retention={retentionEvidence}",
                 reading.ObservedAt.UtcDateTime, null, [AttentionAction.OpenDrawer],
                 ConditionKey: $"workspace-disk-low:{runnerId}"));
         }

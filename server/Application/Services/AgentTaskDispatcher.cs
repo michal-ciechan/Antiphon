@@ -1129,14 +1129,14 @@ public sealed partial class AgentTaskDispatcher
             // CARD-0633 D-5: a runner-bound task holds cheaply BEFORE any claim - a backoff after a
             // failed preparation, a preparation still in flight, or a runner that cannot take work.
             // Each is one deduplicated Held trace, never a Warning per tick.
-            if (await RemoteHoldForAsync(task, ct) is { } remoteHold)
+            if ((await RemoteHoldForAsync(task, ct) ?? DesktopDiskHoldFor(task)) is { } runnerHold)
             {
-                heldThisTick.Add((task.Id, remoteHold.Kind));
-                if (await TraceHeldAsync(task, remoteHold.Detail, lastHeld, ct))
+                heldThisTick.Add((task.Id, runnerHold.Kind));
+                if (await TraceHeldAsync(task, runnerHold.Detail, lastHeld, ct))
                 {
                     _logger.LogInformation(
                         "Task {ShortId} held: {Detail}",
-                        DelegationReportFormatter.Short(task.Id), remoteHold.Detail);
+                        DelegationReportFormatter.Short(task.Id), runnerHold.Detail);
                 }
 
                 return;
@@ -1517,6 +1517,27 @@ public sealed partial class AgentTaskDispatcher
         && task.SourceLandingOperationId is null
         && !_siblingInspections.HasRetainedResult(task.Id);
 
+    // Desktop aliases have been normalized to an empty binding. Keep housekeeping available.
+    private (HoldKind Kind, string Detail)? DesktopDiskHoldFor(AgentTask task)
+    {
+        if (task.Workspace != WorkspaceMode.Worktree || !string.IsNullOrEmpty(task.RunnerId))
+            return null;
+        try
+        {
+            return DiskHoldFor(RunnerPlatformWire.DesktopId);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Desktop disk floor could not be read. Worktree dispatch stays open");
+            return null;
+        }
+    }
+
+    private (HoldKind Kind, string Detail)? DiskHoldFor(string runnerId) =>
+        _diskPressure?.Read(runnerId, retainStaleHold: true) is { Hold: true } low
+            ? (HoldKind.RunnerDisk, $"runner_disk_low: {runnerId} {low.Disk.Path} has {low.Disk.FreeBytes} free bytes")
+            : null;
+
     /// <summary>
     /// CARD-0633 D-5 gates (a)-(c) for a runner-bound task, in that order. Null means claim as
     /// usual. Without a runner directory the claim path's "unavailable in this process" warning
@@ -1557,8 +1578,8 @@ public sealed partial class AgentTaskDispatcher
 
         // CARD-0653: declared seats, before any claim or remote prep. Failed and stopped
         // sessions do not reserve. In-flight mirrors and prepared-but-unlaunched tasks do.
-        if (_diskPressure?.Read(runnerId, retainStaleHold: true) is { Hold: true } low)
-            return (HoldKind.RunnerDisk, $"runner_disk_low: {runnerId} {low.Disk.Path} has {low.Disk.FreeBytes} free bytes");
+        if (DiskHoldFor(runnerId) is { } diskHold)
+            return diskHold;
         var runnerLimit = _hostLimits.GetValueOrDefault(runnerId);
         if ((runnerLimit?.Effective ?? _runners.DeclaredCapacity(runnerId)) is int capacity)
         {
