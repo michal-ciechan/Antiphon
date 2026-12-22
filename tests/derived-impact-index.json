@@ -354,18 +354,18 @@
     },
     {
       "path": ".gitignore",
-      "classes": 190,
+      "classes": 191,
       "reason": "cap",
-      "owed": 165,
+      "owed": 166,
       "first": [
+        "NightlyRunTests",
         "QualificationCheckoutSourceTests",
         "RunnerInProcessGitTests",
         "VolumeRetirementContentTests",
         "CardFilePrivacyOwnershipTests",
         "CardFilePrivacyPersistenceTests",
         "CheckpointCleanSourceBuildContractTests",
-        "CheckpointTerminalReceiptTests",
-        "CheckpointTrackedBaselineTests"
+        "CheckpointTerminalReceiptTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -487,6 +487,7 @@
         "LibGit2VsGitWorktreeListTests",
         "MatrixChildReceiptTests",
         "NightlyCoreGoldenTests",
+        "NightlyRunTests",
         "NightlyVerificationContractTests",
         "OutputDistillationDeliveryTests",
         "PlanCatalogServiceTests",
@@ -24792,11 +24793,11 @@
       "owed": 53,
       "first": [
         "ClientChecksTests",
+        "NightlyRunTests",
         "ReleaseGateRunTests",
         "CliEntryTests",
         "NightlyHostTests",
         "NightlyRunParityTests",
-        "NightlyRunTests",
         "NightlyTestsPlanTests",
         "RcFailureHistoryTests"
       ],
