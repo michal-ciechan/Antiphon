@@ -532,10 +532,11 @@ internal static class FailedFirstArmCases
         var byUid = new Dictionary<string, Hashtable>(StringComparer.Ordinal);
         foreach (DictionaryEntry suite in discovery) foreach (Hashtable n in (object[])suite.Value!) byUid[(string)n["uid"]!] = n;
         var chunks = new List<object>();
-        var minute = 0;
         foreach (IDictionary suite in (IEnumerable)plan["suites"]!)
         {
             if ((string?)suite["kind"] != "native") continue;
+            // Match ReleaseGateFixture's parallel suites so each stays inside the fixed ledger window.
+            var minute = 0;
             foreach (IDictionary c in (IEnumerable)suite["chunks"]!)
             {
                 minute++;
