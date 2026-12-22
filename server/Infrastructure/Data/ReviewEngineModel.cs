@@ -12,6 +12,7 @@ public partial class AppDbContext
     public DbSet<ReviewSubject> ReviewSubjects => Set<ReviewSubject>();
     public DbSet<ReviewRun> ReviewRuns => Set<ReviewRun>();
     public DbSet<ReviewNodeExecution> ReviewNodeExecutions => Set<ReviewNodeExecution>();
+    public DbSet<ReviewApprovalIntent> ReviewApprovalIntents => Set<ReviewApprovalIntent>();
     public DbSet<ReviewVerifyPayment> ReviewVerifyPayments => Set<ReviewVerifyPayment>();
     public DbSet<ReviewFinding> ReviewFindings => Set<ReviewFinding>();
     public DbSet<ReviewFindingEvent> ReviewFindingEvents => Set<ReviewFindingEvent>();
@@ -518,6 +519,19 @@ public partial class AppDbContext
             e.HasIndex(r => new { r.GitHubRepositoryKey, r.GitHubPrNumber }).IsUnique()
                 .HasDatabaseName(OpenReviewRunIndex)
                 .HasFilter("\"Status\" <> 'Closed' AND \"GitHubRepositoryKey\" IS NOT NULL");
+        });
+
+        model.Entity<ReviewApprovalIntent>(e =>
+        {
+            e.ToTable("ReviewApprovalIntents");
+            e.HasKey(i => i.Sequence);
+            e.Property(i => i.Sequence).UseIdentityAlwaysColumn();
+            e.Property(i => i.Delivery).HasConversion<string>();
+            e.Property(i => i.Outcome).HasMaxLength(80);
+            // A replacement run shares this target. Retain terminal decisions even after run cleanup.
+            e.HasIndex(i => new { i.RepositoryKey, i.Sha, i.Sequence }).IsDescending(false, false, true);
+            e.HasIndex(i => new { i.NextAttemptAt, i.Sequence }).HasFilter("\"NextAttemptAt\" IS NOT NULL");
+            e.HasIndex(i => new { i.RunId, i.Iteration, i.ExecutionId });
         });
 
         model.Entity<ReviewVerifyPayment>(e =>
