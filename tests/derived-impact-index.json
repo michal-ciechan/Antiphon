@@ -537,9 +537,9 @@
     },
     {
       "path": "AGENTS.md",
-      "classes": 273,
+      "classes": 272,
       "reason": "cap",
-      "owed": 248,
+      "owed": 247,
       "first": [
         "ProjectWorkerWorkspaceDefaultTests",
         "StableBuildOutputDocumentationTests",
@@ -796,7 +796,6 @@
         "TerminalRunnerSeatReleaseTests",
         "TranscriptBindingIncidentServiceUnitTests",
         "WallRerouteDispatchTests",
-        "WorkingDirectoryIdentityTests",
         "WorktreeDefaultCallerTests",
         "WorktreeRetirementRaceTests"
       ]
@@ -808,9 +807,9 @@
     },
     {
       "path": "CLAUDE.md",
-      "classes": 245,
+      "classes": 244,
       "reason": "cap",
-      "owed": 220,
+      "owed": 219,
       "first": [
         "AgentSupervisionTests",
         "AgentSystemPromptLaunchTests",
@@ -1039,7 +1038,6 @@
         "TerminalRunnerSeatReleaseTests",
         "TranscriptBindingIncidentServiceUnitTests",
         "WallRerouteDispatchTests",
-        "WorkingDirectoryIdentityTests",
         "WorktreeDefaultCallerTests",
         "WorktreeRetirementRaceTests"
       ]
@@ -60362,6 +60360,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.WorkspacePaths.Tests/Antiphon.Server.WorkspacePaths.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.WorktreeCleanup.Tests/Antiphon.Server.WorktreeCleanup.Tests.csproj",
       "classes": [
         "TestSelectionCatalogTests"
@@ -61253,6 +61257,13 @@
         "StandingSessionSelectionTests",
         "StandingSessionSwitchConcurrencyTests",
         "WatchdogServiceTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support/CLocalePrefilterModel.cs",
+      "classes": [
+        "ProjectReadinessTests",
+        "WorkingDirectoryIdentityTests"
       ]
     },
     {
@@ -63803,15 +63814,13 @@
     {
       "path": "tests/Antiphon.Tests/Application/ProjectReadinessTests.PathIdentity.cs",
       "classes": [
-        "ProjectReadinessCollationTests",
-        "WorkingDirectoryIdentityTests"
+        "ProjectReadinessCollationTests"
       ]
     },
     {
       "path": "tests/Antiphon.Tests/Application/ProjectReadinessTests.cs",
       "classes": [
-        "ProjectReadinessCollationTests",
-        "WorkingDirectoryIdentityTests"
+        "ProjectReadinessCollationTests"
       ]
     },
     {
@@ -64146,12 +64155,6 @@
         "PipelineSpeedIntegrationTests",
         "ReviewEvidenceConsistencyTests",
         "ReviewEvidenceDeliveryTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/WorkingDirectoryIdentityTests.cs",
-      "classes": [
-        "ProjectReadinessTests"
       ]
     },
     {

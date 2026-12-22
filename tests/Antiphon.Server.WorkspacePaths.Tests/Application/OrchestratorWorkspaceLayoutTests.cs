@@ -12,6 +12,7 @@ namespace Antiphon.Tests.Application;
 /// <see cref="OrchestratorWorkspaceLayout.Classify"/> over fixture directories — one row
 /// per state, each CLI, and the nested-for-Claude Warning.
 /// </summary>
+[ParallelLimiter<Antiphon.Tests.TestHelpers.ProcessSpawnLimit>]
 [Category("Card0251")]
 [Category("Unit")]
 public class OrchestratorWorkspaceLayoutTests

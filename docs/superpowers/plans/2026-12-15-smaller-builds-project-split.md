@@ -436,6 +436,7 @@ After normalizing the C672 task GUID, the 23,540 remaining cases plus 151 channe
 | CP-4 | 5r | `tests/Antiphon.Server.Boot.Tests -> bin-split-5r/` | boot | `/*/*/*/*` | Full boot assembly | All cases pass without skips | 163 | 5 |
 | CP-5 | 5s | `tests/Antiphon.Server.WorktreeCleanup.Tests -> bin-split-5s/` | worktree-cleanup | `/*/*/*/*` | Full worktree cleanup assembly | All cases pass without skips | 150 | 5 |
 | CP-6 | 5t | `tests/Antiphon.Server.HeldEvents.Tests -> bin-split-5t/` | held-events | `/*/*/*/*` | Full held event assembly | All cases pass without skips | 181 | 5 |
+| CP-7 | 5u | `tests/Antiphon.Server.WorkspacePaths.Tests -> bin-split-5u/` | workspace-paths | `/*/*/*/*` | Full workspace path assembly | All 152 pass on Windows. Five drive-letter cases skip elsewhere. | 147 | 5 |
 
 ### Step 5p — Output distillation
 
@@ -492,3 +493,14 @@ The fixtures exercise SessionRunnerEventPump with in-process HTTP handlers and c
 The PTY guard clears inherited environment state. Neither harness launches child processes, so the assembly needs no process spawn limiter. Both whole runs passed all 181 cases with no skips at the host processor count. Wall times including build-slot were 6.4 and 3.6 seconds. The retained event pump and stream readiness classes passed all 33 cases.
 
 The 22,729 remaining cases plus 181 HeldEvents cases matched all 22,910 parent entries at 5e45a3d51c by name and multiplicity after normalizing the C672 task GUID. The parent and split reproduced the same three guard failures for CARD-2153, CARD-2190 and nightly parity.
+
+### Step 5u — Workspace paths and directory identity
+
+Antiphon.Server.WorkspacePaths.Tests owns working directory identity, directory browsing and matching, orchestrator workspace layout and runner working directory admission. The four-day history at f0c7952cb7 showed no edits to the five classes or the retained ProjectReadinessTests.PathIdentity.cs. The 45 methods yielded 152 cases. Five directory browsing cases require Windows drive letters. Both Windows runs at the default processor count passed all 152 cases without skips. Wall times including build-slot were 9.95 and 5.44 seconds.
+
+WorkingDirectoryIdentityTests and ProjectReadinessTests share the Unicode corpus in WorkingDirectoryCaseData and the SQL prefilter model in CLocalePrefilterModel. Both helpers live in Antiphon.Tests.Support. OrchestratorWorkspaceLayoutTests starts Git in fixture directories and uses the assembly-local ProcessSpawnLimit. These tests require no database or web host.
+
+No moved class occurs in the historical checkpoint case selections. The CARD-2082 inventory marks OrchestratorWorkspaceLayoutTests as STAY. Existing compiled-owner staging remains in place.
+
+After normalizing the C672 task GUID, the 22,628 retained cases and 152 WorkspacePaths cases matched all 22,780 parent entries at 8db3a3d721 by name and multiplicity. Both revisions reported the same two plan guard failures for CARD-2531 and the same nightly parity failure for extra chunk-attempt files in eight scenarios.
+Both also reported the same missing lane category for UnavailableReadinessFixture. All 83 retained ProjectReadinessTests cases passed.

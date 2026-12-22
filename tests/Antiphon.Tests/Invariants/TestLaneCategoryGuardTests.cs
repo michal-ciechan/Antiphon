@@ -52,6 +52,7 @@ public sealed class TestLaneCategoryGuardTests
         var bootRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.Boot.Tests");
         var worktreeCleanupRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.WorktreeCleanup.Tests");
         var heldEventsRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.HeldEvents.Tests");
+        var workspacePathsRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.WorkspacePaths.Tests");
         Directory.Exists(byoaRoot).ShouldBeTrue("lane-guard-byoa-root-exists");
         Directory.Exists(teamHomeRoot).ShouldBeTrue("lane-guard-teamhome-root-exists");
         Directory.Exists(apiSettingsRoot).ShouldBeTrue("lane-guard-apisettings-root-exists");
@@ -68,7 +69,8 @@ public sealed class TestLaneCategoryGuardTests
         Directory.Exists(bootRoot).ShouldBeTrue("lane-guard-boot-root-exists");
         Directory.Exists(worktreeCleanupRoot).ShouldBeTrue("lane-guard-worktree-cleanup-root-exists");
         Directory.Exists(heldEventsRoot).ShouldBeTrue("lane-guard-held-events-root-exists");
-        var sourceFiles = new[] { testsRoot, scriptsRoot, invariantsRoot, tuiRoot, gitRoot, reviewRoot, cleanupRoot, byoaRoot, teamHomeRoot, apiSettingsRoot, apiKeysRoot, agentTuiRoot, hostingRoot, phonehomeRoot, sessionqueueRoot, reviewwebRoot, routingRoot, channelsRoot, distillationRoot, quotasRoot, bootRoot, worktreeCleanupRoot, heldEventsRoot }
+        Directory.Exists(workspacePathsRoot).ShouldBeTrue("lane-guard-workspace-paths-root-exists");
+        var sourceFiles = new[] { testsRoot, scriptsRoot, invariantsRoot, tuiRoot, gitRoot, reviewRoot, cleanupRoot, byoaRoot, teamHomeRoot, apiSettingsRoot, apiKeysRoot, agentTuiRoot, hostingRoot, phonehomeRoot, sessionqueueRoot, reviewwebRoot, routingRoot, channelsRoot, distillationRoot, quotasRoot, bootRoot, worktreeCleanupRoot, heldEventsRoot, workspacePathsRoot }
             .SelectMany(root => Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
             .Where(path => !IsBuildOutput(path)).ToArray();
         sourceFiles.ShouldNotBeEmpty("root-has-files");

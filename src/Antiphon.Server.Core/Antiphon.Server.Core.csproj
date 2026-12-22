@@ -46,6 +46,7 @@
     <InternalsVisibleTo Include="Antiphon.Server.Boot.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.WorktreeCleanup.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.HeldEvents.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.WorkspacePaths.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.Review.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Tui" />
     <InternalsVisibleTo Include="Antiphon.Agents.Codex.Tests" />

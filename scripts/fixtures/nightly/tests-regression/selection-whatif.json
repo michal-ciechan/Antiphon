@@ -48,7 +48,8 @@
       "server-quotas",
       "server-boot",
       "server-worktree-cleanup",
-      "server-held-events"
+      "server-held-events",
+      "server-workspace-paths"
     ]
   },
   "trace": [
