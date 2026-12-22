@@ -61,6 +61,8 @@ namespace Antiphon.Scripts
             [HerdrUpstreamCheckCommand.Name] = HerdrUpstreamCheckCommand.Run,
             // github-issues: exit 0 printed, 1 gh failed. Usage is 2.
             [GithubIssueQueueCommand.Name] = GithubIssueQueueCommand.Run,
+            // ux-votes: exit 0 printed, 1 gh failed. Usage is 2.
+            [UxVotesCommand.Name] = UxVotesCommand.Run,
             // The timing report answers every input itself: exit 0 printed, 1 the selection cannot be read (one stderr line), 2 usage.
             [TestTimingReportCommand.Name] = TestTimingReportCommand.Run,
             // The timing journal writer answers every input itself: exit 0 written or already there, 1 refused (one stderr line), 2 usage.
@@ -442,7 +444,7 @@ namespace Antiphon.Scripts
                 + " | " + TestTimingReportCommand.Usage + " | " + TestTimingEventCommand.Usage + " | " + TestSelectionCommand.Usage + " | " + ImpactedClassesCommand.Usage
                 + " | " + DerivedImpactIndexCommand.Usage + " | " + RebaseOntoCommand.Usage + " | " + QualificationEtaCommand.Usage + " | " + WatchQualCommand.Usage
                 + " | " + ExportExpectedDurationRosterCommand.Usage + " | " + SummarizeTestTraceCommand.Usage + " | " + TestTraceBreakdownCommand.Usage
-                + " | " + RefreshNightlyClassCostsCommand.Usage + " | " + DigestCommand.Usage + " | " + HerdrUpstreamCheckCommand.Usage + " | " + GithubIssueQueueCommand.Usage
+                + " | " + RefreshNightlyClassCostsCommand.Usage + " | " + DigestCommand.Usage + " | " + HerdrUpstreamCheckCommand.Usage + " | " + GithubIssueQueueCommand.Usage + " | " + UxVotesCommand.Usage
                 + " | " + RcQualificationStatusCommand.Usage
                 + " | " + QualificationObserveCommand.Usage + " | " + QualificationPreflightCommand.Usage + " | " + QualificationInvariantPreflightCommand.Usage + " | " + QualificationLaunchCommand.Usage
                 + " | " + QualificationStartSupervisorCommand.Usage + " | " + QualificationSuperviseCommand.Usage + " | " + QualificationStopCommand.Usage

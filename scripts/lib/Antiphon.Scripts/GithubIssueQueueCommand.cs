@@ -16,7 +16,7 @@ namespace Antiphon.Scripts
         internal static int Run(string[] args) =>
             GithubIssueQueue.Run(GithubIssueQueueOptions.Parse(args.Skip(1).ToArray()), Gh, Git, Console.Out, Console.Error, DateTimeOffset.UtcNow);
 
-        private static string Gh(string[] arguments)
+        internal static string Gh(string[] arguments)
         {
             var (exit, output, error) = Exec("gh", arguments, TimeSpan.FromMinutes(2));
             if (exit != 0)
