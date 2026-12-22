@@ -27,7 +27,8 @@ public sealed class GrokRulesHttpAcceptanceTests
     public async Task Real_http_capability_and_session_receipts_exclude_rules_body_with_herdr_disabled(CancellationToken ct)
     {
         if (!OperatingSystem.IsWindows()) throw new SkipTestException("Owned Windows PtyHost test");
-        var root = TestSessionLogRoot.Create("card0395-http");
+        var directories = RunnerChildDirectories.Create(TestSessionLogRoot.Create("card0395-http"));
+        var root = directories.LogPath;
         var artifacts = Path.Combine(AppContext.BaseDirectory, "TestOutput", "Logs", nameof(GrokRulesHttpAcceptanceTests), Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(artifacts);
         var info = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "Antiphon.SessionRunner.exe"))
@@ -35,9 +36,10 @@ public sealed class GrokRulesHttpAcceptanceTests
             WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardOutput = true, RedirectStandardError = true
         };
-        foreach (var arg in new[] { "--urls", "http://127.0.0.1:0", "--SessionRunner:SessionLogPath", root,
+        foreach (var arg in new[] { "--urls", "http://127.0.0.1:0",
             "--SessionRunner:Herdr:Enabled", "false", "--SessionRunner:PtyBackend", "modern", "--SessionRunner:PtyHostLingerHours", "0.002",
             "--Serilog:LogPath", Path.Combine(root, "logs") }) info.ArgumentList.Add(arg);
+        directories.ApplyTo(info);
         var listening = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var output = new ConcurrentQueue<string>();
         using var process = new Process { StartInfo = info };

@@ -125,7 +125,8 @@ public class C1514HostLoadNativeOverheadTests(C1514HostLoadFixture fixture)
 
     private async Task<(Uri Address, TimeSpan Elapsed)> StartAsync(NativeRunner runner, bool enabled, int pair, TimeSpan timeout)
     {
-        var root = runner.Root;
+        var directories = RunnerChildDirectories.Create(runner.Root);
+        var root = directories.LogPath;
         Directory.CreateDirectory(root);
         var authority = await fixture.AuthorityAsync(runner.RespondToAuthorityAsync);
         var info = new ProcessStartInfo("dotnet") { WorkingDirectory = root, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
@@ -138,14 +139,15 @@ public class C1514HostLoadNativeOverheadTests(C1514HostLoadFixture fixture)
             info.Environment[HostStatsSamplerService.CalibrationCpuVariable] = extraCpu;
 #endif
         foreach (var arg in new[] { Path.Combine(AppContext.BaseDirectory, "Antiphon.SessionRunner.dll"), "--urls", "http://127.0.0.1:0",
-            "--SessionRunner:SessionLogPath", root, "--SessionRunner:Herdr:Enabled", "false", "--SessionRunner:CpuWatchdogEnabled", "false",
-            "--SessionRunner:BuildSlotsOnly", "false", "--PhoneHome:Enabled", "false", "--PhoneHome:CapacityStatePath", Path.Combine(root, "capacity"),
+            "--SessionRunner:Herdr:Enabled", "false", "--SessionRunner:CpuWatchdogEnabled", "false",
+            "--SessionRunner:BuildSlotsOnly", "false", "--PhoneHome:CapacityStatePath", Path.Combine(root, "capacity"),
             "--SessionRunner:CodexCliVersion:Executable", Path.Combine(root, "missing-owned-cli"), "--SessionRunner:CodexCliVersion:ResolutionCwd", root,
             "--SessionRunner:HostStats:Enabled", enabled ? "true" : "false", "--SessionRunner:HostStats:HistoryEnabled", "true",
             "--SessionRunner:HostStats:HistoryPath", Path.Combine(root, "spool"), "--SessionRunner:HostStats:AuthorityEndpoint", authority,
             "--SessionRunner:HostStats:AuthorityId", "owned-authority", "--SessionRunner:HostStats:PhysicalHostKey", "owned-host",
             "--SessionRunner:HostStats:RunnerId", "owned-runner", "--Serilog:LogPath", Path.Combine(root, "logs"),
             "--Serilog:MinimumLevel:Override:Antiphon.SessionRunner.HostStatsSamplerService", "Debug" }) info.ArgumentList.Add(arg);
+        directories.ApplyTo(info);
         using var startupTrace = TestTrace.ChunkSpan("C1514 native child startup", "enabled", enabled);
         startupTrace?.SetTag("pair", pair);
         var startup = Stopwatch.StartNew();

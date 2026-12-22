@@ -23,7 +23,8 @@ public sealed class CodexCommandLengthHttpAcceptanceTests
             throw new TUnit.Core.Exceptions.SkipTestException("Owned Windows runner test");
 
         using var layout = new CodexNpmLayout();
-        var root = Path.Combine(Path.GetTempPath(), $"c0497-http-{Guid.NewGuid():N}");
+        var directories = RunnerChildDirectories.Create(Path.Combine(Path.GetTempPath(), $"c0497-http-{Guid.NewGuid():N}"));
+        var root = directories.LogPath;
         Directory.CreateDirectory(root);
         var artifacts = Path.Combine(
             AppContext.BaseDirectory, "TestOutput", "Logs", nameof(CodexCommandLengthHttpAcceptanceTests), Guid.NewGuid().ToString("N"));
@@ -39,13 +40,13 @@ public sealed class CodexCommandLengthHttpAcceptanceTests
         foreach (var arg in new[]
                  {
                      "--urls", "http://127.0.0.1:0",
-                     "--SessionRunner:SessionLogPath", root,
                      "--SessionRunner:Herdr:Enabled", "false",
                      "--SessionRunner:PtyBackend", "modern",
                      "--SessionRunner:PtyHostLingerHours", "0.002",
                      "--Serilog:LogPath", Path.Combine(root, "logs"),
                  })
             info.ArgumentList.Add(arg);
+        directories.ApplyTo(info);
 
         var listening = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var output = new ConcurrentQueue<string>();

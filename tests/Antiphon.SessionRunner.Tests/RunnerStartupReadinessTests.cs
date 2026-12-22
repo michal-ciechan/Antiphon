@@ -25,10 +25,12 @@ public class RunnerStartupReadinessTests
     [Test, Arguments(false), Arguments(true)]
     public async Task Adoption_blocks_http_until_the_complete_session_set_is_represented(bool drop)
     {
-        var root = TestSessionLogRoot.Create("c420-barrier");
+        var fixtureRoot = TestSessionLogRoot.Create("c420-barrier");
+        var directories = RunnerChildDirectories.Create(fixtureRoot, ".", "hosts");
+        var root = directories.LogPath;
         var evidence = Path.Combine(Repo, ".antiphon", "c420-evidence", "barrier-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(evidence);
-        var settings = new SessionRunnerSettings { SessionLogPath = root, PtyHostDir = Path.Combine(root, "hosts") };
+        var settings = new SessionRunnerSettings { SessionLogPath = root, PtyHostDir = directories.PtyHostDir };
         var terminalId = RunnerStartupDiagnosticsTests.SeedTerminal(settings);
         var fake = new FakeHerdrServer(); var fakeDisposed = false; fake.Start(); await fake.WaitUntilListeningAsync();
         using var dummy = TestShell.StartDummy();
@@ -45,13 +47,12 @@ public class RunnerStartupReadinessTests
         var exe = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "Antiphon.SessionRunner.exe" : "Antiphon.SessionRunner.dll"); File.Exists(exe).ShouldBeTrue();
         var info = new ProcessStartInfo(OperatingSystem.IsWindows() ? exe : "dotnet") { WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         if (!OperatingSystem.IsWindows()) info.ArgumentList.Add(exe);
-        foreach (var a in new[] { "--urls", $"http://127.0.0.1:{port}", "--SessionRunner:SessionLogPath", root,
-            "--SessionRunner:PtyHostDir", settings.PtyHostDir!, "--Serilog:LogPath", Path.Combine(root, "logs"),
+        foreach (var a in new[] { "--urls", $"http://127.0.0.1:{port}", "--Serilog:LogPath", Path.Combine(root, "logs"),
             "--SessionRunner:Herdr:Enabled", "true", "--SessionRunner:Herdr:Session", fake.Session,
             "--SessionRunner:Herdr:SocketPath", fake.EndpointPath,
             "--SessionRunner:Herdr:RequestTimeoutMs", "20000", "--SessionRunner:CpuWatchdogEnabled", "false",
-            "--SessionRunner:Herdr:StatusPush:Enabled", "false", "--SessionRunner:LivenessSweepIntervalMs", "60000",
-            "--PhoneHome:Enabled", "false" }) info.ArgumentList.Add(a);
+            "--SessionRunner:Herdr:StatusPush:Enabled", "false", "--SessionRunner:LivenessSweepIntervalMs", "60000" }) info.ArgumentList.Add(a);
+        directories.ApplyTo(info);
         var output = new ConcurrentQueue<string>(); using var runner = new Process { StartInfo = info };
         runner.OutputDataReceived += (_, e) => { if (e.Data is { } line) output.Enqueue(line); };
         runner.ErrorDataReceived += (_, e) => { if (e.Data is { } line) output.Enqueue(line); };

@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Antiphon.PtyHost.Protocol;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.SessionRunner.Tests;
 using Antiphon.TestSupport;
 
 namespace Antiphon.E2E.Fixtures;
@@ -44,6 +45,7 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
 
     public async Task StartAsync()
     {
+        var directories = RunnerChildDirectories.Create(RunDirectory, "logs", "pty-hosts");
         await SweepCrashedRunsOnceAsync(Path.GetDirectoryName(RunDirectory)!);
         Directory.CreateDirectory(RunDirectory);
 
@@ -51,7 +53,7 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
         {
             var port = _getRandomAvailablePort();
             BaseUrl = $"http://127.0.0.1:{port}";
-            var process = StartProcess(port);
+            var process = StartProcess(port, directories);
             _process = process;
 
             await File.WriteAllTextAsync(
@@ -128,7 +130,7 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
     /// <summary>Removes a clean run's diagnostic root without masking teardown evidence on failure.</summary>
     public Task DeleteRunDirectoryBestEffortAsync() => DeleteDirectoryBestEffortAsync(RunDirectory);
 
-    private Process StartProcess(int port)
+    private Process StartProcess(int port, RunnerChildDirectories directories)
     {
         using var span = TestTrace.ChunkSpan("E2E isolated runner process launch");
         var runnerPath = TestAppHostPath.Resolve(
@@ -153,12 +155,11 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
         };
         if (useDll) startInfo.ArgumentList.Add(runnerDll);
         startInfo.Environment["ASPNETCORE_URLS"] = $"http://127.0.0.1:{port}";
-        startInfo.Environment["SessionRunner__SessionLogPath"] = Path.Combine(RunDirectory, "logs");
-        startInfo.Environment["SessionRunner__PtyHostDir"] = Path.Combine(RunDirectory, "pty-hosts");
         startInfo.Environment["SessionRunner__PtyHostLingerHours"] = "0.02";
         // false omits configuration: the platform default is modern on Windows, UnixPty on Unix.
         if (_modernPty) startInfo.Environment["SessionRunner__PtyBackend"] = "modern";
         startInfo.Environment["Serilog__LogPath"] = RunDirectory;
+        directories.ApplyTo(startInfo);
 
         var process = Process.Start(startInfo)
             ?? throw new InvalidOperationException($"Failed to start {runnerPath}.");
