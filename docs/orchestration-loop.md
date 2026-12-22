@@ -970,6 +970,8 @@ Every round applies the blocker and test scope in standing rule 8, and in every 
 
 Every round applies the [Review test-quality checklist](testing-and-build.md#review-test-quality-checklist) (CARD-1809 R1-R5: a poll's done-predicate covers every later assertion, generated-text assertions are line-ending neutral, a terminal-state change runs the test class of every caller, a limiter change runs `ProcessSpawnLimitTests`, and a passes-alone red seen twice gets a Debug card) to the tests in its range. Use the available evidence and the test scope in standing rule 8. In particular, round 3 reports a breach only when it is a blocker.
 
+If a data-loss repair adds or widens a preservation heuristic, briefs and Reviews must name both the loss case and a false-positive witness on real output (CARD-2507). Before landing, the handoff must include the witness results and the availability cost of any fail-closed data-loss repair. This requirement applies even with zero false matches, during author self-review after round 3 and under any authorized exception. State what quarantine retains, how many slots or bytes it ties up, when dispatch could stall and how capacity returns. Separate observations from estimates and unknowns.
+
 The Review brief carries the round: the round number, the previous reviewed SHA, the exact range and the stringency; round 1 states the full candidate range and the 240-minute role ceiling. The `stage-review` bundle's `--- review evidence ---` block asks for `reviewRound:` and `reviewedRange:` beside `reviewedSourceSha:`, which the evidence parser ignores; to carry them that bundle alone is capped at 2,600 characters instead of 2,500, because its other lines are pinned verbatim (CARD-1647). Brief lines for rounds 2 and 3:
 
 ```
@@ -1936,7 +1938,7 @@ folded into this dispatch; the `## Verification design` section is required."
 So a brief is now **the goal plus the state of today**, and the state is the part no bundle can
 carry:
 
-- Set the verification selection in the brief using [standing rule 8](#standing-operating-rules). Apply that scope when older templates list broader rows.
+- Set the verification selection in the brief using [standing rule 8](#standing-operating-rules). Apply that scope when older templates list broader rows. For data-loss repairs that add or widen a preservation heuristic, name the loss case and the [false-positive witness on real output](testing-and-build.md#review-test-quality-checklist).
 - **Name the known-failing tests** and say to verify by stashing. The *rule* is in the bundle; today's
   actual red list is not — it changes weekly, and a bundle naming last week's would be worse than
   silence.
