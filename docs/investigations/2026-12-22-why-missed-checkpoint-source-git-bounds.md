@@ -28,6 +28,12 @@ reported a missing constructor at `capture.ps1` line 4 and closed stdout before
 overload at compile time. The child resolves that method in the same tool DLL.
 A tracked edit alongside the untracked file keeps the expected dirty count at one.
 
+The tracked reader also checks Git configuration and the system attributes path
+outside the repository on first use. The old shim rejected `git var GIT_ATTR_SYSTEM`,
+forcing a fallback to Git. The fixture now supplies those configuration probes
+only on the cold capture. Both captures must agree, with no Git checkout reads
+and no Git child at all on the warm capture.
+
 ## Cheapest pre-land check
 
 `tools/Antiphon.Checkpoints/Evidence/SourceSnapshot.cs` -> `/*/*/CheckpointSourceGitBoundsTests/*`

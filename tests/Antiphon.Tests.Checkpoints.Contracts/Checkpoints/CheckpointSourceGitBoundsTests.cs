@@ -22,13 +22,13 @@ public sealed class CheckpointSourceGitBoundsTests : CheckpointTestBase
         if (!OperatingSystem.IsLinux())
             Skip.Test("Linux inherited-pipe custody proof");
 
-        // For this checkout libgit2 should handle both reads. The fake git on PATH records any fallback
-        // that could leave a git pipe inherited or held.
+        // Both captures must read the checkout through libgit2. Only the cold one needs configuration
+        // probes outside the repository. The fake git on PATH records every other call.
         var healthy = await CaptureAsync("tool-real-repo", cancellationToken, "tool");
         healthy.Watchdog.ShouldBeFalse();
         healthy.Observation!.CaptureStatus.ShouldBe("known");
         healthy.Observation.DirtyFiles.ShouldBe(1, "only the tracked edit counts");
-        healthy.GitInvoked.ShouldBeFalse("SourceSnapshot.CaptureHead must not start git for this checkout");
+        healthy.GitInvoked.ShouldBeFalse("no git checkout reads or git children after configuration is cached");
     }
 
     private sealed record CaptureResult(SourceObservation? Observation, long Milliseconds,
@@ -74,6 +74,12 @@ public sealed class CheckpointSourceGitBoundsTests : CheckpointTestBase
         CheckpointBoundedProbe.Executable(Path.Combine(shims, "git"), """
             #!/bin/sh
             set -eu
+            if [ "$PWD" = "${C1233_CONFIG_PROBE:-}" ]; then
+              case "$1" in
+                config) exit 1 ;; # No matching settings.
+                var) if [ "$2" = GIT_ATTR_SYSTEM ]; then printf '%s\n' "$C1233_ROOT/attributes"; exit 0; fi ;;
+              esac
+            fi
             printf 'x' >> "$C1233_ROOT/invoked"
             while [ "$1" = -c ]; do shift 2; done
             case "$1" in
@@ -119,8 +125,13 @@ public sealed class CheckpointSourceGitBoundsTests : CheckpointTestBase
             $startToken = $stat.Substring($stat.LastIndexOf(')') + 2).Split(' ')[19]
             [Console]::Out.WriteLine("C1233_READY $PID`:$startToken`:$env:C1233_NONCE")
             $clock = [Diagnostics.Stopwatch]::StartNew()
+            $env:C1233_CONFIG_PROBE = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'antiphon-git-config-probe')
+            $cold = $capture.Invoke($null, @($env:C1233_TARGET))
+            if ($cold.CaptureStatus -ne 'known') { throw "Cold capture failed ($($cold.ErrorCode))" }
+            $env:C1233_CONFIG_PROBE = $null
             $observation = $capture.Invoke($null, @($env:C1233_TARGET))
             $clock.Stop()
+            if ($cold.Fingerprint -ne $observation.Fingerprint) { throw 'Cold and warm source fingerprints differ' }
             [Console]::Out.WriteLine("C1233_RESULT $env:C1233_NONCE " + (@{
                 observation = $observation; milliseconds = $clock.ElapsedMilliseconds
             } | ConvertTo-Json -Depth 5 -Compress))
