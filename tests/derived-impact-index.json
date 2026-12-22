@@ -1053,9 +1053,9 @@
     },
     {
       "path": "README.md",
-      "classes": 168,
+      "classes": 169,
       "reason": "cap",
-      "owed": 143,
+      "owed": 144,
       "first": [
         "ReviewEvidenceSettlementTests",
         "ReviewPollingApiTests",
@@ -1102,6 +1102,7 @@
         "ChannelOutboundUnifiedPathTests",
         "ChannelOutboundUnifiedTransportTests",
         "CheckpointSourceApprovalTests",
+        "ClaudeA2AUnitTests",
         "ClaudeHerdrRealCliStubProxyCanaryTests",
         "ClaudeRealCliStubProxyCanaryTests",
         "ClosingReportNudgeLifecycleTests",
@@ -11410,9 +11411,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 575,
+      "classes": 576,
       "reason": "cap",
-      "owed": 550,
+      "owed": 551,
       "first": [
         "RoutingPinCandidateDispatchTests",
         "AgentTaskCheckServiceUnitTests",
@@ -11614,6 +11615,7 @@
         "CheckCompactionReceiptTests",
         "CheckCompactionRecoveryFlowTests",
         "CheckpointSourceApprovalTests",
+        "ClaudeA2AEndpointTests",
         "ClaudeCredentialProbeDispatcherTests",
         "ClaudeEffortByRoleDispatchTests",
         "ClosedCardSweepTests",
@@ -55880,12 +55882,15 @@
     {
       "path": "src/Antiphon.SessionRunner.Codex/A2A/HeadlessA2AAgent.cs",
       "classes": [
+        "ClaudeA2AEndpointTests",
         "GrokA2AEndpointTests"
       ]
     },
     {
       "path": "src/Antiphon.SessionRunner.Codex/A2A/HeadlessTurnProcess.cs",
       "classes": [
+        "ClaudeA2AEndpointTests",
+        "ClaudeA2AUnitTests",
         "CodexA2AEndpointTests",
         "GrokA2AEndpointTests"
       ]
@@ -55899,6 +55904,7 @@
     {
       "path": "src/Antiphon.SessionRunner.Codex/A2A/RunnerA2ASettings.cs",
       "classes": [
+        "ClaudeA2AUnitTests",
         "CodexExecUnitTests",
         "GrokA2AUnitTests"
       ]
@@ -57077,6 +57083,25 @@
       ]
     },
     {
+      "path": "src/Antiphon.SessionRunner/ClaudeA2A/ClaudeA2AAgent.cs",
+      "classes": [
+        "ClaudeA2AEndpointTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner/ClaudeA2A/ClaudeStreamEvents.cs",
+      "classes": [
+        "ClaudeA2AUnitTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner/ClaudeA2A/ClaudeTurnRunner.cs",
+      "classes": [
+        "ClaudeA2AEndpointTests",
+        "ClaudeA2AUnitTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.SessionRunner/ClaudeAuthProbe.cs",
       "classes": [
         "ClaudeAuthProbeTests",
@@ -57118,17 +57143,14 @@
     {
       "path": "src/Antiphon.SessionRunner/GrokA2A/GrokStreamEvents.cs",
       "classes": [
-        "GrokA2AUnitTests",
-        "LandGraphEvaluationTests"
+        "GrokA2AUnitTests"
       ]
     },
     {
       "path": "src/Antiphon.SessionRunner/GrokA2A/GrokTurnRunner.cs",
       "classes": [
-        "CodexA2AEndpointTests",
         "GrokA2AEndpointTests",
-        "GrokA2AUnitTests",
-        "NightlyWatchdogCoreTests"
+        "GrokA2AUnitTests"
       ]
     },
     {
@@ -60229,8 +60251,17 @@
       ]
     },
     {
+      "path": "tests/Antiphon.SessionRunner.Tests/A2A/ClaudeA2ATestFakes.cs",
+      "classes": [
+        "ClaudeA2AEndpointTests",
+        "ClaudeA2AUnitTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.SessionRunner.Tests/A2A/GrokA2ATestFakes.cs",
       "classes": [
+        "ClaudeA2AEndpointTests",
+        "ClaudeA2AUnitTests",
         "GrokA2AEndpointTests",
         "GrokA2AUnitTests"
       ]
