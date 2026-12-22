@@ -161,6 +161,9 @@ public static class DelegationReportFormatter
         + "push under CommitOnSettle Never. This override comes from the server, not a stage rule. Every other git-common rule "
         + "still applies, and you never force-push the target.";
 
+    internal static bool RequiresMergePreflight(AgentTask task) =>
+        task.Role == AgentTaskRole.Merge && task.Workspace != WorkspaceMode.ReadOnly && task.SourceLandingOperationId is null;
+
     /// <summary>
     /// The full brief: marker, metadata, the caller's goal verbatim, then the reporting contract.
     /// Composed SERVER-SIDE so a calling agent cannot forget it and every delegate gets the same one.
@@ -292,7 +295,7 @@ public static class DelegationReportFormatter
         if (VerificationProfileBlock(task) is { } profile)
             sb.AppendLine(profile).AppendLine();
 
-        if (task.Role == AgentTaskRole.Merge && task.Workspace != WorkspaceMode.ReadOnly && task.SourceLandingOperationId is null)
+        if (RequiresMergePreflight(task))
             sb.AppendLine("In the Antiphon repository only, run `scripts/antiphon qualification-invariant-preflight --merge --expected-source-sha <full-HEAD>` "
                 + "once on the final committed tree before publication, after index regeneration. "
                 + "Verify all six cases in TestLaneCategoryGuardTests, TestFixtureCleanupGuardTests and DerivedImpactIndexInvariantTests "
@@ -916,10 +919,8 @@ public static class DelegationReportFormatter
     private const int WordSnapWindow = 200;
 
     /// <summary>
-    /// A brief too long to type into a terminal intact. The full text always survives on the task
-    /// row, so the delegate is pointed at it rather than handed a body the pty may splice.
-    /// <paramref name="spillPath"/> is the file the caller managed to write, or null to fall back
-    /// to the API (which needs no filesystem and is therefore always available).
+    /// A pointer for a brief too long to type intact. A null <paramref name="spillPath"/>
+    /// selects the original API goal, which omits server-added instructions.
     /// </summary>
     /// <param name="agentKind">
     /// Whose composer this will be typed into (CARD-0084 S1; default-deny since CARD-0099 S2). A
