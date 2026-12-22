@@ -931,7 +931,13 @@ $c419Distillation = @(
     'DistillationEndpointTests'
 )
 foreach ($c419Class in $c419Classes) {
-    $project = if ($c419Class -in $c419Distillation) { 'tests/Antiphon.Server.Distillation.Tests' } else { 'tests/Antiphon.Tests' }
+    $project = if ($c419Class -eq 'SessionMessageQueueSpillTests') {
+        'tests/Antiphon.Server.SessionQueue.Tests'
+    } elseif ($c419Class -in $c419Distillation) {
+        'tests/Antiphon.Server.Distillation.Tests'
+    } else {
+        'tests/Antiphon.Tests'
+    }
     dotnet run --project $project --property:OutputPath=bin-c419/ -- --treenode-filter "/*/*/$c419Class/*" --report-trx --report-trx-filename "$c419Run-$c419Class.trx"
     if ($LASTEXITCODE -ne 0) { throw "$c419Class failed: exit $LASTEXITCODE" }
 }
