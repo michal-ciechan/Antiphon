@@ -11,7 +11,7 @@ AGENTS.md is the universal repository index and mandatory safety core. Read the 
 | Admitted HTTP and database read resilience | [docs/resilience.md](docs/resilience.md) |
 | Telegram/channel formatting and gateway settings | [docs/telegram.md](docs/telegram.md) |
 | Cards, delegates, landing, scopes, and tracker orchestration | [docs/orchestration-loop.md](docs/orchestration-loop.md) |
-| Working GitHub issues directly: queue, claim, push cadence, review and follow-ups | [docs/github-issue-workflow.md](docs/github-issue-workflow.md), `scripts/antiphon github-issues` |
+| Working GitHub issues directly | [Issue workflow](docs/github-issue-workflow.md) |
 | Operator status, rc progress and ETA, and in-flight work | scripts/antiphon status and [antiphon-status-update](.claude/skills/antiphon-status-update/SKILL.md) |
 | Card state versus session state and decision questions | [docs/agent-card-lifecycle.md](docs/agent-card-lifecycle.md) |
 | Inspecting agents, boards, and live sessions over HTTP | [docs/ops-http.md](docs/ops-http.md); full route map [docs/antiphon-api.md](docs/antiphon-api.md) |
@@ -32,6 +32,7 @@ AGENTS.md is the universal repository index and mandatory safety core. Read the 
 | Test performance, timeouts, setup sharing, observability | [docs/test-performance-standards.md](docs/test-performance-standards.md) |
 | Nightly backstop, watchdog and qualification | [docs/nightly-watchdog.md](docs/nightly-watchdog.md), [docs/testing-and-build.md](docs/testing-and-build.md) (Nightly) |
 | Long-lived `rc/YYYY-MM-DD` line, `vMAJOR.YYYYMMDD.PATCH-rc.K` release tags (legacy `vYYYY.MM.DD.N`), major upgrades, RC coverage, Interim activation | [docs/release-gates.md](docs/release-gates.md) |
+| Storybook, CDP browser, screenshots | [Storybook guide](docs/storybook-guide.md) |
 | Real browser, vault relay, per-site notes, and Outlook work | [docs/external-site-operations.md](docs/external-site-operations.md) |
 
 ## Essential front doors
