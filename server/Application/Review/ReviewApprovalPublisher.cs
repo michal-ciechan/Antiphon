@@ -56,22 +56,27 @@ public sealed class ReviewApprovalPublisher(IReviewApprovalStore store, CodeHost
         var target = router.Resolve(run.Subject).Target;
         var head = run.Subject.HeadSha;
         var latest = await Store.LatestAsync(Key(target), head.ToLowerInvariant(), ct);
-        var current = latest?.RunId == run.Id && latest.Iteration == iteration && latest.Delivery != Superseded;
-        // Only this watch's Failure authorizes restoration. A comment (including a waiver) never does.
-        if (change.State == CodeHostStatusState.Success && (!current || latest!.State != nameof(CodeHostStatusState.Failure)))
+        if (latest?.RunId != run.Id || latest.Iteration != iteration || latest.Delivery == Superseded)
+            latest = null;
+        var checks = ReviewChecksWait.Snapshot(run.ChecksJson, head);
+        if (checks?.State == "pending")
         {
-            // A worker may have confirmed restoration without a live watch callback.
-            if (current && latest!.Description == ReviewChecksWatch.Restored && latest.Delivery == Published
-                && ReviewChecksWait.Snapshot(run.ChecksJson, head) is { Announced: not null } checks)
-                run.ChecksJson = ReviewWalk.ToJson(checks with { Announced = null });
-            return null;
+            // A saved notice can finish its own Failure, never issue a new decision over another owner.
+            return latest?.State == nameof(CodeHostStatusState.Failure) && latest.Description == change.Description ? latest : null;
         }
-        if (change.State == CodeHostStatusState.Failure && change.Comment is null
-            && (!current || latest!.Description != ReviewChecksWatch.Restored))
+        if (change.State == CodeHostStatusState.Success)
+        {
+            // Only this watch's Failure authorizes restoration. A comment (including a waiver) never does.
+            if (latest?.State != nameof(CodeHostStatusState.Failure))
+            {
+                if (latest?.Description == ReviewChecksWatch.Restored && latest.Delivery == Published && checks?.Announced is not null)
+                    run.ChecksJson = ReviewWalk.ToJson(checks with { Announced = null });
+                return null;
+            }
+        }
+        else if (change.Comment is null && latest?.Description != ReviewChecksWatch.Restored)
             return null;
-        // The persisted failed observation and missing announcement survive interruption. A fresh watch
-        // can finish the comment against the confirmed sequence, without posting the status a second time.
-        if (current && latest!.State == change.State.ToString() && latest.Description == change.Description && latest.Delivery == Published)
+        else if (latest?.State == nameof(CodeHostStatusState.Failure) && latest.Description == change.Description && latest.Delivery == Published)
             return latest;
         return Stage(run, iteration, head, change.State, change.Description, link: false);
     }
