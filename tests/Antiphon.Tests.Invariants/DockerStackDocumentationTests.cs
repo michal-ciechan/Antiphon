@@ -1,4 +1,5 @@
 using Antiphon.Tests.Infrastructure;
+using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
 
@@ -94,7 +95,8 @@ public sealed class DockerStackDocumentationTests
     [Test]
     public void Retired_temp_cleanup_and_retirement_gates_match()
     {
-        var text = Read("docs/docker-stack.md");
+        var raw = ReadRaw("docs/docker-stack.md");
+        var text = Fold(raw);
         foreach (var expected in new[] { "temp container absence", "including already-absent cleanup", "one deadline",
             "TempContainerExitTimeout", "exited retired temp", "normal shutdown", "pending confirmed absence",
             "never starts new container cleanup", "Docker prune, other volumes, markers and donor archives remain human-gated",
@@ -105,6 +107,48 @@ public sealed class DockerStackDocumentationTests
             text.ShouldContain(expected, Case.Sensitive, "c994-runbook: " + expected);
         text.ShouldNotContain("Current retire-temp guard caveat", Case.Sensitive, "c994-runbook: obsolete null guard caveat");
         text.ShouldNotContain("Until CARD-0994/CARD-1008", Case.Sensitive, "c994-runbook: obsolete implementation caveat");
+
+        var start = raw.IndexOf("#### Audited manual removal FALLBACK (2026-11-16)", StringComparison.Ordinal);
+        start.ShouldBeGreaterThanOrEqualTo(0, "c2439-fallback");
+        var end = raw.IndexOf("\n#", start, StringComparison.Ordinal);
+        end.ShouldBeGreaterThan(start, "c2439-fallback-end");
+        var fallback = Fold(raw[start..end]);
+        var removal = fallback.IndexOf("docker volume rm ", StringComparison.Ordinal);
+        removal.ShouldBeGreaterThan(0, "c2439-first-removal");
+        var before = fallback[..removal];
+        before.ShouldContain("permission for **retired temp** volumes", Case.Sensitive, "c2439-authority");
+        before.ShouldContain("zero-work, routing and land preconditions still apply", Case.Sensitive, "c2439-authority");
+        before.ShouldContain("No container in **any state**, including exited and created, references", Case.Sensitive, "c2439-references");
+        var references = before.IndexOf("complete `docker ps -aq` inventory and mounts", StringComparison.Ordinal);
+        references.ShouldBeGreaterThan(0, "c2439-references");
+        var marker = before.IndexOf("For `dind-unknown`", StringComparison.Ordinal);
+        marker.ShouldBeGreaterThan(references, "c2439-before-removal");
+
+        var audit = before[marker..];
+        audit.ShouldContain("use the `Mountpoint` from `docker volume inspect antiphon-runner-temp_dind-data`", Case.Sensitive, "c2439-read-only");
+        audit.ShouldContain("Inspect the entire mount offline, read-only, without following links", Case.Sensitive, "c2439-read-only");
+        audit.ShouldContain("Do not restart the nested daemon, edit inner files or prune", Case.Sensitive, "c2439-read-only");
+        audit.ShouldContain("Record the operation ID and outer volume identity", Case.Sensitive, "c2439-inventory");
+        audit.ShouldContain("Document that `containers/` is empty", Case.Sensitive, "c2439-inventory");
+        audit.ShouldContain("inventory every `volumes/<id>/_data` tree including hidden entries", Case.Sensitive, "c2439-inventory");
+        audit.ShouldContain("Keep the evidence outside the four targets and omit secrets", Case.Sensitive, "c2439-inventory");
+        audit.ShouldContain("Require proof linking every payload to a finished disposable fixture", Case.Sensitive, "c2439-provenance");
+        audit.ShouldContain("An empty `containers/` and no `.git` are insufficient proof, as is a PostgreSQL marker", Case.Sensitive, "c2439-provenance");
+        audit.ShouldContain("Stop and retain all four volumes for any inner `.git` of any type", Case.Sensitive, "c2439-git");
+        audit.ShouldContain("Also stop and retain all four volumes for container entries, links, unexpected mounts or stores, " +
+            "unreadable evidence, unknown ownership or potentially valuable data", Case.Sensitive, "c2439-retain");
+
+        var recovery = fallback[removal..];
+        recovery.ShouldContain("A receipt-less preview is exempt only if it meets every [lifecycle condition](#crash-resume-after-sigkill-card-1956)",
+            Case.Sensitive, "c2439-lifecycle");
+        before.ShouldContain("Preserve the refusal and audit evidence outside the four targets", Case.Sensitive, "c2439-close");
+        recovery.ShouldContain("leave the protected `retirement/<operation-id>/receipt.json` unchanged", Case.Sensitive, "c2439-close");
+        recovery.ShouldContain("`Applying`, `Partial`, `PartialRefused`, or `Refused` with any effect or intent, " +
+            "use audited `--close` after absence is proved", Case.Sensitive, "c2439-close");
+        recovery.ShouldContain("Manual removal leaves gate 9 incomplete", Case.Sensitive, "c2439-fresh");
+        recovery.ShouldContain("After reconciliation and proven absence, repeat gate 9 from preview", Case.Sensitive, "c2439-fresh");
+        recovery.ShouldContain("Even already-absent cleanup requires a fresh Ready token for Apply", Case.Sensitive, "c2439-fresh");
+        recovery.ShouldContain("Any retained temp volume blocks `deploy-temp`", Case.Sensitive, "c2439-fresh");
     }
 
     [Test]
@@ -229,32 +273,51 @@ public sealed class DockerStackDocumentationTests
     [Test]
     public void Temp_retirement_trusted_origins_registry_is_documented()
     {
-        // Read() folds whitespace; the table row and the script need their lines.
-        var gateRow = DockerStackDocuments.Read("docs/docker-stack.md").Split('\n')
+        var raw = ReadRaw("docs/docker-stack.md");
+        var gateRow = raw.Split('\n')
             .Single(line => line.StartsWith("| 9. Retire temp |", StringComparison.Ordinal));
-        var text = Read("docs/docker-stack.md");
         gateRow.ShouldContain("/home/mc/antiphon-server2/retirement-origins.json", Case.Sensitive, "c1689-docs: gate 9 prerequisite");
         gateRow.ShouldContain("(#temp-retirement-trusted-origins-card-1689)", Case.Sensitive, "c1689-docs: gate 9 links the section");
         const string heading = "#### Temp retirement trusted origins (CARD-1689)";
-        var start = text.IndexOf(heading, StringComparison.Ordinal);
+        var start = raw.IndexOf(heading, StringComparison.Ordinal);
         start.ShouldBeGreaterThanOrEqualTo(0, "c1689-docs: section");
-        var end = text.IndexOf(" #### ", start + heading.Length, StringComparison.Ordinal);
-        var section = end < 0 ? text[start..] : text[start..end];
+        var end = raw.IndexOf("\n#### ", start, StringComparison.Ordinal);
+        end.ShouldBeGreaterThan(start, "c1689-docs: section end");
+        var registry = raw[start..end];
+        var section = Fold(registry);
         section.ShouldContain("jq -ncS --arg p '<project-id>' '{schema:1,projects:{($p):{origins:[\"https://github.com/michal-ciechan/Antiphon.git\"]}}}' > /home/mc/antiphon-server2/retirement-origins.json",
             Case.Sensitive, "c1689-docs: the one-time operator command");
         foreach (var pin in new[] { "umask 077", "--phase check-census", "RECYCLE_PROJECT id=<guid>", "with and without the `.git` suffix",
                      "No agent creates or edits this file.", "`remote-output.txt`" })
             section.ShouldContain(pin, Case.Sensitive, "c1689-docs: " + pin);
-        var script = DockerStackDocuments.Read("scripts/c1008-retirement.sh").Replace("\r\n", "\n");
+        var table = registry.Split('\n')
+            .SkipWhile(line => line != "| Diagnosis | Cause and next step |").Skip(1)
+            .TakeWhile(line => line.StartsWith('|')).ToArray();
+        var linked = table.Where(line => line.StartsWith("| `RecycleGitAuditUnknown reason=dind-unknown` |", StringComparison.Ordinal)
+            && line.Contains("](#audited-manual-removal-fallback-2026-11-16)", StringComparison.Ordinal)).ToArray();
+        linked.Length.ShouldBe(1, "c2439-diagnosis-row");
+        var row = linked[0];
+        table.TakeWhile(line => line != row).ShouldContain(line =>
+            line.StartsWith("| `RecycleGitAuditUnknown reason=proof-exchange ", StringComparison.Ordinal), "c2439-diagnosis-order");
+        const string audit = "audit check=dind status=0 repo=. reason=dind-unknown";
+        row.ShouldContain($"`RecycleGitAuditUnknown {audit}`", Case.Sensitive, "c2439-apply");
+        row.ShouldContain("`status=0` still means refusal", Case.Sensitive, "c2439-apply");
+        row.ShouldContain("Nonempty inner data, container entries or unknown stores can trigger it", Case.Sensitive, "c2439-apply");
+        row.ShouldContain("run one fresh preview", Case.Sensitive, "c2439-ready");
+        row.ShouldContain("Apply only if Ready", Case.Sensitive, "c2439-ready");
+        row.ShouldContain("If refusal persists, open a Debug task", Case.Sensitive, "c2439-ready");
+        row.ShouldContain("`--accept-listed-loss` cannot waive this refusal", Case.Sensitive, "c2439-ready");
+
         var reasons = System.Text.RegularExpressions.Regex.Matches(section, @"reason=([a-z-]+)")
             .Select(match => match.Groups[1].Value).Distinct().ToArray();
-        // CARD-1986 documents withdrawn-ref, which the desktop proof (C1609HostProof.cs since unit 66) emits, not the host script.
-        reasons.ShouldBe(new[] { "registry-missing", "inventory", "registry-invalid", "registry-project", "withdrawn-ref", "unapproved-origin", "proof-exchange" },
-            "c1689-docs: the exchange reasons");
-        var hostProof = DockerStackDocuments.Read("scripts/lib/Antiphon.Nightly/C1609HostProof.cs");
-        foreach (var reason in reasons.Where(reason => reason != "withdrawn-ref"))
+        reasons.ShouldBe(new[] { "registry-missing", "inventory", "registry-invalid", "registry-project", "withdrawn-ref",
+            "unapproved-origin", "proof-exchange", "dind-unknown" }, "c1689-docs: the retirement reasons");
+        var script = ReadRaw("scripts/c1008-retirement.sh");
+        foreach (var reason in reasons.Where(reason => reason is not ("withdrawn-ref" or "dind-unknown")))
             script.ShouldContain("=" + reason, Case.Sensitive, "c1689-docs: the script emits " + reason);
+        var hostProof = ReadRaw("scripts/lib/Antiphon.Nightly/C1609HostProof.cs");
         hostProof.ShouldContain("RecycleOriginMoved reason=withdrawn-ref", Case.Sensitive, "c1986-docs: the desktop proof emits withdrawn-ref");
+        ReadRaw("scripts/c1008-volume-metadata.sh").ShouldContain(audit, Case.Sensitive, "c2439-apply");
         foreach (var stage in new[] { "request", "response", "binding", "freshness", "digest", "record" })
         {
             section.ShouldContain("`" + stage + "` means", Case.Sensitive, "c1689-docs: stage " + stage);
@@ -615,13 +678,16 @@ public sealed class DockerStackDocumentationTests
         http.ShouldContain("`/state/host-load`", Case.Sensitive);
     }
 
-    /// <summary>
-    /// Prose wraps. Asserting a phrase against the raw bytes makes the guard fail the moment a
-    /// paragraph is rewrapped, which says nothing about whether the doc still means what it must,
-    /// so every assertion here reads the text with runs of whitespace collapsed to one space.
-    /// </summary>
-    private static string Read(string relative) =>
-        System.Text.RegularExpressions.Regex.Replace(DockerStackDocuments.Read(relative), @"\s+", " ");
+    private static string ReadRaw(string relative)
+    {
+        using var span = TestTrace.Span("read file", "file.path", relative);
+        return DockerStackDocuments.Read(relative).ReplaceLineEndings("\n");
+    }
+
+    // Fold prose so rewrapping a paragraph leaves its meaning intact. Tables need the original lines.
+    private static string Fold(string text) => System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ");
+
+    private static string Read(string relative) => Fold(DockerStackDocuments.Read(relative));
 
     private static string Section(string text, string heading, string nextHeading)
     {
