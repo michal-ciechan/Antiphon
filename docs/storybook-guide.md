@@ -40,7 +40,9 @@ The left side is a list of screens. Click a name to open it. Press **Ctrl+K** (*
 
 | Look under | For |
 |---|---|
-| **Grill me / Start here** | Design choices waiting for your answer. Start with "The pack" |
+| **Suggestions / Start here** | Changes waiting for your final yes or no, each before and after on the real screen |
+| **Suggestions / Ask people** | The same changes for others to compare, without being told which version is new |
+| **Grill me / Start here** | The first round of design questions |
 | **Pages** | Whole pages: home, inbox, boards, agents, settings |
 | **Review** | Everything about reviews: the list, one run, findings, decisions, transcripts, statistics |
 | **Agents** | What an agent shows: status, transcript, messages, set-up |
@@ -54,6 +56,22 @@ To see a phone: click **Viewport size** in the toolbar (the last icon on the lef
 
 On review stories, the purple bar at the top changes who you are. **Viewing as** Hugo shows what a reviewer sees, Alice what an author sees.
 **Reset data** undoes your clicks.
+
+## Review the suggested changes
+
+1. Open **Suggestions / Start here** and click a change.
+2. Flip between **Before** and **After**. Both are the real screen, so you can click around in them.
+3. Choose **Use it**, **Change it** or **Keep today's**, and say what to change.
+4. Press **Copy my answers** on the first page and paste them to Claude.
+
+None of it is live until then. To walk through the whole app with every change on, click the lightning button in the toolbar and pick
+**All suggestions**.
+
+To ask other people, send them to **Suggestions / Ask people**. Their picks open as a GitHub issue. Count them with:
+
+```
+scripts/antiphon ux-votes
+```
 
 ## Only want the design questions?
 

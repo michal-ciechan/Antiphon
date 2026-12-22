@@ -19,6 +19,7 @@ in `client` for a single file that opens without a server.
 
 | File | About |
 |---|---|
+| [decisions.md](decisions.md) | What the owner decided. Read this first |
 | [review-run.md](review-run.md) | One run: header, findings, decisions, disputes, transcript, trace, deck |
 | [review-pages.md](review-pages.md) | Queue, runs list, statistics, costs, policy, trigger rules, evals, people |
 | [agents-and-asks.md](agents-and-asks.md) | Agents, delegations, attention, cards, and every place a person is asked for something |
