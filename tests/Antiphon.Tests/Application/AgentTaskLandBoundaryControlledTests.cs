@@ -328,6 +328,70 @@ public sealed class AgentTaskLandBoundaryControlledTests
     }
 
     [Test]
+    public async Task C2129_TimeoutReleasesHolderAndJoinsWorker()
+    {
+        await CheckAsync(failCleanup: false);
+        await CheckAsync(failCleanup: true);
+
+        static async Task CheckAsync(bool failCleanup)
+        {
+            var timeout = new TimeoutException("observation");
+            var rollbackError = new InvalidOperationException("rollback");
+            var workerError = new InvalidOperationException("worker");
+            var worker = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releases = 0;
+            Task ReleaseAsync()
+            {
+                releases++;
+                return failCleanup ? Task.FromException(rollbackError) : Task.CompletedTask;
+            }
+
+            Task cleanup;
+            int releasesBeforeWorker;
+            bool completedBeforeWorker;
+            try
+            {
+                // Observation and rollback settle inline. Only the join can suspend the helper.
+                cleanup = ObserveAndJoinAsync(worker.Task, Task.FromException(timeout), ReleaseAsync);
+                releasesBeforeWorker = releases;
+                completedBeforeWorker = cleanup.IsCompleted;
+            }
+            finally
+            {
+                if (failCleanup) worker.SetException(workerError);
+                else worker.SetResult();
+            }
+
+            Exception? failure = null;
+            try { await cleanup; }
+            catch (Exception ex) { failure = ex; }
+            await worker.Task.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+
+            releasesBeforeWorker.ShouldBe(1);
+            releases.ShouldBe(1);
+            completedBeforeWorker.ShouldBeFalse();
+            if (!failCleanup)
+            {
+                failure.ShouldBeSameAs(timeout);
+                return;
+            }
+
+            var errors = failure.ShouldBeOfType<AggregateException>().InnerExceptions;
+            errors.Count.ShouldBe(3);
+            errors[0].ShouldBeSameAs(timeout);
+            errors[1].ShouldBeSameAs(rollbackError);
+            errors[2].ShouldBeSameAs(workerError);
+        }
+    }
+
+    private static async Task ObserveAndJoinAsync(Task worker, Task observation, Func<Task> release)
+    {
+        await observation;
+        await release();
+        await worker;
+    }
+
+    [Test]
     public async Task ContendedMergeHelperKeepsTheSameLandRequestPending()
     {
         var waiter = new WorkspaceAdmissionWaitProbe();
@@ -349,24 +413,33 @@ public sealed class AgentTaskLandBoundaryControlledTests
         await using var holder = new Npgsql.NpgsqlConnection(h.Schema.ConnectionString);
         await holder.OpenAsync();
         await using var transaction = await WorkspaceAdmissionWaitProbe.HoldAsync(holder);
-        var land = RunAsWorkerAsync();
-        await waiter.Entered.Task.WaitAsync(TimeSpan.FromSeconds(15));
-        var stayedPending = await WorkspaceAdmissionWaitProbe.StillWaitingAsync(land);
         await using var db = h.CreateContext();
-        var whileHeld = await db.AgentTaskLandRequests.AsNoTracking().SingleAsync(r => r.Id == request.RequestId);
-        var noChild = !await db.AgentTasks.AnyAsync(t => t.ParentTaskId == h.Git.TaskId);
-        await transaction.RollbackAsync();
-
-        stayedPending.ShouldBeTrue();
-        whileHeld.IsPending.ShouldBeTrue();
-        whileHeld.State.ShouldNotBe(LandRequestState.NeedsResolution);
-        noChild.ShouldBeTrue();
-        await land;
+        var land = RunAsWorkerAsync();
+        bool stayedPending = false, noChild = false;
+        AgentTaskLandRequest whileHeld = null!;
+        await ObserveAndJoinAsync(land, ObserveAsync(), ReleaseAsync);
         var resolved = await db.AgentTaskLandRequests.AsNoTracking().SingleAsync(r => r.Id == request.RequestId);
         resolved.State.ShouldBe(LandRequestState.NeedsResolution);
         (await db.AgentTasks.SingleAsync(t => t.ParentTaskId == h.Git.TaskId)).Role.ShouldBe(AgentTaskRole.Merge);
         (await db.AgentTaskEvents.AnyAsync(e => e.AgentTaskId == h.Git.TaskId
             && e.Type == AgentTaskEventType.LandRefused)).ShouldBeFalse();
+
+        async Task ObserveAsync()
+        {
+            await waiter.Entered.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            stayedPending = await WorkspaceAdmissionWaitProbe.StillWaitingAsync(land);
+            whileHeld = await db.AgentTaskLandRequests.AsNoTracking().SingleAsync(r => r.Id == request.RequestId);
+            noChild = !await db.AgentTasks.AnyAsync(t => t.ParentTaskId == h.Git.TaskId);
+        }
+
+        async Task ReleaseAsync()
+        {
+            await transaction.RollbackAsync();
+            stayedPending.ShouldBeTrue();
+            whileHeld.IsPending.ShouldBeTrue();
+            whileHeld.State.ShouldNotBe(LandRequestState.NeedsResolution);
+            noChild.ShouldBeTrue();
+        }
 
         async Task RunAsWorkerAsync()
         {
