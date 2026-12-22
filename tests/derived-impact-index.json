@@ -24633,9 +24633,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Scripts/Nightly/FakeGit.cs",
-      "classes": 41,
+      "classes": 42,
       "reason": "cap",
-      "owed": 16,
+      "owed": 17,
       "first": [
         "KeepSixCommandTests",
         "LandAuditToolResolverTests",
@@ -24655,6 +24655,7 @@
         "PostgresJitWindowTests",
         "PtyHostReaperTests",
         "QualificationEtaTests",
+        "QualificationInvariantPreflightTests",
         "RcStoppedRunSeedTests",
         "ReleaseStatusTests",
         "RunnerRestartOsTests",
@@ -24667,21 +24668,22 @@
     },
     {
       "path": "tests/Antiphon.Tests/Scripts/Nightly/FakeProcessTable.cs",
-      "classes": 42,
+      "classes": 43,
       "reason": "cap",
-      "owed": 17,
+      "owed": 18,
       "first": [
+        "OrchestrationWatcherTests",
         "PgQpsTests",
         "PostgresJitWindowTests",
         "PtyHostReaperTests",
         "QualificationEtaTests",
         "RcRunEvidenceTests",
         "ReleaseCutTests",
-        "ReleaseGatePlatformTests",
-        "RepositoryChildRecoveryCommandTests"
+        "ReleaseGatePlatformTests"
       ],
       "owedClasses": [
         "NightlyTestsParityTests",
+        "OrchestrationWatcherTests",
         "PgQpsTests",
         "PostgresJitWindowTests",
         "PtyHostReaperTests",
@@ -24829,9 +24831,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Scripts/Nightly/RecordingLauncher.cs",
-      "classes": 64,
+      "classes": 65,
       "reason": "cap",
-      "owed": 39,
+      "owed": 40,
       "first": [
         "AutostartInstallTests",
         "BootstrapCheckTests",
@@ -24869,6 +24871,7 @@
         "OrchestratorWorkspaceCommandTests",
         "PtyHostReaperTests",
         "QualificationEtaTests",
+        "QualificationInvariantPreflightTests",
         "QualificationSupervisorTests",
         "RcRunEvidenceTests",
         "ReleaseGatePlatformTests",
@@ -63725,6 +63728,7 @@
         "NightlyVerificationContractTests",
         "OrchestratorWorkspaceCommandTests",
         "PostgresJitWindowTests",
+        "QualificationInvariantPreflightTests",
         "ReleaseGateRegistrationTests",
         "ReleaseStatusTests",
         "ReviewEndToEndApiTests",
@@ -65270,7 +65274,7 @@
         "NightlyRunTests",
         "NightlyScriptsTests",
         "NightlyVerificationContractTests",
-        "OrchestrationWatcherTests",
+        "QualificationInvariantPreflightTests",
         "ReviewEngineScriptsTests",
         "ToolchainFloorWarningTests"
       ]
@@ -65352,7 +65356,8 @@
       "classes": [
         "NightlyDeadOwnerLockTests",
         "NightlyLockFormatTests",
-        "NightlyReclaimRaceTests"
+        "NightlyReclaimRaceTests",
+        "QualificationInvariantPreflightTests"
       ]
     },
     {
