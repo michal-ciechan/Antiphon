@@ -247,10 +247,11 @@ public sealed class ReleaseGateFixture : IDisposable
         var byUid = new Dictionary<string, Hashtable>(StringComparer.Ordinal);
         foreach (DictionaryEntry suite in discovery) foreach (Hashtable n in (object[])suite.Value!) byUid[(string)n["uid"]!] = n;
         var chunks = new List<object>();
-        var minute = 0;
         foreach (IDictionary suite in (IEnumerable)plan["suites"]!)
         {
             if ((string?)suite["kind"] != "native") continue;
+            // Model parallel suites so adding a suite cannot push chunks past the fixed ledger end.
+            var minute = 0;
             foreach (IDictionary c in (IEnumerable)suite["chunks"]!)
             {
                 minute++;
