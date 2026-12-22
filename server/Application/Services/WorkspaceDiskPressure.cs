@@ -24,11 +24,11 @@ public sealed class WorkspaceDiskPressure(HostStatsCache cache, IOptions<Workspa
     }
 
     public Reading? Read(string runnerId, bool retainStaleHold = false) =>
-        Read(cache, options.Value, runnerId, time.GetUtcNow(), retainStaleHold);
+        Read(cache, options.Value, runnerId, time.GetUtcNow(), out _, retainStaleHold);
 
     internal static Reading? Read(HostStatsCache cache, WorkspaceDiskAlarmSettings settings, string runnerId,
-        DateTimeOffset now, bool retainStaleHold = false) =>
-        ReadVolumes(cache, settings, runnerId, now, retainStaleHold)
+        DateTimeOffset now, out bool unreadable, bool retainStaleHold = false) =>
+        ReadVolumes(cache, settings, runnerId, now, retainStaleHold, out unreadable)
             .OrderByDescending(reading => reading.Hold)
             .ThenByDescending(reading => reading.Emergency)
             .ThenByDescending(reading => reading.Warn)
@@ -54,10 +54,17 @@ public sealed class WorkspaceDiskPressure(HostStatsCache cache, IOptions<Workspa
         }
     }
 
-    internal IEnumerable<WorkspaceDiskAlertObservation> ReadAlertObservations(string runnerId)
+    internal IEnumerable<WorkspaceDiskAlertObservation> ReadAlertObservations(string runnerId, out bool unreadable)
     {
         var now = time.GetUtcNow();
-        foreach (var reading in ReadVolumes(cache, options.Value, runnerId, now, retainStaleHold: false))
+        var readings = ReadVolumes(cache, options.Value, runnerId, now, retainStaleHold: false, out unreadable);
+        return BuildAlertObservations(runnerId, now, readings);
+    }
+
+    private static IEnumerable<WorkspaceDiskAlertObservation> BuildAlertObservations(
+        string runnerId, DateTimeOffset now, IEnumerable<Reading> readings)
+    {
+        foreach (var reading in readings)
         {
             if (reading.CapturedAt == DateTimeOffset.MinValue || reading.CapturedAt > now + TimeSpan.FromMinutes(1))
                 continue;
@@ -88,26 +95,32 @@ public sealed class WorkspaceDiskPressure(HostStatsCache cache, IOptions<Workspa
     }
 
     private static IEnumerable<Reading> ReadVolumes(HostStatsCache cache, WorkspaceDiskAlarmSettings settings,
-        string runnerId, DateTimeOffset now, bool retainStaleHold)
+        string runnerId, DateTimeOffset now, bool retainStaleHold, out bool unreadable)
     {
+        unreadable = false;
         if (!settings.Enabled || !settings.Runners.TryGetValue(runnerId, out var volume) || !IsWatched(runnerId, volume))
             return [];
 
         var drive = WorkspaceDiskAlarmSettings.IsDriveRoot(volume);
-        var sample = cache.Latest(runnerId);
-        var disks = retainStaleHold ? cache.LatestDisks(runnerId)
-            : sample?.Snapshot.Current?.Disks?.Where(HostStatsCache.IsValidDisk)
-                .Select(disk => new HostDiskStatsSample(disk, sample.ObservedAt)).ToArray() ?? [];
+        var sample = cache.Latest(runnerId, out var attempted);
         var freshFor = TimeSpan.FromMinutes(settings.SampleFreshMinutes);
         if (drive)
         {
-            // Paths on a Windows drive are alternate readings of a single volume.
-            var lowest = disks.Where(item => item.Disk.Path.StartsWith(volume, StringComparison.OrdinalIgnoreCase)
-                    && now - item.ObservedAt <= freshFor)
-                .MinBy(item => item.Disk.FreeBytes);
-            return lowest is null ? [] : [ReadingFor(lowest.Disk with { Path = volume }, lowest.ObservedAt)];
+            // Paths on a drive measure the same volume. A missing path must never prolong a hold.
+            var lowest = sample?.Snapshot.Current?.Disks?.Where(HostStatsCache.IsValidDisk)
+                .Where(disk => disk.Path.StartsWith(volume, StringComparison.OrdinalIgnoreCase))
+                .MinBy(disk => disk.FreeBytes);
+            if (sample is null || now - sample.ObservedAt > freshFor || lowest is null)
+            {
+                unreadable = attempted;
+                return [];
+            }
+            return [ReadingFor(lowest with { Path = volume }, sample.ObservedAt)];
         }
 
+        var disks = retainStaleHold ? cache.LatestDisks(runnerId)
+            : sample?.Snapshot.Current?.Disks?.Where(HostStatsCache.IsValidDisk)
+                .Select(disk => new HostDiskStatsSample(disk, sample.ObservedAt)).ToArray() ?? [];
         return disks
             .Where(item => item.Disk.Path == volume || settings.IncludeRootAndTemp && item.Disk.Path is "/" or "/tmp")
             .Select(item => ReadingFor(item.Disk, item.ObservedAt))
@@ -125,13 +138,6 @@ public sealed class WorkspaceDiskPressure(HostStatsCache cache, IOptions<Workspa
             };
         }
     }
-
-    // Only called when no reading was available. Keep an unattempted poll quiet.
-    internal bool MissingDrive(string runnerId) =>
-        MissingDrive(cache, runnerId, options.Value.Runners[runnerId]);
-
-    internal static bool MissingDrive(HostStatsCache cache, string runnerId, string volume) =>
-        WorkspaceDiskAlarmSettings.IsDriveRoot(volume) && cache.Latest(runnerId) is not null;
 
     private static bool IsWatched(string runnerId, string volume) =>
         !WorkspaceDiskAlarmSettings.IsNonCanonicalDesktopKey(runnerId) && !string.IsNullOrWhiteSpace(volume);

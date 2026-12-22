@@ -1398,13 +1398,14 @@ so an override can empty it), age `MinTerminalHours=12`, at most `MaxRemovalsPer
   budget. Below 20 GiB (`HoldFreeGiB`) new delegated launches and workspace preparation wait on that runner
   until a fresh sample recovers. The host poller routes each new incident and escalation through the existing alert
   sinks, including Telegram channels subscribed at the corresponding severity.
-- **Desktop disk floor (CARD-2639):** `WorkspaceDiskAlarm:Runners:desktop` is `C:\`, a drive root. Every path the
-  desktop runner reports on C: counts as that one volume (lowest free bytes wins), and only the absolute floors apply
-  (60/40/20 GiB), because personal data shares the volume and its used percentage says nothing about Antiphon. Below
-  20 GiB only desktop **Worktree** tasks wait; Shared and None desktop tasks and server2-bound tasks still dispatch, and
-  a running task is never stopped. A sampled desktop with no fresh C: reading fails open (no hold) and raises a
-  `workspace-disk-unreadable:desktop` Warning plus one log line. Nothing deletes: desktop worktree retention is
-  CARD-2401, build copies and rc checkouts are CARD-2641.
+- **Desktop disk floor (CARD-2639).** The server uses the lowest free space on `C:\` in the latest
+  fresh desktop snapshot. Set the drive under `WorkspaceDiskAlarm:Runners:desktop`. Personal data
+  shares this drive, so only the absolute floors apply. Below 60 GiB the server warns, below 40 GiB
+  it raises an Error and below 20 GiB it sends a Critical alert and holds queued desktop Worktree tasks.
+  Shared, ReadOnly, remote and running tasks remain unaffected. A fresh reading of at least 20 GiB
+  releases the hold even if a previously low path disappears. After the first poll attempt, a missing
+  or stale drive reading leaves dispatch open and raises `workspace-disk-unreadable:desktop` with
+  one log warning until recovery. Listing the desktop here never starts a cleanup job.
 - **Runner-side recent use:** the runner keeps a tree it mirrored, or launched a session in, within the last
   `PhoneHome:RetentionRecentUseMinutes` (10), and any tree one of its live sessions runs in
   (`recently_mirrored`, `workspace_in_use`). That covers a task re-dispatched between the server's reread

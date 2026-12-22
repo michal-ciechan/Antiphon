@@ -141,8 +141,7 @@ public sealed class HostStatsPollService : BackgroundService
         var watched = _diskPressure.WatchedVolumes().Where(volume => activeRunners.Contains(volume.RunnerId)).ToArray();
         foreach (var runnerId in watched.Select(volume => volume.RunnerId).Distinct(StringComparer.Ordinal))
         {
-            var observations = _diskPressure.ReadAlertObservations(runnerId).ToArray();
-            var unreadable = observations.Length == 0 && _diskPressure.MissingDrive(runnerId);
+            var observations = _diskPressure.ReadAlertObservations(runnerId, out var unreadable);
             var state = _polls[runnerId];
             if (unreadable != state.DriveUnreadable)
             {

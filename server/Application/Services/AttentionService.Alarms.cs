@@ -130,9 +130,9 @@ public sealed partial class AttentionService
         var retention = WorkspaceRetentionMode(_configuration);
         foreach (var runnerId in settings.Runners.Keys.Order(StringComparer.Ordinal))
         {
-            var reading = WorkspaceDiskPressure.Read(_hostStats, settings, runnerId, now);
+            var reading = WorkspaceDiskPressure.Read(_hostStats, settings, runnerId, now, out var unreadable);
             var root = settings.Runners[runnerId];
-            if (reading is null && WorkspaceDiskPressure.MissingDrive(_hostStats, runnerId, root))
+            if (unreadable)
             {
                 items.Add(new AttentionItemDto(
                     AttentionKind.WorkspaceDiskLow, AlertSeverity.Warning,
