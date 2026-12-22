@@ -25,11 +25,10 @@ public sealed class WorkspaceDiskAlarmSettingsValidator : IValidateOptions<Works
                 failures.Add("WorkspaceDiskAlarm:Runners has a blank runner id.");
             else if (runnerId.Length > WorkspaceDiskAlertState.RunnerIdMaxLength || runnerId.Contains('\0'))
                 failures.Add("WorkspaceDiskAlarm:Runners has an invalid runner id length or character.");
-            // D-11: the desktop's disks are not alarmed; listing it is a mistake, not a choice.
-            else if (string.Equals(runnerId, RunnerPlatformWire.DesktopId, StringComparison.OrdinalIgnoreCase))
-                failures.Add($"WorkspaceDiskAlarm:Runners must not list the desktop runner ('{runnerId}').");
-            if (string.IsNullOrWhiteSpace(volume) || !volume.StartsWith('/'))
-                failures.Add($"WorkspaceDiskAlarm:Runners:{runnerId} must be an absolute Linux volume path.");
+            else if (WorkspaceDiskAlarmSettings.IsNonCanonicalDesktopKey(runnerId))
+                failures.Add($"WorkspaceDiskAlarm:Runners must use '{RunnerPlatformWire.DesktopId}' for the desktop.");
+            if (string.IsNullOrWhiteSpace(volume) || !volume.StartsWith('/') && !WorkspaceDiskAlarmSettings.IsDriveRoot(volume))
+                failures.Add($"WorkspaceDiskAlarm:Runners:{runnerId} must be an absolute Linux volume path or a Windows drive root.");
             else if (volume.Length > WorkspaceDiskAlertState.VolumePathMaxLength || volume.Contains('\0'))
                 failures.Add($"WorkspaceDiskAlarm:Runners:{runnerId} has an invalid volume path length or character.");
         }
