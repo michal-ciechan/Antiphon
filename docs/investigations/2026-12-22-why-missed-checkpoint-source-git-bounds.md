@@ -24,9 +24,9 @@ The fixture also counted an untracked file as dirty.
 On Linux with PowerShell 7.5.4 the unchanged class passed once at `f7201d37f7ac`
 and failed three times at `8c4df9bedbc4` and once at `520998188f51`. The child
 reported a missing constructor at `capture.ps1` line 4 and closed stdout before
-`C1233_READY`. A test-side C# entry point now binds the internal capture call
-at compile time. A tracked edit alongside the untracked file keeps the expected
-dirty count at one.
+`C1233_READY`. A C# delegate now selects the internal `CaptureHead(string)`
+overload at compile time. The child resolves that method in the same tool DLL.
+A tracked edit alongside the untracked file keeps the expected dirty count at one.
 
 ## Cheapest pre-land check
 

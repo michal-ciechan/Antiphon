@@ -31,9 +31,6 @@ public sealed class CheckpointSourceGitBoundsTests : CheckpointTestBase
         healthy.GitInvoked.ShouldBeFalse("SourceSnapshot.CaptureHead must not start git for this checkout");
     }
 
-    // Public for the PowerShell child so the compiler checks the tool's internal capture API.
-    public static SourceObservation CaptureSource(string repository) => SourceSnapshot.CaptureHead(repository);
-
     private sealed record CaptureResult(SourceObservation? Observation, long Milliseconds,
         bool Watchdog, bool ParentExited, bool DescendantDead, string Root = "", bool GitInvoked = false);
 
@@ -110,15 +107,19 @@ public sealed class CheckpointSourceGitBoundsTests : CheckpointTestBase
               *) exit 91 ;;
             esac
             """);
+        // Bind the internal overload at compile time. The child resolves its token in the same tool DLL.
+        Func<string, SourceObservation> capture = SourceSnapshot.CaptureHead;
         var wrapper = Path.Combine(root, "capture.ps1");
-        File.WriteAllText(wrapper, """
+        File.WriteAllText(wrapper, $$"""
             $ErrorActionPreference = 'Stop'
-            $null = [Reflection.Assembly]::LoadFrom($env:C1233_TEST_ASSEMBLY)
+            $null = [Reflection.Assembly]::LoadFrom($env:C1233_HOST_ASSEMBLY)
+            $tool = [Reflection.Assembly]::LoadFrom($env:C1233_TOOL_ASSEMBLY)
+            $capture = $tool.ManifestModule.ResolveMethod({{capture.Method.MetadataToken}})
             $stat = [IO.File]::ReadAllText("/proc/$PID/stat")
             $startToken = $stat.Substring($stat.LastIndexOf(')') + 2).Split(' ')[19]
             [Console]::Out.WriteLine("C1233_READY $PID`:$startToken`:$env:C1233_NONCE")
             $clock = [Diagnostics.Stopwatch]::StartNew()
-            $observation = [Antiphon.Tests.Checkpoints.CheckpointSourceGitBoundsTests]::CaptureSource($env:C1233_TARGET)
+            $observation = $capture.Invoke($null, @($env:C1233_TARGET))
             $clock.Stop()
             [Console]::Out.WriteLine("C1233_RESULT $env:C1233_NONCE " + (@{
                 observation = $observation; milliseconds = $clock.ElapsedMilliseconds
@@ -137,7 +138,8 @@ public sealed class CheckpointSourceGitBoundsTests : CheckpointTestBase
         start.Environment["C1233_NONCE"] = nonce;
         start.Environment["C1233_MODE"] = mode;
         start.Environment["C1233_CALLER"] = caller;
-        start.Environment["C1233_TEST_ASSEMBLY"] = typeof(CheckpointSourceGitBoundsTests).Assembly.Location;
+        start.Environment["C1233_HOST_ASSEMBLY"] = typeof(CheckpointProcessRunner).Assembly.Location;
+        start.Environment["C1233_TOOL_ASSEMBLY"] = typeof(SourceSnapshot).Assembly.Location;
         // pwsh does not read the tool's deps.json, so libgit2's native library is found on the loader path.
         var native = Path.Combine(Path.GetDirectoryName(typeof(SourceSnapshot).Assembly.Location)!, "runtimes",
             System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier, "native");
