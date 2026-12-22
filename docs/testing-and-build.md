@@ -186,6 +186,26 @@ A breach of R1-R4 is a Review defect (Where/Failure/Why/Fix) under the
 [Review rounds](orchestration-loop.md#review-rounds) limits. The `stage-review` bundle reaches this
 checklist through its `#performance-standards` pointer: the bundle is at its size cap.
 
+**Data-loss repairs (CARD-2507).** When a repair adds or widens a preservation heuristic,
+Code (including Custom repairs) must run the proposed rule on the loss case and all four inputs
+below. Run the actual decision logic in read-only mode or on disposable copies.
+
+- Use the locked client `npm ci` tree, including Ajv's `lib/refs/` where present.
+- Inspect native `dotnet build` output from a project using MVC.Testing such as
+  `tests/Antiphon.Tests`. Record the actual reference folder. Non-Windows builds default
+  to `compilation-references`.
+- Use a genuine custom `OutputPath` tree under `bin-<label>/` from an authorized isolated
+  producer. [Keep direct builds native](#build-slots-card-0589). A checkpoint label alone
+  does not create a custom output tree.
+- Check all tracked `.csproj` stems and containing directory names at the candidate SHA
+  using the proposed rule's matching semantics.
+
+Report the tested SHA. For each input, record its provenance, how many items you examined
+and how many matched falsely.
+Protected data must survive and ordinary output must remain removable without quarantine.
+Empty inputs or synthetic names alone leave verification incomplete. Review checks Code's
+results against the named witness. Review and Merge use that evidence without replay.
+
 ## Run both server test projects
 
 Use `scripts/antiphon test-server` for an ad hoc run of `Antiphon.Tests` followed
