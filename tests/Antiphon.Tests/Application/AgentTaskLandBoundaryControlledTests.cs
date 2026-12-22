@@ -1,3 +1,5 @@
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -14,6 +16,315 @@ namespace Antiphon.Tests.Application;
 [Category("Integration")]
 public sealed class AgentTaskLandBoundaryControlledTests
 {
+    private const string Selected = "/*/*/Selected/*";
+
+    private static async Task<(string Tip, string Target, string Reviewed)> SeedGraphAsync(
+        LandingProtocolHarness h, string shape = "pair")
+    {
+        await h.InitializeAsync();
+        var git = h.Git;
+        var target = git.AdvanceRemoteTarget();
+        await File.WriteAllTextAsync(Path.Combine(git.Source, "Change.cs"), "// reviewed\n");
+        await git.RequiredAsync(git.Source, "add", "Change.cs");
+        await git.RequiredAsync(git.Source, "commit", "-m", "change");
+        var r = git.SourceHead;
+        var tip = shape switch
+        {
+            "second" => git.SeedCommit(r, r, target),
+            "stale" => git.SeedCommit(r, git.DivergeRemoteSource(), r),
+            "octopus" => git.SeedCommit(r, target, r, git.DivergeRemoteSource()),
+            "linear" => r,
+            "above" => git.SeedCommit(r, git.SeedCommit(r, target, r)),
+            "nested" => git.SeedCommit(r, target, git.SeedCommit(r, r, git.DivergeRemoteSource())),
+            _ => git.SeedCommit(r, target, r),
+        };
+        git.RewindSource(tip);
+        git.SetRemoteSource(tip);
+        return (tip, target, r);
+    }
+
+    private static bool ParentRead(IReadOnlyList<string> a) =>
+        GitSubcommand.Of(a) == "rev-list" && a.Contains("--parents");
+
+    private static int Pushes(ControlledLandingGit git) => git.Trace.Count(a =>
+        GitSubcommand.Of(a) == "push" && a.Any(s => s.EndsWith(":" + git.TargetRef, StringComparison.Ordinal)));
+
+    [Test]
+    public async Task C2605_SelectsOnlyCurrentFirstParentPair()
+    {
+        foreach (var shape in new[] { "pair", "second", "stale", "octopus", "linear", "above", "nested", "contained", "withdrawn" })
+        {
+            await using var h = new LandingProtocolHarness();
+            var (tip, _, _) = await SeedGraphAsync(h, shape);
+            var git = h.Git;
+            var contained = shape is "contained" or "withdrawn";
+            var observed = false;
+            if (contained)
+            {
+                h.LandSettings.LandTargetRaceRetries = 0;
+                git.SetRemoteContainsSource();
+                git.OnSecondRemoteObservation = () =>
+                {
+                    observed = true;
+                    if (shape == "withdrawn") git.RewriteRemoteAwayFromSource();
+                    return Task.CompletedTask;
+                };
+            }
+            string? verified = null;
+            h.Verifier.Barrier = () => { verified = git.LandHead; return Task.CompletedTask; };
+            await h.RequestAsync(Selected, tip);
+            await h.RunQueuedAsync(Selected);
+            var op = (await h.OperationAsync()).ShouldNotBeNull(shape);
+            op.ApprovalKind.ShouldBe(LandApprovalKind.ExplicitCaller, shape);
+            op.ReviewEvidenceId.ShouldBeNull(shape);
+            if (contained)
+            {
+                observed.ShouldBeTrue(shape);
+                git.Trace.Count(ParentRead).ShouldBe(0, shape);
+                h.Verifier.Calls.ShouldBe(0, shape);
+                Pushes(git).ShouldBe(0, shape);
+                new AgentTaskLandingState().HasPublication(op).ShouldBe(shape == "contained", shape);
+                if (shape == "withdrawn") op.LastReason.ShouldBe("remote_changed_before_push", shape);
+                else
+                {
+                    op.Publication.ShouldBe(LandPublicationOutcome.AlreadyPresent, shape);
+                    op.VerificationSkipReason.ShouldBe("exact_remote_containment", shape);
+                }
+                continue;
+            }
+
+            bool direct = shape is "pair" or "nested";
+            if (direct) git.RemoteTarget.ShouldBe(tip, shape);
+            else git.RemoteTarget.ShouldNotBe(tip, shape);
+            op.RebaseStartedAt.HasValue.ShouldBe(!direct, shape);
+            git.Trace.Count(ParentRead).ShouldBe(1, shape);
+            git.Trace.Count(a => GitSubcommand.Of(a) == "rebase").ShouldBe(direct ? 0 : 1, shape);
+            h.Verifier.Invocations.Single().Filter.ShouldBe(Selected, shape);
+            verified.ShouldBe(git.RemoteTarget, shape);
+            op.RebasedSourceSha.ShouldBe(verified, shape);
+            op.VerifiedSourceSha.ShouldBe(verified, shape);
+            op.Publication.ShouldBe(LandPublicationOutcome.Landed, shape);
+            Pushes(git).ShouldBe(1, shape);
+        }
+    }
+
+    [Test]
+    public Task C2605_RefusesFailedParentRead() => AssertBadReadAsync("exit");
+
+    [Test]
+    public async Task C2605_RefusesInvalidParentRecord()
+    {
+        foreach (var input in new[] { "extra", "blank", "abbreviated", "nonhex", "mixed", "echo", "junk" })
+            await AssertBadReadAsync(input);
+    }
+
+    private static async Task AssertBadReadAsync(string input)
+    {
+        await using var h = new LandingProtocolHarness();
+        var (tip, target, r) = await SeedGraphAsync(h);
+        var line = $"{tip} {target} {r}\n";
+        var output = input switch
+        {
+            "exit" => line,
+            "extra" => line + $"{r} {h.Git.SeedSha}\n",
+            "blank" => "\n",
+            "abbreviated" => $"{tip} {target} {r[..8]}",
+            "nonhex" => $"{tip} {target} {new string('z', 40)}",
+            "mixed" => $"{tip} {target} {new string('a', 64)}",
+            "echo" => $"{h.Git.SeedSha} {target} {r}",
+            "junk" => $"{tip} {target} {r} junk",
+            _ => throw new ArgumentOutOfRangeException(nameof(input)),
+        };
+        var hits = 0;
+        h.Git.BeforeCommand = (_, a) =>
+        {
+            if (!ParentRead(a) || a[^1] != tip) return Task.FromResult<LandingGitResult?>(null);
+            hits++;
+            return Task.FromResult<LandingGitResult?>(new(input == "exit" ? 128 : 0, output, ""));
+        };
+        var request = await h.RequestAsync(Selected, tip);
+        await h.RunQueuedAsync(Selected);
+        var op = (await h.OperationAsync()).ShouldNotBeNull(input);
+        op.LastReason.ShouldBe("merge_scan_failed", input);
+        hits.ShouldBe(1, input);
+        h.Verifier.Calls.ShouldBe(0, input);
+        await AssertUnpublishedAsync(h, op, request.RequestId, target, input);
+    }
+
+    private static async Task AssertUnpublishedAsync(LandingProtocolHarness h, AgentTaskLanding op,
+        Guid requestId, string target, string name)
+    {
+        op.Phase.ShouldBe(LandPhase.Refused, name);
+        op.Publication.ShouldBe(LandPublicationOutcome.Refused, name);
+        op.RebaseStartedAt.ShouldBeNull(name);
+        op.PushStartedAt.ShouldBeNull(name);
+        op.RemoteConfirmedAt.ShouldBeNull(name);
+        op.CleanupStartedAt.ShouldBeNull(name);
+        h.Git.Trace.ShouldNotContain(a => GitSubcommand.Of(a) == "rebase", name);
+        Pushes(h.Git).ShouldBe(0, name);
+        h.Git.RemoteTarget.ShouldBe(target, name);
+        h.Git.RemoteSource.ShouldBe(op.OriginalSourceSha, name);
+        Directory.Exists(h.Git.Source).ShouldBeTrue(name);
+        await using var db = h.CreateContext();
+        (await db.AgentTasks.AnyAsync(t => t.ParentTaskId == h.Git.TaskId)).ShouldBeFalse(name);
+        (await db.AgentTaskEvents.SingleAsync(e => e.LandRequestId == requestId && e.IsLandTerminal))
+            .Type.ShouldBe(AgentTaskEventType.LandRefused, name);
+    }
+
+    [Test]
+    public async Task C2605_RejectsUnverifiedMerge()
+    {
+        await using var h = new LandingProtocolHarness();
+        var (tip, target, _) = await SeedGraphAsync(h);
+        string? verified = null;
+        h.Verifier.Passed = false;
+        h.Verifier.Barrier = () => { verified = h.Git.LandHead; return Task.CompletedTask; };
+        var request = await h.RequestAsync(Selected, tip);
+        await h.RunQueuedAsync(Selected);
+        verified.ShouldBe(tip);
+        h.Verifier.Invocations.Single().Filter.ShouldBe(Selected);
+        var op = (await h.OperationAsync()).ShouldNotBeNull();
+        op.LastReason.ShouldBe("verification_failed");
+        op.VerificationPassed.ShouldBeFalse();
+        op.VerifiedSourceSha.ShouldBeNull();
+        await AssertUnpublishedAsync(h, op, request.RequestId, target, "verification");
+        await using var db = h.CreateContext();
+        var stages = await db.StageOutcomes.Where(s => s.SubjectTaskId == h.Git.TaskId && s.Source == StageOutcomeSource.Server)
+            .ToDictionaryAsync(s => s.Stage, s => s.Outcome);
+        stages[OrchestrationStage.Rebase].ShouldBe(StageOutcomeKind.Skipped);
+        stages[OrchestrationStage.Verify].ShouldBe(StageOutcomeKind.Found);
+    }
+
+    [Test]
+    public async Task C2605_ResumesPreparedMergeWithCurrentApproval()
+    {
+        foreach (var cut in new[] { "prepared", "superseded", "lost ack" })
+        {
+            await using var h = new LandingProtocolHarness();
+            var (tip, target, _) = await SeedGraphAsync(h);
+            Guid evidence;
+            await using (var db = h.CreateContext())
+                evidence = await AgentTaskLandAdoptionTests.AddReviewAsync(db, await db.AgentTasks.SingleAsync(), tip);
+            var request = await h.RequestAsync(Selected, tip, evidence);
+            var lostAck = cut == "lost ack";
+            if (lostAck) h.Fault.Matches = op => op.Phase == LandPhase.PushStarted && op.PushExitCode.HasValue;
+            else
+            {
+                h.Fault.Phase = LandPhase.Prepared;
+                h.Fault.AfterCommit = true;
+            }
+            string? verified = null;
+            bool window = false;
+            h.Verifier.Barrier = async () =>
+            {
+                verified = h.Git.LandHead;
+                var leases = h.Services.GetRequiredService<IRepositoryMutationLease>();
+                await using var probe = await leases.TryAcquirePreflightAsync(h.Git.Repository,
+                    RepositoryPreflight.Fetch(Guid.NewGuid(), tip), new(null, RepositoryLeasePurposes.StartRefFetch), default);
+                window = probe is not null;
+                if (cut != "superseded") return;
+                await using var db = h.CreateContext();
+                db.StageOutcomes.Add(new StageOutcome
+                {
+                    Id = Guid.NewGuid(), Stage = OrchestrationStage.Review, Outcome = StageOutcomeKind.Found,
+                    Source = StageOutcomeSource.Orchestrator, SubjectTaskId = h.Git.TaskId, StageTaskId = Guid.NewGuid(),
+                    SupersedesId = evidence, RecordedAt = DateTime.UtcNow,
+                });
+                await db.SaveChangesAsync();
+            };
+            await Should.ThrowAsync<LandingProtocolHarness.InjectedSaveFailure>(() => h.RunQueuedAsync(Selected), cut);
+            h.Fault.Triggered.ShouldBeTrue(cut);
+            var saved = (await h.OperationAsync()).ShouldNotBeNull(cut);
+            saved.Phase.ShouldBe(lostAck ? LandPhase.PushStarted : LandPhase.Prepared, cut);
+            saved.RebasedSourceSha.ShouldBe(tip, cut);
+            saved.PreparedAt.ShouldNotBeNull(cut);
+            saved.PushExitCode.ShouldBeNull(cut);
+            saved.CleanupStartedAt.ShouldBeNull(cut);
+            saved.RemoteConfirmedAt.ShouldBeNull(cut);
+            h.Git.Refs[saved.RecoveryRefPrefix + "/prepared"].ShouldBe(tip, cut);
+            h.Verifier.Calls.ShouldBe(lostAck ? 1 : 0, cut);
+            h.Git.RemoteTarget.ShouldBe(lostAck ? tip : target, cut);
+            h.Fault.Phase = null;
+            h.Fault.Matches = null;
+            await h.RestartServicesAsync();
+            await h.SweepAsync();
+            h.Queue.Capture(DateTime.UtcNow).Waiting.Single().RequestId.ShouldBe(request.RequestId, cut);
+            await h.RunQueuedAsync(Selected);
+            var resumed = (await h.OperationAsync()).ShouldNotBeNull(cut);
+            h.Git.Trace.Count(ParentRead).ShouldBe(1, cut);
+            resumed.Id.ShouldBe(saved.Id, cut);
+            resumed.ApprovalLandRequestId.ShouldBe(request.RequestId, cut);
+            resumed.PreparedAt.ShouldBe(saved.PreparedAt, cut);
+            resumed.RebaseStartedAt.ShouldBeNull(cut);
+            h.Verifier.Invocations.Single().Filter.ShouldBe(Selected, cut);
+            window.ShouldBeTrue(cut);
+            verified.ShouldBe(tip, cut);
+            if (cut == "superseded")
+            {
+                resumed.LastReason.ShouldBe("review_evidence_superseded", cut);
+                await AssertUnpublishedAsync(h, resumed, request.RequestId, target, cut);
+                continue;
+            }
+            new AgentTaskLandingState().HasPublication(resumed).ShouldBeTrue(cut);
+            resumed.Publication.ShouldBe(lostAck ? LandPublicationOutcome.AlreadyPresent : LandPublicationOutcome.Landed, cut);
+            resumed.ObservedRemoteTargetSha.ShouldBe(tip, cut);
+            Pushes(h.Git).ShouldBe(1, cut);
+            resumed.Cleanup.ShouldBe(LandCleanupStatus.Complete, cut);
+        }
+    }
+
+    [Test]
+    public async Task C2605_RefusesDirectTargetRaceWithoutRetry()
+    {
+        foreach (var race in new[] { "direct", "linear", "peer" })
+        {
+            await using var h = new LandingProtocolHarness();
+            h.LandSettings.LandTargetRaceRetries = 2;
+            var (tip, _, _) = await SeedGraphAsync(h, race);
+            var seen = new List<string?>();
+            string? moved = null;
+            h.Verifier.Barrier = () =>
+            {
+                seen.Add(h.Git.LandHead);
+                if (race == "peer") h.Git.SetRemoteContainsSource();
+                else moved ??= h.Git.AdvanceRemoteTarget();
+                return Task.CompletedTask;
+            };
+            var request = await h.RequestAsync(Selected, tip);
+            await h.RunQueuedAsync(Selected);
+            await using var db = h.CreateContext();
+            var ops = await db.AgentTaskLandings.Where(o => o.TaskId == h.Git.TaskId).ToListAsync();
+            ops.Count.ShouldBe(race == "linear" ? 2 : 1, race);
+            var warnings = await db.AgentTaskEvents.Where(e => e.AgentTaskId == h.Git.TaskId && e.Type == AgentTaskEventType.Warning)
+                .Select(e => e.Detail).ToListAsync();
+            warnings.Count(w => w?.Contains("retry 1 of 2") == true).ShouldBe(race == "linear" ? 1 : 0, race);
+            if (race == "linear")
+            {
+                ops.Single(o => !o.Active).LastReason.ShouldBe("remote_changed_before_push", race);
+                ops.Single(o => o.Active).Publication.ShouldBe(LandPublicationOutcome.Landed, race);
+                seen.Count.ShouldBe(2, race);
+                Pushes(h.Git).ShouldBe(1, race);
+                continue;
+            }
+
+            seen.Single().ShouldBe(tip, race);
+            h.Git.Trace.Count(ParentRead).ShouldBe(1, race);
+            var op = ops.Single();
+            if (race == "peer")
+            {
+                op.Publication.ShouldBe(LandPublicationOutcome.AlreadyPresent, race);
+                h.Git.RemoteTarget.ShouldBe(tip, race);
+                Pushes(h.Git).ShouldBe(0, race);
+                continue;
+            }
+            op.LastReason.ShouldBe("remote_changed_before_push", race);
+            await AssertUnpublishedAsync(h, op, request.RequestId, moved.ShouldNotBeNull(), race);
+            var state = new AgentTaskLandingState();
+            state.CanReplaceRefused(op, explicitRequest: false, leaseHeld: true).ShouldBeFalse();
+            state.CanReplaceRefused(op, explicitRequest: true, leaseHeld: true).ShouldBeTrue();
+        }
+    }
+
     [Test]
     public async Task ContendedMergeHelperKeepsTheSameLandRequestPending()
     {

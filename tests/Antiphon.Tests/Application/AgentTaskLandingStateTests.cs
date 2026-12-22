@@ -11,6 +11,64 @@ namespace Antiphon.Tests.Application;
 public sealed class AgentTaskLandingStateTests
 {
     [Test]
+    public void C2605_GuardsDirectPreparedTransition()
+    {
+        var state = new AgentTaskLandingState();
+        var now = DateTime.UtcNow;
+        AgentTaskLanding Direct()
+        {
+            var op = ValidV2();
+            op.SchemaVersion = 3;
+            op.Phase = LandPhase.RecoveryPinned;
+            op.SourceLocalSha = op.OriginalSourceSha;
+            op.RemoteBeforeSha = op.LocalTargetBeforeSha = op.TargetBeforeSha;
+            op.LandWorktreePath = "land";
+            op.PreparedAt = now;
+            op.VerificationSkipReason = op.VerifiedSourceSha = op.ObservedRemoteTargetSha = op.ConfirmationMethod = null;
+            op.VerifiedAt = op.RemoteConfirmedAt = null;
+            op.Publication = LandPublicationOutcome.Unconfirmed;
+            return op;
+        }
+
+        var valid = Direct();
+        state.Transition(valid, LandPhase.Prepared, now);
+        valid.Phase.ShouldBe(LandPhase.Prepared);
+        void Reject(string name, Action<AgentTaskLanding> change)
+        {
+            var invalid = Direct();
+            change(invalid);
+            Should.Throw<InvalidOperationException>(() => state.Transition(invalid, LandPhase.Prepared, now), name);
+            invalid.Phase.ShouldBe(LandPhase.RecoveryPinned, name);
+        }
+
+        Reject("source pin", o => o.SourcePinned = false);
+        Reject("target pin", o => o.TargetPinned = false);
+        Reject("prepared pin", o => o.PreparedPinned = false);
+        Reject("timestamp", o => o.PreparedAt = null);
+        Reject("approval", o => o.ApprovalLandRequestId = null);
+        Reject("review", o => o.ReviewedSourceSha = o.TargetBeforeSha);
+        Reject("prepared", o => o.RebasedSourceSha = o.TargetBeforeSha);
+        Reject("derived", o => { o.PreparationInputSha = o.TargetBeforeSha; o.PreviousPreparationOperationId = Guid.NewGuid(); });
+        Reject("target", o => o.TargetFullRef = o.DestinationFullRef = "refs/heads/rc/fixture");
+        Reject("rebase", o => o.RebaseStartedAt = now);
+        Reject("skip", o => o.VerificationSkipReason = "base_unchanged");
+        Reject("legacy", o => o.SchemaVersion = 2);
+
+        valid.PushStartedAt = now;
+        Should.Throw<InvalidOperationException>(() => state.Transition(valid, LandPhase.PushStarted, now));
+        valid.VerifiedAt = now;
+        valid.VerifiedSourceSha = valid.OriginalSourceSha;
+        Should.Throw<InvalidOperationException>(() => state.Transition(valid, LandPhase.Verified, now));
+        valid.VerificationPassed = true;
+        state.Transition(valid, LandPhase.Verified, now);
+        valid.VerifiedSourceSha = valid.TargetBeforeSha;
+        Should.Throw<InvalidOperationException>(() => state.Transition(valid, LandPhase.PushStarted, now));
+        valid.VerifiedSourceSha = valid.OriginalSourceSha;
+        state.Transition(valid, LandPhase.PushStarted, now);
+        state.HasPublication(valid).ShouldBeFalse();
+    }
+
+    [Test]
     [Arguments("valid", true)]
     [Arguments("target-manifest", true)]
     [Arguments("rc", false)]
