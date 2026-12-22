@@ -35,7 +35,7 @@ public sealed class C2531CheckoutDebtEpisodeTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
         DirectoryInfo checkout;
-        using (TestTiming.BeginPhase(TestPhaseKind.Filesystem, "checkout"))
+        using (TestTiming.BeginPhase(TestPhaseKind.Filesystem, "create-tree"))
             checkout = Directory.CreateTempSubdirectory("c2531-");
         try
         {
@@ -61,7 +61,7 @@ public sealed class C2531CheckoutDebtEpisodeTests
         var work = new EfUnitOfWork(db);
         var locks = new EfRowLocks(db);
         var resolver = new TaskWorkspaceContextResolver(new TaskWorkspaceContextStore(db), work, locks);
-        using (TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "episode"))
+        using (TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "seed"))
         {
             db.Add(task);
             if (label == "source-landing")
@@ -138,7 +138,7 @@ public sealed class C2531CheckoutDebtEpisodeTests
             }
         };
 
-        using (TestTiming.BeginPhase(TestPhaseKind.OurCode, "sweep"))
+        using (TestTiming.BeginPhase(TestPhaseKind.OurCode, "run"))
             (await sweep.SweepAsync(ct)).ShouldBe(1, "one attempted claim");
         if (callbackFailure != null) throw callbackFailure;
         var current = (await store.FindTaskAsync(task.Id, ct))!;
