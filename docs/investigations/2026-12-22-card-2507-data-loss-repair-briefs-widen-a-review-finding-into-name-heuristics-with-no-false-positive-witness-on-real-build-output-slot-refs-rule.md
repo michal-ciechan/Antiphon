@@ -1,0 +1,48 @@
+# CARD-2507 · Data-loss repair briefs and false positives on real build output
+
+**Confirmed on 2026-12-22.** The repair brief expanded a demonstrated loss of Git objects into a rule that could quarantine ordinary output by name alone. Its test proved that an external tag survived. That test would also pass if cleanup quarantined every slot. The runner fix has landed. The repair guidance still permits this gap in evidence.
+
+## Scope and task records
+
+Investigate `1edf6473` examined master `ef45249ea015d0e34c9c28568f00a064df6db103`. The relevant guidance and runner files were unchanged at fetched master `e03480136bdd28abbaaba2281d71d11a1c632b38`.
+
+- `scripts/antiphon card get CARD-2507 --board Antiphon` and `card history` showed one revision, the move for this dispatch at 11:10:29 UTC. At 11:12:50 UTC, `GET /api/agent-tasks?boardId=8988ca03-7414-47ad-b0b6-51556c701703&includeChecks=true` returned 10,595 rows without a status or date filter. Exactly one matched card ID `6ebe08c2-a34e-4918-90fe-d1a7bbb5ac46` — `1edf6473-8b00-437d-9a69-276115fa5e0d`, Investigate, Dispatched. No prior or parallel task was bound.
+- The original automatic retention work referenced CARD-2126 in prose. Its November tasks had null card IDs. I checked the Antiphon project listing (`projectId=d4ea7ae9-e769-474b-95b9-aa25fbc1303f&since=2026-11-28T00:00:00Z`) and the stored `goal`, `result` and `summary` fields at `GET /api/agent-tasks/{id}`. The findings below concern that slice. CARD-2126 also has later, bound December Plan and TestDesign tasks.
+
+## What the repair test proved
+
+| November 29–30 record | Evidence |
+|---|---|
+| Custom `ac678e37`, Reviews `2921d4a1`, `6310cfce`, `4ae20356`, then `ba0a5077` | The fourth Review reported `reviewRound: 4`, `reviewedSourceClean: false`, scope None, tip `c3df63953f4957abd67ef627db250efbc2377ff0`. Its Git finding was deletion of an ignored alternate holding the only copy of an object reachable by an external tag. It requested preservation of unproved stores and reading the tag after release. |
+| Custom repair `c9ee1e20`, goal item 1 | The brief specified “a `refs` directory”, “a `packed-refs`” and “any `*.git` directory” as independent grounds to preserve the whole slot. The named witness was the external tag. Neither the goal nor report identifies ordinary generated output expected to pass, a project-name scan or an estimate of lost capacity. |
+| Repair tip `0255f606656d35982150e01c9891906e70a2cf4b` | The new Git test asserts both tag readability and quarantine (`tests/Antiphon.SessionRunner.Tests/C0824WorkspaceSlotResetTests.cs:20-49`). The other new runner cases cover unreadable files and interrupted disposal. The repair task settled Failed with incomplete landing verification. |
+| Merge `a362d084` | No project Review was created between the fourth Review's completion and this Merge's completion. The Merge checked four retention cases and also reported four failing slot cases attributed to incomplete holder scans. It published master `1dd30d3a5a814782b689c4e4b72511109806771b` with the rule intact. `d7492a47b12ffb0a0ada88abd9a178fb0f8f9720` was an intermediate merge. |
+
+At the reviewed tip, `src/Antiphon.SessionRunner/RunnerWorkspaceNoFollowDelete.cs:169-175` required another marker alongside `refs`. Commit `4b70ce64aaf72acbd941c7fb29c8f07f0763e283` made `refs` sufficient at lines 157–165 and 184–188. The registration exception in `b1de9977d821e896ce011f57b99123a8e73d9e60` left the rule active for normal output. At the published tip, lines 205–213, 232–236 and 287–300 check the parent before walking its children. This explains why the error names `ajv/lib` or `Debug/net9.0` even though the offending child was `refs`.
+
+At the repair tip, `src/Antiphon.SessionRunner/RunnerWorkspaceSlotPool.cs:823-843,873-875` inventories ignored keep-list paths on cold clean and returns the refusal. Lines 477–490 and 1660–1675 quarantine the directory. Lines 106–111 refuse new leases when the open count exceeds the limit.
+
+## Reproduction and measured cost
+
+- **Package.** I read the cached Ajv 6.14.0 archive matching the SHA-512 integrity value in `client/package-lock.json:3912-3915` (same package at the repair tip). Listing it with `tar -tzf` gave 92 entries, five under `package/lib/refs/`. Comparing the entries and their parent names with the historical predicates found only `package/lib/refs`. The old rule would reject `ajv/lib` based on that directory name alone.
+- **Projects.** For each revision I enumerated `git ls-tree -r --name-only <revision>`, comparing every tracked `.csproj` stem and immediate directory with the old name rules. The repair tip already had one match in 71 projects, `src/Antiphon.Server.Git/Antiphon.Server.Git.csproj`. Before the CARD-2506 rename (`832d0fff2520459360e0080c23cf401d233cd414`) it was one in 114, `tools/Antiphon.Checkpoints.Git/Antiphon.Checkpoints.Git.csproj`. Assigned master had zero in 136.
+- **Real output.** The card's cited report lives on the investigation branch. Read it with `git show 57fbb6464c252b0884e83d6c321c4f703f968c3c:docs/investigations/2026-12-15-card-2505-slot-clean-refs-rule-provenance-and-relaxed-policy.md`. Lines 89–100 model the predicates over 220 real ignored candidates. The strict rule rejected four (Ajv, native E2E output and two custom `bin-compaction/refs` trees). The interim exemption still rejected both custom trees. The relaxed model rejected zero. Lines 120–128 separately count **12 of 43 ledger rows, 157.4 GiB**, seven SDK and five Ajv. The other 31 rows had different causes.
+- **Dispatch.** Task `10b949fa` lists all five open entries on December 13 with those errors. Releasing two brought the count to three and dispatch resumed. On December 15, `d4ac4e89` records six new quarantines plus two older ones, crossing from four to five at 03:44:56 UTC. Task `c159b77f` reports eight open entries reduced to zero and the first lease at 08:27:57 UTC. These are two distinct stalls.
+
+## What remains on master
+
+- CARD-2505 landed in `8c4f24fed76272c3bb395827980437886ae9dd56`. `src/Antiphon.SessionRunner/RunnerWorkspaceSlotPool.cs:1170-1187` invokes `WorkspaceSlotNestedRepositories.cs:37-78` for repository signatures. A lone `refs` fails to qualify. The tests plant representative names (`tests/Antiphon.SessionRunner.Tests/C0824WorkspaceSlotResetTests.cs:702-747,935-969`). CARD-2506 renamed the project in `7db1faa5297b9717b64c664d5235682c9c613049` and checks the specific suffix (`tests/Antiphon.Tests.Invariants/CheckpointToolProjectContractTests.cs:132-167`).
+- The explicit CARD-2368 cases inspect real checkpoint artifacts and SDK evaluation (`tests/Antiphon.Tests/Infrastructure/C2368CheckpointSlotLayoutTests.cs:45-105,145-147`). MVC.Testing is referenced at `tests/Antiphon.Tests/Antiphon.Tests.csproj:30`. Since December 21, `Directory.Build.props:43-53` defaults non-Windows builds to `compilation-references`. Thus a current native build alone may never exercise the historical SDK name. Direct builds require native output. Custom output is restricted to specific producers (`docs/testing-and-build.md:1714,1741`).
+- `server/Bundles/orchestrator.md:89-90` points to `docs/orchestration-loop.md:688-695,944-950,1915-1929`. The rules require an invariant, a red witness, narrow green evidence, and self-review for the fail-closed or subtractive repair after round three. Availability is a blocker category. Neither these instructions, the Code and Review bundles (`server/Bundles/stage-code.md:5-15`, `stage-review.md:2-7,22`) nor the linked checklist (`docs/testing-and-build.md:149-187`) require a repair brief or Review to name safe real output, Code to show that it still passes, or a handoff to state quarantine cost. The external-tag test alone answers the stated Git finding.
+- CARD-2152 added the fourth-round dispatch refusal after this incident (merged December 10 in `b6b5fa925ef0530f19c9acda07f329fb8cd71f1c`). `server/Application/Services/AgentTaskService.cs:1462-1485` applies it to Review creation. `ReviewRoundGuard.cs:55-74` checks declared rounds or completed Reviews on a card and returns early for a null card ID, as recorded on `ba0a5077`. It does not assess a repair's availability impact. Even a correctly capped sequence can end with author self-review.
+- **Change risk.** Guidance alone has low runtime risk. Broad testing requirements conflict with standing rule 8. The normalized orchestrator, Code and Review bundles already use 11,498/11,500, 2,477/2,480 and 2,666/2,680 UTF-16 units under `tests/Antiphon.Tests/Invariants/OrchestratorBundleOwnershipTests.cs:285-305` and `TaskPlatformGuidanceTests.cs:13-22`.
+
+## Limits and routing
+
+I reconstructed the historical decisions from stored task results, Git and the earlier ledger analysis. The package and project counts are independent read-only measurements. I did not rerun cleanup, install packages, build, run tests or inspect current production. The records cannot exclude an informal review or an unreported experiment. No evidence establishes the rate of collisions for a future heuristic.
+
+The cause is confirmed. The Investigate contract requires Plan for a confirmed cause. I recommend folding verification into that short Plan (`server/Bundles/stage-investigate.md:3-7`, `docs/orchestration-loop.md:1327-1337`). No separate TestDesign is warranted for the guidance gap.
+
+## Not done, noted
+
+For new preservation heuristics, require the repair brief or Review to name a false-positive witness, Code to run it on real `npm ci`, native MVC.Testing and custom `bin-<label>/` output plus current project names, and the handoff to state availability cost before landing even after round three.
