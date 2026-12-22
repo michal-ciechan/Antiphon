@@ -245,6 +245,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.Distillation\\.Tests/.*$",
+      "sets": [
+        "server.distillation"
+      ],
+      "full": false,
+      "id": "P-SERVER-DISTILLATION"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
         "host.cleanup"
@@ -3923,6 +3932,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.Distillation.Tests/Antiphon.Server.Distillation.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5p selects Distillation tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.distillation",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -4571,7 +4608,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "279de8e8c84296fccb2caa477edad2c7ab06943532bfb1e8a26dfdd83a5b2eca",
+  "catalogHash": "f8ddd3f87ce2fb13bc4efbf51d9f69338a599cf63407980f2d097e82968d10a4",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

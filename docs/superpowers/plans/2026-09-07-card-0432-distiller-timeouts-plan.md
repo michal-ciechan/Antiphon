@@ -306,8 +306,18 @@ $c432Classes = @(
     'ModelAvailabilityDispatcherTests', 'PolledCompletionNoteShrinkTests',
     'DistillationEndpointTests', 'ReviewReplyDispatcherTests'
 )
+$c432Distillation = @(
+    'OutputDistillationAdmissionTests',
+    'OutputDistillationQueueTests',
+    'OutputDistillationDeadlineTests',
+    'OutputDistillationTests',
+    'OutputDistillationGateTests',
+    'OutputDistillerProvisionerTests',
+    'DistillationEndpointTests'
+)
 foreach ($testClass in $c432Classes) {
-    dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c432/ -- --treenode-filter "/*/*/$testClass/*" --report-trx --report-trx-filename "c432-$testClass.trx"
+    $project = if ($testClass -in $c432Distillation) { 'tests/Antiphon.Server.Distillation.Tests' } else { 'tests/Antiphon.Tests' }
+    dotnet run --project $project --property:OutputPath=bin-c432/ -- --treenode-filter "/*/*/$testClass/*" --report-trx --report-trx-filename "c432-$testClass.trx"
     if ($LASTEXITCODE -ne 0) { throw "CARD-0432 failed: $testClass (exit $LASTEXITCODE)" }
 }
 

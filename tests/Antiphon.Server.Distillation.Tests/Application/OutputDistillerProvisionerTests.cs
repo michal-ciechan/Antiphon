@@ -13,7 +13,7 @@ namespace Antiphon.Tests.Application;
 
 /// <summary>
 /// CARD-0330 S2 — the standing output-distiller seat exists, is supervised, and carries a contract
-/// that lives in code. Mirrors <see cref="CheckInterpreterProvisionerTests"/> against the
+/// that lives in code. Mirrors <c>CheckInterpreterProvisionerTests</c> against the
 /// distiller spec.
 /// The agent rows live in an in-memory store per test (CARD-1729 Phase 9); the EF store has its own Postgres test.
 /// </summary>

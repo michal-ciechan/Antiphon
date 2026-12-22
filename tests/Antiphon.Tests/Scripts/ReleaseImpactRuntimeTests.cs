@@ -203,6 +203,7 @@ public sealed class ReleaseImpactRuntimeTests
             "tests/Antiphon.Server.ReviewWeb.Tests/Antiphon.Server.ReviewWeb.Tests.csproj",
             "tests/Antiphon.Server.Routing.Tests/Antiphon.Server.Routing.Tests.csproj",
             "tests/Antiphon.Server.Channels.Tests/Antiphon.Server.Channels.Tests.csproj",
+            "tests/Antiphon.Server.Distillation.Tests/Antiphon.Server.Distillation.Tests.csproj",
             "tests/Antiphon.Server.SessionQueue.Tests/Antiphon.Server.SessionQueue.Tests.csproj",
             "tests/Antiphon.Server.Byoa.Tests/Byoa/ByoaGuideTests.cs",
             "tests/Antiphon.Server.TeamHome.Tests/TeamHome/TeamHomeApiTests.cs",
@@ -214,6 +215,7 @@ public sealed class ReleaseImpactRuntimeTests
             "tests/Antiphon.Server.ReviewWeb.Tests/Review/ReviewWorkflowApiTests.cs",
             "tests/Antiphon.Server.Routing.Tests/Application/ComplexityChainHttpTests.cs",
             "tests/Antiphon.Server.Channels.Tests/Application/ChannelConsumerIdentityEndpointTests.cs",
+            "tests/Antiphon.Server.Distillation.Tests/Application/DistillationEndpointTests.cs",
             // The queue uses an in-process peer, so it must stay outside the real Program host expansion.
             "tests/Antiphon.Server.SessionQueue.Tests/Application/SessionMessageQueuePhoneHomeDropTests.cs",
             "tests/Antiphon.Tests.Support.Web/Antiphon.Tests.Support.Web.csproj",
@@ -227,7 +229,7 @@ public sealed class ReleaseImpactRuntimeTests
         Console.WriteLine($"C1820 phase=declaration-fixture-io elapsedMs={timer.ElapsedMilliseconds}");
         using var manifest = JsonDocument.Parse(inputs["tests/selector-runtime-inputs.json"]);
         manifest.RootElement.GetProperty("declarations").EnumerateArray().Select(d => d.GetProperty("id").GetString())
-            .Order(StringComparer.Ordinal).ShouldBe(["agenttui-host", "apikeys-host", "apisettings-host", "byoa-host", "channels-host", "grok-startup-fixture", "hosting-host", "phonehome-host", "reviewweb-host", "routing-host", "server-host", "teamhome-host"]);
+            .Order(StringComparer.Ordinal).ShouldBe(["agenttui-host", "apikeys-host", "apisettings-host", "byoa-host", "channels-host", "distillation-host", "grok-startup-fixture", "hosting-host", "phonehome-host", "reviewweb-host", "routing-host", "server-host", "teamhome-host"]);
         var graph = Build(inputs);
         graph.IncompleteReasons.Where(r => r.StartsWith("runtime-declaration", StringComparison.Ordinal)).ShouldBeEmpty();
         string[] expected =
@@ -247,12 +249,14 @@ public sealed class ReleaseImpactRuntimeTests
             const string reviewweb = "tests/Antiphon.Server.ReviewWeb.Tests/Antiphon.Server.ReviewWeb.Tests.csproj";
             const string routing = "tests/Antiphon.Server.Routing.Tests/Antiphon.Server.Routing.Tests.csproj";
             const string channels = "tests/Antiphon.Server.Channels.Tests/Antiphon.Server.Channels.Tests.csproj";
+            const string distillation = "tests/Antiphon.Server.Distillation.Tests/Antiphon.Server.Distillation.Tests.csproj";
             Members(graph, path).ShouldBe(expected
                 .Prepend(teamHome + "::Antiphon.Tests.TeamHome.TeamHomeApiTests")
                 .Prepend(routing + "::Antiphon.Tests.Application.ComplexityChainHttpTests")
                 .Prepend(reviewweb + "::Antiphon.Tests.Review.ReviewWorkflowApiTests")
                 .Prepend(phonehome + "::Antiphon.Tests.Application.PhoneHomeOutageMentionTests")
                 .Prepend(hosting + "::Antiphon.Tests.Api.SessionQueueAbandonTests")
+                .Prepend(distillation + "::Antiphon.Tests.Application.DistillationEndpointTests")
                 .Prepend(channels + "::Antiphon.Tests.Application.ChannelConsumerIdentityEndpointTests")
                 .Prepend(byoa + "::Antiphon.Tests.Byoa.ByoaGuideTests")
                 .Prepend(apiSettings + "::Antiphon.Tests.Api.KeepSixSettingsTests")
@@ -271,6 +275,7 @@ public sealed class ReleaseImpactRuntimeTests
                     reviewweb => "runtimeInput:reviewweb-host",
                     routing => "runtimeInput:routing-host",
                     channels => "runtimeInput:channels-host",
+                    distillation => "runtimeInput:distillation-host",
                     _ => "runtimeInput:server-host"
                 });
         }
@@ -291,6 +296,7 @@ public sealed class ReleaseImpactRuntimeTests
         missingWitness.IncompleteReasons.ShouldContain("runtime-declaration-witness-missing:reviewweb-host");
         missingWitness.IncompleteReasons.ShouldContain("runtime-declaration-witness-missing:routing-host");
         missingWitness.IncompleteReasons.ShouldContain("runtime-declaration-witness-missing:channels-host");
+        missingWitness.IncompleteReasons.ShouldContain("runtime-declaration-witness-missing:distillation-host");
         missingWitness.IncompleteReasons.ShouldContain("runtime-declaration-witness-missing:server-host");
         missingWitness.IncompleteReasons.ShouldContain("runtime-declaration-witness-missing:grok-startup-fixture");
         missingWitness.Edges.SelectMany(e => e.Classes).SelectMany(c => c.Kinds)

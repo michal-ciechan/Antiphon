@@ -431,3 +431,16 @@ After normalizing the C672 task GUID, the 23,540 remaining cases plus 151 channe
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---|---|
 | CP-1 | 5o | `tests/Antiphon.Server.Channels.Tests -> bin-split-5o/` | channels | `/*/*/*/*` | Full channel assembly | All cases pass without skips | 151 | 8 |
+| CP-2 | 5p | `tests/Antiphon.Server.Distillation.Tests -> bin-split-5p/` | distillation | `/*/*/*/*` | Full distillation assembly | All cases pass without skips | 189 | 5 |
+
+### Step 5p — Output distillation
+
+Antiphon.Server.Distillation.Tests covers the output gate, policy, admission, deadlines, queue, requests, provisioning, service and HTTP endpoint. Its nine classes contain 67 methods and 189 cases. None of the nine test files or two shared helpers changed in the four-day history at 8d09ed6e22.
+
+OutputDistillationHarness and InMemoryStandingSpecialistStore moved to Support for both assemblies. Delivery, apply races, dispatch and producer tests remain with their process limiters and settlement or dispatcher fixtures. Cleanup still uses the specialist deadline test helper. The new assembly shares the web bootstrap and defaults MaximumParallelTests to one during discovery. The distillation-host declaration covers the real server used by DistillationEndpointTests.
+
+The historical case fixture has no moved entries. All 11 provisioner methods in the CARD-2082 inventory are marked STAY, outside its MOVE and SPLIT audit. The existing compiled-owner staging remains sufficient.
+
+At the default host processor count both runs passed all 189 cases without skips. Wall times including build-slot were 47 and 37 seconds.
+
+The 23,380 remaining cases plus 189 Distillation cases matched the 23,569 baseline entries by name and multiplicity after normalizing the C672 task GUID.

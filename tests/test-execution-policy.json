@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "346864e65364edea00efe06cf7802f45b7fd34da09b801a53722ebc6a01d3d09",
+  "policyHash": "b42578ac7df58fc3bd29259a8f3ae1a81fa25487007ebf720a41fef21f75dcb5",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -39,7 +39,8 @@
     "server-sessionqueue",
     "server-reviewweb",
     "server-routing",
-    "server-channels"
+    "server-channels",
+    "server-distillation"
   ],
   "profiles": {
     "nightly": {
@@ -81,7 +82,8 @@
         "server-sessionqueue",
         "server-reviewweb",
         "server-routing",
-        "server-channels"
+        "server-channels",
+        "server-distillation"
       ],
       "description": "The unattended suites, including the standalone CARD-1564 observability assembly. E2E stays out; OptIn/Explicit still excludes.",
       "exclusions": []
@@ -128,7 +130,8 @@
         "server-sessionqueue",
         "server-reviewweb",
         "server-routing",
-        "server-channels"
+        "server-channels",
+        "server-distillation"
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
@@ -2151,7 +2154,8 @@
     "tests/Antiphon.Server.SessionQueue.Tests/Antiphon.Server.SessionQueue.Tests.csproj",
     "tests/Antiphon.Server.ReviewWeb.Tests/Antiphon.Server.ReviewWeb.Tests.csproj",
     "tests/Antiphon.Server.Routing.Tests/Antiphon.Server.Routing.Tests.csproj",
-    "tests/Antiphon.Server.Channels.Tests/Antiphon.Server.Channels.Tests.csproj"
+    "tests/Antiphon.Server.Channels.Tests/Antiphon.Server.Channels.Tests.csproj",
+    "tests/Antiphon.Server.Distillation.Tests/Antiphon.Server.Distillation.Tests.csproj"
   ],
   "suites": {
     "antiphon": {
@@ -2468,6 +2472,13 @@
       "name": "Antiphon.Server.Channels.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.Channels.Tests",
+      "mode": "unattended"
+    },
+    "server-distillation": {
+      "project": "tests/Antiphon.Server.Distillation.Tests/Antiphon.Server.Distillation.Tests.csproj",
+      "name": "Antiphon.Server.Distillation.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Distillation.Tests",
       "mode": "unattended"
     }
   },
@@ -2840,10 +2851,16 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.Channels.Tests/Antiphon.Server.Channels.Tests.csproj",
       "reason": "Smaller builds step 5o gives channel ingress and agent messaging tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Distillation.Tests/Antiphon.Server.Distillation.Tests.csproj",
+      "reason": "Smaller builds step 5p gives output distillation tests their own nightly and rc suite."
     }
   ],
   "selectionCatalog": {
-    "hash": "279de8e8c84296fccb2caa477edad2c7ab06943532bfb1e8a26dfdd83a5b2eca",
+    "hash": "f8ddd3f87ce2fb13bc4efbf51d9f69338a599cf63407980f2d097e82968d10a4",
     "path": "tests/test-selection-policy.json"
   }
 }

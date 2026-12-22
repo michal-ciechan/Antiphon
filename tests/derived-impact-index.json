@@ -59792,6 +59792,25 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.Distillation.Tests/Antiphon.Server.Distillation.Tests.csproj",
+      "classes": [
+        "ReleaseImpactRuntimeTests",
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Distillation.Tests/Application/DistillationEndpointTests.cs",
+      "classes": [
+        "ReleaseImpactRuntimeTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Distillation.Tests/Application/OutputDistillationRequestUnitTests.cs",
+      "classes": [
+        "OutputDistillationTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
       "classes": [
         "IncrementalSelectionSoundnessInvariantTests",
@@ -61217,6 +61236,17 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/OutputDistillationHarness.cs",
+      "classes": [
+        "OutputDistillationAdmissionTests",
+        "OutputDistillationApplyRaceTests",
+        "OutputDistillationCleanupTests",
+        "OutputDistillationDeadlineTests",
+        "OutputDistillationTests",
+        "SpecialistTaskRunnerDeadlineTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/PhoneHomeReceiveControl.cs",
       "classes": [
         "PhoneHomeBackpressureTests",
@@ -61294,6 +61324,16 @@
       "classes": [
         "ComplexityChainServiceTests",
         "ModelAvailabilityTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/Ports/InMemoryStandingSpecialistStore.cs",
+      "classes": [
+        "CardDiagnosisDecisionTests",
+        "CheckInterpreterProvisionerTests",
+        "DiagnoseProvisionerTests",
+        "OutputDistillerProvisionerTests",
+        "SpecialistToolPolicyTests"
       ]
     },
     {
@@ -63452,12 +63492,6 @@
       "path": "tests/Antiphon.Tests/Application/OutputDistillationDeliveryTests.cs",
       "classes": [
         "OutputDistillationApplyRaceTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/OutputDistillationRequestUnitTests.cs",
-      "classes": [
-        "OutputDistillationTests"
       ]
     },
     {
@@ -67160,17 +67194,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/TestHelpers/OutputDistillationHarness.cs",
-      "classes": [
-        "OutputDistillationAdmissionTests",
-        "OutputDistillationApplyRaceTests",
-        "OutputDistillationCleanupTests",
-        "OutputDistillationDeadlineTests",
-        "OutputDistillationTests",
-        "SpecialistTaskRunnerDeadlineTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/TestHelpers/OverdueSweepHarness.cs",
       "classes": [
         "AgentTaskOverdueDeadlineTests",
@@ -67407,16 +67430,6 @@
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryStandingSpecialistSeatPolicyStore.cs",
       "classes": [
         "StandingSpecialistSeatPolicyUnitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryStandingSpecialistStore.cs",
-      "classes": [
-        "CardDiagnosisDecisionTests",
-        "CheckInterpreterProvisionerTests",
-        "DiagnoseProvisionerTests",
-        "OutputDistillerProvisionerTests",
-        "SpecialistToolPolicyTests"
       ]
     },
     {

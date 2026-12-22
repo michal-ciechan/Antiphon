@@ -43,7 +43,8 @@
       "server-sessionqueue",
       "server-reviewweb",
       "server-routing",
-      "server-channels"
+      "server-channels",
+      "server-distillation"
     ]
   },
   "trace": [
