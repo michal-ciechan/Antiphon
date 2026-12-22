@@ -7083,8 +7083,8 @@ public sealed partial class AgentTaskDispatcher
     /// was, and every one of those four briefs sat under it. A brief is not a deliverable, so the
     /// ceiling that governs reports is the wrong one to reuse here.
     ///
-    /// The full text is on the task row either way, so if the file cannot be written the pointer
-    /// names the API instead; what we never do is type a body big enough to be silently mangled.
+    /// A failed local spill normally falls back to the API goal. For a writable Merge that
+    /// would deliver push instructions without the final-tree checks, so fail before enqueue.
     ///
     /// <para>Static and internal so the gate itself — not a copy of its arithmetic — can be driven
     /// end to end through a real ConPTY into a fake that CLIPS like the real TUI
@@ -7172,9 +7172,9 @@ public sealed partial class AgentTaskDispatcher
                 File.WriteAllText(absolute, brief);
                 spillPath = absolute;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is (IOException or UnauthorizedAccessException)
+                && !DelegationReportFormatter.RequiresMergePreflight(task))
             {
-                // Not fatal: the API pointer needs no filesystem at all.
                 logger?.LogWarning(
                     ex, "Task {ShortId}: could not write the brief spill file; pointing at the API instead",
                     DelegationReportFormatter.Short(task.Id));
