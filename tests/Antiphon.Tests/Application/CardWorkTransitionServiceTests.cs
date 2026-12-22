@@ -143,11 +143,12 @@ public class CardWorkTransitionServiceTests
         var log = new RecordingLogger<CardWorkTransitionService>();
         var fence = new AdmissionProbe();
         var cut = new CommitCut();
+        var save = new SaveCut();
         var afterScan = new ScanCut();
         var visible = new Dictionary<Guid, (Guid Board, CardDto Card, Guid? Revision)>();
         await using var world = await CardWorkTransitionServiceTestsHarness.CreateAsync(configure: services =>
         {
-            services.AddDbContext<AppDbContext>(o => o.AddInterceptors(fence, cut));
+            services.AddDbContext<AppDbContext>(o => o.AddInterceptors(fence, cut, save));
             services.AddSingleton<ILogger<CardWorkTransitionService>>(log);
             services.AddScoped<ICardWorkTransitionStore>(sp =>
                 new ScanStore(new CardWorkTransitionStore(sp.GetRequiredService<AppDbContext>()), afterScan));
@@ -427,6 +428,34 @@ public class CardWorkTransitionServiceTests
         (await world.MoveCountAsync(dropped.Id)).ShouldBe(1);
         Errors("before commit", "MockEventBus throw-once on CardChanged");
 
+        // Fail whichever return saves first. Admit its replacement after rollback,
+        // before the same sweep can flush its next card's changes.
+        var returns = new[] { Seed(), Seed() };
+        foreach (var card in returns) Work(card);
+        save.BeforeNextSave = async id =>
+        {
+            await using var writer = world.CreateContext();
+            await using var tx = await writer.Database.BeginTransactionAsync(ct);
+            await new AgentTaskStore(writer).LockCardForNoKeyUpdateAsync(id, ct);
+            Work(returns.Single(c => c.Id == id), AgentTaskStatus.Queued, writer: writer);
+            await writer.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        };
+        (await Sweep()).ShouldBe(1);
+        Errors("before commit", "MockEventBus throw-once on CardChanged", "before save");
+        var failedSave = returns.Single(c => c.Id == save.FailedCardId);
+        var other = returns.Single(c => c.Id != failedSave.Id);
+        (await db.AgentTasks.CountAsync(t => t.CardId == failedSave.Id && t.Status == AgentTaskStatus.Queued, ct)).ShouldBe(1);
+        (await world.ReadCardAsync(other.Id)).Status.ShouldBe(CardStatus.Backlog);
+        (await world.MoveCountAsync(other.Id)).ShouldBe(1);
+        world.CardChangedFor(other.Id).ShouldBe(1);
+        var unchanged = await world.ReadCardAsync(failedSave.Id);
+        unchanged.Status.ShouldBe(CardStatus.InProgress, "failed-save");
+        unchanged.ConcurrencyToken.ShouldBe(failedSave.ConcurrencyToken);
+        unchanged.RevisionCount.ShouldBe(failedSave.RevisionCount);
+        (await db.CardRevisions.CountAsync(r => r.CardId == failedSave.Id, ct)).ShouldBe(0);
+        world.CardChangedFor(failedSave.Id).ShouldBe(0);
+
         static void CheckWinner(CardRevision move, AgentTask task)
         {
             move.Reason!.ShouldContain(DelegationReportFormatter.Short(task.Id));
@@ -477,6 +506,27 @@ public class CardWorkTransitionServiceTests
                 await write(_tasks);
             }
             return rows;
+        }
+    }
+
+    private sealed class SaveCut : SaveChangesInterceptor
+    {
+        public Func<Guid, Task>? BeforeNextSave { get; set; }
+        public Guid? FailedCardId { get; private set; }
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
+            InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (BeforeNextSave is not { } admit) return result;
+            if (FailedCardId is not Guid id)
+            {
+                FailedCardId = eventData.Context!.ChangeTracker.Entries<CardRevision>()
+                    .Single(e => e.State == EntityState.Added).Entity.CardId;
+                throw new InvalidOperationException("before save");
+            }
+            BeforeNextSave = null;
+            await admit(id);
+            return result;
         }
     }
 
