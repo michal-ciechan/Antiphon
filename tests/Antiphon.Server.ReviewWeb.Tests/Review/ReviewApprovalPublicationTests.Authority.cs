@@ -162,7 +162,7 @@ public sealed partial class ReviewApprovalPublicationTests
 
             await RecoverAsync(ct);
             bot.Current()!.State.ShouldBe(CodeHostStatusState.Success);
-            await ExecutorPassAsync(bot, ct);
+            await ExecuteAsync(bot, ReviewRunStatus.Running, ct);
             var resumed = await ReadRunAsync(bot, ct);
             resumed.Status.ShouldBe(ReviewRunStatus.AtGate);
             resumed.Nodes.Single(n => n.NodeId == "bot-approve").Status.ShouldBe(ReviewNodeStatus.Succeeded);

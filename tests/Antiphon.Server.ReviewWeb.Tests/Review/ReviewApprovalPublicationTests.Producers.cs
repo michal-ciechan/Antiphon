@@ -19,19 +19,20 @@ public sealed partial class ReviewApprovalPublicationTests
 {
     private ReviewPolicySettings Policy => factory.Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
 
-    private async Task ExecuteAsync(Seed seed, CancellationToken ct)
-    {
-        // OnlyRuns narrows the already limited candidate list. Put this queued run ahead of older fixture histories.
-        await using var scope = Scope();
-        (await Db(scope).ReviewRuns.Where(r => r.Id == seed.Id && r.Status == ReviewRunStatus.Queued)
-            .ExecuteUpdateAsync(set => set.SetProperty(r => r.UpdatedAt, DateTime.UnixEpoch), ct)).ShouldBe(1);
-        await ExecutorPassAsync(seed, ct);
-    }
+    private Task ExecuteAsync(Seed seed, CancellationToken ct) => ExecuteAsync(seed, ReviewRunStatus.Queued, ct);
 
-    private async Task ExecutorPassAsync(Seed seed, CancellationToken ct)
+    private async Task ExecuteAsync(Seed seed, ReviewRunStatus expected, CancellationToken ct)
     {
+        // OnlyRuns narrows the first 20 candidates. Move an already claimable run ahead of older fixture histories.
+        await using var scope = Scope();
+        var settings = new ReviewExecutorSettings();
+        var staleBefore = Now.AddSeconds(-settings.LeaseSeconds);
+        (await Db(scope).ReviewRuns.Where(r => r.Id == seed.Id && r.Status == expected
+                && (r.Status == ReviewRunStatus.Queued || r.Status == ReviewRunStatus.Running && r.UpdatedAt < staleBefore))
+            .ExecuteUpdateAsync(set => set.SetProperty(r => r.UpdatedAt, DateTime.UnixEpoch), ct)).ShouldBe(1, "already claimable");
+
         using var executor = new ReviewWorkflowExecutor(new OnlyRunsExecutorScopes(Scopes, seed.Id),
-            factory.Services.GetRequiredService<ReviewExecutorSignal>(), Options.Create(new ReviewExecutorSettings()), Clock,
+            factory.Services.GetRequiredService<ReviewExecutorSignal>(), Options.Create(settings), Clock,
             NullLogger<ReviewWorkflowExecutor>.Instance);
         (await executor.RunPendingAsync(ct)).ShouldBe(1);
     }
