@@ -11,7 +11,6 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -28,7 +27,7 @@ public sealed class GrokRulesReadyOrderingTests
     public async Task Ambiguous_input_preserves_launch_and_waits_for_transcript(string fault)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var transportClock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var transportClock = new ControlledTimeProvider(DateTimeOffset.UtcNow);
         await using var host = await PhoneHomeTestHost.StartAsync(transportClock, connectionString: schema.ConnectionString);
         await using var peer = await host.ConnectPeerAsync();
         var live = await host.WaitLiveAsync();
@@ -62,16 +61,24 @@ public sealed class GrokRulesReadyOrderingTests
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var attempts = 0;
         PhoneHomeFrame? written = null;
+        var inputReceived = new TaskCompletionSource<PhoneHomeFrame>(TaskCreationOptions.RunContinuationsAsynchronously);
+        peer.SilentWhen(frame => {
+            if (frame.Operation != PhoneHomeOperation.Input) return false;
+            inputReceived.TrySetResult(frame);
+            return true;
+        });
         h.Adapter.BeforeInput = async (input, ct) => {
             if (++attempts > 1)
                 throw new PhoneHomeTransportException(PhoneHomeProblemTypes.RequestTimeout, "still uncertain");
-            peer.SilentFor(PhoneHomeOperation.Input);
             using var inputCancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var beforeSend = transportClock.Events.Count;
             var pending = client.SendInputAsync(h.SessionId, input, inputCancel.Token);
-            written = await peer.WaitForAsync(PhoneHomeOperation.Input);
-            // The real production transport has written the frame and installed its reply waiter.
-            await Task.Delay(50, ct);
-            if (fault == "timeout") transportClock.Advance(PhoneHomeLiveConnection.RequestTimeoutFor(PhoneHomeOperation.Input) + TimeSpan.FromSeconds(1));
+            written = await inputReceived.Task.WaitAsync(ct);
+            // The peer can read Input before the sender resumes from the write and arms its reply timer.
+            var timeout = PhoneHomeLiveConnection.RequestTimeoutFor(PhoneHomeOperation.Input);
+            var timer = await transportClock.WaitForTimerAsync(
+                e => e.Action == "create" && e.DueTime == timeout, beforeSend, ct);
+            if (fault == "timeout") transportClock.AdvanceTo(timer.Deadline);
             else if (fault == "cancellation") inputCancel.Cancel();
             else peer.Socket.Abort();
             await pending;
@@ -82,9 +89,9 @@ public sealed class GrokRulesReadyOrderingTests
         var launch = scope.ServiceProvider.GetRequiredService<AgentSessionService>().LaunchInteractiveAsync(
             h.SessionId, h.AgentId, spec, null, false, null, deadline.Token);
         Exception? error = null;
-        try { await launch.WaitAsync(TimeSpan.FromSeconds(8)); }
+        // Let launch finish reconciling the lost reply under its own cancellation deadline.
+        try { await launch; }
         catch (Exception ex) { error = ex; }
-        finally { deadline.Cancel(); try { await launch; } catch { } }
 
         written.ShouldNotBeNull($"the uncertain Input really reached the peer: {error}");
         h.Adapter.Killed.ShouldBeFalse($"an ambiguous {fault} must not authorize launch cleanup: {error}");
