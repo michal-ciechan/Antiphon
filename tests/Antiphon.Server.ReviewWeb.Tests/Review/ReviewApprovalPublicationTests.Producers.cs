@@ -306,9 +306,12 @@ public sealed partial class ReviewApprovalPublicationTests
             var confirmed = (await HistoryAsync(seed, ct)).Last();
             (confirmed.State, confirmed.Delivery).ShouldBe(("Failure", ReviewApprovalDelivery.Published));
             Comments().ShouldBe(2);
+            // The next poll can already see a rerun. Its pending state has no failed names to reconstruct the notice from.
+            Host.Checks[seed.Head] = [new("build", CodeHostCheckState.Pending), new("lint", CodeHostCheckState.Passed)];
             await RefreshAsync();
             await RefreshAsync();
-            Comments().ShouldBe(3);
+            Comments().ShouldBe(3, "confirmed failure lost on rerun");
+            seed.Pr.ConversationReplies.Last().ShouldContain("build");
             (await HistoryAsync(seed, ct)).Last().Sequence.ShouldBe(confirmed.Sequence);
             ReviewChecksWait.Snapshot((await ReadRunAsync(seed, ct)).ChecksJson, seed.Head)!.Announced.ShouldBe(seed.Head + ":build");
 
