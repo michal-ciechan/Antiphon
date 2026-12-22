@@ -240,7 +240,8 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
         await ContentionAsync(close: false, ct);
         await DeadlineAsync(ct);
         await ContestedPromotionAsync(ct);
-        await UnavailablePromotionAsync(ct);
+        await UnavailablePromotionAsync(interrupt: false, ct);
+        await UnavailablePromotionAsync(interrupt: true, ct);
     }
 
     [Test]
@@ -265,7 +266,8 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
         await RetriesAsync(ct);
         await PagingAsync(ct);
         await CourtesyRestartAsync(ct);
-        await WatchRecoveryAsync(waived: true, ct);
+        await WatchRecoveryAsync(waived: true, withdraw: false, ct);
+        await InterruptedPromotionAttemptAsync(ct);
     }
 
     [Test]
@@ -310,7 +312,8 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
         await BranchAsync(ct);
         await PromotionAsync(ct);
         await WatchAsync(ct);
-        await WatchRecoveryAsync(waived: false, ct);
+        await WatchRecoveryAsync(waived: false, withdraw: false, ct);
+        await WatchRecoveryAsync(waived: false, withdraw: true, ct);
     }
 
     private sealed class Interrupted : Exception;

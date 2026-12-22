@@ -81,7 +81,7 @@ public sealed partial class ReviewApprovalPublicationTests
         return seed;
     }
 
-    private async Task WatchRecoveryAsync(bool waived, CancellationToken ct)
+    private async Task WatchRecoveryAsync(bool waived, bool withdraw, CancellationToken ct)
     {
         var seed = await QueuedStepAsync("await-checks", ct);
         Policy.WaitForChecks = "watch";
@@ -119,6 +119,12 @@ public sealed partial class ReviewApprovalPublicationTests
                 seed.Pr.ConversationReplies.ShouldBeEmpty();
             }
             seed.Current()!.State.ShouldBe(CodeHostStatusState.Failure, "new failure after approval");
+            var peer = withdraw ? await SeedAsync(ct, sha: seed.Head) : null;
+            if (peer is not null)
+            {
+                await RoundAsync(peer, ct);
+                peer.Current().ShouldBe(peer.Withdrawal);
+            }
             if (!waived)
                 Build(CodeHostCheckState.Passed);
             await Refresh();
@@ -127,9 +133,15 @@ public sealed partial class ReviewApprovalPublicationTests
                 $"**A required check failed on {seed.Head[..7]} after Antiphon approved it.**\n\n- required check failed: `build`\n\n"
                 + "Antiphon set `antiphon/approval` to failure; it goes back to success once every required check passes. Push a fix, or re-run the check.");
             var states = seed.Pr.Statuses.Where(s => s.Status.Context == Context).Select(s => s.Status.State);
-            states.ShouldBe(waived
+            states.ShouldBe(waived || withdraw
                 ? new[] { CodeHostStatusState.Success, CodeHostStatusState.Failure }
                 : new[] { CodeHostStatusState.Success, CodeHostStatusState.Failure, CodeHostStatusState.Success });
+            if (peer is not null)
+            {
+                peer.Pr.ConversationReplies.ShouldBeEmpty();
+                var last = factory.Applied.Last(a => a.Target.Repository == Identity && a.Sha == seed.Head && a.Status.Context == Context);
+                (last.Target.PrNumber, last.Status).ShouldBe(((int?)peer.Number, peer.Withdrawal));
+            }
             ReviewChecksWait.Snapshot((await ReadRunAsync(seed, ct)).ChecksJson, seed.Head)!.Announced
                 .ShouldBe(waived ? seed.Head + ":build" : null);
         }
@@ -174,7 +186,38 @@ public sealed partial class ReviewApprovalPublicationTests
         finally { Policy.StatusesRequired = false; }
     }
 
-    private async Task UnavailablePromotionAsync(CancellationToken ct)
+    private async Task InterruptedPromotionAttemptAsync(CancellationToken ct)
+    {
+        var seed = await DryPromotionAsync(ct);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        Policy.StatusesRequired = true;
+        try
+        {
+            Host.BeforeStatus = (_, _, token) =>
+            {
+                stop.Cancel();
+                token.ThrowIfCancellationRequested();
+                return Task.CompletedTask;
+            };
+            try
+            {
+                await Should.ThrowAsync<OperationCanceledException>(() =>
+                    ServiceAsync(service => service.PromoteDryRunAsync(seed.Id, true, stop.Token)));
+            }
+            finally { Host.BeforeStatus = null; }
+            var sending = (await HistoryAsync(seed, ct)).ShouldHaveSingleItem();
+            (sending.Required, sending.Attempts, sending.Outcome).ShouldBe((true, 1, "sending"));
+            await RecoverAsync(ct);
+            (await ReadRunAsync(seed, ct)).DryRun.ShouldBeTrue();
+            seed.Current().ShouldBeNull("interrupted required promotion cannot retry its POST");
+            await ServiceAsync(service => service.PromoteDryRunAsync(seed.Id, true, ct));
+            (await ReadRunAsync(seed, ct)).DryRun.ShouldBeFalse();
+            seed.Pr.Statuses.ShouldHaveSingleItem().Status.State.ShouldBe(CodeHostStatusState.Success);
+        }
+        finally { Policy.StatusesRequired = false; }
+    }
+
+    private async Task UnavailablePromotionAsync(bool interrupt, CancellationToken ct)
     {
         var seed = await DryPromotionAsync(ct);
         Policy.StatusesRequired = true;
@@ -182,8 +225,17 @@ public sealed partial class ReviewApprovalPublicationTests
         try
         {
             Host.BeforeStatus = (_, _, _) => throw new CodeHostException(CodeHostFailureKind.Unavailable, "offline");
-            try { await Should.ThrowAsync<Antiphon.Server.Application.Exceptions.ServiceUnavailableException>(Promote); }
-            finally { Host.BeforeStatus = null; }
+            try
+            {
+                if (interrupt)
+                {
+                    factory.Cut.AfterResult = () => throw new Interrupted();
+                    await Should.ThrowAsync<Interrupted>(Promote);
+                }
+                else
+                    await Should.ThrowAsync<Antiphon.Server.Application.Exceptions.ServiceUnavailableException>(Promote);
+            }
+            finally { Host.BeforeStatus = null; factory.Cut.AfterResult = null; }
             (await ReadRunAsync(seed, ct)).DryRun.ShouldBeTrue();
             seed.Current().ShouldBeNull();
             var failed = (await HistoryAsync(seed, ct)).ShouldHaveSingleItem();
@@ -191,6 +243,8 @@ public sealed partial class ReviewApprovalPublicationTests
             await RecoverAsync(ct);
             (await ReadRunAsync(seed, ct)).DryRun.ShouldBeTrue();
             seed.Current().ShouldBeNull("failed required promotion cannot grant approval on a later pass");
+            failed.Delivery.ShouldBe(ReviewApprovalDelivery.Superseded, "first failure outcome");
+            failed.NextAttemptAt.ShouldBeNull();
             (await HistoryAsync(seed, ct)).ShouldHaveSingleItem().Delivery.ShouldBe(ReviewApprovalDelivery.Superseded);
             await Promote();
             (await ReadRunAsync(seed, ct)).DryRun.ShouldBeFalse();
