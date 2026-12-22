@@ -352,9 +352,9 @@
     },
     {
       "path": ".gitignore",
-      "classes": 193,
+      "classes": 194,
       "reason": "cap",
-      "owed": 168,
+      "owed": 169,
       "first": [
         "CheckpointOutputConfinementTests",
         "CheckpointSelectedOutputTests",
@@ -407,6 +407,7 @@
         "C1722GitTimeoutBudgetTests",
         "C1960QuarantineReleaseRouteTests",
         "C2272HistoricalLocalEvalTests",
+        "C2440WorkspacePoolVisibilityTests",
         "C2446RetainedPackTrxTests",
         "C2541QuarantineAutoReleaseTests",
         "C2546WorkspaceSlotRecoveryTests",
@@ -1051,9 +1052,9 @@
     },
     {
       "path": "README.md",
-      "classes": 165,
+      "classes": 166,
       "reason": "cap",
-      "owed": 140,
+      "owed": 141,
       "first": [
         "ReviewEvidenceSettlementTests",
         "ReviewPollingApiTests",
@@ -1087,6 +1088,7 @@
         "C1677RetentionServerTests",
         "C1722GitTimeoutBudgetTests",
         "C1960QuarantineReleaseRouteTests",
+        "C2440WorkspacePoolVisibilityTests",
         "C2526ReviewSubjectTests",
         "C2546WorkspaceSlotRecoveryTests",
         "C2616SettledSlotHolderTests",
@@ -59684,6 +59686,7 @@
         "C0824WorkspaceSlotProcessScanTests",
         "C0824WorkspaceSlotRehomeTests",
         "C0824WorkspaceSlotResetTests",
+        "C2440WorkspacePoolVisibilityTests",
         "C2541QuarantineAutoReleaseTests",
         "C2546WorkspaceSlotRecoveryTests",
         "C2616SettledSlotHolderTests",
@@ -60249,6 +60252,12 @@
       "path": "tests/Antiphon.Tests.Checkpoints.Contracts/Checkpoints/CheckpointSourceStateTests.cs",
       "classes": [
         "TestFixtureCleanupGuardTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Checkpoints.Contracts/Checkpoints/SafeDeleteTrackedPathDifferentialTests.cs",
+      "classes": [
+        "LinuxOnlyExpectedSkipClosureTests"
       ]
     },
     {
@@ -64831,6 +64840,7 @@
     {
       "path": "tests/Antiphon.Tests/Scripts/ReleaseSelectionFixtures.cs",
       "classes": [
+        "C2607ImpactReleaseTests",
         "ChangeAwareReleaseTests",
         "ReleaseSelectionAttemptTests"
       ]
@@ -68477,6 +68487,7 @@
         "IncrementalSelectionSoundnessTests",
         "LandConflictResolverSpawnTests",
         "LandGeneratedArtifactTests",
+        "QualificationRestartTests",
         "RcInputManifestTests",
         "RcInputOwnersMapTests",
         "RcProjectSelectionTests",
@@ -68489,7 +68500,8 @@
     {
       "path": "tests/expected-platform-skips.json",
       "classes": [
-        "C2607ImpactReleaseTests"
+        "C2607ImpactReleaseTests",
+        "QualificationRestartTests"
       ]
     },
     {
@@ -68541,6 +68553,7 @@
         "IncrementalSelectionSoundnessInvariantTests",
         "LandGeneratedArtifactTests",
         "PostLandEarlyWarningTests",
+        "QualificationRestartTests",
         "RcInputManifestTests",
         "RcInputOwnersMapTests",
         "RcProjectSelectionTests",
@@ -68637,6 +68650,7 @@
         "NightlyPolicyTests",
         "NightlyRunParityTests",
         "NightlyScriptsTests",
+        "QualificationRestartTests",
         "RcProjectSelectionTests",
         "RcStoppedRunSeedTests",
         "ReleaseCutTests",
