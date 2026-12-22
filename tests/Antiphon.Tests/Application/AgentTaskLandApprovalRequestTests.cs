@@ -23,25 +23,28 @@ public class AgentTaskLandApprovalRequestTests
     public async Task C2605_AdmitsOnlySettledOwnerHelper()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var seed = CreateContext(schema);
+        var card = await SeedCardAsync(seed);
         foreach (var variant in new[] { "valid", "parent", "shared", "manual", "mode", "owner branch", "target branch",
                      "target", "no card", "card", "project", "repair", "snapshot", "repository", "Queued", "Dispatched",
                      "Working", "Blocked", "Canceled", "pending", "sibling", "owner role", "Code" })
-            await CheckAdmissionAsync(schema, variant, authority: true);
+            await CheckAdmissionAsync(schema, card, variant, authority: true);
     }
 
     [Test]
     public async Task C2605_BindsCleanReviewToHelperMerge()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var seed = CreateContext(schema);
+        var card = await SeedCardAsync(seed);
         foreach (var variant in new[] { "parent sha", "subject", "ref", "evidence repository", "round", "scope",
                      "missing scope", "false", "null", "missing", "ordinary false", "valid" })
-            await CheckAdmissionAsync(schema, variant, authority: false);
+            await CheckAdmissionAsync(schema, card, variant, authority: false);
     }
 
-    private static async Task CheckAdmissionAsync(IsolatedTestSchema schema, string variant, bool authority)
+    private static async Task CheckAdmissionAsync(IsolatedTestSchema schema, Guid card, string variant, bool authority)
     {
         await using var db = CreateContext(schema);
-        var card = await SeedCardAsync(db);
         var owner = await SeedSucceededWorktreeAsync(db, card);
         owner.ProjectId = await db.Cards.Where(c => c.Id == card).Select(c => c.Board.ProjectId).SingleAsync();
         owner.MergeTargetRef = "master";
@@ -574,7 +577,7 @@ public class AgentTaskLandApprovalRequestTests
         var now = DateTime.UtcNow;
         var project = Guid.NewGuid(); var board = Guid.NewGuid();
         var column = Guid.NewGuid(); var card = Guid.NewGuid();
-        db.Projects.Add(new Project { Id = project, Name = "land approval",
+        db.Projects.Add(new Project { Id = project, Name = $"land approval {project:N}",
             LocalRepositoryPath = "C:/tmp/land-approval", CreatedAt = now, UpdatedAt = now });
         db.Boards.Add(new Board { Id = board, ProjectId = project, Name = "land approval",
             CreatedAt = now, UpdatedAt = now });
