@@ -21,6 +21,10 @@ public sealed partial class ReviewApprovalPublicationTests
 
     private async Task ExecuteAsync(Seed seed, CancellationToken ct)
     {
+        // OnlyRuns narrows the already limited candidate list. Put this queued run ahead of older fixture histories.
+        await using var scope = Scope();
+        (await Db(scope).ReviewRuns.Where(r => r.Id == seed.Id && r.Status == ReviewRunStatus.Queued)
+            .ExecuteUpdateAsync(set => set.SetProperty(r => r.UpdatedAt, DateTime.UnixEpoch), ct)).ShouldBe(1);
         using var executor = new ReviewWorkflowExecutor(new OnlyRunsExecutorScopes(Scopes, seed.Id),
             factory.Services.GetRequiredService<ReviewExecutorSignal>(), Options.Create(new ReviewExecutorSettings()), Clock,
             NullLogger<ReviewWorkflowExecutor>.Instance);
@@ -85,7 +89,7 @@ public sealed partial class ReviewApprovalPublicationTests
             await ExecuteAsync(courtesy, ct);
             var continuing = await ReadRunAsync(courtesy, ct);
             continuing.Status.ShouldBe(ReviewRunStatus.AtGate);
-            continuing.Nodes.Single(n => n.NodeId == "human-approve").Warnings?.Count(w => w.Contains(Context)).ShouldBe(1, "courtesy");
+            continuing.Nodes.Single(n => n.NodeId == "human-approve").Warnings.ShouldNotBeNull("courtesy").Count(w => w.Contains(Context)).ShouldBe(1, "courtesy");
             Host.RefuseStatuses = false;
             await RecoverAsync(ct);
             courtesy.Current()!.State.ShouldBe(CodeHostStatusState.Success);

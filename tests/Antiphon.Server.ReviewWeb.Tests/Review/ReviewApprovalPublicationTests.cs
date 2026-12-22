@@ -394,6 +394,7 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
         internal ConcurrentQueue<(CodeHostTarget Target, string Sha, CodeHostCommitStatus Status)> Applied { get; } = new();
         internal Action<CodeHostTarget, string, CodeHostCommitStatus>? Accepted;
         internal int Reads;
+        internal IOptions<ReviewKafkaEventSettings> Audit { get; } = Options.Create(new ReviewKafkaEventSettings { Enabled = false });
         internal FakeTimeProvider Clock { get; } = new(DateTimeOffset.UtcNow);
         internal CutPoint Cut { get; } = new();
         internal ScriptedCodeHost Host { get; } = new() { RepositoryIdentity = _ => Identity, RefuseReusedNumbers = true };
@@ -417,7 +418,9 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
             services.AddScoped<ICodeHost>(_ => Adapter ?? Host);
             services.RemoveAll<IDecisionModel>();
             services.AddSingleton<IDecisionModel>(new ScriptedDecisions().Yes(ReviewBranchSteps.BaseDriftQuestion, 0.99));
-            services.AddScoped(sp => ActivatorUtilities.CreateInstance<ReviewApprovalPublisher>(sp, Clock));
+            // Exercise the real audit outbox without ever enabling the hosted Kafka transport.
+            services.AddScoped(sp => ActivatorUtilities.CreateInstance<CodeHostRouter>(sp, Audit));
+            services.AddScoped(sp => ActivatorUtilities.CreateInstance<ReviewApprovalPublisher>(sp, Clock, Audit));
             foreach (var descriptor in services.Where(d => d.ImplementationType == typeof(ReviewCodeHostWriteReconciler)).ToArray())
                 services.Remove(descriptor);
             services.PostConfigure<ReviewExecutorSettings>(s => s.Enabled = false);

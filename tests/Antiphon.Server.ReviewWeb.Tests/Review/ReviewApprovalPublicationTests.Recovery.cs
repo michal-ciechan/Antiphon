@@ -118,7 +118,7 @@ public sealed partial class ReviewApprovalPublicationTests
 
     private async Task UncertaintyAsync(CancellationToken ct)
     {
-        var audit = factory.Services.GetRequiredService<IOptions<ReviewKafkaEventSettings>>().Value;
+        var audit = factory.Audit.Value;
         var seed = await SeedAsync(ct);
         var target = new CodeHostTarget("github", ReviewHost.GitHub, Repo, seed.Number, Repository: Identity);
         var text = new string('x', 180);
