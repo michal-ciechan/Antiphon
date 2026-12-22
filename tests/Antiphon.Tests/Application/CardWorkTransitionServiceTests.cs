@@ -372,7 +372,7 @@ public class CardWorkTransitionServiceTests
                         current.ConcurrencyToken = Guid.NewGuid();
                         current.Status = CardStatus.Review;
                         current.BoardColumnId = columns[current.Status];
-                        current.Revisions.Add(new CardRevision { Id = Guid.NewGuid(), RevisionNumber = ++current.RevisionCount,
+                        writer.CardRevisions.Add(new CardRevision { CardId = current.Id, RevisionNumber = ++current.RevisionCount,
                             Kind = CardRevisionKind.Move, EditedBy = "human", FromStatus = card.Status, ToStatus = current.Status,
                             FromColumnId = card.BoardColumnId, ToColumnId = current.BoardColumnId, CreatedAt = at.AddSeconds(3) });
                         break;
