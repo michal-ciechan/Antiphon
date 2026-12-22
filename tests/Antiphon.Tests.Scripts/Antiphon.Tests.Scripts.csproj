@@ -34,7 +34,6 @@
     <ProjectReference Include="../../src/Antiphon.SessionRunner/Antiphon.SessionRunner.csproj" />
     <ProjectReference Include="../../src/Antiphon.NightlyWatchdog/Antiphon.NightlyWatchdog.csproj" />
     <ProjectReference Include="../../tools/Antiphon.Checkpoints/Antiphon.Checkpoints.csproj" />
-    <ProjectReference Include="../../tools/Antiphon.LandGraphAudit.Core/Antiphon.LandGraphAudit.Core.csproj" />
   </ItemGroup>
   <!-- Helper programs staged beside the test assembly (see ../Shared/StagedHelpers.targets). -->
   <ItemGroup>
