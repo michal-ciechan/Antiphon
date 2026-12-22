@@ -245,6 +245,8 @@ public sealed class NightlyTestsParityTests
             File.WriteAllText(Path.Combine(launcherDir, "npm.cmd"), "@echo off\r\nexit /b 0\r\n");
             world.Variable("PATH", launcherDir + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"));
         }
+        // The recorded entry ran with the default build, even when this test runs inside selected Impact.
+        world.Variable(RcPrerequisiteBuild.Variable, null);
         if (scenario.Rows != null) world.Behaviour = NightlyTestsWorld.C487NativePass(scenario.Rows, Nodes, scenario.OmitDiscovery);
         if (scenario.Behaviour != null) world.Behaviour = scenario.Behaviour;
         scenario.Setup?.Invoke(world);
