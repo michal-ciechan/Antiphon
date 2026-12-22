@@ -61,6 +61,24 @@ public sealed partial class ReviewApprovalPublicationTests
             factory.Applied.Count(x => x.Sha == first.Head).ShouldBe(0, "no-fallback");
         }
 
+        // A replacement run takes over exactly the same target, even after the old decision was published.
+        await ServiceAsync(service => service.CloseAsync(distinct.Id, null, ct));
+        var replacement = await SeedAsync(ct, replacing: distinct);
+        var replaced = await CutRoundAsync(replacement, ct, "replacement");
+        (await SendAsync(three, ct)).ShouldBe(ReviewApprovalDelivery.Superseded, "no-fallback");
+        replacement.Current().ShouldBe(replacement.Withdrawal);
+        (await HistoryAsync(replacement, ct)).Single().Sequence.ShouldBe(replaced.Sequence);
+
+        var isolated = new List<long>();
+        foreach (var identity in new[] { Identity, Identity with { Id = 2295 }, Identity with { Issuer = new Uri("https://other.test/") } })
+        {
+            var peer = await SeedAsync(ct, sha: first.Head, repository: identity);
+            isolated.Add((await StageAsync(peer, CodeHostStatusState.Pending, "independent", ct)).Sequence);
+        }
+        (await store.DueAsync(Now, 100, ct)).Where(i => i.Sha == first.Head).Select(i => i.Sequence)
+            .ShouldBe(isolated, "key-set");
+        await Publisher(scope).RecoverAsync(ct);
+
         var alias = await SeedAsync(ct);
         var pending = await CutRoundAsync(alias, ct, "binding");
         var settings = factory.Services.GetRequiredService<IOptions<ReviewCodeHostSettings>>().Value;
@@ -83,6 +101,7 @@ public sealed partial class ReviewApprovalPublicationTests
         var old = await StageAsync(first, CodeHostStatusState.Success, "first", ct);
         var other = await SeedAsync(ct, sha: first.Head);
         var free = await SeedAsync(ct);
+        factory.Cut.SenderBackends.Clear();
         await WhilePostingAsync(first, CodeHostStatusState.Success, () => SendAsync(old, ct), async () =>
         {
             var attempt = (await HistoryAsync(first, ct)).Single();
@@ -95,6 +114,10 @@ public sealed partial class ReviewApprovalPublicationTests
             await Publisher(second).RecoverAsync(ct);
             free.Current().ShouldBe(free.Withdrawal);
             Host.StatusWriteAttempts.ShouldBe(attempts + 1, "single-sender");
+            var backends = factory.Cut.SenderBackends;
+            backends.Count.ShouldBe(3);
+            backends[0].ShouldNotBe(backends[1], "independent sender backends");
+            Console.WriteLine($"C2294 sender PIDs {backends[0]} and {backends[1]}");
             (await HistoryAsync(other, ct)).Single().Sequence.ShouldBe(newer.Sequence);
             (await HistoryAsync(free, ct)).Single().Sequence.ShouldBe(available.Sequence);
             await ServiceAsync(service => service.CloseAsync(first.Id, null, ct));
@@ -242,5 +265,17 @@ public sealed partial class ReviewApprovalPublicationTests
         finally { factory.Cut.FailAudit = false; }
         factory.Cut.AuditFaults.ShouldBe(1);
         batch.Last().Current().ShouldBe(batch.Last().Withdrawal, "batch");
+
+        // Reverse isolation: a failing approval listing cannot prevent an outstanding audit receipt.
+        var pendingAudit = new CodeHostWriteIntent(Guid.NewGuid(), Guid.NewGuid(), "status_set", failed.Head,
+            "github", ReviewHost.GitHub, Repo, failed.Number, Identity.Key, Context, "pending");
+        await using var auditScope = Scope();
+        await auditScope.ServiceProvider.GetRequiredService<IReviewOutboxDispatcher>().RecordHostIntentAsync(failed.Id, pendingAudit, ct);
+        Clock.Advance(TimeSpan.FromMinutes(6));
+        factory.Cut.FailRecovery = true;
+        try { await worker.RunPassAsync(ct); }
+        finally { factory.Cut.FailRecovery = false; }
+        factory.Cut.RecoveryFaults.ShouldBe(1);
+        (await Db(auditScope).ReviewOutboxEvents.AnyAsync(e => e.Id == pendingAudit.OutcomeId, ct)).ShouldBeTrue();
     }
 }

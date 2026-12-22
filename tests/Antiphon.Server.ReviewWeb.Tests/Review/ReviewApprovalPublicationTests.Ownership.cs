@@ -46,6 +46,41 @@ public sealed partial class ReviewApprovalPublicationTests
         return row;
     }
 
+    private async Task StartupAndTickAsync(CancellationToken ct)
+    {
+        var seed = await SeedAsync(ct);
+        await CutRoundAsync(seed, ct, "commit-intent");
+        using var worker = new ReviewCodeHostWriteReconciler(Scopes, Options.Create(new ReviewKafkaEventSettings { Enabled = false }),
+            Clock, NullLogger<ReviewCodeHostWriteReconciler>.Instance);
+        Task NextResult()
+        {
+            var sent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            factory.Cut.AfterResult = () => { sent.TrySetResult(); return Task.CompletedTask; };
+            return sent.Task;
+        }
+
+        var startup = NextResult();
+        await worker.StartAsync(ct);
+        try
+        {
+            await startup.WaitAsync(ct);
+            seed.Current().ShouldBe(seed.Withdrawal, "startup");
+            var tick = await SeedAsync(ct);
+            await CutRoundAsync(tick, ct, "commit-intent");
+            var next = NextResult();
+            Clock.Advance(TimeSpan.FromSeconds(29));
+            tick.Current()!.State.ShouldBe(CodeHostStatusState.Success);
+            Clock.Advance(TimeSpan.FromSeconds(1));
+            await next.WaitAsync(ct);
+            tick.Current().ShouldBe(tick.Withdrawal, "tick");
+        }
+        finally
+        {
+            factory.Cut.AfterResult = null;
+            await worker.StopAsync(ct);
+        }
+    }
+
     private async Task WithdrawalCutsAsync(CancellationToken ct)
     {
         var cut = await SeedAsync(ct);

@@ -46,14 +46,16 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
         public CodeHostCommitStatus Withdrawal => new(Context, CodeHostStatusState.Pending, "Re-review requested by lee", Link);
     }
 
-    private async Task<Seed> SeedAsync(CancellationToken ct, ReviewRunStatus status = ReviewRunStatus.Approved, string? sha = null)
+    private async Task<Seed> SeedAsync(CancellationToken ct, ReviewRunStatus status = ReviewRunStatus.Approved, string? sha = null,
+        Seed? replacing = null, CodeHostRepositoryIdentity? repository = null)
     {
         await using var scope = Scope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         factory.Services.GetRequiredService<ReviewTriggerSnapshot>().Identify(Repository, Identity.Key);
-        var number = ++factory.Number;
-        var head = sha ?? number.ToString("x40");
-        var pr = Host.Open(number, "Approval", "author", Base, head, [], "");
+        var key = (repository ?? Identity).Key;
+        var number = replacing?.Number ?? ++factory.Number;
+        var head = replacing?.Head ?? sha ?? number.ToString("x40");
+        var pr = replacing?.Pr ?? Host.Open(number, "Approval", "author", Base, head, [], "");
         var now = Clock.GetUtcNow().UtcDateTime;
         var definition = factory.Definition;
         var hash = factory.Hash;
@@ -72,7 +74,7 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
         var subject = new ReviewSubject
         {
             Id = Guid.NewGuid(), Host = ReviewHost.GitHub, Repo = Repo, PrNumber = number, Title = "Approval",
-            ProviderRepositoryKey = Identity.Key, AuthorLogin = "author", BaseRef = "main", HeadRef = $"fix/pr-{number}",
+            ProviderRepositoryKey = key, AuthorLogin = "author", BaseRef = "main", HeadRef = $"fix/pr-{number}",
             BaseSha = Base, HeadSha = head, CreatedAt = now,
         };
         var seed = new Seed(Guid.NewGuid(), number, pr, head);
@@ -81,7 +83,7 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
         {
             Id = seed.Id, Subject = subject, SubjectId = subject.Id, Status = status, Stage = ReviewStage.HumanGate,
             WaitingOn = held ? ReviewWaitingOn.Humans : ReviewWaitingOn.Bot, Round = 3, BotOnlyRounds = held ? 3 : 0,
-            GitHubRepositoryKey = Identity.Key, GitHubPrNumber = number,
+            GitHubRepositoryKey = key, GitHubPrNumber = number,
             WorkflowRevisionId = revision.Id, WorkflowHash = hash, WorkflowName = definition.Name,
             StartedAt = now, UpdatedAt = now, ExecutorClaimId = status == ReviewRunStatus.Running ? Guid.NewGuid() : null,
             Iterations = [new ReviewIteration
@@ -110,7 +112,7 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
         }
         db.Add(run);
         await db.SaveChangesAsync(ct);
-        if (status == ReviewRunStatus.Approved)
+        if (status == ReviewRunStatus.Approved && replacing is null)
             pr.Statuses.Add((head, new(Context, CodeHostStatusState.Success, "Approved by kim", seed.Link)));
         return seed;
     }
@@ -158,6 +160,7 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
         seed.Current()!.State.ShouldBe(CodeHostStatusState.Success);
         await RecoverAsync(ct);
         seed.Current().ShouldBe(seed.Withdrawal, "startup");
+        await StartupAndTickAsync(ct);
         await WithdrawalCutsAsync(ct);
     }
 
@@ -273,10 +276,10 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
         var lost = false;
         try { await ApproveAsync(walk, ct); }
         catch (ClaimLostException) { lost = true; }
-        seed.Current().ShouldBeNull("lost-claim");
-        lost.ShouldBeTrue();
         (await HistoryAsync(seed, ct)).ShouldBeEmpty("lost-claim");
+        seed.Current().ShouldBeNull("lost-claim");
         (await ReadRunAsync(seed, ct)).Nodes.MaxBy(n => n.Sequence)!.OutputJson.ShouldBeNull();
+        lost.ShouldBeTrue();
         await RequiredAsync(ct);
     }
 
@@ -311,6 +314,9 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
         private DbTransaction? _transaction;
         internal int Hits { get; private set; }
         internal bool FailAudit;
+        internal bool FailRecovery;
+        internal int RecoveryFaults;
+        internal readonly List<int> SenderBackends = [];
         internal int AuditFaults;
         internal Func<Task>? AfterResult;
         internal bool ResultObserved;
@@ -356,6 +362,14 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
         public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData data,
             InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
         {
+            if (command.CommandText.Contains("pg_try_advisory_xact_lock")
+                && command.Parameters.Cast<DbParameter>().Any(p => p.Value is string key && key.StartsWith("review-approval:")))
+                cut.SenderBackends.Add(((NpgsqlConnection)command.Connection!).ProcessID);
+            if (cut.FailRecovery && command.CommandText.Contains("FROM \"ReviewApprovalIntents\""))
+            {
+                cut.RecoveryFaults++;
+                throw new Interrupted();
+            }
             if (cut.FailAudit && command.CommandText.Contains("SELECT intent.*"))
             {
                 cut.AuditFaults++;
@@ -369,7 +383,7 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
         {
             cut.Observe(command);
             if (cut.AfterResult is { } read && command.CommandText.Contains("UPDATE \"ReviewApprovalIntents\"")
-                && command.CommandText.Contains("\"Outcome\""))
+                && command.CommandText.Contains("\"Outcome\"") && !command.CommandText.Contains("\"AttemptedAt\""))
             {
                 cut.AfterResult = null;
                 await read();

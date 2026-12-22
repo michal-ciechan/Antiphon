@@ -73,7 +73,11 @@ public sealed partial class ReviewApprovalPublicationTests
 
             var refused = await DecisionAsync(ct);
             Host.RefuseStatuses = true;
-            await ExecuteAsync(refused, ct);
+            ReviewApprovalDelivery? atRefusal = null;
+            factory.Cut.AfterResult = async () => atRefusal = (await HistoryAsync(refused, ct)).Single().Delivery;
+            try { await ExecuteAsync(refused, ct); }
+            finally { factory.Cut.AfterResult = null; }
+            atRefusal.ShouldBe(ReviewApprovalDelivery.Superseded, "required-revoke");
             var failed = await ReadRunAsync(refused, ct);
             failed.Status.ShouldBe(ReviewRunStatus.Failed);
             failed.Nodes.Single(n => n.NodeId == "human-approve").Status.ShouldBe(ReviewNodeStatus.Failed);
@@ -243,6 +247,7 @@ public sealed partial class ReviewApprovalPublicationTests
             var comment = seed.Pr.ConversationReplies.Single(s => s.Contains("after Antiphon approved it"));
             comment.ShouldContain("build");
             comment.ShouldContain(seed.Head[..7]);
+            ReviewChecksWait.Snapshot((await ReadRunAsync(seed, ct)).ChecksJson, seed.Head)!.Announced.ShouldNotBeNull("watch-order");
             await RefreshAsync();
             Comments().ShouldBe(1);
             Host.Checks[seed.Head] = [new("build", CodeHostCheckState.Passed), new("lint", CodeHostCheckState.Pending)];
@@ -257,6 +262,14 @@ public sealed partial class ReviewApprovalPublicationTests
             seed.Current()!.State.ShouldBe(CodeHostStatusState.Success);
             seed.Pr.Statuses.Where(x => x.Status.Context == Context).Select(x => x.Status.State).ShouldBe(
                 new[] { CodeHostStatusState.Success, CodeHostStatusState.Failure, CodeHostStatusState.Success });
+
+            // An independent failure at the merge gate is observed and published by the walk itself.
+            Host.Checks[seed.Head] = [new("build", CodeHostCheckState.Passed), new("lint", CodeHostCheckState.Failed)];
+            await ReviewDecideSteps.GateAsync(merge, merge.Workflow.Node(gate.NodeId)!, gate, ct);
+            (await merge.SaveIfOpenAsync(ct)).ShouldBeTrue();
+            seed.Current()!.State.ShouldBe(CodeHostStatusState.Failure, "watch-order");
+            seed.Pr.ConversationReplies.Last().ShouldContain("lint");
+            Comments().ShouldBe(2, "watch-order");
         }
         finally
         {

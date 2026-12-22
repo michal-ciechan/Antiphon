@@ -88,8 +88,17 @@ public sealed partial class ReviewApprovalPublicationTests
         var seed = await SeedAsync(ct);
         var target = new CodeHostTarget("github", ReviewHost.GitHub, Repo, seed.Number, Repository: Identity);
         var truncated = false;
+        var historical = new CodeHostWriteIntent(Guid.NewGuid(), Guid.NewGuid(), "status_set", seed.Head,
+            "github", ReviewHost.GitHub, Repo, seed.Number, Identity.Key, Context, "success");
+        var wire = (historical.Marker + " ").PadRight(140, 'x');
         using var http = new HttpClient(new Handler((request, _) =>
         {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/statuses"))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    RequestMessage = request,
+                    Content = new StringContent(JsonSerializer.Serialize(new[] { new { id = 23, context = Context, description = wire } })),
+                });
             var second = request.RequestUri!.Query.Contains("page=2");
             var rows = second
                 ? new[] { new { context = Context, state = "pending", description = seed.Withdrawal.Description, target_url = seed.Link } }
@@ -104,6 +113,8 @@ public sealed partial class ReviewApprovalPublicationTests
         var settings = new ReviewCodeHostSettings();
         settings.Hosts["github"] = new ReviewCodeHost { Kind = ReviewHost.GitHub, BaseUrl = Identity.Issuer.AbsoluteUri, Token = "fixture" };
         var host = new GitHubCodeHost(http, Options.Create(settings), new CodeHostResponseCache(), time: Clock);
+        CodeHostCommitStatus.RenderDescription(wire).ShouldBe(wire);
+        (await host.FindWriteAsync(target, historical, ct)).ShouldNotBeNull().Id.ShouldBe("23");
         (await host.CurrentStatusAsync(target, seed.Head, Context, ct)).ShouldBe(seed.Withdrawal, "page-two");
         truncated = true;
         await Should.ThrowAsync<CodeHostException>(() => host.CurrentStatusAsync(target, seed.Head, Context, ct));
