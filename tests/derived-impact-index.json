@@ -3078,9 +3078,9 @@
     },
     {
       "path": "server/Application/Exceptions/ConflictException.cs",
-      "classes": 225,
+      "classes": 226,
       "reason": "cap",
-      "owed": 200,
+      "owed": 201,
       "first": [
         "AgentTuiProfileServiceTests",
         "TaskCeilingControlTests",
@@ -3132,6 +3132,7 @@
         "BoardProjectArchiveTests",
         "BoardServiceIntegrationTests",
         "ByoaGatewayCredentialServiceTests",
+        "C0824DesktopLegacyReleasePolicyTests",
         "C0824DesktopLegacyReleaseSwitchTests",
         "C0824RefOnlyCleanupTests",
         "C0824RefOnlyConsumerTests",
@@ -9894,14 +9895,14 @@
       "reason": "cap",
       "owed": 123,
       "first": [
+        "WorktreeDefaultCallerTests",
         "WorktreeResidueRecoveryTests",
         "WorktreeRetirementRaceTests",
         "AdvisoryChangePolicyTests",
         "AgentReportStoreBudgetTests",
         "AgentSessionServiceIntegrationTests",
         "AgentTaskCheckInterpreterTests",
-        "AgentTaskCheckScheduleTests",
-        "AgentTaskCheckSweepTests"
+        "AgentTaskCheckScheduleTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -9959,7 +9960,6 @@
         "DelegationWorktreeServiceUnitTests",
         "DeliveryWatchdogConditionalFailTests",
         "DesktopLaunchMemoryAdmissionTests",
-        "DesktopLegacyReleasePolicyUnitTests",
         "DispatchBaseInspectionDiagnosticsTests",
         "DispatchHoldAttributionTests",
         "DispatchHoldVisibilityTests",
@@ -10017,6 +10017,7 @@
         "WindowsPathSettingsValidationTests",
         "WorkflowEngineTests",
         "WorkflowEngineUnitTests",
+        "WorktreeDefaultCallerTests",
         "WorktreeLockDiagnosticsTests",
         "WorktreeManagerFilterChildTests",
         "WorktreeManagerGitIntegrationTests",
@@ -43488,6 +43489,7 @@
         "C2126HostStatsSampleTests",
         "C2126PhoneHomeHostStatsTests",
         "C2639DesktopDiskFloorTests",
+        "DesktopLegacyReleasePolicyUnitTests",
         "HostStatsPollServiceTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
@@ -44101,6 +44103,7 @@
         "CardFileGitFailureAcceptanceTests",
         "DelegationTestServicesTests",
         "DelegationWorktreeTests",
+        "DesktopLegacyReleasePolicyUnitTests",
         "DispatchBaseNotificationTests",
         "DispatchSiblingInspectionTests",
         "DispatcherSiblingInspectionSchedulingTests",
@@ -44110,7 +44113,6 @@
         "PostLandMutationWorktreeTests",
         "ServerImagePushCredentialTests",
         "WorktreeBaseSelectionTests",
-        "WorktreeDefaultCallerTests",
         "WorktreeResidueSweepTests"
       ]
     },
@@ -45030,6 +45032,7 @@
         "C2126HostStatsSampleTests",
         "C2126PhoneHomeHostStatsTests",
         "C2639DesktopDiskFloorTests",
+        "DesktopLegacyReleasePolicyUnitTests",
         "HostStatsPollServiceTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
@@ -47788,6 +47791,7 @@
     {
       "path": "server/Domain/Entities/WorktreeResidueRun.cs",
       "classes": [
+        "C0824DesktopLegacyReleasePolicyTests",
         "C0824DesktopLegacyReleaseSwitchTests",
         "C1677RetentionServerTests",
         "C1677TempSweepServerTests",
@@ -47881,8 +47885,10 @@
     {
       "path": "server/Infrastructure/Agents/DesktopLegacyReleasePolicyJob.cs",
       "classes": [
+        "C0824DesktopLegacyReleasePolicyTests",
         "C0824DesktopLegacyReleaseSettingsTests",
-        "C0824DesktopLegacyReleaseSwitchTests"
+        "C0824DesktopLegacyReleaseSwitchTests",
+        "DesktopLegacyReleasePolicyUnitTests"
       ]
     },
     {
@@ -56551,6 +56557,7 @@
         "C2639DesktopDiskFloorTests",
         "DesktopCapabilitiesSnapshotTests",
         "DesktopLaunchMemoryAdmissionTests",
+        "DesktopLegacyReleasePolicyUnitTests",
         "DirectRepoCommandHostsTests",
         "MultiRunnerDirectoryTests",
         "RoutingExhaustedPlacementTests",
@@ -63175,6 +63182,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/Application/DesktopLegacyReleasePolicyUnitTests.cs",
+      "classes": [
+        "C0824DesktopLegacyReleasePolicyTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/Application/DesktopLegacyWorld.cs",
       "classes": [
         "C0824DesktopLegacyReleaseNativeTests",
@@ -68546,6 +68559,7 @@
         "AgentTaskDeadSessionReconciliationTests",
         "AgentTaskLandBoundaryControlledTests",
         "BlockedTaskParkDeliveryTests",
+        "C0824DesktopLegacyReleasePolicyTests",
         "ChannelOutboundRecoveryTests",
         "RunnerSettlementSyncTests",
         "RunnerTaskSettlementTests",
