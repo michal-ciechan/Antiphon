@@ -274,6 +274,49 @@ public sealed class AgentTaskLandAdoptionTests
         AssertPublication(h, g, op);
         Tip(f.Remote, g.HelperRef).ShouldBe(g.Merge);
         Tip(g.HelperPath, g.HelperRef).ShouldBe(g.Merge);
+
+        await AssertInterruptedOwnerCreationAsync();
+    }
+
+    private static async Task AssertInterruptedOwnerCreationAsync()
+    {
+        await using var h = new LandingSafetyHarness();
+        var g = await SeedPublicationAsync(h, helper: true);
+        var f = h.Fixture;
+        using (var bare = new Git.Repository(f.Remote)) bare.Refs.Remove(f.SourceRef);
+        var (_, evidence) = await SeedHelperAsync(h, g, g.Merge, prior: false);
+        var accepted = await h.RequestAsync(expectedSourceSha: g.Merge, reviewEvidenceId: evidence, adoptFromTaskId: g.HelperId);
+        h.Fault.EventKind = AgentTaskEventType.SourceAdopted;
+        h.Fault.TerminalCut = "before-save";
+        await Should.ThrowAsync<LandingSafetyHarness.InjectedSaveFailure>(() => h.RunQueuedAsync());
+        Tip(f.Remote, f.SourceRef).ShouldBe(g.Merge);
+        Tip(f.Remote, f.TargetRef).ShouldBe(g.Target);
+        await using (var db = h.CreateContext())
+        {
+            var pending = await db.AgentTaskLandRequests.SingleAsync(r => r.Id == accepted.RequestId);
+            pending.SourceResolutionState.ShouldBe(LandSourceResolutionState.AdvanceStarted);
+            pending.RecoveryOwnerRemoteBeforeSha.ShouldBeNull();
+            pending.RecoveryLocalBeforeSha.ShouldBe(g.Owner);
+            pending.RecoveryAdoptedAt.ShouldBeNull();
+        }
+
+        await h.RestartServicesAsync();
+        await h.SweepAsync();
+        await h.RunQueuedAsync();
+        f.Git.Trace.Single(a => GitSubcommand.Of(a) == "push" && a.Contains($"{g.Merge}:{f.SourceRef}"))
+            .ShouldContain($"--force-with-lease={f.SourceRef}:");
+        await using var check = h.CreateContext();
+        var saved = await check.AgentTaskLandRequests.SingleAsync(r => r.Id == accepted.RequestId);
+        saved.SourceRefusalReason.ShouldBeNull();
+        saved.RecoveryAdoptedAt.ShouldNotBeNull();
+        saved.RecoveryOwnerRemoteBeforeSha.ShouldBeNull();
+        saved.RecoveryOwnerRemoteAfterSha.ShouldBe(g.Merge);
+        saved.RecoveryRelationship.ShouldBe("NewOwnerRef");
+        var op = await check.AgentTaskLandings.SingleAsync(o => o.ApprovalLandRequestId == accepted.RequestId);
+        op.RecoveryOwnerRemoteBeforeSha.ShouldBeNull();
+        op.RecoveryOwnerRemoteAfterSha.ShouldBe(g.Merge);
+        op.RecoveryRelationship.ShouldBe("NewOwnerRef");
+        AssertPublication(h, g, op);
     }
 
     [Test]
@@ -282,18 +325,24 @@ public sealed class AgentTaskLandAdoptionTests
         await using var h = new LandingSafetyHarness();
         var g = await SeedPublicationAsync(h, helper: true, unrelated: true);
         var f = h.Fixture;
-        foreach (var variant in new[] { "prior", "remote", "local", "unreadable", "canceled", "tip", "start", "reset" })
+        foreach (var variant in new[] { "prior", "remote", "local", "unreadable", "canceled", "tip", "start", "reset", "fresh-reset", "appeared" })
         {
             if (variant != "prior") await h.ResetDatabaseAsync();
-            var prior = variant is not ("remote" or "local" or "reset");
-            var local = variant == "remote" ? f.SeedSha : g.Owner;
-            var remote = variant switch { "prior" => f.SeedSha, "local" or "reset" => null, _ => g.Owner };
+            var prior = variant is not ("remote" or "local" or "reset" or "fresh-reset" or "appeared");
+            var local = variant is "remote" or "fresh-reset" or "appeared" ? f.SeedSha : g.Owner;
+            var remote = variant switch
+            {
+                "prior" => f.SeedSha,
+                "local" or "reset" => null,
+                "appeared" => g.Other, // Even a related tip is a change from a recorded absence.
+                _ => g.Owner,
+            };
             var helper = variant == "start" ? g.Merge : g.Unrelated;
             var expected = variant == "tip" ? g.Other : helper;
             using (var bare = new Git.Repository(f.Remote))
             {
                 if (remote is null) bare.Refs.Remove(f.SourceRef);
-                else bare.Refs.Add(f.SourceRef, new Git.ObjectId(remote), true);
+                else bare.Refs.Add(f.SourceRef, new Git.ObjectId(variant == "fresh-reset" ? local : remote), true);
                 bare.Refs.Add(g.HelperRef, new Git.ObjectId(helper), true);
             }
             using (var source = new Git.Repository(f.Source))
@@ -302,8 +351,23 @@ public sealed class AgentTaskLandAdoptionTests
                 child.Reset(Git.ResetMode.Hard, child.Lookup<Git.Commit>(helper));
 
             var (_, evidence) = await SeedHelperAsync(h, g, expected, prior);
+            if (variant == "fresh-reset")
+            {
+                var first = await h.RequestAsync(expectedSourceSha: expected, reviewEvidenceId: evidence, adoptFromTaskId: g.HelperId);
+                var cut = new LandHalfResetFixture.SaveCut { RequestId = first.RequestId };
+                var boundary = new LandHalfResetFixture.RefMovedBoundary(cut, h);
+                h.Boundary = boundary;
+                var conflict = await Should.ThrowAsync<DbUpdateConcurrencyException>(() => h.RunQueuedAsync());
+                boundary.Reached.ShouldBe(1);
+                await h.FailAsync(conflict);
+                h.Boundary = null;
+                // The old checkout is still B, but the owner advanced B -> R between requests.
+                using var bare = new Git.Repository(f.Remote);
+                bare.Refs.Add(f.SourceRef, new Git.ObjectId(g.Owner), true);
+            }
             var reason = variant switch
             {
+                "appeared" => "adopt_source_remote_changed",
                 "canceled" => "recovery_source_invalid",
                 "tip" => "recovery_source_not_remote_tip",
                 "unreadable" => "adopt_source_lineage_unreadable",
@@ -318,15 +382,15 @@ public sealed class AgentTaskLandAdoptionTests
                 var child = await db.AgentTasks.SingleAsync(t => t.Id == g.HelperId);
                 if (variant == "canceled") child.Status = AgentTaskStatus.Canceled;
                 if (variant == "start") child.WorktreeBaseRequestedRef = g.Other;
-                if (variant == "reset")
+                if (variant is "reset" or "appeared")
                 {
                     var row = await db.AgentTaskLandRequests.SingleAsync(r => r.Id == accepted.RequestId);
                     row.SourceResolutionState = LandSourceResolutionState.AdvanceStarted;
                     row.SourceAdvanceChildOperation = "source-adopt-reset";
-                    row.RecoveryLocalBeforeSha = g.Owner;
+                    row.RecoveryLocalBeforeSha = local;
                     using var repo = new Git.Repository(f.Repository);
                     var prefix = $"refs/antiphon/land/{f.TaskId:N}/{accepted.RequestId:N}/adopt";
-                    repo.Refs.Add(prefix + "/local-before", new Git.ObjectId(g.Owner));
+                    repo.Refs.Add(prefix + "/local-before", new Git.ObjectId(local));
                     repo.Refs.Add(prefix + "/source", new Git.ObjectId(expected));
                     repo.Refs.Add(f.SourceRef, new Git.ObjectId(expected), true);
                 }
@@ -352,6 +416,7 @@ public sealed class AgentTaskLandAdoptionTests
             attempts.ShouldNotContain(c => GitSubcommand.Of(c.Arguments) == "push" || c.Arguments.Contains("remove"), variant);
             await using var check = h.CreateContext();
             var saved = await check.AgentTaskLandRequests.SingleAsync(r => r.Id == accepted.RequestId);
+            if (variant == "fresh-reset") saved.SupersedesRequestId.ShouldBeNull();
             saved.SourceRefusalReason.ShouldBe(reason, variant);
             if (variant == "unreadable") hits.ShouldBe(1, variant);
             saved.RecoveryAdoptedAt.ShouldBeNull(variant);
@@ -364,7 +429,7 @@ public sealed class AgentTaskLandAdoptionTests
             Tip(f.Remote, f.TargetRef).ShouldBe(g.Target, variant);
             Tip(f.Remote, g.HelperRef).ShouldBe(helper, variant);
             using var checkout = new Git.Repository(f.Source);
-            checkout.Head.Tip.Sha.ShouldBe(variant == "reset" ? expected : local, variant);
+            checkout.Head.Tip.Sha.ShouldBe(variant is "reset" or "fresh-reset" or "appeared" ? expected : local, variant);
             var old = (Git.Blob)checkout.Lookup<Git.Commit>(local).Tree["keep.txt"].Target;
             checkout.Index["keep.txt"].Id.ShouldBe(old.Id, variant);
             File.ReadAllText(Path.Combine(f.Source, "keep.txt")).ShouldBe(old.GetContentText(), variant);
