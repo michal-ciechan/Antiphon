@@ -497,6 +497,53 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         finally { File.Move(held, path); }
     }
 
+    // Repair round 2 of the CARD-1781 fixture branch: Impact 9bdb52ca completed checkpoint-contracts-all-group-2 with a
+    // Windows skip its roster did not hold. Without the roster in the range the restart carries that group, and credit,
+    // validating the carried result against its own pin, rejects it (the cold world). A range that repairs the roster
+    // selects the class, so the restart runs the group fresh instead of carrying it, and the original result stays as it was.
+    [Test]
+    public void C2607_RosterRepairRunsTheGroupWithAnUnmatchedSkip()
+    {
+        using var cold = new World(history, badCold: true);
+        var original = Path.Combine(cold.OldLog, "antiphon-K.trx");
+        var bytes = File.ReadAllBytes(original);
+        var pinned = new[] { new RcSkipEntry("Cases.HTests.Linux", "windows", "Linux only.", "") };
+        RcChunkOutcome.Read(0, false, original, pinned, "windows").Reason.ShouldStartWith("unexecuted-outcome:Cases.KTests.Linux");
+
+        using var repair = new SelectionRepository("roster-repair");
+        const string Roster = "tests/expected-platform-skips.json";
+        string Entry(string cls) => $$"""{"platform":"windows","test":"Cases.{{cls}}.Linux","reasonPrefix":"Linux only."}""";
+        var before = repair.Commit("", "before", () =>
+        {
+            repair.Put("tests/impacted-classes.json", """{"schema":1,"kinds":[]}""");
+            repair.Put("tests/derived-impact-index.json", """{"schema":1,"edges":[],"cappedPaths":[],"allowlist":[]}""");
+            repair.Put("tests/Antiphon.Tests/Cases.cs", "namespace Cases;\npublic class HTests {}\npublic class KTests {}\n");
+            repair.Put(Roster, "{\"schema\":1,\"entries\":[" + Entry("HTests") + "]}");
+        });
+        var after = repair.Commit(before, "roster repair", () => repair.Put(Roster, "{\"schema\":1,\"entries\":[" + Entry("HTests") + "," + Entry("KTests") + "]}"));
+        var selected = JsonNode.Parse(QualificationRestart.Impacted(repair.Root, before, after))!;
+        selected["complete"]!.GetValue<bool>().ShouldBeTrue(selected.ToJsonString());
+        var entry = selected["classes"]!.AsArray().Single(c => c!["class"]!.ToString() == "KTests")!;
+        entry["reasons"]!.AsArray().Select(r => (r!["why"]!.ToString(), r["path"]!.ToString())).ShouldBe([("skip-roster", Roster)]);
+        selected["classes"]!.AsArray().Select(c => c!["class"]!.ToString()).ShouldNotContain("HTests", "unchanged-entry");
+
+        var impacted = Path.Combine(cold.Night.Root, "roster-repair.json");
+        File.WriteAllText(impacted, selected.ToJsonString());
+        var output = Path.Combine(cold.Night.Root, "roster-repair-restart");
+        var error = new StringWriter();
+        QualificationRestart.Run(["--stopped-run-directory", cold.OldLog, "--old-sha", history.B, "--new-sha", history.C, "--repo", history.Repo.Root,
+            "--impacted", impacted, "--output-directory", output], TextWriter.Null, error, (_, argv) =>
+            new NightlyGitResult(0, argv[0] == "rev-parse" ? argv[^1][..40] : "")).ShouldBe(0, error.ToString());
+        var restart = Doc(Path.Combine(output, QualificationRestart.SelectionFile))["restart"]!;
+        restart["run"]!.AsArray().Single(r => r!["chunk"]!.ToString() == "K")!["why"]!.ToString().ShouldBe("impacted");
+        restart["skip"]!.AsArray().Select(r => r!["chunk"]!.ToString()).ShouldNotContain("K");
+        Doc(Path.Combine(output, QualificationRestart.CarryFile))["chunks"]!.AsArray().Select(r => r!["chunk"]!.ToString()).ShouldNotContain("K");
+
+        File.ReadAllBytes(original).ShouldBe(bytes, "original-result");
+        cold.Settle().CreditKind.ShouldBeEmpty("unrepaired-carry");
+        cold.Reason.ShouldBe("impact-origin-verdict");
+    }
+
     [Test]
     public void C2607_ImpactCanSupplyCarry()
     {

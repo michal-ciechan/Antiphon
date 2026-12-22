@@ -2,6 +2,11 @@
   "schema": 1,
   "entries": [
     {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Checkpoints.SafeDeleteTrackedPathDifferentialTests.on_linux_an_index_changed_within_two_seconds_is_reloaded_until_it_ages",
+      "reasonPrefix": "the Linux age rule (an inode can be reused at once); NTFS trusts its file id"
+    },
+    {
       "platform": "linux",
       "test": "Antiphon.Review.Extensions.Scripts.Tests.ScriptReviewExtensionBackendTests.Windows_containment_limits_child_count_and_keeps_only_the_script_pipes",
       "reasonPrefix": "Requires native Windows job containment."
