@@ -261,6 +261,27 @@ Both refusals retain durable reset intent and recovery pins; a refusal before re
 also keeps the old index/bytes and the ref at the reviewed tip. Cleanup also samples live registration;
 uncertainty retains the checkout and any already-confirmed publication.
 
+<a id="adopting-a-land-resolver"></a>
+**Adopting a land resolver (CARD-2605).** A Code owner may also adopt its own Succeeded or
+Failed land-origin Merge Worktree child H. H must have Target base mode, a recorded start,
+the same card, project, repository and target, and its own distinct pushed branch at M.
+Check the actual ref even for a `merge_helper_unpublished` failure. A staged result or a push
+only to the owner or target cannot supply H's ref. Existing repair, snapshot, pending-land,
+RefOnly recovery and live-helper exclusions still apply. Blocked and canceled helpers are
+ineligible. Adoption leaves H's checkout and ref intact.
+
+The superseded request's approved tip takes priority over the owner's pre-adoption remote
+tip, with the pre-adoption local tip used when the remote was absent. H must have started
+at that tip or carry it in M's history. A resumed reset uses recorded before-images. An
+unproven relationship refuses before the owner moves.
+
+Commission a fresh same-card Final Review with Full ordinary scope and `--worktree --start-ref <M>`.
+Identify H by full GUID as `subjectTaskId` in the brief and bind its full ref, repository and
+`reviewedSourceSha` M. Omit the owner follow-up link and `--review-subject` (Code/Debug only).
+With that Clean evidence use
+`scripts/antiphon delegate land <owner> --from-task <H> --expected-source-sha <M> --review-evidence-id <id>`.
+If only the owner's branch holds M, use the owner's own Review and landing route.
+
 **Repair source (CARD-0499).** When a Code Worktree task must work on a branch that is already
 checked out elsewhere, pass `scripts/antiphon delegate create --repair-source <owner-guid>` (full GUID of the original
 Code/Worktree landing owner). Antiphon records that owner, routes the repair onto its own unique
@@ -3347,6 +3368,26 @@ null and need a fresh Review. An authorized explicit caller SHA without a Review
 retains its separate approval path; a rejected evidence ID never falls back to that path.
 Supplying no review evidence is valid: a plain `land` is gated by the server build, and a review
 does not skip that build.
+
+<a id="reviewed-merge-publication"></a>
+**Publication merges (CARD-2605).** Freeze the owning task ref at the approved merge M.
+Review the full delta from remote master T to M, including generated files and resolutions.
+Keep the task history check and run `scripts/antiphon evidence-diff --base <T> --head <M>`
+if the ranges differ. At M apply `scripts/antiphon land-graph-audit --check` and the
+[land-graph refresh rule](#land-graph-refresh). Report inherited drift and renew approval
+and proof after any tip change. Reuse valid receipts at M or run the missing required
+selection in an isolated checkout pinned to M, with head proof for Code/Review and strict
+proof where Merge requires it. Run
+`scripts/antiphon checkpoints validate --evidence <report.json> --expected-source-sha <M> --rows <ids>`
+and the applicable pack checks. Record the selection, counts, SHA, clean status and build
+provenance. With only parent receipts, even for an identical tree, report
+`reviewedSourceClean: false`.
+
+After checking exact remote containment, schema 3 preserves M when the approved input is M
+itself with exactly two parents and T first. Land skips rebase, applies normal verification
+and publishes by fast-forward. If master moves during verification and still lacks M,
+`remote_changed_before_push` ends this request. Obtain a fresh approval on the new base and
+submit a new request. Only Merge may integrate master under [CARD-2086](#merge-master-moves-card-2086).
 
 ## Expectation watchdog (CARD-0650)
 

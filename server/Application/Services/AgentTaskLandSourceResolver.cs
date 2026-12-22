@@ -239,13 +239,9 @@ public sealed class AgentTaskLandSourceResolver(
         var repository = coordinates.RepositoryPath;
         var source = request.RecoverySourceTaskId is Guid sourceId
             ? await store.FindRecoverySourceAsync(sourceId, ct) : null;
-        if (source is null || source.Role != AgentTaskRole.Code || source.Workspace != WorkspaceMode.Worktree
-            || source.RepairSourceTaskId is not null || source.SourceLandingOperationId is not null
-            || source.WorktreeBranch is null || FullRef(source.WorktreeBranch) != request.RecoverySourceFullRef
-            || !LandApproval.RecoveryStatusEligible(source.Status)
-            || (request.RecoveryMode == LandRecoveryMode.AdoptReviewedSource
-                && (source.CardId is null || source.CardId != task.CardId || source.ProjectId != task.ProjectId))
-            || (request.RecoveryMode == LandRecoveryMode.OwnerReviewedSource && source.Id != task.Id)
+        if (source is null || !LandApproval.IsRecoverySource(task, source, request.RecoveryMode)
+            || FullRef(source.WorktreeBranch!) != request.RecoverySourceFullRef
+            || !LandApproval.RecoverySourceSettled(source)
             || request.ReviewEvidenceId is null)
             return await RefuseAsync(task, request, baseline, "recovery_source_invalid", null, null, expected, ct);
         if (source.Id != task.Id && await store.SourceHasPendingRequestAsync(source, ct))
@@ -298,7 +294,9 @@ public sealed class AgentTaskLandSourceResolver(
             await work.SaveAsync(startedCt);
         }
         var inspected = await git.InspectAsync(coordinates, LandInspectionScope.IdentityAndStatus, ct);
-        if (!inspected.Accepted && inspected.Reason == "source_dirty")
+        var interruptedReset = !inspected.Accepted && inspected.Reason == "source_dirty";
+        LandRecoveryWitness? witness = null;
+        if (interruptedReset)
         {
             var identity = await git.InspectAsync(coordinates, LandInspectionScope.IdentityOnly, ct);
             // A dirty checkout at the old head is an ordinary source_dirty refusal.
@@ -310,7 +308,7 @@ public sealed class AgentTaskLandSourceResolver(
                 && GitObjectId.IsFull(request.RecoveryLocalBeforeSha);
             if (!sameRequest)
             {
-                var witness = await LandRecoveryWitnessFinder.FindAsync(store.Witnesses, git, request, coordinates,
+                witness = await LandRecoveryWitnessFinder.FindAsync(store.Witnesses, git, request, coordinates,
                     await git.CommonDirectoryAsync(repository, ct), expected, sourceObserved.Fingerprint!, ct);
                 if (witness is null)
                     return await RefuseAsync(task, request, baseline, "source_dirty",
@@ -318,9 +316,52 @@ public sealed class AgentTaskLandSourceResolver(
                 if (witness.Reason is not null)
                     return await RefuseAsync(task, request, baseline, witness.Reason,
                         expected, ownerObserved.Sha, expected, ct);
-                if (await AncestryAsync(repository, witness.LocalBeforeSha, expected, ct) is not true)
+            }
+        }
+        else if (!inspected.Accepted)
+            return await RefuseAsync(task, request, baseline, inspected.Reason ?? "source_identity_unreadable",
+                null, ownerObserved.Sha, expected, ct, inspected.Diagnostic);
+
+        // A target-start resolver carries the owner's work in its finished tip, not its starting history.
+        // Prove that once, before even a resumed reset. A moved HEAD cannot prove its own adoption.
+        var beforeRemote = request.RecoveryOwnerRemoteBeforeSha ?? ownerObserved.Sha;
+        string? provenAncestor = null;
+        if (source.Role == AgentTaskRole.Merge)
+        {
+            var savedLocal = witness?.LocalBeforeSha ?? request.RecoveryLocalBeforeSha;
+            var beforeLocal = savedLocal ?? inspected.Snapshot?.HeadSha;
+            var prior = request.RecoveryOwnerRemoteBeforeSha ?? savedLocal ?? ownerObserved.Sha ?? beforeLocal;
+            if (request.SupersedesRequestId is Guid priorId)
+            {
+                var previous = await store.FindSupersededRequestAsync(priorId, ct);
+                prior = previous?.TaskId == task.Id ? previous.ExpectedSourceSha : null;
+            }
+            var start = source.WorktreeBaseSha;
+            if (!GitObjectId.IsFull(start) || start != request.RecoveryStartBaseSha
+                || GitObjectId.TryNormalize(source.WorktreeBaseRequestedRef, out var requested) && requested != start
+                || !GitObjectId.IsFull(prior))
+                return await RefuseAsync(task, request, baseline, "adopt_source_lineage",
+                    beforeLocal, ownerObserved.Sha, expected, ct);
+            if (prior != start)
+            {
+                var contains = prior == expected ? true : await AncestryAsync(repository, prior!, expected, ct);
+                if (contains is not true)
+                    return await RefuseAsync(task, request, baseline,
+                        contains is null ? "adopt_source_lineage_unreadable" : "adopt_source_lineage",
+                        beforeLocal, ownerObserved.Sha, expected, ct);
+                provenAncestor = prior;
+            }
+        }
+
+        if (interruptedReset)
+        {
+            if (witness is not null)
+            {
+                if (witness.LocalBeforeSha != provenAncestor
+                    && await AncestryAsync(repository, witness.LocalBeforeSha, expected, ct) is not true)
                     return await RefuseAsync(task, request, baseline, "source_dirty",
                         expected, ownerObserved.Sha, expected, ct, detail: "recovery_checkout_unproven");
+                if (witness.LocalBeforeSha == beforeRemote) provenAncestor = beforeRemote;
                 request.RecoveryLocalBeforeSha = witness.LocalBeforeSha;
                 request.RecoveryWitnessRequestId = witness.RequestId;
                 request.RecoverySourceFingerprint = sourceObserved.Fingerprint;
@@ -369,15 +410,12 @@ public sealed class AgentTaskLandSourceResolver(
             request.SourceAdvanceChildProcessId = null;
             request.SourceAdvanceChildStartTicks = null;
         }
-        if (!inspected.Accepted)
-            return await RefuseAsync(task, request, baseline, inspected.Reason ?? "source_identity_unreadable",
-                null, ownerObserved.Sha, expected, ct, inspected.Diagnostic);
         var local = inspected.Snapshot!.HeadSha;
         if (request.RecoveryLocalBeforeSha is not null && local != request.RecoveryLocalBeforeSha && local != expected)
             return await RefuseAsync(task, request, baseline, "adopt_local_cas_changed",
                 local, ownerObserved.Sha, expected, ct);
 
-        if (request.RecoveryMode == LandRecoveryMode.AdoptReviewedSource)
+        if (request.RecoveryMode == LandRecoveryMode.AdoptReviewedSource && source.Role == AgentTaskRole.Code)
         {
             if (!GitObjectId.IsFull(source.WorktreeBaseSha))
                 return await RefuseAsync(task, request, baseline, "adopt_source_lineage", local,
@@ -410,7 +448,6 @@ public sealed class AgentTaskLandSourceResolver(
                     local, ownerObserved.Sha, expected, ct);
         }
 
-        var beforeRemote = request.RecoveryOwnerRemoteBeforeSha ?? ownerObserved.Sha;
         if (request.RecoveryMode == LandRecoveryMode.AdoptReviewedSource && beforeRemote is not null)
         {
             var patches = await git.RunAsync(repository, ["cherry", expected, beforeRemote], ct);
@@ -562,7 +599,7 @@ public sealed class AgentTaskLandSourceResolver(
             request.RecoveryRelationship = "NewOwnerRef";
         else
         {
-            var ancestry = await AncestryAsync(repository, beforeRemote, expected, ct);
+            var ancestry = beforeRemote == provenAncestor ? true : await AncestryAsync(repository, beforeRemote, expected, ct);
             if (ancestry is null)
                 return await RefuseAsync(task, request, baseline, "adopt_source_ancestry_unreadable",
                     local, finalRemote.Sha, expected, ct);
