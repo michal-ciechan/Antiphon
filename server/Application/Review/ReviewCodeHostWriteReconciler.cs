@@ -19,21 +19,28 @@ internal sealed class ReviewCodeHostWriteReconciler(
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30), time);
         do
         {
-            try
-            {
-                await using var scope = scopes.CreateAsyncScope();
-                var outbox = scope.ServiceProvider.GetRequiredService<IReviewOutboxDispatcher>();
-                var router = scope.ServiceProvider.GetRequiredService<CodeHostRouter>();
-                var pending = await outbox.ListPendingHostWritesAsync(time.GetUtcNow().UtcDateTime.AddMinutes(-5), stoppingToken);
-                foreach (var write in pending)
-                    await ReconcileAsync(write, router.FindWriteAsync,
-                        (data, ct) => outbox.RecordHostOutcomeAsync(write.RunId, write.Intent, data, ct), stoppingToken);
-            }
-            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
-            {
-                logger.LogWarning("Review code-host reconciliation failed ({ErrorType})", ex.GetType().Name);
-            }
+            await RunPassAsync(stoppingToken);
         } while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+
+    internal async Task RunPassAsync(CancellationToken stoppingToken)
+    {
+        if (!settings.Value.Enabled)
+            return;
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var outbox = scope.ServiceProvider.GetRequiredService<IReviewOutboxDispatcher>();
+            var router = scope.ServiceProvider.GetRequiredService<CodeHostRouter>();
+            var pending = await outbox.ListPendingHostWritesAsync(time.GetUtcNow().UtcDateTime.AddMinutes(-5), stoppingToken);
+            foreach (var write in pending)
+                await ReconcileAsync(write, router.FindWriteAsync,
+                    (data, ct) => outbox.RecordHostOutcomeAsync(write.RunId, write.Intent, data, ct), stoppingToken);
+        }
+        catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+        {
+            logger.LogWarning("Review code-host reconciliation failed ({ErrorType})", ex.GetType().Name);
+        }
     }
 
     internal static async Task ReconcileAsync(PendingCodeHostWrite write,
