@@ -184,6 +184,11 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         };
         received.LogRoot = Path.Combine(w.Night.Logs, "receiver");
         var prepared = NightlyTests.Run(received, w.Night.Host(), bindings);
+        if (prepared.ExitCode != 0)
+        {
+            Console.WriteLine($"Impact receiver exit={prepared.ExitCode} refusal={prepared.Refusal} error={prepared.Error} reasons={string.Join(",", prepared.Reasons)}");
+            Console.WriteLine($"Nightly stderr: {w.Night.Fixture.Error}");
+        }
         prepared.ExitCode.ShouldBe(0, prepared.Refusal + string.Join(",", prepared.Reasons));
         prepared.Selected.ShouldBe(history.Policy.RequiredSuites);
         starts.ShouldBe(["antiphon/F2", "antiphon/U", "antiphon/H", "antiphon/N", "client/all", "scripts/all"]);
