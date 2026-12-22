@@ -434,6 +434,7 @@ After normalizing the C672 task GUID, the 23,540 remaining cases plus 151 channe
 | CP-2 | 5p | `tests/Antiphon.Server.Distillation.Tests -> bin-split-5p/` | distillation | `/*/*/*/*` | Full distillation assembly | All cases pass without skips | 189 | 5 |
 | CP-3 | 5q | `tests/Antiphon.Server.Quotas.Tests -> bin-split-5q/` | quotas | `/*/*/*/*` | Full quota assembly | All cases pass without skips | 171 | 5 |
 | CP-4 | 5r | `tests/Antiphon.Server.Boot.Tests -> bin-split-5r/` | boot | `/*/*/*/*` | Full boot assembly | All cases pass without skips | 163 | 5 |
+| CP-5 | 5s | `tests/Antiphon.Server.WorktreeCleanup.Tests -> bin-split-5s/` | worktree-cleanup | `/*/*/*/*` | Full worktree cleanup assembly | All cases pass without skips | 150 | 5 |
 
 ### Step 5p — Output distillation
 
@@ -468,3 +469,15 @@ The project uses Support.Core and links AbsenceCertificateShape. These unit test
 Both runs passed 163 cases with zero skips at the host processor count. Each run took 13 seconds including build-slot.
 
 The 23,046 remaining cases plus 163 Boot cases matched all 23,209 baseline entries by name and multiplicity after normalizing the C672 task GUID.
+
+### Step 5s — Worktree cleanup classification and presentation
+
+Antiphon.Server.WorktreeCleanup.Tests owns WorktreeIgnoredContentClassifierTests and WorktreeCleanupPresentationTests. The four-day history at 52ad999785 showed no edits to either file. Discovery expanded the 25 methods into 117 classifier cases and 33 presentation cases.
+
+WorktreeCleanupFixture in Antiphon.Tests.Support shares the capture factory with WorktreeGuardedCleanupTests. The unit assembly clears the inherited PTY backend and uses default parallelism. It requires no web host or database. Neither class occurs in the historical case selections or CARD-2082 inventory.
+
+Both whole-assembly runs passed 150 cases with zero skips at the host processor count. Test durations were 10.760 and 8.605 seconds. The build slot was held for 14 and 11 seconds respectively.
+
+The 22,910 remaining cases plus 150 WorktreeCleanup cases matched all 23,060 baseline entries at d985d4d302 by name and multiplicity after normalizing the C672 task GUID. The retained cleanup suite passed 57 cases and skipped the empty junction case because Git listed the link on this host.
+
+The parent and split runs reproduced the same three guard failures. Two plan guards reported pending classes in CARD-2153 and CARD-2190. Nightly parity reported extra chunk-attempt files in eight scenarios.

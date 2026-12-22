@@ -272,6 +272,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.WorktreeCleanup\\.Tests/.*$",
+      "sets": [
+        "server.worktree-cleanup"
+      ],
+      "full": false,
+      "id": "P-SERVER-WORKTREE-CLEANUP"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
         "host.cleanup"
@@ -4034,6 +4043,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.WorktreeCleanup.Tests/Antiphon.Server.WorktreeCleanup.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5s selects WorktreeCleanup tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.worktree-cleanup",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": false,
+        "docker": false,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -4682,7 +4719,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "e3b2063b5d1091d5bb05c18099daa203c53569c4f65626f6bd85d5f134e49254",
+  "catalogHash": "de3aace68af34f8edf9c9a004f505561860129250a4c3e06fec6cda82be680fc",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

@@ -275,7 +275,7 @@ then the implementation, and runs the rows listed for it.
   `:181-183`), `server/appsettings.json` section with the D-2 defaults,
   `server/Application/Dtos/WorktreeIgnoredContent.cs`,
   `server/Application/Services/WorktreeIgnoredContentClassifier.cs`.
-  Tests: `tests/Antiphon.Tests/Application/WorktreeIgnoredContentClassifierTests.cs`
+  Tests: `tests/Antiphon.Server.WorktreeCleanup.Tests/Application/WorktreeIgnoredContentClassifierTests.cs`
   (`[Category("Unit")]`), `WorktreeCleanupSettingsValidatorTests.cs` (Unit).
 - **S2** `server/Application/Interfaces/IWorktreeEvidenceRetention.cs` (+ DTOs, +
   `RefusingEvidenceRetention`), `IWorktreeRemovalEvidence.ReadTaskAsync` default and
@@ -411,8 +411,9 @@ Pipes inside filters are escaped for Markdown; the real filter uses `|`.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1-red | `tests/Antiphon.Tests -> bin-c665-a/` | classifier-red | `/*/*/WorktreeIgnoredContentClassifierTests*/*` | V-1 red | all methods execute; Disposable/Evidence assertions fail against the all-Protected stub; no build/fixture errors | 20 | 5 |
-| CP-2 | S1 | `tests/Antiphon.Tests -> bin-c665-a/` | classifier-green | `/*/*/(WorktreeIgnoredContentClassifierTests*)\|(WorktreeCleanupSettingsValidatorTests*)/*` | V-1, V-9 | all listed, 0 failed/skipped (36 after the Round A repair) | 24 | 3 |
+| CP-1 | S1-red | `tests/Antiphon.Server.WorktreeCleanup.Tests -> bin-c0665-cleanup-cp-1/` | classifier-red | `/*/*/WorktreeIgnoredContentClassifierTests*/*` | V-1 red | all methods execute; Disposable/Evidence assertions fail against the all-Protected stub; no build/fixture errors | 20 | 5 |
+| CP-2 | S1 | `tests/Antiphon.Server.Core.Tests -> bin-c665-core/` | classifier-green | `/*/*/WorktreeCleanupSettingsValidatorTests*/*` | V-1, V-9 | Combined with CP-2-cleanup, all listed, 0 failed/skipped (36 after the Round A repair) | 3 | 3 |
+| CP-2-cleanup | S1 | `tests/Antiphon.Server.WorktreeCleanup.Tests -> bin-c0665-cleanup-cp-2/` | classifier-green-cleanup | `/*/*/WorktreeIgnoredContentClassifierTests*/*` | V-1, V-9 | Run all selected cleanup cases. Apply the combined expectation in CP-2. | 21 | 3 |
 | CP-3 | S2-red | `tests/Antiphon.Tests -> bin-c665-b/` | gate-red | `/*/*/LandingRemovalPolicyControlTests/C665_*` | V-2 red | all 6 execute; disposable/evidence/detail assertions fail; `C665_NullGateProtectsEveryIgnoredPath` may already pass | 6 | 4 |
 | CP-4a | S2 | `tests/Antiphon.Tests -> bin-c665-b/` | gate-green | `/*/*/LandingRemovalPolicyControlTests/*` | V-2, R-1 | all listed, 0 failed/skipped; the nine `C665_*` rows present | 60 | 3 |
 | CP-4b | S2 | `CP-4a`, `--no-build` | cleanup-green | `/*/*/WorktreeGuardedCleanupTests/*` | V-3, R-1 | all listed, 0 failed/skipped; the four updated `C443_*IgnoredBoundary` rows and the four `C665_*` cleanup rows present | 30 | 8 |

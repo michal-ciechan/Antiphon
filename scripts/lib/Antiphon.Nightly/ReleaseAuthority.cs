@@ -309,6 +309,7 @@ namespace Antiphon.Nightly
             ("tests/Antiphon.Server.Distillation.Tests/Antiphon.Server.Distillation.Tests.csproj", "server-distillation"),
             ("tests/Antiphon.Server.Quotas.Tests/Antiphon.Server.Quotas.Tests.csproj", "server-quotas"),
             ("tests/Antiphon.Server.Boot.Tests/Antiphon.Server.Boot.Tests.csproj", "server-boot"),
+            ("tests/Antiphon.Server.WorktreeCleanup.Tests/Antiphon.Server.WorktreeCleanup.Tests.csproj", "server-worktree-cleanup"),
         };
 
         private static NightlyRefusal Refuse(string reason) => new NightlyRefusal(reason);
