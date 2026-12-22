@@ -22,14 +22,17 @@ public sealed class CheckpointSourceGitBoundsTests : CheckpointTestBase
         if (!OperatingSystem.IsLinux())
             Skip.Test("Linux inherited-pipe custody proof");
 
-        // Fingerprint v2 reads the checkout with libgit2: the tool's capture starts no git child at all, so no
-        // git pipe can be inherited or held. The fake git on PATH records any call.
+        // For this checkout libgit2 should handle both reads. The fake git on PATH records any fallback
+        // that could leave a git pipe inherited or held.
         var healthy = await CaptureAsync("tool-real-repo", cancellationToken, "tool");
         healthy.Watchdog.ShouldBeFalse();
         healthy.Observation!.CaptureStatus.ShouldBe("known");
-        healthy.Observation.DirtyFiles.ShouldBe(1, "one untracked file in the real repository");
-        healthy.GitInvoked.ShouldBeFalse("SourceSnapshot.Capture must not start git");
+        healthy.Observation.DirtyFiles.ShouldBe(1, "only the tracked edit counts");
+        healthy.GitInvoked.ShouldBeFalse("SourceSnapshot.CaptureHead must not start git for this checkout");
     }
+
+    // Public for the PowerShell child so the compiler checks the tool's internal capture API.
+    public static SourceObservation CaptureSource(string repository) => SourceSnapshot.CaptureHead(repository);
 
     private sealed record CaptureResult(SourceObservation? Observation, long Milliseconds,
         bool Watchdog, bool ParentExited, bool DescendantDead, string Root = "", bool GitInvoked = false);
@@ -56,6 +59,7 @@ public sealed class CheckpointSourceGitBoundsTests : CheckpointTestBase
             File.WriteAllText(Path.Combine(target, "tracked.txt"), "tracked\n");
             CheckpointFixtureProcess.Git(target, "add", "tracked.txt");
             CheckpointFixtureProcess.Git(target, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "seed");
+            File.WriteAllText(Path.Combine(target, "tracked.txt"), "edited\n");
             File.WriteAllText(Path.Combine(target, "untracked.txt"), "new\n");
         }
         CheckpointBoundedProbe.Fifo(Path.Combine(root, "gate"));
@@ -109,14 +113,12 @@ public sealed class CheckpointSourceGitBoundsTests : CheckpointTestBase
         var wrapper = Path.Combine(root, "capture.ps1");
         File.WriteAllText(wrapper, """
             $ErrorActionPreference = 'Stop'
-            $null = [Reflection.Assembly]::LoadFrom($env:C1233_HOST_ASSEMBLY)
-            $null = [Reflection.Assembly]::LoadFrom($env:C1233_TOOL_ASSEMBLY)
-            $reader = [Antiphon.Checkpoints.SourceSnapshot]::new()
+            $null = [Reflection.Assembly]::LoadFrom($env:C1233_TEST_ASSEMBLY)
             $stat = [IO.File]::ReadAllText("/proc/$PID/stat")
             $startToken = $stat.Substring($stat.LastIndexOf(')') + 2).Split(' ')[19]
             [Console]::Out.WriteLine("C1233_READY $PID`:$startToken`:$env:C1233_NONCE")
             $clock = [Diagnostics.Stopwatch]::StartNew()
-            $observation = $reader.Capture($env:C1233_TARGET)
+            $observation = [Antiphon.Tests.Checkpoints.CheckpointSourceGitBoundsTests]::CaptureSource($env:C1233_TARGET)
             $clock.Stop()
             [Console]::Out.WriteLine("C1233_RESULT $env:C1233_NONCE " + (@{
                 observation = $observation; milliseconds = $clock.ElapsedMilliseconds
@@ -135,8 +137,7 @@ public sealed class CheckpointSourceGitBoundsTests : CheckpointTestBase
         start.Environment["C1233_NONCE"] = nonce;
         start.Environment["C1233_MODE"] = mode;
         start.Environment["C1233_CALLER"] = caller;
-        start.Environment["C1233_HOST_ASSEMBLY"] = typeof(CheckpointProcessRunner).Assembly.Location;
-        start.Environment["C1233_TOOL_ASSEMBLY"] = typeof(SourceSnapshot).Assembly.Location;
+        start.Environment["C1233_TEST_ASSEMBLY"] = typeof(CheckpointSourceGitBoundsTests).Assembly.Location;
         // pwsh does not read the tool's deps.json, so libgit2's native library is found on the loader path.
         var native = Path.Combine(Path.GetDirectoryName(typeof(SourceSnapshot).Assembly.Location)!, "runtimes",
             System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier, "native");
