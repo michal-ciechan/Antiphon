@@ -280,6 +280,13 @@ wrapper's console and wrote its log through a `1>` wrapper buffer; the run itsel
 - `qualification-preflight --checkout-root <checkout>` runs on the checkout before the starter.
   It refuses (exit 2) `longpaths-not-enabled` with the same fix command when local
   `core.longpaths` is not `true`. It does not change the checkout.
+- Optionally run `scripts\antiphon.cmd qualification-invariant-preflight --expected-source-sha <full-HEAD>`
+  from the candidate checkout root before launch (`scripts/antiphon` on sh). Omit `--merge` for the full
+  repository invariant selection. The command runs strict checkpoints serially with analyzers and
+  waits for completion. Windows includes native rows. Other hosts name outstanding Windows IDs
+  and exit nonzero when any remain. Keep the generated plan, run ID, report path, SHA, counts,
+  exit and all failed or unexecuted IDs. This optional diagnostic grants no cut or qualification
+  credit. It never starts qualification, reads or takes `run.lock`, or changes launch state.
 - `qualification-start-supervisor --task-root <task-dir> --launch-record <task-dir>\launch-record.json
   --log-root <candidate>\logs --state-root <state-dir> --run-id <id>` copies the built CLI into
   `<task-dir>\cli` and starts `qualification-supervise` from that copy (so the long-lived supervisor

@@ -292,6 +292,13 @@ public static class DelegationReportFormatter
         if (VerificationProfileBlock(task) is { } profile)
             sb.AppendLine(profile).AppendLine();
 
+        if (task.Role == AgentTaskRole.Merge && task.Workspace != WorkspaceMode.ReadOnly && task.SourceLandingOperationId is null)
+            sb.AppendLine("In the Antiphon repository only, run `scripts/antiphon qualification-invariant-preflight --merge --expected-source-sha <full-HEAD>` "
+                + "once on the final committed tree before publication, after index regeneration. "
+                + "Verify all six cases in TestLaneCategoryGuardTests, TestFixtureCleanupGuardTests and DerivedImpactIndexInvariantTests "
+                + "at that SHA per docs/orchestration-loop.md (Merge verification is short). Stop on a new failure or missing proof. "
+                + "A changed candidate needs fresh proof. Follow the existing push restrictions.").AppendLine();
+
         // CARD-0644 D-9. Only an explicit Shared task is told to commit. A Worktree task keeps the
         // separate landing contract and is not instructed to commit and push when it finishes.
         if (task.SourceLandingOperationId is not null)
