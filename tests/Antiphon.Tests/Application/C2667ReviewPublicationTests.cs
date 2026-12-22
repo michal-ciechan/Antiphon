@@ -347,14 +347,29 @@ public sealed class C2667ReviewPublicationTests(C2667ReviewPublicationTests.Fixt
             questions[0].GetProperty("evidence").GetString().ShouldBe(question);
             Advice(docs, Draft, "docs").ShouldContain(document.Id.ToString());
         });
-        var request = new AgentTaskLandRequest
+        AgentTaskLandRequest QueueLand(AgentTask task)
         {
-            Id = Guid.NewGuid(), TaskId = a.Id, State = LandRequestState.Queued,
-            RequestedAt = At, LastEvaluatedAt = At, LastProgressAt = At, IsPending = true
-        };
-        _db.Add(request);
-        a.CurrentLandRequestId = request.Id;
-        await Read(() => Advice(card, Missing, "pending").ShouldContain("pending"));
+            var queued = new AgentTaskLandRequest
+            {
+                Id = Guid.NewGuid(), TaskId = task.Id, State = LandRequestState.Queued,
+                RequestedAt = At, LastEvaluatedAt = At, LastProgressAt = At, IsPending = true
+            };
+            _db.Add(queued);
+            task.CurrentLandRequestId = queued.Id;
+            return queued;
+        }
+        var debug = Work(docs, AgentTaskRole.Debug, offset: -10);
+        await _db.SaveChangesAsync(Ct);
+        var request = QueueLand(a);
+        var implementation = QueueLand(debug);
+        await Read(() =>
+        {
+            Advice(card, Missing, "pending").ShouldContain("pending");
+            Advice(docs, "Hold", "pending-debug").ShouldContain(debug.Id.ToString());
+        });
+        implementation.State = LandRequestState.Completed;
+        implementation.IsPending = false;
+        debug.ActiveLandingId = implementation.LandingOperationId = Publish(debug).Id;
         request.State = LandRequestState.Completed;
         request.IsPending = false;
         var refused = Publish(a);
@@ -362,7 +377,11 @@ public sealed class C2667ReviewPublicationTests(C2667ReviewPublicationTests.Fixt
         refused.Publication = LandPublicationOutcome.Refused;
         refused.RemoteConfirmedAt = null;
         a.ActiveLandingId = request.LandingOperationId = refused.Id;
-        await Read(() => Advice(card, Missing, "refused").ShouldContain("refused"));
+        await Read(() =>
+        {
+            Advice(card, Missing, "refused").ShouldContain("refused");
+            Advice(docs, Draft, "published-debug").ShouldContain(document.Id.ToString());
+        });
         refused.Active = false;
         a.ActiveLandingId = null;
         await _db.SaveChangesAsync(Ct);

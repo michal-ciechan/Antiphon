@@ -28,6 +28,7 @@ public sealed class CardCommandTests
     {
         var tip = new string('f', 40);
         var source = new string('a', 40);
+        var beforeRebase = new string('1', 40);
         var first = new string('b', 40);
         var second = new string('c', 40);
         var absent = new string('d', 40);
@@ -38,17 +39,22 @@ public sealed class CardCommandTests
         var held = Guid.NewGuid();
         var missing = Guid.NewGuid();
         var missOnly = Guid.NewGuid();
-        object Operation(Guid id, string verified) => new
+        var historical = Guid.NewGuid();
+        var proposed = Guid.NewGuid();
+        object Operation(Guid id, string verified, string? original = null) => new
         {
-            operationId = id, sourceSha = source, verifiedSha = verified
+            operationId = id, sourceSha = original ?? source, verifiedSha = verified
         };
         object Card(string identifier, string disposition, string reason, params object[] operations) =>
             new { boardId = BoardId, cardId = Guid.NewGuid(), identifier, disposition, reason, operations };
         var body = JsonSerializer.Serialize(new[]
         {
-            Card("CARD-0001", "Consider Done", "draft", Operation(hit, first), Operation(hit, first), Operation(same, first)),
+            Card("CARD-0001", "Consider Done", $"Draft via O={hit} at L={first}.",
+                Operation(hit, first, beforeRebase), Operation(hit, first, beforeRebase), Operation(same, first, beforeRebase)),
             Card("CARD-0002", "Hold", "open blocker", Operation(held, second), Operation(missing, absent)),
-            Card("CARD-0003", "Consider Done", "draft", Operation(missOnly, absent))
+            Card("CARD-0003", "Consider Done", "draft", Operation(missOnly, absent)),
+            Card("CARD-0004", "Consider Done", $"Draft via O={proposed} at L={absent}.",
+                Operation(historical, second), Operation(proposed, absent))
         });
         var boards = $$"""[{"id":"{{BoardId}}","name":"Antiphon"},{"id":"x","name":"Twin"},{"id":"y","name":"twin"}]""";
         var files = new MockFileSystem();
@@ -77,20 +83,23 @@ public sealed class CardCommandTests
             parts[0].ShouldNotContain(absent);
             parts[0].ShouldContain(tip);
             var rows = Lines(parts[0]).Where(l => l.Contains("CARD-")).ToArray();
-            rows.Length.ShouldBe(2);
+            rows.Length.ShouldBe(3);
             foreach (var (identifier, ids, sha) in new[]
             {
-                ("CARD-0001", new[] { hit, same }, first), ("CARD-0002", new[] { held }, second)
+                ("CARD-0001", new[] { hit, same }, first), ("CARD-0002", new[] { held }, second),
+                ("CARD-0004", new[] { historical }, second)
             })
             {
                 var lines = rows.Where(r => r.Contains(identifier)).ToArray();
                 lines.Length.ShouldBe(1);
                 foreach (var id in ids) lines[0].Split(id.ToString()).Length.ShouldBe(2);
-                lines[0].ShouldContain(source);
+                lines[0].ShouldContain(identifier == "CARD-0001" ? beforeRebase : source);
                 lines[0].ShouldContain(sha);
             }
+            var rebased = rows.Single(r => r.Contains("CARD-0001"));
+            rebased.ShouldContain("Consider Done");
             parts[0].ShouldContain("open blocker");
-            foreach (var id in new[] { missing, missOnly })
+            foreach (var id in new[] { missing, missOnly, proposed })
             {
                 parts[0].ShouldNotContain(id.ToString());
                 parts[1].Split(id.ToString()).Length.ShouldBe(2);
@@ -98,6 +107,7 @@ public sealed class CardCommandTests
             parts[1].ShouldContain(absent);
             parts[1].ShouldNotContain(first);
             parts[1].ShouldNotContain(second);
+            rows.Single(r => r.Contains("CARD-0004")).Contains("Consider Done").ShouldBeFalse("unreachable-proposal");
         }
 
         var none = Run(Http(), new FakeGit(tip), "--board", BoardId);
