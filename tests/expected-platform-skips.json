@@ -104,6 +104,11 @@
     },
     {
       "platform": "windows",
+      "test": "Antiphon.Tests.Checkpoints.CheckpointSourceStateTests.untracked_non_utf8_name_is_never_read",
+      "reasonPrefix": "non-UTF-8 file names need a byte-named filesystem"
+    },
+    {
+      "platform": "windows",
       "test": "Antiphon.Tests.Scripts.QualificationTimingTests.Hostile_files_keep_the_publication_inside_the_budget",
       "reasonPrefix": "FIFOs and unix mode 000 are POSIX properties"
     },
