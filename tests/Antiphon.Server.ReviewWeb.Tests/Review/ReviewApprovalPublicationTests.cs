@@ -240,6 +240,7 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
         await ContentionAsync(close: false, ct);
         await DeadlineAsync(ct);
         await ContestedPromotionAsync(ct);
+        await UnavailablePromotionAsync(ct);
     }
 
     [Test]
@@ -264,6 +265,7 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
         await RetriesAsync(ct);
         await PagingAsync(ct);
         await CourtesyRestartAsync(ct);
+        await WatchRecoveryAsync(waived: true, ct);
     }
 
     [Test]
@@ -285,6 +287,7 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
         lost.ShouldBeTrue();
         await RequiredAsync(ct);
         await RequiredProducersAsync(ct);
+        await InterruptedBotApprovalAsync(ct);
     }
 
     [Test]
@@ -307,6 +310,7 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
         await BranchAsync(ct);
         await PromotionAsync(ct);
         await WatchAsync(ct);
+        await WatchRecoveryAsync(waived: false, ct);
     }
 
     private sealed class Interrupted : Exception;

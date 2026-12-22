@@ -25,6 +25,11 @@ public sealed partial class ReviewApprovalPublicationTests
         await using var scope = Scope();
         (await Db(scope).ReviewRuns.Where(r => r.Id == seed.Id && r.Status == ReviewRunStatus.Queued)
             .ExecuteUpdateAsync(set => set.SetProperty(r => r.UpdatedAt, DateTime.UnixEpoch), ct)).ShouldBe(1);
+        await ExecutorPassAsync(seed, ct);
+    }
+
+    private async Task ExecutorPassAsync(Seed seed, CancellationToken ct)
+    {
         using var executor = new ReviewWorkflowExecutor(new OnlyRunsExecutorScopes(Scopes, seed.Id),
             factory.Services.GetRequiredService<ReviewExecutorSignal>(), Options.Create(new ReviewExecutorSettings()), Clock,
             NullLogger<ReviewWorkflowExecutor>.Instance);

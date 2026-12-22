@@ -76,9 +76,127 @@ public sealed partial class ReviewApprovalPublicationTests
         var seed = await SeedAsync(ct, ReviewRunStatus.Queued);
         await using var scope = Scope();
         var walk = await WalkAsync(scope, seed, ct);
-        walk.NewExecution(node, ReviewNodeKind.Code);
+        walk.NewExecution(node, walk.Workflow.Node(node)!.Kind);
         await Db(scope).SaveChangesAsync(ct);
         return seed;
+    }
+
+    private async Task WatchRecoveryAsync(bool waived, CancellationToken ct)
+    {
+        var seed = await QueuedStepAsync("await-checks", ct);
+        Policy.WaitForChecks = "watch";
+        Policy.WatchOnFailure = "status";
+        Policy.FailedChecksBlock = !waived;
+        Host.RequiredChecks = ["build", "lint"];
+        Task Refresh() => ServiceAsync(service => service.RefreshAsync(seed.Id, ct));
+        void Build(CodeHostCheckState state) =>
+            Host.Checks[seed.Head] = [new("build", state), new("lint", CodeHostCheckState.Passed)];
+        try
+        {
+            Build(waived ? CodeHostCheckState.Failed : CodeHostCheckState.Passed);
+            await ExecuteAsync(seed, ct);
+            var checks = ReviewChecksWait.Snapshot((await ReadRunAsync(seed, ct)).ChecksJson, seed.Head).ShouldNotBeNull();
+            checks.Watching.ShouldBeTrue();
+            checks.Announced.ShouldBe(waived ? seed.Head + ":build" : null);
+            seed.Current()!.Description.ShouldBe("Approved by Antiphon");
+            seed.Pr.ConversationReplies.ShouldBeEmpty();
+            if (waived)
+            {
+                Build(CodeHostCheckState.Passed);
+                await Refresh();
+                seed.Pr.Statuses.Count(s => s.Status.Context == Context).ShouldBe(1);
+            }
+
+            Build(CodeHostCheckState.Failed);
+            if (waived)
+                await Refresh();
+            else
+            {
+                Host.BeforeConversationReply = (_, _) => throw new Interrupted();
+                try { await Should.ThrowAsync<Interrupted>(Refresh); }
+                finally { Host.BeforeConversationReply = null; }
+                (await HistoryAsync(seed, ct)).Last().Delivery.ShouldBe(ReviewApprovalDelivery.Published);
+                seed.Pr.ConversationReplies.ShouldBeEmpty();
+            }
+            seed.Current()!.State.ShouldBe(CodeHostStatusState.Failure, "new failure after approval");
+            if (!waived)
+                Build(CodeHostCheckState.Passed);
+            await Refresh();
+            await Refresh();
+            seed.Pr.ConversationReplies.ShouldHaveSingleItem("one notice even on immediate recovery").ShouldBe(
+                $"**A required check failed on {seed.Head[..7]} after Antiphon approved it.**\n\n- required check failed: `build`\n\n"
+                + "Antiphon set `antiphon/approval` to failure; it goes back to success once every required check passes. Push a fix, or re-run the check.");
+            var states = seed.Pr.Statuses.Where(s => s.Status.Context == Context).Select(s => s.Status.State);
+            states.ShouldBe(waived
+                ? new[] { CodeHostStatusState.Success, CodeHostStatusState.Failure }
+                : new[] { CodeHostStatusState.Success, CodeHostStatusState.Failure, CodeHostStatusState.Success });
+            ReviewChecksWait.Snapshot((await ReadRunAsync(seed, ct)).ChecksJson, seed.Head)!.Announced
+                .ShouldBe(waived ? seed.Head + ":build" : null);
+        }
+        finally
+        {
+            Policy.WaitForChecks = Policy.WatchOnFailure = null;
+            Policy.FailedChecksBlock = null;
+            Host.RequiredChecks = null;
+        }
+    }
+
+    private async Task InterruptedBotApprovalAsync(CancellationToken ct)
+    {
+        var bot = await QueuedStepAsync("bot-approve", ct);
+        Policy.StatusesRequired = true;
+        try
+        {
+            factory.Cut.Arm("INSERT INTO \"ReviewApprovalIntents\"", rollback: false);
+            await ExecuteAsync(bot, ct);
+            factory.Cut.Hits.ShouldBe(1);
+            var pending = (await HistoryAsync(bot, ct)).ShouldHaveSingleItem();
+            (pending.Required, pending.Delivery, pending.Attempts).ShouldBe((true, ReviewApprovalDelivery.PendingPublish, 0));
+            bot.Current().ShouldBeNull();
+            var waiting = await ReadRunAsync(bot, ct);
+            waiting.ShouldSatisfyAllConditions(
+                r => r.Nodes.MaxBy(n => n.Sequence)!.NodeId.ShouldBe("bot-approve", "unconfirmed frontier"),
+                r => r.Nodes.Single(n => n.NodeId == "bot-approve").Status.ShouldBe(ReviewNodeStatus.Running),
+                r => r.Gates.ShouldBeEmpty(),
+                _ => bot.Pr.Merges.ShouldBeEmpty());
+
+            await RecoverAsync(ct);
+            bot.Current()!.State.ShouldBe(CodeHostStatusState.Success);
+            await ExecutorPassAsync(bot, ct);
+            var resumed = await ReadRunAsync(bot, ct);
+            resumed.Status.ShouldBe(ReviewRunStatus.AtGate);
+            resumed.Nodes.Single(n => n.NodeId == "bot-approve").Status.ShouldBe(ReviewNodeStatus.Succeeded);
+            resumed.Nodes.Single(n => n.NodeId == "merge-gate").Status.ShouldBe(ReviewNodeStatus.Waiting);
+            (await HistoryAsync(bot, ct)).ShouldHaveSingleItem().Sequence.ShouldBe(pending.Sequence);
+            bot.Pr.Approvals.ShouldBe(new[] { bot.Head });
+            bot.Pr.Statuses.Count(s => s.Status.Context == Context).ShouldBe(1);
+        }
+        finally { Policy.StatusesRequired = false; }
+    }
+
+    private async Task UnavailablePromotionAsync(CancellationToken ct)
+    {
+        var seed = await DryPromotionAsync(ct);
+        Policy.StatusesRequired = true;
+        Task Promote() => ServiceAsync(service => service.PromoteDryRunAsync(seed.Id, true, ct));
+        try
+        {
+            Host.BeforeStatus = (_, _, _) => throw new CodeHostException(CodeHostFailureKind.Unavailable, "offline");
+            try { await Should.ThrowAsync<Antiphon.Server.Application.Exceptions.ServiceUnavailableException>(Promote); }
+            finally { Host.BeforeStatus = null; }
+            (await ReadRunAsync(seed, ct)).DryRun.ShouldBeTrue();
+            seed.Current().ShouldBeNull();
+            var failed = (await HistoryAsync(seed, ct)).ShouldHaveSingleItem();
+            (failed.Required, failed.Attempts, failed.Outcome).ShouldBe((true, 1, "Unavailable"));
+            await RecoverAsync(ct);
+            (await ReadRunAsync(seed, ct)).DryRun.ShouldBeTrue();
+            seed.Current().ShouldBeNull("failed required promotion cannot grant approval on a later pass");
+            (await HistoryAsync(seed, ct)).ShouldHaveSingleItem().Delivery.ShouldBe(ReviewApprovalDelivery.Superseded);
+            await Promote();
+            (await ReadRunAsync(seed, ct)).DryRun.ShouldBeFalse();
+            seed.Pr.Statuses.ShouldHaveSingleItem().Status.ShouldBe(new CodeHostCommitStatus(Context, CodeHostStatusState.Success, "last", seed.Link));
+        }
+        finally { Policy.StatusesRequired = false; }
     }
 
     private async Task RequiredProducersAsync(CancellationToken ct)
