@@ -48,6 +48,26 @@ public sealed class ReviewTestQualityChecklistWitnessTests
         "**R5 A repeated passes-alone red gets a Debug card.**",
         "seen twice for the same method in review or merge reports",
         "files or links a Debug card",
+        // CARD-2507. Preserving everything would pass the loss case alone.
+        "Code (including Custom repairs) must run the proposed rule on the loss case and all four inputs",
+        "locked client `npm ci` tree",
+        "native `dotnet build` output from a project using MVC.Testing",
+        "custom `OutputPath` tree under `bin-<label>/`",
+        "all tracked `.csproj` stems and containing directory names",
+        "ordinary output must remain removable without quarantine",
+        "Review checks Code's results against the named witness",
+    ];
+
+    private static readonly string[] ReviewRoundChecks =
+    [
+        OwnerLink,
+        "CARD-1809 R1-R5",
+        "round 3 reports a breach only when it is a blocker",
+        "adds or widens a preservation heuristic, briefs and Reviews must name both the loss case and a false-positive witness",
+        "Before landing, the handoff must include the witness results and the availability cost of any fail-closed data-loss repair",
+        "even with zero false matches",
+        "author self-review after round 3",
+        "under any authorized exception",
     ];
 
     [Test]
@@ -84,8 +104,8 @@ public sealed class ReviewTestQualityChecklistWitnessTests
     {
         var doc = Read("docs/orchestration-loop.md");
         AssertReviewRounds(doc);
-        RejectWithout(doc, OwnerLink, AssertReviewRounds);
-        RejectWithout(doc, "round 3 reports a breach only when it is a blocker", AssertReviewRounds);
+        foreach (var phrase in ReviewRoundChecks)
+            RejectWithout(doc, phrase, AssertReviewRounds);
     }
 
     [Test]
@@ -122,9 +142,8 @@ public sealed class ReviewTestQualityChecklistWitnessTests
         start.ShouldBeGreaterThanOrEqualTo(0, "the review-rounds anchor exists");
         var end = doc.IndexOf("\n### ", doc.IndexOf("\n### ", start, StringComparison.Ordinal) + 5, StringComparison.Ordinal);
         var section = Collapse(end < 0 ? doc[start..] : doc[start..end]);
-        section.ShouldContain(OwnerLink, Case.Sensitive);
-        section.ShouldContain("CARD-1809 R1-R5", Case.Sensitive);
-        section.ShouldContain("round 3 reports a breach only when it is a blocker", Case.Sensitive);
+        foreach (var phrase in ReviewRoundChecks)
+            section.ShouldContain(phrase, Case.Sensitive);
     }
 
     private static void AssertSkill(string skill)
