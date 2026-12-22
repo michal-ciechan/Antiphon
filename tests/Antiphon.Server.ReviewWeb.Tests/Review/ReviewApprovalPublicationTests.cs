@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Data.Common;
 using System.Text.Json;
 using Antiphon.Server.Application.Core;
@@ -54,8 +55,8 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
         var head = sha ?? number.ToString("x40");
         var pr = Host.Open(number, "Approval", "author", Base, head, [], "");
         var now = Clock.GetUtcNow().UtcDateTime;
-        var definition = ReviewWorkflowYaml.LoadDefault();
-        var hash = definition.Hash();
+        var definition = factory.Definition;
+        var hash = factory.Hash;
         var revision = await db.ReviewWorkflowRevisions.SingleOrDefaultAsync(r => r.Hash == hash, ct);
         if (revision is null)
         {
@@ -157,6 +158,7 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
         seed.Current()!.State.ShouldBe(CodeHostStatusState.Success);
         await RecoverAsync(ct);
         seed.Current().ShouldBe(seed.Withdrawal, "startup");
+        await WithdrawalCutsAsync(ct);
     }
 
     private static async Task<bool> ApproveAsync(ReviewWalk walk, CancellationToken ct)
@@ -215,42 +217,31 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
             current.ServiceProvider.GetRequiredService<AppDbContext>().Add(execution);
             await ReviewDecideSteps.GateAsync(next, next.Workflow.Node(execution.NodeId)!, execution, ct);
             (await next.SaveIfOpenAsync(ct)).ShouldBeTrue();
+            var decisions = await HistoryAsync(seed, ct);
+            decisions.Last().Description.ShouldBe("Human approval: the workflow routes here", "gate-reason");
+            decisions.Last().Delivery.ShouldBe(ReviewApprovalDelivery.PendingPublish);
+            decisions.First().Delivery.ShouldBe(ReviewApprovalDelivery.Superseded);
         }, ct);
         seed.Current()!.State.ShouldBe(CodeHostStatusState.Pending, "drain");
         seed.Current(b)?.State.ShouldNotBe(CodeHostStatusState.Success);
+        seed.Current().ShouldBe(new CodeHostCommitStatus(Context, CodeHostStatusState.Pending,
+            "Human approval: the workflow routes here", seed.Link), "drain");
+        await CheckSupersessionAsync(ct);
     }
 
     [Test]
     public async Task C2294_Contention(CancellationToken ct)
     {
-        var seed = await SeedAsync(ct, ReviewRunStatus.AtGate);
-        await WhilePostingAsync(seed, CodeHostStatusState.Pending, () => PushAsync(seed, new string('c', 40), ct), async () =>
-        {
-            await using var scope = Scope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            string? error = null;
-            try { await db.Database.ExecuteSqlInterpolatedAsync($"""SELECT 1 FROM "ReviewRuns" WHERE "Id"={seed.Id} FOR UPDATE NOWAIT""", ct); }
-            catch (PostgresException ex) { error = ex.SqlState; }
-            error.ShouldBeNull("row-free");
-        }, ct);
+        await ContentionAsync(close: true, ct);
+        await ContentionAsync(close: false, ct);
+        await DeadlineAsync(ct);
     }
 
     [Test]
     public async Task C2294_Command(CancellationToken ct)
     {
         var seed = await SeedAsync(ct);
-        Host.ContainsPullRequest = (_, number) => number == seed.Number;
-        Host.Comment(seed.Number, "22941", "lee", "MEMBER", "/antiphon recheck", Clock.GetUtcNow().UtcDateTime);
-        factory.Cut.Arm("SET \"Reply\"", rollback: true);
-        try
-        {
-            using var poller = new ReviewPoller(Scopes, new ReviewPollingState(), Options.Create(new ReviewPollingSettings()),
-                Clock, NullLogger<ReviewPoller>.Instance);
-            await poller.PollRepositoryAsync(Repository, "test", ct);
-        }
-        finally { Host.ContainsPullRequest = null; }
-        factory.Cut.Hits.ShouldBe(1);
-        seed.Pr.Statuses.Count(s => s.Status.State == CodeHostStatusState.Pending).ShouldBe(0, "rollback-host");
+        await CommandsAsync(seed, ct);
     }
 
     [Test]
@@ -262,6 +253,11 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
         finally { Host.BeforeStatus = null; }
         await RecoverAsync(ct);
         seed.Current().ShouldBe(seed.Withdrawal, "retry");
+        await SelectionAsync(ct);
+        await OverlapAsync(ct);
+        await UncertaintyAsync(ct);
+        await RetriesAsync(ct);
+        await PagingAsync(ct);
     }
 
     [Test]
@@ -279,6 +275,9 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
         catch (ClaimLostException) { lost = true; }
         seed.Current().ShouldBeNull("lost-claim");
         lost.ShouldBeTrue();
+        (await HistoryAsync(seed, ct)).ShouldBeEmpty("lost-claim");
+        (await ReadRunAsync(seed, ct)).Nodes.MaxBy(n => n.Sequence)!.OutputJson.ShouldBeNull();
+        await RequiredAsync(ct);
     }
 
     [Test]
@@ -297,6 +296,10 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
         await RecoverAsync(ct);
         seed.Current(behind)!.Description.ShouldBe(ReviewPause.StatusDescription("lee"), "pause-owner");
         seed.Current()!.State.ShouldBe(CodeHostStatusState.Success);
+        await TargetsAsync(seed, behind, ct);
+        await BranchAsync(ct);
+        await WatchAsync(ct);
+        await PromotionAsync(ct);
     }
 
     private sealed class Interrupted : Exception;
@@ -307,6 +310,10 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
         private bool _rollback;
         private DbTransaction? _transaction;
         internal int Hits { get; private set; }
+        internal bool FailAudit;
+        internal int AuditFaults;
+        internal Func<Task>? AfterResult;
+        internal bool ResultObserved;
         internal void Arm(string statement, bool rollback)
         {
             Hits = 0;
@@ -346,11 +353,29 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
 
     private sealed class Commands(CutPoint cut) : DbCommandInterceptor
     {
-        public override ValueTask<int> NonQueryExecutedAsync(DbCommand command, CommandExecutedEventData eventData, int result,
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData data,
+            InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (cut.FailAudit && command.CommandText.Contains("SELECT intent.*"))
+            {
+                cut.AuditFaults++;
+                throw new Interrupted();
+            }
+            return new(result);
+        }
+
+        public override async ValueTask<int> NonQueryExecutedAsync(DbCommand command, CommandExecutedEventData eventData, int result,
             CancellationToken cancellationToken = default)
         {
             cut.Observe(command);
-            return new(result);
+            if (cut.AfterResult is { } read && command.CommandText.Contains("UPDATE \"ReviewApprovalIntents\"")
+                && command.CommandText.Contains("\"Outcome\""))
+            {
+                cut.AfterResult = null;
+                await read();
+                cut.ResultObserved = true;
+            }
+            return result;
         }
         public override ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData, DbDataReader result,
             CancellationToken cancellationToken = default)
@@ -363,6 +388,12 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
     public sealed class Factory : AntiphonWebAppFactory
     {
         internal int Number = 229400;
+        internal WorkflowDefinition Definition { get; } = ReviewWorkflowYaml.LoadDefault();
+        internal string Hash => Definition.Hash();
+        internal ICodeHost? Adapter;
+        internal ConcurrentQueue<(CodeHostTarget Target, string Sha, CodeHostCommitStatus Status)> Applied { get; } = new();
+        internal Action<CodeHostTarget, string, CodeHostCommitStatus>? Accepted;
+        internal int Reads;
         internal FakeTimeProvider Clock { get; } = new(DateTimeOffset.UtcNow);
         internal CutPoint Cut { get; } = new();
         internal ScriptedCodeHost Host { get; } = new() { RepositoryIdentity = _ => Identity, RefuseReusedNumbers = true };
@@ -371,7 +402,22 @@ public sealed partial class ReviewApprovalPublicationTests(ReviewApprovalPublica
         {
             services.AddDbContext<AppDbContext>(o => o.AddInterceptors(Cut, new Commands(Cut)));
             services.RemoveAll<ICodeHost>();
-            services.AddSingleton<ICodeHost>(Host);
+            Host.AfterStatus = (target, sha, status) =>
+            {
+                var wire = status with { Description = CodeHostCommitStatus.RenderDescription(status.Description) };
+                Applied.Enqueue((target, sha, wire));
+                Accepted?.Invoke(target, sha, wire);
+            };
+            Host.ReadStatus = (target, sha, context) =>
+            {
+                Interlocked.Increment(ref Reads);
+                return Applied.LastOrDefault(item => item.Target.Repository == target.Repository && item.Sha == sha
+                    && item.Status.Context == context).Status;
+            };
+            services.AddScoped<ICodeHost>(_ => Adapter ?? Host);
+            services.RemoveAll<IDecisionModel>();
+            services.AddSingleton<IDecisionModel>(new ScriptedDecisions().Yes(ReviewBranchSteps.BaseDriftQuestion, 0.99));
+            services.AddScoped(sp => ActivatorUtilities.CreateInstance<ReviewApprovalPublisher>(sp, Clock));
             foreach (var descriptor in services.Where(d => d.ImplementationType == typeof(ReviewCodeHostWriteReconciler)).ToArray())
                 services.Remove(descriptor);
             services.PostConfigure<ReviewExecutorSettings>(s => s.Enabled = false);

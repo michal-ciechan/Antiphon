@@ -882,14 +882,34 @@ public sealed class GitHubCodeHost(
                 break;
         }
 
-        listed = 0;
+        await ReadStatusesAsync(target, sha, checks, fresh: false, ct);
+
+        var (required, incomplete) = await RequiredChecksAsync(target, repo, baseRef, ct);
+        return new CodeHostChecks(checks.Values.ToList(), required, incomplete);
+    }
+
+    public async Task<CodeHostCommitStatus?> CurrentStatusAsync(CodeHostTarget target, string sha, string context, CancellationToken ct)
+    {
+        var checks = new Dictionary<string, CodeHostCheck>(StringComparer.Ordinal);
+        await ReadStatusesAsync(target, sha, checks, fresh: true, ct);
+        return checks.TryGetValue(context, out var check) && Enum.TryParse<CodeHostStatusState>(check.Result, true, out var state)
+            ? new(context, state, check.Description ?? "", check.Url) : null;
+    }
+
+    private async Task ReadStatusesAsync(CodeHostTarget target, string sha, Dictionary<string, CodeHostCheck> checks,
+        bool fresh, CancellationToken ct)
+    {
+        var repo = RepoPath(target);
+        var commit = EscapeRef(sha);
+        var listed = 0L;
         for (var page = 1; ; page++)
         {
             if (page > MaxCheckRunPages)
                 throw new CodeHostException(CodeHostFailureKind.Unavailable,
                     $"GitHub lists more than {MaxCheckRunPages * PageSize} statuses on {sha}; the checks cannot be read in full.");
             var url = $"{repo}/commits/{commit}/status?per_page={PageSize}" + (page == 1 ? "" : $"&page={page}");
-            using var combined = Parse(await GetAsync(target, url, JsonMediaType, ct), "statuses");
+            var response = await GetWithETagAsync(target, url, JsonMediaType, ct, null, false, null, null, persisted: fresh);
+            using var combined = Parse(response.Body, "statuses");
             var total = combined.RootElement.TryGetProperty("total_count", out var count) && count.ValueKind == JsonValueKind.Number
                 && count.TryGetInt64(out var all) ? all : (long?)null;
             var length = 0;
@@ -919,9 +939,6 @@ public sealed class GitHubCodeHost(
             if (length < PageSize || listed >= total)
                 break;
         }
-
-        var (required, incomplete) = await RequiredChecksAsync(target, repo, baseRef, ct);
-        return new CodeHostChecks(checks.Values.ToList(), required, incomplete);
     }
 
     /// <summary>
@@ -1515,7 +1532,7 @@ public sealed class GitHubCodeHost(
     public async Task SetCommitStatusAsync(CodeHostTarget target, string sha, CodeHostCommitStatus status, CancellationToken ct)
     {
         RequireCapturedRepository(target);
-        var description = status.Description.Length <= 140 ? status.Description : status.Description[..139] + "…";
+        var description = CodeHostCommitStatus.RenderDescription(status.Description);
         try
         {
             await SendAsync(target, HttpMethod.Post, $"{RepoPath(target)}/statuses/{Uri.EscapeDataString(sha)}", new
@@ -2485,17 +2502,17 @@ public sealed class GitHubCodeHost(
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(JsonMediaType));
         request.Headers.UserAgent.Add(new ProductInfoHeaderValue("Antiphon-Review", "1.0"));
         request.Headers.TryAddWithoutValidation("X-GitHub-Api-Version", ApiVersion);
-        await AuthorizeAsync(request, target, host, ct);
         request.Content = new StringContent(JsonSerializer.Serialize(payload), System.Text.Encoding.UTF8, "application/json");
         // GitHub #324: a write changes what the scope read: later reads go to the host.
         var reads = CodeHostCallContext.Current.Reads;
         reads?.Forget();
 
         var seconds = Math.Max(1, host.TimeoutSeconds);
-        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        budget.CancelAfter(TimeSpan.FromSeconds(seconds));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(seconds), _time);
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
         try
         {
+            await AuthorizeAsync(request, target, host, budget.Token);
             using var call = Call(request, path);
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, budget.Token);
             if (target.Repository is not null && response.RequestMessage?.RequestUri != uri)

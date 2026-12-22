@@ -99,12 +99,12 @@ public sealed class CodeHostRouter(IEnumerable<ICodeHost> hosts, IOptions<Review
     }
 
     internal CodeHostBinding AuditWrites(CodeHostBinding binding, Guid? runId = null, string? headSha = null,
-        CodeHostFindingWrite? finding = null)
+        CodeHostFindingWrite? finding = null, Guid? statusKey = null)
     {
         if (scopes is null || events?.Value.Enabled != true)
             return binding;
 
-        return binding with { Host = new ReviewAuditedCodeHost(binding.Host, headSha, BeginAsync, FinishAsync, finding) };
+        return binding with { Host = new ReviewAuditedCodeHost(binding.Host, headSha, BeginAsync, FinishAsync, finding, statusKey) };
 
         async Task BeginAsync(CodeHostWriteIntent intent, CancellationToken ct)
         {

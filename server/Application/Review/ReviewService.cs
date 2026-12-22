@@ -64,9 +64,11 @@ public sealed partial class ReviewService(
     IOptions<ReviewPollingSettings>? polling = null,
     IReviewIgnoreStore? ignores = null,
     IOptions<ReviewQueueSettings>? queueSettings = null,
-    ReviewAuthorResolver? authors = null)
+    ReviewAuthorResolver? authors = null,
+    ReviewApprovalPublisher? approvals = null)
 {
     public const string RunChangedEvent = "ReviewRunChanged";
+    private ReviewApprovalPublisher Approvals => approvals ?? throw new InvalidOperationException("Approval publisher is unavailable.");
 
     private readonly Dictionary<Guid, ReviewPolicySettings?> _runPolicies = [];
 
@@ -744,6 +746,7 @@ public sealed partial class ReviewService(
     /// </summary>
     public async Task RefreshAsync(Guid id, CancellationToken ct)
     {
+        await using var delivery = ReviewApprovalPublisher.Defer(ct);
         using var syncGate = await EnterRunSyncAsync(id, ct);
         await RefreshAsync(id, null, ct);
     }
@@ -942,7 +945,8 @@ public sealed partial class ReviewService(
             await using var claimed = await unit.BeginAsync(ct, joinExisting: false);
             await work.LockRunWriteAsync(id, ct);
             var claimedStatus = await work.RunStatusAsync(id, ct);
-            if (ReviewRunActivityRule.IsTerminal(claimedStatus))
+            if (ReviewRunActivityRule.IsTerminal(claimedStatus)
+                || !await Approvals.Store.CurrentAsync(id, current.Iteration, run.Subject.HeadSha, ct))
             {
                 unit.Discard();
                 return;
@@ -962,8 +966,12 @@ public sealed partial class ReviewService(
                 run.BehindHeadSha = moved ? pr.HeadSha : null;
                 run.BehindSince = moved ? run.BehindSince ?? now : null;
             }
+            var announcement = newlyBehind
+                ? await StageBehindAsync(run, current.Iteration, pr.HeadSha, humanGate, held, roundComing, roundStartsIn, refusal, ct)
+                : null;
             await unit.SaveAsync(ct);
             await claimed.CommitAsync(ct);
+            await Approvals.AfterCommitAsync(announcement, ct);
             // GitHub #333: a run left behind the new head reads its checks again (outside the run write lock: code-host calls).
             if (moved && !roundComing)
                 await SaveBehindChecksAsync(run, pr.HeadSha, now, ct);
@@ -980,9 +988,7 @@ public sealed partial class ReviewService(
                 // Only a bot-limit hold blocks a push. Other gates affect the advice when no round is coming.
                 if (held)
                     await AnnounceBotRoundLimitHoldAsync(run, humanGate!, pr.HeadSha, comment: !wasBehind, ct);
-                else if (roundComing)
-                    await AnnounceRoundComingAsync(run, pr.HeadSha, roundStartsIn, ct);
-                else
+                else if (!roundComing)
                     await AnnounceBehindAsync(run, humanGate, pr.HeadSha, comment: !wasBehind, refusal, ct);
             }
             await PublishAsync(id, ct);
@@ -995,8 +1001,23 @@ public sealed partial class ReviewService(
         if (watching)
         {
             var watched = router.AuditWrites(router.Resolve(run.Subject), run.Id, pr.HeadSha);
-            await ReviewChecksWatch.RefreshAsync(watched.Host, watched.Target, run, current.Iteration,
+            var change = await ReviewChecksWatch.RefreshAsync(watched.Host, watched.Target, run, current.Iteration,
                 ReviewChecksWait.For(PolicyFor(run).ForRepo(run.Subject.Repo).Policy), pr.HeadSha, now, ct);
+            if (change is not null)
+            {
+                await using var watchWrite = await unit.BeginAsync(ct);
+                await work.LockRunWriteAsync(id, ct);
+                if (await work.RunStatusAsync(id, ct) != readStatus
+                    || !await Approvals.Store.CurrentAsync(id, current.Iteration, pr.HeadSha, ct))
+                {
+                    unit.Discard();
+                    return;
+                }
+                var intent = await Approvals.StageWatchAsync(run, current.Iteration, change, ct);
+                await unit.SaveAsync(ct);
+                await watchWrite.CommitAsync(ct);
+                await Approvals.WatchCommittedAsync(run, change, intent, ct);
+            }
         }
 
         // A parked wait takes the event it listens for: a push, or a base move (design 3.1, 8.5).
@@ -1081,17 +1102,25 @@ public sealed partial class ReviewService(
         string? behindNotice = null;
         List<(Guid Execution, string Handle)> stopping = [];
         await using var iterationWrite = trigger is null ? null : await unit.BeginAsync(ct, joinExisting: false);
+        ReviewApprovalIntent? returning = null;
         if (trigger is not null)
         {
             await work.LockRunWriteAsync(id, ct);
-            if (await work.NewerIterationAsync(id, current.Iteration, ct))
+            if (ReviewRunActivityRule.IsTerminal(await work.RunStatusAsync(id, ct))
+                || !await Approvals.Store.CurrentAsync(id, current.Iteration, run.Subject.HeadSha, ct))
                 return;
 
-            // CARD-2410: a push does not close an open bot-round-limit human-review gate and does not start a round.
-            if (moved && await HoldBotRoundLimitHeadAsync(run, pr, now, comment: run.BehindHeadSha is null, ct))
+            var wasBehind = run.BehindHeadSha is not null;
+            var (heldGate, hold) = moved ? await RecordBehindGateAsync(run, pr.HeadSha, now, ct) : default;
+            if (hold)
             {
+                if (BeforeHoldReasonSaveAsync is { } beforeHoldSave)
+                    await beforeHoldSave(run.Id, ct);
+                var announcement = Approvals.Stage(run, current.Iteration, pr.HeadSha, CodeHostStatusState.Pending, BotRoundLimitHoldDescription);
+                await unit.SaveAsync(ct);
                 await iterationWrite!.CommitAsync(ct);
-                // GitHub #333: the held run's checks, the reviewed head's and the new head's, read again after the commit.
+                await Approvals.AfterCommitAsync(announcement, ct);
+                await AnnounceBotRoundLimitHoldAsync(run, heldGate!, pr.HeadSha, comment: !wasBehind, ct);
                 await SaveBehindChecksAsync(run, pr.HeadSha, now, ct);
                 ReportSync();
                 onChange?.Invoke(pr);
@@ -1129,6 +1158,8 @@ public sealed partial class ReviewService(
             // Added through the context: see Apply() on client-set Guid keys.
             work.AddIteration(iteration);
             work.AddNodeExecution(intakeNode);
+            await Approvals.Store.RetireAsync(id, ct);
+            returning = await Approvals.ReenterAsync(run, number, ct);
             run.Status = ReviewRunStatus.Queued;
             run.Stage = ReviewStage.Intake;
             run.WaitingOn = ReviewWaitingOn.Bot;
@@ -1137,6 +1168,7 @@ public sealed partial class ReviewService(
         await unit.SaveAsync(ct);
         if (iterationWrite is not null)
             await iterationWrite.CommitAsync(ct);
+        await Approvals.AfterCommitAsync(returning, ct);
         ReportSync();
         await EditBehindNoticeAsync(run, behindNotice, ct);
         if (moved)
@@ -1259,7 +1291,8 @@ public sealed partial class ReviewService(
         var wasBehind = run.BehindHeadSha is not null;
         await using var claimed = await unit.BeginAsync(ct, joinExisting: false);
         await work.LockRunWriteAsync(id, ct);
-        if (ReviewRunActivityRule.IsTerminal(await work.RunStatusAsync(id, ct)))
+        if (ReviewRunActivityRule.IsTerminal(await work.RunStatusAsync(id, ct))
+            || !await Approvals.Store.CurrentAsync(id, current.Iteration, run.Subject.HeadSha, ct))
         {
             unit.Discard();
             return;
@@ -1269,8 +1302,10 @@ public sealed partial class ReviewService(
         run.BehindCommits = null;
         run.BehindSince ??= now;
         run.UpdatedAt = now;
+        var announcement = await StageBehindAsync(run, current.Iteration, head, humanGate, held, false, null, ReviewBehindNotice.RoundFailed, ct);
         await unit.SaveAsync(ct);
         await claimed.CommitAsync(ct);
+        await Approvals.AfterCommitAsync(announcement, ct);
         if (held)
             await AnnounceBotRoundLimitHoldAsync(run, humanGate!, head, comment: !wasBehind, ct);
         else
@@ -1512,11 +1547,9 @@ public sealed partial class ReviewService(
         run.Stage = ReviewStage.Intake;
         run.WaitingOn = ReviewWaitingOn.Bot;
         run.UpdatedAt = now;
-        if (!await SaveParkedClaimAsync(run.Id, readStatus, current.Iteration, ct))
+        if (!await SaveParkedClaimAsync(run.Id, readStatus, current.Iteration, ct, run, previousHead, number, approved ? who : null))
             throw RoundTakenMeanwhile(run.Id);
         await EditBehindNoticeAsync(run, behindNotice, ct);
-        if (approved)
-            await WithdrawApprovalAsync(run, who, ct);
         if (reopen)
             triggerSnapshot?.TrackingChanged();
         await PublishAsync(run.Id, ct);
@@ -1591,6 +1624,7 @@ public sealed partial class ReviewService(
             });
             run.Status = ReviewRunStatus.Closed;
             run.Stage = ReviewStage.Done;
+            await Approvals.Store.RetireAsync(id, ct);
             run.WaitingOn = null;
             run.UpdatedAt = now;
             await unit.SaveAsync(ct);
@@ -1826,7 +1860,7 @@ public sealed partial class ReviewService(
         // Every refusal that does not need the code host comes before anything is posted.
         await PromotableAsync(id, approve, ct);
         await PublishRecordedAsync(id, approve, strict: false, requireOpen: true, ct);
-        await ReplayRecordedStatusesAsync(id, ct);
+        await ReplayRecordedStatusesAsync(id, approve, ct);
 
         await using (var transaction = await unit.BeginAsync(ct, joinExisting: false))
         {
@@ -1905,7 +1939,7 @@ public sealed partial class ReviewService(
     /// Promotion posts the last recorded commit status of each context at the dry run's head, as the live run would have set
     /// them (best effort, as a live run's statuses are unless <c>StatusesRequired</c>).
     /// </summary>
-    private async Task ReplayRecordedStatusesAsync(Guid id, CancellationToken ct)
+    private async Task ReplayRecordedStatusesAsync(Guid id, bool approve, CancellationToken ct)
     {
         var run = await work.GetRunForStatusReplayAsync(id, ct);
         var head = run.Iterations.MaxBy(i => i.Iteration)?.HeadSha ?? run.Subject.HeadSha;
@@ -1927,7 +1961,30 @@ public sealed partial class ReviewService(
         {
             try
             {
-                await binding.Host.SetCommitStatusAsync(binding.Target, head, new CodeHostCommitStatus(status.Context, status.State, status.Description, link), ct);
+                if (status.Context == ReviewWalk.ApprovalStatusContext)
+                {
+                    var required = PolicyFor(run).ForRepo(run.Subject.Repo).Policy.StatusesRequired;
+                    ReviewApprovalIntent? intent;
+                    await using (var transaction = await unit.BeginAsync(ct, joinExisting: false))
+                    {
+                        await work.LockRunWriteAsync(id, ct);
+                        unit.Discard();
+                        var (current, _, _) = await PromotableAsync(id, approve, ct);
+                        var iteration = current.Iterations.MaxBy(i => i.Iteration)!;
+                        if (!Same(head, iteration.HeadSha ?? current.Subject.HeadSha))
+                            throw new ConflictException("The reviewed head changed before promotion.", "review_head_changed");
+                        intent = Approvals.Stage(current, iteration.Iteration, head, status.State, status.Description, required, promotion: true);
+                        await unit.SaveAsync(ct);
+                        await transaction.CommitAsync(ct);
+                    }
+                    if (intent is not null && await Approvals.DriveAsync(intent, ct) != ReviewApprovalDelivery.Published && required)
+                    {
+                        await Approvals.Store.CompleteAsync(intent, ReviewApprovalDelivery.Superseded, "promotion_failed", null, null, ct);
+                        throw new CodeHostException(CodeHostFailureKind.Rejected, "Required approval status was not published.");
+                    }
+                }
+                else if (status.Context == ReviewWalk.ReviewStatusContext)
+                    await binding.Host.SetCommitStatusAsync(binding.Target, head, new CodeHostCommitStatus(status.Context, status.State, status.Description, link), ct);
             }
             catch (CodeHostException ex)
             {
@@ -2142,18 +2199,29 @@ public sealed partial class ReviewService(
     /// under way: nothing is saved and the tracked changes are dropped. A caller's open transaction (a poller command's claim) is joined,
     /// so the lock is held until it commits.
     /// </summary>
-    private async Task<bool> SaveParkedClaimAsync(Guid runId, ReviewRunStatus readStatus, int iteration, CancellationToken ct)
+    private async Task<bool> SaveParkedClaimAsync(Guid runId, ReviewRunStatus readStatus, int iteration, CancellationToken ct,
+        ReviewRun? successor = null, string? priorHead = null, int number = 0, string? withdrawal = null)
     {
         await using var transaction = await unit.BeginAsync(ct);
         await work.LockRunWriteAsync(runId, ct);
-        if (await work.RunStatusAsync(runId, ct) != readStatus || await work.NewerIterationAsync(runId, iteration, ct))
+        if (await work.RunStatusAsync(runId, ct) != readStatus || (priorHead is null
+            ? await work.NewerIterationAsync(runId, iteration, ct)
+            : !await Approvals.Store.CurrentAsync(runId, iteration, priorHead, ct)))
         {
             unit.Discard();
             return false;
         }
 
+        ReviewApprovalIntent? pending = null;
+        if (successor is not null)
+        {
+            await Approvals.Store.RetireAsync(runId, ct);
+            pending = withdrawal is null ? await Approvals.ReenterAsync(successor, number, ct)
+                : Approvals.Stage(successor, number, successor.Subject.HeadSha, CodeHostStatusState.Pending, $"Re-review requested by {withdrawal}");
+        }
         await unit.SaveAsync(ct);
         await transaction.CommitAsync(ct);
+        await Approvals.AfterCommitAsync(pending, ct);
         return true;
     }
 
@@ -2180,6 +2248,7 @@ public sealed partial class ReviewService(
                 unit.Discard();
                 return false;
             }
+            await Approvals.Store.RetireAsync(runId, ct);
         }
 
         await DropRepeatedBotEventsAsync(ct, check);
@@ -2703,24 +2772,18 @@ public sealed partial class ReviewService(
         ({ } left, null) => $"New commits; the next review round starts in about {(int)Math.Ceiling(left.TotalMinutes)} minutes",
     };
 
-    /// <summary>CARD-2479: the pending status for a head whose round starts by itself. No PR comment: nobody needs to act.</summary>
-    private async Task AnnounceRoundComingAsync(ReviewRun run, string head, TimeSpan? startsIn, CancellationToken ct)
+    private async Task<ReviewApprovalIntent?> StageBehindAsync(ReviewRun run, int iteration, string head, ReviewGate? gate,
+        bool held, bool coming, TimeSpan? startsIn, string? refusal, CancellationToken ct)
     {
-        var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, head);
-        if (!binding.Host.Capabilities.SupportsCommitStatuses)
-            return;
-        try
-        {
-            var link = ReviewRunUrl.Create(settings.Value.PublicBaseUrl, run.Id);
-            await binding.Host.SetCommitStatusAsync(binding.Target, head,
-                new CodeHostCommitStatus(ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Pending, RoundComingDescription(startsIn,
-                    string.Equals(run.PendingRoundHead, head, StringComparison.OrdinalIgnoreCase) ? run.PendingRoundDueAt : null, Now()), link), ct);
-        }
-        catch (CodeHostException ex)
-        {
-            logger?.LogWarning(ex, "Could not set round-coming status for review run {RunId}", run.Id);
-        }
+        var description = held ? BotRoundLimitHoldDescription : coming
+            ? RoundComingDescription(startsIn, Same(run.PendingRoundHead, head) ? run.PendingRoundDueAt : null, Now())
+            : ReviewBehindNotice.Status(refusal, await GateAdviceAsync(run, gate, ct));
+        return Approvals.Stage(run, iteration, head, CodeHostStatusState.Pending, description);
     }
+
+    private async Task<string?> GateAdviceAsync(ReviewRun run, ReviewGate? gate, CancellationToken ct) =>
+        gate is null ? null : ReviewBehindNotice.GateAdvice(OffersAnotherRound(gate,
+            await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct)));
 
     /// <summary>
     /// GitHub #277: a round the service starts for the new commits (a push round, a recheck, a manual round) edits the "behind" notice
@@ -2751,25 +2814,9 @@ public sealed partial class ReviewService(
     /// <summary>Post once on falling behind. Subsequent pushes update the count, head and refusal on that same notice.</summary>
     private async Task AnnounceBehindAsync(ReviewRun run, ReviewGate? gate, string head, bool comment, string? refusal, CancellationToken ct)
     {
-        var advice = gate is null ? null : ReviewBehindNotice.GateAdvice(OffersAnotherRound(gate,
-            await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct)));
+        var advice = await GateAdviceAsync(run, gate, ct);
         var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, head);
         var commits = await RecordBehindCommitsAsync(run, binding, head, ct);
-        if (binding.Host.Capabilities.SupportsCommitStatuses)
-        {
-            try
-            {
-                var link = ReviewRunUrl.Create(settings.Value.PublicBaseUrl, run.Id);
-                // GitHub #297: on a paused PR the new head's status says paused, not only that the review is behind.
-                await binding.Host.SetCommitStatusAsync(binding.Target, head, new CodeHostCommitStatus(ReviewWalk.ApprovalStatusContext,
-                    CodeHostStatusState.Pending, ReviewBehindNotice.Status(refusal, advice), link), ct);
-            }
-            catch (CodeHostException ex)
-            {
-                logger?.LogWarning(ex, "Could not set behind status for review run {RunId}", run.Id);
-            }
-        }
-        // Keep the persisted-head check as well as ordering the host writes under the PR lock.
         if (!binding.Host.Capabilities.CanPostConversation || await work.RunBehindHeadShaAsync(run.Id, ct) != head)
             return;
         var body = ReviewBehindNotice.Comment(head, refusal, commits, advice);
@@ -2884,28 +2931,6 @@ public sealed partial class ReviewService(
         await unit.SaveAsync(ct);
     }
 
-    /// <summary>
-    /// Records the new head on an open bot-round-limit gate and leaves the gate open. Returns false when
-    /// this run has no such gate, so the caller keeps today's supersede or <see cref="AnnounceBehindAsync"/>.
-    /// The caller holds the run write lock. The status and the one comment are best-effort, as the behind
-    /// announcement already is.
-    /// </summary>
-    private async Task<bool> HoldBotRoundLimitHeadAsync(ReviewRun run, CodeHostPullRequest pr, DateTime now, bool comment, CancellationToken ct)
-    {
-        var (gate, held) = await RecordBehindGateAsync(run, pr.HeadSha, now, ct);
-        if (!held)
-            return false;
-        if (BeforeHoldReasonSaveAsync is { } beforeHoldSave)
-            await beforeHoldSave(run.Id, ct);
-        await unit.SaveAsync(ct);
-        await AnnounceBotRoundLimitHoldAsync(run, gate!, pr.HeadSha, comment, ct);
-        return true;
-    }
-
-    /// <summary>
-    /// GitHub #297: "N new commits since the last review": the commits <paramref name="head"/> adds to the reviewed head, from the code
-    /// host's compare, recorded while it is still the behind head. Best effort: a failed read leaves the count unknown.
-    /// </summary>
     private async Task<int?> RecordBehindCommitsAsync(ReviewRun run, CodeHostBinding binding, string head, CancellationToken ct)
     {
         if (run.Subject.HeadSha.Length == 0 || string.Equals(run.Subject.HeadSha, head, StringComparison.OrdinalIgnoreCase))
@@ -2930,20 +2955,6 @@ public sealed partial class ReviewService(
     {
         var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, head);
         await RecordBehindCommitsAsync(run, binding, head, ct);
-        if (binding.Host.Capabilities.SupportsCommitStatuses)
-        {
-            try
-            {
-                var link = ReviewRunUrl.Create(settings.Value.PublicBaseUrl, run.Id);
-                await binding.Host.SetCommitStatusAsync(binding.Target, head,
-                    new CodeHostCommitStatus(ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Pending, BotRoundLimitHoldDescription, link), ct);
-            }
-            catch (CodeHostException ex)
-            {
-                logger?.LogWarning(ex, "Could not set bot-round-limit hold status for review run {RunId}", run.Id);
-            }
-        }
-
         if (comment && binding.Host.Capabilities.CanPostConversation)
         {
             try
@@ -2961,28 +2972,6 @@ public sealed partial class ReviewService(
         }
     }
 
-    /// <summary>A re-review returns the commit approval check to pending. The prior approving review remains on the code host.</summary>
-    private async Task WithdrawApprovalAsync(ReviewRun run, string who, CancellationToken ct)
-    {
-        if (run.Subject.Host != ReviewHost.GitHub || run.DryRun || run.Subject.HeadSha.Length == 0)
-            return;
-        try
-        {
-            var binding = router.AuditWrites(router.Resolve(run.Subject), run.Id, run.Subject.HeadSha);
-            if (!binding.Host.Capabilities.SupportsCommitStatuses)
-                return;
-            // The run link Publish posts (GH-59): an absent or invalid base posts no link.
-            var link = ReviewRunUrl.Create(settings.Value.PublicBaseUrl, run.Id);
-            await binding.Host.SetCommitStatusAsync(binding.Target, run.Subject.HeadSha,
-                new CodeHostCommitStatus(Execution.ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Pending, $"Re-review requested by {who}", link), ct);
-        }
-        catch (CodeHostException)
-        {
-            // Best effort: the new round's statuses replace it.
-        }
-    }
-
-    /// <summary>A steer prompt trimmed, or null when blank; longer than <see cref="MaxSteerPromptLength"/> is refused.</summary>
     private static string? Steer(string? steerPrompt)
     {
         if (string.IsNullOrWhiteSpace(steerPrompt))

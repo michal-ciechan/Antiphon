@@ -1040,6 +1040,12 @@ These are commit statuses on the head SHA, linking to the run page in Antiphon:
 | `antiphon/review` | done | success or failure: "3 findings (1 major)" |
 | `antiphon/approval` | approval | success only after bot or human approval; this is the one branch protection requires |
 
+Each live approval decision is stored with the transition that authorized it. The latest sequence for the captured repository issuer, numeric ID and full commit SHA owns `antiphon/approval` across runs and pull requests. A push, close or finish retires outstanding work. Returning to a previously approved head withdraws approval again. Dry runs record decisions locally until explicit promotion.
+
+The publisher attempts delivery after commit and after releasing business locks. A separate PostgreSQL advisory lock serializes senders for that target. Startup and 30-second passes retry due decisions independently of Kafka, with capped backoff and respect for the host's refusal memo. Required approval steps wait for their own confirmation and lose authority on refusal. Courtesy refusals warn and leave delivery recoverable.
+
+A lost acknowledgement triggers a fresh comparison of the current context, including URL and rendered description. An overtaking decision gets a verification after the outstanding request deadline. Host refusal can leave the prior status visible. A crash can duplicate remote history, and a host applying an abandoned request after the last verification can still reorder statuses. Drain legacy writers before activation and reconcile unresolved decisions before rollback.
+
 `ICodeHost` exposes `SupportsCheckRuns`. A later GitHub App adapter can switch to check runs, which
 carry a markdown summary and annotations.
 

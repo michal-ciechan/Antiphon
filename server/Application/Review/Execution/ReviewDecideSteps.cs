@@ -737,7 +737,12 @@ public static class ReviewDecideSteps
         // GitHub #337: checks the bot approval left watched (the merge gate after a watch approval) stay watched.
         var gateChecks = ReviewChecksWait.For(walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy);
         if (ReviewChecksWatch.Watching(walk.Run, walk.HeadSha))
-            await ReviewChecksWatch.RefreshAsync(walk.Host, walk.Binding.Target, walk.Run, walk.Iteration.Iteration, gateChecks, walk.HeadSha, walk.Now(), ct);
+        {
+            var change = await ReviewChecksWatch.RefreshAsync(walk.Host, walk.Binding.Target, walk.Run, walk.Iteration.Iteration,
+                gateChecks, walk.HeadSha, walk.Now(), ct);
+            if (change is not null)
+                await walk.SaveWatchAsync(change, ct);
+        }
         else if (walk.Run.Subject.PrNumber is not null)
             walk.Run.ChecksJson = await ReviewGateChecks.ReadAsync(walk.Host, walk.Binding.Target, walk.Run.Subject.BaseRef, walk.HeadSha,
                 gateChecks, walk.Now(), ct);

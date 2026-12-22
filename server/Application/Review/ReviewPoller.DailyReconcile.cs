@@ -118,6 +118,7 @@ public sealed partial class ReviewPoller
         Tally tally, CancellationToken ct)
     {
         using var attribution = CodeHostCallContext.Reconcile(tracked.RunId);
+        await using var deliveries = ReviewApprovalPublisher.Defer(ct);
         using var lease = await state.GateForIdentity(tracked.RepositoryId).EnterPrAsync(tracked.Pr, ct);
         var held = prStates is null ? null : await prStates.GetAsync(tracked.RepositoryId, tracked.Pr, ct);
         CodeHostPullRequest? pr;

@@ -52,6 +52,7 @@ public sealed partial class ReviewPoller
             return;
         }
 
+        await using var deliveries = ReviewApprovalPublisher.Defer(ct);
         using var repository = await state.GateForIdentity(route.RepositoryId).EnterAllAsync(ct);
         route = await CurrentRouteAsync(route, action, null, ct);
         var tally = new Tally(route.Repo.Repo, "event", ledger);
@@ -66,6 +67,7 @@ public sealed partial class ReviewPoller
     private async Task ApplyQueuedEventAsync(ReviewTriggerRoute route, int pr, ReviewTriggerAction action, ReviewWebhookEvent? evt,
         CancellationToken ct)
     {
+        await using var deliveries = ReviewApprovalPublisher.Defer(ct);
         using var lease = await state.GateForIdentity(route.RepositoryId).EnterPrAsync(pr, ct);
         route = await CurrentRouteAsync(route, action, pr, ct);
         var tally = new Tally(route.Repo.Repo, "event", ledger);
@@ -350,6 +352,7 @@ public sealed partial class ReviewPoller
             await RecordDecisionAsync(decisions, repo, route.RepositoryId, number, head, trigger, outcome, ct);
             QueueRefresh(tracked.RunId, head, route.RepositoryId, number, new DateTimeOffset(due, TimeSpan.Zero), reset: true, async token =>
             {
+                await using var deliveries = ReviewApprovalPublisher.Defer(token);
                 using var lease = await state.GateForIdentity(route.RepositoryId).EnterPrAsync(number, token);
                 try
                 {
@@ -378,6 +381,7 @@ public sealed partial class ReviewPoller
         foreach (var group in snapshot.TrackedRuns.Where(r => !policy!.IsEventEnrolled(snapshot, r.RepositoryId)).GroupBy(r => (r.RepositoryId, r.Repo)))
         {
             // Configured polling has released its gates. Order this group's reads and notice edits with manual rounds.
+            await using var deliveries = ReviewApprovalPublisher.Defer(ct);
             using var lease = await state.GateForIdentity(group.Key.RepositoryId).EnterAllAsync(ct);
             var repo = new ReviewPollingRepo { Repo = group.Key.Repo };
             var tally = new Tally(repo.Repo, trigger, ledger);
@@ -549,6 +553,7 @@ public sealed partial class ReviewPoller
                     var repository = pr.Repository;
                     if (repository is null)
                         return;
+                    await using var deliveries = ReviewApprovalPublisher.Defer(token);
                     using var lease = await state.GateForIdentity(repository.Key).EnterPrAsync(number, token);
                     try
                     {
@@ -738,6 +743,7 @@ public sealed partial class ReviewPoller
     private async Task DueRoundAsync(ReviewTrackedPr tracked, string head, CancellationToken ct)
     {
         using var attribution = CodeHostCallContext.Refresh(tracked.RunId);
+        await using var deliveries = ReviewApprovalPublisher.Defer(ct);
         using var lease = await state.GateForIdentity(tracked.RepositoryId).EnterPrAsync(tracked.Pr, ct);
         try
         {
@@ -843,6 +849,7 @@ public sealed partial class ReviewPoller
             return;
         try
         {
+            await using var deliveries = ReviewApprovalPublisher.Defer(ct);
             using var lease = missed.RepositoryKey is { } key ? await state.GateForIdentity(key).EnterPrAsync(missed.Pr, ct) : null;
             lock (_debounceGate)
             {

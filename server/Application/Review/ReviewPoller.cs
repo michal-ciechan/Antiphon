@@ -185,6 +185,7 @@ public sealed partial class ReviewPoller(
     {
         using var attribution = CodeHostCallContext.Poll();
         var repository = state.For(repo);
+        await using var deliveries = ReviewApprovalPublisher.Defer(ct);
         await repository.Gate.WaitAsync(ct);
         repository.Start();
         try
@@ -527,6 +528,7 @@ public sealed partial class ReviewPoller(
         string? reply;
         IReadOnlyList<ReviewPollingCommandClaim> summaries;
         var refused = false;
+        await using var commandDeliveries = ReviewApprovalPublisher.Defer(ct, claim: true);
         await using (var claim = await work.BeginAsync(ct, joinExisting: false))
         {
             if (!await store.TryClaimAsync(repositoryKey, comment.Id, comment.PrNumber, Now(), ct))
@@ -567,6 +569,7 @@ public sealed partial class ReviewPoller(
             if (reply is not null)
                 await store.SetReplyAsync(repositoryKey, comment.Id, reply, ct);
             await claim.CommitAsync(ct);
+            commandDeliveries.Committed = true;
             if (result.QueuedRun is { } runId)
             {
                 if (command.IsAddressedRequest)
@@ -588,11 +591,6 @@ public sealed partial class ReviewPoller(
             await BestEffortAsync(() => binding.Host.AddCommentReactionAsync(target, comment.Id, AcceptedReaction, ct), name, comment.Id);
             await DeliverCommandSummariesAsync(binding, summaries, open, tally, explicitReplay: true, ct);
         }
-
-        // Publish only after the override and its command claim have committed, even on a host without replies.
-        if (!refused && command.Verb is ReviewCommand.Pause or ReviewCommand.Resume)
-            await UpdatePauseStatusAsync(binding with { Target = target }, requestedRunId: null, command.Verb == ReviewCommand.Pause,
-                comment.AuthorLogin, ct);
 
         return true;
     }

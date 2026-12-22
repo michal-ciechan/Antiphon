@@ -44,6 +44,7 @@ public sealed partial class ReviewPoller
             var run = tracked[id];
             try
             {
+                await using var deliveries = ReviewApprovalPublisher.Defer(ct);
                 using var lease = await state.GateForIdentity(run.RepositoryId).EnterPrAsync(run.Pr, ct);
                 await WithServiceAsync(PollerActor, async service =>
                 {

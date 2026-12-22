@@ -1655,6 +1655,8 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ReviewWorkflowEditorService>();
         builder.Services.AddScoped<IReviewStore, ReviewStore>();
         builder.Services.AddScoped<IReviewServiceStore, ReviewServiceStore>();
+        builder.Services.AddScoped<IReviewApprovalStore, ReviewApprovalStore>();
+        builder.Services.AddScoped<ReviewApprovalPublisher>();
         builder.Services.AddScoped<IReviewWalkStore, ReviewWalkStore>();
         builder.Services.AddScoped<IReviewWorkflowExecutorStore, ReviewWorkflowExecutorStore>();
         builder.Services.AddScoped<ReviewReadScope>();

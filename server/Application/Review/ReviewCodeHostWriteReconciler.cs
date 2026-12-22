@@ -13,9 +13,6 @@ internal sealed class ReviewCodeHostWriteReconciler(
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!settings.Value.Enabled)
-            return;
-
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30), time);
         do
         {
@@ -25,6 +22,15 @@ internal sealed class ReviewCodeHostWriteReconciler(
 
     internal async Task RunPassAsync(CancellationToken stoppingToken)
     {
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<ReviewApprovalPublisher>().RecoverAsync(stoppingToken);
+        }
+        catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+        {
+            logger.LogWarning("Review approval recovery failed ({ErrorType})", ex.GetType().Name);
+        }
         if (!settings.Value.Enabled)
             return;
         try

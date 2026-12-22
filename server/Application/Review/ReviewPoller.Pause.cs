@@ -111,6 +111,7 @@ public sealed partial class ReviewPoller
         var repo = new ReviewPollingRepo { Host = run.Subject.Host, Repo = run.Subject.Repo };
         var binding = router.Resolve(repo.Host, repo.Repo, number, null, null);
         // The same PR lock as a command or an event for this PR, so a pause and a push decision do not interleave (GitHub #322).
+        await using var deliveries = ReviewApprovalPublisher.Defer(ct);
         using var lease = await state.GateForIdentity(repositoryId).EnterPrAsync(number, ct);
         // An auto-resume ends only the pause that expired: a person may have resumed it, or paused again, meanwhile.
         if (expired is not null && ReviewPause.Of(await decisions.ActiveOverridesAsync(repositoryId, number, ct))?.Id != expired.Id)
@@ -128,49 +129,41 @@ public sealed partial class ReviewPoller
             await BestEffortAsync(() => binding.Host.PostConversationCommentAsync(binding.Target with { HeadRef = pr.HeadSha },
                 expired is null ? PauseComment(pause, actor, why, until, gate) : AutoResumeComment(expired), ct), repo.Repo, $"pause:{run.Id}");
         }
-        await UpdatePauseStatusAsync(binding, run.Id, pause, actor, ct);
     }
 
-    // Read the committed behind head under the repository gate. A caught-up approval or a human hold owns its own status.
-    private async Task UpdatePauseStatusAsync(CodeHostBinding binding, Guid? requestedRunId, bool pause, string actor, CancellationToken ct)
+    private async Task StagePauseAsync(IReviewPollingStore owner, string repository, int number, bool pause, string actor, CancellationToken ct)
     {
-        if (!binding.Host.Capabilities.SupportsCommitStatuses)
-            return;
         await using var scope = scopes.CreateAsyncScope();
         var services = scope.ServiceProvider;
-        // Only the run page names a run. A PR command targets the live review even if a dry run started later.
-        if (requestedRunId is null && binding.Target is { Repository: { } repository, PrNumber: { } number })
-            requestedRunId = await services.GetRequiredService<IReviewServiceStore>().FindOpenRunAsync(repository.Key, number, ct);
-        if (requestedRunId is not { } runId)
+        await services.GetRequiredService<IReviewPollingStore>().JoinClaimAsync(owner, ct);
+        var runs = services.GetRequiredService<IReviewServiceStore>();
+        if (await runs.FindOpenRunAsync(repository, number, ct) is not { } runId)
             return;
+        await runs.LockRunWriteAsync(runId, ct);
         var store = services.GetRequiredService<IReviewStore>();
-        var run = await store.FindRunAsync(ReviewRunScope.Instance, runId, ReviewRunGraph.Run, tracked: false, ct);
-        if (run?.BehindHeadSha is not { } behind || run.DryRun || ReviewRunActivityRule.IsTerminal(run.Status))
+        var run = await store.FindRunAsync(ReviewRunScope.Instance, runId, ReviewRunGraph.Detail, tracked: false, ct);
+        if (run?.BehindHeadSha is not { } behind || run.DryRun || ReviewRunActivityRule.IsTerminal(run.Status)
+            || run.Iterations.MaxBy(i => i.Iteration) is not { } current)
             return;
         string? advice = null;
         if (run.Status == ReviewRunStatus.AtGate)
         {
-            var detail = await store.FindRunAsync(ReviewRunScope.Instance, runId, ReviewRunGraph.Detail, tracked: false, ct);
-            if (detail is null || detail.BehindHeadSha != behind)
-                return;
-            var current = detail.Iterations.MaxBy(i => i.Iteration);
-            var (gate, held) = ReviewService.HumanGate(detail, detail.Gates, current is null ? null : ReviewService.Parked(detail, current));
+            var (gate, held) = ReviewService.HumanGate(run, run.Gates, ReviewService.Parked(run, current));
             if (held)
                 return;
             if (gate is not null)
             {
-                var workflow = await services.GetRequiredService<ReviewWorkflowService>().LoadPinnedAsync(store, detail.WorkflowRevisionId, ct);
+                var workflow = await services.GetRequiredService<ReviewWorkflowService>().LoadPinnedAsync(store, run.WorkflowRevisionId, ct);
                 advice = ReviewBehindNotice.GateAdvice(ReviewService.OffersAnotherRound(gate, workflow));
             }
         }
-        var link = ReviewRunUrl.Create(services.GetRequiredService<IOptions<ReviewSettings>>().Value.PublicBaseUrl, runId);
         var description = pause ? ReviewPause.StatusDescription(actor, advice) : ReviewBehindNotice.Status(null, advice);
-        await BestEffortAsync(() => binding.Host.SetCommitStatusAsync(binding.Target, behind, new CodeHostCommitStatus(
-            Execution.ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Pending, description, link), ct),
-            binding.Target.Repo, $"pause-status:{runId}");
+        var publisher = services.GetRequiredService<ReviewApprovalPublisher>();
+        var pending = publisher.Stage(run, current.Iteration, behind, CodeHostStatusState.Pending, description);
+        await services.GetRequiredService<IUnitOfWork>().SaveAsync(ct);
+        await publisher.AfterCommitAsync(pending, ct);
     }
 
-    /// <summary>The shared pause announcement and run-page resume comment. Post the supplied reason as inert text.</summary>
     internal string PauseComment(bool pause, string actor, string reason, DateTimeOffset? until = null, ReviewGateDto? gate = null)
     {
         var prefix = options.Value.Prefix;

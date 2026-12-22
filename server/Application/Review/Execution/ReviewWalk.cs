@@ -144,6 +144,8 @@ public sealed class ClaimLostException(Guid runId)
 }
 
 /// <summary>A terminal run refused the walk's changes. A priced finish still needs settlement.</summary>
+internal sealed class ApprovalPendingException : Exception;
+
 internal sealed class RunFinishedUnderWalkException(VerifyPayment? payment = null) : Exception
 {
     public VerifyPayment? Payment { get; } = payment;
@@ -218,6 +220,10 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
     /// service, unit fixtures), which is not fenced. The executor always sets it.
     /// </summary>
     public Guid? ClaimId { get; init; }
+    private int _persistedIteration = iteration.Iteration;
+    private string _acceptedHead = run.Subject.HeadSha;
+    private bool _intake;
+    internal void AcceptedIntake() => _intake = true;
 
     internal async Task<bool> SaveReviewerIfCurrentAsync(CancellationToken ct)
     {
@@ -242,14 +248,19 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
     /// </summary>
     internal Task<bool> SaveIfOpenAsync(CancellationToken ct) => SaveIfOpenAsync(null, ct);
 
-    internal async Task<bool> SaveIfOpenAsync(VerifyPayment? payment, CancellationToken ct)
+    internal Task<bool> SaveIfOpenAsync(VerifyPayment? payment, CancellationToken ct) =>
+        SaveAsync(payment, null, ct);
+
+    private async Task<bool> SaveAsync(VerifyPayment? payment, Func<ReviewApprovalPublisher, Task>? stage, CancellationToken ct)
     {
         // A paid finish must know its own commit outcome before the next provider call.
         await using var transaction = await Work.BeginAsync(ct, joinExisting: payment is null);
         await Store.LockRunWriteAsync(Run.Id, ct);
         await EnsureClaimHeldAsync(payment, ct);
         var status = await Store.RunStatusAsync(Run, ct);
-        if (ReviewRunActivityRule.IsTerminal(status))
+        var publisher = Services.GetService<ReviewApprovalPublisher>();
+        if (ReviewRunActivityRule.IsTerminal(status) || publisher is not null
+            && !await publisher.Store.CurrentAsync(Run.Id, _persistedIteration, _acceptedHead, ct))
         {
             Work.Discard();
             return false;
@@ -263,8 +274,23 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
                 throw new InvalidOperationException("Verify payment does not belong to this claimed walk.");
             await Services.GetRequiredService<IReviewWorkflowExecutorStore>().StageVerifyPaymentAsync(Run, payment, runOnly: false, ct);
         }
+        ReviewApprovalIntent? returning = null;
+        if (publisher is not null)
+        {
+            if (Iteration.Iteration != _persistedIteration || ReviewRunActivityRule.IsTerminal(Run.Status))
+                await publisher.Store.RetireAsync(Run.Id, ct);
+            if (_intake && !ReviewRunActivityRule.IsTerminal(Run.Status))
+                returning = await publisher.ReenterAsync(Run, Iteration.Iteration, ct);
+            if (stage is not null)
+                await stage(publisher);
+        }
         await Work.SaveAsync(ct);
         await transaction.CommitAsync(ct);
+        _persistedIteration = Iteration.Iteration;
+        _acceptedHead = Run.Subject.HeadSha;
+        _intake = false;
+        if (returning is not null)
+            await publisher!.AfterCommitAsync(returning, ct);
         return true;
     }
 
@@ -1039,6 +1065,9 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
     {
         if (!Host.Capabilities.SupportsCommitStatuses || Run.Subject.Host != ReviewHost.GitHub)
             return false;
+        if (context == ApprovalStatusContext && !Run.DryRun)
+            return await SetApprovalAsync(state, description, sha ?? HeadSha, ct);
+
         // GH-59: one URL rule with Publish and the withdrawal status; a loopback or invalid base gives no link.
         var link = ReviewRunUrl.Create(Services.GetRequiredService<IOptions<ReviewSettings>>().Value.PublicBaseUrl, Run.Id);
         // GitHub #356: a repository that refused a status write because the reviewer account cannot write there is skipped for a while,
@@ -1066,6 +1095,50 @@ public sealed class ReviewWalk(IServiceProvider services, IReviewWalkStore store
             Warnings.Add($"status {context} not posted: {ex.Message}");
             return false;
         }
+    }
+
+    internal async Task SaveWatchAsync(ReviewChecksWatch.Change change, CancellationToken ct)
+    {
+        ReviewApprovalIntent? intent = null;
+        if (!await SaveAsync(null, async publisher => intent = await publisher.StageWatchAsync(Run, Iteration.Iteration, change, ct), ct))
+            throw new RunFinishedUnderWalkException();
+        await Services.GetRequiredService<ReviewApprovalPublisher>().WatchCommittedAsync(Run, change, intent, ct);
+    }
+
+    private async Task<bool> SetApprovalAsync(CodeHostStatusState state, string description, string sha, CancellationToken ct)
+    {
+        var publisher = Services.GetRequiredService<ReviewApprovalPublisher>();
+        var execution = Frontier();
+        var required = Policy.StatusesRequired;
+        ReviewApprovalIntent? decision = null;
+        async Task StageAsync(ReviewApprovalPublisher approvals)
+        {
+            if (required && execution is not null)
+                decision = await approvals.Store.ForStepAsync(execution.Id, state.ToString(), ct);
+            decision ??= approvals.Stage(Run, Iteration.Iteration, sha, state, description, required, execution?.Id);
+        }
+
+        // This save leaves the execution at its unfinished frontier. Re-entry consumes its original confirmation.
+        if (!await SaveAsync(null, StageAsync, ct))
+            throw new RunFinishedUnderWalkException();
+        if (decision is null)
+            return false;
+        var result = await publisher.DriveAsync(decision, ct);
+        if (result == ReviewApprovalDelivery.Published)
+            return true;
+        if (required)
+        {
+            if (result == ReviewApprovalDelivery.PendingPublish)
+            {
+                Run.Status = ReviewRunStatus.Queued;
+                if (!await SaveIfOpenAsync(ct))
+                    throw new RunFinishedUnderWalkException();
+                throw new ApprovalPendingException();
+            }
+            throw new CodeHostException(CodeHostFailureKind.Rejected, $"status {ApprovalStatusContext} not posted: refused or superseded");
+        }
+        Warnings.Add($"status {ApprovalStatusContext} not posted: refused, superseded or pending delivery");
+        return false;
     }
 
     private bool _statusRefusalNoted;

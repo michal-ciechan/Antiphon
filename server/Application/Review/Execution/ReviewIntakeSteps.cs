@@ -48,6 +48,7 @@ public static class ReviewIntakeSteps
             return NodeResult.Stop(ended, outcome, $"PR is {outcome}.");
         }
 
+        walk.AcceptedIntake();
         await WithdrawBehindNoticeAsync(walk, ct);
         return NodeResult.Ok(null, execution.Summary ?? "");
     }

@@ -269,6 +269,10 @@ public sealed class ReviewWorkflowExecutor(
         {
             await WalkAsync(services, runId, claimId, ct);
         }
+        catch (ApprovalPendingException)
+        {
+            logger.LogInformation("Review run {RunId} will resume after required status delivery", runId);
+        }
         catch (RunFinishedUnderWalkException finished)
         {
             logger.LogInformation("Review run {RunId} finished during its walk. The walk's changes were discarded.", runId);
@@ -529,7 +533,24 @@ public sealed class ReviewWorkflowExecutor(
                 case ReviewNodeStatus.FailedContinued:
                     // A merge gate's approve is "merge it": the PR was approved before the gate opened.
                     if (node.Kind == ReviewNodeKind.Gate && frontier.Outcome == ReviewGateRule.ApproveOutcome && ReviewDecideSteps.GateKindOf(node) != ReviewGateKind.MergeGate)
-                        await ReviewDecideSteps.ApplyGateApprovalAsync(walk, frontier, ct);
+                    {
+                        walk.Warnings.Clear();
+                        try
+                        {
+                            await ReviewDecideSteps.ApplyGateApprovalAsync(walk, frontier, ct);
+                        }
+                        catch (CodeHostException ex)
+                        {
+                            frontier.Status = ReviewNodeStatus.Failed;
+                            frontier.Summary = $"Code host: {ex.Message}";
+                            walk.Run.Status = ReviewRunStatus.Failed;
+                            walk.Run.WaitingOn = null;
+                            await SaveAndPublishAsync(walk, ct);
+                            return;
+                        }
+                        if (walk.Warnings.Count > 0)
+                            frontier.Warnings = [.. frontier.Warnings ?? [], .. walk.Warnings];
+                    }
                     if (!await FollowAsync(walk, node, frontier, ct))
                         return;
                     break;
@@ -605,7 +626,7 @@ public sealed class ReviewWorkflowExecutor(
             await ReleaseAsync(walk, execution);
             throw;
         }
-        catch (Exception ex) when (ex is not (ClaimLostException or RunFinishedUnderWalkException or VerifyPaymentSaveException))
+        catch (Exception ex) when (ex is not (ApprovalPendingException or ClaimLostException or RunFinishedUnderWalkException or VerifyPaymentSaveException))
         {
             if (ex is not (CodeHostException or DecisionChainException or ReviewAgentRunnerException or ReviewCredentialRefusedException))
                 logger.LogError(ex, "Review run {RunId} node {NodeId} threw", walk.Run.Id, node.Id);

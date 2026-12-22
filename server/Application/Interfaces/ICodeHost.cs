@@ -203,6 +203,10 @@ public interface ICodeHost
     /// <summary>Sets a commit status on <paramref name="sha"/> (design 4.11).</summary>
     Task SetCommitStatusAsync(CodeHostTarget target, string sha, CodeHostCommitStatus status, CancellationToken ct);
 
+    /// <summary>The current context, independent of historical write evidence and the request cache.</summary>
+    Task<CodeHostCommitStatus?> CurrentStatusAsync(CodeHostTarget target, string sha, string context, CancellationToken ct) =>
+        Task.FromResult<CodeHostCommitStatus?>(null);
+
     /// <summary>Approves the PR at <paramref name="headSha"/>.</summary>
     Task ApproveAsync(CodeHostTarget target, string headSha, string body, CancellationToken ct);
 
@@ -778,7 +782,10 @@ public enum CodeHostStatusState
 /// <summary>GitHub #346: a commit's author or committer: git's name and email, and the code host account (login) when it maps to one.</summary>
 public sealed record CodeHostCommitPerson(string? Name, string? Email, string? Login);
 
-public sealed record CodeHostCommitStatus(string Context, CodeHostStatusState State, string Description, string? TargetUrl);
+public sealed record CodeHostCommitStatus(string Context, CodeHostStatusState State, string Description, string? TargetUrl)
+{
+    public static string RenderDescription(string value) => value.Length <= 140 ? value : value[..139] + "…";
+}
 
 /// <summary>GitHub #209: an approval already on the PR at a head: the host's review id, who left it and its link.</summary>
 public sealed record CodeHostExistingApproval(string? ReviewId, string? Login, string? Url);

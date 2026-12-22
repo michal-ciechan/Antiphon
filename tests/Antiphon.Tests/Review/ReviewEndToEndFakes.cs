@@ -622,6 +622,12 @@ public sealed class ScriptedCodeHost : ICodeHost
 
     public int StatusWriteAttempts;
 
+    public Action<CodeHostTarget, string, CodeHostCommitStatus>? AfterStatus { get; set; }
+    public Func<CodeHostTarget, string, string, CodeHostCommitStatus?>? ReadStatus { get; set; }
+
+    public Task<CodeHostCommitStatus?> CurrentStatusAsync(CodeHostTarget target, string sha, string context, CancellationToken ct) =>
+        Task.FromResult(ReadStatus is null ? Of(target).Status(context, sha) : ReadStatus(target, sha, context));
+
     public Task<string?> StatusWritesRefusedAsync(CodeHostTarget target, CancellationToken ct) => Task.FromResult(StatusesRefusedReason);
 
     /// <summary>GitHub #356/#363: the remembered reason thread resolves are skipped (a read-only reviewer account); null when none.</summary>
@@ -638,7 +644,10 @@ public sealed class ScriptedCodeHost : ICodeHost
             await before(target, status, ct);
         var pr = Of(target);
         lock (pr)
+        {
             pr.Statuses.Add((sha, status));
+            AfterStatus?.Invoke(target, sha, status);
+        }
     }
 
     public Task ApproveAsync(CodeHostTarget target, string headSha, string body, CancellationToken ct)

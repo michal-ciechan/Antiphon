@@ -33,19 +33,35 @@ public static class ReviewChecksWatch
     /// <c>WatchOnFailure</c>); once every awaited check passed after a failure, a failed <c>antiphon/approval</c> goes back to success. The
     /// bot approval's summary of iteration <paramref name="iteration"/> ends with where the checks stand.
     /// </summary>
-    public static async Task<ReviewChecksWait.State> RefreshAsync(ICodeHost host, CodeHostTarget target, ReviewRun run, int iteration,
+    internal static async Task<Change?> RefreshAsync(ICodeHost host, CodeHostTarget target, ReviewRun run, int iteration,
         ReviewChecksWait.Spec spec, string head, DateTime now, CancellationToken ct)
     {
         var announced = ReviewChecksWait.Snapshot(run.ChecksJson, head)?.Announced;
         var state = await ReviewChecksWait.ReadStateAsync(host, target, run.Subject.BaseRef, head, spec, ct);
+        Change? change = null;
+        var status = spec.OnFailure == ReviewChecksWait.WatchStatus && host.Capabilities.SupportsCommitStatuses && !run.DryRun;
         if (state.Verdict == ReviewChecksWait.Verdict.Failed)
-            announced = await AnnounceAsync(host, target, run, state, spec, head, announced, ct);
-        else if (state.Verdict == ReviewChecksWait.Verdict.Passed && announced is not null)
-            announced = await RecoverAsync(host, target, run, spec, head, announced, ct);
+        {
+            var key = ReviewChecksWait.FailureKey(state, head);
+            if (status && key != announced)
+                change = new(CodeHostStatusState.Failure, Cap("A required check failed after approval: "
+                    + string.Join(", ", state.Failed.Select(c => c.Name))), key, FailureComment(state, spec.OnFailure, head));
+            else if (!status)
+                announced = await AnnounceAsync(host, target, run, state, spec, head, announced, ct);
+        }
+        else if (state.Verdict == ReviewChecksWait.Verdict.Passed)
+        {
+            if (status)
+                change = new(CodeHostStatusState.Success, "Approved by Antiphon; the required checks passed", null, null);
+            else
+                announced = null;
+        }
         run.ChecksJson = ReviewWalk.ToJson(ReviewChecksWait.Kept(state, spec, head, now) with { Watching = true, Announced = announced });
         Follow(run, iteration, state);
-        return state;
+        return change;
     }
+
+    internal sealed record Change(CodeHostStatusState State, string Description, string? Announcement, string? Comment);
 
     /// <summary>The PR comment for a check that failed after the approval, and what Antiphon did about it.</summary>
     public static string FailureComment(ReviewChecksWait.State state, string onFailure, string head) =>
@@ -74,10 +90,7 @@ public static class ReviewChecksWatch
         var names = string.Join(", ", state.Failed.Select(c => c.Name));
         try
         {
-            if (spec.OnFailure == ReviewChecksWait.WatchStatus && host.Capabilities.SupportsCommitStatuses)
-                await host.SetCommitStatusAsync(target, head, new CodeHostCommitStatus(ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Failure,
-                    Cap($"A required check failed after approval: {names}"), null), ct);
-            else if (spec.OnFailure == ReviewChecksWait.WatchDismiss && host.Capabilities.CanApprove)
+            if (spec.OnFailure == ReviewChecksWait.WatchDismiss && host.Capabilities.CanApprove)
                 await host.DismissApprovalAsync(target, head, $"A required check failed on {ReviewIntake.Short(head)} after Antiphon approved it: {names}.", ct);
             if (host.Capabilities.CanPostConversation)
                 await host.PostConversationCommentAsync(target, FailureComment(state, spec.OnFailure, head), ct);
@@ -89,25 +102,6 @@ public static class ReviewChecksWatch
         }
     }
 
-    /// <summary>Every awaited check passed after an announced failure: a failed <c>antiphon/approval</c> goes back to success.</summary>
-    private static async Task<string?> RecoverAsync(ICodeHost host, CodeHostTarget target, ReviewRun run, ReviewChecksWait.Spec spec, string head,
-        string announced, CancellationToken ct)
-    {
-        if (spec.OnFailure != ReviewChecksWait.WatchStatus || !host.Capabilities.SupportsCommitStatuses || run.DryRun)
-            return null;
-        try
-        {
-            await host.SetCommitStatusAsync(target, head, new CodeHostCommitStatus(ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Success,
-                "Approved by Antiphon; the required checks passed", null), ct);
-            return null;
-        }
-        catch (CodeHostException)
-        {
-            return announced;
-        }
-    }
-
-    /// <summary>The bot approval's summary ends with where the watched checks stand (<c>CI: running</c> becomes <c>CI: 5/5 passed</c>).</summary>
     private static void Follow(ReviewRun run, int iteration, ReviewChecksWait.State state)
     {
         const string marker = "\n" + Prefix;

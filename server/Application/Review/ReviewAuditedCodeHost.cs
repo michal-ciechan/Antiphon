@@ -8,7 +8,7 @@ namespace Antiphon.Server.Application.Review;
 internal sealed class ReviewAuditedCodeHost(
     ICodeHost inner, string? headSha,
     Func<CodeHostWriteIntent, CancellationToken, Task> begin, Func<CodeHostWriteIntent, object, Task> finish,
-    CodeHostFindingWrite? finding = null) : ICodeHost
+    CodeHostFindingWrite? finding = null, Guid? statusKey = null) : ICodeHost
 {
     public bool Serves(ReviewHost kind) => inner.Serves(kind);
 
@@ -181,7 +181,7 @@ internal sealed class ReviewAuditedCodeHost(
     private async Task<T> WriteAsync<T>(CodeHostTarget target, string operation, string? sha, Func<CodeHostWriteIntent, Task<T>> write,
         Func<T, object?> details, CancellationToken ct, Func<T, bool>? accepted = null, string? resourceId = null, string? matchValue = null)
     {
-        var intent = new CodeHostWriteIntent(Guid.NewGuid(), Guid.NewGuid(), operation, sha, target.HostId, target.Kind,
+        var intent = new CodeHostWriteIntent(statusKey ?? Guid.NewGuid(), Guid.NewGuid(), operation, sha, target.HostId, target.Kind,
             target.Repo, target.PrNumber, target.Repository?.Key, resourceId, matchValue, finding);
         await begin(intent, ct);
         T value;

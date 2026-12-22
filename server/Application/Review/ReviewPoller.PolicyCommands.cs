@@ -94,6 +94,8 @@ public sealed partial class ReviewPoller
         var outcome = Decide(enrolled, tracked, facts, trigger, rules,
             overrides: active.Concat(changed).ToArray()) with { Reason = reason, DecidingRule = origin };
         await RecordDecisionAsync(decisions, repo, id, pr, trigger, outcome, ct);
+        if (trigger is ReviewTriggerEvent.Pause or ReviewTriggerEvent.Resume)
+            await StagePauseAsync(pollingStore, id, pr.Number, trigger == ReviewTriggerEvent.Pause, actor, ct);
         await change.CommitAsync(ct);
 
         if (trigger != ReviewTriggerEvent.Unskip)
