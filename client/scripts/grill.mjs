@@ -84,7 +84,7 @@ async function buildPage() {
 <head>
 <meta charset="utf-8">
 <title>Antiphon review grill</title>
-<meta name="claude:search" content="A decision pack for redesigning the review pages of a code review tool. For each of 13 questions it shows a picture of today's page, what is wrong with it, and three working options to try, then asks pointed questions and collects the answers as text to copy. Dark and light, works on a phone.">
+<meta name="claude:search" content="A decision pack for redesigning the review pages of a code review tool. For each of 13 questions it shows a picture of today's page, what is wrong with it, and three working options to try, then asks pointed questions, lists bugs to fix or leave, and collects the answers as text to copy. Dark and light, works on a phone.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>body{margin:0}${css}</style>
 </head>
