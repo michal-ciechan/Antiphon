@@ -300,6 +300,22 @@ public sealed class ExpectedPlatformSkipRosterInvariantTests
     }
 
     [Test]
+    public void Non_utf8_filename_skip_is_tolerated_only_on_Windows()
+    {
+        const string identity = "Antiphon.Tests.Checkpoints.CheckpointSourceStateTests.untracked_non_utf8_name_is_never_read";
+        const string trace = "Skipped: non-UTF-8 file names need a byte-named filesystem";
+        var skip = Row(identity, "NotExecuted", trace);
+        var windows = Verdict([skip], platform: "windows");
+        Flag(windows, "coverageComplete").ShouldBeTrue(Joined(windows["reasons"]));
+        var tolerated = PsValue.AsArray(windows["toleratedSkips"]).Single();
+        PsValue.Str(PsValue.Prop(tolerated, "identity")).ShouldBe(identity);
+        PsValue.Str(PsValue.Prop(tolerated, "reasonClass")).ShouldBe("platform");
+
+        Joined(Verdict([skip], platform: "linux")["reasons"]).ShouldBe("unexecuted-outcome:" + identity);
+        Joined(Verdict([Row(identity, "NotExecuted", trace + " changed")])["reasons"]).ShouldBe("unexecuted-outcome:" + identity);
+    }
+
+    [Test]
     public void Windows_qualification_tolerates_the_three_linux_only_witnesses()
     {
         const string handleProbe = "Antiphon.Tests.Scripts.ScriptHarnessHandleProbeTests.Early_exit_reports_process_and_receipt_evidence";
