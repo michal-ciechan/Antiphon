@@ -23,11 +23,12 @@ public sealed class WorktreeLegacyReleaseSettings
     /// <summary>A terminal task is a candidate only once its CompletedAt is at least this old (operator floor 48).</summary>
     public int MinTerminalHours { get; set; } = 48;
 
-    public int MaxReleasesPerTick { get; set; } = 25;
+    /// <summary>Precheck ceiling. Ordinary ticks use at most 50, scheduled ticks under pressure use the full ceiling.</summary>
+    public int MaxReleasesPerTick { get; set; } = 100;
 
     public int PauseBetweenSeconds { get; set; } = 5;
 
-    public int MaxTickMinutes { get; set; } = 20;
+    public int MaxTickMinutes { get; set; } = 25;
 
     /// <summary>T-D-4: a refused task is retried after this many minutes, doubling per refusal up to <see cref="RefusedRecheckMaxHours"/>.</summary>
     public int RefusedRecheckMinutes { get; set; } = 60;
@@ -46,7 +47,7 @@ public sealed class WorktreeLegacyReleaseSettings
     public string RecurringJobId { get; set; } = "antiphon:desktop-legacy-release";
 
     /// <summary>Five-field cron (UTC).</summary>
-    public string Cron { get; set; } = "15 * * * *";
+    public string Cron { get; set; } = "15,45 * * * *";
 
     /// <summary>
     /// T-D-1: why binding failed (a value no scalar accepts, such as a JSON null for a bool). Never bound; the range

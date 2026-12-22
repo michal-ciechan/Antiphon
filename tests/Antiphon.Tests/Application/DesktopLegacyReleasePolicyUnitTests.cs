@@ -223,7 +223,8 @@ public sealed class DesktopLegacyReleasePolicyUnitTests
             services.AddScoped(sp => new DesktopLegacyReleasePolicyService(Store, Work, null!, null!, null!, Settings,
                 new Monitor<RunnerWorktreeRetentionSettings>(new()),
                 Options.Create(new GitSettings { WorktreeBasePath = Path.Combine(Path.GetTempPath(), "trees") }),
-                _clock, sp.GetRequiredService<ILogger<DesktopLegacyReleasePolicyService>>()));
+                _clock, sp.GetRequiredService<ILogger<DesktopLegacyReleasePolicyService>>(),
+                sp.GetRequiredService<WorkspaceDiskPressure>()));
             Services = services.BuildServiceProvider();
         }
 
@@ -251,6 +252,9 @@ public sealed class DesktopLegacyReleasePolicyUnitTests
         public List<WorktreeResidueRunCandidate> Rows { get; } = [];
         public List<WorktreeResidueCandidateCursor> AddedCursors { get; } = [];
         public List<string> Calls { get; } = [];
+
+        public Task<bool> HasRecentRunAsync(string scope, DateTime after, CancellationToken ct) =>
+            Record("recent", Runs.Any(r => r.Scope == scope && !r.Preview && r.StartedAt > after));
 
         public void AddRun(WorktreeResidueRun run)
         {

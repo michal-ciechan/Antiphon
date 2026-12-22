@@ -10,6 +10,9 @@ namespace Antiphon.Server.Application.Interfaces;
 /// </summary>
 public interface IDesktopLegacyReleaseStore
 {
+    /// <summary>Non-preview starts, including interrupted ticks.</summary>
+    Task<bool> HasRecentRunAsync(string scope, DateTime after, CancellationToken ct);
+
     void AddRun(WorktreeResidueRun run);
 
     void AddRunCandidate(WorktreeResidueRunCandidate row);

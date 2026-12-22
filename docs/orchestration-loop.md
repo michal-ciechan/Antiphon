@@ -3001,11 +3001,24 @@ unchanged. Failed-add
 rollback and stale-registration healing retain uncertain state for inspection. They no longer
 force-remove or recursively erase a directory. This increases residue intentionally.
 
-**Automatic desktop worktree release (CARD-0824 S4a, on by default).** The Hangfire job
-`antiphon:desktop-legacy-release` (`15 * * * *` UTC) runs `DesktopLegacyReleasePolicyService`, which files a
-SYSTEM release (`CallerIdentity = system:desktop-legacy-policy`, reason `CARD-0824 S4a terminal>=48h`) for a
-terminal desktop `card-task-<id8>` worktree and retires it through `TryRetireAsync` and the guarded removal, at
-most `WorktreeLegacyRelease:MaxReleasesPerTick` (25) per tick, oldest `CompletedAt` first. Operator Q-3
+**Automatic desktop worktree release (CARD-0824 S4a, CARD-2672, on by default).** The single Hangfire job
+`antiphon:desktop-legacy-release` wakes at `15,45 * * * *` UTC with non-overlap and zero automatic retries.
+It reads the configured desktop drive through `WorkspaceDiskPressure` once per enabled wake. An ordinary wake
+skips before loading candidates if this scope started a non-preview tick in the previous 45 minutes, even
+if the process restarted with that tick unfinished. A fresh warning, emergency or hold allows both wakes.
+Acceleration depends on CARD-2639 desktop alarm support. Missing, disabled, stale or recovered readings use
+ordinary cadence. With 60/40/20 GiB warning, emergency and hold floors, each level starts strictly below its floor.
+
+`WorktreeLegacyRelease:MaxReleasesPerTick` defaults to 100. Ordinary ticks use at most 50 of that ceiling.
+Pressure uses the full ceiling. Both budget 25 minutes by default and pause five seconds after work.
+These are limits on starts. Removal can still be refused. Direct ticks and previews bypass wake spacing.
+After server activation verify one UTC registration and compare first-day removals against newly eligible
+trees, oldest waiting age, deferral reasons and free space. The run log includes mode, budget, checks,
+unseen and due counts, lease deferrals and elapsed milliseconds. Retained evidence and held trees can
+still fill the volume. Leave the separate daily residue executor off.
+
+`DesktopLegacyReleasePolicyService` files a SYSTEM release (`CallerIdentity = system:desktop-legacy-policy`)
+for a terminal desktop `card-task-<id8>` worktree and retires it through `TryRetireAsync` and guarded removal. Operator Q-3
 (2026-11-03) ships it on: `Enabled=true`, `Execute=true`. Kill switch `WorktreeLegacyRelease:Enabled=false`
 (re-read before every row, so it also stops a running tick; an invalid hot reload counts as disabled); dry run
 `Execute=false`; preview `POST /api/agent-tasks/worktree-residue/desktop-legacy-release/preview` (operator only,
@@ -3014,11 +3027,18 @@ A candidate is terminal for at least `MinTerminalHours` (48), and has no land, s
 session, open dependent (a child task, a task started from its branch, or a queued task whose requested start
 ref or base task names it; a start or base ref names the branch in any spelling git resolves, such as
 `heads/<branch>`, `refs/heads/<branch>`, `<branch>^{commit}` or `<branch>~0`, an origin remote-tracking
-spelling, and in any letter case, CARD-1701) or leased runner slot, and a
-`Result`. Its leaf matches `^card-task-<id8>\z` under `Git:WorktreeBasePath`, and it is a clean linked worktree
-whose HEAD is on its branch and contained in its OWN origin branch (else the merge target). The release
-deletes only the local branch; the origin branch keeps the work. A task with a next stage gets a `Superseded`
-disposition naming the origin branch and commit. Run rows use Scope `desktop-legacy-release` and Lane
+spelling, and in any letter case, CARD-1701) or leased runner slot. Its leaf matches `^card-task-<id8>\z`
+under `Git:WorktreeBasePath`, and it is a clean linked worktree with HEAD on its branch. Publication requires
+containment in its own origin branch when present, otherwise the merge target. If that proof fails,
+the exact `refs/heads/rescue/<full hyphenated task GUID>` on origin at HEAD also qualifies. The filing pins
+the selected ref separately from the merge target. Removal checks that destination under lease and deletes
+only the local branch. A reported task with a next stage gets a `Superseded` disposition naming the ref and commit.
+
+A blank `Result` qualifies only for SYSTEM release with no next stage, report file or declared deliverable
+(path, bundle, PDF, ref or files). The reason records the missing report and published ref. The report digest
+stays null and `MissingReportReviewed` stays false. A new report, handoff or artifact invalidates that
+authority on the next attempt. Manual release and card-done review rules still apply independently.
+Run rows use Scope `desktop-legacy-release` and Lane
 `DesktopLegacyPolicy`. Held reasons: `live_owner`, `settling`, `name_control_character`, `slot_managed`,
 `leaf_mismatch`, `outside_root`, `slot_leased`, `land_pending`, `sync_debt`, `path_shared`, `live_session`,
 `report_missing`, `dependent_open`, `release_active_other`, `directory_absent`, `reparse_point`,
@@ -3041,12 +3061,16 @@ everything), only the salvage refs of a task whose every release is Complete and
 `WorktreeLegacyRelease:SalvageRefRetentionDays` (30, 1..3650) ago and whose own reflog is that old, never a symbolic
 one; an unfinished or retried release keeps its refs. The switch is re-read before each delete and as it starts, and a
 refusal stops the tick (Review 9222cb00 B-1..B-4). Dry runs and previews prune nothing.
-Ignored files go through the CARD-0665 gate. A refused system release whose command removed nothing reopens a
+Ignored files go through the CARD-0665 gate. Never pre-purge output directories. Protected or unknown
+files can hold the entire tree even under build output, and retained evidence must be copied first.
+Outside modification of an owned checkout is unsupported and risks data loss.
+A refused system release whose command removed nothing reopens a
 new attempt on its next due tick (60 min doubling to 24 h, at most `MaxRefusedAttempts` = 5); a caller-filed
-release keeps the one-command rule. A busy repository lease defers without counting. Every pre-check counts
-against `MaxReleasesPerTick` whatever its outcome; a held tree is not pre-checked again until its backoff (60 min
-doubling to 24 h) has passed, a missing directory is recorded once and never re-checked, never-checked trees go
-first, and an unchanged Held or `over_cap` row is not rewritten (review 1dcb8d90 D-2). A tree whose pre-check
+release keeps the one-command rule. Repository or workspace contention marks the task checked even on
+resume, behind unseen work and then in least-recently-checked order, without a refusal or delay. Every
+pre-check counts against the run's `ActionBudget` whatever its outcome. A held tree waits for its backoff (60 min
+doubling to 24 h). Unseen trees go first, oldest completion first. A missing directory without a release is
+recorded once until task facts change. An unchanged Held or `over_cap` row is not rewritten (review 1dcb8d90 D-2). A tree whose pre-check
 passes but whose filing the retirement service refuses (for example `mutation_excluded`) backs off the same way
 (60 min doubling to 24 h); a change of the task's status, attempt, completion time, path or branch resets that
 backoff (CARD-1701). **An unknown key under `WorktreeLegacyRelease` (a misspelling such as `Enabeld`) stops
