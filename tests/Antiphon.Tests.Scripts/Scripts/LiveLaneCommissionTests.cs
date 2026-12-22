@@ -58,9 +58,9 @@ public sealed class LiveLaneCommissionTests
                 }
                 case "start":
                 {
+                    start.Arguments[2].ShouldBe(Tool("import").Single().Arguments[5]);
                     var exit = StartExits.Count > 0 ? StartExits.Dequeue() : 0;
                     var run = "run-" + (++_runs).ToString(System.Globalization.CultureInfo.InvariantCulture);
-                    var key = Regex.Match(File.ReadAllText(start.Arguments[2]), "bin-((?:f727-|s1c-ev-g)[0-9a-f]+)-pty").Groups[1].Value;
                     var checkpoints = Path.Combine(repository, ".antiphon", "checkpoints");
                     if (exit == 0)
                     {
@@ -68,9 +68,11 @@ public sealed class LiveLaneCommissionTests
                         File.WriteAllText(Path.Combine(checkpoints, run, "report.json"), "{\"run\":\"" + run + "\"}");
                         File.WriteAllText(Path.Combine(checkpoints, run, "state.json"), "{\"runId\":\"" + (WrongStateRun ? "other" : run) + "\"}");
                         for (var i = 0; i < ExtraRunDirectories; i++) Directory.CreateDirectory(Path.Combine(checkpoints, run + "-extra-" + i));
-                        var build = Path.Combine(repository, "tests", "Antiphon.Agents.Pty.Tests", "bin-" + key + "-pty");
-                        Directory.CreateDirectory(build);
-                        File.WriteAllText(Path.Combine(build, "Antiphon.Agents.Pty.Tests.dll"), "fake producer build " + key);
+                        if (Value(start, "--rows").Split(',').Contains("CP-18"))
+                        {
+                            Directory.CreateDirectory(Path.GetDirectoryName(ProducerAssembly)!);
+                            File.WriteAllText(ProducerAssembly, "fake producer build " + run);
+                        }
                     }
                     return new LiveLaneProcessResult(exit, PrintRun ? "CHECKPOINT start\nRUN " + run + " started\n" : "CHECKPOINT start\n");
                 }
@@ -231,8 +233,9 @@ public sealed class LiveLaneCommissionTests
             .ShouldBe(["control-success/EvidenceIsSanitized/CP-20", "c680-composer/C680EvidenceIsSanitized/CP-26"]);
         var key = Path.GetFileName(Path.GetDirectoryName(published))!;
         key.ShouldMatch("^s1c-ev-g[0-9a-f]{6}$");
+        // The scanner reads checkpoint-build-source.json from obj. The per-run build names stay in the manifest.
         context["outputs"]!.AsArray().Select(o => (string)o!["id"]! + "=" + (string)o["path"]!)
-            .ShouldBe(["CP-20=tests/Antiphon.Agents.Pty.Tests/bin-" + key + "-pty", "CP-26=tests/Antiphon.Tests/bin-" + key + "-c680"]);
+            .ShouldBe(["CP-20=tests/Antiphon.Agents.Pty.Tests/obj", "CP-26=tests/Antiphon.Tests/obj"]);
         var output = host.Output.ToString();
         foreach (var line in new[] { "start-exit=0 rows=CP-20,CP-26", "tests-run=run-1", "wait-exit=75 run=run-1", "wait-exit=0 run=run-1", "start-exit=0 rows=CP-29",
                      "scan-run=run-2", "wait-exit=0 run=run-2" })
