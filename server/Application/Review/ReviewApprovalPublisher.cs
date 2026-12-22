@@ -53,17 +53,30 @@ public sealed class ReviewApprovalPublisher(IReviewApprovalStore store, CodeHost
 
     internal async Task<ReviewApprovalIntent?> StageWatchAsync(ReviewRun run, int iteration, ReviewChecksWatch.Change change, CancellationToken ct)
     {
-        var target = router.Resolve(run.Subject).Target;
+        var repository = Key(router.Resolve(run.Subject).Target);
         var head = run.Subject.HeadSha;
-        var latest = await Store.LatestAsync(Key(target), head.ToLowerInvariant(), ct);
+        var sha = head.ToLowerInvariant();
+        var latest = await store.LatestAsync(repository, sha, ct);
         if (latest?.RunId != run.Id || latest.Iteration != iteration || latest.Delivery == Superseded)
             latest = null;
         var checks = change.Checks;
         var decision = change.Current;
         var failure = latest?.State == nameof(CodeHostStatusState.Failure) ? latest : null;
-        if (change.Previous is { Comment: { } text } prior && prior.Announcement != decision?.Announcement
-            && failure?.Delivery == Published && failure.Description == prior.Description)
-            change.ConfirmedComments.Enqueue(text);
+        if (change.Previous is { Comment: { } text } prior)
+        {
+            // A peer can take the status, but the outstanding notice belongs to this run's last watch Failure.
+            var original = failure ?? await store.ForStepAsync(run.Id, iteration, null, nameof(CodeHostStatusState.Failure), ct);
+            if (original?.Delivery == Published && original.RepositoryKey == repository && original.Sha == sha
+                && original.Description == prior.Description)
+            {
+                if (prior.Announcement == decision?.Announcement)
+                {
+                    run.ChecksJson = change.Keep(checks, pending: true);
+                    return original;
+                }
+                change.ConfirmedComments.Enqueue(text);
+            }
+        }
 
         // A waiver ends on green without a POST. Keep a real announcement while its restoration is still queued.
         if (decision?.State == CodeHostStatusState.Success && failure is null
@@ -116,7 +129,7 @@ public sealed class ReviewApprovalPublisher(IReviewApprovalStore store, CodeHost
                 }
             }
             catch (CodeHostException) { /* Keep unsent notices without holding up the current status. */ }
-            var confirmed = intent is not null && await DriveAsync(intent, ct) == Published;
+            var confirmed = intent is not null && (intent.Delivery == Published || await DriveAsync(intent, ct) == Published);
             if (confirmed && decision?.Comment is { } comment && binding.Host.Capabilities.CanPostConversation)
             {
                 try { await binding.Host.PostConversationCommentAsync(binding.Target, comment, ct); }
@@ -219,23 +232,22 @@ public sealed class ReviewApprovalPublisher(IReviewApprovalStore store, CodeHost
         {
             if (latest.Delivery != Superseded && latest.NextAttemptAt <= Now)
             {
-                await DeliverAsync(latest, ct);
+                // Only a workflow execution can retry a required status. Recovery has no promotion caller.
+                var promotion = latest.Delivery == PendingPublish && (latest is { Required: true, ExecutionId: null }
+                    || requiredPromotion && latest.Sequence == request.Sequence);
+                await DeliverAsync(latest, promotion, ct);
                 continue;
             }
             if (latest.Sequence != request.Sequence)
                 return Superseded;
-            if (requiredPromotion && latest.Delivery == PendingPublish)
-            {
-                // Revoke this replay before releasing the sender. Only a new promotion may authorize another attempt.
-                await store.CompleteAsync(latest, Superseded, latest.Outcome ?? "unavailable", null, latest.UncertainUntil, ct);
+            if (requiredPromotion && (latest.Delivery == PendingPublish || latest.Outcome == nameof(CodeHostFailureKind.Unavailable)))
                 throw new CodeHostException(CodeHostFailureKind.Unavailable, "Required approval unavailable. Retry promotion to finish.");
-            }
             return latest.Delivery;
         }
         return Superseded;
     }
 
-    private async Task DeliverAsync(ReviewApprovalIntent intent, CancellationToken ct)
+    private async Task DeliverAsync(ReviewApprovalIntent intent, bool requiredPromotion, CancellationToken ct)
     {
         var now = Now;
         var uncertain = await store.UncertainUntilAsync(intent.RepositoryKey, intent.Sha, now, ct);
@@ -263,6 +275,9 @@ public sealed class ReviewApprovalPublisher(IReviewApprovalStore store, CodeHost
                     await store.CompleteAsync(intent, Published, "confirmed", uncertain, null, ct);
                     return;
                 }
+                // An interrupted promotion may confirm the first attempt, never repeat the POST on a dry run.
+                if (requiredPromotion)
+                    throw new CodeHostException(CodeHostFailureKind.Unavailable, "Required promotion was not confirmed.");
             }
             if (await binding.Host.StatusWritesRefusedAsync(target, budget.Token) is not null)
                 throw new CodeHostException(CodeHostFailureKind.Rejected, "Status writes refused");
@@ -282,7 +297,7 @@ public sealed class ReviewApprovalPublisher(IReviewApprovalStore store, CodeHost
             var refused = failure?.Kind is CodeHostFailureKind.Rejected or CodeHostFailureKind.NotFound or CodeHostFailureKind.InvalidRequest;
             if (sending && !refused && (uncertain is null || until > uncertain))
                 uncertain = until;
-            var revoke = intent.Required && refused;
+            var revoke = requiredPromotion || intent.Required && refused;
             DateTime? due = revoke ? null : Now.AddSeconds(Math.Min(900, 30 << Math.Min(5, intent.Attempts)));
             var reason = failure?.Kind.ToString() ?? (ex is OperationCanceledException ? "timeout" : "unavailable");
             await store.CompleteAsync(intent, revoke ? Superseded : PendingPublish, reason, due, uncertain, ct);
