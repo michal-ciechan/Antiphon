@@ -74,7 +74,7 @@ public sealed partial class TaskTimingEndpointTests
     [Test]
     public async Task StalledLanding(CancellationToken ct)
     {
-        await using var h = new LandingProtocolHarness();
+        await using var h = new LandingProtocolHarness { Clock = new FakeTimeProvider(DateTimeOffset.UtcNow) };
         await h.InitializeAsync();
         await h.AddSourceAsync();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

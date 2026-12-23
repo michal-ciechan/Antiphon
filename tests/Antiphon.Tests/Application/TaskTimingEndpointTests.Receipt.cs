@@ -42,6 +42,7 @@ public sealed partial class TaskTimingEndpointTests
         });
         var observer = Observer(w);
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow.AddMinutes(1));
+        w.Clock.SetUtcNow(clock.GetUtcNow());
         async Task<AgentTaskLandNotification> Reconcile(Guid id)
         {
             await using var db = w.Db();

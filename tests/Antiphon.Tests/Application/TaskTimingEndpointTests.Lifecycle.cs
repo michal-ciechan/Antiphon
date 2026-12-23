@@ -159,8 +159,8 @@ public sealed partial class TaskTimingEndpointTests
         var settings = new DelegationSettings { ReportStorageRoot = workspace.Main, DistillMinChars = 1 };
         var git = DispatchProxy.Create<IGitWorkspace, OutsideRepository>();
         var progress = new FakeTaskProgressGit();
-        var store = new AgentReportStore(git, Options.Create(settings),
-            NullLogger<AgentReportStore>.Instance)
+        var storage = new RecordingLogger<AgentReportStore>();
+        var store = new AgentReportStore(git, Options.Create(settings), storage)
         {
             BeforePublishAsync = _ => { w.Clock.Advance(TimeSpan.FromSeconds(1)); return Task.CompletedTask; },
         };
@@ -211,7 +211,7 @@ public sealed partial class TaskTimingEndpointTests
         await using var fresh = w.Db();
         var saved = await fresh.AgentTasks.SingleAsync(t => t.Id == task.Id);
         saved.Status.ShouldBe(success ? AgentTaskStatus.Succeeded : AgentTaskStatus.Failed, saved.Result);
-        saved.ResultFilePath.ShouldNotBeNull();
+        saved.ResultFilePath.ShouldNotBeNull(string.Join(", ", storage.Entries.Select(e => e.Message)));
         (await store.IsUsableAsync(saved.ResultFilePath, saved.Result!, default)).ShouldBeTrue();
         var notes = await fresh.AgentTaskLandNotifications.CountAsync(n => n.TaskId == task.Id && n.Kind == LandNotificationKind.TaskCompletion);
         notes.ShouldBe(1);
