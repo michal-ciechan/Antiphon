@@ -16,6 +16,10 @@ namespace Antiphon.Tests.Application;
 
 public sealed partial class AgentTaskLandNotificationRecoveryTests
 {
+    // The hosted loop sleeps five real seconds between passes. C1705_HeldQueueLockDoesNotStallOtherCallersNotices waits for
+    // the loop's own next pass. The other cases assert what a next pass does, so they run it on the same worker themselves,
+    // with a new busy set as the loop does.
+
     /// <summary>
     /// CARD-1705: one caller's held queue lock (a delivery stuck before typing) must not stall the
     /// hosted notification scan for every other caller. The busy caller's notices stay owed with no
@@ -139,10 +143,9 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
             owed.LastErrorCode.ShouldBeNull();
             (await db.SessionQueuedMessages.AsNoTracking().CountAsync(m => m.AgentSessionId == busy)).ShouldBe(0);
 
-            var seen = scans.Count;
             queueLock.Release();
             released = true;
-            (await scans.WaitForScanAsync(seen + 1, TimeSpan.FromSeconds(30))).ShouldBeTrue("the next scan runs after the lock is free");
+            await worker.ScanLandNotificationsOnceAsync(stop.Token, new HashSet<Guid>());
             var delivered = await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == publication.NotificationId);
             delivered.QueueMessageId.ShouldNotBeNull("the produced note is not lost: the next scan enqueues it");
             (await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.Id == delivered.QueueMessageId)).AgentSessionId.ShouldBe(busy);
@@ -209,7 +212,7 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
                 (await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == id)).QueueMessageId
                     .ShouldBeNull("no A notice is enqueued in the scan where A1 timed out, even after A's lock frees");
 
-            (await scans.WaitForScanAsync(2, TimeSpan.FromSeconds(30))).ShouldBeTrue("the next scan runs");
+            await worker.ScanLandNotificationsOnceAsync(stop.Token, new HashSet<Guid>());
             var rows = await db.AgentTaskLandNotifications.AsNoTracking()
                 .Where(n => busyNotes.Contains(n.Id)).Select(n => new { n.Id, n.QueueMessageId }).ToListAsync();
             rows.ShouldAllBe(n => n.QueueMessageId != null);
@@ -277,7 +280,7 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
                 (await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == id)).QueueMessageId
                     .ShouldBeNull($"{name} is not enqueued in the scan where A1 timed out, even after A's lock frees");
 
-            (await scans.WaitForScanAsync(2, TimeSpan.FromSeconds(30))).ShouldBeTrue("the next scan runs");
+            await worker.ScanLandNotificationsOnceAsync(stop.Token, new HashSet<Guid>());
             var rows = await db.AgentTaskLandNotifications.AsNoTracking()
                 .Where(n => busyNotes.Contains(n.Id)).Select(n => new { n.Id, n.QueueMessageId }).ToListAsync();
             rows.ShouldAllBe(n => n.QueueMessageId != null);
@@ -341,10 +344,9 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
                 .ShouldBe(0, "A's land notice is skipped in the land phase of the same pass, with no second wait");
             (await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == busyLandNote)).QueueMessageId.ShouldBeNull();
 
-            var seen = scans.Count;
             queueLock.Release();
             released = true;
-            (await scans.WaitForScanAsync(seen + 1, TimeSpan.FromSeconds(30))).ShouldBeTrue("the next scan runs after the lock is free");
+            await worker.ScanLandNotificationsOnceAsync(stop.Token, new HashSet<Guid>());
             foreach (var id in new[] { busyLandNote, publication.NotificationId })
                 (await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == id)).QueueMessageId
                     .ShouldNotBeNull("the next scan enqueues A's notices once the lock is free");
