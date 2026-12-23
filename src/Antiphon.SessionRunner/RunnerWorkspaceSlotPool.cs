@@ -17,7 +17,7 @@ public sealed record WorkspaceSlotLease(string SlotId, int Generation, string Pa
 ///
 /// A lease resets a Free slot to the exact requested sha and branch with a clean tree; only native build
 /// output survives a warm reset (§3.4). A release first proves nothing is lost: no lingering process, no
-/// commit outside origin (branch tip and HEAD reflog), no dirt. Otherwise the DIRECTORY is quarantined in
+/// commit outside origin in the slot's own history (CARD-2689 preservation check), no dirt. Otherwise the DIRECTORY is quarantined in
 /// place, locked and reported, and the slot is re-homed to <c>ws-NN-dK</c> (§3.5a). The pool grows bounded
 /// overflow slots when every slot is leased (§3.2a) and cold-resets only on request, schedule or pre-rc
 /// (§3.12), never while leased. The ledger journals every transition before the git work it announces.
