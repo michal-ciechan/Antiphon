@@ -236,7 +236,7 @@ public sealed class PhoneHomeCommandDispatcher
         if (_settings.WorkspaceSlots.Enabled && _workspace.SlotPool is null)
             _workspace.SlotPool = new RunnerWorkspaceSlotPool(
                 _workspace, _settings.WorkspaceSlots, _capacity.Capacity, _time, processes: SlotProcessesForTest,
-                activity: _repositoryActivity, logger: _logger, ledger: _slotLedger);
+                disk: SlotDisk, activity: _repositoryActivity, logger: _logger, ledger: _slotLedger);
         if (_workspace.SlotPool is { } pool)
             pool.RunnerId = _settings.RunnerId;
         return _workspace;
@@ -256,6 +256,7 @@ public sealed class PhoneHomeCommandDispatcher
     /// platform probe; the Linux one fails closed on another user's unreadable process (CARD-2126).
     /// </summary>
     internal IWorkspaceSlotProcessProbe? SlotProcessesForTest { get; init; }
+    internal IWorkspaceSlotDiskProbe SlotDisk { get; init; } = new PhysicalWorkspaceSlotDiskProbe();
     internal RunnerEvidenceOwnerProbe? ReleaseAuthority { get; init; }
 
     /// <summary>CARD-0824 S1 test seam: a scratch workspace service (and its pool) for wire tests.</summary>

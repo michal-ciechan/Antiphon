@@ -28,7 +28,15 @@ public sealed class C2440WorkspacePoolVisibilityTests
     private static JsonElement Wire(object value) => JsonSerializer.SerializeToElement(value, PhoneHomeFraming.Json);
     private sealed record LegacyHeartbeat(int Capacity);
 
-    private static void Check(JsonElement row, (int Open, int Max, bool Degraded)? expected)
+    private sealed record Sample(int Open, int Max, bool Degraded, long? Bytes = null,
+        long? Free = null, long? Floor = null, string? Reason = null, long? Shortfall = null);
+
+    private static readonly Sample Incident = new(8, 100, true, 226_172_184_504,
+        89_638_514_688, 96_801_251_737, "disk_floor", 7_162_737_049);
+    private static readonly Sample Recovered = new(8, 100, false, 226_172_184_504,
+        96_801_251_737, 96_801_251_737);
+
+    private static void Check(JsonElement row, Sample? expected)
     {
         var present = row.TryGetProperty(Field, out var sample);
         if (expected is not { } pool)
@@ -38,168 +46,344 @@ public sealed class C2440WorkspacePoolVisibilityTests
         }
 
         present.ShouldBeTrue($"expected workspaceSlotPool for {pool.Open}/{pool.Max}");
-        sample.EnumerateObject().Select(p => p.Name).Order()
-            .ShouldBe(new[] { "degraded", "maxQuarantinedDirectories", "openQuarantines" });
         sample.GetProperty("openQuarantines").GetInt32().ShouldBe(pool.Open);
         sample.GetProperty("maxQuarantinedDirectories").GetInt32().ShouldBe(pool.Max);
+        if (!pool.Degraded && pool.Free.HasValue)
+            sample.GetProperty("freeBytes").GetInt64().ShouldBe(pool.Free.Value);
         sample.GetProperty("degraded").GetBoolean().ShouldBe(pool.Degraded);
+
+        var keys = new List<string> { "degraded", "maxQuarantinedDirectories", "openQuarantines" };
+        if (pool.Bytes is long bytes)
+        {
+            keys.Add("quarantinedBytes");
+            sample.GetProperty("quarantinedBytes").GetInt64().ShouldBe(bytes);
+        }
+        if (pool.Free is long free)
+        {
+            keys.AddRange(["freeBytes", "floorBytes"]);
+            if (pool.Degraded) sample.GetProperty("freeBytes").GetInt64().ShouldBe(free);
+            sample.GetProperty("floorBytes").GetInt64().ShouldBe(pool.Floor!.Value);
+        }
+        if (pool.Reason is not null)
+        {
+            keys.Add("reason");
+            sample.GetProperty("reason").GetString().ShouldBe(pool.Reason);
+        }
+        if (pool.Shortfall is long shortfall)
+        {
+            keys.Add("shortfallBytes");
+            sample.GetProperty("shortfallBytes").GetInt64().ShouldBe(shortfall);
+        }
+        sample.EnumerateObject().Select(p => p.Name).Order().ShouldBe(keys.Order());
+    }
+
+    private sealed class Disk : IWorkspaceSlotDiskProbe
+    {
+        public long Total { get; set; } = 100L << 30;
+        public long Free { get; set; }
+        public Exception? Failure { get; set; }
+        public List<string> Paths { get; } = [];
+        public int Measures { get; private set; }
+
+        public (long FreeBytes, long TotalBytes) Volume(string path)
+        {
+            Paths.Add(path);
+            if (Failure is not null) throw Failure;
+            return (Free, Total);
+        }
+
+        public long Measure(string path)
+        {
+            Measures++;
+            throw new InvalidOperationException("Observation must never walk directories");
+        }
+    }
+
+    private sealed class Host(DateTimeOffset now) : IHostStatsSource
+    {
+        public RunnerHostStatsDto Snapshot() =>
+            new(now, 5, 15, 24, new(null, null, null, null, null, null, null, null, null,
+                [new RunnerHostDiskDto("/other", 90L << 30, 100L << 30)], null, []),
+                new Dictionary<string, RunnerHostWindowRollups>(), null);
+        public RunnerHostSeriesDto Series(string metric, string window) => throw new NotSupportedException();
+    }
+
+    private sealed class Runner : IAsyncDisposable
+    {
+        private readonly Registration _http = new();
+        private readonly SessionRunnerRuntime _runtime;
+        private readonly PhoneHomeRuntimeAdapter _adapter;
+        public Fleet Fleet { get; } = new();
+        public DirectoryInfo Root { get; } = Directory.CreateTempSubdirectory("c2440-");
+        public Disk Disk { get; } = new();
+        public PhoneHomeSettings Settings { get; }
+        public RunnerWorkspaceSlotLedger Store { get; }
+        public RunnerWorkspaceService Workspace { get; }
+
+        public Runner(int maximum)
+        {
+            Settings = new PhoneHomeSettings
+            {
+                Enabled = true, RunnerId = "east", Capacity = 2, ServerOrigin = "http://127.0.0.1:1",
+                AllowedCwd = Root.FullName, RunnerRepository = Path.Combine(Root.FullName, "repo"),
+                StoreIdPath = Path.Combine(Root.FullName, "store"), SecretPath = Path.Combine(Root.FullName, "test"),
+                CapacityStatePath = Path.Combine(Root.FullName, "capacity"),
+                WorkspaceSlots = new() { Enabled = true, MaxQuarantinedDirectories = maximum, ScheduledExecute = false },
+            };
+            File.WriteAllText(Settings.SecretPath, Guid.NewGuid().ToString("N"));
+            _runtime = new SessionRunnerRuntime(
+                Options.Create(new Antiphon.SessionRunner.SessionRunnerSettings { SessionLogPath = Root.FullName }),
+                NullLogger<SessionRunnerRuntime>.Instance, timeProvider: Fleet.Clock);
+            var now = Fleet.Clock.GetUtcNow().UtcDateTime;
+            _adapter = new PhoneHomeRuntimeAdapter(_runtime, new("test", "c2440", now, now));
+            Store = new RunnerWorkspaceSlotLedger(Path.Combine(Root.FullName, "workspace-slots"));
+            Workspace = new RunnerWorkspaceService(Settings.RepositoryPolicy(), Root.FullName,
+                _ => throw new InvalidOperationException("Observation must never start Git"));
+        }
+
+        public PhoneHomeCommandDispatcher Dispatcher(IHostStatsSource? host = null)
+        {
+            var dispatcher = new PhoneHomeCommandDispatcher(_adapter, Settings, hostStats: host, time: Fleet.Clock)
+                { SlotDisk = Disk };
+            dispatcher.UseWorkspace(Workspace);
+            return dispatcher;
+        }
+
+        public PhoneHomeConnectionService Start(PhoneHomeCommandDispatcher dispatcher) =>
+            new(Options.Create(Settings), new PhoneHomeAdoptionGate(), dispatcher, _runtime, _http, Fleet.Clock,
+                NullLogger<PhoneHomeConnectionService>.Instance);
+
+        public async Task<Link> ConnectAsync(PhoneHomeConnectionService service, CancellationToken ct)
+        {
+            await Should.ThrowAsync<HttpRequestException>(() => service.RunConnectionAsync(ct));
+            _http.Request.RunnerId.ShouldBe("east");
+            _http.Request.RunnerStoreId.ShouldNotBe(Guid.Empty);
+            return await Fleet.ConnectAsync(_http.Request, ct);
+        }
+
+        public WorkspaceSlotLeaseRequest HeldBranch()
+        {
+            Directory.CreateDirectory(Workspace.WorktreeRoot);
+            var git = Directory.CreateDirectory(Path.Combine(Settings.RunnerRepository, ".git"));
+            File.WriteAllText(Path.Combine(git.FullName, "HEAD"), "ref: refs/heads/held\n");
+            return new(Guid.NewGuid(), Guid.NewGuid(), "held", new string('a', 40));
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            Store.Dispose();
+            _http.Dispose();
+            await _runtime.DisposeAsync();
+            await Fleet.DisposeAsync();
+            Root.Delete(true);
+        }
+    }
+
+    [Test]
+    public async Task Disk_floor_heartbeat_recovers_without_a_ledger_write(CancellationToken ct)
+    {
+        await using var runner = new Runner(100);
+        var state = new WorkspaceSlotLedgerState();
+        for (var i = 0; i < 8; i++)
+            state.QuarantinedDirectories.Add(new()
+            {
+                SlotId = $"ws-{Math.Max(1, i):D2}", DirId = $"open-{i}", DirectoryGeneration = i == 1 ? 2 : 1,
+                Bytes = i == 7 ? 30_172_184_504 : 28_000_000_000,
+            });
+        state.QuarantinedDirectories.Add(new() { DirId = "closed", Bytes = 101, ClosedAt = runner.Fleet.Clock.GetUtcNow() });
+        runner.Store.Write(state);
+        var disk = runner.Disk;
+        disk.Total = 968_012_517_376;
+        disk.Free = 89_638_514_688;
+        var dispatcher = runner.Dispatcher();
+        using var service = runner.Start(dispatcher);
+        await using var link = await runner.ConnectAsync(service, ct);
+        using var pool = dispatcher.WorkspaceForTest().SlotPool.ShouldNotBeNull();
+        var request = runner.HeldBranch();
+        (await Should.ThrowAsync<PhoneHomeAdmissionException>(() => pool.LeaseAsync(request, ct)))
+            .Message.ShouldBe(WorkspaceSlotCodes.PoolDegraded);
+
+        using var sender = link.CreateSender();
+        var writer = new PhoneHomeConnectionWriter(sender, PhoneHomeProtocol.DefaultMaxMessageUtf8Bytes);
+        async Task SendAsync(Sample expected)
+        {
+            var before = disk.Paths.Count;
+            await service.SendHeartbeatAsync(writer, link.Live.Epoch, ct);
+            var payload = sender.Sent.Last().Payload!.Value;
+            payload.TryGetProperty("hostStats", out _).ShouldBeFalse();
+            Check(payload, expected);
+            await link.ReceiptAsync(expected, ct);
+            disk.Paths.Count.ShouldBe(before + 1);
+        }
+
+        using (File.Open(runner.Store.LedgerPath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            await SendAsync(Incident);
+            disk.Free = 96_801_251_737;
+            await SendAsync(Recovered);
+        }
+        sender.Sent.Count.ShouldBe(2);
+        disk.Measures.ShouldBe(0);
+        (await Should.ThrowAsync<PhoneHomeAdmissionException>(() => pool.LeaseAsync(request, ct)))
+            .Message.ShouldStartWith(WorkspaceSlotCodes.BranchCheckedOut);
+    }
+
+    [Test]
+    public async Task Disk_probe_loss_preserves_the_heartbeat(CancellationToken ct)
+    {
+        await using var runner = new Runner(1);
+        runner.Store.Write(new() { QuarantinedDirectories = [new() { DirId = "one", Bytes = 17 }] });
+        var host = new Host(runner.Fleet.Clock.GetUtcNow());
+        using var service = runner.Start(runner.Dispatcher(host));
+        await using var link = await runner.ConnectAsync(service, ct);
+        await link.ReportAsync(Pool(2, 1), ct);
+        await link.CheckCatalogueAsync(new(2, 1, true), ct);
+        using var sender = link.CreateSender();
+        var writer = new PhoneHomeConnectionWriter(sender, PhoneHomeProtocol.DefaultMaxMessageUtf8Bytes);
+        var disk = runner.Disk;
+        runner.Workspace.SlotPool.ShouldBeNull();
+        async Task SendAsync(Sample? expected)
+        {
+            var before = disk.Paths.Count;
+            await service.SendHeartbeatAsync(writer, link.Live.Epoch, ct);
+            var payload = sender.Sent.Last().Payload!.Value;
+            payload.GetProperty("capacity").GetInt32().ShouldBe(2);
+            JsonElement.DeepEquals(payload.GetProperty("hostStats"), Wire(host.Snapshot())).ShouldBeTrue();
+            Check(payload, expected);
+            await link.ReceiptAsync(expected, ct);
+            disk.Paths.Count.ShouldBe(before + 1);
+            disk.Paths.Last().ShouldBe(runner.Root.FullName.Replace('\\', '/') + "/worktrees");
+            runner.Workspace.SlotPool.ShouldBeNull();
+            disk.Measures.ShouldBe(0);
+        }
+
+        disk.Free = 21_474_836_479;
+        disk.Failure = new IOException("volume unreadable");
+        await SendAsync(null);
+        disk.Failure = null;
+        await SendAsync(new(1, 1, true, 17, 21_474_836_479, 21_474_836_480, "disk_floor", 1));
+        disk.Free = 21_474_836_480;
+        await SendAsync(new(1, 1, false, 17, 21_474_836_480, 21_474_836_480));
+        disk.Failure = new OperationCanceledException();
+        await Should.ThrowAsync<OperationCanceledException>(() => service.SendHeartbeatAsync(writer, link.Live.Epoch, ct));
+        sender.Sent.Count.ShouldBe(3);
     }
 
     [Test]
     public async Task Heartbeat_reports_committed_directories(CancellationToken ct)
     {
-        await using var fleet = new Fleet();
-        var root = Directory.CreateTempSubdirectory("c2440-");
+        await using var runner = new Runner(1);
+        var settings = runner.Settings;
+        var now = runner.Fleet.Clock.GetUtcNow();
+        var store = runner.Store;
+
+        async Task ProbeAsync(Sample? expected)
+        {
+            using var probe = runner.Start(runner.Dispatcher());
+            await Should.ThrowAsync<HttpRequestException>(() => probe.RunConnectionAsync(ct));
+            using var socket = new PhoneHomeTestWebSocket();
+            await probe.SendHeartbeatAsync(new(socket, PhoneHomeProtocol.DefaultMaxMessageUtf8Bytes), 1, ct);
+            var payload = socket.Sent.Single().Payload!.Value;
+            payload.Deserialize<LegacyHeartbeat>(PhoneHomeFraming.Json)!.Capacity.ShouldBe(2);
+            Check(payload, expected);
+        }
+
+        var state = new WorkspaceSlotLedgerState
+        {
+            QuarantinedDirectories =
+            [
+                new() { SlotId = "ws-01", DirId = "first", DirectoryGeneration = 1, Class = "filesystem", Reason = "cold-reset", Path = "private-path" },
+                new() { SlotId = "ws-01", DirId = "second", DirectoryGeneration = 2, Class = "custody", Reason = "lingering" },
+                new() { SlotId = "ws-02", DirId = "closed", DirectoryGeneration = 1, ClosedAt = now },
+            ],
+        };
+        store.Write(state);
+        settings.WorkspaceSlots.Enabled = false;
+        await ProbeAsync(null);
+        settings.WorkspaceSlots.Enabled = true;
+        using (File.Open(store.LedgerPath, FileMode.Open, FileAccess.Read, FileShare.None))
+            await ProbeAsync(null);
+
+        var dispatcher = runner.Dispatcher();
+        using var service = runner.Start(dispatcher);
+        await using var link = await runner.ConnectAsync(service, ct);
+        using var sender = link.CreateSender();
+        var writer = new PhoneHomeConnectionWriter(sender, PhoneHomeProtocol.DefaultMaxMessageUtf8Bytes);
+        Task SendAsync() => service.SendHeartbeatAsync(writer, link.Live.Epoch, ct);
+
+        // The idle runner seeded before its first connection. No disk access during a heartbeat.
+        using (File.Open(store.LedgerPath, FileMode.Open, FileAccess.Read, FileShare.None))
+            await SendAsync();
+        var first = sender.Sent.Single().Payload!.Value;
+        first.Deserialize<LegacyHeartbeat>(PhoneHomeFraming.Json)!.Capacity.ShouldBe(2);
+        Check(first, new(2, 1, true));
+        first.GetRawText().ShouldNotContain("private-path");
+        await link.ReceiptAsync(new(2, 1, true), ct);
+        runner.Workspace.SlotPool.ShouldBeNull();
+
+        using var pool = dispatcher.WorkspaceForTest().SlotPool.ShouldNotBeNull();
+        var request = runner.HeldBranch();
+        (await Should.ThrowAsync<PhoneHomeAdmissionException>(() => pool.LeaseAsync(request, ct)))
+            .Message.ShouldBe(WorkspaceSlotCodes.PoolDegraded);
+
+        // Stage a different durable image through the ledger API. A Retiring intent makes
+        // recovery perform one real pool write without touching a worktree or invoking Git.
+        state.QuarantinedDirectories[0].ClosedAt = now;
+        state.Slots.Add(new() { Id = "ws-03", State = WorkspaceSlotStates.Retiring });
+        store.Write(state);
+        // Admission must use the staged ledger even though the heartbeat still reports two.
+        var disk = runner.Disk;
+        disk.Free = 0;
+        (await Should.ThrowAsync<PhoneHomeAdmissionException>(() => pool.LeaseAsync(request, ct)))
+            .Message.ShouldBe(WorkspaceSlotCodes.PoolDegraded);
+        disk.Free = disk.Total;
+        (await Should.ThrowAsync<PhoneHomeAdmissionException>(() => pool.LeaseAsync(request, ct)))
+            .Message.ShouldStartWith(WorkspaceSlotCodes.BranchCheckedOut);
+        var obstruction = Directory.CreateDirectory(store.LedgerPath + ".tmp");
+        await Should.ThrowAsync<UnauthorizedAccessException>(() => pool.RecoverAsync(null, ct));
+        obstruction.Delete();
+        store.Read().Slots.Single().State.ShouldBe(WorkspaceSlotStates.Retiring);
+        await SendAsync();
+        await link.ReceiptAsync(new(2, 1, true), ct);
+
+        await pool.RecoverAsync(null, ct);
+        store.Read().Slots.Single().State.ShouldBe(WorkspaceSlotStates.Free);
+        sender.FailNextSend(new IOException("dropped heartbeat"));
+        await Should.ThrowAsync<IOException>(SendAsync);
+        await link.ReceiptAsync(new(2, 1, true), ct);
+        var hold = sender.HoldNextSend();
+        // Keep the old sample in flight so only the queued heartbeat can deliver recovery.
+        var busy = writer.SendAsync(sender.Sent[0] with { RequestId = Guid.NewGuid() }, ct);
+        Task? queued = null;
         try
         {
-            var settings = new PhoneHomeSettings
-            {
-                Enabled = true, RunnerId = "east", Capacity = 2, ServerOrigin = "http://127.0.0.1:1",
-                AllowedCwd = root.FullName, RunnerRepository = Path.Combine(root.FullName, "repo"),
-                StoreIdPath = Path.Combine(root.FullName, "store"), SecretPath = Path.Combine(root.FullName, "test"),
-                CapacityStatePath = Path.Combine(root.FullName, "capacity"),
-                WorkspaceSlots = new() { Enabled = true, MaxQuarantinedDirectories = 1, ScheduledExecute = false },
-            };
-            File.WriteAllText(settings.SecretPath, Guid.NewGuid().ToString("N"));
-            await using var runtime = new SessionRunnerRuntime(
-                Options.Create(new Antiphon.SessionRunner.SessionRunnerSettings { SessionLogPath = root.FullName }),
-                NullLogger<SessionRunnerRuntime>.Instance, timeProvider: fleet.Clock);
-            var now = fleet.Clock.GetUtcNow();
-            var adapter = new PhoneHomeRuntimeAdapter(runtime, new("test", "c2440", now.UtcDateTime, now.UtcDateTime));
-            using var http = new Registration();
-            PhoneHomeConnectionService Start(PhoneHomeCommandDispatcher dispatcher) =>
-                new(Options.Create(settings), new PhoneHomeAdoptionGate(), dispatcher, runtime, http, fleet.Clock,
-                    NullLogger<PhoneHomeConnectionService>.Instance);
-
-            async Task ProbeAsync((int, int, bool)? expected)
-            {
-                using var probe = Start(new(adapter, settings, time: fleet.Clock));
-                await Should.ThrowAsync<HttpRequestException>(() => probe.RunConnectionAsync(ct));
-                using var socket = new PhoneHomeTestWebSocket();
-                await probe.SendHeartbeatAsync(new(socket, PhoneHomeProtocol.DefaultMaxMessageUtf8Bytes), 1, ct);
-                var payload = socket.Sent.Single().Payload!.Value;
-                payload.Deserialize<LegacyHeartbeat>(PhoneHomeFraming.Json)!.Capacity.ShouldBe(2);
-                Check(payload, expected);
-            }
-
-            using var store = new RunnerWorkspaceSlotLedger(Path.Combine(root.FullName, "workspace-slots"));
-            var state = new WorkspaceSlotLedgerState
-            {
-                QuarantinedDirectories =
-                [
-                    new() { SlotId = "ws-01", DirId = "first", DirectoryGeneration = 1, Class = "filesystem", Reason = "cold-reset", Path = "private-path" },
-                    new() { SlotId = "ws-01", DirId = "second", DirectoryGeneration = 2, Class = "custody", Reason = "lingering" },
-                    new() { SlotId = "ws-02", DirId = "closed", DirectoryGeneration = 1, ClosedAt = now },
-                ],
-            };
-            store.Write(state);
-            settings.WorkspaceSlots.Enabled = false;
-            await ProbeAsync(null);
-            settings.WorkspaceSlots.Enabled = true;
-            using (File.Open(store.LedgerPath, FileMode.Open, FileAccess.Read, FileShare.None))
-                await ProbeAsync(null);
-
-            var dispatcher = new PhoneHomeCommandDispatcher(adapter, settings, time: fleet.Clock);
-            var workspace = new RunnerWorkspaceService(settings.RepositoryPolicy(), root.FullName,
-                _ => throw new InvalidOperationException("Observation must never start Git"));
-            dispatcher.UseWorkspace(workspace);
-            using var service = Start(dispatcher);
-            await Should.ThrowAsync<HttpRequestException>(() => service.RunConnectionAsync(ct));
-            await using var link = await fleet.ConnectAsync(http.Request, ct);
-            using var sender = new PhoneHomeTestWebSocket
-            {
-                AfterSend = (_, frame, _) => { link.Socket.Enqueue(frame); return Task.CompletedTask; },
-            };
-            var writer = new PhoneHomeConnectionWriter(sender, PhoneHomeProtocol.DefaultMaxMessageUtf8Bytes);
-            Task SendAsync() => service.SendHeartbeatAsync(writer, link.Live.Epoch, ct);
-            async Task ReceiptAsync((int, int, bool) expected)
-            {
-                await link.BarrierAsync(ct);
-                var rows = await SessionRunnerCatalogue.ListAsync(fleet.Directory, null, new(), null, ct);
-                Check(Wire(rows.Single(r => r.RunnerId == "east")), expected);
-                fleet.Directory.GetLiveStoreId("east").ShouldBe(http.Request.RunnerStoreId);
-            }
-
-            // The idle runner seeded before its first connection. No disk access during a heartbeat.
-            using (File.Open(store.LedgerPath, FileMode.Open, FileAccess.Read, FileShare.None))
-                await SendAsync();
-            var first = sender.Sent.Single().Payload!.Value;
-            first.Deserialize<LegacyHeartbeat>(PhoneHomeFraming.Json)!.Capacity.ShouldBe(2);
-            Check(first, (2, 1, true));
-            first.GetRawText().ShouldNotContain("private-path");
-            await ReceiptAsync((2, 1, true));
-            workspace.SlotPool.ShouldBeNull();
-
-            using var pool = dispatcher.WorkspaceForTest().SlotPool.ShouldNotBeNull();
-            var request = new WorkspaceSlotLeaseRequest(Guid.NewGuid(), Guid.NewGuid(), "held", new string('a', 40));
-            Directory.CreateDirectory(workspace.WorktreeRoot);
-            var git = Directory.CreateDirectory(Path.Combine(settings.RunnerRepository, ".git"));
-            File.WriteAllText(Path.Combine(git.FullName, "HEAD"), "ref: refs/heads/held\n");
-            (await Should.ThrowAsync<PhoneHomeAdmissionException>(() => pool.LeaseAsync(request, ct)))
-                .Message.ShouldBe(WorkspaceSlotCodes.PoolDegraded);
-
-            // Stage a different durable image through the ledger API. A Retiring intent makes
-            // recovery perform one real pool write without touching a worktree or invoking Git.
-            state.QuarantinedDirectories[0].ClosedAt = now;
-            state.Slots.Add(new() { Id = "ws-03", State = WorkspaceSlotStates.Retiring });
-            store.Write(state);
-            // With one quarantine, admission also checks free space. Read the same ledger with a
-            // controlled volume for the two refusals. The dispatcher still owns recovery and heartbeats.
-            var disk = new Antiphon.SessionRunner.Tests.FakeDisk { Free = 0 };
-            using var admission = new RunnerWorkspaceSlotPool(workspace, settings.WorkspaceSlots, settings.Capacity,
-                fleet.Clock, disk: disk);
-            (await Should.ThrowAsync<PhoneHomeAdmissionException>(() => admission.LeaseAsync(request, ct)))
-                .Message.ShouldBe(WorkspaceSlotCodes.PoolDegraded);
-            disk.Free = disk.Total;
-            (await Should.ThrowAsync<PhoneHomeAdmissionException>(() => admission.LeaseAsync(request, ct)))
-                .Message.ShouldStartWith(WorkspaceSlotCodes.BranchCheckedOut);
-            var obstruction = Directory.CreateDirectory(store.LedgerPath + ".tmp");
-            await Should.ThrowAsync<UnauthorizedAccessException>(() => pool.RecoverAsync(null, ct));
-            obstruction.Delete();
-            store.Read().Slots.Single().State.ShouldBe(WorkspaceSlotStates.Retiring);
-            await SendAsync();
-            await ReceiptAsync((2, 1, true));
-
-            await pool.RecoverAsync(null, ct);
-            store.Read().Slots.Single().State.ShouldBe(WorkspaceSlotStates.Free);
-            sender.FailNextSend(new IOException("dropped heartbeat"));
-            await Should.ThrowAsync<IOException>(SendAsync);
-            await ReceiptAsync((2, 1, true));
-            var hold = sender.HoldNextSend();
-            // Keep the old sample in flight so only the queued heartbeat can deliver recovery.
-            var busy = writer.SendAsync(sender.Sent[0] with { RequestId = Guid.NewGuid() }, ct);
-            Task? queued = null;
-            try
-            {
-                await hold.Entered.Task.WaitAsync(ct);
-                queued = SendAsync();
-                queued.IsCompleted.ShouldBeFalse();
-                await ReceiptAsync((2, 1, true));
-            }
-            finally
-            {
-                hold.Release.TrySetResult();
-                await Task.WhenAll(busy, queued ?? Task.CompletedTask);
-            }
-            await ReceiptAsync((1, 1, false));
-            sender.Overlaps.ShouldBe(0);
-            await ProbeAsync((1, 1, false));
-            state.QuarantinedDirectories[0].ClosedAt = null;
-            state.Slots.Clear();
-            state.Slots.Add(new()
-            {
-                Id = "ws-03", State = WorkspaceSlotStates.Leased, Path = root.CreateSubdirectory("replay").FullName,
-                TaskId = request.TaskId, PreparationId = request.PreparationId, LeaseGeneration = 7,
-            });
-            store.Write(state);
-            (await pool.LeaseAsync(request, ct)).Generation.ShouldBe(7);
-            var fresh = request with { TaskId = Guid.NewGuid(), PreparationId = Guid.NewGuid() };
-            (await Should.ThrowAsync<PhoneHomeAdmissionException>(() => pool.LeaseAsync(fresh, ct)))
-                .Message.ShouldBe(WorkspaceSlotCodes.PoolDegraded);
-            settings.AllowedCwd = root.CreateSubdirectory("empty").FullName;
-            await ProbeAsync((0, 1, false));
+            await hold.Entered.Task.WaitAsync(ct);
+            queued = SendAsync();
+            queued.IsCompleted.ShouldBeFalse();
+            await link.ReceiptAsync(new(2, 1, true), ct);
         }
-        finally { root.Delete(true); }
+        finally
+        {
+            hold.Release.TrySetResult();
+            await Task.WhenAll(busy, queued ?? Task.CompletedTask);
+        }
+        await link.ReceiptAsync(new(1, 1, false), ct);
+        sender.Overlaps.ShouldBe(0);
+        await ProbeAsync(new(1, 1, false));
+        state.QuarantinedDirectories[0].ClosedAt = null;
+        state.Slots.Clear();
+        state.Slots.Add(new()
+        {
+            Id = "ws-03", State = WorkspaceSlotStates.Leased, Path = runner.Root.CreateSubdirectory("replay").FullName,
+            TaskId = request.TaskId, PreparationId = request.PreparationId, LeaseGeneration = 7,
+        });
+        store.Write(state);
+        (await pool.LeaseAsync(request, ct)).Generation.ShouldBe(7);
+        var fresh = request with { TaskId = Guid.NewGuid(), PreparationId = Guid.NewGuid() };
+        (await Should.ThrowAsync<PhoneHomeAdmissionException>(() => pool.LeaseAsync(fresh, ct)))
+            .Message.ShouldBe(WorkspaceSlotCodes.PoolDegraded);
+        settings.AllowedCwd = runner.Root.CreateSubdirectory("empty").FullName;
+        await ProbeAsync(new(0, 1, false));
     }
 
     [Test]
@@ -212,7 +396,7 @@ public sealed class C2440WorkspacePoolVisibilityTests
         var store = new AgentTaskPipelineStatusStore(db);
         var pipeline = new AgentTaskPipelineStatusService(store, settings,
             new AreaMapLoader(settings, NullLogger<AreaMapLoader>.Instance), fleet.Clock, directory: fleet.Directory);
-        async Task AssertRowsAsync((int, int, bool)? expected, bool eligible = true)
+        async Task AssertRowsAsync(Sample? expected, bool eligible = true)
         {
             var catalogue = await SessionRunnerCatalogue.ListAsync(fleet.Directory, store.Catalogue, settings.Value, null, ct);
             var projected = (await pipeline.GetAsync(ct)).Runners;
@@ -235,31 +419,35 @@ public sealed class C2440WorkspacePoolVisibilityTests
         var registration = Request("east");
         await using var east = await fleet.ConnectAsync(registration, ct);
         await east.ReportAsync(Pool(5, 4), ct);
-        await AssertRowsAsync((5, 4, true));
+        await AssertRowsAsync(new(5, 4, true));
         await east.ReportAsync(Pool(0, 0), ct, east.Live.Epoch + 1);
-        await AssertRowsAsync((5, 4, true));
+        await AssertRowsAsync(new(5, 4, true));
         await east.ReportAsync(Pool(4, 4), ct);
-        await AssertRowsAsync((4, 4, false));
+        await AssertRowsAsync(new(4, 4, false));
         await east.ReportAsync(Pool(0, 0), ct);
-        await AssertRowsAsync((0, 0, false));
+        await AssertRowsAsync(new(0, 0, false));
+        await east.ReportAsync(DiskFrame(recovered: false), ct);
+        await AssertRowsAsync(Incident);
+        await east.ReportAsync(DiskFrame(recovered: true), ct);
+        await AssertRowsAsync(Recovered);
         await east.ReportAsync(new { capacity = 2 }, ct);
         await AssertRowsAsync(null);
         await east.ReportAsync(Pool(5, 4), ct);
-        await AssertRowsAsync((5, 4, true));
+        await AssertRowsAsync(new(5, 4, true));
         await using var next = await fleet.ConnectAsync(registration, ct);
         await AssertRowsAsync(null);
         await next.ReportAsync(Pool(5, 4), ct);
-        await AssertRowsAsync((5, 4, true));
+        await AssertRowsAsync(new(5, 4, true));
         next.Live.DispatchEligible = false;
         await AssertRowsAsync(null, eligible: false);
         fleet.Directory.MarkRecovered(next.Live);
         await next.ReportAsync(Pool(5, 4), ct);
-        await AssertRowsAsync((5, 4, true));
+        await AssertRowsAsync(new(5, 4, true));
         fleet.Clock.Advance(TimeSpan.FromSeconds(61));
         await AssertRowsAsync(null, eligible: false);
         await using var connected = await fleet.ConnectAsync(registration, ct);
         await connected.ReportAsync(Pool(5, 4), ct);
-        await AssertRowsAsync((5, 4, true));
+        await AssertRowsAsync(new(5, 4, true));
         await connected.Socket.CloseAsync(System.Net.WebSockets.WebSocketCloseStatus.NormalClosure, "closed", ct);
         await AssertRowsAsync(null, eligible: false);
     }
@@ -347,11 +535,45 @@ public sealed class C2440WorkspacePoolVisibilityTests
         await AssertFeedAsync(1);
         await west.ReportAsync(new { capacity = 2 }, ct);
         await AssertFeedAsync(0);
+
+        await east.ReportAsync(DiskFrame(recovered: false), ct);
+        var alerts = await feed.GetAsync(ct, minSeverity: AlertSeverity.Warning);
+        var warnings = alerts.Items.Where(i => i.Kind.ToString() == Kind).ToList();
+        warnings.Count.ShouldBe(1, "one disk warning even below the count limit");
+        var disk = warnings.Single();
+        disk.ConditionKey.ShouldBe("workspace-slot-pool-degraded:east");
+        ((int)disk.Kind).ShouldBe(68);
+        disk.Severity.ShouldBe(AlertSeverity.Warning);
+        disk.Title.ShouldContain("east");
+        disk.Headline.ShouldContain("New slot leases blocked");
+        disk.Headline.ShouldContain("8 open quarantines, limit 100");
+        disk.Headline.ShouldContain("below disk floor");
+        disk.Headline.ShouldContain("7,162,737,049 B");
+        disk.Evidence.ShouldBe("workspace_slot_pool_degraded");
+        disk.SinceUtc.ShouldBeNull();
+        disk.Actions.ShouldBeEmpty();
+        alerts.KindCounts!.Single(k => k.Kind.ToString() == Kind).Count.ShouldBe(1);
+        await east.ReportAsync(DiskFrame(recovered: true), ct);
+        await AssertFeedAsync(0);
+
         await west.ReportAsync(Pool(3, 1), ct);
         await AssertFeedAsync(1);
         fleet.Clock.Advance(TimeSpan.FromSeconds(61));
         await AssertFeedAsync(0);
     }
+
+    // Independent old or contradictory verdicts must not override the observed inputs.
+    private static object DiskFrame(bool recovered) => new
+    {
+        capacity = 2,
+        workspaceSlotPool = new
+        {
+            openQuarantines = 8, maxQuarantinedDirectories = 100, quarantinedBytes = 226_172_184_504L,
+            freeBytes = recovered ? 96_801_251_737L : 89_638_514_688L, floorBytes = 96_801_251_737L,
+            degraded = recovered, reason = recovered ? "disk_floor" : "quarantine_count",
+            shortfallBytes = recovered ? 7_162_737_049L : 1L,
+        },
+    };
 
     private static object Pool(int open, int max) => new
     {
@@ -408,6 +630,9 @@ public sealed class C2440WorkspacePoolVisibilityTests
             };
             var ticket = Directory.Register(request);
             var live = await Directory.AcceptConnectAsync(request.RunnerId, ticket.Ticket, socket);
+            live.RunnerId.ShouldBe(request.RunnerId);
+            live.RunnerStoreId.ShouldBe(request.RunnerStoreId);
+            live.Epoch.ShouldBe(ticket.Epoch);
             Directory.MarkRecovered(live);
             return new(Directory, live, socket, live.ReceiveLoopAsync(ct));
         }
@@ -422,6 +647,35 @@ public sealed class C2440WorkspacePoolVisibilityTests
     private sealed record Link(PhoneHomeRunnerDirectory Directory, PhoneHomeLiveConnection Live,
         PhoneHomeTestWebSocket Socket, Task Loop) : IAsyncDisposable
     {
+        public PhoneHomeTestWebSocket CreateSender()
+        {
+            var ids = new HashSet<Guid>();
+            return new()
+            {
+                AfterSend = (_, frame, _) =>
+                {
+                    frame.Kind.ShouldBe(PhoneHomeFrameKind.Heartbeat);
+                    frame.Epoch.ShouldBe(Live.Epoch);
+                    ids.Add(frame.RequestId).ShouldBeTrue();
+                    Socket.Enqueue(frame);
+                    return Task.CompletedTask;
+                },
+            };
+        }
+
+        public async Task ReceiptAsync(Sample? expected, CancellationToken ct)
+        {
+            await BarrierAsync(ct);
+            await CheckCatalogueAsync(expected, ct);
+        }
+
+        public async Task CheckCatalogueAsync(Sample? expected, CancellationToken ct)
+        {
+            var rows = await SessionRunnerCatalogue.ListAsync(Directory, null, new(), null, ct);
+            Check(Wire(rows.Single(r => r.RunnerId == "east")), expected);
+            Directory.GetLiveStoreId("east").ShouldBe(Live.RunnerStoreId);
+        }
+
         // The health response shares the receive FIFO with each preceding heartbeat.
         public async Task BarrierAsync(CancellationToken ct) =>
             (await new PhoneHomeRunnerClient(Live).GetHealthAsync(ct)).ShouldBe("\"Healthy\"");
