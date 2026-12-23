@@ -1338,9 +1338,6 @@ public partial class DelegationDispatchRecoveryBoundaryTests
                 if (request.Operation == PhoneHomeOperation.PrepareAbsenceEvidence)
                     Interlocked.Increment(ref remote._prepareFrames);
                 var reply = await dispatcher.DispatchAsync(request, CancellationToken.None);
-                // Temporary red witness: the peer has prepared the record, but the host is slow to return it.
-                if (request.Operation == PhoneHomeOperation.PrepareAbsenceEvidence)
-                    await Task.Delay(RunnerAbsenceEvidenceValidator.MaxElapsed + TimeSpan.FromSeconds(1));
                 if (oldRunner && request.Operation == PhoneHomeOperation.Capabilities && reply?.Payload is { } payload)
                 {
                     // An old runner build: the capability set without the absence feature.
