@@ -140,7 +140,7 @@ internal static partial class CodexCliRemoteDeliveryFixture
                     services.AddSingleton(Host.App.Services.GetRequiredService<IOptions<PhoneHomeRunnerSettings>>());
                     services.AddSingleton<PhoneHomeLaunchPolicy>();
                     if (CheckpointHoldGiB is int hold)
-                        services.AddSingleton(new WorkspaceDiskPressure(new HostStatsCache(new HostStatsSettings(), Clock),
+                        services.AddSingleton(new WorkspaceDiskPressure(new HostStatsCache(new Server.Application.Settings.HostStatsSettings(), Clock),
                             Options.Create(new WorkspaceDiskAlarmSettings
                             {
                                 HoldFreeGiB = hold, Runners = { [Host.AllowedRunnerId] = Root },
