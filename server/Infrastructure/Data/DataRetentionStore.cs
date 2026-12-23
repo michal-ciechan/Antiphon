@@ -162,6 +162,8 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
         return db.SessionQueuedMessages
             .Where(m => (m.Status == QueuedMessageStatus.Sent || m.Status == QueuedMessageStatus.Canceled)
                 && m.CreatedAt < cutoff
+                && !(m.Status == QueuedMessageStatus.Sent && m.DeliveryAttempts > 0 && m.DeliveryVerdict == null
+                    && db.Agents.Any(a => !a.IsPoolDelegate && a.PersistentSessionId == m.AgentSessionId.ToString()))
                 && !supervision.Any(n => n.Id == m.SourceTaskSupervisionNoticeId || n.QueueMessageId == m.Id)
                 && !resumeNotes.Any(n => n.Id == m.Id)
                 && !db.SessionRuntimeActions.Any(a => a.AgentSessionId == m.AgentSessionId)

@@ -311,6 +311,8 @@ public sealed class DataRetentionService
     /// <summary>
     /// Deletes settled queue rows past the window. Never a <c>Pending</c> row (parked messages
     /// stay Pending by design) and never an unsettled Channel-origin correlation (CARD-0067).
+    /// A charged <c>Sent</c> attempt without a verdict on a standing agent's current session
+    /// blocks switching conversations, even on an unstamped legacy session. Age cannot resolve it.
     /// Independent of session liveness — this is what bounds a long-lived always-on session's queue.
     /// Stamps an unstamped caller completion note before deleting its row so retention cannot
     /// reopen the CARD-0478 replay hole.
