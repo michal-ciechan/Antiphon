@@ -8,7 +8,7 @@ using TUnit.Core;
 namespace Antiphon.Tests.Scripts;
 
 /// <summary>
-/// CARD-2269: the read-only disk census in process. Paths exist only in memory. The IO double has no write
+/// CARD-2269: the read-only disk census in process. Only the report destination uses disk. The IO double has no write
 /// method, the probe double starts no process, and the writer must withhold every path on incomplete input.
 /// </summary>
 [Category("Unit")]
@@ -512,6 +512,7 @@ public sealed class Card2269DiskCensusCommandTests
         resultWithGit.Report.ShouldContain("measured=1 skipped=1 incomplete=0");
         resultWithGit.Report.ShouldContain("skippedContent=unmeasured");
         DiskCensusCommand.Run(["disk-census", "--bad-option"]).ShouldBe(2);
+        CheckReportDestination();
 
         Listed(Run(EligibleTemp(49), Clear, proof: [Clone]));
         foreach (var fault in new[] { "stat", "link", "file", "mount", "identity" })
@@ -560,6 +561,47 @@ public sealed class Card2269DiskCensusCommandTests
         {
             yield return CloneName;
             throw new IOException("late failure");
+        }
+    }
+
+    private static void CheckReportDestination()
+    {
+        // Reject "/" before native stat. Exercise the actual CLI writer even on census failure.
+        static int Write(string path) => DiskCensusCommand.Run(["disk-census", "--temp", "/", "--report", path]);
+        var scratch = Directory.CreateTempSubdirectory("c2678-");
+        try
+        {
+            var output = scratch.CreateSubdirectory("reports").FullName;
+            var report = Path.Combine(output, "fresh");
+            Write(report).ShouldBe(1);
+            File.ReadAllText(report).ShouldStartWith("complete=false\n");
+
+            var existing = Path.Combine(output, "existing");
+            File.WriteAllText(existing, "original");
+            var existingExit = Write(existing);
+            void LinkedReports()
+            {
+                if (!OperatingSystem.IsLinux()) return;
+                var sentinel = Path.Combine(scratch.FullName, "sentinel");
+                File.WriteAllText(sentinel, "untouched");
+                var link = File.CreateSymbolicLink(Path.Combine(output, "linked"), sentinel);
+                var parent = Directory.CreateSymbolicLink(Path.Combine(output, "outside"), scratch.FullName);
+                var leafExit = Write(link.FullName);
+                var parentExit = Write(Path.Combine(parent.FullName, "unexpected"));
+                scratch.ShouldSatisfyAllConditions(
+                    _ => File.ReadAllText(sentinel).ShouldBe("untouched"),
+                    dir => File.Exists(Path.Combine(dir.FullName, "unexpected")).ShouldBeFalse(),
+                    _ => leafExit.ShouldBe(2),
+                    _ => parentExit.ShouldBe(2));
+            }
+            scratch.ShouldSatisfyAllConditions(
+                _ => LinkedReports(),
+                _ => existingExit.ShouldBe(2),
+                _ => File.ReadAllText(existing).ShouldBe("original"));
+        }
+        finally
+        {
+            scratch.Delete(recursive: true);
         }
     }
 
@@ -734,6 +776,22 @@ public sealed class Card2269DiskCensusCommandTests
             Unproven(invalid, [WorkLine, Mapping(2, invalid, "/tmp")]);
 
         const string below = "/tmp/sub/leaf";
+        RunResult WithoutEvidence(params string[] records)
+        {
+            var io = Volumes(below);
+            io.Absent(DebugRoot);
+            io.MountInfo = records;
+            return Run(io, Clear, temp: below, work: "/work");
+        }
+
+        var shared = TempLine.Replace(" - ", " shared:7 - ", StringComparison.Ordinal);
+        var shifted = shared.Replace("rw,relatime ", "", StringComparison.Ordinal);
+        WithoutEvidence(WorkLine, TempLine).Exit.ShouldBe(0);
+        WithoutEvidence(WorkLine, shared).Exit.ShouldBe(0);
+        this.ShouldSatisfyAllConditions(
+            _ => AdmissionVeto(WithoutEvidence(WorkLine, TempLine, "broken"), below, "mount", "broken inventory"),
+            _ => AdmissionVeto(WithoutEvidence(WorkLine, shifted), below, "mount", "missing mount options"));
+
         foreach (var fault in new[] { "missing work", "missing /", "missing temp parent", "deeper point", "none", "explicit /" })
         {
             var temp = fault is "missing temp parent" or "deeper point" or "none" ? below : "/tmp";
@@ -765,6 +823,15 @@ public sealed class Card2269DiskCensusCommandTests
     [Test]
     public void C2678_population_guards()
     {
+        // A late same-device bind exposes the very same three bytes under Debug.
+        var bound = Volumes();
+        bound.Children("/tmp", CloneName);
+        Payload(bound, First, 49, 3);
+        Payload(bound, DebugRoot, 49, 3);
+        bound.Identity(DebugRoot, inode: bound.Inode(First));
+        bound.MountInfo = [WorkLine, Mapping(2, "/data/temp", "/tmp"), Mapping(3, "/data/temp/" + CloneName, DebugRoot)];
+        AdmissionVeto(Run(bound, Clear, proof: [First], temp: "/tmp", work: "/work"), DebugRoot, "mount", "mountinfo-only bind");
+
         foreach (var temp in new[] { DebugRoot, Retained + "/sub", "/work" })
         {
             var io = Volumes(all: true);
@@ -821,9 +888,10 @@ public sealed class Card2269DiskCensusCommandTests
     [Test]
     public void C2678_walk_boundaries()
     {
-        const string entry = Second + "/back";
-        foreach (var hazard in new[] { "link", "bind", "device", "ordinary", "cap", "unknown" })
+        foreach (var hazard in new[] { "link", "bind", "inventory", "device", "ordinary", "cap", "unknown" })
         {
+            var child = hazard == "inventory" ? "back here" : "back";
+            var entry = Second + "/" + child;
             var io = Volumes();
             io.Children("/tmp", CloneName, hazard == "unknown" ? "antiphon-new" : SiblingName);
             Payload(io, First, 49, 3);
@@ -835,10 +903,11 @@ public sealed class Card2269DiskCensusCommandTests
             }
             else if (hazard != "unknown")
             {
-                io.Dir(Second, 1654, Now, "back");
+                io.Dir(Second, 1654, Now, child);
                 Payload(io, entry, 49, 11);
                 if (hazard == "link") io.Link(entry, Second);
                 if (hazard == "bind") io.Identity(entry, inode: io.Inode(Second), mount: true);
+                if (hazard == "inventory") io.MountInfo = [WorkLine, TempLine, Mapping(3, "/other", Second + @"/back\040here")];
                 if (hazard == "device") io.Identity(entry, device: 2049);
             }
             var run = Run(io, Clear, hazard == "cap" ? new DiskCensusLimits(10, 2, 16) : null,
