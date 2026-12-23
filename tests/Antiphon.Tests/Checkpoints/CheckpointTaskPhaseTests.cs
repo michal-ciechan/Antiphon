@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Antiphon.Checkpoints;
+using Antiphon.HostCleanup.Checkpoints;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -70,7 +71,7 @@ public sealed class CheckpointTaskPhaseTests : CheckpointTestBase
         slots.Events.ShouldBe(new[] { "grant " + LeaseId, "release " + LeaseId });
 
         // Read the durable contract independently of the producer. An absent shard contains no phases.
-        var timing = Path.Combine(run, "timing", TaskId);
+        var timing = Path.Combine(Path.GetDirectoryName(run)!, "timing", TaskId, runId);
         var hosts = new List<JsonElement>();
         if (Directory.Exists(timing))
         {
@@ -275,8 +276,28 @@ public sealed class CheckpointTaskPhaseTests : CheckpointTestBase
                 bytes.ShouldBe(report ??= bytes);
                 var current = File.ReadAllBytes(Path.Combine(arm.Run, "run.trx"));
                 current.ShouldBe(trx ??= current);
-                Directory.Move(arm.Run, Path.Combine(repo, mode));
+                Directory.Move(Path.GetDirectoryName(arm.Run)!, Path.Combine(repo, mode));
             }
+        }
+    }
+
+    [Test]
+    public async Task PackSurvivesPublication(CancellationToken ct)
+    {
+        foreach (var fault in new[] { TimingFault.BeforeSpool, TimingFault.AfterSpoolBeforeAppend,
+                     TimingFault.AfterFlushBeforeAck, TimingFault.None })
+        {
+            var arm = new TaskPhaseFixture(TempDir(), TaskKey, SessionKey) { Fault = fault };
+            (await arm.ExecuteAsync(true, ct)).ShouldBe(0);
+            var io = new CheckpointNativeIo();
+            EvidenceContentPolicy.RequirePack(arm.Run, io, _ => null, ct);
+            var authoritative = Directory.EnumerateFiles(arm.Run, "*", SearchOption.AllDirectories)
+                .Where(p => !Path.GetRelativePath(arm.Run, p).StartsWith("timing"))
+                .Sum(p => new FileInfo(p).Length);
+            using (var pad = File.Create(Path.Combine(arm.Run, "padding.log")))
+                pad.SetLength(1024 * 1024 - authoritative);
+            EvidenceContentPolicy.RequirePack(arm.Run, io, key => key == EvidenceContentPolicy.PackLimitVariable ? "1" : null, ct);
+            arm.Journal.Read(ct).Complete.ShouldBe(fault == TimingFault.None);
         }
     }
 
@@ -304,6 +325,29 @@ public sealed class CheckpointTaskPhaseTests : CheckpointTestBase
         TaskPhaseJournal.Fits(65537, 1).ShouldBeFalse("byte-overflow");
         TaskPhaseJournal.Fits(100, 129).ShouldBeFalse("record-overflow");
         TaskPhaseJournal.RootBytes.ShouldBe(512 * 1024 * 1024);
+        var arm = new TaskPhaseFixture(TempDir(), TaskKey, SessionKey);
+        (await arm.ExecuteAsync(false, ct)).ShouldBe(0);
+        var sample = arm.Posts.Single();
+        var split = Array.LastIndexOf(sample, (byte)10, sample.Length - 2) + 1;
+        var terminal = sample[split..];
+        byte[] Padded(int size) => [.. sample[..(split - 1)], .. Enumerable.Repeat((byte)32, size - sample.Length), 10];
+        TaskPhaseJournal Empty() => new(Directory.CreateDirectory(Path.Combine(TempDir(), Stamp)).FullName, TaskKey, arm.Clock);
+        var exact = Empty();
+        await exact.WriteAsync(Padded(65536), terminal, ct);
+        exact.Read(ct).Complete.ShouldBeTrue();
+        await Should.ThrowAsync<TimingReadBoundException>(() => Empty().WriteAsync(Padded(65537), terminal, ct));
+        var line = sample[..(Array.IndexOf(sample, (byte)10) + 1)];
+        byte[] Lines(int count) => Enumerable.Range(0, count).SelectMany(_ => line).ToArray();
+        await Empty().WriteAsync(Lines(127), terminal, ct);
+        await Should.ThrowAsync<TimingReadBoundException>(() => Empty().WriteAsync(Lines(128), terminal, ct));
+        var run = Directory.CreateDirectory(Path.Combine(TempDir(), Stamp)).FullName;
+        var many = TaskPhases.Start(arm.Clock, TaskId, SessionId, 1, "grouped", Stamp)!;
+        for (var i = 0; i < 129; i++) many.Record("scan", many.Now());
+        await many.PublishAsync(run, 0, null, new() { EnvironmentLookup = _ => null });
+        var truncated = new TaskPhaseJournal(run, TaskKey, arm.Clock).Read(ct);
+        truncated.Complete.ShouldBeTrue();
+        truncated.Events.Length.ShouldBe(128);
+        truncated.Events.Last().Outcome.ShouldBe("truncated");
         var clock = new ControlledTimeProvider();
         var root = TempDir();
         TaskPhaseJournal New(int n) => new(Directory.CreateDirectory(Path.Combine(root, n.ToString())).FullName, TaskKey, clock);
@@ -319,12 +363,27 @@ public sealed class CheckpointTaskPhaseTests : CheckpointTestBase
     }
 
     [Test]
+    public async Task SharedJournalQuota(CancellationToken ct)
+    {
+        var repo = TempDir();
+        var arm = new TaskPhaseFixture(repo, TaskKey, SessionKey) { Observe = true };
+        (await arm.ExecuteAsync(false, ct)).ShouldBe(0);
+        (await BuildObservationReplay.ReadAsync(arm.Run, ct)).Events.ShouldNotBeEmpty();
+        var root = Path.GetDirectoryName(arm.Run)!;
+        TaskPhaseJournal New(int n) => new(Directory.CreateDirectory(Path.Combine(root, n.ToString())).FullName,
+            TaskKey, arm.Clock);
+        for (var n = 0; n < 14; n++) await New(n).WriteAsync([1], [2], ct);
+        await Should.ThrowAsync<TimingReadBoundException>(() => New(14).WriteAsync([1], [2], ct));
+        arm.Journal.Read(ct).Complete.ShouldBeTrue();
+    }
+
+    [Test]
     public async Task OwnsOnlyTiming(CancellationToken ct)
     {
         var root = TempDir();
         var run = Directory.CreateDirectory(Path.Combine(root, "run")).FullName;
         var sibling = Directory.CreateDirectory(Path.Combine(TempDir(), "sibling")).FullName;
-        var link = Path.Combine(run, "timing");
+        var link = Path.Combine(root, "timing");
         var clock = new ControlledTimeProvider();
         var journal = new TaskPhaseJournal(run, TaskKey, clock);
         Directory.CreateSymbolicLink(link, sibling);
@@ -360,7 +419,7 @@ public sealed class CheckpointTaskPhaseTests : CheckpointTestBase
         arm.Posts.Count.ShouldBe(1);
         var text = System.Text.Encoding.UTF8.GetString(arm.Posts[0]);
         text.ShouldNotContain("canary");
-        text.ShouldBe(File.ReadAllText(Path.Combine(arm.Run, "timing", TaskId, TaskPhaseJournal.Final)));
+        text.ShouldBe(File.ReadAllText(Path.Combine(Path.GetDirectoryName(arm.Run)!, "timing", TaskId, Path.GetFileName(arm.Run), TaskPhaseJournal.Final)));
         var diagnostic = arm.Console.ToString().Split('\n').Single(l => l.StartsWith("TASK TIMING"));
         diagnostic.ShouldNotContain("canary");
         arm.Journal.Read(ct).Events.ShouldAllBe(p => p.ValidCheckpoint());
