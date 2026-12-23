@@ -1,4 +1,5 @@
 using Antiphon.Checkpoints;
+using Antiphon.HostCleanup.Checkpoints;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -28,6 +29,36 @@ public sealed class CheckpointAppTests : CheckpointTestBase
         await Start(null, c => c.Disk(1));
     }
 
+    [Test]
+    public async Task C2269_task_evidence_budget()
+    {
+        var message = await Start(StorageCase.Exceeded, c =>
+        {
+            c.Environment["ANTIPHON_TASK_ID"] = FakeOwnerReader.OtherTaskId.ToString();
+            c.Fit();
+            c.Bytes(c.Retained + "/old/other", 1);
+            c.Override = ".antiphon/checkpoints/fresh";
+        });
+        StorageCase.CheckTotals(message);
+        await Start(null, c => c.Fit());
+        await Start(StorageCase.Unknown, c => c.Inventory.Add(c.DebugLeaf, new("link", "symlink", 0)));
+        await Start(StorageCase.Unknown, c => c.Inventory.Add(c.DebugLeaf, new("invalid", "file", -1)));
+        await Start(StorageCase.Unknown, c =>
+        {
+            c.Inventory.Add(c.DebugLeaf, new("repeat", "file", 1));
+            c.Inventory.Add(c.DebugLeaf, new("repeat", "file", 2));
+        });
+        await Start(StorageCase.Exceeded, c => c.Bytes(c.DebugLeaf, long.MaxValue));
+        await Start(StorageCase.Unknown, c => c.Inventory.Fail(c.DebugLeaf));
+        await Start(StorageCase.Exceeded, c =>
+        {
+            c.Bytes(c.Local + "/old", 900L << 20);
+            c.Inventory.Fail(c.DebugLeaf);
+        });
+        await Start("checkpoint_binding_invalid", c => c.Owner = null);
+        await Start("canceled: caller-requested", c => c.Inventory.CancelAt(c.DebugLeaf, c.Cancel));
+    }
+
     private async Task<string> Start(string? refusal, Action<StorageCase> arrange)
     {
         using var custody = CustodyCheckouts.Answer();
@@ -39,10 +70,11 @@ public sealed class CheckpointAppTests : CheckpointTestBase
         var args = new List<string> { c.Verb, "test.yaml", "--repo-root", c.Repo, "--expected-source-sha", new string('a', 40) };
         if (c.Override != null) args.AddRange(["--results-root", c.Override]);
         var output = new StringWriter();
-        var guard = new ScriptedOwnerGuard { StarterRefusal = c.OwnerRefusal };
+        var guard = new ScriptedOwnerGuard { StarterRefusal = c.OwnerRefusal, TaskId = c.Owner };
         int copies = 0, launches = 0, waits = 0;
         var exit = await Antiphon.Checkpoints.Program.RunAsync(args.ToArray(), new CheckpointApp.Runtime
         {
+            CleanupContext = c.Context, CancellationToken = c.Cancel.Token,
             AvailableBytes = c.ReadVolume, Output = output, EnvironmentLookup = c.Lookup, OwnerGuard = guard.Create,
             SourceBranch = "fixture", SourceCapture = _ => CheckpointFixtures.CleanSource(),
             HostSnapshotText = "fixture", GitSnapshotText = "fixture", ToolDirectory = TinyToolDirectory(),
@@ -147,7 +179,47 @@ public sealed class CheckpointAppTests : CheckpointTestBase
 internal sealed class StorageCase
 {
     public const string Worktree = "ANTIPHON_CHECKPOINT_WORKTREE", Hold = "ANTIPHON_CHECKPOINT_HOLD_GIB";
+    public const string Exceeded = "task_evidence_budget_exceeded", Unknown = "task_evidence_unknown";
+    public string? Owner { get; set; } = FakeOwnerReader.TaskId.ToString();
     public string Assigned { get; }
+    public string Work => Path.GetDirectoryName(Path.GetDirectoryName(Assigned)!)!;
+    public string Local => Path.Combine(Assigned, ".antiphon/checkpoints");
+    public static string Id => FakeOwnerReader.TaskId.ToString("N");
+    public string DebugLeaf => Path.Combine(Work, "debug-evidence", "task-" + Id[..8]);
+    public string Retained => Path.Combine(Work, "retained", Id);
+    public BudgetIo Inventory { get; } = new();
+    public CheckpointCleanupContext Context { get; }
+    public CancellationTokenSource Cancel { get; } = new();
+
+    public void Bytes(string directory, long length) => Inventory.Add(directory, new("extra", "file", length));
+
+    // Four 192 MiB groups, with the real three-byte receipt inside the first group.
+    public void Fit()
+    {
+        Pack(Local + "/old", 4, 3);
+        Pack(Local + "/failed", 4);
+        Pack(Retained + "/old", 4);
+        Pack(Retained + "/new", 4);
+        Pack(DebugLeaf + "/node_modules", 8);
+        Pack(Path.Combine(Work, "evidence", Id), 8);
+    }
+
+    public void Pack(string directory, int count, int discount = 0)
+    {
+        for (int i = 0; i < count; i++)
+            Inventory.Add(directory, new($"part{i}", "file", (24L << 20) - (i == 0 ? discount : 0)));
+    }
+
+    public static void CheckTotals(string message)
+    {
+        message.ShouldContain(FakeOwnerReader.TaskId.ToString());
+        message.ShouldContain("checkpoints=201326592");
+        message.ShouldContain("debug-evidence=201326592");
+        message.ShouldContain("evidence=201326592");
+        message.ShouldContain("retained=201326593");
+        message.ShouldContain("requested=268435456");
+        message.ShouldContain("allowed=1073741824");
+    }
     public string Nested => Path.Combine(Assigned, ".antiphon", "verify2531", "s1");
     public string Sibling => Assigned + "0";
     public string Temp { get; }
@@ -179,6 +251,7 @@ internal sealed class StorageCase
 
     public StorageCase(string root, CustodyCheckouts custody)
     {
+        Context = new(Inventory, CheckpointCleanupDefaults.Context.Git, trackedPaths: custody);
         Repo = Assigned = Path.Combine(root, "work", "worktrees", "ws-12-d2");
         Temp = Path.Combine(root, "temp");
         Environment[Worktree] = Assigned;
@@ -198,7 +271,7 @@ internal sealed class StorageCase
 
     public void Verify(int exit, string? refusal, string text)
     {
-        exit.ShouldBe(refusal == null ? 0 : OwnerRefusal != null ? 7 : 2, text);
+        exit.ShouldBe(refusal == null ? 0 : OwnerRefusal != null ? 7 : Cancel.IsCancellationRequested ? 130 : 2, text);
         if (refusal != null)
         {
             text.ShouldContain(refusal);
@@ -215,5 +288,33 @@ internal sealed class StorageCase
         File.ReadAllText(Receipt).ShouldBe("old");
         foreach (var root in new[] { Assigned, Nested, Temp })
             File.ReadAllText(Path.Combine(root, "tests/Antiphon.Tests/Test.csproj")).ShouldBe("<Project />");
+    }
+}
+
+internal sealed class BudgetIo : ForwardingNativeIo
+{
+    private readonly Dictionary<string, List<AnchoredChild>> _files = new();
+    private readonly Dictionary<string, Action> _onRead = new();
+    public void Add(string directory, AnchoredChild child)
+    {
+        var path = Directory.CreateDirectory(directory).FullName;
+        if (!_files.TryGetValue(path, out var files)) _files[path] = files = [];
+        files.Add(child);
+    }
+
+    public void Fail(string path) =>
+        _onRead[Directory.CreateDirectory(path).FullName] = () => throw new IOException("fixture");
+
+    public void CancelAt(string path, CancellationTokenSource cancel)
+    {
+        Add(path, new("payload", "file", 1));
+        _onRead[Path.GetFullPath(path)] = cancel.Cancel;
+    }
+
+    public override IReadOnlyList<AnchoredChild> ListAnchored(string directory)
+    {
+        _onRead.GetValueOrDefault(directory)?.Invoke();
+        var entries = base.ListAnchored(directory);
+        return _files.TryGetValue(directory, out var files) ? [.. entries, .. files] : entries;
     }
 }
