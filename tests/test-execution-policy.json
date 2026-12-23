@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "61255e0328f683b77c10286ee0fb9a65adb2d70aa6778366d68873bfd16cc8cb",
+  "policyHash": "17cbd79ab39e1f0642ea81f6d362de40c05ff5303c67fe66dfdb91d85920a197",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -49,7 +49,8 @@
     "server-receipt-scan",
     "server-task-progress",
     "server-specialists",
-    "server-settings"
+    "server-settings",
+    "server-orchestrator"
   ],
   "profiles": {
     "nightly": {
@@ -101,7 +102,8 @@
         "server-receipt-scan",
         "server-task-progress",
         "server-specialists",
-        "server-settings"
+        "server-settings",
+        "server-orchestrator"
       ],
       "description": "The unattended suites, including the standalone CARD-1564 observability assembly. E2E stays out; OptIn/Explicit still excludes.",
       "exclusions": []
@@ -158,7 +160,8 @@
         "server-receipt-scan",
         "server-task-progress",
         "server-specialists",
-        "server-settings"
+        "server-settings",
+        "server-orchestrator"
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
@@ -2225,7 +2228,8 @@
     "tests/Antiphon.Server.ReceiptScan.Tests/Antiphon.Server.ReceiptScan.Tests.csproj",
     "tests/Antiphon.Server.TaskProgress.Tests/Antiphon.Server.TaskProgress.Tests.csproj",
     "tests/Antiphon.Server.Specialists.Tests/Antiphon.Server.Specialists.Tests.csproj",
-    "tests/Antiphon.Server.Settings.Tests/Antiphon.Server.Settings.Tests.csproj"
+    "tests/Antiphon.Server.Settings.Tests/Antiphon.Server.Settings.Tests.csproj",
+    "tests/Antiphon.Server.Orchestrator.Tests/Antiphon.Server.Orchestrator.Tests.csproj"
   ],
   "suites": {
     "antiphon": {
@@ -2612,6 +2616,13 @@
       "name": "Antiphon.Server.Settings.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.Settings.Tests",
+      "mode": "unattended"
+    },
+    "server-orchestrator": {
+      "project": "tests/Antiphon.Server.Orchestrator.Tests/Antiphon.Server.Orchestrator.Tests.csproj",
+      "name": "Antiphon.Server.Orchestrator.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Orchestrator.Tests",
       "mode": "unattended"
     }
   },
@@ -3044,10 +3055,16 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.Settings.Tests/Antiphon.Server.Settings.Tests.csproj",
       "reason": "Smaller builds step 5y gives settings tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Orchestrator.Tests/Antiphon.Server.Orchestrator.Tests.csproj",
+      "reason": "Smaller builds step 5z gives orchestrator tests their own nightly and rc suite."
     }
   ],
   "selectionCatalog": {
-    "hash": "8d20320199179a4ed2744b603f035e5bf5d935da8abe597f77b914abdb03ac7f",
+    "hash": "7766fcf4370895128e68fbd5ec6534eaac29246f8898144a3226b6f5fcddd525",
     "path": "tests/test-selection-policy.json"
   }
 }

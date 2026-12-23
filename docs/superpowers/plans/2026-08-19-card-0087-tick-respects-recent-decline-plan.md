@@ -205,7 +205,7 @@ Stop AppHost/server before `dotnet ef migrations add`. Alternate output path,
 
 ```
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card0087/ -- --treenode-filter "/*/*/*Moving_into_an_active_column_without_asking*"
-dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card0087/ -- --treenode-filter "/*/*/OrchestratorServiceIntegrationTests/*"
+dotnet run --project tests/Antiphon.Server.Orchestrator.Tests --property:OutputPath=bin-card0087/ -- --treenode-filter "/*/*/OrchestratorServiceIntegrationTests/*"
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card0087/ -- --treenode-filter "/*/*/*Reopen_defaults_to_the_backlog_column_and_never_spawns*"
 ```
 

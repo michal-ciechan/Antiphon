@@ -335,6 +335,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.Orchestrator\\.Tests/.*$",
+      "sets": [
+        "server.orchestrator"
+      ],
+      "full": false,
+      "id": "P-SERVER-ORCHESTRATOR"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
         "host.cleanup"
@@ -4293,6 +4302,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.Orchestrator.Tests/Antiphon.Server.Orchestrator.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5z selects orchestrator tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.orchestrator",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -4941,7 +4978,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "8d20320199179a4ed2744b603f035e5bf5d935da8abe597f77b914abdb03ac7f",
+  "catalogHash": "7766fcf4370895128e68fbd5ec6534eaac29246f8898144a3226b6f5fcddd525",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

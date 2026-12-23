@@ -60160,6 +60160,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.Orchestrator.Tests/Antiphon.Server.Orchestrator.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj",
       "classes": [
         "TestSelectionCatalogTests"

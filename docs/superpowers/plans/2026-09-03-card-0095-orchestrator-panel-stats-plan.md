@@ -137,7 +137,7 @@ panel Vitest fixture/tests.
 Run the narrow server class, then the panel Vitest file:
 
 ```powershell
-dotnet run --project tests/Antiphon.Tests -- --treenode-filter "/*/*/OrchestratorStateProjectionTests/*"
+dotnet run --project tests/Antiphon.Server.Orchestrator.Tests -- --treenode-filter "/*/*/OrchestratorStateProjectionTests/*"
 pwsh -File scripts/test-client.ps1 OrchestratorPanel.test
 ```
 

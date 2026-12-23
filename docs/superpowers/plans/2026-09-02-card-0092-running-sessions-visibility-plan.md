@@ -290,7 +290,7 @@ whole list, never `ShouldBeEmpty()`).
     counter relative to a baseline read taken before seeding.
 
 **Verify:**
-`dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card0092/ -- --treenode-filter "/*/Antiphon.Tests.Application/OrchestratorStateProjectionTests/*"`
+`dotnet run --project tests/Antiphon.Server.Orchestrator.Tests --property:OutputPath=bin-card0092/ -- --treenode-filter "/*/Antiphon.Tests.Application/OrchestratorStateProjectionTests/*"`
 then `…/OrchestratorServiceIntegrationTests/*` (unchanged, must stay green — the scope predicate
 change touches its world).
 
@@ -382,7 +382,7 @@ another worker's E2E (the fixture recapture writes `client/src/test/fixtures/con
 
 | Layer | Test | Command |
 |---|---|---|
-| Server | `OrchestratorStateProjectionTests` (10 cases) | `dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card0092/ -- --treenode-filter "/*/Antiphon.Tests.Application/OrchestratorStateProjectionTests/*"` |
+| Server | `OrchestratorStateProjectionTests` (10 cases) | `dotnet run --project tests/Antiphon.Server.Orchestrator.Tests --property:OutputPath=bin-card0092/ -- --treenode-filter "/*/Antiphon.Tests.Application/OrchestratorStateProjectionTests/*"` |
 | Server regression | `OrchestratorServiceIntegrationTests` unchanged | same, `OrchestratorServiceIntegrationTests` |
 | Client | `OrchestratorPanel.test.tsx`, `OrchestratorPage.test.tsx` | `pwsh -File scripts/test-client.ps1 features/orchestrator` |
 | S3 server | `HomeTaskServiceIntegrationTests` (+2) | same runner, `HomeTaskServiceIntegrationTests` |

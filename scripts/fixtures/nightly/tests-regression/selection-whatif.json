@@ -53,7 +53,8 @@
       "server-receipt-scan",
       "server-task-progress",
       "server-specialists",
-      "server-settings"
+      "server-settings",
+      "server-orchestrator"
     ]
   },
   "trace": [

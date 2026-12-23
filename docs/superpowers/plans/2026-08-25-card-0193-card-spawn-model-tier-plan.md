@@ -275,7 +275,7 @@ four call sites.
 | # | Test | Where | Pins |
 |---|---|---|---|
 | T1 | Card spawn of an assigned agent, blank `ModelId`, `ModelLevel = High`, `claude` profile (`--model`) ⇒ `adapter.StartedArgs` contains `--model` immediately followed by `opus` | new `tests/Antiphon.Tests/Application/CardSpawnModelArgumentTests.cs` | The card's own shape. Mirrors the harness/adapter pattern of `AgentControlServiceIntegrationTests.T6_blank_field_grok_profile_starts_without_a_model_argument` (`8cd20be`) |
-| T2 | The orchestrator auto-dispatch tick on the same agent ⇒ the same pair | `tests/Antiphon.Tests/Application/OrchestratorServiceIntegrationTests.cs` | The second named site — a different funnel caller, not the same code |
+| T2 | The orchestrator auto-dispatch tick on the same agent ⇒ the same pair | `tests/Antiphon.Server.Orchestrator.Tests/Application/OrchestratorServiceIntegrationTests.cs` | The second named site — a different funnel caller, not the same code |
 | T3 | **Parity**: the same agent started cardless and spawned on a card produce the same `--model` pair | `CardSpawnModelArgumentTests` | The consistency the card is actually about; the one test that fails if a future change re-splits the paths |
 | T4 | Card spawn on a profile with blank `ModelArgumentName` ⇒ no `--model` and no alias value; provenance `ProfileOwned` | `CardSpawnModelArgumentTests` (reuse `SeedBlankModelArgumentProfileAsync`) | CARD-0182 D1 rule 1 must outrank the new derived tier — the `raw-pwsh` shape that exists on this machine |
 | T5 | Card spawn of an agent with an exact `ModelId` ⇒ **exactly one** `--model`, value is the exact id | `CardSpawnModelArgumentTests` | Regression: §1.2 says this already works; the new derivation must not double-append |

@@ -16,6 +16,7 @@ namespace Antiphon.Tests.Application;
 /// silenced by project acknowledgement, and re-raised after a cwd change.
 /// </summary>
 [Category("Integration")]
+[ParallelLimiter<ProcessSpawnLimit>]
 public class OrchestratorWorkspaceWarningTests
 {
     [Test]

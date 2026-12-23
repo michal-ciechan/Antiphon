@@ -263,9 +263,9 @@ namespace or the full `Antiphon.Tests` assembly.
 | CP-2 | S1 | CP-1 | correction-regression | `/*/*/CardCorrectionApiTests/*` | R-1 | 12 passed, 0 failed | 12 | 4 | true |
 | CP-3 | S2 | `tests/Antiphon.Tests -> bin-c0100-s2/` | relationship-api | `/*/*/CardRelationshipApiTests/*` | V-2..V-5 | 11 passed, 0 failed | 11 | 8 | true |
 | CP-4 | S2 | CP-3 | identifier-and-renderer-regression | `/*/*/CardIdentifierResolutionTests/*` then `/*/*/CardTaskFileRendererTests/*` | R-1, R-2 | 18 + 11 passed, 0 failed | 29 | 5 | true |
-| CP-5 | S3 | `tests/Antiphon.Tests -> bin-c0100-s3/` | orchestrator-eligibility | `/*/*/OrchestratorServiceIntegrationTests/*` | V-6, R-3 | 28 passed, 0 failed | 28 | 10 | true |
-| CP-6 | S3 | CP-5 | pipeline-backlog | `/*/*/AgentTaskPipelineStatusTests/*` | V-6, R-3 | 31 passed, 0 failed | 31 | 5 | true |
-| CP-7 | S3 | CP-5 | snapshot-backlog | `/*/*/ExpectationSnapshotTests/*` | V-6, R-3 | 7 passed, 0 failed | 7 | 3 | true |
+| CP-5 | S3 | `tests/Antiphon.Server.Orchestrator.Tests -> bin-card-0100-orchestrator-cp-5/` | orchestrator-eligibility | `/*/*/OrchestratorServiceIntegrationTests/*` | V-6, R-3 | 28 passed, 0 failed | 28 | 10 | true |
+| CP-6 | S3 | `tests/Antiphon.Tests -> bin-c100-backlog/` | pipeline-backlog | `/*/*/AgentTaskPipelineStatusTests/*` | V-6, R-3 | 31 passed, 0 failed | 31 | 5 | true |
+| CP-7 | S3 | CP-6 | snapshot-backlog | `/*/*/ExpectationSnapshotTests/*` | V-6, R-3 | 7 passed, 0 failed | 7 | 3 | true |
 | CP-8 | S4 | `tests/Antiphon.Tests -> bin-c0100-s4/` | card-script-relationships | `/*/*/CardRelationshipScriptTests/*` | V-7 | 4 passed, 0 failed | 4 | 4 | false |
 | CP-9 | S4 | CP-8 | card-script-regression | `/*/*/CardListSearchScriptTests/*` | R-4 | 11 passed, 0 failed | 11 | 3 | false |
 | CP-10 | S5 | n/a | client-card-blockers | `pwsh -NoProfile -File scripts/test-client.ps1 src/features/board/CardBlockers.test.tsx src/features/board/BoardCard.test.tsx src/features/board/CardHistory.test.tsx src/features/board/CardModal.test.tsx src/features/board/CardRow.test.tsx src/features/orchestrator/BacklogSection.test.tsx` | V-8, R-5 | 6 files; aggregate = 65 existing + 7 new (TestDesign freezes it), 0 failed/skipped | n/a | 5 | false |

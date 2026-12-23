@@ -117,7 +117,7 @@ is the precedent, ungrouped with a comment explaining why. Mirror it:
 ## 4. Verification
 
 ```
-dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card0013/ --treenode-filter "/*/*/OrchestratorServiceIntegrationTests/*"
+dotnet run --project tests/Antiphon.Server.Orchestrator.Tests --property:OutputPath=bin-card0013/ --treenode-filter "/*/*/OrchestratorServiceIntegrationTests/*"
 ```
 
 (then delete the `bin-card0013` dirs: `Get-ChildItem C:\src\Antiphon -Recurse -Depth 2 -Directory -Filter bin-card0013 | Remove-Item -Recurse -Force`).

@@ -441,6 +441,7 @@ After normalizing the C672 task GUID, the 23,540 remaining cases plus 151 channe
 | CP-9 | 5w | `tests/Antiphon.Server.TaskProgress.Tests -> bin-split-5w/` | task-progress | `/*/*/*/*` | Full task progress assembly | All cases pass without skips | 153 | 5 |
 | CP-10 | 5x | `tests/Antiphon.Server.Specialists.Tests -> bin-split-5x/` | specialists | `/*/*/*/*` | Full specialist assembly | All cases pass without skips | 168 | 5 |
 | CP-11 | 5y | `tests/Antiphon.Server.Settings.Tests -> bin-split-5y/` | settings | `/*/*/*/*` | Full settings assembly | No failures. The Codex shim check may skip outside Windows or without the shim. | 158 | 5 |
+| CP-12 | 5z | `tests/Antiphon.Server.Orchestrator.Tests -> bin-split-5z/` | orchestrator | `/*/*/*/*` | Full orchestrator assembly | All cases pass without skips | 152 | 5 |
 
 ### Step 5p — Output distillation
 
@@ -548,3 +549,13 @@ After normalizing the C672 task GUID, the 22,046 retained cases and 158 Settings
 MatrixDefaultComplexityBinding lives in Support because the retained MatrixDefaultComplexityRoutingTests uses the same binder. SettingsCheckout locates the shipped configuration for both checkout readers. The CARD-2082 census stages the new assembly for four deferred methods in AgentRegistrySettingsTests and C1677RetentionSettingsTests.
 
 The fixtures build service providers without starting a host, opening a database or spawning a process. AgentRegistrySettingsTests resolves the Codex executable on PATH and can skip when the Windows shim is unavailable. Keep default parallelism.
+
+### Step 5z — Orchestrator services and instructions
+
+Antiphon.Server.Orchestrator.Tests covers instruction rendering, refresh and delivery, investigation detection and sweeps, service ticks, state projection, tracker cadence and workspace warnings. The 14 fixtures contain 119 test methods and yielded 152 cases (58 unit and 94 integration). Both full runs at default processor count passed all 152 without skips. Wall times including build-slot were 101.43 and 94.80 seconds. The parent Application Orchestrator* filter took 106.72 seconds for 154 cases including two retained dispatch-budget cases. Separate parent runs of the 14 moved classes took 209.14 seconds in total including repeated startup.
+
+After normalizing the C672 task GUID, the 21,894 retained cases and 152 Orchestrator cases matched all 22,046 parent entries at 1fc5958df9 by name and multiplicity. Both revisions reported the same C1819 selector violation for CheckpointReceiptSafetyTests/C1233_FailurePaths. Both passed nightly parity on some runs and reported the same stopped-seed journal ordering difference on others.
+
+The four-day history at origin/master daee0b8e4a showed no edits to the selected files. OrchestratorDispatchBudgetTests changed during that window and stays in Antiphon.Tests. The four CARD-2082 inventory entries are STAY and have no deferred owner obligations.
+
+The database fixtures share PostgreSQL and default to one concurrent test at discovery. The assembly warms the bridge model for OrchestratorInstructionsRefreshTests and links Phase9DispatcherStore like the routing suite. OrchestratorWorkspaceWarningTests runs git init and uses the assembly-local ProcessSpawnLimit.

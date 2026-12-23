@@ -173,7 +173,7 @@ Run from the main checkout after implementation:
 ```powershell
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card0240 -- --treenode-filter "/*/*/AgentSessionLaunchFailureTests/*"
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card0240 -- --treenode-filter "/*/*/AgentSessionServiceIntegrationTests/*"
-dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card0240 -- --treenode-filter "/*/*/OrchestratorServiceIntegrationTests/*"
+dotnet run --project tests/Antiphon.Server.Orchestrator.Tests --property:OutputPath=bin-card0240 -- --treenode-filter "/*/*/OrchestratorServiceIntegrationTests/*"
 ```
 
 Then launch one disposable **ClaudeCode** named agent with remote control enabled while observing

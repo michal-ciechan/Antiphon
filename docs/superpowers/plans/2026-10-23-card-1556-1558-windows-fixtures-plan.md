@@ -64,11 +64,12 @@ Final `validate-checkpoint-receipt.ps1` must pass for both green rows at final t
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1556-red/` | instructions-red | `/*/*/OrchestratorInstructionsRefreshTests/A_failed_chain_read*` | V-1,V-2 red witnesses | 8 executed; all-tier file fails at 161 bytes; notice fails at missing clipped transitions; 0 skipped | 8 | 4 |
-| CP-2 | S1 | CP-1 | wire-red | `/*/*/DelegateBranchDeliveryTests/C1558_*` | V-3,R-1 red/control | 4 executed; windows wire fails HTTP 409; native/linux and mismatch control pass | 4 | 1 |
-| CP-3 | S2 | `tests/Antiphon.Tests -> bin-c1556-final/` | fixtures-final | `/*/*/(OrchestratorInstructionsRefreshTests*)\|(DelegateBranchDeliveryTests*)/(A_failed_chain_read*)\|(C1213_*)\|(C1558_*)` | V-1,V-2,V-3,R-1,R-2 | all 15 passed, 0 failed/skipped; 8 instructions and all 7 delivery cases | 15 | 10 |
-| CP-5 | S1c | `tests/Antiphon.Tests -> bin-c1557-base/` | notice-base | `/*/*/OrchestratorInstructionsRefreshTests/A_failed_chain_read_notice*` | V-2 precondition attribution | 4 executed at original base; record actual outcome, no inherited claim without execution | 4 | 7 |
-| CP-6 | S1c | `tests/Antiphon.Tests -> bin-c1557-eligible-red/` | notice-eligible-red | `/*/*/OrchestratorInstructionsRefreshTests/A_failed_chain_read*` | V-1,V-2 reachable red | 8 executed; 161-byte all-tier red and clipped notice transition red, 0 skipped | 8 | 7 |
+| CP-1 | S1 | `tests/Antiphon.Server.Orchestrator.Tests -> bin-card-1556-orchestrator-cp-1/` | instructions-red | `/*/*/OrchestratorInstructionsRefreshTests/A_failed_chain_read*` | V-1,V-2 red witnesses | 8 executed; all-tier file fails at 161 bytes; notice fails at missing clipped transitions; 0 skipped | 8 | 4 |
+| CP-2 | S1 | `tests/Antiphon.Tests -> bin-c1556-wire/` | wire-red | `/*/*/DelegateBranchDeliveryTests/C1558_*` | V-3,R-1 red/control | 4 executed; windows wire fails HTTP 409; native/linux and mismatch control pass | 4 | 1 |
+| CP-3 | S2 | `tests/Antiphon.Tests -> bin-c1556-final/` | fixtures-final | `/*/*/DelegateBranchDeliveryTests*/(C1213_*)\|(C1558_*)` | V-1,V-2,V-3,R-1,R-2 | Combined with CP-3-orchestrator, all 15 passed, 0 failed/skipped; 8 instructions and all 7 delivery cases | 7 | 10 |
+| CP-3-orchestrator | S2 | `tests/Antiphon.Server.Orchestrator.Tests -> bin-card-1556-orchestrator-cp-3/` | fixtures-final-orchestrator | `/*/*/OrchestratorInstructionsRefreshTests*/A_failed_chain_read*` | V-1,V-2,V-3,R-1,R-2 | Run all selected orchestrator cases. Apply the combined expectation in CP-3. | 8 | 10 |
+| CP-5 | S1c | `tests/Antiphon.Server.Orchestrator.Tests -> bin-card-1556-orchestrator-cp-5/` | notice-base | `/*/*/OrchestratorInstructionsRefreshTests/A_failed_chain_read_notice*` | V-2 precondition attribution | 4 executed at original base; record actual outcome, no inherited claim without execution | 4 | 7 |
+| CP-6 | S1c | `tests/Antiphon.Server.Orchestrator.Tests -> bin-card-1556-orchestrator-cp-6/` | notice-eligible-red | `/*/*/OrchestratorInstructionsRefreshTests/A_failed_chain_read*` | V-1,V-2 reachable red | 8 executed; 161-byte all-tier red and clipped notice transition red, 0 skipped | 8 | 7 |
 
 ## Red-run precondition correction
 
