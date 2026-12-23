@@ -686,9 +686,19 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         return new("deferred", slot.Id, slot.LeaseGeneration, reason) { AgeSeconds = age };
     }
 
+    private Task DeferSettlementAsync(WorkspaceSlotRecord slot, int attempts, string detail) =>
+        MutateAsync(state =>
+        {
+            var record = state.Slot(slot.Id)!;
+            record.State = WorkspaceSlotStates.Leased;
+            record.LingerAttempts = attempts;
+            record.NextLingerAt = _clock.GetUtcNow() + Backoff(attempts);
+            record.Detail = detail;
+        });
+
     /// <summary>
-    /// The release and crash-recovery check (§3.5). Only a slot with no holder, no unpushed commit and no
-    /// dirt is reset; anything else is quarantined in place and the slot re-homes.
+    /// The release and crash-recovery check (§3.5). Only a clean, published slot with no holder
+    /// is reset. Defer transient failures or quarantine in place and re-home.
     /// </summary>
     private async Task<PhoneHomeWorkspaceSlotReleaseResponse> SettleAsync(string slotId, bool allowDefer, CancellationToken ct)
     {
@@ -714,7 +724,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         }
 
         // D-1: a directory that is not provably this slot's own worktree is quarantined before any git runs in it.
-        if (ProveOwnership(slot).Failure is { } broken)
+        var (owned, broken) = ProveOwnership(slot);
+        if (broken is not null)
         {
             await QuarantineAndRehomeAsync(slot, broken.Class, broken.Reason, broken.Detail, ct);
             return quarantined;
@@ -747,21 +758,21 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 return quarantined;
             }
 
-            await MutateAsync(state =>
-            {
-                var record = state.Slot(slotId)!;
-                record.State = WorkspaceSlotStates.Leased;
-                record.LingerAttempts = attempts;
-                record.NextLingerAt = _clock.GetUtcNow() + Backoff(attempts);
-                record.Detail = detail;
-            });
+            await DeferSettlementAsync(slot, attempts, detail);
             return Deferred(slot, attempts.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
 
         var fetchedPublished = new System.Runtime.CompilerServices.StrongBox<string>();
-        if (await UnpushedAsync(slot.Path, slot.Branch, ct, fetchedPublished: fetchedPublished) is { } unpushed)
+        if (await UnpushedAsync(slot.Path, slot.Branch, ct, fetchedPublished: fetchedPublished,
+                headLog: owned!.AdminDir + "/logs/HEAD") is { } failure)
         {
-            await QuarantineAndRehomeAsync(slot, "custody", "unpushed", unpushed, ct);
+            // A settled task has a reconciler to retry the same lease. Never defer known unpublished work.
+            if (failure.Unreadable && allowDefer && slot.SettledRelease && slot.LingerAttempts < Settings.LingerRetries)
+            {
+                await DeferSettlementAsync(slot, slot.LingerAttempts + 1, failure.Detail);
+                return Deferred(slot, failure.Detail);
+            }
+            await QuarantineAndRehomeAsync(slot, "custody", "unpushed", failure.Detail, ct);
             return quarantined;
         }
 
@@ -771,7 +782,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             return quarantined;
         }
 
-        return await FinishSettlementAsync(slot, fetchedPublished.Value ?? await PublishedShaAsync(ct), ct);
+        return await FinishSettlementAsync(slot, fetchedPublished.Value!, ct);
     }
 
     private WorkspaceSlotRecord BeginSettlement(WorkspaceSlotRecord record)
@@ -1146,7 +1157,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         if (await CheckFreeAsync(slot, ct) is { } failure)
             return failure;
         return await UnpushedAsync(slot.Path, null, ct, fetch: false) is { } unpushed
-            ? new Failure("custody", "unpushed", unpushed)
+            ? new Failure("custody", "unpushed", unpushed.Detail)
             : null;
     }
 
@@ -1398,13 +1409,23 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         return null;
     }
 
-    // Git can report success with no entries or substitute the branch log when logs/HEAD is
-    // unreadable. Before terminal intent require the primary log itself, including reset sources.
-    private static async Task<bool> ReadTerminalHistoryAsync(string log, string head, HashSet<string> shas, CancellationToken ct)
+    // Git can silently substitute the branch log or omit damaged entries. Include reset sources
+    // from the primary log. Only operator terminal intent requires a nonempty log ending at HEAD.
+    private static async Task<bool> ReadHeadHistoryAsync(string log, string? terminalHead, HashSet<string> shas, CancellationToken ct)
     {
         try
         {
-            if (RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(log, requireReadableRegular: true) is not { Kind: 0x8000, Size: > 0 })
+            if (terminalHead is null)
+            {
+                var logs = Path.GetDirectoryName(log)!;
+                if (MissingEntry(logs)) return true;
+                if (IsLink(logs) || !Directory.Exists(logs)) return false;
+                if (MissingEntry(log)) return true;
+                // A pipe would block opening the stream before cancellation could take effect.
+                if (OperatingSystem.IsLinux() ? TempSweepNative.LstatKind(log) != 0x8000 : IsLink(log))
+                    return false;
+            }
+            else if (RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(log, requireReadableRegular: true) is not { Kind: 0x8000, Size: > 0 })
                 return false;
             string? latest = null;
             await foreach (var line in File.ReadLinesAsync(log, ct))
@@ -1415,7 +1436,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 shas.Add(to);
                 latest = to;
             }
-            return latest == head;
+            return terminalHead is null || latest == terminalHead;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
         {
@@ -1423,43 +1444,52 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         }
     }
 
+    private sealed record HistoryFailure(string Detail, bool Unreadable = true);
+
     /// <summary>
     /// §3.5. Every commit the lease could have produced (the HEAD reflog since the lease, HEAD and the task
     /// branch tip) must be reachable from an origin head. The reflog is expired at every release, so its
     /// entries all belong to this lease.
     /// </summary>
-    private async Task<string?> UnpushedAsync(
+    private async Task<HistoryFailure?> UnpushedAsync(
         string path, string? branch, CancellationToken ct, bool fetch = true, string? quarantineHead = null,
-        System.Runtime.CompilerServices.StrongBox<string>? fetchedPublished = null, (string Head, string Log)? terminal = null)
+        System.Runtime.CompilerServices.StrongBox<string>? fetchedPublished = null, string? headLog = null, string? terminalHead = null)
     {
-        // Without a fetch the origin heads are older, never newer: the check can only grow stricter.
-        if (fetch && branch is not null)
-            await RepositoryGitAsync(ct, "fetch", "origin", "+refs/heads/" + branch + ":refs/remotes/origin/" + branch);
         if (fetch)
         {
+            if (branch is not null && (await RepositoryGitAsync(ct, "fetch", "origin",
+                    "+refs/heads/" + branch + ":refs/remotes/origin/" + branch)).ExitCode != 0)
+                return new("task fetch failed");
             // The release reuses this tip for its reset instead of fetching the published branch again.
-            var publishedTip = await PublishedShaAsync(ct);
+            string publishedTip;
+            try { publishedTip = await PublishedShaAsync(ct); }
+            catch (PhoneHomeAdmissionException ex) { return new(ex.Message); }
             if (fetchedPublished is not null) fetchedPublished.Value = publishedTip;
         }
         var shas = new HashSet<string>(StringComparer.Ordinal);
-        var currentHead = terminal?.Head;
-        if (terminal is { } lease && !await ReadTerminalHistoryAsync(lease.Log, lease.Head, shas, ct))
-            return "terminal commit history is unreadable";
+        if (headLog is not null && !await ReadHeadHistoryAsync(headLog, terminalHead, shas, ct))
+            return new("HEAD reflog is unreadable");
         var reflog = await SlotGitAsync(path, ct, "reflog", "show", "--format=%H", "HEAD");
-        if (reflog.ExitCode == 0)
-            shas.UnionWith(reflog.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        if (reflog.ExitCode != 0)
+            return new("HEAD reflog read failed");
+        foreach (var sha in reflog.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (!IsFullSha(sha)) return new("HEAD reflog is unreadable");
+            shas.Add(sha);
+        }
+        var currentHead = terminalHead;
         if (currentHead is null)
         {
             var head = await SlotGitAsync(path, ct, "rev-parse", "HEAD");
-            if (head.ExitCode == 0)
-                currentHead = head.Stdout.Trim();
+            currentHead = head.Stdout.Trim();
+            if (head.ExitCode != 0 || !IsFullSha(currentHead))
+                return new("HEAD read failed");
         }
-        if (currentHead is not null)
-            shas.Add(currentHead);
+        shas.Add(currentHead);
         if (quarantineHead is not null)
         {
-            if (reflog.ExitCode != 0 || currentHead is null || !IsFullSha(currentHead) || !IsFullSha(quarantineHead))
-                return "quarantine commit history is unreadable";
+            if (!IsFullSha(quarantineHead))
+                return new("quarantine HEAD is unreadable");
             shas.Add(quarantineHead);
         }
         if (branch is not null)
@@ -1469,21 +1499,22 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 ? await SlotGitAsync(path, ct, "rev-parse", "-q", "--verify", fullRef)
                 : await SlotGitAsync(path, ct, "show-ref", "--verify", "--hash", "--", fullRef);
             if (tip.ExitCode == 0)
-                shas.Add(tip.Stdout.Trim());
-            else if (quarantineHead is not null)
             {
+                var sha = tip.Stdout.Trim();
+                if (!IsFullSha(sha)) return new("task branch is unreadable");
+                shas.Add(sha);
+            }
+            else
+            {
+                if (quarantineHead is null && tip.ExitCode != 1)
+                    return new("task branch read failed");
                 // 2 is proven absence. An unreadable ref or a Git without --exists cannot certify it.
                 var exists = await SlotGitAsync(path, ct, "show-ref", "--exists", fullRef);
                 if (exists.ExitCode != 2 || (await SlotGitAsync(path, ct, "check-ref-format", fullRef)).ExitCode != 0)
-                    return "quarantine task branch is unreadable";
+                    return new("task branch is unreadable");
             }
         }
 
-        if (quarantineHead is not null && shas.Any(sha => !IsFullSha(sha)))
-            return "quarantine commit history is unreadable";
-        shas.RemoveWhere(sha => sha.Length == 0);
-        if (shas.Count == 0)
-            return null;
         var commits = shas.Order(StringComparer.Ordinal);
         string[] args = quarantineHead is null
             ? ["rev-list", "--max-count=1", .. commits, "--not", "--remotes=origin"]
@@ -1491,9 +1522,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 "--not", "--remotes=origin"];
         var missing = await SlotGitAsync(path, ct, args);
         if (missing.ExitCode != 0)
-            return "unpushed check failed: " + Bound(missing.Stderr);
+            return new("unpushed check failed: rev-list");
         var commit = missing.Stdout.Trim();
-        return commit.Length == 0 ? null : "commit " + commit + " is not on origin";
+        return commit.Length == 0 ? null : new("commit " + commit + " is not on origin", Unreadable: false);
     }
 
     private static bool IsFullSha(string value) => value.Length == 40 && value.All(Uri.IsHexDigit);
@@ -1771,7 +1802,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         if (await CheckFreeContentsAsync(registration, ct) is { } failure)
             return failure;
         if (await UnpushedAsync(registration.Path, null, ct, fetch: false) is { } unpushed)
-            return new("custody", "unpushed", unpushed);
+            return new("custody", "unpushed", unpushed.Detail);
         if (registration.NeedsStamp)
             WriteStamp(registration.AdminDir, replacement.Id, replacement.DirectoryGeneration, 0, null, null);
         return null;
@@ -1810,7 +1841,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         {
             case "Pushed":
                 if (await UnpushedAsync(entry.Path, entry.Branch, ct) is { } unpushed)
-                    return new(entry.DirId, "refused", unpushed);
+                    return new(entry.DirId, "refused", unpushed.Detail);
                 if (await DirtAsync(entry.Path, ct) is { } dirt)
                     return new(entry.DirId, "refused", "dirty: " + dirt);
                 break;
@@ -1992,7 +2023,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         CancellationToken ct, bool terminal = false)
     {
         if (await UnpushedAsync(owned.Path, branch, ct, fetch: false, quarantineHead: requiredHead,
-                terminal: terminal ? (requiredHead, owned.AdminDir + "/logs/HEAD") : null) is not null)
+                headLog: owned.AdminDir + "/logs/HEAD", terminalHead: terminal ? requiredHead : null) is not null)
             return "unpushed_or_history_unknown";
         if (MarkerIn(owned.AdminDir) is not null || await DirtAsync(owned.Path, ct, verifyTrackedIndex: true) is not null)
             return "dirty_or_status_unknown";
@@ -2725,10 +2756,12 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     private async Task<string> PublishedShaAsync(CancellationToken ct)
     {
         var branch = _service.PublishedBranch;
-        await RepositoryGitAsync(ct, "fetch", "origin", "+refs/heads/" + branch + ":refs/remotes/origin/" + branch);
+        var fetch = await RepositoryGitAsync(ct, "fetch", "origin", "+refs/heads/" + branch + ":refs/remotes/origin/" + branch);
+        if (fetch.ExitCode != 0)
+            throw Refuse("published fetch failed");
         var tip = await SlotGitAsync(_service.PrimaryRepository, ct, "rev-parse", "refs/remotes/origin/" + branch);
-        if (tip.ExitCode != 0 || tip.Stdout.Trim().Length != 40)
-            throw Refuse("The published branch " + branch + " has no fetched tip.");
+        if (tip.ExitCode != 0 || !IsFullSha(tip.Stdout.Trim()))
+            throw Refuse("published tip read failed");
         return tip.Stdout.Trim();
     }
 
