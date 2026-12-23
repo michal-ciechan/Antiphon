@@ -55,7 +55,8 @@
       "server-specialists",
       "server-settings",
       "server-orchestrator",
-      "server-trackersync"
+      "server-trackersync",
+      "server-capacityrecovery"
     ]
   },
   "trace": [

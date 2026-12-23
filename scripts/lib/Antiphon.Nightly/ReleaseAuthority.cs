@@ -318,6 +318,7 @@ namespace Antiphon.Nightly
             ("tests/Antiphon.Server.Settings.Tests/Antiphon.Server.Settings.Tests.csproj", "server-settings"),
             ("tests/Antiphon.Server.Orchestrator.Tests/Antiphon.Server.Orchestrator.Tests.csproj", "server-orchestrator"),
             ("tests/Antiphon.Server.TrackerSync.Tests/Antiphon.Server.TrackerSync.Tests.csproj", "server-trackersync"),
+            ("tests/Antiphon.Server.CapacityRecovery.Tests/Antiphon.Server.CapacityRecovery.Tests.csproj", "server-capacityrecovery"),
         };
 
         private static NightlyRefusal Refuse(string reason) => new NightlyRefusal(reason);

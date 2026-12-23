@@ -149,7 +149,7 @@ and isolated output paths; do not run the full build for this planning pass.
      the diagnostic text survive normalization.
    - Retain the current HTTP-400 malformed-model fixture to prove the broad turn-boundary contract
      is unchanged.
-2. `tests/Antiphon.Tests/Application/ApiErrorClassifierTests.cs`
+2. `tests/Antiphon.Server.CapacityRecovery.Tests/Application/ApiErrorClassifierTests.cs`
    - Assert an otherwise unrecognised Codex class with status 401 is `NeedsHuman`.
    - Assert the existing known authentication class remains `NeedsHuman` and a 400 remains on its
      existing path.
@@ -178,7 +178,7 @@ Suggested focused commands after implementation:
 
 ```powershell
 dotnet run --project tests/Antiphon.SessionRunner.Tests --property:OutputPath=bin-card0286/ -- --treenode-filter "/*/*/CodexTranscriptNormalizerTests/*"
-dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card0286/ -- --treenode-filter "/*/*/ApiErrorClassifierTests/*"
+dotnet run --project tests/Antiphon.Server.CapacityRecovery.Tests --property:OutputPath=bin-card0286/ -- --treenode-filter "/*/*/ApiErrorClassifierTests/*"
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card0286/ -- --treenode-filter "/*/*/AgentTaskReplyIntegrationTests/*"
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card0286/ -- --treenode-filter "/*/*/AgentTaskServiceIntegrationTests/*"
 ```

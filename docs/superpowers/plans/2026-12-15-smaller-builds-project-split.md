@@ -572,3 +572,13 @@ ExternalTrackerSyncIdentifierTests calls WorktreeManager.ValidateCardId. Antipho
 The database and web fixtures default to one concurrent test at discovery. CardServiceTrackerPushTests uses the bridge harness. CardTrackerPushApiTests and TrackerSyncEndpointTests use web application factories. The assembly warms the bridge model and runs the production runner guard before database initialization.
 
 Support owns TrackedBoardFixture for the tracker sync, card verification and worktree caller tests, FakeBidirectionalTracker for tracker and published-card completion tests, and ListLogger for tracker and retained logging assertions. The two in-memory tracker and board workflow store files move with their consumers. WorkflowDefinitionLoaderTests stays in the ordinary lane under CARD-2082.
+
+### Step 5ab — API error retries and capacity recovery
+
+Antiphon.Server.CapacityRecovery.Tests covers API error classification and retry scheduling, wait registration and persistence, grant liveness, delivery, refusal, obsolete queue cleanup and orphan sweeps. The four-day history at origin/master 092e9465c2 showed no changes to the 14 test files or their shared helper. The 127 test methods yielded 184 cases (35 unit and 149 integration). Two full runs with the default processor count passed all 184 without skips in 107.58 and 98.13 seconds including build-slot overhead. The same classes passed on origin/master 838c22611b in 293.84 seconds across 14 separate invocations including repeated startup.
+
+After normalizing the generated task GUID in C672, the 21,579 retained cases and 184 CapacityRecovery cases matched all 21,763 parent entries by name and multiplicity. The split compiled against the scoped HostLoad store from CARD-1729.
+
+Ten classes use TestDbFixture. The discovery hook defaults to one concurrent test and the assembly warms the bridge model. The refusal tests use temporary directories and the Support worktree graph. No direct child process launches were found.
+
+CapacityRecoveryTestSupport moves to Antiphon.Tests.Support for both assemblies. Admission, lock ordering, task recovery, supervision, transcript, standing restart and rerouting tests remain in Antiphon.Tests. The split keeps the two slow-test allowances with their classes.

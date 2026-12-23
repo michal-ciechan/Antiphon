@@ -159,7 +159,7 @@ Sequential, one Worktree, each slice green before the next. Build with `--proper
 - `SessionRunnerContracts.cs`: `TranscriptKinds.ApiErrorClasses.Transport = "transport"` + the vocabulary list as `TransportVocabulary` next to it (runner and server share one list).
 - `GrokTranscriptNormalizer`: per-prompt `RetryCount` / `LastRetryReason` accumulated from `retry_state` rows (still emitting `[]`); `ReadApiError` gains the transport arm and the blank-result fallback; `FromTurnCompleted` appends the suffix and clears the counters. Update the class remarks (`:33-43`).
 - `ApiErrorClassifier`: the `transport` case.
-- Verify: `dotnet run --project tests/Antiphon.SessionRunner.Tests --property:OutputPath=bin-t/ -- --treenode-filter "/*/*/GrokTranscriptTailerTests/*"`; `dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-t/ -- --treenode-filter "/*/*/ApiErrorClassifierTests/*"`.
+- Verify: `dotnet run --project tests/Antiphon.SessionRunner.Tests --property:OutputPath=bin-t/ -- --treenode-filter "/*/*/GrokTranscriptTailerTests/*"`; `dotnet run --project tests/Antiphon.Server.CapacityRecovery.Tests --property:OutputPath=bin-t/ -- --treenode-filter "/*/*/ApiErrorClassifierTests/*"`.
 
 ### S2 — Channel withhold speaks (the required positive control)
 

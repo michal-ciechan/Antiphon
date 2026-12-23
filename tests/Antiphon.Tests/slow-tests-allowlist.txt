@@ -138,8 +138,6 @@ Antiphon.Tests.Application.CheckNoteDeliveryHandoffTests
 Antiphon.Tests.Application.CheckCompactionCrashTests
 # CARD-1494: each case boots an owned crash-worker child host (10-25 s) and proves disposal ends it.
 Antiphon.Tests.TestHelpers.CheckCompactionWorkerLifetimeTests
-# CARD-0487: historical allowance, API error recovery.
-Antiphon.Tests.Application.ApiErrorRecoveryServiceTests
 # CARD-0487: historical allowance, workspace hook runner.
 Antiphon.Tests.Infrastructure.WorkspaceHookRunnerTests
 # CARD-0487: historical allowance, gitignore preview real Git.
@@ -388,8 +386,6 @@ Antiphon.Tests.TestHelpers.TestTimingChokePointTests
 Antiphon.Tests.Application.AgentReportStoreBudgetTests
 # CARD-1605: opt-in 80-store production-budget sampler takes approximately 30-60 seconds.
 Antiphon.Tests.Application.AgentReportStoreLoadTests
-# CARD-1603: real PostgreSQL queue flush, cancellation and capacity reconcile on an isolated schema.
-Antiphon.Tests.Application.CapacityObsoleteQueueTests
 
 # CARD-1603: real PostgreSQL standing start, supervisor tick and capacity reconcile on an isolated schema.
 Antiphon.Tests.Application.CapacityObsoleteStandingTests

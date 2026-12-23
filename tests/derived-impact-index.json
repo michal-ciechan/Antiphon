@@ -60241,6 +60241,18 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.CapacityRecovery.Tests/Antiphon.Server.CapacityRecovery.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.CapacityRecovery.Tests/Application/ApiErrorRecoveryServiceTests.cs",
+      "classes": [
+        "Grok47RoutingNameCensusTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Channels.Tests/Antiphon.Server.Channels.Tests.csproj",
       "classes": [
         "ReleaseImpactRuntimeTests",
@@ -61731,6 +61743,30 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/CapacityRecoveryTestSupport.cs",
+      "classes": [
+        "AdmissionClass53RetryTests",
+        "AgentTaskDispatchBaseGuardTests",
+        "CapacityAdmissionLifecycleTests",
+        "CapacityLockOrderTests",
+        "CapacityObsoleteQueueTests",
+        "CapacityObsoleteStandingTests",
+        "CapacityRecoveryAcceptanceTests",
+        "CapacityRecoveryAttentionTests",
+        "CapacityRecoveryCompatibilityTests",
+        "CapacityRecoveryGrantLivenessTests",
+        "CapacityRecoveryPersistenceTests",
+        "CapacityRecoveryQueueTests",
+        "CapacityRecoveryRefusalTests",
+        "CapacityRecoverySupervisionTests",
+        "CapacityRecoveryTaskTests",
+        "CapacityRecoveryTranscriptTests",
+        "CapacityWaitOrphanSweepTests",
+        "StandingRestartEscalationTests",
+        "WallRerouteDispatchTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/ChannelOutboundTestDriver.cs",
       "classes": [
         "ChannelBatchingTests",
@@ -63061,12 +63097,6 @@
       "classes": [
         "AgentTaskDispatchBaseGuardTests",
         "AgentTaskWorktreeBaseResolverTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/ApiErrorRecoveryServiceTests.cs",
-      "classes": [
-        "Grok47RoutingNameCensusTests"
       ]
     },
     {
@@ -66782,30 +66812,6 @@
         "NightlyVerificationContractTests",
         "NightlyWatchdogCoreTests",
         "ReviewGateAskIdentityTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/CapacityRecoveryTestSupport.cs",
-      "classes": [
-        "AdmissionClass53RetryTests",
-        "AgentTaskDispatchBaseGuardTests",
-        "CapacityAdmissionLifecycleTests",
-        "CapacityLockOrderTests",
-        "CapacityObsoleteQueueTests",
-        "CapacityObsoleteStandingTests",
-        "CapacityRecoveryAcceptanceTests",
-        "CapacityRecoveryAttentionTests",
-        "CapacityRecoveryCompatibilityTests",
-        "CapacityRecoveryGrantLivenessTests",
-        "CapacityRecoveryPersistenceTests",
-        "CapacityRecoveryQueueTests",
-        "CapacityRecoveryRefusalTests",
-        "CapacityRecoverySupervisionTests",
-        "CapacityRecoveryTaskTests",
-        "CapacityRecoveryTranscriptTests",
-        "CapacityWaitOrphanSweepTests",
-        "StandingRestartEscalationTests",
-        "WallRerouteDispatchTests"
       ]
     },
     {

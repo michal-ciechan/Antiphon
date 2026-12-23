@@ -15,7 +15,7 @@ public sealed class Grok47RoutingNameCensusTests
     [
         "tests/Antiphon.Server.Core.Tests/Application/GrokLaunchArgsTests.cs",
         "tests/Antiphon.Server.Quotas.Tests/Application/ModelAvailabilityCreateTests.cs",
-        "tests/Antiphon.Tests/Application/ApiErrorRecoveryServiceTests.cs",
+        "tests/Antiphon.Server.CapacityRecovery.Tests/Application/ApiErrorRecoveryServiceTests.cs",
     ];
 
     private static readonly string[] RequiredMembers =

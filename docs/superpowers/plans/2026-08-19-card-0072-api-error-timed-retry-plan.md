@@ -307,9 +307,9 @@ columns.
 ## 7. Verification
 
 ```
-dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c72/ \
+dotnet run --project tests/Antiphon.Server.CapacityRecovery.Tests --property:OutputPath=bin-c72/ \
   --treenode-filter "/*/*/ApiErrorRetryScheduleTests/*"
-dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c72/ \
+dotnet run --project tests/Antiphon.Server.CapacityRecovery.Tests --property:OutputPath=bin-c72/ \
   --treenode-filter "/*/*/ApiErrorRecoveryServiceTests/*"
 ```
 
@@ -318,7 +318,7 @@ Then the suites the change can disturb:
 ```
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c72/ \
   --treenode-filter "/*/*/AgentTaskReplyIntegrationTests/*"
-dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c72/ \
+dotnet run --project tests/Antiphon.Server.CapacityRecovery.Tests --property:OutputPath=bin-c72/ \
   --treenode-filter "/*/*/ApiErrorClassifierTests/*"
 ```
 

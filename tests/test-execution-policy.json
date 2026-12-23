@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "5976d8bf8135bb8095faff5424f99beef2d51440a8442a2e64e1b5c1ab32d1dc",
+  "policyHash": "9dcde7167514993d48d8bf1dbab7ef34caefa8bbcf785a42d779514c8029c595",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -51,7 +51,8 @@
     "server-specialists",
     "server-settings",
     "server-orchestrator",
-    "server-trackersync"
+    "server-trackersync",
+    "server-capacityrecovery"
   ],
   "profiles": {
     "nightly": {
@@ -105,7 +106,8 @@
         "server-specialists",
         "server-settings",
         "server-orchestrator",
-        "server-trackersync"
+        "server-trackersync",
+        "server-capacityrecovery"
       ],
       "description": "The unattended suites, including the standalone CARD-1564 observability assembly. E2E stays out; OptIn/Explicit still excludes.",
       "exclusions": []
@@ -164,7 +166,8 @@
         "server-specialists",
         "server-settings",
         "server-orchestrator",
-        "server-trackersync"
+        "server-trackersync",
+        "server-capacityrecovery"
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
@@ -2233,7 +2236,8 @@
     "tests/Antiphon.Server.Specialists.Tests/Antiphon.Server.Specialists.Tests.csproj",
     "tests/Antiphon.Server.Settings.Tests/Antiphon.Server.Settings.Tests.csproj",
     "tests/Antiphon.Server.Orchestrator.Tests/Antiphon.Server.Orchestrator.Tests.csproj",
-    "tests/Antiphon.Server.TrackerSync.Tests/Antiphon.Server.TrackerSync.Tests.csproj"
+    "tests/Antiphon.Server.TrackerSync.Tests/Antiphon.Server.TrackerSync.Tests.csproj",
+    "tests/Antiphon.Server.CapacityRecovery.Tests/Antiphon.Server.CapacityRecovery.Tests.csproj"
   ],
   "suites": {
     "antiphon": {
@@ -2634,6 +2638,13 @@
       "name": "Antiphon.Server.TrackerSync.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.TrackerSync.Tests",
+      "mode": "unattended"
+    },
+    "server-capacityrecovery": {
+      "project": "tests/Antiphon.Server.CapacityRecovery.Tests/Antiphon.Server.CapacityRecovery.Tests.csproj",
+      "name": "Antiphon.Server.CapacityRecovery.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.CapacityRecovery.Tests",
       "mode": "unattended"
     }
   },
@@ -3078,10 +3089,16 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.TrackerSync.Tests/Antiphon.Server.TrackerSync.Tests.csproj",
       "reason": "Smaller builds step 5aa gives tracker sync tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.CapacityRecovery.Tests/Antiphon.Server.CapacityRecovery.Tests.csproj",
+      "reason": "Smaller builds step 5ab gives capacity recovery tests their own nightly and rc suite."
     }
   ],
   "selectionCatalog": {
-    "hash": "7ba5e111590adcc769db9cb2e5d909151ee58bd7e14d6d063d2abcdbbb9625bb",
+    "hash": "7ce1b5246cf79f61a817d81bf075fa52642f8766ab840beaa70b651dd354a141",
     "path": "tests/test-selection-policy.json"
   }
 }
