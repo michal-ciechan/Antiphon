@@ -63,10 +63,15 @@ public sealed class CheckpointTerminalReceiptTests : CheckpointTestBase
     public async Task C1734_Executor_terminal_receipt_reaches_a_real_waiter(string mode, int exit, CancellationToken cancellationToken)
     {
         if (mode == "cancel" && !OperatingSystem.IsLinux()) Skip.Test("native SIGINT witness requires Linux");
-        var (root, run, git) = Fixture(mode == "failure" ? "true" : "sleep 120",
-            timeout: mode is "timeout" or "build-timeout", build: mode.StartsWith("build-", StringComparison.Ordinal) ? mode : null);
+        // The one-minute deadline modes run the executor entry in the lifecycle host, whose clock jumps that minute once
+        // the row's own child is running and the waiter is waiting. The other modes run the shipped tool's process.
+        var deadline = mode is "timeout" or "build-timeout" ? new ClockJump(TempDir()) : null;
+        var (root, run, git) = Fixture(mode == "failure" ? "true" : (deadline?.MarkChild ?? "") + "sleep 120",
+            timeout: deadline is not null, build: mode.StartsWith("build-", StringComparison.Ordinal) ? mode : null,
+            buildCommand: deadline?.MarkChild + "sleep 120");
         if (mode == "failure") Directory.CreateDirectory(Path.Combine(run, "executor.log"));
-        using var executor = Start(git, root, "execute", "--run", run);
+        using var executor = deadline is null ? Start(git, root, "execute", "--run", run)
+            : Start(git, root, deadline, "execute", "--run", run);
         if (mode is not ("failure" or "build-failure")) await Ready(run, cancellationToken, build: mode.StartsWith("build-", StringComparison.Ordinal));
         else
         {
@@ -76,6 +81,14 @@ public sealed class CheckpointTerminalReceiptTests : CheckpointTestBase
         using var waiter = Start(git, root, "wait", "--run", run, "--max-wait", "90s");
         try
         {
+            if (deadline is not null)
+            {
+                await deadline.ChildStarted(executor, cancellationToken);
+                (await waiter.StandardOutput.ReadLineAsync(cancellationToken).AsTask()
+                    .WaitAsync(TimeSpan.FromSeconds(20), cancellationToken)).ShouldStartWith("HEARTBEAT");
+                executor.HasExited.ShouldBeFalse("the deadline must not have fired before the clock reached it");
+                deadline.Jump();
+            }
             if (mode == "cancel")
             {
                 var signal = git.Command("kill", root);
@@ -100,6 +113,24 @@ public sealed class CheckpointTerminalReceiptTests : CheckpointTestBase
             executor.ExitCode.ShouldBe(exit);
         }
         finally { await Join(executor); await Join(waiter); }
+    }
+
+    // The timeout modes above reach their one-minute deadline through a clock jump, so this proves the same deadline on
+    // the system clock with a real child: it fires at its bound and the child does not outlive it.
+    [Test]
+    [Timeout(60_000)]
+    public async Task Row_deadline_on_the_system_clock_ends_a_real_child(CancellationToken cancellationToken)
+    {
+        var directory = TempDir();
+        var clock = Stopwatch.StartNew();
+        var result = await RowTimeout.RunWithDeadlineAsync(new ProcessDriver(),
+            new DriverRequest("sh", ["-c", "echo $$ > pid; exec sleep 60"], directory), TimeSpan.FromSeconds(1), cancellationToken);
+        result.TimedOut.ShouldBeTrue(result.Stderr);
+        result.ExitCode.ShouldBe(ExitCodes.Timeout);
+        clock.Elapsed.ShouldBeGreaterThan(TimeSpan.FromSeconds(0.9), "the deadline fired before its bound");
+        clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(30), "the row waited for the child instead of its bound");
+        var pid = int.Parse(File.ReadAllText(Path.Combine(directory, "pid")));
+        Should.Throw<ArgumentException>(() => Process.GetProcessById(pid), "the timed-out child must be gone");
     }
 
     [Test]
@@ -179,7 +210,8 @@ public sealed class CheckpointTerminalReceiptTests : CheckpointTestBase
         driver.InFlight.ShouldBe(0);
     }
 
-    private (string Root, string Run, CheckpointFixtureGitEnvironment Git) Fixture(string command, bool timeout = false, string? build = null)
+    private (string Root, string Run, CheckpointFixtureGitEnvironment Git) Fixture(string command, bool timeout = false, string? build = null,
+        string buildCommand = "sleep 120")
     {
         var root = Path.Combine(TempDir(), "repo");
         Directory.CreateDirectory(root);
@@ -191,7 +223,7 @@ public sealed class CheckpointTerminalReceiptTests : CheckpointTestBase
             // Start wraps dotnet in env, so the fixture cannot detect the build and write NuGet.Config.
             _ = git.RestoreConfigPath;
             File.WriteAllText(Path.Combine(root, "probe.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net9.0</TargetFramework></PropertyGroup><Target Name=\"C1734Build\" BeforeTargets=\"CoreCompile\">"
-                + (build == "build-failure" ? "<Error Text=\"C1734 expected build failure\" />" : "<Exec Command=\"sleep 120\" />")
+                + (build == "build-failure" ? "<Error Text=\"C1734 expected build failure\" />" : $"<Exec Command=\"{buildCommand}\" />")
                 + "</Target></Project>");
         }
         git.Git(root, "add", ".");
@@ -207,7 +239,10 @@ public sealed class CheckpointTerminalReceiptTests : CheckpointTestBase
         return (root, run, git);
     }
 
-    private Process Start(CheckpointFixtureGitEnvironment git, string root, params string[] args)
+    private Process Start(CheckpointFixtureGitEnvironment git, string root, params string[] args) =>
+        Start(git, root, null, args);
+
+    private Process Start(CheckpointFixtureGitEnvironment git, string root, ClockJump? jump, params string[] args)
     {
         // Detached shells can leave SIGINT ignored. Reset its disposition before
         // exec so this witness reaches the production Console.CancelKeyPress handler.
@@ -215,9 +250,13 @@ public sealed class CheckpointTerminalReceiptTests : CheckpointTestBase
         start.ArgumentList.Add("--default-signal=INT");
         start.ArgumentList.Add("dotnet");
         start.RedirectStandardOutput = args[0] == "wait";
-        start.ArgumentList.Add(typeof(Antiphon.Checkpoints.Program).Assembly.Location);
-        foreach (var arg in args) start.ArgumentList.Add(arg);
-        start.ArgumentList.Add("--repo-root"); start.ArgumentList.Add(root);
+        string[] command = [.. args, "--repo-root", root];
+        if (jump is not null) jump.Apply(start, command);
+        else
+        {
+            start.ArgumentList.Add(typeof(Antiphon.Checkpoints.Program).Assembly.Location);
+            foreach (var arg in command) start.ArgumentList.Add(arg);
+        }
         foreach (var name in new[] { "ANTIPHON_TASK_ID", "ANTIPHON_SESSION_ID", "ANTIPHON_TASK_TOKEN" }) start.Environment.Remove(name);
         var process = Process.Start(start)!;
         RegisterCheckpointChild(process);
@@ -281,6 +320,43 @@ public sealed class CheckpointTerminalReceiptTests : CheckpointTestBase
     {
         if (!process.HasExited) process.Kill(entireProcessTree: true);
         await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    /// <summary>The lifecycle host's one-minute clock jump, and the marker the row's own child leaves when it runs.</summary>
+    private sealed class ClockJump(string directory)
+    {
+        private static readonly string HostDll = Path.Combine(AppContext.BaseDirectory, "checkpoint-lifecycle-host",
+            "Antiphon.Checkpoints.LifecycleHost.dll");
+
+        private readonly string _child = Path.Combine(directory, "child-running");
+        private readonly string _jump = Path.Combine(directory, "jump");
+
+        public string MarkChild => "touch '" + _child + "'; ";
+
+        // The host case takes the executor's own arguments from the environment and ends its process with the executor's exit.
+        public void Apply(ProcessStartInfo start, string[] command)
+        {
+            foreach (var arg in new[] { HostDll, "--treenode-filter", "/*/*/ClockJumpExecutorTests/execute",
+                         "--results-directory", Path.Combine(directory, "TestResults") })
+                start.ArgumentList.Add(arg);
+            start.Environment["C1734_EXECUTOR_ARGS"] = JsonSerializer.Serialize(command);
+            start.Environment.Remove("C804_ROSTER_FILE");
+            start.Environment["C1734_CLOCK_JUMP_FILE"] = _jump;
+            start.Environment["C1734_CLOCK_JUMP_SECONDS"] = "60";
+        }
+
+        public async Task ChildStarted(Process executor, CancellationToken cancellationToken)
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            limit.CancelAfter(TimeSpan.FromSeconds(60));
+            while (!File.Exists(_child))
+            {
+                executor.HasExited.ShouldBeFalse("the executor ended before its child ran");
+                await Task.Delay(25, limit.Token);
+            }
+        }
+
+        public void Jump() => File.WriteAllText(_jump, "");
     }
 
     private sealed class HeldStop : IProcessControl
