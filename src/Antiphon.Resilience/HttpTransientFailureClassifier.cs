@@ -39,13 +39,16 @@ public static class HttpTransientFailureClassifier
             return true;
         }
 
-        return outcome.Exception switch
+        return IsRetryableTransport(outcome.Exception, settings);
+    }
+
+    internal static bool IsRetryableTransport(Exception? exception, ResilienceSettings settings) =>
+        exception switch
         {
             HttpRequestException http => IsAllowedTransport(http, settings),
             TimeoutException => true,
             _ => false,
         };
-    }
 
     public static bool IsTimeoutRejection(Exception exception) =>
         exception is Polly.Timeout.TimeoutRejectedException;

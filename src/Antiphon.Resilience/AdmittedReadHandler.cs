@@ -79,6 +79,16 @@ public sealed class AdmittedReadHandler : DelegatingHandler
                             await response.Content.LoadIntoBufferAsync(ctx.CancellationToken).ConfigureAwait(false);
                         return response;
                     }
+                    catch (Exception ex) when (!response.IsSuccessStatusCode
+                        && !ctx.CancellationToken.IsCancellationRequested
+                        && HttpTransientFailureClassifier.IsRetryableTransport(ex, settings))
+                    {
+                        // Classify the received status and Retry-After, even when the error
+                        // body is lost. Never let HttpClient buffer the failed content again.
+                        response.Content.Dispose();
+                        response.Content = null;
+                        return response;
+                    }
                     catch
                     {
                         response.Dispose();

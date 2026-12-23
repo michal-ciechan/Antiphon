@@ -98,7 +98,8 @@ public sealed partial class ExternalTrackerSyncService
             {
                 issues = await cache.FetchCandidatesAsync(tracker, config, ct);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            // A dependency deadline can cancel the read while the tick is still live.
+            catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 _logger.LogWarning(ex, "Tracker sync failed for board {BoardId}", board.Id);
                 continue;
@@ -552,7 +553,7 @@ public sealed partial class ExternalTrackerSyncService
         {
             blockers = await cache.FetchByIdsAsync(tracker, config, blockerIds, ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "Tracker blocker lookup failed for board {BoardId}", boardId);
             return issues
@@ -615,7 +616,7 @@ public sealed partial class ExternalTrackerSyncService
                 staleRefs.Select(r => r.ExternalId).ToList(),
                 ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "Tracker stale issue reconciliation failed for board {BoardId}", board.Id);
             return false;

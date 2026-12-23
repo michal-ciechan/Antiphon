@@ -579,19 +579,31 @@ public class CatalogReadResilienceTests
         public async Task<(T? Value, Exception? Error)> DriveAsync<T>(
             Func<CancellationToken, Task<T>> invoke, CancellationTokenSource? caller = null, bool cancelInDelay = false)
         {
-            var work = invoke(caller?.Token ?? TestToken);
-            var delay = await DelayAsync(Clock, _after, work, TimeSpan.FromMilliseconds(200));
-            if (delay is not null)
+            using var operation = CancellationTokenSource.CreateLinkedTokenSource(caller?.Token ?? TestToken);
+            var work = invoke(operation.Token);
+            try
             {
-                DisposedBeforeDelay = Ended.Count == 1 && Ended[0].Disposed;
-                var count = Commands.Count;
-                if (cancelInDelay) await caller!.CancelAsync();
-                Clock.AdvanceTo(delay.Deadline.AddTicks(-1));
-                Commands.Count.ShouldBe(count);
-                Clock.AdvanceTo(delay.Deadline);
+                var delay = await DelayAsync(Clock, _after, work, TimeSpan.FromMilliseconds(200));
+                if (delay is not null)
+                {
+                    DisposedBeforeDelay = Ended.Count == 1 && Ended[0].Disposed;
+                    var count = Commands.Count;
+                    if (cancelInDelay) await caller!.CancelAsync();
+                    Clock.AdvanceTo(delay.Deadline.AddTicks(-1));
+                    Commands.Count.ShouldBe(count);
+                    Clock.AdvanceTo(delay.Deadline);
+                }
+                try { return (await work, null); }
+                catch (Exception error) { return (default, error); }
             }
-            try { return (await work, null); }
-            catch (Exception error) { return (default, error); }
+            finally
+            {
+                if (!work.IsCompleted)
+                {
+                    await operation.CancelAsync();
+                    await ErrorAsync(work);
+                }
+            }
         }
 
         public void CheckAttempts(AppDbContext caller, string operation, int perAttempt)

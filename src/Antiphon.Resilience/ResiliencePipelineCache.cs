@@ -145,6 +145,11 @@ public sealed class ResiliencePipelineCache : IDisposable
         });
         builder.AddRetry(HttpRetry(dependency));
         builder.AddCircuitBreaker(HttpBreaker(dependency));
+        // Linear queries can take longer than the generic attempt timeout. The outer
+        // timeout already shares the primary client's deadline across all attempts.
+        if (dependency == ResilienceDependencies.Linear)
+            return builder.Build();
+
         builder.AddTimeout(new TimeoutStrategyOptions
         {
             Timeout = TimeSpan.FromSeconds(settings.AttemptTimeoutSeconds),
