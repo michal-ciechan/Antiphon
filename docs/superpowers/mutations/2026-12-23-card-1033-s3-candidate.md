@@ -75,3 +75,20 @@ results do not discharge any of them.
 | G-220 / PC-220 | C1033_UnadmittedPublicationCannotStrandTask | Accept a sweep header alone. Expect admission_required, no pending request and subsequent valid admission. |
 | G-144 / PC-144 | C1033_AdmissionPrecedesIo | Select a second owned branch on the same attempt, or omit the original visit's command association after restoration. Check zero replacement debit, preserved bytes and the durable intent on the original visit. |
 | G-142 / PC-142 | C1033_ClaimsDoNotHoldDbAcrossIo | Move admission past first runner inspection. The independent writer must already see the charged visit and acquire the same locks at inspection and send. |
+
+## Review abc5fc42 repairs
+
+These unbound candidates and every listed variant remain pending for method-scoped
+SourceLanding Mutation. Use CardWorktreeCleanupRecoveryTests unless the row names
+another class.
+
+| Guard and PC | ExactMethod | Candidate defect and red oracle |
+|---|---|---|
+| G-221 / PC-221 | C1033_HistoricalPending | Withhold a legacy queued publication or an interrupted publication or CardDone visit. Each original request must finish after enablement with one receipt and unchanged debit and timestamp. |
+| G-222 / PC-222 | C1033_HistoricalPending | Independently bypass the disabled gate or accept the run without matching the candidate task. Check Held, retained tree, zero calls and no receipt at each denied restart. |
+| G-223 / PC-223 | C1033_BusyPublicationAfterIntent | Count a second queued visit for one pending request, omit the real busy enqueue or break eligible reconciliation. Check one rejection, one receipt, Deferred and refusal below the cap. |
+| G-224 / PC-224 | C1033_FastPartialPublication | Replace the originating queue outcome with the endpoint outcome. Check Queued alongside Partial, independent component facts and abandonment at one. |
+| G-225 / PC-225 | Phase9WorktreeResidueSweepStoreTests.Cleanup_landings_filter_and_queued_retry_counts_group_by_operation | Count mutable candidate outcomes or explicit retries. Only two scheduled request IDs count. |
+| G-226 / PC-226 | C1033_MirrorAfterIntent | Send after a competing replay completed or established retry backoff. Check one recipient entry, two settled visits and unchanged operation, digest, receipt and deadline. |
+| G-227 / PC-227 | C1033_MirrorDuringSend | Release send ownership before outbound I/O or skip it on replay. Check Deferred during the send and one receipt after it. |
+| G-228 / PC-228 | WorktreeResidueRecoveryTests.C459_RunIntentPrecedesEnqueue | Move enqueue before the request transaction commits or omit the queue hint. The independent observer must see the exact link and the real dequeue must match it. |

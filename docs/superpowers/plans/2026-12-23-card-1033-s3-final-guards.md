@@ -1,7 +1,18 @@
 # CARD-1033 S3 Final supplement
 
 The [frozen S3 manifest](2026-10-12-card-1033-test-design.md#checkpoints) owns CP-5 and CP-6.
-Only the class under test and these required Final and path-triggered checks are in this slice.
+Those two rows appear verbatim here to share the verified build in the Final run.
+Run CP-5, CP-6, CP-51 through CP-56 and CP-59 through CP-65. CP-57 and CP-58
+retain the earlier red subsets covered by CP-6 and CP-56. CP-61 through CP-64
+also supply the red-first selection for Review abc5fc42.
+
+Recovery uses only the original charged visit. Pre-S3 queued publication rows keep
+their null admission time. An interrupted admission can regain only its own request
+link. Missing or ambiguous evidence leaves the request held. Each scheduled request
+counts once regardless of the endpoint result. Initial and replayed mirror sends
+own one PostgreSQL session lock per endpoint until outcome persistence. No transaction
+spans network I/O. A disconnected sender loses ownership and the runner journal
+remains responsible for replay of the exact command after a lost reply.
 The compiled test classification, contract, layering and process checks share a project.
 The changed store and domain paths select the model pair. No migration is generated.
 The land recipient path selects the temp family registry. The fixture guard is server-free.
@@ -13,6 +24,8 @@ No whole assembly, extra service or deployed runner is required.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
+| CP-5 | S3 | `tests/Antiphon.Tests -> bin-c1033-05/` | portable-entry-policy | `/*/*/CardWorktreeCleanupRecoveryTests/(C1033_DirectAndRecoveryGatesHold*)\|(C1033_PreviewDoesNotMutate*)\|(C1033_UnknownOwnershipStaysHeld*)` | V-1 | all 3 listed methods, 3 results; 0 failed/skipped | 3 | 6 | true |
+| CP-6 | S3 | `tests/Antiphon.Tests -> bin-c1033-06/` | portable-admission | `/*/*/CardWorktreeCleanupRecoveryTests/(C1017_ActionBudgetIsShared*)\|(C1033_ScopeAndDedupAreExact*)\|(C1033_AdmissionPrecedesIo*)\|(C1033_ClaimsDoNotHoldDbAcrossIo*)\|(C1033_DiscoveryRemainsOpen*)` | V-2 | all 5 listed methods, 5 results; 0 failed/skipped | 5 | 10 | true |
 | CP-51 | S3 | `tests/Antiphon.Tests -> bin-c1033-51/` | policy | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)\|(ProcessSpawnLimitTests*)/*` | R-5 and Final guards | 10 named classes | 10 | 6 | true |
 | CP-52 | S3 | `tests/Antiphon.Server.Persistence.Tests -> bin-c1033-52/` | model | `/*/*/(AppDbContextModelTests*)\|(SessionTranscriptSummaryMigrationInvariantTests*)/*` | persistence-model-checks | 2 named classes | 2 | 3 | true |
 | CP-53 | S3 | `tests/Antiphon.SessionRunner.Tests -> bin-c1033-53/` | temp-registry | `/*/*/C1677TempFamilyRegistryTests/*` | temp-family-registry | 3 methods | 3 | 3 | true |
