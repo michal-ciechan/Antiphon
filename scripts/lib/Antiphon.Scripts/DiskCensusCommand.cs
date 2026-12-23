@@ -23,28 +23,40 @@ namespace Antiphon.Scripts
         private bool _seen;
         private bool _conflict;
 
-        internal static (string? Temp, string? Work) Project(IEnumerable<string> lines, DiskCensusMount temp, DiskCensusMount? work)
+        // A malformed inventory invalidates the whole pass. A missing projection only
+        // matters when that mapping is needed for admission.
+        internal static (string? Temp, string? Work, HashSet<string> Nested)? Project(
+            IEnumerable<string> lines, DiskCensusMount temp, DiskCensusMount work)
         {
+            var nested = new HashSet<string>(StringComparer.Ordinal);
             foreach (var line in lines)
             {
-                // Fields 3–5 precede the variable number of optional fields and the "-".
+                // Six mandatory fields, optional tags, then "- type source options".
+                // An optional tag such as shared:7 cannot stand in for mount options.
                 var fields = line.Split(' ');
-                if (fields.Length < 10 || fields[^4] != "-" || Array.IndexOf(fields, "") >= 0
-                    || DecodePath(fields[4]) is not { } mount)
-                    return default;
-                temp.Observe(mount, fields[2], fields[3]);
-                work?.Observe(mount, fields[2], fields[3]);
+                if (fields.Length < 10 || Array.IndexOf(fields, "-") != fields.Length - 4 || Array.IndexOf(fields, "") >= 0
+                    || !Number(fields[0]) || !Number(fields[1])
+                    || fields[2].Split(':') is not [var major, var minor] || !Number(major) || !Number(minor)
+                    || fields[5].Split(',', 2)[0] is not ("rw" or "ro")
+                    || DecodePath(fields[3]) is not { } root || DecodePath(fields[4]) is not { } mount)
+                    return null;
+                temp.Observe(mount, fields[2], root, nested);
+                work.Observe(mount, fields[2], root, nested);
             }
-            return (temp.Projection(), work?.Projection());
+            return (temp.Projection(), work.Projection(), nested);
+
+            static bool Number(string value) => uint.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out _);
         }
 
-        private void Observe(string mount, string mountedDevice, string root)
+        private void Observe(string mount, string mountedDevice, string root, HashSet<string> nested)
         {
-            if (mount == point)
+            if (DiskCensus.Below(mount, path))
+                nested.Add(mount);
+            else if (mount == point)
             {
                 if (_seen) _conflict = true;
                 _seen = true;
-                if (mountedDevice == DeviceNumber(device)) _root = DecodePath(root);
+                if (mountedDevice == DeviceNumber(device)) _root = root;
             }
             else if (mount.Length > point.Length && (path == mount || DiskCensus.Below(path, mount)))
                 _conflict = true; // A deeper point disagrees with the observed boundary.

@@ -823,15 +823,6 @@ public sealed class Card2269DiskCensusCommandTests
     [Test]
     public void C2678_population_guards()
     {
-        // A late same-device bind exposes the very same three bytes under Debug.
-        var bound = Volumes();
-        bound.Children("/tmp", CloneName);
-        Payload(bound, First, 49, 3);
-        Payload(bound, DebugRoot, 49, 3);
-        bound.Identity(DebugRoot, inode: bound.Inode(First));
-        bound.MountInfo = [WorkLine, Mapping(2, "/data/temp", "/tmp"), Mapping(3, "/data/temp/" + CloneName, DebugRoot)];
-        AdmissionVeto(Run(bound, Clear, proof: [First], temp: "/tmp", work: "/work"), DebugRoot, "mount", "mountinfo-only bind");
-
         foreach (var temp in new[] { DebugRoot, Retained + "/sub", "/work" })
         {
             var io = Volumes(all: true);
@@ -883,6 +874,15 @@ public sealed class Card2269DiskCensusCommandTests
                 io.Calls.Count(call => call == "list " + Retained).ShouldBe(fault == "present" ? 1 : 0);
             }
         }
+
+        // A late same-device bind exposes the very same three bytes under Debug.
+        var bound = Volumes();
+        bound.Children("/tmp", CloneName);
+        Payload(bound, First, 49, 3);
+        Payload(bound, DebugRoot, 49, 3);
+        bound.Identity(DebugRoot, inode: bound.Inode(First));
+        bound.MountInfo = [WorkLine, Mapping(2, "/data/temp", "/tmp"), Mapping(3, "/data/temp/" + CloneName, DebugRoot)];
+        AdmissionVeto(Run(bound, Clear, proof: [First], temp: "/tmp", work: "/work"), DebugRoot, "mount", "mountinfo-only bind");
     }
 
     [Test]
