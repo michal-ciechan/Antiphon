@@ -158,6 +158,164 @@ Retain ignored `.antiphon/checkpoints/<run-id>/` reports, fresh TRX, phase journ
 * **Ordinary V/R floor 58 min** = 29 + 29. Add authoring and expected admission separately. Two builds total, one per committed revision. Grouping four classes avoids six more builds versus separate class invocations.
 * **Mutation floor 925 min** = 25 × (12 baseline + 12 red + 1 restore + 12 green). Each method-filtered phase includes a forced build and driver. [CARD-2605 calibration](2026-12-21-card-2605-two-parent-merge-publication-plan.md#cost) measured 43 Linux single-result pairs with median 700.29 s at load 4.08–45.11. Provisional 12 min also for V-1's two arguments. No shared build across mutations. **Combined floor 983 min** before authoring, admission, binding, discovery and reporting. Separate invocations, no Mutation in ordinary checkpoints.
 
+## Verification design
+
+### Inspection
+
+Read at `edd4d909fd3d62f5b9350444b12661108edc53f1`. The three C2401 methods are new. The six existing methods in the [roster](#existing-tests-affected) and their fixtures give these entry points.
+
+| Test bodies and fixtures read | Boundary and witnesses |
+|---|---|
+| Both ignored-content cases, listed mirror, lease deferral and cadence, DesktopLegacyWorld, DesktopDisk, RecordingLogger, SettledRemovalHarness and LandingSafetyHarness restart | DesktopLegacyReleasePolicyService.RunTickCoreAsync → ActAsync → TaskWorktreeRetirementService.TryRetireCoreAsync and PersistRemovalOutcomeAsync → saved candidate and tick log. V-1, V-2 |
+| Partial unlink, lasting delete error and unsealed receipt, RemovalFixture and RecordingRetention | GuardedWorktreeRemoval.RemoveDirectoryAsync, EntryManifest, CustodyOf, DeleteApproved, WorktreeNoFollowDelete.TryStamp and DeleteSettled, then CompleteBranchAsync. V-1, V-3, R-1 |
+| Both-forms scan, real execute and RecordingResidueWorktrees, C459 in-memory setup, C1446 held-row test and both sweep stores | WorktreeSetAside.SetAsidePath and Record → WorktreeManager.ScanResidueCandidatesAsync → PersistRunAsync or legacy RunAsync. V-4, R-1, R-2 |
+| C1994 prune, lane, mark-first, failed and killed build cases, LandingGitFixture and Compiler | LandVerificationArtifacts.Prepare → PointerFor, ReadSmall, RequireOwner and Prune. V-5, V-6, R-3. LandingVerifier's exit handling is unchanged. |
+
+### Delivery inventory
+
+Zero new or changed asynchronous deliveries. All three observations finish in the call. No session input, recipient queue, enqueue, acknowledgement or new recovery protocol exists here.
+
+* V-1/V-2 join the logger substitute to independently reloaded rows by run and task. Only the command components and existing run data survive restart. The same attempt and intent can finalize without another delete or a byte ledger.
+* V-4 reads a fresh database page and files after the sweep. Another run observes the sibling again under a new ID. The recording manager and in-memory store isolate legacy routing and the column limit only.
+* V-5/V-6 inspect the actual generation IDs, marker bytes and surviving files after preparation. A later prepare can retry a skipped prune. No SDK, land job or real operator workspace is involved.
+
+### Proves it works now
+
+Use the single [checkpoint manifest](#checkpoints) twice. S1 adds only the two inert production seams in [Slices](#slices). The first failing assertions below distinguish the seven expected failures from setup errors. All ten results must pass at S4.
+
+| ID | Integration method | First pre-fix failure |
+|---|---|---|
+| V-1 | `C0824DesktopLegacyReleasePolicyTests.Ignored_content_goes_through_the_evidence_step` | Both evidence-allowlisted and protected lack MeasuredRetirements in the run summary. |
+| V-2 | `C0824DesktopLegacyReleasePolicyTests.C2672_LeaseDeferral` | The run retiring the second task lacks MeasuredRetirements. |
+| V-3 | `LandingRemovalPolicyControlTests.C1717_B5_PartialUnlinkOfApprovedFileResumes` | Clean resume returns null instead of the surviving 12 bytes. |
+| V-4 | `WorktreeResidueSweepTests.C2401_SetAsideInventory` | Scan finds zero occurrences of the detached sibling instead of one. |
+| V-5 | `LandWarmArtifactsTests.C2401_BuildingExpiry` | The sole unreferenced build at exactly 48 hours still exists. |
+| V-6 | `LandWarmArtifactsTests.C2401_PointerProtection` | A malformed pointer for another lane allows count pruning. The third quarantine disappears. |
+
+#### V-1 and V-2 · measured desktop removals
+
+Configure DesktopDisk and use direct ticks on the world clock. Capture structured entries before any provider restart. After the existing outcome checks, select exactly one summary by `RunId`. Assert presence of `MeasuredRetirements` first, then `RemovedPayloadBytes`, before reading either. Compare measured count, long byte total, then the details by `ReleaseRunId`. Require one per measured task and none extra. Each must carry the saved `TaskId`, `RunnerId` (including null) and that task's long `RemovedPayloadBytes`. Details must omit `RunId`. Reconcile `Retired` with the tick and stored Removed count. Keep DesktopDisk.AssertLog and its existing fields.
+
+**V-1.** Use the two pushed checkouts already aged 60 and 49 hours. Add the older control's runner ID to `w.Retention.Value.Runners` and point its `RemoteWorktreePath` at a private mirror containing a sentinel outside both checkouts. From literal fixture names sum lengths before the tick for each checkout separately. Include keep.txt, fixture-owner.txt, .gitignore and the task's `<id8>.txt`. For the subject include the two one-byte disposable files and the existing UTF-8 evidence or protected file. Exclude the administrative .git file. Call the nonzero totals C and S. Use actual file lengths so checkout line endings cannot change the verdict.
+
+* For `evidence-allowlisted` expect two measured removals and C + S, with one retained copy identical to the source and neither output retained. Run the log assertions before the existing early return.
+* For `protected` expect one measured removal and C. The refused row keeps ignored_content_preserved, original bytes, registration, ref, active release and retry debt. In both cases require the control's runner_mirror_owned_by_retention row, unchanged mirror path and sentinel. Check each completed SYSTEM release, absence of checkout, registration and local ref, and unchanged origin.
+
+**V-2.** Keep cap one and AlignClock. Advance the fake clock between distinct runs. Require distinct run IDs. Capture entries along the way and start the new log assertions with the successful second tick. Compare triples (retired, measured, bytes).
+
+1. Hold the repository lease. A files once and defers without an attempt. B is over cap. Expect (0, 0, 0).
+2. Release the lease. Unseen B retires ahead of A. Expect (1, 1, B's pre-tick payload) and only B's detail. Save both runs' log states before RestartServicesAsync.
+3. Trigger registration-result and the admission probe. A's one CommandStarted attempt has three durable successes and its checkout, registration and branch are absent. Both the busy tick and still-busy resume defer with (0, 0, 0). Preserve the cursor, no-refusal and no-new-precheck assertions.
+4. Clear the probe. While that intent is pending, preview with execution enabled and run dry with Execute off. Both return would_release and (0, 0, 0). Restore execution. Finalize A with the original release, attempt and intent IDs and (1, 0, 0). No detail on any unmeasured run.
+
+#### V-3 · interrupted deletion
+
+Use the fixture's valid publication, lease and two-file tracked listing. Keep the AfterUnregister exception, incomplete result and recorded sibling. Require null bytes. Model partial progress by removing only keep.txt as in the existing test. Clear the cut and use `FailDelete(_ => DeleteRefusal("disk-full"))` on the resumed walk. Require one delete attempt, worktree_removal_incomplete, null bytes, receipt, branch and intact notes/keep-too.txt. HealDelete and resume through RemoveAsync. Require clean, exactly the UTF-8 length of “also private”, no sibling, receipt or branch. The missing file has the same length, so using the original payload would double the result. In a fresh tiny fixture use the same cut and remove its sole approved file. Completing that empty walk measures 0L. The shared Clean result stays null.
+
+#### V-4 · sightings without authority
+
+* Use a private empty worktree base. Create two populated siblings A and B with SetAsidePath for `card-task-aaaaaaaa` and `card-task-bbbbbbbb`. A has no original or receipt. B has a four-field receipt under a separate private common directory and a recreated original O with different contents. Add an unrelated dot folder, directory W with the last hex digit of A's digest changed, and L, a correctly keyed directory link for `card-task-cccccccc` to a populated sentinel outside the base. Use no known repos or metadata. Assert A once first, then W and L absent, B once, and exactly A, B and O in the scan. A and B have empty branch, null repo, DirectoryExists true and Registered false. Find them by path in S1. Copy real entries with `with` to carry the eventual internal flag without referencing it on red. Remove the test link itself in finally before fixture disposal.
+* Use DesktopLegacyWorld and a single 49-hour terminal checkout task with shape none, path B, null repo and branch, no release or landing. This uniquely matches B by path. O remains ordinary. Supply the real manager, EF store, unit of work and scoped retirement service. Run preview, a report-only daily run and an executing daily run with positive action budget. Identify RunAsync's new run by ID difference since it returns a legacy projection. In fresh contexts compare unordered run rows and the preview page. First require exactly A and B in Inventory/Held with reason `set_aside_present`, full paths, null branch, task, retirement, operation, landing, request, action key and acceptance time. Require no removal flags, retry or sibling cursor. Check ActionsAccepted zero before other totals.
+* With only O as ordinary inventory, expect four candidates and four held each time. O is identity_unknown. The task is separately release_required. Expect 4, 4, 3 written rows respectively, since only the unchanged task row is suppressed. Check logged rows, one task cursor after daily execution, no queued, partial, refused or removed work, no command, and identical sentinels and receipt bytes. A stays receipt-free.
+* Replay the scan through RecordingResidueWorktrees with Execute true and no retirement service. Record inspection paths and both removal overloads, including the default interface overload. Assert zero sibling inspections first and one inspection of O. Require two Unknown, Keep sibling rows with the same reason, no task, zero eligible and no removal requests. Separately preview a copy of A with an absolute synthetic path over 1,000 characters and its original leaf. InMemoryWorktreeResidueSweepStore.Candidates.Snapshot must contain the exact leaf and the logger a warning. This observes the value supplied to storage without a database length exception or a real long path.
+
+#### V-5 and V-6 · warm cache
+
+Use LandingGitFixture without InitializeAsync. Give each case a private common directory. Prepare with reuse on, a literal toolchain and fake UTC fixed at `2030-01-10T12:00:00Z`. Put a sentinel in the selected generation and complete it. Copy its owner.json into direct children with distinct lowercase N-format IDs and tiny payloads. Set each state file's UTC write time last and verify the exact fixture timestamp. Keep directory and payload times independent of age. Collect diagnostics only on the next Prepare. Require the same active path, warm diagnostic, building mark and intact active payload. Check the decisive path before reading files or checking secondary diagnostics. Compare the entire surviving ID set including the active ID, and the exact path/reason pairs under `land_artifacts pruned `. No cold fallback.
+
+**V-5.** Use these roots in order. B means building, Q quarantined and R ready. Numbers are hours before the fixed instant.
+
+| Case | Unreferenced inputs | Survivors besides active | Pruned |
+|---|---|---|---|
+| Equality | B48 | none | B48 stale_building |
+| Grace | B at 48 h minus one second, B one hour in the future | both | none |
+| State | Q72, R96 | both, check Q first | none |
+| Positions | B49, Q60, Q72 | Q60 and Q72 | B49 stale_building |
+| Pressure | Q1, B2, B3 | Q1 and B2 | B3 count |
+
+**V-6.** Prepare master with `current` valid. In the first root put `bad-id` in `current-rc` and give Q1, Q2, Q3 otherwise valid markers. Assert Q3 still present first. Repeat with 4,097 ASCII bytes in the other pointer and B49, Q60, Q72 to expose age pruning inside the first two positions. Require all three intact, unchanged pointers, a prune-skipped diagnostic and zero prunes for each. Oversize alone already fails ReadSmall on the base and cannot expose missing GUID validation.
+
+In a valid root point current-rc at B72 in lowercase and the PointerFor of a non-rc topic at B96 in uppercase. Choose a fixed ID containing letters whose directory spelling is lowercase. Leave B60 unreferenced. Assert B72 then B96 survive with their marks and payloads, then that only B60 is removed for stale_building. Keep all pointer contents byte-identical. Repeat with rc selected and master as the lowercase nonselected pointer to cover protection of bare current. Only the selected pointer needs to resolve on disk using its stored spelling.
+
+### Guards the regression
+
+| ID | Existing method | Decisive assertion on both revisions |
+|---|---|---|
+| R-1 | `LandingRemovalPolicyControlTests.C1717_D4_UnsealedReceiptIsNotDeleted` | The source has moved and registration is absent. IsClean is false, residue is set_aside_unsealed and the sibling still holds “private work”. |
+| R-2 | `WorktreeResidueSweepTests.C1213_ResidueBothFormsKeepsDirectory` | Exactly the two delegate branches map to card-task-deadbeef and card-task-cafebabe. Exclude the bare card branch, keep orphans and remove zero in preview. |
+| R-3 | `LandWarmArtifactsTests.C1994_PruneKeepsTwoNewestSetAsideAndNeverTheActiveOrAnEscape` | Among four young mixed candidates keep ages 1 and 2, remove ages 4 and 5 with two prune lines. Preserve active, foreign, non-GUID, link and outside bytes. |
+
+### Guard inventory
+
+The [25 proposed pairs](#guard-and-positive-control-design) are the inventory. The table below specifies their execution cases. D-1 covers G-1 through G-7, D-1/D-2 share the existing G-8 refusal, D-2 covers G-9 through G-14 and G-25, and D-3 covers G-15 through G-24. **guards=25, mapped=25, missing=0, duplicate PC maps=0.** Every guard has a planned witness. Execution is pending. Existing authority checks stay independent of reporting. Repeating Git, hash, path or marker checks for outside writes to owned paths would add unsupported complexity under CARD-2590.
+
+### Positive controls
+
+One variant **a** per row. All 25 recipes are `higher-tier-required` (`binding-missing`), **binding required after Code**. The [binder](../../mechanical-pc-contract.md) must resolve reviewed C and verified landing O/L, the unique production edit, allowed file, preimage and mutant hashes, commands, expanded cases, assertion site and output identities. Keep every unrelated check intact. Resolve any masking before execution. These recipes grant no Low execution authority.
+
+| ID | Guard and compiling production change | Detecting filter | First decisive failure (correct → mutant) |
+|---|---|---|---|
+| PC-1 | G-1 · In CustodyOf omit lengths under bin-test/ and obj/ while still approving deletion. | `/*/*/C0824DesktopLegacyReleasePolicyTests/Ignored_content_goes_through_the_evidence_step` | evidence-allowlisted run bytes C + S → C + S − 2. |
+| PC-2 | G-2 · In RunTickCoreAsync assign the latest measured value instead of adding it. C retires first. | `/*/*/C0824DesktopLegacyReleasePolicyTests/Ignored_content_goes_through_the_evidence_step` | evidence-allowlisted run bytes C + S → S. |
+| PC-3 | G-3 · Include a saved Refused row as a measured zero in the policy count. Leave Retired alone. | `/*/*/C0824DesktopLegacyReleasePolicyTests/Ignored_content_goes_through_the_evidence_step` | protected measured count 1 → 2. |
+| PC-4 | G-4 · Suppress only the policy detail for a retention-owned mirror. Keep summary totals. | `/*/*/C0824DesktopLegacyReleasePolicyTests/Ignored_content_goes_through_the_evidence_step` | Both arguments lose the control's task/runner tuple, multiplicity 1 → 0. |
+| PC-5 | G-5 · In ActAsync coalesce null bytes to 0L only on clean outcomes. The journal supplies Clean. | `/*/*/C0824DesktopLegacyReleasePolicyTests/C2672_LeaseDeferral` | Final A measured count 0 → 1 despite no second attempt. |
+| PC-6 | G-6 · Return the pending custody sum on the resumed delete I/O catch in RemoveDirectoryAsync. | `/*/*/LandingRemovalPolicyControlTests/C1717_B5_PartialUnlinkOfApprovedFileResumes` | Disk-full pass bytes null → 12 while the survivor remains. |
+| PC-7 | G-7 · Discard the measured value only on the successful pending-sibling return. | `/*/*/LandingRemovalPolicyControlTests/C1717_B5_PartialUnlinkOfApprovedFileResumes` | Healed resume bytes 12 → null. |
+| PC-8 | G-8 · In the pending custody refusal return Finish(null) for set_aside_unsealed. This bypasses the second refusal inside DeleteApproved. The fixture permits branch completion. | `/*/*/LandingRemovalPolicyControlTests/C1717_D4_UnsealedReceiptIsNotDeleted` | IsClean false → true before the exact residue check. |
+| PC-9 | G-9 · Require the reconstructed original to exist in ScanResidueCandidatesAsync. | `/*/*/WorktreeResidueSweepTests/C2401_SetAsideInventory` | A occurrences 1 → 0. B still has O. |
+| PC-10 | G-10 · In WorktreeSetAside accept shape alone by dropping only the computed-key equality. | `/*/*/WorktreeResidueSweepTests/C2401_SetAsideInventory` | W occurrences 0 → 1. |
+| PC-11 | G-11 · Accept link as well as dir in the scanner's no-follow kind decision. L has a valid digest. | `/*/*/WorktreeResidueSweepTests/C2401_SetAsideInventory` | L occurrences 0 → 1. |
+| PC-12 | G-12 · Apply the ordinary single-match skip before flagged inventory in PersistRunAsync. | `/*/*/WorktreeResidueSweepTests/C2401_SetAsideInventory` | Preview B held sightings 1 → 0 despite the separate task row. |
+| PC-13 | G-13 · Increment actions per flagged inventory entry when executing in PersistRunAsync. | `/*/*/WorktreeResidueSweepTests/C2401_SetAsideInventory` | Executing ActionsAccepted 0 → 2. Neither task nor landing can act. |
+| PC-14 | G-14 · Remove the flagged early continue in legacy RunAsync and let those entries reach ordinary inspection. | `/*/*/WorktreeResidueSweepTests/C2401_SetAsideInventory` | Sibling inspections 0 → 2 alongside the inspection of O. |
+| PC-15 | G-15 · Use a strict less-than comparison against the cutoff in Prune. | `/*/*/LandWarmArtifactsTests/C2401_BuildingExpiry` | Equality B48 exists false → true under cap. |
+| PC-16 | G-16 · Move the inclusive cutoff forward one second in Prune. | `/*/*/LandWarmArtifactsTests/C2401_BuildingExpiry` | Grace younger build exists true → false. |
+| PC-17 | G-17 · Apply age expiry to quarantines too, retaining the candidate-state gate. | `/*/*/LandWarmArtifactsTests/C2401_BuildingExpiry` | State Q72 exists true → false. |
+| PC-18 | G-18 · Consume a retention position for stale buildings before continuing the sorted walk. | `/*/*/LandWarmArtifactsTests/C2401_BuildingExpiry` | Positions Q72 exists true → false after B49 and Q60. |
+| PC-19 | G-19 · Read and validate all pointers but add only the active ID to the protected set. | `/*/*/LandWarmArtifactsTests/C2401_PointerProtection` | Valid master case B72 exists true → false. |
+| PC-20 | G-20 · Continue past an invalid N-format ID in Prune. Keep ReadSmall and its size bound. | `/*/*/LandWarmArtifactsTests/C2401_PointerProtection` | Short-invalid Q3 exists true → false by count. |
+| PC-21 | G-21 · Omit RequireOwner only in the candidate loop. The foreign child has a valid name, state and oldest eligible time. | `/*/*/LandWarmArtifactsTests/C1994_PruneKeepsTwoNewestSetAsideAndNeverTheActiveOrAnEscape` | Foreign directory exists true → false. |
+| PC-22 | G-22 · Change KeepSetAside from two to three. All four candidates are inside grace. | `/*/*/LandWarmArtifactsTests/C1994_PruneKeepsTwoNewestSetAsideAndNeverTheActiveOrAnEscape` | The four-hour older directory exists false → true. |
+| PC-23 | G-23 · Map ready to building before the candidate-state filter, leaving selected-lane preparation intact. | `/*/*/LandWarmArtifactsTests/C2401_BuildingExpiry` | State R96 exists true → false. |
+| PC-24 | G-24 · Use ordinal case-sensitive membership on raw pointer and directory names. Preserve all lane reads. | `/*/*/LandWarmArtifactsTests/C2401_PointerProtection` | Valid master B72 survives but B96 exists true → false. |
+| PC-25 | G-25 · Use the full scan path unconditionally for the held inventory candidate. | `/*/*/WorktreeResidueSweepTests/C2401_SetAsideInventory` | Synthetic candidate Path equals the exact leaf → over 1,000 characters. |
+
+Code runs V/R only. Review judges these cases and ordinary receipts before land. Post-land SourceLanding Mutation runs **all 25** [method-scoped cycles](../../testing-and-build.md#mutation-stage-positive-control-execution-card-0451) in tests/Antiphon.Tests. Use a fresh external attempt per PC, forced baseline build and green, apply the bound defect, rebuild red, restore exact bytes even on failure, rebuild green. Require exits 0/1/0, no skips. PC-1 through PC-4 each execute both arguments every phase. Only the named argument fails for PC-1 through PC-3. Both fail for PC-4. All other filters execute one result with one mutant failure. Require the stated assertion in fresh TRX. No credit for a different failure, setup, build, missing link capability, timeout or empty selection. Preserve commands, build identities, logs, TRX, hashes and restoration evidence in the assigned external root. No snapshot commits.
+
+### Out of scope
+
+No live cleanup, historical byte estimate, free-space measurement or durable byte backfill. V-1 observes ownership and mirror preservation locally. The existing phone-home tests own transport. Keep CARD-2672's age, debt, task revision, handoff, publication, lease, pacing and salvage decisions, CARD-1717's receipt and deletion checks and CARD-1994's lock, lane selection, interrupted-current quarantine, compiler exits and cold behavior unchanged. Their wider suites remain with rc. The fixtures exercise neither outside replacement races nor a second cleanup job.
+
+### Existing tests affected
+
+Change only the four roster classes. Preserve the shared RecordingResidueWorktrees defaults for WorktreeResidueSweepUnitTests. The [CARD-1782 lookup](../../testing-and-build.md#impacted-classes-card-1782) on the 14 proposed paths confirms 94 classes in six projects, including ContractSnapshotTests, C1729LayeringGuardTests, ServerGitProcessTests, GitIndexLockTests, ServerGitAssemblyTests, TestFixtureCleanupGuardTests and TestLaneCategoryGuardTests. AgentSessionServiceIntegrationTests remains owed on Windows for rc. No migration, public DTO or route, timing operation label, remote script function or statement budget changes. No extra ordinary rows.
+
+### Cost
+
+* **Code floor 58 min** for CP-1 and CP-2, 29 each. The [352 paired Linux observations](2026-12-23-card-2269-evidence-and-scratch-retention-plan.md#performance-budget) in the performance budget give ceil(2 × 859.8 / 60) = 29 minutes per build and driver together. Doubling the separate p95s and rounding up gives 27 build, 5 driver and 7 admission minutes. The pair cap governs even if the phase limits sum higher. The full table derives 126 minutes, a single selected row 68. Use the documented single-row override reason below for 29 charged and 36 wall. At the 568.7 s median expect about 19 minutes across the two independent runs.
+* **Mutation floor 925 min** using [43 Linux single-result pairs](2026-12-21-card-2605-two-parent-merge-publication-plan.md#cost), median 700.29 s including setup and driver, rounded up to 12 min per phase. The paired p95 was 936.44 s. Use 12 minutes for planning only. Each variant costs 12 baseline + 12 red + 1 edit/restore + 12 restored = 37 min. The exact filters above cost V-1 4 × 37 = 148, V-2 37, V-3 74, R-1 37, V-4 259, V-5 185, V-6 111 and R-3 74 minutes. No mutation for R-2. Budget 75 forced builds and drivers with no reuse credit.
+* **Combined floor 983 min** before authoring, admission, binding, discovery, reporting or reruns. The estimates span separate invocations. Refer any single selection, batch, row or run expected or observed over 30 minutes to Debug with ID, SHA, host/load, roster and timing evidence.
+
+**[R10 and R11](../../test-performance-standards.md#r10-cheap-seams), questions 1–4.** Refine the planning envelopes using [CARD-2672](2026-12-22-card-2672-desktop-legacy-release-plan.md#cost). Counts are estimated Git calls per result with optional terminal-image capture off. Linux allows 4 ms per call. Windows stress assumes three starts per call at 0.6 s each. Observed Windows command times of 115–140 ms already include launchers.
+
+| Case | Setup / product / observation / teardown | Linux seconds | Windows starts / stress seconds |
+|---|---|---:|---:|
+| Evidence argument | 14 / 160 / 10 / 0 | 0.74 | 552 / 331 |
+| Protected argument | 14 / 125 / 14 / 0 | 0.61 | 459 / 275 |
+| Lease sequence, dry ticks on existing intent | 14 / 170 / 12 / 0 | 0.78 | 588 / 353 |
+| Sibling inventory | 12 / 0 / 0 / 0 | 0.05 | 36 / 22 |
+| Both branch forms | 12 / 6 / 0 / 0 | 0.07 | 54 / 33 |
+| Each controlled removal and Prepare method | 0 / 0 / 0 / 0 | 0 | 0 / 0 |
+
+Share the Git version probe and 11-command cold seed, PostgreSQL startup, migration and template per assembly. Include clone index refreshes in setup. Use libgit2 for task commits and pushes. Keep the two real checkouts for aggregation or fairness. One reused original and one missing original distinguish inventory from task matching. Seed tiny markers directly. Three candidates suffice to cross the cap. No per-case shell, dotnet or new application host.
+
+**5–8.** The fake world clock drives age and pacing with pauses disabled. Advance at completed ticks and use the journal cut for admission. Fake UTC drives expiry. Use controlled Git and delete faults for receipt recovery and the recording manager for inspection counts. Real Git outside the CLI project is needed for actual registrations, publication, ref outcomes and the existing branch scan. Judge effects, never argv or speed. Share the final custody stamps, normalized path map, pointer set and candidate states. Avoid a payload walk per generation or a task search per sibling. Repeating linear scans per item would quadruple work on doubled inputs.
+
+**9–12.** Independent schemas, cloned repos, roots, clocks, probes and logs may overlap under GitProcessSpawnLimit (2–4 for Git-only classes). Keep dependent ticks serial and the warm class's existing ProcessSpawnLimit of one for its wider child-spawning cases. Two different committed inputs require two build receipts, at most two cold builds. Sharing one build across the four classes per revision saves six builds, about 48 minutes at the plan's 8-minute estimate. No Unit shards. Source inspection found one match per existing prefix and no C2401 methods. Require the three new methods only under that prefix. Compare the exact nine methods and ten results in each fresh TRX.
+
+The existing seams suffice. Exact roster, forced rebuild, two-argument and Windows timings remain provisional. Follow the [phase and sample plan](#performance-budget) for admission, setup, calls, descendants, test and teardown times, including unknown spans. Reprice before slow Windows use since launcher stress exceeds the current 90-second class limit. Keep the limit unchanged.
+
 ### Checkpoints
 
 Closed list for Code, **Any** lane. TestDesign should keep this one table, refine the control bindings and place the verification section before it. One isolated build and one exact filter per row. Use the assigned worktree's native `bin/` and `obj/`. Distinct build labels isolate receipts.
