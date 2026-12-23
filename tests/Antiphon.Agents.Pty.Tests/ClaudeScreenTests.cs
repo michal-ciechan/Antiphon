@@ -156,6 +156,25 @@ public class ClaudeScreenTests
         ClaudeScreen.TryReadComposer(shortcuts + damaged, out _).ShouldBeFalse();
     }
 
+    // After an unreadable box, the dialog guard checks a spinner-prefixed last row on its own.
+    [Test]
+    [Arguments("✻" + WorkingFooter + "  1. Yes, keep plan mode on")]
+    [Arguments("✢ manual mode on · esc to interrupt · ← for agents")]
+    [Arguments("· esc to interrupt · ← for agents  ? for shortcuts")]
+    public void C1517_MixedWorkingFooterCannotDoubleAsASpinner(string last)
+    {
+        ClaudeScreen.TryReadComposer(Box("") + last, out _).ShouldBeFalse();
+        ClaudeScreen.IsWorking(last).ShouldBeFalse();
+    }
+
+    [Test]
+    [Arguments("? for shortcuts" + WorkingFooter)]
+    [Arguments(WorkingFooter + "  bypass permissions on")]
+    public void C1517_MixedWorkingFooterCannotEstablishALiveComposer(string last)
+    {
+        ClaudeScreen.ComposerIsLive(Box("") + last).ShouldBeFalse();
+    }
+
     [Test]
     [Arguments("│", "│")]
     [Arguments("\n││", "││")]
