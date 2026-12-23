@@ -40,7 +40,7 @@ public sealed class TimingApiFixture : IAsyncDisposable
         builder.Services.AddScoped<TimeProvider>(_ => _current.Clock);
         builder.Services.AddScoped(_ => _current.Store);
         builder.Services.AddScoped(_ => Options.Create(new PhoneHomeRunnerSettings { OperatorTokenPath = _current.Credential }));
-        builder.Services.AddScoped(_ => Options.Create(new CheckpointReceiptSettings { StorageRoot = _current.ImportRoot ?? _current.Root }));
+        builder.Services.AddScoped(_ => Options.Create(new CheckpointReceiptSettings { StorageRoot = _current.Root }));
         var app = builder.Build();
         app.Use(async (context, next) =>
         {
@@ -75,7 +75,6 @@ internal sealed class TimingWorld(IsolatedTestSchema schema, TestServer server) 
     internal readonly FakeTimeProvider Clock = new(new DateTimeOffset(2026, 12, 23, 1, 0, 0, TimeSpan.Zero));
     internal readonly DbContextOptions<AppDbContext> Options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
     internal FullCommandCounter? Queries { get; set; }
-    internal string? ImportRoot { get; set; }
     internal string Connection => schema.ConnectionString;
     internal string Credential => Path.Combine(Root, "operator");
     internal DateTimeOffset Now => Clock.GetUtcNow();

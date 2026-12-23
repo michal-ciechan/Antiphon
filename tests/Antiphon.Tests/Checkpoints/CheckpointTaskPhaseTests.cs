@@ -289,21 +289,46 @@ public sealed class CheckpointTaskPhaseTests : CheckpointTestBase
     [Test]
     public async Task PackSurvivesPublication(CancellationToken ct)
     {
+        foreach (var grouped in new[] { true, false })
         foreach (var fault in new[] { TimingFault.BeforeSpool, TimingFault.AfterSpoolBeforeAppend,
                      TimingFault.AfterFlushBeforeAck, TimingFault.None })
         {
-            var arm = new TaskPhaseFixture(TempDir(), TaskKey, SessionKey) { Fault = fault };
-            (await arm.ExecuteAsync(true, ct)).ShouldBe(0);
+            var arm = new TaskPhaseFixture(TempDir(), TaskKey, SessionKey)
+                { Observe = true, Fault = fault, BuildFault = fault };
+            (await arm.ExecuteAsync(grouped, ct)).ShouldBe(0);
+            var journal = CheckpointBuildObservation.JournalRoot(arm.Run);
+            File.Exists(Path.Combine(journal, BuildObservationReplay.BatchFile)).ShouldBe(fault != TimingFault.None);
+            if (fault == TimingFault.None)
+                (await BuildObservationReplay.ReadAsync(arm.Run, ct)).Events.ShouldHaveSingleItem();
             var io = new CheckpointNativeIo();
             EvidenceContentPolicy.RequirePack(arm.Run, io, _ => null, ct);
             var authoritative = Directory.EnumerateFiles(arm.Run, "*", SearchOption.AllDirectories)
-                .Where(p => !Path.GetRelativePath(arm.Run, p).StartsWith("timing"))
                 .Sum(p => new FileInfo(p).Length);
             using (var pad = File.Create(Path.Combine(arm.Run, "padding.log")))
                 pad.SetLength(1024 * 1024 - authoritative);
             EvidenceContentPolicy.RequirePack(arm.Run, io, key => key == EvidenceContentPolicy.PackLimitVariable ? "1" : null, ct);
+            Directory.EnumerateFiles(arm.Run, "*", SearchOption.AllDirectories)
+                .ShouldNotContain(p => p.StartsWith(journal));
             arm.Journal.Read(ct).Complete.ShouldBe(fault == TimingFault.None);
         }
+    }
+
+    [Test]
+    public async Task FreeFormRow(CancellationToken ct)
+    {
+        var arm = new TaskPhaseFixture(TempDir(), TaskKey, SessionKey)
+        {
+            RowName = "private-canary",
+            Send = (_, _) => Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable)),
+        };
+        (await arm.ExecuteAsync(false, ct)).ShouldBe(0);
+        var bytes = arm.Posts.Single();
+        var run = TaskPhase.ReadJournal(bytes, false, ct).Single(e => e.Phase == "build").RunId;
+        run.ShouldBe(TaskPhaseFixture.Stamp);
+        var folder = Directory.GetDirectories(Path.Combine(Path.GetDirectoryName(arm.Run)!, "timing", TaskId)).Single();
+        Path.GetFileName(folder).ShouldBe(run);
+        File.ReadAllBytes(Path.Combine(folder, TaskPhaseJournal.Final)).ShouldBe(bytes);
+        System.Text.Encoding.UTF8.GetString(bytes).ShouldNotContain("canary");
     }
 
     [Test]

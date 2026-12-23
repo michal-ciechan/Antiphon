@@ -7,9 +7,11 @@ using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Files;
+using Antiphon.Server.Infrastructure.HostLoad;
 using Antiphon.Tests.Checkpoints;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
@@ -24,8 +26,31 @@ namespace Antiphon.Tests.Application;
 
 public sealed partial class TaskTimingEndpointTests
 {
+    private static async Task ExpireLoadAsync(TimingWorld w, Guid taskId, Guid eventId, CancellationToken ct)
+    {
+        await using var db = w.Db();
+        var now = w.Now;
+        var settings = Options.Create(new HostLoadHistorySettings { TaskRetentionDays = 1 });
+        var clock = new FakeTimeProvider(now.AddDays(2));
+        db.AgentTaskLoadWindows.Add(new()
+        {
+            Id = Guid.NewGuid(), TaskId = taskId, Attempt = 1, StartEventId = eventId,
+            StartedAt = now.AddMinutes(-1), EndedAt = now, PhysicalHostKey = "fixture", DetailsJson = "{}",
+        });
+        await db.SaveChangesAsync(ct);
+        var observer = new HostLoadTaskWindowObserver(db, settings, clock);
+        await new HostLoadDerivedService(db, observer, settings, clock).RetainOnceAsync(ct);
+        (await db.AgentTaskLoadWindows.AnyAsync(r => r.TaskId == taskId, ct)).ShouldBeFalse();
+        (await db.AgentTaskEvents.AsNoTracking().SingleAsync(e => e.Id == eventId, ct)).LoadAttempt.ShouldBeNull();
+    }
+
     [Test]
-    public async Task ReusedAssignment(CancellationToken ct)
+    public Task ReusedAssignment(CancellationToken ct) => TransferAsync(false, ct);
+
+    [Test]
+    public Task UnavailableAssignment(CancellationToken ct) => TransferAsync(true, ct);
+
+    private async Task TransferAsync(bool unavailable, CancellationToken ct)
     {
         await using var w = await fixture.WorldAsync();
         var (agent, session) = await AgentTaskPoolTests.SeedWarmAgentAsync(w.Root, AgentModelLevel.Medium, 3, connectionString: w.Connection);
@@ -43,6 +68,28 @@ public sealed partial class TaskTimingEndpointTests
         (await db.AgentTasks.SingleAsync(t => t.Id == previous.Id, ct)).TokenHash.ShouldBeNull();
         await using var scope = provider.CreateAsyncScope();
         var service = scope.ServiceProvider.GetRequiredService<AgentTaskService>();
+        using var op = w.Client(privileged: true);
+        if (unavailable)
+        {
+            var local = new TaskPhaseFixture(w.Root, assigned.Id, session)
+            {
+                LaunchTask = previous.Id, Token = token, Observe = true,
+                Assignment = (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)),
+            };
+            (await local.ExecuteAsync(false, ct)).ShouldBe(0);
+            local.Posts.ShouldBeEmpty();
+            var file = Directory.GetFiles(Path.Combine(Path.GetDirectoryName(local.Run)!, "timing"),
+                "checkpoint-v1.jsonl", SearchOption.AllDirectories).Single();
+            var localBytes = await File.ReadAllBytesAsync(file, ct);
+            var localText = Encoding.UTF8.GetString(localBytes);
+            localText.ShouldContain("test-host");
+            localText.ShouldNotContain(previous.Id.ToString());
+            file.ShouldNotContain(previous.Id.ToString());
+            local.Console.ToString().ShouldContain("unverified");
+            var build = (await Antiphon.Checkpoints.BuildObservationReplay.ReadAsync(local.Run, ct)).Events.Single();
+            build.BuildPhase!.TaskId.ShouldBeNull();
+            return;
+        }
         var arm = new TaskPhaseFixture(w.Root, assigned.Id, session)
         {
             LaunchTask = previous.Id, Token = token,
@@ -61,14 +108,47 @@ public sealed partial class TaskTimingEndpointTests
         var digest = TaskPhase.Digest(bytes);
         await service.RetryAsync(assigned.Id, ct);
         (await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == assigned.Id, ct)).Attempt.ShouldBe(2);
+        var dispatch = await db.AgentTaskEvents.AsNoTracking().SingleAsync(e => e.AgentTaskId == assigned.Id
+            && e.Type == AgentTaskEventType.Dispatched && e.LoadAttempt == 1, ct);
+        await ExpireLoadAsync(w, assigned.Id, dispatch.Id, ct);
         var directory = Directory.CreateDirectory(Path.Combine(w.Root, "timing", assigned.Id.ToString()));
         File.Move(Path.Combine(Path.GetDirectoryName(arm.Run)!, "timing", assigned.Id.ToString(), Path.GetFileName(arm.Run),
             "checkpoint-v1.jsonl"), Path.Combine(directory.FullName, digest));
-        using var op = w.Client(privileged: true);
         string[] args = ["import", assigned.Id.ToString(), "--digest", digest];
         (await w.Success(op, args)).ShouldContain("stored");
         (await w.Success(op, args)).ShouldContain("replay");
         Events(await w.Get(assigned)).Single(e => e.Phase == "build").Attempt.ShouldBe(1);
+    }
+
+    [Test]
+    public async Task UnverifiedImport(CancellationToken ct)
+    {
+        await using var w = await fixture.WorldAsync();
+        var task = await w.Seed();
+        using var op = w.Client(privileged: true);
+        var bytes = Batch(w.Span(task) with { Producer = "standalone", Attempt = null });
+        var digest = TaskPhase.Digest(bytes);
+        var dir = Directory.CreateDirectory(Path.Combine(w.Root, "timing", task.Id.ToString()));
+        await File.WriteAllBytesAsync(Path.Combine(dir.FullName, digest), bytes, ct);
+        (await op.PostAsync(PathFor(task) + "/import/" + digest, null, ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await w.Read(task.Id)).ShouldBeNull();
+    }
+
+    [Test]
+    public async Task SaturationIsLocal(CancellationToken ct)
+    {
+        await using var w = await fixture.WorldAsync();
+        var store = w.Store;
+        var unaffected = await w.Seed();
+        for (int i = 0; i <= 10000; i++) store.Loss.Record(Guid.NewGuid());
+        await store.MergeAsync(await store.OwnerAsync(unaffected.Id, ct), new("ok", "server", [w.Span(unaffected)]), ct);
+        (await w.Read(unaffected.Id))!.Truncated.ShouldBeFalse("an unrelated task lost no observations");
+        var affected = await w.Seed();
+        store.Loss.Record(affected.Id);
+        store.Loss.Missing(affected.Id).ShouldBeTrue();
+        await store.MergeAsync(await store.OwnerAsync(affected.Id, ct), new("ok", "server", [w.Span(affected)]), ct);
+        (await w.Read(affected.Id))!.Truncated.ShouldBeTrue();
+        store.Loss.Missing(affected.Id).ShouldBeFalse();
     }
 
     [Test]
@@ -101,8 +181,7 @@ public sealed partial class TaskTimingEndpointTests
         try
         {
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
-            (await Task.WhenAny(running, Task.Delay(TimeSpan.FromSeconds(5), ct))).ShouldBe(running, "observer blocked land");
-            (await running).ShouldBe(LandRunResult.Complete);
+            (await running.WaitAsync(TimeSpan.FromSeconds(5), ct)).ShouldBe(LandRunResult.Complete, "observer blocked land");
             bus.PublishedEvents.Skip(before).ShouldContain(e => e.EventName == "AgentTaskChanged");
             await using var lease = await h.Services.GetRequiredService<IRepositoryMutationLease>().TryAcquireAsync(h.Git.Repository, ct);
             lease.ShouldNotBeNull();
@@ -117,12 +196,15 @@ public sealed partial class TaskTimingEndpointTests
             var task = await db.AgentTasks.SingleAsync(t => t.Id == h.Git.TaskId, ct);
             timing.Finish(task, "sync", timing.Start(), "ok");
             timing.Finish(task, "settlement", timing.Start(), "ok");
+            timing.Finish(task, "settlement", timing.Start(), "ok");
             store.Loss.Missing(task.Id).ShouldBeTrue();
         }
         finally { release.TrySetResult(); await running; }
         await timing.FlushAsync(ct);
         var view = JsonSerializer.SerializeToElement(await store.TaskAsync(h.Git.TaskId.ToString(), new(true, null), ct), JsonSerializerOptions.Web);
         view.GetProperty("coverage").GetString().ShouldBe("truncated");
+        view.GetProperty("droppedObservations").GetInt64().ShouldBe(2);
+        store.Loss.Missing(h.Git.TaskId).ShouldBeFalse();
         Events(view).ShouldContain(e => e.Phase == "sync");
         Events(view).ShouldNotContain(e => e.Phase == "settlement");
     }

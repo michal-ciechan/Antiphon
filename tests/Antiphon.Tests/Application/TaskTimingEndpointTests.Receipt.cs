@@ -84,8 +84,16 @@ public sealed partial class TaskTimingEndpointTests
             var count = h.Adapter.SubmittedBodies.Count;
             if (busy)
             {
-                await Reconcile(current.Id);
+                // Await the very same consumer the hosted sweep invokes, while the caller is Working.
+                await h.Queue.FlushIfIdleAsync(h.SessionId, ct);
+                await using var check = w.Db();
+                var pending = await check.SessionQueuedMessages.SingleAsync(m => m.Id == linked.QueueMessageId, ct);
+                pending.Status.ShouldBe(QueuedMessageStatus.Pending);
+                pending.DeliveryAttempts.ShouldBe(0);
                 h.Adapter.SubmittedBodies.Count.ShouldBe(count);
+                (await Reconcile(current.Id)).ConfirmedAt.ShouldBeNull();
+                var child = await check.AgentTasks.SingleAsync(t => t.Id == current.TaskId, ct);
+                (await w.Get(child)).GetProperty("delivery").GetString().ShouldBe("unknown");
                 await h.MarkIdleAsync();
             }
             var submitted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -157,10 +165,13 @@ public sealed partial class TaskTimingEndpointTests
         var newer = await read.AgentTaskLandNotifications.SingleAsync(n => n.TaskId == target.Id && n.Id != partial.Id, ct);
         newer.SourceEventId.ShouldNotBe(partial.SourceEventId);
         newer.ConfirmedAt.ShouldBeNull();
+        await ExpireLoadAsync(w, target.Id, partial.SourceEventId, ct);
         var sequence = await h.InsertTranscriptEntryAsync(TranscriptKinds.UserPrompt, partial.Body);
         (await Reconcile(partial.Id)).ConfirmingPromptSequence.ShouldBe(sequence);
         var view = await w.Get(target);
-        Events(view).Single(e => e.Phase == "caller-delivery").Attempt.ShouldBe(1);
+        var delivery = Events(view).Single(e => e.Phase == "caller-delivery");
+        delivery.Attempt.ShouldBe(1);
+        delivery.OperationId.ShouldBe(partial.Id);
         view.GetProperty("delivery").GetString().ShouldBe("unknown");
     }
 }

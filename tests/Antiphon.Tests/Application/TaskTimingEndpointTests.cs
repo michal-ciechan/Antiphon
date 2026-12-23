@@ -222,14 +222,17 @@ public sealed partial class TaskTimingEndpointTests(TimingApiFixture fixture)
     public async Task ImportVerified(CancellationToken ct)
     {
         using var scratch = C0824SlotScratch.Create();
-        Antiphon.SessionRunner.RunnerWorkspaceSlotPool pool = scratch.Pool();
+        var log = new RecordingLogger<Antiphon.SessionRunner.RunnerWorkspaceSlotPool>();
+        var service = scratch.Service();
+        var pool = service.SlotPool = new Antiphon.SessionRunner.RunnerWorkspaceSlotPool(service,
+            C0824SlotScratch.Settings(), 2, scratch.Clock, scratch.FileSystem, scratch.Processes, scratch.Disk, logger: log);
         var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
         await using var w = await fixture.WorldAsync();
         var task = await w.Seed(id: C0824SlotScratch.TaskA);
         using var op = w.Client(privileged: true);
         using var client = w.Client(task);
-        w.ImportRoot = Path.Combine(pool.RetainedRoot, task.Id.ToString("N"), lease.Generation.ToString());
-        var dir = Path.Combine(w.ImportRoot, "timing", task.Id.ToString());
+        var retained = Path.Combine(pool.RetainedRoot, task.Id.ToString("N"), lease.Generation.ToString());
+        var dir = Directory.CreateDirectory(Path.Combine(w.Root, "timing", task.Id.ToString())).FullName;
         var arm = new TaskPhaseFixture(lease.Path, task.Id, task.AgentSessionId!.Value)
         {
             Send = (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)),
@@ -241,13 +244,16 @@ public sealed partial class TaskTimingEndpointTests(TimingApiFixture fixture)
             { Fault = Antiphon.Checkpoints.TimingFault.AfterSpoolBeforeAppend };
         (await stage.ExecuteAsync(false, ct)).ShouldBe(0);
         var owned = Path.Combine(Path.GetDirectoryName(arm.Run)!, "timing", task.Id.ToString());
-        var broken = Directory.CreateDirectory(Path.Combine(owned, "unreadable"));
-        await File.WriteAllBytesAsync(Path.Combine(broken.FullName, "checkpoint-v1.jsonl"), [1], ct);
-        var outside = w.Span(task) with { RunId = "20261223-000000-ffff" };
-        var target = Path.Combine(w.Root, "outside");
-        await File.WriteAllBytesAsync(target, Batch(outside), ct);
-        var linked = Directory.CreateDirectory(Path.Combine(owned, outside.RunId!));
-        File.CreateSymbolicLink(Path.Combine(linked.FullName, "checkpoint-v1.jsonl"), target);
+        // Only an operator can set a shard aside before reset. The runner retains reports only.
+        var report = await File.ReadAllBytesAsync(Path.Combine(arm.Run, "report.json"), ct);
+        var relative = Path.GetRelativePath(lease.Path, arm.Run);
+        File.Copy(Path.Combine(owned, Path.GetFileName(arm.Run), "checkpoint-v1.jsonl"), PathOf(digest));
+        var pending = Path.Combine(owned, Path.GetFileName(stage.Run), "checkpoint-v1.pending");
+        var partialDigest = TaskPhase.Digest(await File.ReadAllBytesAsync(pending, ct));
+        File.Copy(pending, PathOf(partialDigest) + ".pending");
+        var acknowledged = new TaskPhaseFixture(lease.Path, task.Id, task.AgentSessionId.Value) { RowName = "CP-3" };
+        (await acknowledged.ExecuteAsync(false, ct)).ShouldBe(0);
+        acknowledged.Posts.ShouldHaveSingleItem();
         var interruptedId = stage.Journal.Read(ct).Events.Single(e => e.Phase == "build").EventId;
         File.Delete(Path.Combine(lease.Path, "sample", "sample.csproj"));
         (await C0824SlotScratch.Release(pool, lease, task.Id)).Outcome.ShouldBe("released");
@@ -255,11 +261,12 @@ public sealed partial class TaskTimingEndpointTests(TimingApiFixture fixture)
         Console.WriteLine("Slot Git starts=" + scratch.GitStarts + " calls including in-process reads=" + scratch.Argv.Count);
         string PathOf(string hash) => Path.Combine(dir, hash);
         string Route(string hash) => PathFor(task) + "/import/" + hash;
-        File.Exists(PathOf(digest)).ShouldBeTrue("retained journal missing after release");
+        File.ReadAllBytes(Path.Combine(retained, relative, "report.json")).ShouldBe(report);
+        Directory.Exists(Path.Combine(retained, "timing")).ShouldBeFalse("slot retirement must not copy journals");
+        log.Entries.ShouldContain(e => e.Message.Contains("coverage=partial") && e.Message.Contains("localLoss=2"));
         Directory.GetFiles(dir).Length.ShouldBe(2);
         var bytes = await File.ReadAllBytesAsync(PathOf(digest), ct);
         TaskPhase.Digest(bytes).ShouldBe(digest);
-        var partialDigest = Path.GetFileNameWithoutExtension(Directory.EnumerateFiles(dir, "*.pending").Single());
         (await client.PostAsync(Route(digest), null)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         async Task Reject(byte[] bad, string? hash = null)
         {

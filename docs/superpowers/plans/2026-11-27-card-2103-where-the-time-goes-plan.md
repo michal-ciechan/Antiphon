@@ -289,14 +289,14 @@ Portable. Run on the assigned Code branch based on current master with this plan
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S1a-red | `tests/Antiphon.Tests.Checkpoints -> bin-c2103-red/` | phase-red | `/*/*/CheckpointTaskPhaseTests/RecordsByDefault` | V-1 | 1 executed, 1 named failure, 0 skipped | 1 | 4 |
-| CP-2 | S1a-green | `tests/Antiphon.Tests.Checkpoints -> bin-c2103-tool/` | phase-tool | `/*/*/CheckpointTaskPhaseTests/*` | V-1, V-2, V-3, R-1, R-2, R-3, R-4, R-5, R-6, R-7 | 10 passed, 0 failed/skipped | 10 | 4 |
-| CP-3 | S1a-green | `tests/Antiphon.Tests -> bin-c2103-task/` | phase-task | `/*/*/(TaskTimingProjectionTests*)\|(TaskTimingEndpointTests*)\|(TaskTimingCommandTests*)/*` | V-4, V-5, V-6, V-7, V-8, R-7, R-8, R-9, R-10, R-11, R-12, R-13, R-14, R-15, R-16, R-17 | 20 passed, 0 failed/skipped | 20 | 30 |
+| CP-2 | S1a-green | `tests/Antiphon.Tests.Checkpoints -> bin-c2103-tool/` | phase-tool | `/*/*/CheckpointTaskPhaseTests/*` | V-1, V-2, V-3, R-1, R-2, R-3, R-4, R-5, R-6, R-7 | 11 passed, 0 failed/skipped | 11 | 4 |
+| CP-3 | S1a-green | `tests/Antiphon.Tests -> bin-c2103-task/` | phase-task | `/*/*/(TaskTimingProjectionTests*)\|(TaskTimingEndpointTests*)\|(TaskTimingCommandTests*)/*` | V-4, V-5, V-6, V-7, V-8, R-7, R-8, R-9, R-10, R-11, R-12, R-13, R-14, R-15, R-16, R-17 | 23 passed, 0 failed/skipped | 23 | 30 |
 | CP-4 | S1a-green | `tests/Antiphon.Migrations.Tests -> bin-c2103-migration/` | phase-schema | `/*/*/TaskTimingMigrationTests/*` | V-9, R-18 | 1 passed, 0 failed/skipped | 1 | 7 |
 | CP-5 | S1a-repair-red | `tests/Antiphon.Tests -> bin-c2103-receipt/` | receipt-red | `/*/*/TaskTimingEndpointTests/ReportReceipt` | R-15 | 1 executed, 1 named failure, 0 skipped | 1 | 30 |
 
 CP-5 isolates the repaired receipt fixture on the red source. Expect the old receipt to be attributed to attempt 2. CP-3 includes its green run. The additional CP-2 and CP-3 cases cover actual pack validation, shared quotas, transfer, blocked land, cleanup retry, capacity and ranking coverage.
 
-Run each listed row separately with its own slot-gated checkpoint driver and clean committed SHA. Use the row IDs explicitly. The bin names identify the isolated records. Use native bin/obj per the current driver. Keep each unedited CHECKPOINT line and fresh `.antiphon/checkpoints/<run-id>/rows/<CP>/run.trx` with its run ID, expected SHA, source and verified build. Check method identity and exact counts including the 2 + 16 + 2 CP-3 split. No suffix matches, skips, extra methods or parameter expansion. Exit 75 requires continued wait, 4 means no slot. CP-1 expects exit 1 only for the stated assertion. Others require 0. Do not use a build or fixture failure for red.
+Run each listed row separately with its own slot-gated checkpoint driver and clean committed SHA. Use the row IDs explicitly. The bin names identify the isolated records. Use native bin/obj per the current driver. Keep each unedited CHECKPOINT line and fresh `.antiphon/checkpoints/<run-id>/rows/<CP>/run.trx` with its run ID, expected SHA, source and verified build. Check method identity and exact counts including the 2 + 19 + 2 CP-3 split. No suffix matches, skips, extra methods or parameter expansion. Exit 75 requires continued wait, 4 means no slot. CP-1 expects exit 1 only for the stated assertion. Others require 0. Do not use a build or fixture failure for red.
 
 ```sh
 plan=docs/superpowers/plans/2026-11-27-card-2103-where-the-time-goes-plan.md

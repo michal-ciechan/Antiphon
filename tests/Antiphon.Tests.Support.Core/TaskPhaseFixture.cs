@@ -17,6 +17,8 @@ internal sealed class TaskPhaseFixture(string repo, Guid task, Guid session) : I
     internal Guid? LaunchTask { get; init; }
     internal string? Token { get; init; } = "fixture";
     internal TimingFault Fault { get; init; }
+    internal TimingFault BuildFault { get; init; }
+    internal string RowName { get; init; } = "CP-1";
     internal DriverResult? BuildResult { get; init; }
     internal bool Observe { get; init; }
     internal bool Fails { get; init; }
@@ -51,7 +53,7 @@ internal sealed class TaskPhaseFixture(string repo, Guid task, Guid session) : I
     internal async Task<int> ExecuteAsync(bool grouped, CancellationToken ct, IDriver? driver = null)
     {
         var root = Path.Combine(repo, Assigned ? "assigned" : ".antiphon/checkpoints");
-        Run = Path.Combine(root, grouped ? Stamp : "CP-1-" + Stamp);
+        Run = Path.Combine(root, grouped ? Stamp : RowName + "-" + Stamp);
         var project = Directory.CreateDirectory(Path.Combine(repo, "sample"));
         File.WriteAllText(Path.Combine(project.FullName, "sample.csproj"), """<Project Sdk="Microsoft.NET.Sdk" />""");
         var source = CheckpointFixtures.CleanSource() with { ObservedAtUtc = Clock.GetUtcNow() };
@@ -86,7 +88,7 @@ internal sealed class TaskPhaseFixture(string repo, Guid task, Guid session) : I
             if (Posts.Count == 0)
             {
                 ReleasedAtSend = Released == Grants && Grants > 0;
-                ReadyAtSend = File.ReadAllText(Path.Combine(Run, "report.json")).Contains("CP-1")
+                ReadyAtSend = File.ReadAllText(Path.Combine(Run, "report.json")).Contains(grouped ? "CP-1" : RowName)
                     && File.Exists(Path.Combine(Run, "report.md")) && Journal.Read(token).Complete;
             }
             Posts.Add(await message.Content!.ReadAsByteArrayAsync(token));
@@ -105,6 +107,12 @@ internal sealed class TaskPhaseFixture(string repo, Guid task, Guid session) : I
                 _ => null,
             },
             OwnerHandler = handler, PhaseFault = Fault, PhasePublication = Publication,
+            BuildObservationJournal = path =>
+            {
+                var journal = TimingJournal.Open(path, CheckpointBuildObservation.ByteLimit);
+                journal.Fault = BuildFault;
+                return journal;
+            },
             TimeProvider = Clock, Output = Console, CancellationToken = ct,
             CleanupContext = new CheckpointCleanupContext(new CheckpointNativeIo(), new CheckpointNativeGitRunner(), Clock),
             RowStamp = () => Stamp, RunStamp = () => Stamp, HostSnapshotText = "fixture", GitSnapshotText = "fixture",
@@ -118,7 +126,7 @@ internal sealed class TaskPhaseFixture(string repo, Guid task, Guid session) : I
         };
         if (!grouped)
         {
-            string[] args = ["row", "--name", "CP-1", "--project", "sample", "--output-path", "bin-argument-canary/",
+            string[] args = ["row", "--name", RowName, "--project", "sample", "--output-path", "bin-argument-canary/",
                 "--filter", "/*/*/Tests/Pass", "--min-executed", "1"];
             if (Assigned) args = [..args, "--results-root", root];
             if (Observe) args = [..args, "--observe-builds"];
