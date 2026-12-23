@@ -90,6 +90,7 @@ public partial class AppDbContext : DbContext
     public DbSet<ReviewComment> ReviewComments => Set<ReviewComment>();
     public DbSet<Alert> Alerts => Set<Alert>();
     public DbSet<WorkspaceDiskAlertState> WorkspaceDiskAlertStates => Set<WorkspaceDiskAlertState>();
+    public DbSet<TaskTimingSummary> TaskTimingSummaries => Set<TaskTimingSummary>();
     public DbSet<AgentTask> AgentTasks => Set<AgentTask>();
     public DbSet<AgentTaskLanding> AgentTaskLandings => Set<AgentTaskLanding>();
     public DbSet<VerificationExecution> VerificationExecutions => Set<VerificationExecution>();
@@ -251,6 +252,16 @@ public partial class AppDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.Entity<TaskTimingSummary>(entity =>
+        {
+            entity.HasKey(t => t.TaskId);
+            entity.Property(t => t.TaskId).ValueGeneratedNever();
+            entity.Property(t => t.Revision).IsConcurrencyToken();
+            entity.HasIndex(t => new { t.ProjectId, t.UpdatedAt });
+            entity.HasIndex(t => t.CompletedAt);
+            entity.ToTable("TaskTimingSummaries", table =>
+                table.HasCheckConstraint("CK_TaskTimingSummaries_Payload", "octet_length(\"Payload\") <= 65536"));
+        });
         ConfigureHostLoadModel(modelBuilder);
         ConfigureReviewEngineModel(modelBuilder);
         ConfigureByoaModel(modelBuilder);
