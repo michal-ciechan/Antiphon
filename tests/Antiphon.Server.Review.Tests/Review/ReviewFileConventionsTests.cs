@@ -1,5 +1,8 @@
+using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Abf;
+using Antiphon.Server.Application.Review.Checks;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Review.Workflows;
 using Antiphon.Server.Application.Settings;
@@ -7,7 +10,9 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -581,6 +586,673 @@ public class ReviewFileConventionsTests
             "Review:Policy:FileConventions:FileStyleThreshold must be above 0.5 and at most 1.",
             "Review:Policy:FileConventions:FileStyleMinLines must be 1 or more.",
         ]);
+    }
+
+    // CARD-2314. Keep the actual blob reads and the recipient's inline comments observable.
+    private const string Newline = "[*]\ninsert_final_newline = true\n";
+    private const string NewlineCheck = "file-conventions/final-newline";
+
+    [Test]
+    public async Task C2314_ClassPaths()
+    {
+        using var defaults = new ConventionCase([
+            "Case.verified.txt", "Case.received.txt", "Case.approved.txt", "__snapshots__/data.snap",
+            "client/src/test/fixtures/contract/agent-files.json", "AppDbContextModelSnapshot.cs",
+            "View.g.cs", "a.generated.cs", "Generated/t.cs", "package-lock.json",
+        ]);
+        defaults.Files[6] = new("View.g.cs", CodeHostFileStatus.Renamed, 1, 1, "old.cs");
+        var output = await defaults.CheckAsync();
+        defaults.Heads.Length.ShouldBe(0, "class heads");
+        defaults.ExpectReads([]);
+        defaults.Whole.ShouldBeEmpty();
+        defaults.Walk.Warnings.ShouldBeEmpty();
+        output.Warnings.ShouldBeEmpty();
+        output.Checks.ShouldBeEmpty();
+        output.Findings.ShouldBeEmpty();
+
+        using var extra = new ConventionCase(["src/Extra.cs", "src/Keep.g.cs"], new ReviewFileSettings
+        {
+            Classes =
+            {
+                ["Snapshot"] = new() { ExtraGlobs = ["src/Extra.cs"], Summarise = false },
+                ["Production"] = new() { Globs = ["src/Keep.g.cs"] },
+            },
+        });
+        output = await extra.CheckAsync();
+        extra.Heads.Count(p => p == "src/Extra.cs").ShouldBe(0, "extra head");
+        extra.ExpectReads(["src/Keep.g.cs"]);
+        Singleton(output, "src/Keep.g.cs");
+
+        using var replace = new ConventionCase(["src/Only.cs", "Case.approved.txt"], new ReviewFileSettings
+        {
+            Classes = { ["Snapshot"] = new() { Globs = ["src/Only.cs"] } },
+        });
+        output = await replace.CheckAsync();
+        replace.ExpectReads(["Case.approved.txt"]);
+        Singleton(output, "Case.approved.txt");
+
+        foreach (var status in new[] { CodeHostFileStatus.Renamed, CodeHostFileStatus.Copied })
+        {
+            using var moved = new ConventionCase(["keep.cs"]);
+            moved.Files[0] = new("keep.cs", status, 1, 1, "old.verified.txt");
+            moved.BaseFile("old.verified.txt", "y");
+            output = await moved.CheckAsync();
+            moved.ExpectReads(["keep.cs"], ["old.verified.txt"]);
+            output.Summary.ShouldStartWith("No file-convention findings in 1 files");
+            output.Findings.ShouldBeEmpty();
+            output.Warnings.ShouldBeEmpty();
+            moved.Walk.Warnings.ShouldBeEmpty();
+        }
+    }
+
+    [Test]
+    public async Task C2314_GoldenAndContracts()
+    {
+        using var names = new ConventionCase([
+            "golden/a.txt", "t/Golden/n/b.txt", "a.golden", "t/a.golden.txt", "snapshots/a.txt",
+            "t/Snapshots/n/b.txt", "contract-snapshots/a.json", "t/ContractSnapshots/n/b.json",
+            "a.snapshot", "contracts/api.snapshot.json", "tests/Antiphon.Agents.Pty.Tests/golden/claude-turn.golden.txt",
+        ]);
+        var output = await names.CheckAsync();
+        names.Heads.Length.ShouldBe(0, "local heads");
+        names.ExpectReads([]);
+        names.Whole.ShouldBeEmpty();
+        output.Findings.ShouldBeEmpty();
+        output.Checks.ShouldBeEmpty();
+
+        foreach (var path in new[] { "GoldenReader.cs", "golden-tools/x.cs", "contracts/api.json", "Contracts/Order.cs", "SnapshotTests.cs", "GOLDEN/x.cs" })
+        {
+            using var near = new ConventionCase([path]);
+            Singleton(await near.CheckAsync(), path);
+            near.ExpectReads([path]);
+        }
+    }
+
+    [Test]
+    public async Task C2314_GeneratedMarkers()
+    {
+        using var files = new ConventionCase(["a.cs", "b.cs", "c.cs", "d.cs", "e.cs", "f.cs", "g.cs", "h.cs", "i.verified.txt"]);
+        files.Settings.LineEndingsSource = "off";
+        files.BaseFile(".gitattributes", """
+            a.cs linguist-generated
+            b.cs linguist-generated=true
+            c.cs linguist-generated=false
+            d.cs -linguist-generated
+            e.cs !linguist-generated
+            f.cs linguist-generated=other
+            i.verified.txt -linguist-generated
+            """);
+        files.HeadFile(".gitattributes", "a.cs -linguist-generated\nb.cs -linguist-generated\nh.cs linguist-generated");
+        var output = await files.CheckAsync();
+        files.Heads.Count(p => p == "a.cs").ShouldBe(0, "bare head");
+        files.Heads.Count(p => p == "b.cs").ShouldBe(0, "true head");
+        string[] eligible = ["c.cs", "d.cs", "e.cs", "f.cs", "g.cs", "h.cs"];
+        files.ExpectReads(eligible);
+        files.Whole.Count(p => p == ".gitattributes").ShouldBe(1);
+        Paths(output.Checks.ShouldHaveSingleItem()).ShouldBe(eligible);
+
+        foreach (var refused in new[] { false, true })
+        {
+            using var headOnly = new ConventionCase(["h.cs"]);
+            headOnly.HeadFile(".gitattributes", "h.cs linguist-generated");
+            if (refused)
+                headOnly.Host.ReadFailure = p => p == ".gitattributes" ? new CodeHostException(CodeHostFailureKind.Unavailable, "refused") : null;
+            Singleton(await headOnly.CheckAsync(), "h.cs");
+            headOnly.ExpectReads(["h.cs"]);
+        }
+    }
+
+    [Test]
+    public async Task C2314_AttributeOverrides()
+    {
+        using var files = new ConventionCase(["a.cs", "b.cs", "c.cs", "d.cs", "e.cs", "f.cs", "g.cs", "h.bin"], text: "x\n");
+        files.HeadFile("a.cs", "x\r\n");
+        files.BaseFile(".gitattributes", """
+            *.cs linguist-generated
+            a.cs text
+            a.cs linguist-generated=false
+            b.cs -linguist-generated
+            c.cs !linguist-generated
+            d.cs -linguist-generated
+            d.cs linguist-generated
+            e.cs text
+            f.cs linguist-generated -linguist-generated
+            g.cs linguist-generated=other
+            h.bin binary
+            """);
+        var output = await files.CheckAsync();
+        string[] expected = ["a.cs", "b.cs", "c.cs", "f.cs", "g.cs"];
+        files.Heads.ShouldBe(expected, "override heads");
+        files.ExpectReads(expected);
+        output.Summary.ShouldContain("1 skipped");
+        var finding = output.Findings.ShouldHaveSingleItem();
+        (finding.File, finding.Check).ShouldBe(("a.cs", "file-conventions/line-endings"));
+        finding.Body.ShouldContain("standard is LF (.gitattributes: a.cs text (git stores text with LF))");
+    }
+
+    [Test]
+    public async Task C2314_FileCap()
+    {
+        var tail = Enumerable.Range(1, 51).Select(i => $"f{i:00}.cs").ToArray();
+        foreach (var overflow in new[] { true, false })
+        {
+            string[] paths = ["a.verified.txt", "b.cs", "c.cs", "d.bin", "e.cs", .. (overflow ? tail : []), "z.g.cs"];
+            using var files = new ConventionCase(paths.Reverse());
+            files.Files.Add(new("0.cs", CodeHostFileStatus.Deleted, 0, 1));
+            files.Settings.MaxFiles = 2;
+            files.Settings.Exclude = ["b.cs", "b.*"];
+            files.BaseFile(".gitattributes", "b.cs linguist-generated\nc.cs linguist-generated\nd.bin binary");
+            var output = await files.CheckAsync();
+            files.Heads.ShouldBe(["e.cs"], "cap heads");
+            if (overflow)
+            {
+                var missed = output.NotChecked.ShouldNotBeNull();
+                (missed.Files, missed.Cap).ShouldBe((51, 2));
+                missed.Paths.Count.ShouldBe(50, "listed paths");
+                missed.Paths.ShouldBe(tail.Take(50));
+                output.Summary.ShouldContain("51 over the cap of 2 files not checked");
+            }
+            else
+            {
+                output.NotChecked.ShouldBeNull();
+                output.Summary.ShouldNotContain("over the cap");
+            }
+            files.ExpectReads(["e.cs"]);
+            Singleton(output, "e.cs");
+            output.Summary.ShouldStartWith("1 file-convention findings in 1 of 1 files");
+            output.Summary.ShouldContain("1 skipped");
+            output.Summary.ShouldContain("1 excluded by Exclude (b.cs)");
+            output.Summary.ShouldContain("3 snapshot/generated excluded");
+        }
+
+        using var displaced = new ConventionCase(["a.verified.txt", "b.verified.txt", "c.cs"]);
+        displaced.Settings.MaxFiles = 2;
+        var result = await displaced.CheckAsync();
+        displaced.ExpectReads(["c.cs"]);
+        Singleton(result, "c.cs");
+        result.NotChecked.ShouldBeNull();
+        result.Summary.ShouldNotContain("over the cap");
+
+        foreach (var text in new string?[] { "\0", "xxx", null, "x" })
+        {
+            using var files = new ConventionCase(["a.cs", "tail/b.cs"]);
+            files.Settings.MaxFiles = 1;
+            files.Settings.MaxFileChars = 2;
+            files.HeadFile("a.cs", text);
+            if (text == "x")
+                files.Settings.Rules["final-newline"] = new() { Exclude = ["a.cs"] };
+            var output = await files.CheckAsync();
+            files.ExpectReads(["a.cs"]);
+            files.Whole.ShouldNotContain("tail/.editorconfig");
+            var missed = output.NotChecked.ShouldNotBeNull();
+            (missed.Files, missed.Cap).ShouldBe((1, 1));
+            missed.Paths.ShouldBe(["tail/b.cs"]);
+            output.Findings.ShouldBeEmpty();
+            output.Summary.ShouldStartWith(text == "x" ? "No file-convention findings in 1 files" : "No file-convention findings in 0 files; 1 skipped");
+        }
+    }
+
+    [Test]
+    public async Task C2314_SampleEligibility()
+    {
+        foreach (var (siblings, repository) in new[] { (2, 0), (0, 2), (2, 2) })
+        foreach (var pair in new[] { "generated", "binary and excluded", "ordinary" })
+        {
+            using var files = new ConventionCase(["src/keep.cs"], text: "x\n");
+            files.Settings.MaxFileChars = 80;
+            files.Settings.InferenceSamples = siblings;
+            files.Settings.RepositorySamples = repository;
+            files.BaseFile(".editorconfig", "[*]\nend_of_line = lf\n");
+            files.BaseFile(pair == "generated" ? "src/a.g.cs" : "src/a.cs", "y\r\n");
+            files.BaseFile("src/b.cs", "y\r\n");
+            if (pair == "generated")
+                files.BaseFile(".gitattributes", "src/b.cs linguist-generated");
+            if (pair == "binary and excluded")
+            {
+                files.BaseFile(".gitattributes", "src/a.cs binary");
+                files.Settings.Exclude = ["src/b.cs"];
+            }
+            var output = await files.CheckAsync();
+            if (pair != "ordinary")
+            {
+                files.Bases.Length.ShouldBe(0, siblings > 0 ? "sibling reads" : "repository reads");
+                files.ExpectReads(["src/keep.cs"]);
+                output.Summary.ShouldStartWith("No file-convention findings in 1 files");
+                output.Findings.ShouldBeEmpty();
+            }
+            else
+            {
+                files.ExpectReads(["src/keep.cs"], ["src/a.cs", "src/b.cs"], baseLimit: 1_000_000);
+                var finding = output.Findings.ShouldHaveSingleItem();
+                finding.Check.ShouldBe("file-conventions/line-endings");
+                finding.Body.ShouldContain("standard is CRLF (2 of 2 files stored at the base");
+            }
+
+            if (pair == "ordinary" && repository > 0)
+                output.Warnings.ShouldHaveSingleItem().ShouldContain("Repository note: EditorConfig says LF");
+            else
+                output.Warnings.ShouldBeEmpty();
+            files.Walk.Warnings.ShouldBe(output.Warnings);
+        }
+    }
+
+    [Test]
+    public async Task C2314_OnePostedComment()
+    {
+        var snapshots = Enumerable.Range(1, 218).Select(i => $"tests/Case{i:000}.verified.txt").ToArray();
+        string[] trio = ["src/C.cs", "src/B.cs", "src/A.cs"];
+        string[] expected = ["src/A.cs", "src/B.cs", "src/C.cs"];
+        foreach (var variant in new[] { "mixed", "ordinary", "explicit", "snapshots" })
+        {
+            using var files = new ConventionCase(variant switch
+            {
+                "ordinary" => trio,
+                "snapshots" => snapshots,
+                _ => [.. snapshots, .. trio],
+            }, defaults: true);
+            if (variant == "explicit")
+                files.Settings.Exclude = ["**/*.verified.*"];
+            var output = await files.CheckAsync(withDiff: true);
+            var comment = await files.PublishAsync(output, variant == "snapshots" ? null : "src/A.cs");
+            if (variant == "snapshots")
+            {
+                files.ExpectReads([]);
+                continue;
+            }
+            files.ExpectReads(expected);
+            comment.ShouldNotBeNull().ShouldContain("3 files");
+            Examples(comment).Select(line => line.Split('`')[1]).ShouldBe(expected);
+            Paths(output.Checks.Single()).ShouldBe(expected);
+            if (variant == "explicit")
+            {
+                output.Summary.ShouldContain("218 excluded by Exclude (**/*.verified.*)");
+                output.Summary.ShouldNotContain("snapshot/generated");
+            }
+            if (variant == "mixed")
+                output.Summary.ShouldContain("218 snapshot/generated excluded");
+        }
+    }
+
+    [Test]
+    public async Task C2314_ExamplesAndList()
+    {
+        foreach (var count in new[] { 24, 5, 6 })
+        {
+            var paths = Enumerable.Range(1, count).Select(i => $"Type{i:00}.cs").ToArray();
+            using var files = new ConventionCase(paths.Reverse());
+            files.BaseFile(".editorconfig", Newline + "[Type02.cs]\ninsert_final_newline = false\n");
+            files.HeadFile("Type02.cs", "x\ny\n");
+            var output = await files.CheckAsync(withDiff: count == 24);
+            output.Findings.Count.ShouldBe(1, "example findings");
+            var finding = output.Findings[0];
+            (finding.File, finding.Line, finding.Title).ShouldBe(("Type01.cs", 1, "Final newline"));
+            finding.Body.Contains("Type06.cs").ShouldBeFalse("sixth example");
+            var check = output.Checks.ShouldHaveSingleItem();
+            check.CheckId.ShouldBe(NewlineCheck);
+            check.FindingIds.ShouldBe([finding.Id]);
+            var stored = Paths(check);
+            stored.Length.ShouldBe(count, "stored paths");
+            stored.ShouldBe(paths);
+            files.ExpectReads(paths);
+            finding.Body.ShouldStartWith($"{count} files");
+            var examples = Examples(finding.Body);
+            examples.Length.ShouldBe(5);
+            for (var i = 0; i < 5; i++)
+            {
+                examples[i].ShouldStartWith($"- `{paths[i]}`:{(i == 1 ? 2 : 1)} ");
+                examples[i].ShouldContain(i == 1
+                    ? "`The file ends with a newline; the repository asks for none (.editorconfig [Type02.cs] insert_final_newline = false).`"
+                    : "`The file does not end with a newline; the repository asks for one (.editorconfig [*] insert_final_newline = true).`");
+            }
+            if (count == 5)
+                finding.Body.ShouldNotContain("more file");
+            else
+            {
+                finding.Body.ShouldContain(count == 6 ? "1 more file" : "19 more files");
+                finding.Body.ShouldContain("conventions node's check detail");
+            }
+            if (count == 24)
+            {
+                var comment = (await files.PublishAsync(output, "Type01.cs")).ShouldNotBeNull();
+                Examples(comment).ShouldBe(examples);
+                comment.ShouldContain("19 more files");
+                comment.ShouldNotContain("Type06.cs");
+            }
+        }
+
+        var unusual = ",`\n" + new string('a', 520) + ".cs";
+        var directory = string.Join("/", Enumerable.Repeat(new string('d', 180), 3));
+        var nested = directory + "/file.cs";
+        using var longNames = new ConventionCase([nested, unusual]);
+        longNames.BaseFile(directory + "/.editorconfig", Newline);
+        var clipped = await longNames.CheckAsync();
+        longNames.ExpectReads([unusual, nested]);
+        var body = clipped.Findings.ShouldHaveSingleItem().Body;
+        body.ShouldContain("conventions node's check detail");
+        body.ShouldNotContain("more file");
+        var rows = Examples(body);
+        rows.Length.ShouldBe(2);
+        rows[0].ShouldStartWith("- `,\\u0060\\n");
+        foreach (var row in rows)
+        {
+            var fields = row.Split('`');
+            fields.Length.ShouldBe(5);
+            fields[1].ShouldEndWith("…");
+            fields[1].Length.ShouldBeLessThanOrEqualTo(512);
+            fields[2].ShouldStartWith(":1 ");
+            fields[3].Length.ShouldBeLessThanOrEqualTo(512);
+        }
+        rows[1].Split('`')[3].ShouldEndWith("…");
+        Paths(clipped.Checks.ShouldHaveSingleItem()).ShouldBe([unusual, nested]);
+    }
+
+    [Test]
+    public async Task C2314_RuleAccounting()
+    {
+        using var files = new ConventionCase(["src/C.cs", "src/B.cs", "src/A.cs"], text: "x ");
+        files.Files[0] = new("src/C.cs", CodeHostFileStatus.Renamed, 1, 1, "old.g.cs");
+        files.Host.ReadFailure = p => p == "old.g.cs" ? new CodeHostException(CodeHostFailureKind.Unavailable, "base refused") : null;
+        files.BaseFile(".editorconfig", Newline + "trim_trailing_whitespace = true\n");
+        files.Settings.Rules["final-newline"] = new() { Exclude = ["src/B.cs"] };
+        files.Settings.RuleSeverities["trailing-whitespace"] = "major";
+        files.Policy.SimpleChange = [new() { Id = "bump", Files = ["src/**"], AllowedKeys = ["image.tag"] }];
+
+        var output = await files.CheckAsync(withDiff: true);
+        output.Findings.Count.ShouldBe(2, "rule findings");
+        Paths(output.Checks[0]).ShouldBe(["src/A.cs", "src/C.cs"], "newline paths");
+        output.Findings[1].Severity.ShouldBe("major", "whitespace severity");
+        output.Summary.ShouldStartWith("2 file-convention findings in 3 of 3 files: 2 final-newline, 3 trailing-whitespace", Case.Sensitive, "affected files");
+        string[] paths = ["src/A.cs", "src/B.cs", "src/C.cs"];
+        files.ExpectReads(paths, ["old.g.cs"]);
+        output.Checks.Count.ShouldBe(2);
+        Paths(output.Checks[1]).ShouldBe(paths);
+        output.Findings[0].Severity.ShouldBe("minor");
+        CheckLink(output, 0, "final-newline");
+        CheckLink(output, 1, "trailing-whitespace");
+        foreach (var finding in output.Findings)
+            (finding.File, finding.Line).ShouldBe(("src/A.cs", 1));
+        output.Summary.ShouldContain("1 unverified");
+        var warning = output.Warnings.ShouldHaveSingleItem();
+        warning.ShouldContain("src/C.cs");
+        warning.ShouldContain("old.g.cs");
+        warning.ShouldContain("base refused");
+        files.Walk.Warnings.ShouldBe([warning]);
+
+        var simple = await ReviewIntakeSteps.SimpleChangeAsync(files.Walk, files.Node("simple-change"), new(), default);
+        simple.Outcome.ShouldBe("normal");
+        files.Save<SimpleChangeOutput>("simple-change", simple).Broken.ShouldBe("file conventions");
+        simple.Summary.ShouldStartWith("2 file-convention findings");
+        var collated = await files.CollateAsync();
+        collated.Dropped.ShouldBeEmpty();
+        collated.Candidates.Select(c => c.Check).Order().ShouldBe([NewlineCheck, "file-conventions/trailing-whitespace"]);
+        foreach (var candidate in collated.Candidates)
+            (candidate.File, candidate.Line, candidate.InDiff).ShouldBe(("src/A.cs", 1, true));
+    }
+
+    [Test]
+    public async Task C2314_FiveRules()
+    {
+        const string config = Newline + "end_of_line = lf\ntrim_trailing_whitespace = true\nindent_style = space\nindent_size = 2\n";
+        foreach (var variant in new[] { "all", "off", "edit" })
+        {
+            using var files = new ConventionCase(["B.cs", "A.cs"], text: "\tone \r\n   two");
+            files.BaseFile(".editorconfig", config);
+            files.Settings.Rules["indent-size"] = new() { Enabled = variant == "all" };
+            if (variant != "all")
+                files.Settings.LineEndingsSource = "off";
+            if (variant == "edit")
+            {
+                for (var i = 0; i < files.Files.Count; i++)
+                {
+                    var path = files.Files[i].Path;
+                    files.Files[i] = new(path, CodeHostFileStatus.Modified, 2, 1);
+                    files.BaseFile(path, "x\n");
+                }
+            }
+            var output = await files.CheckAsync();
+            output.Findings.Count.ShouldBe(variant == "all" ? 5 : 3, "five findings");
+            string[] rules = variant == "all"
+                ? ["line-endings", "final-newline", "trailing-whitespace", "indent-style", "indent-size"]
+                : ["final-newline", "trailing-whitespace", "indent-style"];
+            output.Checks.Count.ShouldBe(rules.Length);
+            for (var i = 0; i < rules.Length; i++)
+            {
+                CheckLink(output, i, rules[i]);
+                var line = rules[i] is "final-newline" or "indent-size" ? 2 : 1;
+                var finding = output.Findings[i];
+                (finding.File, finding.Line, finding.Anchor).ShouldBe(("A.cs", line, line == 1 ? "one" : "two"));
+                finding.Lines.ShouldBe(new AbfLineRange(line, line));
+                finding.Confidence.ShouldBe(1);
+                finding.Flags.ShouldBe(["file-conventions"]);
+                finding.Suggestion.ShouldBeNull();
+                Paths(output.Checks[i]).ShouldBe(["A.cs", "B.cs"]);
+            }
+            output.Findings.Select(f => f.Title).Distinct().Count().ShouldBe(rules.Length);
+            files.ExpectReads(["A.cs", "B.cs"], variant == "edit" ? ["A.cs", "B.cs"] : []);
+        }
+
+        using var blank = new ConventionCase(["blank.cs"], text: "  ");
+        blank.BaseFile(".editorconfig", config);
+        var empty = await blank.CheckAsync();
+        blank.ExpectReads(["blank.cs"]);
+        empty.Findings.ShouldBeEmpty();
+        empty.Checks.ShouldBeEmpty();
+    }
+
+    private static string[] Examples(string body) =>
+        body.ReplaceLineEndings("\n").Split('\n').Where(line => line.StartsWith("- `", StringComparison.Ordinal)).ToArray();
+
+    private static string[] Paths(AbfCheckStatus check) => JsonSerializer.Deserialize<string[]>(check.Detail.ShouldNotBeNull()).ShouldNotBeNull();
+
+    private static void CheckLink(ReviewerOutput output, int index, string rule)
+    {
+        var check = output.Checks[index];
+        var finding = output.Findings[index];
+        var id = $"C{index + 1}";
+        check.FindingIds.ShouldBe([id], rule + " link");
+        (check.CheckId, check.Status).ShouldBe(("file-conventions/" + rule, "ran"));
+        (finding.Id, finding.Check).ShouldBe((id, check.CheckId));
+    }
+
+    private static void Singleton(ReviewerOutput output, string path)
+    {
+        (output.Findings.ShouldHaveSingleItem().File, output.Findings[0].Line).ShouldBe((path, 1));
+        output.Checks.ShouldHaveSingleItem().Detail.ShouldBeNull();
+        CheckLink(output, 0, "final-newline");
+    }
+
+    private sealed class ConventionCase : IDisposable
+    {
+        private const string Repo = "acme/widgets";
+        private static readonly string Base = new('a', 40);
+        private static readonly string Head = new('b', 40);
+        private readonly ServiceProvider _services;
+        private readonly List<ReviewFinding> _saved = [];
+        private (string Sha, string Path, int MaxChars)[] _reads = [];
+        public ScriptedCodeHost Host { get; } = new() { MissingFilesReadAsNull = true };
+        public List<CodeHostChangedFile> Files { get; } = [];
+        public ReviewWalk Walk { get; }
+        public ReviewPolicySettings Policy { get; } = new();
+        public ReviewFileConventionsSettings Settings { get; } = new();
+        public List<string> Whole { get; } = [];
+        public string[] Heads => _reads.Where(r => r.Sha == Head).Select(r => r.Path).ToArray();
+        public string[] Bases => _reads.Where(r => r.Sha == Base).Select(r => r.Path).ToArray();
+
+        public ConventionCase(IEnumerable<string> paths, ReviewFileSettings? classifier = null, string text = "x", bool defaults = false)
+        {
+            Host.Capabilities = Host.Capabilities with { CanReadFiles = true };
+            BaseFile(".editorconfig", Newline);
+            foreach (var path in paths)
+            {
+                Files.Add(new(path, CodeHostFileStatus.Added, 1, 0));
+                HeadFile(path, text);
+            }
+            if (!defaults)
+                Settings.InferenceSamples = Settings.RepositorySamples = 0;
+            Policy.FileConventions = Settings;
+            var hosts = new ReviewCodeHostSettings();
+            hosts.ApplyDefaults();
+            var options = Options.Create(new ReviewSettings { IncludeSeeds = false });
+            var services = new ServiceCollection()
+                .AddSingleton(Options.Create(Policy))
+                .AddSingleton(new CodeHostRouter([Host], Options.Create(hosts)))
+                .AddSingleton(options)
+                .AddSingleton(new ReviewCheckCatalogue(options, NullLogger<ReviewCheckCatalogue>.Instance));
+            if (classifier is not null)
+                services.AddSingleton(new ReviewFileClassifier(classifier));
+            _services = services.BuildServiceProvider();
+
+            var store = ReviewTestPort.For<IReviewWalkStore>((method, args) =>
+            {
+                switch (method)
+                {
+                    case nameof(IReviewWalkStore.TrackedOpenFindingsAsync):
+                    case nameof(IReviewWalkStore.TrackedFindingsAsync):
+                        return Task.FromResult(new List<ReviewFinding>());
+                    case nameof(IReviewWalkStore.AddFinding):
+                        _saved.Add((ReviewFinding)args[0]!);
+                        return null;
+                    default:
+                        throw new NotSupportedException(method);
+                }
+            });
+            var clock = new FakeTimeProvider();
+            var current = new ReviewIteration
+            {
+                Iteration = 1, Round = 1, Trigger = "opened", BaseSha = Base, HeadSha = Head, StartedAt = clock.GetUtcNow().UtcDateTime,
+            };
+            var run = new ReviewRun
+            {
+                Id = Guid.NewGuid(), Round = 1, DryRun = false, StartedAt = current.StartedAt,
+                Subject = new ReviewSubject { Host = ReviewHost.GitHub, Repo = Repo, PrNumber = 1, BaseSha = Base, HeadSha = Head },
+            };
+            run.Iterations.Add(current);
+            Walk = new ReviewWalk(_services, store, null!, run, current, ReviewWorkflowYaml.LoadDefault(), clock);
+        }
+
+        public void Dispose() => _services.Dispose();
+
+        public void BaseFile(string path, string text) => Host.FileContents[(Base, path)] = text;
+
+        public void HeadFile(string path, string? text)
+        {
+            if (text is null)
+                Host.FileContents.TryRemove((Head, path), out _);
+            else
+                Host.FileContents[(Head, path)] = text;
+        }
+
+        public WorkflowNode Node(string id) => Walk.Workflow.Node(id).ShouldNotBeNull();
+
+        public T Save<T>(string node, NodeResult result) where T : class
+        {
+            result.Kind.ShouldBe(NodeResultKind.Succeeded, result.Summary);
+            var execution = new ReviewNodeExecution
+            {
+                Id = Guid.NewGuid(), RunId = Walk.Run.Id, Iteration = 1, Sequence = Walk.Run.Nodes.Count + 1, NodeId = node,
+                Status = ReviewNodeStatus.Succeeded, OutputJson = ReviewWalk.ToJson(result.Output.ShouldBeOfType<T>()),
+            };
+            Walk.Run.Nodes.Add(execution);
+            return ReviewWalk.Output<T>(execution).ShouldNotBeNull();
+        }
+
+        public async Task<ReviewerOutput> CheckAsync(bool withDiff = false)
+        {
+            string Added(string path)
+            {
+                var lines = Host.FileContents[(Head, path)].TrimEnd('\n').Split('\n');
+                return $"diff --git a/{path} b/{path}\nnew file mode 100644\n--- /dev/null\n+++ b/{path}\n@@ -0,0 +1,{lines.Length} @@\n"
+                    + string.Concat(lines.Select(line => "+" + line + "\n"));
+            }
+
+            var diff = withDiff ? string.Concat(Files.Select(f => Added(f.Path))) : "";
+            Host.Open(1, "Conventions", "dana", Base, Head, Files, diff);
+            Host.BeforeRead = (path, _) =>
+            {
+                Whole.Add(path);
+                return Task.CompletedTask;
+            };
+            var result = await ReviewFileConventions.CheckAsync(Walk, Node("conventions"), new(), default);
+            _reads = Host.BoundedReads.ToArray();
+            Host.BeforeRead = null;
+            return Save<ReviewerOutput>("conventions", result);
+        }
+
+        public void ExpectReads(string[] heads, string[]? bases = null, int? baseLimit = null)
+        {
+            Heads.ShouldBe(heads);
+            Bases.ShouldBe(bases ?? []);
+            _reads.Length.ShouldBe(heads.Length + (bases?.Length ?? 0));
+            foreach (var read in _reads)
+                read.MaxChars.ShouldBe(read.Sha == Head ? Settings.MaxFileChars : baseLimit ?? Settings.MaxFileChars);
+            Whole.Where(p => Path.GetFileName(p) is not (".gitattributes" or ".editorconfig" or ".yamllint" or ".yamllint.yaml" or ".yamllint.yml"))
+                .ShouldBeEmpty("only config files may be read whole");
+        }
+
+        public async Task<CollateOutput> CollateAsync() =>
+            Save<CollateOutput>("collate", await ReviewReviewSteps.CollateAsync(Walk, Node("collate"), new(), default));
+
+        public async Task<string?> PublishAsync(ReviewerOutput output, string? expectedPath)
+        {
+            var collated = await CollateAsync();
+            var verified = Save<VerifyOutput>("verify", await ReviewReviewSteps.VerifyAsync(Walk, Node("verify"), new(), default));
+            var published = Save<PublishOutput>("publish", await ReviewReviewSteps.PublishAsync(Walk, Node("publish"), new(), default));
+            var pr = Host.Pr(1);
+            var accepted = pr.AcceptedReviews.Values.SelectMany(r => r.Posted.Comments).ToList();
+            accepted.Count.ShouldBe(expectedPath is null ? 0 : 1, "accepted comments");
+            if (expectedPath is null)
+            {
+                output.Findings.ShouldBeEmpty();
+                output.Checks.ShouldBeEmpty();
+                collated.Candidates.ShouldBeEmpty();
+                verified.Kept.ShouldBeEmpty();
+                _saved.ShouldBeEmpty();
+                pr.Reviews.ShouldBeEmpty();
+                pr.AcceptedReviews.ShouldBeEmpty();
+                return null;
+            }
+
+            var posted = accepted[0];
+            (posted.Path, posted.Line).ShouldBe((expectedPath, 1), "accepted location");
+            (posted.CommentId, posted.ThreadId).ShouldBe(("c1", "t1"));
+            posted.Url.ShouldNotBeNullOrEmpty();
+            var request = pr.Reviews.ShouldHaveSingleItem();
+            var receipt = pr.AcceptedReviews.ShouldHaveSingleItem();
+            published.ReviewId.ShouldBe("r1");
+            receipt.Key.ShouldBe(published.ReviewId);
+            receipt.Value.Posted.ReviewId.ShouldBe(receipt.Key);
+            published.ReviewUrl.ShouldNotBeNullOrEmpty();
+            published.ReviewUrl.ShouldBe(receipt.Value.Posted.Url);
+            receipt.Value.Target.ShouldBe(Walk.Binding.Target);
+            request.CommitSha.ShouldBe(Head);
+            receipt.Value.Review.CommitSha.ShouldBe(Head);
+            var comment = request.Comments.ShouldHaveSingleItem();
+            comment.ShouldBe(receipt.Value.Review.Comments.ShouldHaveSingleItem());
+            (comment.Path, comment.Line).ShouldBe((posted.Path, posted.Line));
+            var finding = output.Findings.ShouldHaveSingleItem();
+            output.Checks.Count.ShouldBe(1);
+            CheckLink(output, 0, "final-newline");
+            (finding.File, finding.Line, finding.Anchor).ShouldBe((expectedPath, 1, "x"));
+            comment.Body.ShouldContain(finding.Body);
+            comment.Body.ShouldContain("F1 · minor");
+            comment.Body.ShouldContain(NewlineCheck);
+            var candidate = collated.Candidates.ShouldHaveSingleItem();
+            (candidate.File, candidate.Line, candidate.Anchor, candidate.InDiff).ShouldBe((expectedPath, 1, "x", true));
+            candidate.Check.ShouldBe(NewlineCheck);
+            collated.Dropped.ShouldBeEmpty();
+            verified.Kept.ShouldBe([candidate.Cid]);
+            verified.Dropped.ShouldBeEmpty();
+            published.Inline.ShouldBe(["F1"]);
+            published.Proxied.ShouldBeEmpty();
+            published.SummaryOnly.ShouldBeEmpty();
+            published.BelowBar.ShouldBeEmpty();
+            var saved = _saved.ShouldHaveSingleItem();
+            (saved.RunId, saved.Key, saved.CheckId).ShouldBe((Walk.Run.Id, "F1", NewlineCheck));
+            (saved.FilePath, saved.LineStart, saved.Body).ShouldBe((expectedPath, (int?)1, finding.Body));
+            (saved.Placement, saved.Posted).ShouldBe(("inline", true));
+            (saved.ExternalCommentId, saved.ExternalThreadId, saved.ExternalThreadUrl).ShouldBe((posted.CommentId, posted.ThreadId, posted.Url));
+            return comment.Body;
+        }
     }
 
     private static async Task<ReviewerOutput> CheckAsync(CodeHostChangedFile file, string? before, string? after,
