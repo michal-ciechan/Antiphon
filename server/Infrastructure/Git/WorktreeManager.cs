@@ -401,6 +401,20 @@ public sealed partial class WorktreeManager : IWorktreeManager
             foreach (var dir in Directory.EnumerateDirectories(worktreeRoot))
             {
                 ct.ThrowIfCancellationRequested();
+                if (WorktreeSetAside.IsTaskSetAside(dir))
+                {
+                    try
+                    {
+                        if (WorktreeNoFollowDelete.TryStamp(dir) is { Kind: "dir" })
+                            byPath[NormalizePathForComparison(dir)] = new WorktreeResidueScanEntry(
+                                dir, "", null, Registered: false, DirectoryExists: true) { IsSetAside = true };
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        _logger.LogWarning(ex, "Cannot inspect set-aside directory {Path}", dir);
+                    }
+                    continue;
+                }
                 var name = Path.GetFileName(dir);
                 if (string.IsNullOrEmpty(name)
                     || !name.StartsWith("card-task-", StringComparison.OrdinalIgnoreCase))
