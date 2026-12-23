@@ -113,21 +113,42 @@ runs it took 20% of the wall time, and 61 of those runs waited at all.
 | A queued waiter asks again after 1 s per place in the queue, not every 15 s (checkpoint tool and `build-slot`) | Two runs sharing one slot on a private broker: 177 s | 127 and 115 s |
 | Child processes of the checkpoint tool send no .NET telemetry; the test platform waited up to 3 s for it on exit | Three-row Mac run: 14.4 and 18.4 s | 11.5 and 12.7 s |
 
-Still open, best first; each changes a rule that belongs to the owner:
+| A finished build hands its slot to its first row, once; later rows queue | One run beside two tasks that keep taking the slot: 89 and 87 s | 59 and 60 s. The other tasks waited no longer |
+| Two refused connections one second apart end the slot probe, only with no address configured and off Windows | 60 s per run | 1 s |
 
-1. Keep the build's slot for that build's first row instead of queueing again. It changes fairness between tasks.
-2. Filter the invariant rows by namespace instead of category: the `Antiphon.Tests` row took 54.3 and then 37.7 s, one
-   sample each, with the same tests selected.
-3. Skip the 60 s probe when the connection is refused, no slot address is configured and the host is not Windows.
-4. Build with `--no-restore` when package inputs are unchanged: about 9 s over 20 builds, and it needs a check for that.
-5. Start the built test host directly instead of `dotnet run`: about 8 to 10 s over 34 rows.
+A carried row is not checked against the broker's memory floor again, and the broker's own listing keeps the build's
+label while the row runs.
+
+Still open, small: `--no-restore` when package inputs are unchanged (about 9 s over 20 builds; it needs a check for
+that), and starting the built test host directly instead of `dotnet run` (about 8 to 10 s over 34 rows).
 
 Not recommended: one test host for all rows of a project. It saves about 15 s and loses each row's own timeout and
 crash isolation. `build.slots` in a manifest is read but never used; only `--slots off` turns slots off.
 
+## Second review (2026-12-23, evening)
+
+A new selection had put `DispatchBaseNotificationTests` into the largest row, which then took 254 s in the arm64
+container. The set is 35 rows; both groups ran side by side, two rows at a time each.
+
+| Change | Before | After |
+|---|---|---|
+| `C508_IntentScanIsolation(query)` waited 90 s for a signal its own fault prevents, and ignored the timeout | Largest row alone: 254 s | 107 s, with the next line |
+| `C1349_InspectionWarningsReachCaller` slept 37 s and 6 s; it now ages the stored times | | |
+| Invariant rows select `/*/*.Invariants/*/*` instead of the category | `Antiphon.Tests` row alone: 38.5 and 37.8 s | 26.5 and 26.0 s |
+| `Antiphon.Tests` group, all seven rows | 254 s | 169 s |
+| All other projects, 28 rows | 127 s | 125 s |
+
+Test counts and failing tests were the same before and after (the container cannot pass every x64 or Windows case). One
+sample of each group. The largest row took 148 s beside other rows and 107 s alone, so load matters more than any
+single class now. What is left in it is many small pieces of real work.
+
+Looked at and left alone: `PlanCoverageBindingInvariantTests` (runs alone because of a real stall deadline), the 30 s
+first start of the E2E host (a real first boot on an empty database), and the second audit of the real repository in
+land-3 (its row can be selected without the invariants row).
+
 ## Decisions for the owner
 
-Nothing in this list is on master. Savings are Mac figures; "estimate" means no prototype was timed. Prototypes are
+Only 4 is on master. Savings are Mac figures; "estimate" means no prototype was timed. Prototypes are
 local branches in the owner's checkout, not on GitHub.
 
 | # | Change | Saving | Risk | Prototype |
@@ -135,7 +156,7 @@ local branches in the owner's checkout, not on GitHub.
 | 1 | One checkpoint run for all projects, longest row first, Pty rows last | All rows 565 to 362 s | Superseded by the two-run decision above. The saving also needs the rows not to be `Serial` | None |
 | 2 | Three rows at a time, on top of 1 and 3 | All rows down to 248 s | Server2 is often loaded; the Mac was idle | `--parallel 3` |
 | 3 | One build for all projects | About 15 s warm, 10 s cold in the quick rows | One of about 20 builds failed on a nested PtyHost build; the prototype then builds one by one | `proposal/linux-rows-build`, `1d4dc00179` |
-| 4 | Invariants filter by namespace instead of category (`NightlyTestsPlan.cs`) | 50.3 to 37.5 s | Low; a guard must keep both sets equal | None |
+| 4 | Invariants filter by namespace instead of category | | Done, see the second review | |
 | 5 | Run the land-graph evaluator in process, in a new net10.0 test project | 10 to 12 s of the class, estimate | Static state in the tool, a new seam | None |
 | 6 | Cache the impacted-classes selector's scanned text | Up to 8 s, estimate | Product tool code | None |
 | 7 | E2E snapshot hosts start on a prepared database | 20 to 12 s | No Merge row would start on an empty database any more | `proposal/linux-rows-other-projects`, `d0c88e66c5` |
