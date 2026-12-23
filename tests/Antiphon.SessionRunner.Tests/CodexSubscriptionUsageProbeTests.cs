@@ -476,6 +476,7 @@ public sealed partial class CodexSubscriptionUsageProbeTests
             case "mixed":
                 await RejectAsync(update, """{"id":4,"result":{},"error":{"code":-32603,"message":"different"}}""");
                 await RejectAsync(update, """{"id":4,"method":"account/read","error":{"code":-32603,"message":"different"}}""");
+                await RejectAsync("""{"method":"account/updated"}""", interrupted);
                 break;
             case "malformed":
             {
