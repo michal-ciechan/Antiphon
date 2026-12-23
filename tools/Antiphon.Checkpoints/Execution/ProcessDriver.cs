@@ -2,6 +2,8 @@ namespace Antiphon.Checkpoints;
 
 public sealed class ProcessDriver : IDriver
 {
+    internal static readonly string[] TelemetryOptOuts = ["TESTINGPLATFORM_TELEMETRY_OPTOUT", "DOTNET_CLI_TELEMETRY_OPTOUT"];
+
     private readonly IProcessHandleFactory _factory;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<IProcessHandle, byte> _running = new();
 
@@ -66,6 +68,11 @@ public sealed class ProcessDriver : IDriver
         if (request.Environment is not null)
             foreach (var (name, value) in request.Environment)
                 psi.Environment[name] = value;
+
+        // A test host that sends telemetry waits up to three seconds for it on exit. A value the caller set is kept.
+        foreach (var name in TelemetryOptOuts)
+            if (string.IsNullOrEmpty(psi.Environment.TryGetValue(name, out var chosen) ? chosen : null))
+                psi.Environment[name] = "1";
 
         // A child may run isolated checkpoint fixtures of its own.
         psi.Environment.Remove(TaskStorageAdmission.Worktree);
