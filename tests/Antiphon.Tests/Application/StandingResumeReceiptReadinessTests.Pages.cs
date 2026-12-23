@@ -3,7 +3,6 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
-using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
@@ -43,6 +42,7 @@ public partial class StandingResumeReceiptReadinessTests
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
         {
             ConnectionString = schema.ConnectionString,
+            ConfigureServices = ConfigureReceiptRuntime(),
             ConfigureDbContext = options => options.AddInterceptors(commit)
         });
         var generation = await OwnAsync(h);
@@ -198,7 +198,11 @@ public partial class StandingResumeReceiptReadinessTests
     public async Task Inflight_page_cannot_advance_a_cursor_invalidated_by_reconciliation()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { ConnectionString = schema.ConnectionString });
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
+        {
+            ConnectionString = schema.ConnectionString,
+            ConfigureServices = ConfigureReceiptRuntime()
+        });
         var generation = await OwnAsync(h);
         var entered = Signal();
         var release = Signal();
@@ -316,7 +320,7 @@ public partial class StandingResumeReceiptReadinessTests
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
         {
             ConnectionString = schema.ConnectionString,
-            ConfigureServices = services => services.AddSingleton<ISessionRunnerClient>(client)
+            ConfigureServices = ConfigureReceiptRuntime(client)
         });
         peer.Session = h.SessionId;
         peer.Generation = await OwnAsync(h);
@@ -346,7 +350,7 @@ public partial class StandingResumeReceiptReadinessTests
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
         {
             ConnectionString = schema.ConnectionString,
-            ConfigureServices = services => services.AddSingleton<ISessionRunnerClient>(client),
+            ConfigureServices = ConfigureReceiptRuntime(client),
             ConfigureDeliveryVerification = settings => settings.PostFailureConfirmGraceSeconds = 0
         });
         peer.Session = h.SessionId;
