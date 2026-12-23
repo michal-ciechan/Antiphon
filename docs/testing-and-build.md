@@ -1802,16 +1802,27 @@ Use `--offset` and `--limit` for more. Parent spans, waits, retries and child
 spans can overlap. Only use the wall fields for elapsed time and exclusive
 attribution. The task view leaves exclusive time unknown across unaligned
 clocks. Delivery requires a confirmed prompt for the current attempt and
-its completion obligation. Standalone rows resolve the live assignment at
-entry. Without a verified attempt they keep a local journal only.
+its completion obligation. Dispatch and settlement events preserve attempt
+and session identity independently of host-load retention. Missing historical
+bindings cannot be reconstructed from a task's current session.
 
 The journal lives beside the validated packs under
 `<results-root>/timing/<task-guid>/<run>/checkpoint-v1.jsonl`.
-The slot runner retains verified journals from the default results root under
-`<retained-root>/<task-N>/<generation>/timing/<task-guid>/<lowercase-sha256>`.
+Free-form row names use the generated timestamp and suffix as the journal
+run ID. Standalone rows resolve the live assignment at entry. A failed or
+unavailable lookup leaves an unverified local journal under the all-zero
+GUID. It cannot receive import credit, even on the first attempt.
+
+An acknowledged upload renames the local journal to `checkpoint-v1.sent.jsonl`.
 An interrupted stage keeps the suffix `.pending` and counts as partial even
-if the terminal record reached disk. For explicit operator recovery,
-preserve the exact bytes and any pending suffix when copying the file to
+if the terminal record reached disk. Slot release preserves authoritative
+reports and discards local journals. The runner logs `coverage=partial` and
+`localLoss` per slot and generation for unacknowledged journals in the
+default results root. A lost acknowledgement or manual recovery may leave
+an already credited journal in this count.
+
+For explicit operator recovery **before workspace reset**, preserve the
+exact bytes and any pending suffix when copying a verified journal to
 `<CheckpointReceipts:StorageRoot>/timing/<task-guid>/<lowercase-sha256>` on
 the server and use an operator-only context to run
 `scripts/antiphon timing import <task-guid> --digest <lowercase-sha256>`.
@@ -1824,8 +1835,11 @@ Budgets are 64 KiB and 128 records per shard, 16 shards per task per root,
 14 days and 512 MiB per managed diagnostic root. Server diagnostics use the
 configured report storage root or the server's local application data.
 A single server worker drains up to 128 queued observations. Saturation
-or a failed merge leaves incomplete coverage. The warning is process-local
-until a summary records it. A batch that cannot fit returns HTTP 409
+or a failed merge leaves incomplete coverage. The task JSON reports
+`droppedObservations`. Pending counts stay process-local until committed,
+with room for the 10,000 most recently affected tasks. Eviction loses the
+oldest task attribution without changing other tasks' coverage.
+A batch that cannot fit returns HTTP 409
 with `timing_truncated` while retaining prior observations.
 The server keeps at most 10,000 task summaries, each up to 64 KiB, with
 90-day expiry after completion. Rotation runs during writes. Out-of-band
@@ -1837,8 +1851,8 @@ can invalidate the quota inventory or redirect a previously admitted path.
 Build observation defaults off. Add `--observe-builds` to a normal
 `scripts/antiphon checkpoints run --plan <plan.md>` or
 `scripts/antiphon checkpoints row ...` invocation. Each finalized journal is under
-the checkpoint run's results directory at
-`build-observation/runs/<UTC-date>/<run-id>/<attempt>/events.jsonl`. A grouped
+the results root beside the checkpoint pack at
+`.build-observation-<run>/runs/<UTC-date>/<run-id>/<attempt>/events.jsonl`. A grouped
 producer's lease covers the build. A standalone composite lease covers build
 and test, and a standalone replay uses an existing output. Producer-only hold
 measurements exclude both standalone invocations.
@@ -1848,7 +1862,7 @@ the producer role. Otherwise coverage is `unknown` and the duration is absent.
 
 For local replay in PowerShell 7.6 or later, run the following from the checkout
 that supplied the checkpoint tool. Set `$runDirectory` to the absolute results
-directory for one checkpoint run, the parent of `build-observation`.
+directory for one checkpoint run. Replay resolves its sibling journal.
 
 ```powershell
 $runDirectory = [IO.Path]::GetFullPath('<run-results-directory>')
@@ -1858,7 +1872,7 @@ $identity = (Get-Content -Raw (Join-Path $cache 'current')).Trim()
 $tool = [Reflection.Assembly]::LoadFrom((Join-Path $cache "$identity/Antiphon.Checkpoints.dll"))
 $replay = $tool.GetType('Antiphon.Checkpoints.BuildObservationReplay', $true)
 $read = $replay.GetMethod('ReadAsync', [Reflection.BindingFlags]'Static,NonPublic')
-$result = $read.Invoke($null, @($runDirectory, [Threading.CancellationToken]::None)).GetAwaiter().GetResult()
+$result = $read.Invoke($null, @($runDirectory, [Threading.CancellationToken]::None, $null)).GetAwaiter().GetResult()
 $result | ConvertTo-Json -Depth 10
 ```
 
