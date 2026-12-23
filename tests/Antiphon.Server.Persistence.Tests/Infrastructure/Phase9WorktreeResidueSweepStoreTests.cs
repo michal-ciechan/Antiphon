@@ -111,7 +111,7 @@ public sealed class Phase9WorktreeResidueSweepStoreTests
         landings.Select(o => o.Id).OrderBy(id => id).ShouldBe(new[] { pending.Id, alreadyPresent.Id }.OrderBy(id => id));
         db.ChangeTracker.Entries().ShouldBeEmpty("cleanup landings are read untracked");
 
-        var counts = await store.CountQueuedRetriesAsync([pending.Id, unconfirmed.Id], "Queued", default);
+        var counts = await store.CountScheduledRetriesAsync([pending.Id, unconfirmed.Id], default);
         counts.Count.ShouldBe(1);
         counts[pending.Id].ShouldBe(2);
     }

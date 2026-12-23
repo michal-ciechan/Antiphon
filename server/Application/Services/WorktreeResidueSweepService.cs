@@ -187,7 +187,7 @@ public sealed class WorktreeResidueSweepService
             .Where(op => tasks.ContainsKey(op.TaskId) || !scoped && !allIds.Contains(op.TaskId)).ToList();
         var landingIds = landings.Select(o => o.Id).ToList();
         var queuedBefore = landingIds.Count == 0 ? new Dictionary<Guid, int>()
-            : await _store.CountQueuedRetriesAsync(landingIds, nameof(WorktreeResidueCandidateOutcome.Queued), ct);
+            : await _store.CountScheduledRetriesAsync(landingIds, ct);
         var releases = (await _store.LoadActiveRetirementsAsync(ct)).ToDictionary(r => (r.TaskId, r.TaskAttempt));
 
         // Discovery can lose an insert race and clear the unit of work. Run it before
@@ -306,14 +306,15 @@ public sealed class WorktreeResidueSweepService
                 else
                 {
                     (outcome, code) = await _cards!.VisitAsync(row, Accept, ct);
-                    if (code is "land_request_terminal" or "land_request_pending") row.LandRequestId = row.OperationId;
                     if (row.AcceptedAt is not null)
                     {
                         var updated = await _store.ReadEndpointAsync(row.EndpointId.Value, ct);
                         CopyEndpoint(row, updated);
-                        if (outcome == WorktreeResidueCandidateOutcome.Queued) row.LandRequestId = updated.OperationId;
-                        if (updated.State == CardWorktreeCleanupEndpointState.Partial) outcome = WorktreeResidueCandidateOutcome.Partial;
+                        // A fast recipient can already be partial. The issuing visit still queued the request.
+                        if (updated.State == CardWorktreeCleanupEndpointState.Partial
+                            && outcome == WorktreeResidueCandidateOutcome.Refused) outcome = WorktreeResidueCandidateOutcome.Partial;
                     }
+                    if (code is "land_request_terminal" or "land_request_pending") row.LandRequestId = row.OperationId;
                 }
             }
             else if (op is not null)

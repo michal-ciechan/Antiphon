@@ -22,6 +22,7 @@ internal sealed class InMemoryWorktreeResidueSweepStore : IWorktreeResidueSweepS
         Tasks = database.Table(new InMemoryRows<AgentTask>(t => t.Id), t => t.Id);
         Events = database.Table(new InMemoryRows<AgentTaskEvent>(e => e.Id), e => e.Id);
         Landings = database.Table(new InMemoryRows<AgentTaskLanding>(o => o.Id), o => o.Id);
+        Requests = database.Table(new InMemoryRows<AgentTaskLandRequest>(r => r.Id), r => r.Id);
         Retirements = database.Table(new InMemoryRows<TaskWorktreeRetirement>(r => r.Id), r => r.Id);
         Runs = database.Table(new InMemoryRows<WorktreeResidueRun>(r => r.Id), r => r.Id);
         Candidates = database.Table(new InMemoryRows<WorktreeResidueRunCandidate>(c => c.Id), c => c.Id);
@@ -33,6 +34,7 @@ internal sealed class InMemoryWorktreeResidueSweepStore : IWorktreeResidueSweepS
     public InMemoryRows<AgentTask> Tasks { get; }
     public InMemoryRows<AgentTaskEvent> Events { get; }
     public InMemoryRows<AgentTaskLanding> Landings { get; }
+    public InMemoryRows<AgentTaskLandRequest> Requests { get; }
     public InMemoryRows<TaskWorktreeRetirement> Retirements { get; }
     public InMemoryRows<WorktreeResidueRun> Runs { get; }
     public InMemoryRows<WorktreeResidueRunCandidate> Candidates { get; }
@@ -97,11 +99,11 @@ internal sealed class InMemoryWorktreeResidueSweepStore : IWorktreeResidueSweepS
                 && (o.Publication == LandPublicationOutcome.Landed || o.Publication == LandPublicationOutcome.AlreadyPresent))
             .ToList());
 
-    public Task<Dictionary<Guid, int>> CountQueuedRetriesAsync(
-        IReadOnlyList<Guid> landingIds, string queuedOutcome, CancellationToken ct) =>
-        Task.FromResult(Candidates.Snapshot()
-            .Where(c => c.LandingOperationId != null && landingIds.Contains(c.LandingOperationId.Value) && c.Outcome == queuedOutcome)
-            .GroupBy(c => c.LandingOperationId!.Value)
+    public Task<Dictionary<Guid, int>> CountScheduledRetriesAsync(IReadOnlyList<Guid> landingIds, CancellationToken ct) =>
+        Task.FromResult(Requests.Snapshot()
+            .Where(r => r.CleanupOnly && r.Origin == LandRequestOrigin.ScheduledCleanup && r.SweepRunId != null
+                && r.RequiredLandingOperationId != null && landingIds.Contains(r.RequiredLandingOperationId.Value))
+            .GroupBy(r => r.RequiredLandingOperationId!.Value)
             .ToDictionary(g => g.Key, g => g.Count()));
 
     public Task<List<TaskWorktreeRetirement>> LoadActiveRetirementsAsync(CancellationToken ct) =>

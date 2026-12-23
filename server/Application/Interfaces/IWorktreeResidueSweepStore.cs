@@ -38,9 +38,8 @@ public interface IWorktreeResidueSweepStore
     /// </summary>
     Task<List<AgentTaskLanding>> LoadCleanupLandingsAsync(CancellationToken ct);
 
-    /// <summary>Per landing operation, how many earlier candidate rows carry <paramref name="queuedOutcome"/>.</summary>
-    Task<Dictionary<Guid, int>> CountQueuedRetriesAsync(
-        IReadOnlyList<Guid> landingIds, string queuedOutcome, CancellationToken ct);
+    /// <summary>Each scheduled cleanup request spends one retry, regardless of visit or recipient outcome.</summary>
+    Task<Dictionary<Guid, int>> CountScheduledRetriesAsync(IReadOnlyList<Guid> landingIds, CancellationToken ct);
 
     /// <summary>Active worktree retirements, untracked.</summary>
     Task<List<TaskWorktreeRetirement>> LoadActiveRetirementsAsync(CancellationToken ct);

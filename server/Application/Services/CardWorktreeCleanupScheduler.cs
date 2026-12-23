@@ -39,7 +39,8 @@ public sealed class CardWorktreeCleanupScheduler(CardWorktreeCleanupService disc
                 : WorktreeResidueCandidateOutcome.Held, reason ?? "already_complete");
         if (complete) return (WorktreeResidueCandidateOutcome.Removed, "removed");
         if (reason == "publication_cleanup_queued") return (WorktreeResidueCandidateOutcome.Queued, reason);
-        if (reason is WorkspaceAdmissionBusyException.ProblemCode or "endpoint_already_claimed") return (WorktreeResidueCandidateOutcome.Deferred, reason);
+        if (reason is WorkspaceAdmissionBusyException.ProblemCode or "endpoint_already_claimed" or "land_request_pending")
+            return (WorktreeResidueCandidateOutcome.Deferred, reason);
         return (WorktreeResidueCandidateOutcome.Refused, reason ?? "refused");
     }
 }

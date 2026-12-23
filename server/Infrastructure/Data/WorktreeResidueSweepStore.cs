@@ -102,11 +102,11 @@ public sealed class WorktreeResidueSweepStore(AppDbContext db) : IWorktreeResidu
                 && (o.Publication == LandPublicationOutcome.Landed || o.Publication == LandPublicationOutcome.AlreadyPresent))
             .ToListAsync(ct);
 
-    public Task<Dictionary<Guid, int>> CountQueuedRetriesAsync(
-        IReadOnlyList<Guid> landingIds, string queuedOutcome, CancellationToken ct) =>
-        db.WorktreeResidueRunCandidates.AsNoTracking()
-            .Where(c => c.LandingOperationId != null && landingIds.Contains(c.LandingOperationId.Value) && c.Outcome == queuedOutcome)
-            .GroupBy(c => c.LandingOperationId!.Value)
+    public Task<Dictionary<Guid, int>> CountScheduledRetriesAsync(IReadOnlyList<Guid> landingIds, CancellationToken ct) =>
+        db.AgentTaskLandRequests.AsNoTracking()
+            .Where(r => r.CleanupOnly && r.Origin == LandRequestOrigin.ScheduledCleanup && r.SweepRunId != null
+                && r.RequiredLandingOperationId != null && landingIds.Contains(r.RequiredLandingOperationId.Value))
+            .GroupBy(r => r.RequiredLandingOperationId!.Value)
             .Select(g => new { g.Key, Count = g.Count() })
             .ToDictionaryAsync(g => g.Key, g => g.Count, ct);
 

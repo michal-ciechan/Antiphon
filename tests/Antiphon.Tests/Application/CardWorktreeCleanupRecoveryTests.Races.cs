@@ -186,6 +186,8 @@ public sealed partial class CardWorktreeCleanupRecoveryTests
         var run = await s.RunAsync();
         var visit = (await s.RowsAsync(run.Id)).Single(c => c.AcceptedAt != null);
         visit.EndpointState.ShouldBe(CardWorktreeCleanupEndpointState.Partial, visit.ReasonCode);
+        visit.Outcome.ShouldBe("Queued");
+        run.Queued.ShouldBe(1);
         var receipt = await TerminalReceiptAsync(h, visit.LandRequestId.ShouldNotBeNull(), op);
         receipt.DirectoryGone.ShouldBeTrue();
         receipt.BranchDeleted.ShouldBeFalse();

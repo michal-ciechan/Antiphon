@@ -465,9 +465,8 @@ public sealed class AgentTaskLandService
             if (!existing.CleanupOnly || existing.RequiredLandingOperationId != operationId || existing.TaskId != taskId)
                 throw new ConflictException("CardDone request changed.", "card_done_authority_required");
             await transaction.CommitAsync(ct);
-            if (existing.IsPending && !_boundary.DropWakeup("land-request", existing.Id))
-                _queue.TryEnqueue(taskId, existing.VerifyFilter, existing.Id);
-            return new LandRequestResult(taskId, existing.IsPending ? "queued" : "land_request_terminal", existing.Id, "not-required");
+            // Reconciliation owns a lost wakeup. A competing visit issued no request.
+            return new LandRequestResult(taskId, existing.IsPending ? "land_request_pending" : "land_request_terminal", existing.Id, "not-required");
         }
         var op = await _store.FindLandingUntrackedAsync(operationId, ct);
         if (op is null || !op.Active || op.TaskId != taskId || task.ActiveLandingId != op.Id || !new AgentTaskLandingState().HasPublication(op)
@@ -518,7 +517,8 @@ public sealed class AgentTaskLandService
         task.ConcurrencyToken = Guid.NewGuid();
         await _unit.SaveAsync(ct);
         await transaction.CommitAsync(ct);
-        if (!_boundary.DropWakeup("land-request", request.Id)) _queue.TryEnqueue(taskId, request.VerifyFilter, request.Id);
+        if (!_boundary.DropWakeup("land-request", request.Id) && !_queue.TryEnqueue(taskId, request.VerifyFilter, request.Id))
+            await _boundary.ReachedAsync("land-request-busy", taskId, request.Id, ct);
         return new LandRequestResult(task.Id, "queued", request.Id, "not-required");
     }
 

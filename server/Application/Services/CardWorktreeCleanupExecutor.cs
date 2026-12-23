@@ -258,7 +258,7 @@ public sealed class CardWorktreeCleanupExecutor(ICardWorktreeExecutorStore store
         var request = await land.RequestCardDoneCleanupRetryAsync(endpoint.Id, runId, ct);
         await store.ReloadEndpointAsync(endpoint, ct);
         return new(endpoint.RegistrationRemoved == true, endpoint.DirectoryRemoved == true, endpoint.BranchRemoved == true,
-            endpoint.State == CardWorktreeCleanupEndpointState.Complete ? null
+            runId is null && endpoint.State == CardWorktreeCleanupEndpointState.Complete ? null
                 : request.Status == "queued" ? "publication_cleanup_queued" : request.Status);
     }
 
