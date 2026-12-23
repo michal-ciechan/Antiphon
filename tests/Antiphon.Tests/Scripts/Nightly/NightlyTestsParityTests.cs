@@ -92,6 +92,7 @@ public sealed class NightlyTestsParityTests
                 Bind = (world, args) => args["TimingRoot"] = Path.Combine(Path.GetDirectoryName(world.Logs)!, "timing-parity-prep-01"),
             },
             new() { Name = "failed-first", Rows = PassRows, Args = { ["Suites"] = new[] { "antiphon" }, ["Profile"] = "rc", ["PriorFailuresPath"] = history } },
+            // CARD-2301 keeps prep's chunk failure but its TRX lacks a terminal ResultSummary, so no method gets priority.
             new()
             {
                 Name = "stopped-seed", Rows = PassRows,
@@ -344,7 +345,13 @@ public sealed class NightlyTestsParityTests
         var files = new Dictionary<string, string>(StringComparer.Ordinal);
         if (Directory.Exists(world.Logs))
             foreach (var path in Directory.EnumerateFiles(world.Logs, "*", SearchOption.AllDirectories))
-                files[FoldText(Path.GetRelativePath(world.Logs, path).Replace('\\', '/'), world.Root)] = Content(path, world.Root);
+            {
+                var name = Path.GetRelativePath(world.Logs, path).Replace('\\', '/');
+                // The native writer's per-launch identity and lock are local to this run. Keep their seed evidence.
+                if (!name.Contains('/') && (name.EndsWith(ChunkAttempt.FileSuffix, StringComparison.Ordinal)
+                    || name.EndsWith(ChunkAttempt.LockSuffix, StringComparison.Ordinal))) continue;
+                files[FoldText(name, world.Root)] = Content(path, world.Root);
+            }
         var trace = world.TraceText.Replace("\r\n", "\n").Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => FoldText(l, world.Root)).ToArray();
         return new Observed(json, trace, files);
     }
