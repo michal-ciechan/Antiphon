@@ -86,21 +86,59 @@ public sealed partial class CardTaskFileService
     public async Task<CardFileSyncBoardResult> SyncBoardAsync(Guid boardId, bool dryRun = false, CancellationToken ct = default)
     {
         if (!_syncSettings.Enabled) throw new ConflictException("Card file sync is disabled.", "card_file_sync_disabled");
-        using var lease = await EnterBoardAsync(boardId, false, ct);
-        // Authoritative reads occur only after both the project and Git-root leases are owned.
+        if (dryRun)
+        {
+            using var preview = await EnterBoardAsync(boardId, false, ct);
+            return await ReconcileAsync(boardId, true, null, ct);
+        }
+
+        var projectId = await ReadProjectIdAsync(boardId, ct);
+        using var projectLease = await _gate.EnterProjectAsync(projectId, wait: false, ct) ?? throw Busy();
+        // This read locates the lock only. A pinned child owns files relative to the child,
+        // but shares the enclosing checkout's lock even when the project points elsewhere.
+        var routing = await ReadBoardAsync(boardId, ct);
+        BoardTarget target;
+        IDisposable? repositoryLease = null;
+        try
+        {
+            target = await ResolveTargetAsync(projectId, EffectivePath(routing), ct);
+            if (target.Root is { } root)
+            {
+                var toplevel = await _git.GetRepoToplevelAsync(root, ct);
+                if (string.IsNullOrWhiteSpace(toplevel)) return InspectionFailed(routing, false);
+                repositoryLease = await _gate.EnterRepositoryAsync(toplevel, wait: false, ct) ?? throw Busy();
+            }
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (HttpException) { throw; }
+        catch (Exception) { return InspectionFailed(routing, false); }
+
+        using (repositoryLease)
+            return await ReconcileAsync(boardId, false, target, ct);
+    }
+
+    private CardFileSyncBoardResult InspectionFailed(Board board, bool dryRun, CardFileStatusDto? policy = null)
+    {
+        policy ??= BaseStatus(board) with { Reason = "status_unavailable", Warnings = ["git_error", "status_unavailable"] };
+        return new(board.Id, board.Name, null, 0, 0, 0, null, "git_error", "git_error",
+            "Card-file inspection failed; retry reconciliation.", dryRun) { Policy = policy, Warnings = policy.Warnings };
+    }
+
+    private async Task<CardFileSyncBoardResult> ReconcileAsync(Guid boardId, bool dryRun, BoardTarget? target, CancellationToken ct)
+    {
+        // Read current policy under the acquired leases. A routing change needs a fresh attempt.
         var lookupGeneration = _boardLookup.Generation;
         var reinspection = _boardLookup.Reinspection;
         var board = await ReadBoardAsync(boardId, ct);
+        if (target is not null && (board.ProjectId != target.ProjectId || EffectivePath(board) != target.Configured))
+            return InspectionFailed(board, dryRun);
+
         BoardInspection inspection;
-        try { inspection = await InspectBoardAsync(board, false, ct); }
+        try { inspection = await InspectBoardAsync(board, false, target, ct); }
         catch (OperationCanceledException) { throw; }
         catch (HttpException) { throw; }
-        catch (Exception ex)
-        {
-            var policy = ex is CardFileInspectionException unavailable ? unavailable.Status : BaseStatus(board) with { Reason = "status_unavailable", Warnings = ["git_error", "status_unavailable"] };
-            return new(board.Id, board.Name, null, 0, 0, 0, null, "git_error", "git_error",
-                "Card-file inspection failed; retry reconciliation.", dryRun) { Policy = policy, Warnings = policy.Warnings };
-        }
+        catch (CardFileInspectionException ex) { return InspectionFailed(board, dryRun, ex.Status); }
+        catch (Exception) { return InspectionFailed(board, dryRun); }
         var status = inspection.Status;
         var written = 0;
         var deleted = 0;
@@ -186,7 +224,6 @@ public sealed partial class CardTaskFileService
                         if (publication.SkipReason is not null and not "nothing_to_commit") operationWarnings.Add(publication.SkipReason);
                     }
                 }
-                if (!dryRun) status = await StatusUnderGateAsync(board, ct);
             }
             catch (OperationCanceledException) { throw; }
             catch (HttpException) { throw; }
@@ -195,7 +232,6 @@ public sealed partial class CardTaskFileService
                 commitSkip = ex.Code;
                 operationWarnings.Add(ex.Code);
                 if (writeSkip is null or "card_file_cleanup_required" or "card_file_staged_private_residue") writeSkip = ex.Code;
-                if (!dryRun) status = await StatusUnderGateAsync(board, ct);
             }
             catch (Exception)
             {
@@ -203,8 +239,8 @@ public sealed partial class CardTaskFileService
                 error = phase == "git_error" ? "Card-file Git operation failed; retry reconciliation."
                     : "Card-file filesystem operation failed; retry reconciliation.";
                 operationWarnings.Add(phase);
-                if (!dryRun) status = await StatusUnderGateAsync(board, ct);
             }
+            if (!dryRun) status = await StatusUnderGateAsync(board, target, ct);
         }
         if (!dryRun && !board.SyncCardFiles && !status.RemovalPending && error is null
             && operationWarnings.Count == 0 && !_work.InTransaction)
