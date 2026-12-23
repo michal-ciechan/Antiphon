@@ -357,6 +357,49 @@ internal static class RunnerWorkspaceNoFollowDelete
             if (!allowed.TryGetValue(entry.Path, out var original) || original != entry) Changed(entry.Path);
     }
 
+    // DeleteLinuxAsync visits siblings in ordinal order, children before their
+    // directory. A process stop can only remove a prefix of this bounded walk.
+    private static async Task<Dictionary<string, Entry>> RemainingRegistrationAsync(string root, string identity,
+        IReadOnlyList<Entry> expected, string gitDirPointer, CancellationToken ct)
+    {
+        var current = await InventoryAsync(root, identity, ct, metadataOnly: true,
+            protectRepositoriesUnder: root, registration: true);
+        var children = expected.ToLookup(entry => Path.GetDirectoryName(entry.Path), StringComparer.Ordinal);
+        IEnumerable<Entry> UnlinkOrder(string parent)
+        {
+            // InventoryAsync already sorts the paths, preserving sibling order in each group.
+            foreach (var entry in children[parent])
+            {
+                if (entry.Directory)
+                    foreach (var child in UnlinkOrder(entry.Path))
+                        yield return child;
+                yield return entry;
+            }
+        }
+
+        var remaining = expected.ToDictionary(entry => entry.Path, StringComparer.Ordinal);
+        var changedParents = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var removed in UnlinkOrder("").Take(expected.Count - current.Length))
+        {
+            remaining.Remove(removed.Path);
+            changedParents.Add(Path.GetDirectoryName(removed.Path)!);
+        }
+        foreach (var entry in current)
+        {
+            if (!remaining.TryGetValue(entry.Path, out var original))
+                throw new Refusal("registration_changed", entry.Path);
+            if (entry.Directory && changedParents.Contains(entry.Path))
+            {
+                original = original with { WriteStamp = entry.WriteStamp, ModifiedUtc = entry.ModifiedUtc };
+                remaining[entry.Path] = original;
+            }
+            if (entry != original || entry.Path == "gitdir"
+                && ReadLinuxGitDirPointer(Path.Combine(root, "gitdir")) != gitDirPointer)
+                throw new Refusal("registration_changed", entry.Path);
+        }
+        return remaining;
+    }
+
     private static void RequireSupported(Metadata info, string path)
     {
         if (!info.Directory && !info.Regular) throw new Refusal("unproven_content", path + " (non-regular)");
@@ -389,14 +432,20 @@ internal static class RunnerWorkspaceNoFollowDelete
         bool metadataOnly = false, Func<CancellationToken, Task>? beforeDisposition = null,
         LinuxLeaf? expectedLeaf = null, Func<int, string, ulong?>? readMount = null, Func<string, bool>? refuseEntry = null,
         Func<CancellationToken, Task>? authorizeUnlink = null, Action? confirmBeforeUnlink = null,
-        string? protectRepositoriesUnder = null, bool registration = false)
+        string? protectRepositoriesUnder = null, bool registration = false, string? resumeRegistrationPointer = null)
     {
-        if (Identity(root) != identity) Changed(root);
-        await ValidateRemainingAsync(root, entries, ct, allowLinks, metadataOnly, readMount, refuseEntry,
-            protectRepositoriesUnder, registration);
+        Dictionary<string, Entry> allowed;
+        if (registration && resumeRegistrationPointer is not null)
+            allowed = await RemainingRegistrationAsync(root, identity, entries, resumeRegistrationPointer, ct);
+        else
+        {
+            if (Identity(root) != identity) Changed(root);
+            await ValidateRemainingAsync(root, entries, ct, allowLinks, metadataOnly, readMount, refuseEntry,
+                protectRepositoriesUnder, registration);
+            allowed = entries.ToDictionary(e => e.Path, StringComparer.Ordinal);
+        }
         if (beforeDisposition is not null)
             await beforeDisposition(ct);
-        var allowed = entries.ToDictionary(e => e.Path, StringComparer.Ordinal);
         if (OperatingSystem.IsWindows())
         {
             using var ancestors = PinWindowsParents(root);

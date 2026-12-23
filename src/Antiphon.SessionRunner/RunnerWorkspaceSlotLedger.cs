@@ -112,7 +112,7 @@ public sealed class QuarantinedDirectoryRecord
 
 internal sealed record QuarantineRegistrationProof(
     string Path, RunnerWorkspaceNoFollowDelete.LinuxLeaf Leaf, string GitDirPointer,
-    RunnerWorkspaceNoFollowDelete.Entry[] Entries);
+    RunnerWorkspaceNoFollowDelete.Entry[] Entries, bool UnlinkStarted = false);
 
 public sealed class WorkspaceSlotAttention
 {

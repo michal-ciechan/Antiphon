@@ -1976,8 +1976,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     }
 
     // Validation observes both cancellations. Local expiry cannot split an authorized walk.
-    // Only the registration must also finish on caller cancellation: removing even one child
-    // invalidates the saved registration proof needed on restart.
+    // Finish a granted registration walk before propagating caller cancellation.
+    // Process interruption can still leave a prefix of that walk completed.
     private sealed class RecheckUnlink : IDisposable
     {
         private readonly RecheckPass _pass;
@@ -2228,23 +2228,26 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 if (!RunnerWorkspaceNoFollowDelete.IsLinuxEntryAbsent(registration))
                 {
                     var current = RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(registration);
-                    // Mount IDs are local to the running mount namespace. The leaf
-                    // read independently proves the mount boundary in this process.
-                    if ((current with { Mount = proof.Leaf.Mount }) != proof.Leaf
-                        || RunnerWorkspaceNoFollowDelete.ReadLinuxGitDirPointer(registration + "/gitdir") != proof.GitDirPointer)
+                    // The current namespace supplies its own mount ID. Only a committed
+                    // registration walk can change directory times and remove gitdir.
+                    var expected = proof.Leaf with { Mount = current.Mount };
+                    if (proof.UnlinkStarted)
+                        expected = expected with { WriteStamp = current.WriteStamp, ModifiedUtc = current.ModifiedUtc };
+                    if (current != expected || !proof.UnlinkStarted &&
+                        RunnerWorkspaceNoFollowDelete.ReadLinuxGitDirPointer(registration + "/gitdir") != proof.GitDirPointer)
                         return "registration_changed";
 
                     using var unlink = new RecheckUnlink(pass);
                     await RunnerWorkspaceNoFollowDelete.DeleteOwnedAsync(registration, current.Identity, proof.Entries,
                         null, null, unlink.Token, metadataOnly: true, expectedLeaf: current, protectRepositoriesUnder: registration,
-                        registration: true, confirmBeforeUnlink: BeforeRegistrationUnlink, beforeDisposition: _ =>
+                        registration: true, resumeRegistrationPointer: proof.UnlinkStarted ? proof.GitDirPointer : null,
+                        confirmBeforeUnlink: BeforeRegistrationUnlink, beforeDisposition: token =>
                         {
                             if (!RemovalAuthorized(entry) || _fence.Held())
                                 throw new RunnerWorkspaceNoFollowDelete.Refusal("scheduled_execution_not_authorized", worktree);
                             if (!RunnerWorkspaceNoFollowDelete.IsLinuxEntryAbsent(worktree))
                                 throw new RunnerWorkspaceNoFollowDelete.Refusal("worktree_reappeared", worktree);
-                            unlink.Commit(registration: true);
-                            return Task.CompletedTask;
+                            return CommitRegistrationUnlinkAsync(entry, unlink, token);
                         });
                 }
             }
@@ -2275,6 +2278,25 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
     private static bool RegistrationNamesWorktree(string pointer, string registration, string worktree) =>
         !string.IsNullOrWhiteSpace(pointer) && Path.GetFullPath(pointer.Trim(), registration) == Path.Combine(worktree, ".git");
+
+    // The worktree intent alone does not authorize a partial registration. Journal
+    // the registration grant once, before its first unlink, on either entry path.
+    private Task CommitRegistrationUnlinkAsync(QuarantinedDirectoryRecord entry, RecheckUnlink unlink, CancellationToken ct)
+    {
+        if (entry.AutoRemovalRegistration?.UnlinkStarted == true)
+        {
+            unlink.Commit(registration: true);
+            return Task.CompletedTask;
+        }
+        return MutateAsync(state =>
+        {
+            var row = state.QuarantinedDirectories.First(item => item.DirId == entry.DirId);
+            if (!row.IsOpen || !row.AutoRemovalStarted || row.AutoRemovalRegistration is not { } proof)
+                throw new RunnerWorkspaceNoFollowDelete.Refusal("registration_proof_missing", entry.Path);
+            unlink.Commit(registration: true);
+            row.AutoRemovalRegistration = proof with { UnlinkStarted = true };
+        }, ct);
+    }
 
     // Only a proven slot and its exact registration may be removed. The registration
     // is removed after the descriptor-based disposal has proved the worktree is gone.
@@ -2362,12 +2384,11 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 null, registration?.Token ?? ct, metadataOnly: true, expectedLeaf: adminLeaf,
                 protectRepositoriesUnder: owned.AdminDir, registration: true,
                 confirmBeforeUnlink: BeforeRegistrationUnlink,
-                beforeDisposition: _ =>
+                beforeDisposition: token =>
                 {
                     if (!RunnerWorkspaceNoFollowDelete.IsLinuxEntryAbsent(owned.Path))
                         throw new RunnerWorkspaceNoFollowDelete.Refusal("worktree_reappeared", owned.Path);
-                    registration?.Commit(registration: true);
-                    return Task.CompletedTask;
+                    return quarantine is null ? Task.CompletedTask : CommitRegistrationUnlinkAsync(quarantine, registration!, token);
                 });
             return null;
         }
