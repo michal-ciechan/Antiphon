@@ -63,7 +63,7 @@ public sealed class C2440WorkspacePoolVisibilityTests
             return;
         }
 
-        present.ShouldBeTrue($"expected workspaceSlotPool for {pool.Open}/{pool.Max}");
+        present.ShouldBeTrue("expected workspaceSlotPool for " + pool.Open + "/" + pool.Max);
         sample.GetProperty("openQuarantines").GetInt32().ShouldBe(pool.Open);
         sample.GetProperty("maxQuarantinedDirectories").GetInt32().ShouldBe(pool.Max);
         var keys = new List<string> { "degraded", "maxQuarantinedDirectories", "openQuarantines" };
@@ -201,7 +201,7 @@ public sealed class C2440WorkspacePoolVisibilityTests
         for (var i = 0; i < 8; i++)
             state.QuarantinedDirectories.Add(new()
             {
-                SlotId = $"ws-{Math.Max(1, i):D2}", DirId = $"open-{i}", DirectoryGeneration = i == 1 ? 2 : 1,
+                SlotId = "ws-" + Math.Max(1, i).ToString("D2"), DirId = "open-" + i, DirectoryGeneration = i == 1 ? 2 : 1,
                 Bytes = i == 7 ? 30_172_184_504 : 28_000_000_000,
             });
         state.QuarantinedDirectories.Add(new() { DirId = "closed", Bytes = 101, ClosedAt = runner.Fleet.Clock.GetUtcNow() });
@@ -735,12 +735,12 @@ public sealed class C2440WorkspacePoolVisibilityTests
                 .ShouldBe(count == 0 ? Array.Empty<int>() : new[] { count });
             foreach (var (runner, open, max) in new[] { ("west", "3", "1"), ("east", "5", "4") }.Take(rows.Count))
             {
-                var row = rows.Single(i => i.ConditionKey == $"workspace-slot-pool-degraded:{runner}");
+                var row = rows.Single(i => i.ConditionKey == "workspace-slot-pool-degraded:" + runner);
                 ((int)row.Kind).ShouldBe(68);
                 row.Severity.ShouldBe(AlertSeverity.Warning);
                 row.SinceUtc.ShouldBeNull();
                 row.Actions.ShouldBeEmpty();
-                var detail = $"{row.Title} {row.Headline} {row.Evidence}";
+                var detail = string.Join(" ", row.Title, row.Headline, row.Evidence);
                 foreach (var token in new[] { runner, open, max, "workspace_slot_pool_degraded" })
                     detail.ShouldContain(token);
             }
