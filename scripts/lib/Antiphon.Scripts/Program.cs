@@ -396,6 +396,9 @@ namespace Antiphon.Scripts
             [OperatorToolCommands.DesktopWinPhase1SecretsName] = OperatorToolCommands.RunDesktopWinPhase1Secrets,
             // CARD-2269 disk-census is read-only. Exit 0 when the report is complete=true, 1 when it is not, 2 on usage.
             ["disk-census"] = DiskCensusCommand.Run,
+            // CARD-2687 hotfix-check only reads and compares two commits: exit 0 the sources match (one ok line), 1 refused (one
+            // stderr line with its reason), 2 usage.
+            [HotfixCheckCommand.Name] = HotfixCheckCommand.Run,
             // The live lane's commands (W2 slices S21 and S22, the isolated Antiphon.LiveLane project) answer every input themselves.
             // live-lane-run: always exit 20, native-unqualified (the compact record on stdout). live-lane-input-digest: exit 0
             // the digest printed; with --check 1 when it is not the pin or the census sentinels fail. live-lane-status: exit 0,
@@ -465,6 +468,7 @@ namespace Antiphon.Scripts
                 + " | " + Server2RepositoryMirrorsCommand.Usage + " | " + PostgresSnapshotCommands.Usage
                 + " | " + OperatorToolCommands.Usage
                 + " | disk-census --root <dir> --temp <dir> [--probe <path>] [--proof <file>] [--report <file>]"
+                + " | " + HotfixCheckCommand.Usage
                 + " | " + LiveLaneCommands.Usage);
             return Usage;
         }

@@ -482,3 +482,7 @@ health and `/api/version` at the new revert SHA and retain both failed and
 recovered receipts. The source compensation command alone does not restore
 service. Persistent opt-out is not ordinary recovery; CARD-1525 separately owns
 cleanup of its temporary USER setting after the repaired source and restarts.
+
+To activate one reviewed server fix on the running build instead of the advanced rc, follow
+[one-fix server hotfix](release-gates.md#one-fix-server-hotfix-from-the-running-sha-card-2687). It uses this
+canonical restart and the rollback above; tagging, publishing and promoting stay human-only.

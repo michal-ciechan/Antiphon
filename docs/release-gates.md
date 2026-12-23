@@ -709,6 +709,197 @@ CARD-1525's temporary USER opt-out is incident cleanup owned by its repair task.
 That owner removes it only after repaired rc source and required restarts are
 verified. A probe with opt-out `1` cannot count as native policy coverage.
 
+## One-fix server hotfix from the running SHA (CARD-2687)
+
+Use this when one reviewed server fix must reach production without the rest of
+master or the advanced rc. The running commit **R** becomes the sole parent of a
+normal rc candidate **H** that carries exactly the landed fix **F**. The small part
+is the source difference; the rc evidence still covers the actual candidate. No
+step here grants activation, publication or release authority.
+
+**Operator decision D-1 (2026-12-23).** When the current rc has advanced past R,
+the release owner may cut a separate `rc/YYYY-MM-DD.N` line from R for this
+emergency, preserving the advanced ref and its evidence. That line is qualified
+like any rc: the full Impact and Linux evidence below, with no reduced selection.
+**Tagging, publishing and promoting stay human-only.** Record the displaced line
+and the return plan in the incident. Never deploy a task ref, an unqualified or
+private hotfix line, master or an old tag, and never rewind a ref. Every other
+refusal stands: a migration or other excluded change in the difference, a contract
+change needing a runner rollout, or a running SHA that cannot be verified.
+
+Scope (D-2): the desktop AppHost is the sole production writer with the verified
+host PostgreSQL service. Refuse an unknown writer, a transition or topology B.
+Under B leave desktop maintenance intact and follow
+[production deployment](docker-stack.md#production-server-on-the-server2-host-card-1744).
+A host deployment with a sidecar needs its own approval. Restart autonomy and the
+[rolling runner gates](docker-stack.md#staged-server2-rolling-rollout-card-0934) are unchanged.
+
+Keep one incident record: UTC, actor, card, reviewed source and review IDs, full
+SHAs, original and selected refs, command outcomes, evidence locations, recovery
+owner and next-rc owner. Keep generated evidence private and out of Git. Never copy
+credentials, dump contents or environment files to it. Stop at the first failed or
+unknown gate. Record **prepared**, **published to rc**, **qualified**, **activated**,
+**recovered** and **reconciled** separately.
+
+### The source check
+
+```text
+scripts/antiphon hotfix-check --repository <local-repo> --running <R> --fix <F> --candidate <H>
+```
+
+It only reads and compares: one `git diff-tree` of F and one of H in an explicit
+local repository with complete objects, three full lowercase 40-hex IDs. It never
+restarts, snapshots, pushes, tags or changes an rc. F must have exactly one parent;
+H's sole parent must be R; the raw bodies must be identical (every path, mode and
+old and new blob); every record must be `M` with mode `100644` on both sides and
+different blobs, in a direct C# file of `server/Application/Services/` or
+`server/Application/Interfaces/`, or a direct `*Store.cs` of
+`server/Infrastructure/Data/`. Exit 0 prints one `hotfix-check: ok` line with R, F,
+F's parent, H, the count and the paths, scope `source-equality`. Exit 1 prints one
+`hotfix-check: refused reason=<reason>` line (`git-unverifiable`, `identity`,
+`fix-parent`, `candidate-parent`, `difference`, `framing`, `edit`, `scope`); exit 2
+is usage. A pass proves source equality only: never review, database identity,
+runtime compatibility or activation. Review owns semantic changes hidden behind
+admitted names.
+
+### 1. Establish the incident and build the candidate
+
+1. **Orchestrator and deployment owner** identify the production endpoint, single
+   writer, database and current release line from the deployment record and exact
+   remote ref. Record fresh `GET /health` 200 and `GET /api/version` with full
+   `version` **R** and `land-v2`, the last healthy release receipt, canonical branch
+   and clean HEAD equal to R. Confirm the old build and database belong together.
+   Unavailable, dirty, ambiguous or untraceable builds go to recovery. Never infer R
+   from a runner, a branch name or the latest tag.
+2. **Fix owner and independent Final reviewer** identify F, the exact landed
+   production commit on master, from the review and post-land receipt. Check
+   `git merge-base --is-ancestor <F> origin/master`, review its single-parent diff
+   and prerequisite chain against R. Require a bug in existing code, the original
+   red/green evidence and a safe, discriminating feature probe with expected old and
+   new observations, and name an isolated test or reproduction usable on the picked
+   build. Refuse missing prerequisites, bundled work, any schema, EF model,
+   migration, DDL, backfill, persisted-format or irreversible write change, public or
+   wire contract change, runner capability or rollout dependency, client, gateway,
+   configuration, build or startup-path change. Inspect behavior even inside
+   admitted files. Route startup picks through [startup-path rc picks](#startup-path-rc-picks)
+   and all excluded changes through ordinary integration.
+3. **Release owner** records the D-1 choice (fast-forward of the current line at R,
+   or a separate cut from R), the exact rc destination and expected old tip R or a
+   new unoccupied name, and coordinates with the active qualification owner.
+   **Orchestrator** assigns an isolated worktree with `--start-ref <R>`. **Pick
+   author** runs `git cherry-pick -x <F>` once, commits via that pick and pushes only
+   the assigned task ref. Record HEAD **H**. A conflict, empty pick, local amendment,
+   extra prerequisite or second commit ends this attempt. Never merge the source
+   branch. A busy target or an already deployed fix calls for triage, not a new pick.
+4. **Reviewer** runs `hotfix-check` from a trusted tools checkout containing
+   CARD-2687 against a local repository containing R, F and H (the old server need
+   not contain the helper). Record the tools SHA, the result line, the full reviewed
+   diff, the prerequisite verdict and independent approval of H. Verify the fix on
+   the candidate with the named reproduction and a protected negative case. When the
+   tests live only on master, use a separately owned test-only replay on R and H or
+   an external behavioral probe, and label any replay SHA separately. Never add the
+   tests or tooling to H or transfer replay credit to H.
+
+### 2. Publish and qualify that same commit
+
+1. An **explicitly commissioned Merge** owns the named target. For an existing line
+   start at its current tip R and use `git merge --ff-only <H>`. For the authorized
+   new cut use H as the cut pin from R. Observe
+   [Merge verification](orchestration-loop.md#merge-verification-is-short-2026-11-18)
+   and the [strict cut receipts](orchestration-loop.md#rc-cut-receipts). If gates
+   require further tracked changes, repairs or unavailable tooling on this pin,
+   leave the one-fix path. No suppressed checks, synthetic merge commit or
+   incidental index refresh in H.
+2. Only that Merge publishes the exact pin, fast-forward or new ref only, with
+   `git push origin HEAD:refs/heads/<rc-line>`, and confirms it with
+   `git ls-remote origin refs/heads/<rc-line>`. Stop for movement, collision,
+   ambiguity or divergence. Never force, rebase a reviewed pin, or use an ordinary
+   master land for the rc port.
+3. **Qualification owner** follows
+   [Impact](#impact-qualification-and-human-publication-card-2607) and the
+   [rc operating procedure](../.claude/skills/antiphon-rc-qualification/SKILL.md):
+   journal `release-candidate --ref <rc-line> --release-root <root>` at H with the
+   candidate's own checkout and scripts. Only the human may stop an active
+   qualification; wait for its lock. For a fresh line use
+   `impacted-classes --range <R>..<H> --release-uncapped --json` with first-cut
+   Impact and no carry, only if R is an admissible baseline; otherwise use the
+   approved earlier ancestor covering all owed work, or refuse. For an eligible
+   same-line repair use the restart planner, prior failures first and only validated
+   carry. Never import a later or divergent run.
+4. Require the matching journal, run ID, full pin, completed Windows execution,
+   coverage, report delivery, successful exits and the
+   [Linux packs](#serialising-the-two-lanes). The **human release owner** inspects
+   `publish-release --candidate-id <id> --impact-run <run> --release-root <root> --checkout-root <checkout> --what-if`
+   and confirms admission and current rc designation at H. No write-mode publisher
+   here. Red, missing proof, a moved pin or pending native work leaves R serving.
+
+### 3. Snapshot, build and activate
+
+1. **Operator** opens a window from an independent native Windows PowerShell session
+   outside agent Job Objects, with a rollback owner holding an independent shell, the
+   old source, receipts and a way to recover even if the API cannot dispatch; if
+   recovery depends solely on this server staying up, refuse the window. Follow
+   [restart ownership](orchestration-loop.md#orchestrator-operational-autonomy-restart-rollout).
+   No queued or active land, half-reset tree, conflicting maintenance, active
+   restart or launch lock. At handoff the remote selected tip is still H and the
+   healthy canonical build still R. A linked worktree or unowned change stops it.
+2. **Database operator** runs `scripts\antiphon.cmd deploy-local --report` at R and
+   requires exit 0 and `DEPLOY VERDICT: ok`. Use an unused owner-private destination
+   under an approved backup parent, outside sync and source. Preview with
+   `--what-if`, then run each command alone and inspect its result:
+
+   ```powershell
+   scripts\antiphon.cmd postgres-snapshot --target server2 --plain --database <verified-db> --destination <window-dir> --execute
+   scripts\antiphon.cmd postgres-snapshot --target server2 --plain --database <verified-db> --destination <window-dir> --restore-drill --execute
+   ```
+
+   `server2` is the snapshot tool's database target. Never default to desktop,
+   supply `--container` or copy a plain dump to a sync service. Require exit 0, one
+   fresh `antiphon-<utc>.dump` and a matching `snapshot-status.json`, and a
+   scratch-only drill that restores that dump with matching bytes and a plausible
+   table count. No live restore. Any discrepancy stops before the checkout changes.
+3. **Build owner** proves AppHost builds on native Windows at H while R still
+   serves: reuse an equivalent exact-pin qualification build receipt, or in a clean
+   isolated build checkout at H run
+   `scripts\antiphon.cmd build-slot --label hotfix-apphost -- dotnet build Antiphon.AppHost "-p:SourceRevisionId=<H>"`.
+   Never start that copy.
+4. **Operator or authorized orchestrator** follows the
+   [canonical runbook](apphost-runbook.md#first-start-and-apphost-restart): fetch the
+   named rc ref, advance the clean local tracking branch by fast-forward only (or the
+   operator selects the approved new tracking line at H without moving any existing
+   ref), require canonical HEAD H and run
+   `scripts\antiphon.cmd restart-apphost --expected-server-sha <H>` with defaults.
+   No master pull, reset, detached task checkout, worktree override, copied
+   binaries, second launcher, nested slot or `--no-build`.
+5. **Deployment owner** requires exit 0, dashboard and client, fresh health 200,
+   canonical HEAD and production `/api/version.version` both exactly H, `land-v2`,
+   `verify-dev-stack --skip-browser`, authenticated service access, intact runner
+   eligibility and the agreed feature result, then `deploy-local --report` again
+   with unchanged history. A healthy predecessor, a descendant or an accepted
+   request alone cannot pass. Use only an approved canary for live evidence; never
+   start or replace a person's conversation as a test.
+
+### 4. Recover and reconcile
+
+- **Before shutdown** a refusal withholds activation and leaves the old service
+  serving; resolve the rc disposition with the release owner. **After an attempted
+  restart** record the actual service identity and handle exits as in
+  [AppHost locks and exits](apphost-runbook.md#apphost-locks-and-exits). No blind
+  retry, lock deletion or automatic revert on an infrastructure timeout.
+- **Attributable regression.** Follow [forward recovery](apphost-runbook.md#failed-startup-path-pick):
+  a separate recovery task at the unchanged tip H runs `git revert --no-edit <H>`,
+  gets independent review and requires the result **K** to have sole parent H and
+  `git diff --exit-code <R> <K> --` to be empty. Publish K through an authorized
+  Merge, qualify it afresh and repeat the database and restart gates at K. No
+  history reset, tag movement, EF Down or database rewind; a data incident needs a
+  separate human restore decision.
+- **Release owner and Merge** track R, F, H, any K and the displaced rc through the
+  next cut and follow [rc-to-master integration](#merging-the-rc-line-into-master-merge-role)
+  with a real merge commit. Never cherry-pick an already present fix twice. Before
+  the next rc can supersede H require an ancestry or reviewed equivalent-diff
+  record, the regression test and its negative control passing there, normal
+  qualification and verified activation.
+
 ## Release versions
 
 Release tags are semantic versions `vMAJOR.MINOR.PATCH[-rc.K]` (operator steer, 2026-12-01).
