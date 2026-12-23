@@ -77,8 +77,8 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         // The cold-dispatch prepare call (the dispatcher's own call site is V-18 cold-fresh) is the
         // same routed client method; here it travels the authenticated phone-home connection.
         var routing = new RoutingSessionRunnerClient(remote.Host.Directory);
-        (await routing.PrepareAbsenceEvidenceAsync(seeded.SessionId, seeded.StartedAt, remote.Runtime.RunnerStoreId, default))
-            .Prepared.ShouldBeTrue(transport);
+        var prepared = await routing.PrepareAbsenceEvidenceAsync(seeded.SessionId, seeded.StartedAt, remote.Runtime.RunnerStoreId, default);
+        prepared.Prepared.ShouldBeTrue($"{transport}: {prepared.Reason}");
         // A misleading local list names the session; the remote owner's inventory decides.
         var runner = new CountingRunner { Evidence = routing };
         // Exited, not Running: a locally Running id is the separate CARD-0056 gate that leaves any task
@@ -247,8 +247,8 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         }
         else
             client = evidence!.Client;
-        (await client.PrepareAbsenceEvidenceAsync(seeded.SessionId, seeded.StartedAt, store, default))
-            .Prepared.ShouldBeTrue(condition);
+        var prepared = await client.PrepareAbsenceEvidenceAsync(seeded.SessionId, seeded.StartedAt, store, default);
+        prepared.Prepared.ShouldBeTrue($"{condition}: {prepared.Reason}");
         var change = new LockedReadChange(schema.ConnectionString, seeded.SessionId, condition, clock);
         var runner = new CountingRunner { Evidence = client };
         var stopper = new RecordingSessionStopper();
@@ -1328,13 +1328,16 @@ public partial class DelegationDispatchRecoveryBoundaryTests
                     Features = capabilities.Features!.Where(f => f != RunnerAbsenceEvidence.Feature).ToList(),
                 };
             remote.Peer = await remote.Host.ConnectPeerAsync(storeId: remote.Runtime.RunnerStoreId, capabilities: capabilities);
-            remote.Peer.Reply = request =>
+            remote.Peer.ReplyAsync = async request =>
             {
                 if (request.Operation == PhoneHomeOperation.CertifyAbsence)
                     Interlocked.Increment(ref remote._certifyFrames);
                 if (request.Operation == PhoneHomeOperation.PrepareAbsenceEvidence)
                     Interlocked.Increment(ref remote._prepareFrames);
-                var reply = dispatcher.DispatchAsync(request, CancellationToken.None).GetAwaiter().GetResult();
+                var reply = await dispatcher.DispatchAsync(request, CancellationToken.None);
+                // Temporary red witness: the peer has prepared the record, but the host is slow to return it.
+                if (request.Operation == PhoneHomeOperation.PrepareAbsenceEvidence)
+                    await Task.Delay(RunnerAbsenceEvidenceValidator.MaxElapsed + TimeSpan.FromSeconds(1));
                 if (oldRunner && request.Operation == PhoneHomeOperation.Capabilities && reply?.Payload is { } payload)
                 {
                     // An old runner build: the capability set without the absence feature.
