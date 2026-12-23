@@ -9,7 +9,7 @@ namespace Antiphon.Tests.Scripts;
 
 /// <summary>
 /// CARD-2269: the read-only disk census in process. Fixture paths stay under /fixture. The IO double has no write
-/// method, the probe double starts no process, and the eight methods are the whole CP-1 roster.
+/// method, the probe double starts no process, and the writer must withhold every path on incomplete input.
 /// </summary>
 [Category("Unit")]
 public sealed class Card2269DiskCensusCommandTests
@@ -26,25 +26,30 @@ public sealed class Card2269DiskCensusCommandTests
     [Test]
     public void eligible_clone_is_listed_only_when_old_unheld_and_complete()
     {
-        var old = Run(EligibleTemp(49), Clear);
+        var old = Run(EligibleTemp(49), Clear, proof: [Clone]);
         Complete(old.Report).ShouldBe("complete=true");
         old.Exit.ShouldBe(0);
         Lines(old.Stdout).ShouldBe(new[] { Clone });
 
-        var exact = Run(EligibleTemp(48), Clear);
+        var exact = Run(EligibleTemp(48), Clear, proof: [Clone]);
         Complete(exact.Report).ShouldBe("complete=true");
         exact.Exit.ShouldBe(0);
         Lines(exact.Stdout).ShouldBe(new[] { Clone });
 
-        var young = Run(EligibleTemp(47), Clear);
+        var young = Run(EligibleTemp(47), Clear, proof: [Clone]);
         young.Report.ShouldContain("refused:too_young " + Clone);
         Complete(young.Report).ShouldBe("complete=true");
         young.Exit.ShouldBe(0);
         Lines(young.Stdout).ShouldBeEmpty();
 
+        var newer = EligibleTemp(49);
+        newer.Dir(Clone, 1654, Now, "payload.txt", "nested");
+        EligibleClone(newer, Clone + "/nested", 47);
+        Run(newer, Clear, proof: [Clone]).Report.ShouldContain("refused:too_young " + Clone);
+
         var empty = TempRoot(CloneName);
         empty.Dir(Clone, 1654, Now);
-        var unproven = Run(empty, Clear);
+        var unproven = Run(empty, Clear, proof: [Clone]);
         unproven.Report.ShouldContain("refused:too_young " + Clone);
         Complete(unproven.Report).ShouldBe("complete=true");
         Lines(unproven.Stdout).ShouldBeEmpty();
@@ -52,7 +57,7 @@ public sealed class Card2269DiskCensusCommandTests
         var wrongUid = TempRoot(CloneName);
         wrongUid.Dir(Clone, 1655, Now, "payload.txt");
         wrongUid.File(Clone + "/payload.txt", 1654, Age(49));
-        var uid = Run(wrongUid, Clear);
+        var uid = Run(wrongUid, Clear, proof: [Clone]);
         uid.Report.ShouldContain("refused:wrong_uid " + Clone);
         Complete(uid.Report).ShouldBe("complete=true");
         uid.Exit.ShouldBe(0);
@@ -81,7 +86,7 @@ public sealed class Card2269DiskCensusCommandTests
     {
         foreach (var stdout in new[] { "42 f", "42 c" })
         {
-            var run = Run(EligibleTemp(49), Fixed(new DiskCensusObservation { PathExisted = true, ExitCode = 0, Stdout = stdout }));
+            var run = Run(EligibleTemp(49), Fixed(new DiskCensusObservation { PathExisted = true, ExitCode = 0, Stdout = stdout }), proof: [Clone]);
             run.Report.ShouldContain("refused:holder " + Clone);
             Complete(run.Report).ShouldBe("complete=true");
             run.Exit.ShouldBe(0);
@@ -101,13 +106,15 @@ public sealed class Card2269DiskCensusCommandTests
         {
             new DiskCensusObservation { PathExisted = false, Stdout = "" },
             new DiskCensusObservation { PathExisted = true, ExitCode = 1, Stdout = "" },
+            new DiskCensusObservation { PathExisted = true, Cancelled = true },
             new DiskCensusObservation { PathExisted = true, TimedOut = true, Stdout = "" },
             new DiskCensusObservation { PathExisted = true, ExitCode = 0, Stdout = "42 x" },
             new DiskCensusObservation { PathExisted = true, ExitCode = 0, Stdout = "0 f" },
         };
         foreach (var observation in observations)
         {
-            var run = Run(EligibleTemp(49), Fixed(observation));
+            var run = Run(Pair(), path => path == Clone ? Clear(path) : observation, proof: [Clone, Sibling]);
+            run.Io.Probes.ShouldBe(new[] { Clone, Sibling });
             Complete(run.Report).ShouldBe("complete=false");
             run.Exit.ShouldBe(1);
             Lines(run.Stdout).ShouldBeEmpty();
@@ -120,7 +127,7 @@ public sealed class Card2269DiskCensusCommandTests
     {
         var worldA = TempRoot("antiphon-rc25-abcdef12", CloneName);
         EligibleClone(worldA, Clone, 49);
-        var first = Run(worldA, Clear);
+        var first = Run(worldA, Clear, proof: [Clone]);
         Complete(first.Report).ShouldBe("complete=false");
         first.Exit.ShouldBe(1);
         first.Report.ShouldContain("unclassified /fixture/tmp/antiphon-rc25-abcdef12");
@@ -128,13 +135,13 @@ public sealed class Card2269DiskCensusCommandTests
 
         var worldB = TempRoot("antiphon-0123abcd", "antiphon-abcdef01-master.sibling");
         EligibleClone(worldB, Temp + "/antiphon-abcdef01-master.sibling", 49);
-        var second = Run(worldB, Clear);
+        var second = Run(worldB, Clear, proof: [Sibling]);
         second.Report.ShouldContain("unclassified /fixture/tmp/antiphon-0123abcd");
         Lines(second.Stdout).ShouldBeEmpty();
 
         var worldC = TempRoot("antiphon-pty", "antiphon-abcdef01-master.sibling");
         EligibleClone(worldC, Temp + "/antiphon-abcdef01-master.sibling", 49);
-        var third = Run(worldC, Clear);
+        var third = Run(worldC, Clear, proof: [Sibling]);
         third.Report.ShouldContain("unclassified /fixture/tmp/antiphon-pty");
         Lines(third.Stdout).ShouldBeEmpty();
     }
@@ -154,7 +161,7 @@ public sealed class Card2269DiskCensusCommandTests
         var names = keeps.Concat(new[] { CloneName, "c2152-red-wt" }).ToArray();
         var io = TempRoot(names);
         EligibleClone(io, Clone, 49);
-        var run = Run(io, Clear);
+        var run = Run(io, Clear, proof: [Clone]);
         foreach (var name in keeps)
             run.Report.ShouldContain("keep " + Temp + "/" + name);
         keeps.ToList().ForEach(name => run.Stdout.ShouldNotContain(Temp + "/" + name));
@@ -205,7 +212,7 @@ public sealed class Card2269DiskCensusCommandTests
         io.Dir("/fixture/outside/secret", 1654, Now, "secret.txt");
         io.File("/fixture/outside/secret/secret.txt", 1654, Age(49));
         EligibleClone(io, sibling, 49);
-        var run = Run(io, Clear);
+        var run = Run(io, Clear, proof: [Clone, sibling]);
         run.Report.ShouldContain("refused:symlink " + Clone);
         run.Io.Calls.ShouldAllBe(call => !call.Contains("/fixture/outside", StringComparison.Ordinal));
         Complete(run.Report).ShouldBe("complete=true");
@@ -215,7 +222,7 @@ public sealed class Card2269DiskCensusCommandTests
 
         var file = TempRoot(CloneName);
         file.File(Clone, 1654, Age(49));
-        var regular = Run(file, Clear);
+        var regular = Run(file, Clear, proof: [Clone]);
         regular.Report.ShouldContain("refused:not_directory " + Clone);
         regular.Stdout.ShouldNotContain(Clone);
         Complete(regular.Report).ShouldBe("complete=true");
@@ -234,7 +241,7 @@ public sealed class Card2269DiskCensusCommandTests
         var children = TempRoot(names);
         foreach (var name in names)
             EligibleClone(children, Temp + "/" + name, 49);
-        var childCap = Run(children, Clear, limits: new DiskCensusLimits(2, DiskCensusLimits.DefaultMaxWalkedEntries, DiskCensusLimits.DefaultMaxDepth));
+        var childCap = Run(children, Clear, proof: names.Select(n => Temp + "/" + n).ToArray(), limits: new DiskCensusLimits(2, DiskCensusLimits.DefaultMaxWalkedEntries, DiskCensusLimits.DefaultMaxDepth));
         Complete(childCap.Report).ShouldBe("complete=false");
         childCap.Exit.ShouldBe(1);
         Lines(childCap.Stdout).ShouldBeEmpty();
@@ -246,7 +253,7 @@ public sealed class Card2269DiskCensusCommandTests
         entries.File(Clone + "/nest/b.txt", 1654, Age(49));
         entries.Dir(Clone + "/nest/nest2", 1654, Now, "c.txt");
         entries.File(Clone + "/nest/nest2/c.txt", 1654, Age(49));
-        var entryCap = Run(entries, Clear, limits: new DiskCensusLimits(DiskCensusLimits.DefaultMaxDirectChildren, 2, DiskCensusLimits.DefaultMaxDepth));
+        var entryCap = Run(entries, Clear, proof: [Clone], limits: new DiskCensusLimits(DiskCensusLimits.DefaultMaxDirectChildren, 2, DiskCensusLimits.DefaultMaxDepth));
         Complete(entryCap.Report).ShouldBe("complete=false");
         entryCap.Exit.ShouldBe(1);
         Lines(entryCap.Stdout).ShouldBeEmpty();
@@ -256,7 +263,7 @@ public sealed class Card2269DiskCensusCommandTests
         deep.Dir(Clone + "/d1", 1654, Now, "d2");
         deep.Dir(Clone + "/d1/d2", 1654, Now, "old.txt");
         deep.File(Clone + "/d1/d2/old.txt", 1654, Age(49));
-        var depthCap = Run(deep, Clear, limits: new DiskCensusLimits(DiskCensusLimits.DefaultMaxDirectChildren, DiskCensusLimits.DefaultMaxWalkedEntries, 2));
+        var depthCap = Run(deep, Clear, proof: [Clone], limits: new DiskCensusLimits(DiskCensusLimits.DefaultMaxDirectChildren, DiskCensusLimits.DefaultMaxWalkedEntries, 2));
         Complete(depthCap.Report).ShouldBe("complete=false");
         depthCap.Exit.ShouldBe(1);
         Lines(depthCap.Stdout).ShouldBeEmpty();
@@ -265,7 +272,7 @@ public sealed class Card2269DiskCensusCommandTests
         var unreadable = TempRoot("antiphon-deadbeef-master.bad", CloneName);
         unreadable.ThrowOn(bad);
         EligibleClone(unreadable, Clone, 49);
-        var stat = Run(unreadable, Clear);
+        var stat = Run(unreadable, Clear, proof: [Clone]);
         Complete(stat.Report).ShouldBe("complete=false");
         stat.Exit.ShouldBe(1);
         stat.Stdout.ShouldNotContain(bad);
@@ -273,7 +280,171 @@ public sealed class Card2269DiskCensusCommandTests
 
         DiskCensusLimits.DefaultMaxDirectChildren.ShouldBe(10000);
         DiskCensusLimits.DefaultMaxWalkedEntries.ShouldBe(100000);
-        DiskCensusLimits.DefaultMaxDepth.ShouldBe(8);
+        DiskCensusLimits.DefaultMaxDepth.ShouldBe(16);
+    }
+
+    private const string SiblingName = "antiphon-abcdef01-master.sibling";
+    private const string Sibling = Temp + "/" + SiblingName;
+    private static readonly string[] HistoricalKeeps =
+    [
+        "antiphon-waf", "antiphon-checkpoints-baseline", "antiphon-1234abcd.Ab123456",
+        "antiphon-c2554-1234abcd-Ab123456", "antiphon-c2554-r1-1234abcd-Ab123456",
+        "antiphon-c2571-1234abcd.Ab123456", "antiphon-task-1234abcd-rescue-Ab123456",
+        "antiphon-tests-bin.Ab123456", "antiphon-tests-bin.xYz98765",
+    ];
+
+    private static CensusIo Pair()
+    {
+        var io = TempRoot(CloneName, SiblingName);
+        EligibleClone(io, Clone, 49);
+        EligibleClone(io, Sibling, 49);
+        return io;
+    }
+
+    private static void Listed(RunResult result)
+    {
+        result.Exit.ShouldBe(0, result.Report);
+        Complete(result.Report).ShouldBe("complete=true");
+        result.Stdout.ShouldBe(Clone + "\n");
+    }
+
+    private static void Veto(RunResult result, string cause)
+    {
+        Complete(result.Report).ShouldBe("complete=false");
+        result.Exit.ShouldBe(1);
+        result.Stdout.Length.ShouldBe(0);
+        result.Report.ShouldContain(cause);
+    }
+
+    [Test]
+    public void C2269_population_limits()
+    {
+        var incident = EligibleTemp(49);
+        incident.Stream(Temp, Enumerable.Range(0, 52657).Select(i => "other-" + i)
+            .Concat(HistoricalKeeps).Append(CloneName));
+        Listed(Run(incident, Clear, proof: [Clone]));
+
+        var two = new DiskCensusLimits(2, 2, 16);
+        var boundary = TempRoot(CloneName, "antiphon-waf");
+        EligibleClone(boundary, Clone, 49);
+        Listed(Run(boundary, Clear, two, [Clone]));
+        boundary.Stream(Temp, [CloneName, "antiphon-waf", "antiphon-pty-1"]);
+        Veto(Run(boundary, Clear, two, [Clone]), "matching count=3 cap=2");
+
+        var walk = EligibleTemp(49);
+        walk.Dir(Clone, 1654, Now, "payload.txt", "second");
+        walk.File(Clone + "/second", 1654, Age(49));
+        Veto(Run(walk, Clear, two, [Clone]), "walk count=3 cap=2");
+
+        foreach (var depth in new[] { 14, 16, 17 })
+        {
+            var tree = TempRoot(CloneName);
+            var dir = Clone;
+            for (int i = 1; i < depth; i++)
+            {
+                tree.Dir(dir, 1654, Now, "d");
+                dir += "/d";
+            }
+            EligibleClone(tree, dir, 49);
+            var run = Run(tree, Clear, proof: [Clone]);
+            if (depth <= 16) Listed(run);
+            else Veto(run, "depth count=17 cap=16");
+        }
+    }
+
+    [Test]
+    public void C2269_known_keeps_and_unknown()
+    {
+        var io = TempRoot([CloneName, .. HistoricalKeeps]);
+        EligibleClone(io, Clone, 49);
+        var known = Run(io, Clear, proof: [Clone]);
+        Listed(known);
+        foreach (var name in HistoricalKeeps)
+        {
+            known.Report.ShouldContain("keep " + Temp + "/" + name);
+            io.Calls.ShouldAllBe(call => !call.Contains(name, StringComparison.Ordinal));
+        }
+        io.Probes.ShouldBe(new[] { Clone });
+        foreach (var unknown in new[] { "antiphon-new", "antiphon-tests-binxAb123456", "antiphon-waf-extra",
+            "antiphon-c2571-1234ABCD.Ab123456", "antiphon-tests-bin.Ab12345é" })
+        {
+            var mixed = TempRoot(CloneName, unknown);
+            EligibleClone(mixed, Clone, 49);
+            Veto(Run(mixed, Clear, proof: [Clone]), "unclassified " + Temp + "/" + unknown);
+            mixed.Probes.ShouldContain(Clone);
+        }
+    }
+
+    [Test]
+    public void C2269_proof_and_custody()
+    {
+        foreach (var proof in new[] { Array.Empty<string>(), new[] { Clone[..^1] }, new[] { Clone.ToUpperInvariant() },
+            new[] { Clone + "/" }, new[] { Root + "/" + CloneName } })
+        {
+            var unproved = Run(EligibleTemp(49), Clear, proof: proof);
+            unproved.Report.ShouldContain("refused:owner_unproven " + Clone);
+            unproved.Exit.ShouldBe(0);
+            unproved.Stdout.ShouldBeEmpty();
+        }
+        Listed(Run(EligibleTemp(49), Clear, proof: [Clone, Clone]));
+        foreach (var mark in new[] { "foreign", "link", ".git", "credentials", "state", "checkout", "secrets", "pgdata" })
+        {
+            var io = Pair();
+            var path = Sibling + "/" + mark;
+            io.Dir(Sibling, 1654, Now, "payload.txt", mark);
+            if (mark == "foreign") io.File(path, 1655, Age(49));
+            else if (mark == "link") io.Link(path, "/fixture/outside");
+            else if (mark == ".git") io.File(path, 1654, Age(49));
+            else EligibleClone(io, path, 49);
+            var kept = Run(io, Clear, proof: [Clone, Sibling]);
+            io.Calls.ShouldNotContain("list " + path);
+            Listed(kept);
+            io.Probes.ShouldBe(new[] { Clone });
+        }
+    }
+
+    [Test]
+    public void C2269_report_only_and_partial_failures()
+    {
+        const string debug = Root + "/debug-evidence/task-0123abcd";
+        const string retained = Root + "/retained/0123abcd0123abcd0123abcd0123abcd";
+        var io = TempRoot("antiphon-1f38be41-master", "antiphon-36404b5a-s1-MMedzmA0");
+        foreach (var path in new[] { debug, retained, Root + "/evidence/irregular" })
+        {
+            io.Dir(Path.GetDirectoryName(path)!.Replace('\\', '/'), 1654, Now, Path.GetFileName(path));
+            EligibleClone(io, path, 49);
+        }
+        var run = Run(io, Clear, proof: [debug, retained]);
+        run.Stdout.ShouldBeEmpty();
+        run.Report.ShouldContain("population=" + Root + "/debug-evidence");
+        run.Report.ShouldContain("population=" + Root + "/retained");
+        io.Probes.ShouldBeEmpty();
+
+        Listed(Run(EligibleTemp(49), Clear, proof: [Clone]));
+        foreach (var fault in new[] { "iterator", "stat", "link", "file", "probe", "control" })
+        {
+            var bad = EligibleTemp(49);
+            if (fault == "iterator") bad.Stream(Temp, LateFailure());
+            if (fault == "stat") bad.ThrowOn(Root + "/review-evidence");
+            if (fault == "link") bad.Link(Root + "/evidence", "/fixture/outside");
+            if (fault == "file") bad.File(Root + "/evidence", 1654, Age(49));
+            if (fault == "probe") bad = Pair();
+            if (fault == "control")
+            {
+                bad.Stream(Temp, [CloneName, SiblingName + "\nunsafe"]);
+                EligibleClone(bad, Sibling + "\nunsafe", 49);
+            }
+            var result = Run(bad, p => p == Sibling ? new() { PathExisted = true, Stdout = "42 x" } : Clear(p),
+                proof: [Clone, Sibling]);
+            Veto(result, "incomplete");
+            bad.Probes.ShouldContain(Clone);
+        }
+
+        static IEnumerable<string> LateFailure()
+        {
+            yield return CloneName;
+            throw new IOException("late failure");
+        }
     }
 
     private static DateTime Age(int hours) => Now.AddHours(-hours);
@@ -317,10 +488,11 @@ public sealed class Card2269DiskCensusCommandTests
         var before = io.Snapshot();
         var stdout = new StringWriter();
         var report = new StringWriter();
-        var exit = DiskCensusCommand.Execute(io, Clock, probe, 1654, limits ?? DiskCensusLimits.Production, Root, Temp, proof ?? Array.Empty<string>(), stdout, report);
+        var exit = DiskCensusCommand.Execute(io, Clock, path => { io.Probes.Add(path); return probe(path); }, 1654, limits ?? DiskCensusLimits.Production, Root, Temp, proof ?? Array.Empty<string>(), stdout, report);
         io.Snapshot().ShouldBe(before);
         var outText = stdout.ToString();
         var reportText = report.ToString();
+        if (exit == 1) outText.Length.ShouldBe(0);
         outText.ShouldNotContain("\r");
         reportText.ShouldNotContain("\r");
         return new RunResult(exit, outText, reportText, io);
@@ -349,6 +521,9 @@ public sealed class Card2269DiskCensusCommandTests
         private readonly List<string> _calls = new();
         private string? _throwOn;
 
+        private readonly Dictionary<string, IEnumerable<string>> _streams = new();
+        public void Stream(string path, IEnumerable<string> names) => _streams[path] = names;
+        public List<string> Probes { get; } = [];
         public IReadOnlyList<string> Calls => _calls;
 
         public void Dir(string path, int uid, DateTime mtime, params string[] childNames)
@@ -392,6 +567,7 @@ public sealed class Card2269DiskCensusCommandTests
         public IReadOnlyList<string> ListChildren(string path)
         {
             _calls.Add("list " + path);
+            if (_streams.TryGetValue(path, out var source)) return source.ToArray();
             return _children.TryGetValue(path, out var names) ? names : Array.Empty<string>();
         }
     }
