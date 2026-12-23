@@ -98,6 +98,271 @@ public sealed class CheckpointTaskPhaseTests : CheckpointTestBase
         host.GetProperty("durationSeconds").GetDouble().ShouldBe(8d);
     }
 
+    private static Guid TaskKey => Guid.Parse(TaskId);
+    private static Guid SessionKey => Guid.Parse(SessionId);
+
+    [Test]
+    public async Task MeasuresBoundaries(CancellationToken ct)
+    {
+        foreach (var refuse in new[] { false, true })
+        {
+            var root = TempDir();
+            var run = Directory.CreateDirectory(Path.Combine(root, Stamp)).FullName;
+            var project = Directory.CreateDirectory(Path.Combine(root, "sample"));
+            File.WriteAllText(Path.Combine(project.FullName, "sample.csproj"), """<Project Sdk="Microsoft.NET.Sdk" />""");
+            var arm = new TaskPhaseFixture(root, TaskKey, SessionKey);
+            var time = arm.Clock;
+            void Advance(int seconds) => time.Advance(TimeSpan.FromSeconds(seconds));
+            var phases = TaskPhases.Start(time, TaskId, SessionId, 1, "grouped", Stamp)!;
+            var source = CheckpointFixtures.CleanSource();
+            var state = new RunState { RunId = Stamp, Source = new() { Start = source, SourceMode = "head" } };
+            var scan = false;
+            var launching = false;
+            var verifying = false;
+            var host = 0;
+            var factory = new ScriptedBuildProcessFactory
+            {
+                Build = child =>
+                {
+                    Advance(5);
+                    verifying = true;
+                    return child.StandardBuild();
+                },
+                Run = child =>
+                {
+                    var now = time.GetUtcNow();
+                    Advance(8);
+                    var code = child.PassingRun("Sample.Tests.Pass");
+                    if (++host == 1)
+                    {
+                        var path = CheckpointFixtures.TrxFile(child.Request);
+                        var trx = System.Xml.Linq.XDocument.Load(path);
+                        var test = trx.Descendants().Single(e => e.Name.LocalName == "UnitTestResult");
+                        test.SetAttributeValue("startTime", now.AddSeconds(1).ToString("O"));
+                        test.SetAttributeValue("endTime", now.AddSeconds(6).ToString("O"));
+                        trx.Save(path);
+                    }
+                    return code;
+                },
+            };
+            var manifest = new CheckpointManifest
+            {
+                Builds = [new BuildSpec { Id = "bin-a", Project = "sample", OutputPath = "bin-a/" }],
+                Checkpoints = [CheckpointFixtures.Row("CP-1", "bin-a"), CheckpointFixtures.Row("CP-2", "bin-a")],
+            };
+            foreach (var row in manifest.Checkpoints) { row.Expect = []; row.MinExecuted = 1; }
+            var result = await new RunScheduler(factory.Driver(), new FakePlatform(), time).RunAsync(new SchedulerRequest
+            {
+                WorkingDirectory = root, RunDirectory = run, Manifest = manifest, Rows = manifest.Checkpoints,
+                Slots = arm, Width = 1, State = state, Commit = source.Commit!, Phases = phases,
+                Publish = () =>
+                {
+                    if (!scan && state.Builds.Any(b => b.State == "building")) { Advance(1); scan = true; }
+                },
+                BeforeLaunch = _ =>
+                {
+                    if (!launching) { Advance(3); launching = true; }
+                    return Task.CompletedTask;
+                },
+                SourceGuard = new SourceRunGuard(root, state.Source, _ =>
+                {
+                    if (verifying) { Advance(2); verifying = false; }
+                    return refuse && launching ? source with { DirtyFiles = 1 } : source;
+                }),
+            }, ct);
+            await phases.PublishAsync(run, result.ExitCode, null, new() { EnvironmentLookup = _ => null });
+            var events = new TaskPhaseJournal(run, TaskKey, time).Read(ct).Events;
+            double? Cost(string phase) => events.SingleOrDefault(e => e.Phase == phase && e.RowId == null)?.DurationSeconds;
+            Cost("preflight").ShouldBe(3);
+            if (refuse)
+            {
+                factory.Builds.Count(c => c.Started).ShouldBe(0);
+                Cost("build").ShouldBeNull("refused-invocation");
+                events.Single(e => e.Phase == "producer").Outcome.ShouldBe("refused");
+                Cost("slot-wait").ShouldBe(2);
+                continue;
+            }
+            result.ExitCode.ShouldBe(0, string.Join(",", result.Rows.Select(r => r.Line)));
+            Cost("producer").ShouldBe(13);
+            Cost("hold").ShouldBe(10);
+            Cost("build").ShouldBe(5);
+            Cost("scan").ShouldBe(1);
+            Cost("verification").ShouldBe(2);
+            events.Count(e => e.Phase == "slot-wait" && e.DurationSeconds == 2).ShouldBe(3);
+            events.Where(e => e.Phase == "test-host" && e.DurationSeconds == 8 && e.Cache == "row-reuse")
+                .Select(e => e.RowId).ShouldBe(["CP-1", "CP-2"]);
+            events.Where(e => e.Phase is "startup" or "cases" or "teardown").Select(e => e.DurationSeconds)
+                .ShouldBe(new double?[] { 1, 5, 2 });
+            events.ShouldNotContain(e => e.Phase == "restore");
+            events.Single(e => e.Phase == "build").Cache.ShouldBe("unknown");
+        }
+        TaskPhases.Activity.Cache(false, clean: true).ShouldBe("cold");
+        TaskPhases.Activity.Cache(false, true).ShouldBe("verified-warm");
+        TaskPhases.Activity.Cache(false, false, true).ShouldBe("cold-fallback");
+        new[] { 130, 1, 5 }.Select(TaskPhases.Outcome).ShouldBe(["canceled", "failed", "timeout"]);
+    }
+
+    [Test]
+    public async Task TerminalOrder(CancellationToken ct)
+    {
+        foreach (var grouped in new[] { true, false })
+        foreach (var assigned in new[] { true, false })
+        {
+            TaskPhaseFixture? arm = null;
+            bool premature = false;
+            arm = new(TempDir(), TaskKey, SessionKey)
+            {
+                Assigned = assigned, Observe = assigned,
+                BeforeRelease = () => premature |= arm!.Entered.Task.IsCompleted,
+                Boundary = _ => premature |= arm!.Entered.Task.IsCompleted,
+            };
+            (await arm.ExecuteAsync(grouped, ct)).ShouldBe(0, arm.Console.ToString());
+            arm.ReleasedAtSend.ShouldBeTrue("standalone-released");
+            arm.ReadyAtSend.ShouldBeTrue("grouped-report-ready");
+            arm.Posts.Count.ShouldBe(1, "grouped-posts");
+            premature.ShouldBeFalse();
+            var events = arm.Journal.Read(ct).Events;
+            if (grouped)
+            {
+                var cleanup = events.Single(e => e.Phase == "cleanup");
+                cleanup.DurationSeconds.ShouldBe(4);
+                events.Single(e => e.Phase == "report").DurationSeconds.ShouldBe(1);
+                events.Where(e => e.Phase == "hold").Max(e => e.EndedAt)!.Value.ShouldBeLessThanOrEqualTo(cleanup.StartedAt);
+            }
+            if (assigned) (await BuildObservationReplay.ReadAsync(arm.Run, ct)).Events.ShouldNotBeEmpty();
+        }
+    }
+
+    [Test]
+    public async Task PreservesVerdict(CancellationToken ct)
+    {
+        foreach (bool failed in new[] { true, false })
+        {
+            var repo = TempDir();
+            byte[]? report = null, trx = null;
+            foreach (var mode in new[] { "off", "append", "reject", "503", "token", "stall" })
+            {
+                var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var arm = new TaskPhaseFixture(repo, TaskKey, SessionKey)
+                {
+                    Fails = failed, Suppress = mode == "off", Token = mode == "token" ? null : "fixture",
+                    Fault = mode == "append" ? TimingFault.BeforeSpool : TimingFault.None,
+                    Send = async (_, _) =>
+                    {
+                        if (mode == "stall") await release.Task;
+                        if (mode == "reject") throw new IOException("fixture");
+                        return new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable);
+                    },
+                };
+                var running = arm.ExecuteAsync(false, ct);
+                try
+                {
+                    if (mode == "stall")
+                    {
+                        (await Task.WhenAny(arm.Entered.Task, running).WaitAsync(ct)).ShouldBe(arm.Entered.Task);
+                        var budget = arm.Clock.Events.Last(e => e.Action == "create").DueTime;
+                        budget.TotalSeconds.ShouldBe(2, "wait-budget");
+                        arm.Clock.Advance(budget);
+                    }
+                    (await running.WaitAsync(ct)).ShouldBe(failed ? 1 : 0, "failed-exit");
+                    if (mode == "stall") arm.Publication.Completion.IsCompleted.ShouldBeFalse();
+                }
+                finally { release.TrySetResult(); await arm.Publication.Completion.WaitAsync(ct); }
+                arm.Released.ShouldBe(1);
+                arm.Driver.Calls.Count.ShouldBe(2);
+                arm.Posts.Count.ShouldBe(mode is "off" or "append" or "token" ? 0 : 1);
+                var bytes = File.ReadAllBytes(Path.Combine(arm.Run, "report.json"));
+                bytes.ShouldBe(report ??= bytes);
+                var current = File.ReadAllBytes(Path.Combine(arm.Run, "run.trx"));
+                current.ShouldBe(trx ??= current);
+                Directory.Move(arm.Run, Path.Combine(repo, mode));
+            }
+        }
+    }
+
+    [Test]
+    public async Task RecoversStaged(CancellationToken ct)
+    {
+        foreach (var fault in new[] { TimingFault.BeforeSpool, TimingFault.AfterSpoolBeforeAppend, TimingFault.AfterFlushBeforeAck })
+        {
+            var arm = new TaskPhaseFixture(TempDir(), TaskKey, SessionKey) { Fault = fault };
+            (await arm.ExecuteAsync(false, ct)).ShouldBe(0);
+            var first = arm.Journal.Read(ct);
+            first.Complete.ShouldBeFalse("terminal-complete");
+            var second = arm.Journal.Read(ct);
+            second.Events.ShouldBe(first.Events);
+            var builds = second.Events.Where(p => p.Phase == "build").ToList();
+            builds.Count.ShouldBe(fault == TimingFault.BeforeSpool ? 0 : 1);
+            if (builds.Count > 0) builds.Sum(e => e.DurationSeconds).ShouldBe(5);
+        }
+    }
+
+    [Test]
+    public async Task BoundsJournal(CancellationToken ct)
+    {
+        TaskPhaseJournal.Fits(65536, 128).ShouldBeTrue();
+        TaskPhaseJournal.Fits(65537, 1).ShouldBeFalse("byte-overflow");
+        TaskPhaseJournal.Fits(100, 129).ShouldBeFalse("record-overflow");
+        TaskPhaseJournal.RootBytes.ShouldBe(512 * 1024 * 1024);
+        var clock = new ControlledTimeProvider();
+        var root = TempDir();
+        TaskPhaseJournal New(int n) => new(Directory.CreateDirectory(Path.Combine(root, n.ToString())).FullName, TaskKey, clock);
+        for (var i = 1; i <= 16; i++) await New(i).WriteAsync([1], [2], ct);
+        await Should.ThrowAsync<TimingReadBoundException>(() => New(17).WriteAsync([1], [2], ct));
+        var managed = new TaskPhaseJournal(root, TaskKey, clock, rootBytes: 4);
+        var active = new TaskPhaseJournal.Shard("active", TaskKey, 4, clock.GetUtcNow().UtcDateTime.AddDays(-20), false);
+        managed.Victims([active], 1).Count.ShouldBe(0, "active-victims");
+        var recent = active with { Size = 1, Finalized = true, LastWrite = clock.GetUtcNow().UtcDateTime.AddDays(-13.5) };
+        managed.Victims([recent], 1).ShouldBeEmpty("kept-before-14d");
+        var oldest = recent with { LastWrite = recent.LastWrite.AddDays(-1) };
+        managed.Victims([recent, oldest], 3).ShouldBe([oldest]);
+    }
+
+    [Test]
+    public async Task OwnsOnlyTiming(CancellationToken ct)
+    {
+        var root = TempDir();
+        var run = Directory.CreateDirectory(Path.Combine(root, "run")).FullName;
+        var sibling = TempDir();
+        var link = Path.Combine(run, "timing");
+        Directory.CreateSymbolicLink(link, sibling);
+        TaskPhaseJournal.Admitted(link).ShouldBeFalse("link-admitted");
+        var clock = new ControlledTimeProvider();
+        var journal = new TaskPhaseJournal(run, TaskKey, clock);
+        await Should.ThrowAsync<TimingRootException>(() => journal.WriteAsync([1], [2], ct));
+        Directory.GetFileSystemEntries(sibling).ShouldBeEmpty();
+        Directory.Delete(link);
+        await journal.WriteAsync([1], [2], ct);
+        var canaries = new[] { "report.json", "receipt.json", "source.cs" }.Select(n => Path.Combine(run, n)).ToArray();
+        foreach (var file in canaries) File.WriteAllText(file, "canary");
+        clock.AdvanceTo(DateTimeOffset.UtcNow.AddDays(15));
+        var victims = journal.Victims(TaskPhaseJournal.Inventory(root, ct), 0);
+        victims.Select(v => v.Path).Intersect(canaries).ShouldBeEmpty("receipt-candidate");
+        victims.Count.ShouldBe(1);
+        var next = Directory.CreateDirectory(Path.Combine(root, "next")).FullName;
+        await new TaskPhaseJournal(next, TaskKey, clock).WriteAsync([3], [4], ct);
+        File.Exists(victims.Single().Path).ShouldBeFalse();
+        foreach (var file in canaries) File.ReadAllText(file).ShouldBe("canary");
+    }
+
+    [Test]
+    public async Task TypedOnly(CancellationToken ct)
+    {
+        var repo = Directory.CreateDirectory(Path.Combine(TempDir(), "path-canary")).FullName;
+        var arm = new TaskPhaseFixture(repo, TaskKey, SessionKey)
+        {
+            Token = "environment-canary", Send = (_, _) => throw new IOException("exception-canary"),
+        };
+        (await arm.ExecuteAsync(false, ct)).ShouldBe(0);
+        arm.Posts.Count.ShouldBe(1);
+        var text = System.Text.Encoding.UTF8.GetString(arm.Posts[0]);
+        text.ShouldNotContain("canary");
+        text.ShouldBe(File.ReadAllText(Path.Combine(arm.Run, "timing", TaskId, TaskPhaseJournal.Final)));
+        var diagnostic = arm.Console.ToString().Split('\n').Single(l => l.StartsWith("TASK TIMING"));
+        diagnostic.ShouldNotContain("canary");
+        arm.Journal.Read(ct).Events.ShouldAllBe(p => p.ValidCheckpoint());
+    }
+
     private sealed class SlotTrace : IBuildSlotClient
     {
         public List<string> Events { get; } = [];
