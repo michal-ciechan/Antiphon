@@ -146,7 +146,7 @@ public partial class StandingResumeReceiptReadinessTests
         Task<ReceiptReadinessObservation> Observe() =>
             h.Runtime.ObserveReceiptReadinessAsync(h.SessionId, generation, h.AgentId, default);
 
-        (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Ready);
+        await AssertFirstPageReadyAsync(h, generation);
         visible = extended;
         commit.LoseAcknowledgement = true;
         (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Unknown);
