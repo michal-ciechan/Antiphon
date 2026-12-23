@@ -189,7 +189,12 @@ internal static partial class CodexCliRemoteDeliveryFixture
     internal sealed class HeldLaunches : IAgentTaskLaunchSink
     {
         private readonly List<(Guid Session, Guid Agent, DateTime Generation, AgentLaunchSpec Spec)> _items = [];
-        public void Enqueue(Guid sessionId, Guid agentId, DateTime acceptedGeneration, AgentLaunchSpec spec) => _items.Add((sessionId, agentId, acceptedGeneration, spec));
+        public bool LoseAcknowledgement { get; set; }
+        public void Enqueue(Guid sessionId, Guid agentId, DateTime acceptedGeneration, AgentLaunchSpec spec)
+        {
+            _items.Add((sessionId, agentId, acceptedGeneration, spec));
+            if (LoseAcknowledgement) throw new IOException("C2269 launch acknowledgement lost");
+        }
         public void Discard() => _items.Clear();
         public void Release(AgentSessionLaunchQueue queue)
         {
