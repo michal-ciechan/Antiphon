@@ -37,19 +37,16 @@ public sealed class CheckpointContractDependencyTests
             .Where(item => item.Name.LocalName is "ProjectReference" or "StagedHelper")
             .ToLookup(item => (item.Name.LocalName, ProjectFile(item)));
 
-        foreach (var kind in new[] { "ProjectReference", "StagedHelper" })
-            if (items.Contains((kind, "Antiphon.ScriptHarnessHost.csproj")))
-                differences.Add($"unexpected {kind} Antiphon.ScriptHarnessHost");
-
-        foreach (var (suffix, folder, glob) in new[]
+        foreach (var (name, folder, glob) in new[]
         {
-            ("FilterHost", "checkpoint-filter-host", "**/*"),
-            ("LifecycleHost", "checkpoint-lifecycle-host", "**/*"),
-            ("RepeatHost", "checkpoint-repeat-host", "**/*"),
-            ("GitFixture", "checkpoint-git-fixture", "*")
+            ("Antiphon.Checkpoints.FilterHost", "checkpoint-filter-host", "**/*"),
+            ("Antiphon.Checkpoints.LifecycleHost", "checkpoint-lifecycle-host", "**/*"),
+            ("Antiphon.Checkpoints.RepeatHost", "checkpoint-repeat-host", "**/*"),
+            ("Antiphon.Checkpoints.GitFixture", "checkpoint-git-fixture", "*"),
+            // CheckpointBoundedReaderTests launches this host through test-checkpoint-bounded-readers.mjs.
+            ("Antiphon.ScriptHarnessHost", "script-harness-host", "**/*")
         })
         {
-            var name = "Antiphon.Checkpoints." + suffix;
             var file = name + ".csproj";
             if (!items[("ProjectReference", file)].Any(item =>
                     (string?)item.Attribute("ReferenceOutputAssembly") == "false" && (string?)item.Attribute("Private") == "false"))
