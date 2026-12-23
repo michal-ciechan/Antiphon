@@ -8,7 +8,11 @@ namespace Antiphon.Tests.Layering;
 /// <summary>Syntax-only, path-based boundary census. It intentionally does not compile the server.</summary>
 internal static class LayeringGuardEngine
 {
-    internal sealed record SourceFile(string Path, string Text);
+    internal sealed record SourceFile(string Path, string Text)
+    {
+        /// <summary>The parsed file, when the caller has it. Text is not read then.</summary>
+        internal SyntaxTree? Tree { get; init; }
+    }
     internal sealed record Violation(string FromFile, string TypeName, string ToFile)
     {
         public override string ToString() => $"{FromFile} -> {TypeName} @ {ToFile}";
@@ -156,13 +160,15 @@ internal static class LayeringGuardEngine
         var map = MapFiles(mapText, files.Select(f => f.Path));
         var allowlist = ParseAllowlist(allowlistText, files.Select(f => f.Path));
         var parseErrors = new List<string>(allowlist.Errors);
-        var roots = files.Where(f => map.Layers.ContainsKey(f.Path))
-            .ToDictionary(f => f.Path, f => CSharpSyntaxTree.ParseText(f.Text).GetCompilationUnitRoot(), StringComparer.Ordinal);
-        var declarations = new List<Declaration>();
-        foreach (var (path, root) in roots)
+        // Each file is read on its own, so the per-file passes run in parallel and join in file order.
+        var roots = files.Where(f => map.Layers.ContainsKey(f.Path)).AsParallel().AsOrdered()
+            .Select(f => (f.Path, Root: (f.Tree ?? CSharpSyntaxTree.ParseText(f.Text)).GetCompilationUnitRoot())).ToArray();
+        var declared = roots.AsParallel().AsOrdered().Select(file =>
         {
-            foreach (var error in root.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error))
-                parseErrors.Add($"syntax-error:{path}:{error}");
+            var (path, root) = file;
+            var errors = root.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)
+                .Select(error => $"syntax-error:{path}:{error}").ToArray();
+            var found = new List<Declaration>();
             foreach (var node in root.DescendantNodes().Where(n => n is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax))
             {
                 var name = node is BaseTypeDeclarationSyntax type ? type.Identifier.ValueText : ((DelegateDeclarationSyntax)node).Identifier.ValueText;
@@ -171,9 +177,12 @@ internal static class LayeringGuardEngine
                     .Reverse().Select(t => t.Identifier.ValueText).Append(name));
                 var partial = node is TypeDeclarationSyntax td && td.Modifiers.Any(SyntaxKind.PartialKeyword);
                 var container = node.Ancestors().OfType<BaseTypeDeclarationSyntax>().FirstOrDefault()?.Identifier.ValueText;
-                declarations.Add(new(name, identity, ns, path, map.Layers[path], partial, container));
+                found.Add(new(name, identity, ns, path, map.Layers[path], partial, container));
             }
-        }
+            return (Errors: errors, Found: found);
+        }).ToArray();
+        parseErrors.AddRange(declared.SelectMany(file => file.Errors));
+        var declarations = declared.SelectMany(file => file.Found).ToList();
         foreach (var group in declarations.GroupBy(d => d.Identity).Where(g => g.Any(d => d.Partial) && g.Select(d => d.Layer).Distinct().Count() > 1))
             parseErrors.Add("split-type:" + group.Key);
         // Partial declarations in one layer are one type. Prefer its primary file for row identity.
@@ -184,13 +193,14 @@ internal static class LayeringGuardEngine
                     .ThenBy(d => d.Path, StringComparer.Ordinal).Take(1)
                 : g);
         var index = indexedDeclarations.GroupBy(d => d.Name).ToDictionary(g => g.Key, g => g.Distinct().ToArray(), StringComparer.Ordinal);
-        var globalUsings = roots.Values.SelectMany(r => r.Usings).Where(u => u.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword) && u.Alias is null)
+        var globalUsings = roots.SelectMany(r => r.Root.Usings).Where(u => u.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword) && u.Alias is null)
             .Select(u => u.Name?.ToString() ?? "").ToHashSet(StringComparer.Ordinal);
-        var violations = new HashSet<Violation>();
-        var ambiguous = new Dictionary<string, Ambiguity>(StringComparer.Ordinal);
         var declarationsByPath = declarations.ToLookup(d => d.Path, StringComparer.Ordinal);
-        foreach (var (path, root) in roots)
+        var references = roots.AsParallel().AsOrdered().Select(file =>
         {
+            var (path, root) = file;
+            var crossing = new List<Violation>();
+            var unclear = new List<Ambiguity>();
             var own = declarationsByPath[path].Select(d => d.Name).ToHashSet(StringComparer.Ordinal);
             var ownIdentities = declarationsByPath[path].Select(d => d.Identity).ToHashSet(StringComparer.Ordinal);
             var identifiers = root.DescendantTokens().Where(t => t.IsKind(SyntaxKind.IdentifierToken)).Select(t => t.ValueText)
@@ -257,16 +267,21 @@ internal static class LayeringGuardEngine
                 if (candidates.Length == 1)
                 {
                     var target = candidates[0];
-                    if (!Allowed(map, map.Layers[path], target.Layer)) violations.Add(new(path, target.Name, target.Path));
+                    if (!Allowed(map, map.Layers[path], target.Layer)) crossing.Add(new(path, target.Name, target.Path));
                 }
                 else
                 {
                     var finding = new Ambiguity(path, name, candidates.Select(c => c.Path).Distinct().Order(StringComparer.Ordinal).ToArray(),
                         candidates.All(c => !Allowed(map, map.Layers[path], c.Layer)));
-                    ambiguous[path + "\0" + name] = finding;
+                    unclear.Add(finding);
                 }
             }
-        }
+            return (Violations: crossing, Ambiguous: unclear);
+        }).ToArray();
+        var violations = references.SelectMany(file => file.Violations).ToHashSet();
+        var ambiguous = new Dictionary<string, Ambiguity>(StringComparer.Ordinal);
+        foreach (var finding in references.SelectMany(file => file.Ambiguous))
+            ambiguous[finding.FromFile + "\0" + finding.TypeName] = finding;
         Violation[] Sorted(IEnumerable<Violation> rows) => rows.OrderBy(r => r.ToString(), StringComparer.Ordinal).ToArray();
         return new(map, allowlist, parseErrors, Sorted(violations.Except(allowlist.Rows)),
             Sorted(violations.Intersect(allowlist.Rows)), Sorted(allowlist.Rows.Except(violations)),

@@ -384,20 +384,25 @@ public sealed class C1729LayeringGuardTests
 /// <summary>One tracked census and syntax analysis shared by all real-tree assertions.</summary>
 public sealed class C1729LayeringRepository
 {
-    internal string[] Paths { get; }
-    internal Result Analysis { get; }
+    // TUnit creates a class data source while it discovers tests, in every host whose filter is not a plain class name
+    // (a category row, a --list-tests child) and whether or not a layering test runs. The census is read on first use.
+    private readonly Lazy<(string[] Paths, Result Analysis)> _census = new(ReadCensus);
 
-    public C1729LayeringRepository()
+    internal string[] Paths => _census.Value.Paths;
+    internal Result Analysis => _census.Value.Analysis;
+
+    private static (string[] Paths, Result Analysis) ReadCensus()
     {
         var clock = Stopwatch.StartNew();
-        Paths = RepositoryPaths();
+        var paths = RepositoryPaths();
         var census = clock.Elapsed;
-        var files = Paths.Select(p => new SourceFile(p, File.ReadAllText(Path.Combine(RepoRoot, p)))).ToArray();
+        var files = CheckoutSnapshot.ParseAll(paths).Select(tree => new SourceFile(tree.FilePath, "") { Tree = tree }).ToArray();
         var map = Read("layers.txt");
         var allowlist = Read("allowlist.txt");
         var read = clock.Elapsed - census;
-        Analysis = Analyze(map, allowlist, files);
-        Console.WriteLine($"LAYERING files={Paths.Length} census={census.TotalSeconds:F3}s read={read.TotalSeconds:F3}s analysis={(clock.Elapsed - census - read).TotalSeconds:F3}s total={clock.Elapsed.TotalSeconds:F3}s");
+        var analysis = Analyze(map, allowlist, files);
+        Console.WriteLine($"LAYERING files={paths.Length} census={census.TotalSeconds:F3}s read={read.TotalSeconds:F3}s analysis={(clock.Elapsed - census - read).TotalSeconds:F3}s total={clock.Elapsed.TotalSeconds:F3}s");
+        return (paths, analysis);
     }
 
     private static string Read(string name) => File.ReadAllText(Path.Combine(RepoRoot, "tests/Antiphon.Tests/Layering", name));
