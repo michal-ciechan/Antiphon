@@ -114,6 +114,27 @@ function item(overrides: Partial<AttentionItemDto> & { kind: AttentionKind }): A
 }
 
 describe('attentionVisuals', () => {
+  it('C1081_visuals', () => {
+    for (const kind of ['BlockedRunnerSync', 'BlockedReportCompleted', 'BlockedAged'] as AttentionKind[]) {
+      const visual = ATTENTION_VISUALS[kind]
+      expect(visual, kind).toBeDefined()
+      expect(ALL_KINDS).toContain(kind)
+      expect(visual.label.trim()).toBeTruthy()
+      expect(visual.icon).toBeTruthy()
+      expect(visual.hint.trim()).toBeTruthy()
+      const row = item({ kind, taskId: 't', sinceUtc: '2026-12-14T12:00:00Z', conditionKey: kind + ':t:e' })
+      expect(targetOf(row)).toBe('/orchestrator?tab=delegations&task=t')
+      expect(ageSeconds(row, Date.parse('2026-12-14T13:00:00Z'))).toBe(3600)
+      expect(keyOf(row)).toBe(row.conditionKey)
+      expect(keyOf({ ...row, severity: 'Error', headline: 'promoted' })).toBe(keyOf(row))
+      expect(keyOf({ ...row, conditionKey: kind + ':t:next' })).not.toBe(keyOf(row))
+      expect(homeBucketOf({ ...row, severity: 'Info' })).toBe('review')
+      expect(homeBucketOf(row)).toBe('review')
+      expect(homeBucketOf({ ...row, severity: 'Error' })).toBe('broken')
+    }
+    expect(homeBucketOf(item({ kind: 'BlockedQuestion', severity: 'Critical' }))).toBe('blocked')
+  })
+
   it('C2667_publication', () => {
     const kind = 'CardPublicationReview'
     const row = item({ kind, boardId: 'b', cardId: 'c', taskId: 't', conditionKey: 'card-publication:c' })
