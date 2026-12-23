@@ -1873,6 +1873,7 @@ public sealed partial class SessionMessageQueueService
             StampAttemptVerdict([message], DeliveryVerdict.Delivered, UtcNow(),
                 releaseSpillBody: AcceptedByCompleteUserPrompt(outcome));
             await store.SaveAsync(ct);
+            LogCheckTranscriptConfirmation(message, outcome.HasCompleteUserPrompt);
         }
         finally
         {
@@ -3108,8 +3109,8 @@ public sealed partial class SessionMessageQueueService
                     releaseSpillBody: transcriptConfirmed);
             await ArmBootReplyWatchAsync(store, sessionId, ct);
             await store.SaveAsync(ct);
-            foreach (var message in run)
-                LogCheckTranscriptConfirmation(message, outcome.TranscriptKind);
+            foreach (var message in stamp)
+                LogCheckTranscriptConfirmation(message, outcome.HasCompleteUserPrompt);
             return FlushResult.Delivered;
         }
 
@@ -3186,6 +3187,7 @@ public sealed partial class SessionMessageQueueService
     {
         var owed = await store.ListTrackedForSessionAsync(
             sessionId, QueueAttention.DeliveredSpillAwaitingReceipt, orderBySequence: false, ct);
+        var released = new List<SessionQueuedMessage>();
         var confirmedIds = new List<Guid>();
         var channelIds = new List<Guid>();
         var tolerance = TimeSpan.FromSeconds(
@@ -3210,6 +3212,7 @@ public sealed partial class SessionMessageQueueService
             await store.RecordCompletionReceiptsAsync([message], ct);
             message.DeliveryVerdict = DeliveryVerdict.LateConfirmed;
             message.DeliveryVerdictAt = UtcNow();
+            released.Add(message);
             confirmedIds.Add(message.Id);
             if (message.Origin == QueuedMessageOrigin.Channel)
                 channelIds.Add(message.Id);
@@ -3221,6 +3224,8 @@ public sealed partial class SessionMessageQueueService
         {
             store.UnionLateConfirmedChannelIds(sessionId, channelIds);
             await store.SaveAsync(ct);
+            foreach (var message in released)
+                LogCheckTranscriptConfirmation(message, hasCompleteUserPrompt: true);
         }
         return new LateConfirmCounts(confirmedIds.Count, 0, confirmedIds, channelIds);
     }
@@ -3324,6 +3329,7 @@ public sealed partial class SessionMessageQueueService
         var truncated = 0;
         var confirmedMessageIds = new List<Guid>();
         var confirmedChannelMessageIds = new List<Guid>();
+        var confirmedByUserPrompt = new List<SessionQueuedMessage>();
         var tolerance = TimeSpan.FromSeconds(
             Math.Max(0, _verification.UnobservableBaselineConfirmClockToleranceSeconds));
         foreach (var m in pending)
@@ -3387,7 +3393,8 @@ public sealed partial class SessionMessageQueueService
             confirmedMessageIds.Add(m.Id);
             if (m.Origin == QueuedMessageOrigin.Channel)
                 confirmedChannelMessageIds.Add(m.Id);
-            LogCheckTranscriptConfirmation(m, match.Kind);
+            if (match.HasCompleteUserPrompt)
+                confirmedByUserPrompt.Add(m);
             _logger.LogInformation(
                 "Message {MessageId} on session {SessionId} late-confirmed by a complete {TranscriptKind} "
                 + "record after attempt {Attempt} (baseline {Baseline}), so it is marked Sent and the "
@@ -3400,6 +3407,8 @@ public sealed partial class SessionMessageQueueService
         {
             store.UnionLateConfirmedChannelIds(sessionId, confirmedChannelMessageIds);
             await store.SaveAsync(ct);
+            foreach (var message in confirmedByUserPrompt)
+                LogCheckTranscriptConfirmation(message, hasCompleteUserPrompt: true);
         }
 
         return new LateConfirmCounts(confirmed, truncated, confirmedMessageIds, confirmedChannelMessageIds);
@@ -3838,7 +3847,7 @@ public sealed partial class SessionMessageQueueService
             await ArmBootReplyWatchAsync(store, sessionId, ct);
             await store.SaveAsync(ct);
             foreach (var message in run)
-                LogCheckTranscriptConfirmation(message, outcome.TranscriptKind);
+                LogCheckTranscriptConfirmation(message, outcome.HasCompleteUserPrompt);
             return FlushResult.Delivered;
         }
 
@@ -4039,7 +4048,7 @@ public sealed partial class SessionMessageQueueService
     private readonly record struct DeliveryOutcome(
         DeliveryVerdict Verdict, string? RecordText = null, string ConfirmedBy = DeliveryConfirmedBy.None,
         string? UnavailabilityCode = null, bool SpillWriteFailedBeforeInput = false, bool PointerConsumed = false,
-        string? TranscriptKind = null, bool SubmitWithheld = false)
+        string? TranscriptKind = null, bool SubmitWithheld = false, bool HasCompleteUserPrompt = false)
     {
         public static DeliveryOutcome Delivered { get; } = new(DeliveryVerdict.Delivered);
         public static DeliveryOutcome Of(DeliveryVerdict verdict, string? recordText = null) =>
@@ -4048,7 +4057,8 @@ public sealed partial class SessionMessageQueueService
             new(DeliveryVerdict.Delivered, ConfirmedBy: confirmedBy, TranscriptKind: transcriptKind);
     }
 
-    private readonly record struct TranscriptConfirm(bool Identity, bool Complete, string? Text, string? Kind)
+    private readonly record struct TranscriptConfirm(
+        bool Identity, bool Complete, string? Text, string? Kind, bool HasCompleteUserPrompt = false)
     {
         public static TranscriptConfirm None { get; } = new(false, false, null, null);
 
@@ -4167,9 +4177,9 @@ public sealed partial class SessionMessageQueueService
     private static bool AcceptedByCompleteUserPrompt(DeliveryOutcome outcome) =>
         outcome.ConfirmedBy == DeliveryConfirmedBy.Transcript;
 
-    private void LogCheckTranscriptConfirmation(SessionQueuedMessage message, string? transcriptKind)
+    private void LogCheckTranscriptConfirmation(SessionQueuedMessage message, bool hasCompleteUserPrompt)
     {
-        if (transcriptKind != TranscriptKinds.UserPrompt || message.Origin != QueuedMessageOrigin.Check
+        if (!hasCompleteUserPrompt || message.Origin != QueuedMessageOrigin.Check
             || !PromptSubmissionMatch.RequiresTextMatch(message.Body))
             return;
 
@@ -4179,7 +4189,7 @@ public sealed partial class SessionMessageQueueService
 
         _logger.LogInformation(
             "Check delivery for task {TaskId} to session {SessionId} (queue {QueueId}) confirmed by a complete {TranscriptKind} record",
-            taskId, message.AgentSessionId, message.Id, transcriptKind);
+            taskId, message.AgentSessionId, message.Id, TranscriptKinds.UserPrompt);
     }
 
     private static void StampAttemptVerdict(
@@ -4699,7 +4709,10 @@ public sealed partial class SessionMessageQueueService
                     strong ? "text" : "weak",
                     observable ? "" : ", unobservable-baseline");
                 if (pointerAttempt is not null) PointerMilestone(sessionId, pointerAttempt, "complete-receipt");
-                return DeliveryOutcome.Confirmed(DeliveryConfirmedBy.Transcript, match.Kind);
+                return DeliveryOutcome.Confirmed(DeliveryConfirmedBy.Transcript, match.Kind) with
+                {
+                    HasCompleteUserPrompt = match.HasCompleteUserPrompt,
+                };
             }
 
             // Kept only as a wedge signal for the log on the observable path; on the unobservable
@@ -4918,18 +4931,7 @@ public sealed partial class SessionMessageQueueService
         var channelPrompt = await RequiresSubmittedChannelPromptAsync(store, sessionId, body, ct);
         var candidates = await store.ListUnobservableConfirmCandidatesAsync(
             sessionId, confirmFrom, fullInline || channelPrompt, ct);
-
-        var incomplete = TranscriptConfirm.None;
-        foreach (var candidate in candidates)
-        {
-            var match = TranscriptConfirm.Classify(body, candidate.Text, candidate.Kind, fullInline);
-            if (match.Complete)
-                return match;
-            if (match.Identity && !incomplete.Identity)
-                incomplete = match;
-        }
-
-        return incomplete;
+        return SelectTranscriptConfirm(body, candidates, fullInline);
     }
 
     /// <summary>
@@ -5108,18 +5110,33 @@ public sealed partial class SessionMessageQueueService
         // stay excluded — opposite policy, do not copy.
         var candidates = await store.ListConfirmCandidatesAsync(
             sessionId, baselineSequence, fullInline || channelPrompt, ct);
+        return SelectTranscriptConfirm(body, candidates, fullInline);
+    }
 
-        var incomplete = TranscriptConfirm.None;
+    private static TranscriptConfirm SelectTranscriptConfirm(
+        string body, List<TranscriptCandidateRow> candidates, bool fullInline)
+    {
+        var selected = TranscriptConfirm.None;
         foreach (var candidate in candidates)
         {
+            // Keep the first complete match for delivery and diagnostics. Only a complete
+            // UserPrompt in this same result set can also substantiate the Check log.
+            if (selected.Complete && candidate.Kind != TranscriptKinds.UserPrompt)
+                continue;
+
             var match = TranscriptConfirm.Classify(body, candidate.Text, candidate.Kind, fullInline);
             if (match.Complete)
-                return match;
-            if (match.Identity && !incomplete.Identity)
-                incomplete = match;
+            {
+                if (!selected.Complete)
+                    selected = match;
+                if (match.Kind == TranscriptKinds.UserPrompt)
+                    return selected with { HasCompleteUserPrompt = true };
+            }
+            else if (match.Identity && !selected.Identity)
+                selected = match;
         }
 
-        return incomplete;
+        return selected;
     }
 
     private async Task<bool> WaitForComposerEvidenceAsync(
