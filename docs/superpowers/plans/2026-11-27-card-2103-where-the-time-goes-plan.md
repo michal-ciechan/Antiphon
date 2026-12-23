@@ -292,7 +292,7 @@ Portable. Run on the assigned Code branch based on current master with this plan
 | CP-2 | S1a-green | `tests/Antiphon.Tests.Checkpoints -> bin-c2103-tool/` | phase-tool | `/*/*/CheckpointTaskPhaseTests/*` | V-1, V-2, V-3, R-1, R-2, R-3, R-4, R-5, R-6, R-7 | 10 passed, 0 failed/skipped | 10 | 4 |
 | CP-3 | S1a-green | `tests/Antiphon.Tests -> bin-c2103-task/` | phase-task | `/*/*/(TaskTimingProjectionTests*)\|(TaskTimingEndpointTests*)\|(TaskTimingCommandTests*)/*` | V-4, V-5, V-6, V-7, V-8, R-7, R-8, R-9, R-10, R-11, R-12, R-13, R-14, R-15, R-16, R-17 | 20 passed, 0 failed/skipped | 20 | 30 |
 | CP-4 | S1a-green | `tests/Antiphon.Migrations.Tests -> bin-c2103-migration/` | phase-schema | `/*/*/TaskTimingMigrationTests/*` | V-9, R-18 | 1 passed, 0 failed/skipped | 1 | 7 |
-| CP-5 | S1a-repair-red | `tests/Antiphon.Tests -> bin-c2103-task/` | receipt-red | `/*/*/TaskTimingEndpointTests/ReportReceipt` | R-15 | 1 executed, 1 named failure, 0 skipped | 1 | 30 |
+| CP-5 | S1a-repair-red | `tests/Antiphon.Tests -> bin-c2103-receipt/` | receipt-red | `/*/*/TaskTimingEndpointTests/ReportReceipt` | R-15 | 1 executed, 1 named failure, 0 skipped | 1 | 30 |
 
 CP-5 isolates the repaired receipt fixture on the red source. Expect the old receipt to be attributed to attempt 2. CP-3 includes its green run. The additional CP-2 and CP-3 cases cover actual pack validation, shared quotas, transfer, blocked land, cleanup retry, capacity and ranking coverage.
 
