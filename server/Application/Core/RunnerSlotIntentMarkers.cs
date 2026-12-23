@@ -10,9 +10,17 @@ public static class RunnerSlotIntentMarkers
     /// <summary>An intent the reconcile still owes.</summary>
     public const string Pending = "pending:";
     public const string KillGeneration = Pending + "kill-generation:";
+    public const string ResumeFence = Pending + "resume-fence:";
+    public const string ResumeRecovery = Pending + "resume-recovery:";
+
+    public static bool IsResume(string? marker) =>
+        marker?.StartsWith(ResumeFence, StringComparison.Ordinal) == true
+        || marker?.StartsWith(ResumeRecovery, StringComparison.Ordinal) == true;
+
     public const string Orphan = "orphan:";
     public const string Failed = "failed:";
     public const string Closed = "closed:";
+    public const string ClosedResumeFence = Closed + ResumeFence;
     public const string Reconciled = "reconciled";
     public const string CustodyRelease = "custody-release:";
     public const string PendingCustodyRelease = Pending + CustodyRelease;

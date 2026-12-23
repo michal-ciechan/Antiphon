@@ -823,7 +823,8 @@ agent (CARD-0221). A stalled session is a detection and decision state, never an
 
 Find the oldest intent ID in the `SessionStopStuck` evidence, or page through
 `GET /api/session-runners/slots/release-intents`. The list includes all open direct releases,
-legacy orphan sweeps, generation-conditional deferred kills and withheld Linux custody releases
+legacy orphan sweeps, canceled resume fences and recovery holds, generation-conditional
+deferred kills and withheld Linux custody releases
 at any age. To narrow the list
 use `runnerId` (exact, including retired runners) or `sessionId`. `limit` defaults to 100 and
 accepts 1–200. Pass the returned `nextAfter` as `after` with the same filters until it is null.
@@ -848,6 +849,34 @@ returns 409 `runner_slot_intent_settled` on close. The pending-intent condition 
 next attention read once its aged pending intents settle. An independent Stopping condition can persist.
 Pending intents survive both retention sweeps. Terminal history follows the age and count limits,
 so an intent created over 30 days ago becomes eligible for deletion on the next sweep after close.
+
+#### Canceled card resume (CARD-2144)
+
+Use `GET /api/session-runners/slots/release-intents?sessionId=<id>` and check
+the original runner, store, generation ticks, card and reservation in the marker.
+The five-minute `SessionStopStuck` warning links to this page. During
+`pending:resume-fence:` the server retries for up to ten minutes from creation.
+Close returns 409 during retry. If a new generation has superseded this one,
+after the deadline you can close the obsolete incident alone with verification
+evidence. If the old launch is still pending after the deadline, check the
+reconciler, launch owner and conflicting admission IDs. Keep custody until resolved.
+
+On timeout the server can release the card claim and transfer the workspace
+to `pending:resume-recovery:`. Before closing, verify the **original** store and
+generation are fenced and inactive, or permanently isolate that store and confirm
+no process or in-flight launch can still write. Include the store, generation
+and verification reference with your name in the close request. A replacement
+store, an empty inventory or elapsed time proves none of this. Keep the intent
+open if uncertain. The server records your attestation and cannot independently
+verify an offline host. Close releases only the incident's workspace fence.
+A stale request or missing fence returns 409.
+
+Check the terminal task's current `workspaceSlot` revision. The minute reconciler
+and [CARD-2549 release-terminal procedure](#runner-workspace-slots-card-0824-s1)
+still own eligible leases. Reuse the same coordinates after a lost reply.
+Quarantine may retain capacity. Never substitute `record-release` for verification.
+Resolve these incidents before downgrading or keep the affected runners and
+workspaces isolated until a compatible server is restored. Avoid mixed writers.
 
 #### Bulk close after verifying runner retirement
 

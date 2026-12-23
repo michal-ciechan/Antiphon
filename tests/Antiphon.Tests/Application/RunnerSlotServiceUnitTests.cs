@@ -174,6 +174,9 @@ public sealed class RunnerSlotServiceUnitTests
             return Task.CompletedTask;
         }
 
+        public Task<bool> CloseResumeIntentAsync(ResumeFence fence, bool recovery, string outcome, DateTime now, CancellationToken ct) =>
+            throw new NotSupportedException();
+
         public Task<int> MarkPendingAsync(Guid intentId, string failureReason, CancellationToken ct)
         {
             var hit = Pending.SingleOrDefault(i => i.Id == intentId);

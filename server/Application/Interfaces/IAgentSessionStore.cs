@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 
@@ -173,9 +174,11 @@ public interface IAgentSessionStore : IAsyncDisposable
     /// <summary>Sets Status and LastSeenAt when the row is still Starting at <paramref name="generation"/>.</summary>
     Task<int> MarkStartingSessionRunningAsync(Guid sessionId, DateTime generation, DateTime runningAt, CancellationToken ct);
 
-    Task<int> RecordDirectResumeCancellationAsync(Guid sessionId, Guid cardId, DateTime generation, DateTime now, CancellationToken ct);
+    Task<bool> HasResumeIntentAsync(Guid sessionId, CancellationToken ct);
 
-    Task<bool> CompleteDirectResumeCancellationAsync(Guid sessionId, Guid? cardId, DateTime generation, DateTime now, CancellationToken ct);
+    Task<bool> RecordDirectResumeCancellationAsync(ResumeFence fence, SessionTerminationSource source, CancellationToken ct);
+
+    Task<bool> CompleteDirectResumeCancellationAsync(ResumeFence fence, DateTime now, CancellationToken ct);
 
     Task<ReviewerBriefRow?> LatestReviewerBriefAsync(Guid sessionId, CancellationToken ct);
 

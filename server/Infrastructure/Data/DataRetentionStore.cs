@@ -49,12 +49,14 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
         var unresolvedRecovery = CheckCompactionRecoveryStates.Unresolved;
         var outboundSessions = ChannelOutboundEvidence.ProtectedSessions(db);
         var supervision = UnresolvedSupervision(db);
+        var resumeIntents = RunnerSlotStore.ResumeIntents(db);
 
         // Terminal + stale LastSeenAt + not a PersistentSessionId + no surviving task
         // names this row via AgentSessionId OR ParentSessionId.
         var query = db.AgentSessions.Where(s =>
             (s.Status == SessionStatus.Stopped || s.Status == SessionStatus.Failed)
             && s.LastSeenAt < cutoff
+            && !resumeIntents.Any(i => i.SessionId == s.Id)
             && !outboundSessions.Contains(s.Id)
             && !supervision.Any(n => n.SessionId == s.Id || n.RecipientSessionId == s.Id)
             && !db.SessionRuntimeActions.Any(a => a.AgentSessionId == s.Id)

@@ -10,14 +10,43 @@ namespace Antiphon.Server.Infrastructure.Data;
 
 public sealed class SessionReconciliationStore(AppDbContext db) : ISessionReconciliationStore
 {
-    public Task<List<AgentSession>> ListPendingCancellationsAsync(string runnerId, CancellationToken ct) =>
-        db.AgentSessions.AsNoTracking()
-            .Where(s => s.RunnerId == runnerId && s.Status == SessionStatus.Stopping
-                && s.FailureReason == DirectResumeCancellation.PendingReason)
-            .ToListAsync(ct);
+    public async Task<List<ResumeFence>> ListPendingCancellationsAsync(DateTime now, CancellationToken ct)
+    {
+        // Include obsolete intents. A superseded identity is evidence for the operator,
+        // never permission to initialize or send to a replacement generation or store.
+        var rows = await (from session in db.AgentSessions.AsNoTracking()
+            join intent in RunnerSlotStore.ResumeIntents(db) on session.Id equals intent.SessionId into intents
+            from intent in intents.DefaultIfEmpty()
+            where intent != null || (session.RunnerId != null && session.RunnerId != PhoneHomeProtocol.LocalRunnerId
+                && session.Status == SessionStatus.Stopping && session.FailureReason == DirectResumeCancellation.PendingReason)
+            select new { Session = session, Intent = intent }).ToListAsync(ct);
 
-    public Task<bool> CompleteCancellationAsync(Guid sessionId, Guid? cardId, DateTime generation, DateTime now, CancellationToken ct) =>
-        DirectResumeCancellationWrites.CompleteAsync(db, sessionId, cardId, generation, now, ct);
+        var pending = new List<ResumeFence>();
+        foreach (var group in rows.GroupBy(r => r.Session.Id))
+        {
+            if (group.Count() != 1) continue;
+            var entry = group.First();
+            var session = entry.Session;
+            if (!DirectResumeCancellation.IsPending(session) || string.IsNullOrWhiteSpace(session.RunnerId)
+                || session.RunnerId == PhoneHomeProtocol.LocalRunnerId || session.RunnerStoreId is not Guid store
+                || store == Guid.Empty) continue;
+
+            if (entry.Intent is { } intent)
+            {
+                var fence = ResumeFence.Parse(intent.Id, intent.SessionId, intent.FailureReason, intent.CreatedAt);
+                if (fence is not null && fence.Matches(session) && intent.FailureReason == fence.RetryMarker)
+                    pending.Add(fence);
+            }
+            else if (session.CardId is null)
+                pending.Add(ResumeFence.For(session, null, now));
+            else if (await DirectResumeCancellationWrites.InitializeLegacyAsync(db, session, now, ct) is { } legacy)
+                pending.Add(legacy);
+        }
+        return pending;
+    }
+
+    public Task<bool> SettleCancellationAsync(ResumeFence fence, bool confirmed, DateTime now, CancellationToken ct) =>
+        DirectResumeCancellationWrites.SettleAsync(db, fence, confirmed, now, ct);
 
     // The pickup drain owns its running HTTP recipient across restarts. It has no runner
     // process to lose or reattach. A user-supplied session definition alone proves nothing.

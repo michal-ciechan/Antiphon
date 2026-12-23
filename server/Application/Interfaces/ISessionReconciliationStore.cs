@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 
@@ -5,9 +6,9 @@ namespace Antiphon.Server.Application.Interfaces;
 
 public interface ISessionReconciliationStore
 {
-    Task<List<AgentSession>> ListPendingCancellationsAsync(string runnerId, CancellationToken ct);
+    Task<List<ResumeFence>> ListPendingCancellationsAsync(DateTime now, CancellationToken ct);
 
-    Task<bool> CompleteCancellationAsync(Guid sessionId, Guid? cardId, DateTime generation, DateTime now, CancellationToken ct);
+    Task<bool> SettleCancellationAsync(ResumeFence fence, bool confirmed, DateTime now, CancellationToken ct);
 
     Task<List<AgentSession>> ListLiveAsync(SessionStatus[] liveStatuses, string? ownerRunnerId, CancellationToken ct);
 

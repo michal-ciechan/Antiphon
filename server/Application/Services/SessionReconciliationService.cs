@@ -129,6 +129,17 @@ public sealed class SessionReconciliationService
         }
         else
         {
+            // Deadlines belong to the server, including when the owner is offline or no longer listed.
+            var retries = new List<ResumeFence>();
+            foreach (var fence in await _store.ListPendingCancellationsAsync(now, ct))
+            {
+                if (_ownership?.OwnsGeneration(fence.SessionId, fence.Generation) == true) continue;
+                if (now >= fence.Deadline)
+                    corrections += await SettleFenceAsync(fence, confirmed: false, now, ct);
+                else
+                    retries.Add(fence);
+            }
+            var byOwner = retries.ToLookup(f => f.RunnerId, StringComparer.Ordinal);
             foreach (var runnerId in _directory.KnownRunnerIds)
             {
                 var inventory = await _directory.GetInventoryAsync(
@@ -138,8 +149,13 @@ public sealed class SessionReconciliationService
                 if (inventory is not RunnerInventory.Available available)
                     continue;
                 var owner = runnerId == PhoneHomeProtocol.LocalRunnerId ? null : runnerId;
-                if (owner is not null)
-                    corrections += await RetryDirectResumeCancellationsAsync(owner, now, ct);
+                foreach (var fence in byOwner[runnerId])
+                {
+                    var confirmed = await fence.TryFenceAsync(_directory, _timeProvider, _logger, ct);
+                    var after = _timeProvider.GetUtcNow().UtcDateTime;
+                    if (confirmed || after >= fence.Deadline)
+                        corrections += await SettleFenceAsync(fence, confirmed, after, ct);
+                }
                 corrections += await ReconcileSessionsAsync(available.Sessions, now, ct, owner);
                 await ResumeInterruptedLaunchesAsync(available.Sessions, now, ct, owner);
                 if (owner is null)
@@ -196,34 +212,12 @@ public sealed class SessionReconciliationService
         }
     }
 
-    private async Task<int> RetryDirectResumeCancellationsAsync(string runnerId, DateTime now, CancellationToken ct)
+    private async Task<int> SettleFenceAsync(ResumeFence fence, bool confirmed, DateTime now, CancellationToken ct)
     {
-        var pending = await _store.ListPendingCancellationsAsync(runnerId, ct);
-        var finished = 0;
-        foreach (var session in pending)
-        {
-            if (_ownership?.OwnsGeneration(session.Id, session.StartedAt) == true
-                || session.RunnerStoreId is not Guid storeId)
-                continue;
-
-            try
-            {
-                if (!await _directory!.Resolve(runnerId)
-                    .CancelLaunchGenerationAsync(session.Id, session.StartedAt, storeId, ct))
-                    continue;
-                if (!await _store.CompleteCancellationAsync(session.Id, session.CardId, session.StartedAt, now, ct))
-                    continue;
-
-                if (_workspaceAdmission is not null)
-                    await _workspaceAdmission.ReleaseSessionConsumersAsync(session.Id, ct);
-                finished++;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _logger.LogWarning(ex, "Cancellation of remote resume for session {SessionId} remains pending", session.Id);
-            }
-        }
-        return finished;
+        if (!await _store.SettleCancellationAsync(fence, confirmed, now, ct)) return 0;
+        if (confirmed && _workspaceAdmission is not null)
+            await _workspaceAdmission.ReleaseSessionConsumersAsync(fence.SessionId, ct);
+        return 1;
     }
 
     private async Task<int> ReconcileSessionsAsync(

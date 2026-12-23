@@ -1572,8 +1572,10 @@ public class AgentSessionLaunchFailureTests
             await Should.ThrowAsync<ConflictException>(w.CloseAsync(early.Intent));
             clock.SetUtcNow(early.Deadline);
             await w.CloseAsync(early.Intent);
+            // The next scenario must hit the selected settlement, not the earlier legacy initializer.
+            await rows.Where(s => s.Id == early.Id).ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, SessionStatus.Running), ct);
 
-            foreach (var change in new[] { "generation", "store", "intent" })
+            foreach (var change in new[] { "store", "intent", "generation" })
             {
                 var selected = await w.SeedAsync(w.Now.AddMinutes(-10));
                 var generation = selected.Row.StartedAt;
@@ -1619,6 +1621,8 @@ public class AgentSessionLaunchFailureTests
                     closed.FailureReason!.ShouldContain("operator");
                     (await Debts(db, selected.Id).AnyAsync(ct)).ShouldBeFalse();
                     (await cards.SingleAsync(c => c.Id == selected.Claim.Id, ct)).OwnerSessionId.ShouldBe(selected.Id, "obsolete-owner");
+                    (await w.ScanAsync(retired)).ShouldBe(0);
+                    (await Debts(db, selected.Id).AnyAsync(ct)).ShouldBeFalse();
                     (await rows.SingleAsync(s => s.Id == selected.Id, ct)).StartedAt.ShouldBe(generation);
                     (await reservations.SingleAsync(r => r.Id == next.Id, ct)).Active.ShouldBeTrue();
                 }

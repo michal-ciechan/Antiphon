@@ -278,6 +278,14 @@ public sealed partial class AgentSessionRuntime
             if (!SessionExitEvidence.Apply(session, exitCode, evt.ExitSignal, evt.ExitStopIntent))
                 _logger.LogWarning("Conflicting exit observation for session {SessionId}; retaining first evidence", sessionId);
             changed |= previousCode != session.ExitCode || previousSignal != session.ExitSignal || previousIntent != session.ExitStopIntentJson;
+            // A process exit is evidence, but only PreventLaunch excludes a delayed launch.
+            if (DirectResumeCancellation.IsPending(session) && session.CardId.HasValue)
+            {
+                if (changed) await work.SaveAsync(ct);
+                await transaction.CommitAsync(ct);
+                return (SessionExitDisposition.Applied, new(session.ExitCode, session.ExitSignal,
+                    SessionExitEvidence.ReadIntent(session.ExitStopIntentJson)));
+            }
             var oldHerdrEvidence = session.HerdrSupervisionFailureKind;
             // Evidence is pure policy; the scoped lane is used when the host registers one.
             (scope.ServiceProvider.GetService<IHerdrLane>() ?? HerdrLane.PolicyOnly).RecordExitEvidence(session, exitReason);

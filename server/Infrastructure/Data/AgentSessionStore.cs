@@ -240,13 +240,14 @@ public sealed class AgentSessionStore : IAgentSessionStore, IDisposable
                 .SetProperty(s => s.Status, SessionStatus.Running)
                 .SetProperty(s => s.LastSeenAt, runningAt), ct);
 
-    public Task<int> RecordDirectResumeCancellationAsync(
-        Guid sessionId, Guid cardId, DateTime generation, DateTime now, CancellationToken ct) =>
-        DirectResumeCancellationWrites.RecordAsync(db, sessionId, cardId, generation, now, ct);
+    public Task<bool> HasResumeIntentAsync(Guid sessionId, CancellationToken ct) =>
+        RunnerSlotStore.ResumeIntents(db).AnyAsync(i => i.SessionId == sessionId, ct);
 
-    public Task<bool> CompleteDirectResumeCancellationAsync(
-        Guid sessionId, Guid? cardId, DateTime generation, DateTime now, CancellationToken ct) =>
-        DirectResumeCancellationWrites.CompleteAsync(db, sessionId, cardId, generation, now, ct);
+    public Task<bool> RecordDirectResumeCancellationAsync(ResumeFence fence, SessionTerminationSource source, CancellationToken ct) =>
+        DirectResumeCancellationWrites.RecordAsync(db, fence, source, ct);
+
+    public Task<bool> CompleteDirectResumeCancellationAsync(ResumeFence fence, DateTime now, CancellationToken ct) =>
+        DirectResumeCancellationWrites.SettleAsync(db, fence, confirmed: true, now, ct);
 
     public Task<ReviewerBriefRow?> LatestReviewerBriefAsync(Guid sessionId, CancellationToken ct) =>
         db.AgentTasks.AsNoTracking()

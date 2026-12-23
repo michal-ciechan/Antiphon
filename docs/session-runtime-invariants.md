@@ -1168,8 +1168,9 @@ isolates each item and reports errors after processing the remaining batch.
   pending. An explicit stop of any remote Starting launch, including a cardless
   standing resume, persists the launch fence in the Stopping row. Cancellation of a
   remote card resume uses the same fence. A missing process can still be in provider
-  preflight. Even if the launch caller receives a rejection, the generation, runner
-  store, workspace and any card stay bound until the runner returns `LaunchFenced`.
+  preflight. A rejection or an observed exit cannot fence a delayed launch. Cardless
+  launches keep waiting for matching `LaunchFenced` proof. Card-bound cancellation
+  follows the ten-minute recovery rule below.
   Recovery refuses attachment to a generation with a pending kill. Provider readiness
   can type probes before any queue call and promote a legacy Starting session. The queue checks
   the exact runner, session and generation before any automatic input or attempt charge,
@@ -1183,6 +1184,33 @@ isolates each item and reports errors after processing the remaining batch.
   An expired exit wait returns `exit-unconfirmed`. For compatibility the phone-home client
   verifies a kill acknowledgement against a fresh List before removing the generation
   from inventory. A live process or inconclusive read leaves cleanup pending.
+
+- **Unconfirmed remote card resumes (CARD-2144).** The first writer to move the
+  launch to Stopping commits a `pending:resume-fence:` incident with the original
+  runner, store, generation, card and any admitted reservation ID. Its creation
+  time fixes the deadline even across restart and activity. For older pending
+  rows the first sweep uses the earlier of LastSeenAt and server UTC. Automatic
+  attempts use PreventLaunch and have at most 60 seconds including send time,
+  capped by the remaining window. The original launch owner excludes competing
+  sweeps. Matching proof commits Stopped and clears the matching card owner.
+
+  At ten minutes automatic retry ends, including for disconnected or retired
+  runners. On the first eligible scan, before inventory, the server marks the
+  launch Failed, preserves actual exit evidence and clears only its own card
+  claim. Under the admission lock the same transaction replaces the session's
+  Launch reservation with a taskless HistoricalFence on the admitted path across
+  refs. The original incident becomes `pending:resume-recovery:`. Ambiguous
+  admissions or conflicting identities retain custody. A disabled reconciler,
+  database outage or outstanding launch owner delays transfer.
+
+  Either open incident protects the session from retention, direct resume and
+  terminal lease release. The workspace stays held until [operator verification
+  and close](ops-http.md#close-a-runner-slot-release-intent-card-2078). Elapsed
+  time supplies no evidence of process exit. The existing CARD-2549 rules
+  govern physical release. Outside writes to owned paths are unsupported and
+  can invalidate custody evidence. Resolve open incidents before downgrading.
+  Otherwise isolate the affected runners and workspaces until a compatible
+  server resumes processing. Never mix reconciliation writers.
 
 - **A remote launch request the server's phone-home gate refuses before send is retried (CARD-2618).**
   Inside the Start-to-ready segment a `phone_home_request_limit` refusal from the server's own

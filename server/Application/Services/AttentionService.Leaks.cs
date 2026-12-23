@@ -164,7 +164,7 @@ public sealed partial class AttentionService
             const string intentsPath = "/api/session-runners/slots/release-intents";
             var intentEvidence = debt is null ? ""
                 : $"{debt.Oldest.FailureReason}: {Excerpt(debt.Oldest.Message)}. "
-                    + $"After verifying the outcome, POST {intentsPath}/{debt.Oldest.Id:D}/close with requester and evidence. "
+                    + ReleaseGuidance(debt.Oldest, session, now, intentsPath)
                     + $"For all open intents for this session, GET {intentsPath}?sessionId={id:D}.";
             items.Add(new AttentionItemDto(
                 AttentionKind.SessionStopStuck, AlertSeverity.Error, null, id, owner?.Id, null,
@@ -184,6 +184,26 @@ public sealed partial class AttentionService
                 ModelKind: session?.AgentKind.ToString(), ConditionKey: $"session-stop-stuck:{id:N}"));
         }
         return items;
+    }
+
+    private static string ReleaseGuidance(AgentIncident intent, AgentSession? session, DateTime now, string path)
+    {
+        var close = $"POST {path}/{intent.Id:D}/close with requester and evidence. ";
+        if (!RunnerSlotIntentMarkers.IsResume(intent.FailureReason))
+            return "After verifying the outcome, " + close;
+
+        var info = $"Resume intent {intent.Id:D}. ";
+        var fence = ResumeFence.Parse(intent.Id, intent.SessionId, intent.FailureReason, intent.CreatedAt);
+        if (fence is null) return info + "Incomplete launch identity. Keep the workspace isolated and repair the binding. ";
+        info += $"Original store {fence.StoreId:D}, generation {fence.Generation.Ticks}, retry deadline {fence.Deadline:O}. ";
+        if (intent.FailureReason == fence.RetryMarker)
+        {
+            if (now < fence.Deadline) return info + "Automatic retry remains open. Do not close. ";
+            if (session is null || session.StartedAt == fence.Generation)
+                return info + "Keep isolated. Check launch ownership, runner binding and conflicting workspace admissions. ";
+        }
+        return info + "Before closing, verify the old generation is fenced and inactive or the store permanently isolated "
+            + "with no process or in-flight launch able to write. Record the verification reference. " + close;
     }
 
     private async Task<List<AttentionItemDto>> BuildZombieCensusItemsAsync(CancellationToken ct)

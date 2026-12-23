@@ -2132,7 +2132,9 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         var id = session.Id;
         var generation = SessionGeneration.Normalize(session.StartedAt);
         var runner = session.RunnerId!;
+        var originalStore = session.RunnerStoreId;
         Guid? intent = null;
+        ResumeFence? fence = null;
         bool finished;
         await using (var transaction = await store.BeginAsync(ct))
         {
@@ -2145,39 +2147,31 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             var fenceLaunch = session.Status == SessionStatus.Starting
                 && session.RunnerStoreId.HasValue && runner != PhoneHomeProtocol.LocalRunnerId;
             finished = session.Status is SessionStatus.Stopped or SessionStatus.Failed;
-            if (!finished)
-            {
-                SessionTermination.Record(session, source);
-                session.Status = SessionStatus.Stopping;
-                session.LastSeenAt = UtcNow();
-            }
             if (fenceLaunch)
             {
-                session.FailureReason = DirectResumeCancellation.PendingReason;
-                await store.SaveAsync(ct);
+                if (originalStore != session.RunnerStoreId) return false;
+                fence = ResumeFence.For(session, null, UtcNow());
+                if (!await store.RecordDirectResumeCancellationAsync(fence, source, ct)) return false;
             }
             else
+            {
+                if (!finished)
+                {
+                    SessionTermination.Record(session, source);
+                    session.Status = SessionStatus.Stopping;
+                    session.LastSeenAt = UtcNow();
+                }
                 intent = await RunnerSlotService.RecordDeferredKillAsync(store.RunnerSlots, store.UnitOfWork,
                     runner, id, generation, "remote session stop", ct);
+            }
             await transaction.CommitAsync(ct);
         }
 
         if (_directory is null || store.HasAmbientOrContextTransaction) return false;
         if (intent is not Guid killIntent)
         {
-            try
-            {
-                if (!await _directory.Resolve(runner).CancelLaunchGenerationAsync(
-                        id, generation, session.RunnerStoreId!.Value, ct))
-                    return false;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _logger.LogWarning(ex, "Stop of remote resume for session {SessionId} remains pending", id);
-                return false;
-            }
-
-            if (!await store.CompleteDirectResumeCancellationAsync(id, session.CardId, generation, UtcNow(), ct))
+            if (!await fence!.TryFenceAsync(_directory, _timeProvider, _logger, ct)
+                || !await store.CompleteDirectResumeCancellationAsync(fence, UtcNow(), ct))
                 return false;
 
             session.Status = SessionStatus.Stopped;
@@ -2524,6 +2518,10 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         if (_runtime.IsLiveOrUnknown(sessionId, session.RunnerId))
             throw new ConflictException($"Agent session '{sessionId}' is already running.");
 
+        if (await _store.HasResumeIntentAsync(sessionId, ct))
+            throw new ConflictException("The previous launch still requires a runner fence or operator recovery.",
+                "session_resume_fence_pending");
+
         var activeOtherSession = await _store.HasOtherActiveCardSessionAsync(cardId, session.Id, ct);
         if (activeOtherSession)
             throw new ConflictException($"Card '{session.Card.Identifier}' already has an active agent session.");
@@ -2632,22 +2630,26 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             try
             {
                 if (adapter is not null && session.RunnerId is { Length: > 0 } runnerId
-                    && runnerId != PhoneHomeProtocol.LocalRunnerId && session.RunnerStoreId is Guid runnerStoreId)
+                    && runnerId != PhoneHomeProtocol.LocalRunnerId && session.RunnerStoreId.HasValue)
                 {
                     // A canceled WebSocket waiter says nothing about runner admission. Transfer
                     // custody to a durable stop intent until the runner fences this generation.
                     try
                     {
-                        var recorded = await _store.RecordDirectResumeCancellationAsync(sessionId, cardId, generation,
-                            UtcNow(), CancellationToken.None);
-                        if (recorded == 1 && !_store.HasAmbientOrContextTransaction && _directory is not null
-                            && await _directory.Resolve(runnerId)
-                            .CancelLaunchGenerationAsync(sessionId, generation, runnerStoreId, CancellationToken.None))
+                        var fence = ResumeFence.For(session, reservation?.Id, UtcNow());
+                        if (await _store.RecordDirectResumeCancellationAsync(fence, SessionTerminationSource.SystemRequest,
+                                CancellationToken.None) && !_store.HasAmbientOrContextTransaction && _directory is not null
+                            && await fence.TryFenceAsync(_directory, _timeProvider, _logger, CancellationToken.None))
                         {
-                            releaseReservation = await _store.CompleteDirectResumeCancellationAsync(sessionId, cardId,
-                                generation, UtcNow(), CancellationToken.None)
-                                || await EndDirectResumeClaimAsync(session, cardId, generation, SessionStatus.Stopping,
-                                    failureReason: null, CancellationToken.None);
+                            releaseReservation = await _store.CompleteDirectResumeCancellationAsync(
+                                fence, UtcNow(), CancellationToken.None);
+                            // A proven, superseded launch can give back its own snapshot. A binding
+                            // change on the same generation grants no such authority.
+                            if (!releaseReservation)
+                            {
+                                var current = await _store.FindSessionSingleUntrackedAsync(sessionId, CancellationToken.None);
+                                releaseReservation = current is not null && !SessionGeneration.Equal(current.StartedAt, generation);
+                            }
                         }
                     }
                     finally

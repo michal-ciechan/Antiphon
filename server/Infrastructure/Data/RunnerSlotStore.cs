@@ -25,6 +25,10 @@ public sealed class RunnerSlotStore(AppDbContext db) : IRunnerSlotStore
             .Where(i => i.Kind == AgentIncidentKind.RunnerSlotReleaseIntent
                 && i.FailureReason != null && i.FailureReason.StartsWith(PendingPrefix));
 
+    internal static IQueryable<AgentIncident> ResumeIntents(AppDbContext db) =>
+        PendingIntents(db).Where(i => i.FailureReason!.StartsWith(RunnerSlotIntentMarkers.ResumeFence)
+            || i.FailureReason.StartsWith(RunnerSlotIntentMarkers.ResumeRecovery));
+
     public Task<Dictionary<Guid, SeatDesktopRow>> LoadDesktopAsync(Guid[] sessionIds, CancellationToken ct) =>
         SeatDesktopJoin.LoadAsync(db, sessionIds, ct);
 
@@ -66,8 +70,13 @@ public sealed class RunnerSlotStore(AppDbContext db) : IRunnerSlotStore
             var orphan = runner.Orphan;
             var kill = runner.Kill;
             var custody = runner.Custody;
+            var runnerId = direct[PendingPrefix.Length..];
+            var retry = RunnerSlotIntentMarkers.ResumeFence + runnerId + ":";
+            var recovery = RunnerSlotIntentMarkers.ResumeRecovery + runnerId + ":";
             query = query.Where(i => i.FailureReason == direct || i.FailureReason == orphan
                 || (i.FailureReason!.StartsWith(kill) && !i.FailureReason.Substring(kill.Length).Contains(":"))
+                || (i.FailureReason.StartsWith(retry) && !i.FailureReason.Substring(retry.Length).Contains(":"))
+                || (i.FailureReason.StartsWith(recovery) && !i.FailureReason.Substring(recovery.Length).Contains(":"))
                 || (i.FailureReason.StartsWith(custody) && !i.FailureReason.Substring(custody.Length).Contains(":")));
         }
         if (sessionId is Guid session)
@@ -85,6 +94,26 @@ public sealed class RunnerSlotStore(AppDbContext db) : IRunnerSlotStore
                 && incident.FailureReason != null
                 && incident.FailureReason.StartsWith(PendingPrefix))
             .ExecuteUpdateAsync(set => set.SetProperty(incident => incident.FailureReason, failureReason), ct);
+
+    public async Task<bool> CloseResumeIntentAsync(ResumeFence fence, bool recovery, string outcome, DateTime now, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var marker = recovery ? fence.RecoveryMarker : fence.RetryMarker;
+        var exact = ResumeIntents(db).Where(i => i.Id == fence.IntentId && i.SessionId == fence.SessionId
+            && i.CreatedAt == fence.CreatedAt && i.FailureReason == marker);
+        if (!recovery)
+            exact = exact.Where(i => db.AgentSessions.Any(s => s.Id == i.SessionId && s.StartedAt != fence.Generation));
+
+        if (await exact.ExecuteUpdateAsync(u => u.SetProperty(i => i.FailureReason, outcome), ct) != 1)
+            return false;
+        if (recovery && await db.WorkspaceUseReservations
+            .Where(r => r.Id == fence.IntentId && r.Active && r.Kind == WorkspaceReservationKind.HistoricalFence
+                && r.SessionId == null && r.TaskId == null && r.RetirementId == null)
+            .ExecuteUpdateAsync(u => u.SetProperty(r => r.Active, false).SetProperty(r => r.ReleasedAt, now), ct) != 1)
+            return false;
+        await transaction.CommitAsync(ct);
+        return true;
+    }
 
     public Task SetRetryMessageAsync(Guid intentId, string message, CancellationToken ct) =>
         PendingIntents(db).Where(i => i.Id == intentId)

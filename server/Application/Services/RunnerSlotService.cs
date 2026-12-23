@@ -114,6 +114,8 @@ public static partial class RunnerSlotService
         {
             try
             {
+                // Missing from an ordinary kill is not proof against a delayed launch.
+                if (RunnerSlotIntentMarkers.IsResume(intent.FailureReason)) continue;
                 if (intent.SessionId is not Guid sessionId)
                 {
                     await store.MarkPendingAsync(intent.Id, FailedPrefix + "the intent names no session", ct);
@@ -218,10 +220,23 @@ public static partial class RunnerSlotService
         {
             var custody = CustodyReleaseRetry.Parse(intent.FailureReason);
             var prefix = custody is null ? ClosedPrefix : ClosedPrefix + custody.Identity + " ";
-            var outcome = $"{prefix}{clock.GetUtcNow():O} by {requester}: {evidence}";
+            var resume = RunnerSlotIntentMarkers.IsResume(intent.FailureReason);
+            if (resume) prefix += intent.FailureReason + " ";
+            var now = clock.GetUtcNow();
+            var outcome = $"{prefix}{now:O} by {requester}: {evidence}";
             var originalState = $" (was {intent.FailureReason})";
-            if (outcome.Length + originalState.Length <= AgentIncident.FailureReasonMaxLength)
+            if (!resume && outcome.Length + originalState.Length <= AgentIncident.FailureReasonMaxLength)
                 outcome += originalState;
+            if (resume)
+            {
+                var fence = ResumeFence.Parse(intentId, intent.SessionId, intent.FailureReason, intent.CreatedAt);
+                if (fence is null || now.UtcDateTime < fence.Deadline
+                    || !await store.CloseResumeIntentAsync(fence, intent.FailureReason == fence.RecoveryMarker,
+                        outcome, now.UtcDateTime, ct))
+                    throw new ConflictException("The launch is still pending or its recovery evidence changed.",
+                        "resume_fence_unresolved");
+                return intent with { FailureReason = outcome };
+            }
             if (await store.MarkPendingAsync(intentId, outcome, ct) == 1)
                 return intent with { FailureReason = outcome };
         }

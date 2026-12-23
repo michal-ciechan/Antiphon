@@ -106,7 +106,9 @@ public sealed class WorkspaceSlotReleaseStore(AppDbContext db) : IWorkspaceSlotR
                 && s.Status != SessionStatus.Stopped && s.Status != SessionStatus.Failed)
             .Select(s => s.Id)
             .Concat(RunnerSlotStore.PendingIntents(db)
-                .Where(i => i.SessionId == sessionId && i.FailureReason!.StartsWith(RunnerSlotIntentMarkers.KillGeneration))
+                .Where(i => i.SessionId == sessionId && (i.FailureReason!.StartsWith(RunnerSlotIntentMarkers.KillGeneration)
+                    || i.FailureReason.StartsWith(RunnerSlotIntentMarkers.ResumeFence)
+                    || i.FailureReason.StartsWith(RunnerSlotIntentMarkers.ResumeRecovery)))
                 .Select(i => i.Id))
             .AnyAsync(ct);
 
