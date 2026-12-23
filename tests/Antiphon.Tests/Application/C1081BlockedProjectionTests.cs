@@ -206,7 +206,7 @@ public sealed class C1081BlockedProjectionTests
         {
             var row = Primary(await Feed(schema, label == "pre-block" ? At : now, snapshot, label != "disabled"), dirty);
             row.Severity.ShouldBe(AlertSeverity.Info, label);
-            row.Headline.ShouldContain(label == "exited" ? "seat not occupied" : "seat unknown", label);
+            row.Headline.ShouldContain(label == "exited" ? "seat not occupied" : "seat unknown", customMessage: label);
         }
         db.ChatChannels.Add(new ChatChannel { Id = Guid.NewGuid(), Provider = "telegram", ExternalId = "-test",
             Kind = ChatChannelKind.Direct, Title = "Test", Enabled = true, DigestEnabled = true, CreatedAt = At, UpdatedAt = At });
@@ -218,7 +218,7 @@ public sealed class C1081BlockedProjectionTests
             Options.Create(new DigestSettings { WakeOnBlocked = true }), clock, NullLogger<BlockedTaskNotifier>.Instance);
         await notifier.SweepAsync(default);
         await notifier.SweepAsync(default);
-        messaging.SentReplies.ShouldHaveSingleItem().Text.ShouldContain($"task {question.Id:N}"[..13]);
+        messaging.SentReplies.ShouldHaveSingleItem().Text!.ShouldContain($"task {question.Id:N}"[..13]);
         (await db.AgentTaskEvents.SingleAsync(e => e.Type == AgentTaskEventType.HumanNotified)).AgentTaskId.ShouldBe(question.Id);
     }
 
@@ -347,7 +347,7 @@ public sealed class C1081BlockedProjectionTests
             row.Severity.ShouldBe(AlertSeverity.Info);
             row.Actions.ShouldBe([AttentionAction.OpenDrawer]);
             row.Headline.ShouldContain(reason ?? "settlement blocked", Case.Insensitive, task.Title);
-            row.Headline.ShouldContain(origin, task.Title);
+            row.Headline.ShouldContain(origin, customMessage: task.Title);
             var state = task.Title.StartsWith("bind ") ? "correlated report missing"
                 : task.Title.StartsWith("unmarked ") ? "unmarked report retained" : "report completed";
             row.Headline.ShouldContain(state, Case.Insensitive, task.Title);
@@ -356,8 +356,8 @@ public sealed class C1081BlockedProjectionTests
             block.CanContinue.ShouldBeFalse();
             block.Reason.ShouldBeNull();
             if (!answer) block.CannotAnswerReason.ShouldNotBeNullOrWhiteSpace();
-            else block.Context.ShouldContain("fresh", Case.Insensitive);
-            if (task.Title == "admission") block.Context.ShouldContain("admission");
+            else block.Context!.ShouldContain("fresh", Case.Insensitive);
+            if (task.Title == "admission") block.Context!.ShouldContain("admission");
             if (task == done)
                 row.ConditionKey.ShouldBe($"blocked-report:{done.Id:N}:{db.AgentTaskEvents.Local.Single(e => e.AgentTaskId == done.Id).Id:N}");
             var session = task.AgentSessionId;

@@ -199,7 +199,7 @@ public sealed class C1081BlockedCeilingTests
         (await PromptsAsync(paid, paid.SessionId, 3)).ShouldBeEmpty();
         await busy.MarkIdleAsync();
         await busy.Queue.OnTurnEndAsync(paid.SessionId, default);
-        (await PromptsAsync(paid, paid.SessionId, 3)).ShouldHaveSingleItem().Text.ShouldContain(Answer);
+        (await PromptsAsync(paid, paid.SessionId, 3)).ShouldHaveSingleItem().Text!.ShouldContain(Answer);
     }
 
     [Test]
@@ -356,7 +356,7 @@ public sealed class C1081BlockedCeilingTests
             row.ConversationKey.ShouldBe(AgentTaskCheckService.ConversationKey(h.TaskId));
             var prompts = await PromptsAsync(h, h.ParentId, floor);
             prompts.Count(p => p.Text == row.Body && p.Text.Contains(preview)).ShouldBe(1, mode + " complete charged Check");
-            prompts.ShouldHaveSingleItem().Text.ShouldContain("after reply");
+            prompts.ShouldHaveSingleItem().Text!.ShouldContain("after reply");
         }
     }
 
@@ -402,7 +402,7 @@ public sealed class C1081BlockedCeilingTests
                 await h.AppendAsync(TranscriptKinds.CompactBoundary, "(auto)");
                 (await h.SweepAsync()).ShouldBe(0);
                 var next = (await Detail(h)).CeilingHold.ShouldNotBeNull();
-                next.EpisodeId.ShouldNotBe(episode);
+                next.EpisodeId.ShouldNotBe(episode!.Value);
                 next.CapReached.ShouldBe(expected >= 720);
             }
             h.Clock.SetUtcNow(start.AddMinutes(5));
@@ -460,7 +460,7 @@ public sealed class C1081BlockedCeilingTests
         const string crossed = "60-minute ceiling for role Review passed";
         var earlier = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(Now(h).AddTicks(-1));
         var feed = await C1081BlockedProjectionTests.Attention(db, earlier, settings).GetAsync(default, false);
-        feed.Items.Single(i => i.Kind == AttentionKind.Overdue).Evidence.ShouldNotContain(crossed, "before charged 60");
+        feed.Items.Single(i => i.Kind == AttentionKind.Overdue).Evidence.ShouldNotContain(crossed, customMessage: "before charged 60");
         (await Overdue(h)).Evidence.ShouldContain($"{crossed} {Now(h):u}");
         (await h.SweepAsync()).ShouldBe(0);
         (await h.TaskAsync()).CeilingHoldEpisodeId.ShouldBeNull();
@@ -518,9 +518,9 @@ public sealed class C1081BlockedCeilingTests
             prompts.Count(p => p.Text!.Contains(notice.Body) && p.Text.Contains(expected))
                 .ShouldBe(1, mode + " complete " + purpose + " prompt including pause and guidance");
             var receipt = prompts.ShouldHaveSingleItem();
-            receipt.Text.ShouldContain(hold is null ? "Your task is Failed. Stop starting further work" : "next=decide");
-            receipt.Text.ShouldContain(h.TaskId.ToString("D"));
-            receipt.Text.ShouldContain((hold?.EpisodeId ?? ev.Id).ToString("D"));
+            receipt.Text!.ShouldContain(hold is null ? "Your task is Failed. Stop starting further work" : "next=decide");
+            receipt.Text!.ShouldContain(h.TaskId.ToString("D"));
+            receipt.Text!.ShouldContain((hold?.EpisodeId ?? ev.Id).ToString("D"));
             notice.SourceEventId.ShouldBe(ev.Id);
             notice.EpisodeId.ShouldBe(hold?.EpisodeId);
             notice.Attempt.ShouldBe(task.Attempt);
@@ -555,10 +555,10 @@ public sealed class C1081BlockedCeilingTests
             (await built.Dispatcher.FailOverdueTasksAsync(default)).ShouldBe(1);
             var task = await h.TaskAsync();
             task.Status.ShouldBe(AgentTaskStatus.Failed);
-            task.FailureReason.ShouldContain("60 min", "one excluded hour");
-            task.FailureReason.ShouldContain("Blocked");
-            task.FailureReason.ShouldContain("4h00m");
-            task.FailureReason.ShouldContain("240-minute ceiling for role Code");
+            task.FailureReason!.ShouldContain("60 min", customMessage: "one excluded hour");
+            task.FailureReason!.ShouldContain("Blocked");
+            task.FailureReason!.ShouldContain("4h00m");
+            task.FailureReason!.ShouldContain("240-minute ceiling for role Code");
             task.Attempt.ShouldBe(1);
             task.EscalatedFrom.ShouldBeNull();
             built.Stopper.Killed.ShouldBeEmpty();
@@ -652,6 +652,6 @@ public sealed class C1081BlockedCeilingTests
             next.CeilingHoldEpisodeId.ShouldNotBeNull();
             (await Detail(h)).CeilingHold!.Question.ShouldContain("70 min");
         }
-        else next.FailureReason.ShouldContain("70 min");
+        else next.FailureReason!.ShouldContain("70 min");
     }
 }
