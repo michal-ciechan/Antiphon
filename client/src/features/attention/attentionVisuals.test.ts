@@ -158,6 +158,7 @@ describe('attentionVisuals', () => {
     expect(visual.color).toBe('warning')
     expect(visual.label).toMatch(/pool/i)
     expect(visual.hint).toMatch(/quarantin/i)
+    expect(visual.hint).toMatch(/disk floor|low free space/i)
   })
 
   it('C2546 draws a delayed workspace slot as a warning for review', () => {
