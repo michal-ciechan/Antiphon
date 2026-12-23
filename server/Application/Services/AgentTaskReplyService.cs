@@ -603,7 +603,7 @@ public sealed partial class AgentTaskReplyService
         }
 
         var events = await db.ListEventDtosAsync(taskId, ct);
-        var kind = BlockedContextBuilder.Classify(task, events);
+        var kind = BlockedContextBuilder.Describe(task, events).Kind;
         if (kind != BlockedKind.Question)
         {
             throw new ConflictException(

@@ -84,11 +84,11 @@ internal static class CeilingHoldFacts
         : Math.Max(0, task.ResolvedCeilingMinutes ?? task.RequestedCeilingMinutes ?? TaskDeadlinePolicy.CeilingMinutes(settings, task.Role));
 
     internal static double Rearm(AgentTask task, CeilingAction action, int? minutes, bool operatorExtend,
-        bool authenticatedOperator, string? reason, DateTime now)
+        bool authenticatedOperator, string? reason, DateTime now, TimeSpan paused)
     {
         if (task.DispatchedAt is not { } dispatch || task.ResolvedCeilingMinutes is not > 0)
             throw new ConflictException("The attempt has no resolved ceiling.", "ceiling_identity_changed");
-        var elapsed = Math.Max(0, (now - dispatch).TotalMinutes);
+        var elapsed = TaskDeadlinePolicy.Charged(dispatch, now, paused).TotalMinutes;
         if (operatorExtend)
         {
             if (!authenticatedOperator) throw new ForbiddenException("Operator Extend requires an authenticated operator.", "operator_token_required");
@@ -131,13 +131,19 @@ internal static class CeilingHoldFacts
     /// caller's <see cref="ICeilingHoldFactsStore"/>.
     /// </summary>
     internal static async Task<CeilingHoldDto?> DescribeAsync(ICeilingHoldFactsStore store, AgentTask task, DateTime now,
-        DelegationSettings settings, CancellationToken ct)
+        DelegationSettings settings, CancellationToken ct, TimeSpan? paused = null, TaskDeadlinePolicy.Verdict? verdict = null)
     {
         if (!Active(task) || task.AgentSessionId is not { } sessionId) return null;
         if (!await store.SessionGenerationMatchesAsync(sessionId, task.CeilingHoldSessionStartedAt, ct)) return null;
         var deadlines = store.Deadlines;
-        var verdict = await TaskDeadlinePolicy.EvaluateAsync(deadlines, task, now, settings, ct);
-        var last = await TaskDeadlinePolicy.LoadLastEntryAsync(deadlines, sessionId, ct);
+        if (paused is null)
+        {
+            paused = await TaskDeadlinePolicy.PauseAsync(deadlines, task, now, ct);
+            verdict = await TaskDeadlinePolicy.EvaluateAsync(deadlines, task, now, settings, ct, paused: paused);
+        }
+        var last = verdict is null ? await TaskDeadlinePolicy.LoadLastEntryAsync(deadlines, sessionId, ct) : null;
+        var kind = verdict?.Phase ?? last?.Kind;
+        var age = verdict?.LastEntryAge ?? (last is null ? (TimeSpan?)null : now - last.At);
         var phase = verdict?.PhaseDeadline;
         var noPhase = phase is null;
         var guidance = noPhase ? "No phase deadline covers this tail; the ceiling is its only deadline."
@@ -145,13 +151,14 @@ internal static class CeilingHoldFacts
         var bound = Bound(task, settings);
         var question = $"Task {DelegationReportFormatter.Short(task.Id)} reached its {bound:0.#}-minute ceiling. "
             + "The delegate continues and still consumes capacity. "
-            + $"Last transcript: {last?.Kind ?? "unknown"}, age {TaskDeadlinePolicy.Duration(last is null ? TimeSpan.Zero : now - last.At)}. "
+            + TaskDeadlinePolicy.PauseSummary(paused.Value)
+            + $" Last transcript: {kind ?? "unknown"}, age {TaskDeadlinePolicy.Duration(age ?? TimeSpan.Zero)}. "
             + guidance + " Choose typed Continue/Extend or existing Cancel. next=decide";
         return new(task.CeilingHoldEpisodeId!.Value, task.CeilingHeldAt!.Value, task.Attempt,
             task.CeilingHoldSessionStartedAt!.Value, task.ResolvedCeilingMinutes!.Value,
-            task.ResolvedCeilingSource ?? "legacy", bound, last?.Kind, last is null ? null : Math.Max(0, (now - last.At).TotalSeconds),
+            task.ResolvedCeilingSource ?? "legacy", bound, kind, age is null ? null : Math.Max(0, age.Value.TotalSeconds),
             phase?.Kind.ToString(), phase?.Limit.TotalMinutes,
             phase is null ? null : now + phase.Limit - phase.Elapsed,
-            Math.Max(0, (now - task.DispatchedAt!.Value).TotalMinutes) >= AbsoluteCapMinutes, question);
+            TaskDeadlinePolicy.Charged(task.DispatchedAt!.Value, now, paused.Value).TotalMinutes >= AbsoluteCapMinutes, question);
     }
 }

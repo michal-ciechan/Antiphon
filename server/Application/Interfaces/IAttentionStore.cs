@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 
@@ -171,7 +172,7 @@ public interface IAttentionStore
     /// <summary>The newest <paramref name="cap"/> failures completed since <paramref name="since"/>, excluding the unacknowledged arm.</summary>
     Task<List<AgentTask>> ListRecentFailuresAsync(DateTime since, int cap, CancellationToken ct) => throw new NotSupportedException();
 
-    /// <summary>Blocked and Conflicted events of <paramref name="ids"/>.</summary>
+    /// <summary>Chronological block, requeue and sync warning evidence for <paramref name="ids"/>.</summary>
     Task<List<AttentionBlockEventRow>> ListBlockEventsAsync(List<Guid> ids, CancellationToken ct) => throw new NotSupportedException();
 
     /// <summary>Open Merge children of <paramref name="ids"/>.</summary>
@@ -476,7 +477,7 @@ public sealed record AttentionPromptHeaderRow(long Sequence, string Kind, DateTi
 
 public sealed record AttentionDelegationBodyRow(Guid AgentSessionId, string Body);
 
-public sealed record AttentionBlockEventRow(Guid AgentTaskId, DateTime At, AgentTaskEventType Type, string Detail);
+public sealed record AttentionBlockEventRow(Guid AgentTaskId, AgentTaskEventDto Event);
 
 public sealed record AttentionMergeChildRow(Guid? ParentTaskId, Guid Id, DateTime CreatedAt);
 

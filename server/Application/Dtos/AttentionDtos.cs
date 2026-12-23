@@ -433,6 +433,9 @@ public enum AttentionKind
     WorkspaceSlotTransitionStuck = 70,
     /// <summary>A publication proposal, hold or unconfirmed handoff. Only opens the card.</summary>
     CardPublicationReview = 71,
+    BlockedRunnerSync = 72,
+    BlockedReportCompleted = 73,
+    BlockedAged = 74,
 }
 
 public sealed record CardPublicationDto(Guid BoardId, Guid CardId, string Identifier, CardStatus Status,

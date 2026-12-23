@@ -180,6 +180,21 @@ message, host code or manifest schema. Witnesses: `Card1653SocketDirTests` (Linu
 
 ## Ceiling supervision (CARD-1610 S2)
 
+The role ceiling pauses while Blocked (CARD-1081). Within the current dispatch,
+a Blocked or Conflicted event opens a pause and the first accepted blocked
+answer closes it. Duplicate openings, overlay replies and incomplete intervals
+earn no additional credit. Earlier work still counts after Reply. Rearming and
+the 720-minute caller cap use the same charged time, including Working holds.
+The latest-turn clock, model and tool clocks keep their own origins. A change
+of task revision during the transcript pull or before the locked hold decision
+defers the decision to the next sweep.
+
+Attention reports the latest block at 60 minutes and promotes it at 360 by
+default, even without a seat. A repeated conflict can refresh the displayed
+age within one continuous pause. These thresholds never stop or release a
+session. With parking disabled there is no automatic release deadline.
+With parking enabled the existing publication and conditional release rules apply.
+
 A confirmed Working task at its role ceiling stays Working and counted. Its typed,
 attempt-bound ceiling episode is separate from Blocked and ordinary question parking.
 No failure, completion, workspace release, pool-idle mark or delegate input follows a hold.

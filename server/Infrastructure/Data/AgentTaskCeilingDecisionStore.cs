@@ -8,6 +8,8 @@ namespace Antiphon.Server.Infrastructure.Data;
 /// <summary>CARD-1729 Phase 9: <see cref="IAgentTaskCeilingDecisionStore"/> over the decision scope's context.</summary>
 public sealed class AgentTaskCeilingDecisionStore(AppDbContext db) : IAgentTaskCeilingDecisionStore
 {
+    public ITaskDeadlineStore Deadlines { get; } = new TaskDeadlineStore(db);
+
     public Task<AgentTask?> TrackedTaskAsync(Guid taskId, CancellationToken ct) =>
         db.AgentTasks.SingleOrDefaultAsync(t => t.Id == taskId, ct);
 

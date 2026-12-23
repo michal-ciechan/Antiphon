@@ -1,3 +1,5 @@
+using Antiphon.Server.Domain.Enums;
+
 namespace Antiphon.Server.Application.Interfaces;
 
 /// <summary>
@@ -6,6 +8,9 @@ namespace Antiphon.Server.Application.Interfaces;
 /// </summary>
 public interface ITaskDeadlineStore
 {
+    /// <summary>Current dispatch block boundaries and the prefix of each possible answer.</summary>
+    Task<List<TaskDeadlineEvent>> ListBlockIntervalsAsync(Guid[] ids, DateTime now, CancellationToken ct);
+
     /// <summary>Whether the session's Grok rules turn is still Pending or Failed.</summary>
     Task<bool> GrokRulesUnsettledAsync(Guid sessionId, CancellationToken ct);
 
@@ -27,6 +32,8 @@ public interface ITaskDeadlineStore
     /// <summary>The boot-reply reads on the same unit of work.</summary>
     IBootReplyStore BootReplies { get; }
 }
+
+public sealed record TaskDeadlineEvent(Guid TaskId, Guid Id, AgentTaskEventType Type, DateTime At, string? Reply);
 
 public sealed record TaskDeadlineLaunch(DateTime? LaunchResumedAt, DateTime? StartedAt);
 

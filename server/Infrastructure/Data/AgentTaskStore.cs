@@ -386,9 +386,9 @@ public sealed class AgentTaskStore(AppDbContext db) : IAgentTaskStore
         db.AgentTasks.AsNoTracking().Where(t => t.RootTaskId == rootTaskId).ToListAsync(ct);
 
     public Task<List<AgentTaskEventDto>> ListEventDtosAsync(Guid id, CancellationToken ct) =>
-        db.AgentTaskEvents.AsNoTracking().Where(e => e.AgentTaskId == id).OrderBy(e => e.At)
+        db.AgentTaskEvents.AsNoTracking().Where(e => e.AgentTaskId == id).OrderBy(e => e.At).ThenBy(e => e.Id)
             .Select(e => new AgentTaskEventDto(e.Type, e.ModelLevel, e.Detail, e.At,
-                e.LandingOperationId, e.LandingPublication, e.LandingCleanup, e.LandingMode))
+                e.LandingOperationId, e.LandingPublication, e.LandingCleanup, e.LandingMode) { EventId = e.Id })
             .ToListAsync(ct);
 
     public Task<List<InternalDecisionQuestionHistoryDto>> ListQuestionHistoryAsync(Guid id, CancellationToken ct) =>

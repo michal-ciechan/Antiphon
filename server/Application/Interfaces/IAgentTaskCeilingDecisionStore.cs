@@ -9,6 +9,8 @@ namespace Antiphon.Server.Application.Interfaces;
 /// </summary>
 public interface IAgentTaskCeilingDecisionStore
 {
+    ITaskDeadlineStore Deadlines { get; }
+
     /// <summary>The task <paramref name="taskId"/>, tracked (single or default).</summary>
     Task<AgentTask?> TrackedTaskAsync(Guid taskId, CancellationToken ct);
 

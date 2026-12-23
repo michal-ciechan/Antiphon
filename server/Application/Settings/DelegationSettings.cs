@@ -731,6 +731,10 @@ public sealed class DelegationSettings
     /// </summary>
     public int DispatchHeldErrorSeconds { get; set; } = 900;
 
+    /// <summary>Age of the current Blocked event, independent of seat occupancy. Detection only.</summary>
+    public int BlockedWarningMinutes { get; set; } = 60;
+    public int BlockedErrorMinutes { get; set; } = 360;
+
     /// <summary>
     /// CARD-0633 D-3: each dispatcher sweep's token is cancelled once the sweep has run this long.
     /// A sweep that finishes after its budget counts as a sweep failure. Default 60.
@@ -1412,6 +1416,10 @@ public sealed class DelegationSettingsValidator : IValidateOptions<DelegationSet
             failures.Add("Delegation:DefaultWorkerWorkspace must be Shared or Worktree.");
         if (options.LandWarningSeconds <= 0 || options.LandErrorSeconds <= options.LandWarningSeconds)
             failures.Add("Delegation land thresholds must be positive and Error must exceed Warning.");
+        if (options.BlockedWarningMinutes <= 0)
+            failures.Add("Delegation:BlockedWarningMinutes must be positive.");
+        if (options.BlockedErrorMinutes <= 0 || options.BlockedErrorMinutes <= options.BlockedWarningMinutes)
+            failures.Add("Delegation:BlockedErrorMinutes must be positive and exceed BlockedWarningMinutes.");
         if (options.DispatchHeldWarningSeconds <= 0
             || options.DispatchHeldErrorSeconds <= options.DispatchHeldWarningSeconds)
             failures.Add("Delegation dispatch-held thresholds must be positive and Error must exceed Warning.");

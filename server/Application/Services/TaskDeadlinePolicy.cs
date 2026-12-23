@@ -23,8 +23,8 @@ namespace Antiphon.Server.Application.Services;
 /// fails at the same model-wait limit, and this type still does not kill the session.</para>
 ///
 /// <para><b>Two clocks, and the tighter one wins.</b> The hard ceiling
-/// (<c>RolePolicyEntry.TimeoutMinutes</c>, 240) is wall-clock from <c>DispatchedAt</c> and applies
-/// whatever the session is doing. A Review round 2 or 3 with a prior Found or Clean verdict uses
+/// (<c>RolePolicyEntry.TimeoutMinutes</c>, 240) counts time since dispatch outside completed
+/// Blocked intervals. Working holds still count. A Review round 2 or 3 with a prior Found or Clean verdict uses
 /// <c>RolePolicyEntry.ShortTimeoutMinutes</c> (60, source <c>shortReview</c>) in that place when
 /// create passed no ceiling; the role <c>TimeoutMinutes</c> stays 240. The phase deadline (20 min model wait / 90 min local execution)
 /// is a TIGHTENING of it, not a replacement: it only ever applies while the session is mid-turn,
@@ -134,14 +134,58 @@ internal static class TaskDeadlinePolicy
             ? policy.TimeoutMinutes
             : settings.DefaultTimeoutMinutes;
 
+    internal static async Task<Dictionary<Guid, TimeSpan>> PausesAsync(
+        ITaskDeadlineStore store, IReadOnlyList<AgentTask> tasks, DateTime now, CancellationToken ct)
+    {
+        var resumed = tasks.Where(t => t.DispatchedAt != null && t.AgentSessionId != null
+            && (t.RepliedAtSequence != null || t.RepliedAt >= t.DispatchedAt)).ToDictionary(t => t.Id);
+        if (resumed.Count == 0) return [];
+
+        var events = await store.ListBlockIntervalsAsync(resumed.Keys.ToArray(), now, ct);
+        var pauses = new Dictionary<Guid, TimeSpan>();
+        foreach (var group in events.GroupBy(e => e.TaskId))
+        {
+            var dispatch = resumed[group.Key].DispatchedAt;
+            DateTime? start = null;
+            var total = TimeSpan.Zero;
+            foreach (var e in group)
+            {
+                if (e.At < dispatch) continue;
+                if (e.Type is AgentTaskEventType.Blocked or AgentTaskEventType.Conflicted)
+                    start ??= e.At;
+                else if (start is { } from && e.Reply is { } reply)
+                {
+                    var prefix = BlockedNote.RepliedContinuePrefix;
+                    if (reply.StartsWith(prefix, StringComparison.Ordinal)) reply = reply[prefix.Length..];
+                    if (!BlockedQuestion.IsBlockedAnswer(reply)) continue;
+                    total += e.At - from;
+                    start = null;
+                }
+            }
+            pauses[group.Key] = total;
+        }
+        return pauses;
+    }
+
+    internal static async Task<TimeSpan> PauseAsync(
+        ITaskDeadlineStore store, AgentTask task, DateTime now, CancellationToken ct) =>
+        (await PausesAsync(store, [task], now, ct)).GetValueOrDefault(task.Id);
+
+    internal static TimeSpan Charged(DateTime dispatched, DateTime now, TimeSpan paused) =>
+        NonNegative(now - dispatched - paused);
+
+    internal static string PauseSummary(TimeSpan paused) =>
+        $"Role ceiling excludes time Blocked ({(long)paused.TotalMinutes} min paused).";
+
     /// <summary>
     /// The tightest deadline this task is closest to breaching, or null when none is armed, none
     /// applies, or the task is nowhere near one yet.
     /// </summary>
     internal static async Task<Verdict?> EvaluateAsync(
-        ITaskDeadlineStore store, AgentTask task, DateTime now, DelegationSettings settings, CancellationToken ct, TaskProviderWaitFacts? providerWait = null)
+        ITaskDeadlineStore store, AgentTask task, DateTime now, DelegationSettings settings, CancellationToken ct, TaskProviderWaitFacts? providerWait = null,
+        TimeSpan? paused = null)
     {
-        if (task.AgentSessionId is not Guid sessionId || task.DispatchedAt is not DateTime dispatched)
+        if (task.Status == AgentTaskStatus.Blocked || task.AgentSessionId is not Guid sessionId || task.DispatchedAt is not DateTime dispatched)
             return null;
         if (providerWait is not null && (!providerWait.Fresh(now)
             || providerWait.Binding.TaskId != task.Id || providerWait.Binding.Attempt != task.Attempt
@@ -189,10 +233,12 @@ internal static class TaskDeadlinePolicy
         Verdict? phaseDeadline = null;
         if (ceiling > TimeSpan.Zero)
         {
+            var pause = paused ?? await PauseAsync(store, task, now, ct);
+            var charged = Charged(dispatched, now, pause);
             best = new Verdict(
-                DeadlineKind.Ceiling, ceiling, elapsed, last?.Kind, lastAge,
-                $"Ran {Duration(elapsed)} against the {(int)ceiling.TotalMinutes}-minute ceiling for "
-                + $"role {task.Role}. {DescribeLast(last, lastAge)}");
+                DeadlineKind.Ceiling, ceiling, charged, last?.Kind, lastAge,
+                $"Ran {Duration(charged)} against the {ceiling.TotalMinutes:0.##}-minute ceiling for "
+                + $"role {task.Role}. {DescribeLast(last, lastAge)} {PauseSummary(pause)}");
         }
         var ceilingDeadline = best;
         var working = last is not null && await store.IsWorkingAsync(sessionId, ct);
@@ -279,7 +325,7 @@ internal static class TaskDeadlinePolicy
 
     /// <summary>
     /// Which ordinary phase deadline a mid-turn session's last entry selects. An unrecognised
-    /// tail gets the wall-clock ceiling. <see cref="EvaluateAsync"/> checks a <c>TurnTitle</c> tail
+    /// tail gets the role ceiling. <see cref="EvaluateAsync"/> checks a <c>TurnTitle</c> tail
     /// separately for an unresolved boot prompt.
     /// </summary>
     internal static (DeadlineKind Kind, TimeSpan Limit) ClassifyPhase(

@@ -258,6 +258,7 @@ export interface AgentTaskEventDto {
 }
 
 export type BlockedKind = 'Question' | 'MergeConflict' | 'CostCeiling' | 'RoutingExhausted'
+  | 'SubscriptionQuota' | 'RunnerSync' | 'ReportCompleted'
 
 export type AnswerOrigin = 'Web' | 'Cli' | 'Channel' | 'Authority'
 

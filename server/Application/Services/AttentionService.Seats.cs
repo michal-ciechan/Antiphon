@@ -1,6 +1,7 @@
 using System.Globalization;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
 
@@ -8,6 +9,36 @@ namespace Antiphon.Server.Application.Services;
 
 public sealed partial class AttentionService
 {
+    private static Func<AgentTask, DateTime, (string Seat, bool Occupied)> BlockedSeats(
+        SeatOccupancySnapshot? snapshot, DateTime now)
+    {
+        const string unknown = "seat unknown";
+        if (snapshot is null || snapshot.GeneratedAt > now || now - snapshot.GeneratedAt > FailedTaskSessionFacts.FreshWindow)
+            return (_, _) => (unknown, false);
+
+        // A session can only have one owner. Two observations for it cannot prove occupancy.
+        var seats = new Dictionary<Guid, SeatObservation?>();
+        foreach (var host in snapshot.Hosts)
+        {
+            if (host.InventoryState != "listed" || !SeatOccupancyProjection.IsRunnerHost(host.Kind, host.HostId))
+                continue;
+            foreach (var seat in host.Seats)
+                if (host.HostId != seat.RunnerId || !seats.TryAdd(seat.SessionId, seat))
+                    seats[seat.SessionId] = null;
+        }
+
+        return (task, blockedAt) =>
+        {
+            if (snapshot.GeneratedAt < blockedAt || task.AgentSessionId is not { } session
+                || seats.GetValueOrDefault(session) is not { } seat || seat.RunnerId != task.RunnerId
+                || seat.TaskId != task.Id || seat.Attempt != task.Attempt)
+                return (unknown, false);
+            if (!seat.Occupies) return ("seat not occupied", false);
+            return seat.Class == SeatClass.IdleBlocked
+                ? ($"seat {seat.RunnerId}/{session:D}", true) : (unknown, false);
+        };
+    }
+
     private List<AttentionItemDto> BuildSeatIdleItems(SeatOccupancySnapshot? snapshot, DateTime now)
     {
         if (snapshot is null) return [];
@@ -171,16 +202,16 @@ public sealed partial class AttentionService
     /// Working session past the pool TTL. This projection never writes the incident.
     /// </summary>
     private async Task<List<AttentionItemDto>> BuildSupervisionVisibilityItemsAsync(
-        DateTime now, CancellationToken ct)
+        DateTime now, SeatOccupancySnapshot? snapshot, CancellationToken ct)
     {
         var items = new List<AttentionItemDto>();
-        items.AddRange(await BuildFailedTaskSessionHeldItemsAsync(now, ct));
+        items.AddRange(await BuildFailedTaskSessionHeldItemsAsync(now, snapshot, ct));
         items.AddRange(await BuildPooledWorkingPastTtlItemsAsync(now, ct));
         return items;
     }
 
     private async Task<List<AttentionItemDto>> BuildFailedTaskSessionHeldItemsAsync(
-        DateTime now, CancellationToken ct)
+        DateTime now, SeatOccupancySnapshot? snapshot, CancellationToken ct)
     {
         var held = new[]
         {
@@ -205,7 +236,6 @@ public sealed partial class AttentionService
         var tasks = await _store.LoadTasksAsync(ownerIds, ct);
         var working = await _store.IsWorkingBatchAsync(owners.Keys.ToList(), WorkingReadCaller(), ct);
         var notices = await _store.ListFailureDelegateNoticesAsync(ownerIds, ct);
-        var snapshot = _seats?.Current;
         var items = new List<AttentionItemDto>(owners.Count);
         foreach (var (sessionId, owner) in owners)
         {

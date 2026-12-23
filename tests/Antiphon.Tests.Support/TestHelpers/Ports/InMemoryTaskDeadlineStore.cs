@@ -26,6 +26,15 @@ internal sealed class InMemoryTaskDeadlineStore : ITaskDeadlineStore
 
     public IBootReplyStore BootReplies => _boot;
 
+    public List<TaskDeadlineEvent> BlockEvents { get; } = [];
+
+    public Task<List<TaskDeadlineEvent>> ListBlockIntervalsAsync(Guid[] ids, DateTime now, CancellationToken ct)
+    {
+        Reads++;
+        return Task.FromResult(BlockEvents.Where(e => ids.Contains(e.TaskId) && e.At <= now)
+            .OrderBy(e => e.At).ThenBy(e => e.Id).ToList());
+    }
+
     public Task<bool> GrokRulesUnsettledAsync(Guid sessionId, CancellationToken ct) => Task.FromResult(GrokRulesUnsettled);
 
     public Task<TaskDeadlineLaunch?> LoadLaunchAsync(Guid sessionId, CancellationToken ct)

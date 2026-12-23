@@ -6,6 +6,18 @@ namespace Antiphon.Server.Infrastructure.Data;
 
 public sealed class TaskDeadlineStore(AppDbContext db) : ITaskDeadlineStore
 {
+    public Task<List<TaskDeadlineEvent>> ListBlockIntervalsAsync(Guid[] ids, DateTime now, CancellationToken ct) =>
+        (from e in db.AgentTaskEvents.AsNoTracking().TagWith("TaskDeadline.BlockedIntervals")
+         join task in db.AgentTasks on e.AgentTaskId equals task.Id
+         where ids.Contains(e.AgentTaskId) && e.At >= task.DispatchedAt && e.At <= now
+             && (e.Type == AgentTaskEventType.Blocked || e.Type == AgentTaskEventType.Conflicted
+                 || e.Type == AgentTaskEventType.Replied)
+         orderby e.At, e.Id
+         select new TaskDeadlineEvent(e.AgentTaskId, e.Id, e.Type, e.At,
+             // One optional authority prefix and the longest legacy discriminator fit in 96 characters.
+             e.Type == AgentTaskEventType.Replied ? e.Detail.Substring(0, 96) : null))
+        .ToListAsync(ct);
+
     public Task<bool> GrokRulesUnsettledAsync(Guid sessionId, CancellationToken ct) =>
         db.AgentSessions.AnyAsync(s => s.Id == sessionId
             && (s.GrokRulesState == GrokRulesState.Pending || s.GrokRulesState == GrokRulesState.Failed), ct);

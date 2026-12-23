@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
@@ -93,8 +94,13 @@ public sealed partial class AttentionStore
     public Task<List<AttentionBlockEventRow>> ListBlockEventsAsync(List<Guid> ids, CancellationToken ct) =>
         db.AgentTaskEvents.AsNoTracking()
             .Where(e => ids.Contains(e.AgentTaskId)
-                && (e.Type == AgentTaskEventType.Blocked || e.Type == AgentTaskEventType.Conflicted))
-            .Select(e => new AttentionBlockEventRow(e.AgentTaskId, e.At, e.Type, e.Detail))
+                && (e.Type == AgentTaskEventType.Blocked || e.Type == AgentTaskEventType.Conflicted
+                    || e.Type == AgentTaskEventType.Retried || e.Type == AgentTaskEventType.Escalated
+                    || e.Type == AgentTaskEventType.Rerouted
+                    || e.Type == AgentTaskEventType.Warning && e.Detail.StartsWith("Runner sync ")))
+            .OrderBy(e => e.At).ThenBy(e => e.Id)
+            .Select(e => new AttentionBlockEventRow(e.AgentTaskId,
+                new AgentTaskEventDto(e.Type, null, e.Detail, e.At, null, null, null, null) { EventId = e.Id }))
             .ToListAsync(ct);
 
     public Task<List<AttentionMergeChildRow>> ListOpenMergeChildrenAsync(List<Guid> ids, CancellationToken ct) =>

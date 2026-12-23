@@ -63,6 +63,10 @@ export function BlockedQuestionCard({
   )
 }
 
+function isReportBlock(blocked: BlockedContextDto) {
+  return blocked.kind === 'RunnerSync' || blocked.kind === 'ReportCompleted'
+}
+
 function FullCard({
   detail,
   blocked,
@@ -113,7 +117,7 @@ function FullCard({
         <ClampedText label="Goal" text={detail.goal} />
       </Box>
 
-      <SoFar blocked={blocked} variant="full" />
+      <SoFar blocked={blocked} variant="full" result={detail.result} />
     </Stack>
   )
 }
@@ -132,6 +136,7 @@ function CompactCard({
   const [expanded, setExpanded] = useState(false)
   const [soFarOpen, setSoFarOpen] = useState(false)
   const hasSoFar =
+    (isReportBlock(blocked) && Boolean(detail.result)) ||
     Boolean(blocked.context) ||
     Boolean(blocked.progress && !blocked.progress.unavailable) ||
     blocked.priorRounds.length > 0
@@ -152,7 +157,7 @@ function CompactCard({
             </Text>
           </UnstyledButton>
           <Collapse in={soFarOpen}>
-            <SoFar blocked={blocked} variant="compact" />
+            <SoFar blocked={blocked} variant="compact" result={detail.result} />
           </Collapse>
         </>
       )}
@@ -206,7 +211,8 @@ function ReplySection({
   }, [blocked.round])
 
   const questionChanged = typedAtRound !== null && blocked.round !== typedAtRound
-  const sendLabel = blocked.kind === 'MergeConflict' ? 'Tell the delegate' : 'Send answer'
+  const recovery = blocked.kind === 'RunnerSync'
+  const sendLabel = recovery ? 'Request fresh report' : blocked.kind === 'MergeConflict' ? 'Tell the delegate' : 'Send answer'
 
   const send = () => {
     const message = answer.trim()
@@ -272,6 +278,10 @@ function ReplySection({
         {failureText}
       </Alert>
     )
+  }
+
+  if (!blocked.canAnswer && isReportBlock(blocked)) {
+    return <Text size="sm">{blocked.cannotAnswerReason}</Text>
   }
 
   if (!blocked.canAnswer) {
@@ -349,8 +359,8 @@ function ReplySection({
         autosize
         minRows={3}
         autoFocus={autoFocus}
-        aria-label="Answer the delegate"
-        placeholder="e.g. yes, accept negatives"
+        aria-label={recovery ? sendLabel : 'Answer the delegate'}
+        placeholder={recovery ? 'Request the full completion report after recovery' : 'e.g. yes, accept negatives'}
         value={answer}
         onChange={(event) => {
           const next = event.currentTarget.value
@@ -379,7 +389,12 @@ function ReplySection({
   )
 }
 
-function SoFar({ blocked, variant }: { blocked: BlockedContextDto; variant: 'full' | 'compact' }) {
+function SoFar({ blocked, variant, result }: {
+  blocked: BlockedContextDto
+  variant: 'full' | 'compact'
+  result: string | null
+}) {
+  const report = isReportBlock(blocked)
   const progress = blocked.progress
   const showDisk =
     progress &&
@@ -387,15 +402,23 @@ function SoFar({ blocked, variant }: { blocked: BlockedContextDto; variant: 'ful
     (progress.commits.length > 0 || (progress.changedFiles ?? 0) > 0 || (progress.untrackedFiles ?? 0) > 0 || progress.branch)
   const showUnavailable = variant === 'full' && progress?.unavailable
 
-  if (!blocked.context && !showDisk && !showUnavailable && blocked.priorRounds.length === 0) return null
+  if (!(report && result) && !blocked.context && !showDisk && !showUnavailable && blocked.priorRounds.length === 0) return null
 
   return (
     <Stack gap="sm" data-testid="blocked-so-far">
       {blocked.context && (
         <Box>
-          <Label>Before it asked</Label>
+          <Label>{report ? 'Recovery' : 'Before it asked'}</Label>
           <ScrollArea.Autosize mah={240}>
             <RenderedMarkdown>{blocked.context}</RenderedMarkdown>
+          </ScrollArea.Autosize>
+        </Box>
+      )}
+      {report && result && (
+        <Box>
+          <Label>Retained result</Label>
+          <ScrollArea.Autosize mah={320}>
+            <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{result}</Text>
           </ScrollArea.Autosize>
         </Box>
       )}
