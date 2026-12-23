@@ -473,8 +473,12 @@ is true, new slot leases are blocked even with spare seats. Read `reason` in thi
   out of 100, 89,638,514,688 B free and a 96,801,251,737 B floor, the pool is 7,162,737,049 B short.
 
 `quarantinedBytes` estimates the size of open directories from their recorded sizes. It can be
-absent and does not predict how much a release would free. Each applicable heartbeat samples
-the volume again. At or above the floor the new readings remain, `degraded` is false and
+absent and does not predict how much a release would free. A negative entry or overflowing
+sum makes the estimate unavailable. Each applicable heartbeat allows one second for a fresh
+reading of the worktree directory's volume. While a read is stuck, heartbeats continue
+without the pool, even across reconnects. On Windows the observation follows directory
+mounts. Lease admission retains its previous drive-root check, so consult the refusal log
+if the two volumes differ. At or above the floor the new readings remain, `degraded` is false and
 `reason` and `shortfallBytes` disappear even if the count stays the same. A sample reserves
 no space. The runner checks current conditions again for each new lease.
 
@@ -484,7 +488,9 @@ includes the byte deficit. Recovery or loss of the sample clears the warning on 
 An omitted pool means **unknown**. This includes a failed volume read, unreadable initial ledger,
 disabled slots, desktop, a new or stale connection, or a peer without pool reporting.
 
-During rollout, an older runner may send counts alone and an older server derives `degraded`
+If the extra fields exceed the configured message limit, the runner sends just the original
+pool counts and count verdict alongside the other heartbeat data. The receiver drops invalid
+or incomplete byte pairs. During rollout, an older runner may send counts alone and an older server derives `degraded`
 from counts alone even on a new frame. An older panel can show a generic warning. Check the
 runner log for free and floor bytes if the readings are missing with open quarantines. Confirm
 disk recovery from a fresh healthy reading or a fresh zero-open count. Capacity, dispatch

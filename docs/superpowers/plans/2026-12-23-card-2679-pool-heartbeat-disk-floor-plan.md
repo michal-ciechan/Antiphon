@@ -287,6 +287,30 @@ The [impact inventory](#existing-tests-affected) still applies. The additive pub
 
 No missing ordinary seam. Exact green method, forced rebuild and Windows timings remain provisional. Keep the existing 30 s Integration and 20 s Vitest hang guards and the bounded green plus three comparable rc observations per OS under CARD-2679/CARD-1404. Use the phase inventory above and record total, waits, wall, build, fixture, clones, body, cleanup, external-call timings and remainder by source, host and method. The registration timeout, linked cancellation, existing DB command bounds and driver deadlines remain in effect. Synchronous filesystem work has no separate call deadline. Mark missing spans unknown under CARD-1514. Do not widen budgets or add calibration runs.
 
+### Round-one repair after Review 8b04e336
+
+Keep the four selections and budgets below. The table records the original slices.
+The repair uses distinct build names and raises the server minimum to 12 for the six
+added methods in `C2440WorkspacePoolVisibilityTests`. Five should fail on Linux before
+repair, with the mounted-directory case already passing there. Expect 12 passes after
+repair. Both client rows now exercise unchanged views and should each pass 50 cases.
+
+| Finding | Additional receipt | Required outcome |
+|---|---|---|
+| B-1 | `Held_probe_allows_heartbeat_shutdown_and_reconnect` | Hold an off-thread read. Advance one fake second. A real frame clears the prior warning, the connection joins and the replacement sends without another read. Only then release the worker. |
+| B-2 | `Heartbeat_uses_the_mounted_volume_and_rejects_a_missing_directory` | Use the dispatcher's production probe on a local directory and a link to another volume of distinct size. Require the target total, the delivered floor and omission after unlink. Run the same case separately on Windows with two distinct fixed volumes. Linux uses `/dev/shm` and earns only Linux credit. |
+| B-3 | `Invalid_volume_readings_leave_the_pool_unknown`, `Invalid_wire_bytes_cannot_invent_a_deficit`, `Negative_estimate_cannot_cancel_open_bytes` | Reject impossible volume readings, discard partial or negative wire operands, retain valid count breaches and the maximum representable deficit, and omit an aggregate contaminated by a negative estimate. |
+| B-4 | `Enrichment_yields_to_the_legacy_frame_budget` | At the exact old frame size, deliver all prior fields with count-only semantics for both causes. One byte less still fails. Propagate send errors. |
+
+The one-second observation budget supersedes the stalled-mount limitation above.
+No connection waits for a late result. A permanently stalled call occupies one worker
+until process exit. Admission retains the original synchronous probe and drive semantics.
+The added cases start no processes, create no database clones and use private state.
+The [repair recipes](../mutations/CARD-2679/pool-heartbeat.md) update the affected
+sites and add eight pending variants. Use the same method-only three-phase budget as
+PC-1 through PC-28, 37 minutes per variant split across individual phases. The two
+Windows controls need native custody and provisional timings under CARD-1404.
+
 ### Checkpoints
 
 Portable **Any** lane. The closed roster is one exact Integration class (four existing methods plus two new), one panel file (12 + 1) and one visual file (31 + 6 parameter rows). Run only the row for each pushed, clean slice. Use `scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-23-card-2679-pool-heartbeat-disk-floor-plan.md --rows CP-n --expected-source-sha "$(git rev-parse HEAD)" --max-wait 570s` with the flags below. The importer derives 90/21 min row timeouts, including two server advisories. The total formula `max(30, 2 × sum + 10)` gives 158 min for the unused union and 70/30 min for one server/client row. The explicit override reasons limit charged execution to the measured budgets.

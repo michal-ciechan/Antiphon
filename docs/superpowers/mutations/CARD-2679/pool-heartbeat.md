@@ -1,6 +1,6 @@
 # CARD-2679 pool heartbeat mutation candidate
 
-Code owner `b48d0c53-3047-42e2-a13c-f889aa2bc05a`. All 32 guards have one
+Code owner `b48d0c53-3047-42e2-a13c-f889aa2bc05a`. All 40 guards have one
 variant A each, `higher-tier-required` with `binding-missing`. All phases
 are pending. The [plan](../../plans/2026-12-23-card-2679-pool-heartbeat-disk-floor-plan.md#positive-controls)
 owns the exact method filters, setup, defect and first failing assertion for each variant.
@@ -22,11 +22,11 @@ in `server/Application/Services`. Bind one defect at a time.
 | PC-3 | V-1 | Allow the disk branch in `RequirePoolAdmission` to return before the shared throw. The held branch then refuses. |
 | PC-4 | R-1a | Swallow volume I/O only around the admission call to `WithVolume`. |
 | PC-5 | V-3 | In `src/Antiphon.SessionRunner.Contracts/PhoneHomeContracts.cs`, change the count boundary in `WorkspaceSlotPoolSummary.Reason`. |
-| PC-6, PC-7 | R-1a | Independently remove the degraded or empty operand from the early return in `WithVolume`. The probe records even a throwing call. |
-| PC-8, PC-9 | R-1a | In `WorkspaceSlotLedgerState.PoolSummary` move only byte accumulation before the open guard, or separately saturate the positive out-of-range `Int128` result. |
+| PC-6, PC-7 | R-1a | Force one `HeartbeatDisk.Volume` call on the count-breached or empty fast path of `ObserveWorkspaceSlotPoolAsync` respectively. The probe records even a throwing call. Catch the injected I/O error so the first decisive failure remains the call delta. |
+| PC-8, PC-9 | R-1a | In `WorkspaceSlotLedgerState.PoolSummary` move only byte accumulation before the open guard, or separately replace the overflow omission with `long.MaxValue`. |
 | PC-10, PC-11 | R-1a | In `RunnerWorkspaceSlotLedger.Write` move publication before the temporary write, or separately retain the previous estimate in the published copy. Keep `ObservePool` intact. |
 | PC-12, PC-13 | R-1a | In `PhoneHomeConnectionWriter.SendAsync` remember a busy heartbeat before waiting and discard it inside the acquired gate, or separately swallow only heartbeat write I/O. Always release the gate. |
-| PC-14, PC-15 | V-2 | In `PhoneHomeCommandDispatcher.WorkspaceSlotPool` return the local summary on probe failure, or separately remove the cancellation exclusion. |
+| PC-14, PC-15 | V-2 | In `PhoneHomeCommandDispatcher.ObserveWorkspaceSlotPoolAsync` return the local summary on probe failure, or separately remove the cancellation exclusion. |
 | PC-16 | V-2 | Pass `WorkspaceRoots(...).Allowed` to the heartbeat probe. Leave the admission path intact. |
 | PC-17, PC-18 | V-2, V-1 | In `RunnerWorkspaceSlotPool.FreeFloorBytes` drop the minimum or separately round the percentage up. |
 | PC-19 | V-1 | Cache the first successful enriched result on the dispatcher. Keep the admission reads fresh. |
@@ -40,3 +40,20 @@ in `server/Application/Services`. Bind one defect at a time.
 | PC-29, PC-30 | V-5 | In `client/src/features/orchestrator/PipelineStagesPanel.tsx` replace only the disk cause, or separately keep the blocked suffix whenever a floor exists. |
 | PC-31 | V-6 | Restore the count-only hint in `client/src/features/attention/attentionVisuals.ts` for `WorkspaceSlotPoolDegraded`. |
 | PC-32 | V-5 | In the panel pass `pool.quarantinedBytes ?? 0` to the estimate formatter. The middle refetch omits the estimate. |
+
+## Review repair controls
+
+Use `/*/*/C2440WorkspacePoolVisibilityTests/<method>` with the exact method in the
+table and one result per phase. Bind PC-35 and PC-36 on Windows with a second
+fixed volume of different capacity. A Linux pass cannot discharge those variants.
+
+| Variant A | Method | Defect and expected assertion failure |
+|---|---|---|
+| PC-33 | Held_probe_allows_heartbeat_shutdown_and_reconnect | Make the dispatcher run the volume read inline. Startup enters the probe on the caller thread. |
+| PC-34 | Held_probe_allows_heartbeat_shutdown_and_reconnect | On a busy probe return cached counts. The replacement frame includes a pool while the first read remains held. |
+| PC-35 | Heartbeat_uses_the_mounted_volume_and_rejects_a_missing_directory | Use the drive root in the Windows query. The junction reports the local total instead of the second volume's total. |
+| PC-36 | Heartbeat_uses_the_mounted_volume_and_rejects_a_missing_directory | On Windows directory query failure use the original drive probe. The frame after unlink includes a pool. |
+| PC-37 | Invalid_volume_readings_leave_the_pool_unknown | Drop the free-above-total check from `HeartbeatVolumeProbe`. The first impossible reading supplies a pool. |
+| PC-38 | Invalid_wire_bytes_cannot_invent_a_deficit | Accept a negative free value in the JSON constructor. The first catalogue verdict becomes degraded. |
+| PC-39 | Negative_estimate_cannot_cancel_open_bytes | Allow negative entries in the ledger sum. The published sample gains a spurious 16-byte estimate. |
+| PC-40 | Enrichment_yields_to_the_legacy_frame_budget | Bypass the pre-send size fallback in `PhoneHomeFraming`. The exact legacy limit throws instead of delivering the heartbeat. |

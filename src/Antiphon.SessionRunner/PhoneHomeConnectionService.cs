@@ -498,16 +498,19 @@ public sealed class PhoneHomeConnectionService : BackgroundService
             ErrorDetail: "In-flight request limit reached.",
             StatusCode: 429), ct);
 
-    internal Task SendHeartbeatAsync(PhoneHomeConnectionWriter writer, long epoch, CancellationToken ct) =>
-        writer.SendAsync(new PhoneHomeFrame(PhoneHomeFrameKind.Heartbeat, epoch, Guid.NewGuid(),
+    internal async Task SendHeartbeatAsync(PhoneHomeConnectionWriter writer, long epoch, CancellationToken ct)
+    {
+        var pool = await _dispatcher.ObserveWorkspaceSlotPoolAsync(ct);
+        await writer.SendAsync(new PhoneHomeFrame(PhoneHomeFrameKind.Heartbeat, epoch, Guid.NewGuid(),
             Payload: JsonSerializer.SerializeToElement(
                 new PhoneHomeCapacityHeartbeat(_capacity.Capacity, _runtime.Codex.CliSnapshot, EventPressure,
                     _maintenance?.Last, _dispatcher.HeartbeatHostStats())
                 {
                     Herdr = _runtime.Herdr.Observation,
-                    WorkspaceSlotPool = _dispatcher.WorkspaceSlotPool,
+                    WorkspaceSlotPool = pool,
                     WorkspaceSlotTransitions = _dispatcher.HeartbeatWorkspaceSlotTransitions(),
                 }, PhoneHomeFraming.Json)), ct);
+    }
 
     internal Task SendEventAsync(PhoneHomeConnectionWriter writer, long epoch, RunnerServerSentEvent evt, CancellationToken ct)
     {
