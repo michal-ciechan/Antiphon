@@ -231,8 +231,10 @@ public sealed class CodexCliObservationGapTests
         terminal.StartedCwd.ShouldBe(mirror);
         env["ANTIPHON_TASK_ID"].ShouldBe(id.ToString());
         env["ANTIPHON_SESSION_ID"].ShouldBe(session.ToString());
-        if (mirror.StartsWith('/'))
+        // The runner root is this host's temp directory, so the mirror is a POSIX path everywhere but Windows.
+        if (!OperatingSystem.IsWindows())
         {
+            mirror.ShouldStartWith("/");
             env["ANTIPHON_CHECKPOINT_WORKTREE"].ShouldBe(mirror);
             env["ANTIPHON_CHECKPOINT_HOLD_GIB"].ShouldBe("23");
             brief.RemoteSpillBody!.ShouldContain("Assigned checkout: runner mirror " + mirror);
@@ -249,7 +251,7 @@ public sealed class CodexCliObservationGapTests
         }
         else
         {
-            OperatingSystem.IsWindows().ShouldBeTrue();
+            mirror.ShouldNotStartWith("/");
             env.ContainsKey("ANTIPHON_CHECKPOINT_WORKTREE").ShouldBeFalse();
             env.ContainsKey("ANTIPHON_CHECKPOINT_HOLD_GIB").ShouldBeFalse();
         }

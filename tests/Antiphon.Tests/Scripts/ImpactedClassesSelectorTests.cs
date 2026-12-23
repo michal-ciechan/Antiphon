@@ -974,6 +974,12 @@ public sealed partial class ImpactedClassesSelectorTests
         const string linuxSkip = """
             void M() { if (!OperatingSystem.IsLinux()) Skip.Test("linux"); }
             """;
+        const string neitherHost = """
+            void M() { if (!OperatingSystem.IsLinux() && !OperatingSystem.IsWindows()) Skip.Test("other hosts"); }
+            """;
+        const string eitherHost = """
+            void M() { if (!OperatingSystem.IsWindows() || !OperatingSystem.IsLinux()) Skip.Test("windows"); }
+            """;
 
         SkipsOffWindows(windowsSkip).ShouldBeTrue();
         SkipsOffWindows(skipCall).ShouldBeTrue();
@@ -981,6 +987,8 @@ public sealed partial class ImpactedClassesSelectorTests
         SkipsOffWindows(unixMode).ShouldBeFalse();
         SkipsOffWindows(linuxOnly).ShouldBeFalse();
         SkipsOffWindows(linuxSkip).ShouldBeFalse();
+        SkipsOffWindows(neitherHost).ShouldBeFalse();
+        SkipsOffWindows(eitherHost).ShouldBeTrue();
 
         var blinded = windowsSkip.Replace("SkipTestException", "Exception", StringComparison.Ordinal);
         blinded.ShouldNotBe(windowsSkip);
@@ -1458,6 +1466,10 @@ public sealed partial class ImpactedClassesSelectorTests
 
     private static bool NegatesWindows(ExpressionSyntax condition)
     {
+        // A conjunction with !IsLinux() never holds on Linux, so its skip never fires there.
+        if (Conjuncts(Unwrap(condition)).Any(term => term is PrefixUnaryExpressionSyntax negation
+                && negation.IsKind(SyntaxKind.LogicalNotExpression) && IsLinuxCheck(Unwrap(negation.Operand))))
+            return false;
         foreach (var node in condition.DescendantNodesAndSelf())
         {
             if (node is PrefixUnaryExpressionSyntax prefix
@@ -1468,6 +1480,14 @@ public sealed partial class ImpactedClassesSelectorTests
 
         return false;
     }
+
+    private static IEnumerable<ExpressionSyntax> Conjuncts(ExpressionSyntax expression) =>
+        expression is BinaryExpressionSyntax binary && binary.IsKind(SyntaxKind.LogicalAndExpression)
+            ? Conjuncts(Unwrap(binary.Left)).Concat(Conjuncts(Unwrap(binary.Right)))
+            : [expression];
+
+    private static bool IsLinuxCheck(SyntaxNode node) =>
+        node is InvocationExpressionSyntax call && call.Expression.ToString().EndsWith("IsLinux", StringComparison.Ordinal);
 
     private static ExpressionSyntax Unwrap(ExpressionSyntax expression)
     {
