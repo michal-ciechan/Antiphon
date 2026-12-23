@@ -201,7 +201,8 @@ Rerun from this task worktree, using fresh result directories and a producer-own
 $env:MSBUILDDISABLENODEREUSE='1'
 dotnet build tests/Antiphon.Tests --property:OutputPath=bin-c478-rerun/ --property:UseSharedCompilation=false
 dotnet run --project tests/Antiphon.Tests --no-build --property:OutputPath=bin-c478-rerun/ -- --treenode-filter '/*/*/*/*[Category=Unit]' --report-trx --report-trx-filename unit.trx --results-directory .antiphon/c478-rerun-unit
-dotnet run --project tests/Antiphon.Tests --no-build --property:OutputPath=bin-c478-rerun/ -- --treenode-filter '/*/*/(PostLandMutationCustodyTests*)|(MutationAdmissionTests*)|(MutationDispatchTests*)|(MutationPipelineTests*)|(DelegationWorktreeTests*)|(DataRetentionServiceTests*)|(AgentTaskCardBindingTests*)|(CardWorkTransitionServiceTests*)|(AgentTaskLandRequestTests*)|(AgentTaskReplyIntegrationTests*)/*' --report-trx --report-trx-filename integration.trx --results-directory .antiphon/c478-rerun-integration
+dotnet run --project tests/Antiphon.Tests --no-build --property:OutputPath=bin-c478-rerun/ -- --treenode-filter '/*/*/(PostLandMutationCustodyTests*)|(MutationAdmissionTests*)|(MutationDispatchTests*)|(MutationPipelineTests*)|(DelegationWorktreeTests*)|(AgentTaskCardBindingTests*)|(CardWorkTransitionServiceTests*)|(AgentTaskLandRequestTests*)|(AgentTaskReplyIntegrationTests*)/*' --report-trx --report-trx-filename integration.trx --results-directory .antiphon/c478-rerun-integration
+dotnet run --project tests/Antiphon.Server.DataRetention.Tests --property:OutputPath=bin-c478-rerun/ -- --treenode-filter '/*/*/DataRetentionServiceTests*/*' --report-trx --report-trx-filename integration-dataretention.trx --results-directory .antiphon/c478-rerun-integration
 ```
 
 For the base comparison, use a clean checkout at 08d2d111 with its own build output and

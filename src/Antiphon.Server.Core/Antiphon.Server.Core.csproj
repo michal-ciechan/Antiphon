@@ -53,6 +53,8 @@
     <InternalsVisibleTo Include="Antiphon.Server.Settings.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.Orchestrator.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.TrackerSync.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.CapacityRecovery.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.DataRetention.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.Review.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Tui" />
     <InternalsVisibleTo Include="Antiphon.Agents.Codex.Tests" />

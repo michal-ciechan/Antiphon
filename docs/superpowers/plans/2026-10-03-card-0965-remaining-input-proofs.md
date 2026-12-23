@@ -78,7 +78,8 @@ named integration selections exercise this input feature's delivery/persistence.
 | CP-3 | S1 | `tests/Antiphon.Tests -> bin-c965-attention/` | attention | `/*/*/TaskInputReadFailureTests*/*` | V-25..V-32 | TaskInputReadFailureTests | 8 | 8 | true | `C804_ORPHAN_SWEEP_ROOT=c965-disabled;TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-4 | S1 | n/a | client | `pwsh -NoProfile -File scripts/test-client.ps1 src/features/attention/attentionVisuals.test.ts` | V-33 | 24 Vitest results, no failed/skipped | n/a | 2 | true | n/a |
 | CP-6 | S1 | `tests/Antiphon.Tests -> bin-c965-unit/` | unit | `/*/*/*/*[Category=Unit]` | Final Unit | nonzero Unit results | 1 | 4 | true | `C804_ORPHAN_SWEEP_ROOT=c965-disabled` |
-| CP-7 | S1 | `tests/Antiphon.Tests -> bin-c965-compat/` | compatibility | `/*/*/(ParkedMessageSweepServiceTests*)\|(CapacityRecoveryCompatibilityTests*)/*` | malformed-key, seeded migration | ParkedMessageSweepServiceTests,CapacityRecoveryCompatibilityTests | 18 | 4 | true | `C804_ORPHAN_SWEEP_ROOT=c965-disabled;TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-7 | S1 | `tests/Antiphon.Tests -> bin-c965-compat/` | compatibility | `/*/*/ParkedMessageSweepServiceTests*/*` | malformed-key, seeded migration | Combined with CP-7-capacityrecovery, ParkedMessageSweepServiceTests,CapacityRecoveryCompatibilityTests | 15 | 4 | true | `C804_ORPHAN_SWEEP_ROOT=c965-disabled;TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-7-capacityrecovery | S1 | `tests/Antiphon.Server.CapacityRecovery.Tests -> bin-capacityrecovery-cp-7/` | compatibility-capacityrecovery | `/*/*/CapacityRecoveryCompatibilityTests*/*` | malformed-key, seeded migration | Run the selected capacity recovery cases. Apply the combined expectation in CP-7. | 3 | 4 | true | `C804_ORPHAN_SWEEP_ROOT=c965-disabled;TUNIT_MAX_PARALLEL_TESTS=1` |
 
 ### Cost
 

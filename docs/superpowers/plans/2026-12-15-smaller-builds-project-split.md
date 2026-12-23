@@ -572,3 +572,23 @@ ExternalTrackerSyncIdentifierTests calls WorktreeManager.ValidateCardId. Antipho
 The database and web fixtures default to one concurrent test at discovery. CardServiceTrackerPushTests uses the bridge harness. CardTrackerPushApiTests and TrackerSyncEndpointTests use web application factories. The assembly warms the bridge model and runs the production runner guard before database initialization.
 
 Support owns TrackedBoardFixture for the tracker sync, card verification and worktree caller tests, FakeBidirectionalTracker for tracker and published-card completion tests, and ListLogger for tracker and retained logging assertions. The two in-memory tracker and board workflow store files move with their consumers. WorkflowDefinitionLoaderTests stays in the ordinary lane under CARD-2082.
+
+### Step 5ab — API error retries and capacity recovery
+
+Antiphon.Server.CapacityRecovery.Tests covers API error classification and retry scheduling, wait registration and persistence, grant liveness, delivery, refusal, obsolete queue cleanup and orphan sweeps. The four-day history at origin/master 092e9465c2 showed no changes to the 14 test files or their shared helper. The 127 test methods yielded 184 cases (35 unit and 149 integration). Two full runs with the default processor count passed all 184 without skips in 107.58 and 98.13 seconds including build-slot overhead. The same classes passed on origin/master 838c22611b in 293.84 seconds across 14 separate invocations including repeated startup.
+
+After normalizing the generated task GUID in C672, the 21,579 retained cases and 184 CapacityRecovery cases matched all 21,763 parent entries by name and multiplicity. The split compiled against the scoped HostLoad store from CARD-1729.
+
+Ten classes use TestDbFixture. The discovery hook defaults to one concurrent test and the assembly warms the bridge model. The refusal tests use temporary directories and the Support worktree graph. No direct child process launches were found.
+
+CapacityRecoveryTestSupport moves to Antiphon.Tests.Support for both assemblies. Admission, lock ordering, task recovery, supervision, transcript, standing restart and rerouting tests remain in Antiphon.Tests. The split keeps the two slow-test allowances with their classes.
+
+### Step 5ac — Data retention and expiry
+
+Antiphon.Server.DataRetention.Tests covers retention policy and pruning, audit archiving, queued message and land note expiry, outbound delivery evidence and log retention. The four-day history at origin/master 88f6619bff showed no changes to the eight selected test files. Their 102 test methods yielded 151 cases (32 unit and 119 integration). Both full runs at default processor count passed all 151 without skips in 77.57 and 67.58 seconds including build-slot overhead. The same classes passed on the parent in 159.93 seconds across eight invocations including repeated startup.
+
+After normalizing the generated task GUID in C672, the 21,429 retained cases and 151 DataRetention cases matched all 21,580 parent entries at cda98a518a by name and multiplicity.
+
+The discovery hook defaults to one concurrent test for the PostgreSQL and web fixtures. The assembly warms the bridge model. LandReceiptFixture and BridgeQueueHarness already compile through Support. LandNotificationTestServices moves to Support for both projects. LogRetentionTests reads DaemonSupervisorOptions through a project reference to Antiphon.Nightly. No direct process launches were found.
+
+The CARD-2082 roster keeps the historical keys for the eleven deferred LogRetentionTests methods. The checkout census stages the new assembly as their ordinary owner. The land notification selector expects the queue expiry and data retention classes in their own project.

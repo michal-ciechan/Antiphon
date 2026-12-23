@@ -234,8 +234,8 @@ Order: **S0 → S1 → S2 → S3** (ships the incident fix: a user hears within 
 dotnet run --project tests/Antiphon.SessionRunner.Tests --property:OutputPath=bin-card0281/ -- --treenode-filter "/*/*/GrokTranscriptTailerTests/*"
 dotnet run --project tests/Antiphon.Agents.Pty.Tests --property:OutputPath=bin-card0281/ -- --treenode-filter "/*/*/FakeGrokContractTests/*"
 # server (S2–S5)
-dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card0281/ -- --treenode-filter "/*/*/ApiErrorClassifierTests/*"
-dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card0281/ --no-build -- --treenode-filter "/*/*/ApiErrorRecoveryServiceTests/*"
+dotnet run --project tests/Antiphon.Server.CapacityRecovery.Tests --property:OutputPath=bin-card0281/ -- --treenode-filter "/*/*/ApiErrorClassifierTests/*"
+dotnet run --project tests/Antiphon.Server.CapacityRecovery.Tests --property:OutputPath=bin-card0281/ -- --treenode-filter "/*/*/ApiErrorRecoveryServiceTests/*"
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card0281/ --no-build -- --treenode-filter "/*/*/ChannelReplyDurabilityTests/*"
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card0281/ --no-build -- --treenode-filter "/*/*/ChannelBridgeTests/*"
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card0281/ --no-build -- --treenode-filter "/*/*/AgentControlServiceIntegrationTests/*"

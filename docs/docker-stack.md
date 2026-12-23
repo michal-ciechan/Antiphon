@@ -1504,24 +1504,31 @@ live owner makes these paths reclaimable. They remain outside the registered fam
 with execution enabled.
 
 Run the read-only Linux census with `scripts/antiphon disk-census --root /work --temp /tmp`.
-Keep stdout separate from the report on stderr or in `--report <file>`. The first report line is
+Keep stdout separate from the report on stderr or use `--report <new-file>` in an existing
+directory. Choose a fresh filename on each run. An existing destination or a symlink in
+the report path gives exit 2 before the census starts. The first report line is
 `complete=true` or `complete=false`. Exit 1 always gives zero stdout bytes. Inspect the first
 incomplete population and cause. A new unclassified temp name, unsafe line, unreadable or linked
 population, failed walk, limit breach or unknown required holder check vetoes the entire list.
 Keep the temp root disjoint from all evidence populations, including Debug and retained.
-Before enumeration, the census checks each present population's device and inode.
-Equal, nested or aliased roots give `overlapping_populations`. Separate mounts of the same
-device can conceal nesting, so the census also refuses populations under those mounts.
-A population root that is itself a mount point (including a mounted `/tmp`) gives `mount`.
-An unreadable identity also stops the census. Zero bytes on admission failure means no walk ran.
+Before enumeration, the census checks each present population's device and inode. The work
+and temp roots may be separate mounts. A mounted temp root such as `/tmp` needs a unique
+mapping in `/proc/self/mountinfo` that matches its device, or the census reports `mount`.
+For separate mounts on one device, the census uses both mappings to compare the actual
+temp and evidence directories within that filesystem. Equal, nested or aliased populations
+and missing proof of separation give `overlapping_populations`. An evidence directory
+mounted separately under work or on another device still gives `mount`.
+The census also stops if it cannot read an identity or parse a required mount inventory.
+Zero bytes on admission failure means no walk ran.
 A missing optional evidence directory is empty. Usage errors return 2.
 
 The cap per population is 100,000 raw direct entries and 10,000 matches after filtering temp names
 by the `antiphon-` prefix. Each tree has 100,000 entries and depth 16, counting its root at depth 0.
 Totals are logical file bytes observed once. Skipped and incomplete trees can have unmeasured content.
 Irregular evidence names are counted separately within their population. Debug and retained are
-report-only. The census keeps linked trees, mount crossings, checkouts, protected content,
-foreign owners and active holders. It skips known cache, fixture and PTY names.
+report-only. During the walk, the census refuses to descend through links or mount crossings.
+It keeps checkouts, protected content, paths with foreign owners and paths with active holders.
+It skips known cache, fixture and PTY names.
 
 Every candidate in temp and the five ordinary evidence roots requires its exact absolute line in
 `--proof <file>`. Omit the line for any exemption, ambiguous owner, missing report, outstanding

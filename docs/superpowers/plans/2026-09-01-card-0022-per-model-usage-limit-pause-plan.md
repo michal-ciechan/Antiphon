@@ -231,7 +231,7 @@ Run per `docs/testing-and-build.md`:
 
 ```powershell
 dotnet run --project tests/Antiphon.Server.Quotas.Tests --property:OutputPath=bin-card0022/ -- --treenode-filter "/*/*/UsageLimitWallParserTests/*"
-dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card0022/ -- --treenode-filter "/*/*/ApiErrorClassifierTests/*"
+dotnet run --project tests/Antiphon.Server.CapacityRecovery.Tests --property:OutputPath=bin-card0022/ -- --treenode-filter "/*/*/ApiErrorClassifierTests/*"
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card0022/ -- --treenode-filter "/*/*/ApiErrorRecovery*/*"
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card0022/ -- --treenode-filter "/*/*/AgentTaskDispatcher*/*"
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card0022/ -- --treenode-filter "/*/*/AttentionServiceTests/*"

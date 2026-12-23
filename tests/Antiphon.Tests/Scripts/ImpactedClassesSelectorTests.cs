@@ -471,12 +471,12 @@ public sealed partial class ImpactedClassesSelectorTests
         + "|(AgentTaskLandQueueAgingTests*)|(AgentTaskLandQueuedReceiptTests*)|(AgentTaskLandReceiptTests*)"
         + "|(AgentTaskLandReceiptWatermarkSafetyTests*)|(AgentTaskLandReceiptWatermarkTests*)"
         + "|(AgentTaskReplyIntegrationTests*)"
-        + "|(BlockedTaskParkDeliveryTests*)|(C0747LandReceiptReplayTests*)|(C0747QueueRowExpiryTests*)"
+        + "|(BlockedTaskParkDeliveryTests*)|(C0747LandReceiptReplayTests*)"
         + "|(C0824RefOnlyLandingTests*)|(C0824RefOnlyReceiptTests*)"
         // CARD-2422: the layering-guard row selects the guard for every server source path.
         + "|(C1729LayeringGuardTests*)"
         + "|(CheckNoteDeliveryHandoffTests*)"
-        + "|(CompletionNoteDurableSweepTests*)|(DataRetentionServiceTests*)"
+        + "|(CompletionNoteDurableSweepTests*)"
         + "|(DispatchBaseNotificationTests*)|(ExpectationDebtTests*)"
         + "|(LandEvidenceWarningDeliveryTests*)"
         + "|(LegacyCheckNotePublicationTests*)|(LinkedUnattemptedQueueWakeTests*)|(PendingSettlementDeliveryTests*)"
@@ -600,6 +600,7 @@ public sealed partial class ImpactedClassesSelectorTests
         // The printed treenodeFilter stays the Antiphon.Tests row; the E2E row is the Linux probe only.
         FilterRows(json.RootElement, "filters").ShouldBe([
             ("tests/Antiphon.E2E", e2e),
+            ("tests/Antiphon.Server.DataRetention.Tests", "/*/*/(C0747QueueRowExpiryTests*)|(DataRetentionServiceTests*)/*"),
             ("tests/Antiphon.Server.ReceiptScan.Tests", "/*/*/(LandNotificationDestinationUnitTests*)|(LandReceiptScanCacheTests*)/*"),
             ("tests/Antiphon.Tests", LandNotificationDerivedFilter),
         ]);

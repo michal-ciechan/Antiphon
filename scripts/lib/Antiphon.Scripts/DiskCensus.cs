@@ -37,11 +37,15 @@ namespace Antiphon.Scripts
         public int Uid { get; }
         public DateTime LastWriteTimeUtc { get; }
         public string? SymlinkTarget { get; }
+
+        // Either inventory suffices to establish a boundary, even on the same device.
+        internal bool IsMount(string path, HashSet<string>? nested) => MountPoint || nested?.Contains(path) == true;
     }
 
     internal interface DiskCensusIo
     {
         DiskCensusNode Stat(string path);
+        IEnumerable<string> ReadMountInfo();
         IEnumerable<string> ListChildren(string path);
     }
 
@@ -131,13 +135,19 @@ namespace Antiphon.Scripts
             @"^antiphon-(?:waf|checkpoints-baseline|(?:(?:c2571-)?[0-9a-f]{8}\.|tests-bin\.|c2554-(?:r1-)?[0-9a-f]{8}-|task-[0-9a-f]{8}-rescue-)[A-Za-z0-9]{8})\z",
             RegexOptions.CultureInvariant);
 
-        private static bool SafeName(string name)
+        internal static bool SafeName(string name)
         {
             if (name is "" or "." or "..") return false;
             foreach (var c in name)
                 if (c == '/' || char.IsControl(c)) return false;
             return true;
         }
+
+        internal static bool Below(string path, string ancestor) =>
+            path.Length > ancestor.Length && path.StartsWith(ancestor == "/" ? "/" : ancestor + "/", StringComparison.Ordinal);
+
+        private static bool Overlaps(string left, string right) =>
+            left == right || Below(left, right) || Below(right, left);
 
         internal static DiskCensusResult Classify(
             DiskCensusIo io,
@@ -163,6 +173,7 @@ namespace Antiphon.Scripts
             }
 
             var directories = new Dictionary<string, DiskCensusNode>(StringComparer.Ordinal);
+            HashSet<string>? nestedMounts = null;
             DiskCensusNode? DirectoryRoot(string path, out string mount)
             {
                 mount = "/";
@@ -185,47 +196,15 @@ namespace Antiphon.Scripts
                 return node;
             }
 
-            static bool Overlaps(string left, string right) =>
-                left == right || left.StartsWith(right + "/", StringComparison.Ordinal)
-                    || right.StartsWith(left + "/", StringComparison.Ordinal);
-
             try
             {
                 if (Array.Exists(EvidenceNames, name => Overlaps(temp, Join(root, name))))
                     Incomplete("temp", "overlapping_populations");
                 else if (DirectoryRoot(temp, out var tempMount) is not { Inode: > 0 } tempNode)
                     Incomplete("temp", "invalid_root");
-                else if (tempMount == temp)
-                    Incomplete(temp, "mount");
                 else if (DirectoryRoot(root, out var workMount) is not { } work)
                     Incomplete("work", "invalid_root");
-                else
-                {
-                    // Admit every population before listing any. A bind of an ancestor can
-                    // hide nesting across two mounts of the same device even with distinct inodes.
-                    var identities = new HashSet<(ulong Device, ulong Inode)> { (tempNode.Device, tempNode.Inode) };
-                    var evidence = new List<(string Path, bool ReportOnly)>();
-                    foreach (var name in EvidenceNames)
-                    {
-                        var path = Join(root, name);
-                        var node = io.Stat(path);
-                        if (node.Kind == DiskCensusKind.Absent) continue;
-                        if (node.Kind != DiskCensusKind.Directory || node.Inode == 0)
-                            Incomplete(path, "invalid_root");
-                        else if (node.MountPoint || node.Device != work.Device)
-                            Incomplete(path, "mount");
-                        else if (!identities.Add((node.Device, node.Inode))
-                            || (node.Device == tempNode.Device && workMount != tempMount))
-                            Incomplete(path, "overlapping_populations");
-                        else evidence.Add((path, name is "debug-evidence" or "retained"));
-                    }
-                    if (complete)
-                    {
-                        ConsiderPopulation(temp, tempNode.Device, isTemp: true, reportOnly: false);
-                        foreach (var entry in evidence)
-                            ConsiderPopulation(entry.Path, work.Device, isTemp: false, reportOnly: entry.ReportOnly);
-                    }
-                }
+                else MeasurePopulations(tempNode, tempMount, work, workMount);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OverflowException)
             {
@@ -234,6 +213,48 @@ namespace Antiphon.Scripts
             verdicts.Add($"total bytes={totalBytes} rawCap={limits.MaxRaw} matchingCap={limits.MaxDirectChildren} "
                 + $"walkCap={limits.MaxWalkedEntries} depthCap={limits.MaxDepth}");
             return new DiskCensusResult(complete, verdicts, eligible);
+
+            void MeasurePopulations(DiskCensusNode tempNode, string tempMount, DiskCensusNode work, string workMount)
+            {
+                // A bind of an ancestor can hide nesting even with distinct population inodes.
+                var compareBackingPaths = work.Device == tempNode.Device && workMount != tempMount;
+                var tempMapping = new DiskCensusMount(temp, tempMount, tempNode.Device);
+                string? projectedTemp = null, projectedWork = null;
+                if (tempMapping.IsExactMount || compareBackingPaths)
+                {
+                    var inventory = DiskCensusMount.Project(io.ReadMountInfo(), tempMapping, new(root, workMount, work.Device));
+                    // Either inventory can identify an exact temp mount, even with no evidence directories.
+                    if (inventory is not { } mappings || (tempMapping.IsExactMount && mappings.Temp == null))
+                    {
+                        Incomplete(temp, "mount");
+                        return;
+                    }
+                    (projectedTemp, projectedWork, nestedMounts) = mappings;
+                }
+
+                var identities = new HashSet<(ulong Device, ulong Inode)> { (tempNode.Device, tempNode.Inode) };
+                var evidence = new List<(string Path, bool ReportOnly)>();
+                foreach (var name in EvidenceNames)
+                {
+                    var path = Join(root, name);
+                    var node = io.Stat(path);
+                    var mounted = node.IsMount(path, nestedMounts);
+                    if (node.Kind == DiskCensusKind.Absent && !mounted) continue;
+                    if (node.Kind != DiskCensusKind.Directory || node.Inode == 0)
+                        Incomplete(path, "invalid_root");
+                    else if (mounted || node.Device != work.Device)
+                        Incomplete(path, "mount");
+                    else if (!identities.Add((node.Device, node.Inode))
+                        || (compareBackingPaths && (projectedTemp == null || projectedWork == null
+                            || Overlaps(projectedTemp, Join(projectedWork, name)))))
+                        Incomplete(path, "overlapping_populations");
+                    else evidence.Add((path, name is "debug-evidence" or "retained"));
+                }
+                if (!complete) return;
+                ConsiderPopulation(temp, tempNode.Device, isTemp: true, reportOnly: false);
+                foreach (var entry in evidence)
+                    ConsiderPopulation(entry.Path, work.Device, isTemp: false, reportOnly: entry.ReportOnly);
+            }
 
             void ConsiderPopulation(string population, ulong device, bool isTemp, bool reportOnly)
             {
@@ -276,7 +297,7 @@ namespace Antiphon.Scripts
                             continue;
                         }
 
-                        var tree = new Tree(device);
+                        var tree = new Tree(device, nestedMounts);
                         try
                         {
                             tree.Visit(io, path, 0, expectedUid, limits);
@@ -331,7 +352,7 @@ namespace Antiphon.Scripts
 
         private sealed class WalkFailure(string cause) : IOException(cause);
 
-        private sealed class Tree(ulong device)
+        private sealed class Tree(ulong device, HashSet<string>? nestedMounts)
         {
             private int _walked;
             internal string? Refusal { get; private set; }
@@ -352,7 +373,7 @@ namespace Antiphon.Scripts
                 var node = io.Stat(path);
                 if (node.Kind == DiskCensusKind.Absent) throw new WalkFailure("missing_entry");
                 if (node.Kind == DiskCensusKind.Symlink) Refusal ??= "symlink";
-                else if (node.Device != device || node.MountPoint) Refusal ??= "mount";
+                else if (node.Device != device || node.IsMount(path, nestedMounts)) Refusal ??= "mount";
                 else if (node.Uid != expectedUid) Refusal ??= "wrong_uid";
                 else if (node.Kind == DiskCensusKind.File)
                 {
@@ -387,7 +408,7 @@ namespace Antiphon.Scripts
             return holders == 0 ? DiskCensusProbeClass.Clear : DiskCensusProbeClass.Holder;
         }
 
-        private static string Join(string parent, string name) => parent + "/" + name;
+        private static string Join(string parent, string name) => parent == "/" ? "/" + name : parent + "/" + name;
 
         private static bool InTempPopulation(string name) =>
             name.StartsWith("antiphon-", StringComparison.Ordinal);

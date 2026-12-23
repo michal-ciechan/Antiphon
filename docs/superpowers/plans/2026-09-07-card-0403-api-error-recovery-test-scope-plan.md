@@ -248,7 +248,7 @@ Execute in the following order so PC-3's restored class run also supplies the fi
    Invoke-C403Verification 'pc3-red' $c403Reply -ExpectRed
    # Restore the exact HandleApiErrorTurnAsync call before proceeding.
    Invoke-C403Verification 'pc3-green-final-v1' $c403Reply
-   Invoke-C403Verification 'final-v2' $c403Recovery
+   Invoke-C403Verification 'final-v2' $c403Recovery -Project 'tests/Antiphon.Server.CapacityRecovery.Tests'
    $c403Combined = '/*/Antiphon.Tests.Application/AgentTaskReplyIntegrationTests*/*'
    $c403Routing = '/*/Antiphon.Tests.Application/(ComplexityDispatcherTests*)|(RoutingPinCandidateDispatchTests*)|(ComplexityWallRerouteTests*)/*'
    Invoke-C403Verification 'd2-combined-v2' $c403Combined

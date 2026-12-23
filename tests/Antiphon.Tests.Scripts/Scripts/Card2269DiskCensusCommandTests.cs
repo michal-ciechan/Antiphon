@@ -8,7 +8,7 @@ using TUnit.Core;
 namespace Antiphon.Tests.Scripts;
 
 /// <summary>
-/// CARD-2269: the read-only disk census in process. Fixture paths stay under /fixture. The IO double has no write
+/// CARD-2269: the read-only disk census in process. Only the report destination uses disk. The IO double has no write
 /// method, the probe double starts no process, and the writer must withhold every path on incomplete input.
 /// </summary>
 [Category("Unit")]
@@ -308,17 +308,17 @@ public sealed class Card2269DiskCensusCommandTests
         result.Stdout.ShouldBe(Clone + "\n");
     }
 
-    private static void Veto(RunResult result, string cause)
+    private static void Veto(RunResult result, string cause, string label = "")
     {
-        Complete(result.Report).ShouldBe("complete=false", result.Report + result.Stdout);
+        Complete(result.Report).ShouldBe("complete=false", label + "\n" + result.Report + result.Stdout);
         result.Exit.ShouldBe(1);
         result.Stdout.Length.ShouldBe(0);
         result.Report.ShouldContain(cause);
     }
 
-    private static void RefusedBeforeTraversal(RunResult result, string cause)
+    private static void RefusedBeforeTraversal(RunResult result, string cause, string label = "")
     {
-        Veto(result, cause);
+        Veto(result, cause, label);
         result.Report.ShouldContain("total bytes=0 ");
         result.Io.Calls.ShouldNotContain(call => call.StartsWith("list ", StringComparison.Ordinal));
         result.Io.Probes.ShouldBeEmpty();
@@ -512,6 +512,7 @@ public sealed class Card2269DiskCensusCommandTests
         resultWithGit.Report.ShouldContain("measured=1 skipped=1 incomplete=0");
         resultWithGit.Report.ShouldContain("skippedContent=unmeasured");
         DiskCensusCommand.Run(["disk-census", "--bad-option"]).ShouldBe(2);
+        CheckReportDestination();
 
         Listed(Run(EligibleTemp(49), Clear, proof: [Clone]));
         foreach (var fault in new[] { "stat", "link", "file", "mount", "identity" })
@@ -563,6 +564,395 @@ public sealed class Card2269DiskCensusCommandTests
         }
     }
 
+    private static void CheckReportDestination()
+    {
+        // Reject "/" before native stat. Exercise the actual CLI writer even on census failure.
+        static int Write(string path) => DiskCensusCommand.Run(["disk-census", "--temp", "/", "--report", path]);
+        var scratch = Directory.CreateTempSubdirectory("c2678-");
+        try
+        {
+            var output = scratch.CreateSubdirectory("reports").FullName;
+            var report = Path.Combine(output, "fresh");
+            Write(report).ShouldBe(1);
+            File.ReadAllText(report).ShouldStartWith("complete=false\n");
+
+            var existing = Path.Combine(output, "existing");
+            File.WriteAllText(existing, "original");
+            var existingExit = Write(existing);
+            void LinkedReports()
+            {
+                if (!OperatingSystem.IsLinux()) return;
+                var sentinel = Path.Combine(scratch.FullName, "sentinel");
+                File.WriteAllText(sentinel, "untouched");
+                var link = File.CreateSymbolicLink(Path.Combine(output, "linked"), sentinel);
+                var parent = Directory.CreateSymbolicLink(Path.Combine(output, "outside"), scratch.FullName);
+                var leafExit = Write(link.FullName);
+                var parentExit = Write(Path.Combine(parent.FullName, "unexpected"));
+                scratch.ShouldSatisfyAllConditions(
+                    _ => File.ReadAllText(sentinel).ShouldBe("untouched"),
+                    dir => File.Exists(Path.Combine(dir.FullName, "unexpected")).ShouldBeFalse(),
+                    _ => leafExit.ShouldBe(2),
+                    _ => parentExit.ShouldBe(2));
+            }
+            scratch.ShouldSatisfyAllConditions(
+                _ => LinkedReports(),
+                _ => existingExit.ShouldBe(2),
+                _ => File.ReadAllText(existing).ShouldBe("original"));
+        }
+        finally
+        {
+            scratch.Delete(recursive: true);
+        }
+    }
+
+    private const ulong VolumeDevice = 64768; // Linux 253:0
+    private const string DebugRoot = "/work/debug-evidence";
+    private const string Retained = "/work/retained";
+    private const string First = "/tmp/" + CloneName;
+    private const string Second = "/tmp/" + SiblingName;
+    private const string Overlap = "overlapping_populations";
+    private const string WorkLine = "3750 3727 253:0 /var/lib/docker/volumes/antiphon-runner_work/_data /work rw,relatime - ext4 /dev/example rw";
+    private const string TempLine = "3751 3727 253:0 /var/lib/docker/volumes/antiphon-runner_runner-tmp/_data /tmp rw,relatime - ext4 /dev/example rw";
+    private static readonly string[] Populations =
+        ["evidence", "review-evidence", "code-evidence", "merge-evidence", "test-evidence", "debug-evidence", "retained"];
+
+    private static string Mapping(int id, string root, string point, string device = "253:0") =>
+        $"{id} 3727 {device} {root} {point} rw,relatime - ext4 /dev/example rw";
+
+    private static CensusIo Volumes(string temp = "/tmp", string work = "/work", string workPoint = "/work",
+        string tempPoint = "/tmp", ulong tempDevice = VolumeDevice, bool all = false)
+    {
+        var io = new CensusIo { MountInfo = [WorkLine, TempLine] };
+        AddPath(work, workPoint, VolumeDevice);
+        AddPath(temp, tempPoint, tempDevice);
+        foreach (var name in Populations)
+            if (all || name == "debug-evidence") io.Dir(work + "/" + name, 1654, Now);
+        return io;
+
+        void AddPath(string path, string point, ulong device)
+        {
+            var current = "";
+            foreach (var part in path[1..].Split('/'))
+            {
+                current += "/" + part;
+                io.Dir(current, 1654, Now);
+                io.Identity(current, device, mount: current == point);
+            }
+        }
+    }
+
+    private static void Payload(CensusIo io, string directory, int hours, int bytes)
+    {
+        io.Dir(directory, 1654, Now, "payload");
+        io.File(directory + "/payload", 1654, Age(hours), bytes);
+    }
+
+    private static void Accounted(CensusIo io, string temp = "/tmp", string work = "/work", int reads = 1)
+    {
+        var debug = work + "/debug-evidence";
+        io.Children(temp, CloneName);
+        Payload(io, temp + "/" + CloneName, 0, 3);
+        io.Children(debug, "task-0123abcd");
+        Payload(io, debug + "/task-0123abcd", 49, 7);
+
+        var run = Run(io, Clear, temp: temp, work: work);
+        run.Exit.ShouldBe(0, temp + "\n" + run.Report);
+        var summaries = Lines(run.Report).Where(line => line.StartsWith("population=", StringComparison.Ordinal)).ToArray();
+        foreach (var path in Populations.Select(name => work + "/" + name).Prepend(temp))
+        {
+            io.Calls.Count(call => call == "list " + path).ShouldBe(1, path);
+            var bytes = path == temp ? 3 : path == debug ? 7 : 0;
+            summaries.Count(line => line.StartsWith($"population={path} bytes={bytes} ", StringComparison.Ordinal)).ShouldBe(1, path);
+        }
+        summaries.Length.ShouldBe(8);
+        Complete(run.Report).ShouldBe("complete=true");
+        run.Report.ShouldContain($"refused:too_young {temp}/{CloneName} bytes=3\n");
+        run.Report.ShouldContain($"refused:report_only {debug}/task-0123abcd bytes=7\n");
+        run.Report.ShouldContain("total bytes=10 ");
+        io.Probes.ShouldBeEmpty();
+        run.Stdout.ShouldBeEmpty();
+        io.Calls.Count(call => call == "mountinfo").ShouldBe(reads);
+        foreach (var backing in new[] { "/var/lib/docker", "/data/" })
+        {
+            run.Report.ShouldNotContain(backing);
+            io.Calls.ShouldNotContain(call => call.Contains(backing, StringComparison.Ordinal));
+        }
+    }
+
+    [Test]
+    public void C2678_mounted_defaults()
+    {
+        Accounted(Volumes(all: true));
+        var separate = Volumes(tempDevice: 2049, all: true);
+        separate.MountInfo = [WorkLine, Mapping(3751, "/", "/tmp", "8:1")];
+        separate.Identity("/tmp", inode: separate.Inode(DebugRoot));
+        Accounted(separate);
+
+        var plain = Volumes(workPoint: "/", tempPoint: "/", all: true);
+        plain.MountInfo = [];
+        Accounted(plain, reads: 0);
+    }
+
+    [Test]
+    public void C2678_mounted_descendant()
+    {
+        const string below = "/tmp/.dotnet";
+        Accounted(Volumes(below, all: true), below);
+
+        const string inner = @"/bay 1/temp\040";
+        const string temp = inner + "/leaf";
+        var io = Volumes(temp, "/w", "/w", inner, all: true);
+        io.Identity("/bay 1", mount: true);
+        io.MountInfo =
+        [
+            Mapping(1, "/data/work", "/w"),
+            Mapping(2, "/data/work/debug-evidence", @"/bay\0401"),
+            Mapping(3, "/data/work/debug-evidence-other", @"/bay\0401/temp\134040"),
+        ];
+        Accounted(io, temp, "/w");
+    }
+
+    private static void AdmissionVeto(RunResult run, string population, string cause, string label)
+    {
+        var line = $"incomplete population={population} cause={cause}";
+        RefusedBeforeTraversal(run, line + "\n", label);
+        Lines(run.Report).Where(s => s.StartsWith("incomplete ", StringComparison.Ordinal)).ShouldBe(new[] { line }, label);
+    }
+
+    [Test]
+    public void C2678_backing_overlap()
+    {
+        foreach (var alias in new[] { "/tmp", Retained, "distinct" })
+        {
+            var io = Volumes();
+            io.Dir(Retained, 1654, Now);
+            if (alias != "distinct") io.Identity(alias, inode: io.Inode(DebugRoot));
+            var run = Run(io, Clear, temp: "/tmp", work: "/work");
+            if (alias == "distinct") run.Exit.ShouldBe(0, run.Report);
+            else AdmissionVeto(run, alias == Retained ? Retained : DebugRoot, Overlap, alias);
+        }
+
+        const string equal = "/tmp/work/debug-evidence";
+        foreach (var (temp, backing) in new[]
+        {
+            (equal + "-other", "/data"), (equal, "/data"), (equal + "/sub", "/data"),
+            ("/tmp", "/"), ("/tmp", "/data/work"), ("/tmp", "/data/other"),
+        })
+        {
+            var io = Volumes(temp);
+            io.MountInfo = [Mapping(1, "/data/work", "/work"), Mapping(2, backing, "/tmp")];
+            var run = Run(io, Clear, temp: temp, work: "/work");
+            if (temp == equal + "-other" || backing == "/data/other") run.Exit.ShouldBe(0, run.Report);
+            else AdmissionVeto(run, DebugRoot, Overlap, temp + " on " + backing);
+        }
+
+        var nested = Volumes(equal, "/vol/work", "/vol");
+        nested.MountInfo = [Mapping(1, "/data", "/vol"), Mapping(2, "/data", "/tmp")];
+        AdmissionVeto(Run(nested, Clear, temp: equal, work: "/vol/work"), "/vol/work/debug-evidence", Overlap, "work suffix");
+
+        const string spaced = "/tmp/my work/debug-evidence";
+        var escaped = Volumes(spaced);
+        escaped.MountInfo = [Mapping(1, @"/data/my\040work", "/work"), Mapping(2, "/data", "/tmp")];
+        AdmissionVeto(Run(escaped, Clear, temp: spaced, work: "/work"), DebugRoot, Overlap, "escaped root");
+    }
+
+    [Test]
+    public void C2678_mount_uncertainty()
+    {
+        void Unproven(string label, string[] records, ulong device = VolumeDevice)
+        {
+            var io = Volumes(tempDevice: device);
+            io.MountInfo = records;
+            AdmissionVeto(Run(io, Clear, temp: "/tmp", work: "/work"), "/tmp", "mount", label);
+        }
+
+        Unproven("missing temp", [WorkLine]);
+        Unproven("separate device", [WorkLine, Mapping(2, "/", "/tmp-other", "8:1")], 2049);
+        Unproven("stacked", [WorkLine, TempLine, Mapping(3, "/other", "/tmp")]);
+        Unproven("device", [WorkLine, Mapping(2, "/other", "/tmp", "252:0")]);
+        Unproven("truncated", [WorkLine, "3751 3727 253:0 /other /tmp"]);
+        Unproven("unparseable inventory", [WorkLine, TempLine, "broken"]);
+        foreach (var invalid in new[] { "relative", "/other//tmp", "/other/./tmp", "/other/../tmp", "/other/tmp/", @"/other/a\04x", @"/other/a\011b" })
+            Unproven(invalid, [WorkLine, Mapping(2, invalid, "/tmp")]);
+
+        const string below = "/tmp/sub/leaf";
+        RunResult WithoutEvidence(params string[] records)
+        {
+            var io = Volumes(below);
+            io.Absent(DebugRoot);
+            io.MountInfo = records;
+            var run = Run(io, Clear, temp: below, work: "/work");
+            io.Calls.Count(call => call == "mountinfo").ShouldBe(1);
+            return run;
+        }
+
+        var shared = TempLine.Replace(" - ", " shared:7 - ", StringComparison.Ordinal);
+        var shifted = shared.Replace("rw,relatime ", "", StringComparison.Ordinal);
+        WithoutEvidence(WorkLine, TempLine).Exit.ShouldBe(0);
+        WithoutEvidence(WorkLine, shared).Exit.ShouldBe(0);
+        // A plain descendant needs no projection when there is no population to compare.
+        WithoutEvidence(WorkLine).Exit.ShouldBe(0);
+        WithoutEvidence(WorkLine, TempLine, Mapping(3, "/other", "/tmp/sub")).Exit.ShouldBe(0);
+        WithoutEvidence(TempLine).Exit.ShouldBe(0);
+        var separate = Volumes(tempDevice: 2049);
+        separate.MountInfo = [Mapping(2, "/", "/tmp", "8:1")];
+        Run(separate, Clear, temp: "/tmp", work: "/work").Exit.ShouldBe(0);
+
+        var present = Volumes(below);
+        present.MountInfo = [WorkLine, TempLine, Mapping(3, "/data/a", below)];
+        this.ShouldSatisfyAllConditions(
+            _ => AdmissionVeto(WithoutEvidence(WorkLine, TempLine, Mapping(3, "/data/a", below), Mapping(4, "/data/b", below)),
+                below, "mount", "stacked exact temp missed by drive flags"),
+            _ => AdmissionVeto(WithoutEvidence(WorkLine, Mapping(3, "/data/a", below), TempLine),
+                below, "mount", "exact temp before its parent"),
+            _ => AdmissionVeto(Run(present, Clear, temp: below, work: "/work"),
+                below, "mount", "exact temp before evidence comparison"),
+            _ => AdmissionVeto(WithoutEvidence(WorkLine, TempLine, "broken"), below, "mount", "broken inventory"),
+            _ => AdmissionVeto(WithoutEvidence(WorkLine, shifted), below, "mount", "missing mount options"));
+
+        foreach (var fault in new[] { "missing work", "missing /", "missing temp parent", "deeper point", "none", "explicit /" })
+        {
+            var temp = fault is "missing temp parent" or "deeper point" or "none" ? below : "/tmp";
+            var io = Volumes(temp, workPoint: fault is "missing /" or "explicit /" ? "/" : "/work");
+            io.MountInfo = fault switch
+            {
+                "missing work" or "missing /" => [TempLine],
+                "missing temp parent" => [WorkLine],
+                "deeper point" => [WorkLine, TempLine, Mapping(3, "/other", "/tmp/sub")],
+                "explicit /" => [Mapping(1, "/", "/"), TempLine],
+                _ => [WorkLine, TempLine],
+            };
+            var run = Run(io, Clear, temp: temp, work: "/work");
+            if (fault is "none" or "explicit /") run.Exit.ShouldBe(0, run.Report);
+            else AdmissionVeto(run, DebugRoot, Overlap, fault);
+        }
+
+        foreach (var late in new[] { true, false })
+        {
+            var io = Volumes();
+            io.FailAfterRead = late;
+            io.DenyRead = !late;
+            AdmissionVeto(Run(io, Clear, temp: "/tmp", work: "/work"), "roots",
+                late ? "IOException" : "UnauthorizedAccessException", late ? "late" : "first read");
+            io.Calls.Count(call => call == "mountinfo").ShouldBe(1);
+        }
+    }
+
+    [Test]
+    public void C2678_population_guards()
+    {
+        foreach (var temp in new[] { DebugRoot, Retained + "/sub", "/work" })
+        {
+            var io = Volumes(all: true);
+            io.Dir(Retained + "/sub", 1654, Now);
+            AdmissionVeto(Run(io, Clear, temp: temp, work: "/work"), "temp", Overlap, temp);
+        }
+
+        foreach (var link in new[] { true, false })
+        {
+            var io = Volumes("/bay/tmp", tempPoint: "/bay/tmp");
+            io.MountInfo = [WorkLine, Mapping(2, "/other", "/bay/tmp")];
+            if (link) io.Link("/bay", "/elsewhere");
+            var run = Run(io, Clear, temp: "/bay/tmp", work: "/work");
+            if (link) AdmissionVeto(run, "temp", "invalid_root", "linked ancestor");
+            else run.Exit.ShouldBe(0, run.Report);
+        }
+
+        foreach (var (fault, population, cause) in new[]
+        {
+            ("temp inode", "temp", "invalid_root"), ("work link", "work", "invalid_root"),
+            ("work file", "work", "invalid_root"), ("link", Retained, "invalid_root"),
+            ("file", Retained, "invalid_root"), ("inode", Retained, "invalid_root"),
+            ("bind", Retained, "mount"), ("device", Retained, "mount"), ("stat", "roots", "IOException"),
+            ("present", "", ""), ("missing", "", ""),
+        })
+        {
+            var io = Volumes(all: true);
+            io.Children("/tmp", CloneName);
+            Payload(io, First, 49, 3);
+            switch (fault)
+            {
+                case "temp inode": io.Identity("/tmp", inode: 0); break;
+                case "work link": io.Link("/work", "/elsewhere"); break;
+                case "work file": io.File("/work", 1654, Now); break;
+                case "link": io.Link(Retained, "/elsewhere"); break;
+                case "file": io.File(Retained, 1654, Now); break;
+                case "inode": io.Identity(Retained, inode: 0); break;
+                case "bind": io.Identity(Retained, mount: true); break;
+                case "device": io.Identity(Retained, device: 2049); break;
+                case "stat": io.ThrowOn(Retained); break;
+                case "missing": io.Absent(Retained); break;
+            }
+            var run = Run(io, Clear, proof: [First], temp: "/tmp", work: "/work");
+            if (cause != "") AdmissionVeto(run, population, cause, fault);
+            else
+            {
+                run.Exit.ShouldBe(0, fault + "\n" + run.Report);
+                run.Stdout.ShouldBe(First + "\n");
+                io.Calls.Count(call => call == "list " + Retained).ShouldBe(fault == "present" ? 1 : 0);
+            }
+        }
+
+        // A late same-device bind exposes the very same three bytes under Debug.
+        var bound = Volumes();
+        bound.Children("/tmp", CloneName);
+        Payload(bound, First, 49, 3);
+        Payload(bound, DebugRoot, 49, 3);
+        bound.Identity(DebugRoot, inode: bound.Inode(First));
+        bound.MountInfo = [WorkLine, Mapping(2, "/data/temp", "/tmp"), Mapping(3, "/data/temp/" + CloneName, DebugRoot)];
+        AdmissionVeto(Run(bound, Clear, proof: [First], temp: "/tmp", work: "/work"), DebugRoot, "mount", "mountinfo-only bind");
+    }
+
+    [Test]
+    public void C2678_walk_boundaries()
+    {
+        foreach (var hazard in new[] { "link", "bind", "inventory", "device", "ordinary", "cap", "unknown" })
+        {
+            var child = hazard == "inventory" ? "back here" : "back";
+            var entry = Second + "/" + child;
+            var io = Volumes();
+            io.Children("/tmp", CloneName, hazard == "unknown" ? "antiphon-new" : SiblingName);
+            Payload(io, First, 49, 3);
+            if (hazard == "cap")
+            {
+                io.Dir(Second, 1654, Now, "a", "b");
+                io.File(Second + "/a", 1654, Age(49), 5);
+                io.File(Second + "/b", 1654, Age(49), 6);
+            }
+            else if (hazard != "unknown")
+            {
+                io.Dir(Second, 1654, Now, child);
+                Payload(io, entry, 49, 11);
+                if (hazard == "link") io.Link(entry, Second);
+                if (hazard == "bind") io.Identity(entry, inode: io.Inode(Second), mount: true);
+                if (hazard == "inventory") io.MountInfo = [WorkLine, TempLine, Mapping(3, "/other", Second + @"/back\040here")];
+                if (hazard == "device") io.Identity(entry, device: 2049);
+            }
+            var run = Run(io, Clear, hazard == "cap" ? new DiskCensusLimits(10, 2, 16) : null,
+                [First, Second], "/tmp", "/work");
+            if (hazard is "cap" or "unknown")
+            {
+                run.Report.ShouldContain($"eligible {First} bytes=3\n");
+                io.Probes.First().ShouldBe(First);
+                Veto(run, hazard == "cap" ? $"incomplete population=/tmp cause=walk count=3 cap=2 path={Second}\n"
+                    : "incomplete population=/tmp cause=unclassified\n", hazard);
+                io.Probes.ShouldBe(new[] { First });
+                continue;
+            }
+            run.Exit.ShouldBe(0, hazard + "\n" + run.Report);
+            Complete(run.Report).ShouldBe("complete=true");
+            io.Calls.Count(call => call == "list " + Second).ShouldBe(1, hazard);
+            var safe = hazard == "ordinary";
+            io.Calls.Count(call => call == "list " + entry).ShouldBe(safe ? 1 : 0, hazard);
+            io.Calls.Count(call => call == "stat " + entry + "/payload").ShouldBe(safe ? 1 : 0, hazard);
+            var reason = hazard == "link" ? "symlink" : "mount";
+            run.Report.ShouldContain(safe ? $"eligible {Second} bytes=11\n" : $"refused:{reason} {Second} bytes=0\n");
+            run.Report.ShouldContain(safe ? "total bytes=14 " : "total bytes=3 ");
+            io.Probes.ShouldBe(safe ? new[] { First, Second } : new[] { First });
+            run.Stdout.ShouldBe(safe ? First + "\n" + Second + "\n" : First + "\n");
+        }
+    }
+
     private static DateTime Age(int hours) => Now.AddHours(-hours);
 
     private static DiskCensusObservation Clear(string path) => new() { PathExisted = true, ExitCode = 0, Stdout = "" };
@@ -600,12 +990,12 @@ public sealed class Card2269DiskCensusCommandTests
     }
 
     private static RunResult Run(CensusIo io, Func<string, DiskCensusObservation> probe, DiskCensusLimits? limits = null,
-        IReadOnlyList<string>? proof = null, string temp = Temp)
+        IReadOnlyList<string>? proof = null, string temp = Temp, string work = Root)
     {
         var before = io.Snapshot();
         var stdout = new StringWriter();
         var report = new StringWriter();
-        var exit = DiskCensusCommand.Execute(io, Clock, path => { io.Probes.Add(path); return probe(path); }, 1654, limits ?? DiskCensusLimits.Production, Root, temp, proof ?? Array.Empty<string>(), stdout, report);
+        var exit = DiskCensusCommand.Execute(io, Clock, path => { io.Probes.Add(path); return probe(path); }, 1654, limits ?? DiskCensusLimits.Production, work, temp, proof ?? Array.Empty<string>(), stdout, report);
         io.Snapshot().ShouldBe(before);
         var outText = stdout.ToString();
         var reportText = report.ToString();
@@ -643,10 +1033,36 @@ public sealed class Card2269DiskCensusCommandTests
         public void Stream(string path, IEnumerable<string> names) => _streams[path] = names;
         public List<string> Probes { get; } = [];
         public IReadOnlyList<string> Calls => _calls;
+        public string[] MountInfo { get; set; } = [];
+        public bool DenyRead { get; set; }
+        public bool FailAfterRead { get; set; }
+
+        public IEnumerable<string> ReadMountInfo()
+        {
+            _calls.Add("mountinfo");
+            if (DenyRead) throw new UnauthorizedAccessException();
+            foreach (var line in MountInfo) yield return line;
+            if (FailAfterRead) throw new IOException();
+        }
+
+        public void Children(string path, params string[] names) => _children[path] = names;
+        public void Absent(string path) => _nodes.Remove(path);
+
+        public ulong Inode(string path) => _nodes[path].Inode;
+
+        public void Identity(string path, ulong? device = null, ulong? inode = null, bool? mount = null)
+        {
+            var node = _nodes[path];
+            _nodes[path] = new(node.Kind, node.Uid, node.LastWriteTimeUtc, node.SymlinkTarget, node.Size, device ?? node.Device)
+                { Inode = inode ?? node.Inode, MountPoint = mount ?? node.MountPoint };
+        }
+
+        private ulong ParentDevice(string path) =>
+            _nodes.TryGetValue(path[..path.LastIndexOf('/')], out var parent) ? parent.Device : 0;
 
         public void Dir(string path, int uid, DateTime mtime, params string[] childNames)
         {
-            _nodes[path] = new DiskCensusNode(DiskCensusKind.Directory, uid, mtime, null) { Inode = ++_inode };
+            _nodes[path] = new DiskCensusNode(DiskCensusKind.Directory, uid, mtime, null, device: ParentDevice(path)) { Inode = ++_inode };
             _children[path] = childNames;
         }
 
@@ -665,16 +1081,18 @@ public sealed class Card2269DiskCensusCommandTests
             new(DiskCensusKind.Directory, 1654, Now, null, device: bind ? 0UL : 2UL) { Inode = ++_inode, MountPoint = bind };
 
         public void File(string path, int uid, DateTime mtime, long size = 0) =>
-            _nodes[path] = new DiskCensusNode(DiskCensusKind.File, uid, mtime, null, size);
+            _nodes[path] = new DiskCensusNode(DiskCensusKind.File, uid, mtime, null, size, ParentDevice(path));
 
         public void Link(string path, string target) =>
-            _nodes[path] = new DiskCensusNode(DiskCensusKind.Symlink, 0, default, target);
+            _nodes[path] = new DiskCensusNode(DiskCensusKind.Symlink, 0, default, target, device: ParentDevice(path));
 
         public void ThrowOn(string path) => _throwOn = path;
 
         public string Snapshot()
         {
             var builder = new StringBuilder();
+            builder.Append(_throwOn).Append('|').Append(DenyRead).Append('|').Append(FailAfterRead).Append('\n');
+            foreach (var line in MountInfo) builder.AppendLine(line);
             foreach (var key in _nodes.Keys.OrderBy(item => item, StringComparer.Ordinal))
             {
                 var node = _nodes[key];

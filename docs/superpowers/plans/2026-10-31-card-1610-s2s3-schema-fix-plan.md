@@ -21,7 +21,7 @@ The initial width-2 run 20261031-021401-020d at 0948738178b347d15ace4fee0903d9ef
 | CP-111 | S2-S4 | CP-105 | server-migration-AgentTaskLandNotificationPersistenceTests | `/*/*/AgentTaskLandNotificationPersistenceTests/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |
 | CP-112 | S2-S4 | CP-105 | server-migration-AgentTaskWorktreeBaseMigrationTests | `/*/*/AgentTaskWorktreeBaseMigrationTests/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |
 | CP-113 | S2-S4 | CP-105 | server-migration-AgentTuiPersistenceTests | `/*/*/AgentTuiPersistenceTests/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |
-| CP-114 | S2-S4 | CP-105 | server-migration-CapacityRecoveryCompatibilityTests | `/*/*/CapacityRecoveryCompatibilityTests/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |
+| CP-114 | S2-S4 | `tests/Antiphon.Server.CapacityRecovery.Tests -> bin-capacityrecovery-cp-114/` | server-migration-CapacityRecoveryCompatibilityTests | `/*/*/CapacityRecoveryCompatibilityTests/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |
 | CP-115 | S2-S4 | CP-105 | server-migration-CardCleanupSchedulingSchemaTests | `/*/*/CardCleanupSchedulingSchemaTests/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |
 | CP-116 | S2-S4 | CP-105 | server-migration-CardFilePrivacyMigrationTests | `/*/*/CardFilePrivacyMigrationTests/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |
 | CP-117 | S2-S4 | CP-105 | server-migration-CardVerificationPolicyTests | `/*/*/CardVerificationPolicyTests/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |

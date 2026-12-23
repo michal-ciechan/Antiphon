@@ -1729,7 +1729,7 @@ stopped watchdog (missing heartbeat) and reprices independent infrastructure.
 V-1..V-3, V-5..V-9 and V-12 stand as written at 5d91dca2. V-4 and V-10 are
 restated; V-11 executes under CARD-0545; V-13 and V-14 are new. Class aliases
 are the earlier table's; `RT` denotes `DataRetentionServiceTests` in
-`tests/Antiphon.Tests/Application/DataRetentionServiceTests.cs`.
+`tests/Antiphon.Server.DataRetention.Tests/Application/DataRetentionServiceTests.cs`.
 
 - V-4 (revised): both session delivery legs and landing-refusal delivery | real
   reply service/dispatcher, real queue, real notification scanner, controlled

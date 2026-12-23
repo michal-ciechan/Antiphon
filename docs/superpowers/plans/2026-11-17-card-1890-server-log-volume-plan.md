@@ -66,7 +66,7 @@ the code's templates (listed under Design) against the SourceContext counts.
   day" is the total by 13:44Z, not a full day. The measured file alone is 84.7 MB in 6.63 h =
   **12.8 MB/h** (about 306 MB/day, about 350 bytes/line). The disk backstop is 14 files x 100 MB =
   1,400 MB. `FileLogRetentionPolicy.MaxMegabytesPerHourFor(5)` = 11.67 MB/h
-  (`tests/Antiphon.Tests/Infrastructure/LogRetentionTests.cs:73-77`). At 12.8 MB/h the count cap
+  (`tests/Antiphon.Server.DataRetention.Tests/Infrastructure/LogRetentionTests.cs:73-77`). At 12.8 MB/h the count cap
   evicts after 1,400 / 12.8 = 109 h = **4.6 days**. CARD-0043's "five days of history" fails
   silently at today's rate. Its test constants (0.032 MB/h average, 0.92 MB/h peak) are 2026-08-13
   values and are now 14-400x stale. The earlier 104.9 MB file implies 14.8 MB/h if it started at
@@ -193,7 +193,7 @@ error is not red.
 
 | Slice | Files | Commit order |
 |---|---|---|
-| S0 | `tests/Antiphon.Tests/Infrastructure/LogRetentionTests.cs` (W-1, W-2, G-1, G-2), `tests/Antiphon.Tests/Application/SessionRuntimeActionLogVolumeTests.cs` (new: W-3, W-4, W-5, G-3) | Committed red first (`test(card-1890): ...`). |
+| S0 | `tests/Antiphon.Server.DataRetention.Tests/Infrastructure/LogRetentionTests.cs` (W-1, W-2, G-1, G-2), `tests/Antiphon.Tests/Application/SessionRuntimeActionLogVolumeTests.cs` (new: W-3, W-4, W-5, G-3) | Committed red first (`test(card-1890): ...`). |
 | S1 | `server/appsettings.json`: two override keys | W-1 and W-2 go green. |
 | S2 | `server/Application/Services/SessionRuntimeActionCoordinator.cs`: the gate in `ObserveDebtAsync`, the level choice and bounded map in `ObserveAction` | W-3, W-4 and W-5 go green. |
 | S3 | `docs/logs.md` desktop-server row: one sentence giving the turned-down sources and the re-arm keys | Docs, no test. |
@@ -204,7 +204,7 @@ the same harness and test Postgres.
 
 **Existing tests affected.** No migration, public DTO or route, operation label, remote script
 function or statement budget changes. The impacted-classes table (CARD-1782):
-`scripts/impacted-classes.ps1 -Path server/appsettings.json,server/Application/Services/SessionRuntimeActionCoordinator.cs,tests/Antiphon.Tests/Infrastructure/LogRetentionTests.cs`
+`scripts/impacted-classes.ps1 -Path server/appsettings.json,server/Application/Services/SessionRuntimeActionCoordinator.cs,tests/Antiphon.Server.DataRetention.Tests/Infrastructure/LogRetentionTests.cs`
 returned **no rows** (`kinds=` empty) at 300c8a99. No existing test asserts the coordinator's
 log text: a grep of `tests/` for `Action worker` and `attempts {Attempts}` is empty. The
 coordinator classes run as a regression row (CP-3) because S2 edits their subject.
@@ -244,9 +244,9 @@ witness before each fix, by running that row's filter at the red commit through 
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S2 | tests/Antiphon.Tests -> bin-c1890/ | log-config | `/*/*/LogRetentionTests/*` | W-1, W-2, G-1, G-2 | all listed, 0 failed | 24 | 15 |
-| CP-2 | S2 | CP-1 | coordinator-log-volume | `/*/*/SessionRuntimeActionLogVolumeTests/*` | W-3, W-4, W-5, G-3 | all listed, 0 failed | 3 | 4 |
-| CP-3 | S2 | CP-1 | coordinator-regression | `/*/*/(SessionRuntimeActionTests*)\|(SessionRuntimeActionRecoveryTests*)\|(SessionRuntimeActionRoutingTests*)\|(SessionRuntimeActionDeferralTests*)\|(SessionRuntimeActionTemporaryBlockTests*)/*` | S2 regression | all listed, 0 failed | 96 | 12 |
+| CP-1 | S2 | `tests/Antiphon.Server.DataRetention.Tests -> bin-dataretention-cp-1/` | log-config | `/*/*/LogRetentionTests/*` | W-1, W-2, G-1, G-2 | all listed, 0 failed | 24 | 15 |
+| CP-2 | S2 | tests/Antiphon.Tests -> bin-c1890/ | coordinator-log-volume | `/*/*/SessionRuntimeActionLogVolumeTests/*` | W-3, W-4, W-5, G-3 | all listed, 0 failed | 3 | 4 |
+| CP-3 | S2 | CP-2 | coordinator-regression | `/*/*/(SessionRuntimeActionTests*)\|(SessionRuntimeActionRecoveryTests*)\|(SessionRuntimeActionRoutingTests*)\|(SessionRuntimeActionDeferralTests*)\|(SessionRuntimeActionTemporaryBlockTests*)/*` | S2 regression | all listed, 0 failed | 96 | 12 |
 
 Suffix check: the only classes named `SessionRuntimeAction*` are the five listed and the new
 `SessionRuntimeActionLogVolumeTests`. That one does not match any operand, because each operand's
@@ -261,7 +261,7 @@ Imported read-only at fc08bfff8 with `dotnet run --project tools/Antiphon.Checkp
 ## Files
 
 Changed: `server/appsettings.json`, `server/Application/Services/SessionRuntimeActionCoordinator.cs`,
-`tests/Antiphon.Tests/Infrastructure/LogRetentionTests.cs`,
+`tests/Antiphon.Server.DataRetention.Tests/Infrastructure/LogRetentionTests.cs`,
 `tests/Antiphon.Tests/Application/SessionRuntimeActionLogVolumeTests.cs` (new), `docs/logs.md`.
 
 Must NOT touch: `server/Program.cs` (levels stay in configuration), `CurrentUserMiddleware.cs`

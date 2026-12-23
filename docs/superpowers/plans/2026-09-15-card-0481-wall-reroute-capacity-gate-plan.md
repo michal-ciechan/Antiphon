@@ -266,7 +266,7 @@ Each slice is one commit with its tests green before the next starts. Files are 
 
 - `server/Application/Services/CapacityRecoveryService.cs`: `CancelOrphanedWaitsAsync`, wired into
   `ReconcileAsync` `:47-55`.
-- Tests: new `tests/Antiphon.Tests/Application/CapacityWaitOrphanSweepTests.cs` (V-8 … V-10) on
+- Tests: new `tests/Antiphon.Server.CapacityRecovery.Tests/Application/CapacityWaitOrphanSweepTests.cs` (V-8 … V-10) on
   `CapacityRecoveryTestSupport.CreateService` (fake clock; `GrantReadyAsync` then `ReconcileAsync`).
 
 ### S4 — Dispatch receipt (D-7)
@@ -299,7 +299,8 @@ schema; none spawns a process (warm reuse only), so no `ParallelLimiter` is need
 dotnet build tests/Antiphon.Tests --property:OutputPath=bin-c481/ --nologo
 dotnet build tests/Antiphon.Server.Routing.Tests --property:OutputPath=bin-c481/ --nologo
 dotnet run --project tests/Antiphon.Tests --no-build --property:OutputPath=bin-c481/ -- --treenode-filter '/*/*/*/*[Category=Unit]' --report-trx --report-trx-filename unit.trx --results-directory .antiphon/c481-unit
-dotnet run --project tests/Antiphon.Tests --no-build --property:OutputPath=bin-c481/ -- --treenode-filter '/*/*/(WallRerouteDispatchTests*)|(CapacityWaitOrphanSweepTests*)|(CapacityRecoveryTaskTests*)|(CapacityRecoveryGrantLivenessTests*)|(CapacityRecoveryAttentionTests*)|(CapacityRecoveryCompatibilityTests*)|(CapacityRecoverySupervisionTests*)|(ModelAvailabilityDispatcherTests*)|(ApiErrorRecoveryServiceTests*)|(AgentTaskReplyIntegrationTests*)/*' --report-trx --report-trx-filename c481.trx --results-directory .antiphon/c481-int
+dotnet run --project tests/Antiphon.Tests --no-build --property:OutputPath=bin-c481/ -- --treenode-filter '/*/*/(WallRerouteDispatchTests*)|(CapacityRecoveryTaskTests*)|(CapacityRecoverySupervisionTests*)|(ModelAvailabilityDispatcherTests*)|(AgentTaskReplyIntegrationTests*)/*' --report-trx --report-trx-filename c481.trx --results-directory .antiphon/c481-int
+dotnet run --project tests/Antiphon.Server.CapacityRecovery.Tests --property:OutputPath=bin-c481-capacity/ -- --treenode-filter '/*/*/(CapacityWaitOrphanSweepTests*)|(CapacityRecoveryGrantLivenessTests*)|(CapacityRecoveryAttentionTests*)|(CapacityRecoveryCompatibilityTests*)|(ApiErrorRecoveryServiceTests*)/*' --report-trx --report-trx-filename c481-capacity.trx --results-directory .antiphon/c481-int
 dotnet run --project tests/Antiphon.Server.Routing.Tests --no-build --property:OutputPath=bin-c481/ -- --treenode-filter '/*/*/(ComplexityWallRerouteTests*)|(RoutingPinCandidateDispatchTests*)/*' --report-trx --report-trx-filename c481-routing.trx --results-directory .antiphon/c481-routing
 ```
 

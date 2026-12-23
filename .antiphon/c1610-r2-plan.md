@@ -19,11 +19,11 @@ One shared isolated build; all rows serial, including timing-sensitive rows. Reu
 | CP-38 | S2-S4 | CP-15 | server-integration-TaskProgressStallSweepTests | `/*/*/TaskProgressStallSweepTests/*` | full affected class | 13 passed; no failed/skipped | 13 | 2 |
 | CP-90 | S2-S4 | CP-15 | server-integration-CheckCompactionAutomaticRestartTests | `/*/*/CheckCompactionAutomaticRestartTests/*` | CARD-0079 full regression | 11 passed; no failed/skipped | 11 | 3 |
 | CP-91 | S2-S4 | CP-15 | server-integration-CheckCompactionRecoveryPersistenceTests | `/*/*/CheckCompactionRecoveryPersistenceTests/*` | CARD-0079 full regression | 2 passed; no failed/skipped | 2 | 1 |
-| CP-92 | S2-S4 | CP-15 | server-integration-supervision-retention | `/*/*/DataRetentionServiceTests/C1610_Unresolved_supervision_retains_evidence_until_told` | S3 retention safeguards | 6 passed; no failed/skipped | 6 | 2 |
+| CP-92 | S2-S4 | `tests/Antiphon.Server.DataRetention.Tests -> bin-dataretention-cp-92/` | server-integration-supervision-retention | `/*/*/DataRetentionServiceTests/C1610_Unresolved_supervision_retains_evidence_until_told` | S3 retention safeguards | 6 passed; no failed/skipped | 6 | 2 |
 | CP-93 | S2-S4 | CP-15 | server-integration-terminal-release | `/*/*/TerminalRunnerSeatReleaseTests/*` | Cancel post-commit seat release | no failed/skipped after fix | 41 | 4 |
 | CP-94 | S2-S4 | CP-15 | server-integration-capacity-lock-order | `/*/*/CapacityLockOrderTests/*` | Cancel gate lock order | no failed/skipped | 17 | 3 |
 | CP-95 | S2-S4 | CP-15 | server-integration-workspace-release | `/*/*/WorktreeRetirementRaceTests/*` | full Cancel post-commit workspace release sibling class | 54 passed; no failed/skipped | 54 | 5 |
-| CP-97 | S2-S4 | CP-15 | server-integration-closed-watch-retention | `/*/*/DataRetentionServiceTests/C1610_Closed_report_watch_releases_evidence` | closed watch permits real retention pruning | 6 passed; no failed/skipped | 6 | 2 |
+| CP-97 | S2-S4 | `tests/Antiphon.Server.DataRetention.Tests -> bin-dataretention-cp-97/` | server-integration-closed-watch-retention | `/*/*/DataRetentionServiceTests/C1610_Closed_report_watch_releases_evidence` | closed watch permits real retention pruning | 6 passed; no failed/skipped | 6 | 2 |
 
 ## Controls
 

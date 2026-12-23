@@ -21,7 +21,7 @@ Closed selection from repair brief and Review fe77f665. Whole Unit excluded (CAR
 | CP-10 | tip | CP-1 | original-ui-payload-guard | /*/Antiphon.Tests.Application/AgentSessionRuntimeTests/(C561_a_NUL_in_tool_result_text_persists_as_U_FFFD*)\|(C1259_deferred_UI_payload_preserves_original_fields_after_restart*) | CP-13 R-6 D-8 | all 3 pass | 3 | 2 | false |
 | CP-11 | tip | CP-1 | recovery-class | /*/Antiphon.Tests.Application/SessionRuntimeActionRecoveryTests/* | CP-15/CP-22/CP-24 | all 11 pass | 11 | 3 | false |
 | CP-12 | tip | CP-1 | channel-classes | /*/Antiphon.Tests.Application/(ChannelReplyLateConfirmDispatchTests*)\|(ChannelReplyDurabilityTests*)/* | CP-16/CP-23/CP-25 | all 45 pass | 45 | 3 | false |
-| CP-13 | tip | CP-1 | retention-class | /*/Antiphon.Tests.Application/DataRetentionServiceTests/* | CP-16/CP-26 | all 73 pass | 73 | 3 | false |
+| CP-13 | tip | `tests/Antiphon.Server.DataRetention.Tests -> bin-dataretention-cp-13/` | retention-class | `/*/Antiphon.Tests.Application/DataRetentionServiceTests/*` | CP-16/CP-26 | all 73 pass | 73 | 3 | false |
 | CP-14 | tip | CP-1 | task-class | /*/Antiphon.Tests.Application/AgentTaskReplyIntegrationTests/* | CP-19/CP-27 | all 334 pass | 334 | 6 | true |
 
 
