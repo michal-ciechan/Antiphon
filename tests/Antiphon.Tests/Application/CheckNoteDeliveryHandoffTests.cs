@@ -693,11 +693,9 @@ public partial class CheckNoteDeliveryHandoffTests
     [Test]
     public async Task A_digest_note_reaches_an_already_eligible_recipient_as_one_whole_prompt()
     {
-        var queueLog = new RecordingLogger<SessionMessageQueueService>();
-        await using var h = await Handoff.CreateAsync(withInterpreter: false,
-            configureServices: services =>
-                services.AddSingleton<ILogger<SessionMessageQueueService>>(queueLog),
-            inlineCheckNote: true);
+        var probe = new ConfirmationProbe();
+        var queueLog = probe.Logger;
+        await using var h = await probe.CreateHandoffAsync();
         await h.H.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
         var taskId = await SeedCheckedDelegateAsync(h);
 
@@ -707,6 +705,7 @@ public partial class CheckNoteDeliveryHandoffTests
         await AssertNoteArrivedWholeAsync(h, taskId);
         var row = await CheckRowAsync(h);
         row.DeliveryAttempts.ShouldBe(1);
+        await AssertDigestConfirmationAsync(h, probe, row, taskId);
         RecordingLogEntry[] confirmations;
         lock (queueLog.Entries)
             confirmations = queueLog.Entries.Where(entry => entry.Level == LogLevel.Information
@@ -724,7 +723,8 @@ public partial class CheckNoteDeliveryHandoffTests
     [Test]
     public async Task A_digest_note_reaches_an_already_eligible_recipient_whole_after_enter_only_recovery()
     {
-        await using var h = await Handoff.CreateAsync(withInterpreter: false, inlineCheckNote: true);
+        var probe = new ConfirmationProbe();
+        await using var h = await probe.CreateHandoffAsync();
         await h.H.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
         var taskId = await SeedCheckedDelegateAsync(h);
 
@@ -736,13 +736,20 @@ public partial class CheckNoteDeliveryHandoffTests
         attempted.Status.ShouldBe(QueuedMessageStatus.Pending);
         attempted.DeliveryAttempts.ShouldBe(1);
         (await h.PromptsAsync(h.SessionId)).ShouldBeEmpty("nothing was submitted yet");
+        h.Adapter.SubmittedBodies.ShouldBeEmpty();
+        AssertAttempt(h.H, attempted, 1);
+        probe.AssertNoVerdictSaved();
+        probe.AssertEvents(h.SessionId, (attempted.Id, null));
 
         h.Adapter.SwallowSubmits = 0;
+        var inputCount = h.Adapter.Inputs.Count;
         var typedBefore = h.Adapter.Inputs.Count(i => i != "\r");
         await h.H.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
 
         h.Adapter.Inputs.Count(i => i != "\r").ShouldBe(typedBefore, "recovery never retypes the body");
+        h.Adapter.Inputs.Skip(inputCount).ShouldBe(["\r"]);
         await AssertNoteArrivedWholeAsync(h, taskId);
+        await AssertDigestConfirmationAsync(h, probe, await CheckRowAsync(h), taskId, attempted);
     }
 
     [Test]
