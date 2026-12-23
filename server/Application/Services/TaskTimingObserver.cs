@@ -46,6 +46,14 @@ public sealed class TaskTimingObserver(TaskTimingStore store, TaskTimingEvidence
             return [..events];
         }, ct);
 
+    internal Task EnqueuedAsync(AgentTaskLandNotification note, Mark start, CancellationToken ct)
+    {
+        var end = clock.GetUtcNow();
+        var seconds = clock.GetElapsedTime(start.Tick).TotalSeconds;
+        return PublishAsync(note.TaskId, null, owner =>
+            [Event(owner, "caller-enqueue", start.Utc, end, seconds, "ok") with { OperationId = note.Id }], ct);
+    }
+
     internal Task ReceiptAsync(AgentTaskLandNotification note, CancellationToken ct)
     {
         if (note.State != LandNotificationState.Confirmed || note.ConfirmingPromptSequence == null

@@ -188,6 +188,7 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
                     : IsCompletionNoteKind(note.Kind)
                     ? $"task:{await store.RootTaskIdByIdAsync(note.TaskId, ct):N}"
                     : note.Kind == LandNotificationKind.ProviderInputWait ? $"provider-wait:{note.Id:N}" : $"land:{note.Id:N}";
+                var enqueueStart = note.Kind == LandNotificationKind.TaskCompletion ? timing?.Start() : null;
                 await messages.EnqueueAsync(session, note.Body, MessageSendMode.WhenIdle, ct,
                     legacyCheck ? QueuedMessageOrigin.Check : QueuedMessageOrigin.Delegation, conversationKey, note.TaskId, note.ContentDigest,
                     completion?.NoteHeader ?? note.Body.Split('\n')[0], onCreated: message => note.QueueMessageId = message,
@@ -203,6 +204,7 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
                 note.State = LandNotificationState.AwaitingReceipt;
                 note.LastErrorCode = null;
                 await uow.SaveAsync(ct);
+                if (enqueueStart.HasValue) await timing!.EnqueuedAsync(note, enqueueStart.Value, ct);
                 var created = note.QueueMessageId is Guid createdId
                     ? await store.MessageByIdAsync(createdId, ct)
                     : throw new InvalidOperationException("Sequence contains no elements.");

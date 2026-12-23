@@ -1,0 +1,327 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using Antiphon.Server.Api.Endpoints;
+using Antiphon.Server.Application.Core;
+using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.Files;
+using Antiphon.Tests.Checkpoints;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Shouldly;
+using TUnit.Core;
+using static Antiphon.Tests.Application.TimingWorld;
+
+namespace Antiphon.Tests.Application;
+
+[Category("Integration"), NotInParallel("TimingApi")]
+[ClassDataSource<TimingApiFixture>(Shared = SharedType.PerTestSession)]
+public sealed partial class TaskTimingEndpointTests(TimingApiFixture fixture)
+{
+    private static TaskPhase[] Events(JsonElement view) =>
+        view.GetProperty("events").Deserialize<TaskPhase[]>(TaskPhase.Json)!;
+
+    [Test]
+    public async Task PublishedReachesReader()
+    {
+        await using var w = await fixture.WorldAsync();
+        var task = await w.Seed();
+        using var wire = w.Transport();
+        var expected = new List<TaskPhase>();
+        var ct = TestContext.Current!.Execution.CancellationToken;
+        foreach (var grouped in new[] { true, false })
+        {
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var repo = Directory.CreateTempSubdirectory("timing-publish-");
+            var arm = new TaskPhaseFixture(repo.FullName, task.Id, task.AgentSessionId!.Value)
+            {
+                Observe = !grouped, Token = Token(task),
+                Send = async (request, token) =>
+                {
+                    if (grouped) await release.Task.WaitAsync(token);
+                    return await wire.SendAsync(request, token);
+                },
+            };
+            var execution = arm.ExecuteAsync(grouped, ct);
+            try
+            {
+                if (await Task.WhenAny(arm.Entered.Task, execution) == execution && !arm.Entered.Task.IsCompleted)
+                    throw new InvalidOperationException(arm.Console.ToString());
+                if (grouped) (await w.Read(task.Id)).ShouldBeNull();
+            }
+            finally { release.TrySetResult(); await execution; }
+            (await execution).ShouldBe(0);
+            var bytes = arm.Posts.Single();
+            var build = TaskTimingInput.Parse(bytes, ct).Single(p => p.Phase == "build");
+            build.DurationSeconds.ShouldBe(5);
+            build.SourceSha.ShouldNotBeNull();
+            expected.Add(build);
+            repo.Delete(true);
+        }
+        using var client = w.Client(task);
+        var cli = await w.Success(client, "task", task.Id.ToString(), "--json");
+        foreach (var view in new[] { await w.Get(task), JsonSerializer.Deserialize<JsonElement>(cli) })
+        {
+            var builds = Events(view).Where(e => e.Phase == "build").ToArray();
+            builds.Select(e => e.RunId).Distinct().Count().ShouldBe(2);
+            builds.ShouldBe(expected.Select(e => e with { Attempt = 1 }));
+            view.GetProperty("phases").GetProperty("build").GetDouble().ShouldBe(10);
+        }
+    }
+
+    [Test]
+    public async Task BoundWritersOnly()
+    {
+        await using var w = await fixture.WorldAsync();
+        var a = await w.Seed();
+        var b = await w.Seed();
+        using var valid = w.Client(a);
+        using var missing = w.Client();
+        using var session = w.Client();
+        session.DefaultRequestHeaders.Add("X-Antiphon-Session-Id", a.AgentSessionId.ToString());
+        using var op = w.Client(privileged: true);
+        var phase = w.Span(a);
+        var bytes = Batch(phase);
+        async Task Denied(HttpClient sender, AgentTask task, byte[] payload, string? digest = null)
+        {
+            var result = await Post(sender, task, payload, digest);
+            ((int)result.Code).ShouldBeOneOf(403, 422);
+            result.Body.ShouldNotContain("canary");
+            (await w.Read(task.Id)).ShouldBeNull();
+        }
+        await Denied(missing, a, bytes);
+        await Denied(session, a, bytes);
+        await Denied(op, a, bytes);
+        await Denied(valid, b, Batch(w.Span(b)));
+        await Denied(valid, a, Batch(phase with { TaskId = b.Id }));
+        await Denied(valid, a, Batch(phase with { AttemptId = b.AgentSessionId }));
+        await Denied(valid, a, Batch(phase with { Attempt = 2 }));
+        await Denied(valid, a, Batch(phase with { Producer = "server" }));
+        await Denied(valid, a, Batch(phase with { Phase = "canary" }));
+        await Denied(valid, a, Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(bytes).Replace("{", "{\"canary\":1,")));
+        await Denied(valid, a, bytes, new string('0', 64));
+        await using var db = w.Db();
+        await db.AgentTasks.Where(t => t.Id == a.Id).ExecuteUpdateAsync(s => s.SetProperty(t => t.TokenHash, (string?)null));
+        await Denied(valid, a, bytes);
+        await db.AgentTasks.Where(t => t.Id == a.Id).ExecuteUpdateAsync(s => s.SetProperty(t => t.TokenHash, a.TokenHash)
+            .SetProperty(t => t.Attempt, 2));
+        await Denied(valid, a, bytes);
+        (await Post(valid, a, Batch(phase with { Attempt = 2 }))).Code.ShouldBe(HttpStatusCode.OK);
+        (await w.Read(a.Id))!.Payload.ShouldNotContain("canary");
+        (await w.Get(a)).GetRawText().ShouldNotContain("canary");
+        using var own = w.Client(b);
+        (await Post(own, b, Batch(w.Span(b)))).Code.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Test]
+    public async Task ReplaysAndMerges()
+    {
+        await using var w = await fixture.WorldAsync();
+        var task = await w.Seed();
+        using var client = w.Client(task);
+        var phase = w.Span(task);
+        var bytes = Batch(phase);
+        _ = await Post(client, task, bytes); // acknowledgement lost
+        var before = await w.Read(task.Id);
+        var replay = await Post(client, task, bytes);
+        replay.Code.ShouldBe(HttpStatusCode.OK);
+        replay.Body.ShouldContain("replay");
+        (await Post(client, task, Batch(phase with { DurationSeconds = 7 }))).Code.ShouldBe(HttpStatusCode.Conflict);
+        (await w.Read(task.Id))!.Payload.ShouldBe(before!.Payload);
+        await using var db = w.Db();
+        var session = Guid.NewGuid();
+        await db.AgentTasks.Where(t => t.Id == task.Id).ExecuteUpdateAsync(s =>
+            s.SetProperty(t => t.Attempt, 2).SetProperty(t => t.AgentSessionId, session));
+        db.AgentTaskEvents.Add(new AgentTaskEvent { Id = Guid.NewGuid(), AgentTaskId = task.Id,
+            Type = AgentTaskEventType.Dispatched, LoadAttempt = 1, LoadSessionId = task.AgentSessionId, At = w.Now.UtcDateTime });
+        await db.SaveChangesAsync();
+        (await Post(client, task, bytes)).Body.ShouldContain("replay");
+        var retry = phase with { Attempt = 2, AttemptId = session, DurationSeconds = 7 };
+        (await Post(client, task, Batch(retry))).Code.ShouldBe(HttpStatusCode.OK);
+        Events(await w.Get(task)).Where(e => e.Phase == "build").Select(e => e.DurationSeconds).ShouldBe(new double?[] { 5, 7 });
+    }
+
+    [Test]
+    public async Task MergeContention()
+    {
+        await using var w = await fixture.WorldAsync();
+        var task = await w.Seed();
+        var owner = await w.Store.OwnerAsync(task.Id, default);
+        var initial = w.Span(task, "queue") with { Producer = "server", RunId = null };
+        await w.Store.MergeAsync(owner, new("original", "server", [initial]), default);
+        var barrier = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var seen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var revisions = new List<int>();
+        var second = new TaskTimingStore(w.Options, w.Clock) { AfterRead = async (_, n, revision, ct) =>
+        {
+            revisions.Add(revision);
+            if (n == 1) { seen.SetResult(); await barrier.Task.WaitAsync(ct); }
+        }};
+        var input = Batch(w.Span(task));
+        var pending = TaskTimingInput.AcceptAsync(second, owner, input, TaskPhase.Digest(input), false, default);
+        try
+        {
+            if (await Task.WhenAny(pending, seen.Task) == pending) await pending;
+            var first = new TaskTimingStore(w.Options, w.Clock) { AfterRead = (_, _, revision, _) =>
+            {
+                revision.ShouldBe(1);
+                return Task.CompletedTask;
+            }};
+            await first.MergeAsync(owner, new("committed", "server", [initial with { EventId = Guid.NewGuid(), Phase = "sync" }]), default);
+        }
+        finally { barrier.TrySetResult(); await pending; }
+        revisions.ShouldBe(new[] { 1, 2 });
+        var events = Events(await w.Get(task));
+        events.Select(e => e.Producer).Distinct().Count().ShouldBe(2);
+        events.ShouldContain(e => e.Phase == "sync");
+        var before = await w.Read(task.Id);
+        var attempts = 0;
+        var stuck = new TaskTimingStore(w.Options, w.Clock) { AfterRead = (_, _, _, _) =>
+        {
+            attempts++;
+            throw new DbUpdateConcurrencyException();
+        }};
+        var replacement = new TaskTimingBatch("new", "server", [initial with { EventId = Guid.NewGuid() }]);
+        await Should.ThrowAsync<ConflictException>(() => stuck.MergeAsync(owner, replacement, default));
+        attempts.ShouldBe(3);
+        var interrupted = new TaskTimingStore(w.Options, w.Clock) { BeforeCommit = _ => throw new IOException() };
+        await Should.ThrowAsync<IOException>(() => interrupted.MergeAsync(owner, replacement, default));
+        (await w.Read(task.Id))!.Payload.ShouldBe(before!.Payload);
+    }
+
+    [Test]
+    public async Task ImportVerified()
+    {
+        await using var w = await fixture.WorldAsync();
+        var task = await w.Seed();
+        using var op = w.Client(privileged: true);
+        using var client = w.Client(task);
+        var dir = Directory.CreateDirectory(Path.Combine(w.Root, "timing", task.Id.ToString())).FullName;
+        var repo = Directory.CreateTempSubdirectory("retained-");
+        var arm = new TaskPhaseFixture(repo.FullName, task.Id, task.AgentSessionId!.Value)
+        {
+            Send = (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)),
+        };
+        (await arm.ExecuteAsync(true, TestContext.Current!.Execution.CancellationToken)).ShouldBe(0);
+        var bytes = arm.Posts.Single();
+        arm.Console.ToString().ShouldContain("local-only");
+        repo.Delete(true);
+        var digest = TaskPhase.Digest(bytes);
+        string PathOf(string hash) => Path.Combine(dir, hash);
+        string Route(string hash) => PathFor(task) + "/import/" + hash;
+        await File.WriteAllBytesAsync(PathOf(digest), bytes);
+        (await client.PostAsync(Route(digest), null)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        async Task Reject(byte[] bad, string? hash = null)
+        {
+            hash ??= TaskPhase.Digest(bad);
+            await File.WriteAllBytesAsync(PathOf(hash), bad);
+            (await op.PostAsync(Route(hash), null)).StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+            (await w.Read(task.Id)).ShouldBeNull();
+        }
+        await Reject(bytes, new string('1', 64));
+        await Reject(Batch(w.Span(task) with { TaskId = Guid.NewGuid() }), "unpinned");
+        await Reject(bytes[..^1]);
+        await Reject(Batch(w.Span(task), 128));
+        var over = new byte[65537];
+        bytes.CopyTo(over, 0);
+        Array.Fill(over, (byte)' ', bytes.Length - 1, over.Length - bytes.Length);
+        over[^1] = 10;
+        await Reject(over);
+        var wrong = Batch(w.Span(task) with { TaskId = Guid.NewGuid() });
+        var hash = TaskPhase.Digest(wrong);
+        await File.WriteAllBytesAsync(PathOf(hash), wrong);
+        (await op.PostAsync(Route(hash), null)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        var untrusted = Batch(w.Span(task));
+        var sibling = Path.Combine(w.Root, "sibling");
+        await File.WriteAllBytesAsync(sibling, untrusted);
+        var link = TaskPhase.Digest(untrusted);
+        File.CreateSymbolicLink(PathOf(link), sibling);
+        (await op.PostAsync(Route(link), null)).StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        var directory = new string('a', 64);
+        Directory.CreateDirectory(PathOf(directory));
+        (await op.PostAsync(Route(directory), null)).StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        using var deadline = TaskTimingEndpoints.Deadline(w.Clock, default, TaskTimingInput.ReadSeconds);
+        w.Clock.Advance(TimeSpan.FromSeconds(2.5));
+        Should.Throw<OperationCanceledException>(() => TaskTimingInput.Parse(bytes, deadline.Token));
+        (await w.Read(task.Id)).ShouldBeNull();
+        var args = new[] { "import", task.Id.ToString(), "--digest", digest };
+        (await w.Success(op, args)).ShouldContain("stored");
+        (await w.Success(op, args)).ShouldContain("replay");
+        var legacy = JsonSerializer.SerializeToUtf8Bytes(new { schemaVersion = 2, runId = "20251128-000000-1234",
+            rows = Array.Empty<int>(), startedAt = w.Now.AddSeconds(-9), endedAt = w.Now, wallSeconds = 9 });
+        var legacyDigest = TaskPhase.Digest(legacy);
+        await File.WriteAllBytesAsync(PathOf(legacyDigest), legacy);
+        (await op.PostAsync(Route(legacyDigest), null)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        var view = await w.Get(task);
+        view.GetProperty("provenance").EnumerateArray().Count(p => p.GetProperty("origin").GetString() == "import").ShouldBe(1);
+        var old = Events(view).Single(e => e.Producer == "legacy");
+        old.AttemptId.ShouldBeNull();
+        old.Attempt.ShouldBeNull();
+        old.DurationSeconds.ShouldBe(9);
+    }
+
+    [Test]
+    public async Task ScopedReads()
+    {
+        await using var w = await fixture.WorldAsync();
+        var task = await w.Seed(Guid.NewGuid());
+        var other = await w.Seed(Guid.NewGuid());
+        using var client = w.Client(task);
+        using var foreign = w.Client(other);
+        (await Post(client, task, Batch(w.Span(task)))).Code.ShouldBe(HttpStatusCode.OK);
+        (await Post(foreign, other, Batch(w.Span(other, "cleanup", 560)))).Code.ShouldBe(HttpStatusCode.OK);
+        (await client.GetAsync(PathFor(task))).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await client.GetAsync(PathFor(other))).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        var query = $"/api/timing/phases?since={w.Now.AddDays(-1).UtcDateTime:O}&limit=1";
+        var top = JsonSerializer.Deserialize<JsonElement>(await client.GetStringAsync(query));
+        top.GetProperty("count").GetInt32().ShouldBe(1);
+        top.GetProperty("next").ValueKind.ShouldBe(JsonValueKind.Null);
+        top.GetProperty("items")[0].GetProperty("phase").GetString().ShouldBe("build");
+        top.GetRawText().ShouldNotContain(other.Id.ToString());
+        (await client.GetAsync(query + "&project=" + other.ProjectId)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+    }
+
+    [Test]
+    public async Task SummaryLimits()
+    {
+        await using var w = await fixture.WorldAsync();
+        var active = await w.Seed();
+        var old = await w.Seed(complete: true);
+        using var client = w.Client(active);
+        var one = Batch(w.Span(active), 95);
+        var two = Batch(w.Span(active) with { Producer = "standalone" }, 95);
+        one.Length.ShouldBeLessThan(65536);
+        two.Length.ShouldBeLessThan(65536);
+        (one.Length + two.Length).ShouldBeGreaterThan(65536);
+        (await Post(client, active, one)).Body.ShouldContain("stored");
+        var before = await w.Read(active.Id);
+        (await Post(client, active, two)).Body.ShouldContain("truncated");
+        var image = await w.Read(active.Id);
+        image!.Payload.ShouldBe(before!.Payload);
+        Encoding.UTF8.GetByteCount(image.Payload).ShouldBeLessThanOrEqualTo(65536);
+        (await w.Success(client, "task", active.Id.ToString())).ShouldContain("Coverage truncated");
+        using var previous = w.Client(old);
+        (await Post(previous, old, Batch(w.Span(old)))).Code.ShouldBe(HttpStatusCode.OK);
+        w.Clock.Advance(TimeSpan.FromDays(90.5));
+        var extra = await w.Seed();
+        using var add = w.Client(extra);
+        (await Post(add, extra, Batch(w.Span(extra)))).Code.ShouldBe(HttpStatusCode.OK);
+        (await w.Read(old.Id)).ShouldBeNull();
+        (await w.Read(active.Id)).ShouldNotBeNull();
+        w.Store.Capacity.ShouldBe(10000);
+        var capped = new TaskTimingStore(w.Options, w.Clock) { Capacity = 2 };
+        var third = await w.Seed();
+        var owner = await w.Store.OwnerAsync(third.Id, default);
+        var batch = Batch(w.Span(third));
+        await Should.ThrowAsync<ServiceUnavailableException>(() =>
+            TaskTimingInput.AcceptAsync(capped, owner, batch, TaskPhase.Digest(batch), false, default));
+        await using var db = w.Db();
+        (await db.TaskTimingSummaries.CountAsync()).ShouldBe(2);
+        (await w.Read(active.Id))!.Payload.ShouldBe(before.Payload);
+    }
+}
