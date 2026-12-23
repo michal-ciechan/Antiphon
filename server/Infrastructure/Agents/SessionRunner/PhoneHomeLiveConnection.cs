@@ -633,10 +633,10 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
 
     private async Task ReceiveLoopCoreAsync(CancellationToken ct, ILogger? logger)
     {
-        Func<PhoneHomeFrame, bool> isReceiptResult = IsReceiptResult;
+        Func<long, Guid, PhoneHomeResultDisposition> classifyResult = ClassifyResult;
         while (!ct.IsCancellationRequested && _socket.State == WebSocketState.Open)
         {
-            var frame = await PhoneHomeFraming.ReadFrameAsync(_socket, _limits.MaxMessageUtf8Bytes, isReceiptResult, ct);
+            var frame = await PhoneHomeFraming.ReadFrameAsync(_socket, _limits.MaxMessageUtf8Bytes, classifyResult, ct);
             if (frame is null)
                 break;
             if (frame.Epoch != Epoch)
@@ -1013,8 +1013,13 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
         new(PhoneHomeProblemTypes.ConnectionClosedInFlight,
             $"Phone-home connection to {RunnerId} (epoch {Epoch}) closed while {operation} was in flight: {reason}");
 
-    private bool IsReceiptResult(PhoneHomeFrame header) =>
-        header.Epoch == Epoch && _waiters.TryGetValue(header.RequestId, out var waiter) && waiter.ReceiptTranscript;
+    private PhoneHomeResultDisposition ClassifyResult(long epoch, Guid requestId)
+    {
+        // Cancellation can still win after admission. Only final delivery removes a live waiter here.
+        if (epoch != Epoch || !_waiters.TryGetValue(requestId, out var waiter))
+            return PhoneHomeResultDisposition.Drain;
+        return waiter.ReceiptTranscript ? PhoneHomeResultDisposition.Receipt : PhoneHomeResultDisposition.Decode;
+    }
 
     private sealed record Waiter(PhoneHomeOperation Operation,
         TaskCompletionSource<PhoneHomeFrame> Reply, bool ReceiptTranscript);
