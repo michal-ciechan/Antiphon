@@ -5,8 +5,7 @@ On expiry, stop the current proof, leave unfinished rows open and continue the
 request with its original cancellation token. Only a fully verified removal can
 close a row. Keep `ScheduledExecute=false`.
 
-This is a medium Plan. TestDesign follows separately. The Linux cases and
-checkpoint rows below are the proposed minimum for that stage.
+This medium Plan includes the [Linux verification design](#verification-design).
 
 ## Ground truth
 
@@ -231,9 +230,9 @@ measured comparable Linux rehome cases at
 | Phase per run | CP-1 red | CP-2 green |
 |---|---:|---:|
 | Native build, discovery, driver | 60 + 6 + 14 s | 60 + 6 + 14 s |
-| Seven new or extended results, V-1 about 8 s and six at 4 s | 32 s | 32 s |
-| Three unchanged results at about 5 s | — | 15 s |
-| Expected row, batch and run excluding admission | 112 s | 127 s |
+| V-1 about 8 s and six other Pass or C2061 results at 4 s | 32 s | 32 s |
+| R-3 on both SHAs, R-2 and R-4 on green at 5 s each | 5 s | 15 s |
+| Expected row, batch and run excluding admission | 117 s | 127 s |
 
 One build per committed SHA. Each case includes 0.5 s preparation and
 0.5 s teardown, remainder body. Share `GitTreeTemplate` once per test
@@ -268,62 +267,370 @@ provisional limits toward twice measured p95 from these receipts and the next
 three comparable rc runs per platform. Any selection, batch or run expected
 or observed over 30 minutes needs Debug with timing evidence.
 
-## Linux verification obligations
+## Verification design
 
-TestDesign should finalize the verification design, cost and controls against
-the implementation base. The runner defaults and catalogue reads returned
-HTTP 200, with a dispatch-eligible Linux default. Use the **native Linux**
-lane without a host pin. Other platforms must preserve the existing unsupported
-removal result and cannot supply Linux evidence.
+### Inspection
 
-Use real scratch leases and matching releases with `TaskSettled: true`
-for eligible lingering rows. The convenience release helper omits that flag.
-Only the test fixture sets `LingerRetries=0` to create them immediately.
-Use fresh ledger reads by `DirId` and verify the old directory independently
-of its replacement. Keep existing test setup where it already creates a
-qualifying reset. All new cases leave scheduled execution off.
+Reviewed at Plan HEAD `416b0f65b0365fd16d94b12436316eb43aa71a52`.
+The Linux integration cases below finalize the proposed minimum. All paths
+in the first column are in `tests/Antiphon.SessionRunner.Tests/`.
 
-| ID | Method | Required observation on Linux |
+| Bodies read | Boundary and evidence |
+|---|---|
+| `C2546WorkspaceSlotRecoveryTests` · InterruptedLeaseReusesTreeAndReplays, BusyWriterOwnsSlotPastWarning, Runner, frames, SlotLog | Dispatcher Workspace, MutateAsync and mirror → executor PrepareMirrorAsync, MaintainAsync → pool recovery, selection and actual lease → V-1, R-2. |
+| `C2541QuarantineAutoReleaseTests` · settled release, QuarantineSettledAsync, ResetScan, SettleReplacementAsync, both C2624 cases and disk refusal | StartAsync and MaintainAsync → ScanHolders, RefreshOriginAsync, RepositoryGitAsync, RetainEvidence, RequirePoolAdmission → V-2, V-5, R-1, R-3, R-4. |
+| `C0824WorkspaceSlotRehomeTests` · C2061 settled lingering and C2126 registration restart, both branches | CheckAndRemoveSettledQuarantineAsync → DisposeScheduledWorktreeAsync, cancellable MutateAsync, DeleteOwnedAsync and its Linux walk → FinishInterruptedQuarantineAsync, CloseQuarantineAsync → V-3, V-4, R-1. |
+| `C0824SlotScratch`, ScratchGit, ProcessSpawnLimit, C1722GitTimeoutBudgetTests | Shared template, local refs, fake disk, probes, CopyFault, launcher and timeout inventory → all cases and Cost. |
+
+Use the real Linux slot pool, ledger replacement, linked registrations and
+descriptor-relative deletion in SessionRunner.Abstractions. The dispatcher
+fixture supplies the pool that `PhoneHomeCommandDispatcher.Workspace`
+would create. The default Linux probe is `ProcWorkspaceSlotProcessProbe`.
+Script its results, disk space and clock. FakeProcesses only exposes Holders.
+For token observations add a test-local callback to ResetScan's
+`Scan(path, ct)` overload, preserving its old behavior when unarmed.
+Use the existing `RunnerWorkspaceService.RunGitCoreAsync` kill, reap and
+reader drain path. Review timing from before selection, disposal of both
+sources, token flow through waits, inventory, enumeration and ledger writes,
+and the shield on both registration paths. The cut exercises the worktree
+walk directly. Registration walk shielding is a source check. The blocked
+wait starts no stalled child.
+
+### Delivery inventory
+
+Zero new or changed asynchronous deliveries. The mirror caller awaits a result
+under the same mutation lock. There is no producer queue, enqueue failure,
+recipient session or prompt. V-1 consumes the real dispatch result, matches
+the leased slot and checkout and resends the same preparation. R-2 exercises
+reply loss. V-4 recovers a persisted removal intent by directory ID. The
+attention entry is part of the close write. Logs alone prove neither lease
+nor removal. No live broker, socket peer or transcript is simulated as proof.
+
+### Linux fixture
+
+Use `C0824SlotScratch.Create()`, automatic release enabled, fence clear,
+`ScheduledExecute=false` throughout. Remove the explicit true setting in
+the selected V-3 and R-3 fixtures only. Preserve their other assertions.
+Keep Rehome's existing Linux marker. In portable classes exercise the
+existing unsupported hold off Linux before arming Linux-only callbacks.
+Require the locked open row, `automatic: protected_removal_unsupported`,
+intact tree and no audit there. No new skips or policy changes.
+
+For lingering rows use a named holder on just the old path, fixture-only
+`LingerRetries=0` and a matching release with `TaskSettled: true`.
+Neither Release nor ReleaseFrame supplies that bit. Require quarantined,
+a rehomed slot and the original directory and settled lease generations.
+Clear the holder. For one clean row V-2, V-4, V-5 and R-1 can reuse
+QuarantineSettledAsync's eligible settled reset with its scan cleared.
+Reject an ineligible or already visited setup. Keep scripts local to
+each case and clear them in finally.
+
+Read fresh ledger snapshots by `DirId`, checking the same path, slot, task
+and generations. A **budget hold** means open, null disposition and close
+time, check time at the fake interruption, outcome
+`automatic: recheck_budget_exhausted` and zero matching release attentions.
+Before intent require false AutoRemovalStarted, null registration proof,
+original bytes, locked registration and pointer. A **close** requires both
+roots absent, Pushed, ClosedAt at fake completion, outcome
+`removed: automatic settled-task recheck` and exactly one
+`WorkspaceSlotCodes.QuarantineAutoReleased` with Detail equal to DirId.
+Confirm no other directory was closed. Record observations in callbacks and
+assert on the joined operation. Fail on a missed cut.
+
+### Proves it works now
+
+V-1 · `C2546WorkspaceSlotRecoveryTests.C2541_Pass_bounds_mirror_and_rotates`
+uses one warm Runner. Mirror and quarantine A, B and C before maintenance
+is due. Space their At values by one fake tick or more. Commit one file
+only on B before its holder release, confirm its SHA absent at origin,
+and leave one untracked file in C. Save the old paths and unique bytes.
+Use an independent `Extra(1)` request for the due mirror.
+
+- Advance to 15 minutes from first preparation. Count scans by old path,
+  excluding setup and the new lease. At A charge 12,825 ms and return a
+  holder. At B charge 7,175 ms and return empty. These advances model
+  aggregate elapsed work. They do not change the real 5 s probe limit.
+- First assert zero C scans (base visits C). Require A then B only,
+  A's ordinary `automatic: holders` and timestamp at +12,825 ms, B's
+  budget hold at +20,000 ms with original local HEAD and bytes, C's
+  unchanged outcome, timestamps, proof and bytes. All three stay open
+  and locked. Check the actual result, task, preparation, leased path
+  distinct from A/B/C, matching generation, requested branch and SHA.
+- Capture structured fields in SlotLog. Expect one nonempty summary with
+  (budget ms, elapsed ms, selected, attempted, held, removed, unstarted,
+  expired) = (20000, 20000, 3, 2, 2, 0, 1, true) and two matching row logs.
+  Immediate replay gives the same lease and no new pass.
+- Advance to exactly 15 minutes from the **start** of the due mirror,
+  including the 20 seconds already spent. Replay. C must go first.
+  Let its real dirty hold commit. Advance 22 s once in the per-row log
+  callback for C to model delayed return. Require that dirty result and
+  bytes preserved, no A/B attempt or stamp change, and one further
+  summary (20000, 22000, 3, 1, 1, 0, 2, true). Check B's first stamp
+  directly before rotation so a missing stamp cannot hide behind a tie.
+
+V-2 · `C2541QuarantineAutoReleaseTests.C2541_Pass_cancels_refresh_wait`
+holds the real repository semaphore with RunUnderRepositoryLockAsync.
+With no transitions, competing ledger writer or due settlement, invoke
+StartAsync directly inside the callback. Its synchronous prefix reaches
+the first empty scan, records its token and advances 12,825 ms. The first
+incomplete await is the repository wait. Require scan reached and pass
+pending. Advance 7,174 ms, record live token and pending task, then 1 ms
+and record cancelled token. Only if cancellation was observed, join the
+pass while still holding the semaphore, bounded by test cancellation.
+Otherwise leave the callback immediately so the base can progress. Always
+release and join even on failure. Assert the 19,999/20,000 ms token pair
+first (base live/live), no refresh entered while blocked, normal completion,
+live caller and budget hold. No polling or race against the 15 s child cap.
+
+V-3 · `C0824WorkspaceSlotRehomeTests.C2061_SettledLingeringQuarantineReleasesOnlyWhenPublishedAndClean`
+keeps the existing holder, local commit, dirty and failed fresh fetch
+sequence. Require `automatic: origin_unavailable` while time remains.
+On the next clean pass use `before-quarantine-removal` only to arm the
+next holder callback on this path. Advance 20 s **inside** that final
+scan and return empty. Assert it ran once, then no intent (base true),
+budget hold and no unlink. Disarm. With the existing maximum of zero
+and ample disk, a new B lease must still throw PhoneHomeAdmissionException
+with PoolDegraded. A fresh pass must give the original close, retained
+task.md bytes, successful B lease and uncertified-release hold.
+
+V-4 · `C2541QuarantineAutoReleaseTests.C2541_Pass_resumes_proved_registration`
+has two argument results, false for original and true for replacement.
+Keep a live B sibling with a marker and saved registration pointer. On
+clean A use the sole new inert PhaseCut immediately after the durable
+intent write, before the worktree walk. Capture the on-disk row and advance
+21 s in one step. Require the cut once, the worktree absent, then the
+original locked registration present (base absent). Compare proof path,
+leaf, raw gitdir pointer and nonempty entry sequence by value at intent
+and after return. Require AutoRemovalStarted and a budget hold. Dispose
+and reopen over the same ledger.
+
+- **false** · Exercise the second deadline too. On restart use a test
+  TimeProvider forwarding timestamps, frequency and UTC to the scratch
+  clock and timers to a separate frozen FakeTimeProvider. At the first
+  recovery Git call with both roots absent (the final listing), use
+  `GitCallForTest` to advance only elapsed/UTC by 20 s. This models a
+  late timer callback without cancelling Git. Require a successful listing
+  path, both roots gone, proof retained and a budget hold before close.
+  Disarm. A fresh pass must close. A further pass preserves the close
+  time and single attention.
+- **true** · Between owners move the original registration aside, retaining
+  its inode. Recreate the path with copied pointer and unique bytes as in
+  C2126. StartAsync must leave it intact and open with
+  `automatic: registration_changed`, original proof and zero release
+  attentions. Both cases preserve B's lease, marker and registration.
+
+V-5 · `C2541QuarantineAutoReleaseTests.C2541_Pass_stops_evidence_copy`
+plants only a.md and b.md under .antiphon/reports after quarantine.
+Record ordered CopyFault sources. Advance 20 s on a.md and return null
+so the physical verified copy completes. Assert one copy (base two),
+exact retained a.md bytes under task/generation, absent retained b.md,
+both original files intact and budget hold. Clear the callback. A fresh
+pass must retain both correctly and close.
+
+### Guards the regression
+
+R-1 · `C2541QuarantineAutoReleaseTests.C2541_Pass_propagates_caller_cancellation`
+is one result. Reuse the open clean row with fresh caller sources linked
+to the test token. First throw an unrelated cancellation from the scan
+with both sources live. Then cancel only the caller. Then advance 20 s
+and cancel the caller before the probe throws. Each must propagate
+OperationCanceledException with the test token live. Require no false
+budget stamp, intent, deletion or audit. Finally cancel just the caller
+at the V-4 intent cut without throwing in the callback. Require cancellation,
+the still-present worktree, registration and durable proof. Start again
+with a live token. Require `automatic: worktree_reappeared`, open and
+unaudited. This both exercises the gates again and distinguishes caller
+cancellation from shielded local expiry.
+
+| ID | Existing method | Decisive result |
 |---|---|---|
-| V-1 | `C2546WorkspaceSlotRecoveryTests.C2541_Pass_bounds_mirror_and_rotates` | In the same warmed dispatcher arrange three eligible rows A/B/C, with an only-copy file in C. At the due mirror inject 12.825 s of aggregate pass time during A and the remaining 7.175 s during B via scripted probes. Hold A normally. B exhausts the shared budget. C has no scan, timestamp or outcome change. Require a valid independent lease, intact quarantines, no audit, and a summary of 20,000 ms, 3 selected, 2 attempted, 2 held, 0 removed, 1 unstarted. Immediate replay returns the same generation without maintenance. The next qualifying mirror at 15 minutes visits C first and keeps its bytes. Pre-fix C runs in pass one. |
-| V-2 | `C2541QuarantineAutoReleaseTests.C2541_Pass_cancels_refresh_wait` | Hold the repository semaphore through `RunUnderRepositoryLockAsync` and call `StartAsync` on a stable pool with one eligible row. Capture the token via the fake's `Scan(path, ct)` overload. Account for 12,825 ms in the probe. Advance elapsed time from 19,999 to 20,000 ms while refresh waits. Require cancellation only at the boundary. Always release the fixture lock and join the pass. Require the budget hold, intact registration, no intent and a live caller. Pre-fix the token stays live and refresh proceeds. |
-| V-3 | `C0824WorkspaceSlotRehomeTests.C2061_SettledLingeringQuarantineReleasesOnlyWhenPublishedAndClean` | Keep the existing holder, unpublished, dirty and failed-refresh checks. Before the final clean success, arm a one-shot fake final scan at `before-quarantine-removal` that advances to expiry and returns empty. Require no intent, unlink or attention. Clear the cut and require the original fresh-pass success, evidence and sibling lease. Pre-fix the tree disappears early. |
-| V-4 | `C2541QuarantineAutoReleaseTests.C2541_Pass_resumes_proved_registration` | Two arguments, original or substituted registration. Expire immediately after durable intent. Require complete worktree unlink, original proof and registration still present, row open, no audit. Reopen the pool. Original closes once across startup and another pass. A replacement at the same path with copied pointer and unique bytes stays intact and held. Preserve the sibling. Pre-fix the first pass deletes the registration and closes. |
-| V-5 | `C2541QuarantineAutoReleaseTests.C2541_Pass_stops_evidence_copy` | Two small ordered reports. Advance to expiry inside the first `CopyFault` callback without failing the copy. Only the first copy completes. Both sources survive and the row stays open without intent. A fresh pass retains both before closing. Pre-fix the second copy starts. |
-| R-1 | `C2541QuarantineAutoReleaseTests.C2541_Pass_propagates_caller_cancellation` | In one case cancel the caller during the scan, then repeat with both tokens cancelled before the probe throws. Require cancellation to escape, no false local outcome, no deletion and usable gates on a fresh call. Remains green on the base. |
-| R-2 | `C2546WorkspaceSlotRecoveryTests.InterruptedLeaseReusesTreeAndReplays` | Unresolved preparation blocks a duplicate, sibling recovery proceeds and committed replay preserves generation. |
-| R-3 | `C2541QuarantineAutoReleaseTests.C2624_Unpublished_reset_survives_replacement_settlement` | Dirty bytes and an unpublished commit survive after the replacement settles. |
-| R-4 | `C2541QuarantineAutoReleaseTests.Low_disk_with_an_open_quarantine_refuses_lease` | Open custody still counts against disk admission. |
+| R-2 | `C2546WorkspaceSlotRecoveryTests.InterruptedLeaseReusesTreeAndReplays` | Failed preparation refuses a duplicate while the sibling recovers. Lost reply replays one committed generation. |
+| R-3 | `C2541QuarantineAutoReleaseTests.C2624_Unpublished_reset_survives_replacement_settlement` | After B settles, the old reset has no settled generation. Dirty bytes then a clean unpublished detached commit survive with the specific dirty and history holds. |
+| R-4 | `C2541QuarantineAutoReleaseTests.Low_disk_with_an_open_quarantine_refuses_lease` | 50 GiB free on 1000 GiB gives PoolDegraded with open custody, 100 GiB admits the new lease. |
 
-### Positive controls pending for item 4 only
+### Guard inventory
 
-Reserve PC-9 onward to keep the earlier inventories distinct. Separate
-post-land SourceLanding Mutation only. For each change run just the named
-method with `/*/*/Class/ExactMethod`, require the stated assertion red,
-restore and repeat green. No zero-test, timeout, build or fixture failure
-counts. Code and Review perform no mutations.
+These item 4 IDs continue at 9. Each guard has one control. D-4 is
+included because the operational ceiling depends on its measurement.
+Admission limits, eligibility and the pre-existing publication, dirt,
+fence and custody predicates do not change. R-2–R-4 protect their callers.
+The two earlier batteries remain independent.
 
-| Control | Compiling change | Expected red |
+| Guard | Decision and invariant | Control |
 |---|---|---|
-| PC-9 | Increase only the shared pass constant to 40 s. | V-1 visits C before the mirror. |
-| PC-10 | Forward only the caller token to the automatic row proof. | V-2's scan token remains live at expiry. |
-| PC-11 | Omit the interrupted hold's `LastAutoCheckAt` write. | V-1 retries B before C. |
-| PC-12 | Let the pass timer cancel the authorized worktree walk after intent. | V-4 finds the worktree still present. |
-| PC-13 | Ignore the pass token only in retention. | V-5 observes a second copy. |
-| PC-14 | Treat simultaneous caller cancellation and expiry as a normal budget return. | R-1 receives ordinary completion. |
-| PC-15 | Grant removal intent after an empty final scan even when the pass has expired, using only caller cancellation for that decision and ledger wait. | V-3 sees `AutoRemovalStarted` on the expired pass. |
+| G-9 | D-1 · One inclusive 20 s allowance across rows. Stop before the untouched suffix. | PC-9 |
+| G-10 | D-2 · Propagate the linked deadline into the active proof and repository wait. | PC-10 |
+| G-11 | D-2 · Persist one interrupted hold with a rotation timestamp. | PC-11 |
+| G-12 | D-3 · Shield the committed root's walk from local expiry only. Same rule for registration. | PC-12 |
+| G-13 | D-2 · Finish the current verified copy and start no further copy after expiry. | PC-13 |
+| G-14 | D-2 · Caller cancellation wins even at expiry and during unwind. | PC-14 |
+| G-15 | D-3 · Final scan, ledger wait and intent grant must still be in budget. | PC-15 |
+| G-16 | D-3 · A completed worktree walk grants no extra time for the registration. | PC-16 |
+| G-17 | D-3 · The durable intent carries exact registration authority before removal. | PC-17 |
+| G-18 | D-3 · A fresh recovery cannot close a substituted registration. | PC-18 |
+| G-19 | D-3 · The caller can still interrupt a committed unlink. | PC-19 |
+| G-20 | D-3 · Reapply elapsed time before closing even with no timer signal and no roots left. | PC-20 |
+| G-21 | D-3 · A confirmed recovered close records one release attention. | PC-21 |
+| G-22 | D-2/D-3 · An expired proof cannot make an unpublished row count as released. | PC-22 |
+| G-23 | D-3 · An intent with a present tree stays held on recovery. | PC-23 |
+| G-24 | D-4 · Report elapsed time through unwind, including any overrun. | PC-24 |
+| G-25 | D-2 · Interrupted rows still count for admission before the next lease. | PC-25 |
+
+### Positive controls
+
+**Pending, binding required after Code.** Each row is one named variant
+in `src/Antiphon.SessionRunner/RunnerWorkspaceSlotPool.cs`. All are
+`higher-tier-required` (`binding-missing`). Bind the exact compiling
+changes, preimages, assertion sites, filters and argument identities at
+confirmed O/L under the [mechanical contract](../../mechanical-pc-contract.md).
+Code runs V/R. Ordinary Review checks evidence and reachability before
+land. Only separate Linux SourceLanding Mutation runs **all 17**.
+
+| PC | Variant, compiling defect and reachability | Detecting method | Expected red |
+|---|---|---|---|
+| PC-9 | Long pass · Raise only the common duration to 40 s. B finishes a history refusal with time left. | `/*/*/C2546WorkspaceSlotRecoveryTests/C2541_Pass_bounds_mirror_and_rotates` | First pass C scan count 0 → 1. |
+| PC-10 | Detached wait · Pass the caller alone into CheckAndRemoveSettledQuarantineAsync. The outer elapsed check cannot cancel the captured scan token. | `/*/*/C2541QuarantineAutoReleaseTests/C2541_Pass_cancels_refresh_wait` | Token cancelled at 20,000 ms true → false. |
+| PC-11 | Lost rotation · Skip LastAutoCheckAt only for a budget hold. B was previously unchecked. | `/*/*/C2546WorkspaceSlotRecoveryTests/C2541_Pass_bounds_mirror_and_rotates` | First B check time start + 20 s → null. |
+| PC-12 | Unshielded walk · Give the worktree DeleteOwnedAsync the original pass token through the walk. The intent cut cancels it before the first recursive step. | `/*/*/C2541QuarantineAutoReleaseTests/C2541_Pass_resumes_proved_registration` | Both · worktree exists false → true. |
+| PC-13 | Unchecked retention · Disable pass cancellation and elapsed checks only inside automatic RetainEvidence. Both files fit the caps. | `/*/*/C2541QuarantineAutoReleaseTests/C2541_Pass_stops_evidence_copy` | First-pass copy count 1 → 2. |
+| PC-14 | Swallowed caller · Return normally on coincident cancellation from the pass catch, bypassing its caller rethrow on this exit. Keep single-source behavior. | `/*/*/C2541QuarantineAutoReleaseTests/C2541_Pass_propagates_caller_cancellation` | Both cancelled · expected OperationCanceledException → normal return. |
+| PC-15 | Late grant · After the final empty scan use caller-only cancellation through the intent lock and decision, omitting that decision's elapsed veto. Earlier proof is clean. | `/*/*/C0824WorkspaceSlotRehomeTests/C2061_SettledLingeringQuarantineReleasesOnlyWhenPublishedAndClean` | Expired pass AutoRemovalStarted false → true. |
+| PC-16 | Extended authority · Carry the shield across the root boundary through registration validation and grant, using only the caller there. The original proof matches. | `/*/*/C2541QuarantineAutoReleaseTests/C2541_Pass_resumes_proved_registration` | Both · registration present after first pass true → false. |
+| PC-17 | Lost proof · Store null instead of the computed proof on intent. Keep the worktree grant and expiry cut. | `/*/*/C2541QuarantineAutoReleaseTests/C2541_Pass_resumes_proved_registration` | Both · saved proof present true → false. |
+| PC-18 | False recovery · At the leaf mismatch in FinishInterruptedQuarantineAsync commit the automatic close and return success instead of a hold. The copied pointer passes the name check. Later inventory cannot mask the early close. | `/*/*/C2541QuarantineAutoReleaseTests/C2541_Pass_resumes_proved_registration` | True only · open after restart true → false. |
+| PC-19 | Ignored caller · Disconnect the walk source from the caller after grant as well as detaching the timer. Keep the next root's caller veto. | `/*/*/C2541QuarantineAutoReleaseTests/C2541_Pass_propagates_caller_cancellation` | Caller at intent · original worktree present true → false. |
+| PC-20 | Late close · Ignore elapsed expiry from the recovery listing through the close mutation, keeping token checks. The clock advances with timers frozen. | `/*/*/C2541QuarantineAutoReleaseTests/C2541_Pass_resumes_proved_registration` | False only · open after the listing true → false. |
+| PC-21 | Double audit · Append a second identical release attention in the automatic close write. Only the original reaches that write. | `/*/*/C2541QuarantineAutoReleaseTests/C2541_Pass_resumes_proved_registration` | False only · matching attention count 1 → 2. |
+| PC-22 | False settlement · In the budget hold write set ClosedAt to now as well. Leave paths and timestamp untouched. B is the sole interrupted row. | `/*/*/C2546WorkspaceSlotRecoveryTests/C2541_Pass_bounds_mirror_and_rotates` | First B snapshot IsOpen true → false. |
+| PC-23 | Intent alone · At recovery's present-worktree refusal close automatically and return success. The caller cut left both roots in place. | `/*/*/C2541QuarantineAutoReleaseTests/C2541_Pass_propagates_caller_cancellation` | After restart IsOpen true → false. |
+| PC-24 | Clipped measurement · Cap only the logged elapsed milliseconds at the budget. The second row-log callback advances time after a completed hold. | `/*/*/C2546WorkspaceSlotRecoveryTests/C2541_Pass_bounds_mirror_and_rotates` | Second summary elapsed ms 22000 → 20000. |
+| PC-25 | Free capacity · In RequirePoolAdmission skip the degraded-count refusal when an open budget hold exists. Both admission calls use this helper. One open row, maximum zero and healthy disk isolate the count. | `/*/*/C0824WorkspaceSlotRehomeTests/C2061_SettledLingeringQuarantineReleasesOnlyWhenPublishedAndClean` | Before fresh pass · B lease refused with PoolDegraded → B lease succeeds. |
+
+Use one method per phase. Bind V-4's unique method prefix with trailing
+`*` for argument expansion per the [Mutation driver](../../testing-and-build.md#mutation-stage-positive-control-execution-card-0451).
+Require fresh baseline, break/red and exact byte restore/green with
+forced builds, verified outputs and TRX per phase. Exits 0/1/0, zero
+skips. Single-result methods pass/fail/pass. Both V-4 arguments pass
+on baseline and restore. Mutant reds are exactly the marked arguments
+with any other argument green. Reject zero, extra or missing results,
+setup/build errors, timeouts and unrelated reds. Keep per-attempt
+evidence and restoration records outside the snapshot. No snapshot pushes.
+
+### Out of scope
+
+- No deployment or live performance verdict. The 25 s ceiling is a
+  provisional operating target. Fake time proves the 20 s decision and
+  overrun accounting. Use the [rollout sample](#rollout-and-exclusions)
+  for real latency. Keep both [Debug briefs](#separate-follow-ups-for-the-caller)
+  separate, including live `origin_unavailable` diagnosis and automatic
+  release acceptance with scheduled execution off.
+- Leave CARD-2440(b) PC-1–6 (including PC-3/6 gaps) and the earlier
+  CARD-2541 PC-1–8 pending. No historical credit or cost here.
+- No new tests for unchanged direct-store ownership, terminal release,
+  manual release, idle retirement or the real child crash. The direct
+  factory passes no pool logger. Require D-4 on the logged phone-home
+  path. V-4 uses durable restart, C2126 keeps the process-kill proof in rc.
+- Repeating Git, hashes or ownership checks against outside writes during
+  one operation adds unsupported complexity (CARD-2590). The changed
+  registration is a new recovery admission after disposal of the owner.
+
+### Existing tests affected
+
+Only C2546WorkspaceSlotRecoveryTests, C2541QuarantineAutoReleaseTests and
+C0824WorkspaceSlotRehomeTests enter ordinary scope. Extend C2061 in place
+for C1722GitTimeoutBudgetTests. The CARD-1782 `test-fixture-cleanup`
+match names TestFixtureCleanupGuardTests for rc. No migration, public
+DTO/route, timing operation label, remote script function or statement
+budget changes. No dispatcher, limiter or Linux policy edit. Preserve the
+existing rc cases listed in S1.
+
+### Cost
+
+**Ordinary V/R floor (Code) 16 min** = 8 + 8 for the two exact filters
+below. **PC floor (Mutation) 85 min** = 17 separate variants at 5 min
+each. Combined floors **101 min**. Allow another 4 min for discovery
+and reporting, plus cold launcher setup if needed (about 85 s once per
+stage in the [CARD-2546 sample](2026-12-18-card-2546-plan.md#measurements-and-budgets)).
+This Linux import reported 75 s for the checkpoint tool bootstrap alone.
+Exclude authoring, binding and broker waits. No combined long run.
+
+Use the [measured proxies](#performance-budget). The same dispatcher
+fixture's six-result red row `20261219-000854-3f9d`, SHA
+`a98827ec5e8e498ac3141b07ce413e7d941363b5`, Debian 12 host
+`0a7724e724ef`, load 14.40, took 95.328 s including 73.790 s build,
+7.383 s tests and zero admission. A single red observation cannot size
+the tail. Retain the broader 18-row p95 and provisional CARD-1404
+collection above. Per PC allow 90 s each for baseline, mutant and
+restored phase (60 build, 20 driver/discovery, up to 10 case setup,
+body and teardown), plus 30 s edit/restore and evidence. No sharing
+across mutations to the same file. Apply the same 8 min execution limit
+per phase. Investigate any selection, batch or run over 30 min via Debug.
+
+**R10/R11.** Estimated starts per result, including the leases used to
+arrange state in the product column. One Linux Git invocation starts one
+main process. The helper allowance covers local transport and packing.
+Windows estimates use up to three processes per Git invocation and 0.6 s
+per measured invocation including its launcher. Full-path comparisons
+are sizing estimates only. Windows takes the unsupported branch.
+
+| Cases | Setup / product Git / teardown | Extra Linux children estimated | Windows Git starts and cost at high end |
+|---|---|---|---|
+| V-1 | 0 / 60–90 / 0 | up to 12 helpers | 270, 54 s |
+| V-2, V-5, R-1 each | 0 / 10–30 / 0 | up to 4 helpers | 90, 18 s |
+| V-3 | 0 / 20–60 / 0 | up to 12 helpers, 1 existing fault shell and 1 assertion Git | Linux-only, equivalent 183 plus shell, about 37 s |
+| V-4 each argument, R-2, R-3 each | 0 / 20–60 / 0 | up to 8 helpers | 180, 36 s |
+| R-4 | 0 / 20–60 / 0 | up to 8 helpers and 1 existing fault shell | 180 plus shell, about 37 s |
+
+- Share GitTreeTemplate once per process. Each case owns a tiny copy,
+  clock, ledger, fakes and callbacks. Use files and ScratchGit for data.
+  Keep real lease and release history for registration, generation and
+  settlement authority. Real local Git is justified here because those
+  physical effects and runner fallback must agree with protected deletion.
+  Count spawned Git separately from in-process answers in Argv using
+  `git.spawned` and available child traces. Unknown helper counts stay
+  unknown. No new shell, host, command-text or launch-count assertions.
+- Three rows expose completed, interrupted and untouched work. Two
+  reports expose the copy boundary. One sibling detects collateral loss.
+  Reuse saved proofs and a single snapshot per decision. Index snapshots
+  by ID. Avoid per-file rescans and repeated ledger scans per candidate
+  that can grow quadratically. Use only fake advances and call/return
+  signals. The 60 s class limits are watchdogs. Keep existing external
+  limits, record phase gaps and attribution as in the performance budget.
+- Independent scratches could overlap, but actual Git children justify
+  the assembly-local ProcessSpawnLimit of one. Two native builds, one
+  per SHA, at most one cold. One filter per build saves four redundant
+  builds versus three class runs on each SHA, about 4 min at 60 s each.
+  No Unit shards, cross-SHA reuse or additional setup needed.
 
 ### Checkpoints
 
-Proposed Linux rows for TestDesign. At the base the three class prefixes
-and each existing method prefix below have one match each. `C2541_Pass_`
-has none yet. It adds five methods and six results including both V-4
-arguments. V-3 adds one execution to the selection. Inspect exact fresh
-TRX names and arguments. Run CP-1 alone at S1-red, then CP-2 alone at
-S1-green. No broad suite. Use the checkpoint runner with committed HEAD,
-`--rows CP-n --expected-source-sha "$(git rev-parse HEAD)" --row-timeout 8m --total-timeout 8m --hard-wall-timeout 21m --total-timeout-override-reason "CARD-2541 single Linux row at twice comparable p95"`.
+Closed ordinary scope on native Linux, no host pin. Commit and push
+S1-red before CP-1, then S1-green before CP-2. Run only the selected row
+on each SHA. The two labels identify receipts for native bin/obj builds.
+For each row substitute its ID for CP-n and use the checkpoint runner.
+
+```sh
+scripts/antiphon checkpoints run \
+  --plan docs/superpowers/plans/2026-12-23-card-2541-recheck-latency-bound-plan.md \
+  --rows CP-n --expected-source-sha "$(git rev-parse HEAD)" \
+  --row-timeout 8m --total-timeout 8m --hard-wall-timeout 21m \
+  --total-timeout-override-reason "CARD-2541 single Linux row at twice comparable charged p95"
+```
+
+The default total is 42 min for the unused union and 30 min per selected
+row. The CLI supplies totalTimeoutOverrideReason for the measured override.
+The broker default is 45 min per acquisition, constrained here by the
+21 min hard wall, leaving 13 min for admission at full execution cost.
+Wait on exit 75. Exit 4 is unrun. Preserve each CHECKPOINT line and
+`.antiphon/checkpoints/<run-id>/rows/CP-n/run.trx`. Min is the
+`--min-executed` floor. Check exact fresh class, method, argument,
+assertion and count membership, clean source and verified build.
+Five new Pass methods give six results including both V-4 arguments.
+CP-1 includes extended C2061 and R-3 with its scheduling opt-in removed.
+Expect only V-1 through V-5 red at the first indicated assertions.
+CP-2 adds the two unchanged callers. No skips or wildcard extras.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1-red | tests/Antiphon.SessionRunner.Tests -> bin-c2541-pass-red/ | pass-red | `/*/Antiphon.SessionRunner.Tests/(C2546WorkspaceSlotRecoveryTests*)\|(C2541QuarantineAutoReleaseTests*)\|(C0824WorkspaceSlotRehomeTests*)/(C2541_Pass_*)\|(C2061_SettledLingeringQuarantineReleasesOnlyWhenPublishedAndClean*)` | V-1, V-2, V-3, V-4, V-5, R-1 | 6 intended assertion failures, R-1 passes, 0 skipped | 7 | 8 |
+| CP-1 | S1-red | tests/Antiphon.SessionRunner.Tests -> bin-c2541-pass-red/ | pass-red | `/*/Antiphon.SessionRunner.Tests/(C2546WorkspaceSlotRecoveryTests*)\|(C2541QuarantineAutoReleaseTests*)\|(C0824WorkspaceSlotRehomeTests*)/(C2541_Pass_*)\|(C2061_SettledLingeringQuarantineReleasesOnlyWhenPublishedAndClean*)\|(C2624_Unpublished_reset_survives_replacement_settlement*)` | V-1, V-2, V-3, V-4, V-5, R-1, R-3 | 6 intended assertion failures, R-1 and R-3 pass, 0 skipped | 8 | 8 |
 | CP-2 | S1-green | tests/Antiphon.SessionRunner.Tests -> bin-c2541-pass-green/ | pass-green | `/*/Antiphon.SessionRunner.Tests/(C2546WorkspaceSlotRecoveryTests*)\|(C2541QuarantineAutoReleaseTests*)\|(C0824WorkspaceSlotRehomeTests*)/(C2541_Pass_*)\|(C2061_SettledLingeringQuarantineReleasesOnlyWhenPublishedAndClean*)\|(InterruptedLeaseReusesTreeAndReplays*)\|(C2624_Unpublished_reset_survives_replacement_settlement*)\|(Low_disk_with_an_open_quarantine_refuses_lease*)` | V-1, V-2, V-3, V-4, V-5, R-1, R-2, R-3, R-4 | 10 passed, 0 failed or skipped | 10 | 8 |
