@@ -61,6 +61,7 @@ public sealed class CheckpointNativeIo : ICheckpointCleanupIo, ICheckpointReadHo
     public void RemoveDirectory(string path, bool recursive) => Directory.Delete(path, recursive);
     public void DeleteAnchored(string path, FilesystemIdentity expectedEntry, bool directory) =>
         Native.DeleteAnchored(path, expectedEntry, directory);
+    public IEnumerable<AnchoredChild> EnumerateAnchored(string directory) => Native.EnumerateAnchored(directory);
     public IReadOnlyList<AnchoredChild> ListAnchored(string directory) => Native.ListAnchored(directory);
     public void UnlinkAnchored(string directory, string name, bool directoryEntry, ulong device = 0, ulong inode = 0) =>
         Native.UnlinkAnchored(directory, name, directoryEntry, device, inode);

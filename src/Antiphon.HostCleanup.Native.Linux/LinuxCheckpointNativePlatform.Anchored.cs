@@ -7,7 +7,7 @@ namespace Antiphon.HostCleanup.Checkpoints;
 
 public sealed partial class LinuxCheckpointNativePlatform
 {
-    public override IReadOnlyList<AnchoredChild> ListAnchored(string directory) => ListAnchoredLinux(directory);
+    public override IReadOnlyList<AnchoredChild> ListAnchored(string directory) => EnumerateAnchored(directory).ToList();
 
     public override void UnlinkAnchored(string directory, string name, bool directoryEntry, ulong device, ulong inode) =>
         UnlinkAnchoredLinux(directory, name, directoryEntry, device, inode);
@@ -22,30 +22,23 @@ public sealed partial class LinuxCheckpointNativePlatform
     // before any unlinkat. Kernel 4.15 has no openat2 RESOLVE_NO_SYMLINKS.
     private const int LinuxDirectoryNoFollow = 0x10000 | 0x20000 | 0x80000;
 
-    private IReadOnlyList<AnchoredChild> ListAnchoredLinux(string directory)
+    public override IEnumerable<AnchoredChild> EnumerateAnchored(string directory)
     {
         var fd = OpenNoFollowChain(directory);
         try
         {
-            var names = new List<string>();
             foreach (var entry in Directory.EnumerateFileSystemEntries("/proc/self/fd/" + fd))
             {
                 var name = Path.GetFileName(entry);
                 if (!AnchoredDelete.IncludeListedName(windows: false, name)) continue;
-                names.Add(name);
-            }
-            var children = new List<AnchoredChild>(names.Count);
-            foreach (var name in names)
-            {
                 if (Statx(fd, name, 0x100, 0x3CF, out var stat) != 0)
                     throw AnchoredFailure("anchored-entry-stat-failed", Marshal.GetLastPInvokeError());
                 if ((stat.Mask & 0x3CF) != 0x3CF)
                     throw new IOException("anchored-entry-stat-failed");
                 var kind = KindFromMode(stat.Mode);
-                children.Add(new AnchoredChild(name, kind, kind == "file" ? CheckedSize(stat.Size) : 0,
-                    LinuxDevice(stat), stat.Inode));
+                yield return new AnchoredChild(name, kind, kind == "file" ? CheckedSize(stat.Size) : 0,
+                    LinuxDevice(stat), stat.Inode);
             }
-            return children;
         }
         finally { _ = CloseNative(fd); }
     }
