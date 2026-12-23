@@ -98,24 +98,58 @@ public class ClaudeScreenTests
         ClaudeScreen.ComposerIsLive("✻ Cultivating…").ShouldBeFalse();
     }
 
+    // Claude 2.1.280, UnixPty, 120x40. While Bash runs, the interrupt hint replaces "? for shortcuts".
+    private const string WorkingFooter = "  ⏸ manual mode on · esc to interrupt · ← for agents";
+
+    private static string Box(string text)
+    {
+        var rule = new string('─', 120);
+        return $"{rule}\n❯\u00a0{text}\n{rule}\n";
+    }
+
     [Test]
     public void C1517_WorkingManualModeFooterIdentifiesTheComposer()
     {
-        // Claude 2.1.280, UnixPty, 120x40. While Bash runs, the interrupt hint replaces "? for shortcuts".
-        var rule = new string('─', 120);
-        string Box(string text) => $"{rule}\n❯\u00a0{text}\n{rule}\n";
-        const string footer = "  ⏸ manual mode on · esc to interrupt · ← for agents";
-        var working = Box("") + footer;
+        var working = Box("") + WorkingFooter;
 
         ClaudeScreen.IsWorking(working).ShouldBeTrue();
         ClaudeScreen.TryReadComposer(working, out var content).ShouldBeTrue();
         content.ShouldBeEmpty();
 
-        var draft = Box("draft") + footer.Replace(' ', '\u00a0');
+        var draft = Box("draft") + WorkingFooter.Replace(' ', '\u00a0');
         ClaudeScreen.TryReadComposer(draft, out content).ShouldBeTrue();
         content.ShouldBe("draft");
-        ClaudeScreen.TryReadComposer(Box("") + "Earlier: " + footer, out _).ShouldBeFalse();
+        ClaudeScreen.TryReadComposer(Box("") + "Earlier: " + WorkingFooter, out _).ShouldBeFalse();
         ClaudeScreen.TryReadComposer(working + "\n1. Yes, proceed", out _).ShouldBeFalse();
+    }
+
+    [Test]
+    [Arguments("1. Yes, keep plan mode on\n", "")]
+    [Arguments("", "\n1. Yes, keep plan mode on")]
+    [Arguments("● I left plan mode on.\n", "")]
+    [Arguments("\n", "")]
+    public void C1517_WorkingFooterMustBeAloneDirectlyBelowTheBox(string before, string after)
+    {
+        ClaudeScreen.TryReadComposer(Box("") + before + WorkingFooter + after, out _).ShouldBeFalse();
+    }
+
+    [Test]
+    [Arguments("│", "│")]
+    [Arguments("\n││", "││")]
+    public void C1517_PlainComposerKeepsLiteralBars(string draft, string expected)
+    {
+        ClaudeScreen.TryReadComposer(Box(draft) + WorkingFooter, out var content).ShouldBeTrue();
+        content.ShouldBe(expected);
+        ClaudeScreen.ComposerContentIsEmpty(content).ShouldBeFalse();
+    }
+
+    [Test]
+    public void C1517_RoundedComposerStripsOnlyTheOuterBars()
+    {
+        const string box = "╭──────────╮\n│ ❯       ││\n╰──────────╯\n";
+        ClaudeScreen.TryReadComposer(box + WorkingFooter + "\n  ", out var content).ShouldBeTrue();
+        content.ShouldBe("│");
+        ClaudeScreen.ComposerContentIsEmpty(content).ShouldBeFalse();
     }
 
     [Test]
