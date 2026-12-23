@@ -59,6 +59,7 @@
     <Compile Include="../../scripts/lib/Antiphon.Scripts/ServerTestsCommand.cs" Link="Scripts/ServerTestsCommand.cs" />
     <Compile Include="../../scripts/lib/Antiphon.Scripts/DiskCensus.cs" Link="Scripts/DiskCensus.cs" />
     <Compile Include="../../scripts/lib/Antiphon.Scripts/DiskCensusCommand.cs" Link="Scripts/DiskCensusCommand.cs" />
+    <Compile Include="../../scripts/lib/Antiphon.Scripts/HotfixCheckCommand.cs" Link="Scripts/HotfixCheckCommand.cs" />
     <Compile Include="../../tools/Antiphon.LandGraphAudit/ReleaseCompilerInputs.cs" Link="Scripts/ReleaseCompilerInputs.cs" />
     <Compile Include="../Antiphon.Tests/Application/DelegateScriptRunner.cs" Link="Application/DelegateScriptRunner.cs" />
     <Compile Include="../Antiphon.Tests/ReflectionMode.cs" Link="ReflectionMode.cs" />
