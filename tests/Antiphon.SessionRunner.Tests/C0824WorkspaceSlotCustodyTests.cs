@@ -657,6 +657,7 @@ public sealed class C0824WorkspaceSlotCustodyTests
     [Arguments("published fetch")]
     [Arguments("published tip")]
     [Arguments("rev-list")]
+    [Arguments("could not start")]
     public async Task C2689_FailedHistoryReadKeepsLeaseUntilRetry(string read, CancellationToken ct)
     {
         using var scratch = Create();
@@ -694,6 +695,8 @@ public sealed class C0824WorkspaceSlotCustodyTests
                 && args[^1].EndsWith("/main", StringComparison.Ordinal), error, exitCode: 128),
             "published tip" => GitFault.In(scratch.Clone.Replace('\\', '/'), "rev-parse", error, exitCode: 128),
             "rev-list" => GitFault.In(path, "rev-list", error, exitCode: 128),
+            // A Git child that never starts throws instead of returning an exit code.
+            "could not start" => GitFault.In(path, "rev-list", error, exitCode: GitFault.NoProcess),
             _ => throw new ArgumentOutOfRangeException(nameof(read)),
         };
         scratch.Faults.Add(fault);
@@ -813,6 +816,186 @@ public sealed class C0824WorkspaceSlotCustodyTests
         pool.Ledger().QuarantinedDirectories.ShouldBeEmpty();
         pool.Ledger().Slot(lease.SlotId)!.State.ShouldBe(WorkspaceSlotStates.Free);
         ScratchGit.Head(lease.Path).ShouldBe(scratch.Base);
+    }
+
+    // CARD-2689 D-1. Each history source the release deletes. Only that source names the target;
+    // HEAD stays on the published task tip.
+    private static (string Target, string Holder) PlantOwnedHistory(C0824SlotScratch scratch, string path, string source, bool published)
+    {
+        var target = published ? scratch.Base : ScratchGit.CommitOnTreeOf(path, scratch.ShaA, "only in " + source, "c2689");
+        var admin = GitDir(path);
+        switch (source)
+        {
+            case "worktree ref":
+                Git(path, "update-ref", "refs/worktree/x", target);
+                return (target, Path.Combine(admin, "refs", "worktree", "x"));
+            case "bisect ref":
+                Git(path, "update-ref", "refs/bisect/bad", target);
+                return (target, Path.Combine(admin, "refs", "bisect", "bad"));
+            case "worktree reflog":
+                Git(path, "update-ref", "--create-reflog", "refs/worktree/x", target);
+                Git(path, "update-ref", "refs/worktree/x", scratch.ShaA);
+                return (target, Path.Combine(admin, "logs", "refs", "worktree", "x"));
+            case "task branch reflog":
+                // Detached, so the branch update never reaches the HEAD log.
+                ScratchGit.DetachAt(path, scratch.ShaA);
+                Git(path, "update-ref", "refs/heads/" + BranchA, target);
+                Git(path, "update-ref", "refs/heads/" + BranchA, scratch.ShaA);
+                return (target, Path.Combine(scratch.Clone, ".git", "logs", "refs", "heads", BranchA));
+            case "ORIG_HEAD":
+                Git(path, "update-ref", "ORIG_HEAD", target);
+                return (target, Path.Combine(admin, "ORIG_HEAD"));
+            default:
+                throw new ArgumentOutOfRangeException(nameof(source));
+        }
+    }
+
+    [Test]
+    [Arguments("worktree ref")]
+    [Arguments("bisect ref")]
+    [Arguments("worktree reflog")]
+    [Arguments("task branch reflog")]
+    [Arguments("ORIG_HEAD")]
+    public async Task C2689_ReleaseKeepsHistoryOnlyCleanupWouldDelete(string source, CancellationToken ct)
+    {
+        using var scratch = Create();
+        using var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var (unpublished, holder) = PlantOwnedHistory(scratch, lease.Path, source, published: false);
+        File.ReadAllText(Path.Combine(GitDir(lease.Path), "logs", "HEAD")).ShouldNotContain(unpublished);
+        File.ReadAllText(holder).ShouldContain(unpublished);
+
+        (await Release(pool, lease, TaskA)).Outcome.ShouldBe("quarantined");
+        var entry = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        entry.Path.ShouldBe(lease.Path);
+        entry.Reason.ShouldBe("unpushed");
+        entry.Error.ShouldContain(unpublished);
+        File.ReadAllText(holder).ShouldContain(unpublished);
+    }
+
+    [Test]
+    [Arguments("worktree ref")]
+    [Arguments("bisect ref")]
+    [Arguments("worktree reflog")]
+    [Arguments("task branch reflog")]
+    [Arguments("ORIG_HEAD")]
+    public async Task C2689_PublishedHistorySourceReleases(string source, CancellationToken ct)
+    {
+        using var scratch = Create();
+        using var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var (published, holder) = PlantOwnedHistory(scratch, lease.Path, source, published: true);
+        File.ReadAllText(holder).ShouldContain(published);
+
+        var result = await Release(pool, lease, TaskA);
+        result.Outcome.ShouldBe("released", result.Detail);
+        pool.Ledger().QuarantinedDirectories.ShouldBeEmpty();
+    }
+
+    // CARD-2689 D-3. A remote-tracking ref for a branch origin no longer has proves nothing.
+    [Test]
+    [Arguments("deleted")]
+    [Arguments("published")]
+    public async Task C2689_ReleaseProvesPublicationFromFreshOrigin(string sibling, CancellationToken ct)
+    {
+        using var scratch = Create();
+        using var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        Plant(lease.Path, "sibling.txt", "sibling work");
+        var commit = ScratchGit.CommitPath(lease.Path, "sibling.txt", "sibling", "c2689");
+        ScratchGit.Push(lease.Path, "refs/heads/" + BranchA + ":refs/heads/sibling");
+        ScratchGit.RefSha(scratch.Clone, "refs/remotes/origin/sibling").ShouldBe(commit);
+        if (sibling == "deleted")
+            ScratchGit.DeleteRef(scratch.Origin, "refs/heads/sibling");
+
+        var result = await Release(pool, lease, TaskA);
+        if (sibling == "published")
+        {
+            result.Outcome.ShouldBe("released", result.Detail);
+            pool.Ledger().QuarantinedDirectories.ShouldBeEmpty();
+            return;
+        }
+        result.Outcome.ShouldBe("quarantined");
+        var entry = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        entry.Path.ShouldBe(lease.Path);
+        entry.Error.ShouldContain(commit);
+        ScratchGit.Head(lease.Path).ShouldBe(commit);
+    }
+
+    // CARD-2689 D-2. Pushed removes the directory, so it needs the same history proof as a release.
+    [Test]
+    [Arguments("malformed log")]
+    [Arguments("reset source")]
+    public async Task C2689_PushedDispositionKeepsUnprovenHistory(string shape, CancellationToken ct)
+    {
+        using var scratch = Create();
+        using var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        Plant(lease.Path, "dirt.txt", "dirt");
+        (await Release(pool, lease, TaskA)).Outcome.ShouldBe("quarantined");
+        var entry = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        entry.Reason.ShouldBe("dirty");
+        File.Delete(Path.Combine(lease.Path, "dirt.txt"));
+        var log = Path.Combine(GitDir(lease.Path), "logs", "HEAD");
+        var unpublished = ScratchGit.CommitOnTreeOf(lease.Path, scratch.ShaA, "reset away", "c2689");
+        var text = shape == "malformed log"
+            ? "unreadable history\n"
+            : unpublished + " " + scratch.ShaA + " c2689 <c2689@localhost> 1700000000 +0000\treset: moving to " + scratch.ShaA + "\n";
+        File.WriteAllText(log, text);
+
+        var result = await pool.ReleaseQuarantineAsync(new(entry.DirId, "Pushed", "operator checked"), ct);
+        result.Outcome.ShouldBe("refused");
+        Directory.Exists(lease.Path).ShouldBeTrue();
+        pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().IsOpen.ShouldBeTrue();
+        File.ReadAllText(log).ShouldBe(text);
+    }
+
+    // CARD-2689 D-4. Holder and history deferrals each keep their own budget, in either order.
+    [Test]
+    [Arguments("holders first")]
+    [Arguments("history first")]
+    public async Task C2689_HolderAndHistoryDeferralsKeepSeparateBudgets(string order, CancellationToken ct)
+    {
+        using var scratch = Create();
+        using var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var request = new PhoneHomeWorkspaceSlotReleaseRequest(lease.SlotId, lease.Generation, TaskA, TaskSettled: true);
+        var retries = Settings().LingerRetries;
+        void Holder(bool present) => scratch.Processes.Holders = path =>
+            present && path == lease.Path ? [new WorkspaceSlotHolder(4242, "/usr/bin/dotnet", "cwd")] : [];
+        void HistoryFault() => scratch.Faults.Add(new GitFault(
+            (dir, args) => dir == lease.Path && args.Contains("rev-list"), "fatal: injected read failure", exitCode: 128));
+        async Task Defer(string because)
+        {
+            var held = await pool.ReleaseAsync(request, ct);
+            held.Outcome.ShouldBe("deferred", because + ": " + held.Detail);
+            pool.Ledger().QuarantinedDirectories.ShouldBeEmpty(because);
+            scratch.Clock.Advance(TimeSpan.FromMinutes(5));
+        }
+
+        if (order == "holders first")
+        {
+            Holder(true);
+            for (var i = 0; i < retries; i++) await Defer("holder " + i);
+            Holder(false);
+            HistoryFault();
+            await Defer("history after holders");
+        }
+        else
+        {
+            for (var i = 0; i < retries; i++)
+            {
+                HistoryFault();
+                await Defer("history " + i);
+            }
+            Holder(true);
+            await Defer("holder after history");
+            Holder(false);
+        }
+
+        var result = await pool.ReleaseAsync(request, ct);
+        result.Outcome.ShouldBe("released", result.Detail);
+        pool.Ledger().QuarantinedDirectories.ShouldBeEmpty();
     }
 
     [Test]
