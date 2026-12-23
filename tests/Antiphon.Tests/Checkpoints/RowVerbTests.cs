@@ -88,6 +88,8 @@ public sealed class RowVerbTests : CheckpointTestBase
             SourceCapture = _ => CheckpointFixtures.CleanSource(),
             EnvironmentLookup = key => fixture.Storage?.Lookup(key),
             AvailableBytes = path => fixture.Storage!.ReadVolume(path),
+            CleanupContext = fixture.Storage?.Context ?? Antiphon.HostCleanup.Checkpoints.CheckpointCleanupDefaults.Context,
+            CancellationToken = fixture.Storage?.Cancel.Token ?? default,
             RowStamp = fixture.Stamp is null ? null : () => fixture.Stamp,
             SlotHandler = new Broker(fixture),
             SlotClock = () => fixture.Now,
@@ -113,6 +115,54 @@ public sealed class RowVerbTests : CheckpointTestBase
         await StorageRow("checkpoint_disk_low", c => c.Disk(-1));
         await StorageRow(null, c => c.Disk(0));
         await StorageRow(null, c => c.Disk(1));
+    }
+
+    [Test]
+    public async Task C2269_task_evidence_budget()
+    {
+        var message = await StorageRow(StorageCase.Exceeded, c =>
+        {
+            c.Fit();
+            c.Bytes(c.Retained + "/extra", 1);
+            c.Results += "-fresh";
+        });
+        StorageCase.CheckTotals(message);
+        await StorageRow("checkpoint_binding_invalid", c => c.Environment["ANTIPHON_TASK_ID"] = "not-a-guid");
+        await StorageRow("checkpoint_binding_invalid", c => c.Environment.Remove("ANTIPHON_TASK_ID"));
+        await StorageRow(null, c =>
+        {
+            c.Fit();
+            var collision = StorageCase.Id[..8] + new string('f', 24);
+            c.Bytes(Path.Combine(c.Work, "evidence", collision), 1);
+            foreach (var path in new[] { c.Sibling, c.Temp, c.Assigned + "/bin", c.Assigned + "/obj",
+                c.Assigned + "/.antiphon/review", c.Work + "/evidence/unrelated" })
+                c.Inventory.Fail(path);
+        });
+
+        static void SmallerRequest(StorageCase c)
+        {
+            c.Environment[EvidenceContentPolicy.PackLimitVariable] = "128";
+            c.Fit();
+            c.Pack(c.Local + "/more", 5);
+            c.Bytes(c.Local + "/more", 8L << 20);
+        }
+        await StorageRow(null, SmallerRequest);
+        await StorageRow(StorageCase.Exceeded, c => { SmallerRequest(c); c.Bytes(c.Retained, 1); });
+        await StorageRow(StorageCase.Exceeded, c => c.Environment[EvidenceContentPolicy.PackLimitVariable] = "1025");
+        await StorageRow(StorageCase.Unknown, c => c.Inventory.Fail(c.DebugLeaf));
+
+        var id = StorageCase.Id;
+        foreach (var leaf in new[] { "evidence/" + id[..8], "review-evidence/" + id,
+            "code-evidence/" + FakeOwnerReader.TaskId, "merge-evidence/task-" + id[..8],
+            "test-evidence/task-" + id, "debug-evidence/task-" + FakeOwnerReader.TaskId })
+            await StorageRow(StorageCase.Exceeded, c => { c.Fit(); c.Bytes(Path.Combine(c.Work, leaf), 1); });
+        foreach (var path in new[] { "checkpoints/failed", "checkpoints/old/tool", "reports" })
+            await StorageRow(StorageCase.Exceeded, c => { c.Fit(); c.Bytes(Path.Combine(c.Assigned, ".antiphon", path), 1); });
+        await StorageRow(StorageCase.Exceeded, c =>
+        {
+            c.Fit();
+            File.WriteAllBytes(Path.Combine(c.Assigned, ".antiphon", $"task-{id[..8]}.md"), [1]);
+        });
     }
 
     private async Task<string> StorageRow(string? refusal, Action<StorageCase> arrange)
