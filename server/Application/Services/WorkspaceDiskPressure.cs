@@ -35,6 +35,14 @@ public sealed class WorkspaceDiskPressure(HostStatsCache cache, IOptions<Workspa
             .ThenBy(reading => reading.Disk.FreeBytes)
             .FirstOrDefault();
 
+    internal int CheckpointHoldGiB(string runnerId, string worktree)
+    {
+        var settings = options.Value;
+        return settings.Enabled && settings.Runners.TryGetValue(runnerId, out var volume)
+            && IsWatched(runnerId, volume) && worktree.StartsWith(volume.TrimEnd('/') + "/", StringComparison.Ordinal)
+            ? settings.HoldFreeGiB : 0;
+    }
+
     internal IEnumerable<WorkspaceDiskAlertVolume> WatchedVolumes()
     {
         var settings = options.Value;

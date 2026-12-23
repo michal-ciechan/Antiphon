@@ -109,6 +109,9 @@ public class DelegateBundleLaunchTests
         task.Workspace = WorkspaceMode.Shared;
         Excluded();
         task.Workspace = WorkspaceMode.Worktree;
+        task.ObservedPlatform = RunnerPlatformWire.Windows;
+        Excluded();
+        task.ObservedPlatform = null;
         task.RunnerId = null;
         Excluded();
     }
