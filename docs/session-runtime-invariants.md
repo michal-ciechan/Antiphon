@@ -499,10 +499,15 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   eligible oversized Free slot, breaking ties by lowest number. It reserves the same
   directory and lease generations as ColdResetting, takes workspace-use admission,
   runs the Free custody checks and persists Free before waking waiters. A denied
-  admission returns the reservation. Interrupted cleanup goes through startup
-  settlement. A trim creates no cold receipt and preserves idle age and release
-  history. Cold and trimmed roots stay out until reuse. Writes by outside processes
-  after admission are unsupported and can invalidate the selection.
+  admission returns the reservation. After an interrupted pass the next slot
+  command runs startup recovery under the mutation lock, including after reconnect.
+  Before unlinking any files in a selected directory, trim atomically renames it
+  to a unique sibling under the ignored `bin-*/` pattern. A cut leaves either the
+  intact directory or ordinary reset residue outside the warm keep-list. Ambiguous
+  Linux file names make the entire size unknown. A trim creates no cold receipt and
+  preserves idle age and release history. Cold and trimmed roots stay out until reuse.
+  Writes by outside processes after admission are unsupported and can invalidate
+  the selection.
 - A release runs only when the task is terminal, its session holds no seat, no sync debt is Pending and
   no live task follows up on it (`WorkspaceSlotReleaseService`). A Held debt does not hold the slot: no
   Held recovery reads the runner slot, and the release still quarantines unpushed work (CARD-2451). The

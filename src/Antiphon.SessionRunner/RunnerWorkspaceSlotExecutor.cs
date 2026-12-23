@@ -117,7 +117,12 @@ internal sealed class RunnerWorkspaceSlotExecutor(
         if (_maintainedAt is null)
             await pool.StartAsync(ct);
         else if (now - _maintainedAt >= TimeSpan.FromMinutes(15))
+        {
+            // A disconnect can interrupt a durable reservation. Until this pass commits,
+            // the next command under MutationLock must run startup recovery.
+            _maintainedAt = null;
             await pool.MaintainAsync(ct);
+        }
         else
             return pool;
         _maintainedAt = now;

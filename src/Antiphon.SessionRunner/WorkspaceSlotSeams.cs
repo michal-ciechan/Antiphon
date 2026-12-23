@@ -58,9 +58,7 @@ public interface IWorkspaceSlotDiskProbe
 {
     (long FreeBytes, long TotalBytes) Volume(string path);
 
-    // Volume-only observers must never perform a directory walk.
-    WorkspaceSlotMeasurement Measure(string path, WorkspaceSlotWalk budget, bool collectOutput = false) =>
-        throw new NotSupportedException();
+    WorkspaceSlotMeasurement Measure(string path, WorkspaceSlotWalk budget, bool collectOutput = false);
 }
 
 public sealed record WorkspaceSlotMeasurement(long? Bytes, IReadOnlySet<string>? Output = null, string? Unknown = null);
@@ -384,6 +382,9 @@ public sealed class PhysicalWorkspaceSlotDiskProbe : IWorkspaceSlotDiskProbe
                 foreach (var child in Enumerate(parent.Directory))
                 {
                     if (budget.Expired) return new(null, Unknown: "timeout");
+                    // Unix enumeration can decode distinct byte names to the same string.
+                    if (OperatingSystem.IsLinux() && Path.GetFileName(child.AsSpan()).Contains('\uFFFD'))
+                        return new(null, Unknown: "ambiguous_filename");
                     var entry = Entry(child);
                     if (entry.Mount.HasValue && entry.Mount != root.Mount) return new(null, Unknown: "mount");
                     var candidate = parent.Candidate;

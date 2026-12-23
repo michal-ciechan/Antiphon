@@ -955,10 +955,12 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     private void MarkFree(WorkspaceSlotLedgerState state, WorkspaceSlotRecord record)
     {
         RecordSettlement(state, record, record.State == WorkspaceSlotStates.Rehoming ? "quarantined" : "released");
+        // Recovery of a Free-slot maintenance pass did not start a new idle period.
+        if (record.TaskId is not null || record.State == WorkspaceSlotStates.Rehoming)
+            record.IdleSince = _clock.GetUtcNow();
         record.Recipient = null;
         record.State = WorkspaceSlotStates.Free;
         record.Creation = null;
-        record.IdleSince = _clock.GetUtcNow();
         if (record.TaskId is { } task)
             record.LastTaskId = task;
         record.TaskId = null;
@@ -1442,7 +1444,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                             RequireCustodiedAncestors(candidate.Path);
                             RequireNoHolder();
                             return Task.CompletedTask;
-                        }, expectedLeaf: candidate.Leaf, protectRepositoriesUnder: path);
+                        }, expectedLeaf: candidate.Leaf, protectRepositoriesUnder: path, detachBuildOutput: candidate.Trim);
                 else
                 {
                     RequireNoHolder();
@@ -2689,7 +2691,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             ct.ThrowIfCancellationRequested();
             if (gate is not null && admission is null) return;
 
-            // From here an interruption leaves ColdResetting for startup custody and recovery.
+            // From here an interruption leaves ColdResetting for recovery on reconnect or restart.
             started = true;
             PhaseCut?.Invoke("before-trim-clean");
             var (failure, _) = await CleanColdSlotAsync(winner, ct, direct: false, new(false, output));
