@@ -1537,7 +1537,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         tip = null;
         if (OperatingSystem.IsLinux() ? TempSweepNative.LstatKind(path) != 0x8000 : IsLink(path) || !File.Exists(path))
             return false;
-        var lines = File.ReadAllLines(path);
+        string[] lines;
+        try { lines = File.ReadAllLines(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
         if (!reflog && lines.Length != 1)
             return false;
         foreach (var line in lines)
