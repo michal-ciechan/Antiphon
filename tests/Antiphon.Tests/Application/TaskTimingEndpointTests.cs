@@ -240,14 +240,23 @@ public sealed partial class TaskTimingEndpointTests(TimingApiFixture fixture)
         var stage = new TaskPhaseFixture(lease.Path, task.Id, task.AgentSessionId.Value)
             { Fault = Antiphon.Checkpoints.TimingFault.AfterSpoolBeforeAppend };
         (await stage.ExecuteAsync(false, ct)).ShouldBe(0);
+        var owned = Path.Combine(Path.GetDirectoryName(arm.Run)!, "timing", task.Id.ToString());
+        var broken = Directory.CreateDirectory(Path.Combine(owned, "unreadable"));
+        await File.WriteAllBytesAsync(Path.Combine(broken.FullName, "checkpoint-v1.jsonl"), [1], ct);
+        var outside = w.Span(task) with { RunId = "20261223-000000-ffff" };
+        var target = Path.Combine(w.Root, "outside");
+        await File.WriteAllBytesAsync(target, Batch(outside), ct);
+        var linked = Directory.CreateDirectory(Path.Combine(owned, outside.RunId!));
+        File.CreateSymbolicLink(Path.Combine(linked.FullName, "checkpoint-v1.jsonl"), target);
         var interruptedId = stage.Journal.Read(ct).Events.Single(e => e.Phase == "build").EventId;
         File.Delete(Path.Combine(lease.Path, "sample", "sample.csproj"));
         (await C0824SlotScratch.Release(pool, lease, task.Id)).Outcome.ShouldBe("released");
         Directory.Exists(arm.Run).ShouldBeFalse();
-        Console.WriteLine($"Slot Git calls including in-process reads={scratch.Argv.Count}");
+        Console.WriteLine("Slot Git calls including in-process reads=" + scratch.Argv.Count);
         string PathOf(string hash) => Path.Combine(dir, hash);
         string Route(string hash) => PathFor(task) + "/import/" + hash;
         File.Exists(PathOf(digest)).ShouldBeTrue("retained journal missing after release");
+        Directory.GetFiles(dir).Length.ShouldBe(2);
         var bytes = await File.ReadAllBytesAsync(PathOf(digest), ct);
         TaskPhase.Digest(bytes).ShouldBe(digest);
         var partialDigest = Path.GetFileNameWithoutExtension(Directory.EnumerateFiles(dir, "*.pending").Single());
@@ -329,7 +338,7 @@ public sealed partial class TaskTimingEndpointTests(TimingApiFixture fixture)
         visible.GetProperty("ageSeconds").GetDouble().ShouldBe(30);
         visible.GetProperty("endedAt").ValueKind.ShouldBe(JsonValueKind.Null);
         (await client.GetAsync(PathFor(other))).StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        var query = $"/api/timing/phases?since={w.Now.AddDays(-1).UtcDateTime:O}&limit=1";
+        var query = "/api/timing/phases?since=" + w.Now.AddDays(-1).UtcDateTime.ToString("O") + "&limit=1";
         var top = JsonSerializer.Deserialize<JsonElement>(await client.GetStringAsync(query));
         top.GetProperty("count").GetInt32().ShouldBe(1);
         top.GetProperty("next").ValueKind.ShouldBe(JsonValueKind.Null);
