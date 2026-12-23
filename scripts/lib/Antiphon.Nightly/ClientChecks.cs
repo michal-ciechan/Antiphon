@@ -66,6 +66,18 @@ namespace Antiphon.Nightly
         /// <summary>The log under logs/.</summary>
         public const string LogName = "client-lint.log";
 
+        /// <summary>
+        /// The cache arguments of the whole-client lint, shared with the nightly prerequisite lint so either one warms the
+        /// other: content keys in the file at cacheLocation and, on Windows, four workers.
+        /// </summary>
+        public static IReadOnlyList<string> CacheArguments(string cacheLocation, bool windows)
+        {
+            var arguments = new List<string> { "--cache", "--cache-strategy", "content", "--cache-location", cacheLocation };
+            // Four workers gave the shortest cold Windows gate in the 2/3/4/6-worker sweep.
+            if (windows) arguments.AddRange(new[] { "--concurrency", "4" });
+            return arguments;
+        }
+
         /// <summary>Lints, prints the verdict and returns eslint's exit code (1 when it is not installed or the file is missing).</summary>
         public static int Run(ClientLintOptions options, NightlyHost host, IFileSystem files, ClientToolRunner tools)
         {
@@ -110,9 +122,8 @@ namespace Antiphon.Nightly
             {
                 var cache = System.IO.Path.Combine(clientDir, "node_modules", ".tmp", "eslintcache");
                 files.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(cache));
-                var arguments = new List<string> { eslint, ".", "--max-warnings", "0", "--cache", "--cache-strategy", "content", "--cache-location", cache };
-                // Four workers gave the shortest cold Windows gate in the 2/3/4/6-worker sweep.
-                if (host.Probe.Platform() == "windows") arguments.AddRange(new[] { "--concurrency", "4" });
+                var arguments = new List<string> { eslint, ".", "--max-warnings", "0" };
+                arguments.AddRange(CacheArguments(cache, host.Probe.Platform() == "windows"));
                 launch = new ClientToolLaunch("node", arguments, clientDir);
             }
             if (!ClientGate.Tee(files, logFile, false, host, tools, launch, out var code)) return 1;

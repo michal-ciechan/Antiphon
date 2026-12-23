@@ -141,7 +141,7 @@ public sealed class NightlyPrerequisiteTests
                 return (assembly == "Antiphon.Tests" ? antiphon : runner)(launch);
             }
             var command = string.Join(" ", argv);
-            foreach (var step in new[] { "ci", "run build", "run lint" })
+            foreach (var step in new[] { "install", "run build", "run lint" })
                 if (Regex.IsMatch(command, "(^| )" + step + "($| )")) order.Add(step);
             return NightlyTestsWorld.Result(0);
         };
@@ -174,7 +174,7 @@ public sealed class NightlyPrerequisiteTests
             result.Reasons.ShouldContain("unresolved-solution-root:session-runner:tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj",
                 "a missing or disabled Debug build mapping cannot be satisfied by an existing host");
             result.TestsPassed.ShouldBeFalse();
-            order.ShouldBe(["ci", "run build", "run lint"]);
+            order.ShouldBe(["install", "run build", "run lint"]);
             File.Exists(Path.Combine(logs, "dispatch-schedule.json")).ShouldBeFalse();
             return;
         }
@@ -208,13 +208,13 @@ public sealed class NightlyPrerequisiteTests
         {
             result.TestsPassed.ShouldBeFalse();
             result.Reasons.ShouldContain("rc-build-output-missing:session-runner:Antiphon.SessionRunner.Tests.dll");
-            order.ShouldBe(["ci", "run build", "run lint", "dotnet build"]);
+            order.ShouldBe(["install", "run build", "run lint", "dotnet build"]);
             File.Exists(Path.Combine(logs, "dispatch-schedule.json")).ShouldBeFalse();
             return;
         }
         result.TestsPassed.ShouldBeTrue(string.Join(", ", result.Reasons) + "\n" + world.Fixture.Error);
         // A suite with no test project (client) always runs under an Impact class selection (RcImpactSelection.SelectChunks).
-        order.ShouldBe(["ci", "run build", "run lint", "dotnet build", "discover Antiphon.Tests", "discover Antiphon.SessionRunner.Tests", "run Antiphon.Tests", "run client"]);
+        order.ShouldBe(["install", "run build", "run lint", "dotnet build", "discover Antiphon.Tests", "discover Antiphon.SessionRunner.Tests", "run Antiphon.Tests", "run client"]);
         if (staleApphost)
         {
             File.ReadAllText(staleExe).ShouldBe("stale apphost");
@@ -264,7 +264,7 @@ public sealed class NightlyPrerequisiteTests
         world.Behaviour = launch => NightlyTestsWorld.Result(Regex.IsMatch(string.Join(" ", launch.Arguments), "(^| )run build($| )") ? 2 : 0, "");
         var result = world.Run(o => o.Suites = ["client"]);
         var launches = world.Launcher.Launches.Select(l => string.Join(" ", l.Arguments)).ToArray();
-        var sawCi = launches.Any(j => Regex.IsMatch(j, "(^| )ci($| )"));
+        var sawInstall = launches.Any(j => Regex.IsMatch(j, "(^| )install($| )"));
         var sawBuild = launches.Any(j => Regex.IsMatch(j, "(^| )run build($| )"));
         var sawLater = launches.Any(j => Regex.IsMatch(j, "(^| )run lint($| )") || Regex.IsMatch(j, @"Antiphon\.sln") || Regex.IsMatch(j, "(^| )test-client( |$)"));
         var summary = NightlyTestsWorld.Summary(result);
@@ -274,9 +274,9 @@ public sealed class NightlyPrerequisiteTests
         var summaryPass = hasSummary && summary.GetProperty("testsPassed").GetBoolean();
         var summaryComplete = hasSummary && summary.GetProperty("coverageComplete").GetBoolean();
         var rows = new NightlyCaseRows();
-        rows.Check(sawCi && sawBuild && !sawLater && result.ExitCode != 0 && !result.TestsPassed && hasSummary && !summaryPass && !summaryComplete && reason,
+        rows.Check(sawInstall && sawBuild && !sawLater && result.ExitCode != 0 && !result.TestsPassed && hasSummary && !summaryPass && !summaryComplete && reason,
             "C487 prerequisite npm build stops the pipeline and summary testsPassed is false",
-            "ci=" + sawCi + " build=" + sawBuild + " later=" + sawLater + " exit=" + result.ExitCode + " pass=" + result.TestsPassed + " summaryPass=" + (hasSummary ? summaryPass.ToString() : "missing")
+            "install=" + sawInstall + " build=" + sawBuild + " later=" + sawLater + " exit=" + result.ExitCode + " pass=" + result.TestsPassed + " summaryPass=" + (hasSummary ? summaryPass.ToString() : "missing")
             + " reasons=" + string.Join(",", reasons));
         rows.ShouldAllPass(1);
     }

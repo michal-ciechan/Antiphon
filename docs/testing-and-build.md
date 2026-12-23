@@ -2141,11 +2141,19 @@ Interim verification stays disabled (`InterimVerification:Enabled=false`) until 
 operator-run qualification publishes its receipt.
 
 It syncs an **isolated** clone at `C:\Antiphon\nightly\checkout` to
-`origin/master` (never `C:\src\Antiphon`, never a worktree), builds (`npm ci`,
+`origin/master` (never `C:\src\Antiphon`, never a worktree), builds (the client install,
 `npm run build`, client lint, `dotnet build Antiphon.sln`), then runs the
 policy suites sequentially (native project groups one at a time). The sync's
-`git clean -fdx` keeps `bin-launcher/` and every project's `bin/` and `obj/`, so the
-build is warm, and removes everything else untracked (`node_modules` included). Logs live
+`git clean -fdx` keeps `bin-launcher/`, every project's `bin/` and `obj/`, and
+`client/node_modules`, so the build is warm, and removes everything else untracked.
+The client install reuses `node_modules` when a verified install of the same
+`package.json`, `package-lock.json` and node version left its stamp
+(`node_modules/.antiphon-install.json`). Otherwise it runs `npm install --no-save` in
+place, never `npm ci` (which deletes `node_modules`), and the installed tree must then
+match the lock, or the run stops with `prerequisite-failed:npm install`. Keeping
+`node_modules` keeps `tsc -b`'s build info warm, and the client lint writes the cache
+`lint-client` reads (`node_modules/.tmp/eslintcache`), so the client suite's own lint
+gate does not lint again. Each install clears that cache. Logs live
 under `<StateRoot>\logs\<yyyy-MM-dd-HHmm>-<runId>\` (`summary.json`, per-suite
 logs, `build.log`). Headed/live opt-in names are cleared in child environments;
 `ANTIPHON_BROKER_TESTS=1` is set only for the messaging suite.

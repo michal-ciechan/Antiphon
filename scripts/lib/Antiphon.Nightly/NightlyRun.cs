@@ -471,9 +471,11 @@ namespace Antiphon.Nightly
                     RepairLineEndings(host, checkoutRoot);
                     // These untracked root markers authorize both the self-update hop and later runs.
                     // The CLI build (bin-launcher) and every project's bin and obj (all git-ignored) survive the clean: the next
-                    // build compiles only what changed. A package's own bin or obj folder is not build output.
+                    // build compiles only what changed. A package's own bin or obj folder is not build output. client/node_modules
+                    // survives whole: the client install reuses it while the lock is unchanged (ClientInstallReuse), and its .tmp keeps
+                    // the TypeScript build info and the ESLint cache warm.
                     Git(host, checkoutRoot, "git clean -fdx failed with exit {0}", "clean", "-fdx", "-e", "/.antiphon-nightly-owned", "-e", "/.antiphon-release-owned", "-e", "/bin-launcher/",
-                        "-e", "bin/", "-e", "obj/", "-e", "!**/node_modules/**/bin/", "-e", "!**/node_modules/**/obj/");
+                        "-e", "bin/", "-e", "obj/", "-e", "!**/node_modules/**/bin/", "-e", "!**/node_modules/**/obj/", "-e", "/client/node_modules/");
                     sha = (host.RunGit(checkoutRoot, "rev-parse", "HEAD").Output ?? "").Trim();
                     state["sha"] = sha;
                     if (!string.IsNullOrWhiteSpace(options.ExpectedSha) && !string.Equals(sha, options.ExpectedSha, StringComparison.OrdinalIgnoreCase))

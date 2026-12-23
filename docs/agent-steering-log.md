@@ -1063,6 +1063,19 @@ output needed.
 **Principle (the agent's reading):** Pay for a guarantee only when it has caught something. A clean build guards against an
 incremental-build fault nobody has seen; deleting `bin/` and `obj/` by hand covers the rare case at no standing cost.
 
+### 2026-12-23 - rc client install: keep node_modules, reuse npm caches
+
+Measuring the rc prerequisites, the agent found that the client suite's lint gate linted the whole client a second time
+(about 114 s on the laptop), because `npm ci` had just emptied the ESLint cache under `node_modules/.tmp`. It recommended
+the small fix, pointing the prerequisite lint at the same cache, and named keeping `node_modules` across cuts (no
+reinstall, `tsc -b` and the lint warm) as a bigger, separate decision. The owner decided: "Don't make npm ci wipe node
+modules. And let's reuse caches where possible even in npm space". The sync now keeps `client/node_modules`. The client
+install reuses it when a verified install of the same `package.json`, lock and node version left its stamp, and otherwise
+runs `npm install --no-save` in place, checked against the lock. The prerequisite lint shares `lint-client`'s cache.
+
+**Principle (the agent's reading):** A reinstall from nothing is a clean build by another name. Keep the installed tree as
+`bin/` and `obj/` are kept, and check it against the lock instead of rebuilding it.
+
 ---
 ## Where the agent's recommendation matched (for contrast)
 

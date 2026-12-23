@@ -603,9 +603,10 @@ public sealed class NightlyTestsRunTests
         var expectedClient = NightlyPaths.Canonical(client);
         var ok = true;
         var details = new List<string>();
-        foreach (var (name, tail) in new[] { ("ci", "ci"), ("build", "run build"), ("lint", "run lint") })
+        foreach (var (name, tail) in new[] { ("install", string.Join(" ", ClientInstallReuse.InstallArguments)), ("build", "run build"), ("lint", "run lint --") })
         {
-            var match = world.Launcher.Launches.FirstOrDefault(l => l.Arguments.Count >= 2 && l.Arguments[0] == "/c" && string.Join(" ", l.Arguments.Skip(2)) == tail);
+            var match = world.Launcher.Launches.FirstOrDefault(l => l.Arguments.Count >= 2 && l.Arguments[0] == "/c"
+                && (string.Join(" ", l.Arguments.Skip(2)) == tail || string.Join(" ", l.Arguments.Skip(2)).StartsWith(tail + " ", StringComparison.Ordinal)));
             if (match == null) { ok = false; details.Add(name + " missing"); continue; }
             var launcherArg = match.Arguments[1];
             var cwd = NightlyPaths.Canonical(match.WorkingDirectory);

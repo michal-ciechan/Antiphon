@@ -388,7 +388,10 @@ public sealed class NightlyRunTests
         rows.ShouldAllPass(16);
     }
 
-    /// <summary>The sync keeps every project's build output, so the next build is warm, and still removes everything else untracked.</summary>
+    /// <summary>
+    /// The sync keeps every project's build output and client/node_modules, so the next build and client install are warm, and
+    /// still removes everything else untracked.
+    /// </summary>
     [Test]
     public void The_sync_keeps_build_output_and_removes_other_untracked_files()
     {
@@ -403,8 +406,10 @@ public sealed class NightlyRunTests
         var clone = fixture.PathOf("clone");
         NightlyRunWorld.FixtureGit(fixture.Root, "clone", remote, clone);
         File.WriteAllText(Path.Combine(clone, ".antiphon-nightly-owned"), "{\"origin\":\"" + remote + "\",\"kind\":\"nightly-clone\"}");
-        string[] kept = ["src/X/obj/file", "src/X/bin/file", "server/bin/Debug/net9.0/a.dll", "scripts/lib/Y/obj/project.assets.json"];
-        string[] removed = ["src/X/Untracked.cs", "src/X/trace.log", "src/X/bin-alt/file", "client/node_modules/p/index.js", "client/node_modules/p/bin/run.js", "client/node_modules/p/obj/o.js"];
+        string[] kept = ["src/X/obj/file", "src/X/bin/file", "server/bin/Debug/net9.0/a.dll", "scripts/lib/Y/obj/project.assets.json", "client/node_modules/p/index.js",
+            "client/node_modules/p/bin/run.js", "client/node_modules/p/obj/o.js", "client/node_modules/.tmp/eslintcache", "client/node_modules/.antiphon-install.json"];
+        string[] removed = ["src/X/Untracked.cs", "src/X/trace.log", "src/X/bin-alt/file", "client/stray.txt", "tools/node_modules/q/index.js", "tools/node_modules/q/bin/run.js",
+            "tools/node_modules/q/obj/o.js"];
         foreach (var path in kept.Concat(removed))
         {
             var full = Path.Combine(clone, path);
@@ -419,9 +424,9 @@ public sealed class NightlyRunTests
         }, RealGitHost(fixture), new NightlyRunBindings { CliPath = NightlyRunWorld.StagedCli });
 
         run.Phase.ShouldBe("whatif", run.Refusal);
-        kept.Where(path => !File.Exists(Path.Combine(clone, path))).ShouldBeEmpty("build output survives the sync");
+        kept.Where(path => !File.Exists(Path.Combine(clone, path))).ShouldBeEmpty("build output and client/node_modules survive the sync");
         removed.Where(path => File.Exists(Path.Combine(clone, path))).ShouldBeEmpty("other untracked files are removed");
-        Directory.Exists(Path.Combine(clone, "client", "node_modules")).ShouldBeFalse("a package's own bin folder is not build output");
+        Directory.Exists(Path.Combine(clone, "tools", "node_modules")).ShouldBeFalse("a package's own bin folder outside client/node_modules is not build output");
     }
 
     // ---- CARD-0545 D-10: the last stdout line is the JSON completion record ----

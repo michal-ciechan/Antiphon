@@ -393,17 +393,43 @@ namespace Antiphon.Nightly
                         var pathValue = host.Variables("PATH");
                         var comSpec = host.Variables("ComSpec");
 
-                        var npmCiLaunch = NightlyTestsPlan.NpmLaunch(new[] { "ci" }, pathValue, comSpec);
+                        // The client install reuses node_modules when a verified install of this package.json, lock and node left it.
+                        // Otherwise npm install --no-save runs in place, and the installed tree must then match the lock (ClientInstallReuse).
+                        // Never npm ci: it deletes node_modules, and with it the TypeScript build info and the ESLint cache. The phase
+                        // keeps its npm-ci name.
                         npmCiStarted = host.UtcNow;
                         var watch = host.Clock.GetTimestamp();
-                        var npmCi = OwnedProcess(host, npmCiLaunch.FilePath, npmCiLaunch.ArgumentList, clientDir, 600000, null, Path.Combine(logRoot, "npm-ci.log"));
-                        npmCiSeconds = Seconds(host, watch);
-                        buildResults.Add(BuildRow("npm ci", npmCi));
-                        if (npmCi.ExitCode != 0)
+                        var installKey = ClientInstallReuse.Key(clientDir, () => host.Probe.ToolVersion("node"));
+                        var reuseRefusal = ClientInstallReuse.ReuseRefusal(clientDir, installKey);
+                        if (reuseRefusal.Length == 0)
                         {
-                            npmOk = false; overallFailed = true; testsPassed = false; outcome = NightlyTestsPlan.Outcome(outcome, "BUILD"); coverageComplete = false;
-                            reasons.Add("prerequisite-failed:npm ci");
+                            RunLine(host, "client install: reused node_modules, verified for this package.json, package-lock.json and node");
+                            buildResults.Add(new OrderedDictionary { { "name", "npm install" }, { "exitCode", 0 }, { "timedOut", false }, { "result", "pass" }, { "reused", true } });
                         }
+                        else
+                        {
+                            RunLine(host, "client install: npm install (" + reuseRefusal + ")");
+                            ClientInstallReuse.ClearStamp(clientDir);
+                            var npmInstallLaunch = NightlyTestsPlan.NpmLaunch(ClientInstallReuse.InstallArguments, pathValue, comSpec);
+                            var npmInstall = OwnedProcess(host, npmInstallLaunch.FilePath, npmInstallLaunch.ArgumentList, clientDir, 600000, null, Path.Combine(logRoot, "npm-install.log"));
+                            var differences = npmInstall.ExitCode == 0 && installKey != null ? ClientInstallReuse.TreeDifferences(clientDir) : Array.Empty<string>();
+                            var installRow = BuildRow("npm install", npmInstall);
+                            installRow["reused"] = false;
+                            if (differences.Count > 0) installRow["result"] = "FAIL";
+                            buildResults.Add(installRow);
+                            foreach (var difference in differences) RunLine(host, "client install differs from package-lock.json: " + difference);
+                            if (npmInstall.ExitCode != 0 || differences.Count > 0)
+                            {
+                                npmOk = false; overallFailed = true; testsPassed = false; outcome = NightlyTestsPlan.Outcome(outcome, "BUILD"); coverageComplete = false;
+                                reasons.Add("prerequisite-failed:npm install");
+                            }
+                            else
+                            {
+                                ClientInstallReuse.ClearLintCache(clientDir);
+                                if (installKey != null) ClientInstallReuse.WriteStamp(clientDir, installKey);
+                            }
+                        }
+                        npmCiSeconds = Seconds(host, watch);
 
                         if (npmOk)
                         {
@@ -430,7 +456,10 @@ namespace Antiphon.Nightly
 
                         if (npmOk)
                         {
-                            var lintLaunch = NightlyTestsPlan.NpmLaunch(new[] { "run", "lint" }, pathValue, comSpec);
+                            // The lint writes lint-client's cache, so the client suite's own lint gate re-reads it instead of linting again.
+                            var lintArguments = new List<string> { "run", "lint", "--" };
+                            lintArguments.AddRange(ClientLint.CacheArguments(ClientInstallReuse.LintCache, platform == "windows"));
+                            var lintLaunch = NightlyTestsPlan.NpmLaunch(lintArguments.ToArray(), pathValue, comSpec);
                             lintStarted = host.UtcNow;
                             watch = host.Clock.GetTimestamp();
                             var lint = OwnedProcess(host, lintLaunch.FilePath, lintLaunch.ArgumentList, clientDir, 600000, null, Path.Combine(logRoot, "client-lint.log"));

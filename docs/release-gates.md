@@ -577,7 +577,7 @@ it out. Native ownership is derived from the suite definition (project + assembl
 serialises and produces TRX, discovery and execution diagnostics like every other native
 suite, rather than needing a second hard-coded id list.
 
-Before any E2E chunk runs: npm ci / build / lint at the pinned SHA, the E2E project build,
+Before any E2E chunk runs: the client install, build and lint at the pinned SHA, the E2E project build,
 `playwright.ps1 install chromium` from the generated script, and a client bundle present.
 A missing browser, unavailable Docker, stale bundle, fixture failure or unavailable owned
 runner is **red or incomplete, never a skip**.
@@ -829,9 +829,10 @@ The nightly bootstrap sets `core.longpaths=true` in its owned clone before reset
 cleanup (and during a new clone). Windows' `LongPathsEnabled` alone does not opt Git
 into long fixture paths. Its `git clean -fdx` excludes the root
 `.antiphon-nightly-owned` and `.antiphon-release-owned` files, preserving their bytes
-for the self-reexec and later ownership checks. It also keeps `/bin-launcher/` and every
-`bin/` and `obj/` directory outside `node_modules`, so the next `dotnet build` is warm;
-every other untracked or ignored file is removed. An unmarked existing clone still
+for the self-reexec and later ownership checks. It also keeps `/bin-launcher/`, every
+`bin/` and `obj/` directory outside `node_modules`, and `/client/node_modules/` whole, so
+the next `dotnet build` and client install are warm; every other untracked or ignored file
+is removed. An unmarked existing clone still
 refuses; do not mark an arbitrary clone to bypass that check. Recovery of a proven
 release checkout must retain the failed run's evidence and verify its origin and
 exact HEAD. The documented `-NoSync` hop can run a separately prepared, cleaned,
