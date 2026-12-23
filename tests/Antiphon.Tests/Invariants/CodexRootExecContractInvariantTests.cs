@@ -58,6 +58,9 @@ public sealed class CodexRootExecContractInvariantTests
             foreach (var line in File.ReadLines(Path.Combine(DockerStackDocuments.RepoRoot, relative)))
             {
                 lineNo++;
+                // SegmentRunsProviderAsRoot needs both words as tokens of one segment.
+                if (!line.Contains("docker", StringComparison.Ordinal) || !line.Contains("exec", StringComparison.Ordinal))
+                    continue;
                 var trimmed = line.TrimStart();
                 if (trimmed.StartsWith('#') || trimmed.StartsWith("//"))
                     continue;
@@ -171,15 +174,13 @@ public sealed class CodexRootExecContractInvariantTests
         };
         foreach (var top in new[] { "scripts", "docs", "docker", "tests" })
         {
-            var dir = Path.Combine(root, top);
-            if (!Directory.Exists(dir))
+            if (!Directory.Exists(Path.Combine(root, top)))
                 continue;
-            foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+            foreach (var relative in CheckoutSnapshot.Files(top, skip.Contains))
             {
-                var ext = Path.GetExtension(file);
+                var ext = Path.GetExtension(relative);
                 if (ext is not (".ps1" or ".sh" or ".md" or ".yml" or ".yaml" or ".cs"))
                     continue;
-                var relative = Path.GetRelativePath(root, file).Replace('\\', '/');
                 if (relative.Split('/').Any(skip.Contains))
                     continue;
                 yield return relative;

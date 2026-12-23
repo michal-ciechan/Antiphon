@@ -207,6 +207,9 @@ internal static class EfLambdaClockScanner
 
     public static IReadOnlyList<string> FindIn(string source, string relativePath)
     {
+        // Masking blanks characters, so a source that never spells the clock has no call to find.
+        if (!source.Contains("UtcNow", StringComparison.Ordinal))
+            return [];
         var text = MaskNonCode(source);
         var frames = Frames(text);
         var hits = new List<string>();
