@@ -24459,9 +24459,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestBase.Diagnostics.cs",
-      "classes": 93,
+      "classes": 94,
       "reason": "cap",
-      "owed": 68,
+      "owed": 69,
       "first": [
         "CheckpointProcessIdentityTests",
         "CheckpointReceiptSafetyTests",
@@ -24523,6 +24523,7 @@
         "PlanCoverageHandleTests",
         "PlanCoverageParserTests",
         "ProcessDriverTests",
+        "ProjectReportTests",
         "RerunPolicyTests",
         "RowRunnerTests",
         "RowStreamingTests",
@@ -24545,9 +24546,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestScope.cs",
-      "classes": 96,
+      "classes": 97,
       "reason": "cap",
-      "owed": 71,
+      "owed": 72,
       "first": [
         "CheckpointReceiptSafetyTests",
         "CheckpointReceiptStallBudgetTests",
@@ -24611,6 +24612,7 @@
         "PlanCoverageHandleTests",
         "PlanCoverageParserTests",
         "ProcessDriverTests",
+        "ProjectReportTests",
         "RerunFilterHostTests",
         "RerunPolicyTests",
         "RowRunnerTests",
@@ -24634,18 +24636,18 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestSupport.cs",
-      "classes": 64,
+      "classes": 65,
       "reason": "cap",
-      "owed": 39,
+      "owed": 40,
       "first": [
+        "CheckpointCleanSourceTests",
         "PlanCoverageCommandTests",
         "RowStreamingTests",
         "RunCheckpointSourceScriptTests",
         "CheckpointLaunchCleanupTests",
         "PlanCoverageCensusTests",
         "CheckpointToolCopyCleanupTests",
-        "WaitCommandTests",
-        "CheckpointManifestTests"
+        "WaitCommandTests"
       ],
       "owedClasses": [
         "C2368CheckpointSlotLayoutTests",
@@ -24653,6 +24655,7 @@
         "CheckpointAppTests",
         "CheckpointBoundedReaderTests",
         "CheckpointCallerBudgetTests",
+        "CheckpointCleanSourceTests",
         "CheckpointColdBuildTests",
         "CheckpointContractDependencyTests",
         "CheckpointLaunchCleanupTests",
@@ -51313,6 +51316,7 @@
         "CheckpointTaskOwnershipTests",
         "EvidenceFolderTests",
         "PhaseJournalKillDiagnosticTests",
+        "ProjectReportTests",
         "ReportMergerTests",
         "ReportWriterTests",
         "ReviewTriggerCoverageStoreTests"
@@ -54615,6 +54619,7 @@
         "CheckpointWindowsAnchoredPathDeleteWitnessTests",
         "HostCleanupCheckpointCompatibilityTests",
         "HostCleanupCheckpointExtractionTests",
+        "ProjectReportTests",
         "ReapedProcStatIdentityTests",
         "RunSchedulerTests",
         "SafeDeleteTrackedPathDifferentialTests",
@@ -54641,6 +54646,7 @@
         "HostCleanupCheckpointCustodyTests",
         "HostCleanupCheckpointExtractionTests",
         "OutputCleanupTests",
+        "ProjectReportTests",
         "RowVerbTests",
         "RunSchedulerTests",
         "SafeDeleteTrackedPathDifferentialTests",
@@ -64808,7 +64814,6 @@
         "CheckpointAdmissionBudgetTests",
         "CheckpointAdmissionContractTests",
         "CheckpointAnalyzerDefaultTests",
-        "CheckpointCleanSourceTests",
         "CheckpointExecutorLogTests",
         "CheckpointImportTests",
         "CheckpointOrFilterTests",
@@ -64819,6 +64824,7 @@
         "CheckpointTaskOwnershipTests",
         "OutputCleanupTests",
         "PhaseJournalKillDiagnosticTests",
+        "ProjectReportTests",
         "RerunPolicyTests",
         "RowRunnerTests",
         "RowVerbTests",
@@ -64896,6 +64902,7 @@
         "CheckpointHeldHandleTests",
         "CheckpointStatePublicationTests",
         "CheckpointTaskOwnershipTests",
+        "ProjectReportTests",
         "SafeDeleteTrackedPathDifferentialTests",
         "TempRootSweepAnchoredDeleteTests"
       ]
@@ -66872,6 +66879,7 @@
       "classes": [
         "CheckpointCleanSourceTests",
         "MergeHighRadiusSubsetTests",
+        "ProjectReportTests",
         "ReportWriterTests"
       ]
     },

@@ -966,7 +966,10 @@ longer reclaimed automatically: remove each directory by its exact path, then
 prune the stale registration with `git worktree prune`.
 
 `report_failed` means the overall report failed even if a selected row was green. A failed
-strict report lists the green rows it cannot certify. At an rc cut, follow the
+strict report lists the green rows it cannot certify. A strict run over two or more projects also
+writes `projects/<project>/report.json`: the run's facts with only that project's rows and builds, and
+its own verdict. `validate` reads it like any other report, so one failed project leaves the others'
+receipts valid. Failure texts stay in the run's own report. At an rc cut, follow the
 [group and lane recovery procedure](orchestration-loop.md#rc-cut-receipts) before retrying.
 Use the build log and row state to diagnose the failure. After a refusal, collect a new receipt
 from the exact missing row.

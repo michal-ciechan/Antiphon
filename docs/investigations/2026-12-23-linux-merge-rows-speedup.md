@@ -89,7 +89,7 @@ read one by one. All of them test SQL, concurrency or statement counts, so they 
 ## Decided: two runs per lane (2026-12-23)
 
 The rc cut now makes two runs per lane, `tests/Antiphon.Tests` and everything else, instead of one per project. A
-report per project from one run is the next step.
+strict run also writes a report per project, so a failed row voids only its own project.
 
 The run shapes measured below let two rows overlap. The documented Merge rows are all `Serial: true`, so in a cut
 they run one at a time. With tonight's speedups the Mac arithmetic is:

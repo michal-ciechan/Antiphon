@@ -63,10 +63,15 @@ public static class ReportWriter
         var red = model.Rows.Count - green - skipped;
         text.AppendLine(
             $"wall: {Format(model.WallSeconds)}  sequential-equivalent: {Format(model.SequentialEquivalentSeconds)}  builds: {model.Builds.Count}  max-concurrent-builds: {model.MaxConcurrentBuilds}  rows: {green} green {red} red {skipped} skipped");
+        var projects = ProjectReports.Split(model);
+        foreach (var entry in projects)
+            text.AppendLine($"PROJECT {entry.Project} verdict={entry.Report.Verdict} exit={entry.Report.ExitCode} rows={entry.Report.Rows.Count} receipt={entry.RelativePath}");
         if (model.Source.SourceMode == SourceEvidence.StrictMode && model.ExitCode != ExitCodes.Green)
         {
-            var ids = model.Rows.Where(row => row.State == "green" && row.ExitCode == ExitCodes.Green)
-                .Select(row => row.Id).ToArray();
+            // A green project's own report still certifies its rows; only the other green rows are left without proof.
+            var ids = (projects.Count == 0
+                ? model.Rows.Where(row => row.State == "green" && row.ExitCode == ExitCodes.Green).Select(row => row.Id)
+                : projects.Where(entry => entry.Report.ExitCode != ExitCodes.Green).SelectMany(entry => entry.GreenRowIds)).ToArray();
             if (ids.Length > 0)
                 text.AppendLine("This failed strict report supplies no valid receipts. " +
                     $"Retrying failed rows alone leaves these green rows uncovered [{string.Join(", ", ids)}].");

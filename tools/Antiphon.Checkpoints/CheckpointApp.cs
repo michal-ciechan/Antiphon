@@ -483,6 +483,11 @@ public static class CheckpointApp
         try { Finish(state, model.ExitCode, Publish, () => { }, _ => { }, context, model.EndedAt); }
         catch (StatePublicationException ex)
         { return await RetainPublicationFailure(ex).ConfigureAwait(false); }
+        // After the terminal state: a run whose own publication failed must leave no green project report behind. A missing
+        // project report certifies nothing, so a refused write only costs that receipt.
+        try { ProjectReports.Write(context, runDirectory, model); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        { (runtime.Output ?? Console.Error).WriteLine("project reports unavailable: " + ex.Message); }
         if (buildObservation is not null)
             runtime.BuildObservationPublication.Queue(token => buildObservation.PublishAsync(
                 runtime.BuildObservationJournal, Console.Error.WriteLine, cleanupStartedAt, cleanupEndedAt, model.CleanedOutputs, token),

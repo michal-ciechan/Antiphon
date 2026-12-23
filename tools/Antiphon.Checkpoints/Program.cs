@@ -540,14 +540,14 @@ public static class Program
                 expectedRepeat = 0;
             EvidenceContentPolicy.RequireFileSize(runtime.CleanupContext.Io, path, EvidenceContentPolicy.FileLimit(runtime.EnvironmentLookup));
             if (options.Has("verify-pack"))
-                EvidenceContentPolicy.RequirePack(Path.GetDirectoryName(Path.GetFullPath(path))!, runtime.CleanupContext.Io, runtime.EnvironmentLookup,
+                EvidenceContentPolicy.RequirePack(ProjectReports.PackRoot(path), runtime.CleanupContext.Io, runtime.EnvironmentLookup,
                     runtime.CancellationToken);
             var raw = ReceiptFile.ReadStrictText(runtime.CleanupContext, path, runtime.CancellationToken);
             var requiredInvariantCases = options.Get("required-invariant-cases") is string rosterPath
                 ? ReceiptFile.ReadStrictText(runtime.CleanupContext, Path.GetFullPath(rosterPath, repo), runtime.CancellationToken)
                 : null;
             return new ValidateInput(raw, expectedRepeat, requiredInvariantCases,
-                options.Has("verify-pack") ? Path.GetDirectoryName(Path.GetFullPath(path)) : null);
+                options.Has("verify-pack") ? ProjectReports.PackRoot(path) : null);
         }, expected, rows, repo, options.Has("require-windows-host"), runtime.Git, runtime.CancellationToken);
         // The verdict line was written inside the verb's one try before the extraction: a failed write still answers as one.
         try

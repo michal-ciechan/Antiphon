@@ -826,7 +826,7 @@ public sealed class RunScheduler
         }
     }
 
-    private static string NormalizeProject(string project)
+    internal static string NormalizeProject(string project)
     {
         var text = project.Trim().Trim('`').Replace('\\', '/');
         while (text.StartsWith("./", StringComparison.Ordinal))
