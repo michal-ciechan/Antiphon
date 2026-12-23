@@ -69,11 +69,115 @@ Apply [performance standards](../../testing-and-build.md#performance-standards).
 - **Deadlines.** Use 4 min for the shared build/row override, 7 min charged execution and 14 min hard wall per invocation. These approximate twice the proxy build/row and paired p95s plus twice admission p95 as queue headroom. The wall caps the default 45 min slot allowance. Supply the override reason below for the lower total. Under CARD-2270/CARD-1404 keep both receipts and the next three comparable ordinary observations per OS, then recalibrate near twice measured p95. Route any selection, batch or run over 30 min to Debug with evidence.
 - **Recording.** Keep TRX, logs, reports and state under ignored `.antiphon/checkpoints/<run-id>/`. Use fresh ignored `ANTIPHON_TEST_TIMING_ROOT` and `ANTIPHON_TEST_PHASE_ROOT` directories. Join run, SHA, OS, host/load, group, category and exact argument results. Separate admission, build, CLI, preparation, file I/O, body, cleanup and wall time. Keep missing spans unknown and the remainder separate.
 
+## Verification design
+
+### Inspection
+
+Read at `8940e38f4ad365751c88707b15e86a3484009470`. S1's two methods are proposed. Code and Review must check their bodies and actual argument identities against this design.
+
+| Bodies read | Boundary and evidence |
+|---|---|
+| All 12 `PlanCoverageCensusTests` bodies, especially lines 184–254, `Make`, `Plan`, `SetRoster`, `Add`, `Run`, `Census` and `CheckpointTestBase` / `CheckpointTestScope` in `CheckpointTestScope.cs` | Reuse the real two-row world and owned temp root for V-1–V-3 and R-2. R-1 already changes local membership and exercises static links. The adjacent `PlanCoverageFixture.WriteWorld` and `PlanCoverageHandleTests.oversized_selected_file_is_refused` cover a single initial selection. |
+| `CoverageCommand.Run`, `Read`, `SelectPath`, `ReadProjectSourcePaths`, `ProjectSourceIndex.Select`, `ClassCensusSelection.Add/Compare`, `PlanCoverageAnalyzer.Analyze`, `PlanCoverageReport.ExitCode` | V-1 and R-2 distinguish project membership from explicit inputs. V-2 reaches the scope refusal before analysis. R-1 checks local changes and row ownership. |
+| `Confined`, `ConfinedFileReader.Read`, `CheckpointFileReader.Consume`, `SecureXml.Parse` and the exception handlers in `Run` | V-3 separates failure at the opened file's size check from failure during parsing. Both require the project path. |
+
+In S2 inspect the diff for a single confined `SourceLimit` read per enumerated project per walk, with `inputPath` set first. Keep the path and literal include checks. Verify that only XML bypasses `contents` and that `Select` still reuses both candidates and the parsed index when the local set and ordinal effective link sequence agree, including XML formatting changes. An unconditional rebuild would pass the outcome tests. Reject it by inspection as a performance regression. No timing oracle or instrumentation.
+
+### Delivery inventory
+
+None. The owner writes synchronously in `beforeCheckpoint`. The same call returns an exit code and writes a report to its caller. No queue, persisted handoff, recovery, session input or substitute recipient.
+
+### Proves it works now
+
+Use the S1 world and real in-process command in the Checkpoints Unit class. Give each argument its own world. Only `Sample.csproj` changes at inner CP-2. The listed local class matches both filters, so a missed link still resolves the wildcard and returns **0**. The other file is in-root, outside the project and absent from plan scope. Neither a missing file nor another local discovery can explain a changed verdict.
+
+For V-1 and V-2 require exit 0 and no diagnostics before editing. For **all five cases** capture the internal call's return and JSON, then make a fresh public call on the final files with identical scope and a new writer. Assert the replay first, then the captured call, each against the independent expectation below. Label the two phases separately. Check the actual return code first, then validity, a single diagnostic, its code, path and remaining fields in that order. The fixture's deserialized `ExitCode` is computed from the report and cannot establish the actual return.
+
+| ID | Method and argument | Decisive result on both calls |
+|---|---|---|
+| V-1 | `census_resolves_project_links_at_each_row` · existing project, both explicit | Exit 1, valid report. `CLASS_CENSUS_MISMATCH` for `One.PolicyAddedTests.Unlisted`, `tests/Other/PolicyAddedTests.cs` line 1, CP-2 at 14:3, detail `selected method absent from checklist`. CP-1's exact class excludes that method even on replay. |
+| V-2 | Same method · existing project, local only | Exit 2, invalid report. `INPUT_INVALID` at `tests/Other/PolicyAddedTests.cs` with `linked source requires explicit scope or tests`. |
+| V-3 | `census_rejects_invalid_project_on_later_row` · malformed and oversized, local only | Two independent results. Write `<Project>` or valid `<Project />` padded with spaces to 1,048,577 bytes in BOM-free UTF-8. Each gives exit 2, invalid report, `INPUT_INVALID` at `tests/Sample/Sample.csproj`. Require `selected file exceeds size limit` for oversized. Avoid parser-specific text for malformed. |
+
+### Guards the regression
+
+- **R-1** keeps `census_unions_overlapping_filters_and_partial_declarations` clean for unchanged membership. Requiring a link on every visit would turn that 0 and the initial V-1/V-2 controls into exit 2. Adding the local class must change exit 0 to 1 with the existing CP-2 diagnostic at `tests/Sample/PolicyAddedTests.cs` line 1. In `census_tracks_filter_class_namespace_and_project`, the explicit prelinked file contributes no mismatch until selected, then exactly `Linked.B.Third:selected method absent from checklist`. Ignoring the class filter would report it too early.
+- **R-2** is the third argument to `census_resolves_project_links_at_each_row`. Start without a project file, both sources explicit. Create the linked project only at CP-2. Require V-1's full result. This case has no XML cache hit and still depends on link-driven index invalidation.
+
+Outer CP-1 must fail only V-1, V-2 and both V-3 edits at their captured exit assertions, each **actual 0**. All initial and replay controls must pass, as must R-2 and the 12 originals. CP-2 must pass the identical 17 cases. Retain each row's fresh `run.trx` by SHA and match the expanded identities, including the two distinct V-3 failures. Setup, build, discovery, skips, other failures or a missing case invalidate this evidence.
+
+### Guard inventory
+
+| Guard | Decision and invariant | Control |
+|---|---|---|
+| G-1 | D-1 · Each visit reads current project XML, including a previously seen path. | PC-1 |
+| G-2 | D-2 · Changed effective links invalidate the index even with identical locals. | PC-2 |
+| G-3 | D-2 · Changed local membership invalidates the index even with identical links. | PC-3 |
+| G-4 | D-2 · Census candidates retain explicitly supplied project links. | PC-4 |
+| G-5 | D-3 · A matching link outside the project requires prior admission. | PC-5 |
+| G-6 | D-3 · Malformed XML fails closed as invalid input. | PC-6 |
+| G-7 | D-1, D-3 · The confined XML read enforces the source byte limit. | PC-7 |
+| G-8 | D-1, D-3 · Read and parse refusals identify the current project. | PC-8 |
+
+### Positive controls
+
+**8 guards, 8 mapped, 0 missing, 0 duplicate PC maps.** One variant `a` per control. All are `higher-tier-required` (`binding-missing`), **binding required after Code**. At confirmed landing O/L the [binder](../../mechanical-pc-contract.md) must resolve the exact single-match patch, preimages, hashes, phase commands, loaded outputs, argument identities and assertion sites against reviewed C and landed L. Each recipe changes only `tools/Antiphon.Checkpoints/Coverage/CoverageCommand.cs`. Keep the fixture and other checks intact.
+
+Use the following method filters in `tests/Antiphon.Tests.Checkpoints`. A trailing wildcard admits that method's argument rows only. The counts are exact.
+
+| Key | Filter | Results |
+|---|---|---:|
+| Links | `/*/*/PlanCoverageCensusTests/census_resolves_project_links_at_each_row*` | 3 |
+| Invalid | `/*/*/PlanCoverageCensusTests/census_rejects_invalid_project_on_later_row*` | 2 |
+| Local | `/*/*/PlanCoverageCensusTests/census_unions_overlapping_filters_and_partial_declarations` | 1 |
+| Static | `/*/*/PlanCoverageCensusTests/census_tracks_filter_class_namespace_and_project` | 1 |
+
+| PC | Compiling defect and why it reaches the assertion | Filter and only expected failures, expected → actual |
+|---|---|---|
+| PC-1 | Return `Read(path, ConfinedFileReader.SourceLimit)` inside `ReadProjectXml`. Row one primes the cache only for existing projects. | Links · V-1 edit exit 1 → 0 and V-2 edit exit 2 → 0. R-2 passes. |
+| PC-2 | Drop only the `_lastLinks.SequenceEqual` comparison from the rebuild condition in `Select`. Only links change. Replay indexes the final links on its first visit. | Links · V-1 and R-2 edit exits 1 → 0, V-2 edit exit 2 → 0. |
+| PC-3 | Drop only the `_lastLocalPaths.SetEquals` comparison from the rebuild condition in `Select`. The growing world adds a local file with no links. | Local · R-1 `census-new-source-before-second-row` exit 1 → 0. |
+| PC-4 | Pass `false` for `includeExplicitLinks` to `Select`. The existing explicit link is filtered out, leaving the second class unresolved. | Static · R-1 `c1005-linked-selected` loses its sole mismatch. `Census` returns an empty array. |
+| PC-5 | Remove the outside-project scope refusal before `Add(path)`. The valid in-root link is then admitted and its unlisted method reaches comparison. | Links · V-2 replay exit 2 → 1. Both explicit cases pass. |
+| PC-6 | Remove `System.Xml.XmlException` from the filtered catch. The small malformed project passes the reader and reaches the generic catch. | Invalid · malformed replay diagnostic code `INPUT_INVALID` → `ANALYSIS_INVALID` at unchanged exit 2. Oversized passes. |
+| PC-7 | Use `ConfinedFileReader.DocumentLimit` only in `ReadProjectXml`. The valid padded XML fits 4 MiB and the parser limit. | Invalid · oversized replay exit 2 → 0. Malformed passes. |
+| PC-8 | Omit the `inputPath` assignment in `ReadProjectXml`. The last path on replay is the build directory from `SelectPath`. | Invalid · both replay `TestPath` assertions change from `tests/Sample/Sample.csproj` to `tests/Sample`, still exit 2. |
+
+Code runs ordinary V/R. Review judges these pending recipes and ordinary evidence before land. Separately commissioned SourceLanding Mutation runs **all eight**, serially, using the [method-scoped driver](../../testing-and-build.md#mutation-stage-positive-control-execution-card-0451). For each, force a green baseline, break the guard and require driver exit 1 at exactly the listed assertions, restore exact bytes and rebuild green. Baseline and restored exits are 0. Each phase runs the full named method, every unlisted companion passes and none skip. Keep fresh TRX, build identities and restoration evidence per phase outside the snapshot. Zero tests, stale outputs or prerequisite failures earn no red.
+
+### Out of scope
+
+The callback is an owner edit between distinct membership queries. Racing outside writers remain unsupported. Repeated stat, hash, Git or per-write checks against that race add complexity. No in-place C# freshness, broader MSBuild semantics, new native handle policy or new CLI process contract. The existing reader owns handle confinement. Each checkout running coverage must use the updated checkpoint tool as described under [Activation](#activation).
+
+### Existing tests affected
+
+The [CARD-1782 inventory above](#existing-tests-affected) stands. Run only `PlanCoverageCensusTests`. Keep the historical names and labels used by `PlanCoverageBindingInvariantTests` for rc. CARD-1005's own checklist leaves census off. No migrations, public DTOs or routes, operation labels, remote script functions or statement budgets change.
+
 ### Cost
 
-The ordinary floor is 4 min on Linux or 6 min on Windows, plus authoring, bootstrap and admission. Separate commits require fresh build provenance. Keep native incremental outputs. No extra builds, wide suites or mutation cycles. TestDesign should finalize the verification section and cost against these witnesses and re-import the table.
+All pairs below are Linux / Windows in minutes. Estimates include the build and test host. Bootstrap, slot wait, authoring, binding and reporting are separate.
+
+| Stage | Selection and work | Floor |
+|---|---|---:|
+| Code | Two class rows at 2 / 3 each, one per pushed SHA | 4 / 6 |
+| Mutation | Links × 3, Invalid × 3, Local × 1, Static × 1. Each independent cycle budgets three forced build and method phases at 2 / 3 each, or 6 / 9 per PC. | 48 / 72 |
+| Combined | 2 ordinary rows plus 24 PC phases, across separate runs | 52 / 78 |
+
+**Calibration.** Use the [phase budgets and measurements](#performance-budget). Start with the comparable Linux project median of 82.2 s and the Windows 12/12 sample of 141.52 s excluding bootstrap. Allow 2 s per new argument, roughly twice the old two-row case's 1.06 s. Even adding all five serially gives 92.2 / 151.52 s, rounding up to 2 / 3 minutes. The parallel test window is estimated at 7 s. Use the same provisional cost for a method phase because build and startup dominate. Mutation's forced rebuilds lack separate samples.
+
+The exact 17-case p95 is unknown. Use the 12-pair proxy for deadlines. Twice the measured build and row p95s gives 200.4 and 260.4 s, approximated by the shared 4 min override. Twice paired p95 is 414.8 s, giving 7 min charged per invocation. Twice admission p95 adds 420 s of headroom within the 14 min hard wall. The default `max(30, 2*sum+10)` gives 30 min on both systems. Keep the single-row `--total-timeout-override-reason` below. Retain both ordinary receipts and the next three comparable samples per OS under CARD-2270/CARD-1404. Recalibrate from measured p95. Record unknown spans separately and route any individual selection, batch or run over 30 min to Debug.
+
+**[R10 and R11](../../test-performance-standards.md#r10-cheap-seams)** apply equally to all five arguments.
+
+- **1–4.** Each starts 0 setup, 0 product and 0 teardown children on either OS, costing 0 s in starts. Share the assembly and host. Write files directly in one private world per case. Two rows, one roster item, two one-line sources, one project and one edit isolate the cache hit. Only the size refusal needs more than a tiny file.
+- **5–6.** The synchronous callback replaces polling. No clock-driven assertion or fake clock is needed. The real confined reader keeps its bounds. Use the compiled command, real XML and JSON fields without shell invocations or command-text assertions.
+- **7–8.** Reuse source text and equal indexes within a call. A new row may change membership. Replay needs a fresh cache. Walking P project files for R rows costs R × P reads, so doubling both quadruples them. Keep one walk per row, outside the operand loop.
+- **9–10.** Independent roots and writers allow ordinary parallelism. No shared host service or spawned children require a limiter. Keep each world's edits ordered.
+- **11–12.** Code needs two SHA-specific builds and zero forced cold builds. Keep warm native outputs. The exact class filter per SHA covers all outcomes without other Unit shards. Savings over the plan are 0 min because build receipts cannot cross commits. All mutations touch one file and cannot share a cycle. No missing seam or budget blocks Code.
 
 ### Checkpoints
+
+This single table closes V-1 through V-3 and R-1 through R-2. Each isolated build gets one exact filter and a fresh TRX. `Min` sets `--min-executed 17` on both platforms from 12 original results plus 3 link and 2 invalid arguments. Replays are assertions within cases. The two output labels identify receipts and both builds use native outputs.
 
 Both rows use the portable **Any** lane. Checked `GET /api/runner-defaults` and `GET /api/session-runners`. Both OS families can run these cases. Leave placement unpinned. Run only the named row at its own committed HEAD, substituting CP-1 then CP-2 for CP-n.
 
