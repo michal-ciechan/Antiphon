@@ -5,6 +5,7 @@ public sealed class OrchestratorControlState
     private readonly object _gate = new();
     private bool _paused;
     private DateTime? _lastTrackerSyncAt;
+    private IReadOnlySet<Guid>? _deferredTrackerBoards;
     private DateTime? _lastPickupAttempt;
 
     public bool TryStartPickup(DateTime now, int minutes)
@@ -58,9 +59,23 @@ public sealed class OrchestratorControlState
         }
     }
 
-    public void MarkTrackerSynced(DateTime utcNow)
+    // Resume only unstarted boards on the next tick, even inside the normal sync interval.
+    // Keeping IDs here lets a fresh scope reload the boards without relying on database order.
+    internal IReadOnlySet<Guid>? DeferredTrackerBoards
+    {
+        get
+        {
+            lock (_gate)
+                return _deferredTrackerBoards;
+        }
+    }
+
+    public void MarkTrackerSynced(DateTime utcNow, IReadOnlySet<Guid>? deferredBoards = null)
     {
         lock (_gate)
+        {
             _lastTrackerSyncAt = utcNow;
+            _deferredTrackerBoards = deferredBoards;
+        }
     }
 }

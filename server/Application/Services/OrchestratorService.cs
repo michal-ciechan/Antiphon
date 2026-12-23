@@ -12,6 +12,7 @@ namespace Antiphon.Server.Application.Services;
 
 public sealed class OrchestratorService
 {
+    private const int TrackerReadBudgetSeconds = 30;
 
     private readonly IOrchestratorStore _store;
     private readonly IUnitOfWork _unitOfWork;
@@ -85,10 +86,14 @@ public sealed class OrchestratorService
         if (_controlState.TryStartPickup(now, _settings.GitHubReviewPickup.PollIntervalMinutes))
             await _externalTrackerSyncService.PickUpReviewsAsync(_settings.GitHubReviewPickup, ct);
 
-        if (ShouldRunTrackerSync(now))
+        var pendingBoards = _controlState.DeferredTrackerBoards;
+        if (pendingBoards is not null || ShouldRunTrackerSync(now))
         {
-            await _externalTrackerSyncService.SyncAsync(now, ct);
-            _controlState.MarkTrackerSynced(now);
+            // One deadline for all remote reads. The tick still owns local changes and dispatch.
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(TrackerReadBudgetSeconds), _timeProvider);
+            using var reads = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
+            var (_, deferred) = await _externalTrackerSyncService.SyncAsync(now, null, pendingBoards, reads.Token, ct);
+            _controlState.MarkTrackerSynced(now, deferred);
         }
 
         var candidates = await LoadEligibleCandidatesAsync(now, ct);

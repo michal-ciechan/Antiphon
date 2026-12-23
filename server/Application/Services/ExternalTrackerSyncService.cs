@@ -60,13 +60,22 @@ public sealed partial class ExternalTrackerSyncService
     /// Read-only issue upsert. When <paramref name="boardId"/> is set, only that board is synced
     /// (CARD-0166 bidirectional pass scopes the read half to the boards it is about to write).
     /// </summary>
-    public async Task<int> SyncAsync(DateTime utcNow, Guid? boardId, CancellationToken ct)
+    public async Task<int> SyncAsync(DateTime utcNow, Guid? boardId, CancellationToken ct) =>
+        (await SyncAsync(utcNow, boardId, null, ct, ct)).SyncedIssues;
+
+    internal async Task<(int SyncedIssues, IReadOnlySet<Guid>? Deferred)> SyncAsync(
+        DateTime utcNow,
+        Guid? boardId,
+        IReadOnlySet<Guid>? pendingBoards,
+        CancellationToken readToken,
+        CancellationToken ct)
     {
         var boards = await _store.ListTrackerBoardsAsync(boardId, ct);
 
         if (boards.Count == 0)
-            return 0;
+            return (0, null);
 
+        HashSet<Guid>? deferred = null;
         var cache = new TrackerCache();
         var changedBoardIds = new HashSet<Guid>();
         var syncedIssues = 0;
@@ -75,6 +84,15 @@ public sealed partial class ExternalTrackerSyncService
 
         foreach (var board in boards)
         {
+            if (pendingBoards is not null && !pendingBoards.Contains(board.Id))
+                continue;
+            if (readToken.IsCancellationRequested)
+            {
+                ct.ThrowIfCancellationRequested();
+                (deferred ??= []).Add(board.Id);
+                continue;
+            }
+
             if (!IssueTrackerConfigParser.TryParse(board, out var config, out var error) || config is null)
             {
                 _logger.LogDebug(
@@ -96,7 +114,7 @@ public sealed partial class ExternalTrackerSyncService
             IReadOnlyList<TrackedIssue> issues;
             try
             {
-                issues = await cache.FetchCandidatesAsync(tracker, config, ct);
+                issues = await cache.FetchCandidatesAsync(tracker, config, readToken);
             }
             // A dependency deadline can cancel the read while the tick is still live.
             catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -105,17 +123,19 @@ public sealed partial class ExternalTrackerSyncService
                 continue;
             }
 
-            var blockedIssueIds = await ResolveBlockedIssueIdsAsync(board.Id, tracker, config, cache, issues, ct);
+            var blockedIssueIds = await ResolveBlockedIssueIdsAsync(
+                board.Id, tracker, config, cache, issues, readToken, ct);
             if (await UpsertIssuesAsync(board, config, issues, blockedIssueIds, utcNow, false, ct))
                 changedBoardIds.Add(board.Id);
-            if (await ReconcileStaleIssuesAsync(board, tracker, config, cache, issues, utcNow, ct))
+            if (!readToken.IsCancellationRequested
+                && await ReconcileStaleIssuesAsync(board, tracker, config, cache, issues, utcNow, readToken, ct))
                 changedBoardIds.Add(board.Id);
 
             syncedIssues += issues.Count;
         }
 
         if (changedBoardIds.Count == 0)
-            return syncedIssues;
+            return (syncedIssues, deferred);
 
         try
         {
@@ -133,7 +153,7 @@ public sealed partial class ExternalTrackerSyncService
             _work.Discard();
             _pendingQueueRemovals.Clear();
             _pendingClosures.Clear();
-            return syncedIssues;
+            return (syncedIssues, deferred);
         }
 
         foreach (var changedBoardId in changedBoardIds)
@@ -147,7 +167,7 @@ public sealed partial class ExternalTrackerSyncService
         }
 
         _pendingClosures.Clear();
-        return syncedIssues;
+        return (syncedIssues, deferred);
     }
 
     private async Task<bool> UpsertIssuesAsync(
@@ -537,6 +557,7 @@ public sealed partial class ExternalTrackerSyncService
         IssueTrackerConfig config,
         TrackerCache cache,
         IReadOnlyList<TrackedIssue> issues,
+        CancellationToken readToken,
         CancellationToken ct)
     {
         var blockerIds = issues
@@ -551,7 +572,7 @@ public sealed partial class ExternalTrackerSyncService
         IReadOnlyList<TrackedIssue> blockers;
         try
         {
-            blockers = await cache.FetchByIdsAsync(tracker, config, blockerIds, ct);
+            blockers = await cache.FetchByIdsAsync(tracker, config, blockerIds, readToken);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
@@ -597,6 +618,7 @@ public sealed partial class ExternalTrackerSyncService
         TrackerCache cache,
         IReadOnlyList<TrackedIssue> activeIssues,
         DateTime utcNow,
+        CancellationToken readToken,
         CancellationToken ct)
     {
         var activeExternalIds = activeIssues
@@ -614,7 +636,7 @@ public sealed partial class ExternalTrackerSyncService
                 tracker,
                 config,
                 staleRefs.Select(r => r.ExternalId).ToList(),
-                ct);
+                readToken);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {

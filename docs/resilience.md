@@ -64,7 +64,11 @@ One logical read has a hard total of 120 seconds, including the first attempt, r
 
 Defaults in `server/appsettings.json` (`Resilience`, environment `Resilience__`): total 120s, attempt 10s, base delay 250ms, max delay 5s, 6 retries (at most 7 physical attempts), decorrelated jitter, circuit failure ratio 0.5, minimum throughput 10, sampling 30s, break 15s. HTTP permits 32 concurrent attempts per dependency. Database permits 8 per logical database. The limiter queue is zero. Sampling must be at least twice the attempt timeout.
 
-Linear uses the remaining logical budget for each attempt. The primary client normally allows 100 s, so a slow query can still finish beyond 10 s. The configured total and earlier caller deadline still apply across all attempts and decoding. Tracker sync treats an expired dependency deadline as a failed read. It skips a failed candidate fetch, keeps dependent issues blocked on a failed blocker lookup and leaves stale issues unchanged on a failed refresh. Caller cancellation still propagates.
+Linear uses the remaining logical budget for each attempt. The primary client normally allows 100 s, so a slow query can still finish beyond 10 s. The configured total and earlier caller deadline still apply across all attempts and decoding.
+
+On an orchestrator tick, candidate, blocker and stale issue reads across **all** tracker boards share one 30 s deadline (`OrchestratorService.TrackerReadBudgetSeconds`). This allows an 11 s Linear query to finish and limits remote waiting to one default polling period, even with `TrackerSyncIntervalMinutes=0`. A later lookup gets only the time left. A failed candidate fetch skips that board, a failed blocker lookup keeps dependent issues blocked and an incomplete stale refresh leaves existing cards unchanged.
+
+The next tick resumes boards that had no turn before expiry. The process keeps only their IDs and reloads current board state. Boards already attempted follow the normal sync interval. Local saves, events and dispatch use the original caller token so a read timeout cannot interrupt a local commit. Caller cancellation still propagates. This deadline applies to the tick's read-only tracker sync. Manual and bidirectional syncs retain their own deadlines.
 
 Owner caps that configuration cannot widen: `runner-list` 3s (also `SessionRunner:ListTimeoutSeconds`, default 3), `runner-capability` 5s on the capability probe only, `git-connectivity` 10s. Unknown profile names are invalid. A shared `ResilienceBudget` covers a paged read; later pages do not get a fresh 120s.
 
