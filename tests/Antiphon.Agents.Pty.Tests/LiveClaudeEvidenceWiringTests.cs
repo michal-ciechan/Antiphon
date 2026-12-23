@@ -187,13 +187,16 @@ public class LiveClaudeEvidenceWiringTests
         Console.WriteLine("C1545 " + pc + " assertion-red; restored-green");
     }
 
+    // One set for all mutants: Roslyn keeps the metadata it has read on the reference.
+    private static readonly Lazy<MetadataReference[]> PlatformReferences = new(() =>
+        ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
+            .Distinct().Select(path => (MetadataReference)MetadataReference.CreateFromFile(path)).ToArray());
+
     private static string InvokeProject(string source, string caseId = "control-success",
         Dictionary<string, string>? fields = null)
     {
-        var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
-            .Distinct().Select(path => (MetadataReference)MetadataReference.CreateFromFile(path));
         var compilation = CSharpCompilation.Create("c1545-evidence-" + Guid.NewGuid().ToString("N"),
-            [CSharpSyntaxTree.ParseText(source)], references,
+            [CSharpSyntaxTree.ParseText(source)], PlatformReferences.Value,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         using var bytes = new MemoryStream();
         var emit = compilation.Emit(bytes);
@@ -337,11 +340,12 @@ public class LiveClaudeEvidenceWiringTests
             var body = method.Body ?? throw new InvalidOperationException("C1545 V-6/no-body");
             var close = body.ToString();
             var brace = close.LastIndexOf('}');
-            foreach (var insert in inserts)
+            // Each insert parses and counts its own copy of the source, so the inserts run side by side.
+            Parallel.ForEach(inserts, insert =>
             {
                 if (insert.Pc == "PC-41" && family.Method != Callers[6].Method && family.Method != Callers[5].Method
                     && family.Method != Callers[0].Method && family.Method != Callers[3].Method)
-                    continue;
+                    return;
                 var mutatedBody = close[..brace] + insert.Code + close[brace..];
                 var mutated = source.Replace(close, mutatedBody, StringComparison.Ordinal);
                 var parsed = LiveClaudeExecutableAudit.Method(mutated, family.Method);
@@ -358,7 +362,7 @@ public class LiveClaudeEvidenceWiringTests
                 };
                 if (!red) throw new InvalidOperationException("C1545 " + insert.Pc + " did not reach expected assertion " + family.Method);
                 Console.WriteLine("C1545 " + insert.Pc + " assertion-red; restored-green " + family.Method + " " + insert.Assertion);
-            }
+            });
         }
         // CARD-1645 review r2 D-1: with a field or property named _ in the class, "_ = x" and
         // "out _" store into it; a discard or a parameter named _ stays local.
