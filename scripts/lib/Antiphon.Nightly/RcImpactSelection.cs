@@ -56,6 +56,7 @@ namespace Antiphon.Nightly
     /// <summary>One chunk of a stopped run: its suite, chunk id and classes (a restart selection's run or skip row).</summary>
     public sealed class RcRestartChunk
     {
+        internal bool Failed { get; set; }
         public string Suite { get; set; } = "";
         public string Chunk { get; set; } = "";
         public string[] Classes { get; set; } = Array.Empty<string>();
@@ -258,6 +259,7 @@ namespace Antiphon.Nightly
             (node as JsonArray ?? throw new NightlyRefusal(SelectionInvalid)).Select(item => item is JsonObject row && Text(row["suite"]).Length > 0 && Text(row["chunk"]).Length > 0
                 ? new RcRestartChunk
                 {
+                    Failed = Text(row["why"]) == "failed",
                     Suite = Text(row["suite"]), Chunk = Text(row["chunk"]),
                     Classes = (row["classes"] as JsonArray ?? new JsonArray()).Select(Text).Where(c => c.Length > 0).ToArray(),
                 }

@@ -35,7 +35,22 @@
       "host-cleanup",
       "server-byoa",
       "server-teamhome",
-      "server-apisettings"
+      "server-apisettings",
+      "server-apikeys",
+      "server-agenttui",
+      "server-hosting",
+      "server-phonehome",
+      "server-sessionqueue",
+      "server-reviewweb",
+      "server-routing",
+      "server-channels",
+      "server-distillation",
+      "server-quotas",
+      "server-boot",
+      "server-worktree-cleanup",
+      "server-held-events",
+      "server-workspace-paths",
+      "server-receipt-scan"
     ]
   },
   "trace": [

@@ -2,9 +2,11 @@ import { UserAvatar } from '../../shared/people/UserAvatar'
 import { Anchor, Badge, Button, Group, Paper, Skeleton, Stack, Tabs, Text, Tooltip } from '@mantine/core'
 import { notifications } from '@mantine/notifications'
 import { useState } from 'react'
-import { TbAdjustments, TbArrowLeft, TbFileSearch, TbFileText, TbGitPullRequest, TbHierarchy3, TbListTree, TbPresentation, TbTimeline } from 'react-icons/tb'
+import { TbAdjustments, TbArrowLeft, TbFileSearch, TbFileText, TbGitPullRequest, TbHierarchy3, TbListTree, TbPresentation, TbSparkles,
+  TbTimeline } from 'react-icons/tb'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { ApiError, getApiErrorMessage } from '../../api/client'
+import { useSuggestion } from '../../shared/suggestions'
 import { useByoaPageContext } from '../byoa/byoaContext'
 import { reviewRunContribution } from '../byoa/pageContexts'
 import { FakeApiBanner } from './components/FakeApiBanner'
@@ -25,6 +27,10 @@ import { ConfigTab } from './run/ConfigTab'
 import { LookupsTab } from './run/LookupsTab'
 import { SummaryLayoutTab } from './run/SummaryLayoutTab'
 import { DeckTab } from './deck/DeckTab'
+import { displayedRunStatus } from './reviewMeta'
+import { RunLivePanel } from './run/next/RunLivePanel'
+import { RunTabBar } from './run/next/RunTabBar'
+import { SinceTab } from './run/next/SinceTab'
 import { TimelineTab } from './run/TimelineTab'
 import { TraceTab } from './run/trace/TraceTab'
 import { WorkflowTab } from './run/workflow/WorkflowTab'
@@ -32,7 +38,7 @@ import { useNow } from './useNow'
 import { useRefreshReviewRun, useReviewFindings, useReviewMe, useReviewRun } from './useReview'
 
 const TABS = ['findings', 'workflow', 'timeline', 'trace', 'deck', 'lookups', 'summary', 'config'] as const
-type Tab = (typeof TABS)[number]
+type Tab = (typeof TABS)[number] | 'since'
 
 const PULSE_CSS = '@keyframes reviewPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(59,123,245,0.55); } 50% { box-shadow: 0 0 0 5px rgba(59,123,245,0); } }'
 
@@ -80,7 +86,14 @@ export function ReviewRunPage() {
   const [params, setParams] = useSearchParams()
   // GitHub #178: the Policy tab (GitHub #160) is now the Policy section of the Effective config tab.
   const legacyPolicy = params.get('tab') === 'policy'
-  const tab: Tab = legacyPolicy ? 'config' : (TABS.find((t) => t === params.get('tab')) ?? 'findings')
+  // Waiting for approval (src/stories/suggestions); each is off in the app.
+  const nextHeader = useSuggestion('run-header')
+  const nextTabs = useSuggestion('run-tabs')
+  const nextLive = useSuggestion('run-live')
+  const since = useSuggestion('run-since')
+  // A link to one finding still opens it.
+  const home: Tab = since && !params.get('finding') ? 'since' : 'findings'
+  const tab: Tab = legacyPolicy ? 'config' : (TABS.find((t) => t === params.get('tab')) ?? home)
   const now = useNow()
   const me = useReviewMe()
   const run = useReviewRun(runId)
@@ -95,8 +108,9 @@ export function ReviewRunPage() {
   const setTab = (t: string | null) =>
     setParams(
       (p) => {
-        if (!t || t === 'findings') p.delete('tab')
+        if (!t || t === (since ? 'since' : 'findings')) p.delete('tab')
         else p.set('tab', t)
+        if (since && t === 'since') p.delete('finding')
         return p
       },
       { replace: true },
@@ -135,6 +149,7 @@ export function ReviewRunPage() {
 
   const r = run.data
   const gate = openGate(r)
+  const working = displayedRunStatus(r) === 'Running'
   const items = findings.data?.items ?? []
   const open = items.filter((f) => f.status === 'Open' || f.status === 'Disputed' || f.status === 'WillFix').length
   // GitHub #267: open findings that do not block (below the bar, or worth advice) are named apart, so "2" is not read as 2 problems.
@@ -151,12 +166,12 @@ export function ReviewRunPage() {
       {run.error && <QueryErrorAlert title="Could not refresh the run; showing the last copy" error={run.error} onRetry={() => void run.refetch()} retrying={run.isFetching} />}
       <RunHeader run={r} now={now} onRefresh={requestRefresh} refreshing={refresh.isPending}
         onRequestRound={() => setRoundRequest({ runId: r.id, gateId: openHumanGate(r.gates)?.id })} onCloseRun={() => setCloseOpen(true)} />
-      <RunTriggerDetails run={r} />
-      <RunActivity run={r} now={now} />
+      {!nextHeader && <RunTriggerDetails run={r} />}
+      {working && nextLive ? <RunLivePanel run={r} onStop={() => setCloseOpen(true)} /> : !nextHeader && <RunActivity run={r} now={now} />}
       <RunChangePanel runId={r.id} now={now} />
       <RequestRoundModal runId={r.id} opened={roundRequest?.runId === r.id} gateId={roundRequest?.gateId} onClose={() => setRoundRequest(null)} />
       <CloseRunModal runId={r.id} opened={closeOpen} onClose={() => setCloseOpen(false)} />
-      {gate && tab !== 'findings' && (
+      {gate && tab !== 'findings' && !nextHeader && (
         <Paper withBorder p={6} radius="md" style={{ borderLeft: '3px solid var(--mantine-color-pink-6)' }}>
           <Group justify="space-between" wrap="wrap" gap="xs">
             <Group gap={6} wrap="wrap">
@@ -182,7 +197,8 @@ export function ReviewRunPage() {
         </Paper>
       )}
       <Tabs value={tab} onChange={setTab} keepMounted>
-        <Tabs.List>
+        {nextTabs ? <RunTabBar view={tab} onChange={setTab} open={open} blockers={r.openBlockers > 0} withSince={since} /> : <Tabs.List>
+          {since && <Tabs.Tab value="since" leftSection={<TbSparkles size={14} />}>Since you were here</Tabs.Tab>}
           <Tabs.Tab value="findings" leftSection={<TbGitPullRequest size={14} />} rightSection={nonBlocking ? <Tooltip label={`${open} open, of which ${nonBlocking}: these do not block`}>{openBadge}</Tooltip> : openBadge}>
             Findings
           </Tabs.Tab>
@@ -207,7 +223,12 @@ export function ReviewRunPage() {
           <Tabs.Tab value="config" leftSection={<TbAdjustments size={14} />}>
             Effective config
           </Tabs.Tab>
-        </Tabs.List>
+        </Tabs.List>}
+        {since && (
+          <Tabs.Panel value="since" pt="sm">
+            {tab === 'since' && <SinceTab run={r} findings={items} now={now} viewerLogin={me.data?.login ?? null} />}
+          </Tabs.Panel>
+        )}
         <Tabs.Panel value="findings" pt="sm">
           {findings.error && !findings.data ? (
             <QueryErrorAlert title="Could not load findings" error={findings.error} onRetry={() => void findings.refetch()} retrying={findings.isFetching} />

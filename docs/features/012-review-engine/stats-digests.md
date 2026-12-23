@@ -25,7 +25,7 @@ delta. Counts can change from zero. Unchanged values have no suffix.
 | `volume` | PRs reviewed, rounds, rounds per PR (median and p90), and approvals by the bot or by people. A successful step that posts a bot approval or confirms one already on the same head counts once per run. A host without approval support contributes none. A person's Approve decision on a review or approval gate takes precedence. |
 | `speed` | Hours from the run's start to the end of its first round (the last step of the first iteration numbered 1 or more that started before the round's first gate or wait; the first iteration is the lowest one that reached a gate or wait, or the newest of a run no longer queued or running it, so a round a push retired before its gate or wait is skipped; the close and finish-report steps on iteration 0 and retired reviewers left out), and from there to the approval (median and p90); the human gates decided in the period (a gate a push superseded, or a run close or settled dispute closed with no decision, is not decided) and their median wait in working hours; how many waited past the 8 working hour SLA (decided ones, plus ones still waiting); the PRs waiting at a human gate past `WaitingHours` working hours at the end of the period. |
 | `quality` | Findings by severity and the shares fixed, deferred, dismissed and disputed. The missed count uses imported threads with a recorded external login, excluding `[bot]` and `system:` actors. A comment linked to an existing finding adds no miss. The section also counts candidates the verifier dropped. |
-| `cost` | Total, per PR and per round (the runs' stored costs), the three most expensive PRs, and the spend against the schedule's `CostCapUsd`. |
+| `cost` | Total, per PR and per round (the runs' stored costs, or their node sums when larger: GitHub #357), the three most expensive PRs, and the spend against the schedule's `CostCapUsd`. |
 | `hotspots` | (team) The repos and checks with the most findings, and the checks whose findings are often dismissed (at least 3 findings, 30% dismissed): tuning candidates. GitHub #335: and the checks people's reactions call noisy (at least 2 negative reactions and a reaction precision under 50%, lowest first): "noisy by reactions: SEED-0004 (3 of 4 reactions negative)". |
 | `people` | (team) The top approvers and gate pick-ups (gates decided, with the median working hours from the gate opening to the decision; no assignment time is recorded), and the authors with the most rounds per PR (at least 2 PRs, a median of 3 or more), worded neutrally. Shown in the weekly digest only unless `People` says otherwise. |
 | `handled` | (personal) The gates the person decided and their median pick-up, and their team's median rounds and cost per PR next to theirs. |
@@ -54,6 +54,38 @@ every digest and of the stats pages.
   column and a table view of every value. The API carries the buckets as `series` (`since`, `until`, `pullRequests`, `rounds`,
   `findings`, `costUsd`, `gatesDecided`; the same numbers as the period's, over each bucket, so they add up to it) and a personal
   report's `profile` link.
+
+## Check value (GitHub #358)
+
+`GET /api/review-stats/checks?team=org/team&repo=owner/name&days=7` (or `since`/`until`) answers, for each check over the period, what it
+cost and what it gave back. It covers the runs the viewer may read, the same runs the team stats count (`team`) and the repository
+(`repo`). One row per check:
+
+- **Selection:** rounds and PRs whose select step considered the check, and those where it was selected (shadow checks: selected
+  for a shadow review).
+- **Spend:** reviewer calls and their model cost. An own group's calls belong wholly to its check. A shared or bypass group's calls
+  are split equally between its checks, so calls can be fractional and the checks' costs add up to the groups'. A replica's calls
+  count toward its original group. A call whose group the round did not record is in `unattributedCostUsd`. Verify, fix-check and
+  adjudicator calls are not attributed yet.
+- **Findings:** raised, inline, summary, below the bar, and dropped by the verifier. Threads imported from the code host are left out.
+- **Outcomes:** fixed, will fix, agreed (accepted), deferred, dismissed, disputed, outdated, open, and open at close (a posted finding
+  still open on a merged or closed run).
+- **Value:** strict precision (fixed, will fix or agreed, over those plus dismissed, disputed and deferred), pushback rate (dismissed or
+  disputed over the same), ignored rate (open at close over posted), and cost per useful finding.
+- **Previous:** the same check's selections, cost, useful findings, precision and cost per useful finding in the period before.
+- **Flags**, from `Review:Stats:Checks` (live; a threshold of 0 turns its flag off; a negative value or a share outside 0 to 1
+  stops startup):
+
+| Key (default) | Flags a check that |
+|---|---|
+| `CostPerUsefulFindingAbove` (20) | costs more than this many dollars per useful finding, or has spent more than this with no useful finding |
+| `SelectedShareAbove` (0.8), `SelectedShareMinPrs` (5) | is selected on more than this share of the PRs that considered it, once at least that many PRs considered it |
+| `PrecisionBelow` (0.25), `PrecisionMinSettled` (8) | has strict precision under this, once it has at least that many settled findings |
+| `ShadowSpendAbove` (10) | is a shadow check (it never posts) that spent more than this many dollars |
+
+`groups` lists each reviewer group (`own`, `bypass`, `shadow` or `shared`) with its checks, calls and cost. Not built yet: the Checks tab
+on the stats page, a "Check value" section in the weekly digest, the figures on the check page, and token-share attribution within a
+shared group.
 
 ## Turning them on
 

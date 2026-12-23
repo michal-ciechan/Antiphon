@@ -1,6 +1,9 @@
+using System.Reflection;
 using System.Text.Json;
 using Antiphon.Checkpoints;
 using Antiphon.Tests.TestHelpers;
+using Microsoft.Testing.Platform.Extensions.Messages;
+using Microsoft.Testing.Platform.Requests;
 using Shouldly;
 using TUnit.Core;
 
@@ -309,6 +312,41 @@ public sealed class MergeHighRadiusSubsetTests
     }
 
     [Test]
+    public async Task windows_checkpoint_filters_keep_siblings_and_leave_linux_only_methods_to_linux()
+    {
+        // Since the warm checkpoint builds (2026-12-21) AnchoredPathDeleteWitnessTests is the one class a Windows-required
+        // checkpoint kind selects that has Linux-only methods (CheckpointConfinementLedgerTests went with the output
+        // ledger); SafeDelete.cs selects it through checkpoint-custody-contracts.
+        var ran = await RunAsync(Root(), "--merge-subset", "--path",
+            "tests/Antiphon.Tests/Checkpoints/InMemoryCheckpointGit.cs,src/Antiphon.HostCleanup/Checkpoints/SafeDelete.cs", "--json");
+        ran.Exit.ShouldBe(0, ran.Text);
+        using var result = JsonDocument.Parse(ran.Stdout);
+
+        Check("tests/Antiphon.Tests.Checkpoints.Contracts", "AnchoredPathDeleteWitnessTests",
+            "native_nonempty_owned_directory_is_left_in_place", "linux_colon_in_a_file_name_stays_deletable",
+            "hard_link_sibling_survives_anchored_delete", "ancestor_symlink_to_a_different_inode_is_refused");
+
+        void Check(string project, string type, string sibling, params string[] linuxOnly)
+        {
+            foreach (var lane in new[] { "filters", "windowsFilters" })
+            {
+#pragma warning disable TPEXP // Use the same MTP matcher as HistoricalCheckpointCaseSelectionTests.
+                var filters = result.RootElement.GetProperty(lane).EnumerateArray()
+                    .Where(row => row.GetProperty("project").GetString() == project)
+                    .Select(row => (TreeNodeFilter)Activator.CreateInstance(typeof(TreeNodeFilter),
+                        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, binder: null,
+                        [row.GetProperty("treenodeFilter").GetString()], culture: null)!).ToArray();
+                bool Selected(string method) => filters.Any(filter => filter.MatchesFilter(
+                    $"/{Path.GetFileName(project)}/Antiphon.Tests.Checkpoints/{type}/{method}", new PropertyBag()));
+#pragma warning restore TPEXP
+                Selected(sibling).ShouldBeTrue(lane + " " + sibling);
+                foreach (var method in linuxOnly)
+                    Selected(method).ShouldBe(lane == "filters", lane + " " + method);
+            }
+        }
+    }
+
+    [Test]
     public async Task merge_subset_without_a_migration_is_exactly_the_fixed_classes()
     {
         var root = Root();
@@ -435,10 +473,13 @@ public sealed class MergeHighRadiusSubsetTests
         // CARD-2082 follow-up: the invariant project adds an invariant row and the migration range selects the
         // persistence model checks in Antiphon.Server.Persistence.Tests. The migrations derive pattern skips
         // MigrateAsync(<token>) calls, so AgentTuiSecretMigratorTests (a data migrator, not EF) adds no Tui row.
-        // Nine rows: e2e, messaging, migrations, persistence, tests, land-1, land-2, checkpoints and the census pair.
-        // The classes whose migration code the squash removed left the migrations row, so no land-3 row follows.
-        Ids(root, "filters").Count.ShouldBe(9);
+        // Ten rows: e2e, messaging, migrations, agenttui, persistence, tests, land-1, land-2, checkpoints and the census
+        // pair. The classes whose migration code the squash removed left the migrations row, so no land-3 row follows.
+        // AgentTuiSecretMigrationPolicyTests moved to Antiphon.Server.AgentTui.Tests (1d79767914, 2026-12-20), so the
+        // range's AgentTui selection is its own project row instead of joining the tests row.
+        Ids(root, "filters").Count.ShouldBe(10);
         filters.Count(row => row.GetProperty("project").GetString() == "tests/Antiphon.Tests.Tui").ShouldBe(0);
+        filters.Count(row => row.GetProperty("project").GetString() == "tests/Antiphon.Server.AgentTui.Tests").ShouldBe(1);
         filters.Count(row => row.GetProperty("project").GetString() == "tests/Antiphon.Migrations.Tests").ShouldBe(1);
         foreach (var row in filters)
             lines.ShouldContain("filter=" + row.GetProperty("project").GetString() + " " + row.GetProperty("treenodeFilter").GetString());

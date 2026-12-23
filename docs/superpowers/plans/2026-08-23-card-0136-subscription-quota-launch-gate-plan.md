@@ -432,7 +432,7 @@ Positive controls, required before claiming green: T10 and T13 must each be run 
 call commented out and observed RED (they are the load-bearing "the hook is actually wired" tests —
 the same discipline CARD-0143's closing note records).
 
-Run: `dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-quota/ --treenode-filter "/*/Antiphon.Tests.Application/SubscriptionQuotaGateTests/*"` then the two harness classes by name; delete the `bin-quota` directories afterwards.
+Run: `dotnet run --project tests/Antiphon.Server.Quotas.Tests --property:OutputPath=bin-quota/ -- --treenode-filter "/*/Antiphon.Tests.Application/SubscriptionQuotaGateTests/*"` then the two harness classes by name; delete the `bin-quota` directories afterwards.
 
 ---
 

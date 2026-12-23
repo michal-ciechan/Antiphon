@@ -12,7 +12,9 @@ namespace Antiphon.Server.Application.Services;
 /// the family's current model as known by the installed CLI (on 2026-09-27, Claude Code 2.1.280's
 /// <c>opus</c> alias resolved to <c>claude-opus-5-5</c>; an older CLI can still resolve Opus 5.
 /// Likewise Claude Code 2.1.284+ resolves <c>sonnet</c> to <c>claude-sonnet-5-5</c>, measured
-/// 2026-09-29; 2.1.280-2.1.283 still resolve it to <c>claude-sonnet-5</c>).
+/// 2026-09-29; 2.1.280-2.1.283 still resolve it to <c>claude-sonnet-5</c>. Claude Code 2.1.354+
+/// resolves <c>opus</c> to <c>claude-opus-5-6</c> and <c>sonnet</c> to <c>claude-sonnet-5-6</c>,
+/// measured 2026-12-22; <c>haiku</c> and <c>fable</c> are unchanged).
 /// A kind whose integration owns its ladder answers first through
 /// <see cref="Interfaces.IAgentKindIntegration.LevelModel"/>: Codex's ladder is
 /// <c>CodexModelLadder</c>, which pins full slugs because Codex has no unversioned aliases, and

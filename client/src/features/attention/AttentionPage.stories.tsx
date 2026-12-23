@@ -10,7 +10,7 @@ import attentionFixture from '../../test/fixtures/contract/attention.json'
 const attention = attentionFixture as unknown as AttentionDto
 
 // The fixture's instants are fixed; pin the clock to them so ages read in minutes, not months (one story per page load).
-Date.now = () => Date.parse('2026-02-03T09:40:00Z')
+const NOW = Date.parse('2026-02-03T09:40:00Z')
 
 function seeded(): QueryClient {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity, refetchInterval: false } } })
@@ -22,7 +22,7 @@ function seeded(): QueryClient {
 const meta: Meta<typeof AttentionPage> = {
   title: 'Pages/Attention',
   component: AttentionPage,
-  parameters: { layout: 'padded' },
+  parameters: { layout: 'padded', now: NOW },
   decorators: [
     (Story) => (
       <QueryClientProvider client={seeded()}>

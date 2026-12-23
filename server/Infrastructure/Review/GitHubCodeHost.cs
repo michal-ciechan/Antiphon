@@ -1171,7 +1171,27 @@ public sealed class GitHubCodeHost(
                 : throw new CodeHostException(CodeHostFailureKind.NotFound, $"No review thread on {target.Repo}#{target.PrNumber} starts with comment {threadId}.");
         }
 
-        using var doc = await GraphQlAsync(target, ResolveThreadMutation, new Dictionary<string, object?> { ["threadId"] = id }, ct);
+        JsonDocument doc;
+        try
+        {
+            doc = await GraphQlAsync(target, ResolveThreadMutation, new Dictionary<string, object?> { ["threadId"] = id }, ct);
+        }
+        catch (CodeHostException ex) when (ex.Kind == CodeHostFailureKind.Rejected)
+        {
+            // GitHub #356/#363: "does not have the correct permissions to execute ResolveReviewThread": an account with read access.
+            // Best effort: a permission lookup that fails never replaces the refusal itself.
+            try
+            {
+                await RememberStatusRefusalAsync(target, ct);
+            }
+            catch (Exception memo) when (memo is not OperationCanceledException)
+            {
+                logger?.LogDebug("Could not read the reviewer account's permission after a refused resolve ({Kind}).", memo.GetType().Name);
+            }
+            throw;
+        }
+
+        using var _ = doc;
         var resolved = doc.RootElement.GetProperty("data").TryGetProperty("resolveReviewThread", out var payload)
             && payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("thread", out var thread) && thread.ValueKind == JsonValueKind.Object
             && thread.TryGetProperty("isResolved", out var flag) && flag.ValueKind == JsonValueKind.True;
@@ -1496,13 +1516,69 @@ public sealed class GitHubCodeHost(
     {
         RequireCapturedRepository(target);
         var description = status.Description.Length <= 140 ? status.Description : status.Description[..139] + "…";
-        await SendAsync(target, HttpMethod.Post, $"{RepoPath(target)}/statuses/{Uri.EscapeDataString(sha)}", new
+        try
         {
-            state = status.State.ToString().ToLowerInvariant(),
-            target_url = status.TargetUrl,
-            description,
-            context = status.Context,
-        }, ct);
+            await SendAsync(target, HttpMethod.Post, $"{RepoPath(target)}/statuses/{Uri.EscapeDataString(sha)}", new
+            {
+                state = status.State.ToString().ToLowerInvariant(),
+                target_url = status.TargetUrl,
+                description,
+                context = status.Context,
+            }, ct);
+        }
+        catch (CodeHostException ex) when (ex.StatusCode is 403 or 404)
+        {
+            await RememberStatusRefusalAsync(target, ct);
+            throw;
+        }
+    }
+
+    private static string StatusRefusalMemo(CodeHostTarget target) => $"statuses|{target.HostId}|{target.Repo}";
+
+    /// <summary>
+    /// GitHub #356: GitHub answers a status write from an account with read access with 404 (or 403). After such a refusal the reviewer
+    /// account's permission is read once; below write, it is remembered for Review:CodeHostCalls:StatusRefusedHours, and
+    /// <see cref="StatusWritesRefusedAsync"/> says so until then. An unknown login or permission (a GitHub App's bot is not a
+    /// collaborator) remembers nothing: each write is tried as before.
+    /// </summary>
+    private async Task RememberStatusRefusalAsync(CodeHostTarget target, CancellationToken ct)
+    {
+        var hours = Calls.StatusRefusedHours;
+        if (hours <= 0)
+            return;
+        try
+        {
+            if (await GetPostingLoginAsync(target, ct) is not { Length: > 0 } login
+                || await GetLoginPermissionAsync(target, login, ct) is not { Length: > 0 } permission
+                || ReviewAuthSettings.Rank(permission) >= ReviewAuthSettings.Rank("write"))
+                return;
+            await cache.RememberAsync(StatusRefusalMemo(target), $"{login}|{permission}", TimeSpan.FromHours(hours), _time.GetUtcNow(), ct);
+        }
+        catch (CodeHostException)
+        {
+            // The permission could not be read: nothing is remembered.
+        }
+    }
+
+    public async Task<string?> StatusWritesRefusedAsync(CodeHostTarget target, CancellationToken ct)
+    {
+        if (Calls.StatusRefusedHours <= 0 || await cache.RecallAsync(StatusRefusalMemo(target), _time.GetUtcNow(), ct) is not { } memo)
+            return null;
+        var parts = memo.Split('|', 2);
+        var who = parts.Length == 2 ? $"{parts[0]} has {parts[1]} access" : "the reviewer account cannot write";
+        return $"the reviewer account {who} to {target.Repo}, so no antiphon/review or antiphon/approval status is posted there "
+            + "(a required status check on them cannot pass, and its approval may not count toward required reviews); grant it write "
+            + $"access to post them. Checked again within {Calls.StatusRefusedHours} h (Review:CodeHostCalls:StatusRefusedHours).";
+    }
+
+    public async Task<string?> ThreadResolvesRefusedAsync(CodeHostTarget target, CancellationToken ct)
+    {
+        if (Calls.StatusRefusedHours <= 0 || await cache.RecallAsync(StatusRefusalMemo(target), _time.GetUtcNow(), ct) is not { } memo)
+            return null;
+        var parts = memo.Split('|', 2);
+        var who = parts.Length == 2 ? $"{parts[0]} has {parts[1]} access" : "the reviewer account cannot write";
+        return $"Not resolved: the reviewer account {who} to {target.Repo}, which can reply in a thread but not resolve it; grant it "
+            + "write access for threads to be resolved when fixed.";
     }
 
     /// <summary><c>POST pulls/{n}/reviews</c> with event <c>APPROVE</c> at the head.</summary>
@@ -2646,20 +2722,42 @@ public sealed class GitHubCodeHost(
         return new CodeHostException(kind, $"GitHub {method} {path}: HTTP {status}: {ErrorText(body)}", status);
     }
 
-    /// <summary>GitHub's <c>{"message"}</c> or the first 300 characters of the body.</summary>
-    private static string ErrorText(string body)
+    /// <summary>
+    /// GitHub's <c>{"message"}</c> or the first 300 characters of the body. GitHub #357: with the <c>errors</c> entries GitHub names
+    /// (resource, field, code, message; a 422 on create-review names the comment it objected to), capped at 600 characters.
+    /// </summary>
+    internal static string ErrorText(string body)
     {
         try
         {
             using var doc = JsonDocument.Parse(body);
             if (doc.RootElement.ValueKind == JsonValueKind.Object && Text(doc.RootElement, "message") is { } message)
-                return message;
+            {
+                if (!doc.RootElement.TryGetProperty("errors", out var errors) || errors.ValueKind != JsonValueKind.Array)
+                    return message;
+                var entries = errors.EnumerateArray().Select(ErrorEntry).Where(e => e.Length > 0).ToList();
+                if (entries.Count == 0)
+                    return message;
+                var text = $"{message} ({string.Join("; ", entries)})";
+                return text.Length <= 600 ? text : text[..599] + "…";
+            }
         }
         catch (JsonException)
         {
         }
 
         return body.Length <= 300 ? body : body[..300];
+    }
+
+    private static string ErrorEntry(JsonElement entry)
+    {
+        if (entry.ValueKind == JsonValueKind.String)
+            return entry.GetString() ?? "";
+        if (entry.ValueKind != JsonValueKind.Object)
+            return "";
+        var where = string.Join(" ", new[] { Text(entry, "resource"), Text(entry, "field") }.Where(p => !string.IsNullOrEmpty(p)));
+        var what = string.Join(": ", new[] { Text(entry, "code"), Text(entry, "message") }.Where(p => !string.IsNullOrEmpty(p)));
+        return where.Length > 0 && what.Length > 0 ? $"{where} {what}" : where + what;
     }
 
     /// <summary>The bearer: an installation token when the host signs in as a GitHub App, else its PAT.</summary>

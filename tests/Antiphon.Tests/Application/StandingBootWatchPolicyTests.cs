@@ -9,7 +9,7 @@ namespace Antiphon.Tests.Application;
 /// <summary>
 /// CARD-1156 S2 (option A, detection only): the pure standing-boot emission whitelist
 /// (<c>StandingBootWatchPolicy</c>) over a hand-built <c>StandingBootWatchObservation</c>, the way
-/// <see cref="BootStallPolicyTests"/> drives <c>BootStallPolicy</c>. Design V-3 and V-4 in
+/// <c>BootStallPolicyTests</c> drives <c>BootStallPolicy</c>. Design V-3 and V-4 in
 /// <c>docs/superpowers/plans/2026-10-08-card-1156-alwayson-boot-watchdog-test-design.md</c>.
 /// Every nullable observation field is unknown when null, and unknown is never admitted; a refused
 /// emission is never a recovery of any kind, because the policy has no recovery member at all.

@@ -10,9 +10,9 @@ Run `scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-16-c
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2574-callers-red/` | red | `/*/Antiphon.Tests.Review/GitHubCodeHostTests/*` | V-1, V-2, V-3, V-4, V-5, R-1 | 9 missing caller and log assertions fail, 67 pass | 76 | 14 | false |
-| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2574-callers-green/` | green | `/*/Antiphon.Tests.Review/GitHubCodeHostTests/*` | V-1, V-2, V-3, V-4, V-5, R-1 | 76 passed | 76 | 14 | false |
-| CP-3 | S2 | CP-2 | guards | `/*/Antiphon.Tests.Invariants/(C1729LayeringGuardTests*)\|(TestLaneCategoryGuardTests*)/*` | R-2 | 14 passed | 14 | 2 | false |
+| CP-1 | S1 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2574-callers-red/` | red | `/*/Antiphon.Tests.Review/GitHubCodeHostTests/*` | V-1, V-2, V-3, V-4, V-5, R-1 | 9 missing caller and log assertions fail, 67 pass | 76 | 14 | false |
+| CP-2 | S2 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2574-callers-green-rw-cp-2/` | green | `/*/Antiphon.Tests.Review/GitHubCodeHostTests/*` | V-1, V-2, V-3, V-4, V-5, R-1 | 76 passed | 76 | 14 | false |
+| CP-3 | S2 | tests/Antiphon.Tests -> bin-c2574-callers-green/ | guards | `/*/Antiphon.Tests.Invariants/(C1729LayeringGuardTests*)|(TestLaneCategoryGuardTests*)/*` | R-2 | 14 passed | 14 | 2 | false |
 | CP-4 | S2 | `tests/Antiphon.Tests.Invariants -> bin-c2574-callers-cleanup/` | guards | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | 1 passed | 1 | 2 | false |
 
 ### Verification

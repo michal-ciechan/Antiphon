@@ -7,6 +7,7 @@ internal static class LiveFixtureText
     private const int SharingViolation = unchecked((int)0x80070020);
     private const int LockViolation = unchecked((int)0x80070021);
     private const int LinuxWouldBlock = 11;
+    private const int MacOSWouldBlock = 35;
     private const FileShare LiveShare = FileShare.ReadWrite | FileShare.Delete;
     private static readonly TimeSpan DefaultReadBudget = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan ReadRetryInterval = TimeSpan.FromMilliseconds(10);
@@ -115,8 +116,10 @@ internal static class LiveFixtureText
     private static Stream Open(string path, FileShare share) =>
         new FileStream(path, FileMode.Open, FileAccess.Read, share, 4096, useAsync: true);
 
-    // On Linux an exclusive FileStream share is enforced with flock, which reports EWOULDBLOCK.
+    // On Linux and macOS an exclusive FileStream share is enforced with flock, which reports EWOULDBLOCK
+    // (errno 11 on Linux, 35 on macOS).
     internal static bool IsTransientReadError(IOException error) =>
         error.HResult is SharingViolation or LockViolation
-        || (OperatingSystem.IsLinux() && error.HResult == LinuxWouldBlock);
+        || (OperatingSystem.IsLinux() && error.HResult == LinuxWouldBlock)
+        || (OperatingSystem.IsMacOS() && error.HResult == MacOSWouldBlock);
 }

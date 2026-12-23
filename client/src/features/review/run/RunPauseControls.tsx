@@ -90,7 +90,7 @@ function PauseForm({ runId, action, onDone }: { runId: string; action: PauseActi
   )
 }
 
-function PauseDialog({ runId, action, onClose }: { runId: string; action: PauseAction; onClose: () => void }) {
+export function PauseDialog({ runId, action, onClose }: { runId: string; action: PauseAction; onClose: () => void }) {
   const title = action === 'pause' ? 'Pause automatic re-review?' : 'Resume automatic re-review?'
   return (
     <Modal opened onClose={onClose} title={<Text fw={700}>{title}</Text>} size="md">

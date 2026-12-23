@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -36,8 +37,13 @@ public class PhoneHomeRestartResumeTests
             ownership: queue,
             directory: world.Host.Directory);
 
+        var scanStart = Stopwatch.GetTimestamp();
         await service.ScanAsync(CancellationToken.None);
-        await WaitForRestartIdleAsync(queue);
+        var scanElapsed = Stopwatch.GetElapsedTime(scanStart);
+        var wallCap = LoadTimeoutBounds.RestartScanIdleWallCap(scanElapsed);
+        using (TestTrace.Span("restart scan idle",
+            ("scanMs", scanElapsed.TotalMilliseconds), ("wallCapMs", wallCap.TotalMilliseconds)))
+            await WaitForRestartIdleAsync(queue, wallCap);
 
         var session = await world.ReadSessionAsync();
         session.Status.ShouldBe(SessionStatus.Running);
@@ -46,7 +52,7 @@ public class PhoneHomeRestartResumeTests
         world.Peer.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(0);
     }
 
-    private static Task WaitForRestartIdleAsync(AgentSessionLaunchQueue queue)
+    private static Task WaitForRestartIdleAsync(AgentSessionLaunchQueue queue, TimeSpan wallCap)
     {
         // The queue timeout follows this clock. Leaving it unadvanced keeps a launch
         // that is still running off the inner budget. The wall cap fails one that never idles.
@@ -55,7 +61,7 @@ public class PhoneHomeRestartResumeTests
             ct => queue.WaitForIdleAsync(TimeSpan.FromDays(1), ct, logical),
             clock: null,
             budget: null,
-            wallCap: LoadTimeoutBounds.RestartScanIdleWait,
+            wallCap: wallCap,
             label: "restart scan idle");
     }
 

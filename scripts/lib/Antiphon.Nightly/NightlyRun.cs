@@ -470,8 +470,10 @@ namespace Antiphon.Nightly
                     Git(host, checkoutRoot, "git reset --hard FETCH_HEAD failed with exit {0}", "reset", "--hard", "FETCH_HEAD");
                     RepairLineEndings(host, checkoutRoot);
                     // These untracked root markers authorize both the self-update hop and later runs.
-                    // The CLI build (bin-launcher, git-ignored) survives the clean: the next run rebuilds only what changed, not from scratch.
-                    Git(host, checkoutRoot, "git clean -fdx failed with exit {0}", "clean", "-fdx", "-e", "/.antiphon-nightly-owned", "-e", "/.antiphon-release-owned", "-e", "/bin-launcher/");
+                    // The CLI build (bin-launcher) and every project's bin and obj (all git-ignored) survive the clean: the next
+                    // build compiles only what changed. A package's own bin or obj folder is not build output.
+                    Git(host, checkoutRoot, "git clean -fdx failed with exit {0}", "clean", "-fdx", "-e", "/.antiphon-nightly-owned", "-e", "/.antiphon-release-owned", "-e", "/bin-launcher/",
+                        "-e", "bin/", "-e", "obj/", "-e", "!**/node_modules/**/bin/", "-e", "!**/node_modules/**/obj/");
                     sha = (host.RunGit(checkoutRoot, "rev-parse", "HEAD").Output ?? "").Trim();
                     state["sha"] = sha;
                     if (!string.IsNullOrWhiteSpace(options.ExpectedSha) && !string.Equals(sha, options.ExpectedSha, StringComparison.OrdinalIgnoreCase))

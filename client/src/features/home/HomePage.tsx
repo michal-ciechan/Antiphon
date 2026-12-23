@@ -22,15 +22,18 @@ import {
   TbGitBranch,
   TbUserShare,
 } from 'react-icons/tb'
-import { Link } from 'react-router'
-import { useAgentList } from '../../api/agents'
+import { Link, useSearchParams } from 'react-router'
+import { useAgentList, type AgentSummaryDto } from '../../api/agents'
 import { useAgentTasks } from '../../api/agentTasks'
 import { useWorkspaceGitInfos, useWorkspaceWorktrees } from '../../api/filesystem'
 import { DelegateModal } from '../delegations/DelegateModal'
 import { FilesReviewPanel, type FilesPanelHeights } from '../agents/FilesReviewPanel'
 import { SessionTranscriptPanel } from '../agents/SessionTranscriptPanel'
 import { AttentionGlance } from '../attention/AttentionGlance'
+import { useSuggestion } from '../../shared/suggestions'
 import { AgentRail } from './AgentRail'
+import { Cockpit } from './cockpit/Cockpit'
+import { CockpitPhone } from './cockpit/CockpitPhone'
 import { MobileHomePage } from './MobileHomePage'
 import { ReportBugButton } from '../diagnostics/ReportBugButton'
 import { TasksSection } from './tasks/TasksSection'
@@ -49,6 +52,9 @@ import {
 // Fill the viewport under the 56px app header and the AppShell.Main md padding (16px top+bottom).
 const PAGE_HEIGHT = 'calc(100dvh - 56px - 2 * var(--mantine-spacing-md))'
 
+const NO_AGENTS: AgentSummaryDto[] = []
+const FULL_HEIGHT = 'calc(100dvh - 2 * var(--mantine-spacing-md))'
+
 // Everything stacked above the Monaco/rendered viewer: app header + page header row + the viewer's
 // own filename/mode row + paddings. The max() keeps small windows usable.
 const FILES_HEIGHTS: FilesPanelHeights = { viewer: 'max(240px, calc(100vh - 275px))' }
@@ -60,7 +66,8 @@ const FILES_HEIGHTS: FilesPanelHeights = { viewer: 'max(240px, calc(100vh - 275p
  */
 export function HomePage() {
   const isMobile = useMediaQuery('(max-width: 48em)') ?? false
-  return isMobile ? <MobileHomePage /> : <DesktopHomePage />
+  const newPhone = useSuggestion('cockpit-phone')
+  return isMobile ? (newPhone ? <CockpitPhone /> : <MobileHomePage />) : <DesktopHomePage />
 }
 
 /**
@@ -72,6 +79,13 @@ function DesktopHomePage() {
   const agents = useAgentList()
   const tasks = useAgentTasks(false, { since: 'default' })
   const [delegateOpen, delegate] = useDisclosure(false)
+  const newRows = useSuggestion('cockpit-rows')
+  const newOverview = useSuggestion('cockpit-overview')
+  const newJob = useSuggestion('cockpit-job')
+  const changed = newRows || newOverview || newJob
+  const noTopBar = useSuggestion('side-menu')
+  const [params, setParams] = useSearchParams()
+  const forgetChosen = () => { if (changed) setParams({}) }
 
   // Git identity (repo root + branch) for every directory on screen — what lets a worktree- or
   // subdirectory-scoped agent nest under the repo it belongs to instead of standing alone.
@@ -135,8 +149,14 @@ function DesktopHomePage() {
 
   // Remembered agent is keyed by WORKSPACE directory; a main workspace's key equals the old
   // project key, so pre-switcher selections carry over.
-  const agent = pickAgent(workspace, workspace ? (agentByProject[workspace.key] ?? null) : null)
+  const chosen = changed ? agents.data?.find((a) => a.id === params.get('agent')) : undefined
+  const agent = chosen ?? pickAgent(workspace, workspace ? (agentByProject[workspace.key] ?? null) : null)
   const sessionId = agent ? (agent.liveSession?.id ?? agent.persistentSessionId) : null
+
+  const dirKeys = useMemo(
+    () => (projectView ? [projectView.key, ...projectView.workspaces.map((w) => w.key)] : []),
+    [projectView],
+  )
 
   if (agents.isLoading) {
     return (
@@ -146,14 +166,80 @@ function DesktopHomePage() {
     )
   }
 
+  // Files — the page's dominant surface
+  const files = (
+    <Box style={{ flexGrow: 1, minWidth: 0, minHeight: 0, overflow: 'auto' }}>
+      {agent ? (
+        <FilesReviewPanel agentId={agent.id} heights={FILES_HEIGHTS} layout="sidebar" />
+      ) : (
+        <Paper withBorder p="xl" style={{ height: '100%' }}>
+          <Stack align="center" justify="center" gap="xs" style={{ height: '100%' }}>
+            <Text c="dimmed">
+              {projects.length === 0
+                ? 'No agents and no work yet.'
+                : workspace && workspace.kind !== 'main'
+                  ? `No agent is scoped to this ${workspace.kind === 'worktree' ? 'worktree' : 'subdirectory'} yet.`
+                  : 'No agents in this project yet.'}
+            </Text>
+            <Text size="sm" c="dimmed">
+              <Anchor onClick={delegate.open}>Delegate work</Anchor> to queue something for the
+              agent pool, or{' '}
+              <Anchor component={Link} to="/agents">
+                create an agent
+              </Anchor>
+              .
+            </Text>
+          </Stack>
+        </Paper>
+      )}
+    </Box>
+  )
+
+  // Chat dock — Tasks live on the rail; ?tab=tasks bookmarks land here.
+  const chat = (
+    <Paper
+      withBorder
+      w={400}
+      style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', minHeight: 0 }}
+      data-testid="home-dock"
+    >
+      <Group justify="space-between" p="xs" pb={6} style={{ flexShrink: 0 }} wrap="nowrap">
+        <Text size="xs" tt="uppercase" fw={700} c="dimmed">
+          Chat
+        </Text>
+        <ReportBugButton agentId={agent?.id} sessionId={sessionId ?? undefined} />
+      </Group>
+      <Box p="xs" style={{ display: 'flex', flexDirection: 'column', minHeight: 0, flexGrow: 1 }}>
+        {sessionId ? (
+          <SessionTranscriptPanel
+            sessionId={sessionId}
+            withComposer
+            composerCollapsed
+            fitHeight
+            transcriptBinding={agent?.liveSession?.transcriptBinding}
+            liveStatus={agent?.liveSession?.status}
+            startedAt={agent?.liveSession?.startedAt}
+            agentId={agent?.id}
+          />
+        ) : (
+          <Text size="sm" c="dimmed" ta="center" py="xl">
+            {agent
+              ? 'No session for this agent yet — start it from the Agents page to talk to it here.'
+              : 'Select an agent to talk to it here.'}
+          </Text>
+        )}
+      </Box>
+    </Paper>
+  )
+
   return (
-    <Box style={{ height: PAGE_HEIGHT, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-      <Group justify="space-between" pb="sm" wrap="nowrap" style={{ flexShrink: 0 }}>
-        <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
+    <Box style={{ height: noTopBar ? FULL_HEIGHT : PAGE_HEIGHT, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+      <Group justify="space-between" pb="sm" wrap={changed ? 'wrap' : 'nowrap'} style={{ flexShrink: 0 }}>
+        <Group gap="sm" wrap="nowrap" style={{ minWidth: 0, flex: changed ? '1 1 320px' : undefined }}>
           <ProjectSwitcher
             projects={projects}
             selectedKey={project?.key ?? null}
-            onSelect={setStoredProject}
+            onSelect={(key) => { setStoredProject(key); forgetChosen() }}
           />
           {projectView && workspace && (
             <WorkspaceSwitcher
@@ -161,6 +247,7 @@ function DesktopHomePage() {
               selected={workspace}
               onSelect={(key) => {
                 if (project) setWorkspaceByProject({ ...workspaceByProject, [project.key]: key })
+                forgetChosen()
               }}
             />
           )}
@@ -201,6 +288,17 @@ function DesktopHomePage() {
         }
       />
 
+      {changed ? (
+        <Cockpit
+          dirKeys={dirKeys}
+          projectLabel={project?.label ?? 'No project'}
+          projectAgents={projectView?.agents ?? NO_AGENTS}
+          workspaceAgents={workspace?.agents ?? NO_AGENTS}
+          defaultAgentId={agent?.id ?? null}
+          files={files}
+          chat={chat}
+        />
+      ) : (
       <Group align="stretch" gap="sm" wrap="nowrap" style={{ flexGrow: 1, minHeight: 0 }}>
         {/* Agent + Tasks rail */}
         <Paper
@@ -248,68 +346,10 @@ function DesktopHomePage() {
           />
         </Paper>
 
-        {/* Files — the page's dominant surface */}
-        <Box style={{ flexGrow: 1, minWidth: 0, minHeight: 0, overflow: 'auto' }}>
-          {agent ? (
-            <FilesReviewPanel agentId={agent.id} heights={FILES_HEIGHTS} layout="sidebar" />
-          ) : (
-            <Paper withBorder p="xl" style={{ height: '100%' }}>
-              <Stack align="center" justify="center" gap="xs" style={{ height: '100%' }}>
-                <Text c="dimmed">
-                  {projects.length === 0
-                    ? 'No agents and no work yet.'
-                    : workspace && workspace.kind !== 'main'
-                      ? `No agent is scoped to this ${workspace.kind === 'worktree' ? 'worktree' : 'subdirectory'} yet.`
-                      : 'No agents in this project yet.'}
-                </Text>
-                <Text size="sm" c="dimmed">
-                  <Anchor onClick={delegate.open}>Delegate work</Anchor> to queue something for the
-                  agent pool, or{' '}
-                  <Anchor component={Link} to="/agents">
-                    create an agent
-                  </Anchor>
-                  .
-                </Text>
-              </Stack>
-            </Paper>
-          )}
-        </Box>
-
-        {/* Chat dock — Tasks live on the rail; ?tab=tasks bookmarks land here. */}
-        <Paper
-          withBorder
-          w={400}
-          style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', minHeight: 0 }}
-          data-testid="home-dock"
-        >
-          <Group justify="space-between" p="xs" pb={6} style={{ flexShrink: 0 }} wrap="nowrap">
-            <Text size="xs" tt="uppercase" fw={700} c="dimmed">
-              Chat
-            </Text>
-            <ReportBugButton agentId={agent?.id} sessionId={sessionId ?? undefined} />
-          </Group>
-          <Box p="xs" style={{ display: 'flex', flexDirection: 'column', minHeight: 0, flexGrow: 1 }}>
-            {sessionId ? (
-              <SessionTranscriptPanel
-                sessionId={sessionId}
-                withComposer
-                composerCollapsed
-                fitHeight
-                transcriptBinding={agent?.liveSession?.transcriptBinding}
-                liveStatus={agent?.liveSession?.status}
-                startedAt={agent?.liveSession?.startedAt}
-                agentId={agent?.id}
-              />
-            ) : (
-              <Text size="sm" c="dimmed" ta="center" py="xl">
-                {agent
-                  ? 'No session for this agent yet — start it from the Agents page to talk to it here.'
-                  : 'Select an agent to talk to it here.'}
-              </Text>
-            )}
-          </Box>
-        </Paper>
+        {files}
+        {chat}
       </Group>
+      )}
     </Box>
   )
 }

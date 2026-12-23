@@ -22,13 +22,13 @@ public sealed class CheckpointSourceGitBoundsTests : CheckpointTestBase
         if (!OperatingSystem.IsLinux())
             Skip.Test("Linux inherited-pipe custody proof");
 
-        // Fingerprint v2 reads the checkout with libgit2: the tool's capture starts no git child at all, so no
-        // git pipe can be inherited or held. The fake git on PATH records any call.
+        // Both captures must read the checkout through libgit2. Only the cold one needs configuration
+        // probes outside the repository. The fake git on PATH records every other call.
         var healthy = await CaptureAsync("tool-real-repo", cancellationToken, "tool");
         healthy.Watchdog.ShouldBeFalse();
         healthy.Observation!.CaptureStatus.ShouldBe("known");
-        healthy.Observation.DirtyFiles.ShouldBe(1, "one untracked file in the real repository");
-        healthy.GitInvoked.ShouldBeFalse("SourceSnapshot.Capture must not start git");
+        healthy.Observation.DirtyFiles.ShouldBe(1, "only the tracked edit counts");
+        healthy.GitInvoked.ShouldBeFalse("no git checkout reads or git children after configuration is cached");
     }
 
     private sealed record CaptureResult(SourceObservation? Observation, long Milliseconds,
@@ -56,6 +56,7 @@ public sealed class CheckpointSourceGitBoundsTests : CheckpointTestBase
             File.WriteAllText(Path.Combine(target, "tracked.txt"), "tracked\n");
             CheckpointFixtureProcess.Git(target, "add", "tracked.txt");
             CheckpointFixtureProcess.Git(target, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "seed");
+            File.WriteAllText(Path.Combine(target, "tracked.txt"), "edited\n");
             File.WriteAllText(Path.Combine(target, "untracked.txt"), "new\n");
         }
         CheckpointBoundedProbe.Fifo(Path.Combine(root, "gate"));
@@ -73,6 +74,12 @@ public sealed class CheckpointSourceGitBoundsTests : CheckpointTestBase
         CheckpointBoundedProbe.Executable(Path.Combine(shims, "git"), """
             #!/bin/sh
             set -eu
+            if [ "$PWD" = "${C1233_CONFIG_PROBE:-}" ]; then
+              case "$1" in
+                config) exit 1 ;; # No matching settings.
+                var) if [ "$2" = GIT_ATTR_SYSTEM ]; then printf '%s\n' "$C1233_ROOT/attributes"; exit 0; fi ;;
+              esac
+            fi
             printf 'x' >> "$C1233_ROOT/invoked"
             while [ "$1" = -c ]; do shift 2; done
             case "$1" in
@@ -106,18 +113,25 @@ public sealed class CheckpointSourceGitBoundsTests : CheckpointTestBase
               *) exit 91 ;;
             esac
             """);
+        // Bind the internal overload at compile time. The child resolves its token in the same tool DLL.
+        Func<string, SourceObservation> capture = SourceSnapshot.CaptureHead;
         var wrapper = Path.Combine(root, "capture.ps1");
-        File.WriteAllText(wrapper, """
+        File.WriteAllText(wrapper, $$"""
             $ErrorActionPreference = 'Stop'
             $null = [Reflection.Assembly]::LoadFrom($env:C1233_HOST_ASSEMBLY)
-            $null = [Reflection.Assembly]::LoadFrom($env:C1233_TOOL_ASSEMBLY)
-            $reader = [Antiphon.Checkpoints.SourceSnapshot]::new()
+            $tool = [Reflection.Assembly]::LoadFrom($env:C1233_TOOL_ASSEMBLY)
+            $capture = $tool.ManifestModule.ResolveMethod({{capture.Method.MetadataToken}})
             $stat = [IO.File]::ReadAllText("/proc/$PID/stat")
             $startToken = $stat.Substring($stat.LastIndexOf(')') + 2).Split(' ')[19]
             [Console]::Out.WriteLine("C1233_READY $PID`:$startToken`:$env:C1233_NONCE")
             $clock = [Diagnostics.Stopwatch]::StartNew()
-            $observation = $reader.Capture($env:C1233_TARGET)
+            $env:C1233_CONFIG_PROBE = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'antiphon-git-config-probe')
+            $cold = $capture.Invoke($null, @($env:C1233_TARGET))
+            if ($cold.CaptureStatus -ne 'known') { throw "Cold capture failed ($($cold.ErrorCode))" }
+            $env:C1233_CONFIG_PROBE = $null
+            $observation = $capture.Invoke($null, @($env:C1233_TARGET))
             $clock.Stop()
+            if ($cold.Fingerprint -ne $observation.Fingerprint) { throw 'Cold and warm source fingerprints differ' }
             [Console]::Out.WriteLine("C1233_RESULT $env:C1233_NONCE " + (@{
                 observation = $observation; milliseconds = $clock.ElapsedMilliseconds
             } | ConvertTo-Json -Depth 5 -Compress))
@@ -151,7 +165,10 @@ public sealed class CheckpointSourceGitBoundsTests : CheckpointTestBase
         {
             var ready = await process.StandardOutput.ReadLineAsync(cancellationToken).AsTask()
                 .WaitAsync(TimeSpan.FromSeconds(20), cancellationToken);
-            ready.ShouldBe("C1233_READY " + wrapperIdentity, "capture readiness is bound to the child PID/start/nonce");
+            ready.ShouldBe("C1233_READY " + wrapperIdentity, ready is null
+                ? "Capture closed stdout before readiness. Child stderr follows.\n" +
+                    await error.WaitAsync(TimeSpan.FromSeconds(2), cancellationToken)
+                : "capture readiness is bound to the child PID/start/nonce");
             var output = process.StandardOutput.ReadToEndAsync(cancellationToken);
             completion = Task.WhenAll(process.WaitForExitAsync(cancellationToken), output, error);
             var watchdog = false;

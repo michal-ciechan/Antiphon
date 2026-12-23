@@ -151,12 +151,50 @@ internal static class ReviewStateTemplate
         Action<IReadOnlyDictionary<string, int>, IReadOnlyList<string>>? inspect = null, List<NodeUsage>? usages = null,
         CancellationToken renderDeadline = default)
     {
-        // A cancelable renderDeadline replaces the 10-second budget. Production callers leave it default.
+        // A cancelable renderDeadline replaces the budget and the retries. Production callers leave it default.
+        if (renderDeadline.CanBeCanceled)
+            return await TryBuildOnceAsync(walk, name, ct, scope, findingContexts, preview, inspect, usages, renderDeadline, null);
+        // GitHub #355: a render past its deadline is retried with a longer one before the step fails (a slow host read is transient).
+        var settings = walk.Services.GetService<IOptions<ReviewDecisionSettings>>()?.Value;
+        var contexts = findingContexts?.Count ?? 0;
+        return await RetryRenderAsync(RenderDeadlines(settings?.StateTemplateRenderDeadlineSeconds ?? 10, settings?.StateTemplateRenderAttempts ?? 2),
+            budget =>
+            {
+                if (findingContexts is not null && findingContexts.Count > contexts)
+                    findingContexts.RemoveRange(contexts, findingContexts.Count - contexts);
+                return TryBuildOnceAsync(walk, name, ct, scope, findingContexts, preview, inspect, usages, default, budget);
+            });
+    }
+
+    /// <summary>GitHub #355: each attempt's deadline: the first, then doubled per retry.</summary>
+    internal static IReadOnlyList<TimeSpan> RenderDeadlines(double firstSeconds, int attempts) =>
+        Enumerable.Range(0, Math.Max(1, attempts)).Select(i => TimeSpan.FromSeconds(Math.Max(0.1, firstSeconds) * Math.Pow(2, i))).ToArray();
+
+    /// <summary>GitHub #355: runs <paramref name="attempt"/> with each deadline in turn until one finishes; the last timeout is thrown.</summary>
+    internal static async Task<T> RetryRenderAsync<T>(IReadOnlyList<TimeSpan> deadlines, Func<TimeSpan, Task<T>> attempt)
+    {
+        for (var i = 0; ; i++)
+        {
+            try
+            {
+                return await attempt(deadlines[i]);
+            }
+            catch (TimeoutException) when (i < deadlines.Count - 1)
+            {
+            }
+        }
+    }
+
+    private static async Task<string?> TryBuildOnceAsync(ReviewWalk walk, string name, CancellationToken ct, DeltaScope? scope,
+        List<ReviewFindingContext>? findingContexts, string? preview,
+        Action<IReadOnlyDictionary<string, int>, IReadOnlyList<string>>? inspect, List<NodeUsage>? usages,
+        CancellationToken renderDeadline, TimeSpan? budget)
+    {
         using var timeout = renderDeadline.CanBeCanceled
             ? CancellationTokenSource.CreateLinkedTokenSource(ct, renderDeadline)
             : CancellationTokenSource.CreateLinkedTokenSource(ct);
         if (!renderDeadline.CanBeCanceled)
-            timeout.CancelAfter(TimeSpan.FromSeconds(10));
+            timeout.CancelAfter(budget ?? TimeSpan.FromSeconds(10));
         var renderToken = timeout.Token;
         try
         {
@@ -270,9 +308,8 @@ internal static class ReviewStateTemplate
                         return Data("diff.since_last_review()", string.Join("\n", new[] { rewritten.Note }.Concat(patchByCommit)), 5_000);
                     }
                     var delta = await ScopeAsync(token);
-                    // GitHub #163: a moved base scoped by interdiff shows the files the author changed, not the whole compare.
-                    var patch = delta.Interdiff is not null ? Window(await walk.DiffAsync(delta, token))
-                        : await DiffAsync(delta.Range with { SinceSha = delta.Range.SinceSha ?? delta.Range.BaseSha }, token);
+                    var patch = delta.IsRelative ? Window(await walk.DiffAsync(delta, token))
+                        : await DiffAsync(delta.Range with { SinceSha = delta.Range.BaseSha }, token);
                     return Data("diff.since_last_review()", delta.Note is null ? patch : $"{delta.Note}\n{patch}", 5_000);
                 },
                 ["repo.agents_md()"] = async token => Data("repo.agents_md()", await walk.ReadPinnedReviewFileAsync("AGENTS.md", token), 2_000),
@@ -494,9 +531,11 @@ internal static class ReviewStateTemplate
                             if (function == "diff.since_last_review")
                             {
                                 var delta = await ScopeAsync(token);
-                                range = delta.Range with { SinceSha = delta.Range.SinceSha ?? delta.Range.BaseSha };
                                 note = delta.Note;
-                                narrowed = delta.Interdiff is not null ? delta : null;
+                                if (delta.IsRelative)
+                                    narrowed = delta;
+                                else
+                                    range = delta.Range with { SinceSha = delta.Range.BaseSha };
                             }
                             if (function == "diff.scope")
                             {

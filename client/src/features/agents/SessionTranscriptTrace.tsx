@@ -2,7 +2,9 @@ import { Button } from '@mantine/core'
 import { useState } from 'react'
 import { TbRefresh } from 'react-icons/tb'
 import { useSessionTranscriptTrace } from '../../api/sessions'
+import { useSuggestion } from '../../shared/suggestions'
 import { TraceViewer } from '../trace-viewer/TraceViewer'
+import { spanName } from '../trace-viewer/readerModel'
 
 /**
  * GitHub #147: the session panel's "Trace view": the session's stored transcript rows as a span tree
@@ -10,7 +12,8 @@ import { TraceViewer } from '../trace-viewer/TraceViewer'
  * view (SignalR) stays the live tail and this refetches when asked. Content is off until "Show content".
  */
 export function SessionTranscriptTrace({ sessionId, fitHeight = false }: { sessionId: string; fitHeight?: boolean }) {
-  const [content, setContent] = useState(false)
+  const reader = useSuggestion('transcript-session')
+  const [content, setContent] = useState(reader)
   const trace = useSessionTranscriptTrace(sessionId, content, true)
   return (
     <section aria-label="Session trace" style={fitHeight ? { flexGrow: 1, minHeight: 0, overflow: 'auto' } : undefined}>
@@ -26,7 +29,8 @@ export function SessionTranscriptTrace({ sessionId, fitHeight = false }: { sessi
             Refresh
           </Button>
         }
-        treeHeight={420}
+        treeHeight={reader ? 300 : 420}
+        names={reader ? spanName : undefined}
         emptyText="No stored transcript for this session yet."
       />
     </section>

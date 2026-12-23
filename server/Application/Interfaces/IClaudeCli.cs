@@ -172,7 +172,8 @@ public sealed class ClaudeCliException(string message, ClaudeCliFailureKind kind
 
 /// <summary>
 /// A throwaway checkout of a reviewed head for a one-shot reviewer: a detached git worktree of a local
-/// repository, fetched from origin's <c>refs/pull/&lt;n&gt;/head</c> first when the commit is missing.
+/// repository, fetched from origin's <c>refs/pull/&lt;n&gt;/head</c> first when the commit is missing, and by its SHA when that ref
+/// no longer holds it (GitHub #368: a force-push left an earlier, pinned head off the PR ref).
 /// </summary>
 public interface IReviewCheckout
 {
@@ -185,6 +186,14 @@ public interface IReviewCheckout
     /// cannot be added.
     /// </summary>
     Task AddAsync(string repoPath, ReviewCheckoutRemote? remote, int? prNumber, string headSha, string directory, CancellationToken ct);
+
+    /// <summary>
+    /// GitHub #368: makes <paramref name="headSha"/> reachable in <paramref name="repoPath"/> as <see cref="AddAsync"/> would (creating a
+    /// missing mirror, fetching the PR ref, then the SHA), without cutting a worktree. Returns why it cannot be; null when it is, and
+    /// from a checkout that fetches nothing.
+    /// </summary>
+    Task<string?> TryReachHeadAsync(string repoPath, ReviewCheckoutRemote? remote, int? prNumber, string headSha, CancellationToken ct) =>
+        Task.FromResult<string?>(null);
 
     /// <summary>
     /// GitHub #232: a detached worktree of another repository at a commit (a first-party package's release tag), fetched from origin by

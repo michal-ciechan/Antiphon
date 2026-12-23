@@ -13,14 +13,14 @@
     tool built from this checkout, then run in the caller's directory). A relative -ResultsRoot is this location's, as
     before. The first row in a checkout builds the CLI and the tool (about a minute); later rows start in a few seconds.
 
-    One isolated build (unless -NoBuild) plus one exact filter into a fresh results directory, under a host build slot
+    One warm build in the project's standard bin/ and obj/ (unless -NoBuild; -OutputPath only names the build) plus one
+    exact filter into a fresh results directory, under a host build slot
     (CARD-0589: BUILD SLOT lines, FIFO wait, -maxcpucount from the grant, an unreachable runner falls back to an unleased
     run at -maxcpucount:4 after 60 s; -NoSlot is for an operator shell only), then the CHECKPOINT line, the FAILED and
     EXECUTED roster and a `CHECKPOINT <Name> EXIT CODE: <n>` trailer, and report.json/report.md in the results directory.
     Run in the assigned worktree with committed HEAD as -ExpectedSourceSha. The default binds the receipt to HEAD
-    and tracked files. Use -StrictSource for Merge or rc/nightly qualification.
-    -CleanSource is a deprecated no-op.
-    -CleanOutputs removes the row's owned isolated build output after a green run.
+    and tracked files. Use -StrictSource for Merge or rc/nightly qualification (the same tracked-file checks, labelled
+    strict). -CleanSource and -CleanOutputs are no-ops: a clean build means deleting bin/ and obj/ by hand.
 
     Exit codes: 0 green; 1 one or more failed tests; 2 invalid input, a dirty tracked tree, a detected tracked change, a
     failed build, no TRX or ineligible source; 3 fewer than -MinExecuted executed tests, or an -Expect token that matched

@@ -31,6 +31,8 @@ internal static class EvaluationExpressionPolicy
     {
         "UsePublishedPackages", "AntiphonMessagingVersion", "EnablePublicApiAnalyzers", "AntiphonCleanFileMaxBytes",
         "PkgMicrosoft_Windows_Console_ConPTY", "DefaultItemExcludes", "SourceRevisionId", "WarningsAsErrors", "OS",
+        // docs/native-platforms.md: which OS projects Antiphon.HostCleanup includes, and the constants that mark them.
+        "AntiphonNativePlatforms", "DefineConstants",
     };
     private static readonly HashSet<string> Timestamps = new(StringComparer.OrdinalIgnoreCase)
     {

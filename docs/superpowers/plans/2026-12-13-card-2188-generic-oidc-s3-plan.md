@@ -486,9 +486,9 @@ What each row must show:
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-1 | S3-red | `tests/Antiphon.Tests -> bin-c2188-oidc-s3-red/` | oidc-s3-red | `/*/*/OidcActivationModeTests/*` | U-1–U-22, R-1–R-5 | 22 executed, 2 passed (U-20, U-22), 20 intentional assertion failures, 0 skipped, row exit 1 | 22 | 14 | true |
+| CP-1 | S3-red | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2188-oidc-s3-red/` | oidc-s3-red | `/*/*/OidcActivationModeTests/*` | U-1–U-22, R-1–R-5 | 22 executed, 2 passed (U-20, U-22), 20 intentional assertion failures, 0 skipped, row exit 1 | 22 | 14 | true |
 | CP-2 | S3-red | n/a | oidc-s3-menu-red | `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/shared src/shared/UserMenu.test.tsx` | R-6 (menu) | exit 1; 4 tests; 3 passed; `an OIDC sign-in shows the signed-in menu` failed at `Signed in as octocat`; typecheck and lint pass | n/a | 6 | true |
-| CP-3 | S3 | `tests/Antiphon.Tests -> bin-c2188-oidc-s3/` | oidc-s3-unit | `/*/*/(OidcActivationModeTests*)\|(OidcSignInCoreTests*)\|(OidcActivationBoundaryTests*)/*` | U-1–U-22, R-1–R-5, S1/S2 regression | 99 executed (22 + 59 + 19), 99 passed, 0 failed/skipped, row exit 0 | 99 | 14 | true |
+| CP-3 | S3 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2188-oidc-s3/` | oidc-s3-unit | `/*/*/(OidcActivationModeTests*)|(OidcSignInCoreTests*)|(OidcActivationBoundaryTests*)/*` | U-1–U-22, R-1–R-5, S1/S2 regression | 99 executed (22 + 59 + 19), 99 passed, 0 failed/skipped, row exit 0 | 99 | 14 | true |
 | CP-4 | S3 | `CP-3` | oidc-s3-host | `/*/*/ReviewOidcSignInApiTests/*` | H-1–H-13, R-3–R-6 | 13 executed, 13 passed, 0 failed/skipped, row exit 0 | 13 | 7 | true |
 | CP-5 | S3 | n/a | oidc-s3-menu | `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/shared src/shared/UserMenu.test.tsx` | R-6 (menu) | `CLIENT TESTS EXIT CODE: 0`; 4 passed, 0 failed | n/a | 6 | true |
 

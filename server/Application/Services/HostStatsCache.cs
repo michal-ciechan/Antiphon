@@ -62,12 +62,15 @@ public sealed class HostStatsCache(HostStatsSettings settings, TimeProvider time
     /// or null when none was recorded. A failure after a sample keeps that sample and its time, so a
     /// reader judges freshness from <see cref="HostStatsSample.ObservedAt"/>, never from a failure.
     /// </summary>
-    public HostStatsSample? Latest(string hostId)
+    public HostStatsSample? Latest(string hostId) => Latest(hostId, out _);
+
+    // The same lookup distinguishes a failed first poll from no attempt yet.
+    internal HostStatsSample? Latest(string hostId, out bool attempted)
     {
         lock (_gate)
         {
-            return _entries.TryGetValue(hostId, out var entry)
-                && entry.Snapshot is { } snapshot && entry.ObservedAt is { } observedAt
+            attempted = _entries.TryGetValue(hostId, out var entry);
+            return entry?.Snapshot is { } snapshot && entry.ObservedAt is { } observedAt
                 ? new HostStatsSample(snapshot, observedAt)
                 : null;
         }

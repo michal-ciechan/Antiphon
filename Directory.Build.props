@@ -31,4 +31,24 @@
     <SourceRevisionId Condition="'$(SourceRevisionId)' == ''">unknown</SourceRevisionId>
     <EnableSourceLink>false</EnableSourceLink>
   </PropertyGroup>
+  <!--
+    Native platform projects (docs/native-platforms.md). AntiphonNativePlatforms picks which OS implementations
+    Antiphon.HostCleanup compiles in and can choose from at runtime: "all" (the default), or one of "windows", "linux"
+    or "macos" for a build that only ever runs there. Set it with -p:AntiphonNativePlatforms=linux, or the environment
+    variable of the same name. An OS that is left out falls back to UnsupportedCheckpointNativePlatform at runtime.
+  -->
+  <PropertyGroup>
+    <AntiphonNativePlatforms Condition="'$(AntiphonNativePlatforms)' == ''">all</AntiphonNativePlatforms>
+  </PropertyGroup>
+  <!--
+    CARD-2368: a project that preserves compilation references (MVC, Antiphon.Tests) copies them to
+    bin/<config>/<tfm>/refs/. The Linux runner's workspace reset refuses any entry named refs (a git
+    repository shape) and quarantines the slot. Every Linux build names the folder compilation-references
+    instead, so checkpoint and ordinary builds share one standard bin/ (operator, 2026-12-21: warm builds)
+    and none leaves a refs folder. A build that passes its own -p:RefAssembliesFolderName keeps it (a global
+    property wins over this one). The land-graph pre-check pins the value.
+  -->
+  <PropertyGroup Condition="'$(OS)' != 'Windows_NT'">
+    <RefAssembliesFolderName>compilation-references</RefAssembliesFolderName>
+  </PropertyGroup>
 </Project>

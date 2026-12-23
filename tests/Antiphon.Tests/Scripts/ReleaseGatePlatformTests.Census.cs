@@ -29,7 +29,7 @@ public sealed partial class ReleaseGatePlatformTests
 
         var rows = new NightlyCaseRows();
         string[] decisionClasses = ["ClaudeDialogWatchdogCanaryTests", "CheckpointOwnedOutputTests", "CheckpointLargeStampTests", "CheckpointShapeConflictTests",
-            "CheckpointTrackedBaselineTests", "CheckpointOutputConfinementTests", "RunnerWorkspaceBindingTests"];
+            "CheckpointTrackedBaselineTests", "RunnerWorkspaceBindingTests"];
         string[] decisionMethods =
         [
             "OutputCleanupTests/parent_symlink_does_not_delete_a_tracked_stamp",
@@ -67,11 +67,10 @@ public sealed partial class ReleaseGatePlatformTests
             ("antiphon", "ClaudeDialogWatchdogCanaryTests", "C680_LiveNudgeRefusesPermissionAndQuestionDialogs"),
             ("antiphon", "OutputCleanupTests", "parent_symlink_does_not_delete_a_tracked_stamp"),
             ("checkpoint-contracts", "CheckpointOwnedOutputTests", "changed_inventory_is_refused"),
-            ("checkpoint-contracts", "CheckpointLargeStampTests", "C1363_unprovable_entry_is_unreadable_apart_from_tampered"),
+            ("checkpoint-contracts", "CheckpointLargeStampTests", "C1532_content_and_receipt_limits_are_distinct"),
             ("session-runner", "CompletedCardWorkspaceRemovalTests", "C1032_InspectionHoldShapes"),
             ("checkpoints", "CheckpointShapeConflictTests", "shape_directory_on_file"),
             ("checkpoints", "CheckpointTrackedBaselineTests", "local_output_property_tampering_is_reported"),
-            ("checkpoint-contracts", "CheckpointOutputConfinementTests", "imported_props_build_preserves_the_tracked_dependency"),
             ("session-runner", "RunnerWorkspaceBindingTests", "C1032_StoreIdentityRefused"),
         ];
         foreach (var g in gaps) nodes.Add((g.Suite, g.Class, g.Method, g.Class + "." + g.Method, true));

@@ -22,7 +22,7 @@ internal sealed class CompletedCardRemovalFixture(CompletedCardCleanupFixture ca
 
     public static async Task<CompletedCardRemovalFixture> CreateAsync()
     {
-        var h = new CompletedCardRemovalFixture(await CompletedCardCleanupFixture.CreateAsync());
+        var h = new CompletedCardRemovalFixture(await CompletedCardCleanupFixture.CreateAsync(seedReport: true));
         try
         {
             await Should.ThrowAsync<IntentPause>(() => h.Card.CleanupAsync(e =>

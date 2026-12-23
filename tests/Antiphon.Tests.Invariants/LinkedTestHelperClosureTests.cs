@@ -10,9 +10,9 @@ namespace Antiphon.Tests.Invariants;
 /// Master ae7bf7368 (2c1b05349): TestDbFixtureLifecycle.cs started using TestDbFailureEvidence from a
 /// new file, and Antiphon.Resilience.Tests, which links Antiphon.Tests helpers one file at a time, did
 /// not compile. Building Antiphon.Tests alone cannot see that. This census reads every project that
-/// links a file from tests/Antiphon.Tests and fails when a linked file names a type the project
+/// links a file from Antiphon.Tests or Antiphon.Tests.Support and fails when it names a type the project
 /// neither links nor declares. A type counts when its file is named TypeName.cs anywhere under
-/// tests/Antiphon.Tests, and also when it is a namespace-level type under TestHelpers whose file
+/// either project, and also when it is a namespace-level type under TestHelpers whose file
 /// has another name (CARD-1996). Nested types are not simple names in another file, so they are
 /// not indexed; a TestHelpers glob is not a substitute, because each mirror links a different subset.
 /// </summary>
@@ -132,14 +132,16 @@ public sealed class LinkedTestHelperClosureTests
     private static ClosureScan Scan(string repoRoot)
     {
         var testsRoot = Path.Combine(repoRoot, "tests", "Antiphon.Tests") + Path.DirectorySeparatorChar;
-        var helpersRoot = testsRoot + "TestHelpers" + Path.DirectorySeparatorChar;
+        var supportRoot = Path.Combine(repoRoot, "tests", "Antiphon.Tests.Support") + Path.DirectorySeparatorChar;
+        var roots = new[] { testsRoot, supportRoot }.Where(Directory.Exists).ToArray();
+        var helperRoots = roots.Select(root => root + "TestHelpers" + Path.DirectorySeparatorChar).ToArray();
         var typeFiles = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        foreach (var file in SourceFiles(testsRoot, "*.cs"))
+        foreach (var file in roots.SelectMany(root => SourceFiles(root, "*.cs")))
         {
             var name = Path.GetFileNameWithoutExtension(file);
             if (Declarations(file).Contains(name))
                 AddTypeFile(typeFiles, name, file);
-            if (!file.StartsWith(helpersRoot, StringComparison.Ordinal))
+            if (!helperRoots.Any(root => file.StartsWith(root, StringComparison.Ordinal)))
                 continue;
             foreach (var declared in TopLevelDeclarations(file))
                 AddTypeFile(typeFiles, declared, file);
@@ -158,7 +160,7 @@ public sealed class LinkedTestHelperClosureTests
                 .Where(include => include is not null && !include.Contains('*') && !include.Contains("$(", StringComparison.Ordinal))
                 .Select(include => Path.GetFullPath(Path.Combine(projectDir, include!.Replace('\\', '/'))))
                 .ToHashSet(StringComparer.Ordinal);
-            var linked = includes.Where(include => include.StartsWith(testsRoot, StringComparison.Ordinal)).ToArray();
+            var linked = includes.Where(include => roots.Any(root => include.StartsWith(root, StringComparison.Ordinal))).ToArray();
             if (linked.Length == 0)
                 continue;
             var rel = Relative(repoRoot, project);
@@ -189,7 +191,7 @@ public sealed class LinkedTestHelperClosureTests
         return new ClosureScan(linking, missing, typeFiles.ContainsKey("TestDbFixtureLifecycle"));
     }
 
-    // The literal Compile includes of every project this one references, transitively.
+    // Literal Compile includes plus the SDK default source files of the shared harness library.
     private static IEnumerable<string> ReferencedIncludes(string project, HashSet<string> seen)
     {
         var projectDir = Path.GetDirectoryName(project)!;
@@ -202,6 +204,9 @@ public sealed class LinkedTestHelperClosureTests
             if (!File.Exists(reference) || !seen.Add(reference))
                 continue;
             var referenceDir = Path.GetDirectoryName(reference)!;
+            if (Path.GetFileName(reference) == "Antiphon.Tests.Support.csproj")
+                foreach (var source in SourceFiles(referenceDir, "*.cs"))
+                    yield return source;
             foreach (var include in XDocument.Load(reference).Descendants()
                          .Where(element => element.Name.LocalName == "Compile")
                          .Select(element => (string?)element.Attribute("Include"))

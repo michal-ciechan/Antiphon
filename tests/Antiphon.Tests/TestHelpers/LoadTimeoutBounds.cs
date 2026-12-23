@@ -21,13 +21,22 @@ public static class LoadTimeoutBounds
     public static readonly TimeSpan LaunchQueueIdleWait = TimeSpan.FromSeconds(45);
 
     /// <summary>
-    /// Idle bound for the phone-home restart scan. The row used to pass a 3s budget
+    /// Baseline for the phone-home restart scan. The row used to pass a 3s budget
     /// into <c>WaitForIdleAsync</c>. Twenty-one serial Linux runs alone peaked at
     /// 1813ms (p95 621ms). Twenty-one serial runs under eight sha256sum burners
     /// peaked at 3589ms (p95 791ms). That 3589ms sample is past 3s. Twice the burner
     /// maximum is 8s; twice the burner p95 is under the sample that missed 3s.
     /// </summary>
     public static readonly TimeSpan RestartScanIdleWait = TimeSpan.FromSeconds(8);
+
+    /// <summary>
+    /// The preceding scan exercises the same runner and database as the queued resume.
+    /// Under CPU contention the resume took about 3 times the scan (8.26s vs 2.63s).
+    /// Allow twice that ratio, keeping the 8s floor and a finite 20s ceiling for hangs.
+    /// See the 2026-12-22 restart-scan investigation (Debug 6a974e77).
+    /// </summary>
+    public static TimeSpan RestartScanIdleWallCap(TimeSpan scanElapsed) =>
+        TimeSpan.FromSeconds(Math.Clamp(6 * scanElapsed.TotalSeconds, RestartScanIdleWait.TotalSeconds, 20));
 
     /// <summary>
     /// Phone-home signal bound. Was 5s. Measured whole-test passes were 7-19s,

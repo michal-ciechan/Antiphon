@@ -7,9 +7,10 @@ using TUnit.Core;
 
 namespace Antiphon.Tests.Checkpoints;
 
-// Builds through the row verb (scripts/run-checkpoint.ps1's body since unit 20) must detect changes and preserve
-// resulting user bytes and index. Group-110 (2026-12-14): the tool-logic cases script the build below ProcessDriver
-// (ScriptedBuildProcessFactory: Prepare, Settle and the receipts still run) and perform the build's effect in C#;
+// Builds through the row verb (scripts/run-checkpoint.ps1's body since unit 20) must detect a change to a tracked file
+// and leave the user's bytes and index alone. Since 2026-12-21 the detection is the tracked-status re-read
+// (source_changed); untracked and ignored files are not hashed. The tool-logic cases script the build below
+// ProcessDriver (ScriptedBuildProcessFactory) and perform the build's effect in C#;
 // fresh_checkout_run_executes_a_test (the strict-mode SDK and TUnit row) and transitive_reference_tampering_is_reported
 // (a real referenced-project OutputPath escape) keep real builds as the MSBuild contracts, in
 // CheckpointTrackedBaselineBuildContractTests (the checkpoint contracts suite, group-110 round 16).
@@ -33,7 +34,7 @@ public sealed class CheckpointTrackedBaselineTests : CheckpointTrackedBaselineFi
             """);
         Write(root, "App/Marker.cs", "namespace App; public static class Marker { public static int Value => 1; }\n");
         var victim = Plant(root, "App/legacy/App.dll");
-        // The project's local OutputPath escapes the confinement: the build writes its assembly over the tracked file.
+        // The project's local OutputPath points at a tracked file: the build writes its assembly over it.
         await AssertDetectedAsync(root, "local-output", victim, cancellationToken, WritesAssembly(victim));
     }
 
@@ -53,7 +54,7 @@ public sealed class CheckpointTrackedBaselineTests : CheckpointTrackedBaselineFi
             """);
         Write(root, "App/Marker.cs", "namespace App; public static class Marker { public static int Value => 1; }\n");
         var victim = Plant(root, "App/generated/App.AssemblyInfo.cs");
-        // The project's IntermediateOutputPath escapes the confinement: the build regenerates the tracked AssemblyInfo.
+        // The project's IntermediateOutputPath points at a tracked file: the build regenerates the tracked AssemblyInfo.
         await AssertDetectedAsync(root, "intermediate", victim, cancellationToken, new ScriptedBuildProcessFactory
         {
             Build = child =>
@@ -123,10 +124,8 @@ public sealed class CheckpointTrackedBaselineTests : CheckpointTrackedBaselineFi
             """);
         Write(root, "App/Marker.cs", "namespace App; public static class Marker { public static int Use() => Lib.Marker.Value; }\n");
         var victim = Plant(root, "Lib/legacy/Lib.dll");
-        // The graph walk sees Lib through the imported props (ScriptedGraphs, checked against msbuild by
-        // CheckpointScriptedBuildFidelityTests); Lib's local OutputPath escapes and its assembly overwrites the tracked file.
-        await AssertDetectedAsync(root, "imported-ref", victim, cancellationToken, WritesAssembly(victim),
-            ScriptedGraphs.ImportedPropsReference(root));
+        // Lib, referenced through the imported props, has a local OutputPath: its assembly overwrites the tracked file.
+        await AssertDetectedAsync(root, "imported-ref", victim, cancellationToken, WritesAssembly(victim));
     }
 
     [Test]
@@ -181,40 +180,18 @@ public sealed class CheckpointTrackedBaselineTests : CheckpointTrackedBaselineFi
         var factory = new ScriptedBuildProcessFactory();
         var tool = await RunToolAsync(root, "clean-tool", cancellationToken, factory);
         var build = factory.Builds.ShouldHaveSingleItem();
-        build.OutputRoot.ShouldBe(Path.GetFullPath(Path.Combine(root, "App", "bin-probe")) + Path.DirectorySeparatorChar);
+        build.OutputRoot.TrimEnd(Path.DirectorySeparatorChar).ShouldBe(Path.GetFullPath(Path.Combine(root, "App", "bin", "Debug", "net9.0")));
         // Group-110 round 40: the scripted build still names the isolated NuGet.Config, and nothing wrote it (no real
         // dotnet child, so no listing of the user's NuGet sources).
         build.Arguments.ShouldContain("--property:RestoreConfigFile=" + _git.PlannedRestoreConfigPath);
         _git.RestoreConfigWritten.ShouldBeFalse("a scripted build never readies the restore config");
         File.ReadAllBytes(Path.Combine(root, "keep.txt")).ShouldBe(keep, tool.Output);
-        tool.Output.ShouldNotContain("refused: tampered", Case.Sensitive);
-        tool.Output.ShouldNotContain("refused: dirty-tracked", Case.Sensitive);
+        tool.Output.ShouldNotContain("reason=source_", Case.Sensitive);
         tool.Output.ShouldContain("no TRX", Case.Sensitive);
-        Directory.Exists(Path.Combine(root, "App", "bin-probe")).ShouldBeTrue(tool.Output);
+        Directory.Exists(Path.Combine(root, "App", "bin")).ShouldBeTrue(tool.Output);
         tool.Output.ShouldContain("Build succeeded", Case.Sensitive, "the build's own output reaches the row's console");
     }
 
-
-    // The confined build's baseline is the whole tracked set, not the project's folder (BuildConfinement.Prepare).
-    [Test]
-    [Timeout(60_000)]
-    public void tracked_snapshot_contains_committed_files(CancellationToken cancellationToken)
-    {
-        var root = BeginRepo();
-        foreach (var relative in new[] { "App/Marker.cs", "App/keep.txt", "outside.txt", "notes/readme.txt" })
-            Write(root, relative, relative + "\n");
-        Write(root, "App/App.csproj", """
-            <Project Sdk="Microsoft.NET.Sdk">
-              <PropertyGroup><TargetFramework>net9.0</TargetFramework></PropertyGroup>
-            </Project>
-            """);
-        Commit(root);
-        var prepared = Antiphon.Checkpoints.BuildConfinement.Prepare(root, ["build", "App/App.csproj", "--property:OutputPath=" + OutputPath],
-            null, cancellationToken, graphEvaluator: new ScriptedGraphEvaluator());
-        prepared.Baseline.ShouldNotBeNull(prepared.Refusal + " " + prepared.Detail);
-        foreach (var relative in new[] { "App/App.csproj", "App/Marker.cs", "App/keep.txt", "outside.txt", "notes/readme.txt", ".gitignore" })
-            prepared.Baseline!.Entries.Keys.ShouldContain(relative);
-    }
 
     [Test]
     [Timeout(60_000)]
@@ -312,10 +289,8 @@ public sealed class CheckpointTrackedBaselineTests : CheckpointTrackedBaselineFi
             return "index-was-modified " + listed + "\n" + result.Output;
         if (result.Exit != 2)
             return "exit=" + result.Exit + "\n" + result.Output;
-        if (!result.Output.Contains("refused: tampered", StringComparison.Ordinal))
-            return "no-tamper\n" + result.Output;
-        if (!result.Output.Contains("TAMPERED " + relative, StringComparison.Ordinal))
-            return "no-path\n" + result.Output;
+        if (!result.Output.Contains("reason=source_changed", StringComparison.Ordinal))
+            return "no-source-change\n" + result.Output;
         if (result.Output.Contains("lossless", StringComparison.Ordinal) || result.Output.Contains("restored", StringComparison.Ordinal))
             return "false-preservation-claim\n" + result.Output;
         if (result.Output.Contains("buildSource=verified", StringComparison.Ordinal))
@@ -399,7 +374,7 @@ public sealed class CheckpointTrackedBaselineTests : CheckpointTrackedBaselineFi
     {
         File.ReadAllBytes(keep).ShouldBe(dirty, output);
         File.ReadAllBytes(marker).ShouldBe(markerBytes, output);
-        output.ShouldContain("refused: dirty-tracked", Case.Sensitive);
+        output.ShouldContain("reason=source_dirty", Case.Sensitive);
         output.ShouldNotContain("Build succeeded", Case.Sensitive);
         output.ShouldNotContain("buildSource=verified", Case.Sensitive);
     }

@@ -1,5 +1,6 @@
 import { Badge } from '@mantine/core'
 import type { CardDto } from '../../api/boards'
+import { useSuggestion } from '../../shared/suggestions'
 import { importanceBadgeColor, urgencyBadgeColor, urgencyBadgeText } from './boardVisuals'
 
 export function CardAxisBadges({
@@ -9,7 +10,7 @@ export function CardAxisBadges({
   card: Pick<CardDto, 'importance' | 'urgency' | 'effectiveUrgency' | 'dueAt' | 'openBlockerCount' | 'blockers'>
   now?: Date
 }) {
-  const urgency = urgencyBadgeText(card, now ?? new Date())
+  const urgency = urgencyBadgeText(card, now ?? new Date(), useSuggestion('overdue'))
   return (
     <>
       {(card.openBlockerCount ?? 0) > 0 && (

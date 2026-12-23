@@ -60,6 +60,7 @@
              Link="TestHelpers\FakeHerdrTransport.cs" />
     <Compile Include="..\Shared\HerdrTestProcess.cs" Link="TestHelpers\HerdrTestProcess.cs" />
     <Compile Include="..\Shared\TestShell.cs" Link="TestHelpers\TestShell.cs" />
+    <Compile Include="..\Shared\RunnerChildDirectories.cs" Link="TestHelpers\RunnerChildDirectories.cs" />
     <!-- Slice 13b: registers the Codex integration in the Core static default registries for hand-built services. -->
     <Compile Include="..\Shared\CodexAgentKindTestRegistration.cs" Link="TestHelpers\CodexAgentKindTestRegistration.cs" />
     <!-- The probe's model comparison, pinned by ProbeModelComparisonTests. -->
@@ -330,6 +331,17 @@
     <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj" Folder="ref-invariant-census" Glob="**/*" />
     <ProjectReference Include="../Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
     <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj" Folder="ref-persistence-census" Glob="**/*" />
+    <!-- Smaller builds 5a, 5b, 5g and 5k moved ordinary owners of CARD-2082 roster and historical checkpoint cases. -->
+    <ProjectReference Include="../Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj" Folder="ref-hostcleanup-census" Glob="**/*" />
+    <ProjectReference Include="../Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj" Folder="ref-core-census" Glob="**/*" />
+    <ProjectReference Include="../Antiphon.Server.ApiKeys.Tests/Antiphon.Server.ApiKeys.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Server.ApiKeys.Tests/Antiphon.Server.ApiKeys.Tests.csproj" Folder="ref-apikeys-census" Glob="**/*" />
+    <ProjectReference Include="../Antiphon.Server.PhoneHome.Tests/Antiphon.Server.PhoneHome.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="../Antiphon.Server.ReceiptScan.Tests/Antiphon.Server.ReceiptScan.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Server.PhoneHome.Tests/Antiphon.Server.PhoneHome.Tests.csproj" Folder="ref-phonehome-census" Glob="**/*" />
+    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Server.ReceiptScan.Tests/Antiphon.Server.ReceiptScan.Tests.csproj" Folder="ref-receiptscan-census" Glob="**/*" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../Shared/ReviewArtifactStoreContract.cs" Link="Shared/ReviewArtifactStoreContract.cs" />

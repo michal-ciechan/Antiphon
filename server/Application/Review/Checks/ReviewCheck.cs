@@ -62,6 +62,21 @@ public sealed record ReviewCheck(
     /// <summary>CARD-2280: the .NET pattern for <see cref="RegexKind"/>; null for a model check.</summary>
     public string? Pattern { get; init; }
 
+    /// <summary>GitHub #365: <c>lines: added</c> (the default), the diff's added lines are matched.</summary>
+    public const string LinesAdded = "added";
+
+    /// <summary>GitHub #365: <c>lines: removed</c>, the diff's removed lines are matched (a removed setting, say).</summary>
+    public const string LinesRemoved = "removed";
+
+    /// <summary>GitHub #365: <c>lines: both</c>, added and removed lines are matched.</summary>
+    public const string LinesBoth = "both";
+
+    /// <summary>
+    /// GitHub #365: which changed lines a <see cref="RegexKind"/> check matches: <see cref="LinesAdded"/> (the default and the value of
+    /// every model check), <see cref="LinesRemoved"/> or <see cref="LinesBoth"/>. Stored lowercase.
+    /// </summary>
+    public string Lines { get; init; } = LinesAdded;
+
     /// <summary>CARD-2280: <see cref="Pattern"/> compiled at catalogue load. Not part of the positional record and not serialized.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public System.Text.RegularExpressions.Regex? CompiledPattern { get; init; }

@@ -1,6 +1,6 @@
 namespace Antiphon.Checkpoints;
 
-public sealed class ProcessDriver : IConfinedDriver
+public sealed class ProcessDriver : IDriver
 {
     private readonly IProcessHandleFactory _factory;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<IProcessHandle, byte> _running = new();
@@ -8,7 +8,6 @@ public sealed class ProcessDriver : IConfinedDriver
     public ProcessDriver(IProcessHandleFactory? factory = null) => _factory = factory ?? new SystemProcessHandleFactory();
 
     public string? DotnetShim { get; init; }
-    internal Func<string, string>? StandaloneStamp { get; init; }
 
     // Test harness only (internal; reached through InternalsVisibleTo, never set by the tool): adjusts a
     // non-clean child's start info after the production build policy, for example to let a test session's
@@ -18,25 +17,6 @@ public sealed class ProcessDriver : IConfinedDriver
     // The bound on the post-kill pipe drain runs on this clock. Tests pass a controlled clock so the
     // drain timeout is advanced, not waited out; the tool always uses the system clock.
     internal TimeProvider KillDrainClock { get; init; } = TimeProvider.System;
-
-    // The confined build's project-graph evaluator. Unset, BuildConfinement runs its real msbuild evaluator;
-    // a test passes a fake (internal; the tool never sets it).
-    internal IProjectGraphEvaluator? GraphEvaluator { get; init; }
-
-    // The confinement's git. Unset, BuildConfinement reads through the real adapter (CheckpointGitAdapter); a test
-    // passes the in-memory fake (internal; the tool never sets it). Settle reads through the baseline's own git.
-    internal ICheckpointGit? Git { get; init; }
-
-    public BuildConfinement.LedgerCapture CaptureLedger(DriverRequest request) =>
-        Confines(request)
-            ? BuildConfinement.CaptureLedger(WorkingDirectoryOf(request), request.Arguments, git: Git)
-            : BuildConfinement.LedgerCapture.None;
-
-    private bool Confines(DriverRequest request) =>
-        string.IsNullOrWhiteSpace(DotnetShim)
-        && request.FileName.Equals("dotnet", StringComparison.OrdinalIgnoreCase)
-        && request.Arguments.Count > 0
-        && request.Arguments[0].Equals("build", StringComparison.OrdinalIgnoreCase);
 
     private static string WorkingDirectoryOf(DriverRequest request) =>
         string.IsNullOrWhiteSpace(request.WorkingDirectory) ? Environment.CurrentDirectory : request.WorkingDirectory;
@@ -73,26 +53,8 @@ public sealed class ProcessDriver : IConfinedDriver
 
     public async Task<DriverResult> RunAsync(DriverRequest request, CancellationToken cancellationToken)
     {
-        var arguments = request.Arguments;
-        BuildConfinement.Baseline? baseline = null;
         var workingDirectory = WorkingDirectoryOf(request);
-        if (Confines(request))
-        {
-            var confined = BuildConfinement.Prepare(workingDirectory, request.Arguments, request.Environment, cancellationToken,
-                (BuildConfinement.Ledger?)request.Ledger, request.GraphEvaluationParallelism, StandaloneStamp, request.OutputContext,
-                request.HeadSource, GraphEvaluator, Git);
-            if (confined.Refusal is not null)
-            {
-                AppendLog(request.LogPath, confined.Detail);
-                var code = ExitCodes.Invalid;
-                return new DriverResult(code, "", confined.Detail);
-            }
-
-            arguments = confined.Arguments;
-            baseline = confined.Baseline;
-        }
-
-        var (fileName, resolved) = Resolve(request with { Arguments = arguments });
+        var (fileName, resolved) = Resolve(request);
         var psi = CreateStartInfo(fileName, workingDirectory);
         foreach (var argument in resolved)
             psi.ArgumentList.Add(argument);
@@ -140,7 +102,6 @@ public sealed class ProcessDriver : IConfinedDriver
         string? earlyDetail = null;
         DriverResult? prelaunch = null;
         OperationCanceledException? cancelled = null;
-        BuildConfinement.Settlement? settlement = null;
         try
         {
             if (request.BeforeBuildStart is not null)
@@ -195,22 +156,10 @@ public sealed class ProcessDriver : IConfinedDriver
         {
             try { leaseTemp?.Dispose(); }
             catch (Exception) { }
-            if (baseline is not null)
-            {
-                settlement = BuildConfinement.Settle(baseline);
-                if (settlement.Detail.Length > 0)
-                {
-                    lock (outputGate)
-                        log?.Write(settlement.Detail);
-                }
-            }
-
             _running.TryRemove(process, out _);
             log?.Dispose();
         }
 
-        if (settlement?.Kind is not null)
-            return new DriverResult(ExitCodes.Invalid, stdout.ToString(), settlement.Detail + stderr.ToString());
         if (prelaunch is not null)
             return prelaunch;
         if (earlyDetail is not null)

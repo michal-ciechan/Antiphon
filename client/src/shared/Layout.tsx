@@ -4,72 +4,29 @@ import {
   Text,
   Avatar,
   Anchor,
+  Box,
+  Button,
   UnstyledButton,
   Tooltip,
-  ThemeIcon,
   Burger,
   Drawer,
   Stack,
-  Badge,
   ActionIcon,
 } from '@mantine/core'
-import { useDisclosure, useViewportSize } from '@mantine/hooks'
-import { TbWifi, TbWifiOff, TbLoader, TbHelp } from 'react-icons/tb'
-import { Outlet, useNavigate, NavLink } from 'react-router'
-import { useConnectionStore } from '../stores/connectionStore'
+import { useDisclosure } from '@mantine/hooks'
+import { TbBug, TbHelp } from 'react-icons/tb'
+import { useRef } from 'react'
+import { Outlet, useLocation, useNavigate, NavLink } from 'react-router'
 import { ReportBugButton } from '../features/diagnostics/ReportBugButton'
 import { NeedsMeBadge } from '../features/teamHome/NeedsMeBadge'
 import { ByoaHeaderButton } from '../features/byoa/ByoaHeaderButton'
+import { ConnectionIndicator, RebelLogo, ViewportBadge } from './LayoutParts'
+import { storybookUrl } from './menuItems'
+import { SideMenuLayout } from './SideMenuLayout'
+import { useSuggestion } from './suggestions'
+import { TopNav } from './TopNav'
+import { isCurrent } from './topNavModel'
 import { UserMenu } from './UserMenu'
-
-function RebelLogo({ size = 20 }: { size?: number }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 100 100"
-      fill="currentColor"
-      xmlns="http://www.w3.org/2000/svg"
-    >
-      <path d="
-        M50,8
-        C48,14 42,20 36,24
-        L14,17 L30,36
-        C20,43 12,53 10,63
-        L32,57
-        C27,66 25,75 29,83
-        L42,71 L43,91
-        L50,79
-        L57,91 L58,71
-        L71,83
-        C75,75 73,66 68,57
-        L90,63
-        C88,53 80,43 70,36
-        L86,17 L64,24
-        C58,20 52,14 50,8Z
-      " />
-    </svg>
-  )
-}
-
-function ConnectionIndicator() {
-  const status = useConnectionStore((s) => s.status)
-
-  const config = {
-    connected:    { icon: TbWifi,    color: 'green',  label: 'Connected' },
-    connecting:   { icon: TbLoader,  color: 'yellow', label: 'Connecting...' },
-    reconnecting: { icon: TbLoader,  color: 'orange', label: 'Reconnecting...' },
-    disconnected: { icon: TbWifiOff, color: 'red',    label: 'Disconnected — retrying' },
-  }[status]
-
-  return (
-    <Tooltip label={config.label} withArrow>
-      <ThemeIcon variant="subtle" color={config.color} size="sm">
-        <config.icon size={16} />
-      </ThemeIcon>
-    </Tooltip>
-  )
-}
 
 const NAV_ITEMS = [
   { to: '/', label: 'Home', end: true },
@@ -88,14 +45,9 @@ const NAV_ITEMS = [
   { to: '/settings', label: 'Settings' },
 ]
 
-// Storybook is served at storybook.<app-host> behind Caddy on codeperf, else :17209 locally.
-function storybookUrl(): string {
-  const { protocol, host, hostname } = window.location
-  return host.endsWith('.codeperf.net') ? `${protocol}//storybook.${host}` : `${protocol}//${hostname}:17209`
-}
-
 // Shared by the desktop header and the mobile drawer. onNavigate closes the drawer on tap.
-function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
+function NavLinks({ onNavigate, markCurrent = false }: { onNavigate?: () => void; markCurrent?: boolean }) {
+  const { pathname } = useLocation()
   return (
     <>
       {NAV_ITEMS.map((item) => (
@@ -106,7 +58,7 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
           end={item.end}
           onClick={onNavigate}
           underline="never"
-          c="dimmed"
+          c={markCurrent && isCurrent(item, pathname) ? 'var(--mantine-color-active-4)' : 'dimmed'}
           fw={500}
           style={({ isActive }: { isActive: boolean }) =>
             isActive ? { color: 'var(--mantine-color-active-4)' } : undefined
@@ -133,31 +85,14 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
   )
 }
 
-// Dev-only live viewport readout so you can read your phone's real CSS viewport size.
-function ViewportBadge() {
-  const { width, height } = useViewportSize()
-  if (!import.meta.env.DEV || width === 0) return null
-  return (
-    <Badge
-      variant="filled"
-      color="dark"
-      radius="sm"
-      style={{
-        position: 'fixed',
-        bottom: 8,
-        right: 8,
-        zIndex: 1000,
-        fontFamily: 'var(--mantine-font-family-monospace)',
-        opacity: 0.65,
-        pointerEvents: 'none',
-      }}
-    >
-      {width} × {height}
-    </Badge>
-  )
+export function Layout() {
+  return useSuggestion('side-menu') ? <SideMenuLayout /> : <TopBarLayout />
 }
 
-export function Layout() {
+function TopBarLayout() {
+  const oneLine = useSuggestion('menu-cut')
+  const phoneFits = useSuggestion('phone-menu')
+  const reportBug = useRef<HTMLDivElement>(null)
   const navigate = useNavigate()
   const [drawerOpened, { toggle: toggleDrawer, close: closeDrawer }] = useDisclosure(false)
 
@@ -178,12 +113,18 @@ export function Layout() {
           </UnstyledButton>
 
           {/* Nav links — center (desktop only) */}
-          <Group gap="lg" visibleFrom="sm">
-            <NavLinks />
-          </Group>
+          {oneLine ? (
+            <Box visibleFrom="sm" px="md" style={{ flex: 1, minWidth: 0 }}>
+              <TopNav items={NAV_ITEMS} storybook={import.meta.env.DEV ? storybookUrl() : undefined} />
+            </Box>
+          ) : (
+            <Group gap="lg" visibleFrom="sm">
+              <NavLinks />
+            </Group>
+          )}
 
           {/* Right — report-bug + connection status + user avatar + mobile burger */}
-          <Group gap="sm" wrap="nowrap">
+          <Group gap="sm" wrap="nowrap" style={oneLine ? { flexShrink: 0 } : undefined}>
             {/* GitHub #235: what needs the signed-in person, on every page and on phones */}
             <NeedsMeBadge />
             {/* GitHub #113: BYOA, on every page (Alt+Shift+B) */}
@@ -194,7 +135,7 @@ export function Layout() {
                 <TbHelp size={20} />
               </ActionIcon>
             </Tooltip>
-            <ReportBugButton />
+            {phoneFits ? <Box ref={reportBug} visibleFrom="sm"><ReportBugButton /></Box> : <ReportBugButton />}
             <ConnectionIndicator />
             <UserMenu
               fallback={
@@ -226,7 +167,13 @@ export function Layout() {
         hiddenFrom="sm"
       >
         <Stack gap="lg">
-          <NavLinks onNavigate={closeDrawer} />
+          <NavLinks onNavigate={closeDrawer} markCurrent={oneLine} />
+          {phoneFits && (
+            <Button variant="subtle" color="gray" justify="flex-start" px={0} leftSection={<TbBug size={16} />}
+              onClick={() => { closeDrawer(); reportBug.current?.querySelector('button')?.click() }}>
+              Report bug
+            </Button>
+          )}
         </Stack>
       </Drawer>
 

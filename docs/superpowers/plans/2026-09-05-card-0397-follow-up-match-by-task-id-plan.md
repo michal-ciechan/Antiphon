@@ -307,7 +307,7 @@ Sequential; S1 is the production fix. Build to `--property:OutputPath=bin-c0397/
 ```
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c0397/ -- --treenode-filter "/*/*/ChannelFollowUpAttachmentTests/*"
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c0397/ -- --treenode-filter "/*/*/ChannelMachineTurnTextTests/*"
-dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c0397/ -- --treenode-filter "/*/*/ChannelMachineTurnMatchTests/*"
+dotnet run --project tests/Antiphon.Server.Channels.Tests --property:OutputPath=bin-c0397/ -- --treenode-filter "/*/*/ChannelMachineTurnMatchTests/*"
 ```
 
 Forward slash on OutputPath. Delete `bin-c0397` directories after.
@@ -342,3 +342,9 @@ If Code hits a fork the plan already closed:
 | `docs/telegram.md` | S2 | optional one sentence |
 
 No migration. No client change. No settings change.
+
+### Checkpoints
+
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
+|---|---|---|---|---|---|---|---|---|
+| CP-1 | verification | `tests/Antiphon.Server.Channels.Tests -> bin-c0397-channels-cp-1/` | channels | `/*/*/ChannelMachineTurnMatchTests/*` | ChannelMachineTurnMatchTests | All selected cases pass | 10 | 5 |

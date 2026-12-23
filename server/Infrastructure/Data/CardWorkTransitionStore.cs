@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
@@ -6,42 +7,30 @@ namespace Antiphon.Server.Infrastructure.Data;
 
 public sealed class CardWorkTransitionStore(AppDbContext db) : ICardWorkTransitionStore
 {
-    public async Task<List<CardWorkTransitionCandidateRow>> ListCandidatesAsync(CancellationToken ct)
+    internal static IQueryable<AgentTask> BoundTasks(AppDbContext db) =>
+        db.AgentTasks.AsNoTracking()
+            .Where(t => t.CardId != null)
+            .Where(AgentTaskRoles.NotSpecialist)
+            .Where(t => !db.GitHubReviewPickups.Any(p => p.TaskId == t.Id));
+
+    public Task<List<CardWorkTransitionCandidateRow>> ListCandidatesAsync(CancellationToken ct)
     {
-        // Cards with no bound task are never loaded: the join IS the candidate set.
-        var rows = await db.Cards.AsNoTracking()
-            .Where(c => c.ArchivedAt == null
-                && c.OwnerSessionId == null
-                && (c.Status == CardStatus.Backlog
-                    || c.Status == CardStatus.InProgress
-                    || c.Status == CardStatus.Review)
-                && db.AgentTasks.Where(AgentTaskRoles.NotSpecialist).Any(t => t.CardId == c.Id
-                    && !db.GitHubReviewPickups.Any(p => p.TaskId == t.Id)))
-            .Select(c => new { c.Id, c.Identifier, c.Status, c.UpdatedAt })
+        var bound = BoundTasks(db);
+        return db.Cards.AsNoTracking()
+            .Where(c => c.ArchivedAt == null && c.OwnerSessionId == null
+                && (c.Status == CardStatus.Backlog || c.Status == CardStatus.InProgress || c.Status == CardStatus.Review)
+                && bound.Any(t => t.CardId == c.Id))
+            .Select(c => new CardWorkTransitionCandidateRow(c.Id, c.Identifier, c.Status, c.UpdatedAt)
+                { ConcurrencyToken = c.ConcurrencyToken })
             .ToListAsync(ct);
-        return rows.Select(c => new CardWorkTransitionCandidateRow(c.Id, c.Identifier, c.Status, c.UpdatedAt)).ToList();
     }
 
-    public async Task<List<CardWorkTransitionTaskRow>> ListBoundTasksAsync(List<Guid> cardIds, CancellationToken ct)
-    {
-        var rows = await db.AgentTasks.AsNoTracking()
-            .Where(t => t.CardId != null && cardIds.Contains(t.CardId!.Value))
-            .Where(AgentTaskRoles.NotSpecialist)
-            .Where(t => !db.GitHubReviewPickups.Any(p => p.TaskId == t.Id))
-            .Select(t => new
-            {
-                t.Id,
-                CardId = t.CardId!.Value,
-                t.Role,
-                t.ModelLevel,
-                t.Status,
-                t.DispatchedAt,
-                t.CompletedAt,
-            })
-            .ToListAsync(ct);
-        return rows.Select(t => new CardWorkTransitionTaskRow(
-            t.Id, t.CardId, t.Role, t.ModelLevel, t.Status, t.DispatchedAt, t.CompletedAt)).ToList();
-    }
+    internal static IQueryable<CardWorkTransitionTaskRow> Evidence(IQueryable<AgentTask> tasks) =>
+        tasks.Select(t => new CardWorkTransitionTaskRow(t.Id, t.CardId!.Value, t.Role, t.ModelLevel,
+            t.Status, t.DispatchedAt, t.CompletedAt));
+
+    public Task<List<CardWorkTransitionTaskRow>> ListBoundTasksAsync(List<Guid> cardIds, CancellationToken ct) =>
+        Evidence(BoundTasks(db).Where(t => cardIds.Contains(t.CardId!.Value))).ToListAsync(ct);
 
     public async Task<List<CardWorkTransitionRevisionRow>> ListMoveRevisionsAsync(List<Guid> cardIds, CancellationToken ct)
     {

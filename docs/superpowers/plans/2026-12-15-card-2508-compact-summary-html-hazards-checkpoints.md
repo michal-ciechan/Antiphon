@@ -18,10 +18,10 @@ One isolated build and one exact filter per row. CP-2, CP-3 and CP-4 reuse CP-1:
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2508-tests/` | compact | `/*/*/ReviewCompactSummaryTests/*` | V-1, V-2, V-3, V-4, R-1 | 0 failed | 14 | 12 | false |
-| CP-2 | S1 | CP-1 | renderer-adjacent | `/*/*/(ReviewSummaryDetailsTests*)\|(ReviewCompactSummaryWiringTests*)/*` | R-2 | 0 failed | 9 | 2 | false |
-| CP-3 | S1 | CP-1 | e2e-summary | `/*/*/ReviewEndToEndApiTests/(A_compact_round_summary*)\|(A_major_outside_the_diff*)\|(A_major_in_a_file*)\|(An_in_diff_minor*)\|(With_worth_demoted*)\|(C267_a_major*)` | R-2 | 0 failed | 6 | 5 | false |
-| CP-4 | S1 | CP-1 | lane-category | `/*/*/TestLaneCategoryGuardTests/*` | R-3 | 0 failed | 2 | 2 | false |
+| CP-1 | S1 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2508-tests-rw-cp-1/` | compact | `/*/*/ReviewCompactSummaryTests/*` | V-1, V-2, V-3, V-4, R-1 | 0 failed | 14 | 12 | false |
+| CP-2 | S1 | tests/Antiphon.Tests -> bin-c2508-tests/ | renderer-adjacent | `/*/*/(ReviewSummaryDetailsTests*)|(ReviewCompactSummaryWiringTests*)/*` | R-2 | 0 failed | 9 | 2 | false |
+| CP-3 | S1 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2508-tests-rw-cp-3/` | e2e-summary | `/*/*/ReviewEndToEndApiTests/(A_compact_round_summary*)|(A_major_outside_the_diff*)|(A_major_in_a_file*)|(An_in_diff_minor*)|(With_worth_demoted*)|(C267_a_major*)` | R-2 | 0 failed | 6 | 5 | false |
+| CP-4 | S1 | tests/Antiphon.Tests -> bin-c2508-tests/ | lane-category | `/*/*/TestLaneCategoryGuardTests/*` | R-3 | 0 failed | 2 | 2 | false |
 | CP-5 | GR | `tests/Antiphon.Tests.Invariants -> bin-c2508-inv/` | fixture-cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | R-3 | 1 inherited failure, below | 1 | 4 | false |
 
 - V-1 (A-4): `Compact_an_inert_details_tag_inside_a_fence_or_a_code_span_reads_as_written`; the D-1 witnesses `Compact_model_written_details_tags_and_an_unclosed_fence_cannot_end_the_block_early_and_off_is_unchanged` and `Compact_approval_advice_titles_and_rationale_cannot_end_the_block_early_and_off_is_unchanged` now assert `<` + U+200B and no `&lt;`.

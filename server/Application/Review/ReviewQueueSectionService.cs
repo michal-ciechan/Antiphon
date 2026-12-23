@@ -65,13 +65,15 @@ public sealed class ReviewQueueSectionService(
 
     private static readonly IReadOnlyList<ReviewQueueSectionDto> BuiltInDefaults =
     [
-        new("me", "Waiting for me", null, "me", 10, false, false, false, "built-in"),
+        // GitHub #361: what the viewer must do: their own PRs that need them, and gates asked of them for themselves.
+        new("me", "Mine: waiting for me", null, "me", 10, false, false, false, "built-in"),
         // GitHub #288: the viewer's own PRs that wait on someone else (author:@me, waiting on a person), apart from what they can review.
-        new("my-prs", "My PRs waiting on others", null, "my-prs", 20, false, false, false, "built-in"),
+        new("my-prs", "Mine: waiting for approval", null, "my-prs", 20, false, false, false, "built-in"),
         new("teams", "Waiting for my teams", null, "teams", 30, false, false, false, "built-in"),
         // GitHub #285: owner teams the viewer is not in (one section each, collapsed), the rest split by state, and evals apart.
         new("other-teams", "Waiting for other teams", null, "other-teams", 35, true, false, false, "built-in"),
-        new("anyone", "Waiting for anyone", null, "anyone", 40, false, false, false, "built-in"),
+        // GitHub #361: runs waiting on a person that nobody owns: no owner team, or an author still unresolved behind a service account.
+        new("anyone", "Unauthored or unowned", null, "anyone", 40, false, false, false, "built-in"),
         new("fixes", "Awaiting fixes", null, "fixes", 70, true, false, false, "built-in"),
         new("running", "Running", null, "running", 72, true, false, false, "built-in"),
         new("queued", "Queued", null, "queued", 74, true, false, false, "built-in"),
@@ -228,6 +230,16 @@ public sealed class ReviewQueueSectionService(
 /// viewer's that owns the change, else one per owner team (the viewer is not in it), else waiting for anyone (no owner team); else awaiting
 /// fixes (waits on its author), running, queued, or everything else. A hidden section keeps its runs: hiding it hides them.
 /// </summary>
+/// <summary>GitHub #361: the gate ask reasons (AskService.GateAsk) that name a person for themselves; a team member, the starter or a widened ask is not personal.</summary>
+public static class ReviewGateAskReasons
+{
+    public const string Assigned = "assigned to the gate";
+    public const string CodeOwner = "code owner";
+
+    public static bool IsPersonal(string? reason) =>
+        string.Equals(reason, Assigned, StringComparison.Ordinal) || string.Equals(reason, CodeOwner, StringComparison.Ordinal);
+}
+
 public static class ReviewRunSections
 {
     private static readonly ReviewRunStatus[] Finished = [ReviewRunStatus.Merged, ReviewRunStatus.Closed, ReviewRunStatus.SkippedBudget, ReviewRunStatus.Failed];
@@ -267,13 +279,19 @@ public static class ReviewRunSections
                 continue;
             }
 
-            var owners = run.Subject.Owners.Where(o => o.Kind == "Team").Select(o => o.Name).ToList();
-            var mine = run.ViewerTeams ?? (viewerTeams.Count > 0 ? owners.Where(o => viewerTeams.Any(t => TeamMatches(o, t))).ToList() : owners);
-            if (mine.Count == 0 && owners.Count == 0)
+            // GitHub #361: a run nobody owns (no owner team and no gate team, or its author unresolved) is "Unauthored or unowned".
+            if (Unowned(run))
             {
                 simple["anyone"].Add(run.Id);
                 continue;
             }
+
+            // GitHub #361: the gate's team first (the team its ask went to), else the owner teams.
+            var gateTeam = run.OpenGate?.TeamKey is { Length: > 0 } key0 ? key0 : null;
+            var owners = gateTeam is not null ? [gateTeam] : run.Subject.Owners.Where(o => o.Kind == "Team").Select(o => o.Name).ToList();
+            var known = gateTeam is not null && run.ViewerTeams is { } listed ? listed.Where(t => TeamMatches(gateTeam, t) || TeamMatches(t, gateTeam)).Select(_ => gateTeam).Take(1).ToList()
+                : run.ViewerTeams;
+            var mine = known ?? (viewerTeams.Count > 0 ? owners.Where(o => viewerTeams.Any(t => TeamMatches(o, t))).ToList() : owners);
 
             // GitHub #285: a run waiting on an owner team the viewer is not in goes under that team's name, not "Waiting for anyone".
             foreach (var owner in mine.Count > 0 ? mine : owners)
@@ -362,14 +380,28 @@ public static class ReviewRunSections
     private static bool WaitsOnHuman(ReviewRunSummaryDto run) =>
         !Finished.Contains(run.Status) && (run.Status == ReviewRunStatus.AtGate || run.WaitingOn == ReviewWaitingOn.Humans || run.OpenGate is not null);
 
-    private static bool ForMe(ReviewRunSummaryDto run, string login)
+    /// <summary>
+    /// GitHub #226/#361: "Mine: waiting for me": a gate assigned to the viewer or asking them for themselves (a named code owner), or the
+    /// viewer's own PR (its resolved author, #346) that needs them: waiting on its author or awaiting fixes, a failed required check, or
+    /// behind with no round queued. A team member's ask or the starter fallback is not personal: the team or unowned section shows it.
+    /// </summary>
+    public static bool ForMe(ReviewRunSummaryDto run, string login)
     {
-        if (Finished.Contains(run.Status))
+        if (Finished.Contains(run.Status) || string.IsNullOrWhiteSpace(login))
             return false;
-        if (run.OpenGate is { } gate && (Same(gate.AssigneeLogin, login) || gate.AddressedTo.Any(to => Same(to, login))))
+        if (run.OpenGate is { } gate && (Same(gate.AssigneeLogin, login) || gate.AddressedPersonally.Any(to => Same(to, login))))
             return true;
-        return run.WaitingOn == ReviewWaitingOn.Author && Same(run.Subject.AuthorLogin, login);
+        if (!Same(run.Subject.AuthorLogin, login))
+            return false;
+        return run.WaitingOn == ReviewWaitingOn.Author || run.Status == ReviewRunStatus.AwaitingFixes
+            || string.Equals(run.CurrentChecks?.State, "failed", StringComparison.OrdinalIgnoreCase)
+            || (run.BehindHeadSha is not null && run.PendingRound is null && run.Status != ReviewRunStatus.Running && run.Status != ReviewRunStatus.Queued);
     }
+
+    /// <summary>GitHub #361: nobody owns the run: its author is unresolved behind a service account, or no owner team (nor gate team) resolved.</summary>
+    public static bool Unowned(ReviewRunSummaryDto run) =>
+        string.Equals(run.Subject.AuthorResolvedBy, ReviewAuthorResolution.Unknown, StringComparison.OrdinalIgnoreCase)
+        || (run.Subject.Owners.All(o => o.Kind != "Team") && string.IsNullOrWhiteSpace(run.OpenGate?.TeamKey));
 
     private static bool Same(string? a, string? b) =>
         !string.IsNullOrEmpty(a) && !string.IsNullOrEmpty(b) && string.Equals(a.TrimStart('@'), b.TrimStart('@'), StringComparison.OrdinalIgnoreCase);

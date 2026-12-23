@@ -1,0 +1,35 @@
+/* Suggestion `phone-runs`: on a phone a row of the sections stacks, so it stays inside the screen. */
+@media (max-width: 48em) {
+  .stacked,
+  .stacked tbody { display: block; width: 100%; }
+
+  .stacked tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    padding: 8px 0;
+  }
+
+  .stacked td {
+    display: block;
+    width: auto !important;
+    max-width: 100%;
+    padding: 0;
+  }
+
+  .stacked td:empty { display: none; }
+
+  /* The title takes a line of its own, with its badges under it. */
+  .stacked td.titleCell { flex: 0 0 100%; order: -1; }
+  .stacked td.titleCell { width: 100% !important; }
+  .stacked td.titleCell { position: relative; padding-right: 28px; }
+  .stacked td.titleCell > div { flex-wrap: wrap; }
+
+  .stacked [data-testid='review-run-ignore'] {
+    position: absolute;
+    top: 0;
+    right: 0;
+    opacity: 0.6;
+  }
+}

@@ -26,8 +26,10 @@ Keep host/startup/body/teardown and per-test durations; finer phases unknown if 
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial | Environment |
 |---|---|---|---|---|---|---|---:|---:|---|---|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1591-repair/` | withheld-incident | `/*/*/(ChannelInputWithheldIncidentTests*)\|(DialogDeliveryAdmissionTests*)/*` | V-1, V-2, V-3, V-4, V-5, R-1, B2-B6 | every case, 0 failed/skipped at fixed source | 25 | 11 | true | `TEMP=/tmp` |
-| CP-3 | S1 | CP-1 | channel-regressions | `/*/*/(ChannelInbound*)\|(ChannelBridge*)/*` | inbound acceptance, wake recovery, queue receipt, busy recipients | every case, 0 failed/skipped | 88 | 6 | true | `TEMP=/tmp` |
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1591-repair/` | withheld-incident | `/*/*/DialogDeliveryAdmissionTests*/*` | V-1, V-2, V-3, V-4, V-5, R-1, B2-B6 | Combined with CP-1-channels, every case, 0 failed/skipped at fixed source | 2 | 11 | true | `TEMP=/tmp` |
+| CP-1-channels | S1 | `tests/Antiphon.Server.Channels.Tests -> bin-c1591-channels-cp-1/` | withheld-incident-channels | `/*/*/ChannelInputWithheldIncidentTests*/*` | V-1, V-2, V-3, V-4, V-5, R-1, B2-B6 | Run all selected channel cases. Apply the combined expectation in CP-1. | 23 | 11 | true | `TEMP=/tmp` |
+| CP-3 | S1 | CP-1 | channel-regressions | `/*/*/ChannelBridge*/*` | inbound acceptance, wake recovery, queue receipt, busy recipients | every case, 0 failed/skipped | 40 | 6 | true | `TEMP=/tmp` |
+| CP-3-channels | S1 | `tests/Antiphon.Server.Channels.Tests -> bin-c1591-inbound/` | channel-regressions-inbound | `/*/*/(ChannelInbound*)\|(ChannelBridgeServiceUnitTests*)/*` | inbound acceptance, wake recovery, queue receipt, busy recipients | every case, 0 failed/skipped | 48 | 6 | true | `TEMP=/tmp` |
 | CP-4 | S1 | CP-1 | migration-model | `/*/*/(AppDbContextModelTests*)\|(TestSchemaSnapshotTests*)\|(TestMigrationFingerprintTests*)\|(ChannelOutboundMigrationTests*)/*` | model/snapshot parity, schema clone, migration contracts | every case, 0 failed/skipped | 10 | 3 | true | `TEMP=/tmp` |
 | CP-5 | S1 | CP-1 | classification-guards | `/*/*/(TestClassificationPolicy*)\|(TestClassificationGuard*)\|(SlowTestRegistryMerge*)\|(SlowTestTripwire*)/*` | B1, registry integrity | every case, 0 failed/skipped | 47 | 3 | true | `TEMP=/tmp` |
 

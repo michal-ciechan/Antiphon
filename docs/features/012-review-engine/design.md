@@ -112,7 +112,7 @@ dismissal, prompt layers), the D-n row wins.
    - Queues exist per user, per team and overall. Routing uses code ownership (many-to-many, from
      CODEOWNERS), then random assignment among eligible members other than the author.
    - Findings go to the resolved author.
-   - The bot never approves while a blocker is open. A human clears a blocker with a reason; the
+   - The bot never approves while an actionable blocker is open. A human clears a blocker with a reason; the
      clear counts alone only when that person's **trust score** for the scope is at or above the
      threshold, otherwise a second trusted human confirms (11.6, 11.8).
    - Trust scores are kept per user per scope, recomputed nightly, adjustable by authorised people
@@ -164,7 +164,7 @@ dismissal, prompt layers), the D-n row wins.
 | D-18 | `baseDrift.affectedThreshold` is a policy setting, default 0.35. A probability at or above it that the base changes affect the PR means `affected`. The low default leans towards re-review (4.13). |
 | D-19 | When the base moves while `await-fixes` waits, the PR branch is not updated. The drift is recorded, the drift check re-runs on the author's next push, and the branch is updated only after approval or when the author opts in (4.2, 4.13). |
 | D-20 | Cost is shown in dollars first. Seat cost is an API-equivalent estimate (transcript tokens × the price table, as `AgentTask.CostUsd` is computed today). Jev and other API calls use their actual cost. Subscription quota % appears only in a tooltip. Under $1 shows as rounded cents ("5¢"); $1 or more as rounded dollars ("$4") (section 15). |
-| D-21 | The bot never approves while a blocker is open. A human clears a blocker by marking it "not a blocker" or "accepted risk", with a reason. The clear counts alone only when the person's trust score for the scope is at or above the `clearBlocker` threshold; otherwise a second human at or above it must confirm. With every blocker cleared, the bot may approve when everything else is clean (11.6). |
+| D-21 | The bot never approves while an actionable blocker is open. An open blocker classified as out-of-diff advice (§4.8) does not veto approval. A human clears a blocker by marking it "not a blocker" or "accepted risk", with a reason. The clear counts alone only when the person's trust score for the scope is at or above the `clearBlocker` threshold; otherwise a second human at or above it must confirm. With every blocker cleared, the bot may approve when everything else is clean (11.6). |
 | D-22 | Trust scores are kept per user per scope (repo, team, area) in the database and recomputed nightly. The person and their team lead can see them. New users start at a neutral score, which is above the thresholds in high-trust instances (an instance setting). Authorised people (team lead or maintainer, configurable) can adjust a score per scope by an offset or a pinned value, with a reason, an optional expiry and an audit trail. Nobody adjusts their own score. Raw and effective values are shown side by side (11.8). |
 | D-23 | Trust thresholds gate a fixed list of actions, each with a set behaviour below the threshold: a second person is needed, the action becomes a proposal, or the person can't be assigned. Thresholds are database settings like the weights (11.9). |
 | D-24 | The author can't decide their own gate, unless the owning team has one member and there are no other code owners. A per-repo override (`gates.authorMayDecide: always`) allows it (11.10). |
@@ -178,7 +178,7 @@ dismissal, prompt layers), the D-n row wins.
 | D-32 | Promotion thresholds: the same adjustment in 2 repos of a team goes by PR to the team layer; in 2 teams, to the company layer. Promotion PRs target those layers from day 1. A language or framework facet layer comes later (section 13). |
 | D-33 | Prompt sources are configured per instance. v1 models the full layer stack, resolved **company → team → instance → repo** (lowest to highest). The instance layer is the instance-wide `.antiphon` (instance-, graph- and workflow-wide). Team and Org entities carry their layer source: by default a folder inside the instance-wide `.antiphon` (`company/`, `teams/<team>/`), unless a separate source repo is configured. Language and framework facets come later (section 10). This replaces the two-layer v1 of 2026-11-21. |
 | D-34 | A dismissal at path, repo or team scope always shows a confirmation step that previews exactly what will happen, with an optional steer prompt. The learn PR and the original PR are linked both ways. Team scope queues a proposal until the 2-repo rule is met (11.7). |
-| D-35 | Bypass categories are a configurable list, with `security` and `data-loss` on by default. They post in any round, can't be conceded by the adjudicator alone, and route to `bypassRouteTo`, which defaults to the **owning team** (the PR's own). Another team, such as a security group, is an override (section 5). |
+| D-35 | Bypass categories are a configurable list, with `security` and `data-loss` on by default. They bypass the round bar subject to §4.8, can't be conceded by the adjudicator alone, and route to `bypassRouteTo`, which defaults to the **owning team** (the PR's own). Another team, such as a security group, is an override (section 5). |
 | D-36 | This design's phase cards are not filed until the card-claim feature exists (section 22). |
 | D-37 | `base-moved` with `keepUpToDate: true` compares the PR branch's merge-base with the base tip, so a branch that was already behind at review time is caught too. It emits `behind` or `moved` → `base-drift` → `update-branch`. With `keepUpToDate: false` it compares the reviewed base with the base tip (drift only). Rejected: the code host's "behind" status (provider-dependent, an extra API call, and it lags), and always updating (needless pushes, CI runs and approval churn) (4.12; OQ-13, accepted 2026-11-22). |
 | D-38 | `base-drift[affected]` re-reviews just the change, in delta mode, and the approval is withdrawn until that re-review passes (4.13; OQ-12, accepted 2026-11-22). |
@@ -483,14 +483,14 @@ rest of the summary verbatim.
 | Context pack (per group) | file | `packs` | reviewer, verify | shared prefix byte-identical across packs; token budget; every check's `@model` sections; a ledger row per file; nothing from the head's `.antiphon/` | `related.yaml`, check `relatedFiles`, `policy.yaml` `packs` |
 | Review findings (per group) | ABF `review-findings/1` | `reviewer` | collate, approval | parses (one repair call); every assigned check accounted for; anchors resolve | `docs/specs/block-format/v1.md` §7.1; `prompts/reviewer.md` |
 | Collated findings | JSON record | `collate` | verify | every reviewer reported; no duplicates above the similarity threshold | `policy.yaml` `collate` |
-| Verified findings | ABF | `verify` | publish, route | every finding kept or disproved; bypass findings not dropped alone | `prompts/verify.md`; provider chain settings |
-| Posted review | code-host object | `publish` | route, human-review | only findings above the bar inline; every posted finding linked to its thread | `policy.yaml` `rounds.post`, `handles`; `prompts/summary.md` |
+| Verified findings | ABF | `verify` | publish, route | every finding kept or disproved; in-diff bypass findings protected from verifier drops | `prompts/verify.md`; provider chain settings |
+| Posted review | code-host object | `publish` | route, human-review | only findings above the bar inline; inline findings linked to their threads and summary entries to the review | `policy.yaml` `rounds.post`, `handles`; `prompts/summary.md` |
 | Round route / human-approval verdict | JSON record | `route` / `needs-human-approval` | await-fixes, needs-human-approval, gates | exactly one output; every fired rule cites its evidence | `policy.yaml` `rounds`, `approval` |
 | Gate decision | event | `human-approve`, `human-review` | intake (with the steer), base-moved | decider authorised, at or above the gate's trust threshold (11.9), and not the author unless 11.10 allows it; decision allowed by the gate; a steer from below `acceptSteer` held for review | `workflow.yaml` gate nodes; `policy.yaml` `gates` |
 | Wait event | event | `await-fixes`, `await-merge` | intake, record-drift, base-drift, update-branch | back edge under `maxIterations` | `workflow.yaml` `await-fixes`, `await-merge` |
 | Drift record | JSON record | `record-drift` | delta | base range and code-only overlap stored; no model call; branch untouched | `workflow.yaml` `record-drift` |
 | Base-drift assessment | decision | `base-drift`, `delta` (recorded drift) | intake (with the rebase steer), packs, update-branch | code-only prefilter before any model call; verdict against `baseDrift.affectedThreshold`; an affected verdict lists the overlapping commits and files | `workflow.yaml` `base-drift`; `policy.yaml` `baseDrift`; `.antiphon/review/questions/base-drift.yaml` |
-| Approval record | code-host object | `bot-approve`, gates | base-moved, update-branch, await-merge | head equals the reviewed SHA; records the base it was reviewed against; no open blocker for a bot approval (D-21) | `policy.yaml` `approval.autoApproveRequires` |
+| Approval record | code-host object | `bot-approve`, gates | base-moved, update-branch, await-merge | head equals the reviewed SHA; records the base it was reviewed against; no actionable open blocker for a bot approval (D-21) | `policy.yaml` `approval.autoApproveRequires` |
 | Base-tip check | JSON record | `base-moved` | base-drift, await-merge | base ref fetched after the approval; exactly one output; `unchanged` only when the compared base (the branch's merge-base with `keepUpToDate`, else the reviewed base) equals the tip; `behind` only with `keepUpToDate` | `workflow.yaml` `base-moved`; `policy.yaml` `afterApproval.keepUpToDate` |
 | Branch update | event | `update-branch` | await-merge, await-fixes | approval carried only when `base-drift` said unaffected and patch ids are unchanged; `not-needed` only when `keepUpToDate` is off and the head merges cleanly; on an open PR only after the author opted in | `policy.yaml` `afterApproval` |
 
@@ -874,7 +874,19 @@ at the tag that hold the code identifiers the finding names, scored as `package-
 ### 4.8 Collate, dedupe, verify
 
 - Duplicates across groups, and against open findings and human comments, are collapsed.
-- A cheaper verifier tries to disprove each finding; one it disproves is dropped and recorded.
+- A cheaper verifier scores facts and worth. An in-diff bypass finding survives low scores.
+- **Outside the PR diff (GitHub #348).** Use the surviving candidate's original line in the
+  whole PR diff. Right-side context counts as in the diff. A line elsewhere in a changed file
+  follows the same rule as a line in an unchanged file. Reviewer packs and proxy hosts do not
+  establish membership.
+  - A numeric facts score below `FactsDropBelow` (fallback `VerifyDropBelow`, default 0.50)
+    drops the finding, including a bypass finding. Verify records the evidence.
+  - Worth below `WorthSummaryBelow` (default 0.50), facts exactly at the floor or either score
+    missing makes the finding nonblocking advice. Missing facts retain the unverified diagnostic.
+    Only the engine can set `out-of-diff-advice`. The flag persists across rounds and takes
+    precedence over D-21 and D-35. Severity and independent human approval rules stay intact.
+  - With facts above the floor and worth at or above its threshold, normal rules apply,
+    including any stricter `WorthAdviceBelow` for ordinary majors.
 - Anchors are re-resolved at the reviewed SHA; a finding whose anchor can't be found is dropped.
 - **Optional pattern: gate disputed findings.** This pattern is not in the default workflow. A repo
   that would rather re-review a finding the verifier disputes than drop it adds a `disputed` output
@@ -901,6 +913,9 @@ at the tag that hold the code identifiers the finding names, scored as `package-
 
 - Findings that clear the round's bar (section 5) are posted as **one PR review**: inline comments
   plus one summary comment that is edited in place each iteration.
+- Both proxy pickers require an eligible finding under §4.8. Outside advice can appear only
+  in the summary, with its reason. Deterministic conventions and regex findings have no
+  verifier rating, so outside the diff they keep their normal blocking rule without a proxy.
 - Below-bar findings are stored but not posted. Round-1 nits are listed in the summary comment only.
 - With no PR (a commit range), findings go to an Antiphon review gate instead (D-9).
 - **Run cost on the PR (GitHub #114).** `Review:Policy:ShowCost` (per instance and per repo) is
@@ -950,7 +965,7 @@ at the tag that hold the code identifiers the finding names, scored as `package-
 
 ### 4.10 Needs human approval
 
-A clean round (nothing above the bar and no open findings) goes to `needs-human-approval`, which
+A clean round (no blocking findings) goes to `needs-human-approval`, which
 answers one question: must a human approve? `yes` goes to the `human-approve` gate, `no` to
 `bot-approve`.
 
@@ -972,9 +987,9 @@ answers one question: must a human approve? `yes` goes to the `human-approve` ga
   are not checked. `bot-approve` also refuses such a change, for graphs that skip this question.
 
 **The bot approves only when all of these hold:**
-- no open blocker. This rule is not configurable (D-21). A blocker is closed only when it is fixed,
+- no actionable open blocker (D-21, subject to §4.8 and the approval policy). A blocker is closed only when it is fixed,
   or cleared by a human under 11.6. A clear still waiting for a second person keeps it open.
-- no open findings
+- no other blocking findings
 - every check given to a reviewer is accounted for
 - a non-shadow reviewer (or a simple-change rule) covered the change (GitHub #291)
 - head = reviewed SHA
@@ -1175,7 +1190,7 @@ afterApproval: { mode: leave-to-author, keepUpToDate: true, updateMethod: rebase
 - **Bypass categories (D-35).** `bypassCategories` is a per-repo list, layered like the rest of the
   policy, with `security` and `data-loss` on by default. A finding in a bypass category, by its
   check's `flags` or the finding's own `flags`:
-  - posts in any round, whatever the round's bar;
+  - clears any round's posting bar, subject to the outside scope rule in §4.8
   - gets its own reviewer group (4.5);
   - can't be conceded by the adjudicator alone (section 6); a concession opens a gate instead;
   - opens a review item in the queue of the `bypassRouteTo` team (11.3). By default that is the
@@ -1198,7 +1213,7 @@ human response (PR comment / thread reply / review submission / Antiphon gate or
 | Intent | Action |
 |---|---|
 | Dismiss / by design / won't fix | Resolve the thread, store the reason and scope, emit a learn signal. On a blocker this is a clear ("not a blocker" or accepted risk) and follows the trust gate (11.6). At path, repo or team scope the confirmation step comes first (11.7) |
-| Dispute | Adjudicator (completion): concede (resolve + learn signal), hold (reply with reasoning), or escalate to a gate. Bypass categories can't be conceded by the adjudicator alone. Built in GitHub #228 as a decision call right after the thread sync that records the dispute (`Review:Policy:Disputes`, getting-started section 7.7); a blocker is escalated rather than conceded, and the PR author's own accepted-risk reply follows `AuthorAcceptsRisk` |
+| Dispute | With settlement enabled, a standalone scope objection proven by the finding's location outside the reviewed base...head diff concedes the instance as `out_of_scope` without a model call. A blocker goes to a person. Otherwise the adjudicator can concede (resolve and signal), hold (reply with reasons) or escalate to a gate. It needs diff proof for a scope concession and cannot clear blockers or bypass categories alone. Resolving an outside non-blocker independently records a dismissal without accepting risk. The PR author's accepted-risk reply follows `AuthorAcceptsRisk` (`Review:Policy:Disputes`, getting-started section 7.7). |
 | Claims fixed | Recheck that one finding now |
 | Will fix | Mark it pending; the next push checks it |
 | Question about a finding | Answer in the thread from the pack context (completion) |
@@ -1937,7 +1952,7 @@ The deciding signal is recorded.
 
 ### 11.6 Blockers, dismissals and incidents
 
-- **The bot never approves while a blocker is open** (D-21, 4.10).
+- **The bot never approves while an actionable blocker is open** (D-21, 4.10).
 - **Clearing a blocker.** A human marks a blocker **not a blocker** (a false positive, or a severity
   that doesn't block) or **accepted risk**, with a required reason. A clear that stands closes the
   finding with reason category `false-positive`, `by-design` or `accepted-risk`.

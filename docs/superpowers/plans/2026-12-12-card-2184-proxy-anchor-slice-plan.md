@@ -209,9 +209,9 @@ Closed list. One build per producing row. CP-2 and CP-4 reuse CP-1 because all t
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2184-red/` | red-anchor | `/*/*/ReviewProxyAnchorTests/(Host_anchor_json_round_trips_path_line_and_rule*)\|(A_right_side_anchor_is_the_real_line_now_in_the_diff*)` | D-1, D-2 | 2 failed, 0 passed; exit 1 | 2 | 8 | false |
 | CP-2 | S1 | `CP-1` | red-host-fixed | `/*/*/ReviewThreadRulesTests/(An_outdated_proxy_host_line_does_not_confirm_a_persons_fixed*)\|(A_missing_thread_line_on_a_stored_host_does_not_confirm*)` | D-4 | 2 failed, 0 passed; exit 1 | 2 | 4 | false |
 | CP-3 | S1 | `tests/Antiphon.Server.Persistence.Tests -> bin-c2184-model-red/` | red-column | `/*/Antiphon.Tests.Migrations/AppDbContextModelTests/Review_finding_host_anchor_is_nullable_jsonb` | D-1 | 1 failed, 0 passed; exit 1 | 1 | 8 | false |
-| CP-4 | S1 | `CP-1` | red-e2e | `/*/*/ReviewEndToEndApiTests/A_later_diff_containing_the_real_anchor_replies_on_the_proxy_thread` | D-3 | 1 failed, 0 passed; exit 1; the missing reply text | 1 | 12 | true |
+| CP-4 | S1 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2184-red-rw-cp-4/` | red-e2e | `/*/*/ReviewEndToEndApiTests/A_later_diff_containing_the_real_anchor_replies_on_the_proxy_thread` | D-3 | 1 failed, 0 passed; exit 1; the missing reply text | 1 | 12 | true |
 | CP-5 | S2 | `tests/Antiphon.Tests -> bin-c2184-green/` | green-unit | `/*/*/(ReviewProxyAnchorTests*)\|(ReviewThreadRulesTests*)/*` | D-1, D-2, D-4 | 25 passed, 0 failed | 25 | 8 | false |
-| CP-6 | S2 | `CP-5` | green-e2e | `/*/*/ReviewEndToEndApiTests/(A_later_diff_containing_the_real_anchor_replies_on_the_proxy_thread*)\|(A_second_round_keeps_the_proxy_thread_and_does_not_reuse_its_line*)` | D-3 | 2 passed, 0 failed | 2 | 12 | true |
+| CP-6 | S2 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2184-green-rw-cp-6/` | green-e2e | `/*/*/ReviewEndToEndApiTests/(A_later_diff_containing_the_real_anchor_replies_on_the_proxy_thread*)|(A_second_round_keeps_the_proxy_thread_and_does_not_reuse_its_line*)` | D-3 | 2 passed, 0 failed | 2 | 12 | true |
 | CP-7 | S2 | `tests/Antiphon.Server.Persistence.Tests -> bin-c2184-model/` | green-model | `/*/Antiphon.Tests.Migrations/AppDbContextModelTests/*` | D-1 | 22 passed, 0 failed | 22 | 8 | false |
 
 ## Performance budget

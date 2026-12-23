@@ -45,6 +45,7 @@ internal static class SettingOverridesComposition
         builder.Services.AddLiveOptions<ReviewContextMapSettings>();
         // GitHub #344: the review lists read Review:Queue:IgnoreUntil per request.
         builder.Services.AddLiveOptions<ReviewQueueSettings>();
+        builder.Services.AddLiveOptions<ReviewStatsCheckSettings>();
         // GitHub #346: author resolution reads Review:Authors on each resolution.
         builder.Services.AddLiveOptions<ReviewAuthorSettings>();
         // GitHub #324: the code host and the poller read Review:CodeHostCalls per call and per pass.
@@ -54,6 +55,7 @@ internal static class SettingOverridesComposition
         builder.Services.AddLiveOptions<ReviewExecutorSettings>();
         builder.Services.AddLiveOptions<ReviewPollingSettings>();
         builder.Services.AddLiveOptions<ReviewTriggerSettings>();
+        builder.Services.AddLiveOptions<ReviewMentionReplySettings>();
         builder.Services.AddLiveOptions<ReviewTraceOtlpSettings>();
         // CARD-2495: the orchestration sections whose every reader takes .Value per call, per scope or per job run. The keys a hosted
         // loop or a startup job registration reads once are SettingKeys.RestartKeys; StaleWorkingTranscript (its recovery singleton

@@ -7,9 +7,9 @@ using Antiphon.TestSupport;
 
 namespace Antiphon.Tests.Checkpoints;
 
-// CARD-1199/CARD-1381: the checkpoint tool's bounded readers (its static project read, its git child and its MSBuild
-// evaluation) over a FIFO or a stub whose descendant holds both pipes, each probed in the staged script harness host
-// (checkpoint-bounded-reader) under the node supervisor. run-checkpoint.ps1's own readers went with it (unit 20).
+// CARD-1199/CARD-1381: the checkpoint tool's bounded static project read over a FIFO, probed in the staged script harness
+// host (checkpoint-bounded-reader) under the node supervisor. run-checkpoint.ps1's own readers went with it (unit 20); the
+// confinement's git child and MSBuild evaluation went with the confinement (operator, 2026-12-21: warm builds).
 [NativeLinuxOnly("Linux FIFO and process-group qualification")]
 [Category("Unit")]
 [ParallelLimiter<CheckpointToolSpawnLimit>]
@@ -18,10 +18,6 @@ public sealed class CheckpointBoundedReaderTests : CheckpointTestBase
     [Test]
     [Arguments("project", "ordinary")]
     [Arguments("project", "held")]
-    [Arguments("tool-git", "ordinary")]
-    [Arguments("tool-git", "held")]
-    [Arguments("tool-eval", "ordinary")]
-    [Arguments("tool-eval", "held")]
     public async Task changed_readers_bound_fifo_and_exited_child_pipes(string mode, string shape)
     {
         await RunProbeAsync(mode, shape);

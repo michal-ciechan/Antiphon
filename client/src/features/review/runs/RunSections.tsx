@@ -29,11 +29,15 @@ import { IgnoreBackBadge, IgnoreButton, IgnoredModeControl, IgnoresChip } from '
 import ignoreClasses from '../components/RunIgnore.module.css'
 import { RunPrRef } from '../components/RunPrRef'
 import { useAssignGate, useIgnoreKey, useIgnoreRun } from '../useReview'
-import { claimedBy, evalGroups, type RunSections, type TeamSection } from './runSectionModel'
+import { ResolvedAuthorTag } from '../components/ResolvedAuthor'
+import { claimedBy, evalGroups, unownedReason, type RunSections, type TeamSection } from './runSectionModel'
 import { RunHealthBadge } from '../components/RunHealthBadge'
 import { QueuePositionBadge } from '../components/QueuePositionBadge'
 import { byQueuePosition } from '../components/queuePosition'
 import { CostText } from '../components/CostText'
+import { useSuggestion } from '../../../shared/suggestions'
+import { RunAuthor } from './RunAuthor'
+import classes from './RunSections.module.css'
 
 /** One section on screen: its key (in the URL and the remembered choices), title, count and body. */
 export interface SectionBlock {
@@ -53,9 +57,9 @@ export interface SectionBlock {
 }
 
 /**
- * GitHub #226, #281, #285: the runs list in sections, in the configured order: the configured and own sections (GitHub #281), "Waiting for
- * me", one "Waiting for <team>" per team of the viewer's (with Pick up), one per other owner team (collapsed), "Waiting for anyone" (no
- * owner team), then by state: "Awaiting fixes" (by author), "Running" (with the current step), "Queued", "Failed" (with the reason),
+ * GitHub #226, #281, #285, #361: the runs list in sections, in the configured order: the configured and own sections (GitHub #281), "Mine:
+ * waiting for me", "Mine: waiting for approval", one "Waiting for <team>" per team of the viewer's (with Pick up), one per other team
+ * (collapsed), "Unauthored or unowned" (no owner team or an unresolved author, each row saying how to fix it), then by state: "Awaiting fixes" (by author), "Running" (with the current step), "Queued", "Failed" (with the reason),
  * "Evals and dry runs" (by eval and variant, with their cost), "Everything else" (the grid) and "Finished". A run is in the first section
  * it matches, or every one that repeats; only runs no section took reach the built-in ones. Each section shows its count, collapses, and
  * can be hidden with its runs; the hidden ones are listed at the bottom to show again.
@@ -106,9 +110,9 @@ export function RunSectionsView({
             body: (
               <SectionRows runs={shown} login={login} empty="None of your PRs waits on anyone."
                 detail={(run) =>
-                  run.openGate?.assignee ? (
+                  run.openGate?.assigneeLogin ? (
                     <>
-                      waiting on <UserAvatar login={run.openGate.assignee} size="xs" room="medium" />
+                      waiting on <UserAvatar login={run.openGate.assigneeLogin} displayName={run.openGate.assignee} size="xs" room="medium" />
                     </>
                   ) : (
                     `waiting on ${run.openGate?.teamKey ?? 'a reviewer'}`
@@ -123,13 +127,13 @@ export function RunSectionsView({
       case 'other-teams':
         return teamBlocks(builtIn.otherTeams, 'other-team', 'grape', 'review-run-section-other-team', 'an owner team you are not in')
       case 'anyone':
-        return simple('anyone', 'yellow', (runs) => <SectionRows runs={runs} login={login} pickUp empty="No run waits on a person without an owner team." />)
+        // GitHub #361: each row says what is missing (the author, the owner team) and how to fix it.
+        return simple('anyone', 'yellow', (runs) => (
+          <SectionRows runs={runs} login={login} pickUp empty="No run waits on a person without an owner or a resolved author." detail={unownedReason} />
+        ))
       case 'fixes':
-        return simple('fixes', 'violet', (runs) => <SectionRows runs={runs} login={login} empty="" detail={(run) => (
-          <>
-            by <UserAvatar login={run.subject.authorLogin} displayName={run.subject.authorDisplayName} size="xs" room="medium" />
-          </>
-        )} />,
+        // GitHub #361: every row shows its author, so this section needs no detail of its own.
+        return simple('fixes', 'violet', (runs) => <SectionRows runs={runs} login={login} empty="" />,
           'Waiting for the author to push or recheck, by author')
       case 'running':
         return simple('running', 'blue', (runs) => <SectionRows runs={runs} login={login} empty="" detail={currentStep} />)
@@ -366,6 +370,21 @@ export function AddSectionButton({ view, suggestedQuery }: { view: SectionView; 
   )
 }
 
+/**
+ * GitHub #361: the PR's person on every row: the resolved author (#346), and "via <bot>" when a service account opened it; hovering the
+ * note shows how the author was resolved.
+ */
+function RowAuthor({ run }: { run: ReviewRunSummaryDto }) {
+  const s = run.subject
+  if (useSuggestion('initials')) return <RunAuthor run={run} />
+  return (
+    <Group gap={4} wrap="nowrap" data-testid="review-run-section-author" style={{ minWidth: 0 }}>
+      <UserAvatar login={s.authorLogin} displayName={s.authorDisplayName} size="xs" room="medium" />
+      <ResolvedAuthorTag subject={{ ...s, openedByLogin: s.openedByLogin ?? s.authorLogin }} />
+    </Group>
+  )
+}
+
 /** GitHub #285: what a running run is doing: its live steps (node, and item for a fan-out), else its stage. */
 function currentStep(run: ReviewRunSummaryDto): string {
   const steps = (run.activeExecutions ?? []).map((e) => (e.itemKey ? `${e.nodeId} (${e.itemKey})` : e.nodeId))
@@ -410,6 +429,7 @@ function SectionRows({
   /** GitHub #285: one more cell, before the owners (the current step, the failure reason, the author or the eval case) */
   detail?: (run: ReviewRunSummaryDto) => ReactNode
 }) {
+  const stacked = useSuggestion('phone-runs')
   const assign = useAssignGate()
   const ignore = useIgnoreRun(login)
   const ignoreKey = useIgnoreKey(login)
@@ -453,7 +473,7 @@ function SectionRows({
           </Button>
         </Group>
       )}
-    <Table verticalSpacing={4} highlightOnHover>
+    <Table verticalSpacing={4} highlightOnHover className={stacked ? classes.stacked : undefined}>
       <Table.Tbody>
         {runs.map((run, index) => {
           const claimer = claimedBy(run)
@@ -471,7 +491,7 @@ function SectionRows({
               <Table.Td w={140}>
                 <RunPrRef run={run} size="sm" dimmed={false} />
               </Table.Td>
-              <Table.Td>
+              <Table.Td className={stacked ? classes.titleCell : undefined}>
                 <Group gap={6} wrap="nowrap">
                   {run.ignoredByMe && (
                     <Tooltip label="You ignore this PR">
@@ -491,13 +511,16 @@ function SectionRows({
                 </Group>
               </Table.Td>
               <Table.Td w={170}>
+                <RowAuthor run={run} />
+              </Table.Td>
+              <Table.Td w={170}>
                 {gate ? <GateKindBadge kind={gate.kind} title={gate.title} /> : (
                   <Group gap={4} wrap="nowrap"><RunStatusBadge status={run.status} size="xs" /><QueuePositionBadge run={run} /></Group>
                 )}
               </Table.Td>
               {detail && (
                 <Table.Td maw={320}>
-                  <Text size="xs" c="dimmed" lineClamp={1} data-testid="review-run-section-detail">
+                  <Text size="xs" c="dimmed" lineClamp={2} data-testid="review-run-section-detail">
                     {detail(run)}
                   </Text>
                 </Table.Td>
@@ -514,7 +537,7 @@ function SectionRows({
                 ) : (
                   pickUp &&
                   gate && (
-                    <Tooltip label="Take this run: it moves to your Waiting for me, and the team sees who has it.">
+                    <Tooltip label="Take this run: it moves to your Mine: waiting for me, and the team sees who has it.">
                       <Button size="compact-xs" variant="light" loading={assign.isPending && assign.variables?.gateId === gate.id}
                         onClick={() => assign.mutate({ gateId: gate.id, login })} data-testid="review-run-pick-up">
                         Pick up

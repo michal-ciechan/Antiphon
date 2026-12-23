@@ -4,6 +4,7 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Shouldly;
@@ -12,6 +13,87 @@ namespace Antiphon.Tests.Application;
 /// <summary>CARD-1150 S2 repair F2: a local spill pointer in either separator form must name a present, intact payload.</summary>
 public partial class DelegationDispatchRecoveryBoundaryTests
 {
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2190_Merge_spill_failure_refuses_goal_only_dispatch_then_recovers(bool busy)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var connection = schema.ConnectionString;
+        var seeded = await SeedCurrentAsync(connection, "Resolve conflicts and push the reviewed branch with its lease.");
+        try
+        {
+            await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(connection));
+            var owner = Guid.NewGuid();
+            db.AgentTasks.Add(new AgentTask
+            {
+                Id = owner, RootTaskId = owner, Role = AgentTaskRole.Code, Status = AgentTaskStatus.Blocked,
+                Title = "Conflicted owner", WorkingDirectory = seeded.Directory, CreatedAt = seeded.DispatchedAt,
+            });
+            var resolver = await db.AgentTasks.SingleAsync(t => t.Id == seeded.TaskId);
+            resolver.Role = AgentTaskRole.Merge;
+            resolver.Workspace = WorkspaceMode.Worktree;
+            resolver.ParentTaskId = resolver.RootTaskId = owner;
+            resolver.RequestedWorktreeBaseMode = RequestedWorktreeBaseMode.Target;
+            resolver.WorktreeBaseRequestedRef = new string('a', 40);
+            resolver.CommitOnSettle = CommitOnSettlePolicy.Never;
+            await db.SaveChangesAsync();
+            AgentTaskService.IsLandResolverChild(resolver).ShouldBeTrue();
+
+            // A file in the directory slot forces a local IOException even for a privileged test host.
+            var obstruction = Path.Combine(seeded.Directory, ".antiphon");
+            await File.WriteAllTextAsync(obstruction, "");
+            var request = RequestFor(seeded);
+            await using (var producer = await OpenQueueAsync(connection, seeded))
+            {
+                if (busy)
+                    await producer.MarkWorkingAsync();
+                await Should.ThrowAsync<IOException>(
+                    () => producer.Queue.EnsureDispatchBriefAsync(request, CancellationToken.None),
+                    "The API goal carries the push step without the mandatory Merge checks");
+                producer.Adapter.SubmittedBodies.ShouldBeEmpty();
+            }
+            (await db.SessionQueuedMessages.AnyAsync(m => m.AgentSessionId == seeded.SessionId)).ShouldBeFalse();
+            (await UserPromptCountAsync(connection, seeded.SessionId)).ShouldBe(0);
+
+            File.Delete(obstruction);
+            await using var recovery = await OpenQueueAsync(connection, seeded);
+            var retry = await recovery.Queue.EnsureDispatchBriefAsync(request, CancellationToken.None);
+            retry.Inserted.ShouldBeTrue();
+            if (busy)
+            {
+                recovery.Adapter.SubmittedBodies.ShouldBeEmpty();
+                await recovery.MarkIdleAsync();
+                await recovery.Queue.FlushSessionAsync(seeded.SessionId, CancellationToken.None);
+            }
+
+            var receipt = await recovery.Queue.EnsureDispatchBriefAsync(request, CancellationToken.None);
+            receipt.Kind.ShouldBe(DispatchBriefKind.Received);
+            receipt.MessageId.ShouldBe(retry.MessageId);
+            var sent = await SingleBriefAsync(connection, seeded.TaskId, "resolver recovery");
+            sent.Id.ShouldBe(retry.MessageId!.Value);
+            var prompt = (await UserPromptsAsync(connection, seeded.SessionId)).Single();
+            PromptSubmissionMatch.IsCompleteIn(sent.Body, prompt).ShouldBeTrue();
+            sent.Body.ShouldNotContain("qualification-invariant-preflight");
+            var path = DispatchBriefEvidence.AbsoluteSpillPath(sent.Body).ShouldNotBeNull();
+            var brief = await File.ReadAllTextAsync(path);
+            brief.ShouldContain(seeded.Goal);
+            brief.ShouldContain(DelegationReportFormatter.LandResolverPublishLine);
+            brief.ShouldContain("never force-push the target");
+            var instruction = brief.Split('\n').Single(line => line.Contains("qualification-invariant-preflight"));
+            instruction.ShouldContain("--merge --expected-source-sha");
+            instruction.ShouldContain("once on the final committed tree before publication");
+            instruction.ShouldContain("TestLaneCategoryGuardTests");
+            instruction.ShouldContain("TestFixtureCleanupGuardTests");
+            instruction.ShouldContain("DerivedImpactIndexInvariantTests");
+            instruction.ShouldContain("Stop on a new failure or missing proof");
+        }
+        finally
+        {
+            Directory.Delete(seeded.Directory, true);
+        }
+    }
+
     [Test]
     [Arguments("native", "missing")]
     [Arguments("native", "corrupt")]

@@ -52,7 +52,7 @@ public sealed class CheckpointAdmissionContractTests : CheckpointTestBase
             SourceCapture = _ => CheckpointFixtures.CleanSource(), TimeProvider = clock,
             Slots = new FixedSlotClient("off"), Driver = driver, Output = TextWriter.Null };
         var run = CheckpointApp.CreateRun(manifest,
-            new RunRequest { Commit = new string('a', 40), Slots = "off", TotalTimeoutMinutes = 1, KeepOutputs = true }, root, runtime);
+            new RunRequest { Commit = new string('a', 40), Slots = "off", TotalTimeoutMinutes = 1}, root, runtime);
         (await CheckpointApp.ExecuteAsync(run, CancellationToken.None, runtime)).ShouldBe(5);
         driver.Count(CheckpointFixtures.IsBuild).ShouldBe(1);
         driver.Count(CheckpointFixtures.IsRun).ShouldBe(0);
@@ -117,7 +117,6 @@ public sealed class CheckpointAdmissionContractTests : CheckpointTestBase
         driver.Starts.ShouldBeEmpty("admission timeout must precede every build and test driver");
         var state = new RunStateStore().TryRead(Path.Combine(run, "state.json"))!;
         state.Phase.ShouldBe("done");
-        state.CreatedOutputPaths.ShouldBeEmpty();
         ReportWriter.RequiredReceiptRefusal(run, state).ShouldBeNull("terminal admission receipt must pass the production reader");
         var report = ReceiptJson.Read<ReportModel>(Path.Combine(run, "report.json"), ReportWriter.Json);
         report.ExitCode.ShouldBe(4);
@@ -229,7 +228,7 @@ public sealed class CheckpointAdmissionContractTests : CheckpointTestBase
         };
         var runtime = new CheckpointApp.Runtime { EnvironmentLookup = _ => null, HostSnapshotText = "fixture", GitSnapshotText = "fixture", SourceBranch = "fixture", SourceCapture = _ => CheckpointFixtures.CleanSource(),
             Driver = driver, Slots = slots, TimeProvider = clock, Output = TextWriter.Null };
-        var run = CheckpointApp.CreateRun(manifest, new RunRequest { TotalTimeoutMinutes = 10, HardWallTimeoutMinutes = 30, KeepOutputs = true }, root, runtime);
+        var run = CheckpointApp.CreateRun(manifest, new RunRequest { TotalTimeoutMinutes = 10, HardWallTimeoutMinutes = 30}, root, runtime);
         using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var execute = CheckpointApp.ExecuteAsync(run, cancel.Token, runtime);
         try
@@ -265,7 +264,7 @@ public sealed class CheckpointAdmissionContractTests : CheckpointTestBase
         });
         var failedRuntime = new CheckpointApp.Runtime { EnvironmentLookup = _ => null, HostSnapshotText = "fixture", GitSnapshotText = "fixture", SourceBranch = "fixture", SourceCapture = _ => CheckpointFixtures.CleanSource(),
             Driver = failed, Slots = new FixedSlotClient("off"), Output = TextWriter.Null };
-        var failedRun = CheckpointApp.CreateRun(builtManifest, new RunRequest { KeepOutputs = true }, builtRoot, failedRuntime);
+        var failedRun = CheckpointApp.CreateRun(builtManifest, new RunRequest(), builtRoot, failedRuntime);
         (await CheckpointApp.ExecuteAsync(failedRun, CancellationToken.None, failedRuntime)).ShouldBe(1);
         var failure = JsonSerializer.Deserialize<ReportModel>(File.ReadAllText(Path.Combine(failedRun, "report.json")), ReportWriter.Json)!;
         failure.Rows.Single().Executed.ShouldBe(2);

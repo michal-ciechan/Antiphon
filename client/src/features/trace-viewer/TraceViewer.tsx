@@ -118,6 +118,7 @@ function LoadedTrace({
   filters,
   selection,
   collapse,
+  names,
 }: {
   document: OpenTelemetryDocument
   content: boolean
@@ -128,6 +129,7 @@ function LoadedTrace({
   filters?: TraceFilters
   selection?: TraceSelection
   collapse?: SpanCollapse
+  names?: SpanNames
 }) {
   const trace = useMemo(() => buildTranscriptTrace(document), [document])
   // GitHub #199: each span's parent, so a caller's extras can read the attributes of the spans above the selected one.
@@ -247,12 +249,14 @@ function LoadedTrace({
               onSelect={(span) => setSelectedId(span.id)}
               onToggle={(span) => toggle(span.id)}
               height={treeHeight}
+              names={names}
             />
           )}
         </Box>
         <Box style={{ flex: '2 1 320px', minWidth: 0 }}>
           {selected ? (
-            <TraceDetailsView key={selected.id} span={selected} contentEnabled={content} extras={spanExtras?.(selected, ancestors(selected))} />
+            <TraceDetailsView key={selected.id} span={selected} contentEnabled={content} extras={spanExtras?.(selected, ancestors(selected))}
+              name={names?.(selected)} />
           ) : null}
         </Box>
       </Group>
@@ -265,6 +269,9 @@ function LoadedTrace({
  * (GitHub #199: the execution a transcript span belongs to). Null for spans it has nothing for.
  */
 export type SpanExtras = (span: TranscriptSpan, ancestors: readonly TranscriptSpan[]) => ReactNode
+
+/** What a span is called on screen ("Read RefundService.cs"). */
+export type SpanNames = (span: TranscriptSpan) => string
 
 /** GitHub #265: the span search and "Errors only" when the caller keeps them (the run trace keeps them in the URL). */
 export type TraceFilters = {
@@ -307,6 +314,7 @@ export function TraceViewer({
   filters,
   selection,
   collapse,
+  names,
 }: {
   document: OpenTelemetryDocument | undefined
   loading: boolean
@@ -325,18 +333,22 @@ export function TraceViewer({
   filters?: TraceFilters
   selection?: TraceSelection
   collapse?: SpanCollapse
+  /** Set by the transcript viewer's Tree: spans carry these names, and content is always on, so its switch is left out. */
+  names?: SpanNames
 }) {
   return (
     <Stack gap="xs" data-testid="trace-viewer" miw={0}>
       <Group gap="sm" wrap="wrap">
-        <Switch
-          size="xs"
-          checked={content}
-          onChange={(event) => onContentChange(event.currentTarget.checked)}
-          label="Show content"
-          description="Prompts, answers, thinking and tool input and output; redacted and capped by the server"
-          data-testid="trace-content-toggle"
-        />
+        {!names && (
+          <Switch
+            size="xs"
+            checked={content}
+            onChange={(event) => onContentChange(event.currentTarget.checked)}
+            label="Show content"
+            description="Prompts, answers, thinking and tool input and output; redacted and capped by the server"
+            data-testid="trace-content-toggle"
+          />
+        )}
         {toolbar}
       </Group>
       {loading && !document ? (
@@ -373,6 +385,7 @@ export function TraceViewer({
           filters={filters}
           selection={selection}
           collapse={collapse}
+          names={names}
         />
       ) : (
         <Text size="sm" c="dimmed">

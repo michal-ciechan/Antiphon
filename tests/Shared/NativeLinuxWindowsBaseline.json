@@ -1277,17 +1277,6 @@
     },
     {
       "Suite": "antiphon",
-      "Concrete": "Antiphon.Tests.Checkpoints.CheckpointConfinementLedgerTests",
-      "Declaring": "Antiphon.Tests.Checkpoints.CheckpointConfinementLedgerTests",
-      "Signature": "unchanged_ledger_entries_are_not_hashed_when_the_slot_is_granted()",
-      "RowClass": "CheckpointConfinementLedgerTests",
-      "RowMethods": [
-        "unchanged_ledger_entries_are_not_hashed_when_the_slot_is_granted"
-      ],
-      "Identity": "antiphon|Antiphon.Tests.Checkpoints.CheckpointConfinementLedgerTests|Antiphon.Tests.Checkpoints.CheckpointConfinementLedgerTests|unchanged_ledger_entries_are_not_hashed_when_the_slot_is_granted()"
-    },
-    {
-      "Suite": "antiphon",
       "Concrete": "Antiphon.Tests.Checkpoints.CheckpointReceiptSafetyTests",
       "Declaring": "Antiphon.Tests.Checkpoints.CheckpointReceiptSafetyTests",
       "Signature": "linux_fifo_receipts_refuse_within_four_seconds()",
@@ -1296,206 +1285,6 @@
         "linux_fifo_receipts_refuse_within_four_seconds"
       ],
       "Identity": "antiphon|Antiphon.Tests.Checkpoints.CheckpointReceiptSafetyTests|Antiphon.Tests.Checkpoints.CheckpointReceiptSafetyTests|linux_fifo_receipts_refuse_within_four_seconds()"
-    },
-    {
-      "Suite": "antiphon",
-      "Concrete": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Declaring": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Signature": "external_build_payload_is_adopted_at_seal_and_removed_on_green()",
-      "RowClass": "OutputCleanupTests",
-      "RowMethods": [
-        "external_build_payload_is_adopted_at_seal_and_removed_on_green",
-        "file_added_after_seal_is_refused_and_kept",
-        "file_modified_after_seal_is_refused_and_kept",
-        "symlink_in_a_build_output_is_refused_before_and_after_seal",
-        "tracked_file_in_an_adopted_build_output_is_refused_and_kept",
-        "adopted_build_output_over_the_entry_cap_is_unsafe_tree",
-        "hard_linked_build_file_is_not_adopted_and_outside_bytes_stay",
-        "independent_writer_after_build_exit_is_not_adopted_and_cleanup_keeps_it",
-        "seal_without_driver_observed_build_exit_adopts_nothing",
-        "hanging_git_is_refused_and_killed_within_the_bound"
-      ],
-      "Identity": "antiphon|Antiphon.Tests.Checkpoints.OutputCleanupTests|Antiphon.Tests.Checkpoints.OutputCleanupTests|external_build_payload_is_adopted_at_seal_and_removed_on_green()"
-    },
-    {
-      "Suite": "antiphon",
-      "Concrete": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Declaring": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Signature": "file_added_after_seal_is_refused_and_kept()",
-      "RowClass": "OutputCleanupTests",
-      "RowMethods": [
-        "external_build_payload_is_adopted_at_seal_and_removed_on_green",
-        "file_added_after_seal_is_refused_and_kept",
-        "file_modified_after_seal_is_refused_and_kept",
-        "symlink_in_a_build_output_is_refused_before_and_after_seal",
-        "tracked_file_in_an_adopted_build_output_is_refused_and_kept",
-        "adopted_build_output_over_the_entry_cap_is_unsafe_tree",
-        "hard_linked_build_file_is_not_adopted_and_outside_bytes_stay",
-        "independent_writer_after_build_exit_is_not_adopted_and_cleanup_keeps_it",
-        "seal_without_driver_observed_build_exit_adopts_nothing",
-        "hanging_git_is_refused_and_killed_within_the_bound"
-      ],
-      "Identity": "antiphon|Antiphon.Tests.Checkpoints.OutputCleanupTests|Antiphon.Tests.Checkpoints.OutputCleanupTests|file_added_after_seal_is_refused_and_kept()"
-    },
-    {
-      "Suite": "antiphon",
-      "Concrete": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Declaring": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Signature": "file_modified_after_seal_is_refused_and_kept()",
-      "RowClass": "OutputCleanupTests",
-      "RowMethods": [
-        "external_build_payload_is_adopted_at_seal_and_removed_on_green",
-        "file_added_after_seal_is_refused_and_kept",
-        "file_modified_after_seal_is_refused_and_kept",
-        "symlink_in_a_build_output_is_refused_before_and_after_seal",
-        "tracked_file_in_an_adopted_build_output_is_refused_and_kept",
-        "adopted_build_output_over_the_entry_cap_is_unsafe_tree",
-        "hard_linked_build_file_is_not_adopted_and_outside_bytes_stay",
-        "independent_writer_after_build_exit_is_not_adopted_and_cleanup_keeps_it",
-        "seal_without_driver_observed_build_exit_adopts_nothing",
-        "hanging_git_is_refused_and_killed_within_the_bound"
-      ],
-      "Identity": "antiphon|Antiphon.Tests.Checkpoints.OutputCleanupTests|Antiphon.Tests.Checkpoints.OutputCleanupTests|file_modified_after_seal_is_refused_and_kept()"
-    },
-    {
-      "Suite": "antiphon",
-      "Concrete": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Declaring": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Signature": "symlink_in_a_build_output_is_refused_before_and_after_seal()",
-      "RowClass": "OutputCleanupTests",
-      "RowMethods": [
-        "external_build_payload_is_adopted_at_seal_and_removed_on_green",
-        "file_added_after_seal_is_refused_and_kept",
-        "file_modified_after_seal_is_refused_and_kept",
-        "symlink_in_a_build_output_is_refused_before_and_after_seal",
-        "tracked_file_in_an_adopted_build_output_is_refused_and_kept",
-        "adopted_build_output_over_the_entry_cap_is_unsafe_tree",
-        "hard_linked_build_file_is_not_adopted_and_outside_bytes_stay",
-        "independent_writer_after_build_exit_is_not_adopted_and_cleanup_keeps_it",
-        "seal_without_driver_observed_build_exit_adopts_nothing",
-        "hanging_git_is_refused_and_killed_within_the_bound"
-      ],
-      "Identity": "antiphon|Antiphon.Tests.Checkpoints.OutputCleanupTests|Antiphon.Tests.Checkpoints.OutputCleanupTests|symlink_in_a_build_output_is_refused_before_and_after_seal()"
-    },
-    {
-      "Suite": "antiphon",
-      "Concrete": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Declaring": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Signature": "tracked_file_in_an_adopted_build_output_is_refused_and_kept()",
-      "RowClass": "OutputCleanupTests",
-      "RowMethods": [
-        "external_build_payload_is_adopted_at_seal_and_removed_on_green",
-        "file_added_after_seal_is_refused_and_kept",
-        "file_modified_after_seal_is_refused_and_kept",
-        "symlink_in_a_build_output_is_refused_before_and_after_seal",
-        "tracked_file_in_an_adopted_build_output_is_refused_and_kept",
-        "adopted_build_output_over_the_entry_cap_is_unsafe_tree",
-        "hard_linked_build_file_is_not_adopted_and_outside_bytes_stay",
-        "independent_writer_after_build_exit_is_not_adopted_and_cleanup_keeps_it",
-        "seal_without_driver_observed_build_exit_adopts_nothing",
-        "hanging_git_is_refused_and_killed_within_the_bound"
-      ],
-      "Identity": "antiphon|Antiphon.Tests.Checkpoints.OutputCleanupTests|Antiphon.Tests.Checkpoints.OutputCleanupTests|tracked_file_in_an_adopted_build_output_is_refused_and_kept()"
-    },
-    {
-      "Suite": "antiphon",
-      "Concrete": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Declaring": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Signature": "adopted_build_output_over_the_entry_cap_is_unsafe_tree()",
-      "RowClass": "OutputCleanupTests",
-      "RowMethods": [
-        "external_build_payload_is_adopted_at_seal_and_removed_on_green",
-        "file_added_after_seal_is_refused_and_kept",
-        "file_modified_after_seal_is_refused_and_kept",
-        "symlink_in_a_build_output_is_refused_before_and_after_seal",
-        "tracked_file_in_an_adopted_build_output_is_refused_and_kept",
-        "adopted_build_output_over_the_entry_cap_is_unsafe_tree",
-        "hard_linked_build_file_is_not_adopted_and_outside_bytes_stay",
-        "independent_writer_after_build_exit_is_not_adopted_and_cleanup_keeps_it",
-        "seal_without_driver_observed_build_exit_adopts_nothing",
-        "hanging_git_is_refused_and_killed_within_the_bound"
-      ],
-      "Identity": "antiphon|Antiphon.Tests.Checkpoints.OutputCleanupTests|Antiphon.Tests.Checkpoints.OutputCleanupTests|adopted_build_output_over_the_entry_cap_is_unsafe_tree()"
-    },
-    {
-      "Suite": "antiphon",
-      "Concrete": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Declaring": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Signature": "independent_writer_after_build_exit_is_not_adopted_and_cleanup_keeps_it()",
-      "RowClass": "OutputCleanupTests",
-      "RowMethods": [
-        "external_build_payload_is_adopted_at_seal_and_removed_on_green",
-        "file_added_after_seal_is_refused_and_kept",
-        "file_modified_after_seal_is_refused_and_kept",
-        "symlink_in_a_build_output_is_refused_before_and_after_seal",
-        "tracked_file_in_an_adopted_build_output_is_refused_and_kept",
-        "adopted_build_output_over_the_entry_cap_is_unsafe_tree",
-        "hard_linked_build_file_is_not_adopted_and_outside_bytes_stay",
-        "independent_writer_after_build_exit_is_not_adopted_and_cleanup_keeps_it",
-        "seal_without_driver_observed_build_exit_adopts_nothing",
-        "hanging_git_is_refused_and_killed_within_the_bound"
-      ],
-      "Identity": "antiphon|Antiphon.Tests.Checkpoints.OutputCleanupTests|Antiphon.Tests.Checkpoints.OutputCleanupTests|independent_writer_after_build_exit_is_not_adopted_and_cleanup_keeps_it()"
-    },
-    {
-      "Suite": "antiphon",
-      "Concrete": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Declaring": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Signature": "seal_without_driver_observed_build_exit_adopts_nothing()",
-      "RowClass": "OutputCleanupTests",
-      "RowMethods": [
-        "external_build_payload_is_adopted_at_seal_and_removed_on_green",
-        "file_added_after_seal_is_refused_and_kept",
-        "file_modified_after_seal_is_refused_and_kept",
-        "symlink_in_a_build_output_is_refused_before_and_after_seal",
-        "tracked_file_in_an_adopted_build_output_is_refused_and_kept",
-        "adopted_build_output_over_the_entry_cap_is_unsafe_tree",
-        "hard_linked_build_file_is_not_adopted_and_outside_bytes_stay",
-        "independent_writer_after_build_exit_is_not_adopted_and_cleanup_keeps_it",
-        "seal_without_driver_observed_build_exit_adopts_nothing",
-        "hanging_git_is_refused_and_killed_within_the_bound"
-      ],
-      "Identity": "antiphon|Antiphon.Tests.Checkpoints.OutputCleanupTests|Antiphon.Tests.Checkpoints.OutputCleanupTests|seal_without_driver_observed_build_exit_adopts_nothing()"
-    },
-    {
-      "Suite": "antiphon",
-      "Concrete": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Declaring": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Signature": "hard_linked_build_file_is_not_adopted_and_outside_bytes_stay()",
-      "RowClass": "OutputCleanupTests",
-      "RowMethods": [
-        "external_build_payload_is_adopted_at_seal_and_removed_on_green",
-        "file_added_after_seal_is_refused_and_kept",
-        "file_modified_after_seal_is_refused_and_kept",
-        "symlink_in_a_build_output_is_refused_before_and_after_seal",
-        "tracked_file_in_an_adopted_build_output_is_refused_and_kept",
-        "adopted_build_output_over_the_entry_cap_is_unsafe_tree",
-        "hard_linked_build_file_is_not_adopted_and_outside_bytes_stay",
-        "independent_writer_after_build_exit_is_not_adopted_and_cleanup_keeps_it",
-        "seal_without_driver_observed_build_exit_adopts_nothing",
-        "hanging_git_is_refused_and_killed_within_the_bound"
-      ],
-      "Identity": "antiphon|Antiphon.Tests.Checkpoints.OutputCleanupTests|Antiphon.Tests.Checkpoints.OutputCleanupTests|hard_linked_build_file_is_not_adopted_and_outside_bytes_stay()"
-    },
-    {
-      "Suite": "antiphon",
-      "Concrete": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Declaring": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Signature": "hanging_git_is_refused_and_killed_within_the_bound(System.Threading.CancellationToken)",
-      "RowClass": "OutputCleanupTests",
-      "RowMethods": [
-        "external_build_payload_is_adopted_at_seal_and_removed_on_green",
-        "file_added_after_seal_is_refused_and_kept",
-        "file_modified_after_seal_is_refused_and_kept",
-        "symlink_in_a_build_output_is_refused_before_and_after_seal",
-        "tracked_file_in_an_adopted_build_output_is_refused_and_kept",
-        "adopted_build_output_over_the_entry_cap_is_unsafe_tree",
-        "hard_linked_build_file_is_not_adopted_and_outside_bytes_stay",
-        "independent_writer_after_build_exit_is_not_adopted_and_cleanup_keeps_it",
-        "seal_without_driver_observed_build_exit_adopts_nothing",
-        "hanging_git_is_refused_and_killed_within_the_bound"
-      ],
-      "Identity": "antiphon|Antiphon.Tests.Checkpoints.OutputCleanupTests|Antiphon.Tests.Checkpoints.OutputCleanupTests|hanging_git_is_refused_and_killed_within_the_bound(System.Threading.CancellationToken)"
     },
     {
       "Suite": "antiphon",
@@ -4046,17 +3835,6 @@
     },
     {
       "Suite": "antiphon",
-      "Concrete": "Antiphon.Tests.Checkpoints.CheckpointStampSafetyTests",
-      "Declaring": "Antiphon.Tests.Checkpoints.CheckpointStampSafetyTests",
-      "Signature": "tracked_stamp_shapes_are_bounded_and_leave_results_in_place(System.String)",
-      "RowClass": "CheckpointStampSafetyTests",
-      "RowMethods": [
-        "tracked_stamp_shapes_are_bounded_and_leave_results_in_place"
-      ],
-      "Identity": "antiphon|Antiphon.Tests.Checkpoints.CheckpointStampSafetyTests|Antiphon.Tests.Checkpoints.CheckpointStampSafetyTests|tracked_stamp_shapes_are_bounded_and_leave_results_in_place(System.String)"
-    },
-    {
-      "Suite": "antiphon",
       "Concrete": "Antiphon.Tests.Checkpoints.CheckpointTempRootSweepTests",
       "Declaring": "Antiphon.Tests.Checkpoints.CheckpointTempRootSweepTests",
       "Signature": "fifo_or_socket_root_is_reclaimed()",
@@ -5925,18 +5703,6 @@
     },
     {
       "Suite": "antiphon",
-      "Concrete": "Antiphon.Tests.Checkpoints.CheckpointConfinementLedgerTests",
-      "Declaring": "Antiphon.Tests.Checkpoints.CheckpointConfinementLedgerTests",
-      "Signature": "unchanged_ledger_entries_are_not_hashed_when_the_slot_is_granted()",
-      "Reason": "the statx stamp (inode and ctime) is read on Linux only",
-      "ReasonSha256": "4d678afd686ffb9fff85fc3aa70f0322fb904b7febbd94a049f4d8a17279f299",
-      "WindowsOutcomeAtGate": "NotExecuted",
-      "Site": "tests/Antiphon.Tests/Checkpoints/CheckpointConfinementLedgerTests.cs:186",
-      "Via": "unchanged_ledger_entries_are_not_hashed_when_the_slot_is_granted",
-      "Identity": "antiphon|Antiphon.Tests.Checkpoints.CheckpointConfinementLedgerTests|Antiphon.Tests.Checkpoints.CheckpointConfinementLedgerTests|unchanged_ledger_entries_are_not_hashed_when_the_slot_is_granted()"
-    },
-    {
-      "Suite": "antiphon",
       "Concrete": "Antiphon.Tests.Checkpoints.CheckpointReceiptSafetyTests",
       "Declaring": "Antiphon.Tests.Checkpoints.CheckpointReceiptSafetyTests",
       "Signature": "linux_fifo_receipts_refuse_within_four_seconds()",
@@ -5946,126 +5712,6 @@
       "Site": "tests/Antiphon.Tests/Checkpoints/CheckpointReceiptSafetyTests.cs:18",
       "Via": "linux_fifo_receipts_refuse_within_four_seconds",
       "Identity": "antiphon|Antiphon.Tests.Checkpoints.CheckpointReceiptSafetyTests|Antiphon.Tests.Checkpoints.CheckpointReceiptSafetyTests|linux_fifo_receipts_refuse_within_four_seconds()"
-    },
-    {
-      "Suite": "antiphon",
-      "Concrete": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Declaring": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Signature": "external_build_payload_is_adopted_at_seal_and_removed_on_green()",
-      "Reason": "this helper needs Linux statx",
-      "ReasonSha256": "55053f8ced61ea7f6e23f865a9ea5cbb2b3d83d736abf3727c248e2682616d9c",
-      "WindowsOutcomeAtGate": "NotExecuted",
-      "Site": "tests/Antiphon.Tests/Checkpoints/OutputCleanupTests.cs:1558",
-      "Via": "external_build_payload_is_adopted_at_seal_and_removed_on_green \u003E OutputCleanupTests.ExternalBuild",
-      "Identity": "antiphon|Antiphon.Tests.Checkpoints.OutputCleanupTests|Antiphon.Tests.Checkpoints.OutputCleanupTests|external_build_payload_is_adopted_at_seal_and_removed_on_green()"
-    },
-    {
-      "Suite": "antiphon",
-      "Concrete": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Declaring": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Signature": "file_added_after_seal_is_refused_and_kept()",
-      "Reason": "this helper needs Linux statx",
-      "ReasonSha256": "55053f8ced61ea7f6e23f865a9ea5cbb2b3d83d736abf3727c248e2682616d9c",
-      "WindowsOutcomeAtGate": "NotExecuted",
-      "Site": "tests/Antiphon.Tests/Checkpoints/OutputCleanupTests.cs:1558",
-      "Via": "file_added_after_seal_is_refused_and_kept \u003E OutputCleanupTests.ExternalBuild",
-      "Identity": "antiphon|Antiphon.Tests.Checkpoints.OutputCleanupTests|Antiphon.Tests.Checkpoints.OutputCleanupTests|file_added_after_seal_is_refused_and_kept()"
-    },
-    {
-      "Suite": "antiphon",
-      "Concrete": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Declaring": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Signature": "file_modified_after_seal_is_refused_and_kept()",
-      "Reason": "this helper needs Linux statx",
-      "ReasonSha256": "55053f8ced61ea7f6e23f865a9ea5cbb2b3d83d736abf3727c248e2682616d9c",
-      "WindowsOutcomeAtGate": "NotExecuted",
-      "Site": "tests/Antiphon.Tests/Checkpoints/OutputCleanupTests.cs:1558",
-      "Via": "file_modified_after_seal_is_refused_and_kept \u003E OutputCleanupTests.ExternalBuild",
-      "Identity": "antiphon|Antiphon.Tests.Checkpoints.OutputCleanupTests|Antiphon.Tests.Checkpoints.OutputCleanupTests|file_modified_after_seal_is_refused_and_kept()"
-    },
-    {
-      "Suite": "antiphon",
-      "Concrete": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Declaring": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Signature": "symlink_in_a_build_output_is_refused_before_and_after_seal()",
-      "Reason": "this helper needs Linux statx",
-      "ReasonSha256": "55053f8ced61ea7f6e23f865a9ea5cbb2b3d83d736abf3727c248e2682616d9c",
-      "WindowsOutcomeAtGate": "NotExecuted",
-      "Site": "tests/Antiphon.Tests/Checkpoints/OutputCleanupTests.cs:1558",
-      "Via": "symlink_in_a_build_output_is_refused_before_and_after_seal \u003E OutputCleanupTests.ExternalBuild",
-      "Identity": "antiphon|Antiphon.Tests.Checkpoints.OutputCleanupTests|Antiphon.Tests.Checkpoints.OutputCleanupTests|symlink_in_a_build_output_is_refused_before_and_after_seal()"
-    },
-    {
-      "Suite": "antiphon",
-      "Concrete": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Declaring": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Signature": "tracked_file_in_an_adopted_build_output_is_refused_and_kept()",
-      "Reason": "this helper needs Linux statx",
-      "ReasonSha256": "55053f8ced61ea7f6e23f865a9ea5cbb2b3d83d736abf3727c248e2682616d9c",
-      "WindowsOutcomeAtGate": "NotExecuted",
-      "Site": "tests/Antiphon.Tests/Checkpoints/OutputCleanupTests.cs:1558",
-      "Via": "tracked_file_in_an_adopted_build_output_is_refused_and_kept \u003E OutputCleanupTests.ExternalBuild",
-      "Identity": "antiphon|Antiphon.Tests.Checkpoints.OutputCleanupTests|Antiphon.Tests.Checkpoints.OutputCleanupTests|tracked_file_in_an_adopted_build_output_is_refused_and_kept()"
-    },
-    {
-      "Suite": "antiphon",
-      "Concrete": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Declaring": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Signature": "adopted_build_output_over_the_entry_cap_is_unsafe_tree()",
-      "Reason": "this helper needs Linux statx",
-      "ReasonSha256": "55053f8ced61ea7f6e23f865a9ea5cbb2b3d83d736abf3727c248e2682616d9c",
-      "WindowsOutcomeAtGate": "NotExecuted",
-      "Site": "tests/Antiphon.Tests/Checkpoints/OutputCleanupTests.cs:1558",
-      "Via": "adopted_build_output_over_the_entry_cap_is_unsafe_tree \u003E OutputCleanupTests.ExternalBuild",
-      "Identity": "antiphon|Antiphon.Tests.Checkpoints.OutputCleanupTests|Antiphon.Tests.Checkpoints.OutputCleanupTests|adopted_build_output_over_the_entry_cap_is_unsafe_tree()"
-    },
-    {
-      "Suite": "antiphon",
-      "Concrete": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Declaring": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Signature": "independent_writer_after_build_exit_is_not_adopted_and_cleanup_keeps_it()",
-      "Reason": "seal-time custody needs statx",
-      "ReasonSha256": "7976b8efa90b38f5a3c478b00e540b8c8acd63553bec48f0a60e02a5f56fc112",
-      "WindowsOutcomeAtGate": "NotExecuted",
-      "Site": "tests/Antiphon.Tests/Checkpoints/OutputCleanupTests.cs:351",
-      "Via": "independent_writer_after_build_exit_is_not_adopted_and_cleanup_keeps_it",
-      "Identity": "antiphon|Antiphon.Tests.Checkpoints.OutputCleanupTests|Antiphon.Tests.Checkpoints.OutputCleanupTests|independent_writer_after_build_exit_is_not_adopted_and_cleanup_keeps_it()"
-    },
-    {
-      "Suite": "antiphon",
-      "Concrete": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Declaring": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Signature": "seal_without_driver_observed_build_exit_adopts_nothing()",
-      "Reason": "seal-time custody needs statx",
-      "ReasonSha256": "7976b8efa90b38f5a3c478b00e540b8c8acd63553bec48f0a60e02a5f56fc112",
-      "WindowsOutcomeAtGate": "NotExecuted",
-      "Site": "tests/Antiphon.Tests/Checkpoints/OutputCleanupTests.cs:381",
-      "Via": "seal_without_driver_observed_build_exit_adopts_nothing",
-      "Identity": "antiphon|Antiphon.Tests.Checkpoints.OutputCleanupTests|Antiphon.Tests.Checkpoints.OutputCleanupTests|seal_without_driver_observed_build_exit_adopts_nothing()"
-    },
-    {
-      "Suite": "antiphon",
-      "Concrete": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Declaring": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Signature": "hard_linked_build_file_is_not_adopted_and_outside_bytes_stay()",
-      "Reason": "this helper needs Linux statx",
-      "ReasonSha256": "55053f8ced61ea7f6e23f865a9ea5cbb2b3d83d736abf3727c248e2682616d9c",
-      "WindowsOutcomeAtGate": "NotExecuted",
-      "Site": "tests/Antiphon.Tests/Checkpoints/OutputCleanupTests.cs:1558",
-      "Via": "hard_linked_build_file_is_not_adopted_and_outside_bytes_stay \u003E OutputCleanupTests.ExternalBuild",
-      "Identity": "antiphon|Antiphon.Tests.Checkpoints.OutputCleanupTests|Antiphon.Tests.Checkpoints.OutputCleanupTests|hard_linked_build_file_is_not_adopted_and_outside_bytes_stay()"
-    },
-    {
-      "Suite": "antiphon",
-      "Concrete": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Declaring": "Antiphon.Tests.Checkpoints.OutputCleanupTests",
-      "Signature": "hanging_git_is_refused_and_killed_within_the_bound(System.Threading.CancellationToken)",
-      "Reason": "hanging-git proof runs on Linux",
-      "ReasonSha256": "1754cd5b690dffb5311c2135d5e255df12c5f3f214a413ea35dfc8842d534d89",
-      "WindowsOutcomeAtGate": "NotExecuted",
-      "Site": "tests/Antiphon.Tests/Checkpoints/OutputCleanupTests.cs:774",
-      "Via": "hanging_git_is_refused_and_killed_within_the_bound",
-      "Identity": "antiphon|Antiphon.Tests.Checkpoints.OutputCleanupTests|Antiphon.Tests.Checkpoints.OutputCleanupTests|hanging_git_is_refused_and_killed_within_the_bound(System.Threading.CancellationToken)"
     },
     {
       "Suite": "antiphon",
@@ -6966,18 +6612,6 @@
       "Site": "tests/Antiphon.Tests/TestHelpers/NativeLinuxGate.cs:8",
       "Via": "C994_Exited_owned_containers_are_removed_without_volumes \u003E C1008HostFixture.RequireNativeLinux \u003E NativeLinuxGate.Require",
       "Identity": "antiphon|Antiphon.Tests.Scripts.RemoteScriptContractTests|Antiphon.Tests.Scripts.RemoteScriptContractTests|C849_Deploy_prepares_and_verifies_before_acceptance()"
-    },
-    {
-      "Suite": "antiphon",
-      "Concrete": "Antiphon.Tests.Checkpoints.CheckpointStampSafetyTests",
-      "Declaring": "Antiphon.Tests.Checkpoints.CheckpointStampSafetyTests",
-      "Signature": "tracked_stamp_shapes_are_bounded_and_leave_results_in_place(System.String)",
-      "Reason": "Linux source-shape qualification",
-      "ReasonSha256": "00af105b019b2deff08f9a213e9c1ce080e4a0dc7b568d2b80c98cd1638abb14",
-      "WindowsOutcomeAtGate": "NotExecuted",
-      "Site": "tests/Antiphon.Tests/Checkpoints/CheckpointStampSafetyTests.cs:27",
-      "Via": "tracked_stamp_shapes_are_bounded_and_leave_results_in_place",
-      "Identity": "antiphon|Antiphon.Tests.Checkpoints.CheckpointStampSafetyTests|Antiphon.Tests.Checkpoints.CheckpointStampSafetyTests|tracked_stamp_shapes_are_bounded_and_leave_results_in_place(System.String)"
     },
     {
       "Suite": "antiphon",

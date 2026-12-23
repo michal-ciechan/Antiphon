@@ -198,8 +198,8 @@ Server, Any OS, default placement. One isolated build and one canonical TUnit fi
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1-red | `tests/Antiphon.Tests -> bin-c2609-red/` | approval-red | `/*/Antiphon.Tests.Review/(ReviewEndToEndApiTests*)\|(GitHubCodeHostTests*)/(C2609_*)\|(C343_*)\|(The_bots_approval_at_the_head_is_found_and_others_are_not*)` | V-1, V-2, R-1, R-2, R-3 | 9 executed, only V-1 and V-2 fail as specified, 7 passed, 0 skipped | 9 | 30 |
-| CP-2 | S1-green | `tests/Antiphon.Tests -> bin-c2609-green/` | approval-green | `/*/Antiphon.Tests.Review/(ReviewEndToEndApiTests*)\|(GitHubCodeHostTests*)/(C2609_*)\|(C343_*)\|(The_bots_approval_at_the_head_is_found_and_others_are_not*)` | V-1, V-2, R-1, R-2, R-3 | 9 executed, 9 passed, 0 failed or skipped | 9 | 30 |
+| CP-1 | S1-red | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2609-red/` | approval-red | `/*/Antiphon.Tests.Review/(ReviewEndToEndApiTests*)|(GitHubCodeHostTests*)/(C2609_*)|(C343_*)|(The_bots_approval_at_the_head_is_found_and_others_are_not*)` | V-1, V-2, R-1, R-2, R-3 | 9 executed, only V-1 and V-2 fail as specified, 7 passed, 0 skipped | 9 | 30 |
+| CP-2 | S1-green | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2609-green/` | approval-green | `/*/Antiphon.Tests.Review/(ReviewEndToEndApiTests*)|(GitHubCodeHostTests*)/(C2609_*)|(C343_*)|(The_bots_approval_at_the_head_is_found_and_others_are_not*)` | V-1, V-2, R-1, R-2, R-3 | 9 executed, 9 passed, 0 failed or skipped | 9 | 30 |
 
 totalTimeoutMinutes: 30
 totalTimeoutOverrideReason: CARD-2609 runs one SHA at a time. Each row already allows about twice the 924 s paired p95. Doubling that allowance again gives 70 min per selected row or 130 min for the unused union.

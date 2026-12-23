@@ -45,6 +45,8 @@ import {
   type ScheduleTriggerEvent,
 } from '../../api/schedules'
 import { EMPTY_FORM, createBody, formFromRow, patchBody, targetText, type ScheduleForm, type Timing } from './scheduleForm'
+import { PhoneTable } from '../../shared/PhoneTable'
+import { usePhoneSuggestion } from '../../shared/usePhone'
 
 const KINDS: ScheduleKind[] = ['Prompt', 'Card', 'Delegate', 'ReviewRun', 'Command']
 /** Misfires and refusals stand out in the history. */
@@ -73,6 +75,7 @@ function creatorText(row: ScheduleDto): string {
  * fire now and remove.
  */
 export function SchedulesPage() {
+  const phone = usePhoneSuggestion('phone-wide')
   const [filters, setFilters] = useState<ScheduleFilters>({})
   const list = useSchedules(filters)
   const agents = useAgentList()
@@ -106,7 +109,7 @@ export function SchedulesPage() {
         </Button>
       </Group>
 
-      <Group gap="sm" align="flex-end" wrap="wrap">
+      <Group gap="sm" align="flex-end" wrap="wrap" style={phone ? { display: 'grid', gridTemplateColumns: '1fr 1fr' } : undefined}>
         <Select
           label="Agent"
           placeholder="any"
@@ -160,7 +163,8 @@ export function SchedulesPage() {
       )}
 
       {rows.length > 0 && (
-        <Table striped highlightOnHover data-testid="schedules-table">
+        <PhoneTable phone={{ rows: ['rest', 'fit', { as: 'rest', order: 1 }, { as: 'line', order: 3 }, { as: 'fit', order: 2 },
+          { as: 'grow', order: 4 }, { as: 'fit', order: 4 }] }} striped highlightOnHover data-testid="schedules-table">
           <Table.Thead>
             <Table.Tr>
               <Table.Th>Name</Table.Th>
@@ -194,7 +198,7 @@ export function SchedulesPage() {
               />
             ))}
           </Table.Tbody>
-        </Table>
+        </PhoneTable>
       )}
 
       <Modal

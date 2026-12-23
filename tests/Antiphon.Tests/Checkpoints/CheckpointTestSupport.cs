@@ -43,10 +43,10 @@ internal sealed class FakeDriver : IDriver
             foreach (var script in _scripts)
             {
                 if (script.Match(request))
-                    return await script.Run(request, cancellationToken).ConfigureAwait(false);
+                    return LeaveBuildOutput(request, await script.Run(request, cancellationToken).ConfigureAwait(false));
             }
 
-            return new DriverResult(0, "", "");
+            return LeaveBuildOutput(request, new DriverResult(0, "", ""));
         }
         finally
         {
@@ -56,6 +56,44 @@ internal sealed class FakeDriver : IDriver
                 InFlight--;
             }
         }
+    }
+
+    // A green fake build leaves what a real one does: the project's entry assembly under bin/Debug/net9.0/, which the
+    // build record lists (a record with no built assembly never verifies). An existing assembly is left as it is, as an
+    // incremental build would. Builds in this checkout's own projects are never faked onto disk.
+    public bool LeavesBuildOutput { get; init; } = true;
+
+    private DriverResult LeaveBuildOutput(DriverRequest request, DriverResult result)
+    {
+        if (!LeavesBuildOutput || result.ExitCode != 0 || result.Killed || result.TimedOut
+            || !CheckpointFixtures.IsBuild(request) || request.Arguments.Count < 2 || string.IsNullOrEmpty(request.WorkingDirectory))
+            return result;
+        var full = Path.GetFullPath(Path.Combine(request.WorkingDirectory, request.Arguments[1]));
+        var repo = Path.GetFullPath(CheckpointFixtures.RepoRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        if (full.StartsWith(repo, StringComparison.OrdinalIgnoreCase))
+            return result;
+        string directory, name;
+        if (full.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+        {
+            directory = Path.GetDirectoryName(full)!;
+            name = Path.GetFileNameWithoutExtension(full);
+        }
+        else
+        {
+            directory = full;
+            var projects = Directory.Exists(full) ? Directory.GetFiles(full, "*.csproj") : [];
+            name = projects.Length == 1 ? Path.GetFileNameWithoutExtension(projects[0]) : Path.GetFileName(full);
+        }
+
+        var bin = Path.Combine(directory, "bin", "Debug", "net9.0");
+        var dll = Path.Combine(bin, name + ".dll");
+        if (!File.Exists(dll))
+        {
+            Directory.CreateDirectory(bin);
+            File.WriteAllText(dll, "fixture assembly");
+        }
+
+        return result;
     }
 
     public void Kill(bool entireProcessTree)
@@ -155,8 +193,64 @@ internal sealed class ScriptedHttpHandler : HttpMessageHandler
     }
 }
 
+// The removal an isolated bin-* output got while a checkpoint run still owned one: CheckpointDelete with the creation
+// inventory and the seal's ledger. Runs own no build output since 2026-12-21; the tool and shadow copies still remove
+// through the same ledger, so its contracts keep this one entry point.
+internal static class OwnedOutputRemoval
+{
+    public static CleanResult Remove(string root, string id, string output,
+        Antiphon.HostCleanup.Checkpoints.CheckpointCleanupContext? context = null)
+    {
+        context ??= CheckpointCleanupDefaults.Context;
+        var cleanup = new CheckpointOutputCleanup(context);
+        var full = Path.GetFullPath(output).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var present = context.Io.DirectoryExists(full) || context.Io.FileExists(full);
+        var name = Path.GetFileName(full);
+        if (!cleanup.IsStrictlyInside(Path.GetFullPath(root), full))
+            return new CleanResult { Refusals = present ? ["outside-isolated-root"] : [] };
+        if (!cleanup.IsIsolatedOutputId(name))
+            return new CleanResult { Refusals = present ? ["not-isolated-output"] : [] };
+        if (name != id || !context.Io.DirectoryExists(full))
+            return new CleanResult();
+        var result = new CheckpointDelete(context).Apply(full,
+            new DeleteOwnership
+            {
+                IsolatedRoot = Path.GetFullPath(root),
+                CreatedPaths = [output],
+                RequireInventory = true,
+                RequireBinName = true,
+                AllowOutsideRepository = false,
+            });
+        return result.Disposition switch
+        {
+            DeleteDisposition.Refused => new CleanResult { Refusals = [result.Reason ?? "refused"] },
+            DeleteDisposition.Deleted or DeleteDisposition.DryRun
+                => new CleanResult { Deleted = [result.Path] },
+            _ => new CleanResult(),
+        };
+    }
+}
+
 internal static class CheckpointFixtures
 {
+    // A finished standard build of the project (operator, 2026-12-21: builds are warm, in bin/ and obj/): its entry
+    // assembly under bin/Debug/net9.0/ and the build record in obj/ that lets a --no-build row trust it.
+    public static CheckpointBuildBinding WriteStandardBuild(string root, string project, IReadOnlyList<string> properties,
+        SourceObservation source)
+    {
+        var full = Path.GetFullPath(Path.Combine(root, project));
+        var isFile = full.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase);
+        var directory = isFile ? Path.GetDirectoryName(full)! : full;
+        var name = isFile ? Path.GetFileNameWithoutExtension(full) : Path.GetFileName(directory);
+        var bin = Path.Combine(directory, "bin", "Debug", "net9.0");
+        Directory.CreateDirectory(bin);
+        File.WriteAllText(Path.Combine(bin, name + ".dll"), "fixture assembly");
+        var binding = CheckpointBuildBinding.Expected(root, project, properties, source);
+        Directory.CreateDirectory(binding.OutputPath);
+        if (binding.Write() is { } refusal) throw new InvalidOperationException("build record: " + refusal);
+        return binding;
+    }
+
     public static DateTimeOffset AfterFileClock(params string[] paths)
     {
         for (var i = 0; i < 50; i++)
@@ -306,7 +400,7 @@ internal static class CheckpointFixtures
         doc.Save(path);
     }
 
-    public static CheckpointManifest TwoRowManifest(string root, string projectA = "tests/Antiphon.Tests", string projectB = "tests/Antiphon.Tests")
+    public static CheckpointManifest TwoRowManifest(string root, string projectA = "tests/Antiphon.Tests", string projectB = "tests/Other.Tests")
     {
         var manifest = new CheckpointManifest { ResultsRoot = root };
         manifest.Builds.Add(new BuildSpec { Id = "bin-a", Project = projectA, OutputPath = "bin-a/" });

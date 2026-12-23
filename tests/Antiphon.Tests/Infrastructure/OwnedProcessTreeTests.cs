@@ -391,7 +391,8 @@ public sealed class OwnedProcessTreeTests
 
         var start = OperatingSystem.IsWindows()
             ? new ProcessStartInfo { FileName = "cmd.exe", Arguments = "/c exit 0", UseShellExecute = false }
-            : new ProcessStartInfo { FileName = "/bin/true", UseShellExecute = false };
+            // macOS ships true only at /usr/bin/true.
+            : new ProcessStartInfo { FileName = OperatingSystem.IsMacOS() ? "/usr/bin/true" : "/bin/true", UseShellExecute = false };
         using var exited = Process.Start(start);
         exited.ShouldNotBeNull();
         exited.WaitForExit(10_000).ShouldBeTrue();

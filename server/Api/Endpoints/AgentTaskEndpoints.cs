@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Api.Middleware;
@@ -11,6 +12,7 @@ using Antiphon.Server.Infrastructure.Security;
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using Antiphon.Server.Domain;
 using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Api.Endpoints;
@@ -456,6 +458,28 @@ public static class AgentTaskEndpoints
         {
             var taskId = await service.ResolveTaskIdAsync(id, ct);
             return Results.Ok(await outcomes.RecordFindingAsync(taskId, request, ct));
+        });
+
+        tasks.MapPost("/{id:guid}/sync-debts/{debtId:guid}/abandon", async (
+            Guid id, Guid debtId, AbandonSyncDebtRequest? request, HttpContext http,
+            IOptions<PhoneHomeRunnerSettings> settings, SettlementSyncRecoveryService recovery,
+            [Microsoft.AspNetCore.Mvc.FromServices] IAgentTaskStore store, CancellationToken ct) =>
+        {
+            OperatorCredential.Require(http, settings.Value, "Abandoning a sync debt requires the operator credential.",
+                readExistingOnly: true);
+            if (request?.ExpectedAttempt is not > 0)
+                throw new ValidationException("expectedAttempt", "Give the positive attempt number from the debt.");
+            if (!GitObjectId.IsFull(request.ExpectedSourceSha))
+                throw new ValidationException("expectedSourceSha", "Give the full source SHA from the debt.");
+            var reason = request.Reason?.Trim();
+            if (reason is not { Length: >= 1 and <= 200 }
+                || request.Reason!.EnumerateRunes().Any(r => Rune.GetUnicodeCategory(r) is UnicodeCategory.Control
+                    or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator)
+                || reason.Contains(http.Request.Headers[OperatorTokenFile.Header].ToString(), StringComparison.OrdinalIgnoreCase))
+                throw new ValidationException("reason", "Give 1 to 200 printable characters without credentials.");
+
+            return Results.Ok(await recovery.AbandonAsync(id, debtId, request.ExpectedAttempt.Value,
+                request.ExpectedSourceSha!, reason, store, ct));
         });
 
         tasks.MapPost("/{id}/review-evidence/rebind", async (

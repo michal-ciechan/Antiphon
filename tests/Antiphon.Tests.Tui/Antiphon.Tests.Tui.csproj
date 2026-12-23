@@ -80,6 +80,7 @@
     <Compile Include="..\Antiphon.SessionRunner.Tests\HerdrPaneDisposalFixture.cs" Link="TestHelpers\HerdrPaneDisposalFixture.cs" />
     <Compile Include="..\Shared\HerdrTestProcess.cs" Link="TestHelpers\HerdrTestProcess.cs" />
     <Compile Include="..\Shared\TestShell.cs" Link="TestHelpers\TestShell.cs" />
+    <Compile Include="..\Shared\RunnerChildDirectories.cs" Link="TestHelpers\RunnerChildDirectories.cs" />
     <!-- Slice 13b: registers the Codex integration in the Core static default registries for hand-built services. -->
     <Compile Include="..\Shared\CodexAgentKindTestRegistration.cs" Link="TestHelpers\CodexAgentKindTestRegistration.cs" />
     <Compile Include="..\Antiphon.Resilience.Tests\ResilienceTestSupport.cs" Link="Infrastructure\Resilience\ResilienceTestSupport.cs" />
@@ -109,7 +110,6 @@
   <ItemGroup>
     <!-- Helpers Antiphon.Tests still uses: they stay there and are compiled here by link (CARD-1729 phase 4 pattern). -->
     <Compile Include="../Antiphon.Tests/Agents/AbsenceCertificateShape.cs" Link="Agents/AbsenceCertificateShape.cs" />
-    <Compile Include="../Antiphon.Tests/Agents/FakeAgentProtocolAdapter.cs" Link="Agents/FakeAgentProtocolAdapter.cs" />
     <Compile Include="../Antiphon.Tests/Agents/HeadedClaudeGate.cs" Link="Agents/HeadedClaudeGate.cs" />
     <Compile Include="../Antiphon.Tests/Agents/HeadedCodexGate.cs" Link="Agents/HeadedCodexGate.cs" />
     <Compile Include="../Antiphon.Tests/Agents/HerdrRealCliCanarySupport.cs" Link="Agents/HerdrRealCliCanarySupport.cs" />
@@ -135,28 +135,16 @@
     <Compile Include="../Antiphon.Tests/Scripts/ScriptHarnessWindowsProcessFixture.cs" Link="Scripts/ScriptHarnessWindowsProcessFixture.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/WindowsScriptHarnessProcess.cs" Link="Scripts/WindowsScriptHarnessProcess.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/AgentControlServiceFixture.cs" Link="TestHelpers/AgentControlServiceFixture.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/BridgeQueueHarness.cs" Link="TestHelpers/BridgeQueueHarness.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/QueueTestClock.cs" Link="TestHelpers/QueueTestClock.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/ChannelOutboundTestDriver.cs" Link="TestHelpers/ChannelOutboundTestDriver.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/ClaudeDialogFixture.cs" Link="TestHelpers/ClaudeDialogFixture.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/DelegationTestServices.cs" Link="TestHelpers/DelegationTestServices.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/DirectSessionRunnerClient.cs" Link="TestHelpers/DirectSessionRunnerClient.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/EffortFixtureCompletion.cs" Link="TestHelpers/EffortFixtureCompletion.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/EffortFixtureComposer.cs" Link="TestHelpers/EffortFixtureComposer.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/FakeSessionRunnerClient.cs" Link="TestHelpers/FakeSessionRunnerClient.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/HerdrDisposalHttpFixture.cs" Link="TestHelpers/HerdrDisposalHttpFixture.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/MockEventBus.cs" Link="TestHelpers/MockEventBus.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/OwnedPtyFixtureCleanup.cs" Link="TestHelpers/OwnedPtyFixtureCleanup.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/PhoneHomeReceiveControl.cs" Link="TestHelpers/PhoneHomeReceiveControl.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/PhoneHomeTestHost.cs" Link="TestHelpers/PhoneHomeTestHost.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/Ports/InMemoryRows.cs" Link="TestHelpers/Ports/InMemoryRows.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/Ports/InMemoryTransactions.cs" Link="TestHelpers/Ports/InMemoryTransactions.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/RecordingLogger.cs" Link="TestHelpers/RecordingLogger.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/RecordingSessionStopper.cs" Link="TestHelpers/RecordingSessionStopper.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/RollingRunnerSettings.cs" Link="TestHelpers/RollingRunnerSettings.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/StartRefGit.cs" Link="TestHelpers/StartRefGit.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/StoreAwareTranscript.cs" Link="TestHelpers/StoreAwareTranscript.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/TestOwnedPtyHost.cs" Link="TestHelpers/TestOwnedPtyHost.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/WorktreeLockChild.cs" Link="TestHelpers/WorktreeLockChild.cs" />
   </ItemGroup>

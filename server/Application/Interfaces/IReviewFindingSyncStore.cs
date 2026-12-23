@@ -20,6 +20,13 @@ public interface IReviewFindingSyncStore
     /// </summary>
     Task<List<Guid>> PendingFindingIdsAsync(CancellationToken ct);
 
+    /// <summary>GitHub #363: <see cref="PendingFindingIdsAsync(CancellationToken)"/> without the events still backing off at <paramref name="now"/>.</summary>
+    Task<List<Guid>> PendingFindingIdsAsync(DateTime now, CancellationToken ct) => PendingFindingIdsAsync(ct);
+
+    /// <summary>GitHub #363: the findings (of one run, or one finding) with a Failed event, with their events, tracked.</summary>
+    Task<List<ReviewFinding>> FailedFindingsAsync(Guid? runId, Guid? findingId, CancellationToken ct) =>
+        throw new NotSupportedException(nameof(FailedFindingsAsync));
+
     /// <summary>The findings <paramref name="pending"/> with their events, tracked.</summary>
     Task<List<ReviewFinding>> TrackedFindingsAsync(List<Guid> pending, CancellationToken ct);
 

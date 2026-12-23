@@ -12,9 +12,24 @@
     <Compile Include="../scripts/lib/BuildDriverEnvironment.cs" Link="Infrastructure/BuildDriverEnvironment.cs" />
     <Compile Include="../scripts/lib/LeaseTempDirectory.cs" Link="Infrastructure/LeaseTempDirectory.cs" />
     <InternalsVisibleTo Include="Antiphon.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.ReviewWeb.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Routing.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Channels.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Distillation.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Quotas.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Boot.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.WorktreeCleanup.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.HeldEvents.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.WorkspacePaths.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.ReceiptScan.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.Review.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.TeamHome.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.ApiSettings.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.AgentTui.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Hosting.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.PhoneHome.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.SessionQueue.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.ApiKeys.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Tui" />
     <InternalsVisibleTo Include="Antiphon.Agents.Codex.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Support" />

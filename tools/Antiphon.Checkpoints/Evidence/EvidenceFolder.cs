@@ -8,8 +8,7 @@ namespace Antiphon.Checkpoints;
 public static class EvidenceFolder
 {
     public static void Write(string runDirectory, ReportModel model, bool removeToolCopy, string? imageDirectory = null,
-        CheckpointCleanupContext? context = null, IReadOnlyDictionary<string, string>? replayProperties = null,
-        IReadOnlySet<string>? warmBuilds = null)
+        CheckpointCleanupContext? context = null, IReadOnlyDictionary<string, string>? replayProperties = null)
     {
         context ??= CheckpointCleanupDefaults.Context;
         var write = new CheckpointWrite(context);
@@ -40,13 +39,9 @@ public static class EvidenceFolder
                     rowFailures.AppendLine("rerun:");
                     rowFailures.AppendLine(rowCommands);
                     rerun.AppendLine(rowCommands);
-                    // The checkpoint row validates and holds the warm partition for the duration of replay.
-                    if (row.Build is null || warmBuilds?.Contains(row.Build) != true)
-                    {
-                        var rawCommand = RawCommand(model, row, failure.Name);
-                        rowFailures.AppendLine(rawCommand);
-                        rerun.AppendLine(rawCommand);
-                    }
+                    var rawCommand = RawCommand(model, row, failure.Name);
+                    rowFailures.AppendLine(rawCommand);
+                    rerun.AppendLine(rawCommand);
                     rowFailures.AppendLine();
                 }
 
@@ -139,8 +134,7 @@ public static class EvidenceFolder
     {
         var filter = FilterOf(failureName);
         return "dotnet run --project " + ProjectOf(model, row)
-            + " --no-build --property:OutputPath=" + OutputOf(model, row)
-            + " -- --treenode-filter \"" + filter + "\"";
+            + " --no-build -- --treenode-filter \"" + filter + "\"";
     }
 
     private static string FilterOf(string failureName)

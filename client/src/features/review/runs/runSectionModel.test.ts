@@ -9,6 +9,12 @@ type Opts = {
   teams?: string[]
   assignee?: string | null
   addressedTo?: string[]
+  addressedPersonally?: string[]
+  teamKey?: string | null
+  openedBy?: string
+  resolvedBy?: string | null
+  checks?: 'passed' | 'failed' | 'pending'
+  behind?: string | null
   gate?: boolean
   eval?: { evalId: string; suite: string; case: string; variant: string | null; repeat: number }
   dryRun?: boolean
@@ -21,7 +27,15 @@ const run = (id: string, o: Opts = {}): ReviewRunSummaryDto =>
     id,
     status: o.status ?? 'AtGate',
     waitingOn: o.waitingOn === undefined ? 'Humans' : o.waitingOn,
-    subject: { authorLogin: o.author ?? 'dana', owners: (o.teams ?? []).map((name) => ({ kind: 'Team', name })) },
+    subject: {
+      authorLogin: o.author ?? 'dana',
+      openedByLogin: o.openedBy ?? o.author ?? 'dana',
+      authorResolvedBy: o.resolvedBy ?? null,
+      owners: (o.teams ?? []).map((name) => ({ kind: 'Team', name })),
+    },
+    checks: o.checks ? { headSha: 'abc', state: o.checks, passed: 0, total: 1, summary: '', readAt: '', checks: [] } : null,
+    behindHeadSha: o.behind ?? null,
+    pendingRound: null,
     eval: o.eval ?? null,
     dryRun: !!o.dryRun || !!o.eval,
     costUsd: o.cost ?? 0,
@@ -29,7 +43,8 @@ const run = (id: string, o: Opts = {}): ReviewRunSummaryDto =>
     openGate:
       o.gate === false
         ? null
-        : { id: `g-${id}`, kind: 'ApprovalGate', nodeId: null, title: 'Approval gate', assignee: o.assignee ?? null, openedAt: '', assigneeLogin: o.assignee ?? null, addressedTo: o.addressedTo ?? [] },
+        : { id: `g-${id}`, kind: 'ApprovalGate', nodeId: null, title: 'Approval gate', assignee: o.assignee ?? null, openedAt: '', assigneeLogin: o.assignee ?? null,
+            addressedTo: o.addressedTo ?? o.addressedPersonally ?? [], addressedPersonally: o.addressedPersonally ?? [], teamKey: o.teamKey ?? null },
   }) as unknown as ReviewRunSummaryDto
 
 const lee = { login: 'lee', teams: ['platform', 'org/deploy'] }
@@ -37,8 +52,8 @@ const ids = (runs: ReviewRunSummaryDto[]) => runs.map((r) => r.id)
 
 // GitHub #226 acceptance criteria.
 describe('sectionRuns', () => {
-  it('puts a run whose gate is addressed to the viewer under "Waiting for me" and nowhere else', () => {
-    const s = sectionRuns([run('a', { addressedTo: ['Lee'], teams: ['@org/platform'] })], lee)
+  it('puts a run whose gate asks the viewer for themselves under "Mine: waiting for me" and nowhere else', () => {
+    const s = sectionRuns([run('a', { addressedPersonally: ['Lee'], teams: ['@org/platform'] })], lee)
     expect(ids(s.me)).toEqual(['a'])
     expect(s.teams).toEqual([])
     expect(s.anyone).toEqual([])
@@ -54,7 +69,7 @@ describe('sectionRuns', () => {
     expect(s.me).toEqual([])
   })
 
-  it('moves a picked-up run to the claimer\'s "Waiting for me" and marks it claimed for the rest of the team', () => {
+  it('moves a picked-up run to the claimer\'s "Mine: waiting for me" and marks it claimed for the rest of the team', () => {
     const claimed = run('c', { teams: ['@org/platform'], assignee: 'lee' })
     expect(ids(sectionRuns([claimed], lee).me)).toEqual(['c'])
     const forKim = sectionRuns([claimed, run('d', { teams: ['@org/platform'] })], { login: 'kim', teams: ['platform'] })
@@ -78,7 +93,7 @@ describe('sectionRuns', () => {
     expect(s.teams.map((t) => [t.team, ids(t.runs)])).toEqual([['@org/platform', ['theirs']]])
   })
 
-  it('GH285_names_the_other_team_a_run_waits_on_and_keeps_only_runs_with_no_owner_team_under_waiting_for_anyone', () => {
+  it('GH285_names_the_other_team_a_run_waits_on_and_keeps_only_runs_with_no_owner_team_under_unauthored_or_unowned', () => {
     const s = sectionRuns([run('e', { teams: ['@org/billing'] }), run('f'), run('e2', { teams: ['@org/billing', '@org/risk'] })], lee)
     expect(s.otherTeams.map((t) => [t.team, ids(t.runs)])).toEqual([
       ['@org/billing', ['e', 'e2']],
@@ -133,7 +148,7 @@ describe('sectionRuns', () => {
     ])
   })
 
-  it('puts a run on the viewer\'s own PR waiting on its author under "Waiting for me"', () => {
+  it('puts a run on the viewer\'s own PR waiting on its author under "Mine: waiting for me"', () => {
     const s = sectionRuns([run('j', { status: 'AwaitingFixes', waitingOn: 'Author', gate: false, author: 'LEE' })], lee)
     expect(ids(s.me)).toEqual(['j'])
   })
@@ -155,6 +170,77 @@ describe('sectionRuns', () => {
   })
 })
 
+// GitHub #361 acceptance: personal sections split by what the viewer must do.
+describe('GH361 sections', () => {
+  it('GH361_own_awaiting_fixes_pr_is_mine_waiting_for_me', () => {
+    const s = sectionRuns([run('a', { author: 'lee', status: 'AwaitingFixes', waitingOn: 'Bot', gate: false, teams: ['@org/platform'] })], lee)
+    expect(ids(s.me)).toEqual(['a'])
+    expect(s.fixes).toEqual([])
+  })
+
+  it('GH361_own_clean_pr_at_an_approval_gate_is_mine_waiting_for_approval', () => {
+    const s = sectionRuns([run('b', { author: 'lee', teams: ['@org/platform'], checks: 'passed' })], lee)
+    expect(ids(s.myPrs)).toEqual(['b'])
+    expect(s.me).toEqual([])
+  })
+
+  it('GH361_a_gate_on_my_team_asked_of_me_as_a_team_member_is_my_team_not_me', () => {
+    const s = sectionRuns([run('c', { teamKey: '@org/platform', addressedTo: ['lee', 'kim'], addressedPersonally: [], teams: ['@org/platform'] })], lee)
+    expect(s.me).toEqual([])
+    expect(s.teams.map((t) => [t.team, ids(t.runs)])).toEqual([['@org/platform', ['c']]])
+  })
+
+  it('GH361_a_gate_addressed_to_me_personally_is_me', () => {
+    const s = sectionRuns([run('d', { teamKey: '@org/platform', addressedTo: ['lee', 'kim'], addressedPersonally: ['@LEE'], teams: ['@org/platform'] })], lee)
+    expect(ids(s.me)).toEqual(['d'])
+    expect(s.teams).toEqual([])
+  })
+
+  it('GH361_a_bot_pr_whose_author_is_unknown_is_unauthored_even_with_an_owner_team', () => {
+    const s = sectionRuns([run('e', { author: 'deps[bot]', openedBy: 'deps[bot]', resolvedBy: 'unknown', teams: ['@org/platform'] })], lee)
+    expect(ids(s.anyone)).toEqual(['e'])
+    expect(s.teams).toEqual([])
+  })
+
+  it('GH361_a_pr_with_no_owners_that_reached_me_only_as_the_starter_is_unowned', () => {
+    const s = sectionRuns([run('f', { addressedTo: ['lee'], addressedPersonally: [] })], lee)
+    expect(ids(s.anyone)).toEqual(['f'])
+    expect(s.me).toEqual([])
+  })
+
+  it('GH361_a_bot_pr_resolved_to_me_waiting_on_its_author_is_mine_waiting_for_me', () => {
+    const s = sectionRuns(
+      [run('g', { author: 'lee', openedBy: 'release-bot[bot]', resolvedBy: 'requested-by', waitingOn: 'Author', status: 'AwaitingFixes', gate: false })],
+      lee,
+    )
+    expect(ids(s.me)).toEqual(['g'])
+  })
+
+  it('GH361_own_pr_with_failed_checks_is_me', () => {
+    const s = sectionRuns([run('h', { author: 'lee', status: 'AwaitingChecks', waitingOn: 'Bot', gate: false, checks: 'failed' })], lee)
+    expect(ids(s.me)).toEqual(['h'])
+  })
+
+  it('GH361_own_pr_behind_with_no_round_queued_is_me_but_not_while_running', () => {
+    const s = sectionRuns(
+      [
+        run('i', { author: 'lee', status: 'Approved', waitingOn: null, gate: false, behind: 'ef50a8c' }),
+        run('j', { author: 'lee', status: 'Running', waitingOn: 'Bot', gate: false, behind: 'ef50a8c' }),
+      ],
+      lee,
+    )
+    expect(ids(s.me)).toEqual(['i'])
+    expect(ids(s.running)).toEqual(['j'])
+  })
+
+  it('GH361_a_gate_team_the_viewer_is_not_in_goes_under_that_team_even_when_an_owner_team_is_theirs', () => {
+    const r = { ...run('k', { teamKey: '@org/billing', teams: ['@org/platform'] }), viewerTeams: ['@org/platform'] } as ReviewRunSummaryDto
+    const s = sectionRuns([r], lee)
+    expect(s.teams).toEqual([])
+    expect(s.otherTeams.map((t) => [t.team, ids(t.runs)])).toEqual([['@org/billing', ['k']]])
+  })
+})
+
 describe('teamMatches', () => {
   it('matches a full or short team name, with or without @', () => {
     expect(teamMatches('@org/platform', 'platform')).toBe(true)
@@ -169,7 +255,7 @@ describe('server membership', () => {
     const r = { ...run('m', { teams: ['@org/platform', '@org/billing'] }), viewerTeams: ['@org/billing'] } as ReviewRunSummaryDto
     const s = sectionRuns([r, { ...run('n', { teams: ['@org/platform'] }), viewerTeams: [] } as ReviewRunSummaryDto], { login: 'lee', teams: [] })
     expect(s.teams.map((t) => [t.team, ids(t.runs)])).toEqual([['@org/billing', ['m']]])
-    // GitHub #285: none of the viewer's teams owns `n`, so it waits under its owner team's name, not "Waiting for anyone".
+    // GitHub #285: none of the viewer's teams owns `n`, so it waits under its owner team's name, not "Unauthored or unowned".
     expect(s.otherTeams.map((t) => [t.team, ids(t.runs)])).toEqual([['@org/platform', ['n']]])
     expect(s.anyone).toEqual([])
   })

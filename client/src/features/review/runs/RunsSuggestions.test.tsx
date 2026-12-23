@@ -1,0 +1,54 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { SuggestionContext } from '../../../shared/suggestions'
+import { renderWithProviders, screen, userEvent, waitFor, within } from '../../../test/utils'
+import { forceReviewApiMode } from '../reviewApi'
+import { ReviewRunsPage } from '../ReviewRunsPage'
+import { EMPTY_RUNS_FILTERS, useReviewUiStore } from '../useReviewUiStore'
+
+beforeEach(() => {
+  forceReviewApiMode('fake')
+  useReviewUiStore.setState({ runsFilters: EMPTY_RUNS_FILTERS })
+  window.localStorage.clear()
+  window.history.replaceState(null, '', '/reviews')
+})
+afterEach(() => {
+  forceReviewApiMode(null)
+  window.localStorage.clear()
+  window.history.replaceState(null, '', '/')
+})
+
+const page = () => renderWithProviders(<SuggestionContext.Provider value="all"><ReviewRunsPage /></SuggestionContext.Provider>)
+
+describe('the review list with its suggestions on', () => {
+  it('groups by whose move it is, and remembers a folded group', async () => {
+    const user = userEvent.setup()
+    page()
+    const group = await screen.findByRole('region', { name: 'Your team: nobody has taken these' })
+    expect(within(group).getAllByTestId('review-run-group-row').length).toBeGreaterThan(0)
+    await user.click(within(group).getByRole('button', { expanded: true }))
+    expect(within(group).queryAllByTestId('review-run-group-row')).toHaveLength(0)
+    expect(window.localStorage.getItem('antiphon.review.runs.groups')).toContain('"team-open":true')
+  })
+
+  it('takes a review from the row, and it moves to yours', async () => {
+    const user = userEvent.setup()
+    page()
+    const team = await screen.findByRole('region', { name: 'Your team: nobody has taken these' })
+    const row = within(team).getAllByTestId('review-run-group-row')[0]
+    const id = row.getAttribute('data-run')
+    await user.click(within(row).getByTestId('review-run-pick-up'))
+    await waitFor(() => {
+      const yours = screen.getByRole('region', { name: 'Yours: needs your decision' })
+      expect(within(yours).getAllByTestId('review-run-group-row').map((r) => r.getAttribute('data-run'))).toContain(id)
+    })
+  })
+
+  it('keeps the numbers as filters in the short strip', async () => {
+    const user = userEvent.setup()
+    page()
+    const people = await screen.findByRole('button', { name: /Waiting for people/ })
+    await user.click(people)
+    expect(people).toHaveAttribute('aria-pressed', 'true')
+    expect(useReviewUiStore.getState().runsFilters.humans).toBe(true)
+  })
+})

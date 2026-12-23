@@ -3,7 +3,7 @@ namespace Antiphon.Checkpoints;
 /// <summary>
 /// The real <see cref="ICheckpointGit"/>: libgit2 in process first, a hardened git child for anything libgit2
 /// declines or cannot load for. The routing and fallbacks are the code the tool ran before the seam
-/// (<see cref="ConfinementGitReads"/>, <see cref="SourceGitReads"/>, <see cref="GitSnapshot"/>), moved unchanged:
+/// (<see cref="SourceGitReads"/>, <see cref="GitSnapshot"/>), moved unchanged:
 /// the same commands, outputs and refusals. Stateless; one shared instance.
 /// </summary>
 public sealed class CheckpointGitAdapter : ICheckpointGit
@@ -11,20 +11,6 @@ public sealed class CheckpointGitAdapter : ICheckpointGit
     public static CheckpointGitAdapter Instance { get; } = new();
 
     private CheckpointGitAdapter() { }
-
-    public IDisposable ReadBatch() => CheckpointProcessRunner.DriverSettingsScope();
-
-    public GitAnswer<string> TopLevel(string directory) => ConfinementGitReads.TopLevel(directory);
-
-    public GitAnswer<string> Head(string repository) => ConfinementGitReads.Head(repository);
-
-    public GitAnswer<IReadOnlyDictionary<string, string>> IndexEntries(string repository) => ConfinementGitReads.IndexEntries(repository);
-
-    public GitAnswer<IReadOnlyList<string>> OtherPaths(string repository, bool ignored) => ConfinementGitReads.OtherPaths(repository, ignored);
-
-    public GitAnswer<IReadOnlyList<string>> DirtyTrackedPaths(string repository) => ConfinementGitReads.DirtyTrackedPaths(repository);
-
-    public SourceRead ReadSource(string repository) => SourceGitReads.ReadWithLibGit2(repository);
 
     public (HeadReading First, HeadReading Second) ReadHeadTwice(string repository) => SourceGitReads.ReadHeadTwice(repository);
 

@@ -99,6 +99,43 @@ public class StartRefAvailabilityTests
         }
     }
 
+    /// <summary>
+    /// GitHub #368: a delegated reviewer's PR head that a force-push left off <c>refs/pull/7/head</c> (a pinned eval head) is fetched by
+    /// its SHA after the PR ref, inside the same deadline; a head origin has neither way is refused with both reasons.
+    /// </summary>
+    [Test]
+    public async Task GH368_a_pr_head_a_force_push_left_off_the_pr_ref_is_fetched_by_its_sha()
+    {
+        await SkipIfGitUnavailableAsync();
+        var root = NewRoot();
+        try
+        {
+            var (repo, _, origin) = await CreateRepoAsync(root);
+            // As GitHub does: any commit the repository holds is served by its SHA, on a ref or not.
+            await GitAsync(origin, "config", "uploadpack.allowAnySHA1InWant", "true");
+            var other = Path.Combine(root, "other");
+            await GitAsync(root, "clone", "--quiet", origin, other);
+            var pinned = await CommitAsync(other, "task.txt", "pinned");
+            await GitAsync(other, "push", "--quiet", "origin", "HEAD:refs/pull/7/head");
+            await GitAsync(other, "reset", "--quiet", "--hard", "HEAD~1");
+            var rewritten = await CommitAsync(other, "task.txt", "rewritten");
+            await GitAsync(other, "push", "--quiet", "--force", "origin", "HEAD:refs/pull/7/head");
+            (await ResolvesAsync(repo, pinned)).ShouldBeFalse("precondition: the pinned head must be missing locally");
+
+            (await Build().TryFetchPullRequestHeadAsync(repo, 7, pinned, CancellationToken.None)).ShouldBeNull();
+
+            (await ResolvesAsync(repo, pinned)).ShouldBeTrue("fetched by its SHA");
+            (await ResolvesAsync(repo, rewritten)).ShouldBeTrue("the PR ref was fetched first");
+            var gone = new string('d', 40);
+            (await Build().TryFetchPullRequestHeadAsync(repo, 7, gone, CancellationToken.None)).ShouldNotBeNull()
+                .ShouldStartWith($"origin's refs/pull/7/head does not contain {gone}, and origin did not serve it by its SHA either (");
+        }
+        finally
+        {
+            DeleteDirectory(root);
+        }
+    }
+
     [Test]
     public async Task A_full_sha_naming_a_blob_is_refused_as_not_a_commit()
     {

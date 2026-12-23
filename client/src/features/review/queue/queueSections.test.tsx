@@ -129,9 +129,9 @@ describe('GH281 own sections on the runs list', () => {
     renderWithProviders(<ReviewRunsPage />)
     const me = await screen.findByTestId('review-run-section-me', {}, { timeout: 8000 })
 
-    await userEvent.setup().click(within(me).getByRole('button', { name: /^Waiting for me/ }))
+    await userEvent.setup().click(within(me).getByRole('button', { name: /^Mine: waiting for me/ }))
 
-    await waitFor(() => expect(within(me).getByRole('button', { name: /^Waiting for me/ })).toHaveAttribute('aria-expanded', 'false'))
+    await waitFor(() => expect(within(me).getByRole('button', { name: /^Mine: waiting for me/ })).toHaveAttribute('aria-expanded', 'false'))
     expect(readKeysParam(new URLSearchParams(window.location.search).get('collapsed'))).toEqual(expect.arrayContaining(['me', 'rest']))
   })
 })

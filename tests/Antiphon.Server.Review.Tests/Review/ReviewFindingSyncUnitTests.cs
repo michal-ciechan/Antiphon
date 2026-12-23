@@ -133,6 +133,151 @@ public sealed class ReviewFindingSyncUnitTests
         evt.SyncState.ShouldBe(ReviewSyncState.Synced);
     }
 
+    private const string NoPermission = "GitHub GraphQL: reviewer-bot does not have the correct permissions to execute ResolveReviewThread";
+
+    /// <summary>
+    /// GitHub #363: the reply posts and the resolve is refused: the event records the resolve as the failed operation, the kind and the
+    /// message, and is Failed; a later pass makes no reply call and no resolve call.
+    /// </summary>
+    [Test]
+    public async Task C363_a_refused_resolve_after_a_posted_reply_records_the_resolve_and_is_not_retried_by_itself()
+    {
+        var (host, router) = Host();
+        host.Pr(1).ResolveFailure = () => new CodeHostException(CodeHostFailureKind.Rejected, NoPermission);
+        var (finding, evt, store) = BotFixed();
+        var sync = SyncWith(store, router, TimeProvider.System);
+
+        (await sync.SyncAsync(default)).ShouldBe(1);
+        (await sync.SyncAsync(default)).ShouldBe(0, "a Failed event is not retried on later passes");
+
+        host.Pr(1).Replies.Count.ShouldBe(1);
+        host.Pr(1).ResolveAttempts.ShouldBe(1);
+        (evt.SyncState, evt.SyncFailedOperation, evt.SyncErrorKind, evt.SyncError, evt.SyncAttempts)
+            .ShouldBe((ReviewSyncState.Failed, "resolve", "Rejected", NoPermission, 1));
+        finding.SyncState.ShouldBe(ReviewSyncState.Failed);
+        ReviewService.ToDto(finding).SyncIssue.ShouldNotBeNull().Operation.ShouldBe("resolve");
+    }
+
+    /// <summary>
+    /// GitHub #356: a refused resolve whose host then remembers read access is that account's limit: Synced with a NoAccess note,
+    /// and once remembered, later resolves are not tried at all.
+    /// </summary>
+    [Test]
+    public async Task C356_a_read_only_account_replies_and_records_the_skipped_resolve_instead_of_failing()
+    {
+        const string Why = "Not resolved: the reviewer account reviewer-bot has read access to acme/widgets.";
+        var (host, router) = Host();
+        host.Pr(1).ResolveFailure = () =>
+        {
+            host.ThreadResolvesRefusedReason = Why;
+            return new CodeHostException(CodeHostFailureKind.Rejected, NoPermission);
+        };
+        var (finding, evt, store) = BotFixed();
+        (await SyncWith(store, router, TimeProvider.System).SyncAsync(default)).ShouldBe(1);
+        (evt.SyncState, evt.SyncFailedOperation, evt.SyncErrorKind, evt.SyncError).ShouldBe((ReviewSyncState.Synced, "resolve", "NoAccess", Why));
+        finding.SyncState.ShouldBe(ReviewSyncState.Synced);
+
+        var (_, second, secondStore) = BotFixed("994");
+        (await SyncWith(secondStore, router, TimeProvider.System).SyncAsync(default)).ShouldBe(1);
+        host.Pr(1).ResolveAttempts.ShouldBe(1, "the remembered refusal skips the resolve call");
+        host.Pr(1).Replies.Count.ShouldBe(2);
+        second.SyncErrorKind.ShouldBe("NoAccess");
+    }
+
+    /// <summary>
+    /// GitHub #363: an unavailable host keeps the event Pending: retried on the next pass once, then with backoff; a pass before it is
+    /// due makes no call.
+    /// </summary>
+    [Test]
+    public async Task C363_an_unavailable_host_backs_off_and_retries_when_due()
+    {
+        var (host, router) = Host();
+        var failures = 2;
+        host.Pr(1).ResolveFailure = () => failures-- > 0 ? new CodeHostException(CodeHostFailureKind.Unavailable, "502 Bad Gateway") : null;
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero));
+        var (finding, evt, store) = BotFixed();
+        var sync = SyncWith(store, router, clock);
+
+        await sync.SyncAsync(default);
+        (evt.SyncState, evt.SyncAttempts, evt.SyncFailedOperation, evt.SyncNextAttemptAt).ShouldBe((ReviewSyncState.Pending, 1, "resolve", (DateTime?)null));
+        await sync.SyncAsync(default);
+        (evt.SyncState, evt.SyncAttempts).ShouldBe((ReviewSyncState.Pending, 2));
+        evt.SyncNextAttemptAt.ShouldBe(clock.GetUtcNow().UtcDateTime.AddMinutes(1));
+        (await sync.SyncAsync(default)).ShouldBe(0, "not due yet");
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+        (await sync.SyncAsync(default)).ShouldBe(1);
+        evt.SyncState.ShouldBe(ReviewSyncState.Synced);
+        evt.SyncFailedOperation.ShouldBeNull();
+        host.Pr(1).Replies.Count.ShouldBe(1, "the reply that posted is not posted again");
+        host.Pr(1).ResolveAttempts.ShouldBe(3);
+        finding.SyncState.ShouldBe(ReviewSyncState.Synced);
+    }
+
+    /// <summary>
+    /// GitHub #363: a manual retry sets the Failed event Pending; the next pass retries only the resolve (no duplicate reply); and a
+    /// thread resolved on the code host settles a resolve-only failure.
+    /// </summary>
+    [Test]
+    public async Task C363_a_retry_resolves_without_a_second_reply_and_a_resolved_thread_settles_the_failure()
+    {
+        var (host, router) = Host();
+        var refuse = true;
+        host.Pr(1).ResolveFailure = () => refuse ? new CodeHostException(CodeHostFailureKind.Rejected, NoPermission) : null;
+        var (finding, evt, store) = BotFixed();
+        var sync = SyncWith(store, router, TimeProvider.System);
+        await sync.SyncAsync(default);
+        evt.SyncState.ShouldBe(ReviewSyncState.Failed);
+
+        refuse = false;
+        ReviewFindingSync.ResetFailed([finding], DateTime.UtcNow).ShouldBe(1);
+        (evt.SyncState, evt.SyncAttempts).ShouldBe((ReviewSyncState.Pending, 0));
+        (await sync.SyncAsync(default)).ShouldBe(1);
+        host.Pr(1).Replies.Count.ShouldBe(1);
+        host.Pr(1).Resolved.ShouldContain("T993");
+        finding.SyncState.ShouldBe(ReviewSyncState.Synced);
+
+        var (other, otherEvt, otherStore) = BotFixed("995");
+        refuse = true;
+        await SyncWith(otherStore, router, TimeProvider.System).SyncAsync(default);
+        other.SyncState.ShouldBe(ReviewSyncState.Failed);
+        ReviewFindingSync.SettleResolvedThread(other, "erin", DateTime.UtcNow).ShouldBeTrue();
+        (otherEvt.SyncState, otherEvt.SyncFailedOperation, otherEvt.SyncError)
+            .ShouldBe((ReviewSyncState.Synced, (string?)null, "The thread was resolved on the code host by erin."));
+        other.SyncState.ShouldBe(ReviewSyncState.Synced);
+    }
+
+    private static (ScriptedCodeHost Host, CodeHostRouter Router) Host()
+    {
+        var host = new ScriptedCodeHost();
+        var hosts = new ReviewCodeHostSettings();
+        hosts.ApplyDefaults();
+        host.Open(1, "t", "erin", "abc", "def", [], "");
+        return (host, new CodeHostRouter(new ICodeHost[] { host }, Options.Create(hosts)));
+    }
+
+    private static (ReviewFinding Finding, ReviewFindingEvent Event, FakeStore Store) BotFixed(string commentId = "993")
+    {
+        var runId = Guid.NewGuid();
+        var finding = new ReviewFinding
+        {
+            Id = Guid.NewGuid(), RunId = runId, Key = "F1", CheckId = "lease-leak", FilePath = "src/Lease.cs", LineStart = 4,
+            Status = ReviewFindingStatus.Fixed, ExternalCommentId = commentId, ExternalThreadId = "T" + commentId, SyncState = ReviewSyncState.Pending,
+        };
+        var evt = new ReviewFindingEvent
+        {
+            Id = Guid.NewGuid(), FindingId = finding.Id, Action = ReviewFindingAction.Fixed,
+            ActorLogin = Antiphon.Server.Application.Review.Execution.ReviewWalk.BotLogin, Text = "Gone at the head.",
+            SyncState = ReviewSyncState.Pending, CreatedAt = DateTime.UtcNow,
+        };
+        finding.Events.Add(evt);
+        var subject = new ReviewSubject { Host = ReviewHost.GitHub, Repo = "acme/widgets", PrNumber = 1 };
+        return (finding, evt, new FakeStore([finding], [new ReviewFindingSyncRun(runId, subject, null, "def")]));
+    }
+
+    private static ReviewFindingSync SyncWith(FakeStore store, CodeHostRouter router, TimeProvider clock) => new(store, new CountingWork(), router,
+        new MockEventBus(), clock, Options.Create(new ReviewSettings()), NullLogger<ReviewFindingSync>.Instance, Options.Create(new ReviewPolicySettings()));
+
     private static async Task<(ReviewFinding Finding, string ThreadId)> SyncOutdatedFixed(CodeHostRouter router, string login, string commentId)
     {
         var runId = Guid.NewGuid();

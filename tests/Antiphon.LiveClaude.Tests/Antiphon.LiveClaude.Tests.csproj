@@ -34,8 +34,8 @@
     <!-- C680 (ClaudeDialogWatchdogCanaryTests): the real nudge delivery around a direct session runner. -->
     <Compile Include="..\Antiphon.Tests\Application\ExpectationDeliveryFixture.cs" Link="Linked\Antiphon.Tests\ExpectationDeliveryFixture.cs" />
     <Compile Include="..\Antiphon.Tests\Application\ExpectationTestWorld.cs" Link="Linked\Antiphon.Tests\ExpectationTestWorld.cs" />
-    <Compile Include="..\Antiphon.Tests\TestHelpers\BridgeQueueHarness.cs" Link="Linked\Antiphon.Tests\BridgeQueueHarness.cs" />
-    <Compile Include="..\Antiphon.Tests\TestHelpers\QueueTestClock.cs" Link="Linked\Antiphon.Tests\QueueTestClock.cs" />
+    <Compile Include="..\Antiphon.Tests.Support\TestHelpers\BridgeQueueHarness.cs" Link="Linked\Antiphon.Tests\BridgeQueueHarness.cs" />
+    <Compile Include="..\Antiphon.Tests.Support\TestHelpers\QueueTestClock.cs" Link="Linked\Antiphon.Tests\QueueTestClock.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\DirectSessionRunnerClient.cs" Link="Linked\Antiphon.Tests\DirectSessionRunnerClient.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\TestOwnedPtyHost.cs" Link="Linked\Antiphon.Tests\TestOwnedPtyHost.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\ProductionRunnerGuard.cs" Link="Linked\Antiphon.Tests\ProductionRunnerGuard.cs" />
@@ -52,17 +52,17 @@
     <Compile Include="..\Antiphon.Tests\TestHelpers\TestDbServerSettings.cs" Link="Linked\Antiphon.Tests\TestDbServerSettings.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\TestMigrationFingerprint.cs" Link="Linked\Antiphon.Tests\TestMigrationFingerprint.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\TestSchemaCache.cs" Link="Linked\Antiphon.Tests\TestSchemaCache.cs" />
-    <Compile Include="..\Antiphon.Tests\Agents\FakeAgentProtocolAdapter.cs" Link="Linked\Antiphon.Tests\FakeAgentProtocolAdapter.cs" />
-    <Compile Include="..\Antiphon.Tests\TestHelpers\MockEventBus.cs" Link="Linked\Antiphon.Tests\MockEventBus.cs" />
+    <Compile Include="..\Antiphon.Tests.Support\Agents\FakeAgentProtocolAdapter.cs" Link="Linked\Antiphon.Tests\FakeAgentProtocolAdapter.cs" />
+    <Compile Include="..\Antiphon.Tests.Support\TestHelpers\MockEventBus.cs" Link="Linked\Antiphon.Tests\MockEventBus.cs" />
     <Compile Include="..\Antiphon.Tests\ApiKeys\ApiKeyStoreTests.FakeApiKeyProtector.cs" Link="Linked\Antiphon.Tests\ApiKeyStoreTests.FakeApiKeyProtector.cs" />
-    <Compile Include="..\Antiphon.Tests\TestHelpers\ChannelOutboundTestDriver.cs" Link="Linked\Antiphon.Tests\ChannelOutboundTestDriver.cs" />
-    <Compile Include="..\Antiphon.Tests\TestHelpers\RecordingSessionStopper.cs" Link="Linked\Antiphon.Tests\RecordingSessionStopper.cs" />
+    <Compile Include="..\Antiphon.Tests.Support\TestHelpers\ChannelOutboundTestDriver.cs" Link="Linked\Antiphon.Tests\ChannelOutboundTestDriver.cs" />
+    <Compile Include="..\Antiphon.Tests.Support\TestHelpers\RecordingSessionStopper.cs" Link="Linked\Antiphon.Tests\RecordingSessionStopper.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\ScaledTimeProvider.cs" Link="Linked\Antiphon.Tests\ScaledTimeProvider.cs" />
-    <Compile Include="..\Antiphon.Tests\TestHelpers\StoreAwareTranscript.cs" Link="Linked\Antiphon.Tests\StoreAwareTranscript.cs" />
-    <Compile Include="..\Antiphon.Tests\TestHelpers\ClaudeDialogFixture.cs" Link="Linked\Antiphon.Tests\ClaudeDialogFixture.cs" />
-    <Compile Include="..\Antiphon.Tests\TestHelpers\DelegationTestServices.cs" Link="Linked\Antiphon.Tests\DelegationTestServices.cs" />
-    <Compile Include="..\Antiphon.Tests\TestHelpers\PhoneHomeTestHost.cs" Link="Linked\Antiphon.Tests\PhoneHomeTestHost.cs" />
-    <Compile Include="..\Antiphon.Tests\TestHelpers\PhoneHomeReceiveControl.cs" Link="Linked\Antiphon.Tests\PhoneHomeReceiveControl.cs" />
+    <Compile Include="..\Antiphon.Tests.Support\TestHelpers\StoreAwareTranscript.cs" Link="Linked\Antiphon.Tests\StoreAwareTranscript.cs" />
+    <Compile Include="..\Antiphon.Tests.Support\TestHelpers\ClaudeDialogFixture.cs" Link="Linked\Antiphon.Tests\ClaudeDialogFixture.cs" />
+    <Compile Include="..\Antiphon.Tests.Support\TestHelpers\DelegationTestServices.cs" Link="Linked\Antiphon.Tests\DelegationTestServices.cs" />
+    <Compile Include="..\Antiphon.Tests.Support\TestHelpers\PhoneHomeTestHost.cs" Link="Linked\Antiphon.Tests\PhoneHomeTestHost.cs" />
+    <Compile Include="..\Antiphon.Tests.Support\TestHelpers\PhoneHomeReceiveControl.cs" Link="Linked\Antiphon.Tests\PhoneHomeReceiveControl.cs" />
     <!-- The PTY canaries: launch, submit, delivery and startup evidence. -->
     <Compile Include="..\Antiphon.Agents.Pty.Tests\ClSession.cs" Link="Linked\Antiphon.Agents.Pty.Tests\ClSession.cs" />
     <Compile Include="..\Antiphon.Agents.Pty.Tests\ClaudeSubmitContractHarness.cs" Link="Linked\Antiphon.Agents.Pty.Tests\ClaudeSubmitContractHarness.cs" />

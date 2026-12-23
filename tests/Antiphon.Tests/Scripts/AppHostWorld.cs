@@ -12,7 +12,7 @@ namespace Antiphon.Tests.Scripts;
 /// semantics), a fake clock that Sleep advances, a FakeGit that names the root as the main worktree with HEAD Head, and every
 /// IAppHostPlatform member recorded in Trace ("port 17204", "stop-tree 111", "graceful", "launch ...") and answered from the
 /// settings below. Unit 37: it is also the dev stack commands' IDevStackSeams ("tool ...", "slot ...", "browser ...", "tab ...",
-/// "prompt ...", "describe ..."). Nothing reaches a real port, process, task, event log, token, terminal or browser.
+/// "prompt ...", "describe ..."). No real machine calls by default. A test can supply its own loopback shutdown target.
 /// </summary>
 internal sealed class AppHostWorld : IAppHostPlatform, IDevStackSeams, IDisposable
 {
@@ -107,6 +107,10 @@ internal sealed class AppHostWorld : IAppHostPlatform, IDevStackSeams, IDisposab
     public int GracefulPid { get; set; } = 4242;
 
     public string GracefulDetail { get; set; } = "connection failed";
+
+    public int GracefulResponseSec { get; set; }
+
+    public Func<string, int, AppHostGracefulStopResult>? OnGracefulStop { get; set; }
 
     /// <summary>On a launch: the action run (default: the dashboard URL file appears).</summary>
     public Action<AppHostWorld>? OnLaunch { get; set; } = world => File.WriteAllText(world.LogPath("apphost-dashboard-url.txt"), "http://127.0.0.1:9/");
@@ -282,8 +286,13 @@ internal sealed class AppHostWorld : IAppHostPlatform, IDevStackSeams, IDisposab
 
     public AppHostGracefulStopResult GracefulStop(string reason, int timeoutSec)
     {
-        Record("graceful " + GracefulClass + " " + reason + " " + timeoutSec);
-        return new AppHostGracefulStopResult(GracefulClass, GracefulClass == "accepted" ? GracefulPid : null, GracefulDetail);
+        Clock.Advance(TimeSpan.FromSeconds(Math.Min(GracefulResponseSec, timeoutSec)));
+        var result = GracefulResponseSec > timeoutSec
+            ? new AppHostGracefulStopResult("unreachable", null, "timeout")
+            : OnGracefulStop?.Invoke(reason, timeoutSec)
+              ?? new AppHostGracefulStopResult(GracefulClass, GracefulClass == "accepted" ? GracefulPid : null, GracefulDetail);
+        Record("graceful " + result.Class + " " + reason + " " + timeoutSec);
+        return result;
     }
 
     public bool PostWebhook(Uri uri, string idempotencyKey, string body, int timeoutSec)

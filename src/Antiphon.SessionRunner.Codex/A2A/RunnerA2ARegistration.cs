@@ -25,8 +25,8 @@ public static class RunnerA2ARegistration
             services.AddSingleton<CodexA2AAgent>();
             services.AddSingleton<IRunnerA2AAgent>(sp => sp.GetRequiredService<CodexA2AAgent>());
         }
-        // The Grok agent lives in the runner (it reuses the runner's GrokAuthProbe); the runner's AddGrokA2A registers it
-        // as another IRunnerA2AAgent.
+        // The Grok and Claude agents live in the runner (Grok reuses the runner's GrokAuthProbe, Claude its ClaudeAuthProbe
+        // policy); the runner's AddGrokA2A and AddClaudeA2A register them as more IRunnerA2AAgents.
         // Registered before AddA2AAgent, whose TryAdd then keeps this handler. The router is one singleton, reachable both
         // as the SDK's IAgentHandler and by the handler's cancel path.
         services.AddSingleton<RunnerA2AAgent>();
@@ -90,6 +90,14 @@ public static class RunnerA2ARegistration
             Description = $"A Grok Build coding agent (grok -p) working in this runner's workspace with {settings.Sandbox} access. "
                 + $"Select with metadata {HeadlessA2AAgent.AgentKey}=grok.",
             Tags = ["grok", "coding"],
+        },
+        RunnerA2ASettings.ClaudeAgent => new AgentSkill
+        {
+            Id = RunnerA2ASettings.ClaudeAgent,
+            Name = "Claude",
+            Description = $"A Claude Code coding agent (claude -p) working in this runner's workspace with {settings.Sandbox} access. "
+                + $"Select with metadata {HeadlessA2AAgent.AgentKey}=claude.",
+            Tags = ["claude", "coding"],
         },
         _ => new AgentSkill
         {

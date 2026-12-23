@@ -189,8 +189,22 @@ namespace Antiphon.LiveLane
         /// CARD-2549 adds the Windows exclusions for the Linux terminal workspace release cases.
         /// CARD-2607 adds opt-in execution display names to the diagnostic reader for Impact case reconciliation.
         /// CARD-2642 adds the session-runner windows row for C2627AbandonedSlotScanTests W-2/W-3, and the policy hash was resealed.
+        /// Warm checkpoint builds (2026-12-21) moved it from df510f77 to f1ac2e9a: the C2368 live-lane rows became the three
+        /// standard-output witnesses, deleted confinement and ledger methods left the rc exclusions, and the policy hash was resealed.
+        /// Smaller builds step 5m moved it from f1ac2e9a to 5278bea2: Review web tests became the server-reviewweb suite,
+        /// and the catalog and policy hashes were resealed.
+        /// Step 5t added server-held-events and updated the catalog and policy hashes.
+        /// Step 5s added server-worktree-cleanup and updated the catalog and policy hashes.
+        /// Step 5r added server-boot and updated the catalog and policy hashes.
+        /// Step 5q added server-quotas and updated the catalog and policy hashes.
+        /// Step 5p added server-distillation and updated the catalog and policy hashes.
+        /// Step 5o added server-channels and updated the catalog and policy hashes.
+        /// Step 5n added server-routing and updated the catalog and policy hashes (5278bea2 to afbab472).
+        /// CARD-1717 excludes the eight Linux no-follow walks from Windows rc and updates the policy hash.
+        /// Merging step 5s with that exclusion resealed the policy hash and this pin.
+        /// Merging step 5t with that exclusion resealed the policy hash and this pin.
         /// </summary>
-        public const string Pinned = "10b8804476d82c6a4fcb72662770be026fe381d872f6198033c67a7f1bcb49ce";
+        public const string Pinned = "a0a65cf3e9505c7b6d3f2cd9f7503c9ea3bf908cf20898893d6b53a139f3afcd";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

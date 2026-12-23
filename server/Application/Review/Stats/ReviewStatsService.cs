@@ -99,6 +99,29 @@ public sealed class ReviewStatsService(
         return new Window(since, until, runs, extra, byTeam, data.Truncated);
     }
 
+    /// <summary>
+    /// GitHub #358: each check's selection, spend, findings, outcomes and value over <paramref name="since"/> .. <paramref name="until"/>,
+    /// with the period before for the trend; <paramref name="team"/> (org/team, the team stats' membership of a run) and
+    /// <paramref name="repo"/> narrow the runs.
+    /// </summary>
+    public async Task<ReviewCheckValueDto> ChecksAsync(ReviewRunScope scope, string? team, string? repo, DateTime since, DateTime until,
+        IReviewCheckValueStore checks, ReviewStatsCheckSettings flags, CancellationToken ct)
+    {
+        string? teamKey = null;
+        if (!string.IsNullOrWhiteSpace(team))
+            teamKey = ReviewTriggerSnapshot.NormalizeTeam(team) ?? throw new BadRequestException("team is org/team.");
+        var window = await LoadAsync(scope, since, until, ct);
+        var teamIds = teamKey is null ? null : window.RunsByTeam[teamKey].ToHashSet();
+        var repoName = string.IsNullOrWhiteSpace(repo) ? null : repo.Trim();
+        var kept = window.Runs.Where(r => (teamIds is null || teamIds.Contains(r.Dto.RunId))
+                                          && (repoName is null || string.Equals(r.Dto.Repo, repoName, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+        var current = kept.Where(r => r.Dto.StartedAt >= since && r.Dto.StartedAt < until).Select(r => r.Dto.RunId).ToHashSet();
+        var previous = kept.Where(r => r.Dto.StartedAt < since).Select(r => r.Dto.RunId).ToHashSet();
+        var data = await checks.LoadAsync(kept.Select(r => r.Dto.RunId).ToList(), ct);
+        return ReviewCheckValue.Build(data, current, previous, flags, since, until, teamKey, repoName, window.Truncated);
+    }
+
     private ReviewStatsDto Build(Window window, string kind, string target, double waitingHours, decimal? capUsd, IReadOnlyList<string> exclude,
         IReadOnlyDictionary<string, string>? members)
     {
@@ -387,6 +410,14 @@ public sealed class ReviewStatsQuery(ReviewReadScope reads, ReviewViewer viewer,
     {
         var (from, to) = Period(days, since, until);
         return service.TeamAsync(reads.ScopeFor(viewer), team, from, to, ct);
+    }
+
+    /// <summary>GitHub #358: the per-check cost and value report.</summary>
+    public Task<ReviewCheckValueDto> ChecksAsync(string? team, string? repo, int? days, DateTime? since, DateTime? until,
+        IReviewCheckValueStore checks, ReviewStatsCheckSettings flags, CancellationToken ct)
+    {
+        var (from, to) = Period(days, since, until);
+        return service.ChecksAsync(reads.ScopeFor(viewer), team, repo, from, to, checks, flags, ct);
     }
 
     public Task<ReviewStatsDto> PersonalAsync(string login, int? days, DateTime? since, DateTime? until, CancellationToken ct)

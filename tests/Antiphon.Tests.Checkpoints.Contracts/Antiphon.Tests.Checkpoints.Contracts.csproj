@@ -10,16 +10,11 @@
     <EnableTUnitSourceGeneration>false</EnableTUnitSourceGeneration>
   </PropertyGroup>
   <ItemGroup>
-    <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <ProjectReference Include="../../src/Antiphon.SessionRunner/Antiphon.SessionRunner.csproj" />
-    <ProjectReference Include="../../scripts/lib/Antiphon.LiveLane/Antiphon.LiveLane.csproj" />
-    <PackageReference Include="Microsoft.AspNetCore.TestHost" Version="9.0.20" />
     <PackageReference Include="TUnit" Version="1.44.0" />
     <PackageReference Include="Shouldly" Version="4.3.0" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="9.5.0" />
     <PackageReference Include="System.IO.Abstractions.TestingHelpers" Version="22.1.0" />
     <ProjectReference Include="../Antiphon.Tests.Support.Core/Antiphon.Tests.Support.Core.csproj" />
-    <ProjectReference Include="../../scripts/lib/Antiphon.Nightly/Antiphon.Nightly.csproj" />
     <ProjectReference Include="../../src/Antiphon.GitInProcess/Antiphon.GitInProcess.csproj" />
     <ProjectReference Include="../Antiphon.Checkpoints.LifecycleHost/Antiphon.Checkpoints.LifecycleHost.csproj" ReferenceOutputAssembly="false" Private="false" />
     <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Checkpoints.LifecycleHost/Antiphon.Checkpoints.LifecycleHost.csproj" Folder="checkpoint-lifecycle-host" Glob="**/*" />
@@ -29,8 +24,6 @@
     <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Checkpoints.RepeatHost/Antiphon.Checkpoints.RepeatHost.csproj" Folder="checkpoint-repeat-host" Glob="**/*" />
     <ProjectReference Include="../Antiphon.Checkpoints.GitFixture/Antiphon.Checkpoints.GitFixture.csproj" ReferenceOutputAssembly="false" Private="false" />
     <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Checkpoints.GitFixture/Antiphon.Checkpoints.GitFixture.csproj" Folder="checkpoint-git-fixture" Glob="*" />
-    <ProjectReference Include="../Antiphon.ScriptHarnessHost/Antiphon.ScriptHarnessHost.csproj" ReferenceOutputAssembly="false" Private="false" />
-    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.ScriptHarnessHost/Antiphon.ScriptHarnessHost.csproj" Folder="script-harness-host" Glob="**/*" />
   </ItemGroup>
   <ItemGroup>
     <!-- Group-110 round 16: the shared Checkpoints fixtures and helpers compile in place from tests/Antiphon.Tests/Checkpoints;
@@ -38,6 +31,7 @@
          real-git and real-build contracts. -->
     <Compile Include="../Antiphon.Tests/Checkpoints/**/*.cs" Link="Checkpoints/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Remove="../Antiphon.Tests/Checkpoints/**/*Tests.cs" />
+    <Compile Remove="../Antiphon.Tests/Checkpoints/BuildSlotBrokerFixture.cs" />
     <Compile Remove="../Antiphon.Tests/Checkpoints/CheckpointStepDeadline.cs" />
     <Compile Remove="../Antiphon.Tests/Checkpoints/FixtureGitInProcess.cs" />
     <Compile Remove="../Antiphon.Tests/Checkpoints/CheckpointNativeDiagnostics.cs" />
@@ -61,7 +55,6 @@
     <Compile Include="../Shared/TestTimingAttribute.cs" Link="Shared/TestTimingAttribute.cs" />
     <Compile Include="../Shared/TestTimingRegistration.cs" Link="Shared/TestTimingRegistration.cs" />
     <Compile Include="../Shared/ExpectedDurationAttribute.cs" Link="Shared/ExpectedDurationAttribute.cs" />
-    <Compile Include="../Shared/ExpectedDurationRoster.cs" Link="Shared/ExpectedDurationRoster.cs" />
     <Compile Include="../Shared/NativeLinuxOnlyAttribute.cs" Link="Shared/NativeLinuxOnlyAttribute.cs" />
     <Compile Include="../Shared/NativeWindowsGate.cs" Link="Shared/NativeWindowsGate.cs" />
     <Compile Include="../Shared/PlatformTaxonomy.cs" Link="Shared/PlatformTaxonomy.cs" />

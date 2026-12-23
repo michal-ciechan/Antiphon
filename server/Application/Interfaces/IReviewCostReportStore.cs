@@ -9,7 +9,10 @@ namespace Antiphon.Server.Application.Interfaces;
 /// </summary>
 public sealed record ReviewCostQuery(DateTime Since, DateTime Until, string? Repo, Guid? RunId, int MaxRuns, string LimitOutcome);
 
-/// <summary>A run of the report: its pull request, author, the subject's code-owner teams and its stored cost.</summary>
+/// <summary>
+/// A run of the report: its pull request, author, the subject's code-owner teams and its cost: the stored cost, or its node executions'
+/// sum when that is larger (a run from before GitHub #214, GitHub #357).
+/// </summary>
 public sealed record ReviewCostRunRow(Guid RunId, string Repo, int? PrNumber, string Title, string AuthorLogin,
     IReadOnlyList<string> OwnerTeams, decimal CostUsd, DateTime StartedAt, string? Url = null);
 

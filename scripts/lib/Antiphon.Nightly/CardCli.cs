@@ -24,6 +24,7 @@
 // <guid>: it is sent verbatim, and a stale one is the server's 409.
 //
 // Verbs (scripts/antiphon card <verb> ...; every verb also takes --board to scope the identifier):
+//   landed-review --board <name|guid>  (read-only, against this checkout's local origin/master)
 //   list      (--board <name|guid> | --status <status> | --updated-since <UTC>) [--all] [--limit <page size>] [--json]
 //   search    '<phrase>' [--board <name|guid>] [--status <status>] [--all] [--limit <page size>] [--json]
 //   get       CARD-0051 [--json]
@@ -92,14 +93,14 @@ namespace Antiphon.Nightly
     public sealed class CardCliOptions
     {
         /// <summary>The CLI's usage line.</summary>
-        public const string Usage = "card <list|search|get|history|block|unblock|new|edit|move|close|reopen|archive|unarchive|diagnose|reorder|order|limits>"
+        public const string Usage = "card <list|search|get|history|block|unblock|new|edit|move|close|reopen|archive|unarchive|diagnose|reorder|order|limits|landed-review>"
             + " [<card> | '<phrase>'] [--board <name|guid>] [flags: scripts/lib/Antiphon.Nightly/CardCli.cs lists them per verb]";
 
         /// <summary>The verbs, in their listed spelling.</summary>
         public static readonly IReadOnlyList<string> Verbs = new[]
         {
             "list", "search", "get", "history", "block", "unblock", "new", "edit", "move", "close", "reopen", "archive", "unarchive", "diagnose", "reorder",
-            "order", "limits",
+            "order", "limits", "landed-review",
         };
 
         /// <summary>The card statuses --status takes.</summary>
@@ -170,6 +171,7 @@ namespace Antiphon.Nightly
             ["reorder"] = new[] { "--board", "--before", "--after", "--top", "--bottom" }.Concat(Reasons).Concat(Writer).ToArray(),
             ["order"] = new[] { "--board", "--order-file", "--by", "--override-human-ratings" }.Concat(Reasons).ToArray(),
             ["limits"] = Array.Empty<string>(),
+            ["landed-review"] = new[] { "--board" },
         };
 
         // The verbs that take a card after the verb, and those whose reason is required.
@@ -339,6 +341,9 @@ namespace Antiphon.Nightly
             }
             switch (verb)
             {
+                case "landed-review":
+                    if (card != null || Blank("--board")) throw new NightlyUsageException("landed-review takes only --board <name|guid>.");
+                    break;
                 case "list":
                     if (!string.IsNullOrWhiteSpace(card)) throw new NightlyUsageException("list takes no card argument. Use --board, --status or --updated-since.");
                     if (Blank("--board") && Blank("--status") && Blank("--updated-since"))
@@ -456,6 +461,11 @@ namespace Antiphon.Nightly
             {
                 return new CardRun(options, host, files, http).Execute();
             }
+            catch (Exception ex) when (options.Verb == "landed-review")
+            {
+                host.Error.WriteLine("Incomplete landed-review report. " + ex.Message);
+                return 1;
+            }
             catch (CardRefusal refusal)
             {
                 host.Error.WriteLine(refusal.Message);
@@ -519,6 +529,8 @@ namespace Antiphon.Nightly
 
                 switch (_o.Verb)
                 {
+                    case "landed-review":
+                        return LandedReview();
                     case "list":
                     case "search":
                         return Collection();
@@ -551,6 +563,68 @@ namespace Antiphon.Nightly
             }
 
             // ---- verbs ----
+
+            private int LandedReview()
+            {
+                const string tracking = "refs/remotes/origin/master";
+                static bool Oid(string value) => value.Length is 40 or 64 && value.All(Uri.IsHexDigit);
+                var board = Guid.Parse(_boardId);
+                if (Request("GET", "/api/cards/review-publications?boardId=" + board, null) is not JsonArray cards)
+                    throw new CardRefusal("Expected publication rows.");
+
+                var walk = _host.RunGit(_o.WorkingDirectory, TimeSpan.FromSeconds(30), "rev-list", tracking);
+                if (walk.ExitCode != 0) throw new CardRefusal("Cannot read " + tracking + ".");
+                var history = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                string tip = null;
+                using var lines = new System.IO.StringReader(walk.Output);
+                while (lines.ReadLine() is string hash)
+                {
+                    if (!Oid(hash)) throw new CardRefusal("Invalid history for " + tracking + ".");
+                    tip ??= hash;
+                    history.Add(hash);
+                }
+                if (tip == null) throw new CardRefusal("Empty history for " + tracking + ".");
+
+                // Buffer both sections until the complete response and walk have been validated.
+                var matches = new List<string>();
+                var misses = new List<string>();
+                var seen = new HashSet<Guid>();
+                foreach (var card in cards)
+                {
+                    var name = T(card, "identifier");
+                    var disposition = T(card, "disposition");
+                    var reason = T(card, "reason");
+                    if (name.Length == 0 || !Guid.TryParse(T(card, "cardId"), out _) ||
+                        Guid.Parse(T(card, "boardId")) != board || card["operations"] is not JsonArray operations ||
+                        disposition.Length == 0 || reason.Length == 0)
+                        throw new CardRefusal("Invalid publication row.");
+                    var hits = new List<string>();
+                    foreach (var op in operations)
+                    {
+                        var id = Guid.Parse(T(op, "operationId"));
+                        var source = T(op, "sourceSha");
+                        var verified = T(op, "verifiedSha");
+                        if (!Oid(source) || !Oid(verified)) throw new CardRefusal("Invalid publication hash.");
+                        if (!seen.Add(id)) continue;
+                        var evidence = $"C={source} O={id:D} L={verified}";
+                        if (history.Contains(verified)) hits.Add(evidence);
+                        else
+                        {
+                            misses.Add(name + "  " + evidence);
+                            // The wire disposition is card-wide. Any miss could be the proposed operation.
+                            if (disposition == "Consider Done") disposition = "Partial match";
+                        }
+                    }
+                    if (hits.Count > 0)
+                        matches.Add(name + "  " + disposition + (disposition == "Hold" ? " - " + reason : "")
+                            + "  " + string.Join("  ", hits));
+                }
+                _host.Out.WriteLine(tracking + " " + tip);
+                foreach (var line in matches) _host.Out.WriteLine(line);
+                _host.Out.WriteLine("Unverified at this tip");
+                foreach (var line in misses) _host.Out.WriteLine(line);
+                return 0;
+            }
 
             private int Limits()
             {

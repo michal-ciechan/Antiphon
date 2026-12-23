@@ -9,19 +9,13 @@ namespace Antiphon.Tests.TestHelpers;
 internal static class TestDbFixtureAssemblyHook
 {
     public static Task InitializeAsync(AssemblyHookContext context) =>
-        WebTestAssemblyBootstrap.InitializeAsync(context, RunWorkerAsync, WarmBridgeModel);
+        WebTestAssemblyBootstrap.InitializeAsync(context, RunWorkerAsync, WebTestAssemblyBootstrap.WarmBridgeModel);
 
     private static async Task RunWorkerAsync()
     {
         // CARD-0646: worker modes run on a parent-owned connection and exit before warm-up.
         if (TestWorkerModes.Requested() is { } worker)
             await TestWorkerModes.RunAndExitAsync(worker.Mode, worker.Payload);
-    }
-
-    private static void WarmBridgeModel()
-    {
-        using var timing = TestTiming.BeginFixturePhase("harness-runtime", TestPhaseKind.FixtureSetup, "harness-model");
-        BridgeQueueHarness.WarmModel();
     }
 
     // Run ae84478d g80: an After(Class) clone drop overtaken by this teardown. A class teardown

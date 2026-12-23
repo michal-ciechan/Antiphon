@@ -70,6 +70,7 @@ import {
   untilLabel,
   unsetCellLabel,
 } from './routingSettingsModel'
+import { PhoneTable } from '../../shared/PhoneTable'
 
 /**
  * Settings Routing tab. Each section owns its queries so SettingsPage
@@ -150,7 +151,8 @@ function AvailabilitySection() {
             This snapshot has no available aliases and no holds.
           </Text>
         ) : (
-          <Table striped highlightOnHover withRowBorders={false} layout="fixed">
+          <PhoneTable phone={{ rows: ['fit', 'fit', 'fit', 'fit', { as: 'line', order: 1, label: 'Until' }, { as: 'line', order: 2 },
+            { as: 'line', order: 3, label: 'Seen' }, 'fit'] }} striped highlightOnHover withRowBorders={false} layout="fixed">
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>Alias</Table.Th>
@@ -209,7 +211,7 @@ function AvailabilitySection() {
                 </Table.Tr>
               ))}
             </Table.Tbody>
-          </Table>
+          </PhoneTable>
         )}
         <ModelAvailabilityHoldForm />
       </Stack>
@@ -254,7 +256,8 @@ function UsageSection() {
         {samples.length === 0 ? (
           <Text size="sm">{USAGE_UNKNOWN}</Text>
         ) : (
-          <Table striped withRowBorders={false} layout="fixed">
+          <PhoneTable phone={{ rows: ['fit', 'fit', 'fit', { as: 'line', label: 'Resets' }, 'grow', 'fit'] }}
+            striped withRowBorders={false} layout="fixed">
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>Provider</Table.Th>
@@ -270,7 +273,7 @@ function UsageSection() {
                 <UsageRow key={`${sample.provider}-${sample.observedAt}`} sample={sample} />
               ))}
             </Table.Tbody>
-          </Table>
+          </PhoneTable>
         )}
       </Stack>
     </Paper>

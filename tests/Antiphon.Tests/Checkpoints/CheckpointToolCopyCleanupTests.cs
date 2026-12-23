@@ -214,17 +214,15 @@ public sealed class CheckpointToolCopyCleanupTests : CheckpointTestBase
     }
 
     [Test]
-    [Arguments(0, false)]
-    [Arguments(0, true)]
-    [Arguments(1, false)]
-    [Arguments(1, true)]
-    public async Task completed_wait_removes_only_tool(int exitCode, bool keepOutputs)
+    [Arguments(0)]
+    [Arguments(1)]
+    public async Task completed_wait_removes_only_tool(int exitCode)
     {
         var run = Run();
         var receiptSource = new SourceEvidence();
         var report = Path.Combine(run, "report.md");
         ReportWriter.WriteFiles(run, new ReportModel { Source = receiptSource, RunId = Path.GetFileName(run), ExitCode = exitCode, Verdict = exitCode == 0 ? "GREEN" : "RED" });
-        File.WriteAllText(Path.Combine(run, "request.json"), JsonSerializer.Serialize(new RunRequest { KeepOutputs = keepOutputs }));
+        File.WriteAllText(Path.Combine(run, "request.json"), JsonSerializer.Serialize(new RunRequest()));
         var hash = Hash(report);
         new RunStateStore().Write(Path.Combine(run, "state.json"), new RunState
         { Source = receiptSource, RunId = Path.GetFileName(run), Phase = "done", ExitCode = exitCode, ExecutorPid = int.MaxValue });

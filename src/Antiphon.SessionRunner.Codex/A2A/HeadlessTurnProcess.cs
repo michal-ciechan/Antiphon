@@ -4,10 +4,13 @@ using Antiphon.Agents.Pty;
 
 namespace Antiphon.SessionRunner.Agent2Agent;
 
-/// <summary>One headless CLI turn to start: Codex or Grok. <paramref name="Stdin"/> null closes stdin at once.</summary>
+/// <summary>
+/// One headless CLI turn to start: Codex, Grok or Claude. <paramref name="Stdin"/> null closes stdin at once.
+/// <paramref name="RemovedEnvironment"/> names variables of the runner's environment the child must not inherit.
+/// </summary>
 public sealed record HeadlessTurnStartInfo(
     string Executable, IReadOnlyList<string> Arguments, string WorkingDirectory,
-    IReadOnlyDictionary<string, string> Environment, string? Stdin);
+    IReadOnlyDictionary<string, string> Environment, string? Stdin, IReadOnlyList<string>? RemovedEnvironment = null);
 
 /// <summary>A started headless CLI child (<c>codex exec</c>, <c>grok -p</c>). The seam that tests replace.</summary>
 public interface IHeadlessTurnProcess : IDisposable
@@ -70,6 +73,7 @@ public static class HeadlessProcessLauncher
             StandardErrorEncoding = Encoding.UTF8,
         };
         foreach (var argument in info.Arguments) start.ArgumentList.Add(argument);
+        foreach (var name in info.RemovedEnvironment ?? []) start.Environment.Remove(name);
         foreach (var (key, value) in info.Environment) start.Environment[key] = value;
         var process = Process.Start(start) ?? throw new InvalidOperationException("Process.Start returned no process.");
         KillOnCloseJob job;

@@ -28,6 +28,7 @@ import type {
 } from '../../../api/reviewEngine'
 import { botApproval, candidateDecision, noHumanApproval } from './nodeDecisionFixture'
 import { DEFAULT_WORKFLOW, NODE_KIND_BY_ID } from './workflowSeed'
+import { RUN_EXTRAS } from './runExtras'
 
 /** GitHub #346: the evidence line each seeded resolution's signal read. */
 const RESOLUTION_EVIDENCE: Record<string, (author: string, headRef: string) => string> = {
@@ -1170,6 +1171,7 @@ export function createSeed(now: number): FakeSeed {
       ),
       nodes,
       gates,
+      ...RUN_EXTRAS[s.n]?.(now),
     })
     meta[id] = {
       teamKey: s.teamKey,

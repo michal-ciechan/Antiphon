@@ -11,6 +11,7 @@
 //     index. The hash cache (CacheFileIdentity) prefers FileIdInfo's 128-bit id and falls back to that index.
 //     Unknown is never an identity.
 //   Elsewhere: lstat. S_IFLNK is a link, and so is a regular file whose nlink is above 1; dev plus ino is the identity.
+//     FileIdentity.LStat reads Darwin's struct stat on macOS and fills the same fields.
 //   forceWindows on a non-Windows host (the WindowsAncestorSwapRefused case): the Windows attribute test from
 //     File.GetAttributes, with the identity and the link tests (which Get-Item's LinkType made there) from lstat.
 //
@@ -264,6 +265,7 @@ namespace Antiphon.Nightly
         {
             if (FileIdentity.LStat(path, out var stat) != 0)
             {
+                // ENOENT is 2 on Linux and macOS alike.
                 return Marshal.GetLastWin32Error() == 2 ? HistoryNodeId.MissingNode() : HistoryNodeId.UnreadableNode();
             }
             uint kind = stat.Mode & KindMask;
@@ -280,6 +282,37 @@ namespace Antiphon.Nightly
             if (!linked && !directory) id.CacheId = CacheIdentity.FromFileIndex(dev, ino);
             return id;
         }
+    }
+
+    /// <summary>
+    /// fstat(2) on macOS (arm64 and x86_64) for C1609ProofFiles' change time on an open handle; the layout
+    /// src/Antiphon.HostCleanup.Native.MacOS/Darwin.cs reads. x86_64 keeps the legacy 32-bit-inode stat under the
+    /// plain names and exports the 64-bit-inode ABI as name$INODE64; arm64 has only the 64-bit-inode ABI.
+    /// </summary>
+    internal static class DarwinFileStat
+    {
+        private static readonly bool X64 = RuntimeInformation.ProcessArchitecture == Architecture.X64;
+
+        // struct stat with 64-bit inodes (<sys/stat.h>, __DARWIN_64_BIT_INO_T): 144 bytes on both architectures.
+        [StructLayout(LayoutKind.Explicit, Size = 144)]
+        internal struct Stat
+        {
+            [FieldOffset(0)] public int Dev;
+            [FieldOffset(4)] public ushort Mode;
+            [FieldOffset(6)] public ushort Links;
+            [FieldOffset(8)] public ulong Inode;
+            [FieldOffset(64)] public long CtimeSec;
+            [FieldOffset(72)] public long CtimeNsec;
+            [FieldOffset(96)] public long Size;
+
+            public ulong Device => unchecked((uint)Dev);
+        }
+
+        /// <summary>fstat(2) on an open handle.</summary>
+        internal static int FStat(SafeFileHandle handle, out Stat stat) => X64 ? FStatX64(handle, out stat) : FStatArm64(handle, out stat);
+
+        [DllImport("libc", EntryPoint = "fstat", SetLastError = true)] private static extern int FStatArm64(SafeFileHandle fd, out Stat stat);
+        [DllImport("libc", EntryPoint = "fstat$INODE64", SetLastError = true)] private static extern int FStatX64(SafeFileHandle fd, out Stat stat);
     }
 
     /// <summary>One check: the refusal (null when none) and the path's own identity from that check's read.</summary>

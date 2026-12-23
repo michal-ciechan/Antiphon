@@ -93,7 +93,7 @@ public class GrokA2AUnitTests
         var defaults = new RunnerA2ASettings();
         defaults.Enabled.ShouldBeFalse();
         defaults.DefaultAgentName.ShouldBe("grok");
-        defaults.AgentNames.ShouldBe(new[] { "grok", "codex" });
+        defaults.AgentNames.ShouldBe(new[] { "grok", "codex", "claude" });
         var root = Path.GetTempPath();
         new RunnerA2ASettings { Enabled = true, WorkspaceRoot = root }.Validate();
         new RunnerA2ASettings { Enabled = true, WorkspaceRoot = root, Agents = " Codex ", DefaultAgent = "CODEX" }.Validate();
@@ -101,7 +101,7 @@ public class GrokA2AUnitTests
                 new RunnerA2ASettings { Enabled = true, WorkspaceRoot = root, Agents = "codex" }.Validate())
             .Message.ShouldContain("DefaultAgent");
         Should.Throw<InvalidOperationException>(() =>
-                new RunnerA2ASettings { Enabled = true, WorkspaceRoot = root, Agents = "grok,claude" }.Validate())
+                new RunnerA2ASettings { Enabled = true, WorkspaceRoot = root, Agents = "grok,gemini" }.Validate())
             .Message.ShouldContain("Agents");
         Should.Throw<InvalidOperationException>(() =>
                 new RunnerA2ASettings { Enabled = true, WorkspaceRoot = root, GrokExecutable = " " }.Validate())

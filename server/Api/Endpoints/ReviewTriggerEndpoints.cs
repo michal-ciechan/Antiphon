@@ -371,9 +371,11 @@ public static class ReviewTriggerEndpoints
             || !ReviewReRequestModes.IsKnown(settings.ReRequest)
             || (settings.ReviewRequestTeams is { } teams && (scope != ReviewTriggerScope.Instance
                 || teams.Any(team => ReviewTriggerSnapshot.NormalizeTeam(team) is null)))
-            || (settings.CommandsOnUnenrolledRepos is not null && scope != ReviewTriggerScope.Instance))
+            || (settings.CommandsOnUnenrolledRepos is not null && scope != ReviewTriggerScope.Instance)
+            || !ReviewRequestTeamsMembershipModes.IsKnown(settings.ReviewRequestTeamsMembership)
+            || (settings.ReviewRequestTeamsMembership is not null && scope != ReviewTriggerScope.Instance))
             throw new BadRequestException(
-                "Invalid review trigger settings. Commands on unenrolled repos and review request teams (org/team) are instance settings.");
+                "Invalid review trigger settings. Commands on unenrolled repos, review request teams (org/team) and their membership rule (required or not-required) are instance settings.");
         return compiled;
     }
 

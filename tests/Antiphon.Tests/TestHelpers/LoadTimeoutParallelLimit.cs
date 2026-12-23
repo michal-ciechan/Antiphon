@@ -74,7 +74,7 @@ public sealed class SpecialistQualificationLoadLimit : IParallelLimit
 
 /// <summary>
 /// Width-4 cap for <c>PhoneHomeRestartResumeTests</c>. Each row starts a Kestrel
-/// phone-home host. Two rows: ceil(2/4)*8s = 8s.
+/// phone-home host. Only the reattach row waits for idle, capped at 20s.
 /// </summary>
 public sealed class PhoneHomeRestartResumeLoadLimit : IParallelLimit
 {

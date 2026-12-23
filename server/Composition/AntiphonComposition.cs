@@ -328,6 +328,11 @@ internal static class AntiphonComposition
             .Bind(builder.Configuration.GetSection(ReviewQueueSettings.SectionName))
             .ValidateOnStart();
         builder.Services.AddSingleton<IValidateOptions<ReviewQueueSettings>, ReviewQueueSettingsValidator>();
+        // GitHub #358: when the per-check report flags a check; a negative threshold or a share outside 0..1 stops startup.
+        builder.Services.AddOptions<ReviewStatsCheckSettings>()
+            .Bind(builder.Configuration.GetSection(ReviewStatsCheckSettings.SectionName))
+            .ValidateOnStart();
+        builder.Services.AddSingleton<IValidateOptions<ReviewStatsCheckSettings>, ReviewStatsCheckSettingsValidator>();
         // GitHub #346: author resolution for pull requests a service account opened; a blank entry or a bad pattern stops startup.
         builder.Services.AddOptions<ReviewAuthorSettings>()
             .Bind(builder.Configuration.GetSection(ReviewAuthorSettings.SectionName))
@@ -350,6 +355,7 @@ internal static class AntiphonComposition
         if (builder.Configuration.GetValue<bool>($"{ReviewContextSelectionSettings.SectionName}:Splitters:{nameof(ReviewSplitterSettings.TreeSitterEnabled)}"))
             builder.Services.AddSingleton<IReviewUnitSplitter, Antiphon.Review.Splitters.TreeSitter.TreeSitterReviewUnitSplitter>();
         builder.Services.Configure<ReviewPollingSettings>(builder.Configuration.GetSection(ReviewPollingSettings.SectionName));
+        builder.Services.Configure<ReviewMentionReplySettings>(builder.Configuration.GetSection(ReviewMentionReplySettings.SectionName));
         builder.Services.Configure<ReviewIntakeSettings>(builder.Configuration.GetSection(ReviewIntakeSettings.SectionName));
         builder.Services.Configure<SessionRunnerSettings>(builder.Configuration.GetSection("SessionRunner"));
         builder.Services.AddSingleton<IValidateOptions<StaleWorkingTranscriptSettings>, StaleWorkingTranscriptSettingsValidator>();
@@ -1211,7 +1217,9 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<SessionHealthStateStore>();
         builder.Services.AddScoped<IAlertStore, AlertStore>();
         builder.Services.AddScoped<IAlertStore, AlertStore>();
-        builder.Services.AddScoped<IAlertService, AlertService>();
+        builder.Services.AddScoped<AlertService>();
+        builder.Services.AddScoped<IAlertService>(sp => sp.GetRequiredService<AlertService>());
+        builder.Services.AddScoped<IWorkspaceDiskAlertStore, WorkspaceDiskAlertStore>();
         builder.Services.AddScoped<Antiphon.Server.Application.Interfaces.IAlertRouter, ChannelAlertRouter>();
         builder.Services.AddScoped<IChannelAlertStore, ChannelAlertStore>();
         builder.Services.AddScoped<AlertDigestFlusher>();
@@ -1864,6 +1872,8 @@ internal static class AntiphonComposition
         // GitHub #298: the review stats (team and personal pages) and their scheduled daily and weekly digests, on once
         // Review:Policy:StatsDigests (or a layer's statsDigests) is set; a pass every five minutes.
         builder.Services.AddScoped<IReviewStatsStore, ReviewStatsStore>();
+        // GitHub #358: the per-check cost and value report's reads.
+        builder.Services.AddScoped<IReviewCheckValueStore, ReviewCheckValueStore>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Stats.ReviewStatsService>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Stats.ReviewStatsQuery>();
         builder.Services.AddHostedService<Antiphon.Server.Application.Review.Stats.ReviewStatsDigestScheduler>();

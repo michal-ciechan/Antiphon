@@ -29,8 +29,8 @@ commit, before the implementation commit exists.
 |---|---|---|---|---|---|---|---:|---:|
 | CP-7 | S4a-test | `tests/Antiphon.Tests -> bin-c1446-s4ared/` | s4a-red | `/*/*/FileSystemEvidenceRetentionTests/C1446_copies_and_verifies` | V-6 witness | **red**: 1 executed, 1 failed (`evidence_retention_unavailable`) | 1 | 7 |
 | CP-8 | S4a-impl | `tests/Antiphon.Tests -> bin-c1446-s4a/` | s4a-green | `/*/*/FileSystemEvidenceRetentionTests/*` | V-6 | all listed, 0 failed/skipped | 4 | 8 |
-| CP-9 | S4b-test | `tests/Antiphon.Tests -> bin-c1446-s4bred/` | s4b-red | `/*/*/WorktreeIgnoredContentClassifierTests/C1446_unlisted_antiphon_spill_is_evidence_not_protected` | V-7 witness | **red**: 1 executed, 1 failed (spill classified Protected) | 1 | 7 |
-| CP-10 | S4b-impl | `tests/Antiphon.Tests -> bin-c1446-s4b/` | s4b-green | `/*/*/WorktreeIgnoredContentClassifierTests/*` | V-7 | all listed, 0 failed/skipped | 6 | 8 |
+| CP-9 | S4b-test | `tests/Antiphon.Server.WorktreeCleanup.Tests -> bin-c1446-cleanup-cp-9/` | s4b-red | `/*/*/WorktreeIgnoredContentClassifierTests/C1446_unlisted_antiphon_spill_is_evidence_not_protected` | V-7 witness | **red**: 1 executed, 1 failed (spill classified Protected) | 1 | 7 |
+| CP-10 | S4b-impl | `tests/Antiphon.Server.WorktreeCleanup.Tests -> bin-c1446-cleanup-cp-10/` | s4b-green | `/*/*/WorktreeIgnoredContentClassifierTests/*` | V-7 | all listed, 0 failed/skipped | 6 | 8 |
 | CP-11 | S4c-test | `tests/Antiphon.Tests -> bin-c1446-s4cred/` | s4c-red | `/*/*/WorktreeResiduePublicationLaneTests/C1446_policy_rows` | V-8 witness | **red**: 7 executed, at least 2 failed (empty policy always returns `Queue`) | 4 | 7 |
 | CP-12 | S4c-impl | `tests/Antiphon.Tests -> bin-c1446-s4c/` | s4c-green | `/*/*/(WorktreeResiduePublicationLaneTests*)\|(WorktreeLandingCleanupRetryTests*)/C1446*` | V-8, V-9, V-10 | all listed, 0 failed/skipped | 7 | 10 |
 | CP-13 | S4c-impl | CP-12 | s4c-regress | `/*/*/(WorktreeLandingCleanupRetryTests*)\|(WorktreeResidueSweepTests*)\|(WorktreeResidueRecoveryTests*)/*` | V-13 | all listed, 0 failed/skipped | 30 | 12 |

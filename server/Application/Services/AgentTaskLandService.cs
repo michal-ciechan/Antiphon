@@ -274,14 +274,11 @@ public sealed class AgentTaskLandService
                                 "Dispatch a fresh Code --worktree --start-ref <full-sha> task with no --repair-source " +
                                 "that records at least one commit, Final-review that carrier, then land the owner with --from-task.",
                                 "adopt_source_invalid");
-                        if (source.Workspace != WorkspaceMode.Worktree || source.Role != AgentTaskRole.Code
-                            || source.SourceLandingOperationId is not null
-                            || source.WorktreeBranch is null || source.RepoPath is null || task.RepoPath is null
-                            || source.CardId is null || source.CardId != task.CardId
-                            || source.ProjectId != task.ProjectId)
-                            throw new ConflictException("Adoption requires a same-card Code worktree source.",
+                        if (!LandApproval.IsRecoverySource(task, source, recoveryMode)
+                            || source.RepoPath is null || task.RepoPath is null)
+                            throw new ConflictException("Adoption requires a same-card Code worktree or the owner's land-origin Merge worktree.",
                                 "adopt_source_invalid");
-                        if (!LandApproval.RecoveryStatusEligible(source.Status))
+                        if (!LandApproval.RecoverySourceSettled(source))
                             throw new ConflictException("Adoption source has no settled status.",
                                 "adopt_source_not_settled");
                         if (await _store.AnyPendingRequestAsync(source.Id, ct))
@@ -864,7 +861,7 @@ public sealed class AgentTaskLandService
         if (!result.Published)
         {
             if (op?.RebasedSourceSha is not null && op.Mode != LandOperationMode.CleanupRetry)
-                Record(task, OrchestrationStage.Rebase, StageOutcomeKind.Clean, DurationSeconds(op, OrchestrationStage.Rebase));
+                Record(task, OrchestrationStage.Rebase, RebaseOutcome(op), DurationSeconds(op, OrchestrationStage.Rebase));
             if (result.Reason is "verification_failed" or "target_build_broken")
             {
                 var verifyDetail = op?.VerificationFailureStep is { Length: > 0 } step
@@ -900,7 +897,7 @@ public sealed class AgentTaskLandService
         }
         if (op!.Mode != LandOperationMode.CleanupRetry)
         {
-            Record(task, OrchestrationStage.Rebase, op.RebasedSourceSha is null ? StageOutcomeKind.Skipped : StageOutcomeKind.Clean, DurationSeconds(op, OrchestrationStage.Rebase));
+            Record(task, OrchestrationStage.Rebase, RebaseOutcome(op), DurationSeconds(op, OrchestrationStage.Rebase));
             Record(task, OrchestrationStage.Verify, op.VerificationPassed ? StageOutcomeKind.Clean : StageOutcomeKind.Skipped,
                 DurationSeconds(op, OrchestrationStage.Verify), VerifyDetail(op, "build OK; selected verification passed"));
         }
@@ -1098,6 +1095,10 @@ public sealed class AgentTaskLandService
             _clock.GetUtcNow().UtcDateTime);
         return refusal is { } hit ? (hit.Code, hit.Detail, observation.Reason) : null;
     }
+
+    private static StageOutcomeKind RebaseOutcome(AgentTaskLanding op) =>
+        op.RebasedSourceSha is null || AgentTaskLandingState.IsDirectPreparation(op)
+            ? StageOutcomeKind.Skipped : StageOutcomeKind.Clean;
 
     private static string FullRef(string branch) =>
         branch.StartsWith("refs/", StringComparison.Ordinal) ? branch : "refs/heads/" + branch;

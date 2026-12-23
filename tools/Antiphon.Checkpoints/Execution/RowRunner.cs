@@ -20,7 +20,6 @@ public sealed class RowRequest
     public List<string> Expect { get; init; } = [];
     public List<KeyValuePair<string, string>> Properties { get; init; } = [];
     internal IReadOnlyList<string>? ResolvedBuildProperties { get; init; }
-    internal CheckpointIntermediateCache? IntermediateCache { get; init; }
     internal CheckpointBuildObservation.Attempt? BuildObservation { get; init; }
     public IReadOnlyList<string> KnownFlaky { get; init; } = [];
     public int Repeat { get; init; } = 1;
@@ -74,7 +73,6 @@ public sealed class RowRunResult
     public RepeatEvidence? Repeat { get; set; }
     public PhaseTimings? Timings { get; set; }
     public string? JournalDiagnostic { get; set; }
-    internal string? OutputCustodyRefusal { get; set; }
 }
 
 public sealed class RowRunner
@@ -139,46 +137,18 @@ public sealed class RowRunner
         var fileName = request.DotnetFileName ?? "dotnet";
         var project = request.Project;
         var properties = (request.ResolvedBuildProperties ?? BuildStep.PropertyArguments(
-            request.Properties, _platform.IsWindows, request.Repeat,
+            request.Properties, request.Repeat,
             request.Repeat > 1 ? RepeatRequest.CanonicalProject(request.WorkingDirectory, request.Project!) : null)).ToList();
-        var originalProperties = properties.ToList();
-        CheckpointIntermediateCache.Entry? partition = null;
-        if (!request.NoBuild && request.IntermediateCache is not null && string.IsNullOrWhiteSpace(request.Command)
-            && !string.IsNullOrWhiteSpace(request.Project) && !string.IsNullOrWhiteSpace(request.OutputPath))
-            partition = request.IntermediateCache.Prepare(request.Project, originalProperties, cancellationToken: cancellationToken);
-        var runOutput = request.OutputPath ?? "";
-        List<string>? coldProperties = null;
-        if (!string.IsNullOrWhiteSpace(request.Project) && !string.IsNullOrWhiteSpace(request.OutputPath))
-        {
-            coldProperties = originalProperties.ToList();
-            var coldLayout = BuildStep.AppendSharedLayout(coldProperties, request.WorkingDirectory, request.Project, request.OutputPath);
-            if (partition is null)
-            {
-                properties = coldProperties;
-                runOutput = coldLayout.Owned;
-            }
-            else
-            {
-                properties = originalProperties.ToList();
-                runOutput = BuildStep.AppendSharedLayout(properties, request.WorkingDirectory, request.Project, request.OutputPath, partition.Path).Owned;
-            }
-        }
         if (request.SourceBoundary?.Invoke() == false)
             return SourceFailure(request, buffer, combined);
         CheckpointBuildBinding? binding = null;
-        var outputLedger = new CheckpointOutputLedger(_outputContext);
-        if (!string.IsNullOrWhiteSpace(request.Project) && !string.IsNullOrWhiteSpace(request.OutputPath))
+        if (!string.IsNullOrWhiteSpace(request.Project) && string.IsNullOrWhiteSpace(request.Command))
         {
-            var managedLayout = CheckpointIntermediateCache.UsesManagedRoot(properties);
-            if (managedLayout && request.IntermediateCache?.HoldsGate != true)
-                return SourceFailure(request, buffer, combined, "build_cache_unavailable");
-            binding = CheckpointBuildBinding.Expected(request.WorkingDirectory, request.Project,
-                request.OutputPath, properties, request.Source.Start);
+            binding = CheckpointBuildBinding.Expected(request.WorkingDirectory, request.Project, properties, request.Source.Start);
             if (request.NoBuild)
             {
                 request.Source.BuildSource = binding.Check(_outputContext);
-                if ((managedLayout || request.ExpectedSourceSha is not null || request.Repeat > 1)
-                    && request.Source.BuildSource != "verified")
+                if ((request.ExpectedSourceSha is not null || request.Repeat > 1) && request.Source.BuildSource != "verified")
                     return SourceFailure(request, buffer, combined, "build_source_mismatch");
             }
         }
@@ -230,40 +200,26 @@ public sealed class RowRunner
         var buildState = request.BuildStateOverride ?? (request.NoBuild ? "reused" : "ok");
         if (!request.NoBuild)
         {
-            if (!string.IsNullOrWhiteSpace(request.Project) && !string.IsNullOrWhiteSpace(request.OutputPath))
+            // A tracked file under the standard bin/ or obj/ of the project's static reference closure is refused before
+            // any build writes there (a run's start checks the same roots for every build).
+            if (ProjectWriteRoots.Preflight(request.WorkingDirectory, project!, request.GitExecutable) is { } writeRefusal)
             {
-                var writeRefusal = ProjectWriteRoots.Preflight(request.WorkingDirectory, request.Project, request.OutputPath, request.GitExecutable);
-                if (writeRefusal is not null)
-                {
-                    combined.WriteLine($"CHECKPOINT {request.Name} refused: {writeRefusal}");
-                    combined.WriteLine($"CHECKPOINT {request.Name} EXIT CODE: 2");
-                    return Finish(ExitCodes.Invalid, "failed", "", buffer, 0, [], null, null, false, "build-failed");
-                }
+                combined.WriteLine($"CHECKPOINT {request.Name} refused: {writeRefusal}");
+                combined.WriteLine($"CHECKPOINT {request.Name} EXIT CODE: 2");
+                return Finish(ExitCodes.Invalid, "failed", "", buffer, 0, [], null, null, false, "build-failed");
             }
-            if (binding is not null)
+            if (binding?.Invalidate(_outputContext) is { } invalidated)
             {
-                var write = new CheckpointWrite(_outputContext);
-                var invalidated = binding.Invalidate(_outputContext) ?? write.CreateFreshDirectory(binding.OutputPath, write.Under(binding.OutputPath));
-                if (invalidated is not null)
-                {
-                    combined.WriteLine($"CHECKPOINT {request.Name} refused: {invalidated}");
-                    combined.WriteLine($"CHECKPOINT {request.Name} EXIT CODE: 2");
-                    return Finish(ExitCodes.Invalid, "failed", "", buffer, 0, [], null, null, false, "build-failed");
-                }
-                if (partition is not null && !partition.Invalidate(cancellationToken))
-                {
-                    properties = coldProperties!.ToList();
-                    binding = CheckpointBuildBinding.Expected(request.WorkingDirectory, request.Project!,
-                        request.OutputPath!, properties, request.Source.Start);
-                    partition = null;
-                }
+                combined.WriteLine($"CHECKPOINT {request.Name} refused: {invalidated}");
+                combined.WriteLine($"CHECKPOINT {request.Name} EXIT CODE: 2");
+                return Finish(ExitCodes.Invalid, "failed", "", buffer, 0, [], null, null, false, "build-failed");
             }
             if (request.BeforeLaunch is not null)
                 await request.BeforeLaunch(cancellationToken).ConfigureAwait(false);
 
             await EnsureTimingAsync().ConfigureAwait(false);
             var buildWatch = System.Diagnostics.Stopwatch.StartNew();
-            var buildArgs = BuildStep.BuildArguments(project!, request.OutputPath!, properties, request.MaxCpuCount);
+            var buildArgs = BuildStep.BuildArguments(project!, properties, request.MaxCpuCount);
             if (request.BuildObservation is { } observedBuild && _driver is not ProcessDriver)
                 observedBuild.LaunchedAt = _time.GetUtcNow();
             var built = await RowTimeout.RunWithDeadlineAsync(
@@ -271,7 +227,7 @@ public sealed class RowRunner
                 Child(request, fileName, buildArgs, "build.log", request.Environment) with
                 {
                     BuildObservation = request.BuildObservation,
-                    BeforeBuildStart = request.Source.UsesHead && request.SourceBoundary is { } observe
+                    BeforeBuildStart = request.SourceBoundary is { } observe
                             ? _ => Task.FromResult<DriverResult?>(observe() ? null : new DriverResult(ExitCodes.Invalid, "", ""))
                             : null,
                 },
@@ -299,18 +255,12 @@ public sealed class RowRunner
                 return WithTiming(Finish(code, "failed", "", buffer, 0, [], null, null, false, "build-failed"), BuildOutcome(code, buildSeconds, false));
             }
             if (!buildSourceOk) return WithTiming(SourceFailure(request, buffer, combined), BuildOutcome(ExitCodes.Invalid, buildSeconds, false));
-            if (binding is not null)
+            if (binding?.Write(built.Exited, _outputContext) is { } written)
             {
-                var written = binding.Write(built.Exited, _outputContext) ?? outputLedger.CheckForReceipt(binding.OutputPath);
-                if (written is not null)
-                {
-                    combined.WriteLine($"CHECKPOINT {request.Name} refused: {written}");
-                    combined.WriteLine($"CHECKPOINT {request.Name} EXIT CODE: 2");
-                    var refused = Finish(ExitCodes.Invalid, "failed", "", buffer, 0, [], null, null, false, "build-failed");
-                    refused.OutputCustodyRefusal = written;
-                    return WithTiming(refused, BuildOutcome(ExitCodes.Invalid, buildSeconds, false));
-                }
-                partition?.Publish(cancellationToken);
+                combined.WriteLine($"CHECKPOINT {request.Name} refused: {written}");
+                combined.WriteLine($"CHECKPOINT {request.Name} EXIT CODE: 2");
+                var refused = Finish(ExitCodes.Invalid, "failed", "", buffer, 0, [], null, null, false, "build-failed");
+                return WithTiming(refused, BuildOutcome(ExitCodes.Invalid, buildSeconds, false));
             }
             request.Source.BuildSource = "verified";
         }
@@ -324,7 +274,7 @@ public sealed class RowRunner
             return timing is null ? sourceFailed : WithTiming(sourceFailed, Unmeasured(sourceFailed.ExitCode, "source"));
         }
         await EnsureTimingAsync().ConfigureAwait(false);
-        var runArgs = BuildStep.RunArguments(project!, runOutput, properties, request.Filter!, request.ResultsDirectory, "run.trx");
+        var runArgs = BuildStep.RunArguments(project!, properties, request.Filter!, request.ResultsDirectory, "run.trx");
         var nonce = request.Repeat > 1 ? Guid.NewGuid().ToString("N") : null;
         var runEnvironment = request.Repeat > 1
             ? request.Environment.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase)
@@ -347,18 +297,8 @@ public sealed class RowRunner
         var hostExit = _time.GetUtcNow();
         var hostElapsed = _time.GetElapsedTime(hostStartTick);
         var sourceStable = request.SourceBoundary?.Invoke() != false;
-        if (binding is not null && !run.TimedOut) outputLedger.Adopt(binding.OutputPath, run.Exited);
-        if (binding is not null && binding.Check(_outputContext) != "verified")
-        {
-            combined.WriteLine("refused: checkpoint-build-source.json receipt-missing-or-mismatching");
-            request.Source.BuildSource = "mismatch";
-            return WithTiming(Finish(ExitCodes.Invalid, buildState, "", buffer, 0, [], trxPath, null, false, "build-source-mismatch"), Unmeasured(ExitCodes.Invalid, "build-source"));
-        }
         if (run.TimedOut)
             return WithTiming(TimeoutResult(request, buildState, buffer, combined, JournalDiagnosticFor(request, runEnvironment ?? request.Environment)), Unmeasured(ExitCodes.Timeout, "run", timedOut: true));
-
-        if (binding is not null && outputLedger.CheckForReceipt(binding.OutputPath) is { } initialCustody)
-            return OutputRefused(initialCustody);
 
         if (!File.Exists(trxPath))
         {
@@ -408,7 +348,7 @@ public sealed class RowRunner
                 var rerunName = "rerun-" + (index + 1) + ".trx";
                 var rerunTrx = Path.Combine(request.ResultsDirectory, rerunName);
                 var rerunArgs = BuildStep.RunArguments(
-                    project!, runOutput, properties, decision.Filters[index], request.ResultsDirectory, rerunName);
+                    project!, properties, decision.Filters[index], request.ResultsDirectory, rerunName);
                 if (request.BeforeLaunch is not null)
                     await request.BeforeLaunch(cancellationToken).ConfigureAwait(false);
                 if (request.SourceBoundary?.Invoke() == false) { sourceStable = false; break; }
@@ -426,7 +366,6 @@ public sealed class RowRunner
                 _time,
                     cancellationToken).ConfigureAwait(false);
                 if (request.SourceBoundary?.Invoke() == false) sourceStable = false;
-                if (binding is not null && !second.TimedOut) outputLedger.Adopt(binding.OutputPath, second.Exited);
                 if (EvidenceRefusal(request) is { } rerunRefusal)
                 {
                     combined.WriteLine("refused: " + rerunRefusal);
@@ -475,9 +414,6 @@ public sealed class RowRunner
             }
         }
 
-        if (reruns > 0 && binding is not null && outputLedger.CheckForReceipt(binding.OutputPath) is { } finalCustody)
-            return OutputRefused(finalCustody);
-
         var misses = new List<string>();
         foreach (var token in request.Expect.Where(t => !string.IsNullOrWhiteSpace(t)))
         {
@@ -501,22 +437,11 @@ public sealed class RowRunner
             && parsed.Failed == 0 && parsed.FailureNames.Count == 0
             && (request.MinExecuted > 0 || misses.Count > 0);
 
-        RowRunResult OutputRefused(string detail)
-        {
-            combined.WriteLine("refused: " + detail);
-            request.Source.BuildSource = "mismatch";
-            var refused = Finish(ExitCodes.Invalid, buildState, "", buffer, 0, [], trxPath, null, false,
-                "output_custody_unverified");
-            refused.OutputCustodyRefusal = detail;
-            return WithTiming(refused, Unmeasured(ExitCodes.Invalid, "output-custody"));
-        }
-
         var lineModel = CheckpointLine.Format(new CheckpointLineModel
         {
             Name = request.Name,
             Commit = request.Commit,
             Build = buildState,
-            Cache = request.NoBuild ? null : (CheckpointIntermediateCache.UsesManagedRoot(properties) ? "attached" : "cold"),
             Filter = request.Filter!,
             Executed = parsed.Executed.ToString(),
             Passed = parsed.Passed.ToString(),
@@ -599,8 +524,6 @@ public sealed class RowRunner
         new(fileName, arguments, request.WorkingDirectory, Path.Combine(request.ResultsDirectory, log), request.ChildOutput, environment)
         {
             ClearedEnvironmentPrefixes = request.ClearedEnvironmentPrefixes,
-            HeadSource = request.Source.UsesHead,
-            OutputContext = _outputContext,
         };
 
     private static string? JournalDiagnosticFor(RowRequest request, IReadOnlyDictionary<string, string>? environment)

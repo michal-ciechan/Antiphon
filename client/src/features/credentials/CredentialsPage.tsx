@@ -35,7 +35,9 @@ import {
   type StoredCredentialDto,
   type StoredCredentialTestDto,
 } from '../../api/credentials'
+import { useSuggestion } from '../../shared/suggestions'
 import { GuideLink } from '../guides/GuideLink'
+import { RevokeKeyModal } from './RevokeKeyModal'
 
 function when(iso: string | null): string {
   return iso ? new Date(iso).toLocaleString() : 'never'
@@ -123,6 +125,9 @@ export function CredentialsPage() {
   const runTest = (c: StoredCredentialDto) =>
     test.mutate(c.id, { onSuccess: (result) => setTested({ name: c.name, result }) })
 
+  const askFirst = useSuggestion('revoke')
+  const [revoking, setRevoking] = useState<StoredCredentialDto | null>(null)
+
   const submitRotation = () => {
     if (!rotating || !newValue) return
     rotate.mutate(
@@ -170,7 +175,7 @@ export function CredentialsPage() {
           </Text>
         </Alert>
       )}
-      {(test.error || revoke.error || rotate.error) && (
+      {(test.error || (revoke.error && !revoking) || rotate.error) && (
         <Alert color="danger" variant="light">
           {getApiErrorMessage(test.error ?? revoke.error ?? rotate.error, 'The request failed.')}
         </Alert>
@@ -286,7 +291,7 @@ export function CredentialsPage() {
                           color="danger"
                           leftSection={<TbTrash size={14} />}
                           loading={revoke.isPending && revoke.variables === c.id}
-                          onClick={() => revoke.mutate(c.id)}
+                          onClick={() => { if (askFirst) { revoke.reset(); setRevoking(c) } else revoke.mutate(c.id) }}
                           data-testid={`credential-revoke-${c.id}`}
                         >
                           Revoke
@@ -366,6 +371,22 @@ export function CredentialsPage() {
           </Group>
         </Stack>
       </Modal>
+
+      {askFirst && (
+        <RevokeKeyModal
+          name={revoking?.name ?? null}
+          facts={revoking && <>
+            {revoking.provider} key <Code>{revoking.fingerprint}</Code>, owned by{' '}
+            {revoking.ownerKind === 'team' ? `team ${revoking.owner}` : revoking.owner}. Last used {when(revoking.lastUsedAt)},{' '}
+            {revoking.executions} calls so far.
+          </>}
+          effect={revoking ? `Runs, tests and evals set to ${revoking.profile} fail at their next call.` : ''}
+          busy={revoke.isPending}
+          error={revoke.error ? getApiErrorMessage(revoke.error, 'The key was not revoked.') : null}
+          onRevoke={() => revoking && revoke.mutate(revoking.id, { onSuccess: () => setRevoking(null) })}
+          onClose={() => { revoke.reset(); setRevoking(null) }}
+        />
+      )}
 
       <HistoryModal credential={historyFor} onClose={() => setHistoryFor(null)} />
     </Stack>

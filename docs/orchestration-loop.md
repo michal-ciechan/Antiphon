@@ -261,6 +261,27 @@ Both refusals retain durable reset intent and recovery pins; a refusal before re
 also keeps the old index/bytes and the ref at the reviewed tip. Cleanup also samples live registration;
 uncertainty retains the checkout and any already-confirmed publication.
 
+<a id="adopting-a-land-resolver"></a>
+**Adopting a land resolver (CARD-2605).** A Code owner may also adopt its own Succeeded or
+Failed land-origin Merge Worktree child H. H must have Target base mode, a recorded start,
+the same card, project, repository and target, and its own distinct pushed branch at M.
+Check the actual ref even for a `merge_helper_unpublished` failure. A staged result or a push
+only to the owner or target cannot supply H's ref. Existing repair, snapshot, pending-land,
+RefOnly recovery and live-helper exclusions still apply. Blocked and canceled helpers are
+ineligible. Adoption leaves H's checkout and ref intact.
+
+The superseded request's approved tip takes priority over the owner's pre-adoption remote
+tip, with the pre-adoption local tip used when the remote was absent. H must have started
+at that tip or carry it in M's history. A resumed reset uses recorded before-images. An
+unproven relationship refuses before the owner moves.
+
+Commission a fresh same-card Final Review with Full ordinary scope and `--worktree --start-ref <M>`.
+Identify H by full GUID as `subjectTaskId` in the brief and bind its full ref, repository and
+`reviewedSourceSha` M. Omit the owner follow-up link and `--review-subject` (Code/Debug only).
+With that Clean evidence use
+`scripts/antiphon delegate land <owner> --from-task <H> --expected-source-sha <M> --review-evidence-id <id>`.
+If only the owner's branch holds M, use the owner's own Review and landing route.
+
 **Repair source (CARD-0499).** When a Code Worktree task must work on a branch that is already
 checked out elsewhere, pass `scripts/antiphon delegate create --repair-source <owner-guid>` (full GUID of the original
 Code/Worktree landing owner). Antiphon records that owner, routes the repair onto its own unique
@@ -692,7 +713,7 @@ The operator's standing rules for every orchestrator seat, in full. The `orchest
 8. **Land quicker, test less (operator, 2026-11-30).** The operator's words: "I think we should work towards a point where we merge very quickly to master, minimal test runs during code generation. Just build and run any new test direct classes affected, then merge and rely on rc style runs to run wider tests with multiple changes in each run and fix things immediately as we find them (similarly quickly onto master) and let them get re run onto next master rc". Apply this scope when writing briefs, checkpoint manifests and handoffs. It supersedes older per-task and Merge test selections.
    - **Code, Debug and Custom** build, then run only the new or changed test classes that directly cover the change: red before the fix, green after. Commit the failing witness before the fix, push and report. Do not run guard batches, plan or class-selection guards, migration-history rows (when a migration was added, run that one migration class), timing or registry rows, neighbouring classes, derived-index checks, mutants or broad rosters.
    - **Review** reads the diff and runs at most the new direct class. Report only blockers involving data loss, integrity, availability or secrets. A Review that finds nothing new hands off to land once required evidence is complete and existing blockers are closed.
-   - **Merge** checks the land graph, runs `scripts/antiphon evidence-diff` and compiles the final tree once. Run a test class only when a conflict was resolved by hand in files that class covers, and never re-run slice evidence. A failure that reproduces on the attempt's pinned master SHA never blocks the Merge. One Merge may batch several ready branches. The cap is one Merge per project.
+   - **Merge** checks the land graph, runs `scripts/antiphon evidence-diff` and compiles the final tree once. In the Antiphon repository run the [three source scans](#merge-verification-is-short-2026-11-18) once per final batch SHA, even for a documentation-only or conflict-free batch (CARD-2190). Otherwise run only classes covering hand-resolved conflicts. Never re-run slice evidence. A failure that reproduces on the attempt's pinned master SHA never blocks the Merge. One Merge may batch several ready branches. The cap is one Merge per project.
    - **rc** runs do the wider testing, many changes per run. Cut rc often from master; qualification runs the changed areas, failed-first. Fix a failure found there at once with a Debug task branched from master, land it through this same quick path, and let the next rc cut re-run it.
 9. **rc ports.** Bug and test fixes for code already on the rc line go to master and to the rc line (a reviewed cherry-pick that makes a new rc tip); feature work is master-only. Check that the rc carries the prerequisite chain before porting (CARD-0856 found the rc lacked 27 CARD-1427/1428/1432 commits). Startup-path picks also require the exact-candidate native probe before publication and the post-push restore rehearsal in [Startup-path rc picks](release-gates.md#startup-path-rc-picks); use the [forward recovery](apphost-runbook.md#failed-startup-path-pick) if activation fails.
 
@@ -768,7 +789,19 @@ Patterns below are ordinal and case-sensitive. The first match wins for a path. 
 <a id="merge-verification-is-short-2026-11-18"></a>
 #### Merge verification is short (2026-11-18)
 
-The 2026-11-30 [standing rule](#standing-operating-rules) sets the current Merge scope. The older verification selection below records the previous workflow and its build details.
+Follow [standing rule 8](#standing-operating-rules) for every writable Antiphon Merge, including manual and resolver tasks. Finish integration and graph refreshes, regenerate the derived impact index as [documented below](#merge-process-card-1783) and commit any index change. Pin the full final HEAD. Before publication run the following once from the checkout root, even with no conflicts or only documentation changes. Use `scripts\antiphon.cmd` on Windows.
+
+```sh
+scripts/antiphon qualification-invariant-preflight --merge --expected-source-sha "$(git rev-parse HEAD)"
+```
+
+The command owns the build slots and waits for strict checkpoints with analyzers. Count its two sequential incremental project builds separately. Use them for final compilation where they cover the batch. If the batch needs a solution build, run it once first and reuse the warm outputs. A solution build alone supplies no checkpoint stamp. Report incremental build time separately from test time.
+
+* Require exactly two `TestLaneCategoryGuardTests` and three `DerivedImpactIndexInvariantTests` cases in `tests/Antiphon.Tests` (`CP-invariants-merge-main`), plus one `TestFixtureCleanupGuardTests` case in `tests/Antiphon.Tests.Invariants` (`CP-invariants-merge-cleanup`). Compare compiled discovery with the [six named methods](superpowers/plans/2026-12-22-card-2190-merge-invariant-preflight-plan.md#proves-it-works-now). Apply the [strict receipt procedure](#rc-cut-receipts) to each row using its exact project, filter and expanded UIDs at the pin. Check fresh TRX for skips, omissions and extras. The execution floors alone cannot prove membership.
+* Keep the plan under `.antiphon/qualification-invariants/`, run ID, full SHA, report path, exit, CHECKPOINT lines, per-class counts and validation results. Identify every failed, unexecuted or unproved row. Stop publication on a new failure or missing proof, including slot refusal, invalid receipts and zero results. Reproduce only the failing case on the attempt's pinned master before classifying it as inherited. Existing publication authority and inherited-failure handling still apply.
+* Count overlap with conflict tests or wider cut coverage once at the same SHA when the required cases have valid proof. Never repeat per subject or intermediate push. A new candidate under [CARD-2086](#merge-master-moves-card-2086) requires fresh proof. This instruction changes neither automatic server landing nor the rc cut gate.
+
+**Historical selection.** The older workflow and its build details follow.
 
 A Merge verifies the subject's narrow witness rows (each under 10 minutes), the complete
 project-scoped repository invariant selection, `land-graph -Check`, the pins recompute, the
@@ -889,9 +922,9 @@ A Merge batch's final-tree run always appends one cheap fixed high-radius subset
 
 The Merge selection always starts with the project-scoped RepositoryInvariant rows. Use the emitted rows even on an empty or documentation-only diff. Run the portable rows once on the candidate SHA and execute every owed native Windows row on its required platform. Before execution, match each emitted invariant filter against the source-verified compiled TUnit discovery for its project. Retain the expanded UIDs in a JSON object with `sourceSha` and a `rows` array of `id`, `project`, `filter` and `uids`. Produce the invariant receipts with `scripts/antiphon checkpoints run --plan <plan.md> --expected-source-sha <sha> --strict-source`. Validate each invariant receipt with `validate --evidence <report.json> --expected-source-sha <sha> --rows <row-id> --required-invariant-cases <discovery-rows.json>`. Add `--require-windows-host` for the rows in `windowsFilters`. The validator requires explicit `sourceMode=strict` on the report, selected row and its build, and checks the project, filter and every expanded UID against the fresh TRX before discharging the row. Code and Review use the same selector for their checkpoint guard recipe and produce those task receipts in head mode. [Default Code/Review recipe](testing-and-build.md#default-codereview-recipe)
 
-1. **Run each nonempty group once.** Add `--rows <exact-comma-separated-ids> --analyzers` to the strict run above. An empty selection runs all rows. Keep full build settings even for invariant-only groups. For the [rc manifest](testing-and-build.md#checkpoint-runner-tool-card-0723), replace `--plan <plan.md>` with the imported manifest path and keep `build.admissionHash: strict`. Share one isolated build across the group's rows. Run groups in sequence in one worktree per lane, waiting for a terminal result before starting the next. Record startup and wall time at the next cut to measure the cost of separate runs.
+1. **Run each nonempty group once.** Add `--rows <exact-comma-separated-ids> --analyzers` to the strict run above. An empty selection runs all rows. Keep full build settings even for invariant-only groups. For the [rc manifest](testing-and-build.md#checkpoint-runner-tool-card-0723), replace `--plan <plan.md>` with the imported manifest path. The group's rows share one warm build in the project's standard `bin/` and `obj/` (operator, 2026-12-21: no clean builds; strict checks tracked files only). Run groups in sequence in one worktree slot per lane, reusing its build output, waiting for a terminal result before starting the next. Record startup and wall time at the next cut to measure the cost of separate runs.
 2. **Account for every original ID.** Record project, lane, run ID, report path, validation result, counts and missing UIDs. Apply the invariant checks above and each ordinary row's existing gate. A failed report supplies no valid receipts, even for green siblings. List failed rows, unexecuted rows and green rows lacking proof separately. Retain independently validated receipts at the same pin.
-3. **Bound recovery in the cut brief.** Authorize one recovery per failed group for all outstanding required IDs, including green rows without valid proof. Exclude only IDs covered by independent valid evidence. Preserve lane, IDs, exact filters, minimums, discovery and build settings. Use fresh isolated outputs and keep the original reports. Check the combined coverage against the original selection. Never rerun a validated project or loop on a failed recovery.
+3. **Bound recovery in the cut brief.** Authorize one recovery per failed group for all outstanding required IDs, including green rows without valid proof. Exclude only IDs covered by independent valid evidence. Preserve lane, IDs, exact filters, minimums, discovery and build settings. Rebuild warm in the same slot and keep the original reports. Check the combined coverage against the original selection. Never rerun a validated project or loop on a failed recovery.
 
 If the brief permits only failed rows, report the uncovered IDs and reason to the caller before retrying. Stay within that restriction and obtain authority for any additional run. Keep the cut blocked and the rc ref unpushed while authority, budget or required proof is missing. Never edit receipts or credit a pass from a failed report. Downstream Windows Impact qualification is unchanged.
 
@@ -948,6 +981,8 @@ Rounds 2 and 3 are short mode: diff only, blockers only, and the dispatch ceilin
 Every round applies the blocker and test scope in standing rule 8, and in every round lows and advisories become cards and never hold the land (D-2). Attribute defects introduced by a fix round to that round and name its commit range. A fix brief states the invariant the fix protects, and the fix report names it. Every fix has a red-first witness committed at the pre-fix SHA, followed by a narrow green row. Final Review still requires complete evidence for its assigned scope before reporting `ordinaryScopeCompleted: Full`. A combination of parallel branches is reviewed as the diff from each branch's reviewed tip to the merged tree.
 
 Every round applies the [Review test-quality checklist](testing-and-build.md#review-test-quality-checklist) (CARD-1809 R1-R5: a poll's done-predicate covers every later assertion, generated-text assertions are line-ending neutral, a terminal-state change runs the test class of every caller, a limiter change runs `ProcessSpawnLimitTests`, and a passes-alone red seen twice gets a Debug card) to the tests in its range. Use the available evidence and the test scope in standing rule 8. In particular, round 3 reports a breach only when it is a blocker.
+
+If a data-loss repair adds or widens a preservation heuristic, briefs and Reviews must name both the loss case and a false-positive witness on real output (CARD-2507). Before landing, the handoff must include the witness results and the availability cost of any fail-closed data-loss repair. This requirement applies even with zero false matches, during author self-review after round 3 and under any authorized exception. State what quarantine retains, how many slots or bytes it ties up, when dispatch could stall and how capacity returns. Separate observations from estimates and unknowns.
 
 The Review brief carries the round: the round number, the previous reviewed SHA, the exact range and the stringency; round 1 states the full candidate range and the 240-minute role ceiling. The `stage-review` bundle's `--- review evidence ---` block asks for `reviewRound:` and `reviewedRange:` beside `reviewedSourceSha:`, which the evidence parser ignores; to carry them that bundle alone is capped at 2,600 characters instead of 2,500, because its other lines are pinned verbatim (CARD-1647). Brief lines for rounds 2 and 3:
 
@@ -1915,7 +1950,7 @@ folded into this dispatch; the `## Verification design` section is required."
 So a brief is now **the goal plus the state of today**, and the state is the part no bundle can
 carry:
 
-- Set the verification selection in the brief using [standing rule 8](#standing-operating-rules). Apply that scope when older templates list broader rows.
+- Set the verification selection in the brief using [standing rule 8](#standing-operating-rules). Apply that scope when older templates list broader rows. For data-loss repairs that add or widen a preservation heuristic, name the loss case and the [false-positive witness on real output](testing-and-build.md#review-test-quality-checklist).
 - **Name the known-failing tests** and say to verify by stashing. The *rule* is in the bundle; today's
   actual red list is not — it changes weekly, and a bundle naming last week's would be worse than
   silence.
@@ -2138,6 +2173,18 @@ not adopt a rewritten branch.
 
 CARD-1082. Delegation:RunnerSyncDebtOnSettlement defaults to true. A complete report whose only desktop failure is runner_sync_lease_busy, with a full server-observed tip, records progressEvidence.remoteSync.state Pending. Pending is never Confirmed. A debt row is created only for the lease-contention or workspace-admission-expiry case of a complete report that settles Succeeded or Failed (CARD-2397). With sync debt enabled, a correlated complete report can settle with Pending debt on admission expiry only when the server sees a full tip on the task's own ref that differs from the baseline. The tip must descend from the baseline or await fetch because the repository lease is busy. A Succeeded or Failed settlement with that debt needs no Reply. For a `done` report, check whether admission was still busy. At expiry, a missing, unchanged or unreadable ref leaves an otherwise successful task Blocked on `workspace_admission_busy` without debt. If admission is still busy at expiry, a marked runner Review with an evidence block repairing an active unbound Delegate finding also stays Blocked without debt. Wait for workspace admission to clear, then Reply for a fresh full completion report. Binding that repair, including from stored evidence, requires a successful inspection of a clean mirror at the confirmed reviewed SHA. If desktop sync succeeds despite a refused inspection, the Review can settle with `next=decide` and the finding stays unbound. Dirty, diverged and rewound Code stay Blocked with no debt row; an unfetched owned tip under lease contention is Pending with a debt row, and the sweep fetches its objects under the lease before the fast-forward (CARD-1802). The policy accepts only the task's own owned ref as the observed tip, and a Code report with no progress evidence under Pending stays Blocked. For a correlated report, a Blocked Pending settlement's warning says Runner sync unavailable and then reply, never Runner sync pending; its evidence still records Pending, and its block reason is never runner_sync_lease_busy (runner_sync_progress_unverified when the progress read gave no reason). For a correlated report, Pending evidence without a debt row means the progress read, not the lease, blocked the task; repair what the handoff names, then reply. Lease contention alone never leaves Pending evidence of a correlated complete report without a debt row (CARD-1802). Bind-refusal recovery has no correlated report, so its lease-contention result stays Blocked on runner_sync_lease_busy with no debt row, and its handoff asks for the correlated completion report that settles it (CARD-1805). An unfetched owned tip settles with the report's claimed commit unverified: the sweep fetches S and fast-forwards but never re-checks the claim, so a claimed commit that is not on S is not caught after settlement; CARD-1109's attestation upgrade would close it (CARD-1805). The unfetched gate reads object presence with git cat-file -e: only exit 1 is an unfetched tip, and any other failure, such as an unreadable repository, is runner_sync_progress_unverified (CARD-1805). When the settlement is not blocked, the report's next= is kept, the caller warning says synced later, and it says No reply is needed. The workspace note contains desktop-sync=pending. `land` uses the pushed branch the same way it does for a synchronized owner. The sweep does not read the kill switch. It retries a Pending debt until `Delegation:RunnerSyncDebtMaxAttempts` (default 48; 0 disables the cap), and backoff is 1, 2, 4, then 5 minutes. At that cap the next due claim holds the row `settlement_sync_attempts_exhausted` before Git. An empty debt table is 1 statement per tick. A synchronized settle is 30 statements and debtSql 0. A pending-review retry is 40 statements and debtSql 1. The kill switch off is 31 statements and debtSql 0. Held debt raises attention SessionDisagreement keyed settlement-sync-debt: and names the recovery. The task attempt, baseline or worktree changed; this debt will not be fast-forwarded. Origin moved past the recorded source; the sweep does not follow it. The desktop checkout is dirty. This debt stays Held. Review that exact pushed S in a Worktree Review with --start-ref is the diverged recovery. Pending debt older than the threshold warns desktop sync still pending (lease contention). RunnerSyncDebtAttentionMinutes defaults to 30. Ready, Superseded, and Pending that is not yet older than that threshold raise nothing. Operators read syncDebt on task detail. A Held debt is re-checked every 60 minutes by restamping NextAttemptAt 60 minutes ahead. Every Held reason except `settlement_sync_attempts_exhausted` reads no filesystem and matches no path, runs no Git, fast-forwards nothing, and does not supersede, because AgentTaskSyncDebts has no registration id that a complete retirement can be bound to, and its attention warning stays. A debt held `settlement_sync_attempts_exhausted` is re-checked on that same hour by reading the desktop worktree HEAD only; when that HEAD is the recorded source and the episode still matches, the row becomes Ready (`settlement_sync_ready`) and the attention warning clears. That recheck does not fetch, merge, or fast-forward.
 
+**Held sync debt abandonment (CARD-2531).** A Held debt never expires automatically.
+On a Succeeded, Failed or Canceled task, preserve needed work before an operator
+uses the [abandonment route](ops-http.md#abandon-a-held-desktop-sync-debt-card-2531)
+with the operator credential file. Take the task ID, `settlement-sync-debt:<debtId>`
+key, attempt and full source from attention, including for a prior attempt. On a lost
+response check the task timeline for the Warning linking that debt and settlement.
+No Reply or runner slot is needed. Abandonment ends only that debt's warning, retries
+and ref and retention holds. Other debts, live tasks, lands and retirements can still
+protect the work. The request performs no Git, file removal or immediate cleanup.
+The original settlement remains intact and its source stays unverified for sibling
+selection. Only verified recovery supplies Ready evidence.
+
 **`next: land` in the completion header is the cue to run `land`** (CARD-0146 D2/§1) — read it
 off `next=land` rather than deciding from the report body that a stage is done. `next: code` or
 `next: review` naming remaining work is the cue to dispatch that stage instead; `next: decide`
@@ -2342,6 +2389,18 @@ its own. Deployment authorization does not authorize test messages.
 ---
 
 ## 7. Close the card — orchestrator writes the verdict, haiku executes it
+
+Run `scripts/antiphon card landed-review --board Antiphon` in the intended checkout to
+find Review cards with confirmed publications reachable from local `origin/master`.
+The report includes holds and prints the observed tracking tip. It never fetches or writes.
+An unverified L may reflect stale or shallow history. Check verified L after a rebase,
+since the original C can be absent. A nonzero exit means the report is incomplete.
+
+Open the card from the `CardPublicationReview` warning. Check remaining slices in the text,
+the latest Review, acceptance, deployment and companion obligations before adopting a
+**Consider Done** draft. Add the actual verification disposition to the terminal reason.
+Resolve holds or missing publication evidence first. Idle failed or canceled attempts may
+already have [returned to Backlog](agent-card-lifecycle.md#delegated-work--cards-move-themselves-card-0040).
 
 For implementation cards, Done may precede Mutation only after ordinary Review, confirmed
 publication, a linked pending companion and all explicit deployment/acceptance conditions.
@@ -2980,11 +3039,24 @@ unchanged. Failed-add
 rollback and stale-registration healing retain uncertain state for inspection. They no longer
 force-remove or recursively erase a directory. This increases residue intentionally.
 
-**Automatic desktop worktree release (CARD-0824 S4a, on by default).** The Hangfire job
-`antiphon:desktop-legacy-release` (`15 * * * *` UTC) runs `DesktopLegacyReleasePolicyService`, which files a
-SYSTEM release (`CallerIdentity = system:desktop-legacy-policy`, reason `CARD-0824 S4a terminal>=48h`) for a
-terminal desktop `card-task-<id8>` worktree and retires it through `TryRetireAsync` and the guarded removal, at
-most `WorktreeLegacyRelease:MaxReleasesPerTick` (25) per tick, oldest `CompletedAt` first. Operator Q-3
+**Automatic desktop worktree release (CARD-0824 S4a, CARD-2672, on by default).** The single Hangfire job
+`antiphon:desktop-legacy-release` wakes at `15,45 * * * *` UTC with non-overlap and zero automatic retries.
+It reads the configured desktop drive through `WorkspaceDiskPressure` once per enabled wake. An ordinary wake
+skips before loading candidates if this scope started a non-preview tick in the previous 45 minutes, even
+if the process restarted with that tick unfinished. A fresh warning, emergency or hold allows both wakes.
+Acceleration depends on CARD-2639 desktop alarm support. Missing, disabled, stale or recovered readings use
+ordinary cadence. With 60/40/20 GiB warning, emergency and hold floors, each level starts strictly below its floor.
+
+`WorktreeLegacyRelease:MaxReleasesPerTick` defaults to 100. Ordinary ticks use at most 50 of that ceiling.
+Pressure uses the full ceiling. Both budget 25 minutes by default and pause five seconds after work.
+These are limits on starts. Removal can still be refused. Direct ticks and previews bypass wake spacing.
+After server activation verify one UTC registration and compare first-day removals against newly eligible
+trees, oldest waiting age, deferral reasons and free space. The run log includes mode, budget, checks,
+unseen and due counts, lease deferrals and elapsed milliseconds. Retained evidence and held trees can
+still fill the volume. Leave the separate daily residue executor off.
+
+`DesktopLegacyReleasePolicyService` files a SYSTEM release (`CallerIdentity = system:desktop-legacy-policy`)
+for a terminal desktop `card-task-<id8>` worktree and retires it through `TryRetireAsync` and guarded removal. Operator Q-3
 (2026-11-03) ships it on: `Enabled=true`, `Execute=true`. Kill switch `WorktreeLegacyRelease:Enabled=false`
 (re-read before every row, so it also stops a running tick; an invalid hot reload counts as disabled); dry run
 `Execute=false`; preview `POST /api/agent-tasks/worktree-residue/desktop-legacy-release/preview` (operator only,
@@ -2993,11 +3065,18 @@ A candidate is terminal for at least `MinTerminalHours` (48), and has no land, s
 session, open dependent (a child task, a task started from its branch, or a queued task whose requested start
 ref or base task names it; a start or base ref names the branch in any spelling git resolves, such as
 `heads/<branch>`, `refs/heads/<branch>`, `<branch>^{commit}` or `<branch>~0`, an origin remote-tracking
-spelling, and in any letter case, CARD-1701) or leased runner slot, and a
-`Result`. Its leaf matches `^card-task-<id8>\z` under `Git:WorktreeBasePath`, and it is a clean linked worktree
-whose HEAD is on its branch and contained in its OWN origin branch (else the merge target). The release
-deletes only the local branch; the origin branch keeps the work. A task with a next stage gets a `Superseded`
-disposition naming the origin branch and commit. Run rows use Scope `desktop-legacy-release` and Lane
+spelling, and in any letter case, CARD-1701) or leased runner slot. Its leaf matches `^card-task-<id8>\z`
+under `Git:WorktreeBasePath`, and it is a clean linked worktree with HEAD on its branch. Publication requires
+containment in its own origin branch when present, otherwise the merge target. If that proof fails,
+the exact `refs/heads/rescue/<full hyphenated task GUID>` on origin at HEAD also qualifies. The filing pins
+the selected ref separately from the merge target. Removal checks that destination under lease and deletes
+only the local branch. A reported task with a next stage gets a `Superseded` disposition naming the ref and commit.
+
+A blank `Result` qualifies only for SYSTEM release with no next stage, report file or declared deliverable
+(path, bundle, PDF, ref or files). The reason records the missing report and published ref. The report digest
+stays null and `MissingReportReviewed` stays false. A new report, handoff or artifact invalidates that
+authority on the next attempt. Manual release and card-done review rules still apply independently.
+Run rows use Scope `desktop-legacy-release` and Lane
 `DesktopLegacyPolicy`. Held reasons: `live_owner`, `settling`, `name_control_character`, `slot_managed`,
 `leaf_mismatch`, `outside_root`, `slot_leased`, `land_pending`, `sync_debt`, `path_shared`, `live_session`,
 `report_missing`, `dependent_open`, `release_active_other`, `directory_absent`, `reparse_point`,
@@ -3020,12 +3099,16 @@ everything), only the salvage refs of a task whose every release is Complete and
 `WorktreeLegacyRelease:SalvageRefRetentionDays` (30, 1..3650) ago and whose own reflog is that old, never a symbolic
 one; an unfinished or retried release keeps its refs. The switch is re-read before each delete and as it starts, and a
 refusal stops the tick (Review 9222cb00 B-1..B-4). Dry runs and previews prune nothing.
-Ignored files go through the CARD-0665 gate. A refused system release whose command removed nothing reopens a
+Ignored files go through the CARD-0665 gate. Never pre-purge output directories. Protected or unknown
+files can hold the entire tree even under build output, and retained evidence must be copied first.
+Outside modification of an owned checkout is unsupported and risks data loss.
+A refused system release whose command removed nothing reopens a
 new attempt on its next due tick (60 min doubling to 24 h, at most `MaxRefusedAttempts` = 5); a caller-filed
-release keeps the one-command rule. A busy repository lease defers without counting. Every pre-check counts
-against `MaxReleasesPerTick` whatever its outcome; a held tree is not pre-checked again until its backoff (60 min
-doubling to 24 h) has passed, a missing directory is recorded once and never re-checked, never-checked trees go
-first, and an unchanged Held or `over_cap` row is not rewritten (review 1dcb8d90 D-2). A tree whose pre-check
+release keeps the one-command rule. Repository or workspace contention marks the task checked even on
+resume, behind unseen work and then in least-recently-checked order, without a refusal or delay. Every
+pre-check counts against the run's `ActionBudget` whatever its outcome. A held tree waits for its backoff (60 min
+doubling to 24 h). Unseen trees go first, oldest completion first. A missing directory without a release is
+recorded once until task facts change. An unchanged Held or `over_cap` row is not rewritten (review 1dcb8d90 D-2). A tree whose pre-check
 passes but whose filing the retirement service refuses (for example `mutation_excluded`) backs off the same way
 (60 min doubling to 24 h); a change of the task's status, attempt, completion time, path or branch resets that
 backoff (CARD-1701). **An unknown key under `WorktreeLegacyRelease` (a misspelling such as `Enabeld`) stops
@@ -3347,6 +3430,26 @@ null and need a fresh Review. An authorized explicit caller SHA without a Review
 retains its separate approval path; a rejected evidence ID never falls back to that path.
 Supplying no review evidence is valid: a plain `land` is gated by the server build, and a review
 does not skip that build.
+
+<a id="reviewed-merge-publication"></a>
+**Publication merges (CARD-2605).** Freeze the owning task ref at the approved merge M.
+Review the full delta from remote master T to M, including generated files and resolutions.
+Keep the task history check and run `scripts/antiphon evidence-diff --base <T> --head <M>`
+if the ranges differ. At M apply `scripts/antiphon land-graph-audit --check` and the
+[land-graph refresh rule](#land-graph-refresh). Report inherited drift and renew approval
+and proof after any tip change. Reuse valid receipts at M or run the missing required
+selection in the assigned worktree pinned to M, with head proof for Code/Review and strict
+proof where Merge requires it. Run
+`scripts/antiphon checkpoints validate --evidence <report.json> --expected-source-sha <M> --rows <ids>`
+and the applicable pack checks. Record the selection, counts, SHA, clean status and build
+provenance. With only parent receipts, even for an identical tree, report
+`reviewedSourceClean: false`.
+
+After checking exact remote containment, schema 3 preserves M when the approved input is M
+itself with exactly two parents and T first. Land skips rebase, applies normal verification
+and publishes by fast-forward. If master moves during verification and still lacks M,
+`remote_changed_before_push` ends this request. Obtain a fresh approval on the new base and
+submit a new request. Only Merge may integrate master under [CARD-2086](#merge-master-moves-card-2086).
 
 ## Expectation watchdog (CARD-0650)
 

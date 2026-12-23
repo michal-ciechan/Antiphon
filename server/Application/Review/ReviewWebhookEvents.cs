@@ -314,6 +314,29 @@ public static class ReviewWebhookEvents
         }
     }
 
+    /// <summary>GitHub #351: <see cref="Map(ReviewWebhookEvent, string)"/>, with a comment that mentions one of the handles as a command.</summary>
+    public static ReviewTriggerAction Map(ReviewWebhookEvent evt, string commandPrefix, IReadOnlyCollection<string> mentions)
+    {
+        var action = Map(evt, commandPrefix);
+        return MayMention(action, evt) ? AsMention(action, evt, mentions) : action;
+    }
+
+    /// <summary>GitHub #351: a plain PR comment that could address the bot (it holds an <c>@</c>).</summary>
+    internal static bool MayMention(ReviewTriggerAction action, ReviewWebhookEvent evt) =>
+        action is { Kind: ReviewTriggerKind.RefreshPullRequest, EventType: "issue_comment", Reason: "PR comment" }
+        && Str(evt.Payload, "comment", "body")?.Contains('@') == true;
+
+    /// <summary>GitHub #351: the action as a <c>PR mention</c> command when the comment addresses one of the handles.</summary>
+    internal static ReviewTriggerAction AsMention(ReviewTriggerAction action, ReviewWebhookEvent evt, IReadOnlyCollection<string> mentions)
+    {
+        if (!MayMention(action, evt) || mentions.Count == 0)
+            return action;
+        var body = Str(evt.Payload, "comment", "body") ?? "";
+        return ReviewCommand.Parse(body, "", mentions, Str(evt.Payload, "comment", "user", "login")) is { IsMention: true }
+            ? action with { Kind = ReviewTriggerKind.Command, Reason = "PR mention" }
+            : action;
+    }
+
     /// <summary>
     /// GitHub #334: a submitted review whose state is <c>approved</c>, or a dismissed review, with its id, author and the head it was for;
     /// null for any other review event.

@@ -59,7 +59,8 @@ public sealed class EvidenceFolderTests : CheckpointTestBase
         text.ShouldContain("INHERITED");
         text.ShouldContain("dotnet run --project tools/Antiphon.Checkpoints -- row");
         text.ShouldContain("--treenode-filter");
-        text.ShouldContain("--property:OutputPath=bin-a/");
+        text.ShouldNotContain("--property:OutputPath="); // the raw replay runs the standard build output
+        text.ShouldContain("--no-build -- --treenode-filter");
         text.ShouldContain("--project tests/Antiphon.Tests");
         text.ShouldNotContain("--project bin-a");
         var rowFailures = File.ReadAllText(Path.Combine(dir, "rows", "CP-2", "failures.md"));
@@ -86,8 +87,7 @@ public sealed class EvidenceFolderTests : CheckpointTestBase
         const string label = "O'Brien's \"quoted value\" with $HOME and `ticks`";
         var model = Model(dir, exit: 1);
         EvidenceFolder.Write(dir, model, removeToolCopy: false,
-            replayProperties: new Dictionary<string, string> { ["Label"] = label, ["UseAppHost"] = "false" },
-            warmBuilds: new HashSet<string> { "bin-a" });
+            replayProperties: new Dictionary<string, string> { ["Label"] = label, ["UseAppHost"] = "false" });
         var lines = File.ReadAllLines(Path.Combine(dir, "rows", "CP-2", "rerun.txt"));
         foreach (var (shell, heading, shellArgs) in new[]
         {

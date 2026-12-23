@@ -8,7 +8,7 @@ namespace Antiphon.Tests.Checkpoints;
 
 // CARD-1199 review 6b8368dc F1: eight repaired fixture sites run here: OutputCleanupTests.Git and
 // its parent-symlink and wrapper-preflight pwsh probes, CheckpointTaskOwnershipTests ownership-loss
-// git init, CheckpointOutputConfinementTests.Git and SeedBuild, CheckpointShapeConflictTests.GitOut/Git
+// git init, CheckpointOutputConfinementTests.Git and SeedBuild (class retired 2026-12-21), CheckpointShapeConflictTests.GitOut/Git
 // and CheckpointTrackedBaselineTests.GitOut/Git. Other fixture launches and their gaps are in the
 // repair 13k census of docs/superpowers/plans/2026-10-13-card-1199-inherited-readers.md.
 // The shared CheckpointProcessRunner applies the caller's limit to process exit and both output

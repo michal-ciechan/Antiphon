@@ -217,9 +217,6 @@ public sealed class HostCleanupCheckpointCustodyTests
             ("stat-inode", original with { Inode = 3 }), ("stat-size", original with { Size = 4 }),
             ("stat-modified", original with { Modified = 5 }), ("stat-changed", original with { Changed = 6 }) })
             original.Matches(other).ShouldBeFalse("C987.Custody_window_checks_owner_mode_and_times." + variant);
-        (original with { Inode = 0 }).HasIdentityAndChangeTime.ShouldBeFalse("C987.Custody_window_checks_owner_mode_and_times.stat-inode-known");
-        (original with { Changed = 0 }).HasIdentityAndChangeTime.ShouldBeFalse("C987.Custody_window_checks_owner_mode_and_times.stat-ctime-known");
-        original.HasIdentityAndChangeTime.ShouldBeTrue("C987.Custody_window_checks_owner_mode_and_times.stat-known:control");
     }
 
     [Test]

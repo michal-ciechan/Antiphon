@@ -253,6 +253,7 @@ public sealed partial class AttentionService
         items.AddRange(await BuildBlockedAsync(questionBlocked, costs, checkDigests, ct));
         items.AddRange(await BuildRoutingExhaustedItemsAsync(routingBlocked, costs, ct));
         items.AddRange(await BuildCardNeedsDecisionAsync(ct));
+        items.AddRange((await CardPublicationsAsync(null, ct)).Select(PublicationWarning));
         items.AddRange(await BuildImportedIssueNeedsReviewAsync(ct));
         items.AddRange(await BuildCardStalledAsync(now, ct));
         var openItems = await BuildOpenTaskItemsAsync(

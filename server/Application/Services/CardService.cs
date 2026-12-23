@@ -1186,6 +1186,10 @@ public sealed class CardService : IScheduledCardActions
         return new("completed", receipt);
     }
 
+    // The sweep reuses this unit of work. A rollback alone leaves the failed move
+    // and its revision tracked for the next card's save.
+    internal void DiscardFailedAutomatedMove() => _work.Discard();
+
     /// <summary>
     /// Moves a card because DELEGATED WORK said so (CARD-0040) — the sweep's only writer.
     /// </summary>
@@ -1193,18 +1197,23 @@ public sealed class CardService : IScheduledCardActions
     /// Shaped like <see cref="ReopenAsync"/> and deliberately NOT like <see cref="MoveAsync"/>:
     /// spawn knowledge lives only in <c>MoveAsync</c> (CARD-0051), so calling
     /// <see cref="ApplyColumnMove"/> directly makes an automated move structurally incapable of
-    /// starting an agent. It takes no concurrency token — the sweep is the writer, and a human
-    /// racing it loses or wins on <c>DbUpdateConcurrencyException</c> exactly as two humans do,
-    /// after which the next sweep re-evaluates from the rows.
+    /// starting an agent. Only the delegated return to Backlog serializes with task admission.
     ///
     /// <para>The guards here are the SECOND lock. <see cref="CardWorkTransitionService"/> has
     /// already filtered archived, owned, terminal and NeedsDecision cards; this refuses them again
     /// so a future caller cannot route around the rule by not knowing about it.</para>
     /// </remarks>
     /// <returns>True when a row was written; false when there was nothing to do or the card was ineligible.</returns>
+    internal Task<bool> ApplyAutomatedMoveAsync(
+        Guid cardId, CardStatus target, string reason, string movedBy, CancellationToken ct) =>
+        ApplyAutomatedMoveAsync(cardId, target, reason, movedBy, null, ct);
+
     internal async Task<bool> ApplyAutomatedMoveAsync(
-        Guid cardId, CardStatus target, string reason, string movedBy, CancellationToken ct)
+        Guid cardId, CardStatus target, string reason, string movedBy,
+        CardWorkTransitionService.ReturnEvidence? proposed, CancellationToken ct)
     {
+        await using var transaction = proposed is null ? null : await _work.BeginAsync(ct);
+        if (transaction != null && !await _rowLocks.LockAsync<Card>(cardId, ct)) return false;
         var card = await LoadCardForUpdateAsync(cardId, ct);
 
         if (card.ArchivedAt is not null)
@@ -1220,6 +1229,15 @@ public sealed class CardService : IScheduledCardActions
         // with two columns of the same status must not have its cards shuffled between them.
         if (card.Status == target)
             return false;
+
+        if (proposed != null)
+        {
+            // The admission lock now protects this decision through commit. Record equality
+            // covers the scanned token and the winning task, status and completion time.
+            var tasks = await _store.ReadTransitionTasksAsync(cardId, ct);
+            var current = CardWorkTransitionService.Decide(card.Status, card.ConcurrencyToken, tasks);
+            if (current?.Return != proposed) return false;
+        }
 
         var targetColumn = card.Board.Columns
             .OrderBy(c => c.ColumnOrder)
@@ -1244,6 +1262,7 @@ public sealed class CardService : IScheduledCardActions
             card.AutoDispatchHeldAt = UtcNow();
 
         await SaveCardWriteAsync(card, ct);
+        if (transaction != null) await transaction.CommitAsync(ct);
 
         if (queueRemoval is not null)
             await CardLifecycleTransitions.PublishQueueRemovalAsync(_eventBus, queueRemoval, ct);

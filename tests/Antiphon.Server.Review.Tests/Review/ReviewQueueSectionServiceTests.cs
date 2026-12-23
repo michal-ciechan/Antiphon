@@ -44,7 +44,7 @@ public sealed class ReviewQueueSectionServiceTests
         sections.Select(s => (s.Key, s.Name, s.BuiltIn, s.Order, s.Collapsed, s.Hidden, s.Source)).ShouldBe(
         [
             ("me", "For me", "me", 1, false, false, "team:acme/payments"),
-            ("my-prs", "My PRs waiting on others", "my-prs", 20, false, false, "built-in"),
+            ("my-prs", "Mine: waiting for approval", "my-prs", 20, false, false, "built-in"),
             ("s:production", "Production", null, 20, false, false, "org:acme"),
             ("teams", "Waiting for my teams", "teams", 30, false, false, "built-in"),
             ("other-teams", "Waiting for other teams", "other-teams", 35, true, false, "built-in"),

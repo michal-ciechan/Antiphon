@@ -279,18 +279,24 @@ public class ReviewCheckLinksTests
         recorded.Outputs[0].Contained.ShouldBe(ReviewCheckDetails.CandidateSelection("SEED-0001"));
         recorded.Outputs[0].Take.ShouldBe(500);
         recorded.Outputs[0].Since.ShouldBe(since);
-        recorded.Outputs.Count.ShouldBe(2);
-        recorded.Outputs[1].Contained.ShouldBe(ReviewCheckDetails.ShadowCheckSelection("SEED-0001"));
-        recorded.Outputs[1].Take.ShouldBe(500);
-        recorded.Outputs[1].Since.ShouldBe(since);
-        recorded.Findings.Count.ShouldBe(1);
-        recorded.Findings[0].Take.ShouldBe(500);
-        recorded.Findings[0].Since.ShouldBe(since);
+        recorded.Outputs.Select(o => (o.Contained, o.Kinds)).ShouldBe(
+        [
+            (ReviewCheckDetails.CandidateSelection("SEED-0001"), ReviewCheckRunKinds.Live),
+            (ReviewCheckDetails.ShadowCheckSelection("SEED-0001"), ReviewCheckRunKinds.Live),
+            (ReviewCheckDetails.CandidateSelection("SEED-0001"), ReviewCheckRunKinds.EvalOrDry),
+        ]);
+        recorded.Outputs.ShouldAllBe(o => o.Take == 500 && o.Since == since);
+        recorded.Findings.Select(f => f.Kinds).ShouldBe([ReviewCheckRunKinds.Live, ReviewCheckRunKinds.EvalOrDry]);
+        recorded.Findings.ShouldAllBe(f => f.Take == 500 && f.Since == since);
         detail.Stats.WindowDays.ShouldBe(90);
         detail.Stats.ShadowRuns.ShouldBe(1);
         detail.Stats.ShadowPass.ShouldBe(1);
         detail.Stats.CandidateRate.ShouldBe(1.0);
         detail.Stats.RunsSelected.ShouldBe(0);
+        // GitHub #366: the eval run that forced SEED-0001 on is counted apart, not as a selection or a recent run.
+        detail.Stats.EvalRuns.ShouldBe(1);
+        detail.RecentRuns.Select(r => r.RunId).ShouldBe([runId]);
+        detail.ConfigRunKind.ShouldBeNull("the instance catalogue gave the definition");
     }
 
     [Test]
@@ -351,19 +357,32 @@ public class ReviewCheckLinksTests
 
     private sealed class RecordingCheckStore(Guid runId) : IReviewCheckStore
     {
-        public List<(string Contained, DateTime Since, int Take)> Outputs { get; } = [];
-        public List<(DateTime Since, int Take)> Findings { get; } = [];
+        /// <summary>GitHub #366: an eval run, newer than the live one, where an A/B variant selected SEED-0001.</summary>
+        private static readonly Guid EvalRun = Guid.Parse("00000000-0000-0000-0000-000000003660");
 
-        public Task<List<ReviewCheckFindingRow>> FindingsAsync(ReviewRunScope scope, string checkId, DateTime since, int take, CancellationToken ct)
+        public List<(string Contained, DateTime Since, int Take, ReviewCheckRunKinds Kinds)> Outputs { get; } = [];
+        public List<(DateTime Since, int Take, ReviewCheckRunKinds Kinds)> Findings { get; } = [];
+
+        public Task<List<ReviewCheckFindingRow>> FindingsAsync(ReviewRunScope scope, string checkId, DateTime since, int take, ReviewCheckRunKinds kinds,
+            CancellationToken ct)
         {
-            Findings.Add((since, take));
-            return Task.FromResult(new List<ReviewCheckFindingRow>());
+            Findings.Add((since, take, kinds));
+            return Task.FromResult(kinds == ReviewCheckRunKinds.Live ? new List<ReviewCheckFindingRow>()
+                : [new ReviewCheckFindingRow(EvalRun, "F1", "eval finding", ReviewSeverity.Major, ReviewFindingStatus.Open,
+                    new DateTime(2026, 12, 10, 11, 30, 0, DateTimeKind.Utc))]);
         }
 
         public Task<List<ReviewCheckOutputRow>> OutputsContainingAsync(ReviewRunScope scope, string contained, DateTime since, int take,
-            CancellationToken ct)
+            ReviewCheckRunKinds kinds, CancellationToken ct)
         {
-            Outputs.Add((contained, since, take));
+            Outputs.Add((contained, since, take, kinds));
+            if (kinds == ReviewCheckRunKinds.EvalOrDry)
+            {
+                return Task.FromResult(contained != ReviewCheckDetails.CandidateSelection("SEED-0001") ? new List<ReviewCheckOutputRow>()
+                    : [ShadowSelection(EvalRun, new DateTime(2026, 12, 10, 11, 30, 0, DateTimeKind.Utc), 1, 2, shadowSelected: false, selected: true,
+                        0.95, "forced active by the eval variant", "SEED-0001")]);
+            }
+
             if (contained == ReviewCheckDetails.CandidateSelection("SEED-0001"))
             {
                 return Task.FromResult(new List<ReviewCheckOutputRow>

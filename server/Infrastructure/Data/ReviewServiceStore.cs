@@ -372,14 +372,22 @@ public sealed class ReviewServiceStore(AppDbContext db) : IReviewServiceStore
     {
         var rows = await db.ReviewFindings.AsNoTracking()
             .Where(f => runIds.Contains(f.RunId) && open.Contains(f.Status))
+            .Select(f => new
+            {
+                f.RunId, f.Severity, f.Placement,
+                OutsideAdvice = f.Flags.Contains(ReviewOpenFindingCounts.OutOfDiffAdviceFlag),
+                WorthAdvice = f.Flags.Contains(ReviewOpenFindingCounts.WorthAdviceFlag),
+            })
             .GroupBy(f => f.RunId)
             .Select(g => new
             {
-                RunId = g.Key, Open = g.Count(), Blockers = g.Count(f => f.Severity == ReviewSeverity.Blocker),
+                RunId = g.Key, Open = g.Count(),
                 BelowBar = g.Count(f => f.Placement == ReviewOpenFindingCounts.BelowBarPlacement),
-                Advice = g.Count(f => f.Flags.Contains(ReviewOpenFindingCounts.WorthAdviceFlag)),
-                Majors = g.Count(f => f.Severity == ReviewSeverity.Major), Minors = g.Count(f => f.Severity == ReviewSeverity.Minor),
-                Nits = g.Count(f => f.Severity == ReviewSeverity.Nit),
+                Advice = g.Count(f => f.OutsideAdvice ? f.Placement != ReviewOpenFindingCounts.BelowBarPlacement : f.WorthAdvice),
+                Blockers = g.Count(f => !f.OutsideAdvice && f.Severity == ReviewSeverity.Blocker),
+                Majors = g.Count(f => !f.OutsideAdvice && f.Severity == ReviewSeverity.Major),
+                Minors = g.Count(f => !f.OutsideAdvice && f.Severity == ReviewSeverity.Minor),
+                Nits = g.Count(f => !f.OutsideAdvice && f.Severity == ReviewSeverity.Nit),
             })
             .ToListAsync(ct);
         return rows.Select(r => new ReviewOpenFindingCounts(r.RunId, r.Open, r.Blockers, r.BelowBar, r.Advice)
@@ -505,8 +513,8 @@ public sealed class ReviewServiceStore(AppDbContext db) : IReviewServiceStore
             from a in db.Set<Ask>().AsNoTracking()
             join r in db.Set<AskRecipient>().AsNoTracking() on a.Id equals r.AskId
             where a.SubjectKind == subjectKind && a.State == AskState.Open && gateIds.Contains(a.SubjectId)
-            select new { a.SubjectId, r.Login }).ToListAsync(ct);
-        return rows.Select(row => new ReviewGateAskRecipient(row.SubjectId, row.Login)).ToList();
+            select new { a.SubjectId, r.Login, r.Reason }).ToListAsync(ct);
+        return rows.Select(row => new ReviewGateAskRecipient(row.SubjectId, row.Login, row.Reason)).ToList();
     }
 
     private static bool IsOpenRunConflict(DbUpdateException error) =>

@@ -50,6 +50,14 @@ public static class RepoCommandExecutor
         if (Refusal(definition, RepoCommandPlatform.Current, job.Tags) is { } refusal)
             return NotRun(refusal) with { Display = definition.Display };
 
+        // The server and runner supply existing checkouts. Read only local config so our
+        // per-call -c cannot mask a missing setting for Git run by the command itself.
+        var longPaths = await GitAsync(job.Checkout, ["config", "--local", "--bool", "--get", "core.longpaths"], ct);
+        if (longPaths.Code == 1 || (longPaths.Code == 0 && longPaths.Output.Trim() == "false"))
+            longPaths = await GitAsync(job.Checkout, ["config", "--local", "core.longpaths", "true"], ct);
+        if (longPaths.Code != 0)
+            return NotRun($"Could not enable core.longpaths in {job.Checkout}: {Cap(longPaths.Error, 300)}") with { Display = definition.Display };
+
         Directory.CreateDirectory(job.ScratchRoot);
         var worktree = Path.Combine(job.ScratchRoot, $"cmd-{job.Name}-{RepoCommandRun.Short(job.Sha)}-{Guid.NewGuid().ToString("N")[..8]}");
         var add = await GitAsync(job.Checkout, ["worktree", "add", "--detach", "--quiet", worktree, job.Sha], ct);
@@ -128,7 +136,7 @@ public static class RepoCommandExecutor
 
     internal sealed record GitResult(int Code, string Output, string Error);
 
-    internal static async Task<GitResult> GitAsync(string checkout, IReadOnlyList<string> args, CancellationToken ct)
+    internal static ProcessStartInfo GitStartInfo(string checkout, IReadOnlyList<string> args)
     {
         var start = new ProcessStartInfo("git")
         {
@@ -140,11 +148,19 @@ public static class RepoCommandExecutor
             CreateNoWindow = true,
             StandardOutputEncoding = Encoding.UTF8,
         };
+        start.ArgumentList.Add("-c");
+        start.ArgumentList.Add("core.longpaths=true");
         start.ArgumentList.Add("-C");
         start.ArgumentList.Add(checkout);
         foreach (var arg in args)
             start.ArgumentList.Add(arg);
         start.Environment["GIT_TERMINAL_PROMPT"] = "0";
+        return start;
+    }
+
+    internal static async Task<GitResult> GitAsync(string checkout, IReadOnlyList<string> args, CancellationToken ct)
+    {
+        var start = GitStartInfo(checkout, args);
         try
         {
             using var process = Process.Start(start) ?? throw new InvalidOperationException("git did not start");

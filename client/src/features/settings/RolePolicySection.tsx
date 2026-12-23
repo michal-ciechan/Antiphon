@@ -12,6 +12,7 @@ import {
   timeoutLabel,
 } from './rolePolicyModel'
 import { pendingReadLabel } from './routingSettingsModel'
+import { PhoneTable } from '../../shared/PhoneTable'
 
 /**
  * CARD-0097. Read-only RolePolicy per role beside its active stage-wide pin. Rows and their order
@@ -62,7 +63,9 @@ export function RolePolicySection() {
           refused, including a Required forbid-only pin with one default-row candidate. Unknown means a routing fact is missing or a card boundary is uncertain. Snapshots refresh at 15-second intervals;
           admission and standing-agent details depend on the server.
         </Text>
-        <Table striped withRowBorders={false} layout="fixed">
+        <PhoneTable striped withRowBorders={false} layout="fixed"
+          phone={{ rows: ['grow', { as: 'line', order: 1 }, { as: 'line', label: 'Escalate to', order: 2 }, { as: 'fit', label: 'Timeout' },
+            { as: 'line', label: 'Pin', order: 3 }, { as: 'line', order: 4 }] }}>
           <Table.Thead>
             <Table.Tr>
               <Table.Th>Role</Table.Th>
@@ -78,7 +81,7 @@ export function RolePolicySection() {
               <RolePolicyRow key={`${index}-${row.role}`} row={row} />
             ))}
           </Table.Tbody>
-        </Table>
+        </PhoneTable>
       </Stack>
     </Paper>
   )

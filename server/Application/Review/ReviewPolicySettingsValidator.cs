@@ -102,6 +102,8 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
         DeckGeneration(problems, root, options.Deck);
         // GitHub #142: an unknown FileConventions severity or rule name stops startup with its key.
         problems.AddRange(options.FileConventions?.Problems($"{root}:FileConventions") ?? []);
+        // GitHub #362: an unknown ownership severity or a blank excluded author stops startup with its key.
+        problems.AddRange(options.Ownership?.Problems($"{root}:Ownership") ?? []);
         // GitHub #160: each guard names a path and sets a usable bound.
         for (var i = 0; i < (options.Guards?.Count ?? 0); i++)
         {
@@ -145,6 +147,7 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             DiffTokens(problems, $"{root}:Repos:{repo}", entry.FullDiffTokens, entry.PackShardTokenBudget, options.ReviewerContextTokens);
             PackTiers(problems, $"{root}:Repos:{repo}", entry.PackDiffTokenBudget, entry.PackTiers, options.ReviewerContextTokens);
             Size(problems, $"{root}:Repos:{repo}", entry.LargeSizes, entry.SizeExclude, entry.SizeCountDeletedFiles);
+            problems.AddRange(entry.Ownership?.Problems($"{root}:Repos:{repo}:Ownership") ?? []);
             CarryForward(problems, $"{root}:Repos:{repo}", entry.Rounds);
             DeckGeneration(problems, $"{root}:Repos:{repo}", entry.Deck);
             ReplyMinConfidence(problems, $"{root}:Repos:{repo}", entry.FixVerify?.ReplyMinConfidence);
@@ -459,6 +462,13 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             if (ReviewRationaleTemplate.Problem(rule.Rationale) is { } template)
                 problems.Add($"{key}:Rationale (rule '{rule.Id}') {template}.");
             RequireFacts(problems, $"{key}:RequireFacts", rule.RequireFacts);
+            KeyBounds(problems, key, rule);
+            // GitHub #365: a blank lane check id names no check.
+            for (var c = 0; c < (rule.Checks?.Count ?? 0); c++)
+            {
+                if (string.IsNullOrWhiteSpace(rule.Checks![c]))
+                    problems.Add($"{key}:Checks:{c} (rule '{rule.Id}') is empty; name a check id, or remove the entry.");
+            }
         }
 
         if (facts is not null)
@@ -478,6 +488,28 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             if (ReviewRationaleTemplate.Problem(noHuman.Rationale) is { } template)
                 problems.Add($"{prefix}:NoHuman:Rationale {template}.");
             RequireFacts(problems, $"{prefix}:NoHuman:RequireFacts", noHuman.RequireFacts);
+        }
+    }
+
+    /// <summary>GitHub #365: a bound with no key, with Min above Max, or with MaxFactor below 1 could never be met as written.</summary>
+    private static void KeyBounds(List<string> problems, string key, ReviewSimpleChangeRule rule)
+    {
+        for (var i = 0; i < (rule.KeyBounds?.Count ?? 0); i++)
+        {
+            var bound = rule.KeyBounds![i];
+            var at = $"{key}:KeyBounds:{i}";
+            if (bound is null || string.IsNullOrWhiteSpace(bound.Key))
+            {
+                problems.Add($"{at}:Key (rule '{rule.Id}') is empty; name the dotted key the bound applies to.");
+                continue;
+            }
+
+            if (bound.Min > bound.Max)
+                problems.Add(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                    $"{at} (rule '{rule.Id}', key {bound.Key}) has Min {bound.Min} above Max {bound.Max}, so no value could pass."));
+            if (bound.MaxFactor < 1)
+                problems.Add(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                    $"{at}:MaxFactor (rule '{rule.Id}', key {bound.Key}) is {bound.MaxFactor}; it must be at least 1."));
         }
     }
 

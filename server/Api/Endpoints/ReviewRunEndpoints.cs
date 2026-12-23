@@ -698,6 +698,19 @@ public static class ReviewRunEndpoints
             ByoaRequest.OkWithApprovalHint(http, await service.RespondAsync(id, request, ct), IsApprovingResponse(request.Action)))
             .AllowRepositoryReview();
 
+        // GitHub #363: Retry now: the finding's (or the run's) failed code-host syncs are pending again and synced at once.
+        review.MapPost("/api/review-findings/{id:guid}/sync/retry",
+                async (Guid id, ReviewService service, [Microsoft.AspNetCore.Mvc.FromServices] ReviewFindingSync sync, CancellationToken ct) =>
+                    Results.Ok(await sync.RetryAsync(await service.RequireFindingRunAsync(id, ct), id, ct)))
+            .AllowRepositoryReview();
+        runs.MapPost("/{id:guid}/sync/retry",
+                async (Guid id, ReviewService service, [Microsoft.AspNetCore.Mvc.FromServices] ReviewFindingSync sync, CancellationToken ct) =>
+                {
+                    await service.RequireRunAsync(id, ct);
+                    return Results.Ok(await sync.RetryAsync(id, null, ct));
+                })
+            .AllowRepositoryReview();
+
         // GitHub #320: Confirm fixed or Still present on a finding's unconfirmed fix-check verdict.
         review.MapPost("/api/review-findings/{id:guid}/fix-verdict",
                 async (Guid id, FixVerdictDecisionRequest request, ReviewService service, CancellationToken ct) =>

@@ -357,5 +357,5 @@ All rows close the same committed S1 and reuse its single isolated build.
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1037/` | remote-follow-up-admission | `/*/Antiphon.Tests.Application/RemotePoolFollowUpAdmissionTests/*` | V-1, V-2, V-3 | all 3 named methods, 0 failed/skipped | 3 | 8 |
 | CP-2 | S1 | CP-1 | existing-local-continuation | `/*/Antiphon.Tests.Application/WorktreeDefaultContinuationTests/(LiveFollowUpKeepsCwd*)\|(RetiredWorktreeCutsAtPriorTip*)` | R-1, R-2 | both named methods, 0 failed/skipped | 2 | 2 |
 | CP-3 | S1 | CP-1 | existing-remote-standing | `/*/Antiphon.Tests.Application/TaskPlatformPlacementTests/Existing_process_is_never_relocated` | R-3 | named method, 0 failed/skipped | 1 | 1 |
-| CP-4 | S1 | CP-1 | remote-launch-defense | `/*/Antiphon.Tests.Application/PhoneHomeTaskRoutingTests/Shared_workspace_is_refused` | R-4 | named method, 0 failed/skipped | 1 | 1 |
+| CP-4 | S1 | `tests/Antiphon.Server.PhoneHome.Tests -> bin-c1037-phonehome/` | remote-launch-defense | `/*/Antiphon.Tests.Application/PhoneHomeTaskRoutingTests/Shared_workspace_is_refused` | R-4 | named method, 0 failed/skipped | 1 | 1 |
 | CP-5 | S1 | CP-1 | remote-create-retry | `/*/Antiphon.Tests.Application/RunnerDefaultPlacementTests/Reroute_retry_followup_and_existing_process_keep_frozen_host` | R-5 | named method, 0 failed/skipped | 1 | 1 |

@@ -1,5 +1,7 @@
 import {
+  Alert,
   Badge,
+  Button,
   Group,
   Paper,
   Select,
@@ -15,6 +17,8 @@ import { TbBrandTelegram, TbBrandWhatsapp, TbBrandDiscord, TbMessageCircle } fro
 import { useChannels, useOutboundProfiles, useUpdateChannel, type AlertSeverity, type ChatChannelDto } from '../../api/channels'
 import { useAgentList } from '../../api/agents'
 import { getApiErrorMessage } from '../../api/client'
+import { useSuggestion } from '../../shared/suggestions'
+import { PhoneTable } from '../../shared/PhoneTable'
 
 const PROVIDER_META: Record<string, { icon: typeof TbMessageCircle; color: string; label: string }> = {
   telegram: { icon: TbBrandTelegram, color: 'blue', label: 'Telegram' },
@@ -208,7 +212,8 @@ function ChannelRow({ channel }: { channel: ChatChannelDto }) {
 }
 
 export function ChannelsPage() {
-  const { data: channels, isLoading } = useChannels()
+  const { data: channels, isLoading, error, refetch, isFetching } = useChannels()
+  const sayFailure = useSuggestion('no-channels') && !!error
 
   return (
     <Stack gap="md">
@@ -220,37 +225,52 @@ export function ChannelsPage() {
         its messages into that agent's session — the agent's answers flow back down the channel.
       </Text>
 
-      <Paper withBorder radius="md" p={0}>
-        <Table striped highlightOnHover verticalSpacing="sm">
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th w={130}>Provider</Table.Th>
-              <Table.Th>Conversation</Table.Th>
-              <Table.Th>Last message</Table.Th>
-              <Table.Th w={220}>Agent</Table.Th>
-              <Table.Th w={220}>Outbound profile</Table.Th>
-              <Table.Th w={90}>Enabled</Table.Th>
-              <Table.Th w={140}>Alerts</Table.Th>
-              <Table.Th w={100}>Digest</Table.Th>
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {(channels ?? []).map((c) => (
-              <ChannelRow key={c.id} channel={c} />
-            ))}
-            {!isLoading && (channels ?? []).length === 0 && (
+      {sayFailure && (
+        <Alert color="red" variant="light" title="Could not load the channels">
+          <Group justify="space-between" gap="xs">
+            <Text size="sm">
+              {getApiErrorMessage(error, 'The server did not answer.')}
+              {channels ? ' This is the list from before.' : ''}
+            </Text>
+            <Button size="compact-sm" variant="default" loading={isFetching} onClick={() => void refetch()}>Try again</Button>
+          </Group>
+        </Alert>
+      )}
+
+      {!(sayFailure && !channels) && (
+        <Paper withBorder radius="md" p={0}>
+          <PhoneTable phone={{ rows: ['fit', 'grow', { as: 'line', order: 1 }, { as: 'half', order: 2 }, { as: 'half', order: 3 }, 'fit',
+            { as: 'half', order: 4 }, { as: 'half', order: 5, label: 'Digest' }] }} striped highlightOnHover verticalSpacing="sm">
+            <Table.Thead>
               <Table.Tr>
-                <Table.Td colSpan={8}>
-                  <Text c="dimmed" ta="center" py="lg" size="sm">
-                    No channels yet — they appear automatically when a connected provider (e.g. the
-                    Telegram bot) receives its first message.
-                  </Text>
-                </Table.Td>
+                <Table.Th w={130}>Provider</Table.Th>
+                <Table.Th>Conversation</Table.Th>
+                <Table.Th>Last message</Table.Th>
+                <Table.Th w={220}>Agent</Table.Th>
+                <Table.Th w={220}>Outbound profile</Table.Th>
+                <Table.Th w={90}>Enabled</Table.Th>
+                <Table.Th w={140}>Alerts</Table.Th>
+                <Table.Th w={100}>Digest</Table.Th>
               </Table.Tr>
-            )}
-          </Table.Tbody>
-        </Table>
-      </Paper>
+            </Table.Thead>
+            <Table.Tbody>
+              {(channels ?? []).map((c) => (
+                <ChannelRow key={c.id} channel={c} />
+              ))}
+              {!isLoading && (channels ?? []).length === 0 && (
+                <Table.Tr>
+                  <Table.Td colSpan={8}>
+                    <Text c="dimmed" ta="center" py="lg" size="sm">
+                      No channels yet — they appear automatically when a connected provider (e.g. the
+                      Telegram bot) receives its first message.
+                    </Text>
+                  </Table.Td>
+                </Table.Tr>
+              )}
+            </Table.Tbody>
+          </PhoneTable>
+        </Paper>
+      )}
     </Stack>
   )
 }

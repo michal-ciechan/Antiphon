@@ -55,7 +55,7 @@ public sealed class ReleaseGateFixture : IDisposable
 
     /// <summary>Get-C599Discovery's native suites (the live policy's rc set without the two roster suites).</summary>
     public static readonly string[] NativeSuites =
-        ["antiphon", "session-runner", "pty-host", "agents-pty", "messaging", "e2e", "markdown-pdf", "observability", "server-git", "resilience", "git-in-process", "migrations", "checkpoints", "checkpoint-contracts", "server-core", "server-persistence", "server-integrations", "server-runners", "tui", "antiphon-scripts", "invariants", "review-artifacts-s3", "review-events-messagepack", "review-extensions-mcp", "review-extensions-scripts", "review-splitters-tree-sitter", "server-review", "host-cleanup", "server-byoa", "server-teamhome", "server-apisettings"];
+        ["antiphon", "session-runner", "pty-host", "agents-pty", "messaging", "e2e", "markdown-pdf", "observability", "server-git", "resilience", "git-in-process", "migrations", "checkpoints", "checkpoint-contracts", "server-core", "server-persistence", "server-integrations", "server-runners", "tui", "antiphon-scripts", "invariants", "review-artifacts-s3", "review-events-messagepack", "review-extensions-mcp", "review-extensions-scripts", "review-splitters-tree-sitter", "server-review", "host-cleanup", "server-byoa", "server-teamhome", "server-apisettings", "server-apikeys", "server-agenttui", "server-hosting", "server-phonehome", "server-sessionqueue", "server-reviewweb", "server-routing", "server-channels", "server-distillation", "server-quotas", "server-boot", "server-worktree-cleanup", "server-held-events", "server-workspace-paths", "server-receipt-scan"];
 
     /// <summary>The declared roster entries of the client and scripts suites.</summary>
     public static readonly IReadOnlyDictionary<string, string[]> Rosters = new Dictionary<string, string[]>
@@ -247,10 +247,11 @@ public sealed class ReleaseGateFixture : IDisposable
         var byUid = new Dictionary<string, Hashtable>(StringComparer.Ordinal);
         foreach (DictionaryEntry suite in discovery) foreach (Hashtable n in (object[])suite.Value!) byUid[(string)n["uid"]!] = n;
         var chunks = new List<object>();
-        var minute = 0;
         foreach (IDictionary suite in (IEnumerable)plan["suites"]!)
         {
             if ((string?)suite["kind"] != "native") continue;
+            // Model parallel suites so adding a suite cannot push chunks past the fixed ledger end.
+            var minute = 0;
             foreach (IDictionary c in (IEnumerable)suite["chunks"]!)
             {
                 minute++;

@@ -321,6 +321,17 @@ namespace Antiphon.Nightly
                 var prior = new HashSet<string>(priorityMembers.Where(m => string.Equals(PsValue.Str(PsValue.Prop(m, "suite")), id, StringComparison.OrdinalIgnoreCase))
                     .SelectMany(m => Each(PsValue.Prop(m, "chunks")).Select(PsValue.Str)), StringComparer.Ordinal);
                 var all = Each(PsValue.Prop(suite, "chunks"));
+                if (plan.Restart != null)
+                {
+                    // A harness timeout or command failure has no failed test method to map.
+                    var failures = plan.Restart.Run.Where(row => row.Suite == id && row.Failed).ToArray();
+                    var ids = failures.Select(row => row.Chunk).ToHashSet(StringComparer.Ordinal);
+                    var classes = failures.SelectMany(row => row.Classes).Select(RcImpactSelection.SimpleName).ToHashSet(StringComparer.Ordinal);
+                    var failed = all.Where(chunk => ids.Contains(PsValue.Str(PsValue.Prop(chunk, "id")))
+                        || Each(PsValue.Prop(chunk, "classes")).Any(cls => classes.Contains(RcImpactSelection.SimpleName(PsValue.Str(cls)))))
+                        .Select(chunk => PsValue.Str(PsValue.Prop(chunk, "id"))).Where(prior.Add).ToArray();
+                    if (failed.Length > 0) priorityMembers = priorityMembers.Append(PsValue.Record(("suite", id), ("chunks", failed))).ToArray();
+                }
                 var chosen = RcImpactSelection.SelectChunks(plan, SuiteProject(suite), all, prior, id);
                 if (chosen.Length == 0) continue;
                 var view = PsValue.Record(("id", id), ("chunks", chosen));
@@ -358,11 +369,16 @@ namespace Antiphon.Nightly
                 {
                     var entry = byId[planned.Id];
                     var before = state.SuiteResults.Count;
-                    runner.RunChunk(entry.Suite, entry.Chunk);
+                    var seal = runner.RunChunkWithSeal(entry.Suite, entry.Chunk);
                     if (state.SuiteResults.Count != before + 1 || !(state.SuiteResults[before] is IDictionary row))
                         throw new NightlyRefusal("incremental-launch-no-row:" + planned.Id);
                     var receipt = CopyRow(row);
                     receipt["chunk"] = planned.Id;
+                    if (seal != null)
+                    {
+                        receipt["launchId"] = seal.LaunchId;
+                        receipt["launchTrxDigest"] = seal.TrxDigest;
+                    }
                     return receipt;
                 }, state.Platform, deferFullFallback: true);
             if (execution.Receipts.Count > 0)
@@ -373,6 +389,8 @@ namespace Antiphon.Nightly
                 {
                     var entry = byId[PsValue.Str(receipt["chunk"])];
                     var row = CopyRow(receipt);
+                    row.Remove("launchId");
+                    row.Remove("launchTrxDigest");
                     row["id"] = entry.Suite.Id;
                     row["chunk"] = PsValue.Prop(entry.Chunk, "id");
                     return (object)row;
@@ -397,6 +415,7 @@ namespace Antiphon.Nightly
                 RepositoryInvariant = NightlyTestsPlan.IsInvariantChunk(chunk),
             };
             if (!suite.State.IsNative) return plan; // No case evidence is available for a carry.
+            plan.Suite = suite.Id;
             var classes = Each(PsValue.Prop(chunk, "classes")).Select(PsValue.Str).ToArray();
             var nodes = Each(PsValue.Prop(chunk, "nodes"));
             if (nodes.Length == 0) nodes = suite.State.DiscoveryNodes;

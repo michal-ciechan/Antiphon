@@ -45,6 +45,38 @@ public sealed class Phase9ReviewFindingSyncStoreTests
         db.Entry(runs[pinned.Id].Subject).State.ShouldBe(EntityState.Unchanged);
     }
 
+    /// <summary>
+    /// GitHub #363: a pending response backing off is not due before its next attempt time, and the failed findings come back for a
+    /// retry by run or by finding, with the failure fields as stored.
+    /// </summary>
+    [Test]
+    public async Task C363_a_backing_off_response_waits_and_failed_findings_are_found_for_a_retry()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var run = Run("org/sync", 3, "head-1");
+        db.ReviewRuns.Add(run);
+        var backingOff = Finding(run, "F1", ReviewSyncState.Pending);
+        backingOff.Events[0].SyncNextAttemptAt = Now.AddMinutes(2);
+        backingOff.Events[0].SyncAttempts = 1;
+        var failed = Finding(run, "F2", ReviewSyncState.Failed);
+        var evt = failed.Events[0];
+        (evt.SyncFailedOperation, evt.SyncErrorKind, evt.SyncError, evt.SyncAttempts, evt.SyncAttemptedAt) = ("resolve", "Rejected", "no permission", 1, Now);
+        db.ReviewFindings.AddRange(backingOff, failed);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var store = new ReviewFindingSyncStore(db);
+
+        (await store.PendingFindingIdsAsync(Now, default)).ShouldBeEmpty("not due until its next attempt time");
+        (await store.PendingFindingIdsAsync(Now.AddMinutes(2), default)).ShouldBe([backingOff.Id]);
+        var byRun = (await store.FailedFindingsAsync(run.Id, null, default)).ShouldHaveSingleItem();
+        byRun.Id.ShouldBe(failed.Id);
+        var stored = byRun.Events.Single();
+        (stored.SyncFailedOperation, stored.SyncErrorKind, stored.SyncError, stored.SyncAttempts, stored.SyncAttemptedAt)
+            .ShouldBe(("resolve", "Rejected", "no permission", 1, Now));
+        (await store.FailedFindingsAsync(run.Id, backingOff.Id, default)).ShouldBeEmpty();
+    }
+
     private static ReviewRun Run(string repo, int pr, params string?[] heads)
     {
         var subject = Phase9ReviewSignInStoreTests.Subject(ReviewHost.GitHub, repo, pr);

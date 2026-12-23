@@ -1,5 +1,8 @@
 using Antiphon.Server.Api.Middleware;
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Settings;
+using Microsoft.Extensions.Options;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Stats;
 using Microsoft.AspNetCore.Mvc;
@@ -55,6 +58,11 @@ public static class ReviewStatsEndpoints
 
         group.MapGet("/teams/{org}/{team}", async (string org, string team, int? days, DateTime? since, DateTime? until, ReviewStatsQuery query,
             CancellationToken ct) => Results.Ok(await query.TeamAsync($"{org}/{team}", days, since, until, ct)));
+
+        // GitHub #358: each check's selection, spend, findings, outcomes and value; ?team=org/team&repo=owner/name narrow the runs.
+        group.MapGet("/checks", async (string? team, string? repo, int? days, DateTime? since, DateTime? until, ReviewStatsQuery query,
+            [FromServices] IReviewCheckValueStore checks, IOptions<ReviewStatsCheckSettings> flags, CancellationToken ct) =>
+            Results.Ok(await query.ChecksAsync(team, repo, days, since, until, checks, flags.Value, ct)));
 
         group.MapGet("/people/{login}", async (string login, int? days, DateTime? since, DateTime? until, ReviewStatsQuery query,
             CancellationToken ct) => Results.Ok(await query.PersonalAsync(login, days, since, until, ct)));

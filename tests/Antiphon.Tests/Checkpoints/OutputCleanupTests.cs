@@ -17,104 +17,6 @@ namespace Antiphon.Tests.Checkpoints;
 public sealed partial class OutputCleanupTests : CheckpointTestBase
 {
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public void Scheduled_cleanup_checks_tracked_paths_and_hashes_each_owned_file_once(bool dryRun)
-    {
-        var fixture = new HostCleanupCheckpointFixture();
-        var nested = Path.Combine(fixture.Root, "child", "app.dll");
-        fixture.Io.CreateDirectory(Path.GetDirectoryName(nested)!);
-        fixture.Io.Put(nested, "compiled");
-        fixture.Seal();
-        fixture.Io.Events.Clear();
-        fixture.Io.GitRequests.Clear();
-
-        var result = new CheckpointOutputCleanup(fixture.Context).CleanOwnedOutputs(
-            fixture.Parent, ["bin-owned"], 0, cleanOnRed: false, dryRun: dryRun, createdPaths: [fixture.Root]);
-
-        result.Refusals.ShouldBeEmpty();
-        result.Deleted.ShouldBe([fixture.Root]);
-        fixture.Io.DirectoryExists(fixture.Root).ShouldBe(dryRun);
-        fixture.Io.GitRequests.Where(request => request.Arguments.Contains("ls-files"))
-            .Select(request => request.Arguments[^1]).ShouldBe([fixture.Root]);
-        foreach (var path in new[] { fixture.Payload, nested, Path.Combine(fixture.Root, ".checkpoint-output-owner.json"),
-                     Path.Combine(fixture.Root, ".checkpoint-output-ledger.json") })
-        {
-            fixture.Io.Count("open-read", path).ShouldBe(1, path);
-            fixture.Io.Count("stream", path).ShouldBe(1, path);
-            fixture.Io.Count("unlink", path).ShouldBe(dryRun ? 0 : 1, path);
-        }
-    }
-
-    [Test]
-    public void build_entry_over_the_receipt_limit_is_adopted_at_seal_and_removed_on_green()
-    {
-        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsWindows())
-            Skip.Test("Output custody requires Linux or Windows");
-        var root = InitGitRepo();
-        var output = Path.Combine(root, "bin-c1368");
-        SafeWrite.Require(SafeWrite.CreateFreshDirectory(output, SafeWrite.Under(root)));
-        var app = Path.Combine(output, "app.dll");
-        File.WriteAllText(app, "COMPILER");
-        var big = Path.Combine(output, "big.bin");
-        using (var file = File.Create(big))
-            file.SetLength(64L * 1024 * 1024 + 1);
-        var exited = CheckpointFixtures.AfterFileClock(app, big);
-
-        Should.Throw<IOException>(() => ReceiptFile.ReadBytes(big)).Message
-            .ShouldContain("selected file exceeds size limit");
-        SafeWrite.Require(OwnedOutputLedger.Seal(output, exited));
-        SafeWrite.MatchesCreation(big).ShouldBeTrue();
-
-        var clean = OutputCleanup.CleanOwnedOutputs(root, ["bin-c1368"], 0, false, false,
-            createdPaths: [output]);
-        clean.Refusals.ShouldBeEmpty();
-        clean.Deleted.ShouldBe([output]);
-        Directory.Exists(output).ShouldBeFalse();
-    }
-
-    [Test]
-    public void deletes_only_this_runs_bin_names()
-    {
-        var root = Tree();
-        var created = new[] { Path.Combine(root, "bin-c723a"), Path.Combine(root, "src", "bin-c723a") };
-        var result = OutputCleanup.CleanOwnedOutputs(root, ["bin-c723a"], 0, false, false, createdPaths: created);
-        Directory.Exists(Path.Combine(root, "bin-c723a")).ShouldBeFalse();
-        Directory.Exists(Path.Combine(root, "src", "bin-c723a")).ShouldBeFalse();
-        File.Exists(Path.Combine(root, "bin-foreign", "keep.txt")).ShouldBeTrue();
-        result.Deleted.Count.ShouldBe(2);
-    }
-
-    [Test]
-    public void never_deletes_bin_obj_workspace_or_foreign_bin_star()
-    {
-        var root = Tree();
-        Directory.CreateDirectory(Path.Combine(root, "bin", "bin-c723a"));
-        File.WriteAllText(Path.Combine(root, "bin", "bin-c723a", "sentinel"), "keep");
-        File.WriteAllText(Path.Combine(root, "bin", "keep.dll"), "keep");
-        OutputCleanup.CleanOwnedOutputs(root, ["bin-c723a"], 0, false, false,
-            createdPaths: [Path.Combine(root, "bin-c723a"), Path.Combine(root, "src", "bin-c723a")]);
-        File.Exists(Path.Combine(root, "bin", "keep.dll")).ShouldBeTrue();
-        File.Exists(Path.Combine(root, "bin", "bin-c723a", "sentinel")).ShouldBeTrue();
-        File.Exists(Path.Combine(root, "obj", "keep.o")).ShouldBeTrue();
-        File.Exists(Path.Combine(root, "workspace", "keep.txt")).ShouldBeTrue();
-        File.Exists(Path.Combine(root, "bin-foreign", "keep.txt")).ShouldBeTrue();
-        Directory.Exists(Path.Combine(root, "bin-c723a")).ShouldBeFalse();
-    }
-
-    [Test]
-    public void red_keeps_unless_clean_on_red()
-    {
-        var root = Tree();
-        var created = new[] { Path.Combine(root, "bin-c723a"), Path.Combine(root, "src", "bin-c723a") };
-        var kept = OutputCleanup.CleanOwnedOutputs(root, ["bin-c723a"], 1, false, false, createdPaths: created);
-        kept.KeptBecauseRed.ShouldBeTrue();
-        Directory.Exists(Path.Combine(root, "bin-c723a")).ShouldBeTrue();
-        OutputCleanup.CleanOwnedOutputs(root, ["bin-c723a"], 1, true, false, createdPaths: created);
-        Directory.Exists(Path.Combine(root, "bin-c723a")).ShouldBeFalse();
-    }
-
-    [Test]
     public void older_than_preserves_run_folders_without_a_creation_ledger()
     {
         var root = TempDir();
@@ -134,308 +36,6 @@ public sealed partial class OutputCleanupTests : CheckpointTestBase
         removed.Refusals.ShouldContain("output-ledger-missing");
         Directory.Exists(old).ShouldBeTrue();
         Directory.Exists(young).ShouldBeTrue();
-    }
-
-    [Test]
-    public void evidence_under_antiphon_survives_and_dry_run_says_would_delete()
-    {
-        var root = Tree();
-        var evidence = Path.Combine(root, ".antiphon", "checkpoints", "run", "builds", "bin-c723a");
-        Directory.CreateDirectory(evidence);
-        File.WriteAllText(Path.Combine(evidence, "build.log"), "log");
-        var created = new[] { Path.Combine(root, "bin-c723a"), Path.Combine(root, "src", "bin-c723a") };
-        var dry = OutputCleanup.CleanOwnedOutputs(root, ["bin-c723a"], 0, false, dryRun: true, createdPaths: created);
-        dry.Deleted.ShouldContain(path => path.EndsWith("bin-c723a", StringComparison.Ordinal) && !path.Contains(".antiphon", StringComparison.Ordinal));
-        OutputCleanup.DeletedLine(true, dry.Deleted[0]).ShouldStartWith("would delete ");
-        OutputCleanup.DeletedLine(false, dry.Deleted[0]).ShouldStartWith("deleted ");
-        Directory.Exists(Path.Combine(root, "bin-c723a")).ShouldBeTrue();
-        var deleted = OutputCleanup.CleanOwnedOutputs(root, ["bin-c723a"], 0, false, dryRun: false, createdPaths: created);
-        deleted.Deleted.ShouldAllBe(path => !path.Contains(".antiphon", StringComparison.Ordinal));
-        File.Exists(Path.Combine(evidence, "build.log")).ShouldBeTrue();
-        Directory.Exists(Path.Combine(root, "bin-c723a")).ShouldBeFalse();
-    }
-
-    [Test]
-    public void refuses_unsafe_build_ids_and_keeps_tracked_files()
-    {
-        var root = InitGitRepo();
-        var tests = Path.Combine(root, "tests");
-        var src = Path.Combine(root, "src");
-        var trackedBin = Path.Combine(root, "bin-tracked");
-        var safe = Path.Combine(root, "bin-safe");
-        Directory.CreateDirectory(tests);
-        Directory.CreateDirectory(src);
-        Directory.CreateDirectory(trackedBin);
-        SafeWrite.Require(SafeWrite.CreateFreshDirectory(safe, SafeWrite.Under(root)));
-        File.WriteAllText(Path.Combine(tests, "kept.cs"), "tracked");
-        File.WriteAllText(Path.Combine(src, "kept.cs"), "tracked");
-        File.WriteAllText(Path.Combine(trackedBin, "kept.txt"), "tracked");
-        // This positive cleanup control records its payload through SafeWrite; a payload
-        // written by another process is adopted at Seal (CARD-1242), and a later write is retained.
-        SafeWrite.Require(SafeWrite.Text(Path.Combine(safe, "out.dll"), "untracked", SafeWrite.Under(safe)));
-        SafeWrite.Require(OwnedOutputLedger.Seal(safe));
-        Git(root, "add", "--", "tests/kept.cs", "src/kept.cs", "bin-tracked/kept.txt");
-        Git(root, "-c", "user.email=card-1199@example.invalid", "-c", "user.name=card-1199",
-            "-c", "commit.gpgsign=false", "commit", "-m", "card-1199", "--no-verify");
-
-        var outside = Path.Combine(Path.GetTempPath(), "c1199-outside-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(outside);
-        File.WriteAllText(Path.Combine(outside, "keep.txt"), "outside");
-        var parent = Directory.GetParent(root)!.FullName;
-        try
-        {
-            var result = OutputCleanup.CleanOwnedOutputs(root,
-                ["tests", ".", "..", "src", outside, "bin-tracked", "bin-safe"],
-                0, false, false,
-                createdPaths: [tests, src, outside, trackedBin, safe]);
-            result.Refusals.ShouldContain("tracked");
-
-            File.Exists(Path.Combine(tests, "kept.cs")).ShouldBeTrue();
-            File.Exists(Path.Combine(src, "kept.cs")).ShouldBeTrue();
-            File.Exists(Path.Combine(trackedBin, "kept.txt")).ShouldBeTrue();
-            Directory.Exists(root).ShouldBeTrue();
-            Directory.Exists(parent).ShouldBeTrue();
-            File.Exists(Path.Combine(outside, "keep.txt")).ShouldBeTrue();
-            Directory.Exists(safe).ShouldBeFalse();
-        }
-        finally
-        {
-            if (Directory.Exists(outside))
-                Directory.Delete(outside, recursive: true);
-        }
-    }
-
-    // CARD-1242: red at 15a9071fa with output-ledger-mismatch on app.dll; the build child's
-    // files had no creation record, so every green build run ended exit 2 (cleanup_refused).
-    [NativeLinuxOnly("this helper needs Linux statx")]
-    [Test]
-    public void external_build_payload_is_adopted_at_seal_and_removed_on_green()
-    {
-        var (root, output, exited) = ExternalBuild("bin-c1242");
-        SafeWrite.Require(OwnedOutputLedger.Seal(output, exited));
-
-        var result = OutputCleanup.CleanOwnedOutputs(root, ["bin-c1242"], 0, false, false, createdPaths: [output]);
-
-        result.Refusals.ShouldBeEmpty();
-        result.Deleted.ShouldBe([output]);
-        Directory.Exists(output).ShouldBeFalse();
-        ReportValidator.Validate(new ReportModel { ExitCode = 0, Verdict = "GREEN", CleanedOutputs = true, CleanupRefusals = result.Refusals },
-            new string('a', 40)).ShouldNotBe("cleanup_refused");
-    }
-
-    [Test]
-    public void unknown_lifecycle_report_after_seal_is_refused_and_kept()
-    {
-        var root = Tree();
-        var output = Path.Combine(root, "bin-c723a");
-        var host = Path.Combine(output, "checkpoint-lifecycle-host");
-        var reports = Path.Combine(host, "TestResults");
-        SafeWrite.Require(SafeWrite.CreateFreshDirectory(host, SafeWrite.Under(root)));
-        SafeWrite.Require(SafeWrite.CreateFreshDirectory(reports, SafeWrite.Under(root)));
-        SafeWrite.Require(OwnedOutputLedger.Seal(output));
-        var unknown = Path.Combine(reports, "unknown.txt");
-        File.WriteAllText(unknown, "UNKNOWN REPORT BYTES");
-        var control = Path.Combine(root, "src", "bin-c723a");
-
-        var result = OutputCleanup.CleanOwnedOutputs(root, ["bin-c723a"], 0, false, false,
-            createdPaths: [output, control]);
-
-        // Ledger entries retain portable relative separators in their diagnostic.
-        result.Refusals.ShouldBe(["output-ledger-mismatch; left in place: "
-            + Path.Combine(output, "checkpoint-lifecycle-host/TestResults/unknown.txt")]);
-        result.Deleted.ShouldBe([control]);
-        Directory.Exists(control).ShouldBeFalse("unchanged sealed output is a removable control");
-        File.ReadAllText(unknown).ShouldBe("UNKNOWN REPORT BYTES");
-        File.ReadAllText(Path.Combine(output, "out.dll")).ShouldBe("x");
-    }
-
-    // CARD-1242: the seal record holds size and SHA-256; a same-size rewrite must still refuse.
-    [NativeLinuxOnly("this helper needs Linux statx")]
-    [Test]
-    public void file_modified_after_seal_is_refused_and_kept()
-    {
-        var (root, output, exited) = ExternalBuild("bin-c1242");
-        SafeWrite.Require(OwnedOutputLedger.Seal(output, exited));
-        var native = Path.Combine(output, "runtimes", "native.so");
-        File.WriteAllText(native, "NATIVF");
-
-        var result = OutputCleanup.CleanOwnedOutputs(root, ["bin-c1242"], 0, false, false, createdPaths: [output]);
-
-        result.Refusals.ShouldBe(["output-ledger-mismatch; left in place: " + native]);
-        result.Deleted.ShouldBeEmpty();
-        File.ReadAllText(native).ShouldBe("NATIVF");
-    }
-
-    // CARD-1242: a link written by the build fails the seal; one added after the seal refuses cleanup.
-    [NativeLinuxOnly("this helper needs Linux statx")]
-    [Test]
-    public void symlink_in_a_build_output_is_refused_before_and_after_seal()
-    {
-        var (root, output, exited) = ExternalBuild("bin-c1242");
-        var outside = Path.Combine(root, "outside.txt");
-        File.WriteAllText(outside, "OUTSIDE");
-        var linkedBeforeSeal = Path.Combine(root, "bin-c1242-pre");
-        SafeWrite.Require(SafeWrite.CreateFreshDirectory(linkedBeforeSeal, SafeWrite.Under(root)));
-        var early = Path.Combine(linkedBeforeSeal, "linked.dll");
-        var link = Path.Combine(output, "runtimes", "linked.dll");
-        try
-        {
-            File.CreateSymbolicLink(early, outside);
-            OwnedOutputLedger.Seal(linkedBeforeSeal).ShouldBe("output-inventory-failed");
-
-            SafeWrite.Require(OwnedOutputLedger.Seal(output, exited));
-            File.CreateSymbolicLink(link, outside);
-
-            var result = OutputCleanup.CleanOwnedOutputs(root, ["bin-c1242", "bin-c1242-pre"], 0, false, false,
-                createdPaths: [output, linkedBeforeSeal]);
-
-            result.Refusals.Count.ShouldBe(2);
-            result.Deleted.ShouldBeEmpty();
-            File.ReadAllText(outside).ShouldBe("OUTSIDE");
-            new FileInfo(link).LinkTarget.ShouldBe(outside);
-            File.ReadAllText(Path.Combine(output, "app.dll")).ShouldBe("COMPILER");
-        }
-        finally
-        {
-            // The fixture teardown refuses a linked tree; remove only the two links made here.
-            if (new FileInfo(early).LinkTarget is not null) File.Delete(early);
-            if (new FileInfo(link).LinkTarget is not null) File.Delete(link);
-        }
-    }
-
-    // CARD-1242: adoption gives no authority over a tracked path inside the output.
-    [NativeLinuxOnly("this helper needs Linux statx")]
-    [Test]
-    public void tracked_file_in_an_adopted_build_output_is_refused_and_kept()
-    {
-        var (root, output, exited) = ExternalBuild("bin-c1242");
-        SafeWrite.Require(OwnedOutputLedger.Seal(output, exited));
-        Git(root, "add", "--", "bin-c1242/app.dll");
-        Git(root, "-c", "user.email=card-1242@example.invalid", "-c", "user.name=card-1242",
-            "-c", "commit.gpgsign=false", "commit", "-m", "card-1242", "--no-verify");
-
-        var result = OutputCleanup.CleanOwnedOutputs(root, ["bin-c1242"], 0, false, false, createdPaths: [output]);
-
-        result.Refusals.ShouldContain("tracked");
-        result.Deleted.ShouldBeEmpty();
-        File.ReadAllText(Path.Combine(output, "app.dll")).ShouldBe("COMPILER");
-    }
-
-    // CARD-1242: adoption does not lift the entry cap; a pathological tree is still unsafe-tree.
-    [NativeLinuxOnly("this helper needs Linux statx")]
-    [Test]
-    public void adopted_build_output_over_the_entry_cap_is_unsafe_tree()
-    {
-        var (root, output, _) = ExternalBuild("bin-c1242");
-        var many = Path.Combine(output, "many");
-        Directory.CreateDirectory(many);
-        for (var i = 0; i < 10_000; i++)
-            File.WriteAllText(Path.Combine(many, i + ".dll"), "x");
-        // The build is the 10,000 writes too, so it exits after them.
-        SafeWrite.Require(OwnedOutputLedger.Seal(output, DateTimeOffset.UtcNow));
-
-        var result = OutputCleanup.CleanOwnedOutputs(root, ["bin-c1242"], 0, false, false, createdPaths: [output]);
-
-        result.Refusals.ShouldBe(["unsafe-tree"]);
-        result.Deleted.ShouldBeEmpty();
-        File.Exists(Path.Combine(many, "9999.dll")).ShouldBeTrue();
-    }
-
-    // CARD-1242: only the process that created the root adopts; a separate invocation still cannot.
-    [Test]
-    public void seal_of_a_root_this_process_did_not_create_adopts_nothing()
-    {
-        var root = InitGitRepo();
-        var output = Path.Combine(root, "bin-c1242");
-        Directory.CreateDirectory(output);
-        File.WriteAllText(Path.Combine(output, ".checkpoint-output-owner.json"), "foreign");
-        File.WriteAllText(Path.Combine(output, "app.dll"), "COMPILER");
-
-        OwnedOutputLedger.Seal(output).ShouldBeNull();
-
-        SafeWrite.MatchesCreation(Path.Combine(output, "app.dll")).ShouldBeFalse();
-        OwnedOutputLedger.Check(output)!.ShouldStartWith("output-memory-authority-missing");
-        var result = OutputCleanup.CleanOwnedOutputs(root, ["bin-c1242"], 0, false, false, createdPaths: [output]);
-        result.Deleted.ShouldBeEmpty();
-        File.ReadAllText(Path.Combine(output, "app.dll")).ShouldBe("COMPILER");
-    }
-
-    // CARD-1242 F1 (Review e18f0dc1): red at 2b293e51f, where Seal adopted every entry of a root this
-    // process created. The build runs through the real ProcessDriver; a separate process writes after
-    // the driver-observed exit. The build's file is adopted; the late file and its changed directory
-    // are not, cleanup refuses and the bytes stay.
-    [NativeLinuxOnly("seal-time custody needs statx")]
-    [Test]
-    public async Task independent_writer_after_build_exit_is_not_adopted_and_cleanup_keeps_it()
-    {
-        if (!OperatingSystem.IsLinux())
-            Skip.Test("seal-time custody needs statx");
-        var root = InitGitRepo();
-        var output = Path.Combine(root, "bin-c1242");
-        SafeWrite.Require(SafeWrite.CreateFreshDirectory(output, SafeWrite.Under(root)));
-        (OutputCustody.Stat(output)!.Value.Mode & 0x3F).ShouldBe(0);
-        var built = await new ProcessDriver().RunAsync(new DriverRequest("sh",
-            ["-c", "printf BUILD > \"$1/app.dll\" && mkdir \"$1/runtimes\" && printf NATIVE > \"$1/runtimes/native.so\"", "build", output], root),
-            CancellationToken.None);
-        built.ExitCode.ShouldBe(0);
-        built.Exited.ShouldNotBeNull();
-        PastKernelClock(built.Exited!.Value);
-        Shell("printf FOREIGN > \"$1/runtimes/foreign.txt\"", output);
-
-        SafeWrite.Require(OwnedOutputLedger.Seal(output, built.Exited));
-
-        SafeWrite.MatchesCreation(Path.Combine(output, "app.dll")).ShouldBeTrue();
-        SafeWrite.MatchesCreation(Path.Combine(output, "runtimes", "foreign.txt")).ShouldBeFalse();
-        SafeWrite.MatchesCreation(Path.Combine(output, "runtimes")).ShouldBeFalse();
-        var result = OutputCleanup.CleanOwnedOutputs(root, ["bin-c1242"], 0, false, false, createdPaths: [output]);
-        result.Deleted.ShouldBeEmpty();
-        result.Refusals.Single().ShouldStartWith("output-ledger-mismatch; left in place: " + Path.Combine(output, "runtimes"));
-        File.ReadAllText(Path.Combine(output, "runtimes", "foreign.txt")).ShouldBe("FOREIGN");
-    }
-
-    // CARD-1242 F1: the reviewer's probe. Red at 2b293e51f. Without a driver-observed build exit the
-    // seal cannot bound custody, so a pre-seal write by a separate process is not adopted.
-    [NativeLinuxOnly("seal-time custody needs statx")]
-    [Test]
-    public void seal_without_driver_observed_build_exit_adopts_nothing()
-    {
-        if (!OperatingSystem.IsLinux())
-            Skip.Test("seal-time custody needs statx");
-        var root = InitGitRepo();
-        var output = Path.Combine(root, "bin-c1242");
-        SafeWrite.Require(SafeWrite.CreateFreshDirectory(output, SafeWrite.Under(root)));
-        Shell("printf FOREIGN > \"$1/foreign.txt\"", output);
-
-        SafeWrite.Require(OwnedOutputLedger.Seal(output));
-
-        SafeWrite.MatchesCreation(Path.Combine(output, "foreign.txt")).ShouldBeFalse();
-        var result = OutputCleanup.CleanOwnedOutputs(root, ["bin-c1242"], 0, false, false, createdPaths: [output]);
-        result.Refusals.ShouldBe(["output-ledger-mismatch; left in place: " + Path.Combine(output, "foreign.txt")]);
-        result.Deleted.ShouldBeEmpty();
-        File.ReadAllText(Path.Combine(output, "foreign.txt")).ShouldBe("FOREIGN");
-    }
-
-    // CARD-1242 F1: a hard link made inside the build window is not adopted; the outside bytes stay.
-    // Green at 2b293e51f too (the confined reader already refused it); kept as a custody control.
-    [NativeLinuxOnly("this helper needs Linux statx")]
-    [Test]
-    public void hard_linked_build_file_is_not_adopted_and_outside_bytes_stay()
-    {
-        var (root, output, _) = ExternalBuild("bin-c1242");
-        var outside = Path.Combine(root, "outside.txt");
-        File.WriteAllText(outside, "OUTSIDE");
-        var start = new ProcessStartInfo("ln");
-        start.ArgumentList.Add(outside);
-        start.ArgumentList.Add(Path.Combine(output, "linked.dll"));
-        CheckpointFixtureProcess.Run(start, 30_000).Exit.ShouldBe(0);
-
-        SafeWrite.Require(OwnedOutputLedger.Seal(output, DateTimeOffset.UtcNow));
-
-        SafeWrite.MatchesCreation(Path.Combine(output, "linked.dll")).ShouldBeFalse();
-        var result = OutputCleanup.CleanOwnedOutputs(root, ["bin-c1242"], 0, false, false, createdPaths: [output]);
-        result.Refusals.ShouldBe(["output-ledger-mismatch; left in place: " + Path.Combine(output, "linked.dll")]);
-        result.Deleted.ShouldBeEmpty();
-        File.ReadAllText(outside).ShouldBe("OUTSIDE");
     }
 
     // CARD-1242 F1: mock inventory entry, since this test cannot chown. Red at 2b293e51f (no custody).
@@ -470,72 +70,6 @@ public sealed partial class OutputCleanupTests : CheckpointTestBase
     }
 
     [Test]
-    public void deletes_only_paths_recorded_for_this_run()
-    {
-        var root = Tree();
-        var preexisting = Path.Combine(root, "bin-c723a");
-        var nested = Path.Combine(root, "src", "bin-c723a");
-        var before = OutputCleanup.MatchingIsolatedDirectories(root, "bin-c723a");
-        var fresh = Path.Combine(root, "fresh", "bin-c723a");
-        Directory.CreateDirectory(Path.GetDirectoryName(fresh)!);
-        SafeWrite.Require(SafeWrite.CreateFreshDirectory(fresh, SafeWrite.Under(root)));
-        SafeWrite.Require(OwnedOutputLedger.Seal(fresh));
-        Directory.CreateDirectory(Path.Combine(root, "tests"));
-        var state = new RunState();
-        OutputCleanup.RecordCreatedOutputs(state, root, "bin-c723a", before);
-        OutputCleanup.RecordCreatedOutputs(state, root, "tests", []);
-        state.CreatedOutputPaths.ShouldBe([Path.GetFullPath(fresh)]);
-
-        var deleted = OutputCleanup.CleanOwnedOutputs(root, ["bin-c723a", "tests"], 0, false, false,
-            createdPaths: state.CreatedOutputPaths);
-        Directory.Exists(fresh).ShouldBeFalse();
-        Directory.Exists(preexisting).ShouldBeTrue();
-        Directory.Exists(nested).ShouldBeTrue();
-        Directory.Exists(Path.Combine(root, "tests")).ShouldBeTrue();
-        deleted.Deleted.Count.ShouldBe(1);
-
-        OutputCleanup.CleanOwnedOutputs(root, ["bin-c723a"], 0, false, false, createdPaths: []);
-        Directory.Exists(preexisting).ShouldBeTrue();
-    }
-
-    [Test]
-    public void git_missing_from_path_refuses_cleanup_and_keeps_the_file()
-    {
-        var root = InitGitRepo();
-        var output = Path.Combine(root, "bin-safe");
-        Directory.CreateDirectory(output);
-        var sentinel = Path.Combine(output, "out.dll");
-        File.WriteAllText(sentinel, "keep");
-        var result = OutputCleanup.CleanOwnedOutputs(root, ["bin-safe"], 0, false, false, createdPaths: [output],
-            gitExecutable: Path.Combine(Path.GetTempPath(), "c1199-no-git", "git"));
-        File.ReadAllText(sentinel).ShouldBe("keep");
-        result.Deleted.ShouldBeEmpty();
-        result.Refusals.ShouldContain("git-unavailable");
-    }
-
-    [Test]
-    public void nested_repository_tracked_output_is_owner_checked_and_kept()
-    {
-        var outer = InitGitRepo();
-        var nested = Path.Combine(outer, "nested");
-        Directory.CreateDirectory(nested);
-        Git(nested, "init", "-q", "-b", "inner");
-        var output = Path.Combine(nested, "bin-inner");
-        Directory.CreateDirectory(output);
-        var sentinel = Path.Combine(output, "kept.txt");
-        File.WriteAllText(sentinel, "tracked-inner");
-        Git(nested, "add", "--", "bin-inner/kept.txt");
-        Git(nested, "-c", "user.email=card-1199@example.invalid", "-c", "user.name=card-1199",
-            "-c", "commit.gpgsign=false", "commit", "-m", "inner", "--no-verify");
-
-        var result = OutputCleanup.CleanOwnedOutputs(outer, ["bin-inner"], 0, false, false, createdPaths: [output]);
-
-        File.ReadAllText(sentinel).ShouldBe("tracked-inner");
-        result.Deleted.ShouldBeEmpty();
-        result.Refusals.ShouldContain("tracked");
-    }
-
-    [Test]
     public void manual_clean_refuses_an_unrecorded_directory()
     {
         var root = InitGitRepo();
@@ -556,7 +90,6 @@ public sealed partial class OutputCleanupTests : CheckpointTestBase
         {
             RunId = "run-manual",
             Phase = "done",
-            CreatedOutputPaths = [],
         });
         var outputText = new StringWriter();
         var exit = Antiphon.Checkpoints.Program.RunAsync(["clean", "--repo-root", root, "--run", "run-manual"],
@@ -607,27 +140,6 @@ public sealed partial class OutputCleanupTests : CheckpointTestBase
         text.ShouldContain("refused: tracked");
         text.ShouldNotContain("deleted");
         ReportValidator.Validate(model, new string('a', 40)).ShouldBe("cleanup_refused");
-    }
-
-    [Test]
-    public void nested_repository_inside_an_owned_output_is_refused()
-    {
-        var root = InitGitRepo();
-        var output = Path.Combine(root, "bin-c1199");
-        var nested = Path.Combine(output, "nested");
-        Directory.CreateDirectory(nested);
-        var kept = Path.Combine(nested, "kept.txt");
-        File.WriteAllText(kept, "tracked-nested");
-        Git(nested, "init", "-q", "-b", "inner");
-        Git(nested, "add", "--", "kept.txt");
-        Git(nested, "-c", "user.email=card-1199@example.invalid", "-c", "user.name=card-1199",
-            "-c", "commit.gpgsign=false", "commit", "-m", "inner", "--no-verify");
-
-        var result = OutputCleanup.CleanOwnedOutputs(root, ["bin-c1199"], 0, false, false, createdPaths: [output]);
-
-        File.ReadAllText(kept).ShouldBe("tracked-nested");
-        result.Deleted.ShouldBeEmpty();
-        result.Refusals.ShouldContain("nested_repository");
     }
 
     [Test]
@@ -735,67 +247,6 @@ public sealed partial class OutputCleanupTests : CheckpointTestBase
         text.ShouldNotContain("deleted ");
     }
 
-    [NativeLinuxOnly("hanging-git proof runs on Linux")]
-    [Test]
-    [Timeout(45_000)]
-    public void hanging_git_is_refused_and_killed_within_the_bound(CancellationToken cancellationToken)
-    {
-        if (!OperatingSystem.IsLinux())
-            Skip.Test("hanging-git proof runs on Linux");
-        _ = cancellationToken.CanBeCanceled;
-
-        var root = InitGitRepo();
-        var output = Path.Combine(root, "bin-hang");
-        Directory.CreateDirectory(output);
-        var sentinel = Path.Combine(output, "out.dll");
-        File.WriteAllText(sentinel, "keep");
-        // Keep the hanger inside this test's root. A script in the shared temp
-        // directory can fail exec in the same moment the timeout wait starts, and
-        // that start failure was reported as git-unavailable.
-        var fake = Path.Combine(root, "hang-git");
-        var pidfile = Path.Combine(root, "hang-git.pid");
-        var script = "#!/bin/sh\nprintf '%s\\n' \"$$\" > '" + pidfile.Replace("'", "'\\''", StringComparison.Ordinal) + "'\nwhile :; do\n  sleep 30 || true\ndone\n";
-        using (var stream = new FileStream(fake, FileMode.Create, FileAccess.Write, FileShare.None))
-        {
-            stream.Write(Encoding.ASCII.GetBytes(script));
-            stream.Flush(true);
-        }
-        File.SetUnixFileMode(fake, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        var started = Stopwatch.StartNew();
-        try
-        {
-            var result = OutputCleanup.CleanOwnedOutputs(root, ["bin-hang"], 0, false, false,
-                createdPaths: [output], gitExecutable: fake);
-            started.Elapsed.TotalSeconds.ShouldBeLessThan(25);
-            File.ReadAllText(sentinel).ShouldBe("keep");
-            result.Deleted.ShouldBeEmpty();
-            result.Refusals.ShouldContain("git-timeout");
-            var pidText = File.ReadAllText(pidfile).Trim();
-            int.TryParse(pidText, out var pid).ShouldBeTrue(pidText);
-            Directory.Exists("/proc/" + pid).ShouldBeFalse();
-        }
-        finally
-        {
-            if (File.Exists(pidfile) && int.TryParse(File.ReadAllText(pidfile).Trim(), out var pid))
-            {
-                try
-                {
-                    using var process = Process.GetProcessById(pid);
-                    process.Kill(entireProcessTree: true);
-                    process.WaitForExit(2_000);
-                }
-                catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
-                {
-                }
-
-                File.Delete(pidfile);
-            }
-
-            if (File.Exists(fake))
-                File.Delete(fake);
-        }
-    }
-
     [Test]
     public async Task run_refuses_tracked_latest_before_writing()
     {
@@ -860,12 +311,19 @@ public sealed partial class OutputCleanupTests : CheckpointTestBase
     [Test]
     public async Task build_refuses_tracked_output_before_the_driver()
     {
+        // The build writes the project's standard bin/ and obj/ (operator, 2026-12-21); a tracked file there is refused
+        // before the driver starts.
         var root = InitGitRepo();
-        var outputDir = Path.Combine(root, "proj", "bin-audit");
+        WriteProject(root, "proj/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net9.0</TargetFramework></PropertyGroup>
+            </Project>
+            """);
+        var outputDir = Path.Combine(root, "proj", "bin");
         Directory.CreateDirectory(outputDir);
         var dll = Path.Combine(outputDir, "App.dll");
         File.WriteAllText(dll, "dll-bytes");
-        Git(root, "add", "--", "proj/bin-audit/App.dll");
+        Git(root, "add", "--", "proj/bin/App.dll");
         Git(root, "-c", "user.email=card-1199@example.invalid", "-c", "user.name=card-1199",
             "-c", "commit.gpgsign=false", "commit", "-m", "dll", "--no-verify");
         var original = File.ReadAllBytes(dll);
@@ -906,7 +364,7 @@ public sealed partial class OutputCleanupTests : CheckpointTestBase
               <ItemGroup><ProjectReference Include="..\Lib\Lib.csproj" /></ItemGroup>
             </Project>
             """);
-        var dll = Path.Combine(root, "Lib", "bin-probe2", "Lib.dll");
+        var dll = Path.Combine(root, "Lib", "bin", "Lib.dll");
         Directory.CreateDirectory(Path.GetDirectoryName(dll)!);
         var original = "tracked-lib-dll-bytes!!"u8.ToArray();
         File.WriteAllBytes(dll, original);
@@ -968,7 +426,7 @@ public sealed partial class OutputCleanupTests : CheckpointTestBase
               <PropertyGroup><TargetFramework>net9.0</TargetFramework></PropertyGroup>
             </Project>
             """);
-        var dll = Path.Combine(root, "App", "bin-wrap", "App.dll");
+        var dll = Path.Combine(root, "App", "bin", "App.dll");
         Directory.CreateDirectory(Path.GetDirectoryName(dll)!);
         var original = "tracked-app-dll-21b!!"u8.ToArray();
         original.Length.ShouldBe(21);
@@ -978,7 +436,8 @@ public sealed partial class OutputCleanupTests : CheckpointTestBase
         Directory.CreateDirectory(outside);
         try
         {
-            // The row verb (run-checkpoint.ps1's body since unit 20) refuses the tracked output before any dotnet call.
+            // The row verb (run-checkpoint.ps1's body since unit 20) refuses a tracked file under the project's standard
+            // bin/ before any dotnet call; --output-path only names the build.
             var driver = new FakeDriver();
             driver.When(_ => true, (_, _) =>
             {
@@ -1189,93 +648,6 @@ public sealed partial class OutputCleanupTests : CheckpointTestBase
     // In process (DirectoryLink), as mklink /J writes it; no cmd.exe child (group-110 round 39).
     private static void Junction(string link, string target) =>
         DirectoryLink.TryCreate(link, target).ShouldNotBeNull("junction " + link + " -> " + target);
-
-    // CARD-1318: the landed Windows seal adopts a regular single-link non-reparse file
-    // after the observed exit. Red while the owner doc or this helper still denies that.
-    // The CARD-1242 matrix keeps its Linux skip; the admission-stamp sentence stays.
-    [Test]
-    public void windows_seal_docs_match_the_landed_adoption()
-    {
-        var root = CheckpointFixtures.RepoRoot;
-        var testing = File.ReadAllText(Path.Combine(root, "docs", "testing-and-build.md"));
-        var source = File.ReadAllText(Path.Combine(
-            root, "tests", "Antiphon.Tests", "Checkpoints", "OutputCleanupTests.cs"));
-        var denied = "off Linux nothing is " + "adopted";
-        var linuxOnlySeal = "seal-time custody window above (" + "Linux only)";
-
-        testing.Contains(denied, StringComparison.Ordinal)
-            .ShouldBeFalse("owner doc still denies adoption off Linux");
-        testing.Contains(linuxOnlySeal, StringComparison.Ordinal)
-            .ShouldBeFalse("owner doc still limits the seal to Linux");
-        source.Contains(denied, StringComparison.Ordinal)
-            .ShouldBeFalse("ExternalBuild still denies adoption off Linux");
-
-        const string custody =
-            "after the observed build exit the seal adopts a regular single-link file or directory that is not a reparse";
-        const string exitCodes =
-            "on Windows a regular single-link file or directory that is not a reparse after the observed build exit";
-        testing.Contains(custody, StringComparison.Ordinal)
-            .ShouldBeTrue("custody paragraph states the landed Windows seal");
-        testing.Contains(exitCodes, StringComparison.Ordinal)
-            .ShouldBeTrue("exit-code paragraph states the landed Windows seal");
-        testing.Contains("off Linux each entry is hashed", StringComparison.Ordinal)
-            .ShouldBeTrue("admission-stamp rule stays");
-
-        var helperAt = source.LastIndexOf(
-            "private (string Root, string Output, DateTimeOffset Exited) ExternalBuild(string id)",
-            StringComparison.Ordinal);
-        helperAt.ShouldBeGreaterThanOrEqualTo(0, "ExternalBuild");
-        var commentAt = source.LastIndexOf("A fresh owned root", helperAt, StringComparison.Ordinal);
-        var helperEnd = source.IndexOf("private void PastKernelClock", helperAt, StringComparison.Ordinal);
-        (commentAt >= 0 && helperEnd > helperAt).ShouldBeTrue("ExternalBuild region");
-        var helper = source[commentAt..helperEnd];
-        helper.Contains("if (!OperatingSystem.IsLinux())", StringComparison.Ordinal)
-            .ShouldBeTrue("CARD-1242 matrix stays on Linux");
-        helper.Contains("This helper needs Linux statx", StringComparison.Ordinal)
-            .ShouldBeTrue("comment names the helper, not the platform");
-        helper.Contains("Skip.Test(\"this helper needs Linux statx\")", StringComparison.Ordinal)
-            .ShouldBeTrue("skip names the helper, not the platform");
-    }
-
-    // A fresh owned root whose payload is written outside SafeWrite, as the child dotnet build writes it.
-    // Exited stands for the driver-observed build exit. This helper needs Linux statx
-    // (ctime, ln, and UtcNow); the Windows seal is witnessed separately.
-    private (string Root, string Output, DateTimeOffset Exited) ExternalBuild(string id)
-    {
-        if (!OperatingSystem.IsLinux())
-            Skip.Test("this helper needs Linux statx");
-        var root = InitGitRepo();
-        var output = Path.Combine(root, id);
-        SafeWrite.Require(SafeWrite.CreateFreshDirectory(output, SafeWrite.Under(root)));
-        File.WriteAllText(Path.Combine(output, "app.dll"), "COMPILER");
-        Directory.CreateDirectory(Path.Combine(output, "runtimes"));
-        File.WriteAllText(Path.Combine(output, "runtimes", "native.so"), "NATIVE");
-        return (root, output, DateTimeOffset.UtcNow);
-    }
-
-    // ctime (NTFS change time on Windows) comes from a coarse kernel clock that lags the precise
-    // UtcNow stamp: wait until it has passed the stamp so a later write is unambiguously after it
-    // (one tick is the disclosed custody boundary). rc run a6410818 profile-1543 adopted a Windows
-    // stamp-back written inside that tick.
-    private void PastKernelClock(DateTimeOffset stamp)
-    {
-        var probe = Path.Combine(TempDir(), "clock");
-        for (var i = 0; i < 400; i++)
-        {
-            File.WriteAllText(probe, i.ToString());
-            if (OutputCustody.Stat(probe)!.Value.Changed > stamp) return;
-            Thread.Sleep(5);
-        }
-        throw new TimeoutException("kernel clock did not pass the exit stamp");
-    }
-
-    private static void Shell(string script, string directory)
-    {
-        var start = new ProcessStartInfo("sh");
-        foreach (var arg in new[] { "-c", script, "writer", directory })
-            start.ArgumentList.Add(arg);
-        CheckpointFixtureProcess.Run(start, 30_000).Exit.ShouldBe(0);
-    }
 
     private static readonly OutputCustody.Window CustodyWindow = new(
         DateTimeOffset.FromUnixTimeSeconds(1_000), DateTimeOffset.FromUnixTimeSeconds(2_000), 1654);

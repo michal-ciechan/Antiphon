@@ -140,6 +140,10 @@ public sealed partial class ReviewTriggerSnapshot(
     /// <summary>GitHub #307: the instance rule's teams whose GitHub review requests count as a request of the bot.</summary>
     public IReadOnlyList<string> ReviewRequestTeams(Snapshot snapshot) => InstanceSettings(snapshot).ReviewRequestTeams ?? [];
 
+    /// <summary>GitHub #351: a listed team's request counts without the posting login being a member.</summary>
+    public bool ReviewRequestTeamsNeedMembership(Snapshot snapshot) =>
+        InstanceSettings(snapshot).ReviewRequestTeamsMembership != ReviewRequestTeamsMembershipModes.NotRequired;
+
     private ReviewTriggerRuleSettings InstanceSettings(Snapshot snapshot) =>
         ReviewTriggerResolver.Decide(false, ReviewTrackedState.None, new("", false, "", [], ""),
             ReviewTriggerEvent.Review, Rules(snapshot, new ReviewPollingRepo(), "", "")).Effective;

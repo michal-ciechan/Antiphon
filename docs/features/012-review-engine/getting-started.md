@@ -228,6 +228,7 @@ user-secrets, and are JSON arrays in appsettings.
 | `CodeHostCalls:RefreshBudget` (40) | GitHub #324. The GitHub calls one refresh, trigger event or reconcile may make. Reaching it is logged once, with the calls by route. Past it, a refresh of an open pull request leaves the review-thread sync to the next pass. 0: no budget. Live. |
 | `CodeHostCalls:PersistResponses` (on) | GitHub #324. Keeps GitHub's answers that carry an ETag in the store (namespace `code-host`), so after a restart a read sends `If-None-Match` and usually gets a `304` instead of the whole body. Off: they are kept in memory only (512 answers). Live. |
 | `CodeHostCalls:ProtectionUnreadableHours` (24) | GitHub #324. After branch protection answers 403 or 404 for a repository (a token that is not an admin's), or a branch is not protected, how many hours required checks skip that read and go to the branch summary and the rulesets. 0 asks every time. Live. |
+| `CodeHostCalls:StatusRefusedHours` (24) | GitHub #356. GitHub answers a commit status write from an account with read access with 404 (or 403). After such a refusal the reviewer account's permission on the repository is read once; when it is read or triage, status writes to that repository are skipped for this many hours, and each round records one line ("statuses not posted: the reviewer account <login> has read access to <repo> ...", naming what is lost: no `antiphon/review` or `antiphon/approval` status, so a required status check on them cannot pass, and the bot's approval may not count toward required reviews) instead of a warning per write. Grant the account write access to post them. An unknown permission (a GitHub App's bot is not a collaborator) remembers nothing. With `Review:Policy:StatusesRequired` the step still fails. 0 writes every time. Live. The same memo covers thread resolution (GitHub #356 follow-up, #363): a refused `resolveReviewThread` reads the permission the same way, and while the account is remembered as below write, finding sync posts the reply ("Fixed.") and skips the resolve, recording a `NoAccess` note on the response ("Not resolved: the reviewer account <login> has read access ...") instead of a sync failure per finding. |
 | `CodeHostCalls:PayloadSeconds` (120) | GitHub #324. A `pull_request` event produced at most this many seconds ago answers its own refresh's read of that pull request from the payload, with no call. An older event (a backlog) reads the pull request. 0 always reads. Live. |
 | `CodeHostCalls:Reconcile:Enabled` (on) | GitHub #324. The daily reconcile: event-enrolled repositories are not polled, so once a day each tracked pull request is read again (mostly a `304`), compared with what events left, and repaired as a poll would: a missed push leaves the run behind, a missed close ends it. Off: no pass. Live. |
 | `CodeHostCalls:Reconcile:IntervalHours` (24), `:FirstDelayMinutes` (10) | GitHub #324. Hours between passes, counted from the last pass's start (kept across restarts), at least 1. With no pass recorded, the first starts this many minutes after startup. Live. |
@@ -338,14 +339,18 @@ A call that never reached its model call spent nothing.
 
 `Review:Policy:RoutedGrouping` (GitHub #153): `split` (default), `absorb` or `merge`; how routed checks are grouped (section 5.1).
 
-`Review:Policy:BaseMovedScope` (GitHub #163, also per repo and in every policy layer): `interdiff` (default) or `full`; what a
-round reviews after the author merged the base in or rebased. With `interdiff`, the previous round's PR diff (its base...its head)
-and this round's are compared file by file by patch id (added and removed lines, whitespace squashed, so moved hunks and base
-context do not count), and only the files new to the PR or whose diff changed are reviewed; delta says, for example, "base
-moved; reviewing 6 files the author changed since abc1234 (52 files unchanged against the previous round)". When the previous
-round's diff cannot be read (a force push that rewrote history out of reach, or a diff too large to render), the round reviews
-the whole change and delta says why. `full` always reviews the whole change again, as before. Fix-verify checks every open
-finding against the author's own commits whatever the scope.
+`Review:Policy:BaseMovedScope` (GitHub #163 and #347) applies when the base tip changes, the author rewrites history or
+the head takes in base commits. A merge counts even when both reviews saw the same base tip. Delta reports how many
+base commits the head picked up when it can measure that count. The default, `interdiff`, compares the previous and
+current PR patches file by file. It reviews new or changed patches, ignoring whitespace, hunk offsets and changes to
+context lines. If either diff is unavailable, delta explains why it reviewed the whole change. Set `full` in any policy
+layer, including a single repo, to review the whole change in all these cases. Fix-verify still checks open findings
+against the author's own commits.
+
+On ordinary pushes, delta keeps only paths in the current PR. It warns when GitHub omits a file list or returns a
+possibly truncated comparison (300 files). An incomplete increment triggers a whole-change review unless the round
+already calls for an interdiff. If the current comparison is incomplete, delta reads the paged PR file list. A pinned
+range or a review without a PR cannot use that live list, so the step fails with `TooLarge`.
 
 **`Review:Trace:Propagation`** (GitHub #129: reviewers join the run's trace)
 
@@ -671,8 +676,10 @@ PR's work to the refresh workers and reads the next message, so one slow refresh
 | `RefreshConcurrencyPerHost` (0) | At most this many against one code host; 0 leaves only `RefreshConcurrency`. |
 | `RefreshAttempts` (3) | Tries per kind of work before it counts as failed; at least 1. |
 | `RefreshBacklogWarnSeconds` (300) | The status warns once a refresh has waited this long. |
+| `Mentions` (`review`) | GitHub #351: what a PR comment that mentions the bot does: `review` (a review request), `off`, or `reply` (no round yet; replies are GitHub #352). |
+| `MentionLogins` (empty) | Handles that address the bot besides the posting login, for example an alias. |
 
-All four are read live, so a database override applies to the next item.
+These are read live, so a database override applies to the next item.
 
 #### When triggers fall behind: an alert and timings (GitHub #321)
 
@@ -965,6 +972,36 @@ picks checks.
 **Tokens:** both transports use the agent CLI's own sign-in on the machine that runs it (for
 example `claude` logged in to a Claude subscription). There is no API key to set. If the server's
 `PATH` doesn't include `claude`, set `Cli:Command` to its full path.
+
+#### When a reviewer fails (GitHub #367)
+
+Each reviewer group answers on its own, so one failed group does not throw away the others:
+
+- **Started again once.** A reviewer call that fails (the CLI exits with an error, the provider
+  refuses the call) is started again once, in a new session. Only that group is paid for again.
+  The reviewer's summary says `started again once after it failed: <reason>`, and its output
+  keeps the first reason as `failureRetry`. A call lost in a server restart is restarted as
+  before (GitHub #247) and does not use up this retry. An answer that is not a valid
+  `review-findings` document is asked again once, as before.
+- **The review goes on without it.** When a group still fails, the review step waits for every
+  other group and then succeeds with the groups that answered. Its summary names the failed
+  groups, and each one is a run warning: `Reviewer <group> failed, so its checks (<ids>) were not
+  run and a person decides: <reason>`. Only when every group (shadow groups aside) failed does the
+  step fail, as it did before.
+- **Its checks are unverified.** Collate lists the failed groups on `failedReviewers` (group,
+  checks, reason), adds their checks to `unverifiedChecks`, and adds a line per group to its
+  summary.
+- **A person decides.** Needs-human-approval adds the reason `reviewer <group> failed, so its
+  checks (<ids>) were not run: <reason>`, so the run goes to the approval gate and is never
+  bot-approved. When every group answered, the approval rationale lists `every reviewer group
+  answered` among the rules it evaluated.
+- **One bad finding.** A reviewer answer is read in tolerant mode, which keeps the findings it can
+  read. A finding with no `body` but a `title` takes the title as its body. A finding that still
+  cannot be read (a required field missing, a bad severity) is dropped, and the check whose
+  `checks` row named only dropped findings reads as `unverified`, with the reason. The reviewer's
+  summary counts both (`1 findings had no body, so their title is the body`, `1 unreadable
+  findings dropped (their checks unverified)`), and its warnings list `value-repaired (body)` and
+  `dropped-finding (<id>)` ([block format 7.1](../../specs/block-format/v1.md)).
 
 #### CLI profiles
 
@@ -2200,6 +2237,32 @@ If the PR has no run, a request starts one under the same start rules as `/antip
 including `commandsOnUnenrolledRepos`. GitHub must confirm that the requester has repository write
 access. The PR author's permissions do not qualify another person to request a review.
 
+Addressing the bot by name in a PR comment is a request too (GitHub #351): `@review-bot can you approve this pr`,
+where `review-bot` is the posting login (a GitHub App's `slug[bot]` is also addressed as `@slug`) or a handle in
+`Review:Triggers:MentionLogins`. It acts as `/antiphon review` with the rest of the comment as the steer when the PR
+has no run, and as **Re-request review** when it has one (a round on the live head, skipping the debounce; `reRequest`
+on an unchanged head). It gets the 👀 reaction. Matching is case-insensitive and needs a whole handle
+(`@review-bot-staging` does not match); a mention in a quoted line, a code span or a fenced block does not count, nor
+does any comment by a bot. A trusted association (owner, member, collaborator) or repository write access is
+required. `Review:Triggers:Mentions: off` turns this off.
+
+A mention gets a short reply built from the run's state, never written by a model (GitHub #352). The comment's intent is read
+by fixed rules:
+
+| Comment (after the mention) | What happens |
+|---|---|
+| asks for a review, or anything else | starts the run or a round as above; the reply says which, with the run link |
+| "can you approve" | starts a run if there is none or the head moved; otherwise no round. The reply says what approval waits on: open findings above the bar (with thread links), a human gate and who it waits on, failed or running checks, unreviewed commits, a pause. The bot never approves because it was asked. |
+| "why haven't you approved", "what's blocking" | the same reasons, no round |
+| "status", "where is the review" | stage, round, queue position and the run link, no round |
+| names a finding (`F3`) | the finding's severity, place, title and text, and a link to its thread, no round |
+| thanks or a short acknowledgement | nothing: no reply, no reaction |
+
+| `Review:Replies:Mentions` setting (default) | Meaning |
+|---|---|
+| `Enabled` (true) | Off: a mention gets the reaction only and acts as a review request. |
+| `MaxRepliesPerPrPerHour` (5) | Replies to mentions on one PR within an hour; later mentions get the reaction only. 0: no limit. |
+
 The PR's author may also use these, and so may an owner, member or collaborator (GitHub #228):
 - `/antiphon accept F1 <reason>` accepts finding F1 as it is: it is dismissed as an accepted risk,
   with the reason, and its thread is resolved. A blocker is cleared this way only by an owner, member
@@ -2222,12 +2285,22 @@ straight away.
 
 ### 7.7 Disputed findings: how a PR author accepts or disputes a finding (GitHub #228)
 
-When you think a finding is wrong, or the risk it names is accepted, you have these options:
+When you disagree with a finding or accept the risk it names, you have these options.
+- **Dispute the scope.** Reply “Not due to this PR.” on the thread, or write “F6: not from this PR”
+  in a PR comment or submitted review. Use a standalone statement. Antiphon checks the finding's
+  original file and lines against the whole PR at the reviewed base and head. A proxy thread on a
+  changed line does not put the finding in scope. Any overlap with a diff hunk, including context,
+  counts as inside.
+
+  With dispute settlement enabled, a confirmed miss dismisses that instance as **out of scope**
+  (`out_of_scope`) without a model call, even after a hold. A blocker goes to a person instead.
+  The defect may still exist. The dismissal records no acceptance of risk. If the location is
+  inside or the evidence is incomplete, the usual dispute policy applies.
 - **Reply on its thread.** Say why ("false positive: the value is validated in `Parse`", "by design:
   the producer and its consumers ship together"). Antiphon reads the reply as a dispute and settles
   it right after it syncs the thread. Its adjudicator reads the finding, the flagged code and the
   thread, and does one of three things:
-  - It **concedes**: the finding is dismissed (false positive, by design or accepted risk), the thread
+  - It **concedes**: the finding is dismissed (false positive, by design, accepted risk or proven out of scope), the thread
     is resolved, and the concession is recorded for the learn loop.
   - It **holds**: the finding is open again, with a reply that says why.
   - It **escalates**: a person decides on the review's disputed findings gate. For each finding on it
@@ -2245,16 +2318,17 @@ When you think a finding is wrong, or the risk it names is accepted, you have th
   `Review:Policy:Disputes:Threshold`), when it would concede a blocker (a person clears a blocker),
   and when you dispute a finding again after it was held. While a finding is disputed, the fix
   check does not reply "still present" on its thread; the dispute settles it.
-- **Resolve the thread** on GitHub. A non-blocker is then accepted. A blocker stays open until a
-  round verifies a fix or a reviewer clears it. GitHub #336: the finding gets an event that says so
-  ("The thread was resolved on GitHub by lee, so the finding is accepted"), and a thread reopened
-  later gets one too.
+- **Resolve the thread** on GitHub. Antiphon records who resolved it. For an open non-blocker
+  Antiphon raised outside this PR, resolution dismisses the instance as out of scope even without
+  a reply or with dispute settlement disabled. No bot reply follows. Other open non-blockers are
+  accepted and reopen if the thread reopens. A blocker stays open until a round verifies a fix or
+  a reviewer clears it.
 - **Comment** `/antiphon accept F1 <reason>` or `/antiphon wontfix F1 <reason>` (section 7.5).
 - **Dismiss it on the run page**, with a reason.
 
 `Review:Policy:Disputes:AuthorAcceptsRisk` (per repo, `accept`, `adjudicate` or `hold`) decides what
 your own reply does when it says a non-blocker is by design or an accepted risk:
-- `accept` settles it like a resolved thread.
+- `accept` records the finding as accepted.
 - `adjudicate` (the default) sends it to the adjudicator, like any other dispute.
 - `hold` keeps it disputed until a person settles it.
 
@@ -2368,19 +2442,20 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | `HumanGateAfterBotOnlyRounds` | 3 | Bot-only rounds before `human-review` opens |
 | `Post:<n>` (`Round`, `MinSeverity`, `MinConfidence`, `MaxNits`, `NitsInline`, `PlacementScore`, `FactsBlock`, `FactsBlockWorthAtLeast`) | Round 1: nit and above at 0.5, at most 5 nits, not inline. Round 2: minor at 0.65. Round 3: major at 0.8. `PlacementScore` `reviewer` in every row. | What each round posts. `PlacementScore` (GitHub #155) is the score `MinConfidence` is compared with: `reviewer` (the reviewer's own confidence), `facts` (the verifier's facts score; a finding it did not score is below the bar), `max` (the higher of the two) or `factsWhenVerified` (facts when the verifier scored the finding, else the reviewer's). The same score decides whether an open finding blocks the round and the `Approval` bar's `BlockMinConfidence`. Each finding records its facts score, which score decided (`placedBy`) and where it went (`placement`: inline, summary or below-bar); the run page shows both scores and marks the deciding one. Any other value stops startup naming the key. GitHub #200: rows (the instance's, or a risk tier's over them) that use different `PlacementScore` values log a startup warning, since a finding placed on one score could otherwise be compared with another in a later round. `FactsBlock` (GitHub #155 follow-up; unset is `placement`) decides whether a finding the row placed on the verifier's facts score may block, since facts answer "is it true", not "should it block": `placement` (the default, as before): it blocks like any finding that clears the bar; `worthFloor`: it blocks only when the verifier's worth score is at least `FactsBlockWorthAtLeast` (0 to 1, required with it); `minFactsWorth`: it blocks only when min(facts, worth) clears `MinConfidence` (and the `Approval` bar's `BlockMinConfidence`). A finding the rule holds back is still shown (inline or in the summary) as advice: the publish node summary, the review summary ("**Shown, not blocking** · F2 minor: placed on facts 0.90, but worth 0.50 is below the blocking floor 0.60 (FactsBlock worthFloor)"), route's summary, the carried list, the run page's placement reason and the bot approval's advice list and rationale all say why. Blockers, bypass findings, findings placed on the reviewer's confidence and findings with no stored worth score (stored before the worth score was kept) block as before. Example run override: `post: [{round: 1, minConfidence: 0.5, placementScore: factsWhenVerified, factsBlock: worthFloor, factsBlockWorthAtLeast: 0.6}]`. An unknown value, `worthFloor` without a floor, or a floor outside 0 to 1 stops startup (or refuses the layer) naming the key. |
 | `Rounds:CarryForward` | `raisedRound` | GitHub #200. Which bar a still-open finding from an earlier round is held to. `raisedRound`: the `Post` row of the round that raised it, compared with the score that row placed it on (`placedBy`), until a person or the fix check changes its state (fixed, dismissed, deferred, outdated); a finding that publish placed below its round's bar (the nit cap) stays out. So a round-1 nit or major left open keeps blocking in round 2 and later, and a finding's blocking state no longer flips because the round number rose. `currentRound`: the current round's row and score, as before (a round-1 nit left open is below round 2's bar). Route, the antiphon/review status, the gate summary and bot approval all count by this rule, and each round's summaries list every carried finding with its fix verdict. A repo entry (`Repos:<repo>:Rounds`) or a policy layer (`rounds.carryForward`) can set it. Any other value stops startup naming the key. |
-| `BypassCategories` | security, data-loss | Checks in these categories get their own reviewer and are posted every round |
+| `BypassCategories` | security, data-loss | Checks in these categories get their own reviewer and bypass the posting bar, subject to the outside scope rule below |
 | `HumanRequiredCategories` | migration, auth, security, public-api, infra, session-runtime | A change in one of these needs a person to approve |
-| `HumanRequiredExternalContractAtLeast`, `HumanRequiredReversalAtLeast` | 4, 4 | Blast-radius scores (1 to 5) that need a person |
+| `HumanRequiredExternalContractAtLeast`, `HumanRequiredReversalAtLeast` | 4, 4 | Blast-radius scores (1 to 5) that need a person. GitHub #355: when categorise failed (and the walk continued) and no later round categorised the PR, categories and blast radius are unknown, so approval needs a person ("categorise did not answer (...); categories and blast radius are unknown") and the category, contract and reversal rules are not listed as passed. |
 | `LargeSizes` | L, XL | Change sizes that need a person. The gate reads the counted size (`SizeExclude`, next row), not the total. `["none"]`, alone, turns the size gate off; this is how a repo entry says "no size gate", because .NET configuration binds `[]` as unset. `none` listed with a bucket stops startup. |
 | `SizeExclude` | `Classes`: Snapshot, Generated; `Globs`: none | GitHub #137. Files that do not count toward the PR size. `Classes` names file classes of `Review:Files` (section 4.3: `Test`, `Config`, `Docs`, `Snapshot`, `Generated`); the defaults leave out approval-test snapshots, fixtures, lockfiles, migration designers and other generated files. `["none"]` excludes no class. `Globs` adds repo-relative globs (`/` separators, case-sensitive) whose files do not count whatever their class. Example: `{ "Classes": ["Snapshot", "Generated", "Docs"], "Globs": ["src/Api/openapi.json"] }`. Size buckets are XS under 10 changed lines, S under 50, M under 250, L under 1000, else XL. Intake records both the counted size and the total, in its summary and its output (`size`), for example `222 files, +1007 -471, size M (170 counted lines; 1478 total, XL, incl. 218 snapshot/fixture files)`; delta's summary shows its scope the same way. `Production`, an unknown class, `none` with other classes, or a bad glob stops startup. A repo entry's `SizeExclude` replaces the members it sets and keeps the instance value of the others. Categorise and select still see the total in their file list. |
 | `SizeCountDeletedFiles` | `none` | GitHub #338. How a file the PR deletes outright counts toward the counted size: `none` (not at all), `full` (every line, the size before #338) or `weighted:<0..1>` (that share of its lines, for example `weighted:0.1`). A removal PR is judged on what it adds and changes; the risk of removing code (what still depends on it) is the categoriser's and the checks', not the line count's. Lines a modified file loses still count, and a deleted file that `SizeExclude` leaves out stays excluded by its class. The size text says what deleted files counted, for example `size M (232 counted lines; 29932 total, XL; 29700 lines in 198 deleted files not counted)`, and so does the large-PR reason (`the PR is large (size XL, 3202 counted of 29932 changed lines; 29700 lines in 198 deleted files counted at 0.1: 2970 lines, LargeSizes)`). Any other value stops startup. Settable per repo (`Repos:<repo>:SizeCountDeletedFiles`) and in policy layers (`sizeCountDeletedFiles`); a layer that lowers the weight is a gate change. |
+| `Ownership` (`UnresolvedTeam`, `UnresolvedAuthor`: each `Severity`, `BlocksApproval`, `ExcludeAuthors`) | both `major`, `BlocksApproval` false, no exclusions | GitHub #362. Run-level findings for a review nobody owns. `UnresolvedTeam`: no owner team resolved after CODEOWNERS and every `Review:Owners` fallback ("Could not resolve the owning team"; the body names the source intake recorded and suggests a CODEOWNERS line such as `/src/payments/ @org/team` or a fallback). `UnresolvedAuthor`: a service account opened the PR and author resolution (GitHub #346) ended at `unknown` ("Could not resolve the author"; the body suggests a `Requested by: @login` line, a `Co-authored-by:` trailer or a ticket). Both have no file: the round summary lists them against "the pull request", never inline and never as a proxy comment, and collate keeps one open copy across rounds. `Severity` is `nit`, `minor`, `major`, `blocker` or `off` (raises nothing and settles an open one). With `BlocksApproval` false the finding is advice: shown, never holding the approval bar or sending the run back for fixes; true, it counts like any finding. `ExcludeAuthors` (globs, `*` any run) skips the author finding for those openers, for example `renovate*`. The regex-checks step raises them each round and settles an open one as fixed, with a bot event saying why, once the team or author resolves; fix-verify, the simple-change open-findings rule and the deterministic normal-review reason ignore them. Any other severity, or a blank excluded author, stops startup. Settable per repo (`Repos:<repo>:Ownership`, the whole object) and in policy layers (`ownership`). |
 | `HumanRequiredConcededDisputesAtLeast` | 2 | Conceded disputes that need a person |
 | `HumanRequiredWhenUnverifiedHighSeverity` | true | A selected major or blocker check whose findings could not be verified needs a person |
 | `HumanRequiredWhenProductionUnseen` | false | GitHub #295: a changed production file no reviewer saw (neither whole in a pack nor opened) needs a person. Off, the run is still flagged with a warning and the summary comment names the files |
 | `SelectThreshold` | 0.5 | The probability needed to select a check |
-| `FactsDropBelow` | Falls back to `VerifyDropBelow` (0.5 by default) | A facts score strictly below this threshold drops a finding, except in a bypass category |
-| `WorthSummaryBelow` | 0.5 | A worth score strictly below this threshold routes a factually supported minor or nit to the summary if it clears the posting bar and has no bypass category |
-| `WorthAdviceBelow` | unset | GitHub #267, opt-in. A factually supported major (not a blocker, no bypass category) the verifier rates worth strictly below this is advice: placed as `WorthSummaryBelow` places a minor (the summary, or inline as advice with `WorthDemotedInline`), flagged `worth-advice`, never blocking bot approval or needing the human gate, and counted apart in the run's `openAdvice`. Use it when the verifier's worth reason is typically "the PR description states this as intended". Unset keeps GitHub #108's rule (a major whose facts hold is kept whatever its worth). A repo can set its own value under `Repos`. |
+| `FactsDropBelow` | Falls back to `VerifyDropBelow` (0.5 by default) | A facts score strictly below this threshold drops a finding, except for a bypass finding inside the diff |
+| `WorthSummaryBelow` | 0.5 | Lower worth demotes ordinary in-diff minors and nits to the summary. Outside the diff it makes every severity nonblocking advice (see below) |
+| `WorthAdviceBelow` | unset | GitHub #267, opt-in. A factually supported major (not a blocker, no bypass category) the verifier rates worth strictly below this is advice: placed as `WorthSummaryBelow` places a minor (the summary, or inline as advice with `WorthDemotedInline`), flagged `worth-advice`, never blocking bot approval or needing the human gate, and counted apart in the run's `openAdvice`. Use it when the verifier's worth reason is typically "the PR description states this as intended". Unset keeps GitHub #108's rule for majors inside the diff. The outside scope rule applies first. A repo can set its own value under `Repos`. |
 | `WorthDemotedInline` | false | GitHub #193. When true, a finding whose line is in the diff and that `WorthSummaryBelow` would list in the summary only is posted inline instead, as advice: its comment opens with "_Advice: the verifier rated it worth 0.40, below 0.50._" and the publish node summary counts these. Findings outside the diff that the worth rule demoted stay in the summary (no proxy thread). Blocking is unchanged: placement does not decide whether a finding blocks. A repo can set its own value under `Repos`. |
 | `ShadowChecks` | true | GitHub #210. Whether checks with `status: shadow` run. A shadow check is selected and reviewed by reviewers of its own; its findings are recorded on the run (the run page's "Shadow checks" panel, `shadowFindings` on `GET /api/review-runs/{id}`) and in the trace, and are never verified, posted, or counted toward approval, blocking or a gate. `false` skips them, as before #210. Set it per repo under `Repos` or in any policy layer (`shadowChecks: false`). See [Shadow checks](#shadow-checks-github-210). |
 | `GroupTokenBudget`, `PackDiffTokenBudget` | 6000, 24000 | The size of each reviewer's group of checks, and of the diff in its context. A diff over the pack budget is ranked by file class like `DiffWindowChars` (production, then tests, then config and docs; within a class by relevance to the selected checks' triggers), snapshots, fixtures and generated files become a count, and a file that does not fit is shown as its counts and every hunk header, which sit outside the budget (GitHub #161, #295). The packs node summary says what each class got, for example "Diff: 3 of 3 production files, 1 of 1 test file, 0 of 218 snapshot/fixture files (summarised)". GitHub #295: GitHub refuses a pull request's diff past 300 files; the run then reads `compare/{base}...{head}`, then the server's git mirror (`Review:Agents:MirrorRoot`, or the repo's `LocalPath`), and the packs summary names the source ("Diff source: from compare (GitHub refused the pull request diff as too large)"). GitHub #296: between compare and the mirror the run tries the changed files' patches (`pulls/{n}/files`); patches missing a very large file are used only when the mirror renders nothing. A refused diff, or one with no text for some changed files, adds a run warning naming them, and a finding on such a file is listed in the summary as "the code host gave no diff for" its file. Regex checks and file conventions read the same diff. GitHub #295: the files that do not fit are shared out among the groups (see `PackShardTokenBudget`), and collate reports the run's diff coverage (see `HumanRequiredWhenProductionUnseen`). |
@@ -2391,7 +2466,7 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | `RegexMaxFiles` | 300 | GitHub #295: the regex-checks node matches the added lines of this many changed files, in diff order. The rest, like the files over `FileConventions:MaxFiles`, are listed in the run's diff coverage |
 | `PackWholeFileMaxChars` | 0 | GitHub #71. Changed files up to this many characters are added whole to every reviewer pack, read at the head, within the diff budget and each recorded in the pack ledger. This is for reviewers without a checkout. 0 adds none. Every pack, and select's input, also carries the PR description, cut at 4000 characters and recorded in the ledger. |
 | `DiffWindowChars` | 24000 | The diff that categorise, select and verify see, in characters. Files are classified (`Review:Files`, section 4.3) and ranked: production code first, then tests, then config and docs, then snapshots, fixtures and generated files; within a class, larger changes (more added and removed lines) come first, not path order. Each file gets a share. When the diff does not fit, snapshots, fixtures and generated files are shown as a count only (GitHub #138). Verify sees only the files its findings are in, whatever their class, plus each finding's hunk. The categorise and select summaries say which classes were seen, for example "Saw all 3 production files; 218 snapshot/fixture files summarised", and name the files left out. |
-| `ProxyAnchor` | off | GitHub #93. How a finding anchored outside the diff is posted. `off` puts it in the review summary, as before. `same-file` posts it as an inline thread on an innocent line of its own file in the diff: a blank line first, then a comment or closing bracket, never a line that already hosts one of the run's threads (this publish's, or an earlier round's inline or proxy thread; threads people opened on the PR are not read). `any-file` can also use a line of another changed file in the same folder, then any changed file. The comment starts with a note naming the real location, with a permalink at the reviewed head, and why it sits on this line: "This finding is about `path:line`, which is outside the diff; it is posted here because it is a closing bracket in the same file, unlikely to be read as the subject." `ProxyAnchorPicker` chooses who picks the line. The publish step's summary lists each proxied thread. The host line is stored on the finding (CARD-2184). When a later push puts the real line in the PR's diff, publish posts one reply on the proxy thread naming that line, with a permalink; the conversation stays on that thread, and the publish summary lists the noted findings. A thread the code host reports outdated on its host line does not confirm a person's `Fixed`: only the host line changed. The default stays `off`. A repo can set its own value under `Repos`. Nits stay in the summary. |
+| `ProxyAnchor` | off | GitHub #93. How an eligible finding anchored outside the diff is posted (see the scope rule below). `off` puts it in the review summary, as before. `same-file` posts it as an inline thread on an innocent line of its own file in the diff: a blank line first, then a comment or closing bracket, never a line that already hosts one of the run's threads (this publish's, or an earlier round's inline or proxy thread; threads people opened on the PR are not read). `any-file` can also use a line of another changed file in the same folder, then any changed file. The comment starts with a note naming the real location, with a permalink at the reviewed head, and why it sits on this line: "This finding is about `path:line`, which is outside the diff; it is posted here because it is a closing bracket in the same file, unlikely to be read as the subject." `ProxyAnchorPicker` chooses who picks the line. The publish step's summary lists each proxied thread. The host line is stored on the finding (CARD-2184). When a later push puts the real line in the PR's diff, publish posts one reply on the proxy thread naming that line, with a permalink; the conversation stays on that thread, and the publish summary lists the noted findings. A thread the code host reports outdated on its host line does not confirm a person's `Fixed`: only the host line changed. The default stays `off`. A repo can set its own value under `Repos`. Nits stay in the summary. |
 | `ProxyAnchorPicker` | rules | GitHub #93. Who picks a proxy thread's line when `ProxyAnchor` is on. `rules` uses the rules above, with no model. `model` sends one completion per publish on the default completion chain (the cheap tier). For each proxied finding it gives the title, the real location and an excerpt of the body, with candidate lines: its own file first, then (with `any-file`) the same folder, then any changed file, at most 40, never a line that already hosts a thread. The model picks the line where a reader best sees the connection, such as the call site of the out-of-diff code, the config key that feeds it, or the test that covers it. An answer is used only when it names one of that finding's candidates, still free, with a probability of at least 0.5 (the option's probability, held to the stated confidence). An invalid, refused or low answer, no configured chain, or a failed call falls back to the rules for that finding; publish never fails over it. The header gives the model's one-line reason. The host stored on the finding records `picker` (`model` or `rules`) and the model's `probability`, and the publish summary shows `(model, probability 0.8)`. The call's cost shows on the publish step. A repo can set its own value under `Repos`. |
 | `SummaryOnlyDetails` | true | GitHub #92. A finding at minor or above that is listed only in the review summary (its line is outside the diff, or its file is not in the PR) is posted in full. It gets a folded block with the reason it is not inline, its body and its suggested change. The reason is the rule that placed it, the same one the run page names (GitHub #193): "the verifier rated it worth 0.40, below 0.50" (`WorthSummaryBelow`), "analyzer findings are listed in the summary" (`Sarif:Placement` summary), else "`path:line` is outside this PR's diff". The suggestion is fenced so it is shown as written. First-round nits stay one line. On by default since 2026-12-01 (before, a major outside the diff reached the PR as its title only); `false` restores the one-line summary. A repo can set its own value under `Repos`. With `ProxyAnchor` on, most such findings become threads instead. A finding that still has no inline thread can be answered in a PR comment as `F2: <answer>`; the summary's line above them names this run's summary-only keys and uses the first as the example (GitHub #261), and is left out when none is summary-only. |
 | `SummaryShape` | unset | GitHub #278. `layout` posts the three comments in `SummaryLayout` (below). `compact` folds the default review summary, the bot approval body and the gate round summary into one `<details>` block. Its summary line is server-written only: a verdict emoji, an HTML link to the run (`<a href>`, since GitHub renders no Markdown inside `<summary>`; plain text without `Review:PublicBaseUrl`), the round, the verdict, the open counts by severity and, when `ShowCost` is `summary` or `footer`, the run's total cost, as in `⚠️ Antiphon review · round 2 · majors · 2 open (1 major, 1 minor) · $6.89`. The emoji follows this order: ❌ any open blocker (`blockers`), 👤 a person is required (the gate summary: `human approval required` or `human review required`), ⚠️ any open major (`majors`), 💬 only minors or nits (`minors only`), else ✅ (`no open findings` on the summary, `approved` on the approval, which always shows ✅ with its advice counted). The summary counts this round's posted findings and those still open from earlier rounds; the gate counts the open findings above the bar. The whole current body sits inside the block, and the `ShowCost` `footer` (its headline and its own Cost and cache details block) is nested as the last element, with the same 12,000-character trimming. An authored `summaryTemplate` keeps its own shape (its `{{defaultBody}}` is the plain body), and inline comments are unchanged. Unset or `default` posts every body byte for byte as before, and leaves the key out of the policy tree, so no policy hash moves. Any other value stops startup, and a policy layer with one is left out. A repo can set its own value under `Repos`, and a policy layer (org, team, graph, repo file or run override) can set `summaryShape`, so an org layer can turn it on for every repo. |
@@ -2400,7 +2475,7 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | `QueueSections` | unset | GitHub #281. Sections of the runs list and the review queue, defined by queries: each `Name` (unique, no commas), `Query` (the review list query syntax) or `BuiltIn` (`me`, `teams`, `other-teams`, `anyone`, `fixes`, `running`, `queued`, `failed`, `evals`, `rest`, `finished`; GitHub #285 added all but four: rename, reorder, fold or hide a built-in section), `Order` (-1000 to 1000, unset 60; the built-ins run from 10 to 110), `Collapsed`, `Hidden` and `Repeat` (a run in it also goes on to later sections; otherwise its first matching section takes it). The org and team layers add rows by name (`$delete: true` removes one, `$replace` starts over). Viewers fold, hide and add their own sections; the choices are kept for them and in the URL (`collapsed`, `hidden`). A section that does not work stops startup, and a layer row with one is skipped. See [queue-sections.md](queue-sections.md). |
 | `Chasers` | unset (off) | GitHub #284. Scheduled review chasers: `Team` (each owning team's clean PRs waiting for an approval or a merge, to its chat `Channel` or `Channels` entry, `provider:conversationId`) and `Personal` (each author's PRs that wait on them, as a direct message to their linked chat accounts). Each has `Times` (HH:mm, 09:30), `Days` (Mon-Fri), `TimeZone` (UTC), `MinWaitHours` (4 for teams, 2 for authors), `ExcludeAuthors`, `ExcludeRepos`, `QuietWhenEmpty` (true), `MaxLines` (10), `RepeatAfterHours` (20) and `Enabled`; teams also `MentionOwners`. An org or team layer's `chasers.team` sets its team's digest key by key (`off: true` opts out), and its `chasers.personal` `enabled` / `off` switches its members' personal digest (GitHub #304 follow-up); a person opts out in their ask preferences. Every digest is also a `review.digest.ready` event. Preview: `GET /api/review-chasers/preview` (its `because` names the key that switched the digest). See [chasers.md](chasers.md). |
 | `SummaryLayout` | unset | GitHub #278 (operator follow-up). The layout `SummaryShape` `layout` posts, for the review summary, the bot approval (`Approval`) and the gate round summary (`Gate`): `Collapsed` (fold the body under the title, default true), `Title` (one line: placeholders and `{{#if x}}...{{/if}}`), `Sections` (which show, in order; each comment's required block must stay), `Nested` (`Cost`, default true; `BelowBar`, default false) and `Emoji` (`Approved`, `Blockers`, `Major`, `HumanRequired`, `MinorOnly`; these also apply to the `{{verdict.emoji}}` template slot). Every policy layer overrides it key by key; a `Repos` entry replaces it whole. A title that names an unknown placeholder or block markup, an unknown or repeated section, a layout that drops the required block, or an emoji with markup stops startup, and a layer with one is left out. An authored `summaryTemplate` still wins. The run page's Summary tab previews a layout against a stored run; [summary-layouts.md](summary-layouts.md) lists every placeholder, section and default, with example layouts. |
-| `Approval` | (none) | GitHub #91. The approval bar, separate from the posting bar `Post`. Example: `{ "BlockAtLeast": "major", "BlockMinConfidence": 0.6 }`. An open finding below it is still posted as advice, but it no longer keeps the round from being clean or stops bot approval. Blockers and bypass-category findings always block, except under `"BlockAtLeast": "none"` (GitHub #249): no open finding blocks bot approval, blockers included. Findings are still raised, posted per the `Post` rows and fix-checked, and the human gates (`HumanRequiredCategories`, `LargeSizes`, the `HumanRequired*` thresholds, `requiresHuman`) still apply; the round summary and the approval review say that nothing blocked. A guard with `MaxSeverity` caps it (`none` ranks above `blocker`). The bot's approval review lists the advice findings it approved over. Unset, every open finding above the round's posting bar blocks, as before. A repo can set its own value under `Repos`. |
+| `Approval` | (none) | GitHub #91. The approval bar, separate from the posting bar `Post`. Example: `{ "BlockAtLeast": "major", "BlockMinConfidence": 0.6 }`. An open finding below it is still posted as advice, but it no longer keeps the round from being clean or stops bot approval. Actionable blockers and bypass-category findings block unless they are outside advice (#348) or covered by `"BlockAtLeast": "none"` (GitHub #249): no open finding blocks bot approval, blockers included. Findings are still raised, posted per the `Post` rows and fix-checked, and the human gates (`HumanRequiredCategories`, `LargeSizes`, the `HumanRequired*` thresholds, `requiresHuman`) still apply; the round summary and the approval review say that nothing blocked. A guard with `MaxSeverity` caps it (`none` ranks above `blocker`). The bot's approval review lists the advice findings it approved over. Unset, open findings above the posting bar block unless classified as advice. A repo can set its own value under `Repos`. |
 | `Approval:RationaleDetail` | standard | GitHub #198. How much structured rationale a bot approval carries, folded in a details block after the first line and any configured rationale: `minimal` (none, the body as before #198), `standard` (counts and the notable items) or `full` (every check, gate rule and fact). See [Structured approval rationale](#structured-approval-rationale-github-198). Repo files and layers set it as `approval.rationaleDetail` |
 | `CrossCheckDedupeLines` | 3 | GitHub #89. Collate merges findings from different checks that are in the same file, within this many lines of each other, and have similar titles: the shorter title shares at least `CrossCheckDedupeTitleOverlap` (default 0.5) of its words, stop words aside. It keeps the more severe (then more confident) finding; on a tie, the assigned check's finding over a check-less one, then the one on a line in the diff (GitHub #332). It combines the flags and ends the body with "Also raised by: <checks>". Each folded finding is recorded as dropped with the reason `merged into <check> at <file>:<line>`, so you can see which checks overlap. The semantic same-defect pass (GitHub #224) also asks only about pairs in one file; findings in different files are never folded, except a verifier's duplicate verdict, whose reason then says "another file". -1 turns it off. A repo can set its own value under `Repos`. Rules only, no model. |
 | `ExternalTwin` | drop | GitHub #262. Other reviewers' open threads count as open findings from the first round on, before any thread sync has imported them. Collate reads the PR's open threads (not resolved, not outdated, on a file line, opened by someone other than Antiphon's posting identity, and not already held by a finding of the run). A candidate that repeats one, under the `CrossCheckDedupeLines` near rule or the semantic pass, is not posted. It is recorded in `findings/dropped` as `duplicate of an external thread <url> (raised by @login at path:line, ...)`, and the collate and publish summaries list it as also raised by that reviewer. `reply` also has publish reply once on that thread with Antiphon's evidence: the finding, its severity and check, and its suggested change. A failed reply is retried by the next publish. A host that cannot list threads, or a failed read, leaves only the run's own open findings to compare with. Eval runs read no threads: a replayed case does not depend on the PR's conversation today. Thread sync, the other way round: another reviewer's thread on a defect an open Antiphon finding already holds is linked to that finding, not imported as a second open finding. The finding gets an event naming the thread and the `also-raised` flag, and counts as found by others. A repo can set its own value under `Repos`. |
@@ -2428,6 +2503,23 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | `GatesOff:<node-id>:<n>` | none | Section 7.4 |
 | `MergeMethod` | rebase | Section 7.4 |
 | `Repos:<repo>:<rule>` | none | Per-repo approval rules; see below |
+
+### Findings outside the PR diff (GitHub #348)
+
+The original line decides scope. An unchanged line beyond a hunk is outside the diff even in a
+changed file. A right-side context line in a hunk is inside. Outside the diff, the following
+rules apply to every severity, including security and data-loss findings.
+
+- Facts below the effective facts threshold drop the finding. See the dropped findings for the evidence.
+- Low worth, a tie at the facts threshold or a missing score keeps the finding as nonblocking
+  advice. A visible finding appears only in the summary with a reason. Below-bar findings stay
+  stored. Neither proxy picker receives these findings, even with `WorthDemotedInline` enabled.
+- At the defaults, facts 0.90 and worth 0.50 can still put a stale documentation finding on
+  another file with `ProxyAnchor: any-file`. Facts 0.50 and worth 0.08 yield low-worth advice.
+  Deterministic checks keep their normal blocking rules and get no proxy without a rating.
+
+Set thresholds per repo under `Review:Policy:Repos`. Raising `worthSummaryBelow` in a policy layer
+requires a review policy administrator because it can allow approval. Independent human gates still apply.
 
 ### Dry runs (review without posting)
 
@@ -2590,7 +2682,7 @@ values:
 }
 ```
 
-- The keys an entry can set are `HumanRequiredCategories`, `LargeSizes`, `SizeExclude` (GitHub #137), `SizeCountDeletedFiles` (GitHub #338),
+- The keys an entry can set are `HumanRequiredCategories`, `LargeSizes`, `SizeExclude` (GitHub #137), `SizeCountDeletedFiles` (GitHub #338), `Ownership` (GitHub #362),
   `HumanRequiredExternalContractAtLeast`, `HumanRequiredReversalAtLeast`,
   `HumanRequiredConcededDisputesAtLeast`, `HumanRequiredWhenUnverifiedHighSeverity`,
   `HumanRequiredWhenProductionUnseen`, `FullDiffTokens` and `PackShardTokenBudget` (GitHub #295),
@@ -2836,7 +2928,7 @@ needs `reviews.write`, and `reviews.approve` as well with `approve=true`.
 ### Simple changes
 
 Some PRs are mechanical, like a release image tag bump or a resources change. A simple-change rule
-lets such a PR skip the model review. The `simple-change` step runs after `delta`, `fix-verify` and
+lets such a PR skip the model review, or (GitHub #365) be reviewed by a few named checks only. The `simple-change` step runs after `delta`, `fix-verify` and
 `conventions`. It reads each
 changed file at the base and at the head, with no model call. A PR is simple when one rule explains
 every changed file. Its run then skips categorise, select and review and goes straight to
@@ -2905,14 +2997,64 @@ every changed file. Its run then skips categorise, select and review and goes st
   `pattern <pattern> timed out on the value of image.tag in <file>` or
   `pattern <pattern> is invalid, so the value of image.tag in <file> was not checked`. A key outside
   the rule is the normal path either way.
+- `KeyBounds` (GitHub #365) allows keys with a bound of their own, when one `ValuePattern` cannot
+  fit every key. Each entry names a dotted `Key` (as in `AllowedKeys`) and any of `Pattern` (a
+  regular expression), `Min` and `Max` (inclusive numbers), and `MaxFactor` (at least 1: how many
+  times larger or smaller than the old value the new one may be, to catch a unit mistake such as
+  seconds written as milliseconds). A changed key a bound matches is allowed, so it need not be in
+  `AllowedKeys` too, and the first matching bound alone checks its value; `ValuePattern` checks
+  the other keys. A bound with no part set allows its key with no value check. A value outside its
+  bound follows `OnPatternMismatch`, with a reason such as
+  `simple-change kafka-client-tuning: value '5000' of Kafka.Consumer.LingerMs in <file> is outside 0..1000`
+  or `... went from '50' to '600': a factor of 12, more than MaxFactor 10`. A value that is not a
+  number fails a range or factor. A new key, an old value of 0 or one that is not a number, and a
+  change of sign have no factor, so they fail `MaxFactor`. A removed key fails any bound with a
+  part set. A bound with `Min` above `Max`, `MaxFactor` below 1 or no `Key` stops startup with its
+  key. JSON files work too, since JSON is YAML:
+
+  ```json
+  {
+    "Id": "kafka-client-tuning",
+    "Files": ["**/appsettings*.json"],
+    "KeyBounds": [
+      { "Key": "**.Kafka.**.FetchMaxBytes", "Pattern": "^[0-9]{6,10}$" },
+      { "Key": "**.Kafka.**.LingerMs", "Min": 0, "Max": 1000, "MaxFactor": 10 }
+    ],
+    "OnPatternMismatch": "human"
+  }
+  ```
 - One file must be explained by one rule. Different files may match different rules.
-- The step answers `simple` or `normal`. Its summary names the rules that matched or, for
-  `normal`, the file and key or value that broke each rule. Open findings from an earlier round, a
-  file-convention finding from the `conventions` node (GitHub #142), or a file the code host cannot
-  read, always take the normal path.
+- `Checks` (GitHub #365) gives a rule a lane: check ids a PR the rule explains is still reviewed
+  by, such as a cheap model check that the new values make sense. The step then answers `lane`, and
+  its edge (`simple-change[lane] -> select`) skips categorise, so no category gate (such as `infra`)
+  fires on categories nobody asked for. Select takes exactly the lane's active checks with no
+  selector question (`the simple-change lane (kafka-client-tuning) selected 1 with no question:
+  kafka-values`), except a check whose severity cannot clear the round's bar; every other check is
+  left out. Group, packs, review, collate, verify, publish and route run as usual, so a finding at
+  or above the approval bar waits for a fix and blocks the bot approval, a lane check with
+  `requiresHuman` needs a person, and a clean round goes to `needs-human-approval` and the bot
+  approval like any other. An open finding from an earlier round, or a regex finding, keeps the lane
+  when its check is a lane check, and takes the normal path otherwise. A lane check that is not an
+  active check in the catalogue, or a workflow with no `simple-change[lane]` edge (an older or
+  edited one), takes the normal review with that reason. When several matched rules name checks,
+  the lane is all of them. A blank entry stops startup with its key.
+
+  ```json
+  {
+    "Id": "kafka-client-tuning",
+    "Files": ["**/appsettings*.json"],
+    "KeyBounds": [{ "Key": "**.Kafka.**.LingerMs", "Min": 0, "Max": 1000, "MaxFactor": 10 }],
+    "Checks": ["kafka-values"]
+  }
+  ```
+- The step answers `simple`, `lane` or `normal`. Its summary names the rules that matched (and a
+  lane's checks) or, for `normal`, the file and key or value that broke each rule. Open findings
+  from an earlier round, a file-convention finding from the `conventions` node (GitHub #142), or a
+  file the code host cannot read, always take the normal path, except as `Checks` says.
 - `SimpleChange` can also be set at the instance level (`Review:Policy:SimpleChange`). It is usually
   set per repo.
-- The optional model confirmation in GitHub #86 isn't built. The rule is deterministic only.
+- The rule itself is deterministic. A model's confirmation, the optional part of GitHub #86, is a
+  lane (`Checks`) that names a model check.
 
 ### File conventions (GitHub #142)
 
@@ -3039,6 +3181,10 @@ so the normal review posts it. Set `Review:Policy:FileConventions:Enabled` to `f
 `Repos` entry) to turn the node off.
 
 A check of `kind: regex` is a .NET regular expression over the raw added lines of the diff, evaluated in code by the `regex-checks` step. There is no model call. `pattern` is required. YAML single quotes keep the backslash, so `pattern: '\r$'` matches a CR at the end of an added line. An invalid pattern (a backreference or lookaround) is omitted when the catalogue loads, and the problem names the check file. One finding per active check per file is anchored to the first matching added line, and its body counts the rest. A regex finding makes the change not simple, the same way a file-convention finding does. Tags alone cannot scope a regex check, because tags are known only after categorise. `pattern` on a model check, and `model:` together with `kind: regex`, are errors.
+
+`lines` (GitHub #365) picks which changed lines a regex check matches: `added` (the default), `removed` or `both`. A removed line is anchored on the new-file line where it was removed (the hunk's last line when the removal ends the hunk), and the finding's body names its base line and quotes it, for example `1 removed lines match; anchored where the first was removed (base line 4)`. With `both`, the first match in diff order is the anchor and the body counts each side. A deleted file has no new-file line, so its removed lines are not matched. The added and removed lines of a file are capped at 2,000 each. `lines` on a model check is an error, and a value other than `added`, `removed` or `both` is too. Use `removed` to notice a setting someone took out, such as `security.protocol: SSL`.
+
+`requiresHuman: true` on a regex check (GitHub #365) asks for a person, not a fix. When it fires, needs-human-approval names it (`check <id> requires a human`), and its finding carries the `human-gate` flag and never blocks, whatever its severity: the run goes to the human gate instead of waiting in await-fixes. The finding is still placed as usual (inline, or in the summary), and its body and placement reason say that a person decides it. Before GitHub #365 such a finding at or above the bar parked the run in await-fixes first.
 
 ### Approval rationale and facts (GitHub #117)
 
@@ -4523,6 +4669,10 @@ metadata, threads, posting identity and bounded file reads also use the walk's c
 Text inputs are labeled and JSON-quoted. For these
 inputs, set `Review:Decisions:StateTemplateTokenBudgets:<input>` to lower the default cap.
 
+A render has `Review:Decisions:StateTemplateRenderDeadlineSeconds` (default 10) to finish. Past it, the render is retried with
+double the deadline, up to `StateTemplateRenderAttempts` (default 2) attempts in all, before the step fails with "exceeded its
+render deadline" (GitHub #355).
+
 Diff calls accept a final JSON options object. For example,
 `{{ diff.base({"context":1,"hunks_only":true,"exclude":["**/*.lock"],"order":"risk","max_tokens":2000}) }}`
 shows a filtered excerpt of the pinned provider patch. Use `files` and `exclude` for exact-case
@@ -5049,6 +5199,13 @@ softExpect:                  # any expectation, all soft (for fields with no ite
   and learn cases are pinned at the head the run reviewed. The score shows each case's `reviewedHeadSha`, the PR's
   `pullRequestHeadSha` when the run started and `headMoved`, and a `reviews the pinned head` check that fails with "head moved
   since the case was written" when a run reviewed another head.
+  GitHub #368: after a force-push or rebase the pinned head is no longer on `refs/pull/<n>/head`. The reviewers' checkout (the `cli`
+  mirror or repo path, the `delegation` project checkout) then fetches it by its SHA, which GitHub and GitHub Enterprise serve for a
+  commit the repository still holds. When the PR's head has moved, the run asks the reviewers' transport for the pinned head at the
+  start of `delta`, before categorise and select spend anything. A head the host no longer serves either way fails the run there:
+  `The pinned head <sha> is no longer fetchable, so no reviewer could check it out: <why>. Pin another head (the case's headSha), or
+  use a Local commit pair.` The `api` transport checks out only for a tool loop, so it is not asked here, and its reviewers still
+  fetch by SHA when they check out.
 - `GET /api/review-evals/runs/{evalId}?baseline=<evalId>` scores each case. Each expectation passes or fails, and each case
   gets its recall on `mustFind`, its noise (posted findings that match no `mustFind`), and its cost. A case whose run is still
   going is `pending`. With `baseline`, the result also lists per case the expectations that regressed (passed in the
@@ -5431,7 +5588,7 @@ left out, and the runs are those the viewer may read (the runs list's scope).
   previous round's start. It is **at the limit** when its route went to `bot-round-limit`.
 - Each row has its PRs, rounds, rounds per PR (median, max and a sparkline, oldest first), cost and cost per PR and per
   round, push/command/other rounds, rapid follow-ups, bot-only rounds, findings raised and fixed per round, and rounds at
-  the limit. A row's cost is the sum of its runs' stored costs, and every run is in exactly one row, so each view adds up
+  the limit. A row's cost is the sum of its runs' stored costs (GitHub #357: a run's stored cost, or its node executions' sum when that is larger, as for a run from before #214 whose stored cost left out the reviewer calls), and every run is in exactly one row, so each view adds up
   to the same total.
 - A run's **team** is the author's first team by key (effective memberships, `teamBy=author`, the default) or the
   subject's first code-owner team (`teamBy=owner`); with neither it is `(no team)`. Bot authors (logins ending `[bot]`)

@@ -12,9 +12,12 @@ namespace Antiphon.Tests.Scripts;
 
 public sealed partial class ReleaseImpactEnvelopeTests
 {
-    // See the group 138 why-missed note for Linux calibration and the provisional Windows budget.
-    internal sealed class P2MatrixTimeoutAttribute(int linuxMilliseconds, int windowsMilliseconds = 90_000)
-        : TimeoutAttribute(OperatingSystem.IsWindows() ? windowsMilliseconds : linuxMilliseconds);
+    // See the group 138 why-missed note for Linux calibration and the provisional Windows budget. macOS is provisional
+    // too: the 5-6 s Linux rows measured 5.2-7.0 s on an Apple Silicon Mac (alone and in the full Unit lane), so it gets
+    // about twice that p95 rather than the Linux number.
+    internal sealed class P2MatrixTimeoutAttribute(int linuxMilliseconds, int windowsMilliseconds = 90_000, int macOSMilliseconds = 15_000)
+        : TimeoutAttribute(OperatingSystem.IsWindows() ? windowsMilliseconds
+            : OperatingSystem.IsMacOS() ? Math.Max(macOSMilliseconds, linuxMilliseconds) : linuxMilliseconds);
 
     private sealed class P2MatrixTiming(string method, CancellationToken cancellationToken) : IDisposable
     {

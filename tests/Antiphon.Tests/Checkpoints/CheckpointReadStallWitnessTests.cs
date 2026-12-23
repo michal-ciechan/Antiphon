@@ -132,10 +132,11 @@ public sealed class CheckpointReadStallWitnessTests
         refused.Message.ShouldContain("read-truncated: 0 of 32 bytes; retained size 32", Case.Sensitive);
     }
 
+#if ANTIPHON_NATIVE_WINDOWS // WindowsCheckpointNativePlatform internals exist only when this build includes Windows.
     [Test]
     public void windows_read_stream_is_not_a_filestream_in_either_copy()
     {
-        var native = typeof(CheckpointNativeIo).GetNestedType("WindowsReadStream", BindingFlags.NonPublic);
+        var native = typeof(WindowsCheckpointNativePlatform).GetNestedType("WindowsReadStream", BindingFlags.NonPublic);
         native.ShouldNotBeNull();
         native!.BaseType.ShouldBe(typeof(Stream));
         typeof(FileStream).IsAssignableFrom(native).ShouldBeFalse();
@@ -145,7 +146,7 @@ public sealed class CheckpointReadStallWitnessTests
         var root = CheckpointFixtures.RepoRoot;
         foreach (var relative in new[]
         {
-            "src/Antiphon.HostCleanup/Checkpoints/CheckpointNativeIo.cs",
+            "src/Antiphon.HostCleanup.Native.Windows/WindowsCheckpointNativePlatform.cs",
         })
         {
             var source = File.ReadAllText(Path.Combine(root, relative));
@@ -225,6 +226,7 @@ public sealed class CheckpointReadStallWitnessTests
         next.ShouldBeGreaterThan(start);
         return source[start..next];
     }
+#endif
 
     private const string EmptySha = "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855";
 
@@ -287,6 +289,7 @@ public sealed class CheckpointReadStallWitnessTests
         }
     }
 
+#if ANTIPHON_NATIVE_WINDOWS // WindowsCheckpointNativePlatform internals exist only when this build includes Windows.
     private sealed class BlockingCancel : IWindowsOverlappedOps
     {
         private readonly ManualResetEventSlim _release = new(false);
@@ -336,4 +339,5 @@ public sealed class CheckpointReadStallWitnessTests
         public void Unpin() => Order.Add("unpin");
         public int LastError() => _error;
     }
+#endif
 }

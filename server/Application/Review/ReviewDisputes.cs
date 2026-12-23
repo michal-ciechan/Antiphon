@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Interfaces;
@@ -17,10 +18,10 @@ public sealed record ReviewDisputeOutcome(string Key, string Outcome, string Det
 /// <summary>
 /// GitHub #228: settles disputed findings (design section 6, "Dispute: adjudicator: concede, hold, or escalate to a gate"). A finding
 /// is disputed when a person's reply reads as false positive or by design (thread sync, #64/#190) or a person responds Dispute; it
-/// stays open and blocking until settled. Right after the thread sync that recorded it, <see cref="SettleAsync"/> asks the
-/// adjudicator (one batched decision call through <see cref="ReviewDisputeSettings.Chain"/>) to concede, hold or escalate each one:
+/// stays open and blocking until settled. An explicit, proven scope objection dismisses a non-blocker without a model call.
+/// For other disputes <see cref="SettleAsync"/> asks the adjudicator through <see cref="ReviewDisputeSettings.Chain"/>:
 /// <list type="bullet">
-/// <item>concede: the finding is dismissed (FalsePositive, ByDesign or AcceptedRisk) by a bot event that finding sync replies on and
+/// <item>concede: the finding is dismissed (FalsePositive, ByDesign, AcceptedRisk or OutOfScope) by a bot event that finding sync replies on and
 /// resolves the thread with, and a <see cref="SignalKind"/> learn signal records the concession;</item>
 /// <item>hold: the finding is open again, with a reply that says why and how a person may still accept it;</item>
 /// <item>escalate: the finding stays disputed and is listed on the run's <c>DisputedFindings</c> gate, where a person upholds the
@@ -69,7 +70,7 @@ public static partial class ReviewDisputes
 
     public static readonly IReadOnlyList<DecisionOption> Verdicts =
     [
-        new("concede", "The reply is right: the finding is wrong, the code is meant to be this way, or the risk is knowingly accepted and the reply's reason covers every case the finding names."),
+        new("concede", "The reply is right: the finding is wrong, the code is meant to be this way, the flagged location is outside the PR, or the risk is knowingly accepted and the reply's reason covers every case the finding names."),
         new("hold", "The reply does not answer the finding: the defect it describes can still happen."),
         new("escalate", "A person should decide: the reply rests on facts the state cannot check (deployments, consumers or data outside this pull request), and being wrong would be costly."),
     ];
@@ -79,6 +80,7 @@ public static partial class ReviewDisputes
         new("false_positive", "The finding is wrong: the problem it describes is not there."),
         new("by_design", "The code is meant to be this way."),
         new("accepted_risk", "The problem can happen, but the risk is knowingly accepted for a stated reason."),
+        new("out_of_scope", "The reply disputes the scope and the PR diff says outside. The defect may still exist."),
     ];
 
     public static readonly IReadOnlyList<DecisionOption> HoldReasons =
@@ -96,6 +98,12 @@ public static partial class ReviewDisputes
     /// <summary>The finding's latest Dispute event: the reply or response that disputed it.</summary>
     public static ReviewFindingEvent? LatestDispute(ReviewFinding finding) =>
         finding.Events.Where(e => e.Action == ReviewFindingAction.Dispute).MaxBy(e => e.CreatedAt);
+
+    // The store has no tie-breaker. A scope claim must hold for every dispute at the latest timestamp.
+    private static bool LatestDisputesClaimOutside(ReviewFinding finding) =>
+        LatestDispute(finding) is { } latest && finding.Events
+            .Where(e => e.Action == ReviewFindingAction.Dispute && e.CreatedAt == latest.CreatedAt)
+            .All(e => e.IntentSource == ReviewReplyIntents.ScopeClassifier || ReviewReplyIntents.ClaimsOutside(e.Text, finding.Key));
 
     // A dispute can arrive during the host reads. Its settlement must cover it on the next IsPending check.
     internal static DateTime SettlementTime(ReviewFinding finding, DateTime now) =>
@@ -126,6 +134,7 @@ public static partial class ReviewDisputes
         "false_positive" => ReviewReasonCategory.FalsePositive,
         "by_design" => ReviewReasonCategory.ByDesign,
         "accepted_risk" => ReviewReasonCategory.AcceptedRisk,
+        "out_of_scope" => ReviewReasonCategory.OutOfScope,
         _ => LatestDispute(finding)?.Intent == ReviewReplyIntent.FalsePositive ? ReviewReasonCategory.FalsePositive : ReviewReasonCategory.ByDesign,
     };
 
@@ -182,7 +191,9 @@ public static partial class ReviewDisputes
     public static async Task<IReadOnlyList<ReviewDisputeOutcome>> SettleAsync(ReviewRun run, IReadOnlyList<ReviewFinding> findings,
         ReviewDisputeSettings settings, DecisionChain? decisions, DateTime now, ReviewGate? gate, Action<ReviewGate> addGate,
         Action<ReviewFindingEvent> addEvent, Action<ReviewLearnSignal> addSignal, string? runLink, CancellationToken ct,
-        IReadOnlyCollection<string>? bypassCategories = null)
+        IReadOnlyCollection<string>? bypassCategories = null,
+        Func<ReviewFinding, CancellationToken, Task<bool?>>? inDiffAsync = null,
+        Func<CancellationToken, Task<IReadOnlyDictionary<string, ReviewVerification>>>? loadVerificationAsync = null)
     {
         var outcomes = new List<ReviewDisputeOutcome>();
         if (!settings.Enabled)
@@ -192,16 +203,31 @@ public static partial class ReviewDisputes
             return outcomes;
 
         var ask = new List<ReviewFinding>();
+        var membership = new Dictionary<Guid, bool?>();
         foreach (var finding in pending)
         {
-            if (Holds(finding) >= Math.Max(0, settings.MaxHolds))
-                Escalate(finding, $"it was disputed again after {Holds(finding)} hold{(Holds(finding) == 1 ? "" : "s")}");
+            var claim = LatestDisputesClaimOutside(finding);
+            var holds = Holds(finding);
+            var exhausted = holds >= Math.Max(0, settings.MaxHolds);
+            if ((claim || !exhausted && decisions is not null) && inDiffAsync is not null && !ReviewThreadSync.IsExternal(finding))
+                membership[finding.Id] = await inDiffAsync(finding, ct);
+
+            if (claim && membership.GetValueOrDefault(finding.Id) is false)
+            {
+                if (finding.Severity == ReviewSeverity.Blocker)
+                    Escalate(finding, "the flagged location is outside the PR, but a blocker is cleared by a person (design 11.6)");
+                else
+                    Concede(finding, ReviewReasonCategory.OutOfScope, "verified against the reviewed PR diff", null);
+            }
+            else if (exhausted)
+                Escalate(finding, $"it was disputed again after {holds} hold{(holds == 1 ? "" : "s")}");
             else if (decisions is null)
                 Escalate(finding, "no dispute adjudicator is configured");
             else
                 ask.Add(finding);
         }
 
+        var verification = ask.Count > 0 && loadVerificationAsync is not null ? await loadVerificationAsync(ct) : null;
         for (var start = 0; start < ask.Count; start += FindingsPerCall)
         {
             var batch = ask.Skip(start).Take(FindingsPerCall).ToList();
@@ -209,7 +235,8 @@ public static partial class ReviewDisputes
             string? failure = null;
             try
             {
-                decided = await decisions!.DecideAsync(settings.Chain, new DecisionRequest(State(run, batch), Questions(batch)), ct);
+                var state = State(run, batch, membership, verification);
+                decided = await decisions!.DecideAsync(settings.Chain, new DecisionRequest(state, Questions(batch)), ct);
             }
             catch (DecisionChainException ex)
             {
@@ -250,6 +277,11 @@ public static partial class ReviewDisputes
                 if (value == "concede")
                 {
                     var category = CategoryOf(finding, Answer(decided, CategoryName(i)));
+                    if (category == ReviewReasonCategory.OutOfScope && membership.GetValueOrDefault(finding.Id) is not false)
+                    {
+                        Escalate(finding, "the PR diff does not establish that the flagged location is outside this change");
+                        continue;
+                    }
                     if (finding.Severity == ReviewSeverity.Blocker)
                     {
                         Escalate(finding, $"the adjudicator would concede it ({CategoryText(category)}), but a blocker is cleared by a person (design 11.6)");
@@ -273,13 +305,16 @@ public static partial class ReviewDisputes
 
         return outcomes;
 
-        void Concede(ReviewFinding finding, ReviewReasonCategory category, string by, DecisionAnswer verdict)
+        void Concede(ReviewFinding finding, ReviewReasonCategory category, string by, DecisionAnswer? verdict)
         {
             var dispute = LatestDispute(finding);
+            var at = SettlementTime(finding, now);
             finding.Status = ReviewFindingStatus.Dismissed;
-            finding.UpdatedAt = now;
-            var evt = Add(finding, ReviewFindingAction.Dismiss,
-                $"Conceded: the dispute stands ({CategoryText(category)}), so this finding is dismissed ({by}).", Conceded, reply: true, now, addEvent);
+            finding.UpdatedAt = at;
+            var text = category == ReviewReasonCategory.OutOfScope
+                ? $"Conceded: {ReviewDisputeScope.Location(finding)} is outside this PR's change ({by}). The defect may still exist."
+                : $"Conceded: the dispute stands ({CategoryText(category)}), so this finding is dismissed ({by}).";
+            var evt = Add(finding, ReviewFindingAction.Dismiss, text, Conceded, reply: true, at, addEvent);
             evt.ReasonCategory = category;
             evt.Scope = ReviewDismissScope.Instance;
             addSignal(new ReviewLearnSignal
@@ -294,16 +329,21 @@ public static partial class ReviewDisputes
                 Repo = run.Subject?.Repo ?? "",
                 PrNumber = run.Subject?.PrNumber,
                 CheckId = finding.CheckId,
-                Outcome = category == ReviewReasonCategory.FalsePositive ? ReviewReplyIntent.FalsePositive : ReviewReplyIntent.ByDesign,
-                Confidence = verdict.Confidence,
+                Outcome = category switch
+                {
+                    ReviewReasonCategory.FalsePositive => ReviewReplyIntent.FalsePositive,
+                    ReviewReasonCategory.OutOfScope => ReviewReplyIntent.Other,
+                    _ => ReviewReplyIntent.ByDesign,
+                },
+                Confidence = verdict?.Confidence,
                 SourceUrl = finding.ExternalThreadUrl,
                 SourceCommentId = dispute?.ImportedCommentId,
                 ActorLogin = dispute?.ActorLogin ?? ReviewWalk.BotLogin,
-                Classifier = Classifier,
-                Chain = settings.Chain,
-                Provider = verdict.ServedBy?.Provider,
-                Model = verdict.ServedBy?.ResolvedModel,
-                CreatedAt = now,
+                Classifier = verdict is null ? "pr-diff" : Classifier,
+                Chain = verdict is null ? null : settings.Chain,
+                Provider = verdict?.ServedBy?.Provider,
+                Model = verdict?.ServedBy?.ResolvedModel,
+                CreatedAt = at,
             });
             outcomes.Add(new(finding.Key, Conceded, CategoryText(category)));
         }
@@ -458,6 +498,7 @@ public static partial class ReviewDisputes
     {
         ReviewReasonCategory.FalsePositive => "the finding is wrong",
         ReviewReasonCategory.AcceptedRisk => "the risk is knowingly accepted",
+        ReviewReasonCategory.OutOfScope => "the flagged code is outside this PR's change",
         _ => "the code is meant to be this way",
     };
 
@@ -523,7 +564,8 @@ public static partial class ReviewDisputes
     private static string? Answer(DecisionChainResult decided, string name) =>
         decided.Answers.TryGetValue(name, out var answer) && !answer.Refused ? answer.Value : null;
 
-    private static string State(ReviewRun run, IReadOnlyList<ReviewFinding> findings)
+    private static string State(ReviewRun run, IReadOnlyList<ReviewFinding> findings, IReadOnlyDictionary<Guid, bool?> membership,
+        IReadOnlyDictionary<string, ReviewVerification>? verification)
     {
         var text = new StringBuilder();
         text.Append($"Pull request {run.Subject.Repo}#{run.Subject.PrNumber}: {run.Subject.Title}. Its author is {run.Subject.AuthorLogin}.\n");
@@ -534,8 +576,11 @@ public static partial class ReviewDisputes
         {
             var f = findings[i];
             text.Append($"\n## Finding {i + 1}: {f.Key} ({f.Severity.ToString().ToLowerInvariant()}{(f.CheckId is { } id ? $", check {id}" : "")})\n");
-            if (f.FilePath.Length > 0)
-                text.Append($"At {f.FilePath}{(f.LineStart is { } line ? $":{line}" : "")}\n");
+            var scope = membership.GetValueOrDefault(f.Id) switch { true => "inside", false => "outside", null => "unknown" };
+            var assessment = verification?.GetValueOrDefault(f.Key);
+            var worth = (assessment?.Worth ?? f.VerifierWorth)?.ToString(CultureInfo.InvariantCulture) ?? "unknown";
+            var reason = string.IsNullOrWhiteSpace(assessment?.WorthReason) ? "unknown" : Clip(assessment.WorthReason, 300);
+            text.Append($"At {ReviewDisputeScope.Location(f)}\nPR diff: {scope}\nWorth: {worth}\nWorth reason: {reason}\n");
             text.Append($"Title: {f.Title}\n");
             text.Append($"Body: {Clip(f.Body, BodyChars)}\n");
             if (!string.IsNullOrWhiteSpace(f.Anchor))
@@ -546,7 +591,8 @@ public static partial class ReviewDisputes
             foreach (var e in f.Events.Where(e => !string.IsNullOrWhiteSpace(e.Text)).OrderBy(e => e.CreatedAt))
             {
                 var who = e.ActorLogin == ReviewWalk.BotLogin ? "Antiphon" : e.ActorLogin;
-                var tag = e == dispute ? " (the dispute)" : e.Action == ReviewFindingAction.Dispute ? " (an earlier dispute)" : "";
+                var tag = e.Action != ReviewFindingAction.Dispute ? ""
+                    : e.CreatedAt == dispute?.CreatedAt ? " (the dispute)" : " (an earlier dispute)";
                 thread.Append($"- {who}{tag}: {Clip(StripMarkers(e.Text!), 1200)}\n");
             }
             text.Append(Clip(thread.ToString(), ThreadChars)).Append('\n');

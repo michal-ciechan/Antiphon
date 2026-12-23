@@ -57,7 +57,7 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
     {
         if (state is "none" or "missing" or "stopped" or "failed")
         {
-            await LandNotificationDestinationUnitTests.AssertDestinationAsync(state);
+            await LandNotificationDestinationAssertions.AssertDestinationAsync(state);
             return;
         }
 

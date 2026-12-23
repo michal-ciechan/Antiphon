@@ -11,6 +11,10 @@ namespace Antiphon.Server.Infrastructure.Data;
 
 public sealed class CardStore(AppDbContext db) : ICardStore
 {
+    public Task<List<CardWorkTransitionTaskRow>> ReadTransitionTasksAsync(Guid cardId, CancellationToken ct) =>
+        CardWorkTransitionStore.Evidence(CardWorkTransitionStore.BoundTasks(db).Where(t => t.CardId == cardId))
+            .ToListAsync(ct);
+
     public Task<Board?> FindBoardForCreationAsync(Guid boardId, CancellationToken ct) =>
         db.Boards
             .Include(b => b.Columns)

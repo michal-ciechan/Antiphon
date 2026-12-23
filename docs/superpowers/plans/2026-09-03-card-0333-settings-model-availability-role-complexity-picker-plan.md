@@ -161,7 +161,7 @@ Add focused tests, with MSW handlers local to each test or in \`client/src/test/
 Run the narrow server class for the new endpoint and the touched client tests first, then the client suite:
 
 \`\`\`powershell
-dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card0333/ -- --treenode-filter "/*/*/SubscriptionUsageHttpTests/*"
+dotnet run --project tests/Antiphon.Server.Quotas.Tests --property:OutputPath=bin-card0333/ -- --treenode-filter "/*/*/SubscriptionUsageHttpTests/*"
 pwsh -File scripts/test-client.ps1 RoutingSettingsTab.test
 pwsh -File scripts/test-client.ps1 SettingsPage.test
 pwsh -File scripts/test-client.ps1 ModelAvailabilityPanel.test

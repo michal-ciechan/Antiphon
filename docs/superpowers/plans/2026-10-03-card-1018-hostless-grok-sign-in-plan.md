@@ -162,7 +162,8 @@ excluding SourceLanding setup; TestDesign owns that final budget.
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1018/` | portable-unit | `/*/*/*/*[Category=Unit]` | R-3 | >= 1 executed; report complete Unit roster, 0 failed | 1 | 6 |
-| CP-2 | S1 | CP-1 | portable-grok-refusal-integration | `/*/Antiphon.Tests.Application/(ProviderSignInRequiredCreateTests*)\|(PhoneHomeTaskCreateTests*)/*` | V-1, R-1, R-2 | all 5 listed methods, 0 failed/skipped | 5 | 3 |
+| CP-2 | S1 | `tests/Antiphon.Server.PhoneHome.Tests -> bin-remaining-cp-2/` | portable-grok-refusal-integration | `/*/Antiphon.Tests.Application/PhoneHomeTaskCreateTests*/*` | V-1, R-1, R-2 | Combined with CP-2-quotas, all 5 listed methods, 0 failed/skipped | 3 | 3 |
+| CP-2-quotas | S1 | `tests/Antiphon.Server.Quotas.Tests -> bin-quotas-cp-2/` | portable-grok-refusal-integration-quotas | `/*/Antiphon.Tests.Application/ProviderSignInRequiredCreateTests*/*` | V-1, R-1, R-2 | Run all selected quota cases. Apply the combined expectation in CP-2. | 2 | 3 |
 
 ## Landing and activation order
 
@@ -425,7 +426,8 @@ planned assertions; none requires a new test seam.
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Environment |
 |---|---|---|---|---|---|---|---:|---:|---|
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1018/` | portable-unit | `/*/*/*/*[Category=Unit]` | R-3 | >= 1 executed; retain full expanded Unit roster, 0 failed; disclose every skip | 1 | 6 | |
-| CP-2 | S1 | CP-1 | portable-grok-refusal-integration | `/*/Antiphon.Tests.Application/(ProviderSignInRequiredCreateTests*)\|(PhoneHomeTaskCreateTests*)/*` | V-1, R-1, R-2 | exactly the 5 named methods, each once, 0 failed/skipped | 5 | 3 | `GROK_AUTH_PATH=` |
+| CP-2 | S1 | `tests/Antiphon.Server.PhoneHome.Tests -> bin-remaining-cp-2/` | portable-grok-refusal-integration | `/*/Antiphon.Tests.Application/PhoneHomeTaskCreateTests*/*` | V-1, R-1, R-2 | Combined with CP-2-quotas, exactly the 5 named methods, each once, 0 failed/skipped | 3 | 3 | `GROK_AUTH_PATH=` |
+| CP-2-quotas | S1 | `tests/Antiphon.Server.Quotas.Tests -> bin-quotas-cp-2/` | portable-grok-refusal-integration-quotas | `/*/Antiphon.Tests.Application/ProviderSignInRequiredCreateTests*/*` | V-1, R-1, R-2 | Run all selected quota cases. Apply the combined expectation in CP-2. | 2 | 3 | `GROK_AUTH_PATH=` |
 
 CP-1's 1 is deliberately a **nonzero lane floor**, not an invented Unit census.
 The exact current expanded Unit count comes from Code's fresh TRX. The read-only

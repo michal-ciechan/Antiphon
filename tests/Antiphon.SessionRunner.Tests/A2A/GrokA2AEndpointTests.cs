@@ -204,16 +204,16 @@ public class GrokA2AEndpointTests
         switched.Task!.Status.State.ShouldBe(TaskState.Rejected);
         switched.Task.Status.Message!.Parts.Single().Text!.ShouldContain("runs on codex");
 
-        var unknown = await host.Client.SendMessageAsync(Send("hi", metadata: Agent("claude")));
+        var unknown = await host.Client.SendMessageAsync(Send("hi", metadata: Agent("gemini")));
         unknown.Task!.Status.State.ShouldBe(TaskState.Rejected);
-        unknown.Task.Status.Message!.Parts.Single().Text!.ShouldContain("grok, codex");
+        unknown.Task.Status.Message!.Parts.Single().Text!.ShouldContain("grok, codex, claude");
 
         host.Launcher.Starts.Count.ShouldBe(1);
         host.Codex.Starts.Count.ShouldBe(2);
     }
 
     [Test]
-    public async Task DefaultAgent_codex_sends_unnamed_contexts_to_codex_and_the_card_lists_both_agents()
+    public async Task DefaultAgent_codex_sends_unnamed_contexts_to_codex_and_the_card_lists_every_agent()
     {
         await using var host = await Host.StartAsync(new() { ["SessionRunner:A2A:DefaultAgent"] = "codex" });
         host.Codex.Script(CodexTurn("from codex"));
@@ -223,7 +223,7 @@ public class GrokA2AEndpointTests
         host.Launcher.Starts.ShouldBeEmpty();
 
         var card = await new A2ACardResolver(host.BaseAddress, host.Http).GetAgentCardAsync();
-        card.Skills.Select(skill => skill.Id).ShouldBe(new[] { "grok", "codex" });
+        card.Skills.Select(skill => skill.Id).ShouldBe(new[] { "grok", "codex", "claude" });
         card.Description.ShouldContain(HeadlessA2AAgent.AgentKey);
     }
 
@@ -307,12 +307,14 @@ public class GrokA2AEndpointTests
             };
             foreach (var (key, value) in extra ?? []) settings[key] = value;
             builder.Configuration.AddInMemoryCollection(settings);
-            builder.Services.AddRunnerA2A(builder.Configuration).AddGrokA2A(builder.Configuration);
+            builder.Services.AddRunnerA2A(builder.Configuration).AddGrokA2A(builder.Configuration).AddClaudeA2A(builder.Configuration);
             var launcher = new FakeTurnLauncher();
             var codex = new FakeTurnLauncher();
             var signIn = new FakeSignIn();
             builder.Services.AddSingleton<IGrokTurnLauncher>(launcher);
             builder.Services.AddSingleton<ICodexTurnLauncher>(codex);
+            // The Claude agent is registered as in production; its own tests are ClaudeA2AEndpointTests.
+            builder.Services.AddSingleton<IClaudeTurnLauncher>(new FakeTurnLauncher());
             builder.Services.AddSingleton<IGrokSignInCheck>(signIn);
             var app = builder.Build();
             app.MapRunnerA2A();

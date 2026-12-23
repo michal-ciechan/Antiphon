@@ -254,7 +254,11 @@ public sealed class ReviewPackSizeTests
 
         var nextHead = new string('c', 40);
         const string old = "src/Old.cs";
-        world.Pr.Ranges[(Head, nextHead)] = ([new CodeHostChangedFile(old, CodeHostFileStatus.Modified, 1, 0)], Section(old, 1_800));
+        var oldFile = new CodeHostChangedFile(old, CodeHostFileStatus.Modified, 1, 0);
+        var oldDiff = Section(old, 1_800);
+        world.Pr.Push(nextHead, [oldFile], oldDiff);
+        world.Pr.Files = [.. world.Pr.Files, oldFile];
+        world.Pr.Diff += oldDiff;
         var next = world.Walk(previouslyPublished: true, nextHead);
         var delta = await next.ScopeAsync(default);
         delta.Range.ShouldBe(new CodeHostRange(Base, nextHead, Head));

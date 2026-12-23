@@ -213,7 +213,7 @@ public class RunnerSessionGenerationTests
             PtyHostLingerHours = 0.02,
             CpuWatchdogEnabled = false,
         };
-        await using var runner = await LocalHttpRunner.StartAsync(settings);
+        await using var runner = await LocalHttpRunner.StartAsync(LocalHttpRunner.Prepare(logRoot, settings));
         var capabilities = (await runner.Http.GetFromJsonAsync<RunnerCapabilitiesDto>("/capabilities"))!;
         capabilities.Features.ShouldContain(RunnerCapabilityFeatures.SessionGenerationV1);
 

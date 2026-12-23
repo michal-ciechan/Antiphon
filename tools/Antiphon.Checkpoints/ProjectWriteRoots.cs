@@ -2,12 +2,10 @@ using System.Xml;
 
 namespace Antiphon.Checkpoints;
 
-// Static XML closure of ProjectReference elements in this project file only.
-// Imports and Directory.Build.props are outside this preflight. BuildConfinement evaluates that
-// graph and redirects a real dotnet build. This scan stays XML-only because invoking MSBuild here
-// would write intermediates before the defence-in-depth check. A relative bin-<id>/ beside each
-// statically visible project is the predicted write pair and is not a complete prediction of the build.
-// Build stamps and dotnet run --no-build use the shared layout's absolute owned output path.
+// Static XML closure of ProjectReference elements in this project file only; imports and Directory.Build.props are
+// outside it. Builds write each project's standard bin/ and obj/ (operator, 2026-12-21), so those two beside every
+// statically visible project are the predicted write roots the preflight checks. The scan stays XML-only: invoking
+// MSBuild here would write intermediates before the check. It is not a complete prediction of the build.
 public static class ProjectWriteRoots
 {
     public const string ClosureRefusal = "project-closure";
@@ -20,15 +18,15 @@ public static class ProjectWriteRoots
         return string.IsNullOrEmpty(parent) ? projectFull : parent;
     }
 
-    public static string? Preflight(string workingDirectory, string project, string outputPath, string? gitExecutable = null)
+    public static string? Preflight(string workingDirectory, string project, string? gitExecutable = null)
     {
-        var refusal = TryCollect(workingDirectory, project, outputPath, out var directories);
+        var refusal = TryCollect(workingDirectory, project, out var directories);
         if (refusal is not null)
             return refusal;
         return SafeWrite.Preflight(workingDirectory, directories, gitExecutable);
     }
 
-    public static string? TryCollect(string workingDirectory, string project, string outputPath, out List<string> directories)
+    public static string? TryCollect(string workingDirectory, string project, out List<string> directories)
     {
         directories = [];
         var projectFull = Path.GetFullPath(Path.IsPathRooted(project) ? project : Path.Combine(workingDirectory, project));
@@ -36,7 +34,7 @@ public static class ProjectWriteRoots
         {
             if (failed)
                 return ClosureRefusal;
-            AddPair(directories, DirectoryOf(projectFull), outputPath);
+            AddPair(directories, DirectoryOf(projectFull));
             return null;
         }
 
@@ -48,7 +46,7 @@ public static class ProjectWriteRoots
             var current = Path.GetFullPath(queue.Dequeue());
             if (!seen.Add(current))
                 continue;
-            AddPair(directories, DirectoryOf(current), outputPath);
+            AddPair(directories, DirectoryOf(current));
             List<string> references;
             try
             {
@@ -72,11 +70,9 @@ public static class ProjectWriteRoots
         return null;
     }
 
-    private static void AddPair(List<string> directories, string projectDirectory, string outputPath)
+    private static void AddPair(List<string> directories, string projectDirectory)
     {
-        directories.Add(Path.IsPathRooted(outputPath)
-            ? Path.GetFullPath(outputPath)
-            : Path.GetFullPath(Path.Combine(projectDirectory, outputPath)));
+        directories.Add(Path.GetFullPath(Path.Combine(projectDirectory, "bin")));
         directories.Add(Path.GetFullPath(Path.Combine(projectDirectory, "obj")));
     }
 

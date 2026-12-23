@@ -74,7 +74,7 @@ internal sealed class CompletedCardCleanupFixture : IAsyncDisposable
     }
 
     public static async Task<CompletedCardCleanupFixture> CreateAsync(string? leaf = null, TimeProvider? clock = null,
-        string? sourceRoot = null, string? reportRoot = null)
+        string? sourceRoot = null, string? reportRoot = null, bool seedReport = false)
     {
         var f = new CompletedCardCleanupFixture(clock, sourceRoot, reportRoot);
         Console.WriteLine($"C1017_FIXTURE stage=host-initialize task={f.TaskId} root={f.Host.Fixture.Root}");
@@ -112,10 +112,24 @@ internal sealed class CompletedCardCleanupFixture : IAsyncDisposable
         task.CardId = card.Id; task.Attempt = 1; task.WorktreePath = f.Tree; task.WorkingDirectory = f.Tree;
         task.WorktreeBranch = branch; task.WorktreeBaseSha = f.Host.Fixture.SeedSha;
         task.CompletedAt = f.Host.Clock.GetUtcNow().UtcDateTime.AddHours(-3); task.Result = "complete canonical report\n";
+        if (seedReport)
+            await SeedReportAsync(f.Host.Fixture.Repository, task.Id, task.Result, CancellationToken.None);
         await db.SaveChangesAsync();
         await f.MoveAsync(f.DoneColumnId);
         await f.OptIntoFixtureCohortAsync();
         return f;
+    }
+
+    // CARD-1239/2677: a settled report can already exist. Seed its exact bytes in the fixture's
+    // primary checkout so admission can verify and reuse them without waiting on another publisher.
+    internal static async Task<string> SeedReportAsync(string main, Guid taskId, string result, CancellationToken ct)
+    {
+        var bytes = new UTF8Encoding(false, true).GetBytes(result);
+        var path = Path.Combine(main, ".antiphon", "reports", taskId.ToString("D"),
+            Convert.ToHexStringLower(SHA256.HashData(bytes)) + ".md");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await File.WriteAllBytesAsync(path, bytes, ct);
+        return path;
     }
 
     /// <summary>One day before the immutable Done revision. Tests that refuse a cohort overwrite this.</summary>
@@ -323,6 +337,8 @@ internal sealed class CompletedCardCleanupFixture : IAsyncDisposable
     private async Task DiagnoseAsync(WorktreeRemoval result)
     {
         Console.WriteLine($"C1017_CLEANUP task={TaskId} endpoint={EndpointId} result={JsonSerializer.Serialize(result)}");
+        if (result.Residue == "artifact_unpreserved" && ReportLog.Text is { Length: > 0 } warning)
+            Console.WriteLine(warning);
         if (result.IsClean || !OperatingSystem.IsWindows()) return;
         try
         {

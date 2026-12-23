@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using Antiphon.Checkpoints;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
@@ -14,6 +13,8 @@ namespace Antiphon.Tests.Checkpoints;
 [Category("C835")]
 // Git lane (group-110 round 7): its children are git and sh on repositories it owns; no build, no tool process and no test host, so it runs beside the checkpoint-tool lane.
 [ParallelLimiter<CheckpointGitSpawnLimit>]
+// The source capture both modes take (operator, 2026-12-21): HEAD, the tracked status and the hidden index flags, read
+// twice. Untracked and ignored files are never listed or read.
 public sealed class CheckpointSourceStateTests
 {
     [Test]
@@ -34,12 +35,12 @@ public sealed class CheckpointSourceStateTests
     }
 
     [Test]
-    public void tool_snapshot_of_a_non_utf8_name_is_unknown_not_stamped_absent()
+    public void untracked_non_utf8_name_is_never_read()
     {
-        // Linux only: a file name byte that is not UTF-8 (NTFS names are UTF-16). libgit2 names it with U+FFFD, a
-        // path that does not exist; the snapshot must not certify it as absent (CARD-1608), it declines to git,
-        // whose strict decode fails closed.
-        if (OperatingSystem.IsWindows())
+        // Linux only: a file name byte that is not UTF-8 (NTFS names are UTF-16). Untracked files are never listed
+        // (operator, 2026-12-21: tracked files only), so such a name cannot make the capture unknown.
+        // APFS (macOS) also refuses a name that is not valid UTF-8 (EILSEQ), so no such file can exist there.
+        if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
             Skip.Test("non-UTF-8 file names need a byte-named filesystem");
         using var repo = new GitFixture();
         var before = Directory.GetFiles(repo.Root).Length;
@@ -49,159 +50,111 @@ public sealed class CheckpointSourceStateTests
         using (var made = Process.Start(touch)!) { made.WaitForExit(); made.ExitCode.ShouldBe(0); }
         Directory.GetFiles(repo.Root).Length.ShouldBe(before + 1, "the byte-named file exists");
 
-        var observation = new SourceSnapshot().Capture(repo.Root);
-        observation.CaptureStatus.ShouldBe("unknown", $"a renamed path stamped absent is not a known source ({observation.ErrorCode})");
+        var observation = SourceSnapshot.CaptureHead(repo.Root);
+        observation.CaptureStatus.ShouldBe("known", observation.ErrorCode);
+        observation.DirtyFiles.ShouldBe(0);
     }
 
     [Test]
-    public void clean_and_ignored_outputs_match_head()
+    public void clean_untracked_and_ignored_files_match_head()
     {
         using var repo = new GitFixture();
-        var reader = new SourceSnapshot();
-        var clean = reader.Capture(repo.Root);
+        var clean = SourceSnapshot.CaptureHead(repo.Root);
         clean.CaptureStatus.ShouldBe("known");
         clean.DirtyFiles.ShouldBe(0);
         clean.Commit.ShouldBe(repo.Git("rev-parse", "HEAD").Trim());
-        // Independent framing vector for a clean tree (v2): version byte and HEAD bytes, no listed paths.
+        // Independent framing vector for a clean tree: the label, the HEAD bytes and an empty tracked status.
         using (var framed = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
         {
-            Frame(framed, [2]);
+            Frame(framed, "head"u8.ToArray());
             Frame(framed, Encoding.UTF8.GetBytes(clean.Commit!));
+            Frame(framed, []);
             clean.Fingerprint.ShouldBe(Convert.ToHexStringLower(framed.GetHashAndReset()), "fixed-vector-parity");
         }
 
-        // And for one untracked file: path, four empty entry fields, then the work-tree token.
+        // Untracked and ignored files are never listed or read.
         repo.Write("loose.txt", "loose\n");
-        using (var framed = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
-        {
-            Frame(framed, [2]);
-            Frame(framed, Encoding.UTF8.GetBytes(clean.Commit!));
-            Frame(framed, Encoding.UTF8.GetBytes("loose.txt"));
-            for (var i = 0; i < 4; i++) Frame(framed, []);
-            Frame(framed, Encoding.UTF8.GetBytes("file:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("loose\n")))));
-            reader.Capture(repo.Root).Fingerprint.ShouldBe(Convert.ToHexStringLower(framed.GetHashAndReset()), "fixed-untracked-vector");
-        }
-        File.Delete(Path.Combine(repo.Root, "loose.txt"));
-
         repo.Write("bin-c835/generated.txt", "ignored");
         repo.Write("obj/generated.txt", "ignored");
         repo.Write(".antiphon/generated.txt", "ignored");
-        reader.Capture(repo.Root).Fingerprint.ShouldBe(clean.Fingerprint, "ignored-output-stability");
+        var withOutputs = SourceSnapshot.CaptureHead(repo.Root);
+        withOutputs.DirtyFiles.ShouldBe(0, "untracked-and-ignored-are-not-dirty");
+        withOutputs.Fingerprint.ShouldBe(clean.Fingerprint, "untracked-and-ignored-stability");
 
         repo.Write("bin-c835/tracked.txt", "changed");
-        reader.Capture(repo.Root).DirtyFiles.ShouldBe(1, "tracked-output-must-count");
+        SourceSnapshot.CaptureHead(repo.Root).DirtyFiles.ShouldBe(1, "tracked-output-must-count");
     }
 
     [Test]
     public void index_and_worktree_edits_are_dirty()
     {
         using var repo = new GitFixture();
-        var reader = new SourceSnapshot();
-        var clean = reader.Capture(repo.Root);
+        var clean = SourceSnapshot.CaptureHead(repo.Root);
         repo.Write("seed.txt", "worktree edit");
-        var unstaged = reader.Capture(repo.Root);
+        var unstaged = SourceSnapshot.CaptureHead(repo.Root);
         unstaged.DirtyFiles.ShouldBe(1, "unstaged");
         unstaged.Fingerprint.ShouldNotBe(clean.Fingerprint);
 
         repo.Git("add", "seed.txt");
-        var staged = reader.Capture(repo.Root);
+        var staged = SourceSnapshot.CaptureHead(repo.Root);
         staged.DirtyFiles.ShouldBe(1, "staged");
         staged.Fingerprint.ShouldNotBe(unstaged.Fingerprint, "index-participates");
         repo.Write("seed.txt", "seed\n");
-        var restoredWorktree = reader.Capture(repo.Root);
+        var restoredWorktree = SourceSnapshot.CaptureHead(repo.Root);
         restoredWorktree.DirtyFiles.ShouldBe(1, "staged-with-worktree-restored");
         restoredWorktree.Fingerprint.ShouldNotBe(clean.Fingerprint);
 
-        // Keep porcelain bytes and the HEAD-to-worktree diff identical while the
-        // index-only content changes. This fails if cached diff bytes are omitted.
-        repo.Git("restore", "--staged", "--worktree", "seed.txt");
-        repo.Write("seed.txt", "index first\n");
-        repo.Git("add", "seed.txt");
-        repo.Write("seed.txt", "seed\n");
-        var firstIndex = reader.Capture(repo.Root);
-        var firstStatus = repo.Git("status", "--porcelain=v1", "--", "seed.txt");
-        repo.Write("seed.txt", "index second\n");
-        repo.Git("add", "seed.txt");
-        repo.Write("seed.txt", "seed\n");
-        var secondIndex = reader.Capture(repo.Root);
-        repo.Git("status", "--porcelain=v1", "--", "seed.txt").ShouldBe(firstStatus);
-        secondIndex.DirtyFiles.ShouldBe(firstIndex.DirtyFiles);
-        secondIndex.Fingerprint.ShouldNotBe(firstIndex.Fingerprint, "index-only-content-change");
-
-        repo.Git("restore", "--staged", "--worktree", "seed.txt");
-        repo.Write("seed.txt", "first edit");
-        var first = reader.Capture(repo.Root);
-        repo.Write("seed.txt", "second edit");
-        var second = reader.Capture(repo.Root);
-        second.DirtyFiles.ShouldBe(first.DirtyFiles);
-        second.Fingerprint.ShouldNotBe(first.Fingerprint, "same-count-content-change");
-
         repo.Git("restore", "--staged", "--worktree", "seed.txt");
         File.Delete(Path.Combine(repo.Root, "seed.txt"));
-        reader.Capture(repo.Root).DirtyFiles!.Value.ShouldBeGreaterThan(0, "tracked-deletion");
+        SourceSnapshot.CaptureHead(repo.Root).DirtyFiles!.Value.ShouldBeGreaterThan(0, "tracked-deletion");
         repo.Git("restore", "--worktree", "seed.txt");
         File.Move(Path.Combine(repo.Root, "seed.txt"), Path.Combine(repo.Root, "renamed.txt"));
-        reader.Capture(repo.Root).DirtyFiles!.Value.ShouldBeGreaterThan(0, "rename-or-delete-plus-untracked");
+        SourceSnapshot.CaptureHead(repo.Root).DirtyFiles!.Value.ShouldBeGreaterThan(0, "rename-is-a-tracked-deletion");
         File.Move(Path.Combine(repo.Root, "renamed.txt"), Path.Combine(repo.Root, "seed.txt"));
         File.WriteAllBytes(Path.Combine(repo.Root, "seed.txt"), [0, 255, 0, 1]);
-        reader.Capture(repo.Root).DirtyFiles.ShouldBe(1, "binary-worktree-change");
+        SourceSnapshot.CaptureHead(repo.Root).DirtyFiles.ShouldBe(1, "binary-worktree-change");
     }
 
     [Test]
-    public void untracked_contents_and_paths_affect_identity()
+    public void untracked_contents_and_paths_do_not_affect_identity()
     {
         using var repo = new GitFixture();
-        var reader = new SourceSnapshot();
-        var clean = reader.Capture(repo.Root);
+        var clean = SourceSnapshot.CaptureHead(repo.Root);
         const string unicode = "sp ace-\u00e9.txt";
         repo.Write(unicode, "one\r\ntwo\r\n");
-        var first = reader.Capture(repo.Root);
-        first.DirtyFiles.ShouldBe(1, "untracked-count");
+        SourceSnapshot.CaptureHead(repo.Root).Fingerprint.ShouldBe(clean.Fingerprint, "untracked-file");
         repo.Write(unicode, "two\r\nthree\r\n");
-        var changed = reader.Capture(repo.Root);
-        changed.DirtyFiles.ShouldBe(1);
-        changed.Fingerprint.ShouldNotBe(first.Fingerprint, "untracked-content-digest");
+        SourceSnapshot.CaptureHead(repo.Root).Fingerprint.ShouldBe(clean.Fingerprint, "untracked-content");
         File.Move(Path.Combine(repo.Root, unicode), Path.Combine(repo.Root, "other.txt"));
-        reader.Capture(repo.Root).Fingerprint.ShouldNotBe(changed.Fingerprint, "untracked-path-digest");
-        File.Delete(Path.Combine(repo.Root, "other.txt"));
-        reader.Capture(repo.Root).Fingerprint.ShouldBe(clean.Fingerprint, "delete-restores-clean");
-        if (!OperatingSystem.IsWindows())
-        {
-            repo.Write("line\nbreak.txt", "newline path");
-            reader.Capture(repo.Root).DirtyFiles.ShouldBe(1, "nul-delimited-newline-path");
-        }
+        var moved = SourceSnapshot.CaptureHead(repo.Root);
+        moved.Fingerprint.ShouldBe(clean.Fingerprint, "untracked-path");
+        moved.DirtyFiles.ShouldBe(0);
     }
 
     [Test]
     public void failed_or_unstable_capture_is_unknown()
     {
-        var missing = new SourceSnapshot().Capture(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+        var missing = SourceSnapshot.CaptureHead(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
         missing.CaptureStatus.ShouldBe("unknown", "failed-git-is-unknown");
         missing.DirtyFiles.ShouldBeNull();
 
         using var repo = new GitFixture();
         var head = repo.Git("rev-parse", "HEAD").Trim();
-        var calls = 0;
-        SourceRead Changing(string directory) => ++calls == 1
-            ? new SourceRead(repo.Root, head, [])
-            : new SourceRead(repo.Root, head, [new SourceReadEntry("seed.txt", "100644", head, "100644", head)]);
-        var unstable = new SourceSnapshot(Changing).Capture(repo.Root);
-        unstable.CaptureStatus.ShouldBe("unknown", "two-pass-race-is-unknown");
+        var unstable = SourceSnapshot.CaptureHead(repo.Root, new ScriptedHead(_ => (
+            new HeadReading(repo.Root, head, null, 0, []),
+            new HeadReading(repo.Root, head, null, 1, " M seed.txt\0"u8.ToArray()))));
+        unstable.CaptureStatus.ShouldBe("unknown", "two-reading-race-is-unknown");
         unstable.ErrorCode.ShouldBe("capture_changed");
         unstable.DirtyFiles.ShouldBeNull();
-        new SourceSnapshot(_ => throw new IOException("injected"))
-            .Capture(repo.Root).ErrorCode.ShouldBe("file_io", "injected-read-failure");
-        new SourceSnapshot(_ => throw new SourceReadException("libgit2_failed"))
-            .Capture(repo.Root).ErrorCode.ShouldBe("libgit2_failed", "reader-refusal-is-unknown");
-        new SourceSnapshot(_ => new SourceRead(repo.Root, "not-a-commit", []))
-            .Capture(repo.Root).ErrorCode.ShouldBe("head_invalid", "reader-head-is-checked");
-        new SourceSnapshot(_ => new SourceRead(repo.Root, head, [new SourceReadEntry("../outside.txt", null, null, null, null)]))
-            .Capture(repo.Root).ErrorCode.ShouldBe("path_escape", "listed-path-stays-inside");
+        SourceSnapshot.CaptureHead(repo.Root, new ScriptedHead(_ => throw new IOException("injected")))
+            .ErrorCode.ShouldBe("file_io", "injected-read-failure");
+        SourceSnapshot.CaptureHead(repo.Root, new ScriptedHead(_ => throw new SourceReadException("libgit2_failed")))
+            .ErrorCode.ShouldBe("libgit2_failed", "reader-refusal-is-unknown");
 
         // A version 4 index is not read in process: libgit2 declines and git reads it (same identity as v2).
-        var asVersion2 = new SourceSnapshot().Capture(repo.Root);
+        var asVersion2 = SourceSnapshot.CaptureHead(repo.Root);
         repo.Git("update-index", "--index-version", "4");
-        var asVersion4 = new SourceSnapshot().Capture(repo.Root);
+        var asVersion4 = SourceSnapshot.CaptureHead(repo.Root);
         asVersion4.CaptureStatus.ShouldBe("known", "index-version-4-through-git");
         asVersion4.Fingerprint.ShouldBe(asVersion2.Fingerprint, "index-version-does-not-change-identity");
         repo.Git("update-index", "--index-version", "2");
@@ -211,14 +164,9 @@ public sealed class CheckpointSourceStateTests
         try
         {
             GitFixture.Run("git", noHead, "init", "-q");
-            new SourceSnapshot().Capture(noHead).CaptureStatus.ShouldBe("unknown", "unborn-head");
+            SourceSnapshot.CaptureHead(noHead).CaptureStatus.ShouldBe("unknown", "unborn-head");
         }
         finally { GitFixtureCleanup.Delete(noHead); }
-
-        // A gitlink (submodule) entry in the index.
-        repo.Git("update-index", "--add", "--cacheinfo", "160000," + head + ",submodule");
-        new SourceSnapshot().Capture(repo.Root)
-            .ErrorCode.ShouldBe("submodule_unsupported", "unsupported-submodule-is-unknown");
     }
 
     private static void Frame(IncrementalHash hash, byte[] bytes)
@@ -229,31 +177,42 @@ public sealed class CheckpointSourceStateTests
         hash.AppendData(bytes);
     }
 
-    // The script half of these cases (checkpoint-source.ps1's Get-CheckpointSource, compared field by field) went with
-    // run-checkpoint.ps1's body in unit 20 of docs/superpowers/plans/2026-11-22-remaining-ps1-to-csharp.md; the tool's
-    // snapshot, which the row verb takes, keeps every shape.
+    // The two readings a capture compares, scripted; the other git questions are not asked by a capture.
+    private sealed class ScriptedHead(Func<string, (HeadReading, HeadReading)> read) : ICheckpointGit
+    {
+        public (HeadReading First, HeadReading Second) ReadHeadTwice(string repository) => read(repository);
+        public string DescribeHead(string worktree) => throw new NotSupportedException();
+        public string DescribeBranch(string worktree) => throw new NotSupportedException();
+        public string DiagnosticSnapshot(string worktree, bool trackedOnly) => throw new NotSupportedException();
+        public byte[] ReadCommittedFile(string repository, string commit, string path) => throw new NotSupportedException();
+    }
+
     [Test]
     public void tool_snapshot_is_known_from_a_nested_folder_and_a_linked_worktree()
     {
         using var repo = new GitFixture();
         var nested = Path.Combine(repo.Root, "nested folder");
         Directory.CreateDirectory(nested);
-        var reader = new SourceSnapshot();
         string? previous = null;
-        foreach (var kind in new[] { "clean", "tracked", "untracked" })
+        foreach (var kind in new[] { "clean", "tracked", "staged-new" })
         {
             if (kind == "tracked") repo.Write("seed.txt", "edited");
-            if (kind == "untracked") repo.Write("new-\u00e9.txt", "bytes");
-            var tool = reader.Capture(nested);
+            if (kind == "staged-new")
+            {
+                repo.Write("new-\u00e9.txt", "bytes");
+                repo.Git("add", "new-\u00e9.txt");
+            }
+            var tool = SourceSnapshot.CaptureHead(nested);
             tool.CaptureStatus.ShouldBe("known", kind);
             tool.Commit.ShouldBe(repo.Git("rev-parse", "HEAD").Trim(), kind);
             tool.DirtyFiles.ShouldBe(kind switch { "clean" => 0, "tracked" => 1, _ => 2 }, kind);
             tool.Fingerprint.ShouldNotBe(previous, kind + " changes the fingerprint");
-            reader.Capture(repo.Root).Fingerprint.ShouldBe(tool.Fingerprint, kind + ": a nested folder names its repository");
+            SourceSnapshot.CaptureHead(repo.Root).Fingerprint.ShouldBe(tool.Fingerprint, kind + ": a nested folder names its repository");
             previous = tool.Fingerprint;
         }
 
         repo.Git("restore", "--staged", "--worktree", "seed.txt");
+        repo.Git("rm", "-q", "--cached", "new-\u00e9.txt");
         File.Delete(Path.Combine(repo.Root, "new-\u00e9.txt"));
         var linked = Path.Combine(Path.GetTempPath(), "c835-linked-" + Guid.NewGuid().ToString("N"));
         try
@@ -262,9 +221,9 @@ public sealed class CheckpointSourceStateTests
             File.Exists(Path.Combine(linked, ".git")).ShouldBeTrue("linked-worktree-git-file");
             var linkedNested = Path.Combine(linked, "nested folder");
             Directory.CreateDirectory(linkedNested);
-            var tool = reader.Capture(linkedNested);
+            var tool = SourceSnapshot.CaptureHead(linkedNested);
             tool.CaptureStatus.ShouldBe("known");
-            tool.Fingerprint.ShouldBe(reader.Capture(repo.Root).Fingerprint, "linked-root-equality");
+            tool.Fingerprint.ShouldBe(SourceSnapshot.CaptureHead(repo.Root).Fingerprint, "linked-root-equality");
         }
         finally
         {
@@ -283,11 +242,11 @@ public sealed class CheckpointSourceStateTests
         switch (shape)
         {
             case "rm-cached":
-                // git prints the path twice: a staged deletion and an untracked file.
+                // A staged deletion; the file left on disk is untracked and not listed.
                 repo.Git("rm", "-q", "--cached", "seed.txt");
                 break;
             case "directory-to-file":
-                // HEAD holds a directory where the index now holds a file: git prints mH=000000.
+                // HEAD holds a directory where the index now holds a file.
                 repo.Write("folder/inner.txt", "inner\n");
                 repo.Git("add", "folder/inner.txt");
                 repo.Git("commit", "-qm", "folder");
@@ -306,12 +265,12 @@ public sealed class CheckpointSourceStateTests
                 repo.Git("update-index", "--index-version", "4");
                 break;
         }
-        var tool = new SourceSnapshot().Capture(repo.Root);
+        var tool = SourceSnapshot.CaptureHead(repo.Root);
         tool.CaptureStatus.ShouldBe("known", shape);
         tool.DirtyFiles.ShouldNotBeNull(shape);
         tool.DirtyFiles!.Value.ShouldBeGreaterThan(0, shape);
-        new SourceSnapshot().Capture(repo.Root).Fingerprint.ShouldBe(tool.Fingerprint, shape + ": stable across captures");
-        if (shape == "rm-cached") tool.DirtyFiles.ShouldBe(2, "a staged deletion and an untracked file");
+        SourceSnapshot.CaptureHead(repo.Root).Fingerprint.ShouldBe(tool.Fingerprint, shape + ": stable across captures");
+        if (shape == "rm-cached") tool.DirtyFiles.ShouldBe(1, "a staged deletion; the untracked copy is not listed");
     }
 
     [Test]
@@ -323,11 +282,10 @@ public sealed class CheckpointSourceStateTests
     private static void HiddenIndexEditIsUnknown(string setFlag, string clearFlag)
     {
         using var repo = new GitFixture();
-        var reader = new SourceSnapshot();
         var label = setFlag == "--assume-unchanged" ? "assume-unchanged-tool-hidden" : "skip-worktree-tool-hidden";
         void Capture(string status, string? code)
         {
-            var tool = reader.Capture(repo.Root);
+            var tool = SourceSnapshot.CaptureHead(repo.Root);
             tool.CaptureStatus.ShouldBe(status, label);
             tool.ErrorCode.ShouldBe(code, label);
         }

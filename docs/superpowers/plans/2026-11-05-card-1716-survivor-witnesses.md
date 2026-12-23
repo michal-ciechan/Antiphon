@@ -63,9 +63,10 @@ bounds; teardown joins retain 30 seconds. Existing assertions/timeouts stay inta
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial | Environment |
 |---|---|---|---|---|---|---|---:|---:|---|---|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1716-witness/` | recovery | `/*/*/ChannelInboundRecoveryTests*/*` | V-1, V-2, V-3, R-1 | all listed, 0 failed | 48 | 12 | true | `TEMP=/tmp` |
-| CP-2 | S1 | CP-1 | bridge-adjacent | `/*/*/(ChannelBridge*)\|(ChannelInputWithheldIncidentTests*)/*` | R-2 | all listed, 0 failed | 2 | 4 | true | `TEMP=/tmp` |
-| CP-3 | S1 | CP-1 | classification-guards | `/*/*/(TestClassificationPolicy*)\|(TestClassificationGuard*)\|(SlowTestRegistryMerge*)\|(SlowTestTripwire*)/*` | R-3 | all listed, 0 failed | 4 | 3 | true | `TEMP=/tmp` |
+| CP-1 | S1 | `tests/Antiphon.Server.Channels.Tests -> bin-channels-c1716-witness/` | recovery | `/*/*/ChannelInboundRecoveryTests*/*` | V-1, V-2, V-3, R-1 | all listed, 0 failed | 48 | 12 | true | `TEMP=/tmp` |
+| CP-2 | S1 | `tests/Antiphon.Tests -> bin-c1716-witness/` | bridge-adjacent | `/*/*/ChannelBridge*/*` | R-2 | Combined with CP-2-channels, all listed, 0 failed | 1 | 4 | true | `TEMP=/tmp` |
+| CP-2-channels | S1 | `tests/Antiphon.Server.Channels.Tests -> bin-channels-c1716-channels-cp-2/` | bridge-adjacent-channels | `/*/*/(ChannelBridgeServiceUnitTests*)\|(ChannelInputWithheldIncidentTests*)/*` | R-2 | Run all selected channel cases. Apply the combined expectation in CP-2. | 1 | 4 | true | `TEMP=/tmp` |
+| CP-3 | S1 | CP-2 | classification-guards | `/*/*/(TestClassificationPolicy*)\|(TestClassificationGuard*)\|(SlowTestRegistryMerge*)\|(SlowTestTripwire*)/*` | R-3 | all listed, 0 failed | 4 | 3 | true | `TEMP=/tmp` |
 
 ## Performance budget
 

@@ -209,7 +209,7 @@ public sealed class CheckpointExecutorLogTests : CheckpointTestBase
         var repo = TempDir();
         var manifest = new CheckpointManifest();
         manifest.Checkpoints.Add(new CheckpointSpec { Id = "CP-1", After = ["S1"], Command = "true", EstimatedMinutes = 1 });
-        var request = new RunRequest { Slots = "off", KeepOutputs = true };
+        var request = new RunRequest { Slots = "off"};
         var run = CheckpointApp.CreateRun(manifest, request, repo,
             new CheckpointApp.Runtime { SourceCapture = _ => CheckpointFixtures.CleanSource() });
         var sink = new GatedSink();

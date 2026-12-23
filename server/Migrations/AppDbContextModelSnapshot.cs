@@ -10940,6 +10940,27 @@ namespace Antiphon.Server.Migrations
                     b.Property<bool>("StandingInstruction")
                         .HasColumnType("boolean");
 
+                    b.Property<DateTime?>("SyncAttemptedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("SyncAttempts")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("SyncError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("SyncErrorKind")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("SyncFailedOperation")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTime?>("SyncNextAttemptAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("SyncState")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -16484,6 +16505,80 @@ namespace Antiphon.Server.Migrations
                     b.HasIndex("TemplateGroupId");
 
                     b.ToTable("WorkflowTemplates", (string)null);
+                });
+
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.WorkspaceDiskAlertState", b =>
+                {
+                    b.Property<string>("RunnerId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("VolumePath")
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.Property<int>("Severity")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("ClaimId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ClaimUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("CoalescedCount")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("FirstLowAlertId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("LastSampleAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("PendingAlertId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("PendingCreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PendingDedupKey")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("PendingDetail")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<string>("PendingTitle")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<int>("Thresholds")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("RunnerId", "VolumePath", "Severity");
+
+                    b.HasIndex("PendingAlertId")
+                        .IsUnique()
+                        .HasFilter("\"PendingAlertId\" IS NOT NULL");
+
+                    b.HasIndex("NextAttemptAt", "PendingAlertId")
+                        .HasFilter("\"PendingAlertId\" IS NOT NULL");
+
+                    b.HasIndex("RunnerId", "VolumePath", "Severity")
+                        .HasDatabaseName("IX_WorkspaceDiskAlertStates_Drained")
+                        .HasFilter("\"PendingAlertId\" IS NULL");
+
+                    b.ToTable("WorkspaceDiskAlertStates");
                 });
 
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.WorkspaceUseReservation", b =>

@@ -102,6 +102,9 @@ cancelled, so a 4-hour `updateDebounceSeconds` does not hold it back.
   in the repo file.
 - `reviewRequestTeams` (instance rule only): `org/team` names whose team review requests count as a request of the
   bot, when GitHub confirms the bot's login belongs to the team. Empty (the default): only a request naming the bot.
+- `reviewRequestTeamsMembership` (instance rule only, GitHub #351): `required` (the default) keeps the membership check
+  above; `not-required` counts a request for a listed team from a person with write access even when the bot is not a
+  member, so a service account need not join every CODEOWNERS team.
 
 ## Scopes and precedence
 
@@ -310,6 +313,20 @@ stream's state at the time (healthy, lag, last message time, partitions assigned
 Misses are judged only when the Kafka trigger is enabled, and only for changes made after the consumer last
 started. That way a restart, which empties the in-memory ledger, does not produce false misses. A change made while
 the consumer was unhealthy is noted with that state, because the cause there is the outage, not the event.
+
+**Merged before review (GitHub #354).** When the stream is behind, a PR can open and merge before its `opened` event is
+handled. A start-capable event (`opened`, `reopened`, `ready_for_review`, `labeled`) handled for a PR that is no longer
+open, with no run, is decided as if the PR were open. If the rules would have started a review, the decision keeps the
+original event (`Opened`, not `Closed`), is `Ignore`, and its reason starts with one of:
+
+- `Merged before review`: the PR merged before Antiphon looked;
+- `Merged too fast to review`: it merged within 2 minutes of the event, so no reviewer could have acted on it anyway;
+- `Closed before review`: it closed without merging.
+
+The reason goes on with the timings it knows, for example "merged 20 min after the Opened event, handled 35 min after it
+merged, 55 min after the event; it would have started a review". A PR the rules would not have started (a draft, an
+excluded author, a path rule not matched) keeps its plain ignore. Such PRs can be reviewed after the fact with
+`/antiphon review` or a manual start.
 
 **3. Reports.**
 

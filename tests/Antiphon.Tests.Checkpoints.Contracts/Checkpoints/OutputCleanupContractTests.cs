@@ -30,7 +30,7 @@ public sealed class OutputCleanupContractTests : CheckpointTestBase
         ReadOnlyDirectory.Delete(Path.Combine(root, ".git", "refs"));
         File.Delete(Path.Combine(root, ".git", "HEAD"));
 
-        var result = OutputCleanup.CleanOwnedOutputs(root, ["bin-safe"], 0, false, false, createdPaths: [output]);
+        var result = OwnedOutputRemoval.Remove(root, "bin-safe", output);
 
         File.ReadAllText(sentinel).ShouldBe("keep");
         result.Deleted.ShouldBeEmpty();
@@ -49,7 +49,7 @@ public sealed class OutputCleanupContractTests : CheckpointTestBase
         Directory.CreateSymbolicLink(link, outside);
         try
         {
-            var result = OutputCleanup.CleanOwnedOutputs(root, ["bin-link"], 0, false, false, createdPaths: [link]);
+            var result = OwnedOutputRemoval.Remove(root, "bin-link", link);
             File.ReadAllText(sentinel).ShouldBe("outside");
             Directory.Exists(link).ShouldBeTrue();
             result.Deleted.ShouldBeEmpty();
@@ -81,7 +81,7 @@ public sealed class OutputCleanupContractTests : CheckpointTestBase
         SafeWrite.Require(OwnedOutputLedger.Seal(output, exited));
 
         SafeWrite.MatchesCreation(map).ShouldBeTrue();
-        var cleaned = OutputCleanup.CleanOwnedOutputs(root, ["bin-c1310"], 0, false, false, createdPaths: [output]);
+        var cleaned = OwnedOutputRemoval.Remove(root, "bin-c1310", output);
         cleaned.Refusals.ShouldBeEmpty();
         cleaned.Deleted.ShouldBe([output]);
         Directory.Exists(output).ShouldBeFalse();
@@ -95,7 +95,7 @@ public sealed class OutputCleanupContractTests : CheckpointTestBase
         SafeWrite.Require(OwnedOutputLedger.Seal(lateOutput, lateExit));
         var late = Path.Combine(lateOutput, "late.txt");
         File.WriteAllText(late, "USER");
-        var kept = OutputCleanup.CleanOwnedOutputs(lateRoot, ["bin-c1310"], 0, false, false, createdPaths: [lateOutput]);
+        var kept = OwnedOutputRemoval.Remove(lateRoot, "bin-c1310", lateOutput);
         kept.Refusals.ShouldBe(["output-ledger-mismatch; left in place: " + late]);
         kept.Deleted.ShouldBeEmpty();
         File.ReadAllText(late).ShouldBe("USER");
@@ -114,7 +114,7 @@ public sealed class OutputCleanupContractTests : CheckpointTestBase
         SafeWrite.Require(OwnedOutputLedger.Seal(linkOutput, linkExit));
         SafeWrite.MatchesCreation(linked).ShouldBeFalse();
         SafeWrite.MatchesCreation(sibling).ShouldBeTrue();
-        var linkedResult = OutputCleanup.CleanOwnedOutputs(linkRoot, ["bin-c1310"], 0, false, false, createdPaths: [linkOutput]);
+        var linkedResult = OwnedOutputRemoval.Remove(linkRoot, "bin-c1310", linkOutput);
         linkedResult.Refusals.ShouldBe(["output-ledger-mismatch; left in place: " + linked]);
         linkedResult.Deleted.ShouldBeEmpty();
         File.ReadAllText(outside).ShouldBe("OUTSIDE");
@@ -157,7 +157,7 @@ public sealed class OutputCleanupContractTests : CheckpointTestBase
         var exited = CheckpointFixtures.AfterFileClock(built);
         SafeWrite.Require(OwnedOutputLedger.Seal(output, exited));
         SafeWrite.MatchesCreation(built).ShouldBeTrue();
-        var cleaned = OutputCleanup.CleanOwnedOutputs(root, ["bin-c1318"], 0, false, false, createdPaths: [output]);
+        var cleaned = OwnedOutputRemoval.Remove(root, "bin-c1318", output);
         cleaned.Refusals.ShouldBeEmpty();
         cleaned.Deleted.ShouldBe([output]);
         Directory.Exists(output).ShouldBeFalse();
@@ -176,7 +176,7 @@ public sealed class OutputCleanupContractTests : CheckpointTestBase
         File.SetLastWriteTimeUtc(stamped, inside.UtcDateTime);
         SafeWrite.Require(OwnedOutputLedger.Seal(clockOutput, clockExit));
         SafeWrite.MatchesCreation(stamped).ShouldBeFalse();
-        var stampedResult = OutputCleanup.CleanOwnedOutputs(clockRoot, ["bin-c1318"], 0, false, false, createdPaths: [clockOutput]);
+        var stampedResult = OwnedOutputRemoval.Remove(clockRoot, "bin-c1318", clockOutput);
         stampedResult.Refusals.ShouldBe(["output-ledger-mismatch; left in place: " + stamped]);
         stampedResult.Deleted.ShouldBeEmpty();
         File.ReadAllText(stamped).ShouldBe("TAMPERED");
@@ -220,7 +220,7 @@ public sealed class OutputCleanupContractTests : CheckpointTestBase
         (copyCreated <= exited).ShouldBeTrue("copy creation is not after the observed exit");
         SafeWrite.Require(OwnedOutputLedger.Seal(output, exited));
         SafeWrite.MatchesCreation(copied).ShouldBeTrue();
-        var cleaned = OutputCleanup.CleanOwnedOutputs(root, ["bin-c1318"], 0, false, false, createdPaths: [output]);
+        var cleaned = OwnedOutputRemoval.Remove(root, "bin-c1318", output);
         cleaned.Refusals.ShouldBeEmpty();
         cleaned.Deleted.ShouldBe([output]);
         Directory.Exists(output).ShouldBeFalse();
@@ -268,7 +268,7 @@ public sealed class OutputCleanupContractTests : CheckpointTestBase
         retries.ShouldBe(releaseAttempt, "the first stat met the holder and retried until it was released");
 
         SafeWrite.MatchesCreation(payload).ShouldBeTrue();
-        var adopted = OutputCleanup.CleanOwnedOutputs(root, ["bin-c1318"], 0, false, false, createdPaths: [output]);
+        var adopted = OwnedOutputRemoval.Remove(root, "bin-c1318", output);
         adopted.Refusals.ShouldBeEmpty();
         adopted.Deleted.ShouldBe([output]);
 
@@ -281,7 +281,7 @@ public sealed class OutputCleanupContractTests : CheckpointTestBase
         using (new FileStream(heldPayload, FileMode.Open, FileAccess.Read, FileShare.None))
             SafeWrite.Require(OwnedOutputLedger.Seal(heldOutput, heldExit));
         SafeWrite.MatchesCreation(heldPayload).ShouldBeFalse();
-        var refused = OutputCleanup.CleanOwnedOutputs(heldRoot, ["bin-c1318"], 0, false, false, createdPaths: [heldOutput]);
+        var refused = OwnedOutputRemoval.Remove(heldRoot, "bin-c1318", heldOutput);
         refused.Refusals.ShouldBe(["output-ledger-mismatch; left in place: " + heldPayload]);
         refused.Deleted.ShouldBeEmpty();
         File.ReadAllText(heldPayload).ShouldBe("COMPILER");

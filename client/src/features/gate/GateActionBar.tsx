@@ -1,5 +1,6 @@
 import { Box, Group, Button } from '@mantine/core'
 import { VscCheck, VscClose, VscArrowLeft } from 'react-icons/vsc'
+import { usePhoneSuggestion } from '../../shared/usePhone'
 import { PromptBar } from './PromptBar'
 
 interface GateActionBarProps {
@@ -29,6 +30,7 @@ export function GateActionBar({
   onAddComment,
   disabled = false,
 }: GateActionBarProps) {
+  const phone = usePhoneSuggestion('phone-approve')
   return (
     <Box
       style={{
@@ -38,12 +40,13 @@ export function GateActionBar({
         backgroundColor: 'var(--mantine-color-dark-7)',
       }}
     >
-      <Group gap="md" wrap="nowrap">
+      {/* On a phone the prompt takes a row of its own above the decision, so all five actions fit. */}
+      <Group gap={phone ? 'xs' : 'md'} wrap={phone ? 'wrap-reverse' : 'nowrap'}>
         {/* Gate action buttons — left side */}
         {showGateActions && (
-          <Group gap="xs" style={{ flexShrink: 0 }}>
+          <Group gap="xs" grow={phone} wrap={phone ? 'nowrap' : undefined} style={phone ? { flex: '1 0 100%' } : { flexShrink: 0 }}>
             <Button
-              size="sm"
+              size={phone ? 'xs' : 'sm'}
               color="success"
               leftSection={<VscCheck size={14} />}
               onClick={onApprove}
@@ -52,7 +55,7 @@ export function GateActionBar({
               Approve
             </Button>
             <Button
-              size="sm"
+              size={phone ? 'xs' : 'sm'}
               color="warning"
               leftSection={<VscClose size={14} />}
               onClick={onReject}
@@ -61,7 +64,7 @@ export function GateActionBar({
               Reject
             </Button>
             <Button
-              size="sm"
+              size={phone ? 'xs' : 'sm'}
               variant="default"
               leftSection={<VscArrowLeft size={14} />}
               onClick={onGoBack}
@@ -77,6 +80,7 @@ export function GateActionBar({
           onSendToAgent={onSendToAgent}
           onAddComment={onAddComment}
           disabled={disabled}
+          phone={phone}
         />
       </Group>
     </Box>

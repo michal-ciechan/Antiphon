@@ -17,6 +17,38 @@ client/src/test/fixtures/contract/*.json            ← the ONLY allowed source 
 docs/ui-screenshots/*.png (+ README index)          ← visual docs + drastic-breakage tripwire
 ```
 
+## Quick start: Storybook, a CDP browser and screenshots (any machine)
+
+All commands run in `client/`. Run `npm ci` first if `client/node_modules` is missing.
+
+1. **Storybook.** `npm run storybook` serves on http://localhost:17209 and stays up; stop it with Ctrl+C. The desktop AppHost runs
+   it already as a managed npm app, so check the port first: `curl -sf http://localhost:17209/index.json` answers when one is up.
+   That index lists every story id, which is the `id=` of the story's bare page
+   `http://localhost:17209/iframe.html?id=<story-id>&viewMode=story`.
+2. **A browser that speaks CDP on 9222.**
+   - **Windows desktop:** the shared Edge already listens on 9222 ([external-site-operations.md](external-site-operations.md)).
+     Use it, and start nothing.
+   - **macOS, Linux or a headless host:** install playwright-core's Chromium once with `npx playwright-core install chromium`.
+     It goes to the user's Playwright cache (`~/Library/Caches/ms-playwright` on macOS, `~/.cache/ms-playwright` on Linux), not
+     the repo. Then run `npm run cdp-browser`, which is headless and uses a throwaway profile; add `-- --headed` for a window, or
+     set `CDP_PORT` for another port. It prints `CDP ready: Chrome/<version> at http://localhost:9222` and runs until Ctrl+C. If
+     the port already answers CDP, it starts nothing and leaves that browser to be used.
+   - **Check it:** `curl -s http://localhost:9222/json/version` returns the browser and protocol version. Any CDP client works
+     against it: playwright-core's `chromium.connectOverCDP('http://localhost:9222')`, browser-harness, or the DevTools `/json`
+     endpoints.
+3. **Screenshots.**
+   - **The story set:** `npm run screenshots -- <story-id substring>` (section 3). It writes to `docs/ui-screenshots/` by default;
+     set `SCREENSHOTS_OUT=<folder>` to look without touching the committed images, for example
+     `SCREENSHOTS_OUT=/tmp/shots npm run screenshots -- pages-after-merge`.
+   - **Any page:** `npm run cdp-screenshot -- <url> <out.png> [--width 1440] [--height 900] [--full] [--wait <selector>]`. It opens
+     its own tab in the CDP browser, waits for the network to go quiet, saves the PNG and closes the tab. The browser stays up. For
+     example, `npm run cdp-screenshot -- 'http://localhost:17209/iframe.html?id=pages-after-merge--environments&viewMode=story' /tmp/env.png`.
+     It also works on the running app (http://localhost:17203).
+   - **Another browser:** `BU_CDP_URL` points both screenshot scripts at a different CDP endpoint.
+
+Never point these at a person's own browser profile. `cdp-browser` always uses a fresh temporary profile. Real external sites
+(sign-ins, vaults) follow [external-site-operations.md](external-site-operations.md) instead.
+
 ## 1. Contract snapshots (`ContractSnapshotTests`)
 
 - Uses **`SharedApp`** — one `AntiphonAppFixture` (Kestrel + Postgres testcontainer) per test
@@ -48,9 +80,9 @@ docs/ui-screenshots/*.png (+ README index)          ← visual docs + drastic-br
 
 ## 3. Screenshots (`npm run screenshots`)
 
-- `client/scripts/storybook-screenshots.mjs` connects **over CDP to the already-running Edge**
-  (`BU_CDP_URL`, default `localhost:9222` — the same browser browser-harness drives; no browser
-  download), renders every story's bare `iframe.html` (manager chrome never appears), disables
+- `client/scripts/storybook-screenshots.mjs` connects **over CDP to an already-running browser**
+  (`BU_CDP_URL`, default `localhost:9222`: the desktop's shared Edge that browser-harness drives, or
+  `npm run cdp-browser` elsewhere, see the quick start), renders every story's bare `iframe.html` (manager chrome never appears), disables
   animations/caret, waits for Monaco where present, and writes
   `docs/ui-screenshots/<story-id>.png` plus a `README.md` index.
 - Uses the running Storybook on 17209 or boots one itself (`--ci`) and kills it after.

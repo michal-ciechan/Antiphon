@@ -23,6 +23,8 @@ import { BYOA_KEY_ENV, BYOA_KEY_HEADER, type ByoaKeyCreatedDto, type ByoaKeyDto 
 import { useByoaPageContext } from './byoaContext'
 import { ByoaIcon } from './ByoaIcon'
 import { useByoaKeyRequests, useByoaKeys, useByoaScopes, useCreateByoaKey, useRevokeByoaKey } from './useByoa'
+import { useSuggestion } from '../../shared/suggestions'
+import { RevokeKeyModal } from '../credentials/RevokeKeyModal'
 import { GuideLink } from '../guides/GuideLink'
 
 const LIFETIMES = [
@@ -59,6 +61,8 @@ export function ByoaKeysPage() {
   const [rate, setRate] = useState<number | string>('')
   const [created, setCreated] = useState<ByoaKeyCreatedDto | null>(null)
   const [historyFor, setHistoryFor] = useState<ByoaKeyDto | null>(null)
+  const askFirst = useSuggestion('revoke')
+  const [revoking, setRevoking] = useState<ByoaKeyDto | null>(null)
 
   useByoaPageContext({
     area: 'other',
@@ -218,7 +222,7 @@ export function ByoaKeysPage() {
                           color="danger"
                           leftSection={<TbTrash size={14} />}
                           loading={revoke.isPending && revoke.variables === k.id}
-                          onClick={() => revoke.mutate(k.id)}
+                          onClick={() => { if (askFirst) { revoke.reset(); setRevoking(k) } else revoke.mutate(k.id) }}
                           data-testid={`byoa-revoke-${k.prefix}`}
                         >
                           Revoke
@@ -280,6 +284,22 @@ export function ByoaKeysPage() {
           </Stack>
         </Paper>
       </Box>
+
+      {askFirst && (
+        <RevokeKeyModal
+          name={revoking?.name ?? null}
+          facts={revoking && <>
+            Key <Code>byoa_{revoking.prefix}…</Code>, last used {when(revoking.lastUsedAt)}, {revoking.requestCount} requests so far.
+            It may:{' '}
+            {revoking.scopes.join(', ')}.
+          </>}
+          effect="An agent that uses it is refused at its next request."
+          busy={revoke.isPending}
+          error={revoke.error ? getApiErrorMessage(revoke.error, 'The key was not revoked.') : null}
+          onRevoke={() => revoking && revoke.mutate(revoking.id, { onSuccess: () => setRevoking(null) })}
+          onClose={() => { revoke.reset(); setRevoking(null) }}
+        />
+      )}
 
       <KeyHistoryModal keyRow={historyFor} onClose={() => setHistoryFor(null)} />
     </Stack>

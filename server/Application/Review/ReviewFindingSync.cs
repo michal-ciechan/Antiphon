@@ -40,7 +40,7 @@ public sealed class ReviewFindingSync(IReviewFindingSyncStore store, IUnitOfWork
                 logger.LogWarning("Summary recovery interrupted ({Kind}). Continuing finding sync.", ex.GetType().Name);
             }
         }
-        var pending = await store.PendingFindingIdsAsync(ct);
+        var pending = await store.PendingFindingIdsAsync(time.GetUtcNow().UtcDateTime, ct);
         if (pending.Count == 0)
             return 0;
 
@@ -69,6 +69,9 @@ public sealed class ReviewFindingSync(IReviewFindingSyncStore store, IUnitOfWork
 
             foreach (var evt in finding.Events.Where(e => e.SyncState == ReviewSyncState.Pending).OrderBy(e => e.CreatedAt))
             {
+                // GitHub #363: an event backing off holds the later ones, so replies stay in order.
+                if (evt.SyncNextAttemptAt > time.GetUtcNow().UtcDateTime)
+                    break;
                 handled++;
                 if (binding is null || !binding.Host.Capabilities.CanReplyToThreads || finding.ExternalCommentId is null || subject.PrNumber is null)
                 {
@@ -94,36 +97,55 @@ public sealed class ReviewFindingSync(IReviewFindingSyncStore store, IUnitOfWork
 
                 var audited = router.AuditWrites(binding, run.Id, run.HeadSha,
                     new(finding.Id, evt.Id, finding.ExternalThreadId, finding.ExternalCommentId, finding.ExternalThreadUrl));
+                var now = time.GetUtcNow().UtcDateTime;
+                // GitHub #363: a reply that posted on an earlier attempt is not posted again; only the resolve is retried.
+                var replied = resolveOnly || evt.SyncFailedOperation == ResolveOperation;
                 try
                 {
                     var resolves = Resolves(evt, trustAuthor);
-                    if (!resolveOnly)
+                    if (!replied)
+                    {
                         await ReplyOnceAsync(run, evt.Id, audited, finding.ExternalCommentId, reply, ct);
+                        replied = true;
+                    }
                     // A thread id not recorded at publish is looked up by the comment that started it (GitHub GraphQL).
+                    string? skipped = null;
                     if (resolves && binding.Host.Capabilities.CanResolveThreads && (finding.ExternalThreadId ?? finding.ExternalCommentId) is { } thread)
                     {
-                        await audited.Host.ResolveThreadAsync(audited.Target, thread, ct);
-                        finding.ObservedResolvedThreadId = thread;
+                        // GitHub #356: an account the host remembers as below write access replies but never resolves.
+                        skipped = await audited.Host.ThreadResolvesRefusedAsync(audited.Target, ct);
+                        if (skipped is null)
+                        {
+                            await audited.Host.ResolveThreadAsync(audited.Target, thread, ct);
+                            finding.ObservedResolvedThreadId = thread;
+                        }
                     }
-                    evt.SyncState = ReviewSyncState.Synced;
+                    MarkSynced(evt, now, skipped);
                 }
                 catch (CodeHostException ex) when (ex.Kind is CodeHostFailureKind.Unavailable or CodeHostFailureKind.RateLimited)
                 {
                     logger.LogWarning("Review finding {Key}: reply not synced yet ({Message}); retrying on the next pass", finding.Key, ex.Message);
+                    Failed(evt, replied, ex, now, retry: true);
                     break;
                 }
                 catch (CodeHostException ex)
                 {
                     logger.LogWarning("Reply sync failed for finding {Key} on run {RunId}, event {EventId} ({Message})",
                         finding.Key, finding.RunId, evt.Id, ex.Message);
-                    evt.SyncState = ReviewSyncState.Failed;
+                    // GitHub #356: a refused resolve whose permission check found read access is that account's limit, not a failure.
+                    if (replied && ex.Kind == CodeHostFailureKind.Rejected && await audited.Host.ThreadResolvesRefusedAsync(audited.Target, ct) is { } refused)
+                    {
+                        MarkSynced(evt, now, refused);
+                        continue;
+                    }
+                    // A refusal waits for a manual retry; another permanent failure is tried a few times with backoff first.
+                    Failed(evt, replied, ex, now, retry: ex.Kind != CodeHostFailureKind.Rejected && evt.SyncAttempts + 1 < MaxAttempts);
+                    if (evt.SyncState == ReviewSyncState.Pending)
+                        break;
                 }
             }
 
-            finding.SyncState = finding.Events.Any(e => e.SyncState == ReviewSyncState.Pending) ? ReviewSyncState.Pending
-                : finding.Events.Any(e => e.SyncState == ReviewSyncState.Failed) ? ReviewSyncState.Failed
-                : finding.Events.Any(e => e.SyncState == ReviewSyncState.Synced) ? ReviewSyncState.Synced
-                : ReviewSyncState.NotApplicable;
+            finding.SyncState = StateOf(finding);
             finding.UpdatedAt = time.GetUtcNow().UtcDateTime;
         }
 
@@ -131,6 +153,108 @@ public sealed class ReviewFindingSync(IReviewFindingSyncStore store, IUnitOfWork
         foreach (var runId in runIds)
             await events.PublishToAllAsync(ReviewService.RunChangedEvent, new ReviewRunChangedEvent(runId), ct);
         return handled;
+    }
+
+    public const string ReplyOperation = "reply";
+    public const string ResolveOperation = "resolve";
+    public const string NoAccessKind = "NoAccess";
+
+    /// <summary>GitHub #363: a permanent failure other than a refusal is tried this many times in all before it is Failed.</summary>
+    public const int MaxAttempts = 3;
+
+    /// <summary>
+    /// GitHub #363: the wait before the next attempt after <paramref name="attempts"/> failed ones: none after the first (a blip is
+    /// retried on the next pass), then 1, 2, 4 ... minutes, at most an hour.
+    /// </summary>
+    public static TimeSpan Backoff(int attempts) =>
+        attempts <= 1 ? TimeSpan.Zero : TimeSpan.FromMinutes(Math.Min(60, Math.Pow(2, attempts - 2)));
+
+    /// <summary>A finding's sync state from its events: any Pending, else any Failed, else any Synced, else not applicable.</summary>
+    public static ReviewSyncState StateOf(ReviewFinding finding) =>
+        finding.Events.Any(e => e.SyncState == ReviewSyncState.Pending) ? ReviewSyncState.Pending
+        : finding.Events.Any(e => e.SyncState == ReviewSyncState.Failed) ? ReviewSyncState.Failed
+        : finding.Events.Any(e => e.SyncState == ReviewSyncState.Synced) ? ReviewSyncState.Synced
+        : ReviewSyncState.NotApplicable;
+
+    private static void MarkSynced(ReviewFindingEvent evt, DateTime now, string? skippedResolve)
+    {
+        evt.SyncState = ReviewSyncState.Synced;
+        evt.SyncAttemptedAt = now;
+        evt.SyncNextAttemptAt = null;
+        evt.SyncFailedOperation = skippedResolve is null ? null : ResolveOperation;
+        evt.SyncErrorKind = skippedResolve is null ? null : NoAccessKind;
+        evt.SyncError = skippedResolve is null ? null : Cap(skippedResolve);
+    }
+
+    private static void Failed(ReviewFindingEvent evt, bool replied, CodeHostException ex, DateTime now, bool retry)
+    {
+        evt.SyncAttempts++;
+        evt.SyncAttemptedAt = now;
+        evt.SyncFailedOperation = replied ? ResolveOperation : ReplyOperation;
+        evt.SyncErrorKind = ex.Kind.ToString();
+        evt.SyncError = Cap(ex.Message);
+        evt.SyncState = retry ? ReviewSyncState.Pending : ReviewSyncState.Failed;
+        evt.SyncNextAttemptAt = retry && Backoff(evt.SyncAttempts) > TimeSpan.Zero ? now + Backoff(evt.SyncAttempts) : null;
+    }
+
+    private static string Cap(string text) => text.Length <= 1000 ? text : text[..999] + "…";
+
+    /// <summary>
+    /// GitHub #363: a person asked to retry: every Failed event of <paramref name="findings"/> is Pending again, due now, with its
+    /// attempt count reset (a reply that posted is still not posted again: the failed operation and the reply receipt say so).
+    /// Returns the events reset.
+    /// </summary>
+    public static int ResetFailed(IEnumerable<ReviewFinding> findings, DateTime now)
+    {
+        var reset = 0;
+        foreach (var finding in findings)
+        {
+            foreach (var evt in finding.Events.Where(e => e.SyncState == ReviewSyncState.Failed))
+            {
+                evt.SyncState = ReviewSyncState.Pending;
+                evt.SyncAttempts = 0;
+                evt.SyncNextAttemptAt = null;
+                reset++;
+            }
+            finding.SyncState = StateOf(finding);
+            finding.UpdatedAt = now;
+        }
+        return reset;
+    }
+
+    /// <summary>
+    /// GitHub #363: the thread is resolved on the code host (by anyone), so an event whose only failure was the resolve is done:
+    /// Synced, with a note who resolved it. Returns whether any event changed.
+    /// </summary>
+    public static bool SettleResolvedThread(ReviewFinding finding, string? resolvedBy, DateTime now)
+    {
+        var settled = false;
+        foreach (var evt in finding.Events.Where(e => e.SyncFailedOperation == ResolveOperation
+                     && (e.SyncState is ReviewSyncState.Failed or ReviewSyncState.Pending || e.SyncErrorKind == NoAccessKind)))
+        {
+            evt.SyncState = ReviewSyncState.Synced;
+            evt.SyncNextAttemptAt = null;
+            evt.SyncFailedOperation = null;
+            evt.SyncErrorKind = null;
+            evt.SyncError = string.IsNullOrWhiteSpace(resolvedBy) ? "The thread was resolved on the code host." : $"The thread was resolved on the code host by {resolvedBy}.";
+            settled = true;
+        }
+        if (settled)
+        {
+            finding.SyncState = StateOf(finding);
+            finding.UpdatedAt = now;
+        }
+        return settled;
+    }
+
+    /// <summary>GitHub #363: Retry now: the failed responses of one finding (or of the run) are pending again, then one sync pass runs.</summary>
+    public async Task<ReviewSyncRetryDto> RetryAsync(Guid runId, Guid? findingId, CancellationToken ct)
+    {
+        var failed = await store.FailedFindingsAsync(runId, findingId, ct);
+        var reset = ResetFailed(failed, time.GetUtcNow().UtcDateTime);
+        if (reset > 0)
+            await work.SaveAsync(ct);
+        return new(reset, reset > 0 ? await SyncAsync(ct) : 0);
     }
 
     // The attempt must survive a lost response or a rollback. Re-read it under the row lock so even

@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { Alert, Button, Group, Modal, Stack, Text } from '@mantine/core'
 import { useStandingSessionHistory, useStartAgent, type AgentSummaryDto, type StartAgentRequest } from '../../api/agents'
 import { getApiErrorMessage } from '../../api/client'
+import { useSuggestion } from '../../shared/suggestions'
+import { SessionTranscriptPanel } from './SessionTranscriptPanel'
 
 export function StandingSessionRecovery({ agent }: { agent: AgentSummaryDto }) {
   const [open, setOpen] = useState(false)
@@ -9,6 +11,8 @@ export function StandingSessionRecovery({ agent }: { agent: AgentSummaryDto }) {
   const [decision, setDecision] = useState<StartAgentRequest>()
   const [error, setError] = useState<string>()
   const [queued, setQueued] = useState(false)
+  const readHere = useSuggestion('dead-links')
+  const [reading, setReading] = useState<string>()
   const history = useStandingSessionHistory(agent.id, open, before)
   const start = useStartAgent(agent.id)
   const held = agent.supervision?.continuityHeldAt
@@ -46,7 +50,9 @@ export function StandingSessionRecovery({ agent }: { agent: AgentSummaryDto }) {
         {history.data?.items.map(session => <Stack key={session.id} gap={4}>
           <Text size="sm">{session.id} · {session.kind} · {session.status}</Text>
           <Text size="xs">{session.cwd}</Text>
-          <Button component="a" href={`/sessions/${session.id}`} variant="subtle">Open {session.id}</Button>
+          {readHere
+            ? <Button variant="subtle" onClick={() => setReading(session.id)}>Open {session.id}</Button>
+            : <Button component="a" href={`/sessions/${session.id}`} variant="subtle">Open {session.id}</Button>}
           <Button variant="light" disabled={!session.eligible || !!agent.liveSession || start.isPending}
             onClick={() => setDecision({ resumeSessionId: session.id })}>Select {session.id}</Button>
           {!session.eligible && <Text size="xs">Unavailable: {session.refusalCode}</Text>}
@@ -60,5 +66,10 @@ export function StandingSessionRecovery({ agent }: { agent: AgentSummaryDto }) {
         </Alert>}
       </Stack>
     </Modal>
+    {readHere && (
+      <Modal opened={!!reading} onClose={() => setReading(undefined)} title={`Conversation ${reading ?? ''}`} size="xl">
+        {reading && <SessionTranscriptPanel sessionId={reading} />}
+      </Modal>
+    )}
   </Stack>
 }

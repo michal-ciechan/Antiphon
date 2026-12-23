@@ -25,7 +25,7 @@
       "globs": [
         "server/Application/Services/AgentTaskDispatcher*.cs",
         "server/Application/Services/RefOnlyDesktopProvisioner.cs",
-        "tests/Antiphon.Tests/TestHelpers/DelegationTestServices.cs"
+        "tests/Antiphon.Tests.Support/TestHelpers/DelegationTestServices.cs"
       ],
       "classes": [
         "PhoneHomeRollingRunnerTests",
@@ -218,7 +218,6 @@
         "CheckpointGitExecutableTests",
         "CheckpointSourceStateTests",
         "CheckpointHeadSourceInProcessTests",
-        "CheckpointGitEncodingScriptTests",
         "CheckpointAdmissionGitContractTests",
         "SafeDeleteTrackedPathDifferentialTests",
         "EvidenceFolderGitContractTests"
@@ -230,14 +229,11 @@
         "tools/Antiphon.Checkpoints.Driver/**",
         "tools/Antiphon.Checkpoints/Execution/ProcessDriver.cs",
         "tools/Antiphon.Checkpoints/Execution/BuildStep.cs",
-        "tools/Antiphon.Checkpoints/BuildConfinement.cs",
         "tools/Antiphon.Checkpoints/ProjectWriteRoots.cs",
-        "tools/Antiphon.Checkpoints/Execution/CheckpointIntermediateCache.cs",
         "tools/Antiphon.Checkpoints/Execution/RowCommand.cs",
         "tools/Antiphon.Checkpoints/Report/ReportValidator.cs",
         "scripts/lib/CheckpointProcessRunner.cs",
         "tests/Antiphon.Tests/Checkpoints/ScriptedBuildProcessFactory.cs",
-        "tests/Antiphon.Tests/Checkpoints/ScriptedGraphs.cs",
         "tests/Antiphon.Tests/Checkpoints/CheckpointWarmCompiler.cs",
         "tests/Antiphon.Tests/Checkpoints/CheckpointTrackedBaselineFixture.cs",
         "tests/Antiphon.Tests/Checkpoints/CheckpointCleanSourceFixture.cs"
@@ -245,11 +241,9 @@
       "classes": [
         "CheckpointScriptedBuildFidelityTests",
         "CheckpointCrossShaParityTests",
-        "CheckpointOutputConfinementTests",
         "CheckpointRepeatBuildIsolationTests",
         "CheckpointTrackedBaselineBuildContractTests",
         "CheckpointCleanSourceBuildContractTests",
-        "CheckpointWarmBuildContractTests",
         "CheckpointColdBuildTests"
       ]
     },
@@ -305,6 +299,7 @@
         "AgentTaskLandReceiptWatermarkSafetyTests",
         "AgentTaskLandReceiptWatermarkTests",
         "ExpectationDebtTests",
+        "LandNotificationDestinationUnitTests",
         "LandReceiptScanCacheTests",
         "PreDispatchFailureDeliveryTests",
         "ReceiptScanDestinationIntegrationTests"
@@ -684,7 +679,7 @@
         "tests/Antiphon.Tests/Application/SessionGenerationExitTests.cs",
         "tests/Antiphon.Tests/TestHelpers/C1514Support.cs",
         "server/Application/Services/AgentTaskLandService.cs",
-        "tests/Antiphon.Tests/TestHelpers/BridgeQueueHarness.cs",
+        "tests/Antiphon.Tests.Support/TestHelpers/BridgeQueueHarness.cs",
         "tests/Antiphon.Tests/Scripts/RcFullTimingContractTests.cs"
       ],
       "added": {
@@ -812,8 +807,7 @@
         "tests/Antiphon.Tests/TestHelpers/InMemoryGitRepository.cs"
       ],
       "classes": [
-        "CheckpointLargeStampTests",
-        "CheckpointConfinementLedgerTests"
+        "CheckpointLargeStampTests"
       ],
       "windows": "required"
     },
@@ -833,12 +827,10 @@
       "globs": [
         "src/Antiphon.HostCleanup/Checkpoints/**",
         "src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj",
-        "tools/Antiphon.Checkpoints/BuildConfinement.cs",
         "tools/Antiphon.Checkpoints/Cleanup/**",
         "tools/Antiphon.Checkpoints/Evidence/ReceiptFile.cs",
         "tools/Antiphon.Checkpoints/State/**",
         "tools/Antiphon.Checkpoints/Execution/ShadowCopy.cs",
-        "tools/Antiphon.Checkpoints/Execution/CheckpointIntermediateCache.cs",
         "tools/Antiphon.Checkpoints/Commands/WaitCommand.cs",
         "tools/Antiphon.Checkpoints/Coverage/ConfinedFileReader.cs",
         "tools/Antiphon.Checkpoints/Report/ReceiptQualification.cs",
@@ -902,12 +894,10 @@
       "globs": [
         "src/Antiphon.HostCleanup/Checkpoints/**",
         "src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj",
-        "tools/Antiphon.Checkpoints/BuildConfinement.cs",
         "tools/Antiphon.Checkpoints/Cleanup/**",
         "tools/Antiphon.Checkpoints/Evidence/ReceiptFile.cs",
         "tools/Antiphon.Checkpoints/State/**",
         "tools/Antiphon.Checkpoints/Execution/ShadowCopy.cs",
-        "tools/Antiphon.Checkpoints/Execution/CheckpointIntermediateCache.cs",
         "tools/Antiphon.Checkpoints/Commands/WaitCommand.cs",
         "tools/Antiphon.Checkpoints/Coverage/ConfinedFileReader.cs",
         "tools/Antiphon.Checkpoints/Report/ReceiptQualification.cs",
@@ -981,12 +971,10 @@
       "globs": [
         "src/Antiphon.HostCleanup/Checkpoints/**",
         "src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj",
-        "tools/Antiphon.Checkpoints/BuildConfinement.cs",
         "tools/Antiphon.Checkpoints/Cleanup/**",
         "tools/Antiphon.Checkpoints/Evidence/ReceiptFile.cs",
         "tools/Antiphon.Checkpoints/State/**",
         "tools/Antiphon.Checkpoints/Execution/ShadowCopy.cs",
-        "tools/Antiphon.Checkpoints/Execution/CheckpointIntermediateCache.cs",
         "tools/Antiphon.Checkpoints/Commands/WaitCommand.cs",
         "tools/Antiphon.Checkpoints/Coverage/ConfinedFileReader.cs",
         "tools/Antiphon.Checkpoints/Report/ReceiptQualification.cs",
@@ -1002,8 +990,7 @@
         "tests/Antiphon.Tests/TestHelpers/NativeHardLink.cs"
       ],
       "classes": [
-        "OutputCleanupContractTests",
-        "CheckpointWarmBuildContractTests"
+        "OutputCleanupContractTests"
       ],
       "windows": "required"
     },

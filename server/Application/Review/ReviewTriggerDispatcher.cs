@@ -182,6 +182,10 @@ public interface IReviewTriggerActions
     Task ApplyAsync(ReviewTriggerRoute route, ReviewTriggerAction action, ReviewWebhookEvent? evt, CancellationToken ct);
     Task<ReviewPollingRepoPassDto> PollFallbackAsync(ReviewPollingRepo repo, CancellationToken ct);
     Task PollAllAsync(CancellationToken ct);
+
+    /// <summary>GitHub #351: the handles a PR comment on the action's repository addresses the bot by.</summary>
+    Task<IReadOnlyList<string>> MentionHandlesAsync(ReviewTriggerAction action, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<string>>([]);
 }
 
 public sealed class ReviewTriggerDispatcher(IReviewTriggerActions actions, ReviewTriggerHealth health,
@@ -237,6 +241,9 @@ public sealed class ReviewTriggerDispatcher(IReviewTriggerActions actions, Revie
 
             // GitHub #185: a pull request's new push is a schedule event too (enrolled for review or not).
             RaisePrPushed(action, evt);
+            // GitHub #351: a PR comment that addresses the bot by name is a command, so it routes on an unenrolled repo like one.
+            if (evt is not null && ReviewWebhookEvents.MayMention(action, evt))
+                action = ReviewWebhookEvents.AsMention(action, evt, await actions.MentionHandlesAsync(action, ct));
             if (action.Kind == ReviewTriggerKind.TeamMembershipChanged && evt is not null)
             {
                 actions.MembershipChanged(evt);
@@ -414,4 +421,11 @@ public sealed class ReviewTriggerActions(ReviewPoller poller, ReviewTriggerSnaps
         poller.PollRepositoryAsync(repo, "fallback", ct);
 
     public Task PollAllAsync(CancellationToken ct) => poller.PollOnceAsync("catch-up", ct);
+
+    public Task<IReadOnlyList<string>> MentionHandlesAsync(ReviewTriggerAction action, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(action.Repo))
+            return Task.FromResult<IReadOnlyList<string>>([]);
+        return poller.MentionHandlesAsync(new ReviewPollingRepo { Repo = action.Repo }, ct);
+    }
 }

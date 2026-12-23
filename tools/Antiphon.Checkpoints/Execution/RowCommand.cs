@@ -23,8 +23,8 @@ namespace Antiphon.Checkpoints;
 /// lines; no slot within --slot-wait-minutes (45) is exit 4 with nothing built or run; an unreachable runner falls back
 /// to an unleased run at -maxcpucount:4 after 60 s. --no-slot asks the broker nothing and passes no -maxcpucount.</item>
 /// <item>The build and run (RowRunner): child output on this console as it arrives, ANTIPHON_TEST_PHASE_* removed from
-/// both children before the row's own journal root is set (CARD-1748), UseAppHost=false off Windows unless a property
-/// names UseAppHost, no deadline unless --row-timeout gives one.</item>
+/// both children before the row's own journal root is set (CARD-1748), in the project's standard bin/ and obj/
+/// (warm across commits), no deadline unless --row-timeout gives one.</item>
 /// <item>report.json and report.md in the results directory whenever it exists (schema 3 with the repeat evidence).</item>
 /// </list>
 /// Exit codes: 0 green; 1 failed tests; 2 invalid input, a dirty tracked tree, a detected tracked change, a failed build,
@@ -43,11 +43,6 @@ internal static class RowCommand
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
     private static readonly Regex FullObjectId = new("^(?:[0-9a-f]{40}|[0-9a-f]{64})$", RegexOptions.CultureInvariant);
     private static readonly Regex OutputPathGuard = new(ManifestValidator.OutputPathPattern, RegexOptions.CultureInvariant);
-    private static readonly HashSet<string> GeneratedLayoutProperties = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "ArtifactsPath", "UseArtifactsOutput", "CustomBeforeDirectoryBuildProps",
-        "AntiphonCheckpointRepositoryRoot", CheckpointIntermediateCache.RootProperty,
-    };
 
     public static async Task<int> RunAsync(Program.ArgSet options, string repo, CheckpointApp.Runtime runtime)
     {
@@ -90,7 +85,7 @@ internal static class RowCommand
 
         row.Source.SourceMode = input.SourceMode;
         var result = await ExecuteAsync(options, repo, project, outputPath, input, row, runtime).ConfigureAwait(false);
-        return row.Complete(result, printReceipt: input.CleanOutputs);
+        return row.Complete(result);
     }
 
     private sealed record Outcome(int ExitCode, string? Reason = null, RowRunResult? Run = null);
@@ -143,7 +138,7 @@ internal static class RowCommand
         var results = row.Results!;
 
         // (3) Source identity (CARD-0835).
-        var capture = runtime.SourceCapture ?? SourceSnapshot.CaptureFor(input.SourceMode == SourceEvidence.HeadMode, runtime.Git);
+        var capture = runtime.SourceCapture ?? SourceSnapshot.CaptureFor(runtime.Git);
         var start = capture(repo);
         var source = new SourceEvidence { Start = start, SourceMode = input.SourceMode };
         row.Source = source;
@@ -152,32 +147,26 @@ internal static class RowCommand
             return new Outcome(ExitCodes.Invalid, "source_unknown");
         if (start.Commit != input.ExpectedSourceSha && input.ExpectedSourceSha is not null)
             return new Outcome(ExitCodes.Invalid, "source_mismatch");
-        if (input.ExpectedSourceSha is not null && start.DirtyFiles != 0)
+        // A qualifying row (an expected SHA, or --strict-source) needs a clean tracked tree; refuse it before any build.
+        if ((input.ExpectedSourceSha is not null || input.SourceMode == SourceEvidence.StrictMode) && start.DirtyFiles != 0)
         {
             source.State = "dirty";
             return new Outcome(ExitCodes.Invalid, "source_dirty");
         }
-        var replay = input.NoBuild
-            ? ResolveReplay(input, repo, project, outputPath, start, platform, runtime.CleanupContext, cancellationToken)
-            : null;
+        var replay = input.NoBuild ? ResolveReplay(input, repo, project, start, runtime.CleanupContext) : null;
         if (replay is { BuildSource: not "verified" } && input.AnalyzersDefaulted)
         {
             // Analyzers change no binary, so a no-build row also replays a producer that kept them (a Merge row, an
             // --analyzers row, a build from before this default). The row then carries that producer's properties.
             var kept = input with { Properties = input.Properties.Where(pair => !pair.Equals(AnalyzerPolicy.Default)).ToList(),
                 AnalyzersDefaulted = false };
-            var alternative = ResolveReplay(kept, repo, project, outputPath, start, platform, runtime.CleanupContext, cancellationToken);
+            var alternative = ResolveReplay(kept, repo, project, start, runtime.CleanupContext);
             if (alternative.BuildSource == "verified")
             {
-                replay.Cache?.Dispose();
                 (replay, input) = (alternative, kept);
                 row.Analyzers = AnalyzerPolicy.State(input.Properties);
             }
-            else
-                alternative.Cache?.Dispose();
         }
-        using var replayCache = replay?.Cache;
-        using var producingCache = OpenProducingCache();
         if (replay is not null)
         {
             row.Build = "reused";
@@ -200,7 +189,7 @@ internal static class RowCommand
         {
             try
             {
-                properties ??= BuildStep.PropertyArguments(input.Properties, platform.IsWindows, input.Repeat, input.CanonicalProject);
+                properties ??= BuildStep.PropertyArguments(input.Properties, input.Repeat, input.CanonicalProject);
                 observed.RecordProperties(properties);
             }
             catch (ManifestValidationException)
@@ -234,7 +223,6 @@ internal static class RowCommand
                 Expect = input.Expect,
                 Properties = input.Properties,
                 ResolvedBuildProperties = properties,
-                IntermediateCache = input.NoBuild ? replayCache : producingCache,
                 BuildObservation = observed,
                 Commit = row.Commit,
                 Source = source,
@@ -252,13 +240,12 @@ internal static class RowCommand
                 ChildOutput = console.WriteLine,
                 ClearedEnvironmentPrefixes = [PhaseEnvironmentPrefix],
             };
-            var runner = new RowRunner(runtime.Driver ?? new ProcessDriver { DotnetShim = input.DotnetShim, Git = runtime.Git },
+            var runner = new RowRunner(runtime.Driver ?? new ProcessDriver { DotnetShim = input.DotnetShim },
                 platform, time, runtime.CleanupContext);
             RowRunResult result;
             try
             {
-                result = await runner.RunAsync(request, new TrailerFilter(console, name,
-                    input.CleanOutputs), cancellationToken).ConfigureAwait(false);
+                result = await runner.RunAsync(request, new TrailerFilter(console, name), cancellationToken).ConfigureAwait(false);
                 observedResult = result;
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -270,25 +257,6 @@ internal static class RowCommand
                 return new Outcome(ExitCodes.Invalid, "source_unknown");
             }
 
-            if (input.CleanOutputs && !input.NoBuild)
-            {
-                var owned = Path.TrimEndingDirectorySeparator(BuildConfinement.LayoutFor(repo, project, outputPath).Owned);
-                var context = runtime.CleanupContext;
-                if (new CheckpointWrite(context).WasCreated(owned))
-                {
-                    var clean = new CheckpointOutputCleanup(context).CleanOwnedOutputs(repo, [Path.GetFileName(owned)],
-                        result.ExitCode, input.CleanOnRed, dryRun: false, createdPaths: [owned]);
-                    row.CleanupRefusal = clean.Refusals.FirstOrDefault()
-                        ?? (!clean.KeptBecauseRed && (context.Io.DirectoryExists(owned) || context.Io.FileExists(owned))
-                            ? "still-present" : null);
-                    row.CleanedOutputs = clean.Deleted.Count == 1;
-                    if (row.CleanupRefusal is { } refusal)
-                    {
-                        console.WriteLine("refused: " + refusal);
-                        return new Outcome(ExitCodes.Invalid, "cleanup_refused", result);
-                    }
-                }
-            }
             return new Outcome(result.ExitCode, Run: result);
         }
         finally
@@ -301,89 +269,22 @@ internal static class RowCommand
                     runtime.BuildObservationJournal, Console.Error.WriteLine, cancellationToken: token), runtime.TimeProvider);
             }
         }
-
-        CheckpointIntermediateCache? OpenProducingCache()
-        {
-            if (input.NoBuild)
-                return null;
-            IReadOnlyList<string> layout;
-            try
-            {
-                layout = BuildStep.PropertyArguments(input.Properties, platform.IsWindows, input.Repeat, input.CanonicalProject);
-            }
-            catch (ManifestValidationException)
-            {
-                return null;
-            }
-
-            if (CheckpointIntermediateCache.OverridesLayout(layout))
-                return null;
-            try
-            {
-                return CheckpointIntermediateCache.TryOpen(repo, start, input.ExpectedSourceSha, reason => console.WriteLine(reason));
-            }
-            catch (Exception ex) when (CheckpointIntermediateCache.IsCacheFailure(ex))
-            {
-                console.WriteLine("checkpoint cache refused: " +
-                    (ex is CheckpointCacheRefusal refusal ? refusal.Message : ex.GetType().Name));
-                return null;
-            }
-        }
     }
 
-    private sealed record Replay(string BuildSource, string? Refusal = null,
-        IReadOnlyList<string>? Properties = null, CheckpointIntermediateCache? Cache = null);
+    private sealed record Replay(string BuildSource, string? Refusal = null, IReadOnlyList<string>? Properties = null);
 
-    private static Replay ResolveReplay(Inputs input, string repo, string project, string outputPath,
-        SourceObservation source, IPlatform platform, CheckpointCleanupContext outputContext, CancellationToken cancellationToken)
+    // A --no-build row runs the project's standard output; the build record in obj/ says whether a checkpoint build at
+    // this source and with these properties produced it (CheckpointBuildBinding). A strict replay needs it verified.
+    private static Replay ResolveReplay(Inputs input, string repo, string project, SourceObservation source, CheckpointCleanupContext outputContext)
     {
-        var original = BuildStep.PropertyArguments(input.Properties, platform.IsWindows, input.Repeat, input.CanonicalProject);
-        var cold = original.ToList();
-        BuildStep.AppendSharedLayout(cold, repo, project, outputPath);
-        var coldCheck = CheckpointBuildBinding.Expected(repo, project, outputPath, cold, source).Check(outputContext);
-        var explicitWarmRoot = CheckpointIntermediateCache.UsesManagedRoot(original);
-        if (coldCheck == "verified" && !explicitWarmRoot)
-            return new Replay(coldCheck, Properties: cold);
-
-        // Explicit producing properties still require the gate if they identify a managed layout.
-        // Strip the generated properties for key derivation only after the supplied values match the receipt.
-        var warmInputs = explicitWarmRoot && coldCheck == "verified"
-            ? BuildStep.PropertyArguments(input.Properties.Where(pair => !GeneratedLayoutProperties.Contains(pair.Key)),
-                platform.IsWindows, input.Repeat, input.CanonicalProject)
-            : original;
-        if (source.DirtyFiles == 0 && !CheckpointIntermediateCache.OverridesLayout(warmInputs))
-        {
-            // Derive both layouts from the request. A receipt cannot supply paths or MSBuild arguments.
-            var warm = warmInputs.ToList();
-            var partition = CheckpointIntermediateCache.PathFor(repo, project, warmInputs, source);
-            BuildStep.AppendSharedLayout(warm, repo, project, outputPath, partition);
-            if (CheckpointBuildBinding.Expected(repo, project, outputPath, warm, source).Check(outputContext) == "verified")
-            {
-                var cache = CheckpointIntermediateCache.TryOpen(repo, source, source.Commit, replay: true,
-                    cancellationToken: cancellationToken);
-                try
-                {
-                    if (cache?.Prepare(project, warmInputs, requireSealed: true, cancellationToken: cancellationToken) is not null)
-                    {
-                        var admitted = new Replay("verified", Properties: warm, Cache: cache);
-                        cache = null;
-                        return admitted;
-                    }
-                }
-                finally { cache?.Dispose(); }
-                return new Replay("verified", "build_cache_unavailable");
-            }
-        }
-
-        // Never forward a managed root through the ordinary unverified cold replay path.
-        if (explicitWarmRoot)
-            return new Replay(coldCheck, coldCheck == "verified" ? "build_cache_unavailable" : "build_source_mismatch");
+        var properties = BuildStep.PropertyArguments(input.Properties, input.Repeat, input.CanonicalProject);
+        var check = CheckpointBuildBinding.Expected(repo, project, properties, source).Check(outputContext);
         var strict = input.ExpectedSourceSha is not null || input.Repeat > 1;
-        return new Replay(coldCheck, strict ? "build_source_mismatch" : null);
+        return new Replay(check, check != "verified" && strict ? "build_source_mismatch" : null, properties);
     }
 
     private sealed record Inputs(
-        bool NoBuild, string SourceMode, bool CleanOutputs, bool CleanOnRed,
+        bool NoBuild, string SourceMode,
         int Repeat, int MinExecuted, List<string> Expect, List<KeyValuePair<string, string>> Properties,
         string? CanonicalProject, string? ExpectedSourceSha, double SlotWaitMinutes, bool NoSlot, bool SlotsOff,
         TimeSpan? RowTimeout, string? TimingRoot, string? DotnetShim,
@@ -458,7 +359,6 @@ internal static class RowCommand
 
         input = new Inputs(
             options.Has("no-build"), strictSource is null ? SourceEvidence.HeadMode : SourceEvidence.StrictMode,
-            !options.Has("keep-outputs") && (options.Has("clean-outputs") || options.Has("clean-on-red")), options.Has("clean-on-red"),
             repeat, minimum, ExpectTokens(options.GetAll("expect")), properties, canonical, expected, wait,
             options.Has("no-slot"), options.Get("slots") == "off", rowTimeout,
             options.Get("timing-root") is { Length: > 0 } timing ? timing : null,
@@ -494,7 +394,7 @@ internal static class RowCommand
         options.Get(name) ?? throw new ManifestValidationException(name, "missing --" + name);
 
     // RowRunner ends each outcome with the trailer; this verb prints it itself, last, after the lease is released.
-    private sealed class TrailerFilter(TextWriter inner, string name, bool deferReceipt) : TextWriter
+    private sealed class TrailerFilter(TextWriter inner, string name) : TextWriter
     {
         private readonly string _trailer = "CHECKPOINT " + name + " EXIT CODE:";
 
@@ -502,8 +402,7 @@ internal static class RowCommand
 
         public override void WriteLine(string? value)
         {
-            if (value is not null && (value.StartsWith(_trailer, StringComparison.Ordinal)
-                || deferReceipt && value.StartsWith("CHECKPOINT " + name + " commit=", StringComparison.Ordinal)))
+            if (value is not null && value.StartsWith(_trailer, StringComparison.Ordinal))
                 return;
             inner.WriteLine(value);
         }
@@ -530,12 +429,10 @@ internal static class RowCommand
         public string Slot { get; set; } = "skipped";
         public string? SlotReason { get; set; }
         public int WaitedSeconds { get; set; }
-        public string? CleanupRefusal { get; set; }
-        public bool CleanedOutputs { get; set; }
         public string? Analyzers { get; set; }
 
-        public int Complete(Outcome outcome, bool printReceipt = false) =>
-            outcome.Run is { } result ? Finish(result, outcome.ExitCode, outcome.Reason, printReceipt) : Fail(outcome.ExitCode, outcome.Reason);
+        public int Complete(Outcome outcome) =>
+            outcome.Run is { } result ? Finish(result, outcome.ExitCode, outcome.Reason) : Fail(outcome.ExitCode, outcome.Reason);
 
         public int Invalid(string message)
         {
@@ -550,19 +447,17 @@ internal static class RowCommand
             return Close(exit, line, reason ?? "invalid", null);
         }
 
-        private int Finish(RowRunResult result, int exit, string? reason, bool printReceipt)
+        private int Finish(RowRunResult result, int exit, string? reason)
         {
             Build = string.IsNullOrEmpty(result.BuildState) ? Build : result.BuildState;
+            // Every outcome is reported as one line (CARD-0585 rule 3): the runner printed it unless it ended early.
             var line = result.Line;
-            if (string.IsNullOrEmpty(line))
-            {
-                // Every outcome is reported as one line (CARD-0585 rule 3), the early ones included.
+            var early = string.IsNullOrEmpty(line);
+            if (early)
                 line = Line(result, null);
-                printReceipt = true;
-            }
             if (reason is not null)
                 line += " reason=" + reason;
-            if (printReceipt)
+            if (early)
                 console.WriteLine(line);
             return Close(exit, line, reason ?? result.State, result);
         }
@@ -612,8 +507,6 @@ internal static class RowCommand
                         ExitCode = exit,
                         Verdict = exit == ExitCodes.Green ? "GREEN" : "INVALID",
                         Reason = result?.EvidenceRefusal ?? (exit == ExitCodes.Green ? null : "source_ineligible"),
-                        CleanedOutputs = CleanedOutputs,
-                        CleanupRefusals = CleanupRefusal is null ? [] : [CleanupRefusal],
                         Rows =
                         [
                             new ReportRow

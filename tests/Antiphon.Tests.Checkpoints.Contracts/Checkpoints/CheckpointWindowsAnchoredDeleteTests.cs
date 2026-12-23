@@ -88,8 +88,7 @@ public sealed class CheckpointWindowsAnchoredDeleteTests
         using var fixture = new NativeFixture();
         var output = fixture.SealedOutput();
 
-        var result = new CheckpointOutputCleanup(fixture.Context).CleanOwnedOutputs(
-            fixture.Root, ["bin-owned"], 0, false, false, createdPaths: [output]);
+        var result = OwnedOutputRemoval.Remove(fixture.Root, "bin-owned", output, fixture.Context);
 
         result.Refusals.ShouldBeEmpty();
         result.Deleted.ShouldBe([output]);

@@ -38,7 +38,7 @@
     <Compile Include="../Antiphon.Tests/TestHelpers/PtyBackendEnvGuard.cs" Link="TestHelpers/PtyBackendEnvGuard.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/Ports/InMemoryReviewStore.cs" Link="TestHelpers/Ports/InMemoryReviewStore.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/MockEventBus.cs" Link="TestHelpers/MockEventBus.cs" />
+    <Compile Include="../Antiphon.Tests.Support/TestHelpers/MockEventBus.cs" Link="TestHelpers/MockEventBus.cs" />
     <Compile Include="../Shared/ReviewArtifactStoreContract.cs" Link="Shared/ReviewArtifactStoreContract.cs" />
     <Compile Include="../Antiphon.Tests/Review/ReviewEndToEndFakes.cs" Link="Review/ReviewEndToEndFakes.cs" />
     <Compile Include="../Antiphon.Tests/Review/ReviewTestLog.cs" Link="Review/ReviewTestLog.cs" />

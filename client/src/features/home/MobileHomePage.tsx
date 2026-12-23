@@ -54,8 +54,9 @@ import { citationHead, formatClockTime, workLineTarget } from './workLineFormat'
 /**
  * GitHub #235: on the team home (`/`) the first band is Needs me (passed as <paramref name="needsMe"/>), replacing the
  * fleet-wide glance; the cockpit (`/cockpit`) keeps the glance.
+ * `inMotion` replaces the second band; null leaves it out.
  */
-export function MobileHomePage({ needsMe }: { needsMe?: ReactNode } = {}) {
+export function MobileHomePage({ needsMe, inMotion: inMotionBand }: { needsMe?: ReactNode; inMotion?: ReactNode } = {}) {
   const attention = useAttention()
   const tasks = useAgentTasks()
 
@@ -115,7 +116,9 @@ export function MobileHomePage({ needsMe }: { needsMe?: ReactNode } = {}) {
           <AttentionGlance />
         </Box>
       )}
-      {tasks.isPending ? (
+      {inMotionBand !== undefined ? (
+        inMotionBand
+      ) : tasks.isPending ? (
         <BandLoading title="In motion" rows={2} testId="in-motion-skeleton" />
       ) : tasks.isError ? (
         <BandError title="In motion" message="Couldn't load running work." testId="in-motion-error" />

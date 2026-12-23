@@ -27,9 +27,10 @@ This requested diagnostic is not a discharged positive-control cycle.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| RED-1 | RepairTests | `tests/Antiphon.Tests -> bin-c1205-r5-red/` | exception-baseline | `/*/*/SessionRunnerHeldEventDeliveryTests*/C1205_Catchup_exception_survives_bounded_held_delivery*` | T53,F1 | Exactly 3 execute; throws/blocked assertion-red, 2 controls green, 0 skipped | 3 | 6 |
+| RED-1 | RepairTests | `tests/Antiphon.Server.HeldEvents.Tests -> bin-c1205-r5-held-red/` | exception-baseline | `/*/*/SessionRunnerHeldEventDeliveryTests*/C1205_Catchup_exception_survives_bounded_held_delivery*` | T53,F1 | Exactly 3 execute; throws/blocked assertion-red, 2 controls green, 0 skipped | 3 | 6 |
 | CP-1 | RepairFix | `tests/Antiphon.Tests -> bin-c1205-r5-green/` | gap-baseline | `/*/Antiphon.Tests.Application/TurnEndGapReproductionTests*/*` | V-1,V-2,R-1 | Exactly 2 green; T01 unchanged | 2 | 6 |
-| CP-2 | RepairFix | `CP-1` | subscription | `/*/Antiphon.Tests.Application/(TurnEndGapReproductionTests*)\|(SessionRunnerStreamReadinessTests*)\|(SessionRunnerEventPumpTests*)\|(SessionRunnerHeldEventDeliveryTests*)\|(SessionRunnerHeldEventExitMatrixTests*)/*` | V-1..7,R-1,R-6,T47..T53 | Exactly 87 green, 0 skipped | 87 | 10 |
+| CP-2 | RepairFix | `CP-1` | subscription | `/*/Antiphon.Tests.Application/(TurnEndGapReproductionTests*)\|(SessionRunnerStreamReadinessTests*)\|(SessionRunnerEventPumpTests*)/*` | V-1..7,R-1,R-6,T47..T53 | Combined with CP-2-held-events, Exactly 87 green, 0 skipped | 30 | 10 |
+| CP-2-held-events | RepairFix | `tests/Antiphon.Server.HeldEvents.Tests -> bin-c1205-s2-repair5-held/` | subscription-held-events | `/*/Antiphon.Tests.Application/(SessionRunnerHeldEventDeliveryTests*)\|(SessionRunnerHeldEventExitMatrixTests*)/*` | V-1..7,R-1,R-6,T47..T53 | Run all selected held event cases. Apply the combined expectation in CP-2. | 57 | 10 |
 | ADJ-1 | RepairFix | `CP-1` | adjacent | `/*/*/(SessionRunnerHttpClientHostStatsTests*)\|(SessionRunnerGenerationWireTests*)\|(SessionRunnerSettingsTests*)\|(SessionStateCommitTests*)\|(TranscriptWorkingStateQueryTests*)/*` | R-7 adjacent compatibility | Exactly 33 green, 0 skipped | 33 | 3 |
 
 ### Cost

@@ -22,8 +22,36 @@ public sealed class ReviewTriggerSettings
     /// <summary>GitHub #322: the trigger status and the runs page strip warn once a refresh has waited this long.</summary>
     public int RefreshBacklogWarnSeconds { get; set; } = 300;
 
+    /// <summary>
+    /// GitHub #351: the logins a PR comment can address the bot by (<c>@login</c>; for <c>slug[bot]</c> also <c>@slug</c>), besides the
+    /// code host's posting login, which always counts.
+    /// </summary>
+    public List<string> MentionLogins { get; set; } = [];
+
+    /// <summary>
+    /// GitHub #351: what a PR comment that mentions the bot does: <c>review</c> (the default; it acts as <c>/antiphon review</c> with the
+    /// rest of the comment as the steer, and as Re-request review on an open run), <c>off</c>, or <c>reply</c> (GitHub #352; for now no
+    /// round, like <c>off</c>).
+    /// </summary>
+    public string Mentions { get; set; } = "review";
+
     /// <summary>GitHub #321: when the operator hears that review triggers fell behind.</summary>
     public ReviewTriggerAlertSettings Alert { get; set; } = new();
+}
+
+/// <summary>
+/// GitHub #352: <c>Review:Replies:Mentions</c>. A PR comment that mentions the bot (GitHub #351) gets a templated, facts-only reply:
+/// what happens next, why the review has not approved, where it is, or what a finding says. Thanks get no reply.
+/// </summary>
+public sealed class ReviewMentionReplySettings
+{
+    public const string SectionName = "Review:Replies:Mentions";
+
+    /// <summary>Off: a mention gets the reaction only and acts as a review request, as in GitHub #351.</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Replies to mentions on one PR within an hour; later mentions get the reaction only. 0: no limit.</summary>
+    public int MaxRepliesPerPrPerHour { get; set; } = 5;
 }
 
 /// <summary>

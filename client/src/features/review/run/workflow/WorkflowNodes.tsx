@@ -94,6 +94,8 @@ export type StepData = {
   /** how many agents the step expands into */
   agentCount: number
   onToggleExpand?: () => void
+  /** Suggestion `run-graph`: steps not reached yet stay readable. */
+  clear?: boolean
 }
 export type StepNode = Node<StepData, 'step'>
 
@@ -156,7 +158,7 @@ export const StepNodeView = memo(function StepNodeView({ data }: NodeProps<StepN
         borderBottom: side,
         borderLeft: `4px solid ${meta.hex}`,
         borderRadius: def.kind === 'Gate' || def.kind === 'Wait' ? 14 : 6,
-        opacity: status === 'NotReached' && data.diagnostics.length === 0 ? 0.5 : 1,
+        opacity: status === 'NotReached' && data.diagnostics.length === 0 ? (data.clear ? 0.78 : 0.5) : 1,
         animation: status === 'Running' ? 'reviewPulse 1.6s infinite' : undefined,
         overflow: 'hidden',
         cursor: 'pointer',
@@ -192,7 +194,8 @@ export const StepNodeView = memo(function StepNodeView({ data }: NodeProps<StepN
             {badge.label}
           </Badge>
         ) : (
-          <Text size="10px" fw={600} style={{ color: meta.hex }}>{meta.label}</Text>
+          <Text size="10px" fw={600} style={{ color: data.clear && status === 'NotReached' ? 'var(--mantine-color-dimmed)' : meta.hex }}>
+            {meta.label}</Text>
         )}
         {outcome && <Text size="10px" c="blue.3" truncate title={routes.length > 0 ? outcome : undefined}>{outcome}</Text>}
       </Group>

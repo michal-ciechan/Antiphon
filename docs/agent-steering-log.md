@@ -1046,6 +1046,23 @@ until then; #316's draft is kept.
 **Principle (the agent's reading):** The newest issues carry the owner's current concern (here the slow code-host calls and the
 lagging event consumer measured that day), so they go before older polish.
 
+### 2026-12-21 - rc checkpoints: warm builds, tracked files only
+
+An orchestrator report put the rc cut at about 2.5 h on server2: strict mode ran 14+ separate clean builds, and in one
+Windows cut run the overhead around MSBuild (graph, output custody, the strict ledger that hashed every tracked, untracked
+and ignored file three times per build, cache sealing) cost more than MSBuild itself. The agent had explained the four
+causes (a fresh `bin-<id>/` per build, an obj cache keyed per commit, the per-project procedure with fresh outputs for
+recovery, and the ledger). The owner decided: "Defo check tracked files only, I think we should delete bin an sink folders
+once if we want clean build, but at this point I trust warm builds in dotnet, the cost is not worth it, even if we have 1
+issue a year. I've not seen a warm build issue. And we defo should drop any hashing of non tracked files", then "Code it
+yourself". Strict mode now makes the head-mode tracked-file reads with the strict label; builds write each project's
+standard `bin/` and `obj/`; the confinement ledger, the intermediate cache, the output custody seal and run-owned output
+cleanup are gone, and with them the Linux `UseAppHost=false` and `RefAssembliesFolderName` defaults the shared throwaway
+output needed.
+
+**Principle (the agent's reading):** Pay for a guarantee only when it has caught something. A clean build guards against an
+incremental-build fault nobody has seen; deleting `bin/` and `obj/` by hand covers the rare case at no standing cost.
+
 ---
 ## Where the agent's recommendation matched (for contrast)
 

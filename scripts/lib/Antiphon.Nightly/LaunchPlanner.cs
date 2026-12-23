@@ -15,6 +15,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 
 namespace Antiphon.Nightly
 {
@@ -116,14 +117,17 @@ namespace Antiphon.Nightly
                 else return Result(NullMethodCall, null);
             }
 
-            return Pack(byNs, exact, oversized, sourceId, ns => NightlyPlannerParts.PrefixUnsafeNames(UniverseNames(universe[ns])), cost,
+            object[] Discovered(string bare) =>
+                nodesByBare is IDictionary all && all.Contains(bare) ? ToObjectArray(all[bare]) : new object[0];
+            return Pack(byNs, exact, Discovered, oversized, sourceId, ns => NightlyPlannerParts.PrefixUnsafeNames(UniverseNames(universe[ns])), cost,
                 targetSeconds, maxOperands, nodeSeconds);
         }
 
         // The pack shared by both planners: per namespace (Sort-Object order) a first-fit bin pack of the classes
         // whose type prefixes no sibling, each prefix-unsafe class alone, then the oversized classes split into
-        // exact-method chunks, then the exact leaves.
-        private static object Pack(Hashtable byNs, List<object> exact, List<Oversized> oversized, string sourceId,
+        // exact-method chunks, then the partly excluded classes' exact leaves joined by class, then the exact leaves
+        // that must launch alone. discoveredFor: every discovered node of a bare class, the excluded ones included.
+        private static object Pack(Hashtable byNs, List<object> exact, Func<string, object[]> discoveredFor, List<Oversized> oversized, string sourceId,
             Func<string, HashSet<string>> unsafeFor, CostModel cost, double targetSeconds, int maxOperands, double nodeSeconds)
         {
             var compare = CultureInfo.CurrentCulture.CompareInfo;
@@ -189,8 +193,48 @@ namespace Antiphon.Nightly
                     targetSeconds, maxOperands, nodeSeconds, byCulture))
                     groups.Add(chunk);
             }
-            foreach (var leaf in exact) groups.Add(leaf);
+            var shared = new HashSet<object>(ReferenceEqualityComparer.Instance);
+            foreach (var bare in exact.ConvertAll(FirstClass).Distinct(StringComparer.Ordinal))
+            {
+                var parts = NightlyLaunchPlan.BareTypeParts(bare);
+                var joined = JoinableLeaves(parts, exact.FindAll(leaf => FirstClass(leaf) == bare), discoveredFor);
+                if (joined.Count == 0) continue;
+                shared.UnionWith(joined);
+                var nodes = new List<object>();
+                foreach (var leaf in joined) nodes.AddRange(PsValue.AsArray(PsValue.Prop(leaf, "nodes")));
+                var item = new ClassItem { Bare = (string)PsValue.Prop(parts, "Bare"), Namespace = (string)PsValue.Prop(parts, "Namespace"), Type = (string)PsValue.Prop(parts, "Type") };
+                foreach (var chunk in SplitOversizedClass(item, nodes.ToArray(), sourceId, ref splitIndex, cost, targetSeconds, maxOperands, nodeSeconds, byCulture))
+                    groups.Add(chunk);
+            }
+            foreach (var leaf in exact) if (!shared.Contains(leaf)) groups.Add(leaf);
             return Result(null, groups.ToArray());
+        }
+
+        // The exact leaves of one class that can share (Name*) launches: at least two, each a method whose operand reaches no
+        // other discovered method of the class (an excluded one included) and whose every discovered case the leaf holds.
+        private static List<object> JoinableLeaves(object parts, List<object> leaves, Func<string, object[]> discoveredFor)
+        {
+            var joined = new List<object>();
+            if (parts == null || leaves.Count < 2) return joined;
+            var discovered = discoveredFor((string)PsValue.Prop(parts, "Bare"));
+            var names = new string[discovered.Length];
+            var cases = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (var i = 0; i < names.Length; i++)
+            {
+                names[i] = PsValue.Str(PsValue.Prop(discovered[i], "Method"));
+                cases[names[i]] = cases.GetValueOrDefault(names[i]) + 1;
+            }
+            var unsafeMethods = NightlyPlannerParts.PrefixUnsafeNames(names);
+            foreach (var leaf in leaves)
+            {
+                var nodes = PsValue.AsArray(PsValue.Prop(leaf, "nodes"));
+                if (nodes.Length == 0) continue;
+                var method = PsValue.Str(PsValue.Prop(nodes[0], "Method"));
+                if (unsafeMethods.Contains(method) || cases.GetValueOrDefault(method) != nodes.Length) continue;
+                if (Array.TrueForAll(nodes, node => PsValue.Str(PsValue.Prop(node, "Method")) == method)) joined.Add(leaf);
+            }
+            if (joined.Count < 2) joined.Clear();
+            return joined;
         }
 
         /// <summary>
@@ -263,7 +307,8 @@ namespace Antiphon.Nightly
                 }
                 return (HashSet<string>)Unwrap(prefixCache[ns]);
             }
-            return Pack(byNs, exact, oversized, sourceId, UnsafeFor, cost, targetSeconds, maxOperands, nodeSeconds);
+            object[] Discovered(string bare) => classes == null ? new object[0] : PsValue.AsArray(PsValue.Prop(classes[bare], "Nodes"));
+            return Pack(byNs, exact, Discovered, oversized, sourceId, UnsafeFor, cost, targetSeconds, maxOperands, nodeSeconds);
         }
 
         /// <summary>
@@ -433,8 +478,8 @@ namespace Antiphon.Nightly
         /// Get-NightlyProfileExecutionChunks: the launch leaves of a profile. Per chunk, the discovery nodes of its classes
         /// bucketed by bare class (NightlyDiscovery.BucketByBareClass); a class with no excluded node is one leaf, a class
         /// with some excluded nodes is one exact-method leaf per required method, so sibling methods run without the
-        /// excluded one. Grouping is Group-Object's: current-culture case-insensitive keys named by their first member,
-        /// emitted in key order, members (wrapped) in input order. { id, classes, exactFilter, nodes } each.
+        /// excluded one (Pack then joins a class's leaves into method-group launches). Grouping is Group-Object's:
+        /// current-culture case-insensitive keys named by their first member, emitted in key order, members (wrapped) in input order. { id, classes, exactFilter, nodes } each.
         /// </summary>
         public static object[] ProfileExecutionChunks(object[] discoveryNodes, object[] chunks, object exclusions)
         {

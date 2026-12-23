@@ -23,12 +23,16 @@ import { PublishDryRunsModal } from './runs/PublishDryRunsModal'
 import { PollingStrip } from './runs/PollingStrip'
 import { QueueFilterBar } from './queue/QueueFilterBar'
 import { combineQueries, invalidQueryMessage, useQueueChips } from './queue/queueFilters'
-import { placeInSections, useSectionView } from './queue/queueSections'
+import { placeInSections, savedKeysOf, sectionKeysOf, useSectionView } from './queue/queueSections'
 import { RunsBoard } from './runs/RunsBoard'
 import { RunsKpiStrip } from './runs/RunsKpiStrip'
 import { RunsTable } from './runs/RunsTable'
 import { AddSectionButton, RunSectionsView } from './runs/RunSections'
 import { readSectionsPrefs, sectionRuns, storeSectionsPrefs, type RunSectionsPrefs } from './runs/runSectionModel'
+import { RunGroups } from './runs/RunGroups'
+import { RunsTop, type RunsLayout } from './runs/RunsTop'
+import { SectionFilterChips } from './queue/SectionFilterChips'
+import { useSuggestion } from '../../shared/suggestions'
 import { useNow } from './useNow'
 import { useReviewKpis, useReviewMe, useReviewRuns, useSeedReviewDemo } from './useReview'
 import { useReviewUiStore, type RunsView } from './useReviewUiStore'
@@ -127,6 +131,8 @@ function RunsSkeleton() {
 
 /** /reviews — every review run: KPI filter cards, a dense table (default) or a board, search. */
 export function ReviewRunsPage() {
+  const shortTop = useSuggestion('runs-top')
+  const savedFilters = useSuggestion('runs-saved-filters')
   useReviewLiveUpdates()
   const me = useReviewMe().data
   // GitHub #265: filters, search and view in the URL, in step with the store.
@@ -237,14 +243,90 @@ export function ReviewRunsPage() {
     }),
   )
 
+  const evalLabel = (evalFilter.eval || evalFilter.evalCase) && (
+    <Badge size="sm" variant="light" color="grape" rightSection={
+      <UnstyledButton aria-label="Remove eval filter" style={{ display: 'flex' }} onClick={() =>
+        setParams((current) => {
+          const updated = new URLSearchParams(current)
+          updated.delete('eval')
+          updated.delete('case')
+          return updated
+        }, { replace: true })}>
+        <TbX size={11} />
+      </UnstyledButton>
+    }>
+      {[evalFilter.eval && `eval ${evalFilter.eval}`, evalFilter.evalCase && `case ${evalFilter.evalCase}`].filter(Boolean).join(' · ')}
+    </Badge>
+  )
+  const filterBar = (
+    <QueueFilterBar
+      chips={queueChips.chips}
+      onToggle={queueChips.toggle}
+      onRemove={queueChips.removeFilter}
+      search={filters.q}
+      onSave={queueChips.saveFilter}
+      saving={queueChips.saving}
+      saveError={queueChips.saveError}
+      qualifiers={queueChips.qualifiers}
+      invalid={invalidQuery}
+      extra={savedFilters ? <SectionFilterChips runs={rows} /> : undefined}
+    />
+  )
+  const groupParam = params.get('group')
+  const flat = groupParam ? groupParam === 'flat' : !!me && readSectionsPrefs(me.login).flat
+  const setLayout = (next: RunsLayout) => {
+    setView(next === 'board' ? 'board' : 'table')
+    if (next === 'board') return
+    if (me) storeSectionsPrefs(me.login, { flat: next === 'list' })
+    setParam('group', next === 'list' ? 'flat' : 'sections')
+  }
+
   return (
-    <Stack gap="sm" p="md">
+    <Stack gap={shortTop ? 'xs' : 'sm'} p="md">
       <FakeApiBanner />
       <NewReviewModal opened={intakeOpen} onClose={() => setIntakeOpen(false)} />
       {extensionsOpen && <ReviewExtensionsModal onClose={() => setExtensionsOpen(false)} />}
       <PublishDryRunsModal opened={bulkPublishOpen} onClose={() => setBulkPublishOpen(false)} repos={repos} repo={filters.repo} />
       {/* GitHub #303: a reached automatic-review cap (or a warning), its reset time and the PRs it skipped. */}
       <CapBanner />
+      {shortTop ? (
+        <RunsTop
+          summary={all.data
+            ? [`${allRuns.length} ${showFinished ? 'reviews' : 'active'}`, allFinishedHidden > 0 && `${allFinishedHidden} finished hidden`, 'live']
+              .filter(Boolean).join(' · ')
+            : null}
+          kpis={kpis.data}
+          kpiError={kpis.error && !kpis.data
+            ? <QueryErrorAlert title="Could not load the numbers" error={kpis.error} onRetry={() => void kpis.refetch()}
+              retrying={kpis.isFetching} />
+            : null}
+          runs={allRuns}
+          counts={counts}
+          now={now}
+          layout={view === 'board' ? 'board' : flat ? 'list' : 'groups'}
+          onLayout={setLayout}
+          search={{ busy: searched.isFetching && !!filters.q, invalid: !!invalidQuery }}
+          showFinished={showFinished}
+          onShowFinished={toggleFinished}
+          finished={searched.data?.finished}
+          repos={repos}
+          gate={gate}
+          onGate={setGate}
+          extraFilters={showEvalFilters ? [
+            { label: 'Eval suite', placeholder: 'Any eval suite', data: evalSuites, value: evalFilter.suite ?? null,
+              onChange: (v) => setParam('suite', v) },
+            { label: 'Eval variant', placeholder: 'Any variant', data: evalVariants, value: evalFilter.variant ?? null,
+              onChange: (v) => setParam('variant', v) },
+          ] : []}
+          evalLabel={evalLabel}
+          chips={filterBar}
+          mayStats={!!me?.maySaveInstanceWorkflow}
+          onNew={() => setIntakeOpen(true)}
+          onExtensions={() => setExtensionsOpen(true)}
+          onPublish={() => setBulkPublishOpen(true)}
+        />
+      ) : (
+        <>
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <Box>
           <Text fw={700} size="lg">
@@ -376,19 +458,11 @@ export function ReviewRunsPage() {
         </Group>
       </Group>
 
-      <QueueFilterBar
-        chips={queueChips.chips}
-        onToggle={queueChips.toggle}
-        onRemove={queueChips.removeFilter}
-        search={filters.q}
-        onSave={queueChips.saveFilter}
-        saving={queueChips.saving}
-        saveError={queueChips.saveError}
-        qualifiers={queueChips.qualifiers}
-        invalid={invalidQuery}
-      />
+      {filterBar}
 
       <PollingStrip now={now} />
+        </>
+      )}
 
       {error && <QueryErrorAlert title="Could not load review runs" error={error} onRetry={retry} retrying={all.isFetching || searched.isFetching} />}
 
@@ -411,17 +485,20 @@ export function ReviewRunsPage() {
           showFinished={showFinished}
           onShowFinished={toggleFinished}
           finished={searched.data?.finished}
+          shortTop={shortTop}
         />
       ) : null}
     </Stack>
   )
 }
 
+const NO_SECTIONS: ReturnType<typeof useSectionView>['custom'] = []
+
 /** The KPI strip, status chips, active filters, the table or board, and the cost footer. */
 function RunsList({
   kpis,
   runs,
-  rows,
+  rows: filtered,
   base,
   counts,
   view,
@@ -429,6 +506,7 @@ function RunsList({
   showFinished,
   onShowFinished,
   finished,
+  shortTop,
 }: {
   kpis: ReturnType<typeof useReviewKpis>
   runs: ReviewRunSummaryDto[]
@@ -441,10 +519,20 @@ function RunsList({
   onShowFinished: (show: boolean) => void
   /** finished runs matching the search, repo and gate; undefined from an older server */
   finished: number | undefined
+  /** The numbers and the filters are in RunsTop. */
+  shortTop: boolean
 }) {
   const statuses = showFinished ? STATUS_ORDER : STATUS_ORDER.filter((s) => !FINISHED_STATUSES.includes(s))
   const filters = useReviewUiStore((s) => s.runsFilters)
   const patch = useReviewUiStore((s) => s.patchRunsFilters)
+  const grouped = useSuggestion('runs-groups')
+  const savedFilters = useSuggestion('runs-saved-filters')
+  const sectionView = useSectionView()
+  const [urlParams] = useSearchParams()
+  const saved = savedFilters ? savedKeysOf(urlParams) : []
+  const rows = saved.length === 0 ? filtered
+    : filtered.filter((run) => saved.every((key) => sectionKeysOf(run, sectionView.custom).includes(key)))
+  const custom = savedFilters ? NO_SECTIONS : sectionView.custom
   const total = rows.reduce((sum, r) => sum + r.costUsd, 0)
   const totalSplit = { actual: rows.reduce((sum, r) => sum + r.costActualUsd, 0), estimate: rows.reduce((sum, r) => sum + r.costEstimatedUsd, 0) }
   // GitHub #226: sections by who must act (the default), over the filtered rows; a toggle returns to the flat grid. Both choices are
@@ -466,11 +554,9 @@ function RunsList({
   }
   // GitHub #281: the configured and own sections take their runs first (the first match, or every one that repeats); the rest go to the
   // built-in sections.
-  const sectionView = useSectionView()
-  const placement = useMemo(() => placeInSections(rows, (run) => run, sectionView.custom), [rows, sectionView.custom])
+  const placement = useMemo(() => placeInSections(rows, (run) => run, custom), [rows, custom])
   const sections = useMemo(() => (me ? sectionRuns(placement.rest, { login: me.login, teams: me.teams ?? [] }) : null), [placement, me])
   // GitHub #265: `group=flat` or `group=sections` in the URL beats the stored choice, so a shared link shows the same layout.
-  const [urlParams] = useSearchParams()
   const setUrlParam = useSetUrlParam()
   const group = readUrlEnum(urlParams, 'group', ['flat', 'sections', ''] as const, '')
   const flat = group === '' ? !!prefs?.flat : group === 'flat'
@@ -486,6 +572,10 @@ function RunsList({
   const grid = (runs: ReviewRunSummaryDto[]) => (view === 'table' ? <RunsTable runs={runs} now={now} /> : <RunsBoard runs={runs} now={now} />)
   return (
     <>
+      {shortTop ? (
+        (anyClientFilter(filters) || saved.length > 0) && <ActiveFilters shown={rows.length} total={base.length} />
+      ) : (
+        <>
       {kpis.error && !kpis.data ? (
         <QueryErrorAlert title="Could not load the KPIs" error={kpis.error} onRetry={() => void kpis.refetch()} retrying={kpis.isFetching} />
       ) : (
@@ -522,7 +612,7 @@ function RunsList({
         <ActiveFilters shown={rows.length} total={base.length} />
         {sections && prefs && (
           <Group gap="xs">
-            {!flat && <AddSectionButton view={sectionView} suggestedQuery={filters.q} />}
+            {!flat && !savedFilters && <AddSectionButton view={sectionView} suggestedQuery={filters.q} />}
             <SegmentedControl
             size="xs"
             value={flat ? 'flat' : 'sections'}
@@ -539,9 +629,17 @@ function RunsList({
           </Group>
         )}
       </Group>
+        </>
+      )}
 
-      {sectioned ? (
-        <RunSectionsView builtIn={sections} custom={placement.sections} view={sectionView} login={login} rest={grid} />
+      {sectioned && grouped && me ? (
+        view === 'board' ? <RunsBoard runs={rows} now={now} /> : (
+          <RunGroups runs={placement.rest} viewer={{ login: me.login, teams: me.teams ?? [] }} now={now}
+            custom={custom.map((c) => ({ key: c.key, title: c.name, query: c.query ?? '', runs: placement.sections.get(c.key) ?? [] }))} />
+        )
+      ) : sectioned ? (
+        <RunSectionsView builtIn={sections} custom={placement.sections} login={login} rest={grid}
+          view={savedFilters ? { ...sectionView, sections: sectionView.sections.filter((x) => x.builtIn) } : sectionView} />
       ) : (
         grid(rows)
       )}

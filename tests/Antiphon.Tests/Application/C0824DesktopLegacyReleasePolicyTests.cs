@@ -3,11 +3,13 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Agents;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Git;
 using Antiphon.SessionRunner.Contracts;
@@ -231,7 +233,6 @@ public sealed class C0824DesktopLegacyReleasePolicyTests
     [Arguments("sync-Held", "sync_debt")]
     [Arguments("path-shared", "path_shared")]
     [Arguments("live-session", "live_session")]
-    [Arguments("result-null", "report_missing")]
     [Arguments("child-open", "dependent_open")]
     [Arguments("startref-open", "dependent_open")]
     [Arguments("startref-queued", "dependent_open")]
@@ -279,7 +280,6 @@ public sealed class C0824DesktopLegacyReleasePolicyTests
                 case "land-requested": t.LandRequestedAt = w.Now; break;
                 case "land-started": t.LandStartedAt = w.Now; break;
                 case "live-session": t.AgentSessionId = sessionId; break;
-                case "result-null": t.Result = null; break;
                 case "mutation": t.Role = AgentTaskRole.Mutation; break;
                 case "source-landing": t.SourceLandingOperationId = landingId; break;
             }
@@ -589,9 +589,16 @@ public sealed class C0824DesktopLegacyReleasePolicyTests
         await using var w = await DesktopLegacyWorld.CreateAsync();
         var control = await w.AddTaskAsync(ageHours: 60);
         var a = await w.AddTaskAsync();
-        var relative = shape == "protected" ? ".claude/settings.local.json" : ".antiphon/task-" + a.Id8 + ".md";
+        var relative = shape == "protected" ? "bin-test/.claude/settings.local.json" : ".antiphon/task-" + a.Id8 + ".md";
         var classifier = w.Host.Services.GetRequiredService<WorktreeIgnoredContentClassifier>();
-        var verdict = classifier.Classify([relative]);
+        var verdict = classifier.Classify([relative, "bin-test/a.dll", "obj/a.tmp"]);
+        verdict.Disposable.ToArray().ShouldBe(["bin-test/a.dll", "obj/a.tmp"]);
+        foreach (var output in verdict.Disposable)
+        {
+            var path = Path.Combine(a.Path, output);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            await File.WriteAllBytesAsync(path, [42]);
+        }
         if (shape == "protected") verdict.Protected.ShouldContain(relative);
         else verdict.Evidence.ShouldContain(relative, "the path is in Evidence, not Disposable");
         var file = Path.Combine(a.Path, relative.Replace('/', Path.DirectorySeparatorChar));
@@ -609,19 +616,26 @@ public sealed class C0824DesktopLegacyReleasePolicyTests
         {
             row.Outcome.ShouldBe(nameof(WorktreeResidueCandidateOutcome.Removed));
             await w.AssertRetiredAsync(a, origin);
-            var retained = Directory.EnumerateFiles(w.RetainedRoot, Path.GetFileName(file), SearchOption.AllDirectories)
-                .Where(p => p.Contains(a.Id.ToString("N"), StringComparison.Ordinal)).ToList();
+            var copies = Directory.Exists(w.RetainedRoot)
+                ? Directory.GetFiles(w.RetainedRoot, "*", SearchOption.AllDirectories) : [];
+            var retained = copies.Where(p => Path.GetFileName(p) == Path.GetFileName(file)
+                && p.Contains(a.Id.ToString("N"), StringComparison.Ordinal)).ToList();
             retained.Count.ShouldBe(1, "the evidence was retained before the tree was deleted");
             (await File.ReadAllBytesAsync(retained[0])).ShouldBe(bytes);
+            copies.ShouldNotContain(p => Path.GetFileName(p) == "a.dll" || Path.GetFileName(p) == "a.tmp");
             return;
         }
         row.Outcome.ShouldBe(nameof(WorktreeResidueCandidateOutcome.Refused));
         row.ReasonCode.ShouldBe("ignored_content_preserved");
         (await w.SnapshotAsync(a.Path)).ShouldBe(before);
+        (await w.RegisteredAsync(a.Path)).ShouldBeTrue();
+        (await w.BranchExistsAsync(a)).ShouldBeTrue();
         (await File.ReadAllBytesAsync(file)).ShouldBe(bytes);
         var release = (await w.ReleasesAsync(a)).Single();
         release.Active.ShouldBeTrue();
-        (await w.RetryCursorAsync(a))!.NotBefore.ShouldNotBeNull("the backoff cursor is stamped");
+        var retry = await w.RetryCursorAsync(a);
+        retry!.NotBefore.ShouldNotBeNull("the backoff cursor is stamped");
+        retry.NotBefore.Value.ShouldBeGreaterThan(w.Now);
     }
 
     /// <summary>V-12/G-29..G-31: the guarded removal re-proves every fact after the policy filed.</summary>
@@ -2122,6 +2136,621 @@ public sealed class C0824DesktopLegacyReleasePolicyTests
             OnPause();
             return TimeProvider.System.CreateTimer(callback, state, TimeSpan.Zero, period);
         }
+    }
+
+    private static void AlignClock(DesktopLegacyWorld w) =>
+        w.Clock.Advance(TimeSpan.FromTicks(TimeSpan.TicksPerSecond - w.Now.Ticks % TimeSpan.TicksPerSecond));
+
+    private static DesktopLegacyReleasePolicyService ObserveChecks(IServiceProvider services, List<Guid> checks)
+    {
+        var policy = services.GetRequiredService<DesktopLegacyReleasePolicyService>();
+        policy.DesktopBoundaryAsync = (stage, id, _) =>
+        {
+            if (stage == "before:legacy-precheck") checks.Add(id);
+            return Task.CompletedTask;
+        };
+        return policy;
+    }
+
+    [Test]
+    public async Task C2672_Cadence()
+    {
+        await using var w = await DesktopLegacyWorld.CreateAsync(s =>
+        {
+            s.Execute = false;
+            s.MaxReleasesPerTick = 51;
+            s.RefusedRecheckMinutes = 1;
+        }, DesktopDisk.Configure);
+        AlignClock(w);
+        var checks = new List<Guid>();
+        async Task<WorktreeResidueRun> WakeAsync(int minutes, int free, int expectedStarts)
+        {
+            w.Clock.Advance(TimeSpan.FromMinutes(minutes));
+            DesktopDisk.Sample(w.Host.Services, free);
+            checks.Clear();
+            await using (var scope = w.Host.Services.CreateAsyncScope())
+            {
+                ObserveChecks(scope.ServiceProvider, checks);
+                await scope.ServiceProvider.GetRequiredService<DesktopLegacyReleasePolicyJob>().RunAsync(default);
+            }
+            await using var db = w.Db();
+            var runs = await db.WorktreeResidueRuns.Where(r => !r.Preview && r.Scope == DesktopLegacyReleasePolicyService.Scope)
+                .OrderBy(r => r.StartedAt).ToListAsync();
+            runs.Count.ShouldBe(expectedStarts, $"scheduled starts at {w.Now:O}");
+            return runs.Last();
+        }
+
+        (await w.TickAsync(preview: true)).RunId.ShouldNotBeNull();
+        await using (var db = w.Db())
+        {
+            db.WorktreeResidueRuns.Add(new() { Id = Guid.NewGuid(), StartedAt = w.Now, Scope = "other" });
+            await db.SaveChangesAsync();
+        }
+        var first = await WakeAsync(0, 70, 1);
+        await using (var db = w.Db())
+            (await db.WorktreeResidueRuns.Where(r => r.Id == first.Id)
+                .ExecuteUpdateAsync(u => u.SetProperty(r => r.FinishedAt, (DateTime?)null))).ShouldBe(1);
+        await w.Host.RestartServicesAsync();
+        (await WakeAsync(30, 70, 1)).Id.ShouldBe(first.Id, "unfinished starts survive restart");
+
+        var leaves = new List<Guid>();
+        await using (var db = w.Db())
+        {
+            for (var i = 0; i < 50; i++)
+            {
+                var id = Guid.NewGuid();
+                var leaf = "card-task-" + id.ToString("N")[..8];
+                var path = Directory.CreateDirectory(Path.Combine(w.Root, leaf)).FullName;
+                leaves.Add(id);
+                db.AgentTasks.Add(Bare(id, w.Now, t =>
+                {
+                    t.RepoPath = w.Fixture.Repository;
+                    t.WorktreePath = path;
+                    t.WorktreeBranch = "feat/" + leaf;
+                    t.CompletedAt = w.Now.AddHours(-60);
+                    t.Result = "done";
+                }));
+            }
+            await db.SaveChangesAsync();
+        }
+        var checkout = await w.AddTaskAsync();
+        var before = await w.SnapshotAsync(checkout.Path);
+        var origin = await w.OriginRefsAsync();
+        var normal = await WakeAsync(30, 70, 2);
+        checks.Count.ShouldBe(50, "healthy prechecks");
+        checks.Order().ShouldBe(leaves.Order());
+        (normal.ActionBudget, normal.Held, normal.Deferred).ShouldBe((50, 50, 1));
+        var rows = await w.RowsAsync(normal.Id);
+        rows.Count(r => r.Outcome == "Held" && r.ReasonCode == "main_worktree").ShouldBe(50);
+        rows.Single(r => r.TaskId == checkout.Id).ReasonCode.ShouldBe("over_cap");
+        DesktopDisk.AssertLog(w.Host.Services, normal, "ordinary", 50, 0, 0);
+
+        var pressure = await WakeAsync(30, 59, 3);
+        (await w.ReleasesAsync(checkout)).Count.ShouldBe(0, "pressure cannot enable execution");
+        pressure.Execute.ShouldBeFalse();
+        (pressure.ActionBudget, pressure.Held).ShouldBe((51, 50));
+        checks.Count.ShouldBe(51);
+        checks.First().ShouldBe(checkout.Id);
+        checks.Skip(1).Order().ShouldBe(leaves.Order());
+        (await w.RowAsync(pressure.Id, checkout)).ReasonCode.ShouldBe("would_release");
+        DesktopDisk.AssertLog(w.Host.Services, pressure, "pressure", 1, 50, 0);
+        (await WakeAsync(30, 70, 3)).Id.ShouldBe(pressure.Id);
+        checks.ShouldBeEmpty();
+
+        (await w.TickAsync()).RunId.ShouldNotBeNull("direct tick inside the window");
+        async Task<WorktreeResidueCandidateCursor[]> CursorsAsync()
+        {
+            await using var db = w.Db();
+            return await db.WorktreeResidueCandidateCursors.OrderBy(c => c.CandidateKey).ToArrayAsync();
+        }
+        var cursors = await CursorsAsync();
+        cursors.ShouldNotBeEmpty();
+        w.Settings.Value.Execute = true;
+        w.Clock.Advance(TimeSpan.FromSeconds(1));
+        var preview = await w.TickAsync(preview: true);
+        (await w.RowAsync(preview.RunId, checkout)).ReasonCode.ShouldBe("would_release");
+        JsonSerializer.Serialize(await CursorsAsync()).ShouldBe(JsonSerializer.Serialize(cursors));
+        await w.AssertIntactAsync(checkout, before);
+        (await w.BranchExistsAsync(checkout)).ShouldBeTrue();
+        (await w.AttemptsAsync(checkout)).ShouldBeEmpty();
+        (await w.OriginRefsAsync()).ShouldBe(origin);
+    }
+
+    [Test]
+    public async Task C2672_LeaseDeferral()
+    {
+        await using var w = await DesktopLegacyWorld.CreateAsync(s => s.MaxReleasesPerTick = 1, DesktopDisk.Configure);
+        AlignClock(w);
+        var a = await w.AddTaskAsync(ageHours: 60);
+        var b = await w.AddTaskAsync();
+        var origin = await w.OriginRefsAsync();
+        async Task AssertDeferredAsync(Guid? runId, string reason)
+        {
+            var cursor = await w.CheckCursorAsync(a);
+            cursor.ShouldNotBeNull("busy work must leave the unseen queue");
+            cursor.LastEvaluatedAt.ShouldBe(w.Now, "every deferral including resume");
+            cursor.LastOutcomeKey!.ShouldStartWith("check|checked|0|");
+            cursor.LastOutcomeKey.ShouldEndWith("|passed");
+            cursor.NotBefore.ShouldBeNull();
+            (await w.RetryCursorAsync(a)).ShouldBeNull("no refusal debt");
+            var row = await w.RowAsync(runId, a);
+            (row.Outcome, row.ReasonCode).ShouldBe(("Deferred", reason));
+        }
+
+        Guid id;
+        await using (await w.Harness.LeaseAsync())
+        {
+            var first = await w.TickAsync();
+            await AssertDeferredAsync(first.RunId, "repository_lease_required");
+            (await w.RowAsync(first.RunId, b)).ReasonCode.ShouldBe("over_cap");
+            first.Filed.ShouldBe(1);
+            id = (await w.ReleasesAsync(a)).Single().Id;
+            (await w.AttemptsAsync(a)).ShouldBeEmpty();
+            await using var db = w.Db();
+            DesktopDisk.AssertLog(w.Host.Services, await db.WorktreeResidueRuns.SingleAsync(r => r.Id == first.RunId),
+                "ordinary", 1, 0, 1);
+        }
+
+        w.Clock.Advance(TimeSpan.FromSeconds(1));
+        var second = await w.TickAsync();
+        (await w.RowAsync(second.RunId, a)).ReasonCode.ShouldBe("over_cap");
+        await w.AssertRetiredAsync(b, origin);
+        (await w.CheckCursorAsync(b)).ShouldBeNull();
+        var probe = new WorkspaceAdmissionWaitProbe();
+        w.Host.CommandInterceptor = probe;
+        await w.Host.RestartServicesAsync();
+        w.Host.RetirementCut.Cut = "registration-result";
+        w.Host.RetirementCut.Pause = () =>
+        {
+            w.Host.RetirementCut.Pause = null;
+            probe.Refuse = true;
+            return Task.CompletedTask;
+        };
+        w.Clock.Advance(TimeSpan.FromSeconds(1));
+        var third = await w.TickAsync();
+        probe.Refuse.ShouldBeTrue("the journal cut fired");
+        await AssertDeferredAsync(third.RunId, "workspace_admission_busy");
+        var attempt = (await w.AttemptsAsync(a)).Single();
+        attempt.RetirementId.ShouldBe(id);
+        attempt.CommandIntentId.ShouldNotBeNull();
+        attempt.DirectoryRemoved.ShouldBe(true);
+        attempt.RegistrationRemoved.ShouldBe(true);
+        attempt.BranchRemoved.ShouldBe(true);
+        Directory.Exists(a.Path).ShouldBeFalse();
+        (await w.RegisteredAsync(a.Path)).ShouldBeFalse();
+        (await w.BranchExistsAsync(a)).ShouldBeFalse();
+        (await w.ReleasesAsync(a)).Single().State.ShouldBe(WorktreeRetirementState.CommandStarted);
+
+        w.Clock.Advance(TimeSpan.FromSeconds(1));
+        var checks = new List<Guid>();
+        await using (var scope = w.Host.Services.CreateAsyncScope())
+        {
+            var resume = await ObserveChecks(scope.ServiceProvider, checks).RunTickAsync(default);
+            await AssertDeferredAsync(resume.RunId, "workspace_admission_busy");
+        }
+        checks.ShouldBeEmpty();
+        probe.Refuse = false;
+        w.Clock.Advance(TimeSpan.FromSeconds(1));
+        var finished = await w.TickAsync();
+        (await w.RowAsync(finished.RunId, a)).RetirementId.ShouldBe(id);
+        finished.Retired.ShouldBe(1);
+        await w.AssertRetiredAsync(a, origin);
+        var final = (await w.AttemptsAsync(a)).Single();
+        (final.Id, final.CommandIntentId).ShouldBe((attempt.Id, attempt.CommandIntentId));
+    }
+
+    private static string RescueRef(DesktopLegacyWorld.Handle task) => $"refs/heads/rescue/{task.Id:D}";
+
+    private static string LocalTip(DesktopLegacyWorld.Handle task)
+    {
+        using var repo = new LibGit2Sharp.Repository(task.Path);
+        return repo.Head.Tip.Sha;
+    }
+
+    private static void Publish(DesktopLegacyWorld w, DesktopLegacyWorld.Handle task, string destination)
+    {
+        using var repo = new LibGit2Sharp.Repository(w.Fixture.Repository);
+        repo.Network.Push(repo.Network.Remotes["origin"], task.FullRef + ":" + destination);
+    }
+
+    private static async Task<AgentTask> OwnerAsync(DesktopLegacyWorld w, DesktopLegacyWorld.Handle task)
+    {
+        await using var db = w.Db();
+        return await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == task.Id);
+    }
+
+    private static void AssertMissingReportReceipt(TaskWorktreeRetirement release, string destination)
+    {
+        release.MissingReportReviewed.ShouldBeFalse();
+        release.ReportDigest.ShouldBeNull();
+        release.ResultPreservationPath.ShouldBeNull();
+        release.DeliverablePreservationPath.ShouldBeNull();
+        release.HandoffDispositionJson.ShouldBe("[]");
+        release.ReleaseReason.ShouldContain("report missing");
+        release.ReleaseReason.ShouldContain(destination);
+        release.CallerIdentity.ShouldBe(SystemIdentity);
+        release.CallerSessionId.ShouldBeNull();
+        release.CallerTaskId.ShouldBeNull();
+    }
+
+    private static async Task AssertCompletedAsync(DesktopLegacyWorld w, DesktopLegacyWorld.Handle task,
+        string origin, Guid? runId, Guid releaseId)
+    {
+        await w.AssertRetiredAsync(task, origin);
+        var row = await w.RowAsync(runId, task);
+        row.Outcome.ShouldBe("Removed");
+        row.RetirementId.ShouldBe(releaseId);
+        var attempt = (await w.AttemptsAsync(task)).Single();
+        attempt.RetirementId.ShouldBe(releaseId);
+        attempt.CommandIntentId.ShouldNotBeNull();
+        attempt.SweepRunId.ShouldBe(runId);
+    }
+
+    [Test]
+    public async Task C2672_NoReport()
+    {
+        await using var w = await DesktopLegacyWorld.CreateAsync();
+        AlignClock(w);
+        var a = await w.AddTaskAsync(t => t.Result = null, ageHours: 48);
+        var owner = await OwnerAsync(w, a);
+        var head = LocalTip(a);
+        Publish(w, a, RescueRef(a));
+        var origin = await w.OriginRefsAsync();
+        Guid id;
+        await using (await w.Harness.LeaseAsync())
+        {
+            var tick = await w.TickAsync();
+            tick.Filed.ShouldBe(1, "published blank task at 48 hours");
+            var receipt = (await w.ReleasesAsync(a)).Single();
+            id = receipt.Id;
+            receipt.DestinationFullRef.ShouldBe(a.FullRef, "own branch takes precedence over rescue");
+            AssertMissingReportReceipt(receipt, a.FullRef);
+            receipt.State.ShouldBe(WorktreeRetirementState.Released);
+            receipt.TaskAttempt.ShouldBe(owner.Attempt);
+            receipt.ReleasedTaskRevision.ShouldBe(owner.ConcurrencyToken);
+            receipt.SourceSha.ShouldBe(head);
+            receipt.TargetFullRef.ShouldBe("refs/heads/master");
+            var current = await OwnerAsync(w, a);
+            current.Result.ShouldBeNull();
+            current.NextStage.ShouldBeNull();
+            current.ConcurrencyToken.ShouldBe(owner.ConcurrencyToken);
+
+            await using var scope = w.Host.Services.CreateAsyncScope();
+            var service = scope.ServiceProvider.GetRequiredService<TaskWorktreeRetirementService>();
+            service.SnapshotStillValid(receipt, current).ShouldBeTrue();
+            (await service.EvaluateEligibilityAsync(current, receipt, default)).Authorized.ShouldBeTrue();
+            string? replay;
+            try
+            {
+                replay = (await service.ReleaseSystemAsync(a.Id,
+                    new(owner.ConcurrencyToken, head, receipt.ReleaseReason, []), default)).Id.ToString();
+            }
+            catch (ConflictException ex) { replay = ex.Code; }
+            replay.ShouldBe(id.ToString(), "idempotent before claim");
+        }
+        var retired = await w.TickAsync();
+        (await w.TickAsync()).Retired.ShouldBe(0);
+        await AssertCompletedAsync(w, a, origin, retired.RunId, id);
+    }
+
+    private static async Task AssertHeldAsync(DesktopLegacyWorld w, DesktopLegacyWorld.Handle task,
+        WorktreeResidueRunCandidate row, string reason, string before, string label)
+    {
+        (await w.ReleasesAsync(task)).Count.ShouldBe(0, label);
+        (row.Outcome, row.ReasonCode).ShouldBe(("Held", reason), label);
+        (await w.SnapshotAsync(task.Path)).ShouldBe(before, label);
+        (await w.RegisteredAsync(task.Path)).ShouldBeTrue(label);
+        (await w.BranchExistsAsync(task)).ShouldBeTrue(label);
+    }
+
+    private static async Task AssertPendingAsync(DesktopLegacyWorld w, DesktopLegacyWorld.Handle task, string before)
+    {
+        (await w.ReleasesAsync(task)).Single().Active.ShouldBeTrue();
+        (await w.SnapshotAsync(task.Path)).ShouldBe(before);
+        (await w.RegisteredAsync(task.Path)).ShouldBeTrue();
+        (await w.BranchExistsAsync(task)).ShouldBeTrue();
+    }
+
+    [Test]
+    public async Task C2672_NoReportHolds()
+    {
+        await using var w = await DesktopLegacyWorld.CreateAsync();
+        AlignClock(w);
+        var late = await w.AddTaskAsync(t => t.Result = null, ageHours: 72);
+        var original = await OwnerAsync(w, late);
+        var before = await w.SnapshotAsync(late.Path);
+        var control = await w.AddTaskAsync(shape: "base-only", ageHours: 60);
+        Publish(w, control, RescueRef(control));
+        var outside = Path.Combine(w.Fixture.Root, "deliverable");
+        var cases = new Dictionary<string, Action<AgentTask>>
+        {
+            ["stage"] = t => t.NextStage = PipelineHandoffKind.Review,
+            ["result file"] = t => t.ResultFilePath = outside,
+            ["path"] = t => t.DeliverablePath = outside,
+            ["bundle"] = t => t.DeliverableBundleDir = outside,
+            ["pdf"] = t => t.DeliverablePdfPath = outside,
+            ["ref"] = t => t.DeliverableRef = "refs/heads/deliverable",
+            ["files"] = t => t.DeliverableFileCount = 1,
+            ["young"] = t => t.CompletedAt = w.Now.AddHours(-48).AddTicks(10),
+        };
+        var held = new Dictionary<string, (DesktopLegacyWorld.Handle Task, string Snapshot)>();
+        foreach (var (label, set) in cases)
+        {
+            var task = await w.AddTaskAsync(t => { t.Result = null; set(t); });
+            held[label] = (task, await w.SnapshotAsync(task.Path));
+        }
+        var origin = await w.OriginRefsAsync();
+        await using (var scope = w.Host.Services.CreateAsyncScope())
+        {
+            var service = scope.ServiceProvider.GetRequiredService<TaskWorktreeRetirementService>();
+            var declared = held["ref"].Task;
+            var owner = await OwnerAsync(w, declared);
+            var automatic = await Should.ThrowAsync<ConflictException>(() => service.ReleaseSystemAsync(declared.Id,
+                new(owner.ConcurrencyToken, LocalTip(declared), "published"), default));
+            automatic.Code.ShouldBe("handoff_pending");
+            var manual = await Should.ThrowAsync<ConflictException>(() => service.ReleaseAsync(late.Id,
+                new(original.ConcurrencyToken, LocalTip(late), null, true, "manual",
+                    [new(null, WorktreeHandoffDispositionKind.MissingReviewed, null, null, "disposition")],
+                    MissingReportReviewed: false), Operator, default));
+            manual.Code.ShouldBe("handoff_pending");
+            (await w.ReleasesAsync(late)).ShouldBeEmpty();
+        }
+
+        var fired = false;
+        w.Host.RetirementCut.Cut = "release-after";
+        w.Host.RetirementCut.Pause = async () =>
+        {
+            await using var db = w.Db();
+            if (!await db.TaskWorktreeRetirements.AnyAsync(r => r.TaskId == late.Id)) return;
+            w.Host.RetirementCut.Pause = null;
+            fired = await db.AgentTasks.Where(t => t.Id == late.Id)
+                .ExecuteUpdateAsync(u => u.SetProperty(t => t.Result, "late report")) == 1;
+        };
+        var checks = new List<Guid>();
+        await using (var scope = w.Host.Services.CreateAsyncScope())
+        {
+            var tick = await ObserveChecks(scope.ServiceProvider, checks).RunTickAsync(default);
+            fired.ShouldBeTrue("late report after a committed SYSTEM filing");
+            (await w.AttemptsAsync(late)).Count(a => a.CommandIntentId != null).ShouldBe(0);
+            var rows = (await w.RowsAsync(tick.RunId)).ToDictionary(r => r.TaskId!.Value);
+            foreach (var (label, item) in held)
+            {
+                checks.Count(id => id == item.Task.Id).ShouldBe(0, label);
+                await AssertHeldAsync(w, item.Task, rows[item.Task.Id], label == "young" ? "settling" : "report_missing",
+                    item.Snapshot, label);
+            }
+            rows[late.Id].ReasonCode.ShouldBe("release_stale");
+        }
+        await w.AssertRetiredAsync(control, origin);
+        (await w.ReleasesAsync(control)).Single().DestinationFullRef.ShouldBe("refs/heads/master");
+        var receipt = (await w.ReleasesAsync(late)).Single();
+        receipt.CommandIntentId.ShouldBeNull();
+        receipt.MissingReportReviewed.ShouldBeFalse();
+        w.Clock.Advance(TimeSpan.FromHours(25));
+        await using (var scope = w.Host.Services.CreateAsyncScope())
+        {
+            var service = scope.ServiceProvider.GetRequiredService<TaskWorktreeRetirementService>();
+            (await service.TryRetireAsync(receipt, null, default)).Residue.ShouldBe("release_stale");
+            var changed = await OwnerAsync(w, late);
+            changed.Result.ShouldBe("late report");
+            changed.ConcurrencyToken.ShouldBe(original.ConcurrencyToken);
+            foreach (var label in new[] { "report", "stage", "ref" })
+            {
+                if (label != "report")
+                {
+                    changed.Result = null;
+                    changed.NextStage = null;
+                    cases[label](changed);
+                }
+                service.SnapshotStillValid(receipt, changed).ShouldBeFalse(label);
+                (await service.EvaluateEligibilityAsync(changed, receipt, default)).Authorized.ShouldBeFalse(label);
+            }
+        }
+        (await w.AttemptsAsync(late)).ShouldBeEmpty();
+        await AssertPendingAsync(w, late, before);
+        (await w.OriginRefsAsync()).ShouldBe(origin);
+    }
+
+    [Test]
+    public async Task C2672_LateDeliverable()
+    {
+        await using var w = await DesktopLegacyWorld.CreateAsync();
+        var late = await w.AddTaskAsync(t => t.Result = null, ageHours: 60);
+        var control = await w.AddTaskAsync(t => t.Result = null);
+        const string output = "bin-test/a.dll";
+        var classifier = w.Host.Services.GetRequiredService<WorktreeIgnoredContentClassifier>();
+        classifier.Classify([output]).Disposable.ShouldContain(output);
+        byte[] bytes = [42];
+        foreach (var task in new[] { late, control })
+        {
+            Directory.CreateDirectory(Path.Combine(task.Path, "bin-test"));
+            await File.WriteAllBytesAsync(Path.Combine(task.Path, output), bytes);
+        }
+        var deliverable = Path.Combine(late.Path, output);
+        var origin = await w.OriginRefsAsync();
+        await using var scope = w.Host.Services.CreateAsyncScope();
+        var retirement = scope.ServiceProvider.GetRequiredService<TaskWorktreeRetirementService>();
+        retirement.DesktopBoundaryAsync = async (site, id, ct) =>
+        {
+            if (site != "unsafe:retire-action" || id != late.Id) return;
+            retirement.DesktopBoundaryAsync = null;
+            // After the owner read, change only the declaration. The bytes and revision stay put.
+            await using var db = w.Db();
+            await db.AgentTasks.Where(t => t.Id == id)
+                .ExecuteUpdateAsync(u => u.SetProperty(t => t.DeliverablePath, deliverable), ct);
+        };
+
+        var tick = await scope.ServiceProvider.GetRequiredService<DesktopLegacyReleasePolicyService>()
+            .RunTickAsync(default);
+
+        var owner = await OwnerAsync(w, late);
+        owner.DeliverablePath.ShouldBe(deliverable);
+        var receipt = (await w.ReleasesAsync(late)).Single();
+        owner.ConcurrencyToken.ShouldBe(receipt.ReleasedTaskRevision);
+        AssertMissingReportReceipt(receipt, late.FullRef);
+        var row = await w.RowAsync(tick.RunId, late);
+        row.Outcome.ShouldBe("Refused", "a newly declared deliverable invalidates blank SYSTEM authority");
+        row.ReasonCode.ShouldBe("retirement_receipt_mismatch");
+        row.RetirementId.ShouldBe(receipt.Id);
+        (await File.ReadAllBytesAsync(deliverable)).ShouldBe(bytes);
+        (await w.RegisteredAsync(late.Path)).ShouldBeTrue();
+        (await w.BranchExistsAsync(late)).ShouldBeTrue();
+        await w.AssertRetiredAsync(control, origin);
+    }
+
+    [Test]
+    public async Task C2672_Rescue()
+    {
+        await using var w = await DesktopLegacyWorld.CreateAsync();
+        var a = await w.AddTaskAsync(t => t.NextStage = PipelineHandoffKind.Review, "unpushed", ageHours: 60);
+        var b = await w.AddTaskAsync(t => t.Result = "  ", "pushed-then-commit");
+        var heads = new Dictionary<Guid, string>();
+        foreach (var task in new[] { a, b })
+        {
+            heads[task.Id] = LocalTip(task);
+            Publish(w, task, RescueRef(task));
+        }
+        var origin = await w.OriginRefsAsync();
+        var tick = await w.TickAsync();
+        tick.Filed.ShouldBe(2, "exact rescue for missing and behind source");
+        foreach (var task in new[] { a, b })
+        {
+            var release = (await w.ReleasesAsync(task)).Single();
+            release.DestinationFullRef.ShouldBe(RescueRef(task));
+            release.SourceFullRef.ShouldBe(task.FullRef);
+            release.SourceSha.ShouldBe(heads[task.Id]);
+            release.TargetFullRef.ShouldBe("refs/heads/master");
+            release.RemoteName.ShouldBe("origin");
+            release.RemoteFingerprint.ShouldBe(w.Harness.Fingerprint);
+            release.CallerIdentity.ShouldBe(SystemIdentity);
+            if (task == a)
+            {
+                var handoff = JsonSerializer.Deserialize<WorktreeHandoffDispositionDto[]>(
+                    release.HandoffDispositionJson, JsonSerializerOptions.Web)!.Single();
+                handoff.Kind.ShouldBe(WorktreeHandoffDispositionKind.Superseded);
+                handoff.NextStage.ShouldBe(PipelineHandoffKind.Review);
+                handoff.Reason.ShouldContain(RescueRef(a));
+                handoff.Reason.ShouldContain(heads[a.Id]);
+            }
+            else AssertMissingReportReceipt(release, RescueRef(b));
+            await AssertCompletedAsync(w, task, origin, tick.RunId, release.Id);
+        }
+        tick.Retired.ShouldBe(2);
+    }
+
+    [Test]
+    public async Task C2672_RescueRefusals()
+    {
+        await using var w = await DesktopLegacyWorld.CreateAsync();
+        var rewound = await w.AddTaskAsync(shape: "unpushed", ageHours: 72);
+        Publish(w, rewound, RescueRef(rewound));
+        var before = await w.SnapshotAsync(rewound.Path);
+        var control = await w.AddTaskAsync(ageHours: 60);
+        var held = new Dictionary<string, (DesktopLegacyWorld.Handle Task, string Snapshot, string Reason)>();
+        var faults = new Dictionary<string, LandingGitResult>();
+        var seed = w.Fixture.SeedSha;
+        foreach (var label in new[] { "none", "foreign", "short", "wrong tip", "behind", "dirty", "failed", "duplicate", "malformed" })
+        {
+            const string target = "containing-target";
+            var task = label == "behind"
+                ? await w.AddTaskAsync(t => t.MergeTargetRef = target, "pushed-then-commit")
+                : await w.AddTaskAsync(shape: "unpushed");
+            var head = LocalTip(task);
+            head.ShouldNotBe(seed);
+            var name = RescueRef(task);
+            var exact = $"{head}\t{name}\n";
+            var master = $"{seed}\trefs/heads/master\n";
+            var reason = "unpushed";
+            switch (label)
+            {
+                case "foreign": Publish(w, task, RescueRef(control)); break;
+                case "short":
+                    faults[task.FullRef] = new(0, master + $"{head}\trefs/heads/rescue/{task.Id8}\n", "");
+                    break;
+                case "wrong tip":
+                    using (var remote = new LibGit2Sharp.Repository(w.Fixture.Remote))
+                        remote.Refs.Add(name, new LibGit2Sharp.ObjectId(seed));
+                    break;
+                case "behind": Publish(w, task, "refs/heads/" + target); break;
+                case "dirty":
+                    Publish(w, task, name);
+                    await File.WriteAllTextAsync(Path.Combine(task.Path, "untracked"), "x");
+                    reason = "source_dirty";
+                    break;
+                case "failed":
+                    faults[task.FullRef] = new(128, master + exact, "listing failed");
+                    reason = "remote_unverified";
+                    break;
+                case "duplicate":
+                    faults[task.FullRef] = new(0, master + exact + $"{seed}\t{name}\n", "");
+                    reason = "remote_unverified";
+                    break;
+                case "malformed":
+                    faults[task.FullRef] = new(0, master + exact + $"bad\t{name}\textra\n", "");
+                    reason = "remote_unverified";
+                    break;
+            }
+            held[label] = (task, await w.SnapshotAsync(task.Path), reason);
+        }
+
+        var hits = new HashSet<string>();
+        w.Fixture.Git.BeforeCommand = (_, args) =>
+        {
+            if (DesktopLegacyWorld.Subcommand(args) == "ls-remote" && args.FirstOrDefault(faults.ContainsKey) is { } source)
+            {
+                hits.Add(source);
+                return Task.FromResult<LandingGitResult?>(faults[source]);
+            }
+            return Task.FromResult<LandingGitResult?>(null);
+        };
+        var fired = false;
+        var origin = await w.OriginRefsAsync();
+        w.Host.RetirementCut.Cut = "release-after";
+        w.Host.RetirementCut.Pause = async () =>
+        {
+            if ((await w.ReleasesAsync(rewound)).Count == 0) return;
+            w.Host.RetirementCut.Pause = null;
+            using (var remote = new LibGit2Sharp.Repository(w.Fixture.Remote))
+            {
+                remote.Refs.Add(RescueRef(rewound), new LibGit2Sharp.ObjectId(seed), true);
+                remote.Refs.Add(rewound.FullRef, new LibGit2Sharp.ObjectId(LocalTip(rewound)));
+            }
+            origin = await w.OriginRefsAsync();
+            fired = true;
+        };
+        var tick = await w.TickAsync();
+        w.Fixture.Git.BeforeCommand = null;
+        fired.ShouldBeTrue("exact rescue reached the committed release cut");
+        hits.Order().ShouldBe(faults.Keys.Order());
+        var rows = (await w.RowsAsync(tick.RunId)).ToDictionary(r => r.TaskId!.Value);
+        foreach (var (label, item) in held)
+            await AssertHeldAsync(w, item.Task, rows[item.Task.Id], item.Reason, item.Snapshot, label);
+
+        var row = rows[rewound.Id];
+        row.Outcome.ShouldBe("Refused");
+        row.ReasonCode.ShouldBe("remote_no_longer_contains_source");
+        var receipt = (await w.ReleasesAsync(rewound)).Single();
+        receipt.DestinationFullRef.ShouldBe(RescueRef(rewound));
+        row.RetirementId.ShouldBe(receipt.Id);
+        var attempt = (await w.AttemptsAsync(rewound)).Single();
+        attempt.CommandIntentId.ShouldNotBeNull();
+        attempt.DirectoryRemoved.ShouldBe(false);
+        attempt.RegistrationRemoved.ShouldBe(false);
+        attempt.BranchRemoved.ShouldBe(false);
+        (await w.RetryCursorAsync(rewound))!.NotBefore!.Value.ShouldBeGreaterThan(w.Now);
+        await AssertPendingAsync(w, rewound, before);
+        await w.AssertRetiredAsync(control, origin);
+
+        // Bypass selection to exercise the filing transaction's own destination allowlist.
+        var direct = await w.AddTaskAsync(shape: "base-only");
+        var owner = await OwnerAsync(w, direct);
+        await using var scope = w.Host.Services.CreateAsyncScope();
+        var service = scope.ServiceProvider.GetRequiredService<TaskWorktreeRetirementService>();
+        var foreign = await Should.ThrowAsync<ConflictException>(() => service.ReleaseSystemAsync(direct.Id,
+            new(owner.ConcurrencyToken, LocalTip(direct), "system", DestinationFullRef: RescueRef(rewound)), default));
+        foreign.Code.ShouldBe("remote_unverified");
+        (await w.ReleasesAsync(direct)).ShouldBeEmpty();
+        (await w.OriginRefsAsync()).ShouldBe(origin);
     }
 
     private static AgentTask Bare(Guid id, DateTime now, Action<AgentTask>? seed = null)

@@ -20,7 +20,6 @@ public sealed class RunState
     public int MaxConcurrentBuilds { get; set; }
     public List<BuildProgress> Builds { get; set; } = [];
     public List<RowProgress> Rows { get; set; } = [];
-    public List<string> CreatedOutputPaths { get; set; } = [];
 
     public string Heartbeat(DateTimeOffset now)
     {
@@ -74,7 +73,6 @@ public sealed class RunState
 public sealed class BuildProgress
 {
     internal IReadOnlyList<string>? ResolvedProperties { get; set; }
-    internal string? CachePartition { get; set; }
     public SourceEvidence Source { get; set; } = new();
     public string Id { get; set; } = "";
     public string State { get; set; } = "pending";

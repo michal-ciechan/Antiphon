@@ -558,7 +558,8 @@ public sealed class CheckpointWrite(CheckpointCleanupContext context)
             return "path-unsafe";
         for (var current = full; !string.IsNullOrEmpty(current); current = Path.GetDirectoryName(current))
         {
-            if (IsLink(current))
+            // An OS-owned, OS-protected ancestor link (macOS /var) is no redirect a writer could have planted.
+            if (IsLink(current) && !Io.IsTrustedSystemLink(current))
                 return "link-component";
         }
 

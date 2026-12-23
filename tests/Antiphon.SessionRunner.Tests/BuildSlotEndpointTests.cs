@@ -145,7 +145,8 @@ public sealed class BuildSlotEndpointTests
     public async Task Build_slots_only_host_serves_health_and_build_slots_and_nothing_else()
     {
         var runnerDll = Path.Combine(AppContext.BaseDirectory, "Antiphon.SessionRunner.dll");
-        var logs = Path.Combine(Path.GetTempPath(), "c727-broker-" + Guid.NewGuid().ToString("N"));
+        var directories = RunnerChildDirectories.Create(Path.Combine(Path.GetTempPath(), "c727-broker-" + Guid.NewGuid().ToString("N")));
+        var logs = directories.LogPath;
         Directory.CreateDirectory(logs);
         var start = new ProcessStartInfo("dotnet")
         {
@@ -155,8 +156,9 @@ public sealed class BuildSlotEndpointTests
             RedirectStandardError = true,
         };
         foreach (var arg in new[] { runnerDll, "--urls", "http://127.0.0.1:0", "--SessionRunner:BuildSlotsOnly", "true",
-                     "--SessionRunner:SessionLogPath", logs, "--Serilog:LogPath", logs })
+                     "--Serilog:LogPath", logs })
             start.ArgumentList.Add(arg);
+        directories.ApplyTo(start);
         using var process = new Process { StartInfo = start };
         var listening = new TaskCompletionSource<Uri>(TaskCreationOptions.RunContinuationsAsynchronously);
         var output = new System.Collections.Concurrent.ConcurrentQueue<string>();

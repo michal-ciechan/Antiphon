@@ -227,11 +227,8 @@ public sealed class CheckpointImportTests : CheckpointTestBase
         // CARD-1267: a no-build row needs the build-source receipt of the output it reuses, or it
         // stops as a mismatch before the rerun decision.
         Directory.CreateDirectory(Path.Combine(root, "tests/Antiphon.Tests"));
-        var reused = BuildStep.PropertyArguments([], isWindows: false).ToList();
-        var layout = BuildStep.AppendSharedLayout(reused, root, "tests/Antiphon.Tests", "bin-e/");
-        SafeWrite.Require(SafeWrite.CreateFreshDirectory(layout.Owned, SafeWrite.Under(root)));
-        SafeWrite.Require(CheckpointBuildBinding.Expected(root, "tests/Antiphon.Tests", "bin-e/", reused,
-            SourceObservation.Unknown("not_observed")).Write());
+        var reused = BuildStep.PropertyArguments([]).ToList();
+        CheckpointFixtures.WriteStandardBuild(root, "tests/Antiphon.Tests", reused, SourceObservation.Unknown("not_observed"));
         await new RowRunner(retryDriver, new FakePlatform()).RunAsync(new RowRequest
         {
             Name = "retry", Project = "tests/Antiphon.Tests", OutputPath = "bin-e/", Filter = "/*/*/FlakyTests/*",

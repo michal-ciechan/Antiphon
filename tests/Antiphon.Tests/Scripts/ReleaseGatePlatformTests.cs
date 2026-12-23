@@ -72,7 +72,7 @@ public sealed partial class ReleaseGatePlatformTests
         var expectedSuites = new List<string> { "antiphon", "session-runner", "pty-host", "agents-pty", "messaging", "client", "scripts", "e2e", "markdown-pdf" };
         var suites = policy["suites"]!.AsObject();
         bool HasSuite(string id) => suites.Any(p => string.Equals(p.Key, id, StringComparison.OrdinalIgnoreCase) && p.Value != null);
-        foreach (var id in new[] { "observability", "server-git", "resilience", "git-in-process", "migrations", "checkpoints", "checkpoint-contracts", "server-core", "server-persistence", "server-integrations", "server-runners", "tui", "antiphon-scripts", "invariants", "review-artifacts-s3", "review-events-messagepack", "review-extensions-mcp", "review-extensions-scripts", "review-splitters-tree-sitter", "server-review", "host-cleanup", "server-byoa", "server-teamhome", "server-apisettings" })
+        foreach (var id in new[] { "observability", "server-git", "resilience", "git-in-process", "migrations", "checkpoints", "checkpoint-contracts", "server-core", "server-persistence", "server-integrations", "server-runners", "tui", "antiphon-scripts", "invariants", "review-artifacts-s3", "review-events-messagepack", "review-extensions-mcp", "review-extensions-scripts", "review-splitters-tree-sitter", "server-review", "host-cleanup", "server-byoa", "server-teamhome", "server-apisettings", "server-apikeys", "server-agenttui", "server-hosting", "server-phonehome", "server-sessionqueue", "server-reviewweb", "server-routing", "server-channels", "server-distillation", "server-quotas", "server-boot", "server-worktree-cleanup", "server-held-events", "server-workspace-paths", "server-receipt-scan" })
             if (HasSuite(id)) expectedSuites.Add(id);
         var dispositionSuitesRequired = new[] { "observability", "checkpoints", "checkpoint-contracts" }.Where(HasSuite).All(id =>
         {
@@ -526,8 +526,8 @@ public sealed partial class ReleaseGatePlatformTests
     // LinuxOnlyWindowsExclusionPolicy and C1686_LinuxOnlyCensus: ReleaseGatePlatformTests.Census.cs.
 
     /// <summary>
-    /// S-A census contract: the compiled S/T/O identities, minus the Windows confinement sibling, are the 37 checkpoint
-    /// identities, required on both platforms; a NotExecuted result for any of them keeps coverage incomplete; and the
+    /// S-A census contract: the compiled S/T identities are the 27 checkpoint identities (2026-12-21: the output
+    /// confinement class and the pre-existing-output shapes retired with the confined build layout), required on both platforms; a NotExecuted result for any of them keeps coverage incomplete; and the
     /// checkpoint namespace census declares exactly the six unrelated Windows and seven Linux runtime-skip patterns.
     /// </summary>
     [Test]
@@ -539,21 +539,17 @@ public sealed partial class ReleaseGatePlatformTests
             "Antiphon.Tests.Checkpoints.CheckpointShapeConflictTests",
             "Antiphon.Tests.Checkpoints.CheckpointTrackedBaselineTests",
             "Antiphon.Tests.Checkpoints.CheckpointTrackedBaselineBuildContractTests",
-            "Antiphon.Tests.Checkpoints.CheckpointOutputConfinementTests",
         };
-        const string sibling =
-            "Antiphon.Tests.Checkpoints.CheckpointOutputConfinementTests.windows_confined_build_leaves_use_app_host_unset";
-        // The compiled S/T/O identities; test source is never scanned for this roster. Group-110 round 16: the real-build
-        // halves (OutputConfinement, the TrackedBaseline build contract) compile in the checkpoint-contracts suite.
+        // The compiled S/T identities; test source is never scanned for this roster. Group-110 round 16: the real-build
+        // half of TrackedBaseline compiles in the checkpoint-contracts suite.
         var roster = Antiphon.Tests.TestHelpers.CheckpointCensusAssembly.All
             .SelectMany(assembly => CheckpointRoster.CompiledCases(assembly, "Antiphon.Tests.Checkpoints"))
             .Where(row => classes.Contains(row.ClassName))
             .Select(row => row.ClassName + "." + row.Method)
-            .Where(name => !string.Equals(name, sibling, StringComparison.Ordinal))
             .ToArray();
         var unique = roster.Distinct(StringComparer.Ordinal).Count();
         var legacy = roster.Count(n => n.EndsWith(".shape_conflict_rule", StringComparison.OrdinalIgnoreCase));
-        rows.Check(roster.Length == 37 && unique == 37 && SameSet(roster, ExpectedC1199Roster), "C1323 c1199-roster-37",
+        rows.Check(roster.Length == 27 && unique == 27 && SameSet(roster, ExpectedC1199Roster), "C1323 c1199-roster-27",
             "count=" + roster.Length + " unique=" + unique + " shape_conflict_rule=" + legacy);
 
         var shipped = Policy();
@@ -579,10 +575,10 @@ public sealed partial class ReleaseGatePlatformTests
         rows.Check(gapMiss.Count == 0, "C1323 c1199-each-gap-incomplete", string.Join(",", gapMiss));
         var complete = CoverageControl(ExpectedC1199Roster.Select(x => (x, "Passed")), shipped)[0];
         var completeReason = string.Join(",", Strings(complete, "reasons"));
-        rows.Check(PsValue.IsTrue(PsValue.Prop(complete, "coverageComplete")) && Num(complete, "passed") == 37
+        rows.Check(PsValue.IsTrue(PsValue.Prop(complete, "coverageComplete")) && Num(complete, "passed") == 27
             && !completeReason.Contains("unexecuted-outcome", StringComparison.OrdinalIgnoreCase), "C1323 c1199-all-passed-complete", completeReason);
 
-        rows.ShouldAllPass(5, "C1323 c1199-roster-37", "C1323 c1199-windows-required", "C1323 c1199-linux-required",
+        rows.ShouldAllPass(5, "C1323 c1199-roster-27", "C1323 c1199-windows-required", "C1323 c1199-linux-required",
             "C1323 c1199-each-gap-incomplete", "C1323 c1199-all-passed-complete");
     }
 
@@ -600,10 +596,6 @@ public sealed partial class ReleaseGatePlatformTests
         "Antiphon.Tests.Checkpoints.CheckpointShapeConflictTests.shape_regular_user_move",
         "Antiphon.Tests.Checkpoints.CheckpointShapeConflictTests.shape_deleted_untracked",
         "Antiphon.Tests.Checkpoints.CheckpointShapeConflictTests.shape_changed_untracked",
-        "Antiphon.Tests.Checkpoints.CheckpointShapeConflictTests.shape_existing_stamp",
-        "Antiphon.Tests.Checkpoints.CheckpointShapeConflictTests.shape_existing_output_file",
-        "Antiphon.Tests.Checkpoints.CheckpointShapeConflictTests.shape_existing_output_directory",
-        "Antiphon.Tests.Checkpoints.CheckpointShapeConflictTests.shape_existing_output_symlink",
         "Antiphon.Tests.Checkpoints.CheckpointShapeConflictTests.missing_receipt_is_not_negative_success",
         "Antiphon.Tests.Checkpoints.CheckpointShapeConflictTests.shape_fixture_sdk_project_text_count",
         "Antiphon.Tests.Checkpoints.CheckpointTrackedBaselineTests.local_output_property_tampering_is_reported",
@@ -614,17 +606,11 @@ public sealed partial class ReleaseGatePlatformTests
         "Antiphon.Tests.Checkpoints.CheckpointTrackedBaselineTests.dirty_tracked_tree_is_refused_and_unmodified",
         "Antiphon.Tests.Checkpoints.CheckpointTrackedBaselineTests.clean_untracked_output_build_exits_zero",
         "Antiphon.Tests.Checkpoints.CheckpointTrackedBaselineBuildContractTests.fresh_checkout_run_executes_a_test",
-        "Antiphon.Tests.Checkpoints.CheckpointTrackedBaselineTests.tracked_snapshot_contains_committed_files",
         "Antiphon.Tests.Checkpoints.CheckpointTrackedBaselineTests.staged_untracked_file_is_kept_and_indexed",
         "Antiphon.Tests.Checkpoints.CheckpointTrackedBaselineTests.staged_ignored_file_is_kept_and_indexed",
         "Antiphon.Tests.Checkpoints.CheckpointTrackedBaselineTests.index_added_file_is_kept_and_indexed",
         "Antiphon.Tests.Checkpoints.CheckpointTrackedBaselineTests.passing_script_requires_writable_source_receipt",
         "Antiphon.Tests.Checkpoints.CheckpointTrackedBaselineTests.baseline_staged_fixture_sdk_project_text_count",
-        "Antiphon.Tests.Checkpoints.CheckpointOutputConfinementTests.imported_props_build_preserves_the_tracked_dependency",
-        "Antiphon.Tests.Checkpoints.CheckpointOutputConfinementTests.directory_build_props_build_preserves_the_tracked_dependency",
-        "Antiphon.Tests.Checkpoints.CheckpointOutputConfinementTests.conditional_import_build_preserves_the_tracked_dependency",
-        "Antiphon.Tests.Checkpoints.CheckpointOutputConfinementTests.transitive_import_build_preserves_the_tracked_dependency",
-        "Antiphon.Tests.Checkpoints.CheckpointOutputConfinementTests.unevaluable_import_is_refused_before_the_build",
     };
 
     // ---- the C1323 fixture ---------------------------------------------------------------------------------------------

@@ -141,6 +141,8 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         w.OnHop = options => received = options;
         w.Settle(o =>
         {
+            // The recording launcher has no Git stdout or build outputs for selected-mode preparation.
+            o.RcBuildMode = RcPrerequisiteBuild.Clean;
             o.SelectionAttemptPath = bound.SelectionAttemptPath;
             o.SelectionAttemptDigest = bound.SelectionAttemptDigest;
             o.SelectionPath = bound.SelectionPath;
@@ -497,6 +499,53 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         finally { File.Move(held, path); }
     }
 
+    // Repair round 2 of the CARD-1781 fixture branch: Impact 9bdb52ca completed checkpoint-contracts-all-group-2 with a
+    // Windows skip its roster did not hold. Without the roster in the range the restart carries that group, and credit,
+    // validating the carried result against its own pin, rejects it (the cold world). A range that repairs the roster
+    // selects the class, so the restart runs the group fresh instead of carrying it, and the original result stays as it was.
+    [Test]
+    public void C2607_RosterRepairRunsTheGroupWithAnUnmatchedSkip()
+    {
+        using var cold = new World(history, badCold: true);
+        var original = Path.Combine(cold.OldLog, "antiphon-K.trx");
+        var bytes = File.ReadAllBytes(original);
+        var pinned = new[] { new RcSkipEntry("Cases.HTests.Linux", "windows", "Linux only.", "") };
+        RcChunkOutcome.Read(0, false, original, pinned, "windows").Reason.ShouldStartWith("unexecuted-outcome:Cases.KTests.Linux");
+
+        using var repair = new SelectionRepository("roster-repair");
+        const string Roster = "tests/expected-platform-skips.json";
+        string Entry(string cls) => $$"""{"platform":"windows","test":"Cases.{{cls}}.Linux","reasonPrefix":"Linux only."}""";
+        var before = repair.Commit("", "before", () =>
+        {
+            repair.Put("tests/impacted-classes.json", """{"schema":1,"kinds":[]}""");
+            repair.Put("tests/derived-impact-index.json", """{"schema":1,"edges":[],"cappedPaths":[],"allowlist":[]}""");
+            repair.Put("tests/Antiphon.Tests/Cases.cs", "namespace Cases;\npublic class HTests {}\npublic class KTests {}\n");
+            repair.Put(Roster, "{\"schema\":1,\"entries\":[" + Entry("HTests") + "]}");
+        });
+        var after = repair.Commit(before, "roster repair", () => repair.Put(Roster, "{\"schema\":1,\"entries\":[" + Entry("HTests") + "," + Entry("KTests") + "]}"));
+        var selected = JsonNode.Parse(QualificationRestart.Impacted(repair.Root, before, after))!;
+        selected["complete"]!.GetValue<bool>().ShouldBeTrue(selected.ToJsonString());
+        var entry = selected["classes"]!.AsArray().Single(c => c!["class"]!.ToString() == "KTests")!;
+        entry["reasons"]!.AsArray().Select(r => (r!["why"]!.ToString(), r["path"]!.ToString())).ShouldBe([("skip-roster", Roster)]);
+        selected["classes"]!.AsArray().Select(c => c!["class"]!.ToString()).ShouldNotContain("HTests", "unchanged-entry");
+
+        var impacted = Path.Combine(cold.Night.Root, "roster-repair.json");
+        File.WriteAllText(impacted, selected.ToJsonString());
+        var output = Path.Combine(cold.Night.Root, "roster-repair-restart");
+        var error = new StringWriter();
+        QualificationRestart.Run(["--stopped-run-directory", cold.OldLog, "--old-sha", history.B, "--new-sha", history.C, "--repo", history.Repo.Root,
+            "--impacted", impacted, "--output-directory", output], TextWriter.Null, error, (_, argv) =>
+            new NightlyGitResult(0, argv[0] == "rev-parse" ? argv[^1][..40] : "")).ShouldBe(0, error.ToString());
+        var restart = Doc(Path.Combine(output, QualificationRestart.SelectionFile))["restart"]!;
+        restart["run"]!.AsArray().Single(r => r!["chunk"]!.ToString() == "K")!["why"]!.ToString().ShouldBe("impacted");
+        restart["skip"]!.AsArray().Select(r => r!["chunk"]!.ToString()).ShouldNotContain("K");
+        Doc(Path.Combine(output, QualificationRestart.CarryFile))["chunks"]!.AsArray().Select(r => r!["chunk"]!.ToString()).ShouldNotContain("K");
+
+        File.ReadAllBytes(original).ShouldBe(bytes, "original-result");
+        cold.Settle().CreditKind.ShouldBeEmpty("unrepaired-carry");
+        cold.Reason.ShouldBe("impact-origin-verdict");
+    }
+
     [Test]
     public void C2607_ImpactCanSupplyCarry()
     {
@@ -749,8 +798,6 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         }
         fresh.HeadAnswer = null;
         Missing(Path.Combine(fresh.Linux, "holder.json"), () => fresh.Refuse("impact-linux-probe", "probe"));
-        foreach (var field in new[] { "AssemblyName", "BaseIntermediateOutputPath" })
-            fresh.Reject(Path.Combine(fresh.Linux, "fallback.json"), d => d["Properties"]![field] = "wrong", "impact-linux-layout", "linux-layout");
         fresh.VaryCensus("EBUSY", "EACCES", "impact-linux-census", "linux-cases");
         Missing(fresh.CensusTrx, () => fresh.Refuse("impact-linux-trx", "missing-cases"));
         foreach (var outcome in new[] { "Failed", "NotExecuted" })
@@ -1209,15 +1256,10 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
         internal void StagePacks()
         {
             Write(Path.Combine(Linux, "holder.json"), new { sha = Sha, path = "/usr/local/lib/antiphon-workspace-holder-probe", sha256 = new string('f', 64) });
-            Write(Path.Combine(Linux, "fallback.json"), new { sha = Sha, slot = "granted", exitCode = 0, Properties = new {
-                BaseIntermediateOutputPath = "/work/artifacts/obj/Antiphon.Server.GitOperations/", ArtifactsProjectName = "Antiphon.Server.GitOperations",
-                AssemblyName = "Antiphon.Server.Git", RootNamespace = "Antiphon.Server.Git", PackageId = "Antiphon.Server.Git" } });
             Pack("Antiphon.Tests", [
                 "C2368CheckpointSlotLayoutTests.C2368_CheckpointOutputReleasesAndReusesSlot",
-                "C2368CheckpointSlotLayoutTests.C2368_FallbackProjectPathReleasesAndReusesSlot",
-                "C2368CheckpointSlotLayoutTests.C2368_ReferenceFolderIsOnLinuxCommandLine",
-                "C2368CheckpointSlotLayoutTests.C2368_GlobalReferenceFolderReachesSdk",
-                "C2368CheckpointSlotLayoutTests.C2368_WarmProjectPathIsSafe",
+                "C2368CheckpointSlotLayoutTests.C2368_ReferenceFolderIsATrackedLinuxDefault",
+                "C2368CheckpointSlotLayoutTests.C2368_TrackedReferenceFolderReachesSdk",
                 "HealthEndpointTests.C495_VersionAdvertisesLandV2"]);
             List<string> cases = ["C0824WorkspaceSlotCustodyTests.C0824_UnpushedTipQuarantines",
                 "C0824WorkspaceSlotCustodyTests.C0824_UnpushedReflogOnlyCommitQuarantines",

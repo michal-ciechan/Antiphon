@@ -100,7 +100,8 @@ public static class CheckpointFileReader
     {
         budget.Check();
         CheckpointReadOpen request;
-        if (context.Io.Platform == CheckpointPlatform.Linux)
+        // macOS takes the Linux request: UnixFlags are Linux values, which the macOS platform translates.
+        if (context.Io.Platform is CheckpointPlatform.Linux or CheckpointPlatform.MacOS)
         {
             var before = context.Io.Stat(path);
             if (before.Kind == "unknown" || before.Kind == "absent") throw new IOException("opened-handle verification failed");

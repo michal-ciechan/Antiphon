@@ -94,7 +94,10 @@ public static class NativeLinuxPolicyWitness
     // follows it. One record more; the order of the others is unchanged.
     // CARD-2125 adds one Linux exclusion for the Windows fixed-local-volume credential witness.
     // RC 25 adds one explicit-method exclusion for the CARD-2368 native companion witnesses.
-    public const string LegacyExclusionDigest = "76f22e6dc981f42dfb1476189e51af65f80b4c514a0f489cc38a960c2107e577";
+    // Warm checkpoint builds (2026-12-21) delete the Linux-only records of CheckpointConfinementLedgerTests,
+    // CheckpointStampSafetyTests and the sealed-output OutputCleanupTests methods with those cases (run-owned output, the
+    // output ledger and output stamps are gone), and the CARD-2368 companion record becomes the standard-output witnesses.
+    public const string LegacyExclusionDigest = "575bc14cf71641b426eb59eb17196c287e15aa0e8631e1a6cc986468acbcfed1";
     public const string LinuxReasonPrefix = "Linux-only by construction:";
     public const string AttributeResourceName = "Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs";
     public const string BaselineResourceName = "Antiphon.TestSupport.NativeLinuxWindowsBaseline.json";
@@ -140,9 +143,7 @@ public static class NativeLinuxPolicyWitness
         "agents-pty\nUnixPtyArgvTests\n",
         "antiphon\nPhoneHomeCompletedCardTransportTests\nC1032_TransportQueueRecipientReplay",
         "antiphon\nLandGraphEvaluationTests\nC1483_S1_UnreadableLinkComponentDenies",
-        "checkpoints\nCheckpointConfinementLedgerTests\nunchanged_ledger_entries_are_not_hashed_when_the_slot_is_granted",
         "checkpoints\nCheckpointReceiptSafetyTests\nlinux_fifo_receipts_refuse_within_four_seconds",
-        "checkpoints\nOutputCleanupTests\nexternal_build_payload_is_adopted_at_seal_and_removed_on_green\nfile_added_after_seal_is_refused_and_kept\nfile_modified_after_seal_is_refused_and_kept\nsymlink_in_a_build_output_is_refused_before_and_after_seal\ntracked_file_in_an_adopted_build_output_is_refused_and_kept\nadopted_build_output_over_the_entry_cap_is_unsafe_tree\nhard_linked_build_file_is_not_adopted_and_outside_bytes_stay\nindependent_writer_after_build_exit_is_not_adopted_and_cleanup_keeps_it\nseal_without_driver_observed_build_exit_adopts_nothing\nhanging_git_is_refused_and_killed_within_the_bound",
         "checkpoint-contracts\nAnchoredPathDeleteWitnessTests\nlinux_colon_in_a_file_name_stays_deletable\nhard_link_sibling_survives_anchored_delete\nancestor_symlink_to_a_different_inode_is_refused",
         "checkpoints\nPlanCoverageHandleTests\nhardlinked_selected_file_is_refused\nin_repo_fifo_project_is_refused_within_15_seconds",
         "antiphon\nCodexRootExecContractTests\nEntrypoint_heal_chowns_the_tmp_directory_once\nEntrypoint_heal_never_names_a_path_outside_tmp",
@@ -154,7 +155,6 @@ public static class NativeLinuxPolicyWitness
         "antiphon\nBuildSlotScriptTests\nC1981_LeaseTempDirConfinesSdkScratch\nC800_WrapperInterruptKillsChildAndReleasesLease",
         "antiphon\nC1364BoundLandWaitProofTests\nC1364_Host_recycle_admission_reports_waited\nC1364_Host_recycle_post_removal_reports_waited\nC1364_Host_cleanup_reports_waited\nC1364_Host_recycle_post_removal_reports_waited_resume\nC1364_Host_recycle_post_removal_reports_waited_main_volumes\nC1364_Host_recycle_post_removal_reports_waited_temp_volumes",
         "antiphon\nRemoteScriptContractTests\nC1374_Host_census_recovers_transient_reads\nC1087_Host_census_filters_and_names_cause\nC1008_Recycle_exact_default_volumes\nC1008_Recycle_refuses_references_and_unknown_census\nC1008_Recycle_audits_work_as_1654\nC1008_Recycle_refuses_unpublished_and_dirty_work\nC1008_Recycle_refuses_uninspectable_git\nC1008_Recycle_reaps_dirty_scratch\nC1008_Recycle_audits_promisor_checkout\nC1105_Git_audit_volume_scale\nC1105_Jq_argv_limit\nC1008_Recycle_preserves_tmp_copyup\nC1105_Verify_tmp_accepts_an_absent_pty_host\nC1008_Recycle_resume_requires_matching_receipt\nC1008_Recycle_resume_requires_matching_receipt_drift\nC1008_Recycle_resume_requires_matching_receipt_recreated\nC1008_Recycle_receipt_records_disk_and_partial_failure\nC1008_Retire_temp_rechecks_absence_and_retirement\nC1008_Retire_temp_reclaims_below_cache_disk_gate\nC1008_Recycle_dry_run_never_mutates\nC1338_Retire_temp_dry_run_lists_exactly_the_temp_volumes\nC1105_Redeploy_accepts_previous_generation_and_requires_new_bind\nC1105_Dry_run_previews_a_generation_change_without_moving_the_checkout\nC1105_V218_dry_run_reaches_the_generation_line\nC1105_Relative_dry_run_refuses_before_removal\nC1105_Generation_identity_refuses_mismatch\nC1105_Main_state_init_without_session_runner_refuses\nC1105_Compose_cmp_refuses_before_removal\nC1105_Resume_identity_refusals\nC1105_Resume_state_init_image_follows_the_journal\nC1105_Resume_foreign_leftover_is_not_an_image_mismatch\nC1105_Resume_digest_pins_previous_sha12\nC1105_Resume_post_removal_census_tracks_open_work\nC1105_Resume_post_removal_census_tracks_open_work_binding\nC1105_Resume_post_removal_census_tracks_open_work_landing\nC849_Deploy_prepares_and_verifies_before_acceptance\nC1105_Git_audit_recovery_tips\nC1105_Git_audit_seed_content\nC1105_Git_audit_index_content\nC1105_Git_audit_object_completeness\nC1105_Git_audit_overall_timeout\nC1105_Git_audit_resume_preserves_proof\nC1105_Git_audit_hidden_locations\nC1335_Mirror_owner_stamp_in_linked_admin",
-        "checkpoints\nCheckpointStampSafetyTests\ntracked_stamp_shapes_are_bounded_and_leave_results_in_place",
         "checkpoints\nCheckpointTempRootSweepTests\nfifo_or_socket_root_is_reclaimed",
         "checkpoints\nPlanCoverageCommandTests\noutside_project_fifo_is_refused_without_opening",
         "session-runner\nCompletedCardWorkspaceRemovalTests\nC1032_InspectionR3Mode\nC1032_RemovalLinuxIgnoredFifoRefuses",
@@ -253,7 +253,9 @@ public static class NativeLinuxPolicyWitness
         // verifiers and test-run-checkpoint.ps1, were deleted) and with their execution-policy rows. Unit 51: 42 to 41. The
         // frozen key of RefreshGithubTokenRemoteCommandTests left with that class (its subject, refresh-server2-github-token.ps1,
         // became a command whose cases run in process on every platform, in RefreshGithubTokenScriptTests) and with its row.
-        if (witnessed.Count != 41)
+        // Warm checkpoint builds (2026-12-21): 41 to 38. The frozen keys of CheckpointConfinementLedgerTests,
+        // CheckpointStampSafetyTests and the sealed-output OutputCleanupTests methods left with those cases and their rows.
+        if (witnessed.Count != 38)
             diagnostics.Add(Diag("witness-key-count", "", "", "", "", "", witnessed.Count.ToString()));
 
         JsonDocument policy;

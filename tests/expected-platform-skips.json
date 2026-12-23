@@ -2,6 +2,11 @@
   "schema": 1,
   "entries": [
     {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Checkpoints.SafeDeleteTrackedPathDifferentialTests.on_linux_an_index_changed_within_two_seconds_is_reloaded_until_it_ages",
+      "reasonPrefix": "the Linux age rule (an inode can be reused at once); NTFS trusts its file id"
+    },
+    {
       "platform": "linux",
       "test": "Antiphon.Review.Extensions.Scripts.Tests.ScriptReviewExtensionBackendTests.Windows_containment_limits_child_count_and_keeps_only_the_script_pipes",
       "reasonPrefix": "Requires native Windows job containment."
@@ -99,12 +104,7 @@
     },
     {
       "platform": "windows",
-      "test": "Antiphon.Tests.Checkpoints.CheckpointColdBuildTests.C1734_Cold_build_preserves_native_obj_and_terminal_receipt",
-      "reasonPrefix": "Exec target builds the Linux native helper"
-    },
-    {
-      "platform": "windows",
-      "test": "Antiphon.Tests.Checkpoints.CheckpointSourceStateTests.tool_snapshot_of_a_non_utf8_name_is_unknown_not_stamped_absent",
+      "test": "Antiphon.Tests.Checkpoints.CheckpointSourceStateTests.untracked_non_utf8_name_is_never_read",
       "reasonPrefix": "non-UTF-8 file names need a byte-named filesystem"
     },
     {
@@ -206,11 +206,6 @@
       "platform": "windows",
       "test": "Antiphon.Tests.Checkpoints.EvidenceFolderTests.generated_replay_preserves_native_property_arguments",
       "reasonPrefix": "Native Linux shell argument witness."
-    },
-    {
-      "platform": "windows",
-      "test": "Antiphon.Tests.Checkpoints.CheckpointWarmBuildTests.fifo_seal_falls_back_cold_without_hanging",
-      "reasonPrefix": "FIFO seal requires Linux mkfifo"
     },
     {
       "platform": "windows",

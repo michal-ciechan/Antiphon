@@ -152,13 +152,14 @@ before a second save (V-17 asserts one save either way).
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-1 | S1-S10 | `tests/Antiphon.Tests -> bin-c1275/` | chain-concurrency | `/*/*/(ComplexityChainConcurrencyHttpTests*)\|(ComplexityChainRaceTests*)/*` | V-1, V-2, V-3, V-4, V-5, V-15, V-16, V-17, V-18, V-19, V-20, V-21, V-23 | 13 executed, 0 failed/skipped | 13 | 12 | false |
+| CP-1 | S1-S10 | `tests/Antiphon.Server.Routing.Tests -> bin-routing-cp-1/` | chain-concurrency | `/*/*/(ComplexityChainConcurrencyHttpTests*)\|(ComplexityChainRaceTests*)/*` | V-1, V-2, V-3, V-4, V-5, V-15, V-16, V-17, V-18, V-19, V-20, V-21, V-23 | 13 executed, 0 failed/skipped | 13 | 12 | false |
 | CP-2 | S1-S10 | `CP-1` | chain-http | `/*/*/(ComplexityChainHttpTests*)\|(ComplexityChainRoleHttpTests*)\|(ComplexityEffectiveHttpTests*)/*` | R-1, V-24 | 9 executed, 0 failed/skipped | 9 | 8 | false |
-| CP-3 | S1-S10 | `CP-1` | chain-service | `/*/*/(ComplexityChainServiceTests*)\|(ComplexityChainRoleTests*)\|(AppDbContextModelTests*)/*` | R-2 | at least 26 executed, 0 failed/skipped | 26 | 8 | false |
-| CP-4 | S1-S10 | `CP-1` | chain-scripts | `/*/*/(ComplexityChainScriptTests*)\|(MigrateStagePinsScriptTests*)/*` | V-6, V-7, R-3 | at least 24 executed, 0 failed/skipped | 24 | 10 | false |
+| CP-3 | S1-S10 | `tests/Antiphon.Tests -> bin-c1275/` | chain-service | `/*/*/AppDbContextModelTests*/*` | R-2 | Combined with CP-3-routing, at least 26 executed, 0 failed/skipped | 2 | 8 | false |
+| CP-3-routing | S1-S10 | `tests/Antiphon.Server.Routing.Tests -> bin-routing-cp-3/` | chain-service-routing | `/*/*/(ComplexityChainServiceTests*)\|(ComplexityChainRoleTests*)/*` | R-2 | Run every selected routing case. Apply the combined expectation in CP-3. | 24 | 8 | false |
+| CP-4 | S1-S10 | CP-3 | chain-scripts | `/*/*/(ComplexityChainScriptTests*)\|(MigrateStagePinsScriptTests*)/*` | V-6, V-7, R-3 | at least 24 executed, 0 failed/skipped | 24 | 10 | false |
 | CP-5 | S1-S10 | n/a | client-tests | `pwsh -NoProfile -File scripts/test-client.ps1 src/api/complexityChains.test.tsx src/features/settings/ComplexityChainCellEditor.test.tsx src/features/settings/RoutingSettingsTab.test.tsx src/features/settings/routingSettingsModel.test.ts src/features/orchestrator/ComplexityChainPanel.test.tsx` | V-8, V-9, V-10, V-11, V-12, V-13, V-14, V-22, R-4 | 5 files (SettingsPage.test.tsx excluded: 2 failures inherited at base e7b6b80, Review 40767d91), nonzero count, 0 failed/skipped, `CLIENT TESTS EXIT CODE: 0` | n/a | 5 | false |
 | CP-6 | S1-S10 | n/a | client-build | `npm --prefix client run build` | R-5 | typecheck and production build exit 0 | n/a | 4 | false |
 | CP-7 | S1-S10 | n/a | client-lint | `npm --prefix client run lint` | R-5 | ESLint exit 0 | n/a | 4 | false |
-| CP-8 | S1-S10 | `CP-1` | instructions-refresh | `/*/*/OrchestratorInstructionsRefreshTests/*` | V-24, R-6 | 50 executed, 0 failed/skipped | 50 | 15 | false |
+| CP-8 | S1-S10 | CP-3 | instructions-refresh | `/*/*/OrchestratorInstructionsRefreshTests/*` | V-24, R-6 | 50 executed, 0 failed/skipped | 50 | 15 | false |
 
 Red-first is by commit order (S1, S3, S5 precede their fixes); the red runs belong to Mutation.

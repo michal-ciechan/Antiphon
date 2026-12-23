@@ -33,7 +33,7 @@ public sealed class ReviewPolicySettings
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ReviewDeckPolicySettings? Deck { get; set; }
 
-    /// <summary><c>rounds.bypassCategories</c> (D-35): posted in any round, in their own reviewer group.</summary>
+    /// <summary><c>rounds.bypassCategories</c> (D-35): bypass the posting bar in any round, subject to the outside scope rule (#348).</summary>
     public List<string>? BypassCategories { get; set; }
 
     /// <summary>
@@ -84,6 +84,13 @@ public sealed class ReviewPolicySettings
     /// </summary>
     public const string DefaultSizeCountDeletedFiles = NoneSentinel;
 
+    /// <summary>
+    /// GitHub #362: the run-level findings raised when the owning team or the PR's human author cannot be resolved. Null keeps the
+    /// defaults (both on at major, shown as advice that does not hold the approval bar). Set per repo under <c>Repos:&lt;repo&gt;</c> (the
+    /// whole object) and in policy layers (<c>ownership</c>).
+    /// </summary>
+    public ReviewOwnershipSettings? Ownership { get; set; }
+
     /// <summary><c>approval.humanRequiredWhen.concededDisputes</c>.</summary>
     public int HumanRequiredConcededDisputesAtLeast { get; set; } = 2;
 
@@ -111,9 +118,16 @@ public sealed class ReviewPolicySettings
     /// <summary>A candidate check is selected when p(applies) is at or above this.</summary>
     public double SelectThreshold { get; set; } = 0.5;
 
-    /// <summary>The verifier drops a finding when p(holds) is below this (never a bypass finding alone).</summary>
+    /// <summary>Fallback for <see cref="FactsDropBelow"/>.</summary>
     public double VerifyDropBelow { get; set; } = 0.5;
+
+    /// <summary>Lower facts drop the finding unless it bypasses the bar in the diff. An outside tie stays advice (#348).</summary>
     public double? FactsDropBelow { get; set; }
+
+    /// <summary>
+    /// Lower worth demotes ordinary minors and nits in the diff. Outside it, every severity needs facts above the floor
+    /// and worth at least this high to qualify for a proxy. Missing scores keep the finding as nonblocking advice.
+    /// </summary>
     public double WorthSummaryBelow { get; set; } = 0.5;
 
     /// <summary>
@@ -121,7 +135,7 @@ public sealed class ReviewPolicySettings
     /// minor the worth rule demotes (the summary, or inline as advice with <see cref="WorthDemotedInline"/>), flagged
     /// <c>worth-advice</c>, never blocks bot approval or the human gate, and is counted apart from the run's open findings
     /// (<c>openAdvice</c>). Null (the default) keeps GitHub #108's rule: a major whose facts hold is kept whatever its worth.
-    /// Blockers are never demoted.
+    /// This setting never demotes blockers. The outside scope rule (#348) applies first, even when this is unset.
     /// </summary>
     public double? WorthAdviceBelow { get; set; }
 
@@ -620,6 +634,7 @@ public sealed class ReviewPolicySettings
         policy.ApprovalExtensionCalls = entry.ApprovalExtensionCalls ?? ApprovalExtensionCalls;
         policy.LargeSizes = entry.LargeSizes ?? LargeSizes;
         policy.SizeCountDeletedFiles = entry.SizeCountDeletedFiles ?? SizeCountDeletedFiles;
+        policy.Ownership = entry.Ownership ?? Ownership;
         policy.SizeExclude = entry.SizeExclude is { } sizeExclude
             ? new ReviewSizeExcludeSettings { Classes = sizeExclude.Classes ?? SizeExclude?.Classes, Globs = sizeExclude.Globs ?? SizeExclude?.Globs }
             : SizeExclude;
@@ -765,6 +780,9 @@ public sealed class ReviewRepoPolicySettings
 
     /// <summary>GitHub #338: this repo's <see cref="ReviewPolicySettings.SizeCountDeletedFiles"/>; unset keeps the instance value.</summary>
     public string? SizeCountDeletedFiles { get; set; }
+
+    /// <summary>GitHub #362: this repo's <see cref="ReviewPolicySettings.Ownership"/> (replaces the instance's); unset keeps it.</summary>
+    public ReviewOwnershipSettings? Ownership { get; set; }
 
     public int? HumanRequiredExternalContractAtLeast { get; set; }
 
@@ -1564,8 +1582,9 @@ public sealed class ReviewPackageSource
 
 /// <summary>
 /// One simple-change rule: every changed file must match <see cref="Files"/>, every changed YAML key must match
-/// one of <see cref="AllowedKeys"/> (dotted, <c>*</c> one segment, <c>**</c> any), and, when set, every new
-/// value must match <see cref="ValuePattern"/> (for example a release tag, not a branch or pre-release build).
+/// one of <see cref="AllowedKeys"/> (dotted, <c>*</c> one segment, <c>**</c> any) or a <see cref="KeyBounds"/> key, and, when
+/// set, every new value must match <see cref="ValuePattern"/> (for example a release tag, not a branch or pre-release build),
+/// or its key's bound.
 /// </summary>
 public sealed class ReviewSimpleChangeRule
 {
@@ -1576,6 +1595,23 @@ public sealed class ReviewSimpleChangeRule
     public List<string> AllowedKeys { get; set; } = [];
 
     public string? ValuePattern { get; set; }
+
+    /// <summary>
+    /// GitHub #365: keys allowed with a bound of their own, for example <c>{ Key: "**.LingerMs", Min: 0, Max: 1000 }</c>. A changed key
+    /// a bound's <see cref="ReviewSimpleChangeKeyBound.Key"/> matches is allowed and is checked by the first such bound alone, in
+    /// order; <see cref="ValuePattern"/> checks the other keys. A value outside its bound follows <see cref="OnPatternMismatch"/>.
+    /// </summary>
+    public List<ReviewSimpleChangeKeyBound> KeyBounds { get; set; } = [];
+
+    /// <summary>
+    /// GitHub #365: a lane, the check ids a PR this rule explains is still reviewed by (a cheap model check of the values, say). Empty
+    /// (the default): the PR skips categorise, select and review (<c>simple-change[simple]</c>). Set: the run takes
+    /// <c>simple-change[lane]</c>, skips categorise, selects exactly these active checks with no selector question, and reviews them
+    /// as usual, so a finding at or above the approval bar blocks the bot approval and a check with <c>requiresHuman</c> needs a person.
+    /// An open finding or regex finding of a lane check keeps the lane; one of any other check, a lane check missing from the catalogue,
+    /// or a workflow with no <c>simple-change[lane]</c> edge takes the normal review.
+    /// </summary>
+    public List<string> Checks { get; set; } = [];
 
     /// <summary>
     /// GitHub #99: what a value that fails <see cref="ValuePattern"/> does when every changed key is allowed. <c>review</c>
@@ -1605,6 +1641,33 @@ public sealed class ReviewSimpleChangeRule
     /// <c>{ "app.riskCategory": ["C"] }</c>. A missing fact, or a value outside the list, needs a human (fail closed).
     /// </summary>
     public Dictionary<string, List<string>>? RequireFacts { get; set; }
+}
+
+/// <summary>
+/// GitHub #365: one key a simple-change rule allows with its own bound. Every set part must hold: the new value matches
+/// <see cref="Pattern"/>, reads as a number within <see cref="Min"/> and <see cref="Max"/>, and is at most <see cref="MaxFactor"/>
+/// times larger or smaller than the old value (a unit mistake, such as seconds written as milliseconds). A bound with no part set
+/// allows the key with no value check.
+/// </summary>
+public sealed class ReviewSimpleChangeKeyBound
+{
+    /// <summary>The dotted key pattern, as in <see cref="ReviewSimpleChangeRule.AllowedKeys"/>.</summary>
+    public string Key { get; set; } = "";
+
+    /// <summary>A regular expression the new value must match; it replaces the rule's <c>ValuePattern</c> for this key.</summary>
+    public string? Pattern { get; set; }
+
+    /// <summary>The smallest number the new value may be (inclusive).</summary>
+    public decimal? Min { get; set; }
+
+    /// <summary>The largest number the new value may be (inclusive).</summary>
+    public decimal? Max { get; set; }
+
+    /// <summary>
+    /// At least 1: how many times larger or smaller than the old value the new value may be. A new key, an old value of 0 or one that
+    /// is not a number, and a change of sign have no factor, so they fail the bound.
+    /// </summary>
+    public decimal? MaxFactor { get; set; }
 }
 
 /// <summary>
@@ -1844,6 +1907,61 @@ public sealed class ReviewSarifSettings
 /// GitHub #137: <c>Review:Policy:SizeExclude</c>, the files left out of the counted PR size (the size bucket the large-PR
 /// gate reads). The total over every file is recorded beside it.
 /// </summary>
+/// <summary>GitHub #362: <c>Review:Policy:Ownership</c>: the unresolved-team and unresolved-author findings.</summary>
+public sealed class ReviewOwnershipSettings
+{
+    /// <summary>No owner team resolved after CODEOWNERS and every <c>Review:Owners</c> fallback.</summary>
+    public ReviewOwnershipFlagSettings? UnresolvedTeam { get; set; }
+
+    /// <summary>A service account opened the PR and author resolution (GitHub #346) named no person.</summary>
+    public ReviewOwnershipFlagSettings? UnresolvedAuthor { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ReviewOwnershipFlagSettings Team => UnresolvedTeam ?? new();
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ReviewOwnershipFlagSettings Author => UnresolvedAuthor ?? new();
+
+    /// <summary>Why the settings cannot work, each naming its key.</summary>
+    public IEnumerable<string> Problems(string prefix) =>
+        (UnresolvedTeam?.Problems($"{prefix}:UnresolvedTeam") ?? []).Concat(UnresolvedAuthor?.Problems($"{prefix}:UnresolvedAuthor") ?? []);
+}
+
+/// <summary>GitHub #362: one ownership finding's severity (or <c>off</c>), whether it holds the approval bar, and excluded authors.</summary>
+public sealed class ReviewOwnershipFlagSettings
+{
+    public const string Off = "off";
+    public const string DefaultSeverity = "major";
+
+    /// <summary><c>nit</c>, <c>minor</c>, <c>major</c> or <c>blocker</c>; <c>off</c> raises nothing. Null is major.</summary>
+    public string? Severity { get; set; }
+
+    /// <summary>False (the default): the finding is advice and does not hold the approval bar; true: it counts like any finding.</summary>
+    public bool BlocksApproval { get; set; }
+
+    /// <summary>Opener logins (globs, <c>*</c> any run of characters) that are never flagged, for example <c>renovate*</c>.</summary>
+    public List<string>? ExcludeAuthors { get; set; }
+
+    /// <summary>The severity in force, or null when <c>off</c>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Domain.Enums.ReviewSeverity? EffectiveSeverity =>
+        string.Equals(Severity?.Trim(), Off, StringComparison.OrdinalIgnoreCase) ? null
+        : Enum.TryParse<Domain.Enums.ReviewSeverity>(Severity?.Trim() ?? DefaultSeverity, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed)
+            ? parsed
+            : Domain.Enums.ReviewSeverity.Major;
+
+    public IEnumerable<string> Problems(string prefix)
+    {
+        var value = Severity?.Trim();
+        if (value is not null && !string.Equals(value, Off, StringComparison.OrdinalIgnoreCase)
+            && !(Enum.TryParse<Domain.Enums.ReviewSeverity>(value, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed) && !int.TryParse(value, out _)))
+            yield return $"{prefix}:Severity '{Severity}' is not off, nit, minor, major or blocker.";
+        for (var i = 0; i < (ExcludeAuthors?.Count ?? 0); i++)
+            if (string.IsNullOrWhiteSpace(ExcludeAuthors![i]))
+                yield return $"{prefix}:ExcludeAuthors:{i} is blank; give a login or a glob such as renovate*.";
+    }
+}
+
 public sealed class ReviewSizeExcludeSettings
 {
     /// <summary>

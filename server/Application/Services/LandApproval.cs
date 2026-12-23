@@ -79,7 +79,8 @@ internal static class LandApproval
             || string.IsNullOrWhiteSpace(row.ReviewedSourceSha))
             throw new ConflictException("Review evidence is not a usable clean Review approval.", "review_evidence_ineligible");
         if (row.ReviewedSourceClean != true)
-            throw new ConflictException("Review evidence does not assert a verified clean source.",
+            throw new ConflictException("Review evidence does not assert a verified clean source. " +
+                $"Validate the required checkpoints at {expectedSha} with a clean, verified build because parent receipts alone are insufficient.",
                 "review_evidence_source_not_clean");
         // CARD-0544 D-5: an Interim Review is never approval, for any owner. A latched owner needs
         // a Review commissioned Final that completed Full scope.
@@ -90,9 +91,7 @@ internal static class LandApproval
             && (row.CommissionedRound != VerificationRound.Final || row.OrdinaryScopeCompleted != VerificationScope.Full))
             throw new ConflictException("This owner requires a Clean Final Review that completed Full scope.",
                 ScopeIneligibleCode);
-        var sourceRef = subject.WorktreeBranch is null ? null
-            : subject.WorktreeBranch.StartsWith("refs/", StringComparison.Ordinal)
-                ? subject.WorktreeBranch : "refs/heads/" + subject.WorktreeBranch;
+        var sourceRef = subject.WorktreeBranch is null ? null : FullRef(subject.WorktreeBranch);
         async Task<string> MismatchAsync(string issue)
         {
             var actual = row.SubjectTaskId is Guid actualId
@@ -100,7 +99,9 @@ internal static class LandApproval
             var actualName = row.SubjectTaskId is Guid id ? id.ToString("N")[..8] : "none";
             var requiredName = subject.Id.ToString("N")[..8];
             var guidance = identity == EvidenceIdentity.AdoptionSource
-                ? $"--from-task {requiredName} needs evidence whose subjectTaskId is {requiredName}; commission a Review with --worktree --start-ref {expectedSha} --review-subject {subject.Id:D} (or a same-card Review) naming {requiredName}."
+                ? subject.Role == AgentTaskRole.Merge
+                    ? $"For --from-task {subject.Id:D}, commission a fresh same-card Final Review with --worktree --start-ref {expectedSha} naming helper {subject.Id:D} as subjectTaskId and {sourceRef} as its ref."
+                    : $"--from-task {requiredName} needs evidence whose subjectTaskId is {requiredName}; commission a Review with --worktree --start-ref {expectedSha} --review-subject {subject.Id:D} (or a same-card Review) naming {requiredName}."
                 : identity == EvidenceIdentity.RecoveryOwner
                     ? $"Commission a Review with --worktree --start-ref {expectedSha} --review-subject {subject.Id:D} (or a same-card Review) naming recovery owner {requiredName}, then use --recover-reviewed-source. A --repair-source task must be reviewed on its owner's ref."
                     : actual is { CardId: not null } && actual.CardId == subject.CardId
@@ -134,6 +135,33 @@ internal static class LandApproval
                 ScopeIneligibleCode);
         return row;
     }
+
+    public static bool IsRecoverySource(AgentTask owner, AgentTask source, LandRecoveryMode mode)
+    {
+        if (source.Workspace != WorkspaceMode.Worktree || source.RepairSourceTaskId is not null
+            || source.SourceLandingOperationId is not null || source.WorktreeBranch is null)
+            return false;
+        if (mode == LandRecoveryMode.OwnerReviewedSource)
+            return source.Id == owner.Id && source.Role == AgentTaskRole.Code;
+        if (mode != LandRecoveryMode.AdoptReviewedSource || source.Id == owner.Id || source.CardId is null
+            || source.CardId != owner.CardId || source.ProjectId != owner.ProjectId)
+            return false;
+        if (source.Role == AgentTaskRole.Code) return true;
+
+        var target = FullRef(owner.MergeTargetRef ?? "master");
+        var branch = FullRef(source.WorktreeBranch);
+        return AgentTaskService.IsLandResolverChild(source) && source.ParentTaskId == owner.Id
+            && FullRef(source.MergeTargetRef ?? "master") == target
+            && owner.WorktreeBranch is not null && branch != FullRef(owner.WorktreeBranch) && branch != target
+            && branch.StartsWith("refs/heads/", StringComparison.Ordinal) && branch.Length > "refs/heads/".Length;
+    }
+
+    private static string FullRef(string branch) =>
+        branch.StartsWith("refs/", StringComparison.Ordinal) ? branch : "refs/heads/" + branch;
+
+    public static bool RecoverySourceSettled(AgentTask source) => source.Role == AgentTaskRole.Merge
+        ? source.Status is AgentTaskStatus.Succeeded or AgentTaskStatus.Failed
+        : RecoveryStatusEligible(source.Status);
 
     public static bool RecoveryStatusEligible(AgentTaskStatus status) =>
         status is AgentTaskStatus.Succeeded or AgentTaskStatus.Blocked or AgentTaskStatus.Failed;

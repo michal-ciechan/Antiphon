@@ -17,8 +17,8 @@ Use one shared polling host and database per run with separate PRs. Each new cas
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-15 | red | `tests/Antiphon.Tests -> bin-c2571-c2c4-red/` | interrupted-summary | `/*/*/ReviewPollingApiTests/C2571_an_accepted_summary_is_never_reposted_after_interruption` | R-7 | 3 duplicate-write failures before repair | 4 | 12 |
-| CP-9 | repair | `tests/Antiphon.Tests -> bin-c2571-c2c4-main/` | polling | `/*/*/ReviewPollingApiTests/*` | V-1, V-2, V-3, R-1, R-2, R-3, R-6, R-7, C282 | all listed, 0 failed/skipped | 83 | 15 |
-| CP-2 | repair | CP-9 | final-guards | `/*/*/(C1729LayeringGuardTests*)\|(TestLaneCategoryGuardTests*)\|(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)/*` | Final guards | all listed, 0 failed/skipped | 86 | 2 |
+| CP-15 | red | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2571-c2c4-red/` | interrupted-summary | `/*/*/ReviewPollingApiTests/C2571_an_accepted_summary_is_never_reposted_after_interruption` | R-7 | 3 duplicate-write failures before repair | 4 | 12 |
+| CP-9 | repair | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2571-c2c4-main-rw-cp-9/` | polling | `/*/*/ReviewPollingApiTests/*` | V-1, V-2, V-3, R-1, R-2, R-3, R-6, R-7, C282 | all listed, 0 failed/skipped | 83 | 15 |
+| CP-2 | repair | tests/Antiphon.Tests -> bin-c2571-c2c4-main/ | final-guards | `/*/*/(C1729LayeringGuardTests*)|(TestLaneCategoryGuardTests*)|(TestClassificationPolicyTests*)|(TestClassificationGuardTests*)|(SlowTestRegistryMergeTests*)|(SlowTestTripwireTests*)|(NativeLinuxPolicyWitnessTests*)|(MechanicalPcContractTests*)|(TaskPlatformGuidanceTests*)/*` | Final guards | all listed, 0 failed/skipped | 86 | 2 |
 | CP-3 | repair | `tests/Antiphon.Tests.Invariants -> bin-c2571-c2c4-fixtures/` | fixture-cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | R-4 | all listed, 0 failed/skipped | 1 | 1 |
 | CP-4 | repair | `tests/Antiphon.E2E -> bin-c2571-c2c4-contract/` | contract | `/*/*/ContractSnapshotTests/*` | R-5 | all listed, 0 failed/skipped | 8 | 4 |

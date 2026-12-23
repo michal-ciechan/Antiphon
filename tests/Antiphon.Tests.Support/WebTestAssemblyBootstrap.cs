@@ -17,5 +17,12 @@ public static class WebTestAssemblyBootstrap
         await TestDbFixture.InitializeAsync(context, warmAdditionalModel);
     }
 
+    /// <summary>Pass as warmAdditionalModel in assemblies that use the bridge queue.</summary>
+    public static void WarmBridgeModel()
+    {
+        using var timing = TestTiming.BeginFixturePhase("harness-runtime", TestPhaseKind.FixtureSetup, "harness-model");
+        BridgeQueueHarness.WarmModel();
+    }
+
     public static Task DisposeAsync() => TestDbFixture.DisposeAsync();
 }

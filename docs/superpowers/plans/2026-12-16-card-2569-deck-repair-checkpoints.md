@@ -25,7 +25,7 @@ CP-3 through CP-5 repeat the first Review's guards, including all three path mat
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---|---|
 | CP-1 | all | `tests/Antiphon.Server.Review.Tests -> bin-c2569-repair-final-diff/` | deck | `/*/*/ReviewDeckDiffTests/*` | V-1, V-2, V-3, D2, D3 | all listed, 0 failed | 15 | 6 |
-| CP-2 | all | `tests/Antiphon.Tests -> bin-c2569-repair-final-service/` | service | `/*/*/ReviewDeckSlideTests/*` | D1, D3 | all listed, 0 failed | 3 | 9 |
+| CP-2 | all | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2569-repair-final-service-rw-cp-2/` | service | `/*/*/ReviewDeckSlideTests/*` | D1, D3 | all listed, 0 failed | 3 | 9 |
 | CP-3 | all | `tests/Antiphon.Tests.Invariants -> bin-c2569-repair-final-fixture/` | fixture | `/*/*/TestFixtureCleanupGuardTests/*` | test-fixture-cleanup | all listed, 0 failed | 1 | 2 |
-| CP-4 | all | CP-2 | layering | `/*/*/C1729LayeringGuardTests/*` | layering-guard | all listed, 0 failed | 12 | 1 |
-| CP-5 | all | CP-2 | final-guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)/*` | Final | all listed, 0 failed | 74 | 2 |
+| CP-4 | all | tests/Antiphon.Tests -> bin-c2569-repair-final-service/ | layering | `/*/*/C1729LayeringGuardTests/*` | layering-guard | all listed, 0 failed | 12 | 1 |
+| CP-5 | all | tests/Antiphon.Tests -> bin-c2569-repair-final-service/ | final-guards | `/*/*/(TestClassificationPolicyTests*)|(TestClassificationGuardTests*)|(SlowTestRegistryMergeTests*)|(SlowTestTripwireTests*)|(NativeLinuxPolicyWitnessTests*)|(TestLaneCategoryGuardTests*)|(MechanicalPcContractTests*)|(TaskPlatformGuidanceTests*)/*` | Final | all listed, 0 failed | 74 | 2 |

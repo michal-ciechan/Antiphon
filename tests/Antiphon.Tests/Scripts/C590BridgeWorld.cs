@@ -299,6 +299,13 @@ internal sealed class C590BridgeWorld : IC590BridgeWorld, IC1609Processes, IDisp
                     }
                     _exit = Exit(rule);
                 }
+                catch (Exception ex)
+                {
+                    // A script that diverges from the rule (a short reply line, say) fails its own test; an exception
+                    // escaping this background thread would end the whole test host (exit 134).
+                    _stderr.Write("scripted duplex failed: " + ex.GetType().Name + ": " + ex.Message + "\n");
+                    _exit = 70;
+                }
                 finally
                 {
                     _stdout.Complete();

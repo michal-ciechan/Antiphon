@@ -1,6 +1,5 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
-using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -9,7 +8,7 @@ namespace Antiphon.Server.Application.Services;
 
 /// <summary>
 /// Moves cards from the delegated work bound to them (CARD-0040): Backlog → In Progress when a task
-/// dispatches, In Progress → Review when the last open task settles Succeeded.
+/// dispatches, Review on success and a return from In Progress to Backlog on idle failure.
 /// </summary>
 /// <remarks>
 /// A SWEEP rather than a hook at the dispatch and settle sites, for three reasons. Every input is a
@@ -54,7 +53,8 @@ public sealed class CardWorkTransitionService
     }
 
     /// <summary>What the evidence says should happen to one card.</summary>
-    private sealed record Decision(CardStatus Target, DateTime EvidenceAt, string Reason);
+    internal sealed record Decision(CardStatus Target, DateTime EvidenceAt, string Reason, ReturnEvidence? Return = null);
+    internal sealed record ReturnEvidence(Guid CardToken, Guid TaskId, AgentTaskStatus Status, DateTime CompletedAt);
 
     /// <summary>
     /// One pass. Public and cancellable so tests drive it directly rather than waiting on a timer.
@@ -91,9 +91,7 @@ public sealed class CardWorkTransitionService
             if (!tasksByCard.TryGetValue(card.Id, out var cardTasks))
                 continue;
 
-            var decision = Decide(
-                cardTasks.Select(t => new Evidence(
-                    t.Id, t.Role, t.ModelLevel, t.Status, t.DispatchedAt, t.CompletedAt)).ToList());
+            var decision = Decide(card.Status, card.ConcurrencyToken, cardTasks);
             if (decision is null || decision.Target == card.Status)
                 continue;
 
@@ -110,7 +108,7 @@ public sealed class CardWorkTransitionService
             try
             {
                 if (!await _cards.ApplyAutomatedMoveAsync(
-                        card.Id, decision.Target, decision.Reason, CardService.TransitionActor, ct))
+                        card.Id, decision.Target, decision.Reason, CardService.TransitionActor, decision.Return, ct))
                 {
                     continue;
                 }
@@ -126,6 +124,7 @@ public sealed class CardWorkTransitionService
             }
             catch (Exception ex)
             {
+                _cards.DiscardFailedAutomatedMove();
                 _logger.LogWarning(
                     ex, "Automated move of card {Identifier} to {Target} failed", card.Identifier, decision.Target);
             }
@@ -134,21 +133,7 @@ public sealed class CardWorkTransitionService
         return moved;
     }
 
-    private sealed record Evidence(
-        Guid TaskId,
-        AgentTaskRole Role,
-        AgentModelLevel ModelLevel,
-        AgentTaskStatus Status,
-        DateTime? DispatchedAt,
-        DateTime? CompletedAt);
-
-    /// <summary>
-    /// The rule, exactly. An OPEN bound task means the card is being worked. Otherwise the NEWEST
-    /// event decides: a Succeeded settle sends it to Review, a Failed or Canceled one sends it
-    /// nowhere — a failed attempt is sometimes simply wrong (CARD-0085), <c>RecentFailure</c>
-    /// already covers the first 24 h, and the stale attention row is the long-run backstop.
-    /// </summary>
-    private static Decision? Decide(IReadOnlyList<Evidence> tasks)
+    internal static Decision? Decide(CardStatus from, Guid token, IReadOnlyList<CardWorkTransitionTaskRow> tasks)
     {
         // The NEWEST open dispatch, not the first. With one task they are the same; with two they
         // differ exactly when a human moved the card between them, and there the later dispatch is
@@ -162,21 +147,27 @@ public sealed class CardWorkTransitionService
             return new Decision(
                 CardStatus.InProgress,
                 newestOpen.DispatchedAt!.Value,
-                $"Task {DelegationReportFormatter.Short(newestOpen.TaskId)} "
+                $"Task {DelegationReportFormatter.Short(newestOpen.Id)} "
                 + $"({newestOpen.Role}, {newestOpen.ModelLevel}) dispatched against this card.");
         }
 
-        var newestSettle = tasks
-            .Where(t => AgentTaskService.IsSettled(t.Status) && t.CompletedAt is not null)
-            .OrderByDescending(t => t.CompletedAt!.Value)
-            .FirstOrDefault();
-        if (newestSettle is null || newestSettle.Status != AgentTaskStatus.Succeeded)
-            return null;
+        var newest = tasks.Where(t => AgentTaskService.IsSettled(t.Status) && t.CompletedAt != null)
+            .MaxBy(t => (t.CompletedAt, t.Id));
+        if (newest?.CompletedAt is not DateTime completed) return null;
 
-        return new Decision(
-            CardStatus.Review,
-            newestSettle.CompletedAt!.Value,
-            $"Task {DelegationReportFormatter.Short(newestSettle.TaskId)} ({newestSettle.Role}) settled "
-            + "Succeeded; no other task is open against this card.");
+        // No ordering between success and failure is implied by a shared completion stamp.
+        var success = newest.Status == AgentTaskStatus.Succeeded;
+        if (tasks.Any(t => t.CompletedAt == completed && AgentTaskService.IsSettled(t.Status)
+            && (t.Status == AgentTaskStatus.Succeeded) != success)) return null;
+
+        var reason = $"Task {DelegationReportFormatter.Short(newest.Id)} ({newest.Role}) settled "
+            + $"{newest.Status}; no other task is open against this card.";
+        if (success) return new Decision(CardStatus.Review, completed, reason);
+
+        // Pending work vetoes a return even before there is a dispatch edge.
+        if (from != CardStatus.InProgress ||
+            tasks.Any(t => t.Status == AgentTaskStatus.Queued || OpenStatuses.Contains(t.Status))) return null;
+        return new Decision(CardStatus.Backlog, completed, reason,
+            new ReturnEvidence(token, newest.Id, newest.Status, completed));
     }
 }

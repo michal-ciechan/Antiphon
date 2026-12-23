@@ -290,15 +290,17 @@ section.
 
 ## Verification design
 
-Build once into an isolated output and run the Unit lane plus the named integration classes; inspect
+Build each project into an isolated output and run the Unit lane plus the named integration classes; inspect
 the fresh TRX for executed method names and nonzero counts (`docs/testing-and-build.md` §Fast lane,
 §Combined class filters). Every new integration test is `[Category("Integration")]` on an isolated
 schema; none spawns a process (warm reuse only), so no `ParallelLimiter` is needed.
 
 ```powershell
 dotnet build tests/Antiphon.Tests --property:OutputPath=bin-c481/ --nologo
+dotnet build tests/Antiphon.Server.Routing.Tests --property:OutputPath=bin-c481/ --nologo
 dotnet run --project tests/Antiphon.Tests --no-build --property:OutputPath=bin-c481/ -- --treenode-filter '/*/*/*/*[Category=Unit]' --report-trx --report-trx-filename unit.trx --results-directory .antiphon/c481-unit
-dotnet run --project tests/Antiphon.Tests --no-build --property:OutputPath=bin-c481/ -- --treenode-filter '/*/*/(WallRerouteDispatchTests*)|(CapacityWaitOrphanSweepTests*)|(ComplexityWallRerouteTests*)|(CapacityRecoveryTaskTests*)|(CapacityRecoveryGrantLivenessTests*)|(CapacityRecoveryAttentionTests*)|(CapacityRecoveryCompatibilityTests*)|(CapacityRecoverySupervisionTests*)|(RoutingPinCandidateDispatchTests*)|(ModelAvailabilityDispatcherTests*)|(ApiErrorRecoveryServiceTests*)|(AgentTaskReplyIntegrationTests*)/*' --report-trx --report-trx-filename c481.trx --results-directory .antiphon/c481-int
+dotnet run --project tests/Antiphon.Tests --no-build --property:OutputPath=bin-c481/ -- --treenode-filter '/*/*/(WallRerouteDispatchTests*)|(CapacityWaitOrphanSweepTests*)|(CapacityRecoveryTaskTests*)|(CapacityRecoveryGrantLivenessTests*)|(CapacityRecoveryAttentionTests*)|(CapacityRecoveryCompatibilityTests*)|(CapacityRecoverySupervisionTests*)|(ModelAvailabilityDispatcherTests*)|(ApiErrorRecoveryServiceTests*)|(AgentTaskReplyIntegrationTests*)/*' --report-trx --report-trx-filename c481.trx --results-directory .antiphon/c481-int
+dotnet run --project tests/Antiphon.Server.Routing.Tests --no-build --property:OutputPath=bin-c481/ -- --treenode-filter '/*/*/(ComplexityWallRerouteTests*)|(RoutingPinCandidateDispatchTests*)/*' --report-trx --report-trx-filename c481-routing.trx --results-directory .antiphon/c481-routing
 ```
 
 Delete every `bin-c481` directory before finishing (CARD-0448).

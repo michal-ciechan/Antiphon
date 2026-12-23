@@ -17,6 +17,7 @@ import { PolicyValuesTable } from '../run/PolicyValuesTable'
 import { showPolicyValue } from '../run/policySource'
 import { parsePolicyObject } from './policyJson'
 import { checkedPrUrl } from '../../../shared/prLinks'
+import { PhoneTable } from '../../../shared/PhoneTable'
 
 /** What the editor holds: a stored layer (scope and key fixed) or a new one. */
 interface Draft {
@@ -118,7 +119,8 @@ function OutcomeAlert({ outcome }: { outcome: Outcome }) {
 function LayerList({ layers, selected, onSelect }: { layers: PolicyLayer[]; selected: Draft; onSelect: (layer: PolicyLayer) => void }) {
   if (layers.length === 0) return <Text size="sm" c="dimmed">No stored layers yet.</Text>
   return (
-    <Table striped highlightOnHover withTableBorder fz="xs">
+    <PhoneTable phone={{ rows: ['fit', 'grow', { as: 'fit', label: 'r' }, 'fit', 'line', 'fit'] }}
+      striped highlightOnHover withTableBorder fz="xs">
       <Table.Thead>
         <Table.Tr>
           <Table.Th>Scope</Table.Th>
@@ -159,7 +161,7 @@ function LayerList({ layers, selected, onSelect }: { layers: PolicyLayer[]; sele
           )
         })}
       </Table.Tbody>
-    </Table>
+    </PhoneTable>
   )
 }
 

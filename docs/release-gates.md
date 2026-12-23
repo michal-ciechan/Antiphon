@@ -24,8 +24,7 @@ Related owners: [testing and build](testing-and-build.md), [nightly watchdog](ni
 The release line is a long-lived `rc/YYYY-MM-DD` branch. The current line is
 `rc/2026-10-18` (it succeeded `rc/2026-10-15` on 2026-10-18). Bug and test fixes for code already on that line land on it.
 Features and refactors, including CARD-1311, are master-only. Every rc-line land
-is merged to master with a merge commit. That merge commit is an explicit
-exception to rebase-only landing, and `land` does not create it.
+is merged to master with a merge commit created by the Merge role.
 
 Releases are cut from the rc line. `scripts\antiphon.cmd publish-release` writes
 `vMAJOR.YYYYMMDD.PATCH-rc.K` and a GitHub pre-release. `scripts\antiphon.cmd promote-release`
@@ -56,9 +55,14 @@ fast-forwards the target; a Merge task never starts from the source side. The 20
 examples: `feat/card-task-5d75d6f6` started at master, merged `df6b422c71b0` and master
 fast-forwarded to `d5dec9555bd726ad11bb30073c1733d6b3e7bb0e`; `feat/card-task-a7accc73` started
 at the rc tip `df6b422c71b0`, merged the reviewed smoke-pin branch `feat/card-task-c8c9f3c5`, and
-`rc/2026-10-18` fast-forwarded to `81cfb267a0af5c0ddb65e8b238af355067bee9cc`. The merge commit is
-the explicit exception to rebase-only landing named above; an ordinary `land` rebases and
-cannot produce it.
+`rc/2026-10-18` fast-forwarded to `81cfb267a0af5c0ddb65e8b238af355067bee9cc`.
+
+Ordinary task `land` can preserve an existing approved two-parent merge whose first
+parent is current remote master (CARD-2605). It creates no merge and grants no new
+push authority. The [landing rules](orchestration-loop.md#reviewed-merge-publication)
+require evidence at the merge itself for evidence-backed publication. A target advance
+that leaves this verified merge unpublished requires a fresh request. The rc integration
+procedure above remains in force.
 
 For a move on master during verification or publication, follow the
 [one-advance rule for Merge attempts](orchestration-loop.md#merge-master-moves-card-2086).
@@ -167,8 +171,8 @@ is never killed to make master green. Assembly-local `ParallelLimiter<ProcessSpa
 limiters are per test project and are **not** cross-process locks; this file is.
 
 Stage CARD-2368 evidence under `candidates/<id>/linux/` for Impact admission.
-Keep `holder.json` with `sha`, probe `path` and `sha256`, and `fallback.json`
-with `sha`, `slot=granted`, numeric `exitCode` and the evaluated `Properties` below.
+Keep `holder.json` with `sha`, probe `path` and `sha256`. Since 2026-12-21 checkpoint
+builds use the standard `bin/` and `obj/`, so no `fallback.json` layout evaluation is kept.
 Under each of `Antiphon.Tests/` and `Antiphon.SessionRunner.Tests/` retain
 `discovery.json` with `sha` and the expanded `cases` array of `Class.Method(args)`
 (simple class, omit empty parentheses, spaces and quotes). Put each original
@@ -213,9 +217,12 @@ pin, policy hash, planned roots, executable, exact argv and result. Join that
 record to the existing setup, build and per-suite planning phases and to
 `dispatch-schedule.json` in the same run. A source or required-host proof
 failure after the build stops discovery. If an optimization-only failure
-needs a clean retry, retain its logs and start a fresh run at the same pin
+needs a whole-solution retry, retain its logs and start a fresh run at the same pin
 with `ANTIPHON_RC_BUILD_MODE=clean` after the previous native owner releases
-its lock. The new launch takes its own build slot.
+its lock. The new launch takes its own build slot. `clean` names the build's
+scope, not its outputs: the sync keeps every `bin/` and `obj/`, so it builds
+warm. To build from nothing, delete the checkout's `bin/` and `obj/` folders
+first.
 
 The next eligible Windows Impact run should witness the detached handoff,
 the MSBuild closure and staged helper files. Compare its discovered UIDs
@@ -822,7 +829,9 @@ The nightly bootstrap sets `core.longpaths=true` in its owned clone before reset
 cleanup (and during a new clone). Windows' `LongPathsEnabled` alone does not opt Git
 into long fixture paths. Its `git clean -fdx` excludes the root
 `.antiphon-nightly-owned` and `.antiphon-release-owned` files, preserving their bytes
-for the self-reexec and later ownership checks. An unmarked existing clone still
+for the self-reexec and later ownership checks. It also keeps `/bin-launcher/` and every
+`bin/` and `obj/` directory outside `node_modules`, so the next `dotnet build` is warm;
+every other untracked or ignored file is removed. An unmarked existing clone still
 refuses; do not mark an arbitrary clone to bypass that check. Recovery of a proven
 release checkout must retain the failed run's evidence and verify its origin and
 exact HEAD. The documented `-NoSync` hop can run a separately prepared, cleaned,

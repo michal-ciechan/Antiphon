@@ -15,6 +15,7 @@ import {
   useSettingsCatalog,
   type SettingCatalogEntryDto,
 } from '../../api/settingOverrides'
+import { PhoneTable } from '../../shared/PhoneTable'
 
 /**
  * GitHub #264 slice 2: every configuration key the server reads, where its value comes from, and database overrides for the server,
@@ -140,7 +141,7 @@ function ServerSettings({ filter, overriddenOnly, onFilter, onOverriddenOnly, on
         {rows.add}
       </Group>
       {rows.modal}
-      <Table striped highlightOnHover data-testid="configuration-entries">
+      <PhoneTable phone={{ rows: ['fit', 'rest', 'fit', 'rest', 'fit'] }} striped highlightOnHover data-testid="configuration-entries">
         <Table.Thead>
           <Table.Tr>
             <Table.Th>Key</Table.Th>
@@ -177,7 +178,7 @@ function ServerSettings({ filter, overriddenOnly, onFilter, onOverriddenOnly, on
             </Table.Tr>
           ))}
         </Table.Tbody>
-      </Table>
+      </PhoneTable>
       {entries.length === 0 && <Text size="sm" c="dimmed">No key matches.</Text>}
     </Stack>
   )
@@ -210,7 +211,7 @@ function RunnerSettings({ scope, onAdd, onEdit, onClear, onHistory }: {
         {rows.add}
       </Group>
       {rows.modal}
-      <Table striped data-testid="configuration-runner-overrides">
+      <PhoneTable phone={{ rows: ['fit', 'rest', 'line', 'line'] }} striped data-testid="configuration-runner-overrides">
         <Table.Thead>
           <Table.Tr>
             <Table.Th>Key</Table.Th>
@@ -236,7 +237,7 @@ function RunnerSettings({ scope, onAdd, onEdit, onClear, onHistory }: {
             </Table.Tr>
           ))}
         </Table.Tbody>
-      </Table>
+      </PhoneTable>
       {overrides.length === 0 && <Text size="sm" c="dimmed">No overrides in this scope.</Text>}
       <Title order={5}>Runners</Title>
       {states.length === 0 && <Text size="sm" c="dimmed">No runner has been sent settings yet.</Text>}

@@ -933,11 +933,11 @@ public sealed class HostCleanupCheckpointCompatibilityTests
     }
 
     [Test]
-    [Arguments(0, false)] [Arguments(0, true)] [Arguments(1, false)] [Arguments(1, true)]
-    public async Task completed_wait_removes_only_tool(int exitCode, bool keepOutputs)
+    [Arguments(0)] [Arguments(1)]
+    public async Task completed_wait_removes_only_tool(int exitCode)
     {
         var f = new HostCleanupToolFixture(exitCode);
-        f.Io.Put(Path.Combine(f.Run, "request.json"), JsonSerializer.Serialize(new RunRequest { KeepOutputs = keepOutputs }));
+        f.Io.Put(Path.Combine(f.Run, "request.json"), JsonSerializer.Serialize(new RunRequest()));
         var hash = Hash(f.Io.Nodes[f.Receipt.MarkdownPath].Bytes);
         (await f.Wait()).ShouldBe(exitCode);
         f.Io.DirectoryExists(f.Tool).ShouldBeFalse();

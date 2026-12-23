@@ -80,6 +80,33 @@ public sealed class ReviewCostReportStoreTests
         db.ChangeTracker.Entries().ShouldBeEmpty();
     }
 
+    /// <summary>
+    /// GitHub #357: a run from before #214 stored a cost without its reviewer fan-out calls; the report counts its node executions' sum
+    /// instead (what the run page's actual cost sums), so its rounds add up to the run. A run whose stored cost is larger (a fix-check
+    /// call outside every node) keeps it.
+    /// </summary>
+    [Test]
+    public async Task C357_a_run_costs_its_node_sum_when_the_stored_cost_left_out_the_reviewer_calls()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var before214 = Run("Acme/Widgets", "github|1", Now.AddDays(-3), 0.35m);
+        var withFixCheck = Run("Acme/Widgets", "github|1", Now.AddDays(-2), 1.10m);
+        db.ReviewRuns.AddRange(before214, withFixCheck);
+        db.ReviewNodeExecutions.AddRange(
+            Node(before214.Id, 1, "categorise", 0.35m, null), Node(before214.Id, 1, "review", 4.00m, null, item: "security"),
+            Node(before214.Id, 2, "review", 2.18m, null, item: "tests"),
+            Node(withFixCheck.Id, 1, "review", 1.00m, null, item: "security"));
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var data = await new ReviewCostReportStore(db).LoadAsync(ReviewRunScope.Instance,
+            new ReviewCostQuery(Now.AddDays(-30), Now, null, null, 100, "bot-round-limit"), CancellationToken.None);
+        data.Runs.Single(r => r.RunId == before214.Id).CostUsd.ShouldBe(6.53m, "the node sum, not the stored 0.35");
+        data.Nodes.Where(n => n.RunId == before214.Id).Sum(n => n.CostUsd).ShouldBe(6.53m, "the rounds add up to the run");
+        data.Runs.Single(r => r.RunId == withFixCheck.Id).CostUsd.ShouldBe(1.10m, "a larger stored cost is kept");
+    }
+
     private static ReviewRun Run(string repo, string key, DateTime startedAt, decimal cost) => new()
     {
         Id = Guid.NewGuid(),

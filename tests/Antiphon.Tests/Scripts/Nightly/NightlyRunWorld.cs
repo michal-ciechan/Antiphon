@@ -106,6 +106,8 @@ public sealed class NightlyRunWorld : IDisposable
         Out = Fixture.Out,
         Error = Fixture.Error,
         Trace = new WorldTrace(this),
+        // The simulated scheduled run has no build-mode override from the enclosing qualification.
+        Variables = name => name == RcPrerequisiteBuild.Variable ? null : Environment.GetEnvironmentVariable(name),
     };
 
     /// <summary>The bindings of a seamed run: the staged CLI, the report stand-in, the shadow evidence recorder suppressed.</summary>

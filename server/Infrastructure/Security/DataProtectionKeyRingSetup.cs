@@ -1020,7 +1020,7 @@ internal static class DataProtectionKeyRingSetup
                 certificate = X509CertificateLoader.LoadPkcs12FromFile(
                     settings.CertificatePath,
                     password: null,
-                    X509KeyStorageFlags.EphemeralKeySet);
+                    Pkcs12KeyStorageFlags);
             }
         }
 
@@ -1043,6 +1043,14 @@ internal static class DataProtectionKeyRingSetup
 
         return certificate;
     }
+
+    /// <summary>
+    /// Keeps a PFX private key off disk. macOS has no ephemeral key import (the loader throws
+    /// PlatformNotSupportedException); its default import holds the key in a temporary keychain
+    /// that .NET deletes with the certificate, never in the user's login keychain.
+    /// </summary>
+    internal static X509KeyStorageFlags Pkcs12KeyStorageFlags =>
+        OperatingSystem.IsMacOS() ? X509KeyStorageFlags.DefaultKeySet : X509KeyStorageFlags.EphemeralKeySet;
 
     internal static X509Certificate2? SelectPrivateKeyCertificateAndDisposeOthers(
         X509Certificate2Collection candidates)

@@ -83,7 +83,7 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
                 "host.os", "host.loadAvg", "source.state", "source.buildSource", "source.start.captureStatus", "source.end.captureStatus",
                 "builds.0.id", "builds.0.project", "builds.0.state", "builds.0.slot",
                 "rows.0.id", "rows.0.state", "rows.0.failures", "rows.0.rerunLines", "rows.0.slowClasses"],
-            ["state.json"] = ["builds", "rows", "createdOutputPaths", "runId", "toolOwner", "phase", "marker",
+            ["state.json"] = ["builds", "rows", "runId", "toolOwner", "phase", "marker",
                 "source.state", "source.buildSource", "source.start.captureStatus", "source.end.captureStatus",
                 "builds.0.id", "builds.0.state", "builds.0.slot", "rows.0.id", "rows.0.state", "rows.0.slot"],
         };

@@ -118,6 +118,40 @@ operator decision. Then the test half of step 2. Steps 3-5 follow the existing s
 
 ## Step 5, slice plan
 
+### Step 5 status through 5i
+
+Counts are classes and discovered cases transferred at each slice. Data rows count separately. A zero means investigation or shared infrastructure only. Totals across slices do not account for unrelated changes on master.
+
+| Slice | Destination or outcome | Classes | Cases |
+|---|---|---:|---:|
+| 5a | Antiphon.HostCleanup.Tests | 10 | 153 |
+| 5b | Instruction dependency analysis, deferred | 0 | 0 |
+| 5c | Antiphon.Tests.Support.Web | 0 | 0 |
+| 5d | Antiphon.Server.Byoa.Tests | 5 | 44 |
+| 5e | Antiphon.Server.TeamHome.Tests | 18 | 117 |
+| 5f | Antiphon.Server.ApiSettings.Tests | 5 | 39 |
+| 5g | Antiphon.Server.ApiKeys.Tests | 12 | 201 |
+| 5h | Antiphon.Server.AgentTui.Tests | 8 | 130 |
+| 5i | Antiphon.Server.Hosting.Tests | 5 | 66 |
+| **Total** | | **63** | **750** |
+
+After 5i, Antiphon.Tests discovers **25,630 cases**. At base e85a86ca9c plus this move, the directory contains 2,697 tracked C# files. MSBuild's evaluated Compile list has 2,618 inputs, including 2,549 local files and 69 external inputs. Of the local files, 2,136 contain `[Test]`. Counts below are direct type-name matches in those files and include comments. Wrappers can hide further consumers.
+
+#### Ranked next moves
+
+1. Review workflow HTTP tests. Start a Review web suite with the three ReviewWorkflow*ApiTests classes (four files, 37 methods). They use the shared factory and can reuse the existing ScriptedCodeHost link. Keep the current Review unit assembly independent of the web host.
+2. Data protection. The three Security files have 33 methods and no direct bridge or phone-home dependency. Check the key ring startup notice and settings tests together. Support.Core already supplies DockerStackDocuments.RepoRoot.
+3. Docker stack contracts. One class has 132 methods. Its factory reference reads source text. Check the repository paths and historical C1514 landing-budget fixture before moving it. Establish the base results first.
+
+#### Remaining dependencies
+
+- BridgeQueueHarness appears in 193 local test files, including 184 in Application, CallerWakeTests, ReviewPackDispatchApiTests and ReviewSignInApiTests. Ten of the 15 Application/SessionMessageQueue* test files mention it. Extract the adapter and delivery helpers with the bridge before attempting that group.
+- PhoneHomeTestHost appears in 81 files, including 80 in Application and OperatorShutdownEndpointTests. Of 37 Application/PhoneHome* test files, 25 mention that host and 11 mention the bridge. Counts can overlap. Move PhoneHomeReceiveControl with the host and verify the existing linkers.
+- A server-independent Instruction project still needs the production split described in 5b. The three current Instruction* files have 76 literal test attributes. Bundle composition, the formatter, contract providers, presets and seeding exceed the original move budget. A server-backed mirror remains possible.
+- The remaining Review folder has 224 local test files with 944 literal test attributes. Separate HTTP coverage from concrete server adapter tests before attempting a narrower production reference.
+
+### Initial harness census
+
 At 796a5729d0 the three harnesses still live in `tests/Antiphon.Tests/TestHelpers/`. Counts below are direct type-name matches in C# files with a `[Test]` attribute under Antiphon.Tests, excluding build outputs, TestHelpers and the already split Checkpoints sources. They exclude indirect users of wrappers.
 
 | Harness file | Test files | Dependencies to carry into server-tier Support |
@@ -232,3 +266,250 @@ Next candidates by benefit and helper dependencies
 1. ApiKeys (156 methods). Separate the shared launch and store helpers and account for AgentTuiConversionEvidence.
 2. AgentTui (109 methods). Reuse the ApiKeys work and resolve the Scripts dependency of RunnerProcessProbeTests.
 3. Dashboard login and SPA fallback (10 methods). Both use the web factory. SpaFallbackTests also uses FakeAntiphonMessagingClient from Antiphon.Messaging.Client.Testing.
+
+### Step 5g, API keys
+
+All 12 classes moved unchanged into `tests/Antiphon.Server.ApiKeys.Tests/ApiKeys`. The 156 methods expand to 201 cases. The new project uses Support.Web, Support and FakeLlmApi, the shared web bootstrap and the linked production-runner guard. ApiKeyLaunchPathTests keeps its Slow category and registry entry in the new project. No class requires the bridge or phone-home harness.
+
+AgentTuiConversionEvidence, InMemoryApiKeyEnvironmentReader, InMemoryRows and InMemoryTransactions now compile once in Antiphon.Tests.Support. Tui consumes the last two through its existing Support reference. Support already compiles FakeApiKeyProtector from the original ApiKeys folder, where LiveClaude also links it. Keep that path until LiveClaude moves to Support. The dispatcher setup uses the existing linked helper pattern for DelegationTestServices, Phase9DispatcherStore, MockEventBus and RecordingSessionStopper.
+
+ApiKeyLaunchPathTests.cs:433–434 resolves a launch specification. LaunchEnvLayersIntegrationTests.cs:1208–1214 exercises warm-agent reuse decisions with a temporary workspace. ProviderEndpointProjectionTests.cs:214–225 builds stub environments. These paths do not start child processes. No process limiter was added.
+
+Potential ports for later production work, relative to the new ApiKeys folder
+
+| Test location | Concrete call | Operation |
+|---|---|---|
+| ApiKeyLaunchPathTests.cs:433–434 | AgentTuiLaunchResolver.ResolveForAgentAsync | Resolve one agent launch specification |
+| LaunchEnvLayersIntegrationTests.cs:941–942 | ApiKeyEnvResolver.ResolveSpecAsync | Apply project environment settings to a specification |
+| DelegationCapabilityApiTests.cs:156–158 | BoardService.CreateAsync | Create the boards used in the fixture |
+| DelegationCapabilityApiTests.cs:398 | AgentTaskService.AuthenticateAsync | Resolve the task identity for the fixture |
+
+Next candidates
+
+1. AgentTui (109 methods). Support now owns its shared stores and evidence. Check RunnerProcessProbeTests' Scripts dependency and retain its assembly-local limiter.
+2. Hangfire and PostgreSQL startup safety (16 methods). Both factory consumers exercise server startup and can share one mirror.
+3. Dashboard login and SPA fallback (10 methods). Include the messaging test client for SpaFallbackTests.
+
+### Step 5h, Agent TUI
+
+Moved all eight classes (109 methods, 130 cases) into `tests/Antiphon.Server.AgentTui.Tests/AgentTui`. The project references Support.Web and Support, keeps the linked production-runner guard and uses WebTestAssemblyBootstrap. Neither BridgeQueueHarness nor PhoneHomeTestHost is needed.
+
+The two runner test classes only used ScriptHarnessProcessFixture for installed PowerShell discovery and Windows App Execution Alias detection. Those functions now live in `Antiphon.Tests.Support.Core/PowerShellLocator.cs`. The Scripts fixture delegates to that implementation, including for its Tui linker. InMemoryAgentTuiProfileReader moved with its sole consumer, AgentTuiLaunchResolverTests. RecordingLaunchSecretProtector and OptionsMonitorStub<T> moved from AgentTuiLaunchResolverTests.cs to Support/AgentTui because eight files in the main project also use them. RecordingLogger and ProcessSpawnLimit follow the existing link pattern.
+
+RunnerProcessProbeTests.cs:35–36 runs the helper through the real probe. Lines 1420–1425 construct the PowerShell request, and server/Infrastructure/Agents/Tui/RunnerProcessReaper.cs:274 starts the process. The class retains its limiter. Its assembly hook checks the assembly-local limiter attribute before starting the database fixture. The Slow registry and tripwire now follow that class. The Runners friend grant allows the existing internal process start seams to stay internal.
+
+Potential ports for later work, relative to the new AgentTui folder
+
+| Test location | Concrete member | Operation |
+|---|---|---|
+| AgentTuiLaunchResolverTests.cs:858–859 | AgentTuiLaunchResolver.ResolveForAgentAsync | Resolve an agent launch specification |
+| AgentTuiSecretMigratorTests.cs:480 | AgentTuiSecretMigrator.MigrateAsync | Run one migration pass with cancellation |
+| AgentTuiSecretProtectorTests.cs:95–112 | DataProtectionKeyRingReadiness.IsReady | Read key ring readiness after setup |
+
+Next candidates
+
+1. Hangfire and PostgreSQL startup safety (16 methods). Both use the shared factory and exercise host startup.
+2. Dashboard login and SPA fallback (10 methods). Include the messaging test client for SpaFallbackTests.
+3. SessionQueueAbandonTests (11 methods). Check the Application helpers and FakeAgentProtocolAdapter dependency first.
+
+### Step 5i, server hosting and operator HTTP coverage
+
+The five classes share the real Program host. HangfireStartupSafetyTests covers worker suppression, recurring jobs and dashboard access. OperatorDashboardLoginTests checks the login and cookie flow used by that dashboard. PostgresStartupSafetyTests exercises startup migration and seed locking. SpaFallbackTests verifies static files and route fallback. SessionQueueAbandonTests drives operator-authorized session endpoints through the host, including queue races and audit records. Hosting keeps the HTTP coverage together without making these tests part of TeamHome or API settings.
+
+All 37 methods moved with their namespaces intact. The 66 cases comprise 13 Hangfire, 3 PostgreSQL, 6 dashboard, 22 SPA and 22 queue cases. The project uses WebTestAssemblyBootstrap and the linked runner guard, in-memory Hangfire, a fake messaging client and the established FakeAgentProtocolAdapter link. The tests launch no child processes. PostgresStartupSafetyTests retains its Slow registration. The input-delivery-uncertainty selector keeps its class list and routes SessionQueueAbandonTests to Hosting via the catalog.
+
+Potential seams in `Api/SessionQueueAbandonTests.cs`
+
+| Lines | Concrete member | Narrow operation |
+|---|---|---|
+| 46, 62 | AttentionService.GetAsync | Read the operator feed without a progress probe |
+| 164, 189–193 | GrokRulesRefreshService.ReconcileAsync | Reconcile pending rules for one session |
+| 428 | AgentSessionRuntime.Register | Attach the fake protocol adapter to a session |
+
+Keep the real SessionMessageQueueService lock at lines 380–382 for the serialization race. The PostgreSQL tests likewise need the real database lifecycle.
+
+### Step 5j — shared bridge and phone-home harnesses
+
+The server-tier `Antiphon.Tests.Support` already owns the web bootstrap and the fake API key protector. It now references Messaging.Client.Testing. All 11 helpers moved unchanged (3,266 lines). No test classes moved.
+
+| Local files | Lines | Contents |
+|---|---:|---|
+| Bridge (7) | 2,064 | BridgeQueueHarness, QueueTestClock, ChannelOutboundTestDriver, FakeAgentProtocolAdapter, MockEventBus, RecordingSessionStopper, StoreAwareTranscript |
+| Bridge extensions (2) | 339 | DelegationTestServices provides AddGitWorkspaceService. ClaudeDialogFixture provides EnableClaudeDialogObservationAsync and uses PhoneHomeScriptedPeer from PhoneHomeTestHost. |
+| Phone-home (2) | 863 | PhoneHomeTestHost and PhoneHomeReceiveControl |
+
+For a new bridge suite, reference Support, grant the assembly friend access there and pass `warmAdditionalModel: WebTestAssemblyBootstrap.WarmBridgeModel` to InitializeAsync. Keep runner guards, lifecycle hooks and process limiters in each test assembly. Tui and ApiKeys use their existing Support references. LiveClaude keeps its own database fixture and links the sources. Review links only MockEventBus to preserve its server-free dependency graph.
+
+The calls in `Antiphon.Tests.Support/TestHelpers/BridgeQueueHarness.cs` at 438–439 (AgentService.CreateAsync) and 791–792 (ChannelOutboundDeliveryPump.TickAsync) use public services. The harness also composes the pump at 248–261. Defer ports until the consumer can shed that composition dependency.
+
+Split Application/PhoneHome* next. Of 37 test files with 257 test methods, 25 use PhoneHomeTestHost and 11 use BridgeQueueHarness. Follow with Application/SessionMessageQueue* (15 files, 275 methods).
+
+### Step 5k — Application phone-home tests
+
+Moved 26 classes unchanged to `tests/Antiphon.Server.PhoneHome.Tests/Application`. The original census counted files with a literal `[Test]`. Including partial declarations gives 39 source files across 31 classes.
+
+| Destination | Source files | Files with tests | Classes | Methods |
+|---|---:|---:|---:|---:|
+| PhoneHome | 32 | 30 | 26 | 189 |
+| Antiphon.Tests | 7 | 7 | 5 | 68 |
+
+The new assembly references SessionRunner, Support and Support.Web. It uses the production-runner guard and WebTestAssemblyBootstrap with WarmBridgeModel. PhoneHomeHostedRunner and PhoneHomeOutageHarness moved beside their consumers. PhoneHomeStrandedQueueFixture moved to Support because AgentSessionRuntimeActivityTests still calls ClaimCardAsync. Existing linked fixtures keep their established sharing pattern. The outage API factory boots Program, so the runtime selector includes the assembly for server changes.
+
+| Retained class | Methods | Dependency to address first |
+|---|---:|---|
+| PhoneHomeRollingRunnerTests (three partial files) | 33 | Extract RunnerSettlementSyncTests.SyncWorld and DefaultRunnerKit.Saved from the settlement and default-runner test files. |
+| PhoneHomeLaunchTransportTests and PhoneHomeRestartResumeTests | 27 | Extract SessionReconciliationServiceTests.BuildService and its private NoOpAlertService and StatedCensusProbe. Sixteen files call the builder by class name. |
+| PhoneHomeMirrorJoinTests and PhoneHomeCompletedCardTransportTests | 8 | Migrate the frozen antiphon keys in NativeLinuxPolicyWitness.cs (120, 141), their Windows baseline and the rc exclusions together with the native witness runner. |
+
+The process-spawning suites stay under the original assembly's limiters. For example, PhoneHomeMirrorJoinTests.cs starts children at lines 700 and 742. The moved classes use in-process hosts and fake transports. Both PhoneHome runs passed 213 cases. The combined listing matched all 25,630 cases (25,417 plus 213) after normalizing the generated DispatchHoldLedger GUID.
+
+### Step 5l — Session message queue
+
+| Destination | Files | Classes | Test methods |
+|---|---:|---:|---:|
+| Antiphon.Server.SessionQueue.Tests | 13 | 12 | 261 |
+| Antiphon.Tests | 2 | 2 | 14 |
+
+The new suite covers queue delivery, recovery, spill handling and supervision. Only SessionMessageQueuePhoneHomeDropTests uses PhoneHomeTestHost. It starts an in-process peer. The project references only Antiphon.Tests.Support and uses WebTestAssemblyBootstrap with WarmBridgeModel. ReleaseImpactRuntimeTests includes the queue project as a control outside the real Program host expansion. No host declaration is needed in selector-runtime-inputs.json.
+
+RemoteControlRecoveryHarness moved to Support for the queue and remote-control suites. DeliveredSpillFixture moved there for the two spill suites. Phase9DispatcherStore retains its existing link pattern. The assembly compiles the load limiter for spill recovery locally.
+
+SessionMessageQueuePtyIntegrationTests (8 methods) and SessionMessageQueueGrokPtyIntegrationTests (6) stay in Antiphon.Tests. They start real PTY sessions via DirectSessionRunnerClient (lines 105 and 242 respectively). Move these with the fake CLI and PTY host staging and the process-limiter roster. The new assembly needs no process-spawn limiter.
+
+Both runs passed all 315 cases. The 25,102 remaining cases plus 315 moved matched the 25,417 baseline after DispatchHoldLedger GUID normalization.
+
+### Step 5m — Review web and database tests
+
+The remaining Review area from step 2 now uses Support.Web. The 226 files in Antiphon.Server.ReviewWeb.Tests cover 966 test methods in 76 classes, including the end-to-end API, polling, workflow, identity and code-host tests. The project uses the production-runner guard, libgit2 isolation, the shared web bootstrap with WarmBridgeModel and a local ProcessSpawnLimit. Its reviewweb-host declaration follows AntiphonWebAppFactory through Support.Web. ReleaseImpactRuntimeTests exercises that edge with ReviewWorkflowApiTests.
+
+CapacityLockProbe, FullCommandCounter and ThrowOnceSaveInterceptor moved to Support for both consumers. ReviewEndToEndFakes and ReviewTestLog retain their existing links. The live GitHub and Claude tests, staged fake CLI and PTY tests, Kafka delivery, ReviewGateAskIdentityTests (RecordingHttpHandler) and ABF conformance corpus stay in Antiphon.Tests.
+
+The first run exposed a shared counter in ReviewBotRoundLimitGateHoldTests. The gate-rights test and the behind:true search both list review runs. The counter now matches the repo query of the gate-rights request, preserving the one-call assertion for each viewer.
+
+Before the rebase, the 23,887 remaining cases plus 1,215 moved matched the 25,102 baseline by name and multiplicity after normalizing the generated task GUID in the C672 lease case. All 144 selected guards in Antiphon.Tests and seven in Antiphon.Tests.Invariants passed.
+
+#### ReviewWeb concurrency
+
+The first two runs used DOTNET_PROCESSOR_COUNT=2 and passed in 36m 36s and 28m 49s. On the eight-logical-processor desktop, TUnit 1.44 defaults to 32 parallel workers. Neither project had an assembly cap. The ReviewEndToEnd key excludes the polling and end-to-end classes from one another, but unrelated factories can boot Program alongside them. Each factory has a separate database clone on one PostgreSQL server. A default-width run reproduced timeouts and slow queries while all 177 polling cases passed alone.
+
+ReviewWeb now defaults MaximumParallelTests to one at discovery. TUnit still schedules keyed groups separately. The first corrected TRX recorded up to four overlapping cases, down from ten in the earlier successful runs. The workflow executor, class keys, process limiter, clone pool and timeout assertions are unchanged. Explicit TUnit CLI and environment overrides retain precedence.
+
+Both corrected runs passed all 1,215 cases across 76 classes with zero skips at the host processor count. Wall times including build-slot were 12m 29s and 14m 28s.
+
+#### Rebase onto 87060f5cf5
+
+ReviewEndToEndApiTests gained CheckValue, OutOfDiff and Ownership. ReviewPollingApiTests gained DryRunRouting, LateEvents and Mentions. All six partials moved with their declaring classes. ReviewGateAskRecipientTests stays with ReviewGateAskIdentityTests in Antiphon.Tests because it uses no ReviewWeb fixtures.
+
+The 23,893 remaining cases and 1,239 ReviewWeb cases matched all 25,132 baseline entries by name and multiplicity after C672 task GUID normalization. All 17 cases in the six new partials passed. The full run passed 1,231 cases and failed eight in unchanged test files. Six C2110 expectations cover the earlier summary format, C277 expects the earlier behind notice, and the C2574 fixture lacks the check-value store required by the new stats endpoint.
+
+### Step 5n — Complexity routing and routing pins
+
+Antiphon.Server.Routing.Tests owns 21 Application files with 193 test methods in 22 classes. The four-day history at 0b87111576 included 234 Review paths and 102 Application paths. None of the selected Complexity or RoutingPin files, shared stores or four remaining fixture callers changed in that window.
+
+InMemoryComplexityChainStore and InMemoryModelAvailabilityStore moved to Support. RoutingPinFixture now provides the card seeding helper previously on RoutingPinServiceTests. RolePolicyEndpointTests, AgentTaskReplyC527Tests, DispatchHeldAttentionTests and MatrixDefaultComplexityCreateTests use it from Antiphon.Tests. WallRerouteFixture and Phase9DispatcherStore retain the linked helper pattern.
+
+The routing-host declaration tracks the shared web factory. The assembly uses the production runner guard, libgit2 isolation and Support.Web bootstrap. As in ReviewWeb, the discovery hook defaults MaximumParallelTests to one to limit concurrent database clones and web hosts. Both runs passed 200 of 200 cases with zero skips at the host processor count, taking 1m 22s and 1m 19s including build-slot.
+
+All 49 checkpoint rows selecting moved classes resolve to the Routing project. Mixed selections have separate project filters. Neither the historical case selections nor the card 2082 candidate roster includes a moved class, so their compiled owners and staging remain unchanged.
+
+The 23,690 remaining cases plus 200 Routing cases matched all 23,890 baseline entries by name and multiplicity after normalizing the C672 task GUID.
+
+### Step 5o — Channel ingress and agent messaging
+
+Antiphon.Server.Channels.Tests owns the inbound debouncer, recovery and incident tests, channel contracts, paste collapse, machine-turn matching, agent and chat channel services, and the consumer identity and preamble endpoints. The four-day history at 472cd552db included 567 paths in Antiphon.Tests. None of the 16 selected files or two in-memory stores changed in that window. The outbound driver changed, so the outbound suites remain in place.
+
+The 14 classes use the shared bridge queue, dialog and PostgreSQL fixtures. InMemoryChatChannelStore and InMemoryChannelIngressIncidentStore moved to Support. The web bootstrap and discovery hook follow Routing, with MaximumParallelTests defaulting to one. The channels-host declaration follows AntiphonWebAppFactory. The slow-test registry entries for inbound recovery and withheld input moved with their classes.
+
+The historical case fixture contains no moved classes. All 34 inbound recovery methods in the CARD-2082 candidate inventory have the STAY disposition, outside its MOVE and SPLIT audit. No additional compiled-owner staging is required.
+
+Both runs passed all 151 cases across 123 methods with zero skips at the host processor count. Wall times including build-slot were 2m 31s and 2m 30s.
+
+After normalizing the C672 task GUID, the 23,540 remaining cases plus 151 channel cases matched the 23,691 baseline entries by name and multiplicity.
+
+### Checkpoints
+
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
+|---|---|---|---|---|---|---|---|---|
+| CP-1 | 5o | `tests/Antiphon.Server.Channels.Tests -> bin-split-5o/` | channels | `/*/*/*/*` | Full channel assembly | All cases pass without skips | 151 | 8 |
+| CP-2 | 5p | `tests/Antiphon.Server.Distillation.Tests -> bin-split-5p/` | distillation | `/*/*/*/*` | Full distillation assembly | All cases pass without skips | 189 | 5 |
+| CP-3 | 5q | `tests/Antiphon.Server.Quotas.Tests -> bin-split-5q/` | quotas | `/*/*/*/*` | Full quota assembly | All cases pass without skips | 171 | 5 |
+| CP-4 | 5r | `tests/Antiphon.Server.Boot.Tests -> bin-split-5r/` | boot | `/*/*/*/*` | Full boot assembly | All cases pass without skips | 163 | 5 |
+| CP-5 | 5s | `tests/Antiphon.Server.WorktreeCleanup.Tests -> bin-split-5s/` | worktree-cleanup | `/*/*/*/*` | Full worktree cleanup assembly | All cases pass without skips | 150 | 5 |
+| CP-6 | 5t | `tests/Antiphon.Server.HeldEvents.Tests -> bin-split-5t/` | held-events | `/*/*/*/*` | Full held event assembly | All cases pass without skips | 181 | 5 |
+| CP-7 | 5u | `tests/Antiphon.Server.WorkspacePaths.Tests -> bin-split-5u/` | workspace-paths | `/*/*/*/*` | Full workspace path assembly | All 152 pass on Windows. Five drive-letter cases skip elsewhere. | 147 | 5 |
+| CP-8 | 5v | `tests/Antiphon.Server.ReceiptScan.Tests -> bin-split-5v/` | receipt-scan | `/*/*/*/*` | Full receipt scan assembly | All cases pass without skips | 153 | 5 |
+
+### Step 5p — Output distillation
+
+Antiphon.Server.Distillation.Tests covers the output gate, policy, admission, deadlines, queue, requests, provisioning, service and HTTP endpoint. Its nine classes contain 67 methods and 189 cases. None of the nine test files or two shared helpers changed in the four-day history at 8d09ed6e22.
+
+OutputDistillationHarness and InMemoryStandingSpecialistStore moved to Support for both assemblies. Delivery, apply races, dispatch and producer tests remain with their process limiters and settlement or dispatcher fixtures. Cleanup still uses the specialist deadline test helper. The new assembly shares the web bootstrap and defaults MaximumParallelTests to one during discovery. The distillation-host declaration covers the real server used by DistillationEndpointTests.
+
+The historical case fixture has no moved entries. All 11 provisioner methods in the CARD-2082 inventory are marked STAY, outside its MOVE and SPLIT audit. The existing compiled-owner staging remains sufficient.
+
+At the default host processor count both runs passed all 189 cases without skips. Wall times including build-slot were 47 and 37 seconds.
+
+The 23,380 remaining cases plus 189 Distillation cases matched the 23,569 baseline entries by name and multiplicity after normalizing the C672 task GUID.
+
+### Step 5q — Provider quotas and model availability
+
+Antiphon.Server.Quotas.Tests owns the quota gate, subscription usage monitor, usage and refusal parsers, evidence transport, model availability and related HTTP endpoints. None of its 14 source files changed in the four-day history at 520998188f. They cover 140 methods in 15 classes. The dispatcher and refusal acceptance suites stay with their shared dispatcher setup.
+
+The project uses Support and Support.Web, links Phase9DispatcherStore, and references SessionRunner for TranscriptSidecar. The usage parser reads the staged v0160 status panel. The quotas-host declaration covers the shared web factory. Discovery defaults MaximumParallelTests to one.
+
+No moved class occurs in the historical case selections. The five subscription parser methods in the CARD-2082 inventory are marked STAY. The existing compiled-owner staging remains sufficient.
+
+Both runs passed all 171 cases with zero skips at the host processor count. Wall times including build-slot were 60 and 57 seconds.
+
+The 23,209 remaining cases plus 171 Quotas cases matched all 23,380 baseline entries by name and multiplicity after normalizing the C672 task GUID.
+
+### Step 5r — Launch readiness and boot policies
+
+Antiphon.Server.Boot.Tests owns launch readiness, runner absence evidence, boot stalls, prompt delivery, reply monitoring and standing boot observations. The four-day history at adca2e552f showed no edits to the nine test classes or their two private in-memory stores. StandingBootWatchPolicyTests stays with its documentation guard to preserve the compile-time reference.
+
+The project uses Support.Core and links AbsenceCertificateShape. These unit tests run without a web host or database and use the default parallelism. No moved class occurs in the historical selections or CARD-2082 inventory, so compiled-owner staging stays unchanged.
+
+Both runs passed 163 cases with zero skips at the host processor count. Each run took 13 seconds including build-slot.
+
+The 23,046 remaining cases plus 163 Boot cases matched all 23,209 baseline entries by name and multiplicity after normalizing the C672 task GUID.
+
+### Step 5s — Worktree cleanup classification and presentation
+
+Antiphon.Server.WorktreeCleanup.Tests owns WorktreeIgnoredContentClassifierTests and WorktreeCleanupPresentationTests. The four-day history at 52ad999785 showed no edits to either file. Discovery expanded the 25 methods into 117 classifier cases and 33 presentation cases.
+
+WorktreeCleanupFixture in Antiphon.Tests.Support shares the capture factory with WorktreeGuardedCleanupTests. The unit assembly clears the inherited PTY backend and uses default parallelism. It requires no web host or database. Neither class occurs in the historical case selections or CARD-2082 inventory.
+
+Both whole-assembly runs passed 150 cases with zero skips at the host processor count. Test durations were 10.760 and 8.605 seconds. The build slot was held for 14 and 11 seconds respectively.
+
+The 22,910 remaining cases plus 150 WorktreeCleanup cases matched all 23,060 baseline entries at d985d4d302 by name and multiplicity after normalizing the C672 task GUID. The retained cleanup suite passed 57 cases and skipped the empty junction case because Git listed the link on this host.
+
+The parent and split runs reproduced the same three guard failures. Two plan guards reported pending classes in CARD-2153 and CARD-2190. Nightly parity reported extra chunk-attempt files in eight scenarios.
+
+### Step 5t — SessionRunner held event delivery
+
+Antiphon.Server.HeldEvents.Tests owns SessionRunnerHeldEventDeliveryTests and SessionRunnerHeldEventExitMatrixTests. The four-day history at 70144dcf07 showed no edits to either class. Discovery expanded the 13 methods into 131 delivery cases and 50 exit matrix cases.
+
+The fixtures exercise SessionRunnerEventPump with in-process HTTP handlers and controlled time. Both harnesses stay private to their test classes. The assembly uses the shared PTY environment guard and default parallelism. It needs no web host or database. Neither class appears in the historical case selections or CARD-2082 inventory.
+
+The PTY guard clears inherited environment state. Neither harness launches child processes, so the assembly needs no process spawn limiter. Both whole runs passed all 181 cases with no skips at the host processor count. Wall times including build-slot were 6.4 and 3.6 seconds. The retained event pump and stream readiness classes passed all 33 cases.
+
+The 22,729 remaining cases plus 181 HeldEvents cases matched all 22,910 parent entries at 5e45a3d51c by name and multiplicity after normalizing the C672 task GUID. The parent and split reproduced the same three guard failures for CARD-2153, CARD-2190 and nightly parity.
+
+### Step 5u — Workspace paths and directory identity
+
+Antiphon.Server.WorkspacePaths.Tests owns working directory identity, directory browsing and matching, orchestrator workspace layout and runner working directory admission. The four-day history at f0c7952cb7 showed no edits to the five classes or the retained ProjectReadinessTests.PathIdentity.cs. The 45 methods yielded 152 cases. Five directory browsing cases require Windows drive letters. Both Windows runs at the default processor count passed all 152 cases without skips. Wall times including build-slot were 9.95 and 5.44 seconds.
+
+WorkingDirectoryIdentityTests and ProjectReadinessTests share the Unicode corpus in WorkingDirectoryCaseData and the SQL prefilter model in CLocalePrefilterModel. Both helpers live in Antiphon.Tests.Support. OrchestratorWorkspaceLayoutTests starts Git in fixture directories and uses the assembly-local ProcessSpawnLimit. These tests require no database or web host.
+
+No moved class occurs in the historical checkpoint case selections. The CARD-2082 inventory marks OrchestratorWorkspaceLayoutTests as STAY. Existing compiled-owner staging remains in place.
+
+After normalizing the C672 task GUID, the 22,628 retained cases and 152 WorkspacePaths cases matched all 22,780 parent entries at 8db3a3d721 by name and multiplicity. Both revisions reported the same two plan guard failures for CARD-2531 and the same nightly parity failure for extra chunk-attempt files in eight scenarios.
+Both also reported the same missing lane category for UnavailableReadinessFixture. All 83 retained ProjectReadinessTests cases passed.
+
+### Step 5v — Land receipt scans and notification destinations
+
+Antiphon.Server.ReceiptScan.Tests covers negative scan reuse, the session selected for receipt evidence and notification destinations that remain owed. The four days ending at origin/master 2a9b41b82f showed no edits to the three test files, the retained AgentTaskLandNotificationRecoveryTests or the receipt scan and notification service sources. Seven test methods yielded 153 cases, with 115 in LandReceiptScanCacheTests, 34 in ReceiptScanDestinationTests and four in LandNotificationDestinationUnitTests. Both whole runs at the default processor count passed all 153 cases without skips. Wall times including build-slot were 5.75 and 2.88 seconds.
+
+LandNotificationDestinationAssertions in Support shares the in-memory store and clock assertions with AgentTaskLandNotificationRecoveryTests. The unit tests use no child processes, database or web host, so the assembly keeps default parallelism. The land-notification selector checks the new project separately. CARD-2082 keeps the original census key for C1157_RuntimeInvariantNamesTheScannedSession and checks the deferred method against the staged ReceiptScan assembly. No moved class appears in the historical case fixture or slow-test allowlist.
+
+After normalizing the C672 task GUID, the 22,486 retained cases and 153 ReceiptScan cases matched all 22,639 entries at 024705087b by name and multiplicity. All 49 retained AgentTaskLandNotificationRecoveryTests cases passed. The compiled-owner check passed before the plan assertions. Both revisions reported the same two CARD-2676 plan failures, extra nightly chunk-attempt files in eight scenarios and the missing lane category for UnavailableReadinessFixture.

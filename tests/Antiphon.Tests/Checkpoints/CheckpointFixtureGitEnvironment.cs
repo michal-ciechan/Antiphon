@@ -202,13 +202,13 @@ internal sealed class CheckpointFixtureGitEnvironment : IDisposable
         return start;
     }
 
-    public IConfinedDriver Driver(IConfinedDriver inner) => new IsolatedDriver(inner, this, startsProcesses: true);
+    public IDriver Driver(IDriver inner) => new IsolatedDriver(inner, this, startsProcesses: true);
 
     /// <summary>
     /// <see cref="Driver"/> around a driver that starts no process (<c>ScriptedBuildProcessFactory</c>): the same
     /// environment and restore argument reach its requests, and the NuGet.Config is not written.
     /// </summary>
-    public IConfinedDriver ScriptedDriver(IConfinedDriver inner) => new IsolatedDriver(inner, this, startsProcesses: false);
+    public IDriver ScriptedDriver(IDriver inner) => new IsolatedDriver(inner, this, startsProcesses: false);
 
     public CheckpointApp.Runtime ToolRuntime(TextWriter output) =>
         new()
@@ -461,21 +461,18 @@ internal sealed class CheckpointFixtureGitEnvironment : IDisposable
         return output.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     }
 
-    private sealed class IsolatedDriver : IConfinedDriver
+    private sealed class IsolatedDriver : IDriver
     {
-        private readonly IConfinedDriver _inner;
+        private readonly IDriver _inner;
         private readonly CheckpointFixtureGitEnvironment _owner;
         private readonly bool _startsProcesses;
 
-        public IsolatedDriver(IConfinedDriver inner, CheckpointFixtureGitEnvironment owner, bool startsProcesses)
+        public IsolatedDriver(IDriver inner, CheckpointFixtureGitEnvironment owner, bool startsProcesses)
         {
             _inner = inner;
             _owner = owner;
             _startsProcesses = startsProcesses;
         }
-
-        public BuildConfinement.LedgerCapture CaptureLedger(DriverRequest request) =>
-            _inner.CaptureLedger(request);
 
         public void Kill(bool entireProcessTree) => _inner.Kill(entireProcessTree);
 

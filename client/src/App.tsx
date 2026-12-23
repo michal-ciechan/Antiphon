@@ -15,6 +15,8 @@ import { Layout } from './shared/Layout'
 import { GatewaySessionBanner } from './shared/GatewaySessionBanner'
 import { ErrorBoundary } from './shared/ErrorBoundary'
 import { SuspenseBoundary } from './shared/SuspenseBoundary'
+import { NotFoundPage } from './shared/NotFoundPage'
+import { useSuggestion } from './shared/suggestions'
 
 const HomePage = lazy(() =>
   import('./features/home/HomePage').then((m) => ({ default: m.HomePage })),
@@ -166,6 +168,7 @@ function SignalRProvider({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
+  const sayNotFound = useSuggestion('dead-links')
   return (
     <MantineProvider theme={theme} defaultColorScheme="dark">
       <Notifications position="top-right" limit={3} />
@@ -661,6 +664,7 @@ export default function App() {
                     </ErrorBoundary>
                   }
                 />
+                {sayNotFound && <Route path="*" element={<NotFoundPage />} />}
               </Route>
             </Routes>
           </BrowserRouter>

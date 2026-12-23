@@ -96,10 +96,10 @@ public sealed class BaselineComparer
                 if (!added)
                     continue;
 
-                var properties = BuildStep.PropertyArguments([], !OperatingSystem.IsWindows() ? false : OperatingSystem.IsWindows());
-                if (ProjectWriteRoots.Preflight(checkout, build.Project, build.OutputPath) is not null)
+                var properties = BuildStep.PropertyArguments([]);
+                if (ProjectWriteRoots.Preflight(checkout, build.Project) is not null)
                     continue;
-                var buildArgs = BuildStep.BuildArguments(build.Project, build.OutputPath, properties, 4);
+                var buildArgs = BuildStep.BuildArguments(build.Project, properties, 4);
                 var buildLog = Path.Combine(runDirectory, "baseline", build.Id, "build.log");
                 var built = await RunLeased(
                     session,
@@ -133,7 +133,7 @@ public sealed class BaselineComparer
                     var resultsDir = Path.Combine(runDirectory, "baseline", "rows", rowId, classKey);
                     if (SafeWrite.CreateDirectory(resultsDir, SafeWrite.Under(runDirectory)) is not null)
                         continue;
-                    var runArgs = BuildStep.RunArguments(build.Project, build.OutputPath, properties, filters[0], resultsDir, "run.trx");
+                    var runArgs = BuildStep.RunArguments(build.Project, properties, filters[0], resultsDir, "run.trx");
                     await RunLeased(
                         session,
                         "tool-run: baseline run " + build.Id + " " + filters[0],

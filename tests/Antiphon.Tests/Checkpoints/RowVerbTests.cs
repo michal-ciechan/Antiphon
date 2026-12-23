@@ -36,10 +36,6 @@ public sealed class RowVerbTests : CheckpointTestBase
         public string? Stamp { get; set; }
         public Queue<string> Broker { get; } = new();
         public DateTimeOffset Now { get; set; } = new(2026, 11, 24, 12, 0, 0, TimeSpan.Zero);
-
-        public string Absolute => Path.GetFullPath(Path.Combine(Repo, "tests/Antiphon.Tests", Output)).Replace('\\', '/').TrimEnd('/') + "/";
-
-        public string Artifacts => Absolute.TrimEnd('/') + "/artifacts";
     }
 
     private sealed record Result(int Exit, string[] Lines, FakeDriver Driver, Fixture Fixture)
@@ -234,7 +230,7 @@ public sealed class RowVerbTests : CheckpointTestBase
     {
         var row = await Row(New(), "--no-slot");
         row.Lines[0].ShouldBe("BUILD SLOT skipped by -NoSlot");
-        Regex.IsMatch(row.Line, @"^CHECKPOINT CP-1 commit=[0-9a-f]{40} build=(ok|reused) cache=(attached|cold) filter=.+ executed=\d+ passed=\d+ failed=\d+ skipped=\d+ trx=.+ slot=(granted|unleased|unlimited|skipped) waited=\d+s dirty=\d+ source=[0-9a-f]{40}(\+dirty:[0-9a-f]{64})? sourceState=(clean|dirty) buildSource=(verified|unknown|mismatch) sourceMode=head$")
+        Regex.IsMatch(row.Line, @"^CHECKPOINT CP-1 commit=[0-9a-f]{40} build=(ok|reused) filter=.+ executed=\d+ passed=\d+ failed=\d+ skipped=\d+ trx=.+ slot=(granted|unleased|unlimited|skipped) waited=\d+s dirty=\d+ source=[0-9a-f]{40}(\+dirty:[0-9a-f]{64})? sourceState=(clean|dirty) buildSource=(verified|unknown|mismatch) sourceMode=head$")
             .ShouldBeTrue(row.Line);
         Regex.IsMatch(row.Lines[^1], @"^CHECKPOINT CP-1 EXIT CODE: \d$").ShouldBeTrue(row.Lines[^1]);
     }
@@ -257,20 +253,18 @@ public sealed class RowVerbTests : CheckpointTestBase
     // The inner-loop default every ordinary row carries (AnalyzerPolicy).
     private const string NoAnalyzers = "RunAnalyzers=false";
 
-    // CARD-2368: a non-Windows build on a native Linux host also names the SDK reference-assembly copy folder.
-    private static readonly string[] LinuxFolder = OperatingSystem.IsLinux()
-        ? ["RefAssembliesFolderName=compilation-references"]
-        : [];
-
+    // Build and test host use the project's standard bin/ and obj/ (operator, 2026-12-21: warm builds): no output,
+    // artifacts, app-host or reference-folder property of the row's own; Directory.Build.props names the Linux
+    // compilation-reference folder for every build (CARD-2368).
     private static string ExpectedBuild(Fixture fixture, params string[] properties) =>
-        string.Join(" ", new[] { "build", "tests/Antiphon.Tests", "--property:OutputPath=" + fixture.Output }
+        string.Join(" ", new[] { "build", "tests/Antiphon.Tests" }
             .Concat(properties.Select(property => "--property:" + property))
-            .Concat(["--property:ArtifactsPath=" + fixture.Artifacts, "--property:UseArtifactsOutput=true", "-nodeReuse:false"]));
+            .Concat(["-nodeReuse:false"]));
 
     private static string ExpectedRun(Fixture fixture, params string[] properties) =>
-        string.Join(" ", new[] { "run", "--project", "tests/Antiphon.Tests", "--no-build", "--property:OutputPath=" + fixture.Absolute }
+        string.Join(" ", new[] { "run", "--project", "tests/Antiphon.Tests", "--no-build" }
             .Concat(properties.Select(property => "--property:" + property))
-            .Concat(["--property:ArtifactsPath=" + fixture.Artifacts, "--property:UseArtifactsOutput=true", "--", "--treenode-filter", Filter]));
+            .Concat(["--", "--treenode-filter", Filter]));
 
     [Test]
     public async Task C671_a_property_reaches_the_build_the_run_and_a_no_build_run()
@@ -297,24 +291,29 @@ public sealed class RowVerbTests : CheckpointTestBase
     [Test]
     public async Task C671_off_windows_use_app_host_false_is_the_default_unless_named()
     {
+        // Since 2026-12-21 (warm builds in the standard bin/ and obj/) an off-Windows row adds no UseAppHost or
+        // reference-folder default of its own: it builds as an ordinary `dotnet build` does, and a named property
+        // passes as given. The method name is kept for the historical case selections that list it.
         var linux = New();
         linux.Windows = false;
         var row = await Row(linux, "--no-slot");
         row.Exit.ShouldBe(0, row.Text);
-        row.Builds.Single().ShouldBe(ExpectedBuild(linux, [NoAnalyzers, "UseAppHost=false", .. LinuxFolder]) + " --nologo");
-        row.Runs.Single().ShouldStartWith(ExpectedRun(linux, [NoAnalyzers, "UseAppHost=false", .. LinuxFolder]) + " ");
+        row.Builds.Single().ShouldBe(ExpectedBuild(linux, NoAnalyzers) + " --nologo");
+        row.Runs.Single().ShouldStartWith(ExpectedRun(linux, NoAnalyzers) + " ");
+        row.Driver.Calls.ShouldNotContain(call => call.Arguments.Any(arg =>
+            arg.StartsWith("--property:UseAppHost=", StringComparison.Ordinal)
+            || arg.StartsWith("--property:RefAssembliesFolderName=", StringComparison.Ordinal)));
 
         var explicitHost = New();
         explicitHost.Windows = false;
         var named = await Row(explicitHost, "--no-slot", "--msbuild-property", "UseAppHost=true");
         named.Exit.ShouldBe(0, named.Text);
-        named.Driver.Calls.ShouldNotContain(call => call.Arguments.Contains("--property:UseAppHost=false"));
-        named.Builds.Single().ShouldBe(ExpectedBuild(explicitHost, ["UseAppHost=true", NoAnalyzers, .. LinuxFolder]) + " --nologo");
+        named.Builds.Single().ShouldBe(ExpectedBuild(explicitHost, "UseAppHost=true", NoAnalyzers) + " --nologo");
 
         var other = New();
         other.Windows = false;
         var probe = await Row(other, "--no-slot", "--msbuild-property", "C671Probe=yes");
-        probe.Builds.Single().ShouldBe(ExpectedBuild(other, ["C671Probe=yes", NoAnalyzers, "UseAppHost=false", .. LinuxFolder]) + " --nologo");
+        probe.Builds.Single().ShouldBe(ExpectedBuild(other, "C671Probe=yes", NoAnalyzers) + " --nologo");
     }
 
     [Test]
@@ -324,8 +323,9 @@ public sealed class RowVerbTests : CheckpointTestBase
         var row = await Row(fixture, "--no-slot");
         row.Builds.Single().ShouldBe(ExpectedBuild(fixture, NoAnalyzers) + " --nologo");
         row.Runs.Single().ShouldStartWith(ExpectedRun(fixture, NoAnalyzers) + " --report-trx ");
+        // No output property is forwarded since 2026-12-21: the analyzer default is the row's only one.
         row.Lines.Where(line => line.StartsWith("MSBUILD PROPERTY ", StringComparison.Ordinal))
-            .ShouldBe(new[] { "MSBUILD PROPERTY " + NoAnalyzers, "MSBUILD PROPERTY ArtifactsPath=" + fixture.Artifacts, "MSBUILD PROPERTY UseArtifactsOutput=true" });
+            .ShouldBe(new[] { "MSBUILD PROPERTY " + NoAnalyzers });
     }
 
     [Test]

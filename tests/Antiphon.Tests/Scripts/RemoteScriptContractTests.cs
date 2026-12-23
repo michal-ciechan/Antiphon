@@ -4497,6 +4497,8 @@ public sealed class RemoteScriptContractTests
     [ParallelLimiter<ProcessSpawnLimit>]
     public void C957_Scratch_mutation_controls_go_red_and_restore(string control)
     {
+        // The observe and receipt controls run Linux-shell models inside Should.Throw: skip before the mutation.
+        if (control != "loop") RequireLinuxShell();
         var original = Remote();
         var directory = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "c957-spots-" + Guid.NewGuid().ToString("N")));
         var path = Path.Combine(directory.FullName, "remote.sh");

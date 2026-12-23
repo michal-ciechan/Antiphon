@@ -57,11 +57,14 @@ export function urgencyBadgeColor(urgency: CardUrgency): string {
 export function urgencyBadgeText(
   card: { urgency: CardUrgency; effectiveUrgency: CardUrgency; dueAt: string | null },
   now: Date,
+  /** Suggestion `overdue`: say how many days late. */
+  sayOverdue = false,
 ): string | null {
   if (card.effectiveUrgency === 'Normal') return null
   if (card.urgency !== 'Normal') return card.effectiveUrgency.toLowerCase()
   if (!card.dueAt) return card.effectiveUrgency.toLowerCase()
   const days = Math.ceil((new Date(card.dueAt).getTime() - now.getTime()) / 86_400_000)
+  if (sayOverdue && days < 0) return `overdue ${-days}d`
   if (days <= 0) return 'due'
   return `due ${days}d`
 }

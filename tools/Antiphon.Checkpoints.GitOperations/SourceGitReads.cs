@@ -4,9 +4,8 @@ using System.Text.RegularExpressions;
 namespace Antiphon.Checkpoints;
 
 /// <summary>
-/// SourceSnapshot's git readers (moved here from SourceSnapshot.cs with the git seam, unchanged): the strict reading
-/// (libgit2's WorkTreeIdentity, or <c>git status --porcelain=v2</c>) and the head reading (libgit2's WorkTreeHeadState,
-/// or five hardened git children). SourceSnapshot keeps the identity: the fingerprint, the work-tree tokens and the
+/// SourceSnapshot's git reader (moved here from SourceSnapshot.cs with the git seam): the head reading (libgit2's
+/// WorkTreeHeadState, or five hardened git children). SourceSnapshot keeps the identity: the fingerprint and the
 /// observation built from these readings.
 /// </summary>
 internal static class SourceGitReads
@@ -70,78 +69,6 @@ internal static class SourceGitReads
         var status = Git(root, ["status", "--porcelain=v1", "-z", "--untracked-files=no",
             "--ignore-submodules=untracked", "--no-renames"]);
         return new HeadReading(root, commit, null, diff.Exit, status);
-    }
-
-    /// <summary>
-    /// libgit2 in process; git (<see cref="ReadWithGit"/>) for a layout libgit2 declines or when libgit2 cannot be
-    /// used in this process at all. Both are properties of the checkout or the process, so both passes of a capture
-    /// take the same reader. A libgit2 read error stays an error (<c>libgit2_failed</c>; I/O as <c>file_io</c>), never
-    /// a quiet switch of reader.
-    /// </summary>
-    public static SourceRead ReadWithLibGit2(string repository)
-    {
-        if (!ToolLibGit2.Available) return ReadWithGit(repository);
-        try
-        {
-            var reading = Antiphon.GitInProcess.WorkTreeIdentity.Read(repository);
-            return new SourceRead(reading.Root, reading.Commit, reading.Entries
-                .Select(e => new SourceReadEntry(e.Path, e.HeadMode, e.HeadOid, e.IndexMode, e.IndexOid)).ToList());
-        }
-        catch (Antiphon.GitInProcess.WorkTreeIdentityException ex) { throw new SourceReadException(ex.Code); }
-        catch (Antiphon.GitInProcess.WorkTreeIdentityDeclinedException) { return ReadWithGit(repository); }
-        catch (Exception ex) when (ToolLibGit2.IsNativeUnavailable(ex)) { return ReadWithGit(repository); }
-        catch (LibGit2Sharp.LibGit2SharpException) { throw new SourceReadException("libgit2_failed"); }
-    }
-
-    /// <summary>
-    /// The git reading (once also scripts/lib/checkpoint-source.ps1's, deleted in unit 20), through hardened git: toplevel, then
-    /// <c>status --porcelain=v2 --branch</c> for HEAD and each record's modes and ids, and <c>ls-files -v</c> for
-    /// index flags that hide edits. One filter/textconv driver lookup for the three reads.
-    /// </summary>
-    public static SourceRead ReadWithGit(string repository)
-    {
-        using var drivers = CheckpointProcessRunner.DriverSettingsScope();
-        var root = StrictUtf8.GetString(RunGit(repository, ["rev-parse", "--show-toplevel"])).Trim();
-        if (string.IsNullOrWhiteSpace(root) || !Path.IsPathRooted(root))
-            throw new SourceReadException("root_invalid");
-        var status = RunGit(root, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all",
-            "--ignore-submodules=none", "--no-renames"]);
-        if (Antiphon.SourceProof.GitIndexFlags.Error(RunGit(root, ["ls-files", "-v", "-z"]), 0) is { } indexError)
-            throw new SourceReadException(indexError);
-        string? commit = null;
-        var entries = new List<SourceReadEntry>();
-        var index = 0;
-        while (index < status.Length)
-        {
-            var end = Array.IndexOf(status, (byte)0, index);
-            if (end <= index) throw new SourceReadException("status_invalid");
-            var record = StrictUtf8.GetString(status, index, end - index);
-            index = end + 1;
-            if (record.StartsWith("# ", StringComparison.Ordinal))
-            {
-                if (record.StartsWith("# branch.oid ", StringComparison.Ordinal)) commit = record[13..];
-                continue;
-            }
-            if (record.StartsWith("1 ", StringComparison.Ordinal))
-            {
-                // 1 <XY> <sub> <mH> <mI> <mW> <hH> <hI> <path>
-                var fields = record.Split(' ', 9);
-                if (fields.Length != 9 || fields[8].Length == 0) throw new SourceReadException("status_invalid");
-                if (fields[2] != "N...") throw new SourceReadException("submodule_unsupported");
-                const string Absent = "000000";
-                entries.Add(new SourceReadEntry(fields[8],
-                    fields[3] == Absent ? null : fields[3], fields[3] == Absent ? null : fields[6],
-                    fields[4] == Absent ? null : fields[4], fields[4] == Absent ? null : fields[7]));
-            }
-            else if (record.StartsWith("? ", StringComparison.Ordinal))
-                entries.Add(new SourceReadEntry(record[2..], null, null, null, null));
-            else if (record.StartsWith("u ", StringComparison.Ordinal))
-                throw new SourceReadException("unmerged_index");
-            else
-                throw new SourceReadException("status_invalid");
-        }
-        if (commit is null || !FullOid.IsMatch(commit)) throw new SourceReadException("head_invalid");
-        return new SourceRead(root, commit, entries);
     }
 
     private static byte[] RunGit(string repository, IReadOnlyList<string> args)

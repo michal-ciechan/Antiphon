@@ -163,8 +163,8 @@ public sealed class SourceRevisionStampContractTests
         AssertUnstampedBuild(landBuild, "land verification");
 
         AssertUnstampedBuild(LandAuditTool.BuildArguments("probe.csproj", "out", "artifacts"), "land graph audit");
-        var properties = BuildStep.PropertyArguments([], OperatingSystem.IsWindows());
-        AssertUnstampedBuild(BuildStep.BuildArguments("probe.csproj", "out", properties, maxCpuCount: 1), "checkpoint");
+        var properties = BuildStep.PropertyArguments([]);
+        AssertUnstampedBuild(BuildStep.BuildArguments("probe.csproj", properties, maxCpuCount: 1), "checkpoint");
     }
 
     [Test]
@@ -173,10 +173,9 @@ public sealed class SourceRevisionStampContractTests
         using var nightly = NightlyTestsRunTests.NpmWorld(out _, out _);
         File.Copy(Path.Combine(DockerStackDocuments.RepoRoot, "Antiphon.sln"),
             Path.Combine(nightly.Clone, "Antiphon.sln"));
-        var selection = NightlyTestsRunTests.SelectionFixture(nightly.Fixture, mode: "Impact");
-        var impactPath = nightly.Fixture.PathOf("impact.json");
-        File.WriteAllText(impactPath, """
-            { "ok": true, "complete": true, "classes": ["Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests"] }
+        // CARD-2607: the impact document is retained beside the bound attempt and digest-bound in its selection.
+        var selection = NightlyTestsRunTests.SelectionFixture(nightly.Fixture, mode: "Impact", impactJson: """
+            { "ok": true, "mode": "release-uncapped", "schema": 1, "complete": true, "classes": ["Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests"] }
             """);
         // Stop at the build invocation so the fixture needs no compiled suite hosts.
         nightly.Behaviour = launch => launch.FileName == "git"
@@ -202,7 +201,7 @@ public sealed class SourceRevisionStampContractTests
             options.SelectionAttemptDigest = selection.SelectionAttemptDigest!;
             options.SelectionPath = selection.SelectionPath!;
             options.SelectionDigest = selection.SelectionDigest!;
-            options.ImpactSelectionPath = impactPath;
+            options.ImpactSelectionPath = selection.ImpactSelectionPath!;
         });
         var build = nightly.Launcher.Launches.Where(IsDotnetBuild)
             .ShouldHaveSingleItem($"{result.Refusal} {result.Error} {nightly.Fixture.Error}");

@@ -29,6 +29,12 @@
     <InternalsVisibleTo Include="Antiphon.Server.Runners" />
     <InternalsVisibleTo Include="Antiphon.Server.Runners.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.ReviewWeb.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Routing.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Channels.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Distillation.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Quotas.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.PhoneHome.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.TeamHome.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.Review.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Tui" />

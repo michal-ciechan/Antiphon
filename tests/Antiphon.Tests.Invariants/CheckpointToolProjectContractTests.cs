@@ -77,19 +77,26 @@ public sealed class CheckpointToolProjectContractTests
     }
 
     [Test]
-    public void driver_references_only_host_cleanup_and_no_packages()
+    public void driver_references_no_project_and_no_packages()
     {
-        // The process seams (IDriver, IProcessHandleFactory, IProjectGraphEvaluator) stay a small library: HostCleanup
-        // only for DriverRequest.OutputContext, and never the tool itself.
-        References(DriverProject, "ProjectReference").ShouldBe(["../../src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj"]);
+        // The process seams (IDriver, IProcessHandleFactory) stay a small library with no references: never the tool
+        // itself, and since 2026-12-21 no HostCleanup (DriverRequest no longer carries an output-cleanup context).
+        References(DriverProject, "ProjectReference").ShouldBeEmpty();
         References(DriverProject, "PackageReference").ShouldBeEmpty();
     }
 
     [Test]
     public void host_cleanup_references_only_git_in_process()
     {
-        References(HostCleanupProject, "ProjectReference")
-            .ShouldBe(["../Antiphon.GitInProcess/Antiphon.GitInProcess.csproj"]);
+        // The native split (16107f54c5) moved checkpoint IO behind Antiphon.HostCleanup.Native with one project per OS;
+        // AntiphonNativePlatforms=all (the default) references every one of them.
+        References(HostCleanupProject, "ProjectReference").ShouldBe([
+            "../Antiphon.GitInProcess/Antiphon.GitInProcess.csproj",
+            "../Antiphon.HostCleanup.Native.Linux/Antiphon.HostCleanup.Native.Linux.csproj",
+            "../Antiphon.HostCleanup.Native.MacOS/Antiphon.HostCleanup.Native.MacOS.csproj",
+            "../Antiphon.HostCleanup.Native.Windows/Antiphon.HostCleanup.Native.Windows.csproj",
+            "../Antiphon.HostCleanup.Native/Antiphon.HostCleanup.Native.csproj",
+        ]);
     }
 
     [Test]

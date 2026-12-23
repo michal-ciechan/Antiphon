@@ -51,6 +51,24 @@ public sealed class NightlyTestsParityTests
         public NightlyTestsWorld? World { get; set; }
     }
 
+    private static Scenario PassScenario() =>
+        new() { Name = "pass", Rows = PassRows, Args = { ["Suites"] = new[] { "antiphon" } } };
+
+    // The build files are portable even though the full trace and file contents are Windows-specific.
+    [Test]
+    public void C487_pass_matches_the_recorded_build_files()
+    {
+        var scenario = PassScenario();
+        using var world = scenario.World = NewWorld(scenario, "ps");
+        var result = Run(scenario);
+        result.ExitCode.ShouldBe(0);
+
+        static string[] BuildFiles(IEnumerable<string> names) =>
+            names.Where(name => name.Contains("build", StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToArray();
+        var files = JsonNode.Parse(File.ReadAllText(Path.Combine(Recordings, "pass.json")))!["files"]!.AsObject();
+        BuildFiles(Observe(scenario, result).Files.Keys).ShouldBe(BuildFiles(files.Select(p => p.Key)));
+    }
+
     [Test]
     public void CSharp_runs_match_the_recorded_entry_on_the_C487_scenarios()
     {
@@ -62,7 +80,7 @@ public sealed class NightlyTestsParityTests
         Directory.CreateDirectory(Path.GetDirectoryName(seed)!);
         var scenarios = new List<Scenario>
         {
-            new() { Name = "pass", Rows = PassRows, Args = { ["Suites"] = new[] { "antiphon" } } },
+            PassScenario(),
             new() { Name = "failure", Rows = FailRows, Args = { ["Suites"] = new[] { "antiphon" } } },
             new() { Name = "rc-profile", Rows = PassRows, Args = { ["Suites"] = new[] { "antiphon" }, ["Profile"] = "rc" } },
             new() { Name = "production-discovery", Rows = PassRows, OmitDiscovery = true, Args = { ["Suites"] = new[] { "antiphon" } } },
@@ -227,6 +245,8 @@ public sealed class NightlyTestsParityTests
             File.WriteAllText(Path.Combine(launcherDir, "npm.cmd"), "@echo off\r\nexit /b 0\r\n");
             world.Variable("PATH", launcherDir + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"));
         }
+        // The recorded entry ran with the default build, even when this test runs inside selected Impact.
+        world.Variable(RcPrerequisiteBuild.Variable, null);
         if (scenario.Rows != null) world.Behaviour = NightlyTestsWorld.C487NativePass(scenario.Rows, Nodes, scenario.OmitDiscovery);
         if (scenario.Behaviour != null) world.Behaviour = scenario.Behaviour;
         scenario.Setup?.Invoke(world);

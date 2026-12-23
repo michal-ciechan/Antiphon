@@ -1,6 +1,7 @@
 using System.Xml.Linq;
 using Antiphon.Nightly;
 using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.Scripts.Nightly;
 using Shouldly;
 using TUnit.Core;
@@ -212,6 +213,75 @@ public sealed class ExpectedPlatformSkipRosterInvariantTests
     }
 
     [Test]
+    public void Windows_rc_keeps_the_native_writer_and_portable_checks_without_launching_Linux_walks()
+    {
+        const string type = nameof(WorktreeNoFollowDeleteTests);
+        var cls = typeof(WorktreeNoFollowDeleteTests).FullName!;
+        const string writer = nameof(WorktreeNoFollowDeleteTests.C1717_B3_WindowsOpenWriterRefusesTheDelete);
+        const string portable = nameof(WorktreeNoFollowDeleteTests.C1717_B3_OpenWriterReadShareAdmitsTheWriter);
+        const string postHash = nameof(WorktreeNoFollowDeleteTests.C1737_PostHashWriteSurvivesFinalStat);
+        var linuxWalks = NightlyChunkVerdict.SkipRoster(RosterPath)
+            .Where(entry => NightlyPlanCases.Str(entry, "platform") == "windows")
+            .Select(entry => NightlyPlanCases.Str(entry, "test"))
+            .Where(id => id.StartsWith(cls + ".C1717_", StringComparison.Ordinal))
+            .Select(id => id[(cls.Length + 1)..]).ToArray();
+        linuxWalks.Length.ShouldBe(8);
+
+        var policy = NightlyPlanCases.Policy();
+        var nodes = linuxWalks.Append(postHash).Append(writer).Append(portable)
+            .Select(method => NightlyPlanCases.Node(cls, type, method, method, "Integration")).ToArray();
+        var windows = NightlyPlanCases.Exclusions(policy, "rc", "antiphon", "windows");
+        var linux = NightlyPlanCases.Exclusions(policy, "rc", "antiphon", "linux");
+        nodes.Where(node => NightlyPlanCases.Str(node, "Method") != writer)
+            .ShouldAllBe(node => !NightlyPolicy.NodeExcluded(node, linux));
+
+        // A single excluded sibling (postHash) splits the class into exact method launches.
+        var leaves = LaunchPlanner.ProfileExecutionChunks(nodes, NightlyPlanCases.AllChunk(), windows);
+        var prefix = $"/*/{typeof(WorktreeNoFollowDeleteTests).Namespace}/{type}/";
+        leaves.Select(leaf => NightlyPlanCases.Str(leaf, "exactFilter")).Order(StringComparer.Ordinal)
+            .ShouldBe(new[] { prefix + portable, prefix + writer });
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public void Exit_8_distinguishes_a_recorded_Windows_skip_from_empty_discovery(bool discovered)
+    {
+        using var fixture = NightlyFixture.Create("eps-exit8");
+        const string method = nameof(WorktreeNoFollowDeleteTests.C1717_B2_ReusedInodeIsANewDirectoryIdentity);
+        var type = typeof(WorktreeNoFollowDeleteTests);
+        var node = new NightlyTestNode("one", type.Name, method, type.Namespace!, ClassName: type.FullName!);
+        var discovery = fixture.PathOf("discovery.json");
+        var execution = fixture.PathOf("execution.json");
+        var trx = fixture.PathOf("result.trx");
+        NightlyFixture.WriteDiscovery(discovery, discovered ? [node] : []);
+        NightlyFixture.WriteExecution(execution, discovered ? [node with { State = "Skipped" }] : []);
+        var count = discovered ? 1 : 0;
+        new XElement("TestRun",
+            discovered ? new XElement("TestDefinitions", new XElement("UnitTest", new XAttribute("id", "one"),
+                new XElement("TestMethod", new XAttribute("className", type.FullName!), new XAttribute("name", method)))) : null,
+            new XElement("Results", discovered ? new XElement("UnitTestResult", new XAttribute("testId", "one"),
+                new XAttribute("outcome", "NotExecuted"), new XElement("Output", new XElement("DebugTrace",
+                    "Skipped: Inode reuse is the Linux identity; Windows file ids are a separate native witness."))) : null),
+            new XElement("ResultSummary", new XAttribute("outcome", "Failed"),
+                new XElement("Counters", new XAttribute("total", count), new XAttribute("executed", 0),
+                    new XAttribute("failed", 0), new XAttribute("notExecuted", count)))).Save(trx);
+
+        var verdict = (PlainObject)NightlyChunkVerdict.NativeSuiteVerdict(trx, discovery, execution, fixture.Root,
+            DateTime.UtcNow.AddMinutes(-1), 8, "a", "a", "rc", "rc", "p", "p", [type.FullName!],
+            Array.Empty<object>(), true, null, "windows", NightlyChunkVerdict.SkipRoster(RosterPath));
+        var reasons = Joined(verdict["reasons"]);
+        Flag(verdict, "processExitTolerated").ShouldBe(discovered, reasons);
+        Flag(verdict, "testsPassed").ShouldBe(discovered, reasons);
+        Flag(verdict, "coverageComplete").ShouldBe(discovered, reasons);
+        if (!discovered)
+        {
+            reasons.ShouldContain("empty-discovery");
+            reasons.ShouldContain("zero-terminal-rows");
+        }
+    }
+
+    [Test]
     public void Land_graph_slow_evaluator_is_scheduled_only_on_linux()
     {
         var className = typeof(LandGraphEvaluationTests).FullName!;
@@ -230,6 +300,22 @@ public sealed class ExpectedPlatformSkipRosterInvariantTests
     }
 
     [Test]
+    public void Non_utf8_filename_skip_is_tolerated_only_on_Windows()
+    {
+        const string identity = "Antiphon.Tests.Checkpoints.CheckpointSourceStateTests.untracked_non_utf8_name_is_never_read";
+        const string trace = "Skipped: non-UTF-8 file names need a byte-named filesystem";
+        var skip = Row(identity, "NotExecuted", trace);
+        var windows = Verdict([skip], platform: "windows");
+        Flag(windows, "coverageComplete").ShouldBeTrue(Joined(windows["reasons"]));
+        var tolerated = PsValue.AsArray(windows["toleratedSkips"]).Single();
+        PsValue.Str(PsValue.Prop(tolerated, "identity")).ShouldBe(identity);
+        PsValue.Str(PsValue.Prop(tolerated, "reasonClass")).ShouldBe("platform");
+
+        Joined(Verdict([skip], platform: "linux")["reasons"]).ShouldBe("unexecuted-outcome:" + identity);
+        Joined(Verdict([Row(identity, "NotExecuted", trace + " changed")])["reasons"]).ShouldBe("unexecuted-outcome:" + identity);
+    }
+
+    [Test]
     public void Windows_qualification_tolerates_the_three_linux_only_witnesses()
     {
         const string handleProbe = "Antiphon.Tests.Scripts.ScriptHarnessHandleProbeTests.Early_exit_reports_process_and_receipt_evidence";
@@ -238,12 +324,10 @@ public sealed class ExpectedPlatformSkipRosterInvariantTests
             Row(handleProbe, "NotExecuted", "Skipped: This fake child uses a Linux shell."),
             Row("Antiphon.Tests.Checkpoints.EvidenceFolderTests.generated_replay_preserves_native_property_arguments",
                 "NotExecuted", "Skipped: Native Linux shell argument witness."),
-            Row("Antiphon.Tests.Checkpoints.CheckpointWarmBuildTests.fifo_seal_falls_back_cold_without_hanging",
-                "NotExecuted", "Skipped: FIFO seal requires Linux mkfifo"),
         ]);
 
         Flag(verdict, "coverageComplete").ShouldBeTrue(Joined(verdict["reasons"]));
-        PsValue.AsArray(verdict["toleratedSkips"]).Length.ShouldBe(4);
+        PsValue.AsArray(verdict["toleratedSkips"]).Length.ShouldBe(3);
     }
 
     // The committed roster against tests/: its Windows rows, their source and reason text, and WindowsUnitSkipRoster.cs.

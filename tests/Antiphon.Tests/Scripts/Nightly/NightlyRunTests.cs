@@ -388,6 +388,42 @@ public sealed class NightlyRunTests
         rows.ShouldAllPass(16);
     }
 
+    /// <summary>The sync keeps every project's build output, so the next build is warm, and still removes everything else untracked.</summary>
+    [Test]
+    public void The_sync_keeps_build_output_and_removes_other_untracked_files()
+    {
+        using var fixture = NightlyFixture.Create("sync-output");
+        var seed = fixture.PathOf("seed");
+        var remote = seed.Replace('\\', '/');
+        Directory.CreateDirectory(seed);
+        NightlyRunWorld.FixtureGit(seed, "init", "-b", "master");
+        File.WriteAllText(Path.Combine(seed, ".gitignore"), "bin/\nobj/\nbin-*/\nnode_modules/\n*.log\n");
+        NightlyRunWorld.FixtureGit(seed, "add", ".gitignore");
+        NightlyRunWorld.FixtureGit(seed, "-c", "user.name=Sync Test", "-c", "user.email=sync@example.invalid", "-c", "commit.gpgsign=false", "commit", "-m", "fixture");
+        var clone = fixture.PathOf("clone");
+        NightlyRunWorld.FixtureGit(fixture.Root, "clone", remote, clone);
+        File.WriteAllText(Path.Combine(clone, ".antiphon-nightly-owned"), "{\"origin\":\"" + remote + "\",\"kind\":\"nightly-clone\"}");
+        string[] kept = ["src/X/obj/file", "src/X/bin/file", "server/bin/Debug/net9.0/a.dll", "scripts/lib/Y/obj/project.assets.json"];
+        string[] removed = ["src/X/Untracked.cs", "src/X/trace.log", "src/X/bin-alt/file", "client/node_modules/p/index.js", "client/node_modules/p/bin/run.js", "client/node_modules/p/obj/o.js"];
+        foreach (var path in kept.Concat(removed))
+        {
+            var full = Path.Combine(clone, path);
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            File.WriteAllText(full, "x");
+        }
+
+        var run = NightlyRun.Run(new NightlyRunOptions
+        {
+            CheckoutRoot = clone, StateRoot = fixture.PathOf("state"), LogRoot = fixture.PathOf("state", "logs"), RemoteUrl = remote, Ref = "master",
+            Trigger = "manual", WhatIf = true, CoordinationRoot = fixture.PathOf("coord"),
+        }, RealGitHost(fixture), new NightlyRunBindings { CliPath = NightlyRunWorld.StagedCli });
+
+        run.Phase.ShouldBe("whatif", run.Refusal);
+        kept.Where(path => !File.Exists(Path.Combine(clone, path))).ShouldBeEmpty("build output survives the sync");
+        removed.Where(path => File.Exists(Path.Combine(clone, path))).ShouldBeEmpty("other untracked files are removed");
+        Directory.Exists(Path.Combine(clone, "client", "node_modules")).ShouldBeFalse("a package's own bin folder is not build output");
+    }
+
     // ---- CARD-0545 D-10: the last stdout line is the JSON completion record ----
 
     private sealed record C545Run(string Row, int ExitCode, string Stdout, string Last, JsonElement? Record, JsonElement? State, JsonElement? Green, string RunId);

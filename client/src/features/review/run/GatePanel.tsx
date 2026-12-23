@@ -3,6 +3,7 @@ import { prLabel } from '../../../shared/prLinks'
 import { notifications } from '@mantine/notifications'
 import { useState } from 'react'
 import { TbCircleCheck, TbLock } from 'react-icons/tb'
+import { useSuggestion } from '../../../shared/suggestions'
 import type { GateDecision, GateReasonDto, ReviewFindingDto, ReviewGateDto, ReviewRunDetailDto, ReviewViewerDto } from '../../../api/reviewEngine'
 import { GateReasonList } from '../checks/GateReasons'
 import { gateReasonsOf } from '../checks/gateReasonsOf'
@@ -16,7 +17,7 @@ import { SectionLabel } from '../components/SectionLabel'
 import { fmtAgo, personLabel, shortSha } from '../reviewFormat'
 import { useGateDecision } from '../useReview'
 import { ViaByoaMark } from '../../byoa/ViaByoaMark'
-import { DISPUTE_CHOICE, decisionCopy, gateDecisions, settledPhrase, viewerBlockReason } from './gateRules'
+import { DISPUTE_CHOICE, decidedGateLook, decisionCopy, gateDecisions, settledPhrase, viewerBlockReason } from './gateRules'
 import { HostApprovalNote } from './HostApprovalNote'
 
 /** GitHub #336: the findings a disputed findings gate lists (one reason each). */
@@ -45,6 +46,7 @@ function disputeRows(gate: ReviewGateDto, findings: ReviewFindingDto[]) {
 /** A decided gate: what was decided, by whom (`decidedBy`), when, and the steer. */
 function DecidedGate({ gate, now }: { gate: ReviewGateDto; now: number }) {
   const copy = decisionCopy(gate.kind)
+  const ownIcon = useSuggestion('tick')
   // GitHub #336: a disputed findings gate decided one way for one finding and another way for another, or closed because every
   // finding on it was settled elsewhere.
   const dispute = gate.kind === 'DisputedFindings'
@@ -66,10 +68,12 @@ function DecidedGate({ gate, now }: { gate: ReviewGateDto; now: number }) {
       : decision
         ? (copy[decision]?.label ?? decision)
         : 'Decided'
+  const { icon: Icon, color } = decidedGateLook(gate)
   return (
     <Stack gap={4} data-testid="review-gate-decided">
       <Group gap={6} wrap="wrap">
-        <TbCircleCheck size={14} color="var(--mantine-color-success-5)" />
+        {ownIcon ? <Icon size={14} color={`var(--mantine-color-${color}-5)`} data-testid="review-gate-decided-icon" data-color={color} />
+          : <TbCircleCheck size={14} color="var(--mantine-color-success-5)" />}
         <Text size="xs" fw={700}>
           {label}
         </Text>
@@ -201,6 +205,7 @@ export function GatePanel({
   const [decision, setDecision] = useState<GateDecision | null>(null)
   const [choices, setChoices] = useState<Record<string, GateDecision>>({})
   const [steer, setSteer] = useState('')
+  const ownColor = useSuggestion('tick')
   const decide = useGateDecision(run.id)
   const done = gate.status === 'Done'
   const blocked = viewerBlockReason(gate)
@@ -267,7 +272,8 @@ export function GatePanel({
                 : 'Pick a decision'
 
   return (
-    <Paper withBorder p="xs" radius="md" data-testid="review-gate-panel" style={{ borderTop: `2px solid var(--mantine-color-${done ? 'success' : 'pink'}-6)` }}>
+    <Paper withBorder p="xs" radius="md" data-testid="review-gate-panel"
+      style={{ borderTop: `2px solid var(--mantine-color-${done ? (ownColor ? decidedGateLook(gate).color : 'success') : 'pink'}-6)` }}>
       <SectionLabel right={<GateKindBadge kind={gate.kind} />}>{done ? 'Last gate decision' : 'Gate decision'}</SectionLabel>
       <Group gap={4} mb={4} wrap="wrap">
         <Text size="xs" c="dimmed">

@@ -629,18 +629,18 @@ This manifest replaces the draft table.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-A1 | A2 | `tests/Antiphon.Tests -> bin-c2309-a-tests/` | fence-pg | `/*/*/ReviewEndToEndApiTests/(C2309_L*)\|(C2110_S1_pg_*)\|(C328_*)` | V-1, V-2, R-1 | all 16 (2 new + 14 measured), 0 failed/skipped | 16 | 14 |
+| CP-A1 | A2 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2309-a-tests-rw-cp-a1/` | fence-pg | `/*/*/ReviewEndToEndApiTests/(C2309_L*)|(C2110_S1_pg_*)|(C328_*)` | V-1, V-2, R-1 | all 16 (2 new + 14 measured), 0 failed/skipped | 16 | 14 |
 | CP-A2 | A2 | `tests/Antiphon.Tests -> bin-c2309-a-tests/` | migrations-app | `/*/*/RunnerDefaultMigrationTests/*` | R-2 | all 5 (measured), 0 failed/skipped | 5 | 3 |
 | CP-A3 | A2 | `tests/Antiphon.Tests -> bin-c2309-a-tests/` | impact-index | `/*/*/DerivedImpactIndexInvariantTests/committed_index_matches_the_builder` | index includes the new files | 1 passed (the index regenerated in A1; it is stale at base, see notes) | 1 | 3 |
 | CP-A4 | A2 | `tests/Antiphon.Server.Review.Tests -> bin-c2309-a-review/` | fence-unit | `/*/*/(ReviewWalkUnitTests*)\|(ReviewWorkflowExecutorUnitTests*)/*` | V-2c, V-2d, R-1 | all 12 (7 measured + V-2c x2 + V-2d x3), 0 failed/skipped | 12 | 5 |
 | CP-A5 | A2 | `tests/Antiphon.Server.Persistence.Tests -> bin-c2309-a-persist/` | fence-store-model | `/*/*/(Phase9ReviewWorkflowExecutorStoreTests*)\|(AppDbContextModelTests*)\|(SessionTranscriptSummaryMigrationInvariantTests*)/*` | V-2b, V-2b', R-1, R-2 | all 33 (5 + 24 measured + 4 new), 0 failed/skipped | 33 | 4 |
 | CP-A6 | A2 | `tests/Antiphon.Migrations.Tests -> bin-c2309-a-migr/` | migrations | `/*/*/(AddReviewRunExecutorClaimMigrationTests*)\|(WholeMigrationHistoryTests*)\|(MigrationWindowGuardTests*)\|(BaselineEquivalenceTests*)\|(LegacyMigrationChainTests*)/*` | R-2, R-3 | all 26 (24 measured + 2 new), 0 failed/skipped | 26 | 15 |
 | CP-A7 | A2 | `tests/Antiphon.E2E -> bin-c2309-a-e2e/` | contracts | `/*/*/ContractSnapshotTests/*` | R-2 | all 8 (measured), fixtures unchanged | 8 | 10 |
-| CP-B1 | B2 | `tests/Antiphon.Tests -> bin-c2309-b-tests/` | ledger-pg | `/*/*/ReviewEndToEndApiTests/(C2309_V*)\|(C2110_S1_pg_*)\|(C328_*)` | V-3, V-11, V-11b, R-1 | 17 with group A and B-1, 0 failed/skipped | 17 | 14 |
+| CP-B1 | B2 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2309-b-tests-rw-cp-b1/` | ledger-pg | `/*/*/ReviewEndToEndApiTests/(C2309_V*)|(C2110_S1_pg_*)|(C328_*)` | V-3, V-11, V-11b, R-1 | 17 with group A and B-1, 0 failed/skipped | 17 | 14 |
 | CP-B2 | B2 | `tests/Antiphon.Tests -> bin-c2309-b-tests/` | chain | `/*/*/(CompletionModelTests*)\|(ReviewCliFailureWorkflowTests*)/*` | V-5, R-1 | all 26 (25 measured + V-5), 0 failed/skipped | 26 | 4 |
 | CP-B3 | B2 | `tests/Antiphon.Tests -> bin-c2309-b-tests/` | impact-index | `/*/*/DerivedImpactIndexInvariantTests/committed_index_matches_the_builder` | index includes the new files | 1 passed | 1 | 3 |
 | CP-B4 | B2 | `tests/Antiphon.Server.Review.Tests -> bin-c2309-b-review/` | ledger-unit | `/*/*/(ReviewVerifyUnitsTests*)\|(ReviewWorkflowExecutorUnitTests*)/*` | V-4, V-6, V-6b, R-1 | 76 with group A and B-2, 0 failed/skipped | 76 | 5 |
-| CP-C1 | C2 | `tests/Antiphon.Tests -> bin-c2316-c-tests/` | receipts-pg | `/*/*/ReviewEndToEndApiTests/(C2316_*)\|(C279_*)` | V-8, V-9, R-1 | all 4 (2 new + 2 measured), 0 failed/skipped | 4 | 13 |
+| CP-C1 | C2 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2316-c-tests-rw-cp-c1/` | receipts-pg | `/*/*/ReviewEndToEndApiTests/(C2316_*)|(C279_*)` | V-8, V-9, R-1 | all 4 (2 new + 2 measured), 0 failed/skipped | 4 | 13 |
 | CP-C2 | C2 | `tests/Antiphon.Tests -> bin-c2316-c-tests/` | impact-index | `/*/*/DerivedImpactIndexInvariantTests/committed_index_matches_the_builder` | index includes the new files | 1 passed | 1 | 3 |
 | CP-C3 | C2 | `tests/Antiphon.Server.Review.Tests -> bin-c2316-c-review/` | receipts-unit | `/*/*/(ReviewSupersededUsageTests*)\|(ReviewAgentAnswerRecoveryTests*)\|(ApiReviewAgentRunnerTests*)/*` | V-7a, V-7b, V-9a, V-9b, V-10, V-12, R-1 | all 32 (26 measured + 6 new), 0 failed/skipped | 32 | 5 |
 

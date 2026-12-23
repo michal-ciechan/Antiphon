@@ -15,8 +15,8 @@ namespace Antiphon.Tests.Checkpoints;
 [ParallelLimiter<CheckpointToolSpawnLimit>]
 public sealed class CheckpointCleanSourceBuildContractTests : CheckpointCleanSourceFixture
 {
-    // One real head-mode build carries both the source-inventory bypass (ignored, untracked and hard-linked
-    // inputs stay unread) and the default no-clean outcome (the row output and the warm folders stay).
+    // One real head-mode build carries both the tracked-files-only capture (ignored, untracked and hard-linked
+    // files stay unread and untouched) and the warm outcome (the row output and the warm folders stay).
     [Test]
     public async Task C2274_head_row_does_not_read_ignored_or_untracked_source_files_and_keeps_outputs_by_default()
     {
@@ -38,20 +38,10 @@ public sealed class CheckpointCleanSourceBuildContractTests : CheckpointCleanSou
         var originalAlias = NativeHardLink.Observe(alias);
         originalAlias.ShouldBe(originalOutside);
         originalOutside.Links.ShouldBe(2u);
-        var stamped = new List<string>();
-        var driver = new ProcessDriver
-        {
-            StandaloneStamp = path =>
-            {
-                stamped.Add(path);
-                return BuildConfinement.Stamp(path);
-            },
-            TestStartOverride = CheckpointWarmCompiler.ApplyAsync,
-        };
+        var driver = new ProcessDriver { TestStartOverride = CheckpointWarmCompiler.ApplyAsync };
 
         var result = await RealRow(repo, sha, driver);
 
-        stamped.ShouldBeEmpty("head mode must bypass the source inventory");
         result.Exit.ShouldBe(0, result.Output);
         result.Report.Worktree.ShouldBe(repo);
         result.Report.Source.SourceMode.ShouldBe("head");

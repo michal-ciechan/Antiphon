@@ -13,6 +13,9 @@ public sealed class DesktopLegacyReleaseStore(AppDbContext db) : IDesktopLegacyR
     private static readonly SessionStatus[] LiveSession =
         [SessionStatus.Created, SessionStatus.Starting, SessionStatus.Running, SessionStatus.Stopping];
 
+    public Task<bool> HasRecentRunAsync(string scope, DateTime after, CancellationToken ct) =>
+        db.WorktreeResidueRuns.AnyAsync(r => r.StartedAt > after && r.Scope == scope && !r.Preview, ct);
+
     public void AddRun(WorktreeResidueRun run) => db.WorktreeResidueRuns.Add(run);
 
     public void AddRunCandidate(WorktreeResidueRunCandidate row) => db.WorktreeResidueRunCandidates.Add(row);

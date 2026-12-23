@@ -1,6 +1,6 @@
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-using Microsoft.CodeAnalysis.Text;
 using Shouldly;
 using TUnit.Core;
 
@@ -39,10 +39,40 @@ public sealed class TestLaneCategoryGuardTests
         var byoaRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.Byoa.Tests");
         var teamHomeRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.TeamHome.Tests");
         var apiSettingsRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.ApiSettings.Tests");
+        var apiKeysRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.ApiKeys.Tests");
+        var agentTuiRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.AgentTui.Tests");
+        var hostingRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.Hosting.Tests");
+        var phonehomeRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.PhoneHome.Tests");
+        var sessionqueueRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.SessionQueue.Tests");
+        var reviewwebRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.ReviewWeb.Tests");
+        var routingRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.Routing.Tests");
+        var channelsRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.Channels.Tests");
+        var distillationRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.Distillation.Tests");
+        var quotasRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.Quotas.Tests");
+        var bootRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.Boot.Tests");
+        var worktreeCleanupRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.WorktreeCleanup.Tests");
+        var heldEventsRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.HeldEvents.Tests");
+        var workspacePathsRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.WorkspacePaths.Tests");
+        var receiptScanRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.ReceiptScan.Tests");
         Directory.Exists(byoaRoot).ShouldBeTrue("lane-guard-byoa-root-exists");
         Directory.Exists(teamHomeRoot).ShouldBeTrue("lane-guard-teamhome-root-exists");
         Directory.Exists(apiSettingsRoot).ShouldBeTrue("lane-guard-apisettings-root-exists");
-        var sourceFiles = new[] { testsRoot, scriptsRoot, invariantsRoot, tuiRoot, gitRoot, reviewRoot, cleanupRoot, byoaRoot, teamHomeRoot, apiSettingsRoot }
+        Directory.Exists(apiKeysRoot).ShouldBeTrue("lane-guard-apikeys-root-exists");
+        Directory.Exists(agentTuiRoot).ShouldBeTrue("lane-guard-agenttui-root-exists");
+        Directory.Exists(hostingRoot).ShouldBeTrue("lane-guard-hosting-root-exists");
+        Directory.Exists(phonehomeRoot).ShouldBeTrue("lane-guard-phonehome-root-exists");
+        Directory.Exists(sessionqueueRoot).ShouldBeTrue("lane-guard-sessionqueue-root-exists");
+        Directory.Exists(reviewwebRoot).ShouldBeTrue("lane-guard-reviewweb-root-exists");
+        Directory.Exists(routingRoot).ShouldBeTrue("lane-guard-routing-root-exists");
+        Directory.Exists(channelsRoot).ShouldBeTrue("lane-guard-channels-root-exists");
+        Directory.Exists(distillationRoot).ShouldBeTrue("lane-guard-distillation-root-exists");
+        Directory.Exists(quotasRoot).ShouldBeTrue("lane-guard-quotas-root-exists");
+        Directory.Exists(bootRoot).ShouldBeTrue("lane-guard-boot-root-exists");
+        Directory.Exists(worktreeCleanupRoot).ShouldBeTrue("lane-guard-worktree-cleanup-root-exists");
+        Directory.Exists(heldEventsRoot).ShouldBeTrue("lane-guard-held-events-root-exists");
+        Directory.Exists(workspacePathsRoot).ShouldBeTrue("lane-guard-workspace-paths-root-exists");
+        Directory.Exists(receiptScanRoot).ShouldBeTrue("lane-guard-receipt-scan-root-exists");
+        var sourceFiles = new[] { testsRoot, scriptsRoot, invariantsRoot, tuiRoot, gitRoot, reviewRoot, cleanupRoot, byoaRoot, teamHomeRoot, apiSettingsRoot, apiKeysRoot, agentTuiRoot, hostingRoot, phonehomeRoot, sessionqueueRoot, reviewwebRoot, routingRoot, channelsRoot, distillationRoot, quotasRoot, bootRoot, worktreeCleanupRoot, heldEventsRoot, workspacePathsRoot, receiptScanRoot }
             .SelectMany(root => Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
             .Where(path => !IsBuildOutput(path)).ToArray();
         sourceFiles.ShouldNotBeEmpty("root-has-files");
@@ -80,13 +110,21 @@ public sealed class TestLaneCategoryGuardTests
             */
             public sealed class UntaggedTests
             {
+                public sealed class Fixture { }
+
                 [Test]
                 public void Case() { }
+
+                public sealed class NestedTests
+                {
+                    [Test]
+                    public void NestedCase() { }
+                }
             }
             """";
 
         Should.Throw<ShouldAssertException>(() => AssertLanes([("example.cs", source)]))
-            .Message.ShouldEndWith("untagged test classes: example.cs::UntaggedTests");
+            .Message.ShouldEndWith("untagged test classes: example.cs::UntaggedTests, example.cs::NestedTests");
     }
 
     private static void AssertLanes(IEnumerable<(string Path, string Source)> sources)
@@ -97,27 +135,31 @@ public sealed class TestLaneCategoryGuardTests
 
         foreach (var (path, source) in sources)
         {
-            var lines = SourceLines(source);
-            for (var i = 0; i < lines.Length; i++)
+            var root = CSharpSyntaxTree.ParseText(source).GetRoot();
+            foreach (var type in root.DescendantNodes().OfType<ClassDeclarationSyntax>())
             {
-                if (!TryClassName(lines[i], out var name))
+                // Keep the existing census of public class and public sealed class declarations.
+                if (!type.Modifiers.Any(SyntaxKind.PublicKeyword)
+                    || type.Modifiers.Any(m => m.Kind() is not (SyntaxKind.PublicKeyword or SyntaxKind.SealedKeyword)))
                     continue;
 
-                var attrs = PrecedingAttributes(lines, i);
-                var classUnit = attrs.Any(a => a.Contains("Category(\"Unit\")", StringComparison.Ordinal));
-                var classInteg = attrs.Any(a => a.Contains("Category(\"Integration\")", StringComparison.Ordinal));
-                var (hasTest, methodUnit, methodInteg) = ScanBody(lines, i + 1);
-                if (!hasTest)
+                // Count only this class's own methods and retain the standalone [Test] filter.
+                var tests = type.Members.OfType<MethodDeclarationSyntax>()
+                    .Where(method => method.AttributeLists.Any(list => list.ToString() == "[Test]"))
+                    .ToArray();
+                if (tests.Length == 0)
                     continue;
 
-                var id = path + "::" + name;
+                var classUnit = HasCategory(type, "Unit");
+                var classInteg = HasCategory(type, "Integration");
+                var id = path + "::" + type.Identifier.ValueText;
                 if (!classUnit && !classInteg)
                     missing.Add(id);
                 if (classUnit && classInteg)
                     both.Add(id);
-                if (classUnit && methodInteg)
+                if (classUnit && tests.Any(method => HasCategory(method, "Integration")))
                     methodBoth.Add(id + " (Unit class has an Integration method)");
-                if (classInteg && methodUnit)
+                if (classInteg && tests.Any(method => HasCategory(method, "Unit")))
                     methodBoth.Add(id + " (Integration class has a Unit method)");
             }
         }
@@ -127,107 +169,11 @@ public sealed class TestLaneCategoryGuardTests
         methodBoth.ShouldBeEmpty("methods that inherit one lane and declare the other: " + Format(methodBoth));
     }
 
-    private static string[] SourceLines(string source)
-    {
-        var root = CSharpSyntaxTree.ParseText(source).GetRoot();
-        var comments = root.DescendantTrivia()
-            .Where(trivia => trivia.Kind() is SyntaxKind.MultiLineCommentTrivia
-                or SyntaxKind.MultiLineDocumentationCommentTrivia or SyntaxKind.DisabledTextTrivia)
-            .Select(trivia => trivia.Span);
-        var multilineStrings = root.DescendantNodes(node => node is not InterpolatedStringExpressionSyntax)
-            .Where(node => node is InterpolatedStringExpressionSyntax
-                || node.Kind() is SyntaxKind.StringLiteralExpression or SyntaxKind.Utf8StringLiteralExpression)
-            .Select(node => node.Span)
-            .Where(span => source.AsSpan(span.Start, span.Length).IndexOfAny('\r', '\n') >= 0);
-
-        // Mask text that can resemble source lines, keeping line breaks and single-line attributes.
-        var code = source.ToCharArray();
-        foreach (var span in comments.Concat(multilineStrings))
-        {
-            for (var i = span.Start; i < span.End; i++)
-            {
-                if (code[i] is not ('\r' or '\n'))
-                    code[i] = ' ';
-            }
-        }
-
-        return SourceText.From(new string(code)).Lines.Select(line => line.ToString()).ToArray();
-    }
-
-    private static bool TryClassName(string line, out string name)
-    {
-        name = "";
-        var trimmed = line.TrimStart();
-        const string pub = "public ";
-        if (!trimmed.StartsWith(pub, StringComparison.Ordinal))
-            return false;
-        trimmed = trimmed[pub.Length..];
-        if (trimmed.StartsWith("sealed class ", StringComparison.Ordinal))
-            trimmed = trimmed["sealed class ".Length..];
-        else if (trimmed.StartsWith("class ", StringComparison.Ordinal))
-            trimmed = trimmed["class ".Length..];
-        else
-            return false;
-        var end = 0;
-        while (end < trimmed.Length && (char.IsLetterOrDigit(trimmed[end]) || trimmed[end] == '_'))
-            end++;
-        if (end == 0)
-            return false;
-        name = trimmed[..end];
-        return true;
-    }
-
-    private static List<string> PrecedingAttributes(string[] lines, int classLine)
-    {
-        var attrs = new List<string>();
-        for (var j = classLine - 1; j >= 0; j--)
-        {
-            var t = lines[j].Trim();
-            if (t.Length == 0 || t.StartsWith("///", StringComparison.Ordinal) || t.StartsWith("//", StringComparison.Ordinal))
-                continue;
-            if (t.StartsWith('[') && t.Contains(']'))
-            {
-                attrs.Add(t);
-                continue;
-            }
-            break;
-        }
-        return attrs;
-    }
-
-    private static (bool HasTest, bool MethodUnit, bool MethodInteg) ScanBody(string[] lines, int start)
-    {
-        var hasTest = false;
-        var methodUnit = false;
-        var methodInteg = false;
-        var pending = new List<string>();
-        for (var k = start; k < lines.Length; k++)
-        {
-            if (TryClassName(lines[k], out _))
-                break;
-            var t = lines[k].Trim();
-            if (t.StartsWith('[') && t.Contains(']'))
-            {
-                pending.Add(t);
-                if (t.Contains("[Test]", StringComparison.Ordinal))
-                    hasTest = true;
-                continue;
-            }
-            if (t.StartsWith("public ", StringComparison.Ordinal))
-            {
-                if (pending.Any(a => a.Contains("[Test]", StringComparison.Ordinal)))
-                {
-                    hasTest = true;
-                    if (pending.Any(a => a.Contains("Category(\"Unit\")", StringComparison.Ordinal)))
-                        methodUnit = true;
-                    if (pending.Any(a => a.Contains("Category(\"Integration\")", StringComparison.Ordinal)))
-                        methodInteg = true;
-                }
-                pending.Clear();
-            }
-        }
-        return (hasTest, methodUnit, methodInteg);
-    }
+    private static bool HasCategory(MemberDeclarationSyntax member, string lane) =>
+        member.AttributeLists.SelectMany(list => list.Attributes).Any(attribute =>
+            attribute.Name.GetLastToken().ValueText is "Category" or "CategoryAttribute"
+            && attribute.ArgumentList?.Arguments.FirstOrDefault()?.Expression is LiteralExpressionSyntax value
+            && value.Token.ValueText == lane);
 
     private static string Format(IReadOnlyList<string> hits) =>
         hits.Count == 0 ? "(none)" : string.Join(", ", hits);

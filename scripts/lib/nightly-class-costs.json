@@ -3685,12 +3685,6 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-62; 3 nodes; 10 serial test-seconds; completed 3 of 3 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-418332-bc181748b6d245ee8f76dfdfd8e298ce.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95; may-understate: 3 failed tests in this run can end early."
     },
-    "Antiphon.Tests.Checkpoints.CheckpointConfinementLedgerTests": {
-      "nodes": 20,
-      "seconds": 272,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-61; 20 nodes; 272 serial test-seconds; completed 20 of 21 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-355876-df919f2a0e6d481786121f309f0ff9ab.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95; may-understate: 4 failed tests in this run can end early."
-    },
     "Antiphon.Tests.Checkpoints.CheckpointExecutorLogTests": {
       "nodes": 3,
       "seconds": 12,
@@ -3721,12 +3715,6 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-63; 1 nodes; 7 serial test-seconds; completed 1 of 1 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-39520-cd0f35f98c9a4ebeb14cb5837b02389e.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
-    "Antiphon.Tests.Checkpoints.CheckpointOutputConfinementTests": {
-      "nodes": 6,
-      "seconds": 25,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-62; 6 nodes; 25 serial test-seconds; completed 6 of 6 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-418332-bc181748b6d245ee8f76dfdfd8e298ce.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95; may-understate: 5 failed tests in this run can end early."
-    },
     "Antiphon.Tests.Checkpoints.CheckpointReceiptSafetyTests": {
       "nodes": 8,
       "seconds": 176,
@@ -3750,12 +3738,6 @@
       "seconds": 7,
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-62; 4 nodes; 7 serial test-seconds; completed 4 of 5 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-418332-bc181748b6d245ee8f76dfdfd8e298ce.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95; may-understate: 2 failed tests in this run can end early."
-    },
-    "Antiphon.Tests.Checkpoints.CheckpointSelectedOutputTests": {
-      "nodes": 3,
-      "seconds": 158,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-61; 3 nodes; 158 serial test-seconds; completed 3 of 3 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-355876-df919f2a0e6d481786121f309f0ff9ab.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
     "Antiphon.Tests.Checkpoints.CheckpointShadowCustodyTests": {
       "nodes": 12,

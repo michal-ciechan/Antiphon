@@ -20,7 +20,7 @@ public sealed class SourceRunGuard
         Func<string, SourceObservation>? capture, ICheckpointGit? git)
     {
         _repository = repository;
-        _capture = capture ?? SourceSnapshot.CaptureFor(evidence.UsesHead, git);
+        _capture = capture ?? SourceSnapshot.CaptureFor(git);
         _evidence = evidence;
     }
 
@@ -62,9 +62,15 @@ public sealed class SourceRunGuard
     }
 }
 
+// The record a successful checkpoint build leaves in the project's standard obj/ (checkpoint-build-source.json): the
+// commit, source fingerprint and properties it built, and the length and write time of each built entry assembly
+// under the project's bin/. A --no-build row is verified when the record matches its source and properties and those
+// assemblies are unchanged since; nothing is hashed (operator, 2026-12-21: tracked files only, warm builds).
 public sealed class CheckpointBuildBinding
 {
-    public int Version { get; set; } = 1;
+    public const string FileName = "checkpoint-build-source.json";
+
+    public int Version { get; set; } = 2;
     public string RepositoryRoot { get; set; } = "";
     public string Project { get; set; } = "";
     public string OutputPath { get; set; } = "";
@@ -72,26 +78,25 @@ public sealed class CheckpointBuildBinding
     public string? Commit { get; set; }
     public string? Fingerprint { get; set; }
     public string SourceState { get; set; } = "unknown";
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public CleanExternalInputs? ExternalInputs { get; set; }
+    public List<BuiltAssembly> Assemblies { get; set; } = [];
 
-    public static CheckpointBuildBinding Expected(string root, string project, string output,
+    public static CheckpointBuildBinding Expected(string root, string project,
         IReadOnlyList<string> properties, SourceObservation source)
     {
         var projectFull = Path.GetFullPath(Path.Combine(root, project));
         return new()
-    {
-        RepositoryRoot = NormalizeDirectory(root),
-        Project = NormalizeDirectory(projectFull),
-        OutputPath = NormalizeDirectory(Path.Combine(ProjectWriteRoots.DirectoryOf(projectFull), output)),
-        Properties = properties.Select(value => value["--property:".Length..]).Order(StringComparer.Ordinal).ToList(),
-        Commit = source.Commit,
-        Fingerprint = source.Fingerprint,
-        SourceState = source.DirtyFiles == 0 ? "clean" : source.CaptureStatus == "known" ? "dirty" : "unknown",
-    };
+        {
+            RepositoryRoot = NormalizeDirectory(root),
+            Project = NormalizeDirectory(projectFull),
+            OutputPath = NormalizeDirectory(Path.Combine(ProjectWriteRoots.DirectoryOf(projectFull), "obj")),
+            Properties = properties.Select(value => value["--property:".Length..]).Order(StringComparer.Ordinal).ToList(),
+            Commit = source.Commit,
+            Fingerprint = source.Fingerprint,
+            SourceState = source.DirtyFiles == 0 ? "clean" : source.CaptureStatus == "known" ? "dirty" : "unknown",
+        };
     }
 
-    public string PathName => Path.Combine(OutputPath, "checkpoint-build-source.json");
+    public string PathName => Path.Combine(OutputPath, FileName);
 
     public static string NormalizeDirectory(string path)
     {
@@ -110,39 +115,61 @@ public sealed class CheckpointBuildBinding
         try
         {
             var actual = ReceiptJson.Read<CheckpointBuildBinding>(context, PathName, CheckpointApp.Json);
-            if (actual is null || actual.Version != 1) return "mismatch";
+            if (actual is null || actual.Version != 2) return "mismatch";
             var rootComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             if (!string.Equals(NormalizeDirectory(actual.RepositoryRoot), NormalizeDirectory(RepositoryRoot), rootComparison) ||
                 !string.Equals(NormalizeDirectory(actual.Project), NormalizeDirectory(Project), rootComparison) ||
                 !string.Equals(NormalizeDirectory(actual.OutputPath), NormalizeDirectory(OutputPath), rootComparison) ||
                 actual.Commit != Commit || actual.Fingerprint != Fingerprint || actual.SourceState != SourceState ||
-                !actual.Properties.SequenceEqual(Properties, StringComparer.Ordinal) ||
-                actual.ExternalInputs?.Digest != ExternalInputs?.Digest) return "mismatch";
-            return "verified";
+                !actual.Properties.SequenceEqual(Properties, StringComparer.Ordinal)) return "mismatch";
+            var current = BuiltAssemblies(Project);
+            return actual.Assemblies.Count > 0 && actual.Assemblies.SequenceEqual(current) ? "verified" : "mismatch";
         }
         catch (Exception) { return "mismatch"; }
     }
 
+    // Before a build: the previous record goes, so an interrupted or failed build never leaves one that verifies. A
+    // tracked record, or one reached through a link or outside the repository, is refused and kept (Write's preflight).
     public string? Invalidate(CheckpointCleanupContext? context = null)
     {
         context ??= CheckpointCleanupDefaults.Context;
-        var write = new CheckpointWrite(context);
-        var reason = write.Preflight(RepositoryRoot, [OutputPath]);
-        if (reason is not null) return reason;
-        if (context.Io.FileExists(PathName)) return "pre-existing-build-source";
-        return context.Io.DirectoryExists(OutputPath) || context.Io.FileExists(OutputPath) ? "pre-existing-output" : null;
+        var refusal = new CheckpointWrite(context).Preflight(RepositoryRoot, [PathName]);
+        if (refusal is not null) return refusal;
+        try
+        {
+            if (context.Io.FileExists(PathName)) File.Delete(PathName);
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return "build-record-unremovable: " + ex.GetType().Name;
+        }
     }
 
     public string? Write(DateTimeOffset? buildExited = null, CheckpointCleanupContext? context = null)
     {
         context ??= CheckpointCleanupDefaults.Context;
+        Assemblies = BuiltAssemblies(Project);
         var write = new CheckpointWrite(context);
-        var preflight = write.Preflight(RepositoryRoot, [PathName]);
-        if (preflight is not null) return preflight;
-        if (context.Io.FileExists(PathName)) return "pre-existing-build-source";
-        var written = write.Text(PathName, JsonSerializer.Serialize(this, CheckpointApp.Json), write.Under(OutputPath));
-        // A direct qualification build also writes source stamps. The checkpoint
-        // producers check the ledger before they certify custody for a receipt.
-        return written ?? new CheckpointOutputLedger(context).Seal(OutputPath, buildExited, recordContents: true);
+        return write.Text(PathName, JsonSerializer.Serialize(this, CheckpointApp.Json), write.Under(OutputPath));
+    }
+
+    // The entry assembly as each configuration and framework under bin/ holds it (bin/<Configuration>/<TFM>/<name>.dll).
+    internal static List<BuiltAssembly> BuiltAssemblies(string project)
+    {
+        // A project folder without one project file names its assembly after the folder (tests/Antiphon.Tests).
+        var hasFile = ProjectWriteRoots.TryFindProjectFile(project, out var found, out _);
+        var directory = hasFile ? ProjectWriteRoots.DirectoryOf(found!) : project;
+        var bin = Path.Combine(directory, "bin");
+        if (!Directory.Exists(bin)) return [];
+        var name = (hasFile ? Path.GetFileNameWithoutExtension(found!) : Path.GetFileName(directory)) + ".dll";
+        return Directory.EnumerateFiles(bin, name, SearchOption.AllDirectories)
+            .Select(path => new FileInfo(path))
+            .Select(info => new BuiltAssembly(Path.GetRelativePath(directory, info.FullName).Replace('\\', '/'),
+                info.Length, info.LastWriteTimeUtc.Ticks))
+            .OrderBy(item => item.Path, StringComparer.Ordinal)
+            .ToList();
     }
 }
+
+public sealed record BuiltAssembly(string Path, long Length, long WriteTicks);

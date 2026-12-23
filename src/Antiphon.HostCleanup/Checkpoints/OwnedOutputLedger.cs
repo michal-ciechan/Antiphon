@@ -7,13 +7,8 @@ public static class OwnedOutputLedger
 {
     public static string? Seal(string root, DateTimeOffset? buildExited = null, bool recordContents = false) =>
         new CheckpointOutputLedger(CheckpointCleanupDefaults.Context).Seal(root, buildExited, recordContents);
-    public static int Adopt(string root, DateTimeOffset? hostExited) =>
-        new CheckpointOutputLedger(CheckpointCleanupDefaults.Context).Adopt(root, hostExited);
     public static string? Check(string root) =>
         new CheckpointOutputLedger(CheckpointCleanupDefaults.Context).Check(root);
-    public static string? CheckForReceipt(string root) =>
-        new CheckpointOutputLedger(CheckpointCleanupDefaults.Context).CheckForReceipt(root);
-    public static bool HasSeal(string root) => File.Exists(Path.Combine(root, CheckpointOutputLedger.Ledger));
     public static string? Remove(string root, bool dryRun = false) =>
         new CheckpointOutputLedger(CheckpointCleanupDefaults.Context).Remove(root, dryRun);
 }
@@ -46,77 +41,6 @@ public sealed class CheckpointOutputLedger(CheckpointCleanupContext context)
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         { return "output-inventory-failed"; }
-    }
-
-    // A complete receipt seal carries the build-time content records for a later
-    // --no-build process. Replay can verify them but does not gain delete authority.
-    public string? CheckForReceipt(string root)
-    {
-        var ledgerPath = Path.Combine(root, Ledger);
-        try
-        {
-            if (SafeWrite.Preflight(root, [root]) is { } preflight) return Unverified(root, preflight);
-            if (!Io.FileExists(ledgerPath)) return Unverified(ledgerPath, "output-ledger-missing");
-            if (SafeWrite.WasCreated(root) && (!SafeWrite.MatchesIdentity(root) || !SafeWrite.MatchesCreation(ledgerPath)))
-                return Unverified(ledgerPath, "output-ledger-mismatch");
-            var expected = JsonSerializer.Deserialize<Dictionary<string, string>>(ReceiptFile.ReadText(context, ledgerPath));
-            if (expected is null || expected.Count == 0) return Unverified(ledgerPath, "output-ledger-incomplete");
-            var actual = Inventory(root);
-            foreach (var (relative, record) in expected)
-            {
-                if (!actual.ContainsKey(relative))
-                    return Unverified(root, "missing sealed entry " + relative);
-                var full = Path.Combine(root, relative);
-                if (string.IsNullOrEmpty(record)) return Unverified(full, "entry-skipped");
-                var memory = SafeWrite.CreationRecord(full);
-                if (memory is not null)
-                {
-                    if (record != memory || !SafeWrite.MatchesCreation(full))
-                        return Unverified(full, "output-ledger-mismatch");
-                }
-                else if (record != SafeWrite.Describe(full))
-                    return Unverified(full, "output-ledger-mismatch");
-            }
-            foreach (var relative in actual.Keys.Except(expected.Keys, StringComparer.Ordinal))
-            {
-                var full = Path.Combine(root, relative);
-                if (!SafeWrite.MatchesCreation(full))
-                    return Unverified(full, "entry-skipped");
-            }
-            return null;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        { return Unverified(root, ex.Message); }
-    }
-
-    private string Unverified(string path, string reason)
-    {
-        if (OutputCustody.Stat(context, path) is { IsRegular: true, Links: > 1 })
-            reason = "multiple-links";
-        return "output_custody_unverified: " + path + " reason=" + reason;
-    }
-
-    // CARD-1368: adopt new host-written entries only inside the fresh root's custody window.
-    // Existing records win; no observed exit, a foreign root or a linked tree grants no authority.
-    // The disk ledger remains the diagnostic build-time inventory.
-    public int Adopt(string root, DateTimeOffset? hostExited)
-    {
-        try
-        {
-            if (!Io.DirectoryExists(root) || !Io.FileExists(Path.Combine(root, Ledger))) return 0;
-            var window = SafeWrite.WasCreated(root) ? OutputCustody.For(context, root, hostExited) : null;
-            if (window is null) return 0;
-            var adopted = 0;
-            foreach (var relative in Inventory(root).Keys)
-            {
-                var full = Path.Combine(root, relative);
-                if (SafeWrite.CreationRecord(full) is not null) continue;
-                SafeWrite.AdoptCreated(full, window);
-                if (SafeWrite.CreationRecord(full) is not null) adopted++;
-            }
-            return adopted;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return 0; }
     }
 
     public string? Check(string root) => Remove(root, dryRun: true);

@@ -29,9 +29,10 @@ public sealed partial class LandGraphEvaluationTests
         }
     }
 
-    // CARD-2368 (Code 495f8416): the checkpoint tool passes RefAssembliesFolderName as a command-line global property on
-    // native Linux, so no tracked definition sets it. A tracked assignment, under any condition and with any value,
-    // falls under the unreviewed-property refusal and writes no approval manifest.
+    // CARD-2368: since the warm checkpoint builds (2026-12-21) Directory.Build.props sets RefAssembliesFolderName on Linux
+    // instead of the checkpoint tool passing it as a global property, so the property is allowed and pinned to
+    // compilation-references. That value approves; any other value is refused and writes no approval manifest. The method
+    // name is historical.
     [Test]
     [Arguments("compilation-references")]
     [Arguments("refs")]
@@ -47,9 +48,12 @@ public sealed partial class LandGraphEvaluationTests
 
         var run = await RunPrecheckAsync(repo.Root, "-Update", manifest);
 
-        run.ExitCode.ShouldBe(1, run.Text);
-        File.Exists(manifest).ShouldBeFalse(run.Text);
-        run.Text.ShouldContain("definition file sets a property the audit does not allow");
+        var pinned = folder == "compilation-references";
+        run.ExitCode.ShouldBe(pinned ? 0 : 1, run.Text);
+        File.Exists(manifest).ShouldBe(pinned, run.Text);
+        if (pinned)
+            return;
+        run.Text.ShouldContain("definition file sets a pinned property to a value the audit does not allow");
         run.Text.ShouldContain($"{targets} RefAssembliesFolderName");
     }
 

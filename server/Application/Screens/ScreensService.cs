@@ -444,6 +444,8 @@ public sealed class ScreensService(
     {
         if (string.IsNullOrWhiteSpace(relative) || Path.IsPathRooted(relative) || relative.Contains(':'))
             return null;
+        // A manifest written on Windows may use backslashes; POSIX would read them as part of one file name.
+        relative = relative.Replace('\\', '/');
         var rootFull = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
         var full = Path.GetFullPath(Path.Combine(rootFull, relative));
         if (!full.StartsWith(rootFull, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))

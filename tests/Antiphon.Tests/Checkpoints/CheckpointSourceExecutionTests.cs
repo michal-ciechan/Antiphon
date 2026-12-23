@@ -40,8 +40,10 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
         Directory.CreateDirectory(Path.Combine(repo, "sample"));
         File.WriteAllText(Path.Combine(repo, "sample", "sample.csproj"),
             "<Project Sdk=\"Microsoft.NET.Sdk\" />");
-        var output = Path.Combine(repo, "sample", "bin-c1368");
-        var html = Path.Combine(output, "TestResults", "sample_report.html");
+        // The test host writes under the project's standard output (operator, 2026-12-21: the run owns no build output
+        // and deletes none), so its report stays there after a green run. The method name is historical.
+        var output = Path.Combine(repo, "sample", "bin");
+        var html = Path.Combine(output, "Debug", "net9.0", "TestResults", "sample_report.html");
         var manifest = new CheckpointManifest
         {
             Builds = [new BuildSpec { Id = "bin-c1368", Project = "sample", OutputPath = "bin-c1368/" }],
@@ -54,7 +56,7 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
         };
         var run = CheckpointApp.CreateRun(manifest, new RunRequest
         {
-            Commit = Sha, Branch = "fixture", KeepOutputs = false, Slots = "off",
+            Commit = Sha, Branch = "fixture", Slots = "off",
         }, repo, new CheckpointApp.Runtime { SourceCapture = _ => source });
         var driver = new FakeDriver();
         driver.When(CheckpointFixtures.IsRun, (request, _) =>
@@ -85,9 +87,9 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
         exit.ShouldBe(0, "host-output-cleanup");
         report.Verdict.ShouldBe("GREEN");
         report.ExitCode.ShouldBe(0);
-        report.CleanedOutputs.ShouldBeTrue();
+        report.CleanedOutputs.ShouldBeFalse();
         report.CleanupRefusals.ShouldBeEmpty();
-        Directory.Exists(output).ShouldBeFalse();
+        File.Exists(html).ShouldBeTrue("the run keeps the standard build output");
         var evidence = Path.Combine(run, "report.json");
         (await Antiphon.Checkpoints.Program.RunAsync(["validate", "--repo-root", repo,
             "--evidence", evidence, "--expected-source-sha", Sha])).ShouldBe(0);
@@ -117,7 +119,7 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
         };
         var run = CheckpointApp.CreateRun(manifest, new RunRequest
         {
-            Commit = Sha, Branch = "fixture", KeepOutputs = false, Slots = "off",
+            Commit = Sha, Branch = "fixture", Slots = "off",
         }, repo, new CheckpointApp.Runtime { SourceCapture = _ => source });
         var driver = new FakeDriver();
         driver.When(CheckpointFixtures.IsBuild, (request, _) =>
@@ -163,7 +165,8 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
             report.Rows.Single().Line.ShouldContain("source=" + SourceEvidence.Token(source));
             File.ReadAllText(Path.Combine(run, "report.md")).ShouldContain("source=" + SourceEvidence.Token(source));
             File.ReadAllText(Path.Combine(run, "git.txt")).ShouldContain("source=" + SourceEvidence.Token(source));
-            ReportValidator.Validate(report, Sha).ShouldBe(dirty ? "report_source_ineligible" : null);
+            // Both source modes read tracked state since 2026-12-21, so a dirty tracked tree fails the receipt.
+            ReportValidator.Validate(report, Sha).ShouldBe(dirty ? "report_failed" : null);
 
             var repo = TempDir();
             Directory.CreateDirectory(Path.Combine(repo, "sample"));
@@ -181,7 +184,7 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
             };
             var builtRun = CheckpointApp.CreateRun(built, new RunRequest
             {
-                Commit = Sha, Branch = "fixture", KeepOutputs = true, Slots = "off",
+                Commit = Sha, Branch = "fixture", Slots = "off",
             }, repo, new CheckpointApp.Runtime { SourceCapture = _ => source });
             var builtDriver = new FakeDriver();
             builtDriver.When(CheckpointFixtures.IsRun, (request, _) =>
@@ -199,7 +202,7 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
             builtReport.Rows.Single().Line.ShouldContain("source=" + SourceEvidence.Token(source));
             File.ReadAllText(Path.Combine(builtRun, "git.txt"))
                 .ShouldContain("source=" + SourceEvidence.Token(source));
-            ReportValidator.Validate(builtReport, Sha).ShouldBe(dirty ? "report_source_ineligible" : null);
+            ReportValidator.Validate(builtReport, Sha).ShouldBe(dirty ? "report_failed" : null);
         }
     }
 
@@ -255,7 +258,7 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
         };
         var slotRun = CheckpointApp.CreateRun(slotManifest, new RunRequest
         {
-            Commit = Sha, Branch = "fixture", KeepOutputs = true, Slots = "off",
+            Commit = Sha, Branch = "fixture", Slots = "off",
         }, slotRepo, new CheckpointApp.Runtime { SourceCapture = _ => before });
         var slotSource = before;
         var slotDriver = new FakeDriver();
@@ -303,7 +306,7 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
         };
         var rerun = CheckpointApp.CreateRun(flaky, new RunRequest
         {
-            Commit = Sha, Branch = "fixture", KeepOutputs = true, Slots = "off",
+            Commit = Sha, Branch = "fixture", Slots = "off",
             KnownFlaky = ["Antiphon.Tests.ExampleSurfaceTests.case"],
         }, repo, new CheckpointApp.Runtime { SourceCapture = _ => before });
         var rerunSource = before;
@@ -337,14 +340,12 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
             new RunRequest { Commit = Sha, Branch = "test", ExpectedSourceSha = Sha }, TempDir(),
             new CheckpointApp.Runtime { SourceCapture = _ => Observe(Sha, 1) }));
         var root = TempDir();
-        var expected = CheckpointBuildBinding.Expected(root, "sample", "bin-c835/",
-            ["--property:UseAppHost=false"], source);
-        expected.Write();
+        var expected = CheckpointFixtures.WriteStandardBuild(root, "sample", ["--property:RunAnalyzers=false"], source);
         expected.Check().ShouldBe("verified");
-        CheckpointBuildBinding.Expected(root, "sample", "bin-c835/",
-            ["--property:UseAppHost=true"], source).Check().ShouldBe("mismatch", "property-mismatch-no-tests");
-        CheckpointBuildBinding.Expected(root, "sample", "bin-c835/",
-            ["--property:UseAppHost=false"], Observe(OtherSha, 0)).Check().ShouldBe("mismatch");
+        CheckpointBuildBinding.Expected(root, "sample",
+            ["--property:RunAnalyzers=true"], source).Check().ShouldBe("mismatch", "property-mismatch-no-tests");
+        CheckpointBuildBinding.Expected(root, "sample",
+            ["--property:RunAnalyzers=false"], Observe(OtherSha, 0)).Check().ShouldBe("mismatch");
         File.Delete(expected.PathName);
         expected.Check().ShouldBe("unknown", "missing-stamp-refuses-strict-reuse");
 
@@ -409,7 +410,7 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
             };
             var terminalRun = CheckpointApp.CreateRun(manifest, new RunRequest
             {
-                Commit = Sha, Branch = "fixture", KeepOutputs = true, Slots = "off",
+                Commit = Sha, Branch = "fixture", Slots = "off",
             }, repo, new CheckpointApp.Runtime { SourceCapture = _ => source });
             var driver = new FakeDriver();
             if (terminal == "build-failed")
@@ -501,7 +502,7 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
         };
         var run = CheckpointApp.CreateRun(manifest, new RunRequest
         {
-            Commit = Sha, Branch = "fixture", KeepOutputs = true, Slots = "off",
+            Commit = Sha, Branch = "fixture", Slots = "off",
         }, repo, new CheckpointApp.Runtime { SourceCapture = _ => source });
         var driver = new FakeDriver();
         driver.When(CheckpointFixtures.IsRun, (request, _) =>
@@ -870,7 +871,7 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
         };
         string Start(List<string> rows) => CheckpointApp.CreateRun(manifest, new RunRequest
         {
-            Commit = Sha, Branch = "fixture", KeepOutputs = true, Slots = "off", Rows = rows,
+            Commit = Sha, Branch = "fixture", Slots = "off", Rows = rows,
         }, repo, new CheckpointApp.Runtime { SourceCapture = _ => source });
         string? Required(string run) =>
             ReportWriter.RequiredReceiptRefusal(run, new RunStateStore().TryRead(Path.Combine(run, "state.json"))!);
@@ -903,14 +904,17 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
         (await CheckpointApp.ExecuteAsync(builtRun, CancellationToken.None, Runtime(builtDriver, _ => source)))
             .ShouldBe(0, "two-row-run");
         var builtReport = Read(builtRun);
-        builtReport.OutputNames.ShouldBe(["bin-c1240/"]);
-        builtReport.OutputPaths.ShouldNotBeEmpty("built-row-records-output-paths");
+        // The build wrote the project's standard bin/ and obj/: the run owns no output (operator, 2026-12-21).
+        builtReport.OutputNames.ShouldBeEmpty("built-row-owns-no-output");
+        builtReport.OutputPaths.ShouldBeEmpty("built-row-owns-no-output");
         Required(builtRun).ShouldBeNull("two-row-receipt-readable");
         var builtEvidence = Path.Combine(builtRun, "report.json");
         (await ToolValidateAsync(builtEvidence)).ShouldBe(0, "tool-validates-two-rows");
         var builtScript = await ValidateFileWithVerbAsync(builtEvidence);
         builtScript.Exit.ShouldBe(0, "script-validates-two-rows: " + builtScript.Output);
 
+        // An older receipt that declared run-owned outputs must still carry their paths.
+        builtReport.OutputNames = ["bin-c1240/"];
         builtReport.OutputPaths = [];
         File.WriteAllText(builtEvidence, ReportWriter.JsonText(builtReport));
         Required(builtRun).ShouldBe("receipt-unreadable: JsonException: receipt-shape: outputPaths required for outputNames",
@@ -1003,7 +1007,9 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
         }
     }
 
-    // CARD-1570 S1 W-1b: a red run still records output it did not keep on purpose.
+    // CARD-1570 S1 W-1b: output the run did not create is not the run's. Since 2026-12-21 the run owns no build output at
+    // all (builds write the project's standard bin/ and obj/), so a foreign output folder is neither cleaned nor
+    // reported as a cleanup refusal; the red run fails as red. The method name is historical.
     [Test]
     public async Task red_run_still_refuses_output_it_did_not_create()
     {
@@ -1016,17 +1022,17 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
         var report = Read(run);
         Console.WriteLine("C1570 W-1b receipt: " + ReportWriter.JsonText(report));
         exit.ShouldBe(1, "red-row-run");
-        report.CleanupRefusals.ShouldBe(["still-present"]);
+        report.CleanupRefusals.ShouldBeEmpty();
         report.CleanedOutputs.ShouldBeFalse();
-        Directory.Exists(output).ShouldBeTrue("kept-because-red");
-        Directory.Exists(foreign).ShouldBeTrue();
+        Directory.Exists(output).ShouldBeTrue("standard-output-kept");
+        File.ReadAllText(Path.Combine(foreign, "foreign.txt")).ShouldBe("not this run");
         var evidence = Path.Combine(run, "report.json");
         foreach (var selection in new string?[] { null, "CP-1" })
         {
-            ReportValidator.Validate(report, Sha, selection is null ? null : [selection]).ShouldBe("cleanup_refused");
+            ReportValidator.Validate(report, Sha, selection is null ? null : [selection]).ShouldBe("report_failed");
             var script = await ValidateFileWithVerbAsync(evidence, selection);
             script.Exit.ShouldBe(2, script.Output);
-            script.Output.ShouldContain("reason=cleanup_refused");
+            script.Output.ShouldContain("reason=report_failed");
         }
     }
 
@@ -1039,7 +1045,7 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
         Directory.CreateDirectory(Path.Combine(repo, "sample"));
         File.WriteAllText(Path.Combine(repo, "sample", "sample.csproj"),
             "<Project Sdk=\"Microsoft.NET.Sdk\" />");
-        var output = Path.Combine(repo, "sample", "bin-c1570");
+        var output = Path.Combine(repo, "sample", "bin");
         var manifest = new CheckpointManifest
         {
             Builds = [new BuildSpec { Id = "bin-c1570", Project = "sample", OutputPath = "bin-c1570/" }],
@@ -1061,13 +1067,13 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
         };
         var run = CheckpointApp.CreateRun(manifest, new RunRequest
         {
-            Commit = Sha, Branch = "fixture", KeepOutputs = false, CleanOnRed = false, Slots = "off",
+            Commit = Sha, Branch = "fixture", Slots = "off",
         }, repo, new CheckpointApp.Runtime { SourceCapture = _ => source });
         var driver = new FakeDriver();
         driver.When(CheckpointFixtures.IsBuild, (_, _) =>
         {
-            Directory.CreateDirectory(output);
-            var built = Path.Combine(output, "sample.dll");
+            var built = Path.Combine(output, "Debug", "net9.0", "sample.dll");
+            Directory.CreateDirectory(Path.GetDirectoryName(built)!);
             File.WriteAllText(built, "built");
             // The receipt seal adopts build output only inside an observed build exit (CARD-1242).
             return Task.FromResult(new DriverResult(0, "", "") { Exited = CheckpointFixtures.AfterFileClock(built) });
@@ -1104,7 +1110,7 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
     private string NewRun(CheckpointManifest manifest, SourceObservation source) =>
         CheckpointApp.CreateRun(manifest, new RunRequest
         {
-            Commit = Sha, Branch = "fixture", KeepOutputs = true, Slots = "off",
+            Commit = Sha, Branch = "fixture", Slots = "off",
         }, TempDir(), new CheckpointApp.Runtime { SourceCapture = _ => source });
 
     private static CheckpointManifest CommandManifest() => new()

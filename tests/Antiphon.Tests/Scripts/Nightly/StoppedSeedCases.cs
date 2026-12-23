@@ -12,7 +12,7 @@ namespace Antiphon.Tests.Scripts.Nightly;
 /// <summary>
 /// W2-nightly S14: the fixture and helpers of the stopped-run seed cases moved in-process from
 /// scripts/test-nightly-stopped-seed.ps1. One world per case: the synthetic stopped run (scripts/fixtures/nightly/stopped-seed
-/// copied as synthetic-run, its JSON time stamps moved to four hours ago), the five synthetic suites of five chunks each, the
+/// copied as synthetic-run, its JSON and TRX time stamps moved to four hours ago), the five synthetic suites of five chunks each, the
 /// ingress and schedule calls, the tree snapshots, the sibling-timing layouts, the merge seeds and git repositories, and the
 /// unreadable-timing custody (Unix modes, else a current-user deny ACL, else a counted not-applicable).
 /// </summary>
@@ -42,7 +42,7 @@ internal sealed class SeedWorld : IDisposable
         CopyDirectory(FixtureDirectory, Run);
         // Refresh fixture timestamps as a single fixed clock; fixture membership stays synthetic.
         Now = DateTime.UtcNow;
-        foreach (var file in Directory.GetFiles(Run, "*.json"))
+        foreach (var file in Directory.GetFiles(Run, "*.json").Concat(Directory.GetFiles(Run, "*.trx")))
         {
             var text = File.ReadAllText(file).Replace("2026-10-30T08:30:00Z", Now.AddHours(-4).ToString("o", CultureInfo.InvariantCulture));
             File.WriteAllText(file, text);

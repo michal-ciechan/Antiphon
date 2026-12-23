@@ -67,6 +67,12 @@ public sealed record ReviewerOutput(
     /// </summary>
     public int? LostRestarts { get; init; }
 
+    /// <summary>
+    /// GitHub #367: why this reviewer's call failed the first time (a CLI that exited with an error, a provider that refused it), when it
+    /// was started again once, in a new session; null when it never failed, and in older outputs.
+    /// </summary>
+    public string? FailureRetry { get; init; }
+
     /// <summary>GitHub #270: the shared reviewer session this group ran in; null for a group on its own one-shot call, and in older outputs.</summary>
     public ReviewerSessionUse? Session { get; init; }
 
@@ -297,8 +303,17 @@ public sealed record ReviewVerification(double? Facts, double? Worth, string? Fa
 
 public sealed record VerifyDecision(string File, int Line, string Title, string Outcome);
 
+/// <summary>GitHub #367: a reviewer group of the iteration that failed: its checks, left unverified, and why it failed.</summary>
+public sealed record ReviewFailedReviewer(string Group, IReadOnlyList<string> Checks, string Reason);
+
 public sealed record CollateOutput(IReadOnlyList<FindingCandidate> Candidates, IReadOnlyList<DroppedFinding> Dropped, IReadOnlyList<string> UnverifiedChecks)
 {
+    /// <summary>
+    /// GitHub #367: the reviewer groups (not shadow ones) of this iteration that failed; their checks are in <see cref="UnverifiedChecks"/>
+    /// and needs-human-approval sends the run to a person. Null when every group answered, and in outputs stored before it.
+    /// </summary>
+    public IReadOnlyList<ReviewFailedReviewer>? FailedReviewers { get; init; }
+
     /// <summary>
     /// GitHub #262: candidates dropped because another reviewer's open thread already raises the defect, for publish to list (and, with
     /// <c>ExternalTwin: reply</c>, reply on); null when there were none.
@@ -538,6 +553,7 @@ public static class ReviewReviewSteps
             var prefixCache = previous?.PrefixCache;
             var toolLoop = previous?.ToolLoop;
             var lostRestarts = previous?.LostRestarts ?? 0;
+            var failureRetry = previous?.FailureRetry;
             var forkBase = previous?.ForkBase;
             try
             {
@@ -575,6 +591,7 @@ public static class ReviewReviewSteps
                                 PrefixCache = prefixCache,
                                 ToolLoop = toolLoop,
                                 LostRestarts = lostRestarts == 0 ? null : lostRestarts,
+                                FailureRetry = failureRetry,
                                 Session = sessionUse,
                                 ForkBase = forkBase,
                             });
@@ -632,6 +649,22 @@ public static class ReviewReviewSteps
                         sessionUse = ReviewerSessionUse.Start($"resuming reviewer {sessionUse.After}'s session failed, so this group started a new one");
                         continue;
                     }
+                    catch (ReviewAgentRunnerException ex) when (!ex.Lost && failureRetry is null)
+                    {
+                        // GitHub #367: a reviewer that failed (a CLI that exited with an error, a provider that refused the call, a delegated
+                        // task that failed) is started again once, in a new session, so one flaky call does not cost the review; only this
+                        // group is paid for again. The retry is the group's next attempt, as a parse retry is: a delegated reviewer is a new
+                        // task (its identity names the attempt, so the same number would find the failed task again) and its artifacts are
+                        // kept apart.
+                        failureRetry = ex.Message;
+                        logger.LogWarning("Review run {RunId} reviewer {Group} failed ({Reason}); starting it again once",
+                            walk.Run.Id, group.Key, ex.Message);
+                        previous = null;
+                        attempt++;
+                        if (sessionUse is { StoreUnusable: not true, Forked: not true })
+                            sessionUse = ReviewerSessionUse.Start("the reviewer failed, so it started again in a new session");
+                        continue;
+                    }
 
                     var result = outcome.Result;
                     if (outcome.Trace is { } trace)
@@ -662,6 +695,7 @@ public static class ReviewReviewSteps
                         {
                             Model = model, DecisionAnswers = answers, Activity = activity, PrefixCache = prefixCache, ToolLoop = toolLoop,
                             LostRestarts = lostRestarts == 0 ? null : lostRestarts,
+                            FailureRetry = failureRetry,
                             Session = sessionUse,
                             ForkBase = forkBase,
                         });
@@ -681,6 +715,7 @@ public static class ReviewReviewSteps
                             PrefixCache = prefixCache,
                             ToolLoop = toolLoop,
                             LostRestarts = lostRestarts == 0 ? null : lostRestarts,
+                            FailureRetry = failureRetry,
                             Session = sessionUse,
                             ForkBase = forkBase,
                         });
@@ -712,6 +747,7 @@ public static class ReviewReviewSteps
                                 PrefixCache = prefixCache,
                                 ToolLoop = toolLoop,
                                 LostRestarts = lostRestarts == 0 ? null : lostRestarts,
+                                FailureRetry = failureRetry,
                                 Session = sessionUse,
                                 ForkBase = forkBase,
                             });
@@ -745,9 +781,15 @@ public static class ReviewReviewSteps
                     var warnings = parsed.Document.Diagnostics.Where(d => d.Severity == AbfSeverity.Warning)
                         .Select(d => d.Name is null ? d.Code : $"{d.Code} ({d.Name})").Distinct().ToList();
                     var counts = doc.Checks.GroupBy(c => c.Status).Select(g => $"{g.Count()} {g.Key}");
+                    // GitHub #367: tolerant parsing keeps the readable findings: a missing body takes the title, an unreadable one is dropped.
+                    var droppedFindings = parsed.Document.Diagnostics.Count(d => d.Code == AbfCodes.DroppedFinding);
+                    var repairedBodies = parsed.Document.Diagnostics.Count(d => d is { Code: AbfCodes.ValueRepaired, Name: "body" });
                     Complete(walk, child, ReviewNodeStatus.Succeeded,
                         $"{doc.Findings.Count} findings; checks: {string.Join(", ", counts)}"
-                        + (model.IsNotable ? $"; model: {model.Describe()}" : ""),
+                        + (repairedBodies > 0 ? $"; {repairedBodies} findings had no body, so their title is the body" : "")
+                        + (droppedFindings > 0 ? $"; {droppedFindings} unreadable findings dropped (their checks unverified)" : "")
+                        + (model.IsNotable ? $"; model: {model.Describe()}" : "")
+                        + (failureRetry is null ? "" : $"; started again once after it failed: {failureRetry}"),
                         new ReviewerOutput(doc.Findings, doc.Checks, doc.Summary, warnings, null, attempt)
                         {
                             Outstanding = doc.Outstanding.Count > 0 ? doc.Outstanding : null,
@@ -757,6 +799,7 @@ public static class ReviewReviewSteps
                             PrefixCache = prefixCache,
                             ToolLoop = toolLoop,
                             LostRestarts = lostRestarts == 0 ? null : lostRestarts,
+                            FailureRetry = failureRetry,
                             Session = sessionUse,
                             ForkBase = forkBase,
                         });
@@ -765,7 +808,8 @@ public static class ReviewReviewSteps
             }
             catch (ReviewAgentRunnerException ex)
             {
-                Complete(walk, child, ReviewNodeStatus.Failed, ex.Message, null);
+                Complete(walk, child, ReviewNodeStatus.Failed,
+                    failureRetry is null || failureRetry == ex.Message ? ex.Message : $"{ex.Message} (started again once after: {failureRetry})", null);
             }
 
             // GitHub #136: the reviewer's cache lookup (its key manifest) and the reason for a miss or hit ride beside its output.
@@ -804,12 +848,25 @@ public static class ReviewReviewSteps
         // GitHub #210: a failed shadow reviewer is a warning, never a failed review.
         foreach (var (group, child) in children.Where(c => c.Group.Shadow && c.Child.Status == ReviewNodeStatus.Failed))
             walk.Warnings.Add($"Shadow reviewer {group.Key} failed (its checks are not reported): {child.Summary}");
-        if (children.FirstOrDefault(c => !c.Group.Shadow && c.Child.Status == ReviewNodeStatus.Failed) is { Child: not null } failed)
-            return NodeResult.Fail($"Reviewer {failed.Group.Key} failed: {failed.Child.Summary}", output: record);
+        // GitHub #367: a failed reviewer no longer stops the others; the step waits for every group, then goes on with those that
+        // answered. Collate marks the failed groups' checks unverified, and needs-human-approval sends the run to a person.
         if (children.Any(c => c.Child.Status == ReviewNodeStatus.Waiting))
             return NodeResult.Poll($"{children.Count(c => c.Child.Status == ReviewNodeStatus.Succeeded)}/{children.Count} reviewers done");
-        return NodeResult.Ok(null, $"{children.Count} reviewers done: "
-            + string.Join(", ", children.Select(c => $"{c.Group.Key} {ReviewWalk.Output<ReviewerOutput>(c.Child)?.Findings.Count ?? 0}")), record);
+        var failedLive = children.Where(c => !c.Group.Shadow && c.Child.Status == ReviewNodeStatus.Failed).ToList();
+        // With no group that answered there is no review to go on with.
+        if (failedLive.Count > 0 && failedLive.Count == children.Count(c => !c.Group.Shadow))
+            return NodeResult.Fail($"Reviewer {failedLive[0].Group.Key} failed: {failedLive[0].Child.Summary}"
+                + (failedLive.Count > 1 ? $" (and {failedLive.Count - 1} more; every reviewer failed)" : ""), output: record);
+        foreach (var (group, child) in failedLive)
+            walk.Warnings.Add($"Reviewer {group.Key} failed, so its checks ({string.Join(", ", group.CheckIds)}) were not run and a person "
+                + $"decides: {child.Summary}");
+        var answered = $"{children.Count - failedLive.Count} reviewers done: "
+            + string.Join(", ", children.Except(failedLive).Select(c => $"{c.Group.Key} {ReviewWalk.Output<ReviewerOutput>(c.Child)?.Findings.Count ?? 0}"));
+        if (failedLive.Count == 0)
+            return NodeResult.Ok(null, answered, record);
+        var failures = string.Join("; ", failedLive.Select(c => $"{c.Group.Key}: {c.Child.Summary}"));
+        // Succeeded, not degraded: the review stands for the groups that answered, and the warnings name the rest.
+        return NodeResult.Ok(null, $"{answered}\n{failedLive.Count} failed (checks unverified): {failures}", record);
     }
 
     /// <summary>GitHub #342: each fork chain of the fan-out's groups (by base session), in the order its first group appears; null when none.</summary>
@@ -939,6 +996,12 @@ public static class ReviewReviewSteps
         var shadowKeys = grouping.ShadowKeys();
         var shadowOutputs = outputs.Where(o => shadowKeys.Contains(o.Group)).ToList();
         outputs.RemoveAll(o => shadowKeys.Contains(o.Group));
+        // GitHub #367: a reviewer group whose latest call failed reported nothing on its checks: they are unverified, with the reason.
+        var failedReviewers = grouping.Groups.Where(g => !g.Shadow)
+            .Select(g => (Group: g, Child: walk.Latest(childNodeId, g.Key)))
+            .Where(c => c.Child?.Status == ReviewNodeStatus.Failed)
+            .Select(c => new ReviewFailedReviewer(c.Group.Key, c.Group.CheckIds, c.Child!.Summary ?? "the reviewer failed"))
+            .OrderBy(f => f.Group, StringComparer.Ordinal).ToList();
         // GitHub #80: static-analysis findings from this iteration's AnalyseSarif step join as one more group.
         if (ReviewWalk.Output<ReviewerOutput>(walk.LatestOf(ReviewSarif.Step)) is { Findings.Count: > 0 } analysis)
             outputs.Add((ReviewSarif.Group, analysis));
@@ -952,7 +1015,7 @@ public static class ReviewReviewSteps
         var dropped = new List<DroppedFinding>();
         var kept = new Dictionary<string, FindingCandidate>(StringComparer.Ordinal);
         var files = new Dictionary<string, string?>(StringComparer.Ordinal);
-        var unverified = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var unverified = new HashSet<string>(failedReviewers.SelectMany(f => f.Checks), StringComparer.OrdinalIgnoreCase);
         var dedupe = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
         // GitHub #262: other reviewers' open threads are open twins from the first round on, before any thread sync imports them.
         var externals = await ExternalThreadsAsync(walk, open, ct);
@@ -1103,8 +1166,10 @@ public static class ReviewReviewSteps
                 }
 
                 string? fileText = null;
-                var location = extensionLocations.GetValueOrDefault(finding)
-                    ?? ReviewDiffAnchors.Locate(diff, finding.File, finding.Anchor);
+                // GitHub #362: an ownership finding is about the whole pull request: no file, listed in the summary.
+                var runLevel = finding.File.Length == 0 && ReviewOwnershipFindings.IsOwnershipCheck(finding.Check);
+                var location = runLevel ? new ReviewAnchorLocation(0, false, null)
+                    : extensionLocations.GetValueOrDefault(finding) ?? ReviewDiffAnchors.Locate(diff, finding.File, finding.Anchor);
                 if (location is null && walk.Host.Capabilities.CanReadFiles)
                 {
                     if (!files.TryGetValue(finding.File, out fileText))
@@ -1205,7 +1270,9 @@ public static class ReviewReviewSteps
 
         // GitHub #89 and #224: the same defect found by two checks in one hunk, or within the wide window when the titles
         // overlap highly, is posted once, noting both checks. A 3-line window misses two anchors in one method.
-        var (merged, folds) = ReviewCrossCheckDedupe.Merge(kept.Values.ToList(), dedupe.CrossCheckDedupeLines, dedupe.CrossCheckDedupeTitleOverlap,
+        // GitHub #362: the file-less ownership findings are about the whole pull request, never one defect found twice: no folding.
+        var runLevelKept = kept.Values.Where(c => c.File.Length == 0 && ReviewOwnershipFindings.IsOwnershipCheck(c.Check)).ToList();
+        var (merged, folds) = ReviewCrossCheckDedupe.Merge(kept.Values.Except(runLevelKept).ToList(), dedupe.CrossCheckDedupeLines, dedupe.CrossCheckDedupeTitleOverlap,
             dedupe.CrossCheckDedupeWideLines, dedupe.CrossCheckDedupeWideTitleOverlap);
         foreach (var fold in folds)
             dropped.Add(Drop(fold));
@@ -1213,7 +1280,7 @@ public static class ReviewReviewSteps
         // GitHub #224: a cheap completion over the pairs those rules left in one file, for duplicates whose titles share few words.
         var (semanticKept, semanticUsage) = await SemanticFoldAsync(walk, numbered, dropped, dedupe, checkFlags,
             externals.Where(t => !usedThreads.Contains(t.CommentId)).ToList(), externalTwins, ct);
-        var candidates = semanticKept.Select((c, i) => c with { Cid = $"C{i + 1}" }).ToList();
+        var candidates = semanticKept.Concat(runLevelKept).Select((c, i) => c with { Cid = $"C{i + 1}" }).ToList();
         // GitHub #115: the reviewers' word on earlier findings (outstanding rows) confirms or challenges the fix check.
         var (outstanding, reviewerRows) = await ReviewFixVerifySteps.ApplyReviewerRowsAsync(walk, outputs, ct);
         var (shadow, shadowChecks) = await ShadowFindingsAsync(walk, shadowOutputs, diff, files, ct);
@@ -1229,6 +1296,7 @@ public static class ReviewReviewSteps
         var summary = $"{candidates.Count} findings from {outputs.Count} reviewers"
             + (dropped.Count > 0 ? $"; {dropped.Count} dropped ({string.Join(", ", dropped.GroupBy(d => d.Reason.Split(' ')[0]).Select(g => $"{g.Count()} {g.Key}"))})" : "")
             + (shadowOutputs.Count > 0 ? $"\nShadow: {shadow.Count} findings from {shadowOutputs.Count} shadow reviewers (recorded only, never posted or counted)" : "")
+            + string.Concat(failedReviewers.Select(f => $"\nReviewer {f.Group} failed, so its checks are unverified ({string.Join(", ", f.Checks)}): {f.Reason}"))
             + (outstanding.Count > 0 ? $"\nOutstanding findings: {string.Join("; ", outstanding)}" : "")
             + (contextMetrics.Groups > 0 ? $"\nContext: {contextMetrics.Text()}" : "")
             + (coverage is { Partial: true } ? $"\nDiff coverage: {coverage.Describe()}" : "")
@@ -1245,6 +1313,7 @@ public static class ReviewReviewSteps
                 : "");
         return NodeResult.Ok(null, summary, new CollateOutput(candidates, dropped, unverified.Order(StringComparer.Ordinal).ToList())
         {
+            FailedReviewers = failedReviewers.Count > 0 ? failedReviewers : null,
             ExternalTwins = externalTwins.Count > 0 ? externalTwins : null,
             Outstanding = outstanding.Count > 0 ? outstanding : null,
             ReviewerRows = reviewerRows.Count > 0 ? reviewerRows : null,
@@ -1754,10 +1823,17 @@ public static class ReviewReviewSteps
             return Unverified($"No verifier answered: {chainFailure ?? "the completion chain has no entry left"}{interrupted}", usage);
 
         var policy = walk.Policy.ForRepo(walk.Run.Subject.Repo).Policy;
+        var checks = (await walk.ChecksAsync(ct)).Checks.ToDictionary(c => c.Id, StringComparer.OrdinalIgnoreCase);
         var keptIds = new List<string>(deterministic);
         var dropped = new List<DroppedFinding>();
         var assessments = new Dictionary<string, ReviewVerification>(StringComparer.Ordinal);
-        var decisions = new List<VerifyDecision>();
+        var outcomes = new Dictionary<string, string>(StringComparer.Ordinal);
+        string Outcome(FindingCandidate candidate, ReviewVerification assessment)
+        {
+            var bypass = ReviewRoundsPolicy.IsBypass(EffectiveFlags(candidate, checks), policy);
+            return VerifyOutcome(candidate.Severity, bypass, assessment, policy, candidate.InDiff).Outcome;
+        }
+
         var unverifiedCount = 0;
         foreach (var candidate in candidates)
         {
@@ -1769,9 +1845,8 @@ public static class ReviewReviewSteps
                 assessments.Add(candidate.Cid, assessment);
             if (assessment.Facts is null)
                 unverifiedCount++;
-            var bypass = ReviewRoundsPolicy.IsBypass(candidate.Flags, policy);
-            var outcome = VerifyOutcome(candidate.Severity, bypass, assessment, policy);
-            decisions.Add(new VerifyDecision(candidate.File, candidate.Line, candidate.Title, outcome));
+            var outcome = Outcome(candidate, assessment);
+            outcomes.Add(candidate.Cid, outcome);
             if (outcome == "dropped")
             {
                 dropped.Add(new DroppedFinding(candidate.Group, candidate.Check, candidate.File, candidate.Anchor,
@@ -1785,18 +1860,16 @@ public static class ReviewReviewSteps
 
         // GitHub #224: a verifier that names another candidate as the duplicate folds this finding into that one.
         var disproved = dropped.Count;
-        var stillKept = collated.Where(c => keptIds.Contains(c.Cid)).ToList();
+        var stillKept = collated.Where(c => outcomes.GetValueOrDefault(c.Cid) != "dropped").ToList();
         var (afterFold, verifierFolds) = ReviewCrossCheckDedupe.FoldVerifierDuplicates(stillKept, assessments);
-        if (verifierFolds.Count > 0)
+        foreach (var fold in verifierFolds)
         {
-            foreach (var fold in verifierFolds)
-            {
-                keptIds.Remove(fold.Folded.Cid);
-                dropped.Add(Drop(fold));
-                var at = decisions.FindIndex(d => d.File == fold.Folded.File && d.Line == fold.Folded.Line && d.Title == fold.Folded.Title);
-                if (at >= 0)
-                    decisions[at] = decisions[at] with { Outcome = "merged" };
-            }
+            keptIds.Remove(fold.Folded.Cid);
+            dropped.Add(Drop(fold));
+            outcomes[fold.Folded.Cid] = "merged";
+            // Each fold carries the updated severity and checks. Keep the survivor's own evidence.
+            if (assessments.TryGetValue(fold.Into.Cid, out var original))
+                outcomes[fold.Into.Cid] = Outcome(fold.Into, original);
         }
 
         var summary = $"{keptIds.Count - unverifiedCount} kept, {disproved} disproved"
@@ -1809,7 +1882,8 @@ public static class ReviewReviewSteps
         var degradation = unverifiedCount == 0 ? null : $"Verifier answered {candidates.Count - unverifiedCount} of {candidates.Count} findings";
         var verification = new VerifyOutput(keptIds, dropped, unverifiedCount == 0)
         {
-            ContextSelections = selections, ContextFallbacks = contextFallbacks, Assessments = assessments, Decisions = decisions,
+            ContextSelections = selections, ContextFallbacks = contextFallbacks, Assessments = assessments,
+            Decisions = candidates.Select(c => new VerifyDecision(c.File, c.Line, c.Title, outcomes[c.Cid])).ToList(),
             Candidates = verifierFolds.Count > 0 ? afterFold : null,
         };
         if (degradation is null)
@@ -1877,76 +1951,81 @@ public static class ReviewReviewSteps
 
         var created = new List<(ReviewFinding Finding, FindingCandidate Candidate)>();
         var alsoChecksByFinding = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
-        IReadOnlySet<string> noDiff = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var candidate in candidates)
-        {
-            var print = Fingerprint(candidate.File, candidate.Anchor);
-            if (findings.FirstOrDefault(f => f.RoundRaised == run.Round && f.Status != ReviewFindingStatus.Outdated
-                    && Fingerprint(f.FilePath, f.Anchor) == print && string.Equals(f.CheckId ?? "none", candidate.Check, StringComparison.OrdinalIgnoreCase))
-                is { } already)
-            {
-                created.Add((already, candidate));
-                continue;
-            }
-
-            var check = checks.GetValueOrDefault(candidate.Check);
-            // GitHub #89: a finding merged from several checks keeps every one's check-level flags, not only the kept check's.
-            var flags = candidate.Flags.Union((candidate.AlsoChecks ?? []).Prepend(candidate.Check)
-                    .SelectMany(id => checks.GetValueOrDefault(id)?.Flags ?? []))
-                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            var finding = new ReviewFinding
-            {
-                Id = Guid.NewGuid(),
-                RunId = run.Id,
-                Key = $"F{next++}",
-                CheckId = candidate.Check.Equals("none", StringComparison.OrdinalIgnoreCase) ? null : candidate.Check,
-                CheckWhy = check?.HumansWhy,
-                Severity = candidate.Severity,
-                Flags = flags,
-                BypassesRoundBar = ReviewRoundsPolicy.IsBypass(flags, policy),
-                Confidence = candidate.Confidence,
-                FilePath = candidate.File,
-                LineStart = candidate.Line,
-                LineEnd = candidate.LineEnd,
-                Anchor = candidate.Anchor,
-                Title = Truncate(candidate.Title, 1000),
-                Body = candidate.Body,
-                Suggestion = candidate.Suggestion,
-                Hunk = candidate.Hunk,
-                Status = ReviewFindingStatus.Open,
-                RoundRaised = run.Round,
-                SyncState = ReviewSyncState.NotApplicable,
-                CreatedAt = walk.Now(),
-                UpdatedAt = walk.Now(),
-            };
-            walk.Store.AddFinding(finding);
-            findings.Add(finding);
-            created.Add((finding, candidate));
-            alsoChecksByFinding.Add(finding.Key, candidate.AlsoChecks ?? []);
-        }
-
         var verifiedByFinding = new Dictionary<string, bool>(StringComparer.Ordinal);
         var verificationByFinding = new Dictionary<string, ReviewVerification>(StringComparer.Ordinal);
         var verifierSummaryOnly = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (finding, candidate) in created)
+        IReadOnlySet<string> noDiff = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var candidate in candidates)
         {
-            verifiedByFinding.TryAdd(finding.Key, IsDeterministicGroup(candidate.Group) || verified.Contains(candidate.Cid));
-            if (verification?.Assessments?.GetValueOrDefault(candidate.Cid) is not { } assessment)
+            // A previous Verify may have kept a disproved bypass, or continued without an assessment.
+            var flags = EffectiveFlags(candidate, checks);
+            var bypass = ReviewRoundsPolicy.IsBypass(flags, policy);
+            var deterministic = IsDeterministicGroup(candidate.Group);
+            var assessment = verification?.Assessments?.GetValueOrDefault(candidate.Cid);
+            var (outcome, adviceFlag) = deterministic
+                ? ("kept", null)
+                : VerifyOutcome(candidate.Severity, bypass, assessment ?? new(null, null, null, null), policy, candidate.InDiff);
+            var print = Fingerprint(candidate.File, candidate.Anchor);
+            var finding = findings.FirstOrDefault(f => f.RoundRaised == run.Round && f.Status != ReviewFindingStatus.Outdated
+                && Fingerprint(f.FilePath, f.Anchor) == print && string.Equals(f.CheckId ?? "none", candidate.Check, StringComparison.OrdinalIgnoreCase));
+            if (finding is { Posted: true })
                 continue;
-            verificationByFinding[finding.Key] = assessment;
-            // GitHub #155: the facts score is kept on the finding, so a later round's bar and the blocking rule can compare it.
-            if (!finding.Posted && assessment.Facts is { } facts)
+            if (outcome == "dropped")
             {
-                finding.VerifierFacts = facts;
-                // GitHub #155 follow-up: so is the worth score, for the round row's FactsBlock rule.
+                // An interrupted Publish may already have saved this unposted finding under the old verifier rule.
+                if (finding is not null && ReviewRoundsPolicy.OpenStatuses.Contains(finding.Status))
+                {
+                    finding.Status = ReviewFindingStatus.Outdated;
+                    finding.UpdatedAt = walk.Now();
+                }
+                continue;
+            }
+
+            if (finding is null)
+            {
+                finding = new ReviewFinding
+                {
+                    Id = Guid.NewGuid(),
+                    RunId = run.Id,
+                    Key = $"F{next++}",
+                    CheckId = candidate.Check.Equals("none", StringComparison.OrdinalIgnoreCase) ? null : candidate.Check,
+                    CheckWhy = checks.GetValueOrDefault(candidate.Check)?.HumansWhy,
+                    Severity = candidate.Severity,
+                    Confidence = candidate.Confidence,
+                    FilePath = candidate.File,
+                    LineStart = candidate.Line,
+                    LineEnd = candidate.LineEnd,
+                    Anchor = candidate.Anchor,
+                    Title = Truncate(candidate.Title, 1000),
+                    Body = candidate.Body,
+                    Suggestion = candidate.Suggestion,
+                    Hunk = candidate.Hunk,
+                    Status = ReviewFindingStatus.Open,
+                    RoundRaised = run.Round,
+                    SyncState = ReviewSyncState.NotApplicable,
+                    CreatedAt = walk.Now(),
+                    UpdatedAt = walk.Now(),
+                };
+                walk.Store.AddFinding(finding);
+                findings.Add(finding);
+            }
+
+            created.Add((finding, candidate));
+            alsoChecksByFinding[finding.Key] = candidate.AlsoChecks ?? [];
+            verifiedByFinding[finding.Key] = deterministic || verified.Contains(candidate.Cid);
+            if (assessment is not null)
+            {
+                verificationByFinding[finding.Key] = assessment;
+                finding.VerifierFacts = assessment.Facts;
                 finding.VerifierWorth = assessment.Worth;
             }
-            var outcome = VerifyOutcome(finding.Severity, finding.BypassesRoundBar, assessment, policy);
-            if (outcome is "summary-only" or "advice")
+            if (adviceFlag is not null && !flags.Contains(adviceFlag))
+                flags.Add(adviceFlag);
+            finding.Flags = flags;
+            finding.BypassesRoundBar = bypass;
+            // Both proxy pickers share this exclusion. A deterministic result has no rating authorising a proxy.
+            if (outcome == "summary-only" || adviceFlag is not null || (deterministic && !candidate.InDiff))
                 verifierSummaryOnly.Add(finding.Key);
-            // GitHub #267: the advice decision stays with the finding, so later rounds' blocking and the run's counts see it.
-            if (outcome == "advice" && !finding.Posted && !ReviewRoundsPolicy.IsWorthAdvice(finding))
-                finding.Flags = [.. finding.Flags, ReviewRoundsPolicy.WorthAdviceFlag];
         }
 
         var nits = 0;
@@ -1955,7 +2034,7 @@ public static class ReviewReviewSteps
         var belowBar = new List<ReviewFinding>();
         // GitHub #193: in-diff findings the worth rule demoted, posted inline as advice under WorthDemotedInline, and their note.
         var advice = new Dictionary<ReviewFinding, string>();
-        foreach (var (finding, candidate) in created.Where(c => !c.Finding.Posted))
+        foreach (var (finding, candidate) in created)
         {
             // GitHub #80: with Sarif:Placement summary, analyzer findings are listed in the summary, never inline.
             var placeInline = candidate.InDiff && !(candidate.Group == ReviewSarif.Group
@@ -2011,7 +2090,7 @@ public static class ReviewReviewSteps
                     taken.Add((host.Path, host.Line));
             }
 
-            var wanting = summaryOnly.Where(finding => !created.First(c => c.Finding == finding).Candidate.InDiff
+            var wanting = summaryOnly.Where(finding => finding.FilePath.Length > 0 && !created.First(c => c.Finding == finding).Candidate.InDiff
                 && !ReviewExternalTwins.IsKeptOverTwin(created.First(c => c.Finding == finding).Candidate)
                 && finding.Severity != ReviewSeverity.Nit && !verifierSummaryOnly.Contains(finding.Key)).ToList();
             // GitHub #93: ProxyAnchorPicker model asks the cheap tier once for every proxied finding's line; the rules are the fallback.
@@ -2286,20 +2365,33 @@ public static class ReviewReviewSteps
         }
     }
 
-    public static string VerifyOutcome(ReviewSeverity severity, bool bypass, ReviewVerification assessment, ReviewPolicySettings policy)
+    // Include the primary and folded checks (#89). Reviewers and checks cannot grant the engine's scope exemption.
+    private static List<string> EffectiveFlags(FindingCandidate candidate, IReadOnlyDictionary<string, ReviewCheck> checks) =>
+        candidate.Flags.Concat((candidate.AlsoChecks ?? []).Prepend(candidate.Check)
+                .SelectMany(id => checks.GetValueOrDefault(id)?.Flags ?? []))
+            .Where(flag => !flag.Equals(ReviewOpenFindingCounts.OutOfDiffAdviceFlag, StringComparison.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    public static (string Outcome, string? AdviceFlag) VerifyOutcome(ReviewSeverity severity, bool bypass,
+        ReviewVerification assessment, ReviewPolicySettings policy, bool inDiff)
     {
-        if (assessment.Facts is null)
-            return "unverified";
+        // GitHub #348: outside the whole diff even bypass findings need affirmative evidence to warrant a thread.
+        const string scope = ReviewOpenFindingCounts.OutOfDiffAdviceFlag;
+        if (assessment.Facts is not { } facts)
+            return ("unverified", inDiff ? null : scope);
+        var factsFloor = policy.FactsDropBelow ?? policy.VerifyDropBelow;
+        if (facts < factsFloor && (!inDiff || !bypass))
+            return ("dropped", null);
+        if (!inDiff && (facts == factsFloor || assessment.Worth is null || assessment.Worth < policy.WorthSummaryBelow))
+            return ("advice", scope);
         if (bypass)
-            return "kept";
-        if (assessment.Facts < (policy.FactsDropBelow ?? policy.VerifyDropBelow))
-            return "dropped";
+            return ("kept", null);
         if (assessment.Worth < policy.WorthSummaryBelow && severity < ReviewSeverity.Major)
-            return "summary-only";
+            return ("summary-only", null);
         // GitHub #267, opt-in: a major the verifier rates below WorthAdviceBelow is advice (placed like a demoted minor, never blocking).
         if (policy.WorthAdviceBelow is { } floor && assessment.Worth < floor && severity == ReviewSeverity.Major)
-            return "advice";
-        return "kept";
+            return ("advice", ReviewRoundsPolicy.WorthAdviceFlag);
+        return ("kept", null);
     }
 
     /// <summary>

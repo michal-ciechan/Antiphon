@@ -19,6 +19,201 @@ namespace Antiphon.Tests.Application;
 [Category("Integration")]
 public class AgentTaskLandApprovalRequestTests
 {
+    [Test]
+    public async Task C2605_AdmitsOnlySettledOwnerHelper()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var seed = CreateContext(schema);
+        var card = await SeedCardAsync(seed);
+        foreach (var variant in new[] { "valid", "parent", "shared", "manual", "mode", "owner branch", "target branch",
+                     "target", "no card", "card", "project", "repair", "snapshot", "repository", "Queued", "Dispatched",
+                     "Working", "Blocked", "Canceled", "pending", "sibling", "owner role", "Code" })
+            await CheckAdmissionAsync(schema, card, variant, authority: true);
+    }
+
+    [Test]
+    public async Task C2605_BindsCleanReviewToHelperMerge()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var seed = CreateContext(schema);
+        var card = await SeedCardAsync(seed);
+        foreach (var variant in new[] { "parent sha", "subject", "ref", "evidence repository", "round", "scope",
+                     "missing scope", "false", "null", "missing", "ordinary false", "valid" })
+            await CheckAdmissionAsync(schema, card, variant, authority: false);
+    }
+
+    private static async Task CheckAdmissionAsync(IsolatedTestSchema schema, Guid card, string variant, bool authority)
+    {
+        await using var db = CreateContext(schema);
+        var owner = await SeedSucceededWorktreeAsync(db, card);
+        owner.ProjectId = await db.Cards.Where(c => c.Id == card).Select(c => c.Board.ProjectId).SingleAsync();
+        owner.MergeTargetRef = "master";
+        await db.SaveChangesAsync();
+        var clock = Frozen(DateTime.UtcNow);
+        Guid? oldId = null;
+        if (authority)
+        {
+            var prior = await CreateLand(db, new(), clock).RequestAsync(owner.Id, new(ExpectedSourceSha: ShaA), default);
+            oldId = prior.RequestId;
+            await SeedConflictAsync(db, owner, prior.RequestId);
+        }
+        var helper = await SeedSucceededWorktreeAsync(db, card, variant == "snapshot" ? owner.ActiveLandingId : null);
+        helper.ProjectId = owner.ProjectId;
+        helper.WorktreePath += "-helper";
+        helper.Role = AgentTaskRole.Merge;
+        helper.ParentTaskId = owner.Id;
+        helper.MergeTargetRef = "refs/heads/master";
+        helper.WorktreeBaseSha = helper.WorktreeBaseRequestedRef = ShaB;
+        helper.RequestedWorktreeBaseMode = RequestedWorktreeBaseMode.Target;
+        AgentTask? sibling = null;
+        switch (variant)
+        {
+            case "parent": helper.ParentTaskId = (await SeedSucceededWorktreeAsync(db, card)).Id; break;
+            case "shared": helper.Workspace = WorkspaceMode.Shared; break;
+            case "manual": helper.WorktreeBaseRequestedRef = null; break;
+            case "mode": helper.RequestedWorktreeBaseMode = RequestedWorktreeBaseMode.Auto; break;
+            case "owner branch": helper.WorktreeBranch = FullRef(owner.WorktreeBranch); break;
+            case "target branch": helper.WorktreeBranch = "master"; break;
+            case "target": helper.MergeTargetRef = "rc/other"; break;
+            case "no card": helper.CardId = null; break;
+            case "card": helper.CardId = await SeedCardAsync(db); break;
+            case "project":
+                var other = await SeedCardAsync(db);
+                helper.ProjectId = await db.Cards.Where(c => c.Id == other).Select(c => c.Board.ProjectId).SingleAsync();
+                break;
+            case "repair": helper.RepairSourceTaskId = owner.Id; break;
+            case "repository": helper.RepoPath += "-foreign"; break;
+            case "Queued" or "Dispatched" or "Working" or "Blocked" or "Canceled":
+                helper.Status = Enum.Parse<AgentTaskStatus>(variant);
+                break;
+            case "pending":
+                await db.SaveChangesAsync();
+                await CreateLand(db, new(), clock).RequestAsync(helper.Id, new(ExpectedSourceSha: ShaC), default);
+                break;
+            case "sibling":
+                sibling = await SeedSucceededWorktreeAsync(db, card);
+                sibling.Role = AgentTaskRole.Merge;
+                sibling.ParentTaskId = owner.Id;
+                sibling.Status = AgentTaskStatus.Dispatched;
+                sibling.AgentSessionId = Guid.NewGuid();
+                db.AgentSessions.Add(new AgentSession
+                {
+                    Id = sibling.AgentSessionId.Value, Status = SessionStatus.Running, DefinitionName = "merge",
+                    Cwd = owner.WorktreePath!, CreatedAt = DateTime.UtcNow, StartedAt = DateTime.UtcNow,
+                    LastSeenAt = DateTime.UtcNow,
+                });
+                break;
+            case "owner role": owner.Role = AgentTaskRole.Merge; break;
+            case "Code": helper.Role = AgentTaskRole.Code; helper.ParentTaskId = null; break;
+        }
+
+        var ordinary = variant == "ordinary false";
+        var evidence = await SeedReviewAsync(db, ordinary ? owner : helper, variant == "parent sha" ? ShaA : ShaC,
+            sourceRef: variant == "ref" ? "refs/heads/other" : null,
+            repository: variant == "evidence repository" ? "C:/other" : null,
+            reviewedSourceClean: variant == "null" ? null : variant != "false" && !ordinary);
+        if (variant == "subject") evidence.SubjectTaskId = owner.Id;
+        evidence.CommissionedRound = variant == "round" ? VerificationRound.Interim : VerificationRound.Final;
+        evidence.OrdinaryScopeCompleted = variant switch
+        {
+            "scope" => VerificationScope.Interim,
+            "missing scope" => null,
+            _ => VerificationScope.Full,
+        };
+        await db.SaveChangesAsync();
+        var expected = variant switch
+        {
+            "valid" or "Code" => "queued",
+            "repository" => "adopt_source_foreign_repository",
+            "Queued" or "Dispatched" or "Working" or "Blocked" or "Canceled" => "adopt_source_not_settled",
+            "pending" => "adopt_source_landing",
+            "sibling" => "merge_helper_active",
+            "owner role" => "recovery_owner_invalid",
+            "parent sha" => "review_evidence_sha_mismatch",
+            "subject" => "review_evidence_subject_mismatch",
+            "ref" => "review_evidence_ref_mismatch",
+            "evidence repository" => "review_evidence_repository_mismatch",
+            "round" or "scope" or "missing scope" => "review_verification_scope_ineligible",
+            "false" or "null" or "ordinary false" => "review_evidence_source_not_clean",
+            "missing" => "recovery_review_required",
+            _ => "adopt_source_invalid",
+        };
+
+        var queue = new AgentTaskLandQueue();
+        var body = new LandAgentTaskRequest(ExpectedSourceSha: ShaC,
+            ReviewEvidenceId: variant == "missing" ? null : evidence.Id, AdoptFromTaskId: ordinary ? null : helper.Id);
+        LandRequestResult? result = null;
+        ConflictException? error = null;
+        await using (var post = CreateContext(schema))
+        {
+            try { result = await CreateLand(post, queue, clock).RequestAsync(owner.Id, body, default); }
+            catch (ConflictException ex) { error = ex; }
+        }
+        (result?.Status ?? error?.Code).ShouldBe(expected, variant);
+        await using var check = CreateContext(schema);
+        var requests = await check.AgentTaskLandRequests.Where(r => r.TaskId == owner.Id).ToListAsync();
+        var current = (await check.AgentTasks.SingleAsync(t => t.Id == owner.Id)).CurrentLandRequestId;
+        if (expected == "queued")
+        {
+            var saved = requests.Single(r => r.IsPending);
+            saved.Id.ShouldBe(result!.RequestId, variant);
+            current.ShouldBe(saved.Id, variant);
+            saved.ApprovalKind.ShouldBe(LandApprovalKind.ReviewEvidence, variant);
+            saved.ReviewEvidenceId.ShouldBe(evidence.Id, variant);
+            saved.ExpectedSourceSha.ShouldBe(ShaC, variant);
+            saved.RecoverySourceTaskId.ShouldBe(helper.Id, variant);
+            saved.RecoverySourceFullRef.ShouldBe(FullRef(helper.WorktreeBranch), variant);
+            saved.RecoveryStartBaseSha.ShouldBe(ShaB, variant);
+            queue.Capture(DateTime.UtcNow).Waiting.Single().RequestId.ShouldBe(saved.Id, variant);
+            return;
+        }
+
+        queue.PendingCount.ShouldBe(0, variant);
+        requests.Count.ShouldBe(authority ? 1 : 0, variant);
+        current.ShouldBe(oldId, variant);
+        if (authority)
+        {
+            requests.Single().State.ShouldBe(LandRequestState.NeedsResolution, variant);
+            requests.Single().IsPending.ShouldBeTrue(variant);
+            requests.Single().TerminalEventId.ShouldBeNull(variant);
+            (await check.AgentTasks.SingleAsync(t => t.Id == helper.Id)).Status.ShouldBe(helper.Status, variant);
+            if (sibling is not null)
+                (await check.AgentTasks.SingleAsync(t => t.Id == sibling.Id)).Status.ShouldBe(AgentTaskStatus.Dispatched, variant);
+        }
+        if (variant == "subject")
+        {
+            error!.Message.ShouldContain("same-card");
+            error.Message.ShouldContain(helper.Id.ToString("D"));
+            error.Message.ShouldContain(FullRef(helper.WorktreeBranch));
+            error.Message.ShouldContain(ShaC);
+            error.Message.ShouldContain("--from-task");
+            error.Message.ShouldNotContain("--review-subject");
+        }
+        if (expected == "review_evidence_source_not_clean")
+        {
+            error!.Message.ShouldContain(ShaC, customMessage: variant);
+            error.Message.ShouldContain("parent receipts", customMessage: variant);
+        }
+    }
+
+    internal static async Task SeedConflictAsync(AppDbContext db, AgentTask owner, Guid requestId)
+    {
+        var old = await db.AgentTaskLandRequests.SingleAsync(r => r.Id == requestId);
+        var op = new AgentTaskLanding
+        {
+            Id = Guid.NewGuid(), TaskId = owner.Id, SchemaVersion = 3, ApprovalLandRequestId = old.Id,
+            Phase = LandPhase.Refused, LastReason = "rebase_conflict", RepositoryPath = owner.RepoPath!,
+            WorktreePath = owner.WorktreePath!, SourceFullRef = FullRef(owner.WorktreeBranch),
+            OriginalSourceSha = old.ExpectedSourceSha!, TargetFullRef = "refs/heads/master",
+            DestinationFullRef = "refs/heads/master", CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow,
+        };
+        db.AgentTaskLandings.Add(op);
+        old.State = LandRequestState.NeedsResolution;
+        old.LandingOperationId = owner.ActiveLandingId = op.Id;
+        owner.Status = AgentTaskStatus.Blocked;
+        await db.SaveChangesAsync();
+    }
+
     private static readonly string ShaA = new('a', 40);
     private static readonly string ShaB = new('b', 40);
     private static readonly string ShaC = new('c', 40);
@@ -377,12 +572,12 @@ public class AgentTaskLandApprovalRequestTests
     private static string FullRef(string? branch) =>
         branch is null ? "refs/heads/missing" : branch.StartsWith("refs/", StringComparison.Ordinal) ? branch : "refs/heads/" + branch;
 
-    private static async Task<Guid> SeedCardAsync(AppDbContext db)
+    internal static async Task<Guid> SeedCardAsync(AppDbContext db)
     {
         var now = DateTime.UtcNow;
         var project = Guid.NewGuid(); var board = Guid.NewGuid();
         var column = Guid.NewGuid(); var card = Guid.NewGuid();
-        db.Projects.Add(new Project { Id = project, Name = "land approval",
+        db.Projects.Add(new Project { Id = project, Name = $"land approval {project:N}",
             LocalRepositoryPath = "C:/tmp/land-approval", CreatedAt = now, UpdatedAt = now });
         db.Boards.Add(new Board { Id = board, ProjectId = project, Name = "land approval",
             CreatedAt = now, UpdatedAt = now });
@@ -411,12 +606,14 @@ public class AgentTaskLandApprovalRequestTests
         return row;
     }
 
-    private static async Task<AgentTask> SeedSucceededWorktreeAsync(AppDbContext db, Guid? cardId = null)
+    private static async Task<AgentTask> SeedSucceededWorktreeAsync(AppDbContext db, Guid? cardId = null,
+        Guid? sourceLanding = null)
     {
         var id = Guid.NewGuid();
         var task = new AgentTask
         {
             Id = id, RootTaskId = id, Title = "approval", Goal = "Land me.",
+            SourceLandingOperationId = sourceLanding,
             Kind = AgentTaskKind.Worker, Role = AgentTaskRole.Code, Workspace = WorkspaceMode.Worktree,
             WorkingDirectory = "C:/tmp/land-approval", RepoPath = "C:/tmp/land-approval",
             WorktreePath = "C:/tmp/land-approval-tree",

@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using Antiphon.RepoCommands;
+using Antiphon.Tests.TestHelpers;
+using LibGit2Sharp;
 using Shouldly;
 using TUnit.Core;
 
@@ -17,6 +19,26 @@ public sealed class RepoCommandExecutorTests
     private const string OtherOs = "macos";
 
     [Test]
+    [Arguments("config --local --bool --get core.longpaths")]
+    [Arguments("config --local core.longpaths true")]
+    [Arguments("cat-file -e HEAD^{commit}")]
+    [Arguments("fetch --quiet origin abc1234")]
+    [Arguments("fetch --quiet origin")]
+    [Arguments("show abc1234:.antiphon/commands.yaml")]
+    [Arguments("worktree add --detach --quiet scratch abc1234")]
+    [Arguments("worktree remove --force scratch")]
+    [Arguments("worktree prune")]
+    public void Git_enables_long_paths_before_the_subcommand(string command)
+    {
+        var args = command.Split(' ');
+        var argv = RepoCommandExecutor.GitStartInfo("commands checkout", args).ArgumentList;
+
+        argv.Take(2).ShouldBe(["-c", "core.longpaths=true"]);
+        argv.TakeLast(args.Length).ShouldBe(args);
+    }
+
+    [Test]
+    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task A_command_runs_at_the_named_commit_in_a_scratch_worktree_and_its_report_is_read(CancellationToken ct)
     {
         await using var repo = await ScratchRepo.CreateAsync(ct);
@@ -29,8 +51,12 @@ public sealed class RepoCommandExecutorTests
             """, ct);
         await repo.CommitAsync("commands: {}\n", ct);
 
+        using (var checkout = new Repository(repo.Checkout))
+            checkout.Config.Get<bool>("core.longpaths", ConfigurationLevel.Local).ShouldBeNull();
         var run = await RepoCommandExecutor.RunAsync(repo.Job(first, "report"), ct);
         run.Error.ShouldBeNull();
+        using (var checkout = new Repository(repo.Checkout))
+            checkout.Config.Get<bool>("core.longpaths", ConfigurationLevel.Local).ShouldNotBeNull().Value.ShouldBeTrue();
         (run.ExitCode, run.Verdict).ShouldBe((0, RepoCommandReport.Changed));
         run.Report.ShouldNotBeNull().Summary.ShouldBe($"at {first}", "it ran in a worktree at the named commit, not the checkout's head");
         run.Display.ShouldStartWith("git log -1");
@@ -44,6 +70,7 @@ public sealed class RepoCommandExecutorTests
     }
 
     [Test]
+    [ParallelLimiter<ProcessSpawnLimit>]
     public async Task Undeclared_other_machine_and_missing_commit_are_refused_before_anything_runs(CancellationToken ct)
     {
         await using var repo = await ScratchRepo.CreateAsync(ct);
@@ -60,7 +87,11 @@ public sealed class RepoCommandExecutorTests
         (await RepoCommandExecutor.RunAsync(repo.Job(sha, "deploy"), ct)).Error!.ShouldContain("'deploy' is not declared");
         (await RepoCommandExecutor.RunAsync(repo.Job(sha, "elsewhere"), ct)).Error!.ShouldContain("Nothing ran.");
         (await RepoCommandExecutor.RunAsync(repo.Job(sha, "needs-herdr"), ct)).Error!.ShouldContain("needs herdr");
+        using (var checkout = new Repository(repo.Checkout))
+            checkout.Config.Set("core.longpaths", false, ConfigurationLevel.Local);
         (await RepoCommandExecutor.RunAsync(repo.Job(sha, "needs-herdr") with { Tags = ["herdr"] }, ct)).Error.ShouldBeNull();
+        using (var checkout = new Repository(repo.Checkout))
+            checkout.Config.Get<bool>("core.longpaths", ConfigurationLevel.Local).ShouldNotBeNull().Value.ShouldBeTrue();
         (await RepoCommandExecutor.RunAsync(repo.Job(new string('d', 40), "needs-herdr"), ct)).Error!.ShouldContain("does not have commit dddddddddd");
         (await RepoCommandExecutor.RunAsync(repo.Job("main", "needs-herdr"), ct)).Error!.ShouldContain("is not a commit SHA");
         (Directory.Exists(repo.Scratch) ? Directory.EnumerateFileSystemEntries(repo.Scratch).Count() : 0).ShouldBe(0, "no worktree is left behind");

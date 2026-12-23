@@ -67,9 +67,11 @@ All deliberate PCs stay pending for SourceLanding Mutation. Candidates:
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial | Environment |
 |---|---|---|---|---|---|---|---:|---:|---|---|
-| CP-0 | RED | `tests/Antiphon.Tests -> bin-c1723-red/` | pre-fix | `/*/*/ChannelInputWithheldIncidentTests/C1723*` | V-1,V-2,V-3 red first | guarded defects fail | 6 | 4 | true | `TEMP=/tmp` |
-| CP-1 | FIX | `tests/Antiphon.Tests -> bin-c1723-final/` | withheld-hosted | `/*/*/(ChannelInputWithheldIncidentTests*)\|(DialogDeliveryAdmissionTests*)/*` | V-1,V-2,V-3,R-1 | all pass, no skips | 32 | 4 | true | `TEMP=/tmp` |
-| CP-2 | FIX | CP-1 | channels | `/*/*/(ChannelBridge*)\|(ChannelInbound*)/*` | R-2 | all pass, no skips | 88 | 6 | true | `TEMP=/tmp` |
+| CP-0 | RED | `tests/Antiphon.Server.Channels.Tests -> bin-c1723-red/` | pre-fix | `/*/*/ChannelInputWithheldIncidentTests/C1723*` | V-1,V-2,V-3 red first | guarded defects fail | 6 | 4 | true | `TEMP=/tmp` |
+| CP-1 | FIX | `tests/Antiphon.Tests -> bin-c1723-final/` | withheld-hosted | `/*/*/DialogDeliveryAdmissionTests*/*` | V-1,V-2,V-3,R-1 | Combined with CP-1-channels, all pass, no skips | 2 | 4 | true | `TEMP=/tmp` |
+| CP-1-channels | FIX | `tests/Antiphon.Server.Channels.Tests -> bin-c1723-channels-cp-1/` | withheld-hosted-channels | `/*/*/ChannelInputWithheldIncidentTests*/*` | V-1,V-2,V-3,R-1 | Run all selected channel cases. Apply the combined expectation in CP-1. | 30 | 4 | true | `TEMP=/tmp` |
+| CP-2 | FIX | CP-1 | channels | `/*/*/ChannelBridge*/*` | R-2 | all pass, no skips | 40 | 6 | true | `TEMP=/tmp` |
+| CP-2-channels | FIX | `tests/Antiphon.Server.Channels.Tests -> bin-c1723-inbound/` | channels-inbound | `/*/*/(ChannelInbound*)\|(ChannelBridgeServiceUnitTests*)/*` | R-2 | all pass, no skips | 48 | 6 | true | `TEMP=/tmp` |
 | CP-3 | FIX | CP-1 | guards | `/*/*/(TestClassificationPolicy*)\|(TestClassificationGuard*)\|(SlowTestRegistryMerge*)\|(SlowTestTripwire*)/*` | R-3 | all pass, no skips | 47 | 3 | true | `TEMP=/tmp` |
 | CP-4 | FIX | CP-1 | unit-ad | `/*/*/(A*)\|(B*)\|(C*)\|(D*)/*[Category=Unit]` | R-3 | nonzero, all pass | 1 | 15 | true | `TEMP=/tmp` |
 | CP-5 | FIX | CP-1 | unit-eh | `/*/*/(E*)\|(F*)\|(G*)\|(H*)/*[Category=Unit]` | R-3 | nonzero, all pass | 1 | 5 | true | `TEMP=/tmp` |

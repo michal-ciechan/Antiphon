@@ -22,7 +22,8 @@ public sealed record ReviewThreadSyncResult(int Threads, int Imported, int Repli
 /// <summary>
 /// GitHub #64: brings a PR's review threads into the run. A thread Antiphon opened (its first comment is a finding's
 /// comment) gets every later comment by someone else recorded as a <c>Reply</c> event on the finding, and a thread resolved or
-/// outdated on the code host moves an open finding to <c>Accepted</c> or <c>Outdated</c>; an open blocker stays open and the
+/// outdated on the code host moves an open finding to <c>Accepted</c> or <c>Outdated</c>. Resolution dismisses an own
+/// non-blocker proven outside the PR. An open blocker stays open and the
 /// resolution is recorded (CARD-2221). A thread someone else opened is
 /// imported once as an external finding (flag <c>external</c>, check <c>external:&lt;login&gt;</c>, confidence 0 so it never
 /// blocks a round), keyed by the host comment id, and its state follows the thread. Idempotent: a reply is keyed by its
@@ -56,10 +57,11 @@ public static class ReviewThreadSync
     /// (same file, close, similar title) is linked to that finding (an event naming the thread, flag <see cref="ReviewExternalTwins.AlsoRaisedFlag"/>)
     /// instead of imported as a second open finding. Null imports every such thread, as before.
     /// </param>
+    /// <param name="outside">Own findings whose resolved threads are proven outside this PR. Absent evidence keeps normal resolution.</param>
     public static ReviewThreadSyncResult Apply(ReviewRun run, List<ReviewFinding> findings, IReadOnlyList<CodeHostReviewThread> threads, DateTime now,
         Action<ReviewFinding> addFinding, Action<ReviewFindingEvent> addEvent, string? postingLogin = null, bool trustAuthor = false,
         IReadOnlyDictionary<string, ReviewReplyClassification>? classified = null, Action<ReviewLearnSignal>? addSignal = null,
-        ReviewDisputeSettings? disputes = null, ReviewPolicySettings? dedupe = null)
+        ReviewDisputeSettings? disputes = null, ReviewPolicySettings? dedupe = null, IReadOnlySet<Guid>? outside = null)
     {
         int imported = 0, replies = 0, resolved = 0, linked = 0;
         DateTime? latestChange = null;
@@ -80,6 +82,7 @@ public static class ReviewThreadSync
             if (byComment.TryGetValue(first.CommentId, out var finding))
             {
                 var external = IsExternal(finding);
+                var dismissOnResolution = thread.IsResolved && !external && outside?.Contains(finding.Id) == true;
                 foreach (var comment in NewReplies(finding, thread, external))
                 {
                     var marker = Marker(comment.CommentId);
@@ -88,7 +91,7 @@ public static class ReviewThreadSync
                     // decision model's classification when there is one, else the regexes'.
                     var classification = external ? null
                         : classified?.GetValueOrDefault(comment.CommentId)
-                          ?? ReviewReplyIntents.FastPath(comment.Body) ?? ReviewReplyIntents.FromRegex(comment.Body, ReviewReplyIntents.FallbackClassifier);
+                          ?? ReviewReplyIntents.FastPath(comment.Body, finding.Key) ?? ReviewReplyIntents.FromRegex(comment.Body, ReviewReplyIntents.FallbackClassifier);
                     // GitHub #254: a deferral, and the accepted-reply policy, need a trusted person: the PR author, or an OWNER, MEMBER or
                     // COLLABORATOR, the rules of /antiphon accept and of a PR comment answer.
                     var trusted = ReviewDisputes.IsAuthor(run, comment.AuthorLogin)
@@ -110,14 +113,17 @@ public static class ReviewThreadSync
                         ReviewReplyIntents.Stamp(evt, classification);
                     addEvent(evt);
                     if (classification is not null)
+                    {
                         addSignal?.Invoke(ReviewReplyIntents.Signal(run, finding, evt, comment, classification, now));
-                    if (classification is not null)
-                        ReviewReplyEffects.Apply(run, finding, evt, trusted, disputes, now, addEvent);
+                        // Keep the reply and its reading, but let the observed resolution alone settle the finding.
+                        if (!dismissOnResolution)
+                            ReviewReplyEffects.Apply(run, finding, evt, trusted, disputes, now, addEvent);
+                    }
                     replies++;
                     MarkChange(comment.CreatedAt);
                 }
 
-                if (FollowState(finding, thread, external, now, addEvent, HostName(run)))
+                if (FollowState(finding, thread, external, now, addEvent, HostName(run), dismissOnResolution))
                 {
                     resolved++;
                     untimed = true;
@@ -210,16 +216,20 @@ public static class ReviewThreadSync
 
     /// <summary>
     /// GitHub #190: the replies <see cref="Apply"/> would record on Antiphon's own findings (not on other reviewers' threads), so they
-    /// can be classified before it runs.
+    /// can be classified before it runs. Collect eligible resolutions in the same pass for the scope check.
     /// </summary>
-    public static IReadOnlyList<ReviewPendingReply> PendingReplies(List<ReviewFinding> findings, IReadOnlyList<CodeHostReviewThread> threads)
+    public static IReadOnlyList<ReviewPendingReply> PendingReplies(List<ReviewFinding> findings, IReadOnlyList<CodeHostReviewThread> threads,
+        List<ReviewFinding>? resolved = null)
     {
         var byComment = ByComment(findings);
         var pending = new List<ReviewPendingReply>();
         foreach (var thread in threads.Where(t => t.Comments.Count > 0))
         {
-            if (byComment.TryGetValue(thread.Comments[0].CommentId, out var finding) && !IsExternal(finding))
-                pending.AddRange(NewReplies(finding, thread, external: false).Select(c => new ReviewPendingReply(finding, c)));
+            if (!byComment.TryGetValue(thread.Comments[0].CommentId, out var finding) || IsExternal(finding))
+                continue;
+            pending.AddRange(NewReplies(finding, thread, external: false).Select(c => new ReviewPendingReply(finding, c)));
+            if (thread.IsResolved && finding.Severity != ReviewSeverity.Blocker && ReviewRoundsPolicy.OpenStatuses.Contains(finding.Status))
+                resolved?.Add(finding);
         }
 
         return pending;
@@ -313,9 +323,12 @@ public static class ReviewThreadSync
 
     /// <param name="host">The code host's name for the event text (GitHub); null writes no event (a thread imported in this state).</param>
     private static bool FollowState(ReviewFinding finding, CodeHostReviewThread thread, bool external, DateTime now, Action<ReviewFindingEvent> addEvent,
-        string? host)
+        string? host, bool dismissOnResolution = false)
     {
         var on = host ?? "the code host";
+        // GitHub #363: a resolve that failed (or was skipped for access) is done once the thread is resolved, by anyone.
+        if (thread.IsResolved)
+            ReviewFindingSync.SettleResolvedThread(finding, thread.ResolvedBy, now);
         var resolvedThreadId = thread.IsResolved ? thread.ThreadId : null;
         if (finding.ObservedResolvedThreadId != resolvedThreadId)
         {
@@ -329,7 +342,7 @@ public static class ReviewThreadSync
             finding.UpdatedAt = now;
         }
 
-        var open = finding.Status is ReviewFindingStatus.Open or ReviewFindingStatus.WillFix or ReviewFindingStatus.Disputed;
+        var open = ReviewRoundsPolicy.OpenStatuses.Contains(finding.Status);
         if (open && thread.IsResolved && !external && finding.Severity == ReviewSeverity.Blocker)
         {
             // CARD-2221: resolving the thread never clears a blocker: that takes a fix a round verifies or a NotABlocker reason
@@ -357,13 +370,13 @@ public static class ReviewThreadSync
         {
             // GitHub #336: the status change is an event too, saying who resolved the thread, so the finding page shows how it was
             // settled (and a disputed findings gate shows who settled it).
-            var was = finding.Status;
-            finding.Status = ReviewFindingStatus.Accepted;
-            finding.UpdatedAt = now;
             var by = string.IsNullOrWhiteSpace(thread.ResolvedBy) ? "" : $" by {thread.ResolvedBy}";
-            StateEvent(finding, thread, thread.ResolvedBy,
-                $"The thread was resolved on {on}{by}, so the finding is accepted{(was == ReviewFindingStatus.Disputed ? " and its dispute settled" : "")}.",
-                "resolved");
+            var disposition = dismissOnResolution ? $"dismissed because {ReviewDisputeScope.Location(finding)} is outside this PR's change"
+                : finding.Status == ReviewFindingStatus.Disputed ? "accepted and its dispute settled" : "accepted";
+            finding.Status = dismissOnResolution ? ReviewFindingStatus.Dismissed : ReviewFindingStatus.Accepted;
+            finding.UpdatedAt = dismissOnResolution ? ReviewDisputes.SettlementTime(finding, now) : now;
+            StateEvent(finding, thread, thread.ResolvedBy, $"The thread was resolved on {on}{by}, so the finding is {disposition}.",
+                "resolved", dismissOnResolution);
             return true;
         }
 
@@ -377,7 +390,7 @@ public static class ReviewThreadSync
 
         return false;
 
-        void StateEvent(ReviewFinding target, CodeHostReviewThread source, string? actor, string text, string state)
+        void StateEvent(ReviewFinding target, CodeHostReviewThread source, string? actor, string text, string state, bool dismissed = false)
         {
             if (host is null)
                 return;
@@ -386,13 +399,15 @@ public static class ReviewThreadSync
             {
                 Id = Guid.NewGuid(),
                 FindingId = target.Id,
-                Action = ReviewFindingAction.Reply,
+                Action = dismissed ? ReviewFindingAction.Dismiss : ReviewFindingAction.Reply,
+                ReasonCategory = dismissed ? ReviewReasonCategory.OutOfScope : null,
+                Scope = dismissed ? ReviewDismissScope.Instance : null,
                 ObservedResolvedThreadId = source.ThreadId,
                 ActorLogin = person ? actor! : ReviewWalk.BotLogin,
                 ActorDisplayName = person ? null : "Antiphon",
                 Text = $"{text} {StateMarker(source.ThreadId, state)}",
                 SyncState = ReviewSyncState.NotApplicable,
-                CreatedAt = now,
+                CreatedAt = dismissed ? target.UpdatedAt : now,
             };
             addEvent(evt);
             if (!target.Events.Contains(evt))

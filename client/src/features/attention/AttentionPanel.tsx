@@ -349,12 +349,15 @@ const DESTRUCTIVE: ReadonlySet<AttentionAction> = new Set<AttentionAction>([
  * <p>Every mutation invalidates the attention list. A row that survived its own fix would teach the
  * operator that the view lags reality, and a view nobody believes is worse than no view.</p>
  */
-function AttentionRowActions({
+export function AttentionRowActions({
   item,
   onOpen,
+  onDone,
 }: {
   item: AttentionItemDto
   onOpen: (target: string) => void
+  /** After an action worked, for a list that is not the attention query. */
+  onDone?: () => void
 }) {
   const [replying, setReplying] = useState(false)
   const [killAsked, setKillAsked] = useState(false)
@@ -364,6 +367,7 @@ function AttentionRowActions({
   const settle = (success: string, failure: string) => ({
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: attentionKeys.all })
+      onDone?.()
       notifications.show({ color: 'green', message: success })
     },
     onError: (error: unknown) =>

@@ -550,6 +550,16 @@ namespace Antiphon.Nightly
                         }
                 }
             }
+            // The expected-skip roster is diff-aware: an entry the range adds, removes or changes selects its class for fresh
+            // execution, so a restart never carries a chunk whose skip verdict the range changed (repair of Impact 9bdb52ca).
+            if (distinct.Contains(RosterPath))
+                foreach (var className in RosterClasses())
+                {
+                    if (!_censusNames.Contains(className)) continue;
+                    Reason(className, "skip-roster", RosterPath, null);
+                    if (index.WindowsOnly.Contains(className) && !index.LinuxOnly.Contains(className)) windowsWhole.Add(className);
+                    else whole.Add(className);
+                }
 
             var names = new SortedSet<string>(whole.Concat(methodsByClass.Keys).Concat(windowsWhole).Concat(windowsMethods.Keys), StringComparer.Ordinal);
             var entries = new List<ImpactedRecord>();
@@ -601,24 +611,88 @@ namespace Antiphon.Nightly
         // two-ended range (--path, --file-list, a single revision) or when either end cannot be read, it is whole.
         private SolutionImpactResult SolutionDecision()
         {
-            var range = (_options.Range ?? "").Trim();
-            if (range.Length == 0) return SolutionImpactResult.WholeBecause("sln-no-range");
-            var three = range.IndexOf("...", StringComparison.Ordinal);
-            var two = range.IndexOf("..", StringComparison.Ordinal);
-            if (two < 0) return SolutionImpactResult.WholeBecause("sln-range-unsupported");
-            var cut = three >= 0 ? three : two;
-            var oldRef = range.Substring(0, cut);
-            var newRef = range.Substring(cut + (three >= 0 ? 3 : 2));
-            if (oldRef.Length == 0 || newRef.Length == 0 || newRef.Contains("..", StringComparison.Ordinal)) return SolutionImpactResult.WholeBecause("sln-range-unsupported");
-            if (three >= 0)
-            {
-                var mergeBase = Git("merge-base", oldRef, newRef);
-                if (mergeBase.Exit != 0 || mergeBase.Stdout.Trim().Length == 0) return SolutionImpactResult.WholeBecause("sln-unreadable:old");
-                oldRef = mergeBase.Stdout.Trim();
-            }
+            var (oldRef, newRef, why) = RangeEnds();
+            if (why.Length > 0) return SolutionImpactResult.WholeBecause("sln-" + why);
             var before = Git("show", oldRef + ":" + SolutionImpact.SolutionPath);
             var after = Git("show", newRef + ":" + SolutionImpact.SolutionPath);
             return SolutionImpact.Classify(before.Exit == 0 ? before.Stdout : null, after.Exit == 0 ? after.Stdout : null);
+        }
+
+        // The two ends of the --range (a..b, or a...b from the merge base), or why there are none: no-range, range-unsupported
+        // or unreadable:old.
+        private (string Old, string New, string Why) RangeEnds()
+        {
+            var range = (_options.Range ?? "").Trim();
+            if (range.Length == 0) return ("", "", "no-range");
+            var three = range.IndexOf("...", StringComparison.Ordinal);
+            var two = range.IndexOf("..", StringComparison.Ordinal);
+            if (two < 0) return ("", "", "range-unsupported");
+            var cut = three >= 0 ? three : two;
+            var oldRef = range.Substring(0, cut);
+            var newRef = range.Substring(cut + (three >= 0 ? 3 : 2));
+            if (oldRef.Length == 0 || newRef.Length == 0 || newRef.Contains("..", StringComparison.Ordinal)) return ("", "", "range-unsupported");
+            if (three >= 0)
+            {
+                var mergeBase = Git("merge-base", oldRef, newRef);
+                if (mergeBase.Exit != 0 || mergeBase.Stdout.Trim().Length == 0) return ("", "", "unreadable:old");
+                oldRef = mergeBase.Stdout.Trim();
+            }
+            return (oldRef, newRef, "");
+        }
+
+        private const string RosterPath = "tests/expected-platform-skips.json";
+
+        // The simple class names of the roster entries (platform, test, reasonPrefix, reasonClass) that differ between the
+        // two ends of the range. An end that cannot be read, or a run without two ends, counts as an empty roster there, so
+        // every entry of the other end is selected.
+        private IEnumerable<string> RosterClasses()
+        {
+            var (oldRef, newRef, why) = RangeEnds();
+            string Show(string reference)
+            {
+                var shown = Git("show", reference + ":" + RosterPath);
+                return shown.Exit == 0 ? shown.Stdout : "";
+            }
+            string current = "";
+            if (why.Length > 0)
+            {
+                var path = Path.Combine(_repo, RosterPath);
+                if (_options.PinnedInputs != null) _options.PinnedInputs.TryGetValue(RosterPath, out current);
+                else if (File.Exists(path)) current = File.ReadAllText(path);
+            }
+            var before = RosterEntries(why.Length > 0 ? "" : Show(oldRef));
+            var after = RosterEntries(why.Length > 0 ? current ?? "" : Show(newRef));
+            var changed = new HashSet<(string Test, string Key)>(before);
+            changed.SymmetricExceptWith(after);
+            return changed.Select(entry =>
+            {
+                var method = entry.Test.LastIndexOf('.');
+                var type = method > 0 ? entry.Test.Substring(0, method) : "";
+                return type.Substring(type.LastIndexOf('.') + 1);
+            }).Where(name => name.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+        }
+
+        private static HashSet<(string Test, string Key)> RosterEntries(string text)
+        {
+            var entries = new HashSet<(string Test, string Key)>();
+            try
+            {
+                using var document = JsonDocument.Parse(text.TrimStart('\uFEFF'));
+                if (document.RootElement.ValueKind != JsonValueKind.Object ||
+                    !document.RootElement.TryGetProperty("entries", out var list) || list.ValueKind != JsonValueKind.Array) return entries;
+                foreach (var entry in list.EnumerateArray())
+                {
+                    if (entry.ValueKind != JsonValueKind.Object) continue;
+                    string Field(string name) => entry.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : "";
+                    entries.Add((Field("test"), Field("platform") + "\0" + Field("reasonPrefix") + "\0" + Field("reasonClass")));
+                }
+            }
+            catch (Exception e) when (e is JsonException || e is InvalidOperationException)
+            {
+                // GetString can reject an incomplete surrogate after parsing. A partial roster could mask the other end.
+                entries.Clear();
+            }
+            return entries;
         }
 
         private readonly Dictionary<string, string> _assemblies = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -760,14 +834,13 @@ namespace Antiphon.Nightly
 
         // ---- the merge subset ------------------------------------------------------------------------------------------
 
-        private (List<ImpactedRow> Portable, List<ImpactedRow> Windows, HashSet<(string Project, string Class)> Covered) RepositoryInvariantRows()
+        private (List<ImpactedRow> Portable, List<ImpactedRow> Windows, HashSet<(string Project, string Class)> Covered) RepositoryInvariantRows(ExecutionPolicy policy)
         {
             var portable = new List<ImpactedRow>();
             var windows = new List<ImpactedRow>();
             var covered = new HashSet<(string Project, string Class)>();
             var declarations = _census.InvariantDeclarations;
             if (declarations.Count == 0) return (portable, windows, covered);
-            var policy = NightlyPolicy.Read(_repo, null).Object;
             var owners = new HashSet<string>(StringComparer.Ordinal);
             foreach (var suite in policy.Suites.Values.Where(s => !string.IsNullOrWhiteSpace(s.Project)).OrderBy(s => s.Project, StringComparer.Ordinal))
             {
@@ -854,7 +927,8 @@ namespace Antiphon.Nightly
                 if (kind.Windows == "only") continue;
                 AddKindSelection(kind, wholeSubset, subsetMethods, null);
             }
-            var (portable, windows, covered) = RepositoryInvariantRows();
+            var policy = NightlyPolicy.Read(_repo, null).Object;
+            var (portable, windows, covered) = RepositoryInvariantRows(policy);
             var subsetRows = portable;
             var windowsRows = windows;
             if (!_options.RepositoryInvariants)
@@ -862,7 +936,11 @@ namespace Antiphon.Nightly
                 subsetRows.AddRange(FilterRows(wholeSubset, subsetMethods, "CP-merge-subset-", ImpactedClasses.FixedClasses,
                     (project, testClass) => !covered.Contains((project, testClass))));
                 // A portable run cannot discharge a diff-driven native Windows obligation.
-                windowsRows.AddRange(FilterRows(windowsWhole, windowsMethods, "CP-merge-windows-", ImpactedClasses.FixedClasses));
+                var exclusions = NightlyPolicy.ProfileExclusions(policy, "rc", null, "windows")
+                    .Where(row => windowsWhole.Contains(row.Class))
+                    .ToLookup(row => (Path.GetDirectoryName(policy.Suites[row.Suite].Project).Replace('\\', '/'), row.Class));
+                windowsRows.AddRange(FilterRows(windowsWhole, windowsMethods, "CP-merge-windows-", ImpactedClasses.FixedClasses,
+                    windowsExclusions: exclusions));
             }
             var top = TopFilter(subsetRows);
             var fixedOut = Sorted(ImpactedClasses.FixedClasses);
@@ -979,7 +1057,7 @@ namespace Antiphon.Nightly
         // class never shifts a fixed row; the others stay in the project row, which is left out when none remain. Without
         // it (the Code or Review output) each project keeps its whole selection in one row (CARD-1801 R2-D-1).
         private List<ImpactedRow> FilterRows(HashSet<string> whole, Dictionary<string, List<string>> methodsByClass, string idPrefix, IReadOnlyList<string> firstLand,
-            Func<string, string, bool> included = null)
+            Func<string, string, bool> included = null, ILookup<(string Project, string Class), ExclusionRow> windowsExclusions = null)
         {
             var rows = new List<ImpactedRow>();
             var byProject = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
@@ -995,16 +1073,30 @@ namespace Antiphon.Nightly
             foreach (var project in Sorted(byProject.Keys))
             {
                 var projectId = idPrefix + ImpactedProjects.Slug(project);
-                var sortedNames = Sorted(byProject[project]);
+                var sortedNames = new List<string>();
                 var first = new List<string>();
                 var later = new List<string>();
                 var other = new List<string>();
-                foreach (var className in sortedNames)
+                foreach (var className in Sorted(byProject[project]))
                 {
+                    // A method exclusion belongs to just this class. Keep the whole class on Linux and
+                    // use exact negations so the checkpoint importer does not require the excluded names.
+                    if (windowsExclusions?.Contains((project, className)) == true)
+                    {
+                        var rules = windowsExclusions[(project, className)];
+                        if (rules.Any(rule => rule.Methods.Length == 0)) continue;
+                        var methods = Sorted(rules.SelectMany(rule => rule.Methods));
+                        var filter = "/*/*/" + className + "/" + string.Join("&", methods.Select(name => "(!(" + name + "))"));
+                        var id = byProject[project].Count == 1 ? projectId : projectId + "-" + className;
+                        rows.Add(new ImpactedRow(id, project, filter));
+                        continue;
+                    }
+                    sortedNames.Add(className);
                     if (!className.Contains("Land", StringComparison.Ordinal)) other.Add(className);
                     else if (firstLand != null && firstLand.Contains(className, StringComparer.Ordinal)) first.Add(className);
                     else later.Add(className);
                 }
+                if (sortedNames.Count == 0) continue;
                 if (firstLand == null || first.Count + later.Count <= 4)
                 {
                     rows.Add(new ImpactedRow(projectId, project, ClassFilter(sortedNames)));

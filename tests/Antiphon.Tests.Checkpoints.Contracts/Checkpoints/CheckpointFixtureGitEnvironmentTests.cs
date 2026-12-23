@@ -142,14 +142,6 @@ public sealed class CheckpointFixtureGitEnvironmentTests : CheckpointTestBase
         using var environment = CheckpointFixtureGitEnvironment.Create(Path.Combine(TempDir(), "iso"));
         var inner = new ProcessDriver { TestStartOverride = CheckpointWarmCompiler.ApplyAsync };
         var driver = environment.Driver(inner);
-        var request = new DriverRequest("dotnet", ["build", "App.csproj", "--property:OutputPath=bin-probe/"], repo);
-        var forwarded = driver.CaptureLedger(request);
-        var direct = inner.CaptureLedger(request);
-        forwarded.Refusal.ShouldBe(direct.Refusal);
-        forwarded.Detail.ShouldBe(direct.Detail);
-        (forwarded.Value is null).ShouldBe(direct.Value is null);
-        (forwarded.Value is null).ShouldBeFalse("real confinement ledger");
-
         var lines = new List<string>();
         var echoed = await driver.RunAsync(
             new DriverRequest("pwsh", ["-NoProfile", "-NonInteractive", "-Command", "[Console]::WriteLine('c1199-driver')"], repo, OnOutput: line => { if (line is not null) lines.Add(line); }),
@@ -285,8 +277,8 @@ public sealed class CheckpointFixtureGitEnvironmentTests : CheckpointTestBase
         return result.Stdout;
     }
 
-    // FixtureGitInProcess.TryRun (used by CheckpointFixtureGitEnvironment.Git, OutputCleanupTests,
-    // CheckpointConfinementLedgerTests, CheckpointSelectedOutputTests and CheckpointCleanSourceFixture) sets fixture repositories up in process for the common shapes (init [-q] -b,
+    // FixtureGitInProcess.TryRun (used by CheckpointFixtureGitEnvironment.Git, OutputCleanupTests
+    // and CheckpointCleanSourceFixture) sets fixture repositories up in process for the common shapes (init [-q] -b,
     // add -A, add [-f] -- <paths>, the fixture commit, rev-parse HEAD). What it does in process must leave the
     // repository git itself sees as the git commands would have.
     [Test]

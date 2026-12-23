@@ -17,13 +17,13 @@ public sealed partial class ReleaseGatePlatformTests
         [NightlyChunkVerdict.CoverageVerdict(rows.Select(r => (object)new PlainObject(("Identity", r.Identity), ("Outcome", r.Outcome))).ToArray(), 0, "a", "a", "r", "r",
             policy.Hash, policy.Hash, Array.Empty<string>(), Array.Empty<object>(), false, "", null, null)];
 
-    // The uids a plan launches: a whole-class chunk launches every node of its classes, an exact chunk its own nodes.
+    // The uids a plan launches: a whole-class chunk launches every node of its classes, an exact or method-group chunk its own nodes.
     private static List<string> Launched(object[] plan, IReadOnlyList<PlainObject> nodes)
     {
         var launched = new List<string>();
         foreach (var group in plan)
         {
-            if (string.IsNullOrWhiteSpace(Str(group, "exactFilter")))
+            if (string.IsNullOrWhiteSpace(Str(group, "exactFilter")) && string.IsNullOrWhiteSpace(Str(group, "methodFilter")))
             {
                 var classes = Classes(group);
                 launched.AddRange(nodes.Where(n => classes.Contains((string)n["ClassName"]!, StringComparer.Ordinal)).Select(n => (string)n["Uid"]!));

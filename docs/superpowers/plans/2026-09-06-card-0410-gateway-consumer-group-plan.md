@@ -132,7 +132,7 @@ Expected targeted commands (new class names finalized in TestDesign):
 ```powershell
 dotnet run --project tests/Antiphon.Messaging.Tests --property:OutputPath=bin-c0410/ -- --treenode-filter "/*/*/InboundUnconsumedMonitorTests/*"
 dotnet run --project tests/Antiphon.Messaging.Tests --property:OutputPath=bin-c0410/ -- --treenode-filter "/*/*/GatewayTests/*"
-dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c0410/ -- --treenode-filter "/*/*/ChannelConsumerIdentityEndpointTests/*"
+dotnet run --project tests/Antiphon.Server.Channels.Tests --property:OutputPath=bin-c0410/ -- --treenode-filter "/*/*/ChannelConsumerIdentityEndpointTests/*"
 pwsh -NoProfile -File scripts/test-deploy-am-service.ps1
 dotnet build src/Antiphon.Messaging.Service/Antiphon.Messaging.Service.csproj --property:OutputPath=bin-c0410/
 ```
@@ -286,10 +286,16 @@ dotnet run --project tests/Antiphon.Messaging.Tests --property:OutputPath=bin-c0
 dotnet run --project tests/Antiphon.Messaging.Tests --property:OutputPath=bin-c0410/ --no-build -- --treenode-filter "/*/*/LibrarySufficiencyTests/*"
 dotnet run --project tests/Antiphon.Messaging.Tests --property:OutputPath=bin-c0410/ --no-build -- --treenode-filter "/*/*/EchoGatewaySampleTests/*"
 $env:ANTIPHON_BROKER_TESTS='1'; dotnet run --project tests/Antiphon.Messaging.Tests --property:OutputPath=bin-c0410/ --no-build -- --treenode-filter "/*/*/KafkaConsumerGroupObservationTests/*"; Remove-Item Env:ANTIPHON_BROKER_TESTS
-dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c0410/ -- --treenode-filter "/*/*/ChannelConsumerIdentityEndpointTests/*"
+dotnet run --project tests/Antiphon.Server.Channels.Tests --property:OutputPath=bin-c0410/ -- --treenode-filter "/*/*/ChannelConsumerIdentityEndpointTests/*"
 pwsh -NoProfile -File scripts/test-deploy-am-service.ps1
 dotnet build src/Antiphon.Messaging.Gateway/Antiphon.Messaging.Gateway.csproj --property:OutputPath=bin-c0410/
 dotnet build src/Antiphon.Messaging.Service/Antiphon.Messaging.Service.csproj --property:OutputPath=bin-c0410/
 ```
 
 Delete every `bin-c0410` directory under the worktree when finished. Run `Antiphon.Tests` and `Antiphon.Agents.Pty.Tests` sequentially if both are ever needed; this card needs only the one `Antiphon.Tests` class.
+
+### Checkpoints
+
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
+|---|---|---|---|---|---|---|---|---|
+| CP-1 | verification | `tests/Antiphon.Server.Channels.Tests -> bin-c0410-channels-cp-1/` | channels | `/*/*/ChannelConsumerIdentityEndpointTests/*` | ChannelConsumerIdentityEndpointTests | All selected cases pass | 2 | 5 |

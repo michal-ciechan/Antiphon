@@ -40,7 +40,7 @@ public class AgentContextContractTests
     [
         ("docs/testing-and-build.md", "`--clean-source` and the PowerShell `-CleanSource` switch are deprecated no-ops.",
             "Compatibility note for pre-CARD-2274 callers."),
-        ("scripts/run-checkpoint.ps1", "-CleanSource is a deprecated no-op.",
+        ("scripts/run-checkpoint.ps1", "-CleanSource and -CleanOutputs are no-ops",
             "PowerShell compatibility note."),
         ("scripts/run-checkpoint.ps1", "if ($CleanSource) { $row.Add('--clean-source') }",
             "Compatibility forwarding to the deprecated no-op."),
@@ -54,15 +54,15 @@ public class AgentContextContractTests
             "Merge invariant receipt requirement."),
         ("docs/testing-and-build.md", "Use `--strict-source` (PowerShell `-StrictSource`) for other Merge or rc/nightly checkpoints",
             "Strict inventory for release checkpoints."),
-        ("docs/testing-and-build.md", "Strict source inventory per scheduled Merge or rc build (`run`/`start --strict-source`, CARD-1241).",
-            "Release inventory mechanics."),
-        ("docs/testing-and-build.md", "For a Merge or rc plan, write the manifest with `import --plan <plan> --out <file>`, add `admissionHash: strict` under `build:` and run it with `--strict-source`.",
-            "Strict admission configuration for release plans."),
-        ("scripts/run-checkpoint.ps1", "Use -StrictSource for Merge or rc/nightly qualification.",
+        ("docs/testing-and-build.md", "Strict source per scheduled Merge or rc build (`run`/`start --strict-source`) is the head-mode capture",
+            "Release source mechanics."),
+        ("docs/testing-and-build.md", "For a Merge or rc plan, write the manifest with `import --plan <plan> --out <file>` and run it with `--strict-source`.",
+            "Strict configuration for release plans."),
+        ("scripts/run-checkpoint.ps1", "Use -StrictSource for Merge or rc/nightly qualification",
             "PowerShell release-mode help."),
         ("scripts/run-checkpoint.ps1", "if ($StrictSource) { $row.Add('--strict-source') }",
             "PowerShell forwarding for release callers."),
-        ("tools/Antiphon.Checkpoints/Program.cs", "Merge and rc/nightly qualification may use --strict-source (strict, in place).",
+        ("tools/Antiphon.Checkpoints/Program.cs", "Merge and rc/nightly qualification may use --strict-source: the same tracked-file checks, labelled strict.",
             "CLI release-mode help."),
         ("tools/Antiphon.Checkpoints/Program.cs", "run and start accept --strict-source without a value",
             "Parser error for an unsupported strict-mode argument."),
@@ -421,7 +421,7 @@ public class AgentContextContractTests
     private static bool IsAgentGuidance(string path)
     {
         if (path is "AGENTS.md" or "CLAUDE.md" or "TESTING.md" or "README.md" or "scripts/run-checkpoint.ps1"
-            or "tools/Antiphon.Checkpoints/Program.cs" or "tools/Antiphon.Checkpoints/BuildConfinement.cs")
+            or "tools/Antiphon.Checkpoints/Program.cs")
             return true;
 
         if (path.EndsWith(".md", StringComparison.Ordinal))

@@ -70,6 +70,10 @@ public static class ReviewRoundsPolicy
     /// <summary>GitHub #267: the finding carries <see cref="WorthAdviceFlag"/>.</summary>
     public static bool IsWorthAdvice(ReviewFinding finding) => finding.Flags.Contains(WorthAdviceFlag, StringComparer.Ordinal);
 
+    /// <summary>GitHub #348: the original line was outside the PR diff and the verifier did not justify a thread.</summary>
+    internal static bool IsOutOfDiffAdvice(ReviewFinding finding) =>
+        finding.Flags.Contains(ReviewOpenFindingCounts.OutOfDiffAdviceFlag, StringComparer.Ordinal);
+
     /// <summary>
     /// GitHub #266 point 5: the flag the fix check sets, with <see cref="ReviewFixVerifySettings.OutdatedLeanAdvice"/>, on an open
     /// finding whose flagged line is gone and whose check leaned outdated below the bar: advice, never blocking (<see cref="IsBlocking"/>).
@@ -78,6 +82,16 @@ public static class ReviewRoundsPolicy
 
     /// <summary>GitHub #266 point 5: the finding carries <see cref="OutdatedLeanFlag"/>.</summary>
     public static bool IsOutdatedLean(ReviewFinding finding) => finding.Flags.Contains(OutdatedLeanFlag, StringComparer.Ordinal);
+
+    /// <summary>
+    /// GitHub #365: the flag the regex-checks step sets on a finding of a <c>kind: regex</c> check with <c>requiresHuman: true</c>. Such a
+    /// finding asks for a person, not a fix: it never blocks (<see cref="IsBlocking"/>), whatever its severity, so the run goes to the
+    /// human gate instead of waiting in await-fixes, and needs-human-approval names its check.
+    /// </summary>
+    public const string HumanGateFlag = "human-gate";
+
+    /// <summary>GitHub #365: the finding carries <see cref="HumanGateFlag"/>.</summary>
+    public static bool IsHumanGate(ReviewFinding finding) => finding.Flags.Contains(HumanGateFlag, StringComparer.Ordinal);
 
     /// <summary>
     /// GitHub #146: a person marked the finding <c>Fixed</c> and nothing has confirmed it since: its status is <c>Fixed</c>, its
@@ -191,8 +205,8 @@ public static class ReviewRoundsPolicy
     private sealed record HeldBar(ReviewRoundBarSettings Bar, double Score, string By, bool Carried);
 
     /// <summary>
-    /// Whether an open finding keeps the round from being clean: an open blocker always does (D-21),
-    /// a bypass finding always does, and any other open finding does when it clears its bar (<see cref="HeldTo"/>): this round's,
+    /// Outside advice stays nonblocking across rounds (#348). Otherwise an open blocker (D-21) or bypass finding
+    /// blocks, and any other open finding does when it clears its bar (<see cref="HeldTo"/>): this round's,
     /// or (GitHub #200, <c>Rounds:CarryForward raisedRound</c>) the bar of the earlier round that raised it, so a finding's blocking
     /// state does not flip because the round number rose. A carried finding publish placed below its round's bar (the nit cap) stays
     /// out. With <c>currentRound</c>, a round-1 nit left open is below the bar from round 2 on. The bar compares the row's placement
@@ -202,7 +216,7 @@ public static class ReviewRoundsPolicy
     /// </summary>
     public static bool IsBlocking(ReviewFinding finding, int round, ReviewPolicySettings policy)
     {
-        if (!OpenStatuses.Contains(finding.Status) || NoFindingBlocks(policy))
+        if (!OpenStatuses.Contains(finding.Status) || NoFindingBlocks(policy) || IsOutOfDiffAdvice(finding) || IsHumanGate(finding))
             return false;
         if (finding.Severity == ReviewSeverity.Blocker || finding.BypassesRoundBar)
             return true;
@@ -277,6 +291,9 @@ public static class ReviewRoundsPolicy
     /// </summary>
     public static bool IsAdvice(ReviewFinding finding, int round, ReviewPolicySettings policy)
     {
+        // AboveBar cannot reconstruct the nit cap. Keep scoped advice that Publish hid out of the approval.
+        if (finding.Placement == ReviewPlacementNames.BelowBar && IsOutOfDiffAdvice(finding))
+            return false;
         var (bar, score, carried) = HeldTo(finding, round, policy);
         return OpenStatuses.Contains(finding.Status)
             && !(carried && finding.Placement == ReviewPlacementNames.BelowBar && !finding.BypassesRoundBar)

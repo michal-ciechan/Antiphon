@@ -31,7 +31,9 @@ public static class ReviewFixVerifySteps
         if (previous is null)
             return NodeResult.Skip("The first iteration: no earlier findings to verify");
 
-        var findings = await walk.Store.TrackedOpenFindingsWithEventsAsync(walk.Key, [.. ReviewRoundsPolicy.FixCheckStatuses], ct);
+        // GitHub #362: ownership findings are settled by the regex-checks step when the owner or author resolves, never by a fix check.
+        var findings = (await walk.Store.TrackedOpenFindingsWithEventsAsync(walk.Key, [.. ReviewRoundsPolicy.FixCheckStatuses], ct))
+            .Where(f => !ReviewOwnershipFindings.IsOwnershipCheck(f.CheckId)).ToList();
         var head = walk.Iteration.HeadSha ?? walk.HeadSha;
         var scope = new FixVerifyScope(walk.Iteration.BaseSha ?? walk.Run.Subject.BaseSha, previous.BaseSha, head, previous.HeadSha!,
             f => RaisedAt(walk.Run.Iterations, f, current))

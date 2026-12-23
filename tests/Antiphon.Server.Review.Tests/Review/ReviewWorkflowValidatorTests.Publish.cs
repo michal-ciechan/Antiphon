@@ -173,11 +173,13 @@ public partial class ReviewWorkflowValidatorTests
         var withoutPrompt = ReviewWorkflowValidator.Validate(legacy);
         withoutPrompt.Diagnostics.ShouldBeEmpty(string.Join("; ", withoutPrompt.Diagnostics.Select(d => d.Message)));
 
-        // Apart from Publish's declared inputs and template, the stripped example is the embedded default.
+        // Apart from Publish's declared inputs and template, the stripped example is the embedded default. GitHub #365: the example has
+        // no simple-change[lane] edge, since compose-summary reads categorise, which a lane skips; the step validates without it.
         var embedded = ReviewWorkflowYaml.LoadDefault();
         legacy.Nodes.Select(n => (n.Id, n.Kind, n.Run)).ShouldBe(embedded.Nodes.Select(n => (n.Id, n.Kind, n.Run)));
         legacy.Edges.Select(e => (e.From, e.To, e.Label, e.MaxIterations, e.Overflow))
-            .ShouldBe(embedded.Edges.Select(e => (e.From, e.To, e.Label, e.MaxIterations, e.Overflow)), ignoreOrder: true);
+            .ShouldBe(embedded.Edges.Where(e => !(e.From == "simple-change" && e.Label == "lane"))
+                .Select(e => (e.From, e.To, e.Label, e.MaxIterations, e.Overflow)), ignoreOrder: true);
         legacy.Sections.Select(s => (s.Id, string.Join(",", s.NodeIds)))
             .ShouldBe(embedded.Sections.Select(s => (s.Id, string.Join(",", s.NodeIds))));
     }

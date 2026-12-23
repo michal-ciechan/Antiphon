@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { getApiErrorMessage } from '../../../api/client'
 import { reviewContextMapApi, type ContextMapItem, type ContextMapPinAction } from '../../../api/reviewContextMap'
+import { PhoneTable } from '../../../shared/PhoneTable'
 
 const KINDS = ['all', 'file', 'folder', 'pattern'] as const
 
@@ -81,7 +82,10 @@ export function ReviewContextMapPage() {
             {map.data.items.length} items from {map.data.repos.join(', ')} since {day(map.data.since)}; half-life {map.data.halfLifeDays} days;
             repo-wide from {map.data.minPullRequests} pull requests{map.data.truncated ? '; older evidence left out (MaxRows)' : ''}
           </Text>
-          <Table striped withTableBorder fz="xs" aria-label="Context map items">
+          <PhoneTable phone={{ rows: ['fit', 'grow', { as: 'fit', order: 1, label: 'Score' }, { as: 'fit', order: 1, label: 'PRs' },
+            { as: 'fit', order: 1, label: 'Outside pack' }, { as: 'fit', order: 1 }, { as: 'fit', order: 1, label: 'Groups' },
+            { as: 'fit', order: 1, label: 'Seen' }, { as: 'grow', order: 2 }, { as: 'fit', order: 2 }] }}
+            striped withTableBorder fz="xs" aria-label="Context map items">
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>Kind</Table.Th>
@@ -137,7 +141,7 @@ export function ReviewContextMapPage() {
                 </Table.Tr>
               ))}
             </Table.Tbody>
-          </Table>
+          </PhoneTable>
         </>
       )}
     </Stack>

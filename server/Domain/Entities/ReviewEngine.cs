@@ -834,6 +834,27 @@ public sealed class ReviewFindingEvent
 
     /// <summary>GitHub #190: the path glob for a <see cref="ReviewInstructionScope.Path"/> scope.</summary>
     public string? InstructionPath { get; set; }
+
+    /// <summary>
+    /// GitHub #363: the code-host operation the last sync attempt could not do: <c>reply</c> (nothing posted) or <c>resolve</c> (the
+    /// reply posted, the thread was not resolved). Null when no attempt failed.
+    /// </summary>
+    public string? SyncFailedOperation { get; set; }
+
+    /// <summary>GitHub #363: why: the failure kind (<c>Rejected</c>, <c>NotFound</c>, ..., or <c>NoAccess</c>), from the last attempt.</summary>
+    public string? SyncErrorKind { get; set; }
+
+    /// <summary>GitHub #363: the code host's message from the last failed attempt, or the note for a resolve skipped for access (#356).</summary>
+    public string? SyncError { get; set; }
+
+    /// <summary>GitHub #363: how many sync attempts failed (reset by a manual retry).</summary>
+    public int SyncAttempts { get; set; }
+
+    /// <summary>GitHub #363: when the last sync attempt ran.</summary>
+    public DateTime? SyncAttemptedAt { get; set; }
+
+    /// <summary>GitHub #363: a Pending event that failed is not tried again before this time (backoff); null is due now.</summary>
+    public DateTime? SyncNextAttemptAt { get; set; }
 }
 
 /// <summary>

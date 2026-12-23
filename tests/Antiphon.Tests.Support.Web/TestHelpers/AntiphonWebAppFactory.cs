@@ -140,6 +140,10 @@ public class AntiphonWebAppFactory : WebApplicationFactory<ServerProgram>
                 // GitHub #183: hosts share one database, so no host sweeps asks (opening asks for other tests' gates, handing their
                 // prompts to its own agents) unless its factory turns asks on.
                 ["Asks:Enabled"] = "false",
+                // GitHub #362: scripted PRs have no CODEOWNERS, so the unresolved-team finding (on by default) would add a finding to
+                // every review; a test that wants the ownership findings turns them on for its repository.
+                ["Review:Policy:Ownership:UnresolvedTeam:Severity"] = "off",
+                ["Review:Policy:Ownership:UnresolvedAuthor:Severity"] = "off",
                 [OperatorTokenFile.PathKey] = OperatorTokenPath,
             });
         });

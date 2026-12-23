@@ -286,8 +286,8 @@ Run `dotnet run --project tools/Antiphon.Checkpoints -- run --plan docs/superpow
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S2-red | `tests/Antiphon.Tests -> bin-c2188-oidc-s2-red/` | oidc-s2-red | `/*/*/OidcActivationBoundaryTests/*` | V-1–V-19, R-1–R-5 | 19 executed, 2 passed, 17 intentional assertion failures, 0 skipped, row exit 1 | 19 | 14 |
-| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2188-oidc-s2/` | oidc-s2-green | `/*/*/OidcActivationBoundaryTests/*` | V-1–V-19, R-1–R-5 | 19 executed, 19 passed, 0 failed/skipped, row exit 0 | 19 | 14 |
+| CP-1 | S2-red | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2188-oidc-s2-red/` | oidc-s2-red | `/*/*/OidcActivationBoundaryTests/*` | V-1–V-19, R-1–R-5 | 19 executed, 2 passed, 17 intentional assertion failures, 0 skipped, row exit 1 | 19 | 14 |
+| CP-2 | S2 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2188-oidc-s2/` | oidc-s2-green | `/*/*/OidcActivationBoundaryTests/*` | V-1–V-19, R-1–R-5 | 19 executed, 19 passed, 0 failed/skipped, row exit 0 | 19 | 14 |
 
 ## Restart and migration
 

@@ -145,14 +145,9 @@ public sealed class WorktreeNoFollowDeleteTests
     private static extern int renameat2(int olddirfd, string oldpath, int newdirfd, string newpath, uint flags);
 
     [Test]
+    [NativeLinuxOnly("The ancestor exchange uses Linux renameat2.")]
     public void C1717_D5_ExchangedSymlinkDoesNotDeleteOutsideFiles()
     {
-        if (!OperatingSystem.IsLinux())
-        {
-            Skip.Test("The ancestor exchange uses Linux renameat2.");
-            return;
-        }
-
         const int files = 80;
         const int attempts = 24;
         var root = Path.Combine(Path.GetTempPath(), "c1717-d5-" + Guid.NewGuid().ToString("N"));
@@ -209,28 +204,18 @@ public sealed class WorktreeNoFollowDeleteTests
     // CARD-1717 B-3: a repository marker that appears after the walk has listed a directory must
     // stop the walk. The Linux deleter used to check markers once, then unlink the rest.
     [Test]
+    [NativeLinuxOnly("The late-marker walk is the Linux no-follow deleter.")]
     public void C1717_B3_LateRepositoryMarkerStopsTheWalk()
     {
-        if (!OperatingSystem.IsLinux())
-        {
-            Skip.Test("The late-marker walk is the Linux no-follow deleter.");
-            return;
-        }
-
         AssertLateMarkerStopsTheWalk("child", "child");
     }
 
     // CARD-1717 B-3: the marker can appear in a directory above the one being walked. That directory's
     // working tree includes the subtree, so the walk below it must stop as well.
     [Test]
+    [NativeLinuxOnly("The late-marker walk is the Linux no-follow deleter.")]
     public void C1717_B3_LateRepositoryMarkerAboveTheWalkStopsIt()
     {
-        if (!OperatingSystem.IsLinux())
-        {
-            Skip.Test("The late-marker walk is the Linux no-follow deleter.");
-            return;
-        }
-
         AssertLateMarkerStopsTheWalk("parent/child", "parent");
     }
 
@@ -285,14 +270,9 @@ public sealed class WorktreeNoFollowDeleteTests
     // CARD-1717 B-3: under a receipt, a name created in a directory the walk has not listed yet is refused
     // when that directory is listed, before any of its approved entries is unlinked.
     [Test]
+    [NativeLinuxOnly("The mid-walk receipt checks are the Linux no-follow deleter; Windows needs a native witness.")]
     public void C1717_B3_NameAddedToAnUnwalkedDirectoryHolds()
     {
-        if (!OperatingSystem.IsLinux())
-        {
-            Skip.Test("The mid-walk receipt checks are the Linux no-follow deleter; Windows needs a native witness.");
-            return;
-        }
-
         using var world = new WalkWorld();
         var outcome = world.DeleteWhileWalking((walked, other) =>
         {
@@ -310,14 +290,9 @@ public sealed class WorktreeNoFollowDeleteTests
     // CARD-1717 B-3: a name created in the directory being walked is never unlinked; the emptied directory
     // is listed again and the walk stops as a receipt refusal, not as a failed rmdir.
     [Test]
+    [NativeLinuxOnly("The mid-walk receipt checks are the Linux no-follow deleter; Windows needs a native witness.")]
     public void C1717_B3_NameAddedToTheWalkedDirectoryHolds()
     {
-        if (!OperatingSystem.IsLinux())
-        {
-            Skip.Test("The mid-walk receipt checks are the Linux no-follow deleter; Windows needs a native witness.");
-            return;
-        }
-
         using var world = new WalkWorld();
         var outcome = world.DeleteWhileWalking((walked, _) =>
         {
@@ -333,14 +308,9 @@ public sealed class WorktreeNoFollowDeleteTests
     // CARD-1717 B-3: an approved file rewritten during the walk is hashed again just before its unlink
     // and kept with its new bytes.
     [Test]
+    [NativeLinuxOnly("The mid-walk receipt checks are the Linux no-follow deleter; Windows needs a native witness.")]
     public void C1717_B3_BytesChangedDuringTheWalkAreKept()
     {
-        if (!OperatingSystem.IsLinux())
-        {
-            Skip.Test("The mid-walk receipt checks are the Linux no-follow deleter; Windows needs a native witness.");
-            return;
-        }
-
         using var world = new WalkWorld();
         var outcome = world.DeleteWhileWalking((_, other) =>
         {
@@ -356,14 +326,9 @@ public sealed class WorktreeNoFollowDeleteTests
     // CARD-1717 B-2: Linux reuses a freed directory inode. A directory created later at the same inode must
     // not carry the recorded identity, or a replacement would inherit the receipt.
     [Test]
+    [NativeLinuxOnly("Inode reuse is the Linux identity; Windows file ids are a separate native witness.")]
     public void C1717_B2_ReusedInodeIsANewDirectoryIdentity()
     {
-        if (!OperatingSystem.IsLinux())
-        {
-            Skip.Test("Inode reuse is the Linux identity; Windows file ids are a separate native witness.");
-            return;
-        }
-
         // A private parent a few levels down keeps other writers out of the freed inode's group.
         var root = Path.Combine(Path.GetTempPath(), "c1717-b2-inode-" + Guid.NewGuid().ToString("N"));
         var parent = Path.Combine(root, "a", "b");
@@ -402,14 +367,9 @@ public sealed class WorktreeNoFollowDeleteTests
     // per-unlink hash has already read. The hash still matches the receipt, so only a write-stability check on
     // the hashed descriptor tells the bytes on disk from the bytes hashed. The new bytes must survive.
     [Test]
+    [NativeLinuxOnly("The inotify-timed writer is Linux; the Windows deny-write hash is C1717_B3_WindowsOpenWriterRefusesTheDelete.")]
     public void C1717_B3_WriteThroughAnOpenHandleDuringTheHashIsKept()
     {
-        if (!OperatingSystem.IsLinux())
-        {
-            Skip.Test("The inotify-timed writer is Linux; the Windows deny-write hash is C1717_B3_WindowsOpenWriterRefusesTheDelete.");
-            return;
-        }
-
         var root = Path.Combine(Path.GetTempPath(), "c1717-b3-openfd-" + Guid.NewGuid().ToString("N"));
         var tree = Path.Combine(root, "tree");
         var big = Path.Combine(tree, "big.bin");

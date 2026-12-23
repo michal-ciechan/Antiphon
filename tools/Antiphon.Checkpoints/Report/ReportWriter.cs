@@ -160,17 +160,6 @@ public static class ReportWriter
                 || report.Commit != (state.Source.Start.Commit ?? "")
                 || JsonSerializer.Serialize(report.Source, Json) != JsonSerializer.Serialize(state.Source, Json))
                 return "receipt-stale-or-source-mismatching: report.json";
-            if (report.ExitCode == 0 && !report.CleanedOutputs)
-            {
-                foreach (var output in report.OutputPaths)
-                {
-                    var path = Path.Combine(output, "checkpoint-build-source.json");
-                    if (!context.Io.FileExists(path)) return "receipt-missing: " + path;
-                    var binding = ReceiptJson.Read<CheckpointBuildBinding>(context, path, CheckpointApp.Json, cancellationToken);
-                    if (binding is null || binding.Commit != report.Commit || binding.Fingerprint != report.Source.Start.Fingerprint)
-                        return "receipt-source-mismatching: " + path;
-                }
-            }
             return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)

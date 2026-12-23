@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Antiphon.Tests.Application;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
+using TUnit.Core;
 
 namespace Antiphon.Tests.Scripts;
 
@@ -16,6 +17,16 @@ internal static class C1361CensusProbes
     private const string ThirdProject = "cccccccc-cccc-cccc-cccc-cccccccccccc";
     private const string Id = "11111111-1111-1111-1111-111111111111";
     private const string Event = "44444444-4444-4444-4444-444444444444";
+    // The host programs are c590-remote.sh's own census functions (associative arrays, bash 4+). macOS ships bash 3.2
+    // on a BSD userland, and the script only runs under Linux bash, so the host half skips there as
+    // RemoteScriptContractSupport.LinuxShell does. The jq-only host checks and the wrapper half still run.
+    private static readonly string? NoHostShell = OperatingSystem.IsMacOS()
+        ? "No Linux shell: macOS bash is 3.2 on a BSD userland, and c590-remote.sh's census functions only run under Linux bash."
+        : null;
+    private static void SkipWithoutHostShell()
+    {
+        if (NoHostShell is not null) Skip.Test(NoHostShell);
+    }
     private static string PathFor(string project, string kind = "open") =>
         $"/api/agent-tasks?projectId={project}&unscoped=include&includeChecks=true&" +
         (kind == "open" ? "status=Queued,Dispatched,Working,Blocked" : "landPending=true");
@@ -65,6 +76,7 @@ internal static class C1361CensusProbes
 
     internal static async Task Status(bool host, bool passes)
     {
+        if (host) SkipWithoutHostShell();
         var unsafeError = passes ? "RecycleTaskCensusUnknown cause=Unstable" : "RecycleLandUnknown";
         // CARD-1697: the compared closure is bound-only, so an off-runner row whose non-status facts or land
         // proof change between the passes passes and stays receipted. List/detail disagreement still refuses.
@@ -194,6 +206,7 @@ internal static class C1361CensusProbes
     // appearance with a land timestamp or in the land closure is still Unstable. Every vector runs so a red run names each defect.
     internal static async Task StandingScope(bool host)
     {
+        if (host) SkipWithoutHostShell();
         const string Scoped = "66666666-6666-6666-6666-666666666666";
         var failures = new List<string>();
         var vectors = new List<Vector>();
@@ -268,6 +281,7 @@ internal static class C1361CensusProbes
         // Both languages run even when the pre-fix baseline fails; each independently diagnoses the defect.
         foreach (var host in new[] { false, true })
         {
+            if (host && NoHostShell is not null) continue;
             try
             {
                 foreach (var kind in new[] { "open", "land" })
@@ -343,6 +357,7 @@ internal static class C1361CensusProbes
             catch (Exception e) { failures.Add((host ? "host: " : "wrapper: ") + e.Message); }
         }
         failures.ShouldBeEmpty(string.Join("\n", failures));
+        SkipWithoutHostShell();
     }
 
     // The incident: six collected rows, then the nested scope advertises five.
@@ -352,6 +367,7 @@ internal static class C1361CensusProbes
         var failures = new List<string>();
         foreach (var host in new[] { false, true })
         {
+            if (host && NoHostShell is not null) continue;
             try
             {
                 var removed = await Probe(host, IncidentRequests(), removed: true);
@@ -413,6 +429,7 @@ internal static class C1361CensusProbes
             catch (Exception e) { failures.Add((host ? "host: " : "wrapper: ") + e.Message); }
         }
         failures.ShouldBeEmpty(string.Join("\n", failures));
+        SkipWithoutHostShell();
     }
 
     private static JsonObject IncidentRequests()
@@ -567,6 +584,7 @@ internal static class C1361CensusProbes
     }
     private static string HostProgram(string root, bool wait)
     {
+        SkipWithoutHostShell();
         var source = File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c590-remote.sh"));
         var functions = Regex.Matches(source, @"(?ms)^c1008_tasks(?:_\w+)?\(\) \{\n.*?^\}").Select(m => m.Value);
         return string.Join('\n', functions) + "\n" + $$"""

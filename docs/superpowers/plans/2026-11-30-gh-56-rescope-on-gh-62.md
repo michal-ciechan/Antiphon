@@ -124,11 +124,11 @@ Lane: linux, the server2 default (`GET /api/runner-defaults` → `server2`). No 
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-gh56-s1/` | s1-red | `/*/*/(ReviewPollingApiTests*)\|(GitHubCodeHostTests*)\|(ReviewRunCloseApiTests*)/(Unanswered_accepted_command*)\|(Write_without_captured_repository*)\|(Close_ends_outstanding_work*)` | S1 witnesses | 3 executed, 0 failed/skipped; red at the stack tip | 3 | 6 |
-| CP-2 | S1 | CP-1 | s1-green | `/*/*/(ReviewPollingApiTests*)\|(GitHubCodeHostTests*)\|(GitHubThreadResolutionTests*)\|(ReviewRunCloseApiTests*)\|(ReviewEngineRouteDocumentationTests*)\|(ReviewExecutorApiTests*)/*` | touched classes | 0 failed/skipped | 26 | 10 |
+| CP-1 | S1 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-gh56-s1-rw-cp-1/` | s1-red | `/*/*/(ReviewPollingApiTests*)|(GitHubCodeHostTests*)|(ReviewRunCloseApiTests*)/(Unanswered_accepted_command*)|(Write_without_captured_repository*)|(Close_ends_outstanding_work*)` | S1 witnesses | 3 executed, 0 failed/skipped; red at the stack tip | 3 | 6 |
+| CP-2 | S1 | tests/Antiphon.Tests -> bin-gh56-s1/ | s1-green | `/*/*/(ReviewPollingApiTests*)|(GitHubCodeHostTests*)|(GitHubThreadResolutionTests*)|(ReviewRunCloseApiTests*)|(ReviewEngineRouteDocumentationTests*)|(ReviewExecutorApiTests*)/*` | touched classes | 0 failed/skipped | 26 | 10 |
 | CP-3 | S1 | `tests/Antiphon.Migrations.Tests -> bin-gh56-s1-mig/` | s1-migrations | `/*/*/(WholeMigrationHistoryTests*)\|(MigrationWindowGuardTests*)/*` | migration | 0 failed/skipped | 6 | 8 |
-| CP-4 | S2 | `tests/Antiphon.Tests -> bin-gh56-s2/` | s2-red | `/*/*/ReviewRunIntakeApiTests/*` | S2 witnesses | 4 executed, 0 failed/skipped; red at the S1 tip | 4 | 6 |
-| CP-5 | S2 | CP-4 | s2-green | `/*/*/(ReviewPollingApiTests*)\|(ReviewSignInApiTests*)\|(ReviewEngineRouteDocumentationTests*)/*` | intake callers | 0 failed/skipped | 30 | 12 |
+| CP-4 | S2 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-gh56-s2-rw-cp-4/` | s2-red | `/*/*/ReviewRunIntakeApiTests/*` | S2 witnesses | 4 executed, 0 failed/skipped; red at the S1 tip | 4 | 6 |
+| CP-5 | S2 | tests/Antiphon.Tests -> bin-gh56-s2/ | s2-green | `/*/*/(ReviewPollingApiTests*)|(ReviewSignInApiTests*)|(ReviewEngineRouteDocumentationTests*)/*` | intake callers | 0 failed/skipped | 30 | 12 |
 | CP-6 | S2 | `tests/Antiphon.Migrations.Tests -> bin-gh56-s2-mig/` | s2-migrations | `/*/*/(ReviewRunOpenIdentityMigrationTests*)\|(WholeMigrationHistoryTests*)\|(MigrationWindowGuardTests*)/*` | migration witness | 0 failed/skipped | 7 | 9 |
 
 Suffix check: no existing class starts with `ReviewRunCloseApiTests`, `ReviewRunIntakeApiTests` or `ReviewRunOpenIdentityMigrationTests`. `ReviewIntake*` classes do not match `ReviewRunIntake*`.

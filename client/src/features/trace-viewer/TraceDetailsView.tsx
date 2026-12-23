@@ -31,10 +31,15 @@ import {
   TRUNCATION_MARKER,
 } from './traceFormat'
 import type { TranscriptEvent, TranscriptSpan } from './traceModel'
+import { RawButtons } from './RawButtons'
+import { rawFile } from './readerDownloads'
+import { useSuggestion } from '../../shared/suggestions'
 
 const PRE = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: 12 } as const
 
 function CopyText({ text, label }: { text: string; label: string }) {
+  const downloads = useSuggestion('transcript-downloads')
+  if (downloads) return <RawButtons file={rawFile(label, text)} label={label} download />
   return (
     <CopyButton value={text}>
       {({ copied, copy }) => (
@@ -73,9 +78,10 @@ function TextBlock({ title, text, json }: { title: string; text: string; json?: 
   )
 }
 
-function ErrorCallout({ span }: { span: TranscriptSpan }) {
+function ErrorCallout({ span, quiet }: { span: TranscriptSpan; quiet: boolean }) {
   const meta = span.metadata
   if (!meta.isError && meta.descendantErrors === 0) return null
+  if (quiet) return meta.isError ? <Text size="xs" c="red.4" fw={600} data-testid="span-error-detail">Failed: {errorDetailLine(meta).replaceAll('_', ' ')}</Text> : null
   return (
     <Alert color="danger" variant="light" icon={<TbAlertTriangle size={16} />} title={meta.isError ? 'This span failed' : 'Failures below'} p="xs">
       <Stack gap={2}>
@@ -95,7 +101,7 @@ function ErrorCallout({ span }: { span: TranscriptSpan }) {
   )
 }
 
-function InputOutputTab({ span, contentEnabled, extras }: { span: TranscriptSpan; contentEnabled: boolean; extras?: ReactNode }) {
+function InputOutputTab({ span, contentEnabled, extras, quiet }: { span: TranscriptSpan; contentEnabled: boolean; extras?: ReactNode; quiet: boolean }) {
   const attrs = span.metadata.attributes
   const inputJson = attrs['input.mime_type'] === 'application/json' || span.metadata.kind === 'tool'
   const outputJson = attrs['output.mime_type'] === 'application/json'
@@ -106,7 +112,7 @@ function InputOutputTab({ span, contentEnabled, extras }: { span: TranscriptSpan
   const none = !span.input && !span.output && !stderr && !error && !body && !extras && !fallback
   return (
     <Stack gap="sm">
-      <ErrorCallout span={span} />
+      <ErrorCallout span={span} quiet={quiet} />
       {fallback && (
         <Alert color="warning" variant="light" p="xs" title={`Fallback: ${fallback}`} data-testid="span-fallback">
           <Text size="xs" style={PRE}>
@@ -245,7 +251,7 @@ function AttributesTab({ span }: { span: TranscriptSpan }) {
   )
 }
 
-function DetailsHeader({ span }: { span: TranscriptSpan }) {
+function DetailsHeader({ span, name }: { span: TranscriptSpan; name?: string }) {
   const meta = span.metadata
   const hideUsage = hidesZeroUsage(meta)
   const tokens = hideUsage ? null : formatSpanTokens(span)
@@ -254,7 +260,7 @@ function DetailsHeader({ span }: { span: TranscriptSpan }) {
   return (
     <Group gap={6} wrap="wrap">
       <Text size="sm" fw={600} style={{ overflowWrap: 'anywhere' }}>
-        {span.title}
+        {name ?? span.title}
       </Text>
       <Badge size="xs" variant="light" color={SPAN_KIND_META[meta.kind].color}>
         {meta.subagent ? 'Sub-agent' : SPAN_KIND_META[meta.kind].label}
@@ -302,7 +308,7 @@ type DetailsTab = 'io' | 'thinking' | 'diff' | 'events' | 'attributes' | 'raw'
  * One span's header and tabs; tabs without anything to show are left out. GitHub #169: `extras` is the caller's own
  * content for the In/Out tab (the run trace's retained request and response of a model call).
  */
-export function TraceDetailsView({ span, contentEnabled, extras }: { span: TranscriptSpan; contentEnabled: boolean; extras?: ReactNode }) {
+export function TraceDetailsView({ span, contentEnabled, extras, name }: { span: TranscriptSpan; contentEnabled: boolean; extras?: ReactNode; name?: string }) {
   const [tab, setTab] = useState<DetailsTab>('io')
   const meta = span.metadata
   const available: Record<DetailsTab, boolean> = {
@@ -316,7 +322,7 @@ export function TraceDetailsView({ span, contentEnabled, extras }: { span: Trans
   const current = available[tab] ? tab : 'io'
   return (
     <Stack gap="xs" data-testid="trace-details" miw={0}>
-      <DetailsHeader span={span} />
+      <DetailsHeader span={span} name={name} />
       <Tabs value={current} onChange={(value) => value && setTab(value as DetailsTab)} keepMounted={false}>
         <Tabs.List>
           <Tabs.Tab value="io">In/Out</Tabs.Tab>
@@ -328,7 +334,7 @@ export function TraceDetailsView({ span, contentEnabled, extras }: { span: Trans
         </Tabs.List>
         <Box pt="xs">
           <Tabs.Panel value="io">
-            <InputOutputTab span={span} contentEnabled={contentEnabled} extras={extras} />
+            <InputOutputTab span={span} contentEnabled={contentEnabled} extras={extras} quiet={name !== undefined} />
           </Tabs.Panel>
           <Tabs.Panel value="thinking">
             <ThinkingTab span={span} />

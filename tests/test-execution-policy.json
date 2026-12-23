@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "5048b372dcc9a3925cc21fe802146016f8fc908461d0a1d73361f1cac1914400",
+  "policyHash": "683707584ba1b20cb9bc4851a4bc7a84073dac9ed653e4b16ebb4c3e4e11a043",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -31,7 +31,22 @@
     "host-cleanup",
     "server-byoa",
     "server-teamhome",
-    "server-apisettings"
+    "server-apisettings",
+    "server-apikeys",
+    "server-agenttui",
+    "server-hosting",
+    "server-phonehome",
+    "server-sessionqueue",
+    "server-reviewweb",
+    "server-routing",
+    "server-channels",
+    "server-distillation",
+    "server-quotas",
+    "server-boot",
+    "server-worktree-cleanup",
+    "server-held-events",
+    "server-workspace-paths",
+    "server-receipt-scan"
   ],
   "profiles": {
     "nightly": {
@@ -65,7 +80,22 @@
         "host-cleanup",
         "server-byoa",
         "server-teamhome",
-        "server-apisettings"
+        "server-apisettings",
+        "server-apikeys",
+        "server-agenttui",
+        "server-hosting",
+        "server-phonehome",
+        "server-sessionqueue",
+        "server-reviewweb",
+        "server-routing",
+        "server-channels",
+        "server-distillation",
+        "server-quotas",
+        "server-boot",
+        "server-worktree-cleanup",
+        "server-held-events",
+        "server-workspace-paths",
+        "server-receipt-scan"
       ],
       "description": "The unattended suites, including the standalone CARD-1564 observability assembly. E2E stays out; OptIn/Explicit still excludes.",
       "exclusions": []
@@ -104,7 +134,22 @@
         "host-cleanup",
         "server-byoa",
         "server-teamhome",
-        "server-apisettings"
+        "server-apisettings",
+        "server-apikeys",
+        "server-agenttui",
+        "server-hosting",
+        "server-phonehome",
+        "server-sessionqueue",
+        "server-reviewweb",
+        "server-routing",
+        "server-channels",
+        "server-distillation",
+        "server-quotas",
+        "server-boot",
+        "server-worktree-cleanup",
+        "server-held-events",
+        "server-workspace-paths",
+        "server-receipt-scan"
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
@@ -913,11 +958,8 @@
           "class": "C2368CheckpointSlotLayoutTests",
           "methods": [
             "C2368_CheckpointOutputReleasesAndReusesSlot",
-            "C2368_FallbackProjectPathReleasesAndReusesSlot",
-            "C2368_ReferenceFolderIsOnLinuxCommandLine",
-            "C2368_GlobalReferenceFolderReachesSdk",
-            "C2368_FallbackArtifactsPathIsSafe",
-            "C2368_WarmProjectPathIsSafe"
+            "C2368_ReferenceFolderIsATrackedLinuxDefault",
+            "C2368_TrackedReferenceFolderReachesSdk"
           ],
           "reason": "Explicit CARD-2368 witnesses run by exact method in the required native Linux rc companion.",
           "owner": "CARD-2368"
@@ -1429,41 +1471,12 @@
         },
         {
           "suite": "checkpoints",
-          "class": "CheckpointConfinementLedgerTests",
-          "methods": [
-            "unchanged_ledger_entries_are_not_hashed_when_the_slot_is_granted"
-          ],
-          "platform": "windows",
-          "reason": "Linux-only by construction: the statx stamp (inode and ctime) is read on Linux only. The case remains required on Linux.",
-          "owner": "CARD-0590"
-        },
-        {
-          "suite": "checkpoints",
           "class": "CheckpointReceiptSafetyTests",
           "methods": [
             "linux_fifo_receipts_refuse_within_four_seconds"
           ],
           "platform": "windows",
           "reason": "Linux-only by construction: Linux FIFO qualification. The case remains required on Linux.",
-          "owner": "CARD-0590"
-        },
-        {
-          "suite": "checkpoints",
-          "class": "OutputCleanupTests",
-          "methods": [
-            "external_build_payload_is_adopted_at_seal_and_removed_on_green",
-            "file_added_after_seal_is_refused_and_kept",
-            "file_modified_after_seal_is_refused_and_kept",
-            "symlink_in_a_build_output_is_refused_before_and_after_seal",
-            "tracked_file_in_an_adopted_build_output_is_refused_and_kept",
-            "adopted_build_output_over_the_entry_cap_is_unsafe_tree",
-            "hard_linked_build_file_is_not_adopted_and_outside_bytes_stay",
-            "independent_writer_after_build_exit_is_not_adopted_and_cleanup_keeps_it",
-            "seal_without_driver_observed_build_exit_adopts_nothing",
-            "hanging_git_is_refused_and_killed_within_the_bound"
-          ],
-          "platform": "windows",
-          "reason": "Linux-only by construction: Linux statx seal and hanging-git proof. The case remains required on Linux.",
           "owner": "CARD-0590"
         },
         {
@@ -1676,16 +1689,6 @@
           "platform": "windows",
           "reason": "Linux-only by construction: native Linux volume retirement apply-gate host contracts (bash, flock and POSIX filesystem semantics). The case remains required on Linux.",
           "owner": "CARD-1050"
-        },
-        {
-          "suite": "checkpoints",
-          "class": "CheckpointStampSafetyTests",
-          "methods": [
-            "tracked_stamp_shapes_are_bounded_and_leave_results_in_place"
-          ],
-          "platform": "windows",
-          "reason": "Linux-only by construction: Linux source-shape qualification. The case remains required on Linux.",
-          "owner": "CARD-0590"
         },
         {
           "suite": "checkpoints",
@@ -1946,6 +1949,23 @@
           "suite": "antiphon",
           "class": "WorktreeNoFollowDeleteTests",
           "methods": [
+            "C1717_B2_ReusedInodeIsANewDirectoryIdentity",
+            "C1717_B3_BytesChangedDuringTheWalkAreKept",
+            "C1717_B3_LateRepositoryMarkerAboveTheWalkStopsIt",
+            "C1717_B3_LateRepositoryMarkerStopsTheWalk",
+            "C1717_B3_NameAddedToAnUnwalkedDirectoryHolds",
+            "C1717_B3_NameAddedToTheWalkedDirectoryHolds",
+            "C1717_B3_WriteThroughAnOpenHandleDuringTheHashIsKept",
+            "C1717_D5_ExchangedSymlinkDoesNotDeleteOutsideFiles"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: the no-follow walk exercises Linux inode reuse, directory descriptors, inotify and renameat2. The Windows deny-write witness remains required on Windows.",
+          "owner": "CARD-1717"
+        },
+        {
+          "suite": "antiphon",
+          "class": "WorktreeNoFollowDeleteTests",
+          "methods": [
             "C1737_PostHashWriteSurvivesFinalStat"
           ],
           "platform": "windows",
@@ -2178,7 +2198,22 @@
     "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj",
     "tests/Antiphon.Server.Byoa.Tests/Antiphon.Server.Byoa.Tests.csproj",
     "tests/Antiphon.Server.TeamHome.Tests/Antiphon.Server.TeamHome.Tests.csproj",
-    "tests/Antiphon.Server.ApiSettings.Tests/Antiphon.Server.ApiSettings.Tests.csproj"
+    "tests/Antiphon.Server.ApiSettings.Tests/Antiphon.Server.ApiSettings.Tests.csproj",
+    "tests/Antiphon.Server.ApiKeys.Tests/Antiphon.Server.ApiKeys.Tests.csproj",
+    "tests/Antiphon.Server.AgentTui.Tests/Antiphon.Server.AgentTui.Tests.csproj",
+    "tests/Antiphon.Server.Hosting.Tests/Antiphon.Server.Hosting.Tests.csproj",
+    "tests/Antiphon.Server.PhoneHome.Tests/Antiphon.Server.PhoneHome.Tests.csproj",
+    "tests/Antiphon.Server.SessionQueue.Tests/Antiphon.Server.SessionQueue.Tests.csproj",
+    "tests/Antiphon.Server.ReviewWeb.Tests/Antiphon.Server.ReviewWeb.Tests.csproj",
+    "tests/Antiphon.Server.Routing.Tests/Antiphon.Server.Routing.Tests.csproj",
+    "tests/Antiphon.Server.Channels.Tests/Antiphon.Server.Channels.Tests.csproj",
+    "tests/Antiphon.Server.Distillation.Tests/Antiphon.Server.Distillation.Tests.csproj",
+    "tests/Antiphon.Server.Quotas.Tests/Antiphon.Server.Quotas.Tests.csproj",
+    "tests/Antiphon.Server.Boot.Tests/Antiphon.Server.Boot.Tests.csproj",
+    "tests/Antiphon.Server.WorktreeCleanup.Tests/Antiphon.Server.WorktreeCleanup.Tests.csproj",
+    "tests/Antiphon.Server.HeldEvents.Tests/Antiphon.Server.HeldEvents.Tests.csproj",
+    "tests/Antiphon.Server.WorkspacePaths.Tests/Antiphon.Server.WorkspacePaths.Tests.csproj",
+    "tests/Antiphon.Server.ReceiptScan.Tests/Antiphon.Server.ReceiptScan.Tests.csproj"
   ],
   "suites": {
     "antiphon": {
@@ -2439,6 +2474,111 @@
       "name": "Antiphon.Server.ApiSettings.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.ApiSettings.Tests",
+      "mode": "unattended"
+    },
+    "server-apikeys": {
+      "project": "tests/Antiphon.Server.ApiKeys.Tests/Antiphon.Server.ApiKeys.Tests.csproj",
+      "name": "Antiphon.Server.ApiKeys.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.ApiKeys.Tests",
+      "mode": "unattended"
+    },
+    "server-agenttui": {
+      "project": "tests/Antiphon.Server.AgentTui.Tests/Antiphon.Server.AgentTui.Tests.csproj",
+      "name": "Antiphon.Server.AgentTui.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.AgentTui.Tests",
+      "mode": "unattended"
+    },
+    "server-hosting": {
+      "project": "tests/Antiphon.Server.Hosting.Tests/Antiphon.Server.Hosting.Tests.csproj",
+      "name": "Antiphon.Server.Hosting.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Hosting.Tests",
+      "mode": "unattended"
+    },
+    "server-phonehome": {
+      "project": "tests/Antiphon.Server.PhoneHome.Tests/Antiphon.Server.PhoneHome.Tests.csproj",
+      "name": "Antiphon.Server.PhoneHome.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.PhoneHome.Tests",
+      "mode": "unattended"
+    },
+    "server-sessionqueue": {
+      "project": "tests/Antiphon.Server.SessionQueue.Tests/Antiphon.Server.SessionQueue.Tests.csproj",
+      "name": "Antiphon.Server.SessionQueue.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.SessionQueue.Tests",
+      "mode": "unattended"
+    },
+    "server-reviewweb": {
+      "project": "tests/Antiphon.Server.ReviewWeb.Tests/Antiphon.Server.ReviewWeb.Tests.csproj",
+      "name": "Antiphon.Server.ReviewWeb.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.ReviewWeb.Tests",
+      "mode": "unattended"
+    },
+    "server-routing": {
+      "project": "tests/Antiphon.Server.Routing.Tests/Antiphon.Server.Routing.Tests.csproj",
+      "name": "Antiphon.Server.Routing.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Routing.Tests",
+      "mode": "unattended"
+    },
+    "server-channels": {
+      "project": "tests/Antiphon.Server.Channels.Tests/Antiphon.Server.Channels.Tests.csproj",
+      "name": "Antiphon.Server.Channels.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Channels.Tests",
+      "mode": "unattended"
+    },
+    "server-distillation": {
+      "project": "tests/Antiphon.Server.Distillation.Tests/Antiphon.Server.Distillation.Tests.csproj",
+      "name": "Antiphon.Server.Distillation.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Distillation.Tests",
+      "mode": "unattended"
+    },
+    "server-quotas": {
+      "project": "tests/Antiphon.Server.Quotas.Tests/Antiphon.Server.Quotas.Tests.csproj",
+      "name": "Antiphon.Server.Quotas.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Quotas.Tests",
+      "mode": "unattended"
+    },
+    "server-boot": {
+      "project": "tests/Antiphon.Server.Boot.Tests/Antiphon.Server.Boot.Tests.csproj",
+      "name": "Antiphon.Server.Boot.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.Boot.Tests",
+      "mode": "unattended"
+    },
+    "server-worktree-cleanup": {
+      "project": "tests/Antiphon.Server.WorktreeCleanup.Tests/Antiphon.Server.WorktreeCleanup.Tests.csproj",
+      "name": "Antiphon.Server.WorktreeCleanup.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.WorktreeCleanup.Tests",
+      "mode": "unattended"
+    },
+    "server-held-events": {
+      "project": "tests/Antiphon.Server.HeldEvents.Tests/Antiphon.Server.HeldEvents.Tests.csproj",
+      "name": "Antiphon.Server.HeldEvents.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.HeldEvents.Tests",
+      "mode": "unattended"
+    },
+    "server-workspace-paths": {
+      "project": "tests/Antiphon.Server.WorkspacePaths.Tests/Antiphon.Server.WorkspacePaths.Tests.csproj",
+      "name": "Antiphon.Server.WorkspacePaths.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.WorkspacePaths.Tests",
+      "mode": "unattended"
+    },
+    "server-receipt-scan": {
+      "project": "tests/Antiphon.Server.ReceiptScan.Tests/Antiphon.Server.ReceiptScan.Tests.csproj",
+      "name": "Antiphon.Server.ReceiptScan.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.ReceiptScan.Tests",
       "mode": "unattended"
     }
   },
@@ -2763,10 +2903,100 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.ApiSettings.Tests/Antiphon.Server.ApiSettings.Tests.csproj",
       "reason": "Smaller builds step 5f gives API settings integration tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.ApiKeys.Tests/Antiphon.Server.ApiKeys.Tests.csproj",
+      "reason": "Smaller builds step 5g gives API key unit and integration tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.AgentTui.Tests/Antiphon.Server.AgentTui.Tests.csproj",
+      "reason": "Smaller builds step 5h gives Agent TUI unit and integration tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Hosting.Tests/Antiphon.Server.Hosting.Tests.csproj",
+      "reason": "Smaller builds step 5i gives server startup and HTTP integration tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.PhoneHome.Tests/Antiphon.Server.PhoneHome.Tests.csproj",
+      "reason": "Smaller builds step 5k gives phone-home integration tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.SessionQueue.Tests/Antiphon.Server.SessionQueue.Tests.csproj",
+      "reason": "Smaller builds step 5l gives session message queue tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.ReviewWeb.Tests/Antiphon.Server.ReviewWeb.Tests.csproj",
+      "reason": "Smaller builds step 5m gives Review web tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Routing.Tests/Antiphon.Server.Routing.Tests.csproj",
+      "reason": "Smaller builds step 5n gives complexity and routing pin tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Channels.Tests/Antiphon.Server.Channels.Tests.csproj",
+      "reason": "Smaller builds step 5o gives channel ingress and agent messaging tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Distillation.Tests/Antiphon.Server.Distillation.Tests.csproj",
+      "reason": "Smaller builds step 5p gives output distillation tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Quotas.Tests/Antiphon.Server.Quotas.Tests.csproj",
+      "reason": "Smaller builds step 5q gives provider quota and model availability tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.Boot.Tests/Antiphon.Server.Boot.Tests.csproj",
+      "reason": "Smaller builds step 5r gives launch and boot policy tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.WorktreeCleanup.Tests/Antiphon.Server.WorktreeCleanup.Tests.csproj",
+      "reason": "Smaller builds step 5s gives worktree cleanup tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.HeldEvents.Tests/Antiphon.Server.HeldEvents.Tests.csproj",
+      "reason": "Smaller builds step 5t gives held event tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.WorkspacePaths.Tests/Antiphon.Server.WorkspacePaths.Tests.csproj",
+      "reason": "Smaller builds step 5u gives workspace path tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.ReceiptScan.Tests/Antiphon.Server.ReceiptScan.Tests.csproj",
+      "reason": "Smaller builds step 5v gives receipt scan tests their own nightly and rc suite."
     }
   ],
   "selectionCatalog": {
-    "hash": "b9a05c0b2b0dab176ba0afa06e585f2aaabbd4d67658b46f4b3852d617e73970",
+    "hash": "712cfcff977052961a5c989f3ab1d72518244a42381739a66a30c293dd201d79",
     "path": "tests/test-selection-policy.json"
   }
 }

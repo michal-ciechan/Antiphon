@@ -59,6 +59,10 @@ namespace Antiphon.Scripts
             // The herdr upstream check (GitHub #255) answers every input itself, its JSON summary the last stdout line: exit 0
             // ok or changed, 1 failed, 2 usage.
             [HerdrUpstreamCheckCommand.Name] = HerdrUpstreamCheckCommand.Run,
+            // github-issues: exit 0 printed, 1 gh failed. Usage is 2.
+            [GithubIssueQueueCommand.Name] = GithubIssueQueueCommand.Run,
+            // ux-votes: exit 0 printed, 1 gh failed. Usage is 2.
+            [UxVotesCommand.Name] = UxVotesCommand.Run,
             // The timing report answers every input itself: exit 0 printed, 1 the selection cannot be read (one stderr line), 2 usage.
             [TestTimingReportCommand.Name] = TestTimingReportCommand.Run,
             // The timing journal writer answers every input itself: exit 0 written or already there, 1 refused (one stderr line), 2 usage.
@@ -96,6 +100,7 @@ namespace Antiphon.Scripts
             // stopped, 2 dry run or refused, 3 incomplete, 4 lock retained, 5 not Windows. Usage is 2 for each.
             [QualificationObserveCommand.Name] = QualificationObserveCommand.Run,
             [QualificationPreflightCommand.Name] = QualificationPreflightCommand.Run,
+            [QualificationInvariantPreflightCommand.Name] = QualificationInvariantPreflightCommand.Run,
             [QualificationLaunchCommand.Name] = QualificationLaunchCommand.Run,
             [QualificationStartSupervisorCommand.Name] = QualificationStartSupervisorCommand.Run,
             [QualificationSuperviseCommand.Name] = QualificationSuperviseCommand.Run,
@@ -439,9 +444,9 @@ namespace Antiphon.Scripts
                 + " | " + TestTimingReportCommand.Usage + " | " + TestTimingEventCommand.Usage + " | " + TestSelectionCommand.Usage + " | " + ImpactedClassesCommand.Usage
                 + " | " + DerivedImpactIndexCommand.Usage + " | " + RebaseOntoCommand.Usage + " | " + QualificationEtaCommand.Usage + " | " + WatchQualCommand.Usage
                 + " | " + ExportExpectedDurationRosterCommand.Usage + " | " + SummarizeTestTraceCommand.Usage + " | " + TestTraceBreakdownCommand.Usage
-                + " | " + RefreshNightlyClassCostsCommand.Usage + " | " + DigestCommand.Usage + " | " + HerdrUpstreamCheckCommand.Usage
+                + " | " + RefreshNightlyClassCostsCommand.Usage + " | " + DigestCommand.Usage + " | " + HerdrUpstreamCheckCommand.Usage + " | " + GithubIssueQueueCommand.Usage + " | " + UxVotesCommand.Usage
                 + " | " + RcQualificationStatusCommand.Usage
-                + " | " + QualificationObserveCommand.Usage + " | " + QualificationPreflightCommand.Usage + " | " + QualificationLaunchCommand.Usage
+                + " | " + QualificationObserveCommand.Usage + " | " + QualificationPreflightCommand.Usage + " | " + QualificationInvariantPreflightCommand.Usage + " | " + QualificationLaunchCommand.Usage
                 + " | " + QualificationStartSupervisorCommand.Usage + " | " + QualificationSuperviseCommand.Usage + " | " + QualificationStopCommand.Usage
                 + " | " + StatusSnapshotCommand.Usage + " | " + SelectRcProjectBatchesCommand.Usage + " | " + RcSelectionReplayCommand.Usage
                 + " | " + DeployNightlyWatchdogCommand.Usage + " | " + ReleaseStatusCommand.Usage + " | " + RegisterReleaseGatesCommand.Usage

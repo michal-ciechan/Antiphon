@@ -116,14 +116,12 @@ public sealed class TaskWorktreeRetirementService
         if (DesktopBoundaryAsync is not null) await DesktopBoundaryAsync("unsafe:operator-release", taskId, ct);
         return await ReleaseCoreAsync(taskId, body, sourceSha,
             caller.Task is null ? "operator" : caller.Task.Id.ToString("D"), caller.SessionId, caller.Task?.Id,
-            ownBranchDestination: false, ct);
+            destinationFullRef: null, ct);
     }
 
     /// <summary>
     /// CARD-0824 S4a S-3. A release the desktop legacy policy files for itself, never reachable from the HTTP
-    /// route: the same checks as <see cref="ReleaseAsync"/>, <see cref="SystemCallerIdentity"/>, and (T-D-2) the
-    /// task's OWN origin branch as the destination when origin names it, else the merge target. Removal then
-    /// proves the source is contained in that origin ref and deletes only the local branch.
+    /// route. Pin the policy's publication proof. Removal observes the saved destination under the lease.
     /// </summary>
     public async Task<WorktreeRetirementDto> ReleaseSystemAsync(Guid taskId, SystemReleaseRequest body, CancellationToken ct)
     {
@@ -141,11 +139,11 @@ public sealed class TaskWorktreeRetirementService
         await RefuseDesktopReleaseAsync(taskId, ct);
         if (DesktopBoundaryAsync is not null) await DesktopBoundaryAsync("unsafe:system-release", taskId, ct);
         return await ReleaseCoreAsync(taskId, request, sourceSha, SystemCallerIdentity, null, null,
-            ownBranchDestination: true, ct);
+            body.DestinationFullRef, ct);
     }
 
     private async Task<WorktreeRetirementDto> ReleaseCoreAsync(Guid taskId, ReleaseWorktreeRetirementRequest body,
-        string sourceSha, string callerIdentity, Guid? callerSessionId, Guid? callerTaskId, bool ownBranchDestination,
+        string sourceSha, string callerIdentity, Guid? callerSessionId, Guid? callerTaskId, string? destinationFullRef,
         CancellationToken ct)
     {
         await using var tx = await _unitOfWork.BeginAsync(ct, joinExisting: false);
@@ -171,12 +169,15 @@ public sealed class TaskWorktreeRetirementService
         if (task.RepairSourceTaskId is not null)
             throw new ConflictException("Repair-source tasks cannot retire an owner's workspace.", "repair_source_excluded");
 
-        var identity = await RequireUniqueOrdinaryOwnerAsync(task, ct, ownBranchDestination);
-        var reportDigest = Digest(task.Result);
+        var system = callerIdentity == SystemCallerIdentity;
+        var identity = await RequireUniqueOrdinaryOwnerAsync(task,
+            system ? destinationFullRef ?? FullRef(task.WorktreeBranch) : null, ct);
+        var automaticAbsence = system && CanReleaseWithoutReport(task);
+        var reportDigest = automaticAbsence ? null : Digest(task.Result);
         if (!string.IsNullOrWhiteSpace(body.ReportDigest)
             && !string.Equals(body.ReportDigest, reportDigest, StringComparison.OrdinalIgnoreCase))
             throw new ConflictException("The reviewed report digest does not match current Result.", "stale_approval_snapshot");
-        if (string.IsNullOrWhiteSpace(task.Result) && !body.MissingReportReviewed)
+        if (string.IsNullOrWhiteSpace(task.Result) && !automaticAbsence && !body.MissingReportReviewed)
             throw new ConflictException("A missing report needs an explicit reviewed disposition.", "handoff_pending");
         if (!await ArtifactsRetrievableAsync(task, ct))
             throw new ConflictException("Referenced reports or deliverables are not retrievable outside the tree.", "artifact_unpreserved");
@@ -186,7 +187,7 @@ public sealed class TaskWorktreeRetirementService
             throw new ConflictException("The reviewed source SHA does not match current source identity.", "stale_approval_snapshot");
 
         var dispositions = body.HandoffDispositions ?? [];
-        if (!HandoffResolved(task, dispositions))
+        if (automaticAbsence ? dispositions.Count != 0 : !HandoffResolved(task, dispositions))
             throw new ConflictException("Outstanding handoffs require an explicit disposition.", "handoff_pending");
         if (await _store.HasRecoveryDebtAsync(task.Id, ct))
             throw new ConflictException("Open commit, merge or landing recovery blocks retirement.", "recovery_debt");
@@ -212,7 +213,7 @@ public sealed class TaskWorktreeRetirementService
 
         // CARD-1717 D-1: the checks above are awaits. A system filing re-reads the switch under this
         // lock, before the insert. An existing row returned above is not an insert and stays ungated.
-        if (string.Equals(callerIdentity, SystemCallerIdentity, StringComparison.Ordinal))
+        if (system)
         {
             var filing = await LegacyReleaseAdmissionAsync(taskId, pace: false, ct);
             if (filing is not null)
@@ -233,7 +234,9 @@ public sealed class TaskWorktreeRetirementService
             CallerSessionId = callerSessionId,
             CallerTaskId = callerTaskId,
             CallerIdentity = callerIdentity,
-            ReleaseReason = body.Reason.Trim(),
+            ReleaseReason = automaticAbsence
+                ? $"CARD-2672 report missing, published on origin at {identity.DestinationFullRef}"
+                : body.Reason.Trim(),
             ReleasedAt = now,
             HandoffDispositionJson = JsonSerializer.Serialize(dispositions, JsonOptions),
             RepositoryPath = identity.RepositoryPath,
@@ -256,7 +259,7 @@ public sealed class TaskWorktreeRetirementService
         await _unitOfWork.SaveAsync(ct);
         // CARD-1717 D-1: release-before flips inside SavingChanges, after the pre-insert read.
         // Refuse before commit and drop the tracked row so the open transaction rolls the insert back.
-        if (string.Equals(callerIdentity, SystemCallerIdentity, StringComparison.Ordinal))
+        if (system)
         {
             var filing = await LegacyReleaseAdmissionAsync(taskId, pace: false, ct);
             if (filing is not null)
@@ -317,10 +320,24 @@ public sealed class TaskWorktreeRetirementService
     public async Task<TaskWorktreeRetirement?> ReadActiveAsync(Guid taskId, int attempt, CancellationToken ct) =>
         await _store.ReadActiveAsync(taskId, attempt, ct);
 
+    internal static string RescueRef(Guid taskId) => $"refs/heads/rescue/{taskId:D}";
+
+    // Absence is a SYSTEM-only snapshot. It never supplies manual or card-done review evidence.
+    internal static bool CanReleaseWithoutReport(AgentTask task) =>
+        string.IsNullOrWhiteSpace(task.Result) && task.NextStage is null
+        && string.IsNullOrWhiteSpace(task.ResultFilePath) && string.IsNullOrWhiteSpace(task.DeliverablePath)
+        && string.IsNullOrWhiteSpace(task.DeliverableBundleDir) && string.IsNullOrWhiteSpace(task.DeliverablePdfPath)
+        && string.IsNullOrWhiteSpace(task.DeliverableRef) && task.DeliverableFileCount == 0;
+
+    internal static bool MatchesReportAbsence(TaskWorktreeRetirement release, AgentTask task) =>
+        release.ReleasedTaskRevision == task.ConcurrencyToken && CanReleaseWithoutReport(task);
+
     public bool SnapshotStillValid(TaskWorktreeRetirement release, AgentTask task) =>
         release.TaskAttempt == task.Attempt
         && release.TerminalStatus == task.Status
-        && string.Equals(release.ReportDigest ?? "", Digest(task.Result), StringComparison.OrdinalIgnoreCase)
+        && (release.ReportDigest is null
+            ? release.CallerIdentity == SystemCallerIdentity && MatchesReportAbsence(release, task)
+            : string.Equals(release.ReportDigest, Digest(task.Result), StringComparison.OrdinalIgnoreCase))
         && string.Equals(FullRef(task.WorktreeBranch), release.SourceFullRef, StringComparison.Ordinal)
         && PathsEqual(task.WorktreePath, release.WorktreePath)
         && PathsEqual(task.RepoPath, release.RepositoryPath);
@@ -341,7 +358,7 @@ public sealed class TaskWorktreeRetirementService
         if (release is null || !release.Active || release.State == WorktreeRetirementState.Revoked)
             return (false, "release_required");
         if (!SnapshotStillValid(release, task)) return (false, "release_stale");
-        if (!HandoffResolved(task, ParseDispositions(release.HandoffDispositionJson)))
+        if (release.ReportDigest is not null && !HandoffResolved(task, ParseDispositions(release.HandoffDispositionJson)))
             return (false, "handoff_pending");
         if (!await ArtifactsRetrievableAsync(task, ct)) return (false, "artifact_unpreserved");
         if (await _store.HasRecoveryDebtAsync(task.Id, ct)) return (false, "recovery_debt");
@@ -353,7 +370,7 @@ public sealed class TaskWorktreeRetirementService
             if (await _admission.HasLiveSessionOwnerAsync(path, ct))
                 return (false, "live_owner");
         }
-        try { await RequireUniqueOrdinaryOwnerAsync(task, ct); }
+        try { await RequireUniqueOrdinaryOwnerAsync(task, null, ct); }
         catch (ConflictException ex) { return (false, ex.Code ?? "identity_unknown"); }
         return (true, null);
     }
@@ -405,6 +422,10 @@ public sealed class TaskWorktreeRetirementService
             return WorktreeRemoval.Clean;
 
         var system = string.Equals(retirement.CallerIdentity, SystemCallerIdentity, StringComparison.Ordinal);
+        // A report or obligation can arrive between filing and this attempt, including on resume.
+        if (system && (retirement.ReportDigest is null || string.IsNullOrWhiteSpace(owner.Result))
+            && !SnapshotStillValid(retirement, owner))
+            return new(false, false, false, "release_stale");
         if (retirement.Active && retirement.CommandIntentId is Guid durableIntent
             && retirement.ClaimAttemptId is Guid durableAttempt
             && await _store.HasCompletedRemovalAsync(retirement.Id, durableIntent, durableAttempt, ct))
@@ -758,8 +779,8 @@ public sealed class TaskWorktreeRetirementService
             throw new ForbiddenException("A child task token cannot release a sibling workspace.", "caller_scope");
     }
 
-    private async Task<RetirementIdentity> RequireUniqueOrdinaryOwnerAsync(AgentTask task, CancellationToken ct,
-        bool ownBranchDestination = false)
+    private async Task<RetirementIdentity> RequireUniqueOrdinaryOwnerAsync(AgentTask task, string? destinationFullRef,
+        CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(task.WorktreePath) || string.IsNullOrWhiteSpace(task.WorktreeBranch)
             || string.IsNullOrWhiteSpace(task.RepoPath))
@@ -782,34 +803,25 @@ public sealed class TaskWorktreeRetirementService
         if (owners.Count != 1 || owners[0] != task.Id)
             throw new ConflictException("Authority requires exactly one full task owner.", "identity_ambiguous");
 
+        var source = FullRef(task.WorktreeBranch);
+        var target = FullRef(ChooseTarget(task));
+        var destinationRef = destinationFullRef ?? target;
+        if (destinationRef != source && destinationRef != target && destinationRef != RescueRef(task.Id))
+            throw new ConflictException("The publication ref does not belong to this task.", "remote_unverified");
+
         var repo = task.RepoPath!;
         string common = task.RepoPath!, gitDir = Path.Combine(task.RepoPath!, ".git");
         if (_gitIo is not null)
         {
             common = await _gitIo.CommonDirectoryAsync(repo, ct);
-            var inspect = await _gitIo.InspectAsync(new(task.Id, repo, task.WorktreePath!, FullRef(task.WorktreeBranch),
-                FullRef(task.MergeTargetRef ?? ChooseTarget(task))), ct);
+            var inspect = await _gitIo.InspectAsync(new(task.Id, repo, task.WorktreePath!, source, target), ct);
             if (inspect.Snapshot is not null) gitDir = inspect.Snapshot.GitDirectory;
         }
 
-        var target = FullRef(ChooseTarget(task));
-        var destinationRef = target;
-        if (ownBranchDestination && _gitIo is not null)
-        {
-            // CARD-0824 S4a T-D-2: the task's own origin branch when origin names it, else the merge target.
-            // A read failure refuses; an absent branch never means pushed (removal still proves containment).
-            var source = FullRef(task.WorktreeBranch);
-            var listed = await _gitIo.RunAsync(repo, ["ls-remote", "origin", source], ct);
-            if (!listed.Succeeded)
-                throw new ConflictException("The task's origin branch could not be read.", "remote_unverified");
-            if (listed.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries)
-                .Any(line => line.TrimEnd('\r').EndsWith("\t" + source, StringComparison.Ordinal)))
-                destinationRef = source;
-        }
         var destination = _gitIo is null
             ? new LandingDestination("origin", destinationRef, "")
             : await _gitIo.DestinationAsync(repo, destinationRef, ct);
-        return new RetirementIdentity(repo, common, task.WorktreePath!, gitDir, FullRef(task.WorktreeBranch),
+        return new RetirementIdentity(repo, common, task.WorktreePath!, gitDir, source,
             target, destination.RemoteName, destination.FullRef, destination.Fingerprint);
     }
 
@@ -869,11 +881,12 @@ public sealed class TaskWorktreeRetirementService
 
     private static bool SnapshotsEqual(
         TaskWorktreeRetirement existing, AgentTask task, RetirementIdentity identity, string sourceSha,
-        string reportDigest, IReadOnlyList<WorktreeHandoffDispositionDto> dispositions) =>
+        string? reportDigest, IReadOnlyList<WorktreeHandoffDispositionDto> dispositions) =>
         existing.TaskAttempt == task.Attempt
         && existing.ReleasedTaskRevision == task.ConcurrencyToken
         && string.Equals(existing.SourceSha, sourceSha, StringComparison.OrdinalIgnoreCase)
-        && string.Equals(existing.ReportDigest ?? "", reportDigest, StringComparison.OrdinalIgnoreCase)
+        && existing.DestinationFullRef == identity.DestinationFullRef
+        && string.Equals(existing.ReportDigest, reportDigest, StringComparison.OrdinalIgnoreCase)
         && string.Equals(existing.HandoffDispositionJson, JsonSerializer.Serialize(dispositions, JsonOptions), StringComparison.Ordinal)
         && PathsEqual(existing.WorktreePath, identity.WorktreePath);
 

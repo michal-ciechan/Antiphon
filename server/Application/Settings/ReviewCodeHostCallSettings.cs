@@ -37,6 +37,13 @@ public sealed class ReviewCodeHostCallSettings
     public int ProtectionUnreadableHours { get; set; } = 24;
 
     /// <summary>
+    /// GitHub #356: after a commit status write is refused (403 or 404) and the reviewer account's permission on the repository is below
+    /// write (read or triage), how many hours status writes to that repository are skipped, with one line per round instead of a
+    /// warning per write. 0 writes every time. Default 24.
+    /// </summary>
+    public int StatusRefusedHours { get; set; } = 24;
+
+    /// <summary>
     /// A <c>pull_request</c> event produced at most this many seconds ago answers its own refresh's read of that pull request from its
     /// payload, with no API call. Older events (a backlog) read the pull request. 0 always reads. Default 120.
     /// </summary>
@@ -83,6 +90,7 @@ public sealed class ReviewCodeHostCallSettingsValidator : IValidateOptions<Revie
         AtLeast(options.ReadScopeSeconds, 0, nameof(options.ReadScopeSeconds));
         AtLeast(options.RefreshBudget, 0, nameof(options.RefreshBudget));
         AtLeast(options.ProtectionUnreadableHours, 0, nameof(options.ProtectionUnreadableHours));
+        AtLeast(options.StatusRefusedHours, 0, nameof(options.StatusRefusedHours));
         AtLeast(options.PayloadSeconds, 0, nameof(options.PayloadSeconds));
         var reconcile = options.Reconcile ?? new ReviewPrReconcileSettings();
         AtLeast(reconcile.IntervalHours, 1, "Reconcile:IntervalHours");

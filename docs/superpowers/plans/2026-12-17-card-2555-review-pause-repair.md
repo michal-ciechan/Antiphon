@@ -77,14 +77,14 @@ unknown. No timeout changes.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S2 | `tests/Antiphon.Tests -> bin-c2555-reconcile/` | integrity | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/C2555_repair_*` | V-1, V-3 | Both resume failures preserve the pause and both delayed edits precede catch-up | 4 | 12 |
-| CP-2 | S2 | CP-1 | polling | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/*` | V-1, V-3, R-1 | 0 failed | 68 | 15 |
-| CP-3 | S2 | CP-2 | resume | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/C2555_resume*` | V-1 | 0 failed | 3 | 1 |
-| CP-4 | S2 | CP-2 | notice | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/C2555_notice*` | V-3 | 0 failed | 1 | 1 |
-| CP-5 | S2 | CP-2 | cap-order | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/A_reached_daily_budget_publishes_one_cap_event_lists_the_skipped_prs_and_resets_the_next_day` | R-1 | 0 failed | 1 | 2 |
+| CP-1 | S2 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2555-reconcile-rw-cp-1/` | integrity | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/C2555_repair_*` | V-1, V-3 | Both resume failures preserve the pause and both delayed edits precede catch-up | 4 | 12 |
+| CP-2 | S2 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2555-reconcile-rw-cp-2/` | polling | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/*` | V-1, V-3, R-1 | 0 failed | 68 | 15 |
+| CP-3 | S2 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2555-reconcile-rw-cp-3/` | resume | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/C2555_resume*` | V-1 | 0 failed | 3 | 1 |
+| CP-4 | S2 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2555-reconcile-rw-cp-4/` | notice | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/C2555_notice*` | V-3 | 0 failed | 1 | 1 |
+| CP-5 | S2 | `tests/Antiphon.Server.ReviewWeb.Tests -> bin-c2555-reconcile-rw-cp-5/` | cap-order | `/*/Antiphon.Tests.Review/ReviewPollingApiTests/A_reached_daily_budget_publishes_one_cap_event_lists_the_skipped_prs_and_resets_the_next_day` | R-1 | 0 failed | 1 | 2 |
 | CP-6 | S2 | n/a | client | `scripts/antiphon test-client --typecheck-project client/tsconfig.app.json --lint-path client/src/features/review/run src/features/review/run/RunPause.test.tsx` | V-1, V-2, R-2 | 13 passed, lint and typecheck clean | n/a | 6 |
-| CP-7 | S2 | CP-2 | guards | `/*/*/(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)\|(TestLaneCategoryGuardTests*)/*` | R-3 | 0 failed | 41 | 2 |
-| CP-8 | S2 | CP-2 | policy | `/*/*/TestClassificationPolicyTests/*` | R-3 | 0 failed | 45 | 2 |
+| CP-7 | S2 | tests/Antiphon.Tests -> bin-c2555-reconcile/ | guards | `/*/*/(TestClassificationGuardTests*)|(SlowTestRegistryMergeTests*)|(SlowTestTripwireTests*)|(NativeLinuxPolicyWitnessTests*)|(MechanicalPcContractTests*)|(TaskPlatformGuidanceTests*)|(C1729LayeringGuardTests*)|(TestLaneCategoryGuardTests*)/*` | R-3 | 0 failed | 41 | 2 |
+| CP-8 | S2 | tests/Antiphon.Tests -> bin-c2555-reconcile/ | policy | `/*/*/TestClassificationPolicyTests/*` | R-3 | 0 failed | 45 | 2 |
 | CP-9 | S2 | `tests/Antiphon.Server.Review.Tests -> bin-c2555-repair-wording/` | wording | `/*/Antiphon.Tests.Review/ReviewBehindNoticeTests/*` | R-2 | 0 failed | 1 | 5 |
 | CP-10 | S2 | `tests/Antiphon.Tests.Invariants -> bin-c2555-repair-fixture/` | fixture | `/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*` | R-3 | 0 failed | 1 | 2 |
 | CP-11 | S2 | `tests/Antiphon.E2E -> bin-c2555-repair-contracts/` | contracts | `/*/Antiphon.E2E/ContractSnapshotTests/*` | R-3 | 0 failed | 8 | 7 |

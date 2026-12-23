@@ -228,14 +228,17 @@ public sealed class NightlyTestsPlanTests
             var nightlyPlan = NightlyTestsPlan.SuiteChunks(nodeArray, AllChunk(), nightlyEx, false, true, "antiphon", null, costs);
             var emptyPlan = NightlyTestsPlan.SuiteChunks(nodeArray, AllChunk(), Array.Empty<object>(), true, true, "antiphon", null, costs);
             var guardedPlan = NightlyTestsPlan.SuiteChunks(nodeArray, AllChunk(), exclusionArray, false, true, "antiphon", null, costs);
-            var classChunks = plan.Where(c => string.IsNullOrWhiteSpace(Str(c, "exactFilter"))).ToArray();
-            var exactChunks = plan.Where(c => !string.IsNullOrWhiteSpace(Str(c, "exactFilter"))).ToArray();
+            var methodChunks = plan.Where(c => !string.IsNullOrWhiteSpace(Str(c, "methodFilter"))).ToArray();
+            var exactChunks = plan.Where(c => !string.IsNullOrWhiteSpace(Str(c, "exactFilter"))).Concat(methodChunks).ToArray();
+            var classChunks = plan.Except(exactChunks).ToArray();
             var orChunks = classChunks.Where(c => !string.IsNullOrWhiteSpace(Str(c, "groupFilter"))).ToArray();
             var maxOr = orChunks.Select(c => Classes(c).Length).DefaultIfEmpty(0).Max();
             var leafClass = leaves.Where(l => string.IsNullOrWhiteSpace(Str(l, "exactFilter"))).Select(l => Classes(l)[0]).OrderBy(s => s, SortObject).ToArray();
             var planClass = classChunks.SelectMany(Classes).OrderBy(s => s, SortObject).ToArray();
             var leafExact = leaves.Where(l => !string.IsNullOrWhiteSpace(Str(l, "exactFilter"))).Select(l => Str(l, "exactFilter")).OrderBy(s => s, SortObject).ToArray();
-            var planExact = exactChunks.Select(c => Str(c, "exactFilter")).OrderBy(s => s, SortObject).ToArray();
+            // A method group's nodes, as the exact filters it replaces.
+            var planExact = exactChunks.SelectMany(c => PsValue.AsArray(PsValue.Prop(c, "nodes"))
+                .Select(n => "/*/" + Classes(c)[0].Insert(Classes(c)[0].LastIndexOf('.'), "/").Replace("/.", "/") + "/" + Str(n, "Method"))).OrderBy(s => s, SortObject).ToArray();
             var classKey = string.Join("|", planClass);
             var leafKey = string.Join("|", leafClass);
             var exactKey = string.Join("|", planExact);
@@ -252,9 +255,9 @@ public sealed class NightlyTestsPlanTests
                 try
                 {
                     var joined = string.Join(" ", NightlyTestsPlan.NativeExecutionArguments(Path.Combine(Path.GetTempPath(), "c1397.trx"), Path.GetTempPath(),
-                        Classes(chunk), Str(chunk, "exactFilter"), gf, ""));
+                        Classes(chunk), Str(chunk, "exactFilter"), gf, Str(chunk, "methodFilter")));
                     foreach (var c in Classes(chunk)) argvByClass[c] = joined;
-                    if (joined.Contains('(') && string.IsNullOrWhiteSpace(gf)) invalid.Add("paren-on-class-filter");
+                    if (joined.Contains('(') && string.IsNullOrWhiteSpace(gf) && string.IsNullOrWhiteSpace(Str(chunk, "methodFilter"))) invalid.Add("paren-on-class-filter");
                 }
                 catch (NightlyRefusal ex) { invalid.Add(ex.Message); }
             }
@@ -294,7 +297,8 @@ public sealed class NightlyTestsPlanTests
             var guardOk = AllOnly(guardedPlan);
             var reasons = new List<string>();
             if (leaves.Length != 1346) reasons.Add("leaf-shape");
-            if (leafExact.Length != 7 || exactChunks.Length != 7) reasons.Add("exact-count");
+            // The partial class's seven surviving methods share one launch.
+            if (leafExact.Length != 7 || exactChunks.Length != 1 || methodChunks.Length != 1) reasons.Add("exact-count");
             if (classChunks.Length < 40 || classChunks.Length > 60) reasons.Add("class-launches");
             if (plan.Length >= 100) reasons.Add("total-launches");
             if (classKey != leafKey || dup != 0 || overlap != 0) reasons.Add("class-census");
@@ -314,6 +318,55 @@ public sealed class NightlyTestsPlanTests
         }
         rows.Check(ok, "C1397 rc antiphon launch groups are far below 1346 and assign every class once", detail);
         rows.ShouldAllPass(1);
+    }
+
+    // The plan of one class's methods (each name one case, "Name#2" a further case of Name) with the named methods excluded.
+    private static object[] PartialClassPlan(string[] methods, params string[] excluded)
+    {
+        var nodes = methods.Select(m => Node("N.S.PartialTests", "PartialTests", m.Split('#')[0], "uid-" + m, "Integration")).ToArray<object>();
+        object[] exclusions = [new PlainObject(("Class", excluded.Length == 0 ? "OtherTests" : "PartialTests"), ("Methods", excluded.Cast<object>().ToArray()))];
+        return NightlyTestsPlan.SuiteChunks(nodes, AllChunk(), exclusions, true, true, "antiphon", null, Costs());
+    }
+
+    private static string[] LaunchUids(object launch) => PsValue.AsArray(PsValue.Prop(launch, "nodes")).Select(n => Str(n, "Uid")).ToArray();
+
+    private static string? LaunchFilter(object launch) => Filter(Argv(launch, Path.Combine(Path.GetTempPath(), "partial.trx"), Path.GetTempPath()));
+
+    [Test]
+    public void A_partly_excluded_class_launches_its_surviving_methods_together()
+    {
+        var plan = PartialClassPlan(["Alpha", "Beta", "Beta#2", "Gamma", "Paid"], "Paid");
+
+        plan.Length.ShouldBe(1);
+        LaunchFilter(plan[0]).ShouldBe("/*/N.S/PartialTests/(Alpha*)|(Beta*)|(Gamma*)");
+        LaunchUids(plan[0]).ShouldBe(["uid-Alpha", "uid-Beta", "uid-Beta#2", "uid-Gamma"], ignoreOrder: true);
+        Classes(plan[0]).ShouldBe(["N.S.PartialTests"]);
+        Num(plan[0], "nodeCount").ShouldBe(4);
+        Num(plan[0], "seconds").ShouldBe(2.0, "four cases at the default price");
+    }
+
+    [Test]
+    public void A_surviving_method_that_prefixes_an_excluded_one_launches_alone()
+    {
+        // (Paid*) would also run PaidLive: only the exact filter keeps the excluded method out.
+        var plan = PartialClassPlan(["Alpha", "Beta", "Paid", "PaidLive"], "PaidLive");
+
+        plan.Select(LaunchFilter).ShouldBe(["/*/N.S/PartialTests/(Alpha*)|(Beta*)", "/*/N.S/PartialTests/Paid"]);
+        plan.SelectMany(LaunchUids).ShouldBe(["uid-Alpha", "uid-Beta", "uid-Paid"], ignoreOrder: true);
+        // A surviving method that extends an excluded one reaches only itself.
+        PartialClassPlan(["Alpha", "PaidLive", "Paid"], "Paid").Select(LaunchFilter).ShouldBe(["/*/N.S/PartialTests/(Alpha*)|(PaidLive*)"]);
+    }
+
+    [Test]
+    public void A_class_without_exclusions_keeps_its_whole_class_launch()
+    {
+        var plan = PartialClassPlan(["Alpha", "Beta", "Gamma"]);
+
+        plan.Length.ShouldBe(1);
+        LaunchFilter(plan[0]).ShouldBe("/*/N.S/PartialTests/*");
+        LaunchUids(plan[0]).ShouldBeEmpty();
+        // One surviving method stays the exact launch it was.
+        PartialClassPlan(["Alpha", "Paid"], "Paid").Select(LaunchFilter).ShouldBe(["/*/N.S/PartialTests/Alpha"]);
     }
 
     [Test]

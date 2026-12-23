@@ -1,3 +1,7 @@
+using System.Diagnostics;
+using System.Runtime.ExceptionServices;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -14,6 +18,392 @@ namespace Antiphon.Tests.Application;
 [Category("Integration")]
 public sealed class AgentTaskLandBoundaryControlledTests
 {
+    private const string Selected = "/*/*/Selected/*";
+
+    private static async Task<(string Tip, string Target, string Reviewed)> SeedGraphAsync(
+        LandingProtocolHarness h, string shape = "pair")
+    {
+        await h.InitializeAsync();
+        var git = h.Git;
+        var target = git.AdvanceRemoteTarget();
+        await File.WriteAllTextAsync(Path.Combine(git.Source, "Change.cs"), "// reviewed\n");
+        await git.RequiredAsync(git.Source, "add", "Change.cs");
+        await git.RequiredAsync(git.Source, "commit", "-m", "change");
+        var r = git.SourceHead;
+        var tip = shape switch
+        {
+            "second" => git.SeedCommit(r, r, target),
+            "stale" => git.SeedCommit(r, git.DivergeRemoteSource(), r),
+            "octopus" => git.SeedCommit(r, target, r, git.DivergeRemoteSource()),
+            "linear" => r,
+            "above" => git.SeedCommit(r, git.SeedCommit(r, target, r)),
+            "nested" => git.SeedCommit(r, target, git.SeedCommit(r, r, git.DivergeRemoteSource())),
+            _ => git.SeedCommit(r, target, r),
+        };
+        git.RewindSource(tip);
+        git.SetRemoteSource(tip);
+        return (tip, target, r);
+    }
+
+    private static bool ParentRead(IReadOnlyList<string> a) =>
+        GitSubcommand.Of(a) == "rev-list" && a.Contains("--parents");
+
+    private static int Pushes(ControlledLandingGit git) => git.Trace.Count(a =>
+        GitSubcommand.Of(a) == "push" && a.Any(s => s.EndsWith(":" + git.TargetRef, StringComparison.Ordinal)));
+
+    [Test]
+    public async Task C2605_SelectsOnlyCurrentFirstParentPair()
+    {
+        foreach (var shape in new[] { "pair", "second", "stale", "octopus", "linear", "above", "nested", "contained", "withdrawn" })
+        {
+            await using var h = new LandingProtocolHarness();
+            var (tip, _, _) = await SeedGraphAsync(h, shape);
+            var git = h.Git;
+            var contained = shape is "contained" or "withdrawn";
+            var observed = false;
+            if (contained)
+            {
+                h.LandSettings.LandTargetRaceRetries = 0;
+                git.SetRemoteContainsSource();
+                git.OnSecondRemoteObservation = () =>
+                {
+                    observed = true;
+                    if (shape == "withdrawn") git.RewriteRemoteAwayFromSource();
+                    return Task.CompletedTask;
+                };
+            }
+            string? verified = null;
+            h.Verifier.Barrier = () => { verified = git.LandHead; return Task.CompletedTask; };
+            await h.RequestAsync(Selected, tip);
+            await h.RunQueuedAsync(Selected);
+            var op = (await h.OperationAsync()).ShouldNotBeNull(shape);
+            op.ApprovalKind.ShouldBe(LandApprovalKind.ExplicitCaller, shape);
+            op.ReviewEvidenceId.ShouldBeNull(shape);
+            if (contained)
+            {
+                observed.ShouldBeTrue(shape);
+                git.Trace.Count(ParentRead).ShouldBe(0, shape);
+                h.Verifier.Calls.ShouldBe(0, shape);
+                Pushes(git).ShouldBe(0, shape);
+                new AgentTaskLandingState().HasPublication(op).ShouldBe(shape == "contained", shape);
+                if (shape == "withdrawn") op.LastReason.ShouldBe("remote_changed_before_push", shape);
+                else
+                {
+                    op.Publication.ShouldBe(LandPublicationOutcome.AlreadyPresent, shape);
+                    op.VerificationSkipReason.ShouldBe("exact_remote_containment", shape);
+                }
+                continue;
+            }
+
+            bool direct = shape is "pair" or "nested";
+            if (direct) git.RemoteTarget.ShouldBe(tip, shape);
+            else git.RemoteTarget.ShouldNotBe(tip, shape);
+            op.RebaseStartedAt.HasValue.ShouldBe(!direct, shape);
+            git.Trace.Count(ParentRead).ShouldBe(1, shape);
+            git.Trace.Count(a => GitSubcommand.Of(a) == "rebase").ShouldBe(direct ? 0 : 1, shape);
+            h.Verifier.Invocations.Single().Filter.ShouldBe(Selected, shape);
+            verified.ShouldBe(git.RemoteTarget, shape);
+            op.RebasedSourceSha.ShouldBe(verified, shape);
+            op.VerifiedSourceSha.ShouldBe(verified, shape);
+            op.Publication.ShouldBe(LandPublicationOutcome.Landed, shape);
+            Pushes(git).ShouldBe(1, shape);
+        }
+    }
+
+    [Test]
+    public Task C2605_RefusesFailedParentRead() => AssertBadReadAsync("exit");
+
+    [Test]
+    public async Task C2605_RefusesInvalidParentRecord()
+    {
+        foreach (var input in new[] { "extra", "blank", "abbreviated", "nonhex", "mixed", "echo", "junk" })
+            await AssertBadReadAsync(input);
+    }
+
+    private static async Task AssertBadReadAsync(string input)
+    {
+        await using var h = new LandingProtocolHarness();
+        var (tip, target, r) = await SeedGraphAsync(h);
+        var line = $"{tip} {target} {r}\n";
+        var output = input switch
+        {
+            "exit" => line,
+            "extra" => line + $"{r} {h.Git.SeedSha}\n",
+            "blank" => "\n",
+            "abbreviated" => $"{tip} {target} {r[..8]}",
+            "nonhex" => $"{tip} {target} {new string('z', 40)}",
+            "mixed" => $"{tip} {target} {new string('a', 64)}",
+            "echo" => $"{h.Git.SeedSha} {target} {r}",
+            "junk" => $"{tip} {target} {r} junk",
+            _ => throw new ArgumentOutOfRangeException(nameof(input)),
+        };
+        var hits = 0;
+        h.Git.BeforeCommand = (_, a) =>
+        {
+            if (!ParentRead(a) || a[^1] != tip) return Task.FromResult<LandingGitResult?>(null);
+            hits++;
+            return Task.FromResult<LandingGitResult?>(new(input == "exit" ? 128 : 0, output, ""));
+        };
+        var request = await h.RequestAsync(Selected, tip);
+        await h.RunQueuedAsync(Selected);
+        var op = (await h.OperationAsync()).ShouldNotBeNull(input);
+        op.LastReason.ShouldBe("merge_scan_failed", input);
+        hits.ShouldBe(1, input);
+        h.Verifier.Calls.ShouldBe(0, input);
+        await AssertUnpublishedAsync(h, op, request.RequestId, target, input);
+    }
+
+    private static async Task AssertUnpublishedAsync(LandingProtocolHarness h, AgentTaskLanding op,
+        Guid requestId, string target, string name)
+    {
+        op.Phase.ShouldBe(LandPhase.Refused, name);
+        op.Publication.ShouldBe(LandPublicationOutcome.Refused, name);
+        op.RebaseStartedAt.ShouldBeNull(name);
+        op.PushStartedAt.ShouldBeNull(name);
+        op.RemoteConfirmedAt.ShouldBeNull(name);
+        op.CleanupStartedAt.ShouldBeNull(name);
+        h.Git.Trace.ShouldNotContain(a => GitSubcommand.Of(a) == "rebase", name);
+        Pushes(h.Git).ShouldBe(0, name);
+        h.Git.RemoteTarget.ShouldBe(target, name);
+        h.Git.RemoteSource.ShouldBe(op.OriginalSourceSha, name);
+        Directory.Exists(h.Git.Source).ShouldBeTrue(name);
+        await using var db = h.CreateContext();
+        (await db.AgentTasks.AnyAsync(t => t.ParentTaskId == h.Git.TaskId)).ShouldBeFalse(name);
+        (await db.AgentTaskEvents.AnyAsync(e => e.Type == AgentTaskEventType.Conflicted)).ShouldBeFalse(name);
+        (await db.AgentTaskLandRequests.SingleAsync(r => r.Id == requestId)).IsPending.ShouldBeFalse(name);
+        (await db.AgentTaskEvents.SingleAsync(e => e.LandRequestId == requestId && e.IsLandTerminal))
+            .Type.ShouldBe(AgentTaskEventType.LandRefused, name);
+    }
+
+    [Test]
+    public async Task C2605_RejectsUnverifiedMerge()
+    {
+        await using var h = new LandingProtocolHarness();
+        var (tip, target, _) = await SeedGraphAsync(h);
+        string? verified = null;
+        h.Verifier.Passed = false;
+        h.Verifier.Barrier = () => { verified = h.Git.LandHead; return Task.CompletedTask; };
+        var request = await h.RequestAsync(Selected, tip);
+        await h.RunQueuedAsync(Selected);
+        verified.ShouldBe(tip);
+        h.Verifier.Invocations.Single().Filter.ShouldBe(Selected);
+        var op = (await h.OperationAsync()).ShouldNotBeNull();
+        op.LastReason.ShouldBe("verification_failed");
+        op.VerificationPassed.ShouldBeFalse();
+        op.VerifiedSourceSha.ShouldBeNull();
+        await AssertUnpublishedAsync(h, op, request.RequestId, target, "verification");
+        await using var db = h.CreateContext();
+        var stages = await db.StageOutcomes.Where(s => s.SubjectTaskId == h.Git.TaskId && s.Source == StageOutcomeSource.Server)
+            .ToDictionaryAsync(s => s.Stage, s => s.Outcome);
+        stages[OrchestrationStage.Rebase].ShouldBe(StageOutcomeKind.Skipped);
+        stages[OrchestrationStage.Verify].ShouldBe(StageOutcomeKind.Found);
+    }
+
+    [Test]
+    public async Task C2605_ResumesPreparedMergeWithCurrentApproval()
+    {
+        foreach (var cut in new[] { "prepared", "superseded", "lost ack" })
+        {
+            await using var h = new LandingProtocolHarness();
+            var (tip, target, _) = await SeedGraphAsync(h);
+            Guid evidence;
+            await using (var db = h.CreateContext())
+                evidence = await AgentTaskLandAdoptionTests.AddReviewAsync(db, await db.AgentTasks.SingleAsync(), tip);
+            var request = await h.RequestAsync(Selected, tip, evidence);
+            var lostAck = cut == "lost ack";
+            if (lostAck) h.Fault.Matches = op => op.Phase == LandPhase.PushStarted && op.PushExitCode.HasValue;
+            else
+            {
+                h.Fault.Phase = LandPhase.Prepared;
+                h.Fault.AfterCommit = true;
+            }
+            string? verified = null;
+            bool window = false;
+            h.Verifier.Barrier = async () =>
+            {
+                verified = h.Git.LandHead;
+                var leases = h.Services.GetRequiredService<IRepositoryMutationLease>();
+                await using var probe = await leases.TryAcquirePreflightAsync(h.Git.Repository,
+                    RepositoryPreflight.Fetch(Guid.NewGuid(), tip), new(null, RepositoryLeasePurposes.StartRefFetch), default);
+                window = probe is not null;
+                if (cut != "superseded") return;
+                await using var db = h.CreateContext();
+                db.StageOutcomes.Add(new StageOutcome
+                {
+                    Id = Guid.NewGuid(), Stage = OrchestrationStage.Review, Outcome = StageOutcomeKind.Found,
+                    Source = StageOutcomeSource.Orchestrator, SubjectTaskId = h.Git.TaskId, StageTaskId = Guid.NewGuid(),
+                    SupersedesId = evidence, RecordedAt = DateTime.UtcNow,
+                });
+                await db.SaveChangesAsync();
+            };
+            await Should.ThrowAsync<LandingProtocolHarness.InjectedSaveFailure>(() => h.RunQueuedAsync(Selected), cut);
+            h.Fault.Triggered.ShouldBeTrue(cut);
+            var saved = (await h.OperationAsync()).ShouldNotBeNull(cut);
+            saved.Phase.ShouldBe(lostAck ? LandPhase.PushStarted : LandPhase.Prepared, cut);
+            saved.RebasedSourceSha.ShouldBe(tip, cut);
+            saved.PreparedAt.ShouldNotBeNull(cut);
+            saved.PushExitCode.ShouldBeNull(cut);
+            saved.CleanupStartedAt.ShouldBeNull(cut);
+            saved.RemoteConfirmedAt.ShouldBeNull(cut);
+            h.Git.Refs[saved.RecoveryRefPrefix + "/prepared"].ShouldBe(tip, cut);
+            h.Verifier.Calls.ShouldBe(lostAck ? 1 : 0, cut);
+            h.Git.RemoteTarget.ShouldBe(lostAck ? tip : target, cut);
+            h.Fault.Phase = null;
+            h.Fault.Matches = null;
+            await h.RestartServicesAsync();
+            await h.SweepAsync();
+            h.Queue.Capture(DateTime.UtcNow).Waiting.Single().RequestId.ShouldBe(request.RequestId, cut);
+            await h.RunQueuedAsync(Selected);
+            var resumed = (await h.OperationAsync()).ShouldNotBeNull(cut);
+            h.Git.Trace.Count(ParentRead).ShouldBe(1, cut);
+            resumed.Id.ShouldBe(saved.Id, cut);
+            resumed.ApprovalLandRequestId.ShouldBe(request.RequestId, cut);
+            resumed.PreparedAt.ShouldBe(saved.PreparedAt, cut);
+            resumed.RebaseStartedAt.ShouldBeNull(cut);
+            h.Verifier.Invocations.Single().Filter.ShouldBe(Selected, cut);
+            window.ShouldBeTrue(cut);
+            verified.ShouldBe(tip, cut);
+            if (cut == "superseded")
+            {
+                resumed.LastReason.ShouldBe("review_evidence_superseded", cut);
+                await AssertUnpublishedAsync(h, resumed, request.RequestId, target, cut);
+                continue;
+            }
+            new AgentTaskLandingState().HasPublication(resumed).ShouldBeTrue(cut);
+            resumed.Publication.ShouldBe(lostAck ? LandPublicationOutcome.AlreadyPresent : LandPublicationOutcome.Landed, cut);
+            resumed.ObservedRemoteTargetSha.ShouldBe(tip, cut);
+            Pushes(h.Git).ShouldBe(1, cut);
+            resumed.Cleanup.ShouldBe(LandCleanupStatus.Complete, cut);
+        }
+    }
+
+    [Test]
+    public async Task C2605_RefusesDirectTargetRaceWithoutRetry()
+    {
+        foreach (var race in new[] { "direct", "linear", "peer" })
+        {
+            await using var h = new LandingProtocolHarness();
+            h.LandSettings.LandTargetRaceRetries = 2;
+            var (tip, _, _) = await SeedGraphAsync(h, race);
+            var seen = new List<string?>();
+            string? moved = null;
+            h.Verifier.Barrier = () =>
+            {
+                seen.Add(h.Git.LandHead);
+                if (race == "peer") h.Git.SetRemoteContainsSource();
+                else moved ??= h.Git.AdvanceRemoteTarget();
+                return Task.CompletedTask;
+            };
+            var request = await h.RequestAsync(Selected, tip);
+            await h.RunQueuedAsync(Selected);
+            await using var db = h.CreateContext();
+            var ops = await db.AgentTaskLandings.Where(o => o.TaskId == h.Git.TaskId).ToListAsync();
+            ops.Count.ShouldBe(race == "linear" ? 2 : 1, race);
+            var warnings = await db.AgentTaskEvents.Where(e => e.AgentTaskId == h.Git.TaskId && e.Type == AgentTaskEventType.Warning)
+                .Select(e => e.Detail).ToListAsync();
+            warnings.Count(w => w?.Contains("retry 1 of 2") == true).ShouldBe(race == "linear" ? 1 : 0, race);
+            if (race == "linear")
+            {
+                ops.Single(o => !o.Active).LastReason.ShouldBe("remote_changed_before_push", race);
+                ops.Single(o => o.Active).Publication.ShouldBe(LandPublicationOutcome.Landed, race);
+                seen.Count.ShouldBe(2, race);
+                Pushes(h.Git).ShouldBe(1, race);
+                continue;
+            }
+
+            seen.Single().ShouldBe(tip, race);
+            h.Git.Trace.Count(ParentRead).ShouldBe(1, race);
+            var op = ops.Single();
+            if (race == "peer")
+            {
+                op.Publication.ShouldBe(LandPublicationOutcome.AlreadyPresent, race);
+                h.Git.RemoteTarget.ShouldBe(tip, race);
+                Pushes(h.Git).ShouldBe(0, race);
+                continue;
+            }
+            op.LastReason.ShouldBe("remote_changed_before_push", race);
+            await AssertUnpublishedAsync(h, op, request.RequestId, moved.ShouldNotBeNull(), race);
+            var state = new AgentTaskLandingState();
+            state.CanReplaceRefused(op, explicitRequest: false, leaseHeld: true).ShouldBeFalse();
+            state.CanReplaceRefused(op, explicitRequest: true, leaseHeld: true).ShouldBeTrue();
+        }
+    }
+
+    [Test]
+    public async Task C2129_TimeoutReleasesHolderAndJoinsWorker()
+    {
+        await CheckAsync(failCleanup: false);
+        await CheckAsync(failCleanup: true);
+
+        static async Task CheckAsync(bool failCleanup)
+        {
+            var timeout = new TimeoutException("observation");
+            var rollbackError = new InvalidOperationException("rollback");
+            var workerError = new InvalidOperationException("worker");
+            var worker = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releases = 0;
+            Task ReleaseAsync()
+            {
+                releases++;
+                return failCleanup ? Task.FromException(rollbackError) : Task.CompletedTask;
+            }
+
+            Task cleanup;
+            int releasesBeforeWorker;
+            bool completedBeforeWorker;
+            try
+            {
+                // Observation and rollback settle inline. Only the join can suspend the helper.
+                cleanup = ObserveAndJoinAsync(worker.Task, Task.FromException(timeout), ReleaseAsync);
+                releasesBeforeWorker = releases;
+                completedBeforeWorker = cleanup.IsCompleted;
+            }
+            finally
+            {
+                if (failCleanup) worker.SetException(workerError);
+                else worker.SetResult();
+            }
+
+            Exception? failure = null;
+            try { await cleanup; }
+            catch (Exception ex) { failure = ex; }
+            await worker.Task.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+
+            releasesBeforeWorker.ShouldBe(1);
+            releases.ShouldBe(1);
+            completedBeforeWorker.ShouldBeFalse();
+            if (!failCleanup)
+            {
+                failure.ShouldBeSameAs(timeout);
+                return;
+            }
+
+            var errors = failure.ShouldBeOfType<AggregateException>().InnerExceptions;
+            errors.Count.ShouldBe(3);
+            errors[0].ShouldBeSameAs(timeout);
+            errors[1].ShouldBeSameAs(rollbackError);
+            errors[2].ShouldBeSameAs(workerError);
+        }
+    }
+
+    private static async Task ObserveAndJoinAsync(Task worker, Task observation, Func<Task> release)
+    {
+        List<Exception> failures = [];
+        try { await observation; }
+        catch (Exception ex) { failures.Add(ex); }
+        finally
+        {
+            try { await release(); }
+            catch (Exception ex) { failures.Add(ex); }
+            try { await worker; }
+            // An early exit can already have surfaced this error during observation.
+            catch (Exception ex) { if (!failures.Contains(ex)) failures.Add(ex); }
+        }
+
+        if (failures.Count == 1) ExceptionDispatchInfo.Throw(failures[0]);
+        if (failures.Count > 1) throw new AggregateException(failures);
+    }
+
     [Test]
     public async Task ContendedMergeHelperKeepsTheSameLandRequestPending()
     {
@@ -24,41 +414,126 @@ public sealed class AgentTaskLandBoundaryControlledTests
             services.AddSingleton(Options.Create(new WorkspaceAdmissionSettings { LockTimeoutMilliseconds = 100 }));
         await h.InitializeAsync();
         await h.AddSourceAsync();
-        var request = await h.RequestAsync();
+        var requestId = (await h.RequestAsync()).RequestId;
+        var parentId = h.Git.TaskId;
         waiter.Reset();
+        var context = TestContext.Current!;
+        var clock = new Stopwatch();
+        long? conflictMs = null, entryMs = null, blockedMs = null, rollbackMs = null, releasedMs = null, finishedMs = null;
         h.Git.BeforeCommand = (_, args) => Task.FromResult<LandingGitResult?>(args switch
         {
             ["diff", "--name-only", "--diff-filter=U", "-z"] => new(0, "conflict.cs\0", ""),
-            _ when args.Contains("rebase") && !args.Contains("--abort") => new(1, "", "content conflict"),
+            _ when args.Contains("rebase") && !args.Contains("--abort") => Conflict(),
             _ => null,
         });
 
-        await using var holder = new Npgsql.NpgsqlConnection(h.Schema.ConnectionString);
-        await holder.OpenAsync();
-        await using var transaction = await WorkspaceAdmissionWaitProbe.HoldAsync(holder);
-        var land = RunAsWorkerAsync();
-        await waiter.Entered.Task.WaitAsync(TimeSpan.FromSeconds(15));
-        var stayedPending = await WorkspaceAdmissionWaitProbe.StillWaitingAsync(land);
         await using var db = h.CreateContext();
-        var whileHeld = await db.AgentTaskLandRequests.AsNoTracking().SingleAsync(r => r.Id == request.RequestId);
-        var noChild = !await db.AgentTasks.AnyAsync(t => t.ParentTaskId == h.Git.TaskId);
-        await transaction.RollbackAsync();
+        await using var holder = new Npgsql.NpgsqlConnection(h.Schema.ConnectionString);
+        clock.Start();
+        await holder.OpenAsync(context.Execution.CancellationToken);
+        var openMs = clock.ElapsedMilliseconds;
+        await using var transaction = await WorkspaceAdmissionWaitProbe.HoldAsync(holder);
+        context.Output.WriteLine($"C2129 request={requestId} parent={parentId} holder={holder.ProcessID} " +
+            $"openMs={openMs} holdMs={clock.ElapsedMilliseconds - openMs}");
 
-        stayedPending.ShouldBeTrue();
-        whileHeld.IsPending.ShouldBeTrue();
-        whileHeld.State.ShouldNotBe(LandRequestState.NeedsResolution);
-        noChild.ShouldBeTrue();
-        await land;
-        var resolved = await db.AgentTaskLandRequests.AsNoTracking().SingleAsync(r => r.Id == request.RequestId);
-        resolved.State.ShouldBe(LandRequestState.NeedsResolution);
-        (await db.AgentTasks.SingleAsync(t => t.ParentTaskId == h.Git.TaskId)).Role.ShouldBe(AgentTaskRole.Merge);
-        (await db.AgentTaskEvents.AnyAsync(e => e.AgentTaskId == h.Git.TaskId
-            && e.Type == AgentTaskEventType.LandRefused)).ShouldBeFalse();
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(context.Execution.CancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(45));
+        var phase = "command entry";
+        var outcome = "unknown";
+        clock.Restart();
+        var land = RunAsWorkerAsync();
+        try
+        {
+            await ObserveAndJoinAsync(land, ObserveAsync(), ReleaseAsync);
+            var readMs = clock.ElapsedMilliseconds;
+            var ct = context.Execution.CancellationToken;
+            var resolved = await db.AgentTaskLandRequests.AsNoTracking().SingleAsync(r => r.Id == requestId, ct);
+            resolved.State.ShouldBe(LandRequestState.NeedsResolution);
+            var child = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.ParentTaskId == parentId, ct);
+            child.Role.ShouldBe(AgentTaskRole.Merge);
+            var refused = await db.AgentTaskEvents.AnyAsync(e => e.AgentTaskId == parentId
+                && e.Type == AgentTaskEventType.LandRefused, ct);
+            context.Output.WriteLine($"C2129 joined request={resolved.Id} state={resolved.State} " +
+                $"child={child.Id} role={child.Role} refused={refused} readMs={clock.ElapsedMilliseconds - readMs}");
+            refused.ShouldBeFalse();
+        }
+        finally
+        {
+            context.Output.WriteLine($"C2129 elapsedMs={clock.ElapsedMilliseconds} lastObservation={phase} " +
+                $"worker={outcome} startMs=0 conflictMs={Ms(conflictMs)} startToEntryMs={Ms(entryMs)} " +
+                $"conflictToEntryMs={Ms(entryMs - conflictMs)} blockedMs={Ms(blockedMs)} " +
+                $"rollbackStartMs={Ms(rollbackMs)} rollbackReturnMs={Ms(releasedMs)} workerFinishMs={Ms(finishedMs)}");
+        }
+
+        static string Ms(long? value) => value?.ToString() ?? "unknown";
+
+        LandingGitResult Conflict()
+        {
+            conflictMs = clock.ElapsedMilliseconds;
+            return new(1, "", "content conflict");
+        }
+
+        async Task ObserveAsync()
+        {
+            var ct = deadline.Token;
+            await BeforeWorkerExitAsync(waiter.Entered.Task.WaitAsync(ct));
+            entryMs = clock.ElapsedMilliseconds;
+            conflictMs.ShouldNotBeNull();
+            phase = "PostgreSQL block";
+            await BeforeWorkerExitAsync(waiter.WaitForPostgresAsync(holder, transaction, ct));
+            blockedMs = clock.ElapsedMilliseconds;
+            context.Output.WriteLine($"C2129 holder={holder.ProcessID} blocks backend={waiter.BackendPid}");
+
+            phase = "interactive limit";
+            var stayedPending = await WorkspaceAdmissionWaitProbe.StillWaitingAsync(land).WaitAsync(ct);
+            if (!stayedPending) await land;
+            stayedPending.ShouldBeTrue();
+            phase = "held reads";
+            var readMs = clock.ElapsedMilliseconds;
+            var held = await db.AgentTaskLandRequests.AsNoTracking().SingleAsync(r => r.Id == requestId, ct);
+            var hasChild = await db.AgentTasks.AnyAsync(t => t.ParentTaskId == parentId, ct);
+            context.Output.WriteLine($"C2129 held request={held.Id} pending={held.IsPending} state={held.State} " +
+                $"hasChild={hasChild} readMs={clock.ElapsedMilliseconds - readMs}");
+            held.IsPending.ShouldBeTrue();
+            held.State.ShouldNotBe(LandRequestState.NeedsResolution);
+            hasChild.ShouldBeFalse();
+            phase = "held state confirmed";
+        }
+
+        async Task BeforeWorkerExitAsync(Task signal)
+        {
+            if (await Task.WhenAny(signal, land) == signal)
+            {
+                await signal;
+                return;
+            }
+
+            // Drain any active blocker query before rollback reuses the holder connection.
+            deadline.Cancel();
+            try { await signal; }
+            catch (OperationCanceledException) when (deadline.IsCancellationRequested) { }
+            await land;
+            throw new InvalidOperationException($"Land worker completed before {phase}.");
+        }
+
+        async Task ReleaseAsync()
+        {
+            rollbackMs = clock.ElapsedMilliseconds;
+            await transaction.RollbackAsync(CancellationToken.None);
+            releasedMs = clock.ElapsedMilliseconds;
+        }
 
         async Task RunAsWorkerAsync()
         {
-            try { await h.RunAsync(); }
-            catch (Exception ex) { await h.FailAsync(ex); }
+            try { outcome = (await h.RunAsync(deadline.Token)).ToString(); }
+            catch (Exception ex)
+            {
+                outcome = ex.GetType().Name;
+                try { await h.FailAsync(ex); }
+                catch (Exception handling) { throw new AggregateException(ex, handling); }
+                throw;
+            }
+            finally { finishedMs = clock.ElapsedMilliseconds; }
         }
     }
 

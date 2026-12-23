@@ -33,11 +33,13 @@ import {
   type CardThreadTaskDto,
 } from '../../api/cardThread'
 import { getApiErrorMessage } from '../../api/client'
+import { useSuggestion } from '../../shared/suggestions'
 import { displayIdentifier } from '../../shared/cardIdentifier'
 import { BlockedReplyRow } from '../attention/BlockedReplyRow'
 import { visualOf } from '../attention/attentionVisuals'
 import { CardAxisBadges } from '../board/CardAxisBadges'
 import { legalMoveTargets } from '../board/boardShapeModel'
+import { useMoveCardInPlace } from '../board/moveInPlace'
 import { DelegateModal, type DelegatePrefill } from '../delegations/DelegateModal'
 import { STATUS_COLOR, formatCost, tierAlias } from '../delegations/taskVisuals'
 import { formatClockTime } from '../home/workLineFormat'
@@ -334,7 +336,11 @@ function ApprovePlanButton({
   const defaultTarget = targets.find((column) => column.isActive) ?? targets[0] ?? null
   const [targetId, setTargetId] = useState<string | null>(null)
   const [reason, setReason] = useState<string | null>(null)
-  const moveCard = useMoveCard(boardId)
+  const waitForAnswer = useSuggestion('lost-text')
+  const moveAtOnce = useMoveCard(boardId)
+  const moveInPlace = useMoveCardInPlace(boardId)
+  const moveCard = waitForAnswer ? moveInPlace : moveAtOnce
+  const [failure, setFailure] = useState<string | null>(null)
 
   if (targets.length === 0) return null
   const target = targets.find((column) => column.id === (targetId ?? defaultTarget?.id)) ?? null
@@ -345,10 +351,15 @@ function ApprovePlanButton({
     setOpened(false)
     setTargetId(null)
     setReason(null)
+    setFailure(null)
+  }
+  const dismiss = () => {
+    if (!waitForAnswer || !moveCard.isPending) close()
   }
 
   const submit = () => {
     if (!target || (needsDecisionReason && !effectiveReason.trim())) return
+    setFailure(null)
     moveCard.mutate(
       {
         cardId: card.id,
@@ -363,13 +374,16 @@ function ApprovePlanButton({
       },
       {
         onSuccess: () => {
+          if (waitForAnswer) close()
           notifications.show({ color: 'green', message: `${card.identifier} moved to ${target.name}` })
         },
         onError: (error) =>
-          notifications.show({ color: 'red', message: getApiErrorMessage(error, 'Move failed') }),
+          waitForAnswer
+            ? setFailure(getApiErrorMessage(error, 'The card did not move.'))
+            : notifications.show({ color: 'red', message: getApiErrorMessage(error, 'Move failed') }),
       },
     )
-    close()
+    if (!waitForAnswer) close()
   }
 
   return (
@@ -379,7 +393,7 @@ function ApprovePlanButton({
       </Button>
       <Modal
         opened={opened}
-        onClose={close}
+        onClose={dismiss}
         title={`Approve plan — move ${displayIdentifier(card.identifier)}`}
         zIndex={400}
       >
@@ -418,8 +432,13 @@ function ApprovePlanButton({
             value={effectiveReason}
             onChange={(event) => setReason(event.currentTarget.value)}
           />
+          {failure && (
+            <Alert color="red" variant="light" title="That did not work" role="alert">
+              {failure} Your text is still here.
+            </Alert>
+          )}
           <Group justify="flex-end">
-            <Button variant="subtle" onClick={close}>Cancel</Button>
+            <Button variant="subtle" onClick={dismiss} disabled={waitForAnswer && moveCard.isPending}>Cancel</Button>
             <Button onClick={submit} loading={moveCard.isPending} disabled={needsDecisionReason && !effectiveReason.trim()}>Move</Button>
           </Group>
         </Stack>

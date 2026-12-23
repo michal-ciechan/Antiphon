@@ -446,7 +446,8 @@ $c415Regressions = @(
 )
 foreach ($c415Class in $c415Regressions) {
   $c415Trx = 'c415-reg-{0}-{1}.trx' -f $c415Class,[guid]::NewGuid().ToString('N')
-  dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c415/ -- --treenode-filter "/*/*/$c415Class/*" --report-trx --report-trx-filename $c415Trx
+  $project = if ($c415Class -eq 'ModelAvailabilityManualTests') { 'tests/Antiphon.Server.Quotas.Tests' } elseif ($c415Class -eq 'SessionMessageQueueSpillTests') { 'tests/Antiphon.Server.SessionQueue.Tests' } else { 'tests/Antiphon.Tests' }
+  dotnet run --project $project --property:OutputPath=bin-c415/ -- --treenode-filter "/*/*/$c415Class/*" --report-trx --report-trx-filename $c415Trx
   if ($LASTEXITCODE -ne 0) { throw "Regression failed: $c415Trx" }
 }
 foreach ($c415ClientFile in @('attentionVisuals.test','AgentsPage.test','useSignalRInvalidation.test')) {

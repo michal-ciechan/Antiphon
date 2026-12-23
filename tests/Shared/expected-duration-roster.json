@@ -4288,13 +4288,6 @@
       "os": null,
       "measuredRunId": null
     },
-    "Antiphon.Tests.Checkpoints.CheckpointConfinementLedgerTests": {
-      "seconds": 272,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
-    },
     "Antiphon.Tests.Checkpoints.CheckpointExecutorLogTests": {
       "seconds": 12,
       "basis": "measured",
@@ -4330,13 +4323,6 @@
       "os": null,
       "measuredRunId": null
     },
-    "Antiphon.Tests.Checkpoints.CheckpointOutputConfinementTests": {
-      "seconds": 25,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
-    },
     "Antiphon.Tests.Checkpoints.CheckpointReceiptSafetyTests": {
       "seconds": 176,
       "basis": "measured",
@@ -4360,13 +4346,6 @@
     },
     "Antiphon.Tests.Checkpoints.CheckpointScriptReaderDeadlineTests": {
       "seconds": 7,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
-    },
-    "Antiphon.Tests.Checkpoints.CheckpointSelectedOutputTests": {
-      "seconds": 158,
       "basis": "measured",
       "hostId": null,
       "os": null,

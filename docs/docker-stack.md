@@ -913,8 +913,9 @@ To add an origin later, rewrite the whole file with the same `jq -ncS` command a
 complete list. A hand edit that changes the canonical bytes refuses `registry-invalid`.
 `>` keeps the mode of an existing file, so check `ls -l` for `-rw-------`.
 
-A refusal from the inventory exchange names its cause and the host file that holds the
-detail. The coordinator console shows only the `DIAGNOSIS=` line.
+The coordinator console shows only the `DIAGNOSIS=` line. Use it to distinguish
+inventory and proof exchange failures from nested Docker (dind) refusals. For
+inventory details, read the host file named in the diagnosis.
 
 | Diagnosis | Cause and next step |
 |---|---|
@@ -925,6 +926,7 @@ detail. The coordinator console shows only the `DIAGNOSIS=` line.
 | `RecycleOriginMoved reason=withdrawn-ref repo=<repo> ref=<ref> old=<sha> new=<sha-or-deleted>` | Retryable publication change (CARD-1986). A depended ref disappeared or rewound, a tag moved, or a depended ref raced the final ancestry read. Start a fresh preview and apply with its new token after publication settles; never reuse the refused token. A fast-forward is accepted only after Git proves ancestry. Unrelated branch changes and new branches do not invalidate a proof bound to the audited objects. Local changes in the retiring volume still fail the independent inventory/audit checks. |
 | `RecycleGitAuditUnknown reason=unapproved-origin detail=<private-origins.txt>` | An inventory origin is not listed. `sed -n 's/^C1008_PRIVATE_ORIGIN .* origin=\([^ ]*\) .*/\1/p' <private-origins.txt> \| sort -u` lists the exact strings. Review each one before adding it. |
 | `RecycleGitAuditUnknown reason=proof-exchange stage=<stage>` | The registry passed and the desktop proof exchange failed. `request` means the host's proof-set check failed before it sent the request. `response` means no reply came within 600 s, or the desktop coordinator stopped. `binding` means the reply did not match the request or the inventory digest. `freshness` means the proof failed custody or age checks. `digest` means the proof set digest differed. `record` means the host could not persist the exchange. On the desktop, read `remote-output.txt` (`transport-exit`, `failure-line`, `failure-script`, `failure-reason`), `coordinator-exchanges.jsonl` and the `exchange-*` directories under `.antiphon/rolling-server2/<run-id>/`. `failure-script` is the throwing script's leaf name and `failure-reason` can identify a [deadline](#host-freshness-fence-and-diagnostics-2026-11-16) or another refusal such as `proof`, `protocol`, `git` or `other`. |
+| `RecycleGitAuditUnknown reason=dind-unknown` | Preview can refuse before publishing Ready or writing a receipt. Apply can report `RecycleGitAuditUnknown audit check=dind status=0 repo=. reason=dind-unknown`. Here `status=0` still means refusal. Nonempty inner data, container entries or unknown stores can trigger it. `--accept-listed-loss` cannot waive this refusal. At gate 9, run one fresh preview. Apply only if Ready. If refusal persists, open a Debug task. For retired temp only, see the [audited manual removal fallback](#audited-manual-removal-fallback-2026-11-16). |
 
 `RecycleUnpublishedWork` and `RecycleWorktreeDirty` from the inventory keep their bare form.
 A bare `RecycleGitAuditUnknown` from this step means the host could not create or record
@@ -1030,18 +1032,45 @@ Before touching any target, record and check all of the following:
    `antiphon-runner-temp_runner-state`, `antiphon-runner-temp_dind-data`,
    `antiphon-runner-temp_runner-tmp`, `antiphon-runner-temp_work`. Inspect the
    complete `docker ps -aq` inventory and mounts, not only running containers.
-2. Inventory every repository and registered worktree in the temp work volume,
+2. Whenever `antiphon-runner-temp_dind-data` exists, audit it regardless of the
+   diagnosis. A state failure can mask `dind-unknown`, and proof exchange can
+   fail before the scan. Skip this audit only if the volume is proven absent
+   by both a no-such-volume result from inspection and a successful volume
+   listing that omits the exact name.
+   Stop and retain all four volumes if you cannot establish presence or absence,
+   complete the inspection or prove safe disposal.
+
+   For the audit, use the `Mountpoint` from
+   `docker volume inspect antiphon-runner-temp_dind-data`. Inspect the entire
+   mount offline, read-only, without following links. Do not restart the nested
+   daemon, edit inner files or prune. Outside writes during recovery are
+   unsupported and can invalidate the inventory.
+
+   - Record the operation ID and outer volume identity (name, creation time and
+     mount path). Document that `containers/` is empty and inventory every
+     `volumes/<id>/_data` tree including hidden entries. Keep the evidence outside
+     the four targets and omit secrets.
+   - Require proof linking every payload to a finished disposable fixture. For
+     example, match each inner volume ID to the creating test run's records,
+     completion status and cleanup policy. An empty `containers/` and no `.git`
+     are insufficient proof, as is a PostgreSQL marker such as `PG_VERSION`.
+   - Stop and retain all four volumes for any inner `.git` of any type. Also stop
+     and retain all four volumes for container entries, links, unexpected mounts
+     or stores, unreadable evidence, unknown ownership or potentially valuable
+     data.
+
+3. Inventory every repository and registered worktree in the temp work volume,
    including quarantined directories and audit findings. Refresh origin refs;
    require each worktree's tracked/untracked status to be clean and
    `git rev-list --count HEAD --not --remotes=origin` to be zero. Unknown or missing
    worktree evidence stops removal.
-3. Check **every commit named by the audit findings**, including branch/reflog
+4. Check **every commit named by the audit findings**, including branch/reflog
    findings, against the freshly fetched origin branches. Use
    `git for-each-ref --contains <full-sha> refs/remotes/origin/` and require an
    actual origin branch, not just a remote HEAD alias. Checking current HEAD alone
    does not prove these commits published. Require `git stash list` to be empty
    in every repository. Unpublished commits, dirt or stashes stop removal.
-4. Make a tar copy of the shared repository in that work volume (normally
+5. Make a tar copy of the shared repository in that work volume (normally
    `/work/repos/antiphon`, including its Git metadata) to a protected host path
    **outside** the volumes. Check tar exit status and list the archive to verify
    it is readable; retain its path with the audit. A tar is recovery evidence,
@@ -1059,12 +1088,31 @@ docker volume rm -- antiphon-runner-temp_work
 
 Verify that inspection of each exact name reports absent and that all four names
 are absent from `docker volume ls`. Retain the archive, audits and removal outcomes;
-never use `down -v`, prune or a name-pattern sweep. The fallback leaves the protected
-`retirement/<operation-id>/receipt.json` in the state the failed attempt wrote.
-Confirm it is `Refused` with zero effects and zero intents, or `Completed` with one
-recorded effect per target. If it remains `Applying`, `Partial`, `PartialRefused`,
-or `Refused` with any effect or intent, use audited `--close` after absence is proved,
-rather than rewriting it. The fallback itself does not mark a sanctioned Apply Completed.
+never use `down -v`, prune or a name-pattern sweep.
+
+A receipt-less preview is exempt only if it meets every
+[lifecycle condition](#crash-resume-after-sigkill-card-1956) for Close and the
+clearable check. Stop if any condition fails or cannot be verified.
+
+If a receipt exists, leave the protected `retirement/<operation-id>/receipt.json` unchanged.
+
+- An Apply audit refusal can leave an unconsumed `Ready` receipt because Apply
+  audits before consuming the preview. Validate the canonical receipt for this
+  operation and require `consumed: false`, zero effects and zero intents. Verify
+  a valid, complete lifecycle with every child joined. Prove that the owner has
+  exited or its PID now has different start ticks. Only then can this receipt
+  pass without Close. Stop if any check fails or is uncertain. Do not resume the
+  operation or reuse its token.
+- Otherwise, confirm it is `Refused` with zero effects and zero intents, or
+  `Completed` with one recorded effect per target. If it remains `Applying`,
+  `Partial`, `PartialRefused`, or `Refused` with any effect or intent, use
+  audited `--close` after absence is proved.
+
+The fallback itself does not mark a sanctioned Apply Completed.
+
+Manual removal leaves gate 9 incomplete. After reconciliation and proven absence,
+repeat gate 9 from preview with a new operation ID. Even already-absent cleanup
+requires a fresh Ready token for Apply. Any retained temp volume blocks `deploy-temp`.
 
 The next `deploy-temp` still runs its admission gate:
 `c1609_temp_retirement_clearable` in [c590-remote.sh](../scripts/c590-remote.sh)
@@ -1398,6 +1446,14 @@ so an override can empty it), age `MinTerminalHours=12`, at most `MaxRemovalsPer
   budget. Below 20 GiB (`HoldFreeGiB`) new delegated launches and workspace preparation wait on that runner
   until a fresh sample recovers. The host poller routes each new incident and escalation through the existing alert
   sinks, including Telegram channels subscribed at the corresponding severity.
+- **Desktop disk floor (CARD-2639).** The server uses the lowest free space on `C:\` in the latest
+  fresh desktop snapshot. Set the drive under `WorkspaceDiskAlarm:Runners:desktop`. Personal data
+  shares this drive, so only the absolute floors apply. Below 60 GiB the server warns, below 40 GiB
+  it raises an Error and below 20 GiB it sends a Critical alert and holds queued desktop Worktree tasks.
+  Shared, ReadOnly, remote and running tasks remain unaffected. A fresh reading of at least 20 GiB
+  releases the hold even if a previously low path disappears. After the first poll attempt, a missing
+  or stale drive reading leaves dispatch open and raises `workspace-disk-unreadable:desktop` with
+  one log warning until recovery. Listing the desktop here never starts a cleanup job.
 - **Runner-side recent use:** the runner keeps a tree it mirrored, or launched a session in, within the last
   `PhoneHome:RetentionRecentUseMinutes` (10), and any tree one of its live sessions runs in
   (`recently_mirrored`, `workspace_in_use`). That covers a task re-dispatched between the server's reread
@@ -2153,7 +2209,7 @@ staged rollout above is the only authorization here to stop exact remaining serv
 
 **No application service ever mounts a Docker socket.** Superseded 2026-09-22 by CARD-0604: the sibling-socket lane is retired, and with it `docker-compose.session-testing.yml` and `DOCKER_SOCKET_GID`. The netns split it caused (a mapped port lands in the HOST's namespace while the test process reads its own `localhost`) is why Testcontainers never worked on that shape.
 
-The root `Dockerfile` publishes the server for `linux-x64` with SDK 10 and the ASP.NET 9 runtime. Its runtime carries the same pinned Git as the runner targets, from its own `git-build` stage with the same version/SHA-256 pair, installs no apt git, and runs the same floor guard (CARD-1260): the server's `LandingGit`, `LandOperationFactory` and guarded removals run inside it in the self-contained `docker-compose.yml` stack and in the nested child a server2 session stands up from that file, while the production server on the desktop uses the host's Git. Measured on a fresh root build of `797aac855be2` on server2 (2026-10-14, image `143cdb711f61`, revision label equal to the source SHA): the guard printed `Git 2.47.3 meets minimum 2.43`; in the image, as uid 1654, `git` is `/usr/local/bin/git` at 2.47.3 with no Debian `git` package, `git show-ref --exists` returns 0 for a present ref and 2 for a missing one in a fresh repository, and an HTTPS `ls-remote` succeeds. Before this change the same image shipped Debian's 2.39.5, where `show-ref --exists` exits 129. `docker/session-runner-grok/Dockerfile` keeps the phone-home runtime as its default target. `receipt-probe` adds FakeGrok and no Docker tooling at all. `session-testing` is the **persistent server2 runner**: it carries the whole Docker engine from one pinned tarball (`dockerd`, `containerd`, `runc`, the shims, `docker-proxy`, `ctr`), `iptables` pinned to the legacy backend (server2 is kernel 4.15 with iptables 1.6.1), `iproute2`, `openssh-client`, SDK 10 with runtimes 9 and 10, Node 22 and PowerShell. `runtime-base` (and so every runner target) carries Grok 1.0.41 (raw artifact `https://x.ai/cli/grok-1.0.41-linux-x86_64`, SHA-256 `9ce03ed23e16ea01072b4496263d6213a27899e1e3e107f008d36edf82e70407`, verified with `sha256sum --check --strict` before install; a pin that is not exactly 64 lowercase hex characters fails before the fetch; CARD-0989), Claude Code 2.1.327, codex-cli 0.170.0, and jq 1.7.1 (static jq-linux-amd64, SHA-256 `5942c9b0934e510ee61eb3e30273f1b3fe2590df93933a93d7c58b81d19c8ff5`, verified before installing root-owned mode 755 at `/usr/local/bin/jq`). Claude Code is pinned by SHA-256 `343c744baa14bfd38286a7cb90871051f04379956da6c5b803a9e66019a76ac9` and verified with `sha256sum -c` before install (CARD-0628); Codex is pinned by npm's platform-package SHA-512 and verified before unpacking (CARD-0904). No credential for either is ever baked. Every runner target needs **minimum Git 2.43**: `LandingGit`, `GuardedWorktreeRemoval` and `GuardedVerificationRemoval` run `git show-ref --exists` (new in 2.43) to tell a missing ref from a lookup error, and landing inspection fails on anything older. Debian bookworm ships 2.39.5 and bookworm-backports carries no git, so the `git-build` stage compiles Git 2.47.3 from the kernel.org tarball pinned by SHA-256 `c073471530e92b716641ea2b381fcd0ece53eea9a76a9c5415f93f89e870dd5f` (verified with `sha256sum -c` before unpacking), with `sysconfdir=/etc` so the baked `/etc/gitconfig` stays in force; `runtime-base` copies it to `/usr/local`, installs no apt git, and runs `docker/git-minimum-version.sh`, which fails the build when the installed `git --version` is below the floor (CARD-0661). That script is the one declaration of the floor (`GIT_MINIMUM_VERSION=2.43`, CARD-1260); neither Dockerfile restates it, and raising it is a change there and here. Raising the pin means a new version/SHA-256 pair, never dropping the check. It starts as root under tini so `docker/session-runner-grok/dind-entrypoint.sh` can run its own `dockerd`, then drops the runner to uid 1654 with the `docker-nested` group (gid 1656). A dead daemon takes the container down; `restart: unless-stopped` brings both back.
+The root `Dockerfile` publishes the server for `linux-x64` with SDK 10 and the ASP.NET 9 runtime. Its runtime carries the same pinned Git as the runner targets, from its own `git-build` stage with the same version/SHA-256 pair, installs no apt git, and runs the same floor guard (CARD-1260): the server's `LandingGit`, `LandOperationFactory` and guarded removals run inside it in the self-contained `docker-compose.yml` stack and in the nested child a server2 session stands up from that file, while the production server on the desktop uses the host's Git. Measured on a fresh root build of `797aac855be2` on server2 (2026-10-14, image `143cdb711f61`, revision label equal to the source SHA): the guard printed `Git 2.47.3 meets minimum 2.43`; in the image, as uid 1654, `git` is `/usr/local/bin/git` at 2.47.3 with no Debian `git` package, `git show-ref --exists` returns 0 for a present ref and 2 for a missing one in a fresh repository, and an HTTPS `ls-remote` succeeds. Before this change the same image shipped Debian's 2.39.5, where `show-ref --exists` exits 129. `docker/session-runner-grok/Dockerfile` keeps the phone-home runtime as its default target. `receipt-probe` adds FakeGrok and no Docker tooling at all. `session-testing` is the **persistent server2 runner**: it carries the whole Docker engine from one pinned tarball (`dockerd`, `containerd`, `runc`, the shims, `docker-proxy`, `ctr`), `iptables` pinned to the legacy backend (server2 is kernel 4.15 with iptables 1.6.1), `iproute2`, `openssh-client`, SDK 10 with runtimes 9 and 10, Node 22 and PowerShell. `runtime-base` (and so every runner target) carries Grok 1.0.41 (raw artifact `https://x.ai/cli/grok-1.0.41-linux-x86_64`, SHA-256 `9ce03ed23e16ea01072b4496263d6213a27899e1e3e107f008d36edf82e70407`, verified with `sha256sum --check --strict` before install; a pin that is not exactly 64 lowercase hex characters fails before the fetch; CARD-0989), Claude Code 2.1.354, codex-cli 0.170.0, and jq 1.7.1 (static jq-linux-amd64, SHA-256 `5942c9b0934e510ee61eb3e30273f1b3fe2590df93933a93d7c58b81d19c8ff5`, verified before installing root-owned mode 755 at `/usr/local/bin/jq`). Claude Code is pinned by SHA-256 `90de4f327e39b750d9592f5c5254b398f43b5dbc6faa91dc688b7006966ed7e5` and verified with `sha256sum -c` before install (CARD-0628); Codex is pinned by npm's platform-package SHA-512 and verified before unpacking (CARD-0904). No credential for either is ever baked. Every runner target needs **minimum Git 2.43**: `LandingGit`, `GuardedWorktreeRemoval` and `GuardedVerificationRemoval` run `git show-ref --exists` (new in 2.43) to tell a missing ref from a lookup error, and landing inspection fails on anything older. Debian bookworm ships 2.39.5 and bookworm-backports carries no git, so the `git-build` stage compiles Git 2.47.3 from the kernel.org tarball pinned by SHA-256 `c073471530e92b716641ea2b381fcd0ece53eea9a76a9c5415f93f89e870dd5f` (verified with `sha256sum -c` before unpacking), with `sysconfdir=/etc` so the baked `/etc/gitconfig` stays in force; `runtime-base` copies it to `/usr/local`, installs no apt git, and runs `docker/git-minimum-version.sh`, which fails the build when the installed `git --version` is below the floor (CARD-0661). That script is the one declaration of the floor (`GIT_MINIMUM_VERSION=2.43`, CARD-1260); neither Dockerfile restates it, and raising it is a change there and here. Raising the pin means a new version/SHA-256 pair, never dropping the check. It starts as root under tini so `docker/session-runner-grok/dind-entrypoint.sh` can run its own `dockerd`, then drops the runner to uid 1654 with the `docker-nested` group (gid 1656). A dead daemon takes the container down; `restart: unless-stopped` brings both back.
 
 `docker-compose.server2-runner.yml` (project `antiphon-runner`) is the persistent phone-home runner on server2. The host Postgres service `docker-compose.server2-postgres.yml` (project `antiphon-server2-postgres`) exists beside the runner on the host daemon. It is not the nested dockerd inside the runner and it is not Windmill. The runner is the one privileged service in the repository, it owns the `dind-data` volume as the nested daemon's store, and it requires both file secrets (`ANTIPHON_DEPLOY_KEY_FILE`, `PHONE_HOME_SECRET_FILE`) by interpolation. It also requires `CLAUDE_OAUTH_TOKEN_FILE`, the Claude setup-token file on the server2 host (0600). A deploy leaves that file alone unless `--refresh-claude-token` (`scripts/antiphon verify-docker-stack`; `-RefreshClaudeToken` on its launcher) is passed; the host lane creates it empty when it is missing. It is mounted read-only at `/run/antiphon/claude-oauth-token`; `dind-entrypoint.sh` exports `CLAUDE_CODE_OAUTH_TOKEN` from it into the runner alone. No compose file lists that variable under `environment:`, where `docker inspect` would print it (CARD-0628). The throwaway stack a session stands up is the **nested** child: the unmodified base `docker-compose.yml` on the runner's own daemon, in a run-scoped project, torn down with `down -v`.
 
@@ -2547,11 +2603,12 @@ end yet; keep those on the desktop or server2 until it has.
 
 ## Standalone runner with an A2A endpoint
 
-Any runner can also serve an [Agent2Agent](https://a2a-protocol.org) (A2A v1.0) endpoint that runs headless Grok and
-Codex turns, so a client can drive them on that host directly, with no AppHost, server or phone-home. It is off by default
+Any runner can also serve an [Agent2Agent](https://a2a-protocol.org) (A2A v1.0) endpoint that runs headless Grok, Codex
+and Claude turns, so a client can drive them on that host directly, with no AppHost, server or phone-home. It is off by default
 (`SessionRunner:A2A:Enabled=false`), and nothing else in the runner changes when it is on. Plan and decisions:
 [2026-11-27 standalone A2A plan](superpowers/plans/2026-11-27-session-runner-standalone-a2a.md). Grok (the default agent
-since 2026-12-09), the `antiphon.agent` choice, the Grok settings and the publish-and-run steps are in
+since 2026-12-09), Claude (2026-12-22, #369), the `antiphon.agent` choice, the Grok and Claude settings and the
+publish-and-run steps are in
 [session-runner-a2a.md](session-runner-a2a.md); this section keeps the Codex details.
 
 - **Protocol.** JSON-RPC at `POST /a2a` and the agent card at `GET /.well-known/agent-card.json`, served by the official

@@ -12,6 +12,8 @@ function appUrl(): string {
 }
 
 addons.setConfig({
+  // The Controls panel starts hidden to leave room for the story; Alt+A shows it.
+  bottomPanelHeight: 0,
   theme: create({
     base: 'dark',
     brandTitle: 'Antiphon Stories ↗',

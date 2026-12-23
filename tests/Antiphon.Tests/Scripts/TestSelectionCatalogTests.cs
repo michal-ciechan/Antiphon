@@ -55,6 +55,21 @@ public sealed class TestSelectionCatalogTests
             (Suite: "server-byoa", Project: "tests/Antiphon.Server.Byoa.Tests/Antiphon.Server.Byoa.Tests.csproj"),
             (Suite: "server-teamhome", Project: "tests/Antiphon.Server.TeamHome.Tests/Antiphon.Server.TeamHome.Tests.csproj"),
             (Suite: "server-apisettings", Project: "tests/Antiphon.Server.ApiSettings.Tests/Antiphon.Server.ApiSettings.Tests.csproj"),
+            (Suite: "server-apikeys", Project: "tests/Antiphon.Server.ApiKeys.Tests/Antiphon.Server.ApiKeys.Tests.csproj"),
+            (Suite: "server-agenttui", Project: "tests/Antiphon.Server.AgentTui.Tests/Antiphon.Server.AgentTui.Tests.csproj"),
+            (Suite: "server-hosting", Project: "tests/Antiphon.Server.Hosting.Tests/Antiphon.Server.Hosting.Tests.csproj"),
+            (Suite: "server-phonehome", Project: "tests/Antiphon.Server.PhoneHome.Tests/Antiphon.Server.PhoneHome.Tests.csproj"),
+            (Suite: "server-sessionqueue", Project: "tests/Antiphon.Server.SessionQueue.Tests/Antiphon.Server.SessionQueue.Tests.csproj"),
+            (Suite: "server-reviewweb", Project: "tests/Antiphon.Server.ReviewWeb.Tests/Antiphon.Server.ReviewWeb.Tests.csproj"),
+            (Suite: "server-routing", Project: "tests/Antiphon.Server.Routing.Tests/Antiphon.Server.Routing.Tests.csproj"),
+            (Suite: "server-channels", Project: "tests/Antiphon.Server.Channels.Tests/Antiphon.Server.Channels.Tests.csproj"),
+            (Suite: "server-distillation", Project: "tests/Antiphon.Server.Distillation.Tests/Antiphon.Server.Distillation.Tests.csproj"),
+            (Suite: "server-quotas", Project: "tests/Antiphon.Server.Quotas.Tests/Antiphon.Server.Quotas.Tests.csproj"),
+            (Suite: "server-boot", Project: "tests/Antiphon.Server.Boot.Tests/Antiphon.Server.Boot.Tests.csproj"),
+            (Suite: "server-worktree-cleanup", Project: "tests/Antiphon.Server.WorktreeCleanup.Tests/Antiphon.Server.WorktreeCleanup.Tests.csproj"),
+            (Suite: "server-held-events", Project: "tests/Antiphon.Server.HeldEvents.Tests/Antiphon.Server.HeldEvents.Tests.csproj"),
+            (Suite: "server-workspace-paths", Project: "tests/Antiphon.Server.WorkspacePaths.Tests/Antiphon.Server.WorkspacePaths.Tests.csproj"),
+            (Suite: "server-receipt-scan", Project: "tests/Antiphon.Server.ReceiptScan.Tests/Antiphon.Server.ReceiptScan.Tests.csproj"),
         }.Where(entry => File.Exists(Path.Combine(Repo, entry.Project))).ToArray();
         var rc = policy.Object.Profiles["rc"].RequiredSuites;
         var nightly = policy.Object.Profiles["nightly"].RequiredSuites;

@@ -65,6 +65,11 @@ public sealed class ReviewCostReportStore(AppDbContext db) : IReviewCostReportSt
                            where ids.Contains(f.RunId) && !e.ActorLogin.EndsWith("[bot]")
                            select new ReviewCostHumanEventRow(f.RunId, e.CreatedAt))
             .ToListAsync(ct);
+        // GitHub #357: runs from before #214 stored a cost without the reviewer fan-out calls, and the column was never backfilled. Their
+        // node executions hold the whole spend, as the run page's actual cost sums them; a later run's stored cost also holds calls
+        // outside every node (the fix check), so a run costs the larger of the two, and its rounds never add up to more than the run.
+        var nodeTotals = nodes.GroupBy(n => n.RunId).ToDictionary(g => g.Key, g => g.Sum(n => n.Cost));
+        rows = rows.Select(r => nodeTotals.TryGetValue(r.RunId, out var spent) && spent > r.CostUsd ? r with { CostUsd = spent } : r).ToList();
         return new(
             rows,
             iterations,

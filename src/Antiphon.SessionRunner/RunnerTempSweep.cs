@@ -97,7 +97,7 @@ public sealed class RunnerTempSweep
             "server/Application/Services/AgentTaskLandService.cs", "\"antiphon-land-verify-\" + Guid.NewGuid().ToString(\"N\")",
             "antiphon-land-verify-0123456789abcdef0123456789abcdef"),
         new("bridge-queue", "^antiphon-bridge-queue-[0-9a-f]{32}\\z",
-            "tests/Antiphon.Tests/TestHelpers/BridgeQueueHarness.cs", "$\"antiphon-bridge-queue-{Guid.NewGuid():N}\"",
+            "tests/Antiphon.Tests.Support/TestHelpers/BridgeQueueHarness.cs", "$\"antiphon-bridge-queue-{Guid.NewGuid():N}\"",
             "antiphon-bridge-queue-0123456789abcdef0123456789abcdef"),
         new("rcspeed", "^rcspeed-[0-9a-f]{32}(\\.ps1)?\\z",
             "tests/Antiphon.Tests/Scripts/RcFullTimingContractTests.cs", "\"rcspeed-\" + Guid.NewGuid().ToString(\"N\")",

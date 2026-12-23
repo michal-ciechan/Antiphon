@@ -1,4 +1,2 @@
 # CARD-0835: source-bound executor reports with process fixtures.
 Antiphon.Tests.Checkpoints.CheckpointSourceExecutionTests
-# CARD-1297: two real scratch Git commits, executor publication and output cleanup measured 5.25s in CP-1.
-Antiphon.Tests.Checkpoints.CheckpointSelectedOutputTests

@@ -111,7 +111,8 @@ internal static class ReviewDeckReadiness
     // outcome before creating the successor, so the last outcome matters even in that gap.
     private static HashSet<string>? SimpleRoute(ReviewWalk walk)
     {
-        if (walk.LatestOf("SimpleChange") is not { Status: ReviewNodeStatus.Succeeded, Outcome: "simple" } simple)
+        // GitHub #365: a lane's route skips categorise as a simple one does.
+        if (walk.LatestOf("SimpleChange") is not { Status: ReviewNodeStatus.Succeeded, Outcome: "simple" or ReviewIntakeSteps.LaneOutcome } simple)
             return null;
         var edges = walk.Workflow.Edges.ToLookup(e => e.From);
         if (ReviewWorkflowRouting.NextEdge(edges[simple.NodeId], simple.Outcome) is not { } selected)

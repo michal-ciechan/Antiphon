@@ -29,6 +29,39 @@ public sealed partial class AttentionStore
 
     public IBootReplyStore BootReplies { get; } = new BootReplyStore(db);
 
+    public async Task<CardPublicationFacts> ReadCardPublicationsAsync(Guid? boardId, string[] automatedActors, CancellationToken ct)
+    {
+        var scope = db.Cards.AsNoTracking().Where(c => c.ArchivedAt == null);
+        scope = boardId is Guid board
+            ? scope.Where(c => c.BoardId == board && c.Status == CardStatus.Review)
+            : scope.Where(c => c.Status == CardStatus.Review || c.Status == CardStatus.InProgress);
+        var blockers = db.CardRelationships.Where(CardBlockers.IsOpenBlocker);
+        var cards = await scope.Select(c => new PublicationCard(
+            c.Id, c.BoardId, c.Identifier, c.Status, c.OwnerSessionId != null,
+            blockers.Any(r => r.CardId == c.Id),
+            c.Revisions.Where(r => (r.Kind == CardRevisionKind.Move || r.Kind == CardRevisionKind.Reopen)
+                && (r.EditedBy == null || !automatedActors.Contains(r.EditedBy))).Max(r => (DateTime?)r.CreatedAt)))
+            .ToListAsync(ct);
+        if (cards.Count == 0) return new(cards, [], [], []);
+
+        var cardIds = cards.Select(c => c.Id).ToArray();
+        var tasks = await CardWorkTransitionStore.BoundTasks(db)
+            .Where(t => cardIds.Contains(t.CardId!.Value))
+            .Select(t => new PublicationTask(t.Id, t.CardId!.Value, t.Role, t.Workspace, t.Status,
+                t.CompletedAt, t.NextStage, t.LandRequestedAt != null ||
+                    db.AgentTaskLandRequests.Any(r => r.TaskId == t.Id && r.IsPending)))
+            .ToListAsync(ct);
+        var ids = tasks.Select(t => t.Id).ToArray();
+        var operations = await db.AgentTaskLandings.AsNoTracking()
+            .Where(o => ids.Contains(o.TaskId)).ToListAsync(ct);
+        var reviews = await StageOutcomeStore.ActiveQuery(db.StageOutcomes.AsNoTracking(), db)
+            .Where(r => r.Stage == OrchestrationStage.Review && r.StageTaskId != null && ids.Contains(r.StageTaskId.Value))
+            .GroupBy(r => r.StageTaskId)
+            .Select(g => g.OrderByDescending(r => r.RecordedAt).ThenByDescending(r => r.Id).First())
+            .ToListAsync(ct);
+        return new(cards, tasks, operations, reviews);
+    }
+
     public Task<List<AgentTask>> ListOpenAttentionTasksAsync(CancellationToken ct) =>
         db.AgentTasks.AsNoTracking()
             .Where(t => t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working)

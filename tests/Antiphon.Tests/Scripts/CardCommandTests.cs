@@ -24,6 +24,124 @@ public sealed class CardCommandTests
     private const string Token = "11111111-1111-1111-1111-111111111111";
 
     [Test]
+    public void C2667_LandedReview()
+    {
+        var tip = new string('f', 40);
+        var source = new string('a', 40);
+        var beforeRebase = new string('1', 40);
+        var first = new string('b', 40);
+        var second = new string('c', 40);
+        var absent = new string('d', 40);
+        var remote = new string('e', 40);
+        var history = string.Join("\n", tip, first, second, source, remote);
+        var hit = Guid.NewGuid();
+        var same = Guid.NewGuid();
+        var held = Guid.NewGuid();
+        var missing = Guid.NewGuid();
+        var missOnly = Guid.NewGuid();
+        var historical = Guid.NewGuid();
+        var proposed = Guid.NewGuid();
+        object Operation(Guid id, string verified, string? original = null) => new
+        {
+            operationId = id, sourceSha = original ?? source, verifiedSha = verified
+        };
+        object Card(string identifier, string disposition, string reason, params object[] operations) =>
+            new { boardId = BoardId, cardId = Guid.NewGuid(), identifier, disposition, reason, operations };
+        var body = JsonSerializer.Serialize(new[]
+        {
+            Card("CARD-0001", "Consider Done", $"Draft via O={hit} at L={first}.",
+                Operation(hit, first, beforeRebase), Operation(hit, first, beforeRebase), Operation(same, first, beforeRebase)),
+            Card("CARD-0002", "Hold", "open blocker", Operation(held, second), Operation(missing, absent)),
+            Card("CARD-0003", "Consider Done", "draft", Operation(missOnly, absent)),
+            Card("CARD-0004", "Consider Done", $"Draft via O={proposed} at L={absent}.",
+                Operation(historical, second), Operation(proposed, absent))
+        });
+        var boards = $$"""[{"id":"{{BoardId}}","name":"Antiphon"},{"id":"x","name":"Twin"},{"id":"y","name":"twin"}]""";
+        var files = new MockFileSystem();
+        RecordingOperatorHttp Http(int status = 200, string? json = null) => new(call =>
+            call.Path == "/api/boards" ? new(200, boards) : new(status, json ?? body));
+        BoardCommandRun.Result Run(RecordingOperatorHttp http, FakeGit git, params string[] args) =>
+            CardCommandRun.Run(http.Transport, ["landed-review", ..args], files: files, git: git.Run);
+
+        foreach (var board in new[] { "Antiphon", BoardId })
+        {
+            var http = Http();
+            var git = new FakeGit(history);
+            var result = Run(http, git, "--board", board);
+            result.Exit.ShouldBe(0, "verb-exit " + result.All);
+            http.Calls.Count(x => x.Method != "GET").ShouldBe(0, "read-verbs");
+            http.Calls.Select(c => c.Path).ShouldBe(board == BoardId
+                ? ["/api/cards/review-publications?boardId=" + BoardId]
+                : new[] { "/api/boards", "/api/cards/review-publications?boardId=" + BoardId }, "board-query");
+            git.Calls.Count.ShouldBe(1);
+            git.Calls[0].WorkingDirectory.ShouldBe(CardCommandRun.WorkingDirectory);
+            git.Calls[0].Arguments.ShouldContain("refs/remotes/origin/master");
+            git.Calls[0].Arguments.Any(a => a is "rev-list" or "log").ShouldBeTrue();
+            var parts = result.Output.Split("Unverified");
+            parts.Length.ShouldBe(2, result.Output);
+            parts[0].Contains("CARD-0003").ShouldBeFalse("source-only");
+            parts[0].ShouldNotContain(absent);
+            parts[0].ShouldContain(tip);
+            var rows = Lines(parts[0]).Where(l => l.Contains("CARD-")).ToArray();
+            rows.Length.ShouldBe(3);
+            foreach (var (identifier, ids, sha) in new[]
+            {
+                ("CARD-0001", new[] { hit, same }, first), ("CARD-0002", new[] { held }, second),
+                ("CARD-0004", new[] { historical }, second)
+            })
+            {
+                var lines = rows.Where(r => r.Contains(identifier)).ToArray();
+                lines.Length.ShouldBe(1);
+                foreach (var id in ids) lines[0].Split(id.ToString()).Length.ShouldBe(2);
+                lines[0].ShouldContain(identifier == "CARD-0001" ? beforeRebase : source);
+                lines[0].ShouldContain(sha);
+            }
+            var rebased = rows.Single(r => r.Contains("CARD-0001"));
+            rebased.ShouldContain("Consider Done");
+            parts[0].ShouldContain("open blocker");
+            foreach (var id in new[] { missing, missOnly, proposed })
+            {
+                parts[0].ShouldNotContain(id.ToString());
+                parts[1].Split(id.ToString()).Length.ShouldBe(2);
+            }
+            parts[1].ShouldContain(absent);
+            parts[1].ShouldNotContain(first);
+            parts[1].ShouldNotContain(second);
+            rows.Single(r => r.Contains("CARD-0004")).Contains("Consider Done").ShouldBeFalse("unreachable-proposal");
+        }
+
+        var none = Run(Http(), new FakeGit(tip), "--board", BoardId);
+        none.Exit.ShouldBe(0, none.All);
+        none.Output.Split("Unverified")[0].ShouldNotContain("CARD-");
+        none.Output.ShouldContain(absent);
+        foreach (var args in new string[][]
+        {
+            [], ["--board", "Gone"], ["--board", "Twin"], ["--board", BoardId, "CARD-0001"],
+            ["--board", BoardId, "--apply"], ["--board", BoardId, "--spawn"], ["--board", BoardId, "--reason", "close"]
+        })
+        {
+            var http = Http();
+            Run(http, new FakeGit(history), args).Exit.ShouldNotBe(0, string.Join(' ', args));
+            http.Calls.ShouldAllBe(c => c.Method == "GET");
+        }
+
+        void Incomplete(string label, RecordingOperatorHttp http, FakeGit git)
+        {
+            var result = Run(http, git, "--board", BoardId);
+            result.Exit.ShouldNotBe(0, label);
+            result.Error.Contains("incomplete", StringComparison.OrdinalIgnoreCase).ShouldBeTrue(label);
+            result.Output.ShouldBeEmpty(label);
+        }
+        Incomplete("walk-failed", Http(), new FakeGit(history, 1));
+        Incomplete("bad-history", Http(), new FakeGit(history + "\nnot-a-hash"));
+        Incomplete("missing-ref", Http(), new FakeGit("unknown revision", 128));
+        Incomplete("empty", Http(), new FakeGit(""));
+        Incomplete("timeout", Http(), new FakeGit(history).Reply(_ => true, _ => throw new TimeoutException()));
+        Incomplete("bad-body", Http(200, "[{}]"), new FakeGit(history));
+        Incomplete("get-failed", Http(503, "{}"), new FakeGit(history));
+    }
+
+    [Test]
     public void Get_prints_every_field_in_order()
     {
         File.ReadAllBytes(Path.Combine(Antiphon.Tests.Application.DelegateScriptRunner.RepoRoot, "scripts", "lib", "Antiphon.Nightly", "CardCli.cs")).ShouldAllBe(b => b < 128);

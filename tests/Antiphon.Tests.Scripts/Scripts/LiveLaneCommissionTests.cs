@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Antiphon.Checkpoints;
@@ -23,6 +24,7 @@ public sealed class LiveLaneCommissionTests
     /// <summary>A fake machine: git answers the source, the tool imports the real plan and starts and waits fake runs.</summary>
     private sealed class FakeHost(string repository) : ILiveLaneCommissionHost
     {
+        public string ProducerAssembly { get; } = Path.Combine(repository, "tests", "Antiphon.Agents.Pty.Tests", "bin", "Debug", "net9.0", "Antiphon.Agents.Pty.Tests.dll");
         public List<LiveLaneProcessStart> Calls { get; } = [];
         public StringWriter Output { get; } = new();
         public StringWriter Errors { get; } = new();
@@ -56,9 +58,9 @@ public sealed class LiveLaneCommissionTests
                 }
                 case "start":
                 {
+                    start.Arguments[2].ShouldBe(Tool("import").Single().Arguments[5]);
                     var exit = StartExits.Count > 0 ? StartExits.Dequeue() : 0;
                     var run = "run-" + (++_runs).ToString(System.Globalization.CultureInfo.InvariantCulture);
-                    var key = Regex.Match(File.ReadAllText(start.Arguments[2]), "bin-((?:f727-|s1c-ev-g)[0-9a-f]+)-pty").Groups[1].Value;
                     var checkpoints = Path.Combine(repository, ".antiphon", "checkpoints");
                     if (exit == 0)
                     {
@@ -66,9 +68,11 @@ public sealed class LiveLaneCommissionTests
                         File.WriteAllText(Path.Combine(checkpoints, run, "report.json"), "{\"run\":\"" + run + "\"}");
                         File.WriteAllText(Path.Combine(checkpoints, run, "state.json"), "{\"runId\":\"" + (WrongStateRun ? "other" : run) + "\"}");
                         for (var i = 0; i < ExtraRunDirectories; i++) Directory.CreateDirectory(Path.Combine(checkpoints, run + "-extra-" + i));
-                        var build = Path.Combine(repository, "tests", "Antiphon.Agents.Pty.Tests", "bin-" + key + "-pty");
-                        Directory.CreateDirectory(build);
-                        File.WriteAllText(Path.Combine(build, "Antiphon.Agents.Pty.Tests.dll"), "fake producer build " + key);
+                        if (Value(start, "--rows").Split(',').Contains("CP-18"))
+                        {
+                            Directory.CreateDirectory(Path.GetDirectoryName(ProducerAssembly)!);
+                            File.WriteAllText(ProducerAssembly, "fake producer build " + run);
+                        }
                     }
                     return new LiveLaneProcessResult(exit, PrintRun ? "CHECKPOINT start\nRUN " + run + " started\n" : "CHECKPOINT start\n");
                 }
@@ -144,8 +148,8 @@ public sealed class LiveLaneCommissionTests
         File.ReadAllText(Path.Combine((string)context["root"]!, "inert-executable")).ShouldBe("inert attested portable executable");
         var receipt = Path.Combine(repository, ".antiphon", "checkpoints", "run-1", "report.json");
         ((string)context["producerReceipt"]!).ShouldBe(receipt);
-        ((string)context["producerReceiptHash"]!).ShouldBe(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(receipt))));
-        ((string)context["producerBuild"]!).ShouldMatch("^[0-9A-F]{64}$");
+        ((string)context["producerReceiptHash"]!).ShouldBe(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(receipt))));
+        ((string)context["producerBuild"]!).ShouldBe(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(host.ProducerAssembly))));
         host.Output.ToString().ShouldContain("RUN run-1 started");
         host.Output.ToString().TrimEnd().ShouldEndWith("PROFILE COMPLETE context=" + contextPath + " producer=" + receipt + " consumer=run-2");
     }
@@ -192,7 +196,9 @@ public sealed class LiveLaneCommissionTests
     }
 
     [Test]
-    public void Evidence_runs_the_tests_then_the_scan_then_publishes()
+    [Arguments(false)]
+    [Arguments(true)]
+    public void Evidence_runs_the_tests_then_the_scan_then_publishes(bool windows)
     {
         using var scratch = new LaneScratch("c1545-evidence-");
         var repository = scratch.Path("repo");
@@ -205,7 +211,7 @@ public sealed class LiveLaneCommissionTests
         host.WaitExits.Enqueue(0);
         string? published = null;
         var roster = new[] { "control-success EvidenceIsSanitized CP-20", "c680-composer C680EvidenceIsSanitized CP-26" };
-        new LiveLaneEvidenceRows(repository, tool, host, () => roster, context => { published = context; return 0; }, windows: false).Run().ShouldBe(0, host.Errors.ToString());
+        new LiveLaneEvidenceRows(repository, tool, host, () => roster, context => { published = context; return 0; }, windows).Run().ShouldBe(0, host.Errors.ToString());
 
         var starts = host.Tool("start");
         starts.Select(s => Value(s, "--rows") + " " + Value(s, "--total-timeout") + " " + Value(s, "--hard-wall-timeout")).ShouldBe(["CP-20,CP-26 70m 90m", "CP-29 20m 25m"]);
@@ -227,8 +233,9 @@ public sealed class LiveLaneCommissionTests
             .ShouldBe(["control-success/EvidenceIsSanitized/CP-20", "c680-composer/C680EvidenceIsSanitized/CP-26"]);
         var key = Path.GetFileName(Path.GetDirectoryName(published))!;
         key.ShouldMatch("^s1c-ev-g[0-9a-f]{6}$");
+        // The scanner reads checkpoint-build-source.json from obj. The per-run build names stay in the manifest.
         context["outputs"]!.AsArray().Select(o => (string)o!["id"]! + "=" + (string)o["path"]!)
-            .ShouldBe(["CP-20=tests/Antiphon.Agents.Pty.Tests/bin-" + key + "-pty", "CP-26=tests/Antiphon.Tests/bin-" + key + "-c680"]);
+            .ShouldBe(["CP-20=tests/Antiphon.Agents.Pty.Tests/obj", "CP-26=tests/Antiphon.Tests/obj"]);
         var output = host.Output.ToString();
         foreach (var line in new[] { "start-exit=0 rows=CP-20,CP-26", "tests-run=run-1", "wait-exit=75 run=run-1", "wait-exit=0 run=run-1", "start-exit=0 rows=CP-29",
                      "scan-run=run-2", "wait-exit=0 run=run-2" })
@@ -237,11 +244,11 @@ public sealed class LiveLaneCommissionTests
 
         // The manifest: the plan rewritten for this run and loadable; CP-29 is the CLI command (the cmd launcher on Windows).
         var manifestText = File.ReadAllText(Path.Combine(Path.GetDirectoryName(published)!, "manifest.yaml"));
-        manifestText.ShouldContain("bin-" + key + "-c680");
         manifestText.ShouldNotContain("bin-live-evidence");
-        ManifestLoader.LoadYaml(manifestText, LiveLaneTestSources.RepoRoot).Checkpoints.Single(row => row.Id == "CP-29").Command.ShouldBe(LiveLaneEvidenceRows.ScanCommand);
-        var windows = LiveLaneEvidenceRows.Rewrite(manifestText, key, windows: true);
-        ManifestLoader.LoadYaml(windows, LiveLaneTestSources.RepoRoot).Checkpoints.Single(row => row.Id == "CP-29").Command.ShouldBe(LiveLaneEvidenceRows.WindowsScanCommand);
+        var rows = ManifestLoader.LoadYaml(manifestText, LiveLaneTestSources.RepoRoot).Checkpoints;
+        rows.Single(row => row.Id == "CP-20").Build.ShouldBe("bin-" + key + "-pty");
+        rows.Single(row => row.Id == "CP-26").Build.ShouldBe("bin-" + key + "-c680");
+        rows.Single(row => row.Id == "CP-29").Command.ShouldBe(windows ? LiveLaneEvidenceRows.WindowsScanCommand : LiveLaneEvidenceRows.ScanCommand);
     }
 
     [Test]
