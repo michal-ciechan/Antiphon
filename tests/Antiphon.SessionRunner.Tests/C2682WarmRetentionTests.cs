@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Text.Json;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Antiphon.TestSupport;
@@ -27,6 +29,8 @@ public sealed class C2682WarmRetentionTests
 
     private sealed class World : IDisposable
     {
+        private readonly long _start = Stopwatch.GetTimestamp();
+        private readonly long _ready;
         internal readonly C0824SlotScratch Scratch = Create("bin");
         internal readonly RunnerWorkspaceService Service;
         internal readonly RunnerWorkspaceSlotPool Pool;
@@ -51,17 +55,30 @@ public sealed class C2682WarmRetentionTests
             Pool = new RunnerWorkspaceSlotPool(Service, settings, capacity, Scratch.Clock, Scratch.FileSystem,
                 Scratch.Processes, Disk, fence: fence);
             Service.SlotPool = Pool;
+            _ready = Stopwatch.GetTimestamp();
         }
 
         public void Dispose()
         {
-            Pool.Dispose();
+            var end = Stopwatch.GetTimestamp();
+            var starts = 0;
+            var gitSeconds = 0d;
             if (File.Exists(Scratch.GitTrace))
             {
-                var events = File.ReadAllLines(Scratch.GitTrace);
-                Console.WriteLine("Git starts including helpers=" + events.Count(e => e.Contains("\"event\":\"version\"")));
+                foreach (var line in File.ReadLines(Scratch.GitTrace))
+                {
+                    if (line.Contains("\"event\":\"version\"")) starts++;
+                    if (!line.Contains("\"event\":\"exit\"")) continue;
+                    using var entry = JsonDocument.Parse(line);
+                    if (entry.RootElement.TryGetProperty("t_abs", out var duration)) gitSeconds += duration.GetDouble();
+                }
             }
+            var cleanup = Stopwatch.GetTimestamp();
+            Pool.Dispose();
             Scratch.Dispose();
+            Console.WriteLine("Git starts including helpers=" + starts + " nestedSeconds=" + gitSeconds +
+                " setup=" + Stopwatch.GetElapsedTime(_start, _ready) + " body=" + Stopwatch.GetElapsedTime(_ready, end) +
+                " cleanup=" + Stopwatch.GetElapsedTime(cleanup));
         }
 
         internal void Seed(Action<WorkspaceSlotLedgerState> edit)
@@ -72,13 +89,18 @@ public sealed class C2682WarmRetentionTests
             ledger.Write(state);
         }
 
-        internal string Occupy(int number)
+        internal string Occupy(int first, int count = 1)
         {
-            var id = "ws-" + number.ToString("D2");
-            var path = Scratch.Slot(id);
-            Seed(state => state.Slots.Add(new() { Number = number, Id = id, Path = path,
-                TaskId = Guid.NewGuid(), State = WorkspaceSlotStates.Leased }));
-            return path;
+            Seed(state =>
+            {
+                foreach (var number in Enumerable.Range(first, count))
+                {
+                    var id = "ws-" + number.ToString("D2");
+                    state.Slots.Add(new() { Number = number, Id = id, Path = Scratch.Slot(id),
+                        TaskId = Guid.NewGuid(), State = WorkspaceSlotStates.Leased });
+                }
+            });
+            return Scratch.Slot("ws-" + first.ToString("D2"));
         }
 
         internal string Quarantine(long hint = Q, long measured = Q, int number = 90)
@@ -136,7 +158,11 @@ public sealed class C2682WarmRetentionTests
     }
 
     private static bool Exists(string root, string name) => File.Exists(Path.Combine(root, name));
-    private static void Present(string root, string name) => File.ReadAllText(Path.Combine(root, name)).ShouldBe("x", name);
+    private static void Present(string root, string name)
+    {
+        Exists(root, name).ShouldBeTrue(name);
+        File.ReadAllText(Path.Combine(root, name)).ShouldBe("x", name);
+    }
     private static string DiskBudget => WorkspaceSlotCodes.UnavailableDetail(WorkspaceSlotCodes.DiskBudget);
 
     [Test]
@@ -148,7 +174,7 @@ public sealed class C2682WarmRetentionTests
             using var w = new World();
             if (quarantine.HasValue) w.Quarantine(quarantine.Value);
             var lease = await w.Lease(ct, allowance + 1);
-            for (var n = 2; n <= population; n++) w.Occupy(n);
+            if (population > 1) w.Occupy(2, population - 1);
             (await w.Settle(lease, ct)).ShouldBe("released");
             w.Free(lease, "trim");
             w.Disk.Measured.ShouldBe(new[] { lease.Path });
@@ -738,32 +764,31 @@ public sealed class C2682WarmRetentionTests
         var denied = new PhysicalWorkspaceSlotDiskProbe { Enumerate = _ => throw new UnauthorizedAccessException() };
         denied.Measure(active, new(shared.Scratch.Clock, TimeSpan.FromSeconds(8), ct)).Bytes.ShouldBeNull();
 
-        using var missing = new World(1);
-        missing.Occupy(1);
-        await missing.Refused(DiskBudget, ct);
-
-        using var alias = new World(1);
-        var leased = alias.Occupy(1);
-        alias.Seed(state => state.QuarantinedDirectories.Add(new() { SlotId = "ws-01", DirectoryGeneration = 1, Path = leased }));
-        alias.Disk.Physical = null;
-        await alias.Refused(DiskBudget, ct);
-        alias.Disk.Measured.ShouldBeEmpty();
-
-        using var link = new World(1);
-        Directory.CreateDirectory(link.Scratch.Worktrees);
-        Directory.CreateSymbolicLink(link.Occupy(1), link.Scratch.Origin);
-        await link.Refused(DiskBudget, ct);
-        Directory.Delete(link.Scratch.Slot("ws-01"));
-
-        using var overflow = new World(1);
-        overflow.Disk.Physical = null;
-        overflow.Disk.Bytes[overflow.Occupy(1)] = long.MaxValue;
-        overflow.Quarantine();
-        await overflow.Refused(DiskBudget, ct);
-        overflow.Seed(state => state.Slots[0].Path = overflow.Scratch.Slot("ws-01-d2"));
-        overflow.Disk.Measured.Clear();
-        await overflow.Refused(DiskBudget, ct);
-        overflow.Disk.Measured.ShouldBeEmpty();
+        // No new checkout or ledger writes on a refusal. Reuse the occupied row for invalid roots.
+        using var invalid = new World(1);
+        var leased = invalid.Occupy(1);
+        await invalid.Refused(DiskBudget, ct);
+        Directory.CreateDirectory(invalid.Scratch.Worktrees);
+        Directory.CreateSymbolicLink(leased, invalid.Scratch.Origin);
+        await invalid.Refused(DiskBudget, ct);
+        Directory.Delete(leased);
+        invalid.Disk.Physical = null;
+        invalid.Disk.Bytes[leased] = long.MaxValue;
+        invalid.Quarantine();
+        await invalid.Refused(DiskBudget, ct);
+        invalid.Disk.Measured.Clear();
+        invalid.Disk.Bytes.Clear();
+        invalid.Seed(state => state.Slots[0].Path = invalid.Scratch.Slot("ws-01-d2"));
+        await invalid.Refused(DiskBudget, ct);
+        invalid.Disk.Measured.ShouldBeEmpty();
+        invalid.Seed(state =>
+        {
+            state.Slots[0].Path = leased;
+            state.QuarantinedDirectories.Clear();
+            state.QuarantinedDirectories.Add(new() { SlotId = "ws-01", DirectoryGeneration = 1, Path = leased });
+        });
+        await invalid.Refused(DiskBudget, ct);
+        invalid.Disk.Measured.ShouldBeEmpty();
     }
 
     [Test]
@@ -775,7 +800,7 @@ public sealed class C2682WarmRetentionTests
         release.Disk.Measured.ShouldBe(new[] { a.Path });
         release.Disk.Measured.Clear();
         var quarantine = release.Quarantine();
-        for (var n = 2; n <= 18; n++) release.Occupy(n);
+        release.Occupy(2, 17);
         release.Disk.Physical = null;
         release.Disk.DefaultBytes = Share;
         release.Disk.Bytes[a.Path] = Share;
