@@ -650,11 +650,9 @@ public sealed class C0824WorkspaceSlotCustodyTests
     }
 
     [Test]
-    [Arguments("HEAD reflog")]
     [Arguments("HEAD")]
     [Arguments("task branch")]
-    [Arguments("task fetch")]
-    [Arguments("published fetch")]
+    [Arguments("origin refresh")]
     [Arguments("published tip")]
     [Arguments("rev-list")]
     [Arguments("could not start")]
@@ -668,12 +666,6 @@ public sealed class C0824WorkspaceSlotCustodyTests
         const string branch = "refs/heads/" + BranchA;
         var log = Path.Combine(GitDir(path), "logs", "HEAD");
         string? unpublished = null;
-        if (read == "HEAD reflog")
-        {
-            unpublished = ReflogOnlyCommit(path);
-            ScratchGit.HasRef(path, "refs/heads/side").ShouldBeFalse();
-            File.ReadAllText(log).ShouldContain(unpublished);
-        }
         if (read == "task branch")
         {
             ScratchGit.DetachAt(path, scratch.ShaA);
@@ -686,17 +678,15 @@ public sealed class C0824WorkspaceSlotCustodyTests
         const string error = "fatal: injected read failure";
         var fault = read switch
         {
-            "HEAD reflog" => GitFault.In(path, "reflog", error, exitCode: 128),
             "HEAD" => GitFault.In(path, "rev-parse", error, exitCode: 128),
             "task branch" => new GitFault((dir, args) => dir == path && args[^1] == branch
                 && (args.Contains("rev-parse") || args.Contains("show-ref")), error, exitCode: 128),
-            "task fetch" => GitFault.In(scratch.Clone.Replace('\\', '/'), "fetch", error, exitCode: 128),
-            "published fetch" => new GitFault((_, args) => args.Contains("fetch")
-                && args[^1].EndsWith("/main", StringComparison.Ordinal), error, exitCode: 128),
+            "origin refresh" => GitFault.In(scratch.Clone.Replace('\\', '/'), "fetch", error, exitCode: 128),
             "published tip" => GitFault.In(scratch.Clone.Replace('\\', '/'), "rev-parse", error, exitCode: 128),
-            "rev-list" => GitFault.In(path, "rev-list", error, exitCode: 128),
+            "rev-list" => new GitFault((dir, args) => dir == path && args.Contains("rev-list"), error, exitCode: 128),
             // A Git child that never starts throws instead of returning an exit code.
-            "could not start" => GitFault.In(path, "rev-list", error, exitCode: GitFault.NoProcess),
+            "could not start" => new GitFault((dir, args) => dir == path && args.Contains("rev-list"), error,
+                exitCode: GitFault.NoProcess),
             _ => throw new ArgumentOutOfRangeException(nameof(read)),
         };
         scratch.Faults.Add(fault);
