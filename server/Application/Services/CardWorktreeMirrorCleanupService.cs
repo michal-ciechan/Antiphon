@@ -43,6 +43,10 @@ public sealed class CardWorktreeMirrorCleanupService(ICardWorktreeMirrorCleanupS
             return Hold("already_complete");
         // UTC scheduling fact; a fresh coordinator sends nothing before it (C1032_RecoveryCrashHandoffs).
         if (endpoint.NextAttemptAt is { } due && due > clock.GetUtcNow().UtcDateTime) return Hold("retry_not_due");
+        // A replay can write retry state even when client resolution fails.
+        var issued = endpoint.OperationId.HasValue;
+        await using var replayClaim = issued ? await store.TryClaimSendAsync(endpoint, ct) : null;
+        if (issued && replayClaim is null) return Hold("endpoint_already_claimed");
         if (endpoint.MirrorBinding is not { } row || endpoint.RunnerId is null || endpoint.RunnerStoreId is null)
             return await RefuseAsync(endpoint, "mirror_binding_required", ct);
         if (runners.GetLiveStoreId(endpoint.RunnerId)?.ToString("D") != endpoint.RunnerStoreId)
@@ -51,7 +55,7 @@ public sealed class CardWorktreeMirrorCleanupService(ICardWorktreeMirrorCleanupS
         try { client = testClient ?? runners.Resolve(endpoint.RunnerId) as ICompletedCardWorkspaceClient; }
         catch (Exception ex) when (TransportLoss(ex) is { } lost) { return await RetryAsync(endpoint, lost, ct); }
         if (client is null) return await RefuseAsync(endpoint, PhoneHomeProblemTypes.UnsupportedOperation, ct);
-        if (endpoint.OperationId is not null)
+        if (issued)
         {
             var replay = ReadCommand(endpoint);
             if (replay is null) return Hold("immutable_request_unreadable");
@@ -151,6 +155,8 @@ public sealed class CardWorktreeMirrorCleanupService(ICardWorktreeMirrorCleanupS
             await work.SaveAsync(ct); await tx.CommitAsync(ct);
         }
         if (AfterIntentAsync is not null) await AfterIntentAsync(ct);
+        await using var claim = await store.TryClaimSendAsync(endpoint, ct);
+        if (claim is null) return Hold("endpoint_already_claimed");
         return await SendAsync(endpoint, command, client, ct);
     }
 

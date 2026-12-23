@@ -34,12 +34,13 @@ public sealed class CardWorktreeCleanupScheduler(CardWorktreeCleanupService disc
             reason = result.Reason;
             complete = result.Complete;
         }
+        if (reason == "endpoint_already_claimed") return (WorktreeResidueCandidateOutcome.Deferred, reason);
         if (row.AcceptedAt is null)
             return (reason is "budget_exhausted" or "already_accepted" ? WorktreeResidueCandidateOutcome.Deferred
                 : WorktreeResidueCandidateOutcome.Held, reason ?? "already_complete");
         if (complete) return (WorktreeResidueCandidateOutcome.Removed, "removed");
         if (reason == "publication_cleanup_queued") return (WorktreeResidueCandidateOutcome.Queued, reason);
-        if (reason is WorkspaceAdmissionBusyException.ProblemCode or "endpoint_already_claimed" or "land_request_pending")
+        if (reason is WorkspaceAdmissionBusyException.ProblemCode or "land_request_pending")
             return (WorktreeResidueCandidateOutcome.Deferred, reason);
         return (WorktreeResidueCandidateOutcome.Refused, reason ?? "refused");
     }

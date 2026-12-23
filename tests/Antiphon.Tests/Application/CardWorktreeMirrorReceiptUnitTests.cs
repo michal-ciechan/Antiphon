@@ -84,9 +84,10 @@ public sealed class CardWorktreeMirrorReceiptUnitTests
         saved.ImportedReceipt.ShouldBeNull(field);
     }
 
-    private sealed class ReplayStore : ICardWorktreeMirrorCleanupStore
+    private sealed class ReplayStore : ICardWorktreeMirrorCleanupStore, IAsyncDisposable
     {
         private CardWorktreeCleanupEndpoint? _loaded;
+        private int _sending;
         public InMemoryRows<CardWorktreeCleanupEndpoint> Rows { get; }
 
         public ReplayStore(InMemoryUnitOfWork work, CardWorktreeCleanupEndpoint endpoint)
@@ -98,6 +99,16 @@ public sealed class CardWorktreeMirrorReceiptUnitTests
 
         public Task<CardWorktreeCleanupEndpoint> GetEndpointAsync(Guid endpointId, CancellationToken ct) =>
             Task.FromResult(_loaded = Rows.FirstOrDefault(e => e.Id == endpointId).ShouldNotBeNull());
+
+        public Task<IAsyncDisposable?> TryClaimSendAsync(CardWorktreeCleanupEndpoint endpoint, CancellationToken ct) =>
+            Task.FromResult<IAsyncDisposable?>(Rows.FirstOrDefault(e => e.Id == endpoint.Id)?.ConcurrencyToken == endpoint.ConcurrencyToken
+                && Interlocked.Exchange(ref _sending, 1) == 0 ? this : null);
+
+        public ValueTask DisposeAsync()
+        {
+            Interlocked.Exchange(ref _sending, 0);
+            return ValueTask.CompletedTask;
+        }
 
         public Task<AgentTask?> FindTaskAsync(Guid id, CancellationToken ct) =>
             Task.FromResult<AgentTask?>(new AgentTask { Id = id });

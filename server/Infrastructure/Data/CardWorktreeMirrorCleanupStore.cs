@@ -38,6 +38,46 @@ public sealed class CardWorktreeMirrorCleanupStore(AppDbContext db,
     public Task ReloadEndpointAsync(CardWorktreeCleanupEndpoint endpoint, CancellationToken ct) =>
         db.Entry(endpoint).ReloadAsync(ct);
 
+    // Session ownership survives transaction boundaries and ends on disconnect.
+    // A previous sender may already have saved a receipt or backoff and released
+    // the lock while this caller was between intent and dispatch.
+    public async Task<IAsyncDisposable?> TryClaimSendAsync(CardWorktreeCleanupEndpoint endpoint, CancellationToken ct)
+    {
+        var key = $"card-mirror-send:{endpoint.Id:N}";
+        await db.Database.OpenConnectionAsync(ct);
+        SendClaim? claim = null;
+        var current = false;
+        try
+        {
+            var acquired = await db.Database.SqlQueryRaw<bool>(
+                "SELECT pg_try_advisory_lock(hashtextextended({0}, 0)) AS \"Value\"", key).ToListAsync(ct);
+            if (!acquired.Single()) return null;
+            claim = new SendClaim(db, key);
+            var revision = endpoint.ConcurrencyToken;
+            await ReloadEndpointAsync(endpoint, ct);
+            current = db.Entry(endpoint).State != EntityState.Detached && endpoint.ConcurrencyToken == revision;
+            return current ? claim : null;
+        }
+        finally
+        {
+            if (claim is null) await db.Database.CloseConnectionAsync();
+            else if (!current) await claim.DisposeAsync();
+        }
+    }
+
+    private sealed class SendClaim(AppDbContext db, string key) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            try
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT pg_advisory_unlock(hashtextextended({key}, 0))", CancellationToken.None);
+            }
+            finally { await db.Database.CloseConnectionAsync(); }
+        }
+    }
+
     public Task<TaskWorktreeMirrorBinding> GetBindingAsync(Guid id, CancellationToken ct) =>
         db.TaskWorktreeMirrorBindings.AsNoTracking().SingleAsync(b => b.Id == id, ct);
 

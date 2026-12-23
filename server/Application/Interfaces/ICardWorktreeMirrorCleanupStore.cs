@@ -12,6 +12,8 @@ public interface ICardWorktreeMirrorCleanupStore
     Task<CardWorktreeCleanupEndpoint> LockEndpointAsync(Guid id, CancellationToken ct);
     Task<AgentTask> LockTaskAsync(Guid id, CancellationToken ct);
     Task ReloadEndpointAsync(CardWorktreeCleanupEndpoint endpoint, CancellationToken ct);
+    /// <summary>Own this issued endpoint revision through reply persistence. A stale or busy sender gets no claim.</summary>
+    Task<IAsyncDisposable?> TryClaimSendAsync(CardWorktreeCleanupEndpoint endpoint, CancellationToken ct);
     Task<TaskWorktreeMirrorBinding> GetBindingAsync(Guid id, CancellationToken ct);
     Task<Card> GetCardAsync(Guid id, CancellationToken ct);
     Task<Guid> LatestDoneRevisionIdAsync(Guid cardId, CancellationToken ct);
