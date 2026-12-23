@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -16,13 +17,20 @@ namespace Antiphon.Tests.Invariants;
 [Category("Unit")]
 public sealed class GitRepositoryProbeBoundaryTests
 {
-    private static readonly Lazy<CSharpCompilation> ServerCompilation = new(() => CompileServer(ReadServerSources()));
+    private static readonly Lazy<(CSharpCompilation Compilation, List<(string Path, string Source)> Unparsed)> Server = new(() =>
+    {
+        // The migrations are three quarters of the source, nearly all designer models. FindViolations parses the ones that
+        // could name a protected symbol; the others are searched as text.
+        var sources = ReadServerSources().ToLookup(path => path.StartsWith("server/Migrations/", StringComparison.Ordinal));
+        return (CompileServer(CheckoutSnapshot.ParseAll(sources[false])), sources[true]
+            .Select(path => (path, File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, path)))).ToList());
+    });
 
     [Test]
     public void Cached_git_probes_are_confined_to_discovery()
     {
-        var compilation = ServerCompilation.Value;
-        var (violations, seen) = FindViolations(compilation, compilation.SyntaxTrees);
+        var (compilation, unparsed) = Server.Value;
+        var (violations, seen) = FindViolations(compilation, compilation.SyntaxTrees, unparsed);
         seen.ShouldContain("DiscoverGitRepositoryAsync", "the compilation must bind existing workspace discovery calls");
         seen.ShouldContain(nameof(IWorktreeManager.ScanDelegateWorktreesAsync), "the compilation must bind existing worktree discovery calls");
         violations.ShouldBeEmpty(string.Join(Environment.NewLine, violations));
@@ -32,7 +40,7 @@ public sealed class GitRepositoryProbeBoundaryTests
     public void Escaped_cached_probe_outside_discovery_is_reported()
     {
         const string path = "Infrastructure/Files/CustodyProbeWitness.cs";
-        var mutant = CSharpSyntaxTree.ParseText("""
+        var mutant = Parse("server/" + path, """
             using Antiphon.Server.Application.Services;
 
             namespace Antiphon.Server.Infrastructure.Files;
@@ -42,15 +50,56 @@ public sealed class GitRepositoryProbeBoundaryTests
                 internal static Task<bool> Probe(GitWorkspaceService git, string path, CancellationToken ct) =>
                     git.\u0044iscoverGitRepositoryAsync(path, ct);
             }
-            """, path: path);
+            """);
 
         // Bind against the real server symbols and inspect the added tree. The checkout case audits the original trees.
-        var (violations, _) = FindViolations(ServerCompilation.Value.AddSyntaxTrees(mutant), [mutant]);
+        var (violations, _) = FindViolations(Server.Value.Compilation.AddSyntaxTrees(mutant), [mutant], []);
         violations.ShouldHaveSingleItem().ShouldBe(
             path + ":Probe: DiscoverGitRepositoryAsync");
     }
 
-    private static List<(string Path, string Source)> ReadServerSources()
+    [Test]
+    [Arguments("var hit = git.DiscoverGitRepositoryAsync(path, ct);")]
+    [Arguments("var hit = git.\\u0044iscoverGitRepositoryAsync(path, ct);")]
+    [Arguments("using Probe = Antiphon.Server.Application.Services.GitWorkspaceService;")]
+    public void Migration_text_that_could_name_a_probe_is_parsed(string line) =>
+        CouldNameAProbe("// a migration\n" + line + "\n", Words(["DiscoverGitRepositoryAsync"])).ShouldBeTrue(line);
+
+    [Test]
+    public void Cached_probe_in_a_migration_is_reported()
+    {
+        const string path = "Migrations/20990101000000_ProbeWitness.cs";
+        const string source = """
+            using Antiphon.Server.Application.Services;
+
+            namespace Antiphon.Server.Migrations;
+
+            internal static class ProbeWitness
+            {
+                internal static Task<bool> Probe(GitWorkspaceService git, string path, CancellationToken ct) =>
+                    git.DiscoverGitRepositoryAsync(path, ct);
+            }
+            """;
+        var (violations, _) = FindViolations(Server.Value.Compilation, [], [("server/" + path, source)]);
+        violations.ShouldHaveSingleItem().ShouldBe(path + ":Probe: DiscoverGitRepositoryAsync");
+    }
+
+    /// <summary>
+    /// False only when no identifier of the source can be one of the names: none is spelled, no Unicode escape can spell
+    /// one, and no alias can stand for one.
+    /// </summary>
+    private static bool CouldNameAProbe(string source, Regex names) =>
+        source.Contains("\\u", StringComparison.OrdinalIgnoreCase)
+        || Regex.IsMatch(source, @"\busing\s+(?:unsafe\s+)?@?\w+\s*=")
+        || names.IsMatch(source);
+
+    private static Regex Words(IEnumerable<string> names) =>
+        new(@"\b(?:" + string.Join('|', names.Select(Regex.Escape)) + @")\b", RegexOptions.CultureInvariant);
+
+    private static SyntaxTree Parse(string path, string source) => CSharpSyntaxTree.ParseText(source, CheckoutSnapshot.Options, path);
+
+    /// <summary>The project's sources, by path from the checkout root.</summary>
+    private static List<string> ReadServerSources()
     {
         using var phase = TestTiming.BeginPhase(TestPhaseKind.Filesystem, "git-probe-server-sources");
         var server = Path.Combine(DockerStackDocuments.RepoRoot, "server");
@@ -70,13 +119,64 @@ public sealed class GitRepositoryProbeBoundaryTests
             .Select(entry => Path.GetFullPath(Path.Combine(server, entry.Replace('\\', Path.DirectorySeparatorChar))))
             .Where(seen.Add)
             .Select(file => (Path: Path.GetRelativePath(server, file).Replace('\\', '/'), File: file));
-        return walked.Concat(linked.ToList()).Select(file => (file.Path, File.ReadAllText(file.File))).ToList();
+        return walked.Concat(linked.ToList())
+            .Select(file => Path.GetRelativePath(DockerStackDocuments.RepoRoot, file.File).Replace('\\', '/')).ToList();
     }
 
     private static (List<string> Violations, HashSet<string> Seen) FindViolations(
-        CSharpCompilation compilation, IEnumerable<SyntaxTree> trees)
+        CSharpCompilation compilation, IEnumerable<SyntaxTree> trees, IReadOnlyList<(string Path, string Source)> unparsed)
     {
         using var phase = TestTiming.BeginPhase(TestPhaseKind.OurCode, "git-probe-bind-references");
+        var symbols = ProtectedSymbols(compilation);
+        var discovery = GitRepositoryProbeCache.DiscoverySources.ToHashSet(StringComparer.Ordinal);
+        var names = symbols.Select(symbol => symbol.Name).ToHashSet(StringComparer.Ordinal);
+        var roots = trees.AsParallel().AsOrdered().Select(tree => (Tree: tree, Root: tree.GetRoot())).ToArray();
+
+        // Alias declarations may introduce a new spelling for a protected type.
+        foreach (var (_, root) in roots)
+        foreach (var usingDirective in root.DescendantNodes(node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
+            .OfType<UsingDirectiveSyntax>())
+        {
+            if (usingDirective.Alias is { } alias)
+                names.Add(alias.Name.Identifier.ValueText);
+        }
+
+        // Every alias is known now. A skipped source that could use one of the names joins the compilation.
+        var spelled = Words(names);
+        var added = unparsed.AsParallel().AsOrdered().Where(file => CouldNameAProbe(file.Source, spelled))
+            .Select(file => Parse(file.Path, file.Source)).ToArray();
+        if (added.Length > 0)
+        {
+            // Source symbols belong to one compilation.
+            compilation = compilation.AddSyntaxTrees(added);
+            symbols = ProtectedSymbols(compilation);
+        }
+
+        var found = roots.Concat(added.Select(tree => (Tree: tree, Root: tree.GetRoot()))).AsParallel().AsOrdered().SelectMany(file =>
+        {
+            var (tree, root) = file;
+            var hits = new List<(string Symbol, string? Violation)>();
+            var candidates = root.DescendantNodes().OfType<SimpleNameSyntax>()
+                .Where(name => names.Contains(name.Identifier.ValueText));
+            SemanticModel? model = null;
+            foreach (var candidate in candidates)
+            {
+                model ??= compilation.GetSemanticModel(tree);
+                var symbol = model.GetSymbolInfo(candidate).Symbol;
+                if (symbol is IAliasSymbol alias) symbol = alias.Target;
+                if (symbol is null || !symbols.Contains(symbol.OriginalDefinition)) continue;
+
+                var method = candidate.FirstAncestorOrSelf<MethodDeclarationSyntax>()?.Identifier.ValueText;
+                var path = Path.GetRelativePath("server", tree.FilePath).Replace('\\', '/');
+                hits.Add((symbol.Name, IsDiscoverySite(discovery, path, method) ? null : $"{path}:{method}: {symbol.Name}"));
+            }
+            return hits;
+        }).ToArray();
+        return (found.Select(hit => hit.Violation).OfType<string>().ToList(), found.Select(hit => hit.Symbol).ToHashSet(StringComparer.Ordinal));
+    }
+
+    private static HashSet<ISymbol> ProtectedSymbols(CSharpCompilation compilation)
+    {
         var cache = compilation.GetTypeByMetadataName(typeof(GitRepositoryProbeCache).FullName!).ShouldNotBeNull();
         var workspace = compilation.GetTypeByMetadataName(typeof(GitWorkspaceService).FullName!).ShouldNotBeNull();
         var workspaceContract = compilation.GetTypeByMetadataName(typeof(IGitWorkspace).FullName!).ShouldNotBeNull();
@@ -98,41 +198,7 @@ public sealed class GitRepositoryProbeBoundaryTests
         var scan = worktreeContract.GetMembers(nameof(IWorktreeManager.ScanDelegateWorktreesAsync)).Single();
         symbols.Add(scan);
         symbols.Add(worktree.FindImplementationForInterfaceMember(scan).ShouldNotBeNull());
-
-        var discovery = GitRepositoryProbeCache.DiscoverySources.ToHashSet(StringComparer.Ordinal);
-        var names = symbols.Select(symbol => symbol.Name).ToHashSet(StringComparer.Ordinal);
-        var violations = new List<string>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        var roots = trees.Select(tree => (Tree: tree, Root: tree.GetRoot())).ToArray();
-
-        // Alias declarations may introduce a new spelling for a protected type.
-        foreach (var (_, root) in roots)
-        foreach (var usingDirective in root.DescendantNodes(node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
-            .OfType<UsingDirectiveSyntax>())
-        {
-            if (usingDirective.Alias is { } alias)
-                names.Add(alias.Name.Identifier.ValueText);
-        }
-
-        foreach (var (tree, root) in roots)
-        {
-            var candidates = root.DescendantNodes().OfType<SimpleNameSyntax>()
-                .Where(name => names.Contains(name.Identifier.ValueText));
-            SemanticModel? model = null;
-            foreach (var candidate in candidates)
-            {
-                model ??= compilation.GetSemanticModel(tree);
-                var symbol = model.GetSymbolInfo(candidate).Symbol;
-                if (symbol is IAliasSymbol alias) symbol = alias.Target;
-                if (symbol is null || !symbols.Contains(symbol.OriginalDefinition)) continue;
-
-                seen.Add(symbol.Name);
-                var method = candidate.FirstAncestorOrSelf<MethodDeclarationSyntax>()?.Identifier.ValueText;
-                if (!IsDiscoverySite(discovery, tree.FilePath, method))
-                    violations.Add($"{tree.FilePath}:{method}: {symbol.Name}");
-            }
-        }
-        return (violations, seen);
+        return symbols;
     }
 
     private static bool IsDiscoverySite(HashSet<string> discovery, string path, string? method) =>
@@ -150,7 +216,7 @@ public sealed class GitRepositoryProbeBoundaryTests
             _ => true,
         });
 
-    private static CSharpCompilation CompileServer(List<(string Path, string Source)> sources)
+    private static CSharpCompilation CompileServer(SyntaxTree[] sources)
     {
         using var phase = TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "git-probe-server-compilation");
         var serverAssembly = typeof(GitWorkspaceService).Assembly.Location;
@@ -158,7 +224,7 @@ public sealed class GitRepositoryProbeBoundaryTests
             .Where(path => !path.Equals(serverAssembly, StringComparison.OrdinalIgnoreCase))
             .Distinct(StringComparer.Ordinal);
         // Mirror the implicit imports of the server's Web SDK project.
-        var globalUsings = CSharpSyntaxTree.ParseText("""
+        var globalUsings = Parse("<implicit global usings>", """
             global using System;
             global using System.Collections.Generic;
             global using System.IO;
@@ -175,9 +241,9 @@ public sealed class GitRepositoryProbeBoundaryTests
             global using Microsoft.Extensions.DependencyInjection;
             global using Microsoft.Extensions.Hosting;
             global using Microsoft.Extensions.Logging;
-            """, path: "<implicit global usings>");
+            """);
         return CSharpCompilation.Create(typeof(GitWorkspaceService).Assembly.GetName().Name,
-            sources.Select(file => CSharpSyntaxTree.ParseText(file.Source, path: file.Path)).Append(globalUsings),
+            sources.Append(globalUsings),
             paths.Select(path => MetadataReference.CreateFromFile(path)),
             new CSharpCompilationOptions(OutputKind.ConsoleApplication));
     }
