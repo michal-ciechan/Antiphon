@@ -175,15 +175,15 @@ public sealed class SettlementSyncRecoveryService(ISettlementSyncRecoveryStore s
                 if (debt.State != AgentTaskSyncDebtState.Pending || debt.NextAttemptAt is null || debt.NextAttemptAt > due)
                     return null;
                 var task = await store.FindTaskAsync(debt.TaskId, ct);
-                if (!EpisodeMatches(task, debt)
-                    || !await SettlementSyncWorkspaceSnapshot.MatchesAsync(workspaceContexts, task!, debt, ct))
+                if (task?.Status is not (AgentTaskStatus.Succeeded or AgentTaskStatus.Failed)
+                    || !await SettlementSyncWorkspaceSnapshot.MatchesAsync(workspaceContexts, task, debt, ct))
                 {
                     await TerminalAsync(debt, AgentTaskSyncDebtState.Held,
                         RemoteSettlementSyncReasons.SettlementSyncEpisodeChanged, due, ct);
                     await tx.CommitAsync(ct);
                     return null;
                 }
-                if (await RegistrationGoneAsync(task!, debt, ct))
+                if (await RegistrationGoneAsync(task, debt, ct))
                 {
                     await TerminalAsync(debt, AgentTaskSyncDebtState.Superseded,
                         RemoteSettlementSyncReasons.SettlementSyncSuperseded, due, ct);
@@ -209,7 +209,7 @@ public sealed class SettlementSyncRecoveryService(ISettlementSyncRecoveryStore s
                 await tx.CommitAsync(ct);
                 debt.Revision++;
                 debt.NextAttemptAt = next;
-                return new Claim(task!, debt);
+                return new Claim(task, debt);
             }
         }
 
@@ -263,6 +263,10 @@ public sealed class SettlementSyncRecoveryService(ISettlementSyncRecoveryStore s
         await using var tx = await work.BeginAsync(ct, joinExisting: false);
         await LockTaskAsync(claim.Task.Id, ct);
         var task = await store.FindTaskAsync(claim.Task.Id, ct);
+        // MatchesAsync below proves the original path and the fresh Published binding.
+        // Only an actual release between these two observations can explain a lost path.
+        var released = claim.Task.RemoteWorktreePath is not null && claim.Task.RemoteWorkspaceSlotReleasedAt is null
+            && task is { RemoteWorktreePath: null, RemoteWorkspaceSlotReleasedAt: not null };
         var drifted = task is null
             || task.Status != claim.Task.Status
             || task.Attempt != claim.Task.Attempt
@@ -280,7 +284,10 @@ public sealed class SettlementSyncRecoveryService(ISettlementSyncRecoveryStore s
             || task.RemoteWorkspaceSlotGeneration != claim.Task.RemoteWorkspaceSlotGeneration
             || task.RepoPath != claim.Task.RepoPath
             || task.RunnerId != claim.Task.RunnerId
-            || task.RemoteWorktreePath != claim.Task.RemoteWorktreePath
+            || task.ObservedPlatform != claim.Task.ObservedPlatform
+            || task.RequiredPlatform != claim.Task.RequiredPlatform
+            || !released && (task.RemoteWorktreePath != claim.Task.RemoteWorktreePath
+                || task.RemoteWorkspaceSlotReleasedAt != claim.Task.RemoteWorkspaceSlotReleasedAt)
             || !await SettlementSyncWorkspaceSnapshot.MatchesAsync(workspaceContexts, task, claim.Debt, ct);
         var superseded = result.Reason == RemoteSettlementSyncReasons.RetirementReserved
             || (claim.Task.DesktopWorkspaceKind == DesktopWorkspaceKind.Checkout
@@ -315,7 +322,10 @@ public sealed class SettlementSyncRecoveryService(ISettlementSyncRecoveryStore s
             confirmed = claim.Debt.SourceSha;
             readyAt = clock.GetUtcNow().UtcDateTime;
         }
-        else if (held)
+        // ResolveCurrentAsync also compares execution paths. A release during a RefOnly
+        // inspection can invalidate that read. Keep the claim's deadline for a fresh read.
+        else if (held && !(released && claim.Task.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly
+            && result.Reason == "ref_only_binding_state_changed"))
         {
             state = AgentTaskSyncDebtState.Held;
             reason = result.Reason ?? "runner_sync_unavailable";

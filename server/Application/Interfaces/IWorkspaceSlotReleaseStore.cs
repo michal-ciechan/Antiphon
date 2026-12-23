@@ -11,17 +11,15 @@ public interface IWorkspaceSlotReleaseStore
     Task<SlotReleaseHistory?> ReadHistoryAsync(AgentTask task, CancellationToken ct);
     Task<bool> HasWarningAsync(Guid taskId, string prefix, CancellationToken ct);
     Task<bool> SessionHoldsSeatAsync(Guid sessionId, CancellationToken ct);
-    /// <summary>CARD-2451. The state and reason of each Pending or Held settlement sync debt of the task.</summary>
-    Task<List<OpenSyncDebt>> ListOpenDebtsAsync(Guid taskId, CancellationToken ct);
+    /// <summary>All open episodes across attempts, read without tracking.</summary>
+    Task<List<AgentTaskSyncDebt>> ListOpenDebtsAsync(Guid taskId, CancellationToken ct);
     Task<bool> HasFollowUpAsync(Guid taskId, AgentTaskStatus[] statuses, CancellationToken ct);
     void AddEvent(AgentTaskEvent taskEvent);
 }
 
 /// <summary>The current lease's durable warning key and its bounded refusal history.</summary>
-public sealed record SlotReleaseHistory(string Key, int Refusals, bool Stuck, string? RunnerStoreId, Guid? PreparationId)
+public sealed record SlotReleaseHistory(string Key, int Refusals, bool Stuck, string? RunnerStoreId, Guid? PreparationId,
+    bool HasLeaseEvent)
 {
     public const int RefusalLimit = 3;
 }
-
-/// <summary>CARD-2451. One Pending or Held settlement sync debt, as the workspace slot release policy reads it.</summary>
-public sealed record OpenSyncDebt(AgentTaskSyncDebtState State, string ReasonCode);

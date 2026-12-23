@@ -164,6 +164,7 @@ public sealed class C2682PendingSlotReleaseTests
             ["malformed slot"] = e => e.Owner.RemoteWorkspaceSlotId = "ws-02-d3",
             ["bad suffix"] = e => e.Owner.RemoteWorktreePath = e.Debt.RemoteWorktreePath = "/work/worktrees/ws-02-d3x",
             ["relative"] = e => e.Owner.RemoteWorktreePath = e.Debt.RemoteWorktreePath = "worktrees/ws-02",
+            ["parent"] = e => e.Owner.RemoteWorktreePath = e.Debt.RemoteWorktreePath = "/other/ws-02",
         }, ct);
     }
 
@@ -211,6 +212,8 @@ public sealed class C2682PendingSlotReleaseTests
         await live.SeedAsync(ct);
         var ambiguous = world.New();
         await ambiguous.SeedAsync(ct, missingLease: true, extra: ambiguous.Binding(Guid.NewGuid(), Guid.NewGuid()));
+        var legacy = world.New();
+        await legacy.SeedAsync(ct, missingLease: true);
         var switched = world.New();
         await switched.SeedAsync(ct, store: Guid.NewGuid());
         var stuck = world.New();
@@ -223,7 +226,7 @@ public sealed class C2682PendingSlotReleaseTests
         }
         stuck.Sent.Select(s => s.TaskId).ShouldBe(Enumerable.Repeat(stuck.Owner.Id, 3));
         (await stuck.WarningsAsync(WorkspaceSlotCodes.ReleaseStuck, ct)).ShouldBe(1);
-        foreach (var e in new[] { occupied, kill, child, live, ambiguous, switched, stuck })
+        foreach (var e in new[] { occupied, kill, child, live, ambiguous, legacy, switched, stuck })
             await e.AssertStampAsync(false, ct);
     }
 
@@ -448,8 +451,7 @@ public sealed class C2682PendingSlotReleaseTests
             await e.SeedAsync(ct);
             (await e.SweepAsync(ct, cut == "ref-synced" ? "synced" : cut, async () =>
             {
-                if (cut == "synced") await e.UpdateAsync((_, t) => Episode.Stamp(t, e.Now), ct);
-                else (await e.ReleaseAsync(ct)).ShouldBe(1);
+                (await e.ReleaseAsync(ct)).ShouldBe(1);
             })).ShouldBe(1);
             var first = await e.ReadDebtAsync(ct);
             if (cut == "before-lease")
@@ -635,7 +637,9 @@ public sealed class C2682PendingSlotReleaseTests
             await pass!.ReleaseAsync(ct);
             if (windows) pass.Sent.Count(s => owners[s.TaskId] == "windows").ShouldBe(0, "Windows sends");
             pass.Sent.Select(s => owners[s.TaskId]).ShouldBeEmpty();
-            (await db.AgentTasks.CountAsync(t => t.RemoteWorkspaceSlotReleasedAt == null, ct)).ShouldBeGreaterThanOrEqualTo(cases.Count);
+            var ids = owners.Keys.ToArray();
+            (await db.AgentTasks.CountAsync(t => ids.Contains(t.Id) && t.RemoteWorkspaceSlotReleasedAt == null, ct))
+                .ShouldBe(cases.Count);
         }
 
         public async ValueTask DisposeAsync()

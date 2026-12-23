@@ -39,6 +39,7 @@ public sealed class WorkspaceSlotReleaseStore(AppDbContext db) : IWorkspaceSlotR
             Key = key,
             StoreId = binding == null ? null : binding.RunnerStoreId,
             PreparationId = binding == null ? null : binding.PreparationId,
+            HasLeaseEvent = lease != null,
             Ambiguous = ambiguous,
             Stuck = t.Events.Any(e => e.Type == AgentTaskEventType.Warning
                 && (e.Detail.StartsWith(WorkspaceSlotCodes.ReleaseStuck + ": " + key + "was refused after ")
@@ -58,6 +59,7 @@ public sealed class WorkspaceSlotReleaseStore(AppDbContext db) : IWorkspaceSlotR
         public required string Key { get; init; }
         public string? StoreId { get; init; }
         public Guid? PreparationId { get; init; }
+        public bool HasLeaseEvent { get; init; }
         public bool Ambiguous { get; init; }
         public bool Stuck { get; init; }
         public int Refusals { get; init; }
@@ -87,7 +89,7 @@ public sealed class WorkspaceSlotReleaseStore(AppDbContext db) : IWorkspaceSlotR
                 && r.Task.Attempt == task.Attempt && r.Task.RunnerId == task.RunnerId
                 && r.Task.RemoteWorkspaceSlotId == task.RemoteWorkspaceSlotId
                 && r.Task.RemoteWorkspaceSlotGeneration == task.RemoteWorkspaceSlotGeneration)
-            .Select(r => new SlotReleaseHistory(r.Key, r.Refusals, r.Stuck, r.StoreId, r.PreparationId))
+            .Select(r => new SlotReleaseHistory(r.Key, r.Refusals, r.Stuck, r.StoreId, r.PreparationId, r.HasLeaseEvent))
             .SingleOrDefaultAsync(ct);
 
     public Task<int> CountWarningsAsync(Guid taskId, string prefix, CancellationToken ct) =>
@@ -110,10 +112,10 @@ public sealed class WorkspaceSlotReleaseStore(AppDbContext db) : IWorkspaceSlotR
                 .Select(i => i.Id))
             .AnyAsync(ct);
 
-    public Task<List<OpenSyncDebt>> ListOpenDebtsAsync(Guid taskId, CancellationToken ct) =>
+    public Task<List<AgentTaskSyncDebt>> ListOpenDebtsAsync(Guid taskId, CancellationToken ct) =>
         db.AgentTaskSyncDebts.AsNoTracking().Where(d => d.TaskId == taskId
                 && (d.State == AgentTaskSyncDebtState.Pending || d.State == AgentTaskSyncDebtState.Held))
-            .Select(d => new OpenSyncDebt(d.State, d.ReasonCode)).ToListAsync(ct);
+            .ToListAsync(ct);
 
     public Task<bool> HasFollowUpAsync(Guid taskId, AgentTaskStatus[] statuses, CancellationToken ct) =>
         db.AgentTasks.AsNoTracking().AnyAsync(t => t.FollowUpOfTaskId == taskId && statuses.Contains(t.Status), ct);

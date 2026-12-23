@@ -1,8 +1,10 @@
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Domain;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -27,32 +29,104 @@ internal sealed record SettlementSyncWorkspaceSnapshot(
             context.GitWorkingDirectory, context.IdentityPath, task.RunnerId, task.RemoteWorktreePath));
     }
 
+    // Only a live, separate slot may be returned. On restart the debt keeps its
+    // original path even though the confirmed release cleared the task's copy.
+    internal static bool CanRelease(AgentTask task, AgentTaskSyncDebt debt) =>
+        MatchesPersisted(task, debt, forRelease: true, out _);
+
+    internal static bool MatchesSource(AgentTask task, AgentTaskSyncDebt debt) =>
+        MatchesPersisted(task, debt, forRelease: false, out _);
+
+    private static bool MatchesPersisted(AgentTask task, AgentTaskSyncDebt debt, bool forRelease,
+        out SettlementSyncWorkspaceSnapshot? snapshot)
+    {
+        snapshot = null;
+        var baseline = TaskProgressJson.TryReadBaseline(task.ProgressBaselineJson);
+        if (baseline?.Primary is not { Remote: not null } source
+            || !RemoteWorkspaceService.IsEligible(task) || debt.TaskId != task.Id || debt.Attempt != task.Attempt
+            || debt.WorktreePath != task.WorktreePath || debt.RepositoryPath != task.RepoPath
+            || debt.RunnerId != task.RunnerId || debt.BaselineSha != source.LocalSha
+            || debt.FullRef != source.FullRef || debt.EndpointFingerprint != source.Remote.EndpointFingerprint
+            || !GitObjectId.IsFull(debt.SourceSha))
+            return false;
+
+        var released = task.RemoteWorkspaceSlotReleasedAt is not null;
+        if (released)
+        {
+            if (forRelease || task.RemoteWorktreePath is not null) return false;
+        }
+        else if (string.IsNullOrWhiteSpace(task.RemoteWorktreePath) || task.RemoteWorktreePath != debt.RemoteWorktreePath)
+            return false;
+
+        if ((forRelease || released) && !IsPublishedMirror(task, debt, source)) return false;
+
+        // A snapshot cannot become Checkout debt by changing the live mode or binding.
+        if (debt.WorkspaceSnapshotJson is null)
+            return task.DesktopWorkspaceKind == DesktopWorkspaceKind.Checkout && task.TaskRefWorkspaceBindingId is null;
+        try { snapshot = JsonSerializer.Deserialize<SettlementSyncWorkspaceSnapshot>(debt.WorkspaceSnapshotJson); }
+        catch (JsonException) { return false; }
+        return snapshot is { Version: 1, Kind: DesktopWorkspaceKind.RefOnly, BindingRevision: >= 0 }
+            && task.DesktopWorkspaceKind == snapshot.Kind && task.Id == snapshot.TaskId
+            && task.Attempt == snapshot.Attempt && task.ConcurrencyToken == snapshot.TaskRevision
+            && snapshot.BindingId != Guid.Empty && task.TaskRefWorkspaceBindingId == snapshot.BindingId
+            && task.ProgressBaselineJson == snapshot.BaselineJson && task.RepoPath == snapshot.RepositoryPath
+            && task.WorktreePath == snapshot.IdentityPath && task.RunnerId == snapshot.RunnerId
+            && debt.RemoteWorktreePath == snapshot.RemoteWorktreePath
+            && baseline.SchemaVersion == 2 && source.DesktopWorkspaceKind == snapshot.Kind
+            && source.TaskRefWorkspaceBindingId == snapshot.BindingId;
+    }
+
+    private static bool IsPublishedMirror(AgentTask task, AgentTaskSyncDebt debt, ProgressSourceBaseline source)
+    {
+        if (task.Status is not (AgentTaskStatus.Succeeded or AgentTaskStatus.Failed)
+            || task.Id == Guid.Empty || task.Attempt < 1 || task.ConcurrencyToken == Guid.Empty
+            || task.ObservedPlatform != RunnerPlatformWire.Linux
+            || task.RequiredPlatform is not (RequiredPlatform.Any or RequiredPlatform.Linux)
+            || RunnerRequestIntent.IsDesktopAlias(task.RunnerId)
+            || task.RemoteWorkspaceSlotGeneration is not > 0
+            || !IsSlotPath(debt.RemoteWorktreePath, task.RemoteWorkspaceSlotId)
+            || !IsDesktopPath(task.WorktreePath, debt.RemoteWorktreePath)
+            || !IsDesktopPath(task.RepoPath, debt.RemoteWorktreePath)
+            || string.IsNullOrWhiteSpace(source.CanonicalCommonDirectory)
+            || debt.SettlementEventId == Guid.Empty || !GitObjectId.IsFull(debt.BaselineSha)
+            || string.IsNullOrWhiteSpace(debt.EndpointFingerprint)
+            || RemoteWorkspaceService.OwnedBranch(task) is not { } branch || debt.FullRef != "refs/heads/" + branch
+            || source.OwnerTaskId != task.Id || !WorkspaceReservationKey.PathsEqual(task.RepoPath!, source.CanonicalRepository))
+            return false;
+        return task.DesktopWorkspaceKind == DesktopWorkspaceKind.Checkout
+            ? source.DesktopWorkspaceKind == DesktopWorkspaceKind.Checkout && source.TaskRefWorkspaceBindingId is null
+                && !string.IsNullOrWhiteSpace(source.RegisteredCheckout)
+                && WorkspaceReservationKey.PathsEqual(task.WorktreePath!, source.RegisteredCheckout)
+            : source.RegisteredCheckout is null && task.WorktreeBaseSha == source.LocalSha;
+    }
+
+    private static bool IsDesktopPath(string? path, string? mirror) =>
+        !string.IsNullOrWhiteSpace(path) && Path.IsPathFullyQualified(path) && !path.Any(char.IsControl)
+        && WorkspaceReservationKey.NormalizePath(path) != mirror;
+
+    // This is a Linux wire path. Never resolve it on the desktop or consult a later lessee.
+    private static bool IsSlotPath(string? path, string? slotId)
+    {
+        if (!TerminalSlotRelease.IsSlotId(slotId) || path is null || !path.StartsWith('/')
+            || path.Contains('\\') || path.Any(char.IsControl)
+            || path.Contains("//") || path.Contains("/../") || path.Contains("/./"))
+            return false;
+        var lastSlash = path.LastIndexOf('/');
+        if (!path.AsSpan(0, lastSlash).EndsWith("/worktrees", StringComparison.Ordinal)) return false;
+        var leaf = path[(lastSlash + 1)..];
+        if (leaf == slotId) return true;
+        var prefix = slotId + "-d";
+        return leaf.StartsWith(prefix, StringComparison.Ordinal)
+            && int.TryParse(leaf.AsSpan(prefix.Length), System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out var generation)
+            && generation > 1 && leaf[prefix.Length] != '0';
+    }
+
     public static async Task<bool> MatchesAsync(TaskWorkspaceContextResolver workspaces, AgentTask task, AgentTaskSyncDebt debt,
         CancellationToken ct)
     {
-        // An existing Checkout debt has no snapshot and keeps its legacy contract. A snapshot
-        // cannot become Checkout debt by changing the live task's mode or binding.
-        if (debt.WorkspaceSnapshotJson is null)
-            return task.DesktopWorkspaceKind == DesktopWorkspaceKind.Checkout && task.TaskRefWorkspaceBindingId is null;
-        SettlementSyncWorkspaceSnapshot? snapshot;
-        try { snapshot = JsonSerializer.Deserialize<SettlementSyncWorkspaceSnapshot>(debt.WorkspaceSnapshotJson); }
-        catch (JsonException) { return false; }
-        if (snapshot is null || snapshot.Version != 1 || snapshot.Kind != DesktopWorkspaceKind.RefOnly
-            || task.DesktopWorkspaceKind != snapshot.Kind || task.Id != snapshot.TaskId
-            || task.Attempt != snapshot.Attempt || task.ConcurrencyToken != snapshot.TaskRevision
-            || task.TaskRefWorkspaceBindingId != snapshot.BindingId
-            || task.ProgressBaselineJson != snapshot.BaselineJson || task.RepoPath != snapshot.RepositoryPath
-            || task.WorktreePath != snapshot.IdentityPath || task.RunnerId != snapshot.RunnerId
-            || task.RemoteWorktreePath != snapshot.RemoteWorktreePath
-            || debt.RepositoryPath != snapshot.RepositoryPath || debt.WorktreePath != snapshot.IdentityPath
-            || debt.RunnerId != snapshot.RunnerId || debt.RemoteWorktreePath != snapshot.RemoteWorktreePath)
-            return false;
-        var baseline = TaskProgressJson.TryReadBaseline(snapshot.BaselineJson);
-        if (baseline is not { SchemaVersion: 2 } || baseline.Primary.DesktopWorkspaceKind != snapshot.Kind
-            || baseline.Primary.TaskRefWorkspaceBindingId != snapshot.BindingId
-            || baseline.Primary.LocalSha != debt.BaselineSha || baseline.Primary.FullRef != debt.FullRef
-            || baseline.Primary.Remote.EndpointFingerprint != debt.EndpointFingerprint)
-            return false;
+        if (!MatchesPersisted(task, debt, forRelease: false, out var snapshot)) return false;
+        if (snapshot is null) return true;
         try
         {
             var current = await workspaces.ResolveCurrentAsync(task, ct);

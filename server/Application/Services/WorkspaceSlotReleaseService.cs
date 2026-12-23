@@ -16,8 +16,8 @@ namespace Antiphon.Server.Application.Services;
 
 /// <summary>
 /// CARD-0824 S1 D-B/D-10. The server owns the release decision for a runner workspace slot. A slot is
-/// released only when its task is terminal, its runner session holds no seat, no settlement sync debt is
-/// Pending (CARD-2451: Held does not count, see <see cref="DebtHoldsSlot"/>), and no live task follows up on it.
+/// released only when its task is terminal, its runner session holds no seat and no live task follows up on it.
+/// Only automatic reconciliation can release a separate, published Linux mirror while desktop sync is Pending.
 /// The path is cleared only after the runner's reply
 /// (released, already free or quarantined); the slot id and generation stay on the task as history.
 /// A refused or lost reply leaves the task owed for the next pass. Blocked tasks are never released.
@@ -51,10 +51,16 @@ public sealed class WorkspaceSlotReleaseService(
         var released = 0;
         foreach (var task in owed)
         {
-            if (!await EligibleAsync(task, ct))
+            var custody = await CustodyAsync(task, ct);
+            if (custody == Custody.Held)
                 continue;
             var history = await store.ReadHistoryAsync(task, ct);
             if (history is null || history.Stuck || history.Refusals >= UnknownSlotAttempts)
+                continue;
+            // Legacy history can identify a sole candidate without a committed lease.
+            // Pending release needs the exact preparation, with its store checked by ReleaseSlotAsync.
+            if (custody == Custody.PublishedPending && (!history.HasLeaseEvent || history.RunnerStoreId is null
+                || history.PreparationId is not Guid preparation || preparation == Guid.Empty))
                 continue;
             PhoneHomeWorkspaceSlotReleaseResponse response;
             try
@@ -99,7 +105,7 @@ public sealed class WorkspaceSlotReleaseService(
     }
 
     // The operator and the authenticated callback both use this decision. Only the
-    // automatic retry ceiling is bypassed. No history means no verified recipient.
+    // automatic retry ceiling is bypassed. Pending always holds here.
     private async Task<TerminalSlotRelease> RequireTerminalAsync(string runnerId, string slotId, Guid taskId,
         int generation, Guid revision, CancellationToken ct)
     {
@@ -333,27 +339,27 @@ public sealed class WorkspaceSlotReleaseService(
         await transaction.CommitAsync(ct);
     }
 
-    /// <summary>
-    /// CARD-2451. Whether an open settlement sync debt keeps a terminal task's workspace slot leased. Only Pending
-    /// does: its sync compares the task's <see cref="AgentTask.RemoteWorktreePath"/>, which a release clears. Held,
-    /// whatever its reason, does not: no Held recovery reads the runner slot (<see cref="SettlementSyncRecoveryService"/>
-    /// only restamps a Held row, and its <c>settlement_sync_attempts_exhausted</c> recheck reads the desktop worktree
-    /// HEAD only), so holding the slot for a Held debt kept finished tasks' slots leased for weeks and starved the
-    /// pool. The runner's release still quarantines a slot with unpushed work or dirt, and the debt row, its attention
-    /// warning and its ref protection are unchanged.
-    /// </summary>
-    internal static bool DebtHoldsSlot(AgentTaskSyncDebtState state) => state == AgentTaskSyncDebtState.Pending;
+    private enum Custody { Held, Clear, PublishedPending }
 
-    internal async Task<bool> EligibleAsync(AgentTask task, CancellationToken ct)
+    internal async Task<bool> EligibleAsync(AgentTask task, CancellationToken ct) =>
+        await CustodyAsync(task, ct) == Custody.Clear;
+
+    private async Task<Custody> CustodyAsync(AgentTask task, CancellationToken ct)
     {
         if (!Terminal.Contains(task.Status))
-            return false;
+            return Custody.Held;
         if (task.AgentSessionId is Guid sessionId
             && await store.SessionHoldsSeatAsync(sessionId, ct))
-            return false;
-        if ((await store.ListOpenDebtsAsync(task.Id, ct)).Any(debt => DebtHoldsSlot(debt.State)))
-            return false;
-        return !await store.HasFollowUpAsync(task.Id, Live, ct);
+            return Custody.Held;
+        var custody = Custody.Clear;
+        foreach (var debt in await store.ListOpenDebtsAsync(task.Id, ct))
+        {
+            // CARD-2451. Held recovery never reads the runner slot.
+            if (debt.State != AgentTaskSyncDebtState.Pending) continue;
+            if (!SettlementSyncWorkspaceSnapshot.CanRelease(task, debt)) return Custody.Held;
+            custody = Custody.PublishedPending;
+        }
+        return await store.HasFollowUpAsync(task.Id, Live, ct) ? Custody.Held : custody;
     }
 }
 
