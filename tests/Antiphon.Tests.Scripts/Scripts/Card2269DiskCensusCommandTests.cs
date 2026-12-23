@@ -455,6 +455,10 @@ public sealed class Card2269DiskCensusCommandTests
         io.Mount(Temp, bind: true);
         RefusedBeforeTraversal(Run(io, Clear, proof: [Clone]), "cause=mount");
 
+        // A bind of a parent can expose a subdirectory with its own distinct inode.
+        io.Dir(Temp + "/nested", 1654, Now);
+        RefusedBeforeTraversal(Run(io, Clear, temp: Temp + "/nested"), "cause=overlapping_populations");
+
         var sibling = population + "-other";
         io.Dir(sibling, 1654, Now);
         var separate = Run(io, Clear, proof: [path], temp: sibling);
@@ -510,13 +514,14 @@ public sealed class Card2269DiskCensusCommandTests
         DiskCensusCommand.Run(["disk-census", "--bad-option"]).ShouldBe(2);
 
         Listed(Run(EligibleTemp(49), Clear, proof: [Clone]));
-        foreach (var fault in new[] { "stat", "link", "file", "mount" })
+        foreach (var fault in new[] { "stat", "link", "file", "mount", "identity" })
         {
             var bad = EligibleTemp(49);
             if (fault == "stat") bad.ThrowOn(Root + "/review-evidence");
             if (fault == "link") bad.Link(Root + "/evidence", "/fixture/outside");
             if (fault == "file") bad.File(Root + "/evidence", 1654, Age(49));
             if (fault == "mount") bad.Mount(Root + "/retained", bind: true);
+            if (fault == "identity") bad.UnknownIdentity(Root + "/retained");
             RefusedBeforeTraversal(Run(bad, Clear, proof: [Clone]), fault switch
             {
                 "stat" => "cause=IOException",
@@ -632,6 +637,7 @@ public sealed class Card2269DiskCensusCommandTests
         private readonly Dictionary<string, string[]> _children = new(StringComparer.Ordinal);
         private readonly List<string> _calls = new();
         private string? _throwOn;
+        private ulong _inode;
 
         private readonly Dictionary<string, IEnumerable<string>> _streams = new();
         public void Stream(string path, IEnumerable<string> names) => _streams[path] = names;
@@ -640,7 +646,7 @@ public sealed class Card2269DiskCensusCommandTests
 
         public void Dir(string path, int uid, DateTime mtime, params string[] childNames)
         {
-            _nodes[path] = new DiskCensusNode(DiskCensusKind.Directory, uid, mtime, null);
+            _nodes[path] = new DiskCensusNode(DiskCensusKind.Directory, uid, mtime, null) { Inode = ++_inode };
             _children[path] = childNames;
         }
 
@@ -650,10 +656,13 @@ public sealed class Card2269DiskCensusCommandTests
             Dir(Root, 1654, Now);
         }
 
-        public void Alias(string path, string target) => _nodes[path] = _nodes[target];
+        public void Alias(string path, string target) => _nodes[path] =
+            new(DiskCensusKind.Directory, 1654, Now, null, device: _nodes[target].Device) { Inode = _nodes[target].Inode };
+
+        public void UnknownIdentity(string path) => _nodes[path] = new(DiskCensusKind.Directory, 1654, Now, null);
 
         public void Mount(string path, bool bind) => _nodes[path] =
-            new(DiskCensusKind.Directory, 1654, Now, null, device: bind ? 0UL : 2UL) { MountPoint = bind };
+            new(DiskCensusKind.Directory, 1654, Now, null, device: bind ? 0UL : 2UL) { Inode = ++_inode, MountPoint = bind };
 
         public void File(string path, int uid, DateTime mtime, long size = 0) =>
             _nodes[path] = new DiskCensusNode(DiskCensusKind.File, uid, mtime, null, size);
@@ -670,7 +679,8 @@ public sealed class Card2269DiskCensusCommandTests
             {
                 var node = _nodes[key];
                 builder.Append(key).Append('|').Append(node.Kind).Append('|').Append(node.Uid).Append('|')
-                    .Append(node.MountPoint).Append('|').Append(node.Device).Append('|').Append(node.Size).Append('|').Append(node.LastWriteTimeUtc.Ticks).Append('|').Append(node.SymlinkTarget).Append('\n');
+                    .Append(node.MountPoint).Append('|').Append(node.Device).Append('|').Append(node.Inode).Append('|')
+                    .Append(node.Size).Append('|').Append(node.LastWriteTimeUtc.Ticks).Append('|').Append(node.SymlinkTarget).Append('\n');
             }
             foreach (var key in _children.Keys.OrderBy(item => item, StringComparer.Ordinal))
                 builder.Append(key).Append('>').Append(string.Join(",", _children[key])).Append('\n');

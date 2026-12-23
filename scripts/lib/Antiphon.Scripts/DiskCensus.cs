@@ -32,6 +32,7 @@ namespace Antiphon.Scripts
         public DiskCensusKind Kind { get; }
         public long Size { get; }
         public ulong Device { get; }
+        public ulong Inode { get; init; }
         public bool MountPoint { get; init; }
         public int Uid { get; }
         public DateTime LastWriteTimeUtc { get; }
@@ -161,8 +162,10 @@ namespace Antiphon.Scripts
                 verdicts.Add($"incomplete population={population} cause={cause}");
             }
 
-            DiskCensusNode? DirectoryRoot(string path)
+            var directories = new Dictionary<string, DiskCensusNode>(StringComparer.Ordinal);
+            DiskCensusNode? DirectoryRoot(string path, out string mount)
             {
+                mount = "/";
                 if (!path.StartsWith('/') || path == "/") return null;
                 DiskCensusNode? node = null;
                 var current = "";
@@ -170,8 +173,14 @@ namespace Antiphon.Scripts
                 {
                     if (!SafeName(part)) return null;
                     current = Join(current, part);
-                    node = io.Stat(current);
+                    var parent = node;
+                    if (!directories.TryGetValue(current, out node))
+                    {
+                        node = io.Stat(current);
+                        directories.Add(current, node);
+                    }
                     if (node.Kind != DiskCensusKind.Directory) return null;
+                    if (node.MountPoint || (parent != null && node.Device != parent.Device)) mount = current;
                 }
                 return node;
             }
@@ -182,16 +191,40 @@ namespace Antiphon.Scripts
 
             try
             {
-                // Evidence roots are siblings. Only the caller's temp root can intersect one.
                 if (Array.Exists(EvidenceNames, name => Overlaps(temp, Join(root, name))))
                     Incomplete("temp", "overlapping_populations");
+                else if (DirectoryRoot(temp, out var tempMount) is not { Inode: > 0 } tempNode)
+                    Incomplete("temp", "invalid_root");
+                else if (tempMount == temp)
+                    Incomplete(temp, "mount");
+                else if (DirectoryRoot(root, out var workMount) is not { } work)
+                    Incomplete("work", "invalid_root");
                 else
                 {
-                    if (DirectoryRoot(temp) is { } tempNode) ConsiderPopulation(temp, tempNode, reportOnly: false);
-                    else Incomplete("temp", "invalid_root");
-                    if (DirectoryRoot(root) == null) Incomplete("work", "invalid_root");
-                    else foreach (var name in EvidenceNames)
-                        ConsiderPopulation(Join(root, name), null, reportOnly: name is "debug-evidence" or "retained");
+                    // Admit every population before listing any. A bind of an ancestor can
+                    // hide nesting across two mounts of the same device even with distinct inodes.
+                    var identities = new HashSet<(ulong Device, ulong Inode)> { (tempNode.Device, tempNode.Inode) };
+                    var evidence = new List<(string Path, bool ReportOnly)>();
+                    foreach (var name in EvidenceNames)
+                    {
+                        var path = Join(root, name);
+                        var node = io.Stat(path);
+                        if (node.Kind == DiskCensusKind.Absent) continue;
+                        if (node.Kind != DiskCensusKind.Directory || node.Inode == 0)
+                            Incomplete(path, "invalid_root");
+                        else if (node.MountPoint || node.Device != work.Device)
+                            Incomplete(path, "mount");
+                        else if (!identities.Add((node.Device, node.Inode))
+                            || (node.Device == tempNode.Device && workMount != tempMount))
+                            Incomplete(path, "overlapping_populations");
+                        else evidence.Add((path, name is "debug-evidence" or "retained"));
+                    }
+                    if (complete)
+                    {
+                        ConsiderPopulation(temp, tempNode.Device, isTemp: true, reportOnly: false);
+                        foreach (var entry in evidence)
+                            ConsiderPopulation(entry.Path, work.Device, isTemp: false, reportOnly: entry.ReportOnly);
+                    }
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OverflowException)
@@ -202,21 +235,12 @@ namespace Antiphon.Scripts
                 + $"walkCap={limits.MaxWalkedEntries} depthCap={limits.MaxDepth}");
             return new DiskCensusResult(complete, verdicts, eligible);
 
-            void ConsiderPopulation(string population, DiskCensusNode? tempNode, bool reportOnly)
+            void ConsiderPopulation(string population, ulong device, bool isTemp, bool reportOnly)
             {
-                var isTemp = tempNode != null;
                 int raw = 0, matching = 0, measured = 0, skipped = 0, incomplete = 0, unattributed = 0;
                 long bytes = 0, irregularBytes = 0;
                 try
                 {
-                    var parent = tempNode ?? io.Stat(population);
-                    if (parent.Kind == DiskCensusKind.Absent) return;
-                    if (parent.Kind != DiskCensusKind.Directory)
-                    {
-                        Incomplete(population, "invalid_root");
-                        return;
-                    }
-
                     foreach (var name in io.ListChildren(population))
                     {
                         if (++raw > limits.MaxRaw)
@@ -252,7 +276,7 @@ namespace Antiphon.Scripts
                             continue;
                         }
 
-                        var tree = new Tree(parent.Device);
+                        var tree = new Tree(device);
                         try
                         {
                             tree.Visit(io, path, 0, expectedUid, limits);
