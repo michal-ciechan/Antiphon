@@ -125,7 +125,9 @@ Read at `970b03acbb605745259e533b8389348412389e22` against the [CARD-2126 observ
 | CheckpointEvidenceContentTests, ForwardingNativeIo, CustodyCheckouts and EvidenceContentPolicy | Admission metadata and requested pack size → V-4/R-4. Existing post-output validation and retention copy stay separate. |
 | All eight Card2269DiskCensusCommandTests, Run, CensusIo, DiskCensus.Classify, ClassifyProbe, DiskCensusCommand.Execute, LinuxDiskCensusIo | Direct population through walk, proof, holder result and final writers → V-5/R-5. Native syscall and helper execution remain deployment checks. |
 
-### Delivery inventory
+### Original delivery inventory
+
+The [Review 1 repair](#review-1-repair-21b58913) extends these original test boundaries. The truncation row now shares the sweep request ID with the Held rows.
 
 No new or changed asynchronous delivery, retry, persistence or recovery protocol. The changed decisions return directly to the caller. There is no new queue, busy/eligible transition or enqueue/crash window to exercise.
 
@@ -266,7 +268,7 @@ Use each case's passing twin and the R setup above. Isolate each defect to its n
 | PC-5 | StartAsync returns the low-space decision before starter admission for an ended owner on a low disk. | `/*/*/CheckpointAppTests/C2269_task_storage_admission` | Owner-ended exit 7 → 2 with checkpoint_disk_low. |
 | PC-6 | Accept the selected repo as its own assignment for a descendant. Point start at the clean verify2531/s1 checkout with its own ordinary project. | `/*/*/CheckpointAppTests/C2269_task_storage_admission` | Secondary launch exit 2 → 0. |
 | PC-7 | Skip the storage call only in RowCommand. Pass a valid row at the same SHA in private temp. | `/*/*/RowVerbTests/C2269_task_storage_admission` | Temp row exit 2 → 0, fake driver reached. |
-| PC-8 | In the project loop, just after resolving directory, insert `if (!Under(root, directory) && directory.StartsWith(root, StringComparison.Ordinal)) continue;`. This accepts a prefix sibling without walking for a non-ancestor. Leave nested Git checks for real descendants and later admission checks intact. Use ws-12-d20. | `/*/*/RowVerbTests/C2269_task_storage_admission` | Sibling project exit 2 → 0. |
+| PC-8 | In the project loop, just after resolving directory, insert `if (!Under(root, directory) && directory.StartsWith(root, StringComparison.Ordinal)) continue;`. This accepts a prefix sibling without walking for a non-ancestor. Leave nested Git checks for real descendants and later admission checks intact. Use ws-12-d20. | `/*/*/RowVerbTests/C2269_task_storage_admission` | StorageCase.Verify loses `checkpoint_project_refused`. The broker receives the request and InMemoryCheckpointGit refuses outside-checkout at build preflight, so exit 2 alone cannot detect this defect. |
 | PC-9 | Ignore nested Git markers for project ancestors. Keep repo assigned, put the second valid project in an in-tree checkout outside scratch. | `/*/*/CheckpointAppTests/C2269_task_storage_admission` | Nested project exit 2 → 0. |
 | PC-10 | Drop only the scratch exclusion. Use an ordinary project below .antiphon/files with no nested marker. | `/*/*/RowVerbTests/C2269_task_storage_admission` | Scratch project exit 2 → 0. |
 | PC-11 | Use bare string prefix on results. Set the manifest value to .antiphon/checkpoints-other inside the repo. | `/*/*/CheckpointAppTests/C2269_task_storage_admission` | Redirected start exit 2 → 0. |

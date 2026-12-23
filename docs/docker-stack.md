@@ -1497,7 +1497,9 @@ The sweep reports the exact top-level names `antiphon-H-master` and `antiphon-H-
 H is eight lowercase hex digits and R is eight ASCII letters or digits. The reason
 `unregistered_task_scratch` gives measured logical bytes. With `scratch_measurement_incomplete`,
 the count is a lower bound. The shared 200,000-entry allowance includes directories and files.
-Links are skipped. Report truncation can hide additional held paths. Neither age nor an absent
+Links are skipped. An unreadable file type makes the byte count incomplete. A truncated report
+can hide additional held paths. Match `temp_report_truncated` to Held rows by operation ID.
+Neither age nor an absent
 live owner makes these paths reclaimable. They remain outside the registered families even
 with execution enabled.
 
@@ -1506,6 +1508,8 @@ Keep stdout separate from the report on stderr or in `--report <file>`. The firs
 `complete=true` or `complete=false`. Exit 1 always gives zero stdout bytes. Inspect the first
 incomplete population and cause. A new unclassified temp name, unsafe line, unreadable or linked
 population, failed walk, limit breach or unknown required holder check vetoes the entire list.
+Keep the temp root disjoint from all evidence populations, including Debug and retained.
+Equal or nested roots give `overlapping_populations` before enumeration.
 A missing optional evidence directory is empty. Usage errors return 2.
 
 The cap per population is 100,000 raw direct entries and 10,000 matches after filtering temp names

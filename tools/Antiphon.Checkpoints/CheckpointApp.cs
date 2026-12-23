@@ -575,7 +575,8 @@ public static class CheckpointApp
         }
 
         var resultsPreview = Path.GetFullPath(Path.IsPathRooted(manifest.ResultsRoot) ? manifest.ResultsRoot : Path.Combine(repo, manifest.ResultsRoot));
-        if (TaskStorageAdmission.Refusal(runtime, repo, manifest.Builds.Select(b => b.Project), resultsPreview, owner.TaskId) is { } refusal)
+        if (TaskStorageAdmission.Refusal(runtime, repo, manifest.Builds.Select(b => b.Project),
+                resultsPreview, owner.TaskId, baseline: request.Baseline) is { } refusal)
         {
             output.WriteLine("refused: " + refusal);
             return new StartResult(ExitCodes.Invalid, "");
