@@ -232,7 +232,7 @@ public interface IAgentSessionStore : IAsyncDisposable
 
     Task<Worktree?> FindWorktreeUntrackedAsync(Guid worktreeId, CancellationToken ct);
 
-    Task<AgentTask?> LatestAdmissionTaskAsync(Guid sessionId, Guid? cardId, string path, CancellationToken ct);
+    Task<AgentTask?> LatestAdmissionTaskAsync(Guid sessionId, Guid? cardId, string? fallbackPath, CancellationToken ct);
 
     Task<int> MarkTerminalGenerationStoppingAsync(Guid cardId, Guid sessionId, Guid claimToken, SessionStatus ownerStatus, DateTime generation, DateTime observedAt, CancellationToken ct);
 

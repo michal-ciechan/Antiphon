@@ -4269,7 +4269,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
 
         if (string.IsNullOrWhiteSpace(branch) || WorkspaceReservationKey.PathsEqual(repo, path))
         {
-            var task = await store.LatestAdmissionTaskAsync(session.Id, session.CardId, path, ct);
+            var fallbackPath = session.CardId is null && session.WorktreeId is null ? null : path;
+            var task = await store.LatestAdmissionTaskAsync(session.Id, session.CardId, fallbackPath, ct);
             if (task is not null)
             {
                 if (task.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly)
