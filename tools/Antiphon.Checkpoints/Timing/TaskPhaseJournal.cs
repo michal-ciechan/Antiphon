@@ -11,6 +11,7 @@ internal sealed class TaskPhaseJournal(string run, Guid task, TimeProvider time,
     internal const int RootBytes = 512 * 1024 * 1024;
     internal const int Days = 14;
     internal const string Final = "checkpoint-v1.jsonl";
+    private const string Sent = "checkpoint-v1.sent.jsonl";
     internal const string Stage = "checkpoint-v1.pending";
     private string Root => Path.GetDirectoryName(run)!;
     private string DirectoryPath => Path.Combine(Root, "timing", task.ToString("D"), Path.GetFileName(run));
@@ -51,11 +52,11 @@ internal sealed class TaskPhaseJournal(string run, Guid task, TimeProvider time,
                 ct.ThrowIfCancellationRequested();
                 if (--remaining < 0) throw new TimingReadBoundException();
                 if (File.GetAttributes(dir).HasFlag(FileAttributes.ReparsePoint)) continue;
-                foreach (var name in new[] { Stage, Final })
+                foreach (var name in new[] { Stage, Final, Sent })
                 {
                     var file = new FileInfo(Path.Combine(dir, name));
                     if (file.Exists && !file.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                        result.Add(new(file.FullName, id, file.Length, file.LastWriteTimeUtc, name == Final));
+                        result.Add(new(file.FullName, id, file.Length, file.LastWriteTimeUtc, name != Stage));
                 }
             }
         }
@@ -116,9 +117,13 @@ internal sealed class TaskPhaseJournal(string run, Guid task, TimeProvider time,
         File.Move(path, Path.Combine(directory, Final));
     }
 
+    internal void Acknowledge() =>
+        File.Move(Path.Combine(DirectoryPath, Final), Path.Combine(DirectoryPath, Sent));
+
     internal (TaskPhase[] Events, bool Complete) Read(CancellationToken ct)
     {
         var path = Path.Combine(DirectoryPath, Final);
+        if (!File.Exists(path)) path = Path.Combine(DirectoryPath, Sent);
         var complete = File.Exists(path);
         if (!complete) path = Path.Combine(DirectoryPath, Stage);
         if (!File.Exists(path)) return ([], false);

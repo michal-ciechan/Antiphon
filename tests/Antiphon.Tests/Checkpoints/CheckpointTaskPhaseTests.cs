@@ -46,14 +46,20 @@ public sealed class CheckpointTaskPhaseTests : CheckpointTestBase
             return new DriverResult(0, "", "");
         });
         using var output = new StringWriter();
+        using var owner = new ScriptedHttpHandler();
+        owner.Enqueue(System.Net.HttpStatusCode.OK, JsonSerializer.Serialize(new { taskId = TaskId, state = "Working", attempt = 1 }));
+        owner.Enqueue(System.Net.HttpStatusCode.ServiceUnavailable);
         var runtime = new CheckpointApp.Runtime
         {
+            OwnerHandler = owner,
             RepoRoot = repo, RowStamp = () => Stamp, SourceCapture = _ => source,
             TimeProvider = clock, Slots = slots, Driver = driver, Output = output, CancellationToken = cancellation,
             EnvironmentLookup = name => name switch
             {
                 "ANTIPHON_TASK_ID" => TaskId,
                 "ANTIPHON_SESSION_ID" => SessionId,
+                "ANTIPHON_API" => "http://owner.test",
+                "ANTIPHON_TASK_TOKEN" => "fixture",
                 _ => null,
             },
         };

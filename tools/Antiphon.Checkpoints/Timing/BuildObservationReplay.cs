@@ -142,24 +142,18 @@ internal static class BuildObservationReplay
     private static TaskInventory? InventoryTask(string runDirectory, int additionalShards, int additionalBytes,
         CancellationToken cancellationToken)
     {
-        runDirectory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(runDirectory));
+        var current = CheckpointBuildObservation.JournalRoot(runDirectory);
         var task = TaskRoot(runDirectory);
         var entries = 0;
         var shards = additionalShards;
         var currentRunShards = 0;
         var pathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         long bytes = additionalBytes;
-        foreach (var run in Directory.EnumerateFileSystemEntries(task))
+        foreach (var journal in Directory.EnumerateDirectories(task, CheckpointBuildObservation.JournalPrefix + "*"))
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (++entries > TaskEntryLimit)
                 return null;
-            var runAttributes = File.GetAttributes(run);
-            if (!runAttributes.HasFlag(FileAttributes.Directory) || runAttributes.HasFlag(FileAttributes.ReparsePoint))
-                continue;
-            var journal = CheckpointBuildObservation.JournalRoot(run);
-            if (!Directory.Exists(journal))
-                continue;
             var runShards = 0;
             var paths = new Stack<(string Path, int Depth)>();
             paths.Push((journal, 0));
@@ -200,7 +194,7 @@ internal static class BuildObservationReplay
             shards += Math.Max(1, runShards);
             if (shards > TaskShardLimit)
                 return null;
-            if (string.Equals(run, runDirectory, pathComparison))
+            if (string.Equals(journal, current, pathComparison))
                 currentRunShards = runShards;
         }
         return new(shards, currentRunShards, bytes);

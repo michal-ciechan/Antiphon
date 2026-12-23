@@ -36,7 +36,7 @@ internal sealed class TaskPhases
     }
 
     internal async Task<Guid?> AssignedTaskAsync(CancellationToken ct) =>
-        _assignment == null ? _identity.TaskId : (await _assignment.WaitAsync(ct)).TaskId;
+        _assignment == null ? null : (await _assignment.WaitAsync(ct)).TaskId;
     internal readonly record struct Mark(DateTimeOffset At, long Tick);
 
     private TaskPhases(TimeProvider time, Guid task, Guid session, int? attempt, string producer, string run)
@@ -175,11 +175,11 @@ internal sealed class TaskPhases
                 {
                     var end = Now();
                     var identity = _identity;
-                    if (_assignment != null)
+                    if (identity.Producer == "standalone")
                     {
-                        var assignment = await _assignment.WaitAsync(ct);
-                        if (assignment.TaskId is Guid assigned && assignment.Attempt != null)
-                            identity = identity with { TaskId = assigned, Attempt = assignment.Attempt };
+                        var assignment = _assignment == null ? default : await _assignment.WaitAsync(ct);
+                        // The launch task can be the previous occupant of this session.
+                        identity = identity with { TaskId = assignment.TaskId ?? Guid.Empty, Attempt = assignment.Attempt };
                     }
                     using var buffer = new MemoryStream();
                     int count = 0;
@@ -199,11 +199,12 @@ internal sealed class TaskPhases
                         AdmissionOnlySeconds = admissionOnly, Outcome = _truncated ? "truncated" : Outcome(exit),
                     };
                     var terminal = JsonSerializer.SerializeToUtf8Bytes(marker, TaskPhase.Json);
-                    var journal = new TaskPhaseJournal(run, identity.TaskId, _time);
+                    var journal = new TaskPhaseJournal(Path.Combine(Path.GetDirectoryName(run)!, identity.RunId!), identity.TaskId, _time);
                     await journal.WriteAsync(buffer.ToArray(), [.. terminal, 10], ct, runtime.PhaseFault);
                     var token = runtime.EnvironmentLookup("ANTIPHON_TASK_TOKEN");
                     var api = runtime.EnvironmentLookup("ANTIPHON_API");
-                    if (identity.Attempt == null || string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(api))
+                    if (identity.Attempt == null) { Diagnostic("unverified-local-only"); return; }
+                    if (string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(api))
                     { Diagnostic("local-only"); return; }
                     var endpoint = new Uri(api.TrimEnd('/') + "/api/agent-tasks/" + identity.TaskId + "/timing");
                     if (endpoint.Scheme is not ("http" or "https")) return;
@@ -216,7 +217,8 @@ internal sealed class TaskPhases
                     message.Headers.Add("X-Antiphon-Task-Token", token);
                     message.Headers.Add("X-Timing-Digest", TaskPhase.Digest(body));
                     using var response = await client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct);
-                    if (!response.IsSuccessStatusCode) Diagnostic("local-only");
+                    if (response.IsSuccessStatusCode) journal.Acknowledge();
+                    else Diagnostic("local-only");
                 }
                 catch (Exception) { Diagnostic("publication-failed"); }
             }, _time, previous);

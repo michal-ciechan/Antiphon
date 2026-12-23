@@ -6,7 +6,6 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Antiphon.SessionRunner</RootNamespace>
     <AssemblyName>Antiphon.SessionRunner</AssemblyName>
-    <DefineConstants>$(DefineConstants);RUNNER_TIMING</DefineConstants>
 
     <!--
       Sdk.Web defaults to server GC: one heap per core (8 here), collected rarely, and slow to
@@ -20,7 +19,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="../../server/Application/Core/TaskPhase.cs" Link="Timing/TaskPhase.cs" />
     <InternalsVisibleTo Include="Antiphon.SessionRunner.Tests" />
     <InternalsVisibleTo Include="Antiphon.Herdr.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests" />

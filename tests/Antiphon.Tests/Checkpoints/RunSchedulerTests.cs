@@ -993,7 +993,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
                 await arm;
                 await publication.Completion;
             }
-            var run = Directory.GetDirectories(results).Single();
+            var run = Directory.GetDirectories(results).Single(dir => File.Exists(Path.Combine(dir, "report.json")));
             var read = await BuildObservationReplay.ReadAsync(run, CancellationToken.None);
             read.CoverageReason.ShouldBe("observation-batch-incomplete");
         }
@@ -1044,11 +1044,11 @@ public sealed class RunSchedulerTests : CheckpointTestBase
             {
                 "ANTIPHON_TASK_ID" when !grouped || boundProducer => ObservationTask.ToString("D"),
                 "ANTIPHON_SESSION_ID" when !grouped || boundProducer => ObservationSession.ToString("D"),
-                "ANTIPHON_API" when boundProducer => "http://owner.test",
-                "ANTIPHON_TASK_TOKEN" when boundProducer => "fixture",
+                "ANTIPHON_API" when !grouped || boundProducer => "http://owner.test",
+                "ANTIPHON_TASK_TOKEN" when !grouped || boundProducer => "fixture",
                 _ => null,
             },
-            OwnerHandler = boundProducer ? new ObservationOwner() : null,
+            OwnerHandler = !grouped || boundProducer ? new ObservationOwner() : null,
             TimeProvider = clock, Output = console,
             CleanupContext = new CheckpointCleanupContext(new CheckpointNativeIo(), new CheckpointNativeGitRunner(), clock),
             RowStamp = () => "20261127-000000-abcd", RunStamp = () => "20261127-000000-abcd",
@@ -1120,7 +1120,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         var archive = OwnedTempRoot.CreateOwned();
         try
         {
-            Directory.Move(run, Path.Combine(archive, "results"));
+            Directory.Move(results, Path.Combine(archive, "results"));
             // The build wrote the project's standard bin/ and obj/ (the build record is obj/checkpoint-build-source.json).
             foreach (var output in new[] { "bin", "obj" })
                 if (Directory.Exists(Path.Combine(repo, "sample", output)))
@@ -1143,6 +1143,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
             {
                 Content = JsonContent.Create(new
                 {
+                    taskId = ObservationTask, attempt = 1, state = "Working",
                     summary = new { id = ObservationTask, status = "Working", agentSessionId = ObservationSession },
                     session = new { sessionId = ObservationSession, status = "Running" },
                 }),

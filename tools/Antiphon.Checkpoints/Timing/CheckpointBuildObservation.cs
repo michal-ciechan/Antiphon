@@ -47,7 +47,13 @@ internal sealed class CheckpointBuildObservation(string runDirectory, string run
             }
     }
 
-    internal static string JournalRoot(string ownedRunDirectory) => Path.Combine(ownedRunDirectory, "build-observation");
+    // Keep locks, staged batches and the journal outside the validated receipt tree.
+    internal const string JournalPrefix = ".build-observation-";
+    internal static string JournalRoot(string ownedRunDirectory)
+    {
+        var run = Path.TrimEndingDirectorySeparator(Path.GetFullPath(ownedRunDirectory));
+        return Path.Combine(Path.GetDirectoryName(run)!, JournalPrefix + Path.GetFileName(run));
+    }
 
     internal sealed class Attempt(string invocation, string id, string? project, SourceObservation source,
         DateTimeOffset requestedAt, long startedTick) : IBuildLaunchObservation
@@ -138,9 +144,9 @@ internal sealed class CheckpointBuildObservation(string runDirectory, string run
             }
             var shards = records.Select(record => record.StartedAt!.Value.UtcDateTime.Date).Distinct().Count();
             var stagingBytes = records.Max(record => JsonSerializer.SerializeToUtf8Bytes(record, TimingJournal.Json).Length);
-            var shared = Guid.TryParse(taskId, out var task)
-                ? TaskPhaseJournal.Inventory(Path.GetDirectoryName(runDirectory)!, budget.Token).Where(s => s.Task == task).ToArray()
-                : [];
+            Guid.TryParse(taskId, out var task);
+            var shared = TaskPhaseJournal.Inventory(Path.GetDirectoryName(runDirectory)!, budget.Token)
+                .Where(s => s.Task == task).ToArray();
             if (!BuildObservationReplay.WithinTaskBudget(runDirectory, shards + shared.Length,
                     _recordBytes + DiagnosticReserve + stagingBytes + checked((int)shared.Sum(s => s.Size)), budget.Token))
                 throw new TimingReadBoundException();

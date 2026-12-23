@@ -3,9 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
-#if RUNNER_TIMING
-namespace Antiphon.SessionRunner.Timing;
-#elif CHECKPOINT_TOOL
+#if CHECKPOINT_TOOL
 namespace Antiphon.Checkpoints;
 #else
 namespace Antiphon.Server.Application.Core;
@@ -72,7 +70,8 @@ internal sealed record TaskPhase(
 
     internal bool ValidCheckpoint() =>
         Schema == Version && Producer is "grouped" or "standalone" && Run(RunId)
-        && EventId != Guid.Empty && TaskId != Guid.Empty && AttemptId is Guid id && id != Guid.Empty
+        && EventId != Guid.Empty && (TaskId != Guid.Empty || Producer == "standalone" && Attempt == null)
+        && AttemptId is Guid id && id != Guid.Empty
         && Attempt is null or > 0 && OperationId is null
         && (RowId == null || Row(RowId)) && (BuildId == null || Hash(BuildId))
         && (SourceSha == null || SourceSha.Length is 40 or 64 && SourceSha.All(Uri.IsHexDigit))

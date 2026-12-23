@@ -189,7 +189,7 @@ internal static class RowCommand
             return new Outcome(ExitCodes.Invalid, guard.Reason);
 
         var observation = options.Has("observe-builds")
-            ? new CheckpointBuildObservation(results, row.RunId, runtime.EnvironmentLookup("ANTIPHON_TASK_ID"),
+            ? new CheckpointBuildObservation(results, row.RunId, null,
                 runtime.EnvironmentLookup("ANTIPHON_SESSION_ID"), time)
             : null;
         var observed = observation?.Begin(input.NoBuild ? "standalone-replay" : "standalone-composite",
