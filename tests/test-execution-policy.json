@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "f5c5d1299bb709d26c514f8429fa1e1ff060ba14bea623e6d5cde95ab9fae7fb",
+  "policyHash": "b73d9cc52cbbb9e552a4f7144a556c1ae26974023a9438117915cbfb21c9a89e",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -1353,6 +1353,13 @@
           "platform": "windows",
           "reason": "Linux-only by construction: CARD-0824 S1 workspace slots ship for Linux/server2 runners only (Windows desktop slots are S3) and the scripted git faults run /bin/sh. The case remains required on Linux.",
           "owner": "CARD-0824"
+        },
+        {
+          "suite": "session-runner",
+          "class": "C2682WarmRetentionTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: phone-home slot trimming uses no-follow statx and native unlink. The class remains required on Linux.",
+          "owner": "CARD-2682"
         },
         {
           "suite": "session-runner",
