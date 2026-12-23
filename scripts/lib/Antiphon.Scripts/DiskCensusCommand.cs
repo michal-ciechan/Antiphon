@@ -23,6 +23,8 @@ namespace Antiphon.Scripts
         private bool _seen;
         private bool _conflict;
 
+        internal bool IsExactMount { get; private set; } = path == point;
+
         // A malformed inventory invalidates the whole pass. A missing projection only
         // matters when that mapping is needed for admission.
         internal static (string? Temp, string? Work, HashSet<string> Nested)? Project(
@@ -58,7 +60,12 @@ namespace Antiphon.Scripts
                 _seen = true;
                 if (mountedDevice == DeviceNumber(device)) _root = root;
             }
-            else if (mount.Length > point.Length && (path == mount || DiskCensus.Below(path, mount)))
+            else if (mount == path)
+            {
+                IsExactMount = true;
+                _conflict = true; // The cached boundary was only an ancestor.
+            }
+            else if (mount.Length > point.Length && DiskCensus.Below(path, mount))
                 _conflict = true; // A deeper point disagrees with the observed boundary.
         }
 
