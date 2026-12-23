@@ -1,0 +1,125 @@
+# Where the Linux Merge-subset rows spend their time, and what was made faster
+
+Night of 22 to 23 December 2026. The question was the cost of the Linux rows that
+`scripts/antiphon impacted-classes --merge-subset` selects (33 rows, 2,432 tests, 18 projects, about
+5,613 s of group wall when the owner counted; 34 rows, 2,512 tests, 20 projects at `a6e6045a85`).
+
+**No figure here was measured on server2.** They come from an M-series Mac: arm64 Linux containers, emulated
+x64 where a test refuses arm64, or macOS itself. Server2 figures are estimates and say so.
+
+## Where the time goes
+
+All rows, one checkpoint run per project, warm build, arm64 container, one sample: 564.6 s wall.
+
+| Part | Seconds |
+|---|---|
+| Test bodies | 575.3 |
+| Test host start and discovery | 65.0 |
+| Builds with nothing changed (20 runs) | 45.7 |
+| Checkpoint tool start and finish (20 runs) | 19.9 |
+| Checkpoint tool per row | 14.8 |
+| Test host teardown | 14.6 |
+
+Two rows overlap inside some groups, so the parts add up to more than the wall.
+
+- Neither 5,613 s nor the 2,247 s of the Antiphon.Tests group is recorded in the repository. They look like
+  sums of the measured `BUDGET wall` of each group, because groups run one after another (CARD-2648).
+- Scaling the Mac by the one row with both figures (invariants, 69 s here and 395 s there) puts the 2,247 s
+  at roughly 400 s of build and 1,850 s of tests. This is an estimate.
+- A Merge no longer runs this set. Since CARD-2190 it runs 6 cases in 2 rows; the rc cut runs the full set.
+
+## What made the tests slow
+
+1. **Real waiting.** Tests sat out one-minute deadlines and queue delays on the system clock.
+2. **Parsing the repository again.** Several source scans each read and parsed the same checkout.
+3. **Repeating the same setup.** EF models, Roslyn references, audits and seeds were rebuilt per test.
+
+## What is on master
+
+Same tests and same outcomes; eight cases were added and none removed.
+
+| Row or classes | Before | After | Change | Where |
+|---|---|---|---|---|
+| Checkpoints.Contracts, terminal-receipt classes | 172.6 s | about 50 s | The child's clock jumps the minute; one case keeps a real deadline | emulated x64 |
+| Antiphon.Tests merge subset | 136 s | 62 s | Shared audit and queue race, batched seed, delivery and Grok rules worlds at clock speed 5, selector inputs read once | arm64 container |
+| Antiphon.Tests land-2 | 68 s | 35 s | Notification cases start the next pass themselves | arm64 container |
+| Antiphon.Tests invariants | 63 s | 47.5 s | One shared parsed checkout (`CheckoutSnapshot`) | arm64 container |
+| Migrations | 22 s | 11 s | One EF model per migration per process | arm64 container |
+| Server.Persistence | 17 s | 8.5 s | Same | arm64 container |
+| Antiphon.Tests land-3 | 51 s | 43 s | One audit of the real repository | arm64 container |
+| Server.PhoneHome | 16 s | 10.8 s | Queue clock at speed 5 | arm64 container |
+| Resilience census | 7.6 s | 2.9 s | Each file read once | arm64 container |
+| Server.SessionQueue | 8.7 s | 5.6 s | Queue clock at speed 5 | arm64 container |
+| Agents.Pty invariants | 6.5 s | 4.5 s | Shared Roslyn references | arm64 container |
+
+Two changes were not checked by breaking the code on purpose: the shared queue race and the batched seed.
+
+## What each row protects
+
+Without a row here, its fault would surface hours later in the Windows qualification. A Linux-only fault might
+not surface at all.
+
+| Row | What it would miss |
+|---|---|
+| Invariants: Antiphon.Tests, Tests.Invariants | Rosters, pins and boundaries of the checkout |
+| Invariants: Agents.Pty, PtyHost, SessionRunner | Console isolation, test classification, sessions surviving a runner restart |
+| Invariants: E2E, GitInProcess, Resilience, Server.Git | Windows path custody and project-split boundaries |
+| Invariants: MarkdownPdf, Messaging | The fake browser missing from the solution; the NuGet publish workflow doing nothing |
+| Antiphon.Tests merge subset | Queue, delivery, dispatcher and nightly regressions |
+| land-1, land-2, land-3 | Lost or repeated land notifications; the land graph |
+| land-4, GitInProcess, Server.Git | Wrong git reads when landing; index-lock failures |
+| Checkpoints, Checkpoints.Contracts | False test receipts, unsafe deletes, lost runs |
+| Migrations, Persistence, Messaging, AgentTui | Upgrades that fail or lose data; model and schema drift |
+| Hosting, PhoneHome, SessionQueue | User input dropped or sent twice |
+| E2E | Client and server disagreeing about the API |
+| Resilience | Wrong retry and circuit behaviour |
+| SessionRunner, Agents.Pty | Workspace slot custody; live-Claude lane wiring |
+| ReleaseGatePlatform, RemoteScriptContract, Scripts, DispatchRecovery | Linux tests silently left out; unsafe deploy order; AppHost restart faults; dispatch database cost |
+
+**Memory or fakes.** Clocks, parsed sources, EF models and compiler references can be shared or faked without
+losing a claim, and that is what changed. Claims about the database, git and processes stay real.
+
+**Overlaps.** Only the three `NativeLinuxPolicyWitnessTests` cases run more than once (in 4 rows). Two pairs
+check nearly the same thing: `C467_V09` with `C488_ApprovalReceiptQueueKeyRequired` and
+`C488_ApprovalReceiptKeyCollisionRefuses`, and `C1483_S5` with `LandNonCodeSkipInvariantTests`.
+
+The ten classes that only touch the database (attention, refine, land receipts, runner defaults and similar) were
+read one by one. All of them test SQL, concurrency or statement counts, so they stay on real PostgreSQL.
+
+## Decisions for the owner
+
+Nothing in this list is on master. Savings are Mac figures; "estimate" means no prototype was timed. Prototypes are
+local branches in the owner's checkout, not on GitHub.
+
+| # | Change | Saving | Risk | Prototype |
+|---|---|---|---|---|
+| 1 | One checkpoint run for all projects, longest row first, Pty rows last | All rows 565 to 362 s | Goes against CARD-2648: one failed row voids every receipt in its report. Needs per-project reports from one run first | None for the reports |
+| 2 | Three rows at a time, on top of 1 and 3 | All rows down to 248 s | Server2 is often loaded; the Mac was idle | `--parallel 3` |
+| 3 | One build for all projects | About 15 s warm, 10 s cold in the quick rows | One of about 20 builds failed on a nested PtyHost build; the prototype then builds one by one | `proposal/linux-rows-build`, `1d4dc00179` |
+| 4 | Invariants filter by namespace instead of category (`NightlyTestsPlan.cs`) | 50.3 to 37.5 s | Low; a guard must keep both sets equal | None |
+| 5 | Run the land-graph evaluator in process, in a new net10.0 test project | 10 to 12 s of the class, estimate | Static state in the tool, a new seam | None |
+| 6 | Cache the impacted-classes selector's scanned text | Up to 8 s, estimate | Product tool code | None |
+| 7 | E2E snapshot hosts start on a prepared database | 20 to 12 s | No Merge row would start on an empty database any more | `proposal/linux-rows-other-projects`, `d0c88e66c5` |
+| 8 | Read the impacted-classes census in parallel | 79 to 73 s before the last round | Product tool code | `proposal/linux-rows-antiphon-tests`, `c416c78fa6` |
+| 9 | Start the real-repository audit with its class | land-3 45 to 40 s | A child process beside the serial lane for about 8 s | `proposal/linux-rows-land-graph-audit`, `4222984366` |
+| 10 | Injectable clock in `CapabilityRefusalBackoff` and the provider-dialog retry | About 7 s, estimate | Product code | None |
+| 11 | Parse the sources of a coverage pass in parallel | 19 to 15.5 s | Product tool code, no fault check | `proposal/linux-rows-other-projects`, `c548a2648c` |
+| 12 | Write only the host's native files | 22.2 to 6.6 GB of output, little time | Five tests pin the shared build files | `proposal/linux-rows-build`, `6c3487dfc2` |
+
+Not recommended: taking the layering guard off the serial lane, although a prototype exists.
+
+Switching analyzers on and off in one worktree recompiles everything (47 s instead of 8 s with nothing edited), so
+the rc cut should keep one setting per worktree.
+
+## Problems found, not fixed
+
+- `C1819_linux_kind_classes_do_not_skip_off_windows` fails on master since the CARD-1233 receipt tests landed. It
+  reads the "neither Linux nor Windows" skip in `CheckpointReceiptSafetyTests.C1233_FailurePaths` as a Linux skip.
+- `CheckpointTrackedBaselineBuildContractTests` leaves compiler servers on the shared socket. Once, later builds were
+  much slower; the link is likely, not proven.
+- `src/Antiphon.HostCleanup` hard-codes x64 file-open flags, so checkpoint receipts cannot be proven on arm64 Linux.
+
+## Not measured
+
+Server2, build-slot waits, and the whole Checkpoints.Contracts row on x64. The next rc cut on server2 gives the real
+before and after: compare its group walls with the 5,613 s total.
