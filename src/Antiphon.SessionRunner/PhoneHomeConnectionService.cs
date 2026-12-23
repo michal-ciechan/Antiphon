@@ -13,6 +13,8 @@ public sealed class PhoneHomeConnectionService : BackgroundService
 {
     private const int MaxReconnectDelayMs = 30_000;
     private const int RegistrationRetryFloorMs = 1_000;
+    private static readonly TimeSpan MaxVolumeWait = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan HeartbeatDeliveryMargin = TimeSpan.FromMilliseconds(500);
 
     private readonly PhoneHomeSettings _settings;
     private readonly RunnerCapacityState _capacity;
@@ -221,7 +223,7 @@ public sealed class PhoneHomeConnectionService : BackgroundService
         var deadline = ticket.HeartbeatDeadlineSeconds is int seconds && seconds > 0
             ? TimeSpan.FromSeconds(seconds)
             : (TimeSpan?)null;
-        return RunConnectedAsync(ws, ticket.Epoch, ticket.EventWindow, deadline, ct);
+        return RunConnectedAsync(ws, ticket.Epoch, ticket.EventWindow, deadline, ticket.MaxMessageUtf8Bytes, ct);
     }
 
     /// <summary>
@@ -235,8 +237,13 @@ public sealed class PhoneHomeConnectionService : BackgroundService
     internal Task RunConnectedAsync(WebSocket ws, long epoch, PhoneHomeEventWindowOptions? options, CancellationToken ct) =>
         RunConnectedAsync(ws, epoch, options, heartbeatDeadline: null, ct);
 
-    internal async Task RunConnectedAsync(
-        WebSocket ws, long epoch, PhoneHomeEventWindowOptions? options, TimeSpan? heartbeatDeadline, CancellationToken ct)
+    // Scripted sockets without registration use symmetric limits.
+    internal Task RunConnectedAsync(
+        WebSocket ws, long epoch, PhoneHomeEventWindowOptions? options, TimeSpan? heartbeatDeadline, CancellationToken ct) =>
+        RunConnectedAsync(ws, epoch, options, heartbeatDeadline, _settings.Limits.MaxMessageUtf8Bytes, ct);
+
+    private async Task RunConnectedAsync(WebSocket ws, long epoch, PhoneHomeEventWindowOptions? options,
+        TimeSpan? heartbeatDeadline, int? peerLimit, CancellationToken ct)
     {
         if (BeforeEventSubscriptionForTest is { } subscriptionGate)
             await subscriptionGate.WaitAsync(ct);
@@ -259,7 +266,9 @@ public sealed class PhoneHomeConnectionService : BackgroundService
 
         _subscription = reader as ISessionRunnerEventLease;
         var requests = new ConcurrentDictionary<Guid, Task>();
-        var writer = new PhoneHomeConnectionWriter(ws, _settings.Limits.MaxMessageUtf8Bytes);
+        var limit = _settings.Limits.MaxMessageUtf8Bytes;
+        if (peerLimit is > 0) limit = Math.Min(limit, peerLimit.Value);
+        var writer = new PhoneHomeConnectionWriter(ws, limit) { CountOnlyPool = peerLimit is not > 0 };
         Interlocked.Exchange(ref _livenessEnded, 0);
         Interlocked.Exchange(ref _deadlineWaits, 0);
         Interlocked.Exchange(ref _acceptedFrames, 0);
@@ -272,7 +281,7 @@ public sealed class PhoneHomeConnectionService : BackgroundService
         }
 
         var receive = ReceiveLoopAsync(writer, epoch, window, requests, connectionCts.Token);
-        var heartbeat = HeartbeatLoopAsync(writer, epoch, connectionCts.Token);
+        var heartbeat = HeartbeatLoopAsync(writer, epoch, heartbeatDeadline, connectionCts.Token);
         var events = EventLoopAsync(writer, epoch, reader, window, connectionCts.Token);
         var participants = new List<Task> { receive, heartbeat, events };
         if (liveness is not null)
@@ -503,9 +512,14 @@ public sealed class PhoneHomeConnectionService : BackgroundService
             ErrorDetail: "In-flight request limit reached.",
             StatusCode: 429), ct);
 
-    internal async Task SendHeartbeatAsync(PhoneHomeConnectionWriter writer, long epoch, CancellationToken ct)
+    internal Task SendHeartbeatAsync(PhoneHomeConnectionWriter writer, long epoch, CancellationToken ct) =>
+        SendHeartbeatAsync(writer, epoch, MaxVolumeWait, ct);
+
+    private async Task SendHeartbeatAsync(PhoneHomeConnectionWriter writer, long epoch, TimeSpan volumeWait, CancellationToken ct)
     {
-        var pool = await _dispatcher.ObserveWorkspaceSlotPoolAsync(ct);
+        var pool = writer.CountOnlyPool
+            ? _dispatcher.CommittedWorkspaceSlotPool
+            : await _dispatcher.ObserveWorkspaceSlotPoolAsync(volumeWait, ct);
         await writer.SendAsync(new PhoneHomeFrame(PhoneHomeFrameKind.Heartbeat, epoch, Guid.NewGuid(),
             Payload: JsonSerializer.SerializeToElement(
                 new PhoneHomeCapacityHeartbeat(_capacity.Capacity, _runtime.Codex.CliSnapshot, EventPressure,
@@ -557,12 +571,21 @@ public sealed class PhoneHomeConnectionService : BackgroundService
         }
     }
 
-    private async Task HeartbeatLoopAsync(PhoneHomeConnectionWriter writer, long epoch, CancellationToken ct)
+    private async Task HeartbeatLoopAsync(PhoneHomeConnectionWriter writer, long epoch, TimeSpan? deadline, CancellationToken ct)
     {
         var period = TimeSpan.FromSeconds(_settings.HeartbeatSeconds);
         while (!ct.IsCancellationRequested && writer.Socket.State == WebSocketState.Open)
         {
-            await SendHeartbeatAsync(writer, epoch, ct);
+            var volumeWait = MaxVolumeWait;
+            if (deadline is { } active && active > TimeSpan.Zero)
+            {
+                // Reserve delivery time even at the shortest cadence. A late wake or
+                // missing ack can leave less time than the nominal period allows.
+                var elapsed = _clock.GetUtcNow() - HeartbeatCreditUtc;
+                var remaining = active - (elapsed > period ? elapsed : period) - HeartbeatDeliveryMargin;
+                if (remaining < volumeWait) volumeWait = remaining;
+            }
+            await SendHeartbeatAsync(writer, epoch, volumeWait, ct);
             await Task.Delay(period, _clock, ct);
         }
     }

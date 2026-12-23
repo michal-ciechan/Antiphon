@@ -311,6 +311,36 @@ sites and add eight pending variants. Use the same method-only three-phase budge
 PC-1 through PC-28, 37 minutes per variant split across individual phases. The two
 Windows controls need native custody and provisional timings under CARD-1404.
 
+### Round-two repair after Review 32f092e4
+
+Keep the four filters and budgets below with unique build labels per repair.
+CP-1 now expects 12 passes and the four failures below. CP-2 requires all 16.
+CP-3 and CP-4 each retain the 50 passing client results. No new process or
+shared fixture is needed. Use the existing controlled clock and socket barriers.
+
+| Finding | Method in C2440WorkspacePoolVisibilityTests | Required outcome |
+|---|---|---|
+| B-1 | `Held_second_probe_leaves_time_for_heartbeat_delivery` | Activate both watchdogs at two seconds. Require the initial sample, wait one second, then hold the next probe. Receive and acknowledge the omission while the connection remains open and the worker remains held. |
+| B-1 | `No_deadline_slack_skips_the_optional_volume_read` | With the runner period as long as the advertised deadline, deliver the initial frame without starting the read. |
+| B-4 | `Registration_limits_heartbeat_to_the_smaller_peer_budget` | Use the ticket's receive limit and the smaller of the two caps. Exercise the exact original and enriched sizes for both causes. One byte below the original must fail on send and on independent receive. |
+| B-4 | `Unadvertised_receive_limit_keeps_the_count_only_wire` | A response missing the limit cannot establish room for any extension. Skip the probe and preserve the original three keys for count breach, positive open and empty. |
+
+The runner reserves 500 ms for delivery out of the interval after its own
+cadence. A late wake or outstanding acknowledgement can further reduce the
+one-second maximum. The limit is optional in registration JSON. The server
+advertises the same limit that the ticket supplies to the receive loop.
+Roll out the server and matching client first, then the runner. Either mixed
+order retains count-only compatibility.
+
+B-2 retains `Heartbeat_uses_the_mounted_volume_and_rejects_a_missing_directory`.
+On each OS require a delivered observation via an owned local directory link,
+omission with its target missing, recovery on recreation and omission after
+unlink. Linux also requires the distinct capacity of `/dev/shm`. Windows uses
+a junction. On a single-volume host record the distinct-capacity comparison as
+outstanding in test output. A second fixed volume of different size remains
+necessary for that evidence and PC-35. The [mutation candidate](../mutations/CARD-2679/pool-heartbeat.md)
+adds the round-two variants at the same 37 minutes per variant across separate phases.
+
 ### Checkpoints
 
 Portable **Any** lane. The closed roster is one exact Integration class (four existing methods plus two new), one panel file (12 + 1) and one visual file (31 + 6 parameter rows). Run only the row for each pushed, clean slice. Use `scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-23-card-2679-pool-heartbeat-disk-floor-plan.md --rows CP-n --expected-source-sha "$(git rev-parse HEAD)" --max-wait 570s` with the flags below. The importer derives 90/21 min row timeouts, including two server advisories. The total formula `max(30, 2 × sum + 10)` gives 158 min for the unused union and 70/30 min for one server/client row. The explicit override reasons limit charged execution to the measured budgets.

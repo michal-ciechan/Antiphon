@@ -182,11 +182,14 @@ public sealed class PhoneHomeCommandDispatcher
         _slots = new RunnerWorkspaceSlotExecutor(Workspace, settings.RunnerId, null, _time);
     }
 
-    internal async Task<WorkspaceSlotPoolSummary?> ObserveWorkspaceSlotPoolAsync(CancellationToken ct)
+    internal WorkspaceSlotPoolSummary? CommittedWorkspaceSlotPool => _slotLedger?.LastCommittedSummary;
+
+    internal async Task<WorkspaceSlotPoolSummary?> ObserveWorkspaceSlotPoolAsync(TimeSpan budget, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var summary = _slotLedger?.LastCommittedSummary;
+        var summary = CommittedWorkspaceSlotPool;
         if (summary is null || summary.Degraded || summary.OpenQuarantines == 0) return summary;
+        if (budget <= TimeSpan.Zero) return null;
 
         // A filesystem call cannot be cancelled. Only its worker releases the slot, even
         // across connection teardown. Never publish a result after its heartbeat moved on.
@@ -205,7 +208,7 @@ public sealed class PhoneHomeCommandDispatcher
             }
             finally { Volatile.Write(ref _observingVolume, 0); }
         });
-        try { return await probe.WaitAsync(TimeSpan.FromSeconds(1), _time, ct); }
+        try { return await probe.WaitAsync(budget, _time, ct); }
         catch (TimeoutException) { return null; }
     }
 
