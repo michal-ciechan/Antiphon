@@ -84,9 +84,154 @@ Review `20261223-060913-2159` CP-5 at `ebe49b9606b4d56615078a51ce57fc485ddca2f6`
 - Isolated in-memory cases can run concurrently. Zero child starts per test in setup, product and teardown on Linux and Windows, no limiter change, sleeps, live mounts, HTTP, real holder or CLI. Use `FakeTimeProvider` for age. The existing source guard reads three local files. Record I/O where available under the row deadline. No new product or per-test timeout.
 - Retain ignored `.antiphon/checkpoints/<run-id>/` report, logs, fresh `rows/CP-1/run.trx` and available [phase timings](../../testing-and-build.md#opt-in-per-test-phase-timing-card-1514). Record SHA, OS/load, filter, membership, per-case durations, wait, build, discovery, fixture, body, external I/O, teardown and wall separately. Mark missing spans unknown and keep remainder. New-method and Windows costs are provisional under CARD-2678/1404. Record both passes and collect up to 20 comparable ordinary successes per lane over 14 days, excluding reds from p95. Revisit at about twice measured p95. No timing-only reruns.
 
+## Verification design
+
+### Inspection
+
+| Bodies read at the Plan tip | Boundary and coverage |
+|---|---|
+| `DiskCensusCommand.cs:31–117,165–227` and `Program.cs:394–395` | V-1/V-2 supply the default values or explicit paths to Execute. R-2 covers inventory failure, R-4 the final stdout gate. Inspect lazy drive discovery, lstat fields and the mountinfo stream in Review. Execute bypasses native acquisition and argv. |
+| `DiskCensus.cs:142–236` and `238–374` | DirectoryRoot and Classify admit the whole set before enumeration (V-1/V-2, R-1–R-3). ConsiderPopulation and Tree.Visit make the independent decisions inside the walk (R-4). |
+| All 13 tests in `Card2269DiskCensusCommandTests.cs`, especially 327–381, 407–469 and 472–564, plus Run, Veto, RefusedBeforeTraversal and CensusIo | Keep the existing limit, alias, missing proof, holder, report-only and late failure oracles. Run already checks raw stdout on exit 1 before returning to the test. The two overlap arguments are Debug and retained. |
+| `Antiphon.Tests.Scripts.csproj:29–63` and `DelegateScriptRunner.RepoRoot` | The Unit assembly compiles both census files. The existing source check walks up to the solution and reads three files. No script execution. |
+
+### Delivery inventory
+
+Zero new or changed asynchronous deliveries. Execute returns the exit code and writes to the two caller-owned writers synchronously. There is no queue, persistence, recovery or session input. The in-memory tree, raw mountinfo lines, fixed clock and recorded holder delegate replace host I/O, time and the probe process. Use the production parser, classifier and writer.
+
+### Proves it works now
+
+Use six unparameterized Unit methods in the existing class. For each labelled case build fresh state directly, including all ancestors. Supply complete mountinfo lines by extending the [recorded fields](../../investigations/2026-12-23-card-2678-disk-census-default-run-refuses-on-the-server2-mount-layout.md#native-evidence) with e.g. `rw,relatime - ext4 /dev/example rw`. Use raw device 64768 for 253:0 down to files, UID 1654 and distinct positive directory inodes unless varied. Existing File defaults to device 0, Alias clears the mount flag and Mount replaces the inode. Preserve all unrelated fields when changing one fact. Snapshot inputs including raw records and fault configuration without consuming a lazy stream. Keep call and probe logs separate.
+
+| ID | Method through Run → Execute | Fixture, first assertion and result |
+|---|---|---|
+| V-1 | `Card2269DiskCensusCommandTests.C2678_mounted_defaults` | Start with the recorded /work and /tmp pair. Require exit 0 first. Reinstating the unconditional exact-temp veto gives 1 with /tmp cause=mount. Repeat with a mapped temp on 8:1 (raw 2049), even reusing a work population's inode number across devices. |
+| V-2 | `Card2269DiskCensusCommandTests.C2678_mounted_descendant` | Start with /tmp/.dotnet. Require exit 0 first. Reinstating the same-device different-mount veto gives 1 and seven overlap rows. Also admit the escaped deeper mount below. |
+
+For both, require complete=true, **one list and one summary for each of eight visible populations**, a 3-byte fresh clone refused as too_young, a 7-byte 49-hour Debug task refused as report_only, six empty roots and total bytes=10. Check the visible temp list count first after exit. Omit proof. Expect no probes, empty stdout and no backing names in calls or output. Observe one mountinfo enumeration for the pair. Include a plain same-mount sibling control with no inventory read.
+
+For the second V-2 layout, map /w to /data/work. Encode a shallow point as `/bay\0401` backed by /data/work/debug-evidence and its deeper point as `/bay\0401/temp\134040` backed by /data/work/debug-evidence-other. Flag both. Put temp one component below the inner point, whose decoded last component is the literal `temp\040`. Taking the outer mapping places temp inside Debug. Decoding twice loses the inner point. A bare prefix comparison rejects the safe sibling.
+
+### Guards the regression
+
+Use the same seam. For each admission fault keep a passing neighbour with just the decisive fact repaired. Call RefusedBeforeTraversal with the full `incomplete population=<population> cause=<cause>` line, check the offending set, exit 1, complete=false, zero total, empty raw stdout and **no lists or probes**. A different veto cannot stand in for the intended one. Order the cases as below so the first failing assertion is reproducible.
+
+| ID | Method | Cases and decisive observations |
+|---|---|---|
+| R-1 | `Card2269DiskCensusCommandTests.C2678_backing_overlap` | Start with disjoint mappings and make temp alias Debug, then retained alias Debug. Expect overlapping_populations at Debug and retained respectively. For projection alone keep distinct identities and only Debug present. Map /work to /data/work and /tmp to /data. Vary temp below /tmp/work between debug-evidence-other (pass), debug-evidence (equal) and debug-evidence/sub (inside). Also expose / as the backing root of exact temp, then a proper non-root ancestor. Each conflict names the visible Debug path. Repeat equality with work at /vol/work on /vol → /data. Separately map /work to `/data/my\040work` and use temp `/tmp/my work/debug-evidence` to require field 4 decoding. |
+| R-2 | `Card2269DiskCensusCommandTests.C2678_mount_uncertainty` | A missing exact temp record, including on 8:1 with only a prefix neighbour, gives /tmp cause=mount. Independently duplicate the point with a second ID after both valid records, mismatch field 3, or corrupt a needed root with a relative path, double slash, dot segment, bad escape or escaped control. Expect the same veto. With only Debug present, drop work's mapping, omit the explicit / record for an unmounted work path, or drop temp's containing record below /tmp. A deeper unflagged point on the latter path also conflicts with the observed mount. Each missing comparison gives Debug cause=overlapping_populations. Throw IOException after yielding both valid lines and UnauthorizedAccessException on first read. Expect roots with the exact exception type. |
+| R-3 | `Card2269DiskCensusCommandTests.C2678_population_guards` | First use visible temp equal to Debug, below retained and above the populations at /work. Require temp cause=overlapping_populations even if identity would also veto. With disjoint volumes a linked ancestor of a valid temp leaf or zero temp inode gives temp cause=invalid_root. A linked work leaf or a file there gives work cause=invalid_root. A linked, non-directory or zero-inode retained root gives invalid_root at its path. A flagged same-device bind or unflagged device change gives mount there. Stat failure gives roots cause=IOException. Missing retained alone succeeds. For these late faults use a proved, clear 49-hour 3-byte temp candidate and empty peers. |
+| R-4 | `Card2269DiskCensusCommandTests.C2678_walk_boundaries` | See the three walk cases below. A resumed blanket refusal prevents even the first sibling from reaching its probe. |
+
+1. List a proved, clear 49-hour 3-byte clone first, then a proved candidate whose only child is a link back to that candidate, a same-device bind back to it or a directory on another device without a mount flag. Give the bind its ancestor's inode and provide a finite 11-byte sentinel behind the blocked entry. Keep other evidence empty. Require exit 0, complete=true, no list through that entry or stat of its payload, one visit to the ancestor, refused:symlink or refused:mount with zero candidate bytes, total 3 and exactly the first visible path probed and printed with one LF. Removing the hazard must let the ordinary directory through.
+2. Keep the first sibling at two entries including its root. Give the second two ordinary old files under a walk cap of two, all other limits slack. Require walk count=3 cap=2 at that path.
+3. Replace the second candidate with antiphon-new. Require cause=unclassified. For both late failures prove the first path already has an eligible verdict and clear probe, then use Veto for complete=false, exit 1, zero stdout bytes and the specific cause. This distinguishes suppression from an empty eligible set.
+
+### Guard inventory
+
+Count the decision once where cases share a predicate. The PC number in each row owns that guard alone. The two original blanket vetoes are the S1 defects, never safety requirements.
+
+| Guard | Plan and invariant | Control |
+|---|---|---|
+| G-1 | D-2 · One device/inode set includes temp and every present population | PC-1 |
+| G-2 | D-2 · Visible equality or ancestry in either direction vetoes first | PC-2 |
+| G-3 | D-2 · Equal projected populations veto even with distinct inodes | PC-3 |
+| G-4 | D-2 · A projected temp below evidence vetoes | PC-4 |
+| G-5 | D-2 · A projected temp above evidence vetoes, including / | PC-5 |
+| G-6 | D-2 · Projection retains the population suffix below the mount | PC-6 |
+| G-7 | D-1 · Resolve the exact deepest containing point | PC-7 |
+| G-8 | D-1 · Split fields first and decode path escapes once | PC-8 |
+| G-9 | D-2 · An exact temp mount needs proof even across devices | PC-9 |
+| G-10 | D-2 · Distinct mounts on one device need both mappings | PC-10 |
+| G-11 | D-1 · Stacked matches are ambiguous | PC-11 |
+| G-12 | D-1 · A conflicting deeper record invalidates the mapping | PC-12 |
+| G-13 | D-1 · Field 3 must match the observed device | PC-13 |
+| G-14 | D-1 · Needed roots must be absolute and canonical | PC-14 |
+| G-15 | D-1 · Malformed path escapes invalidate proof | PC-15 |
+| G-16 | D-1 · Decoded controls invalidate proof | PC-16 |
+| G-17 | D-1/D-3 · Admission I/O faults produce incomplete reports even after partial reads | PC-17 |
+| G-18 | D-2/D-3 · Root components must be directories without following links | PC-18 |
+| G-19 | D-2 · Temp has a known inode | PC-19 |
+| G-20 | D-3 · Only absent evidence can be skipped as empty | PC-20 |
+| G-21 | D-2 · A present evidence directory has a known inode | PC-21 |
+| G-22 | D-3 · Evidence roots cannot cross a bind or device boundary | PC-22 |
+| G-23 | D-3 · Whole-set admission precedes any walk or probe | PC-23 |
+| G-24 | D-3 · Walk refuses links without following them | PC-24 |
+| G-25 | D-3 · Walk refuses mount and device crossings before descent | PC-25 |
+| G-26 | D-3 · Exhausting the walk budget cannot truncate to success | PC-26 |
+| G-27 | D-3 · A late unknown makes the census incomplete | PC-27 |
+| G-28 | D-3 · Incompleteness suppresses even previously eligible paths | PC-28 |
+| G-29 | D-3 · Debug and retained remain report-only | PC-29 |
+| G-30 | D-1/D-2 · Backing paths are comparison data only. Walk, proof and output use visible paths | PC-30 |
+
+### Positive controls
+
+**30 guards, 30 mapped, 0 missing, 0 duplicate PC maps.** Each recipe has one variant `v1`, one case within the selected method and one production defect. All are **binding required after Code**, currently `higher-tier-required` for `binding-missing`. Bind [literal payloads](../../mechanical-pc-contract.md), source identities, selectors, assertion order and outcomes at the confirmed landing. Reconcile any split guard before execution. No fixture edits.
+
+Use Execute → Classify for every case. Apply the defect only at the named site in DiskCensus.cs, except parser edits in DiskCensusCommand.cs and the Execute writer. Keep every other predicate valid in the target case. **False → true** below means Veto's first complete=false assertion instead reads complete=true. A cause change is specified separately when an independent refusal survives.
+
+| PC | Compiling defect and reachable case | Detecting filter | Expected red |
+|---|---|---|---|
+| PC-1 | Disregard a failed identity insertion when the two mappings are disjoint. Temp and Debug share an inode on 253:0. | `/*/*/Card2269DiskCensusCommandTests/C2678_backing_overlap` | Alias, false → true. |
+| PC-2 | Skip only the visible overlap check. Equal temp and Debug still collide by identity on the same mount. | `/*/*/Card2269DiskCensusCommandTests/C2678_population_guards` | Missing population=temp cause=overlapping_populations. The veto instead names /work/debug-evidence. |
+| PC-3 | Remove equality from the projected overlap test, keeping strict ancestry. The equal projections have different visible paths and inodes. | `/*/*/Card2269DiskCensusCommandTests/C2678_backing_overlap` | Equal projections, false → true. |
+| PC-4 | Drop only the strict temp-below-evidence arm. Keep equality. Use debug-evidence/sub. | `/*/*/Card2269DiskCensusCommandTests/C2678_backing_overlap` | Descendant, false → true. |
+| PC-5 | Build the ancestor prefix by always appending a slash. The projected temp / now requires a double slash. | `/*/*/Card2269DiskCensusCommandTests/C2678_backing_overlap` | Filesystem root, false → true. |
+| PC-6 | Append Debug directly to work's field 4, losing work below /vol. Earlier exact-work cases keep their empty suffix. | `/*/*/Card2269DiskCensusCommandTests/C2678_backing_overlap` | Below-mount equality, false → true. |
+| PC-7 | Keep the first containing mount in DirectoryRoot. The shallow `/bay 1` mapping conflicts with the inner record or projects inside Debug. | `/*/*/Card2269DiskCensusCommandTests/C2678_mounted_descendant` | Deeper pair exit 0 → 1. |
+| PC-8 | Decode field 5 a second time. The literal backslash followed by 040 becomes a space and loses the exact match. | `/*/*/Card2269DiskCensusCommandTests/C2678_mounted_descendant` | Escaped pair exit 0 → 1. |
+| PC-9 | Waive exact-temp mapping when devices differ. Omit /tmp on 8:1, leaving /tmp-other. No same-device comparison applies. | `/*/*/Card2269DiskCensusCommandTests/C2678_mount_uncertainty` | Unmapped separate device, false → true. |
+| PC-10 | Treat an unresolved work mapping as disjoint. Keep /tmp fully proved, same device and only Debug present. | `/*/*/Card2269DiskCensusCommandTests/C2678_mount_uncertainty` | Missing work, false → true. |
+| PC-11 | Keep the first matching record on duplicate. The first pair is valid and disjoint. | `/*/*/Card2269DiskCensusCommandTests/C2678_mount_uncertainty` | Stacked /tmp, false → true. |
+| PC-12 | Ignore a deeper unflagged record on /tmp/sub/leaf. The flagged /tmp alone gives a safe projection. | `/*/*/Card2269DiskCensusCommandTests/C2678_mount_uncertainty` | Conflicting /tmp/sub, false → true. |
+| PC-13 | Match by point alone after parsing field 3. Change only /tmp's major from 253 to 252 in the record. | `/*/*/Card2269DiskCensusCommandTests/C2678_mount_uncertainty` | Device mismatch, false → true. |
+| PC-14 | Accept a dot component in an absolute backing root. Use /other/./tmp with no escapes or alias. | `/*/*/Card2269DiskCensusCommandTests/C2678_mount_uncertainty` | Dot segment, false → true. |
+| PC-15 | Copy an unknown escape literally. Use the otherwise safe root `/other/a\04x`. | `/*/*/Card2269DiskCensusCommandTests/C2678_mount_uncertainty` | Invalid escape, false → true. |
+| PC-16 | Admit an escaped tab as ordinary path text. Use `/other/a\011b`, with no other invalid components. | `/*/*/Card2269DiskCensusCommandTests/C2678_mount_uncertainty` | Control, false → true. |
+| PC-17 | In the admission catch skip Incomplete for IOException. Fault on the next iterator step after both good mappings. | `/*/*/Card2269DiskCensusCommandTests/C2678_mount_uncertainty` | Late read fault, false → true. |
+| PC-18 | Permit a symlink as an intermediate DirectoryRoot component. Place it above a valid mounted temp leaf so the fake can still stat the leaf. | `/*/*/Card2269DiskCensusCommandTests/C2678_population_guards` | Linked ancestor, false → true. |
+| PC-19 | Accept any non-null temp directory regardless of inode. Preserve its device and valid mapping. | `/*/*/Card2269DiskCensusCommandTests/C2678_population_guards` | Zero temp inode, false → true. |
+| PC-20 | Skip a symlink at the optional-root absence branch. The other roots are valid. | `/*/*/Card2269DiskCensusCommandTests/C2678_population_guards` | Linked retained, false → true. |
+| PC-21 | Drop the evidence zero-inode check. Retained is a plain directory on work's device with the sole zero. | `/*/*/Card2269DiskCensusCommandTests/C2678_population_guards` | Unknown retained identity, false → true. |
+| PC-22 | Require both a mount flag and a device change at evidence admission. Retained is flagged with a distinct inode on the same device. | `/*/*/Card2269DiskCensusCommandTests/C2678_population_guards` | Mounted retained, false → true. |
+| PC-23 | Run the population block despite incomplete evidence admission. Let linked retained fail last, after admitting temp. | `/*/*/Card2269DiskCensusCommandTests/C2678_population_guards` | RefusedBeforeTraversal expects total bytes=0, observes 3. Exit 1 and empty stdout survive. |
+| PC-24 | In Visit enumerate the recorded symlink target once while retaining the refusal. The target is the candidate just listed. | `/*/*/Card2269DiskCensusCommandTests/C2678_walk_boundaries` | Ancestor list count 1 → 2. |
+| PC-25 | Require both mount indicators in Visit. The same-device bind alone exposes the finite sentinel, with spare budget and matching UID. | `/*/*/Card2269DiskCensusCommandTests/C2678_walk_boundaries` | Forbidden child list count 0 → 1. |
+| PC-26 | Permit one extra walked entry. The second tree has exactly three entries and proof. | `/*/*/Card2269DiskCensusCommandTests/C2678_walk_boundaries` | Walk +1, false → true. |
+| PC-27 | Skip Incomplete only for an unclassified temp name. The earlier clone is eligible and the cap is slack. | `/*/*/Card2269DiskCensusCommandTests/C2678_walk_boundaries` | Late unknown, false → true. |
+| PC-28 | Emit eligible paths even when Complete is false. The cap case has already queued the first path. | `/*/*/Card2269DiskCensusCommandTests/C2678_walk_boundaries` | Run's exit-1 stdout length 0 → positive before Veto. |
+| PC-29 | Mark only retained report-only. The old Debug payload has no owner proof. | `/*/*/Card2269DiskCensusCommandTests/C2678_mounted_defaults` | Debug refused:report_only becomes refused:owner_unproven. |
+| PC-30 | Use the projected temp as the path passed to ConsiderPopulation for the admitted default pair. The fake has no children at that backing name. | `/*/*/Card2269DiskCensusCommandTests/C2678_mounted_defaults` | Visible /tmp list count 1 → 0 with exit still 0. |
+
+Code runs ordinary V/R. Review judges the evidence and pending recipes before land. Post-land SourceLanding Mutation runs **all 30** separately on the bound snapshot with [method-only checkpoints](../../testing-and-build.md#mutation-stage-positive-control-execution-card-0451). Use the CP-1 project, each literal filter and Min 1. Force a baseline build and green run, break and rebuild for the named red, restore exact bytes and rebuild for green. Require exits 0/1/0, one executed each time, passed 1/0/1, failed 0/1/0, zero skips and no companions. Setup, compile, selector or unintended failures give no red credit. Use local inherited children only. Await each phase. Retain per-attempt fresh reports, TRX, build and loaded output identities, logs, hashes and restoration evidence outside the snapshot. Never commit or push from it.
+
+### Out of scope
+
+- No privileged mount, native adapter execution, live usage estimate, cleanup authority, retention or pressure change. Inspect D-1's deferred drive read inside admission and the raw /proc/self/mountinfo wiring in Review. R-2 exercises the error boundary through the fake. Rechecking owned paths after admission adds complexity under CARD-2590. The race remains documented above.
+
+### Operator guide and activation
+
+**Land the [operator guide correction](../../docker-stack.md#runner-temp-sweep-card-1677-s2-card-2126) with the change** through the accompanying Docs edit. Replace both blanket refusals with the proof requirement and distinguish explicit temp admission from mounted evidence and traversal refusals. Preserve the incomplete-output rule. The updated checkout takes effect on the next CLI invocation. **No restart or runner rollout is needed.**
+
+### Existing tests affected
+
+The [CARD-1782 inventory](#existing-tests-affected) stands. Run only `Card2269DiskCensusCommandTests`, including both original overlap arguments. Leave `TestFixtureCleanupGuardTests` to rc. No migration, public DTO or route, operation label, remote script function or statement budget changes.
+
+### Cost
+
+- **Code ordinary V/R floor 4 min** (one CP-1), **8 min** for S1 red plus S2 green. Recounting the [retained sample](#performance-budget) gives 29 verified build/driver pairs. Median build 47.1 s, driver 11.2 s, pair 63.0 s, pair p95 at rank 28 = 102.82 + 9.43 = 112.25 s. Thus 2 × 112.25 = 224.5 s rounds up to 4 min. The six older class pairs give 87.15 s at rank 6, provisional. Keep 5 min headroom for admission (2 × 135 s rounded up), 9 min hard wall. The importer derives a 15 min row and the default total is max(30, 2 × 4 + 10) = 30 min. Override both as below.
+- **Import checked.** One build, one row, Min 20, estimate 4. The importer warns `checkpoint-total-below-derived` because 4 is below the explicit-total threshold of 18. With the reason supplied it exits 0 and records `explicitTotalMinutes: 4`. Keep the command's row override. Import validates the manifest only. Code verifies discovery and execution.
+- **Mutation floor 390 min** across 30 separate cycles at 13 min each (3 × 4 for forced builds and drivers including setup, plus 1 for backup, patch and restore). The six method filters cost 2, 2, 5, 9, 7 and 5 cycles respectively in V/R order. **Combined floor 394 min**, or 398 including S1 red. Typical proxy estimate 30 × (3 × 63 s + 60 s) = 124.5 min. Allow another 5 min for discovery and reporting. Exclude authoring, binding and waits. No batching of dependent mutations or reuse across versions. Route any selection, batch or run expected or observed above 30 min to Debug with timings.
+- **[R10 and R11](../../test-performance-standards.md#r10-cheap-seams) 1–4.** Each new method, loop case and existing result starts 0/0/0 children in setup/product/teardown, including launchers, on Linux and Windows. At 0.6 s/start the Windows penalty is 0 s. Share one build, discovery and host per pass. Direct state needs two mount lines and two payloads for accounting, one affected evidence root for comparison, two candidates and one sentinel or cap+1 for traversal. No infrastructure setup or history replay.
+- **5–8.** Use the frozen FakeTimeProvider and immediate Clear observation. No polling, real CLI, command-text assertions or host-speed deadline. Share component stats and one inventory scan. Avoid rescanning records per entry or summing subtrees again. Work should grow linearly in records and visited nodes up to the caps, apart from the small sorted fixture snapshots.
+- **9–12.** Independent methods own trees, writers and logs, sharing only immutable inputs and the unadvanced clock. Normal Unit concurrency, no child or limiter change. One potential cold build, one warm rebuild on changed sources. The exact class is the smallest selection covering the shared fixture and six additions. Sharing saves five extra build/driver pairs per pass compared with building per new method, about 5.25 min at the proxy median. No Unit shards. No missing seam or budget. Keep the phase limits, evidence and provisional Windows/new-case collection above, including forced-build timings when available.
+
 ### Checkpoints
 
-One closed row covers both slices. Use the **Any** lane with no runner or platform pin. The fixtures model Linux without depending on a host mount layout. `GET /api/runner-defaults` revision 2 and `GET /api/session-runners` showed eligible Linux and Windows lanes. The exact class has one declaration, 13 current methods with one two-case expansion, plus six proposed methods. No suffix alternatives. TestDesign should keep this single table with its verification section and revalidate import.
+One closed row covers both slices. Use the **Any** lane with no runner or platform pin. The fixtures model Linux without depending on a host mount layout. `GET /api/runner-defaults` revision 2 and `GET /api/session-runners` showed eligible Linux and Windows lanes. The exact class has one declaration, 13 current methods with one two-case expansion, plus six proposed methods. No suffix alternatives. Verify 12 single cases + 2 argument results + 6 new single cases = 20 in each fresh TRX. Internal case loops add no results.
+
+totalTimeoutMinutes: 4
+totalTimeoutOverrideReason: CARD-2678 single Scripts row at twice paired p95 of 112.25 seconds, rounded up.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
