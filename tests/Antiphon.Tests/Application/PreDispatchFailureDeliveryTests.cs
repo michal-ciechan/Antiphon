@@ -507,7 +507,7 @@ public sealed class PreDispatchFailureDeliveryTests
 
     private static async Task<BridgeQueueHarness> CreateParentAsync(BridgeQueueHarness.HarnessOptions options)
     {
-        var parent = await ClaudeDialogFixture.CreateBridgeAsync(options);
+        var parent = await ClaudeDialogFixture.CreateBridgeAsync(options with { ClockSpeed = 5 });
         if (options.AttachSessionId is null)
         {
             await parent.InsertTranscriptEntryAsync(TranscriptKinds.UserPrompt, "caller baseline before delegation");
