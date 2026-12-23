@@ -25,6 +25,7 @@ public sealed class RowVerbTests : CheckpointTestBase
 
     private sealed class Fixture
     {
+        public StorageCase? Storage { get; init; }
         public required string Repo { get; init; }
         public string Output { get; init; } = "bin-c585-" + Guid.NewGuid().ToString("N")[..8] + "/";
         public List<string> Timeline { get; } = [];
@@ -75,8 +76,8 @@ public sealed class RowVerbTests : CheckpointTestBase
         var output = new StringWriter();
         var arguments = new List<string>
         {
-            "row", "--repo-root", fixture.Repo, "--name", "CP-1", "--project", "tests/Antiphon.Tests", "--output-path", fixture.Output,
-            "--filter", Filter, "--results-root", "results",
+            "row", "--repo-root", fixture.Repo, "--name", "CP-1", "--project", fixture.Storage?.Project ?? "tests/Antiphon.Tests", "--output-path", fixture.Output,
+            "--filter", Filter, "--results-root", fixture.Storage?.Results ?? "results",
         };
         arguments.AddRange(flags);
         var exit = await Antiphon.Checkpoints.Program.RunAsync(arguments.ToArray(), new CheckpointApp.Runtime
@@ -85,7 +86,7 @@ public sealed class RowVerbTests : CheckpointTestBase
             Driver = driver,
             Platform = new FakePlatform { IsWindows = fixture.Windows },
             SourceCapture = _ => CheckpointFixtures.CleanSource(),
-            EnvironmentLookup = _ => null,
+            EnvironmentLookup = key => fixture.Storage?.Lookup(key),
             RowStamp = fixture.Stamp is null ? null : () => fixture.Stamp,
             SlotHandler = new Broker(fixture),
             SlotClock = () => fixture.Now,
@@ -94,6 +95,35 @@ public sealed class RowVerbTests : CheckpointTestBase
         });
         var lines = output.ToString().Replace("\r\n", "\n").TrimEnd('\n').Split('\n');
         return new Result(exit, lines, driver, fixture);
+    }
+
+    [Test]
+    public async Task C2269_task_storage_admission()
+    {
+        await StorageRow("checkpoint_wrong_worktree", c => c.Repo = c.Temp);
+        await StorageRow("checkpoint_project_refused", c => c.Project = Path.Combine(c.Sibling, c.Project));
+        await StorageRow("checkpoint_project_refused", c => c.Project = ".antiphon/files");
+        await StorageRow("checkpoint_results_refused", c => c.Results = "results");
+        await StorageRow("checkpoint_binding_invalid", c => c.Environment.Remove(StorageCase.Hold));
+        await StorageRow("checkpoint_binding_invalid", c => c.Environment.Remove(StorageCase.Worktree));
+        await StorageRow("checkpoint_binding_invalid", c => c.Environment[StorageCase.Hold] = "");
+        await StorageRow(null, c => { c.Environment.Clear(); c.Results = "results"; });
+        await StorageRow(null, c => c.Environment[StorageCase.Worktree] += "/.");
+    }
+
+    private async Task<string> StorageRow(string? refusal, Action<StorageCase> arrange)
+    {
+        using var custody = CustodyCheckouts.Answer();
+        var c = new StorageCase(TempDir(), custody);
+        arrange(c);
+        var fixture = new Fixture { Repo = c.Repo, Storage = c };
+        fixture.Broker.Enqueue("granted");
+        var row = await Row(fixture);
+        c.Verify(row.Exit, refusal, row.Text);
+        row.Order.ShouldBe(refusal == null ? "GET,POST,build,run,DELETE" : "");
+        row.Driver.Calls.Count.ShouldBe(refusal == null ? 2 : 0);
+        if (refusal == null) row.Line.ShouldContain("executed=3 passed=3 failed=0");
+        return row.Text;
     }
 
     // ---- CARD-0585 V-5..V-13 ----

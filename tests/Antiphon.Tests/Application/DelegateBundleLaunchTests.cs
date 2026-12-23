@@ -29,6 +29,91 @@ namespace Antiphon.Tests.Application;
 public class DelegateBundleLaunchTests
 {
     [Test]
+    public void C2269_worktree_launch_carries_checkpoint_policy()
+    {
+        const string runner = "fixture-linux", mirror = "/work/worktrees/ws-12-d2";
+        const string root = "ANTIPHON_CHECKPOINT_WORKTREE", hold = "ANTIPHON_CHECKPOINT_HOLD_GIB";
+        var settings = new WorkspaceDiskAlarmSettings { HoldFreeGiB = 23, Runners = { [runner] = "/work" } };
+        var (dispatcher, provider) = CreateHarness(disk: settings);
+        using var services = provider;
+        var policy = new PhoneHomeLaunchPolicy(Options.Create(new PhoneHomeRunnerSettings
+        {
+            Enabled = true, AllowedRunnerId = runner, CallbackOrigin = "http://callback.invalid",
+        }));
+        var task = TaskFor(AgentTaskKind.Worker, AgentTaskRole.Review);
+        task.Workspace = WorkspaceMode.Worktree;
+        task.WorktreePath = task.WorkingDirectory = @"C:\fixture\checkout";
+        task.WorktreeBranch = "feat/card-task-12345678";
+        task.WorktreeBaseSha = new string('b', 40);
+        task.RemoteWorktreePath = mirror;
+        task.RunnerId = runner;
+        task.CommitOnSettle = CommitOnSettlePolicy.Never;
+
+        AgentLaunchSpec Launch(bool pool = true) => SpecOf(dispatcher, task, projection: policy, pool: pool);
+        string Check(string expected)
+        {
+            var spec = Launch();
+            spec.Cwd.ShouldBe(mirror);
+            spec.Env["ANTIPHON_API"].ShouldBe("http://callback.invalid");
+            spec.Env.ContainsKey(root).ShouldBeTrue();
+            spec.Env[root].ShouldBe(mirror);
+            spec.Env[hold].ShouldBe(expected);
+            spec.Env["ANTIPHON_TASK_ID"].ShouldBe(task.Id.ToString());
+            return spec.Env["ANTIPHON_SESSION_ID"];
+        }
+        void Brief(bool publish)
+        {
+            var text = DelegationReportFormatter.BuildBrief(task, new DelegationSettings()).ReplaceLineEndings("\n");
+            text.Contains("git push origin").ShouldBe(publish);
+            text.Contains("runner branch contract").ShouldBe(publish);
+            text.Split('\n').Count(line => line.StartsWith("Assigned checkout: runner mirror " + mirror)).ShouldBe(1);
+            text.ShouldContain("files only");
+            text.ShouldContain(".antiphon/review/");
+            text.ShouldContain("separate verification task");
+            if (!publish) text.ShouldContain(DelegationReportFormatter.DoNotCommitLine);
+        }
+        void Excluded(bool pool = true)
+        {
+            var spec = Launch(pool);
+            spec.Env.ContainsKey(root).ShouldBeFalse(task.Role.ToString());
+            spec.Env.ContainsKey(hold).ShouldBeFalse();
+        }
+
+        Check("23").ShouldNotBe(Check("23"));
+        Brief(false);
+        task.CommitOnSettle = CommitOnSettlePolicy.Always;
+        foreach (var role in new[] { AgentTaskRole.Code, AgentTaskRole.Debug, AgentTaskRole.Test, AgentTaskRole.Custom })
+        {
+            task.Role = role;
+            Check("23");
+            Brief(true);
+        }
+        settings.Enabled = false;
+        Check("0");
+        settings.Enabled = true;
+        settings.Runners[runner] = "/other";
+        Check("0");
+        settings.Runners[runner] = "/work";
+        task.Role = AgentTaskRole.Merge;
+        Excluded();
+        task.Role = AgentTaskRole.Mutation;
+        Excluded();
+        task.Role = AgentTaskRole.Code;
+        task.SourceLandingOperationId = Guid.NewGuid();
+        Excluded();
+        task.SourceLandingOperationId = null;
+        task.RepairSourceTaskId = Guid.NewGuid();
+        Excluded();
+        task.RepairSourceTaskId = null;
+        Excluded(pool: false);
+        task.Workspace = WorkspaceMode.Shared;
+        Excluded();
+        task.Workspace = WorkspaceMode.Worktree;
+        task.RunnerId = null;
+        Excluded();
+    }
+
+    [Test]
     [Arguments(AgentTaskRole.Code)]
     [Arguments(AgentTaskRole.Check)]
     [Arguments(AgentTaskRole.Diagnose)]
@@ -379,7 +464,8 @@ public class DelegateBundleLaunchTests
 
     private static AgentLaunchSpec SpecOf(
         AgentTaskDispatcher dispatcher, AgentTask task, IReadOnlyList<string>? attached = null,
-        AgentKind kind = AgentKind.ClaudeCode, AgentReplyStyle style = AgentReplyStyle.Normal, string? append = null)
+        AgentKind kind = AgentKind.ClaudeCode, AgentReplyStyle style = AgentReplyStyle.Normal, string? append = null,
+        PhoneHomeLaunchPolicy? projection = null, bool pool = true)
     {
         var agent = new Agent
         {
@@ -388,7 +474,8 @@ public class DelegateBundleLaunchTests
             Slug = $"task-{DelegationReportFormatter.Short(task.Id)}",
             WorkingDirectory = task.WorkingDirectory,
             Kind = kind,
-            IsPoolDelegate = true,
+            IsPoolDelegate = pool,
+            RunnerId = task.RunnerId,
             ReplyStyle = style,
             SystemPromptAppend = append,
         };
@@ -404,11 +491,13 @@ public class DelegateBundleLaunchTests
             AgentKind = kind,
             Status = SessionStatus.Starting,
             Cwd = task.WorkingDirectory,
+            RunnerId = task.RunnerId,
             Cols = 120,
             Rows = 30,
         };
 
-        return dispatcher.BuildLaunchSpec(task, agent, session, attached);
+        var spec = dispatcher.BuildLaunchSpec(task, agent, session, attached);
+        return projection?.Project(spec, agent, task.RemoteWorktreePath) ?? spec;
     }
 
     private static AgentTask TaskFor(AgentTaskKind kind, AgentTaskRole role) => new()
@@ -426,11 +515,14 @@ public class DelegateBundleLaunchTests
     };
 
     private static (AgentTaskDispatcher Dispatcher, ServiceProvider Provider) CreateHarness(
-        int? budgetChars = null)
+        int? budgetChars = null, WorkspaceDiskAlarmSettings? disk = null)
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddDbContext<AppDbContext>(o => o.UseNpgsql(TestDbFixture.ConnectionString));
+        services.AddDbContext<AppDbContext>(o => o.UseNpgsql(disk is null ? TestDbFixture.ConnectionString : "Host=unused.invalid"));
+        if (disk is not null)
+            services.AddSingleton(new WorkspaceDiskPressure(new HostStatsCache(new HostStatsSettings(), TimeProvider.System),
+                Options.Create(disk), TimeProvider.System));
         services.AddSingleton<IEventBus, MockEventBus>();
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton(Options.Create(new SupervisionSettings()));
