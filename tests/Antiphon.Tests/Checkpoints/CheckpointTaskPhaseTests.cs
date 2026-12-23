@@ -147,7 +147,7 @@ public sealed class CheckpointTaskPhaseTests : CheckpointTestBase
             };
             var manifest = new CheckpointManifest
             {
-                Builds = [new BuildSpec { Id = "bin-a", Project = "sample", OutputPath = "bin-a/" }],
+                Builds = [new BuildSpec { Id = "bin-a", Project = "sample/sample.csproj", OutputPath = "bin-a/" }],
                 Checkpoints = [CheckpointFixtures.Row("CP-1", "bin-a"), CheckpointFixtures.Row("CP-2", "bin-a")],
             };
             foreach (var row in manifest.Checkpoints) { row.Expect = []; row.MinExecuted = 1; }
@@ -323,15 +323,18 @@ public sealed class CheckpointTaskPhaseTests : CheckpointTestBase
     {
         var root = TempDir();
         var run = Directory.CreateDirectory(Path.Combine(root, "run")).FullName;
-        var sibling = TempDir();
+        var sibling = Directory.CreateDirectory(Path.Combine(TempDir(), "sibling")).FullName;
         var link = Path.Combine(run, "timing");
-        Directory.CreateSymbolicLink(link, sibling);
-        TaskPhaseJournal.Admitted(link).ShouldBeFalse("link-admitted");
         var clock = new ControlledTimeProvider();
         var journal = new TaskPhaseJournal(run, TaskKey, clock);
-        await Should.ThrowAsync<TimingRootException>(() => journal.WriteAsync([1], [2], ct));
-        Directory.GetFileSystemEntries(sibling).ShouldBeEmpty();
-        Directory.Delete(link);
+        Directory.CreateSymbolicLink(link, sibling);
+        try
+        {
+            TaskPhaseJournal.Admitted(link).ShouldBeFalse("link-admitted");
+            await Should.ThrowAsync<TimingRootException>(() => journal.WriteAsync([1], [2], ct));
+            Directory.GetFileSystemEntries(sibling).ShouldBeEmpty();
+        }
+        finally { Directory.Delete(link); }
         await journal.WriteAsync([1], [2], ct);
         var canaries = new[] { "report.json", "receipt.json", "source.cs" }.Select(n => Path.Combine(run, n)).ToArray();
         foreach (var file in canaries) File.WriteAllText(file, "canary");

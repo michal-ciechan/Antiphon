@@ -65,6 +65,11 @@ internal sealed class TaskPhaseFixture(string repo, Guid task, Guid session) : I
         });
         using var handler = new Handler(async (message, token) =>
         {
+            if (message.RequestUri!.AbsolutePath.EndsWith("/current-assignment"))
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(new { taskId = task, attempt = 1, state = "Working" }),
+                };
             if (message.Method == HttpMethod.Get)
                 return new HttpResponseMessage(HttpStatusCode.OK)
                 {
