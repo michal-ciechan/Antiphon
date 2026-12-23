@@ -17,7 +17,7 @@ The phase record defines Application by first matching layer rule (218–223). T
 | Parent of final port | 20 | 16 |
 | Final port `fcd03e04b2489abeaa4a815cd959f427f1fcc448` | 0 | 16 |
 | Landing record `5cd28ddfddf72013d7a9962e1365b15280bbd477` | 0 | 16 |
-| Master | 0 | 16 |
+| Assigned base | 0 | 16 |
 
 The same 16 paths span HostLoad (5), Orchestration (5), Supervision (4), ExternalChanges (1) and WorkflowDefinitions (1). See `tests/Antiphon.Tests/Layering/layers.txt:6,23–29`.
 
@@ -30,6 +30,8 @@ The phase record lists `HostLoadCapacityReader` as simple EF with no test identi
 In `tests/Antiphon.Tests/Application/C1514HostLoadHistoryTests.cs:27–28,421–435,444–460`, `FullSeatsRecommendNothingWhenTaskRowsAreEmpty` uses a fake full runner but warms PostgreSQL, clones a database and opens both loopback hosts (`tests/Antiphon.Tests/TestHelpers/C1514HostLoadFixture.cs:43–52,118–121`). It expects zero runner seats, three host slots and zero recommended tasks. The same class checks actual SQL visibility at lines 233–261.
 
 Roslyn found 1,329 of 10,071 methods with a `Test` attribute under `tests/Antiphon.Tests/Application` directly calling `TestDbFixture.CreateIsolatedSchemaAsync`. That excludes indirect calls like this one. How many cases can leave PostgreSQL remains unmeasured.
+
+**Master recheck.** CARD-1081 landed during the investigation. Repeating both scans with the Git sources at `c4cafec952de034a864faa75f12e4419990d60f4` gave the same 57 references, 28 files and 16 context users. The predicate is now at line 3105. Direct clone calls rose to 1,333 of 10,079 methods. The capacity reader, its test and the selection rules were unchanged.
 
 ## Selection and verification evidence
 
