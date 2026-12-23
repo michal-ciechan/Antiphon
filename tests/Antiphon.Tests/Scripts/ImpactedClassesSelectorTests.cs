@@ -843,9 +843,28 @@ public sealed partial class ImpactedClassesSelectorTests
         return stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
     }
 
-    // The selector in this process, the checkout root as its source root (the command line of impacted-classes).
+    // The selector in this process, the checkout root as its source root (the command line of impacted-classes). A selection
+    // of this checkout reads the test files' texts once per process; an audit, and any run with its own repository or
+    // table, reads the disk itself.
     private static Task<(int Exit, string Stdout, string Text)> RunAsync(string root, params string[] args) =>
-        ImpactedClassesRun.SelectAsync(root, args);
+        args.Contains("--audit") || args.Contains("--repo") || args.Contains("--table")
+            ? ImpactedClassesRun.SelectAsync(root, args)
+            : ImpactedClassesRun.SelectFromSharedInputsAsync(root, args);
+
+    // The contract of the shared texts: the selector answers from the disk, byte for byte, what it answers from them.
+    [Test]
+    public async Task Shared_inputs_select_what_the_disk_selects()
+    {
+        var root = Root();
+        string[] args = ["--merge-subset", "--path", "server/Migrations/x.cs,tests/Antiphon.Tests/Application/AttentionServiceTests.cs,"
+            + "server/Application/Services/AgentTaskLandNotificationService.cs,tests/expected-platform-skips.json", "--json"];
+        var disk = await ImpactedClassesRun.SelectAsync(root, args);
+        disk.Exit.ShouldBe(0, disk.Text);
+        var shared = await ImpactedClassesRun.SelectFromSharedInputsAsync(root, args);
+        shared.Stdout.ShouldBe(disk.Stdout);
+        (await ImpactedClassesRun.SelectFromSharedInputsAsync(root, args[1..])).Stdout
+            .ShouldBe((await ImpactedClassesRun.SelectAsync(root, args[1..])).Stdout);
+    }
 
     private static string Root()
     {
