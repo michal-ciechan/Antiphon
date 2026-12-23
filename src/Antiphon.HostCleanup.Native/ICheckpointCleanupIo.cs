@@ -143,6 +143,7 @@ public interface ICheckpointCleanupIo
     // One name observed without following it. Kind is file, directory, symlink, fifo,
     // socket, or other. Size is the byte length of a regular file and zero otherwise.
     IReadOnlyList<AnchoredChild> ListAnchored(string directory);
+    IEnumerable<AnchoredChild> EnumerateAnchored(string directory) => ListAnchored(directory);
     // Unlink this name through an ancestor-safe nofollow walk of directory.
     // Symlink, FIFO and socket names are removed without being opened.
     // device and inode are the identity recorded at listing. Zero inode skips that check.

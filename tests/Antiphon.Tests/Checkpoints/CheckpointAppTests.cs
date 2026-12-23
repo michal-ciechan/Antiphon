@@ -48,6 +48,10 @@ public sealed class CheckpointAppTests : CheckpointTestBase
             c.Inventory.Add(c.DebugLeaf, new("repeat", "file", 1));
             c.Inventory.Add(c.DebugLeaf, new("repeat", "file", 2));
         });
+        new CheckpointApp.Runtime().EvidenceEntries.ShouldBe(100_000);
+        // Two local entries (old and its receipt), plus two or three in the second root.
+        await Start(null, c => c.SplitEntries(2));
+        await Start(StorageCase.Unknown, c => c.SplitEntries(3));
         await Start(StorageCase.Exceeded, c => c.Bytes(c.DebugLeaf, long.MaxValue));
         await Start(StorageCase.Unknown, c => c.Inventory.Fail(c.DebugLeaf));
         await Start(StorageCase.Exceeded, c =>
@@ -55,6 +59,14 @@ public sealed class CheckpointAppTests : CheckpointTestBase
             c.Bytes(c.Local + "/old", 900L << 20);
             c.Inventory.Fail(c.DebugLeaf);
         });
+        var native = await Start(StorageCase.Exceeded, c =>
+        {
+            c.Context = CheckpointCleanupDefaults.Context;
+            c.Context.Io.Platform.ShouldBe(CheckpointNativePlatforms.Current.Platform);
+            if (OperatingSystem.IsLinux()) c.Context.Io.Platform.ShouldBe(CheckpointPlatform.Linux);
+            c.Environment[EvidenceContentPolicy.PackLimitVariable] = "1024";
+        });
+        native.ShouldContain("checkpoints=3");
         await Start("checkpoint_binding_invalid", c => c.Owner = null);
         await Start("canceled: caller-requested", c => c.Inventory.CancelAt(c.DebugLeaf, c.Cancel));
     }
@@ -74,7 +86,7 @@ public sealed class CheckpointAppTests : CheckpointTestBase
         int copies = 0, launches = 0, waits = 0;
         var exit = await Antiphon.Checkpoints.Program.RunAsync(args.ToArray(), new CheckpointApp.Runtime
         {
-            CleanupContext = c.Context, CancellationToken = c.Cancel.Token,
+            EvidenceEntries = c.Entries, CleanupContext = c.Context, CancellationToken = c.Cancel.Token,
             AvailableBytes = c.ReadVolume, Output = output, EnvironmentLookup = c.Lookup, OwnerGuard = guard.Create,
             SourceBranch = "fixture", SourceCapture = _ => CheckpointFixtures.CleanSource(),
             HostSnapshotText = "fixture", GitSnapshotText = "fixture", ToolDirectory = TinyToolDirectory(),
@@ -188,7 +200,14 @@ internal sealed class StorageCase
     public string DebugLeaf => Path.Combine(Work, "debug-evidence", "task-" + Id[..8]);
     public string Retained => Path.Combine(Work, "retained", Id);
     public BudgetIo Inventory { get; } = new();
-    public CheckpointCleanupContext Context { get; }
+    public CheckpointCleanupContext Context { get; set; }
+    public int Entries { get; set; } = 100_000;
+    public void SplitEntries(int count)
+    {
+        Entries = 4;
+        for (int i = 0; i < count; i++)
+            Inventory.Add(DebugLeaf, new($"zero{i}", "file", 0));
+    }
     public CancellationTokenSource Cancel { get; } = new();
 
     public void Bytes(string directory, long length) => Inventory.Add(directory, new("extra", "file", length));

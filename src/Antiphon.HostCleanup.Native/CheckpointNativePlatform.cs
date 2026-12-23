@@ -65,6 +65,7 @@ public abstract class CheckpointNativePlatform
 
     public abstract void DeleteAnchored(string path, FilesystemIdentity expectedEntry, bool directory);
     public abstract IReadOnlyList<AnchoredChild> ListAnchored(string directory);
+    public virtual IEnumerable<AnchoredChild> EnumerateAnchored(string directory) => ListAnchored(directory);
     public abstract void UnlinkAnchored(string directory, string name, bool directoryEntry, ulong device, ulong inode);
     public abstract void TruncateAnchored(string directory, string name, long length);
 
