@@ -87,7 +87,8 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
             ConfigureServices = services => { services.AddSingleton<CompletionNoteFlushQueue>(); services.AddLandNotificationPorts().AddScoped<AgentTaskLandNotificationService>(); } });
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         var notes = new List<AgentTaskLandNotification>();
-        for (var i = 0; i < 263; i++) notes.Add(await LandReceiptFixture.SeedAsync(db, h.SessionId));
+        for (var i = 0; i < 263; i++) notes.Add(await LandReceiptFixture.SeedAsync(db, h.SessionId, save: false));
+        await db.SaveChangesAsync();
         var ordered = notes.OrderBy(n => n.Id).ToArray();
         ordered[0].ParentSessionId = null; // Poison head, whose missing destination must not starve later pages.
         ordered[50].NextAttemptAt = DateTime.UtcNow.AddHours(1);

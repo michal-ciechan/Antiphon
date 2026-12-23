@@ -18,7 +18,7 @@ namespace Antiphon.Tests.Application;
 
 internal static class LandReceiptFixture
 {
-    internal static async Task<AgentTaskLandNotification> SeedAsync(AppDbContext db, Guid session, AgentTaskReplyTo replyTo = AgentTaskReplyTo.Session, string? detail = null, Guid? id = null)
+    internal static async Task<AgentTaskLandNotification> SeedAsync(AppDbContext db, Guid session, AgentTaskReplyTo replyTo = AgentTaskReplyTo.Session, string? detail = null, Guid? id = null, bool save = true)
     {
         var taskId = Guid.NewGuid();
         var task = new AgentTask { Id = taskId, RootTaskId = taskId, Title = "C467 receipt", Goal = "receipt fixture",
@@ -39,7 +39,7 @@ internal static class LandReceiptFixture
         db.AgentTaskLandRequests.Add(request);
         db.AgentTaskEvents.Add(terminal);
         db.AgentTaskLandNotifications.Add(note);
-        await db.SaveChangesAsync();
+        if (save) await db.SaveChangesAsync();
         return note;
     }
 }
