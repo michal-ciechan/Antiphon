@@ -6,6 +6,8 @@ Plan base `588338e69ed75a0095692a49519ca9f8d768dda3` includes the [investigation
 
 ## Ground truth
 
+The counts below belong to the investigation pin. At `ba296189a7474b67865caabbe439722dfc591226`, master added `server-dataretention`, bringing rc to 55 required suites including 53 native hosts. The four filter targets and the two dispatch branches are unchanged. Derive the roster from the candidate policy for both fixtures and W-1. Never freeze the historical counts in an assertion.
+
 | Card assumption | What the checkout does | Consequence |
 |---|---|---|
 | Every required native suite reaches root validation | The [rc policy](../../../tests/test-execution-policy.json) requires 51 `native-dotnet` suites, manual `e2e`, `client` and `scripts`. [SuiteIsNative](../../../scripts/lib/Antiphon.Nightly/NightlyTestsPlan.cs#L568) needs both project and assembly or one of six legacy IDs. The project census checks no assembly. [Plan](../../../scripts/lib/Antiphon.Nightly/RcPrerequisiteBuild.cs#L56) admits a solution fallback for an unclassified suite. | Removing one assembly at a time admitted 46 of 52 host suites, including E2E. Missing `server-git.assembly` hid even a disabled Debug mapping. |
