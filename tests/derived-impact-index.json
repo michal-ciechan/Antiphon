@@ -4400,18 +4400,18 @@
     },
     {
       "path": "server/Application/Services/AgentSessionLaunchQueue.cs",
-      "classes": 110,
+      "classes": 111,
       "reason": "cap",
-      "owed": 85,
+      "owed": 86,
       "first": [
+        "GrokRulesCompactionAcceptanceTests",
         "MutationDispatchTests",
         "PinnedCodexProfileDispatchLaunchTests",
         "PostLandMutationDeliveryTests",
         "PostLandMutationWorktreeTests",
         "SessionGenerationDeliveryOverlapTests",
         "SessionGenerationExitTests",
-        "AgentSessionLaunchQueueUnitTests",
-        "AgentSystemPromptLaunchTests"
+        "AgentSessionLaunchQueueUnitTests"
       ],
       "owedClasses": [
         "AgentSessionLaunchQueueUnitTests",
@@ -4456,6 +4456,7 @@
         "GitHubReviewPickupAdmissionTests",
         "GrokCredentialProbeDispatcherTests",
         "GrokDelegateDispatchTests",
+        "GrokRulesCompactionAcceptanceTests",
         "GrokRulesHerdrAcceptanceTests",
         "GrokRulesLaunchRefusalTests",
         "GrokRulesLiveMappedDispatchTests",
@@ -7514,8 +7515,8 @@
         "ImpactedClassesSelectorTests",
         "GrokRulesReadyOrderingTests",
         "SessionQueueAbandonTests",
-        "GrokRulesCompactionRecoveryTests",
-        "CodexCliObservationGapTests"
+        "CodexCliObservationGapTests",
+        "GrokRulesCompactionRecoveryTests"
       ],
       "owedClasses": [
         "CodexCliObservationGapTests",
@@ -11168,9 +11169,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentSession.cs",
-      "classes": 360,
+      "classes": 361,
       "reason": "cap",
-      "owed": 335,
+      "owed": 336,
       "first": [
         "SessionRuntimeActionRoutingTests",
         "SpecialistExecutionIdentityTests",
@@ -11300,6 +11301,7 @@
         "ClaudeEffortByRoleDispatchTests",
         "ClosedCardSweepTests",
         "CodexBootPointerCanaryTests",
+        "CodexCliObservationGapTests",
         "CodexDelegateDispatchTests",
         "CodexStartupDeliveryTests",
         "CommandScheduleTests",
@@ -20966,9 +20968,9 @@
     },
     {
       "path": "server/Infrastructure/Git/LandingGit.cs",
-      "classes": 86,
+      "classes": 87,
       "reason": "cap",
-      "owed": 61,
+      "owed": 62,
       "first": [
         "LandNonCodeSkipTests",
         "LibGit2VsGitInspectionTests",
@@ -20999,6 +21001,7 @@
         "Card1619LinuxHostExitTests",
         "ChannelOutboundUnifiedTransportTests",
         "CheckpointContractDependencyTests",
+        "CodexCliObservationGapTests",
         "CodexCliObservationTests",
         "CodexSubscriptionUsageProbeTests",
         "DelegateScriptWorktreeBaseTests",
@@ -21774,9 +21777,9 @@
         "CheckNoteDeliveryHandoffTests",
         "CompactionContinuationWireTests",
         "SessionGenerationExitTests",
+        "CodexCliObservationGapTests",
         "AgentControlServiceIntegrationTests",
-        "CheckCompactionReceiptTests",
-        "CodexCliObservationTests"
+        "CheckCompactionReceiptTests"
       ],
       "owedClasses": [
         "AgentControlServiceIntegrationTests",
@@ -23421,9 +23424,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/Agents/FakeAgentProtocolAdapter.cs",
-      "classes": 104,
+      "classes": 105,
       "reason": "cap",
-      "owed": 79,
+      "owed": 80,
       "first": [
         "AgentSessionBackendTests",
         "AgentStartRecoveryTests",
@@ -23455,6 +23458,7 @@
         "ChannelOutboundUnifiedTransportTests",
         "CheckNoteDeliveryHandoffTests",
         "ClaudeDialogDeliveryTests",
+        "CodexCliObservationGapTests",
         "CodexCliObservationTests",
         "ContextCompactionServiceUnitTests",
         "DelegationBriefRecoveryTests",
@@ -25190,6 +25194,18 @@
         "TimeoutProcessContractTests",
         "TimeoutTests",
         "UnsafeDeleteRecoveryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/TestHelpers/ControlledTimeProvider.cs",
+      "classes": 26,
+      "reason": "cap",
+      "owed": 1,
+      "first": [
+        "TimingJournalTests"
+      ],
+      "owedClasses": [
+        "TimingJournalTests"
       ]
     },
     {
@@ -37681,12 +37697,12 @@
         "CardCorrectionIntegrationTests",
         "CardReviewServiceIntegrationTests",
         "ChannelOutboundUnifiedTransportTests",
+        "CodexCliObservationGapTests",
         "CodexCliObservationTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "DispatcherRemotePrepStarvationTests",
         "DispatcherSiblingInspectionSchedulingTests",
         "GrokDelegateEndToEndTests",
-        "GrokRulesCompactionAcceptanceTests",
         "GrokSignInRuntimeTests",
         "HerdrAlwaysOnChannelParityTests",
         "LoadTimeoutBoundWitnessTests",
@@ -67031,6 +67047,7 @@
         "CheckpointTempScopeTests",
         "CheckpointTimingHarnessTests",
         "CheckpointWindowsReadModeTests",
+        "CodexCliObservationGapTests",
         "GrokRulesReadyOrderingTests",
         "HostCleanupCheckpointAuthorityTests",
         "HostCleanupCheckpointReadDeadlineTests",
@@ -67041,8 +67058,7 @@
         "RunnerCodexAdapterReadyTests",
         "RunnerCodexAdapterSubmitConfirmTests",
         "SessionRunnerEventPumpTests",
-        "StaleWorkingTranscriptWatchdogTests",
-        "TimingJournalTests"
+        "StaleWorkingTranscriptWatchdogTests"
       ]
     },
     {
@@ -69491,6 +69507,7 @@
         "Card1619LinuxHostExitTests",
         "ChannelOutboundUnifiedTransportTests",
         "CheckpointContractDependencyTests",
+        "CodexCliObservationGapTests",
         "CodexCliObservationTests",
         "CodexSubscriptionUsageProbeTests",
         "DockerStackDocumentationTests",
@@ -69513,6 +69530,7 @@
         "Card1619LinuxHostExitTests",
         "ChannelOutboundUnifiedTransportTests",
         "CheckpointContractDependencyTests",
+        "CodexCliObservationGapTests",
         "CodexCliObservationTests",
         "CodexSubscriptionUsageProbeTests",
         "DockerStackDocumentationTests",
