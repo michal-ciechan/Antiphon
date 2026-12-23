@@ -392,6 +392,8 @@ location in commands. Use the checkpoint tool and host build-slot gate.
 | CP-46 | S3 | `tests/Antiphon.Tests -> bin-c1574-cuts/` | card-receipts | `/*/*/StandingResumeReceiptReadinessTests/C1574_*` | V-3..V-7,R-2..R-5 | 13 passed including both clipped variants | 13 | 4 |
 | CP-48 | S3 | CP-46 | impacted-boot | `/*/*/CodexBootPointerCanaryTests/*` | queue input compatibility | 1 passed using an isolated local stub | 1 | 2 |
 | CP-49 | S3 | CP-46 | impacted-layers | `/*/*/C1729LayeringGuardTests/*` | application references | 12 passed | 12 | 2 |
+| CP-50 | S3 | CP-46 | impacted-test-lane | `/*/*/TestLaneCategoryGuardTests/*` | test category census | 2 passed | 2 | 1 |
+| CP-51 | S3 | `tests/Antiphon.Tests.Invariants -> bin-c1574-invariants/` | impacted-test-cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | test fixture cleanup | 1 passed | 1 | 1 |
 
 CP-1/CP-3 deliberately exit with failed assertions and are historical diagnostic
 red receipts, never green qualification. Compile scaffolding must default Unknown;
@@ -522,10 +524,11 @@ the Ready recovery controls alongside missing composer, queued, redraw and
 final-pull truncation cases. Count each TUnit argument separately. S1 and
 the old direct Now grace smoke retain their published receipts. S3 changes
 neither reader nor ordinary Now grace. CP-48 and CP-49 are due only for the
-queue partial's matching impact globs. CP-48 alone runs the installed Codex
+queue partial's matching impact globs. The new test file also matches the
+CP-50 and CP-51 test source globs. CP-48 alone runs the installed Codex
 CLI against a disposable home and local model stub. Run serially with the
-existing eight-minute server row limit, one verified build per source.
-The 12-minute estimate is provisional using the October queue timings.
+existing eight-minute server row limit, one verified build per project and source.
+The 14-minute estimate is provisional using the October queue timings.
 Reuse TestDbFixture's shared template and isolate the new cases by schema.
 Dispose each original graph before attaching the next. No live provider,
 runner deployment or Mutation is part of this qualification.
