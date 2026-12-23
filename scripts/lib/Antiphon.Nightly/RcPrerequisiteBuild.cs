@@ -62,7 +62,11 @@ namespace Antiphon.Nightly
             {
                 var suite = policy.Object.Suites[id];
                 if (PsValue.Eq(suite.Mode, "manual", true) && !requiredSuites.Contains(id, StringComparer.OrdinalIgnoreCase)) continue;
-                if (NightlyTestsPlan.SuiteIsNative(suite, id))
+                // Only client and scripts have dedicated dispatch paths. Missing metadata must
+                // still reach host validation before selected Impact can choose either build target.
+                if (NightlyTestsPlan.SuiteIsNative(suite, id)
+                    || (rcImpact && !string.Equals(id, "client", StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(id, "scripts", StringComparison.OrdinalIgnoreCase)))
                 {
                     roots.Add(new RcPrerequisiteRoot(id, suite.Project, suite.Assembly));
                 }
