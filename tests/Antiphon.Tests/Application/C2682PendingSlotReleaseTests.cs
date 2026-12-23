@@ -273,6 +273,12 @@ public sealed class C2682PendingSlotReleaseTests
         };
         File.WriteAllText(settings.StoreIdPath, host.StoreId.ToString("D"));
         var service = scratch.Service();
+        // Trace only this disposable local origin. Count actual Git starts, including
+        // Git helpers. Starter.Argv also contains reads answered in process.
+        var trace = Path.Combine(scratch.Root, "git-events.jsonl");
+        service.GitEnvironmentForTest = new Dictionary<string, string> { ["GIT_TRACE2_EVENT"] = trace };
+        int Starts() => File.Exists(trace) ? File.ReadLines(trace).Count(line =>
+            line.Contains("\"event\":\"start\"", StringComparison.Ordinal)) : 0;
         using var pool = scratch.Pool(service: service);
         var runner = new PhoneHomeCommandDispatcher(new C1514Runtime(), settings, time: scratch.Clock);
         runner.UseWorkspace(service);
@@ -289,6 +295,7 @@ public sealed class C2682PendingSlotReleaseTests
 
         var request = scratch.RequestA();
         var a = await MirrorAsync(request);
+        var setupStarts = Starts();
         var e = world.New();
         e.Owner.Id = e.Owner.RootTaskId = e.Debt.TaskId = request.TaskId;
         e.Owner.WorktreeBranch = request.Branch;
@@ -329,6 +336,7 @@ public sealed class C2682PendingSlotReleaseTests
         await e.AssertStampAsync(false, ct);
         pool.Ledger().Slots.Single().State.ShouldBe(WorkspaceSlotStates.Free);
         var reopened = scratch.Service();
+        reopened.GitEnvironmentForTest = service.GitEnvironmentForTest;
         using var current = scratch.Pool(service: reopened);
         runner = new PhoneHomeCommandDispatcher(new C1514Runtime(), settings, time: scratch.Clock);
         runner.UseWorkspace(reopened);
@@ -342,7 +350,6 @@ public sealed class C2682PendingSlotReleaseTests
         Scratch.Plant(b.Path, "successor.txt", "untouched");
 
         loseReply = false;
-        peer.Reply = null;
         peer.ReplyAsync = frame => Task.FromResult<PhoneHomeFrame?>(new(PhoneHomeFrameKind.Result, frame.Epoch,
             frame.RequestId, frame.Operation, JsonSerializer.SerializeToElement(
                 new PhoneHomeWorkspaceSlotReleaseResponse("released", b.SlotId!, b.Generation!.Value), PhoneHomeFraming.Json)));
@@ -362,6 +369,7 @@ public sealed class C2682PendingSlotReleaseTests
         live.TaskId.ShouldBe(Scratch.TaskB);
         live.LeaseGeneration.ShouldBe(b.Generation!.Value);
         File.ReadAllText(Path.Combine(b.Path, "successor.txt")).ShouldBe("untouched");
+        Console.WriteLine("C2682 Git starts setup={0} product={1} teardown=0", setupStarts, Starts() - setupStarts);
         JsonSerializer.Serialize(await e.ReadDebtAsync(ct)).ShouldBe(before);
         await e.RecoverAsync(ct);
     }
@@ -466,6 +474,7 @@ public sealed class C2682PendingSlotReleaseTests
             else e.AssertReady(first);
             first.Revision.ShouldBe(e.Debt.Revision + 2);
             first.Attempts.ShouldBe(1);
+            e.Events.PublishedEvents.Count.ShouldBe(cut == "before-lease" ? 2 : 1);
             await e.AssertStampAsync(true, ct, first.UpdatedAt);
         }
 
@@ -743,7 +752,8 @@ public sealed class C2682PendingSlotReleaseTests
                 db.Add(new AgentTaskEvent
                 {
                     Id = Guid.NewGuid(), AgentTaskId = Owner.Id, At = Owner.CreatedAt, Type = AgentTaskEventType.WorkspaceSlotLeased,
-                    Detail = $"slot {Owner.RemoteWorkspaceSlotId} generation {Owner.RemoteWorkspaceSlotGeneration ?? 0} task attempt {Owner.Attempt} on runner '{Owner.RunnerId}' preparation {Preparation:D}",
+                    Detail = "slot " + Owner.RemoteWorkspaceSlotId + " generation " + (Owner.RemoteWorkspaceSlotGeneration ?? 0)
+                        + " task attempt " + Owner.Attempt + " on runner '" + Owner.RunnerId + "' preparation " + Preparation.ToString("D"),
                 });
             if (extra != null) db.Add(extra);
             if (Owner.RemoteWorkspaceSlotReleasedAt != null && Owner.RemoteWorktreePath == null)
