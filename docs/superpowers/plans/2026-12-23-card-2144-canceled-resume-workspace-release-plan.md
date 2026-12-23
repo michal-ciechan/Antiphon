@@ -114,18 +114,231 @@ Apply [performance standards](../../testing-and-build.md#performance-standards) 
 
 Expect about 6–8 min per build-plus-driver run, 12–16 min across two separate runs. Cap execution at **22 min per run** (2 × 644.3 s rounded up), wall 26 min including admission headroom. The shared `--row-timeout` covers both build and test driver, so use 18 min for the slower build phase and flag driver time beyond 5 min (2 × 130.4 s rounded up). The exception to the shorter host limit is the tool's shared override, tracked here. Keep fresh TRX, `report.json`, per-test timing and phase records under ignored `.antiphon/checkpoints/<run-id>/`. Record source SHA, exact roster, lane, load, slot waits, phases, external call spans and unattributed remainder. Label unobserved phases unknown. Refine from red, green and the next three comparable ordinary receipts per OS without extra runs. Any selection, batch or run projected or observed over 30 min goes to Debug with timings.
 
+## Verification design
+
+### Inspection
+
+Read at `a9901ab4a3edca7ef13e43499db281f3a1a67620`. The five S1 methods are prospective. The test names below belong to `Antiphon.Tests.Application.AgentSessionLaunchFailureTests` (Server, Integration, Slow).
+
+| Bodies read | Boundary and witness |
+| --- | --- |
+| `PhoneHomeResumeDuringPreflightAsync`, its four callers, `HeldResumeProviderProbe`, `ResumePreflightRunner`, `ContendedDirectResumeAsync`, `DirectResumeCancellationClearsOnlyItsOwnClaim`, `LaunchFixture`, bridge setup and disposal | V-1, V-3, R-1. Today the peer strips only reply one. The caller's tracked card can be stale. Use the isolated observer and the actual launch owner. |
+| `ResumeAsync`, `StopRemoteAsync`, `EndDirectResumeClaimAsync`, `AdmitWorkspaceAsync`, `PhoneHomeTestHost`, live connection send/wait, client cancellation and command dispatcher | V-1, V-2, R-1. The peer's store belongs to the connection. The wire request carries the session, generation and PreventLaunch. Check both sides. |
+| `SessionReconciliationServiceTests.BuildService`, `FakeRunnerClient`, `SingleRunnerDirectory`, `ScanAsync`, retry and live passes, EF pending reads and `DirectResumeCancellationWrites` | V-1–V-3. Pass admission explicitly. A directory with no remote ID has an empty catalogue. Its live store lookup always returns null. |
+| `ObserveExitAsync` and its locked writer, activity write, journal overlap, release and retirement, `WorkspaceAdmissionWaitProbe`, card candidate query | V-1, V-3, V-4. Exercise fresh committed rows and the real admission decision. A session-filtered query misses a sessionless fence. |
+| `TestDbFixture` and clone lifecycle, `C2074IncidentCapIntentTests`, `AttentionServiceFixture`, stop-stuck feed and store, prune and retention, slot pass, pending page and close service, store and endpoints | V-4. Generic close currently accepts any pending prefix. Generic reconciliation can swallow a resolution failure. Record resolution attempts too. |
+| `C2549TerminalLeaseReleaseTests.RefusesLiveOwner` and host setup, `Phase9WorkspaceSlotReleaseStoreTests`, owed/history and seat queries, `ReconcileAsync`, `RequireTerminalAsync`, `CheckTerminalAsync`, `EligibleAsync` | V-5. Both release paths ask the same question before sending. A missing preparation can hide a bad seat decision. |
+| Store doubles and callers in `SessionReconciliationPolicyTests`, `RunnerSlotServiceUnitTests`, `RunnerSlotReconcileJobUnitTests` | Compile adaptations only. The local-only double throws on remote reads. Existing direct, orphan, kill and custody filters remain valid. |
+
+### Delivery inventory
+
+| Producer → recipient | Persistence, recovery and proof of receipt |
+| --- | --- |
+| Caller cancellation or operator stop → original phone-home dispatcher, then reconciliation → same recipient | Commit the Stopping row and card-bound intent before send. Correlate session, normalized generation, runner, store, card, admission ID and incident ID throughout. V-1 and R-1 drive the real WebSocket request and dispatcher while launch admission is busy. Release preflight and require generation rejection and zero process starts. Retry against the now empty runner. Only matching proof yields a durable Stopped row and released reservation. |
+| Pending row → next scan → card allocator, workspace journal and operator | V-2 and V-3 use the actual database as the durable queue. Recreate the consumer after a committed intent with no send, a failed send and a lost reply. Cover a registered owner, the first free sweep, an already overdue row and rollback before commit. V-1 checks candidate visibility. V-4 checks denial of reuse, the actual Attention item and the reader's pending page by ID. |
+| Verified operator close → workspace and release readers | Reopen the store after an interrupted close and retry by the same ID. V-4 requires history, the changed admission result and cleared debt. V-5 requires the corresponding seat and authority decisions for the original task revision. No physical release command is produced. |
+
+There is no new message enqueue, caller notification or session input. A complete matching UserPrompt would be required for input delivery. These cases stop before input. The held provider and runtime replace process creation. Scripted transport faults and seeded crash states replace process death. The operator supplies a synthetic verification reference. Neither the fake nor an empty inventory proves a host safe.
+
+### Proves it works now
+
+Use the checkpoints below. Keep S1 compilable against the base. Construct markers independently from D-1 data. Capture nullable observations at the relevant cuts and assert them outside callbacks. Check the named base failure first, before dereferencing a missing intent, waiting on new behavior or entering follow-on cases. Keep later assertions in the same method. Use labeled Shouldly checks for the controls below, including distinct labels for predecessors.
+
+| ID | Test | CP-1 first product failure | CP-2 outcome |
+| --- | --- | --- | --- |
+| V-1 | `AgentSessionLaunchFailureTests.C2144_ResumeNeverAcknowledged` | `deadline-state` sees Stopping at ten minutes | One Failed launch, card eligible, old admission ended, custody retained |
+| V-2 | `AgentSessionLaunchFailureTests.C2144_ResumeUnavailableOwner` | `offline-state` sees Stopping for each of replacement, unavailable and retired | All three transfer at the original deadline without switching stores |
+| V-3 | `AgentSessionLaunchFailureTests.C2144_ResumeHandoffRace` | `control-state` sees Stopping on the independent due control in both ack and replacement | Exactly one winner for each original generation |
+| V-4 | `AgentSessionLaunchFailureTests.C2144_ResumeOperatorCustody` | `early-close` gets 200 for the seeded retry with valid credentials and evidence | Refusal during retry, exclusive recovery until verified close |
+| V-5 | `AgentSessionLaunchFailureTests.C2144_ResumeTerminalTask` | `lease-eligible` returns true with recovery as the only blocker | False until closure, then ordinary CARD-2549 rules apply |
+
+**Common observations.** Set T to a UTC microsecond boundary, D to T + 10 min and ε to 10 ticks. Keep StartedAt distinct from T by advancing fake UTC between launch and cancellation. For independent subcases use a fresh T and D, each with its own identifiers. Capture the original generation from PostgreSQL. Pass the same fake server clock through the fixture, scan, Attention and close. Keep transport timers independent. Use fresh untracked contexts for outcomes. Isolate scans from incidental corrections, particularly the fixture's Running agent pointer. Check the correction delta for the subject only.
+
+For every successful expiry compare the following in one committed snapshot, then scan again.
+
+- Exactly one correction then zero. Failed, explicit unconfirmed-fence recovery reason, end and last-seen at handoff. Preserve source, original runner, store, RunnerCwd, generation and actual exit fields. No fabricated exit event, code, signal or kill.
+- Matching owner cleared with a new token and updated time. No column, retry schedule, task or slot change. A different owner's token and timestamps stay unchanged.
+- Same incident ID, session and creation time, only the retry prefix becomes recovery. Exactly one active HistoricalFence by incident ID with null task, session and retirement IDs, admitted canonical path, empty ref and common directory equal to path. Old session-only Launch rows on that key are inactive and stamped. Observe independent reservations by their own IDs.
+
+**V-1.** Use the actual direct resume, an active unheld card, a real session-only admission and distinct local and remote paths. Hold provider preflight. Cancel, capture the database state from the first kill callback before answering and keep the caller waiting. Dispatch every kill through the runner, record its actual result, clear LaunchFenced on **every** reply. Release preflight and the reply gate, await caller cancellation and ownership removal. Require the exact generation rejection, no Start, no plain Kill and only generation-qualified PreventLaunch requests to the original connected store. At first receipt expect one committed retry intent at T naming the admitted snapshot. Include a dirty unrelated tracked value in the launch scope after publication and verify it never reached storage.
+
+Observe no warning at five minutes and one at five minutes + ε. Touch activity through `RecordActivityAsync`, confirm LastSeenAt moved, recreate the scope. Retry with available empty inventory and again at D − ε. Require one additional qualified attempt per eligible scan. Keep Stopping, exact reason, claim, active unstamped Launch, unchanged clock and no card candidate. At D and D + 15 s capture send counts against the pre-D count. Require no increase and the common observations. Query `OrchestratorStore.ReadEligibleCandidatesAsync` with normal active statuses, same board and no other disqualifier. The subject ID must appear, without dispatch.
+
+**V-2.** Seed a legacy card-bound pending row last seen at T. At T + 4 min use an available inventory and make the scripted cancel throw a transport exception after recording the original tuple. Verify the original obligation survives. Touch activity, restart over that database, scan at D − ε, D and D + 15 s. Only the first scan may initialize the clock. Check the frozen T, exact fallback identity with no snapshot ID, no early release and unchanged unrelated rows.
+
+- Replacement uses the recovered loopback peer's real store B, with a different A persisted for that runner. Keep the connection registered as B throughout. Prove available List and zero kill frames to B. On unavailable use a listed owner with ListError. On retired omit it from KnownRunnerIds. Neither gets a cancel. For unavailable, capture committed state in the first List callback at D, before the error. Expiry must already be visible.
+- After the primary witness put the already overdue legacy row and the future LastSeenAt case in unavailable. Require immediate transfer for the first and a full ten minutes from first scan for the second. Cover a unique admitted key differing from cwd and no admission with a usable bound cwd. In retired seed two distinct admitted keys on one legacy row. Also exercise an intent missing its store on a separate fully bound session. Expect visible unresolved debt, no send and unchanged custody. A partial session binding would violate `CK_AgentSessions_RunnerBinding_AllOrNone` before the scan.
+- In the unavailable case, before disconnecting a fresh scripted owner, signal entry into the cancel call and observe its token synchronously on fake time advances. At 60 s − ε it is live, at 60 s canceled with debt retained. Repeat starting at D − 5 s, check live just before D, canceled at D and transfer **on return**, without a further scan. Unblock the fake independently even if its token stays live. Separately let OnList advance D − ε to D. No attempt may start. With an independently canceled scan token require cancellation to propagate and debt to survive. In retired, register the exact generation with `ILaunchOwnership` while still listed, cross D while held, unregister and remove the runner. Require no competing send or transfer while held and one transfer on the next scan.
+
+**V-3.** First expire a control whose card has a different owner. Assert its Failed state and the foreign owner's unchanged claim. Use independent contexts and one-shot EF barriers after selection and before the first settlement lock. Never wait for a competing writer while holding its lock. In each race record barrier hits and committed winner before releasing the loser.
+
+- Ack case. Use a sweep retry with no registered launch owner. Get a qualified true result just before D, pause before its write, advance to D and let the expiry scan read. Let completion commit first. Require Stopped, preserved source, no reason, settled intent, released Launch, no fence and zero losing corrections. On a second ID reverse commit order. Resume the delayed success only after handoff. The recovery identity and hold must survive. Also observe a real matching exit through `ObserveExitAsync` while pending on this ID. Keep actual exit evidence, pending reason, claim and Launch through observation and that exit evidence through expiry.
+- Replacement case. After the stale read change only StartedAt by ε on the same ID. Keep the pending status and binding to isolate generation comparison. Give the successor its own Launch. Assert zero old writes and both snapshots intact before another scan. Verify closing the superseded retry before D is refused on a separate equivalent pre-deadline seed. At or after D allow the obsolete debt alone to close with evidence. Preserve successor fields, claim and reservation. Repeat the losing write changing only the persisted store, then only the intent identity. For the caller path, use the held direct preflight and delay the positive reply. Commit a same-generation store rebind before unblocking. The caller must keep its snapshot. On another ID replace the generation instead. A confirmed superseded generation may release only its own old snapshot.
+- In the ack case inject a one-shot transaction failure immediately before handoff commit on a further due row. Require an injection hit, intact original session, owner, intent and Launch, no fence, then exactly one successful fresh-scope retry. Pause that retry before commit. From a separate scope request Immediate admission for a free key. Require WorkspaceAdmissionBusyException while the exchange holds the journal lock. Release the barrier in finally. Keep a task reservation and another session's Launch on the same path through transfer. No conditional loss can release either.
+
+**V-4.** Follow the CARD-2078 loopback HTTP fixture with the clone and fake server time registered in the request scope. Use the host's test operator credential without recording it. Begin with valid requester and proof on a pending retry before D. Require conflict. Drive the same ID through handoff. Check both marker states with exact runner and session GETs, a runner sharing the prefix and a foreign session. For the filter only, add a longer runner ID on the same session after reading the sole debt. Use separate fixture IDs for this pair so conflicting evidence cannot mask handoff or close. Check one stuck item keyed by session with original store, generation, deadline, intent and stage-appropriate action. With a second older debt require oldest evidence and the complete page link. Settle the independent debt separately.
+
+Run the scheduled slot pass in both states with a recording directory. Expect no resolution for either marker and no settlement. Exercise age and count pruning with removable history beside the debt. Query retention candidates with cutoff past the failed row, empty protection set and no task or pointer. Require exclusion until close. Attempt direct resume with valid cwd, empty recovered inventory and no other active session. Check refusal **before** Starting publication via the save observer, since workspace admission could independently reject later. Require no generation or claim change.
+
+Release the old snapshot, run owner-end and past-grace orphan cleanup. With the recovery fence as sole blocker require `workspace_reserved` on same-path admission under a different ref and `workspace_in_use` on retirement. Admit a distinct path. Keep unrelated task-owned and taskless fences as sentinels on separate paths. Exercise missing fence, wrong owner on the matching ID and a stale close read changed by a second writer on separate fixture IDs. For the stale case pause after GET within the close service and before its first conditional lock or write. Each fails closed without changing history or other holds. Inject one pre-commit failure on valid close, reopen and verify both debt and fence still active. Then close once with evidence naming the old store, generation and verification reference. Require HTTP 200, duplicate 409, retained history with original identity, requester, server time and evidence, unchanged failure, only that fence inactive with ReleasedAt, no runner request and no new task, card or slot writes. Confirm the entry leaves the pending page, Attention clears on next read, the session becomes a retention candidate and that path admits again. Do not claim the server validated the offline proof.
+
+**V-5.** Use the Phase 9 seed shape with a terminal task linked by AgentSessionId to a Failed launch. Supply path, branch, slot, generation, revision, positive attempt and one matching mirror binding with store and preparation. Confirm the task is owed with unambiguous history, no stuck or refusal count, live owner, kill, debt or follow-up. Seed the exact recovery intent and taskless fence. Assert `EligibleAsync` first, then the EF seat result and `CheckTerminalAsync` with matching coordinates. Expect held and denied with TaskLiveCode. On a separate task and terminal session repeat with an open retry only. Close recovery through the real service. Require free seat, eligible and permitted for the same revision when otherwise clear. Exercise Succeeded, Failed and Canceled. Introduce one independent hold at a time — Working task, live session, ordinary pending generation kill, Pending sync debt, queued follow-up. Each blocks. Held sync debt alone permits. Re-read the unchanged task coordinates and null release stamp. Use no command sender.
+
+### Guards the regression
+
+| ID | Existing method | Decisive expectations in CP-2 |
+| --- | --- | --- |
+| R-1 | `AgentSessionLaunchFailureTests.CancelledPhoneHomeResumeWaitsForTheFenceAndCannotStartAfterIt` | Both arguments. Cancellation propagates after cleanup. First matching proof or next sweep releases the snapshot. |
+| R-1 | `AgentSessionLaunchFailureTests.C2584_Completed_operator_stop_fences_preflight_before_resume_cancellation` | Both arguments. Operator wins before cancellation. One card-bound intent before RPC, same clock and ID after caller cleanup, OperatorRequest retained. |
+| R-1 | `AgentSessionLaunchFailureTests.C2584_Operator_stop_fences_cardless_standing_resume_in_preflight` | Both arguments. No resume incident, no transfer even if the omitted-first retry is delayed beyond ten minutes. Matching proof still stops session and agent. |
+| R-1 | `AgentSessionLaunchFailureTests.C2584_Connected_resume_rejection_retains_workspace_until_fence_acknowledgement` | One result. Connected rejection cannot end the locked pending claim or snapshot. Only the successful retry can. |
+
+Keep existing message, preflight, generation, stop-count and cleanup assertions. All seven end Stopped with no pending reason, open resume incident or recovery fence. Verify the old Launch by ID and recovery separately. For a missing first proof check active custody before the second call.
+
+### Guard inventory
+
+Scope is D-1 through D-5 at their decision boundaries. Unchanged transport internals, authentication, journal algorithms and independent lease rules retain their owners' controls. Repeated path checks for unsupported outside writers would be unnecessary complexity.
+
+| Guard | Plan invariant | Control |
+| --- | --- | --- |
+| G-1 | D-1 · Direct cancellation commits the intent with the exact admission before sending | PC-1 |
+| G-2 | D-1 · Operator stop owns the single original clock when it wins | PC-2 |
+| G-3 | D-1 · Cardless pending stops keep their own retry authority | PC-3 |
+| G-4 | D-1 · Legacy initialization freezes the earlier persisted time | PC-4 |
+| G-5 | D-2 · Only the original store can receive a retry | PC-5 |
+| G-6 | D-2 · Only a qualified fence settles the old launch | PC-6 |
+| G-7 | D-2 · Automatic authority ends at D inclusive | PC-7 |
+| G-8 | D-2 · Re-evaluate time at attempt admission | PC-8 |
+| G-9 | D-2 · Whole call has a 60 s ceiling | PC-9 |
+| G-10 | D-2 · Short remaining budget expires on return | PC-10 |
+| G-11 | D-2 · Expiry precedes inventory and survives disconnection | PC-11 |
+| G-12 | D-2 · A live launch owner defers transfer without renewal | PC-12 |
+| G-13 | D-3 · Only the original generation can transfer | PC-13 |
+| G-14 | D-3 · Persisted binding must still match original runner and store | PC-14 |
+| G-15 | D-3 · Exact open intent must still authorize settlement | PC-15 |
+| G-16 | D-3 · A committed acknowledgement excludes stale expiry | PC-16 |
+| G-17 | D-3 · Late success cannot discharge recovery | PC-17 |
+| G-18 | D-3 · Clear only the matching card claim | PC-18 |
+| G-19 | D-3 · Handoff is atomic | PC-19 |
+| G-20 | D-3 · Journal admission serializes the exchange | PC-20 |
+| G-21 | D-3 · Ambiguous admissions give no release authority | PC-21 |
+| G-22 | D-3 · Fence covers the admitted path across refs and survives cleanup | PC-22 |
+| G-23 | D-3 · End only the canceled session's own Launch rows | PC-23 |
+| G-24 | D-3 · Failed launch conveys no exit proof | PC-24 |
+| G-25 | D-4 · Matching exit enriches evidence without discharging retry | PC-25 |
+| G-26 | D-4 · Locked connected rejection cleanup respects pending custody | PC-26 |
+| G-27 | D-4 · A losing same-generation caller cannot release its snapshot | PC-27 |
+| G-28 | D-4 · The ordinary slot worker cannot consume either reserved prefix | PC-28 |
+| G-29 | D-4 · Open recovery blocks a fresh resume before publication | PC-29 |
+| G-30 | D-4 · Retention preserves the original session | PC-30 |
+| G-31 | D-4 · Pending page selects the exact original runner | PC-31 |
+| G-32 | D-4 · Operator can identify recovery after the five-minute warning | PC-32 |
+| G-33 | D-4 · Retry close is unavailable during automatic authority | PC-33 |
+| G-34 | D-4 · Closing superseded debt cannot alter its successor | PC-34 |
+| G-35 | D-4 · Close compares the exact open identity | PC-35 |
+| G-36 | D-4 · Recovery close requires an active taskless fence | PC-36 |
+| G-37 | D-4 · Verified close releases only its own fence | PC-37 |
+| G-38 | D-4 · Close history and release commit together | PC-38 |
+| G-39 | D-5 · Both release callers honor the open seat debt | PC-39 |
+| G-40 | D-1/D-3 · Snapshot identity governs the direct transfer | PC-40 |
+| G-41 | D-3 · Expiry frees the matching claim | PC-41 |
+| G-42 | D-3 · Expiry ends the old admission in the transaction | PC-42 |
+| G-43 | D-3 · Matching proof settles the retry without recovery | PC-43 |
+
+### Positive controls
+
+**43 guards, 43 mapped, 0 missing, 0 duplicate PC maps.** Each row has one variant `a`. All are `higher-tier-required` (`binding-missing`, **binding required after Code**). The table names the exact detecting method. For an argument method use its lone method prefix with trailing `*` in the driver and inspect **every** argument in the TRX. The case at the beginning of the recipe is the only red argument unless the row says all or both. Non-parameterized rows select one. “True” means omit first proof.
+
+Use the expected-red label as the first discriminating assertion for that defect. Keep all companion results green. Scope the observation of the admission lock, competing Launch and rollback to the ack argument, and ambiguous legacy data to retired. Capture earlier observations without throwing inside interceptors, including the hit and the independent pre-commit view. Assert the stated base failure first. Order other checks by the cuts above. For example, separate deadline state from the later pass, test connection receipts before general absence, inspect overlap before checking fence shape, and read the losing write before another scan. Keep existing R-1 checks, name their failure sites and use fake time for the stop gap. Commit faults target the transaction containing the **fence change**. Arm them only after setup, then disarm for recovery.
+
+| PC | Compiling mutation, case and reachability | Detecting filter | Expected red, fixed → mutant |
+| --- | --- | --- | --- |
+| PC-1 | Move initial direct intent insertion until after the first RPC. Capture the retry ID in the independent observer at receipt. Complete insertion before the later scans. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeNeverAcknowledged` | `intent-at-send` 1 → 0 committed retry rows |
+| PC-2 | true only. On losing caller cancellation restamp the existing retry to caller time. Advance fake UTC one second between operator stop and cancel. | `/*/*/AgentSessionLaunchFailureTests/C2584_Completed_operator_stop_fences_preflight_before_resume_cancellation` | `stop-clock` T → T + 1 s |
+| PC-3 | true only. Skip cardless pending retry after ten minutes based on LastSeenAt. The first reply lacked proof. | `/*/*/AgentSessionLaunchFailureTests/C2584_Operator_stop_fences_cardless_standing_resume_in_preflight` | `cardless-attempts` 2 → 1 |
+| PC-4 | All three. Initialize from first scan time alone. Activity follows the first transport error. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeUnavailableOwner` | `offline-state` Failed → Stopping at D |
+| PC-5 | replacement. Substitute the live store ID when non-null on sweep. The healthy B peer lists empty. Leave the client comparison intact. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeUnavailableOwner` | `foreign-send` 0 → 1 KillGeneration frames at B |
+| PC-6 | Treat a false immediate cancel result as success. The dispatcher actually fenced, but the peer withholds that bit every time. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeNeverAcknowledged` | `deadline-state` Failed → Stopped |
+| PC-7 | Shift the shared deadline later by one second. Keep D inventory available and sample before the D + 15 s pass. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeNeverAcknowledged` | `deadline-state` Failed → Stopping |
+| PC-8 | unavailable. Use scan start for the post-List admission and remaining budget. OnList advances through D with a positive entry budget. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeUnavailableOwner` | `late-send` 0 → 1 calls |
+| PC-9 | unavailable. Use remaining time alone when over 60 s. Sample the scripted client's token before releasing it. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeUnavailableOwner` | `call-limit` canceled → live at 60 s |
+| PC-10 | unavailable. Always arm for 60 s when five seconds remain. Inspect the token before independently returning false. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeUnavailableOwner` | `short-limit` canceled → live at D |
+| PC-11 | unavailable. Move due processing after the inventory loop, retaining all due rows. Observe the committed session from OnList before throwing. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeUnavailableOwner` | `before-list` Failed → Stopping |
+| PC-12 | retired. Ignore exact ownership for expiry. Observe the held scan before unregistering. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeUnavailableOwner` | `owner-held` Stopping → Failed |
+| PC-13 | replacement. Drop StartedAt equality for expiry against the stale selected generation. Keep all other session fields and old intent identical. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeHandoffRace` | `successor-state` Stopping → Failed |
+| PC-14 | replacement. Ignore store equality on the settlement write. Only the stored session's store changed after selection. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeHandoffRace` | `rebound-state` Stopping → Failed |
+| PC-15 | replacement. Match pending prefix alone on the intent update. Alter only the selected marker's store after selection, retaining ID and reservation. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeHandoffRace` | `intent-race` 0 → 1 transfers |
+| PC-16 | ack. Also create a recovery fence on the stale expiry zero-row path for an already Stopped generation. Let the qualified completion commit first. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeHandoffRace` | `ack-fences` 0 → 1 active fences |
+| PC-17 | ack. On lost acknowledgement settlement mark the same ID settled even if already in recovery. Resume after expiry commits. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeHandoffRace` | `late-proof` 1 → 0 open recovery intents |
+| PC-18 | Both arguments. Drop owner equality for the due control's card. Its other owner is already committed. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeHandoffRace` | `foreign-owner` other session ID → null |
+| PC-19 | ack. Commit the session and claim separately before the fence transaction. Inject failure at the latter commit. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeHandoffRace` | `transfer-rollback` Stopping → Failed after rollback |
+| PC-20 | ack. Omit admission lock acquisition in handoff. Use the immediate free-key probe while the successful retry pauses at commit. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeHandoffRace` | `exchange-lock` busy → admitted |
+| PC-21 | retired. Pick the first of two distinct active admitted keys on a legacy row with no snapshot ID. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeUnavailableOwner` | `ambiguous-state` Stopping → Failed |
+| PC-22 | Copy a nonempty old ref into the fence. Seed ref A, ask for B after cleanup with no other overlapping blocker. Inspect admission before shape. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeOperatorCustody` | `cross-ref` workspace_reserved → admitted |
+| PC-23 | ack. Broaden release on that key to other session-only Launch rows. Keep the sentinel owner live. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeHandoffRace` | `other-launch` active → inactive |
+| PC-24 | Write exit code zero during transfer when there was no observation. The fake reports Missing. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeNeverAcknowledged` | `exit-proof` null → 0 |
+| PC-25 | ack. Restore generic close for a pending matching exit. Supply a clean zero exit before the delayed-success race. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeHandoffRace` | `exit-pending` Stopping → Stopped |
+| PC-26 | Remove the pending return from EndDirectResumeClaimAsync. The connected rejection now returns release permission on the status mismatch. Observe the original reservation before the retry. | `/*/*/AgentSessionLaunchFailureTests/C2584_Connected_resume_rejection_retains_workspace_until_fence_acknowledgement` | `rejection-launch` active → inactive |
+| PC-27 | replacement. Return release permission after a failed conditional caller completion on a store-only rebind. Hold a positive reply until the rebind commits. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeHandoffRace` | `caller-snapshot` active → inactive |
+| PC-28 | Pass recovery to generic parsing. Record resolution before the fake refuses, with no ordinary debt present in this pass. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeOperatorCustody` | `generic-resolve` 0 → 1 attempted resolutions |
+| PC-29 | Remove the resume debt veto. With liveness clear and valid cwd, count Starting saves before any later workspace rejection. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeOperatorCustody` | `resume-write` 0 → 1 |
+| PC-30 | Remove the open-debt exclusion in EligibleSessions. Use the otherwise eligible taskless, unprotected Failed row. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeOperatorCustody` | `retention-open` candidate absent → present |
+| PC-31 | Accept a runner prefix on the recovery arm instead of exact runner equality. Include the longer sibling ID on the same session. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeOperatorCustody` | `runner-page` 1 → 2 matches |
+| PC-32 | Suppress the recovery-only Failed item when it is the sole aged intent. Read after transfer before adding other debt. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeOperatorCustody` | `recovery-alert` 1 → 0 matching items |
+| PC-33 | Use generic close for an active pre-deadline retry. Keep credential, requester and evidence valid. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeOperatorCustody` | `early-close` 409 → 200 |
+| PC-34 | replacement. Also clear the same session's card owner on obsolete intent close. The ID is reused by the new generation. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeHandoffRace` | `obsolete-owner` successor ID → null |
+| PC-35 | Use ID and pending prefix alone after the close read. Change only the recovery marker's store before the conditional write, keeping its valid fence. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeOperatorCustody` | `stale-close` 0 → 1 closures |
+| PC-36 | Accept a zero-row fence release as success for a still-open recovery. Remove only its fence in the isolated missing case. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeOperatorCustody` | `absent-fence` open → closed |
+| PC-37 | Release all active taskless fences on close. Retain the exact-row success check for the target, then also end an independent taskless fence. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeOperatorCustody` | `other-fence` active → inactive |
+| PC-38 | Commit the marker separately before fence release. Fail the fence transaction immediately before commit. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeOperatorCustody` | `close-rollback` open → closed |
+| PC-39 | Omit recovery from the pending seat predicate. Start with Failed, no other blocker and valid preparation. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeTerminalTask` | `lease-eligible` false → true |
+| PC-40 | Write none in place of the caller's admitted ID. Keep a unique admitted path so fallback still transfers. Inspect the captured first marker. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeNeverAcknowledged` | `first-admission` snapshot ID → none |
+| PC-41 | Skip the owner update for Failed launches with a matching owner. The card has no other blocker. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeNeverAcknowledged` | `claim-cleared` null → original owner |
+| PC-42 | Leave the selected Launch active when inserting recovery. Observe immediately at D before orphan cleanup. | `/*/*/AgentSessionLaunchFailureTests/C2144_ResumeNeverAcknowledged` | `launch-ended` inactive → active |
+| PC-43 | false only. Skip the intent settlement on the immediate success path while retaining Stopped and snapshot release. Inspect before another scan. | `/*/*/AgentSessionLaunchFailureTests/CancelledPhoneHomeResumeWaitsForTheFenceAndCannotStartAfterIt` | `proof-debt` 0 → 1 pending intents |
+
+Code runs V/R only. Review judges the proposed controls and actual assertion order. After confirmed land bind each recipe at the verified landed SHA under the [mechanical PC contract](../../mechanical-pc-contract.md). Pin production symbol, unique literal patch, file hashes, actual SDK and commands, reachable schedule, predecessor checks and exact case identities. Races remain higher tier until backend and barrier evidence exists. No static binding proves a red.
+
+Mutation runs **all** variants separately. For a method with N results and F indicated red arguments expect baseline and restored exit 0, N passed. Mutant exit 1, F named failures and N − F passed. Zero skips throughout. Save fresh phase TRX, build and source evidence in separate external attempt directories. Force rebuild, break, require the specified red, restore the exact original bytes and rebuild green even after an unexpected result. A missed barrier, timeout, build error, other failure or wrong roster is inconclusive. No snapshot commit or push.
+
+### Out of scope
+
+Local retry, non-pending stops, post-Running input delivery, actual host isolation, physical release, operation 57 preflight, quarantine and deployment stay with their existing owners. No live operator command, new queue, provider, Git or filesystem race test. Unsupported outside writes remain the risk described in Known issues.
+
+### Existing tests affected
+
+The CARD-1782 lookup on the S1/S2 paths at the Plan SHA returned 159 classes across the four kinds listed under Ordered slices, plus its six Windows-only names. Direct coverage and fixture adaptations are in Inspection. In addition to the downstream names under Ordered slices, inspect `Phase9AgentSessionStoreTests`, `Phase9AgentSupervisorStoreTests`, `Phase9AttentionStoreTests`, `Phase9DataRetentionStoreTests`, `DataRetentionServiceTests`, `RunnerSlotEndpointTests`, `PhoneHomeDeferredKillTests`, `C0824WorkspaceSlotServerTests` and `OrchestratorServiceIntegrationTests`. The four conventions concern `C1729LayeringGuardTests`, `AppDbContextModelTests`, `TestFixtureCleanupGuardTests` and `TestLaneCategoryGuardTests`. Re-resolve against the actual Code range for rc. No migration, public DTO or route change, operation label, remote script function or statement budget changes. Preserve the local-only statement witness named above. No extra ordinary classes.
+
+### Cost
+
+**Code floor 44 min** = 22 + 22. **Mutation floor 688 min** = 43 × (5 baseline + 5 mutant + 1 restore + 5 restored). **Combined floor 732 min**, excluding authoring, admission, binding, discovery and reporting. These are separate executions. Mutation has 129 method-scoped build/driver phases. Its proposed roster totals 74 baseline passes, 46 specified reds with 28 passing companions, then 74 restored passes. No cross-phase build credit.
+
+- **Calibration.** Rechecked retained Dec 20–23 reports on Dec 23. Deduplicate run IDs, pair each granted successful analyzers-off Antiphon.Tests build with its first row, green, granted, 1–15 results, no skips, Application filter. Across 28 pairs the nearest-rank p95 remains 644.3 s at the CARD-2549 run above. Build, driver and combined admission p95 remain 521.7, 130.4 and 105 s. Thus 22 min charged, 18 min shared row/build override, 5 min driver target and 4 min admission headroom. Expected wall before admission remains about 6–8 min per SHA, including setup and disposal.
+- **PC estimate.** The 13 pairs with 1–3 results give median 287.7 s (about 4 min build + 1 min driver including setup) and p95 509.3 s paired, 454.5 s build, 176.6 s driver and 105 s summed waits. Paired p95 was `20261221-211309-b3e9` CP-1, `2648b4d973aca966a8689564be58378d2da8b93b`, load 4.91. Same class, different method, `20261222-181623-1476` CP-1 took 474.7 s. Budget each phase separately at 17 min charged plus 4 min admission, with build and driver targets of 16 and 6 min inside that cap. All proxies provisional, exact filters and Windows n=0. Use the collection and Debug rules in Performance budget. Any individual selection, run or batch projected or observed over 30 min needs Debug with timings.
+- **R10 and R11.1–4.** Every V and R argument has 0 setup, 0 product and 0 teardown child starts on both OSes. Windows surcharge 0 × 0.6 s. Per row count one build driver, one run driver and its test host separately, about 1.8 s of Windows launches before any compiler or bootstrap children. PostgreSQL setup and optional schema cache tools are per host. Use one migrated template, one clone per result. Share a lazily started loopback host across compatible serialized cases with fresh peer and epoch, isolated request DB and clock as in C2549. Keep the host store fixed, seed old store A separately and keep directory lease time independent of the fake product clock. Await previous disconnect and clear per-case state. The existing helper starts a host per call. Sharing saves seven starts on the eight preflight results in CP-2. No extra build savings across commits. Use direct seeds, one session, card and path plus only the specified competing identities. No repository content is needed. Use temporary fixture directories and dispatcher state. Only actual preflight and ordering witnesses need history.
+- **R11.5–8.** Advance FakeTimeProvider for product deadlines, signal peer, registration and EF boundaries, cancel and join every wait. Keep the 30 s protocol and 35 s case bounds and phase budgets above. In-process fakes answer transport and process questions, PostgreSQL decides ownership. No CLI contract or command-text assertions. Share one pending projection per scan, group by owner and index by identity. Doubling rows and runners should double work. Rescanning all intents per runner would quadruple it. Refresh only after supported transitions or elapsed fake time.
+- **R11.9–12.** Independent clones can coexist. Keep the existing class serialization for shared peer/host state and race only the specified writers on separate connections. No new child process limiter. Two distinct build inputs, at most one cold start with warm native outputs. The two filters select only the five direct methods before the fix and those plus four changed callers after. Grouping R-1 with V saves one standalone build, about 5.5 min at the plan median, plus one fixture startup. No Unit shards or missing seam. Keep timing evidence and refine the provisional proxy budgets as above.
+
 ### Checkpoints
 
-**Any lane**, unpinned. Both `GET /api/runner-defaults` (revision 2) and `GET /api/session-runners` returned 200 with an eligible default. Omit `--runner` and `--platform`. The roster search on the base found no `C2144_Resume` method, exactly one class and exactly one definition for each R-1 prefix. Verify expanded names and counts from fresh TRX. TestDesign should keep a single table and put it at the end of its verification section.
+Any lane, unpinned. Run **one row per pushed SHA**, CP-1 after S1 and CP-2 after S2. Each row owns its slot and isolated evidence. Build labels identify receipts. Use native outputs, default head mode and analyzers off. Min is `--min-executed`. Compare fresh TRX method and argument identities, including all wildcard expansions, against 1 + 3 + 2 + 1 + 1 and then 2 + 2 + 2 + 1 more. No other matches. CP-1 is expected exit 1 with all eight specified product failures. Build errors, timeouts, missing results, skips or other failures do not qualify.
+
+Derived totals are 98 min for the unused union and 54 min for a single row. Apply the paired p95 override for **each single-row run**. The importer warns at 66 min per row from its 3× default. Its below-derived warning is advisory with the explicit reason below. Override the shared local deadline as shown. Splitting either row would duplicate the dominant build or setup cost.
+
+totalTimeoutMinutes: 22
+totalTimeoutOverrideReason: CARD-2144 runs one row per committed slice at twice the 644.3 second paired p95 rounded up.
+
+```sh
+row=CP-1  # CP-2 on S2
+scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-23-card-2144-canceled-resume-workspace-release-plan.md \
+  --rows "$row" --expected-source-sha "$(git rev-parse HEAD)" --row-timeout 18m \
+  --total-timeout 22m --total-timeout-override-reason "CARD-2144 one row at twice paired p95" \
+  --hard-wall-timeout 26m --max-wait 570s
+```
+
+On exit 75 continue with `scripts/antiphon checkpoints wait <run-id> --max-wait 570s` until settled. Exit 4 means unrun. Preserve both unedited CHECKPOINT lines, SHA and build provenance, each separate TRX and report, including the expected red, under the ignored run roots above.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 | --- | --- | --- | --- | --- | --- | --- | ---: | ---: |
-| CP-1 | S1 | tests/Antiphon.Tests -> bin-c2144-cancel-red/ | resume-red | `/*/Antiphon.Tests.Application/AgentSessionLaunchFailureTests/C2144_Resume*` | V-1–V-5 | 8 named assertion failures, 0 skips | 8 | 8 |
-| CP-2 | S2 | tests/Antiphon.Tests -> bin-c2144-cancel-green/ | resume-green | `/*/Antiphon.Tests.Application/AgentSessionLaunchFailureTests/(C2144_Resume*)\|(CancelledPhoneHomeResumeWaitsForTheFenceAndCannotStartAfterIt*)\|(C2584_Completed_operator_stop_fences_preflight_before_resume_cancellation*)\|(C2584_Operator_stop_fences_cardless_standing_resume_in_preflight*)\|(C2584_Connected_resume_rejection_retains_workspace_until_fence_acknowledgement*)` | V-1–V-5, R-1 | 15 passed, 0 failed or skipped | 15 | 8 |
-
-Run each pushed slice from its assigned worktree at committed HEAD with native outputs and the checkpoint-owned slot. Substitute `CP-1` or `CP-2` for `CP-n`. Keep CP-1's expected failed report. A build error, fixture failure, timeout or zero results cannot establish red. Preserve each unedited CHECKPOINT line and verified SHA. Wait through exit 75. Exit 4 means unrun.
-
-```sh
-scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-23-card-2144-canceled-resume-workspace-release-plan.md --rows CP-n --expected-source-sha "$(git rev-parse HEAD)" --row-timeout 18m --total-timeout 22m --total-timeout-override-reason "CARD-2144 one row at twice paired p95" --hard-wall-timeout 26m --max-wait 570s
-scripts/antiphon checkpoints wait <run-id> --max-wait 570s
-```
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2144-cancel-red/` | resume-red | `/*/Antiphon.Tests.Application/AgentSessionLaunchFailureTests/(C2144_ResumeNeverAcknowledged*)\|(C2144_ResumeUnavailableOwner*)\|(C2144_ResumeHandoffRace*)\|(C2144_ResumeOperatorCustody*)\|(C2144_ResumeTerminalTask*)` | V-1, V-2, V-3, V-4, V-5 | 8 specified failures, 0 passed or skipped | 8 | 22 |
+| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2144-cancel-green/` | resume-green | `/*/Antiphon.Tests.Application/AgentSessionLaunchFailureTests/(C2144_ResumeNeverAcknowledged*)\|(C2144_ResumeUnavailableOwner*)\|(C2144_ResumeHandoffRace*)\|(C2144_ResumeOperatorCustody*)\|(C2144_ResumeTerminalTask*)\|(CancelledPhoneHomeResumeWaitsForTheFenceAndCannotStartAfterIt*)\|(C2584_Completed_operator_stop_fences_preflight_before_resume_cancellation*)\|(C2584_Operator_stop_fences_cardless_standing_resume_in_preflight*)\|(C2584_Connected_resume_rejection_retains_workspace_until_fence_acknowledgement*)` | V-1, V-2, V-3, V-4, V-5, R-1 | 15 passed, 0 failed or skipped | 15 | 22 |
