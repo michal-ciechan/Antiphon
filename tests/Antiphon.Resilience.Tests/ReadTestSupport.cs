@@ -221,8 +221,10 @@ internal sealed class ReadHttpHost : IDisposable
 }
 
 // Run the fault after the headers have arrived, on the actual body-copy token.
-internal sealed class ScriptedBody(Action onCopy, string body = "") : HttpContent
+internal sealed class ScriptedBody(Action<CancellationToken> onCopy, string body = "") : HttpContent
 {
+    public ScriptedBody(Action onCopy, string body = "") : this(_ => onCopy(), body) { }
+
     public bool Started { get; private set; }
 
     public static ScriptedBody Reset() => new(() =>
@@ -234,7 +236,7 @@ internal sealed class ScriptedBody(Action onCopy, string body = "") : HttpConten
     protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken ct)
     {
         Started = true;
-        onCopy();
+        onCopy(ct);
         ct.ThrowIfCancellationRequested();
         await stream.WriteAsync(Encoding.UTF8.GetBytes(body), ct);
     }

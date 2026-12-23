@@ -38,19 +38,19 @@ public class CatalogReadResilienceTests
     private const string Scope = "runner:one";
     private const string Key = "Runner:Marker";
 
-    private static Board LinearBoard() => new()
+    private static Board LinearBoard(string authority = "linear") => new()
     {
         Id = Guid.NewGuid(), Name = "External", TrackerKind = TrackerKind.Linear,
-        Project = new Project { Id = Guid.NewGuid(), Name = "Tracker", GitRepositoryUrl = "tracker" },
+        Project = new Project { Id = Guid.NewGuid(), Name = authority, GitRepositoryUrl = authority },
         WorkflowDefinitions =
         {
             new BoardWorkflowDefinition
             {
                 Id = Guid.NewGuid(), Name = "Linear", Version = 1, IsActive = true,
-                Content = """
+                Content = $"""
                     tracker:
                       kind: linear
-                      base_url: https://linear.test/graphql
+                      base_url: https://{authority}.test/graphql
                       project: example
                       import_column: active
                     """
@@ -78,8 +78,50 @@ public class CatalogReadResilienceTests
         }
     }
 
+    private sealed class TickHarness : IDisposable
+    {
+        private readonly ServiceProvider _services = new ServiceCollection().Configure<AgentRegistrySettings>(s =>
+        {
+            s.DefaultDefinition = "test";
+            s.Definitions["test"] = new AgentDefinition { Kind = "Raw", Exe = "unused" };
+        }).BuildServiceProvider();
+        public readonly StopAtLaunch Worker = new();
+        public readonly OrchestratorControlState Control = new();
+        public readonly AgentSessionLaunchQueue Queue;
+        public readonly OrchestratorService Orchestrator;
+
+        public TickHarness(AppDbContext db, ReadHttpHost host, bool everyTick = false)
+        {
+            var settings = Options.Create(new OrchestratorSettings());
+            if (everyTick) settings.Value.TrackerSyncIntervalMinutes = 0;
+            var registry = new AgentRegistry(_services.GetRequiredService<IOptionsMonitor<AgentRegistrySettings>>());
+            var bus = new TickBus();
+            var work = new EfUnitOfWork(db);
+            var sync = new ExternalTrackerSyncService(new ExternalTrackerSyncStore(db), work, [host.Linear], bus,
+                NullLogger<ExternalTrackerSyncService>.Instance);
+            Queue = new AgentSessionLaunchQueue(Worker, NullLogger<AgentSessionLaunchQueue>.Instance);
+            Orchestrator = new OrchestratorService(new OrchestratorStore(db, settings), work, registry,
+                null!, null!, Queue, new RetryScheduler(settings), sync, Control, bus, settings,
+                Options.Create(new DelegationSettings()), host.Clock, NullLogger<OrchestratorService>.Instance);
+        }
+
+        public void Dispose() => _services.Dispose();
+    }
+
+    // A hung body advances to the tick deadline. If still live, let the 100 s primary
+    // deadline end the read so a missing or reset budget fails on observed dispatch time.
+    private static ScriptedBody HungBody(ReadHttpHost host, int remainingSeconds) => new(ct =>
+    {
+        host.Clock.Advance(TimeSpan.FromSeconds(remainingSeconds));
+        if (!ct.IsCancellationRequested)
+            host.Clock.Advance(TimeSpan.FromSeconds(100 - remainingSeconds));
+    });
+
     [Test]
-    public async Task LinearTimeoutAllowsUnrelatedDispatch()
+    [Arguments(false, false)]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    public async Task LinearTimeoutAllowsUnrelatedDispatch(bool everyTick, bool twoTrackers)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
@@ -89,50 +131,50 @@ public class CatalogReadResilienceTests
             BoardColumn = new BoardColumn { Id = Guid.NewGuid(), Name = "Ready", StateKey = "ready",
                 IsActive = true, Board = local, CardStatus = CardStatus.InProgress } };
         db.AddRange(LinearBoard(), card);
+        if (twoTrackers) db.Add(LinearBoard("second"));
         await db.SaveChangesAsync(TestToken);
         db.ChangeTracker.Clear();
 
         using var host = new ReadHttpHost(ReadHttpHost.LinearName);
-        var bus = new TickBus();
-        var work = new EfUnitOfWork(db);
-        var sync = new ExternalTrackerSyncService(new ExternalTrackerSyncStore(db), work, [host.Linear], bus,
-            NullLogger<ExternalTrackerSyncService>.Instance);
+        using var harness = new TickHarness(db, host, everyTick);
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
         host.Respond = _ => new(200) { Content = new ScriptedBody(caller.Cancel) };
-        var canceled = await ErrorAsync(sync.SyncAsync(Stamp, caller.Token));
+        var canceled = await ErrorAsync(harness.Orchestrator.PollTickAsync(caller.Token));
         caller.IsCancellationRequested.ShouldBeTrue();
         (canceled is OperationCanceledException).ShouldBeTrue("sync-caller-cancellation");
+        harness.Control.LastTrackerSyncAt.ShouldBeNull();
+        harness.Worker.Starts.ShouldBe(0);
 
-        var body = new ScriptedBody(() => host.Clock.Advance(TimeSpan.FromSeconds(100)));
-        host.Respond = _ => new(200) { Content = body };
-        var settings = Options.Create(new OrchestratorSettings());
-        using var services = new ServiceCollection().Configure<AgentRegistrySettings>(s =>
-        {
-            s.DefaultDefinition = "test";
-            s.Definitions["test"] = new AgentDefinition { Kind = "Raw", Exe = "unused" };
-        }).BuildServiceProvider();
-        var registry = new AgentRegistry(services.GetRequiredService<IOptionsMonitor<AgentRegistrySettings>>());
-        var worker = new StopAtLaunch();
-        var queue = new AgentSessionLaunchQueue(worker, NullLogger<AgentSessionLaunchQueue>.Instance);
-        var control = new OrchestratorControlState();
-        var orchestrator = new OrchestratorService(new OrchestratorStore(db, settings), work, registry,
-            null!, null!, queue, new RetryScheduler(settings), sync, control, bus, settings,
-            Options.Create(new DelegationSettings()), host.Clock, NullLogger<OrchestratorService>.Instance);
-        var tick = orchestrator.PollTickAsync(TestToken);
+        var start = host.Clock.GetUtcNow();
+        host.Respond = _ => new(200) { Content = HungBody(host, 30) };
+        var tick = harness.Orchestrator.PollTickAsync(TestToken);
         var error = await ErrorAsync(tick);
-        await queue.WaitForIdleAsync(TimeSpan.FromSeconds(5), TestToken);
-        body.Started.ShouldBeTrue();
-        host.Named.Sends.ShouldBe(2);
+        await harness.Queue.WaitForIdleAsync(TimeSpan.FromSeconds(5), TestToken);
+        ((ScriptedBody)host.Replies[1].Content).Started.ShouldBeTrue();
         TestToken.IsCancellationRequested.ShouldBeFalse();
         error.ShouldBeNull("linear-deadline-escaped-sync");
-        control.LastTrackerSyncAt.ShouldNotBeNull();
+        harness.Control.LastTrackerSyncAt.ShouldNotBeNull();
         (await tick).Dispatched.ShouldBe(1);
-        worker.Starts.ShouldBe(1);
+        harness.Worker.Starts.ShouldBe(1);
         (await db.AgentSessions.AsNoTracking().SingleAsync(TestToken)).CardId.ShouldBe(card.Id);
+        (host.Clock.GetUtcNow() - start).ShouldBe(TimeSpan.FromSeconds(30), "dispatch-budget");
+        host.Named.Sends.ShouldBe(2);
+
+        db.ChangeTracker.Clear();
+        var next = await harness.Orchestrator.PollTickAsync(TestToken);
+        next.Dispatched.ShouldBe(0);
+        var syncAgain = twoTrackers || everyTick;
+        host.Named.Sends.ShouldBe(syncAgain ? 3 : 2, "next-tick-sync");
+        (host.Clock.GetUtcNow() - start).ShouldBe(TimeSpan.FromSeconds(syncAgain ? 60 : 30));
+        if (twoTrackers)
+            host.Wire[2].RequestUri!.Host.ShouldNotBe(host.Wire[1].RequestUri!.Host, "deferred-board");
     }
 
     [Test]
-    public async Task LinearTimeoutKeepsBlockedAndStaleIssuesWaiting()
+    [Arguments("manual")]
+    [Arguments("blocker")]
+    [Arguments("stale")]
+    public async Task LinearTimeoutKeepsBlockedAndStaleIssuesWaiting(string lookup)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
@@ -150,14 +192,34 @@ public class CatalogReadResilienceTests
         db.ChangeTracker.Clear();
 
         using var host = new ReadHttpHost(ReadHttpHost.LinearName);
-        host.Respond = n => n == 1 ? new(200, LinearQueryResilienceTests.Success)
-            : new(200) { Content = new ScriptedBody(() => host.Clock.Advance(TimeSpan.FromSeconds(100))) };
-        var sync = new ExternalTrackerSyncService(new ExternalTrackerSyncStore(db), new EfUnitOfWork(db),
-            [host.Linear], new TickBus(), NullLogger<ExternalTrackerSyncService>.Instance);
-        var read = sync.SyncAsync(Stamp, TestToken);
-        (await ErrorAsync(read)).ShouldBeNull("linear-lookup-deadline");
-        (await read).ShouldBe(1);
-        host.Named.Sends.ShouldBe(3);
+        if (lookup == "manual")
+        {
+            host.Respond = n => n == 1 ? new(200, LinearQueryResilienceTests.Success)
+                : new(200) { Content = new ScriptedBody(() => host.Clock.Advance(TimeSpan.FromSeconds(100))) };
+            var sync = new ExternalTrackerSyncService(new ExternalTrackerSyncStore(db), new EfUnitOfWork(db),
+                [host.Linear], new TickBus(), NullLogger<ExternalTrackerSyncService>.Instance);
+            var read = sync.SyncAsync(Stamp, TestToken);
+            (await ErrorAsync(read)).ShouldBeNull("linear-lookup-deadline");
+            (await read).ShouldBe(1);
+            host.Named.Sends.ShouldBe(3);
+        }
+        else
+        {
+            using var harness = new TickHarness(db, host);
+            var start = host.Clock.GetUtcNow();
+            host.Respond = n => n switch
+            {
+                1 => new(200) { Content = new ScriptedBody(() => host.Clock.Advance(TimeSpan.FromSeconds(11)),
+                    LinearQueryResilienceTests.Success) },
+                2 when lookup == "stale" => new(200, """{"data":{"issues":{"nodes":[]}}}"""),
+                _ => new(200) { Content = HungBody(host, 19) }
+            };
+            var tick = await harness.Orchestrator.PollTickAsync(TestToken);
+            await harness.Queue.WaitForIdleAsync(TimeSpan.FromSeconds(5), TestToken);
+            tick.Dispatched.ShouldBe(0);
+            (host.Clock.GetUtcNow() - start).ShouldBe(TimeSpan.FromSeconds(30), "lookup-budget");
+            host.Named.Sends.ShouldBe(lookup == "blocker" ? 2 : 3);
+        }
         var columns = await db.Cards.AsNoTracking().Select(c => c.BoardColumnId).ToListAsync(TestToken);
         columns.ShouldBe(new[] { waiting.Id, waiting.Id });
     }
