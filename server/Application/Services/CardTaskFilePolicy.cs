@@ -8,12 +8,11 @@ namespace Antiphon.Server.Application.Services;
 
 public sealed partial class CardTaskFileService
 {
-    public async Task<IDisposable> EnterBoardAsync(Guid boardId, bool wait, CancellationToken ct)
-    {
-        var projectId = await _store.FindProjectIdAsync(boardId, ct)
-            ?? throw new NotFoundException(nameof(Board), boardId);
-        return await EnterProjectAsync(projectId, wait, null, ct);
-    }
+    private async Task<Guid> ReadProjectIdAsync(Guid boardId, CancellationToken ct) =>
+        await _store.FindProjectIdAsync(boardId, ct) ?? throw new NotFoundException(nameof(Board), boardId);
+
+    public async Task<IDisposable> EnterBoardAsync(Guid boardId, bool wait, CancellationToken ct) =>
+        await EnterProjectAsync(await ReadProjectIdAsync(boardId, ct), wait, null, ct);
 
     public async Task<IDisposable> EnterCardAsync(Guid cardId, CancellationToken ct)
     {
@@ -129,9 +128,12 @@ public sealed partial class CardTaskFileService
         return await StatusUnderGateAsync(await ReadBoardAsync(boardId, ct), ct);
     }
 
-    private async Task<CardFileStatusDto> StatusUnderGateAsync(Board board, CancellationToken ct)
+    private Task<CardFileStatusDto> StatusUnderGateAsync(Board board, CancellationToken ct) =>
+        StatusUnderGateAsync(board, null, ct);
+
+    private async Task<CardFileStatusDto> StatusUnderGateAsync(Board board, BoardTarget? target, CancellationToken ct)
     {
-        try { return (await InspectBoardAsync(board, false, ct)).Status; }
+        try { return (await InspectBoardAsync(board, false, target, ct)).Status; }
         catch (OperationCanceledException) { throw; }
         catch (CardFileInspectionException ex) { return ex.Status; }
         catch (ConflictException ex) when (ex.Code is "unsafe_card_file_path" or "card_file_directory_conflict")
@@ -166,25 +168,40 @@ public sealed partial class CardTaskFileService
         string Slug, IReadOnlyList<CardFilePublicCard> Cards, int Total,
         Dictionary<string, string> Desired, CardFileRepositoryState? Repository, HashSet<string> Removals);
 
-    private async Task<BoardInspection> InspectBoardAsync(Board board, bool empty, CancellationToken ct)
+    // Only a worktree has a usable Root. Keep the configured spelling for binding the policy read.
+    private sealed record BoardTarget(Guid ProjectId, string? Configured, string? Root);
+
+    private static string? EffectivePath(Board board) => board.CardFilesRepositoryPath ?? board.Project.LocalRepositoryPath;
+
+    private async Task<BoardTarget> ResolveTargetAsync(Guid projectId, string? configured, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(configured)) return new(projectId, configured, null);
+        var root = Path.GetFullPath(configured);
+        _repository.ValidatePath(root, root);
+        var worktree = Directory.Exists(root) && await _git.IsRepositoryAsync(root, ct);
+        return new(projectId, configured, worktree ? root : null);
+    }
+
+    private Task<BoardInspection> InspectBoardAsync(Board board, bool empty, CancellationToken ct) =>
+        InspectBoardAsync(board, empty, null, ct);
+
+    private async Task<BoardInspection> InspectBoardAsync(Board board, bool empty, BoardTarget? target, CancellationToken ct)
     {
         var status = BaseStatus(board);
         var warnings = new HashSet<string>(status.Warnings, StringComparer.Ordinal);
         var total = await _store.CountCardsAsync(board.Id, ct);
-        var root = board.CardFilesRepositoryPath ?? board.Project.LocalRepositoryPath;
         var slug = board.CardFilesDirectorySlug ?? await UniqueBoardSlugAsync(board, ct);
         var desired = new Dictionary<string, string>(StringComparer.Ordinal);
         var removals = new HashSet<string>(StringComparer.Ordinal);
         var cards = new List<CardFilePublicCard>();
-        if (string.IsNullOrWhiteSpace(root))
+        target ??= await ResolveTargetAsync(board.ProjectId, EffectivePath(board), ct);
+        if (string.IsNullOrWhiteSpace(target.Configured))
         {
             status = status with { Reason = _syncSettings.Enabled ? "no_repository_path" : "card_file_sync_disabled",
                 WorkingTreeRemovalPending = false, GitRemovalPending = false };
             return new(board, status, null, null, slug, cards, total, desired, null, removals);
         }
-        root = Path.GetFullPath(root);
-        _repository.ValidatePath(root, root);
-        if (!Directory.Exists(root) || !await _git.IsRepositoryAsync(root, ct))
+        if (target.Root is not { } root)
         {
             warnings.UnionWith(["card_file_cleanup_status_unknown", "card_file_cleanup_required"]);
             status = status with { Reason = _syncSettings.Enabled ? "not_a_git_repository" : "card_file_sync_disabled", Warnings = Codes(warnings) };
