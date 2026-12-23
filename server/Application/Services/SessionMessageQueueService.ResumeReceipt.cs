@@ -11,7 +11,11 @@ namespace Antiphon.Server.Application.Services;
 
 public sealed partial class SessionMessageQueueService
 {
-    private sealed record ResumeReceiptFence(SessionQueuedMessage? Note, bool Ready, bool Confirmed = false);
+    private sealed record ResumeReceiptFence(
+        SessionQueuedMessage? Note, bool Ready, bool Confirmed = false, bool Truncated = false)
+    {
+        public bool Handled => Confirmed || Truncated;
+    }
     private sealed record UnrecordedResumeHold(Guid NoteId, string Reason);
     private readonly ConcurrentDictionary<Guid, UnrecordedResumeHold> _unrecordedResumeHolds = new();
 
@@ -58,7 +62,12 @@ public sealed partial class SessionMessageQueueService
             // Positive evidence can arrive even in a Behind snapshot. Reconcile it before Working,
             // selecting another row, or recovering an interrupted claim, with the original floor.
             if (note.DeliveryAttempts > 0)
-                await LateConfirmAttemptedMessagesAsync(store, sessionId, [note], session.AgentKind, ct);
+            {
+                var late = await LateConfirmAttemptedMessagesAsync(store, sessionId, [note], session.AgentKind, ct);
+                // Truncation parks in a separate scope. The tracked note can still have
+                // its pre-pull verdict, so use the result of this reconciliation.
+                if (late.Truncated > 0) return new(note, ready, Truncated: true);
+            }
             if (note.DeliveryVerdict is DeliveryVerdict.Delivered or DeliveryVerdict.LateConfirmed)
                 return new(note, true, true);
             // Keep the durable hold after the runner resumes serving history. A
@@ -106,7 +115,7 @@ public sealed partial class SessionMessageQueueService
     {
         var fence = await ObserveResumeReceiptFenceAsync(store, sessionId, ct);
         if (!fence.Ready) return false;
-        if (fence.Confirmed) return true;
+        if (fence.Handled) return true;
         // An uncertain submit is still the original attempt. Once evidence catches up, decide
         // that attempt through the ordinary grace/failure policy before considering another write.
         if (fence.Note is { DeliveryAttempts: > 0, DeliveryVerdictAt: null } note
@@ -157,7 +166,7 @@ public sealed partial class SessionMessageQueueService
         var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
         var fence = await ObserveResumeReceiptFenceAsync(store, sessionId, ct);
         if (fence.Note is null) return !fence.Ready;
-        if (fence.Confirmed && ids is { Count: > 0 } && ids.All(id => id == fence.Note.Id)) return true;
+        if (fence.Handled && ids is { Count: > 0 } && ids.All(id => id == fence.Note.Id)) return true;
         if (fence.Ready) return false;
         if (ids is { Count: > 0 })
         {
