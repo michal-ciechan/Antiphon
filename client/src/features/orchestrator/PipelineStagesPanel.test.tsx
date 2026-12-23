@@ -1,5 +1,6 @@
 import { HttpResponse, http } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { agentTaskKeys } from '../../api/agentTasks'
 import type {
   AgentTaskDetailDto,
   AgentTaskPipelineBlockedDto,
@@ -290,6 +291,7 @@ describe('PipelineStagesPanel', () => {
     expect(screen.getByText(/pool-east/)).toHaveTextContent(
       'Workspace pool degraded · 5 open quarantines, limit 4 · new slot leases blocked',
     )
+    expect(screen.getByText(/pool-east/)).not.toHaveTextContent(/disk|floor|shortfall|estimate|\d B/i)
     const healthy = screen.getByText(/pool-west/)
     expect(healthy).toHaveTextContent('4 open quarantines, limit 4')
     expect(healthy).not.toHaveTextContent(/degraded|blocked/i)
@@ -311,6 +313,54 @@ describe('PipelineStagesPanel', () => {
     expect(screen.getByText(/pool-north/)).toHaveTextContent(
       'Workspace pool degraded · 3 open quarantines, limit 1 · new slot leases blocked',
     )
+  })
+
+  it('C2679 shows and clears the disk floor warning', async () => {
+    const counts = { openQuarantines: 8, maxQuarantinedDirectories: 100 }
+    const breach = {
+      ...counts, degraded: true, reason: 'disk_floor' as const,
+      freeBytes: 89_638_514_688, floorBytes: 96_801_251_737, shortfallBytes: 7_162_737_049,
+    }
+    const incident = { ...breach, quarantinedBytes: 226_172_184_504 }
+    const recovered = {
+      ...counts, degraded: false, quarantinedBytes: 226_172_184_504,
+      freeBytes: 96_801_251_737, floorBytes: 96_801_251_737,
+    }
+    function serve(workspaceSlotPool: NonNullable<SessionRunnerCatalogueEntry['workspaceSlotPool']>) {
+      servePipeline({ ...emptyDto(), runners: [{ ...runner('pool-east'), workspaceSlotPool }] })
+    }
+    serve(incident)
+    const { queryClient } = renderWithProviders(<PipelineStagesPanel />)
+    await settleQueries(queryClient)
+
+    const row = () => screen.getByText(/pool-east/).textContent?.replace(/(?<=\d),(?=\d)/g, '')
+    async function refresh() {
+      await Promise.all([
+        queryClient.refetchQueries({ queryKey: agentTaskKeys.pipeline(), exact: true }),
+        settleQueries(queryClient),
+      ])
+    }
+
+    expect(screen.getByTestId('pipeline-empty')).toHaveTextContent('Nothing in the pipeline.')
+    const warning = row()
+    expect(warning).toContain('below disk floor')
+    expect(warning).toContain('Workspace pool degraded')
+    expect(warning).toContain('new slot leases blocked')
+    expect(warning).toContain('8 open quarantines, limit 100')
+    expect(warning).toContain('free 89638514688 B')
+    expect(warning).toContain('floor 96801251737 B')
+    expect(warning).toContain('shortfall 7162737049 B')
+    expect(warning).toContain('estimated quarantine size 226172184504 B')
+
+    serve(breach)
+    await refresh()
+    expect(row()).toContain('shortfall 7162737049 B')
+    expect(row()).not.toMatch(/estimate|226172184504|\b0 B/i)
+
+    serve(recovered)
+    await refresh()
+    expect(row()).toContain('8 open quarantines, limit 100')
+    expect(row()).not.toMatch(/degraded|blocked|below disk floor|shortfall|7162737049/i)
   })
 
   it('C470 shows mutation ready running and cap', async () => {
