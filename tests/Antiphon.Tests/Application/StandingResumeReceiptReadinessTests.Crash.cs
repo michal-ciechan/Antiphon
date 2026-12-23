@@ -223,6 +223,36 @@ public partial class StandingResumeReceiptReadinessTests
     }
 
     [Test]
+    public async Task C1574_Final_pull_confirms_the_complete_prompt_after_grace()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var clock = new ScaledTimeProvider(1);
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
+        {
+            ConnectionString = schema.ConnectionString, TimeProvider = clock,
+            ConfigureDeliveryVerification = v => v.PostFailureConfirmGraceSeconds = 1
+        });
+        var generation = await OwnAsync(h);
+        var id = await EnqueueNoteAsync(h, generation);
+        h.Runner.TranscriptPull = (sid, _) => Task.FromResult(Snapshot(sid, generation, "Ready", []));
+        h.Adapter.OnSubmitted = _ => throw new InputDeliveryUncertainException(h.SessionId);
+        await h.Queue.FlushSessionAsync(h.SessionId, default);
+        var original = await RowAsync(h, id);
+        original.Status.ShouldBe(QueuedMessageStatus.Sent);
+        original.DeliveryVerdict.ShouldBeNull();
+        original.LastDeliveryBaselineSequence.ShouldBe(0);
+
+        SupplyPromptAfterGrace(h, clock, generation, "Ready", h.Adapter.SubmittedBodies.ShouldHaveSingleItem());
+        await h.Queue.HandleDeliveryFailureAsync(h.SessionId, [id], DeliveryVerdict.NoTranscriptRecord, default, generation);
+
+        var settled = await AssertSingleReceiptAsync(h, original, generation);
+        settled.DeliveryVerdict.ShouldBe(DeliveryVerdict.LateConfirmed);
+        settled.LastDeliveryStartedAt.ShouldBe(original.LastDeliveryStartedAt);
+        settled.LastDeliveryBaselineSequence.ShouldBe(original.LastDeliveryBaselineSequence);
+        h.Adapter.Inputs.ShouldBe([NoteBody, "\r"]);
+    }
+
+    [Test]
     [Arguments("Ready")]
     [Arguments("Behind")]
     public async Task C1574_Composer_clipped_prompt_on_final_pull_stays_parked(string readiness)
@@ -245,24 +275,7 @@ public partial class StandingResumeReceiptReadinessTests
         submitted.ShouldBe(body);
         await using var db = h.CreateObserverContext();
         var id = await db.SessionQueuedMessages.Where(m => m.AgentSessionId == h.SessionId).Select(m => m.Id).SingleAsync();
-        // At the failure handoff grace sees no record. Only the final pre-kill pull
-        // discovers a head match and a finished turn, so Working cannot mask a kill.
-        var grace = true;
-        h.Runner.TranscriptPull = (sid, _) =>
-        {
-            if (grace)
-            {
-                grace = false;
-                clock.Advance(TimeSpan.FromSeconds(2));
-                return Task.FromResult(Snapshot(sid, generation, "Behind", []));
-            }
-            return Task.FromResult(Snapshot(sid, generation, readiness,
-            [
-                Prompt(sid, generation, submitted[..PromptSubmissionMatch.MatchWindowChars]),
-                new(sid, 2, TranscriptKinds.TurnEnd, "turn-end", null, new DateTimeOffset(generation),
-                    "assistant", null, null, null, null, null, null)
-            ]));
-        };
+        SupplyPromptAfterGrace(h, clock, generation, readiness, submitted[..PromptSubmissionMatch.MatchWindowChars]);
         await h.Queue.HandleDeliveryFailureAsync(h.SessionId, [id], DeliveryVerdict.NoTranscriptRecord, default, generation);
         var parked = await RowAsync(h, id);
         parked.DeliveryVerdict.ShouldBe(DeliveryVerdict.Truncated, readiness);
@@ -278,6 +291,28 @@ public partial class StandingResumeReceiptReadinessTests
             && i.Kind == AgentIncidentKind.TruncatedTerminalDelivery)).ShouldBe(1);
         (await db.AgentIncidents.AnyAsync(i => i.SessionId == h.SessionId
             && i.Kind == AgentIncidentKind.DeliveryVerificationFailed)).ShouldBeFalse();
+    }
+
+    private static void SupplyPromptAfterGrace(BridgeQueueHarness h, ScaledTimeProvider clock,
+        DateTime generation, string readiness, string prompt)
+    {
+        // Expire grace with no record. The final pull includes TurnEnd so Working cannot mask a kill.
+        var grace = true;
+        h.Runner.TranscriptPull = (sid, _) =>
+        {
+            if (grace)
+            {
+                grace = false;
+                clock.Advance(TimeSpan.FromSeconds(2));
+                return Task.FromResult(Snapshot(sid, generation, "Behind", []));
+            }
+            return Task.FromResult(Snapshot(sid, generation, readiness,
+            [
+                Prompt(sid, generation, prompt),
+                new(sid, 2, TranscriptKinds.TurnEnd, "turn-end", null, new DateTimeOffset(generation),
+                    "assistant", null, null, null, null, null, null)
+            ]));
+        };
     }
 
     private static SessionRunnerTranscriptEvent Prompt(Guid sessionId, DateTime generation, string body, int sequence = 1) =>
