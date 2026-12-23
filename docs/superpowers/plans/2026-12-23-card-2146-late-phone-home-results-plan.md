@@ -2,7 +2,7 @@
 
 **Goal.** When a v1 Result reaches the server after its waiter has gone, consume that message within the wire limit without materializing the body. The next reply must reach its own caller on the original connection. Keep the live receipt page limit and ordinary Transcript reads intact.
 
-Base `ff9c8f554e4a4265945c2d2c735021de0a97debe` carries the [investigation and six loopback observations](../../investigations/2026-12-23-card-2146-late-phone-home-replies-are-decoded-after-the-waiter-is-gone-and-can-close-the-connection.md). TestDesign follows separately. Append the formal verification design here, refining the controls, budget and single checkpoint table in place.
+Base `ff9c8f554e4a4265945c2d2c735021de0a97debe` carries the [investigation and six loopback observations](../../investigations/2026-12-23-card-2146-late-phone-home-replies-are-decoded-after-the-waiter-is-gone-and-can-close-the-connection.md). The [verification design](#verification-design) binds these observations to the [single checkpoint](#checkpoints).
 
 ## Ground truth
 
@@ -50,44 +50,6 @@ Add only `tests/Antiphon.Server.PhoneHome.Tests/Application/PhoneHomeLateReplyTe
 
 Edit `src/Antiphon.SessionRunner.Contracts/PhoneHomeFraming.cs` and `server/Infrastructure/Agents/SessionRunner/PhoneHomeLiveConnection.cs` together per D-1 through D-4. Leave request creation, waiter removal, endpoint, receipt client and runner unchanged. Check the old predicate has no callers and inspect the discard branch for bounded storage and pooled-buffer release on all exits. Commit and push, then rerun CP-1 on this SHA. Require all named outcomes. Preserve the red receipt separately.
 
-## Required outcomes and positive controls
-
-Each row names one non-parameterized method on `PhoneHomeLateReplyTests`. V-1 through V-6 use the investigation inputs. Byte totals below are the observed sizes at the probe's epoch. Preserve the body and threshold relationship if the epoch width changes. **Health OK** always includes the identity and payload checks in S1. All closures below must fail Health with `phone_home_connection_closed_in_flight` and the stated reason.
-
-| ID and method | Input | Decisive outcome after S2 |
-|---|---|---|
-| V-1 `Deadline_drains_large_result` | Expired receipt, 80 chunks and canary, 5,243,016 bytes | Caller stays cancelled, Health OK. Base closes with `receive_fault:JsonException`. |
-| V-2 `Live_receipt_refuses_large_result` | Live receipt, same canary | Original ID and epoch, Error 413 `phone_home_message_too_large`, Health OK. |
-| V-3 `Valid_late_result_keeps_connection` | Cancelled receipt, 5,243,004 valid bytes | No resurrection or misdelivery, Health OK. |
-| V-4 `Short_late_result_skips_decode` | Cancelled receipt, one chunk and canary, 65,672 bytes | Health OK. Base closes with the same JSON fault as V-1. |
-| V-5 `Ordinary_transcript_keeps_body` | Live ordinary Transcript, 5,243,004 valid bytes | Correlated Result with all 5,242,880 expected text characters, Health OK. |
-| V-6 `Late_result_obeys_wire_limit` | Cancelled receipt, 256 chunks and valid trailer, 16,777,340 bytes | Closure with `phone_home_message_too_large` from the server. |
-| R-1 `Compact_late_list_skips_decode` | Cancelled List, array payload and canary, entire message under 512 bytes | Health OK even when the prefix ends at message end. |
-| R-2 `Stale_result_cannot_take_health` | With Health pending, send a compact Result with its ID, different epoch and canary, then the real reply. Health is the sole request | Only the current reply reaches Health. Base closes on the stale canary. |
-| R-3 `Receipt_measures_payload_bytes` | Two live receipt exchanges with valid object JSON of exactly 4 MiB and one byte over, each frame within the 512-byte allowance | Result at equality, correlated 413 at +1, Health OK for both. One method result. |
-| R-4 `Live_decode_fault_remains_visible` | Current live ordinary Transcript with the short canary | Closure with `receive_fault:JsonException`. No false success from blanket error suppression. |
-
-### Guard and control pairs
-
-Use the exact method named by each row with `/*/*/PhoneHomeLateReplyTests/<method>`. Each change below is independent. TestDesign should pin the first failing assertion and reachability. These are unbound recipes. Bind literal edits to the implemented source before separately commissioned post-land Mutation. Each cycle needs one passing baseline, one named assertion failure, restoration and one passing rerun on forced builds with fresh evidence. A timeout, build failure, fixture error or missing result is invalid. Code and Review run no mutants.
-
-| Guard | Control on the production path | Expected red |
-|---|---|---|
-| G-1 Missing waiter bypasses decoding | PC-1 Return Decode on the same-epoch dictionary miss. | V-1 Health closes with the JSON fault. |
-| G-2 Live receipt retains its page cap | PC-2 Route a live receipt as ordinary. | V-2 sees transport loss instead of the correlated 413. |
-| G-3 Discard resumes reading the next message | PC-3 Return null at the end of a drained message. | V-3 Health closes with `close_received`. |
-| G-4 Admission applies below the page limit | PC-4 Restore the 4 MiB threshold for starting header inspection. | V-4 Health closes with the JSON fault. |
-| G-5 A live ordinary Transcript stays unrestricted by the page cap | PC-5 Classify a live ordinary waiter as Receipt. | V-5 receives Error 413 instead of the full Result. |
-| G-6 Every drained fragment counts toward the wire cap | PC-6 Bypass `CanAccept` only while draining an expired result. | V-6 receives the queued Health Result instead of a typed closure. Send that reply if the socket permits. |
-| G-7 A short final prefix suffices | PC-7 Inspect only after reaching 512 bytes. | R-1 Health closes on the compact canary. |
-| G-8 Epoch precedes live ID lookup | PC-8 Ignore epoch in admission and look up the reused live ID. | R-2 decodes the stale canary before dispatch can reject its epoch. Health closes. |
-| G-9 The borderline decision measures payload JSON | PC-9 Omit the final payload-size check while keeping the fast refusal. | R-3 returns Result for +1. |
-| G-10 A faulty live response still faults the connection | PC-10 Convert a live decode JsonException to a correlated 413. | R-4 Health succeeds instead of closing with the JSON reason. |
-
-### Existing tests affected
-
-The [CARD-1782 lookup](../../testing-and-build.md#impacted-classes-card-1782) on the three proposed paths selected `C1729LayeringGuardTests` and `TestFixtureCleanupGuardTests`, with derived readers including `PhoneHomeConnectionTests`, `PhoneHomeReadAdmissionTests`, `PhoneHomeConnectionServiceTests`, `PhoneHomeServerHeartbeatDeadlineTests` and `PhoneHomeBackpressureTests`. No Windows-only filters. Reconcile the actual range at Code. No migrations, public DTOs/routes, operation labels, remote scripts or statement budgets change. Leave those wider consumers and `StandingResumeReceiptReadinessTests.Pages.cs:227–291` (live oversize and peer abort) to rc. Only the new class runs here.
-
 ## Known issues
 
 - Admission is the point at which the bounded header becomes available. Cancellation after a live classification can still race body decoding. The existing final removal prevents delivery to a gone waiter. The investigation did not measure that window. Do not add per-fragment polling, locking or tombstones. Noncanonical field order outside the recognized v1 prefix retains normal decoding and its failure behavior.
@@ -111,16 +73,135 @@ Apply [performance standards](../../testing-and-build.md#performance-standards).
 - The exact class, Windows and forced rebuilds have no measured p95 yet. Use the larger pooled proxy until comparable runs accrue. Allow 6 min per scheduled build or driver (about twice the slower phase p95), 11 min total execution (ceil of twice 304.23 s), plus 1 min admission margin (twice 15 s rounded up) under a 12 min wall per run. Slot expiry exit 4 means unrun. Send any forecast or observed selection, batch or run over 30 minutes to Debug with SHA, filter, host/load and timing evidence.
 - Keep SHA, OS/load, slot waits, exact membership, phase breakdown and per-method durations with the unedited CHECKPOINT lines and ignored `.antiphon/checkpoints/<run-id>/` report, logs and fresh `rows/CP-1/run.trx`. Retain [phase timings](../../testing-and-build.md#opt-in-per-test-phase-timing-card-1514) when available. Mark unknown splits. Collect the two passes and up to 20 comparable ordinary successes per platform over 14 days, excluding reds from p95. Recalibrate to about twice observed p95. No timing-only runs.
 
+## Verification design
+
+### Inspection
+
+At Plan `87a45356e012a4ecaff44434c340b70455e07633` there is no changed test body yet. S1 adds only `PhoneHomeLateReplyTests`. The names below are its required methods. Code and Review must compare their bodies and first assertions with this design.
+
+| Bodies read | Boundary and coverage |
+|---|---|
+| `AgentSessionRuntime.ReceiptReadiness.cs` observation, `PhoneHomeRunnerClient.GetReceiptTranscriptAsync` and `GetTranscriptAsync`, `PhoneHomeLiveConnection.RequestAsync` and `RequestReceiptTranscriptAsync` | Caller token and removal in V-1/3/4/6 and R-1. Receipt flag versus ordinary waiter in V-2/5 and R-3/4. Observe the raw RPC because the client maps both an oversized receipt and an in-flight close to the same page refusal. |
+| `PhoneHomeFraming` read overloads, header, size checks, decode and write, `PhoneHomeFrame`, `TranscriptPage`, `PhoneHomeConnectionService.ReceiveLoopAsync` | Split prefix, discard and next frame in V-1/3/4 and R-1/2. Page and wire bounds in V-2/5/6 and R-3. Live decode in R-4. Only the server supplies policy. The peer exercises the three-argument read for requests. |
+| `ReceiveLoopCoreAsync`, `IsReceiptResult`, `DisposeAsync`, endpoint receive/close handling, directory registration, accept, disconnect and snapshot | Current epoch and final removal for every reply. V-6 and R-4 distinguish the two fatal causes. R-2 reaches the epoch decision before the final dispatch check. |
+| `PhoneHomeTestHost` start, registration, peer connect, epoch wait and disposal, `PhoneHomeScriptedPeer` silence, read, default reply and disposal, assembly hooks through `SharedStoreWarmup` | One database-free loopback host. Hold requests by signal because a default peer answers immediately. The fixture disables heartbeat expiry. |
+| `PhoneHomeConnectionTests` old epoch, timeout, correlation, fragment limit, disconnect and receive fault, `PhoneHomeBackpressureTests.Bounds.cs` overflow, `StandingResumeReceiptReadinessTests.Pages.cs` legacy size and close | A valid stale reply can survive decoding. A local writer refusal never enters the server. The live receipt test observes the typed transcript decoder. None proves that framing skipped a late body. |
+
+**Bounded drain review (D-1–D-4, G-1/3/4/6).** Trace the split prefix through one non-consuming decision using at most 512 actual bytes. On Drain the stream must be released by that decision, with at most the prefix plus one 64 KiB receive fragment buffered. Follow subsequent fragments to the wire check and end of message with no body writes, payload scan, decode or waiter lookup. Inspect reset, close, cancellation, exception and pool return paths. Live receipt growth stays amortized until the page boundary. Unrecognized prefixes and other kinds retain normal decoding. Keep the final epoch check and atomic removal on deliverable frames. A canary detects decoding but cannot detect buffering followed by discard. Record this inspection alongside CP-1.
+
+### Delivery inventory
+
+The only changed delivery is an in-memory RPC response. The server registers a waiter and sends a request through its send gate. A scripted runner writes to a real WebSocket through Kestrel, framing and the live receive loop to the original awaiting caller. Retain the runner ID, epoch, request GUID and operation with each outcome. There is no durable message ID, persistent queue, enqueue, replay or process-crash recovery here. Session input, busy/eligible queue scheduling and complete UserPrompt receipts are outside this read path. The peer substitutes for runner dispatch and the fake deadline for the caller budget. Neither replaces server delivery.
+
+| Recipient state | Delivery or recovery evidence | Controls |
+|---|---|---|
+| Removed waiter or wrong epoch | No recipient for that frame. A cancelled task stays cancelled. The already waiting Health caller receives only its own marked result on the original connection. | PC-1, PC-3, PC-4, PC-7, PC-8 |
+| Live receipt or ordinary read, with Health also waiting | The first caller receives its own Result or correlated 413 and Health receives its distinct reply. | PC-2, PC-5, PC-9 |
+| Wire overflow or bad live JSON | The endpoint records the cause and disposal faults all outstanding written RPCs. No retry. | PC-6, PC-10 |
+
+**Schedule for CP-1.** Serialize the exchanges on the shared S1 host with a fresh ticket for each. Keep the same boot and store. Use `SilentWhen` to signal and hold each observed request. Leave auto-reply enabled so the predicate runs. Capture request frames before cancellation or response. Use `{ sessionId, since, stream, page = 1 }` for receipts. Omit paging for ordinary Transcript. Observe one waiter. In V-1 advance only the caller's `FakeTimeProvider` by five seconds. In V-3/4/6 and R-1 cancel explicitly. Await caller cancellation and zero waiters **before** starting Health. In live cases retain the first waiter. Hold Health until observed with the live epoch and a different ID. After Health arrives require one pending waiter for cancelled pairs or two for live pairs. R-2 starts directly with Health and requires one waiter.
+
+Send the first reply, then the real Health reply in socket order without waiting for the server to close. Attempt the Health reply even in the two closure cases if the socket permits. If a close races a send, collect both the send error and the actual RPC outcomes before asserting or disposing. Never credit a send, a log alone, a timeout, a peer abort or a reconnect. Bound and join outstanding work even on red.
+
+- **Health OK** means the awaited frame is a Health Result with the captured GUID and epoch and a unique payload marker distinct from defaults and the stale frame. Require the same live object in `SnapshotLive`, open socket, no disconnect and zero pending waiters.
+- **413** means a Transcript Error on the first request's ID and epoch with status 413 and code `phone_home_message_too_large`. Require matching ID, epoch and operation on successful first replies too.
+- **Closed(reason)** means Health throws `PhoneHomeTransportException` with code `phone_home_connection_closed_in_flight` and the captured live object's `LastDisconnectReason` equals the stated reason. Require an empty live snapshot and zero waiters. R-4 also requires that code on Transcript. Use **JSON** for `receive_fault:JsonException` and **wire** for `phone_home_message_too_large`. Collect outcomes first. Compare Health before any other outcome in closure and late cases, and the first RPC before Health for V-2/5 and R-3. Include the actual code and reason in assertion failures.
+
+### Proves it works now
+
+Use CP-1 for all ten loopback tests. For the six Transcript cases below, reproduce the investigation wire shape. Send raw fragmented UTF-8 text, splitting inside the GUID and setting end-of-message only on the trailer. Use the v1 order `kind, epoch, requestId, operation, payload, statusCode`, numeric enums, a D-format GUID, no whitespace and `{"text":"..."}` with repeated ASCII content. The trailer is either numeric 200 or the JSON string `"decode canary"` in the nullable integer field. Both are syntactically valid JSON. Count 65,536 bytes per chunk. The [investigation](../../investigations/2026-12-23-card-2146-late-phone-home-replies-are-decoded-after-the-waiter-is-gone-and-can-close-the-connection.md) totals include 124 bytes of overhead for 200 or 136 for the canary at a one-digit epoch. Adjust for extra epoch digits.
+
+| ID | Method on `PhoneHomeLateReplyTests` | First frame | Required outcome |
+|---|---|---|---|
+| V-1 | `Deadline_drains_large_result` | Expired receipt, 80 chunks and canary, 5,243,016 bytes | Caller remains cancelled and Health OK. S1 fails at Health with Closed(JSON). |
+| V-2 | `Live_receipt_refuses_large_result` | Live receipt, same 80 chunks and canary | 413 before decode and Health OK. |
+| V-3 | `Valid_late_result_keeps_connection` | Cancelled receipt, 80 chunks and 200, 5,243,004 bytes | Caller remains cancelled and Health OK. This passes even with the old decode then drop. |
+| V-4 | `Short_late_result_skips_decode` | Cancelled receipt, one chunk and canary, 65,672 bytes | Health OK. S1 fails at Health with Closed(JSON) below the page cap. |
+| V-5 | `Ordinary_transcript_keeps_body` | Live ordinary Transcript, same valid body as V-3 | Result containing all 5,242,880 expected text characters and Health OK. |
+| V-6 | `Late_result_obeys_wire_limit` | Cancelled receipt, 256 chunks and 200, 16,777,340 bytes planned | Closed(wire) on the server. The envelope pushes this message over 16 MiB. Bypass only the peer writer's size check. |
+
+### Guards the regression
+
+| ID | Method on `PhoneHomeLateReplyTests` | Boundary | Required outcome |
+|---|---|---|---|
+| R-1 | `Compact_late_list_skips_decode` | Cancelled List, empty array payload and canary, under 512 bytes total | Health OK. S1 fails at Health with Closed(JSON). No Transcript header or object is available. |
+| R-2 | `Stale_result_cannot_take_health` | Compact Health Result with the pending Health ID, epoch minus one, stale marker and canary, followed by the current reply | Only the current marker reaches Health, with Health OK. S1 fails at Health with Closed(JSON) before final epoch rejection. |
+| R-3 | `Receipt_measures_payload_bytes` | Live receipts with 200, first 4,194,304 payload bytes then 4,194,305. Use 4,194,293 and 4,194,294 ASCII text bytes plus 11 bytes of object syntax. Both envelopes place the frame above 4 MiB and within the 512-byte allowance. | Full correlated Result at equality, then 413 at +1. Require Health OK in each exchange. One test result. |
+| R-4 | `Live_decode_fault_remains_visible` | Same short canary as V-4 with an ordinary Transcript waiter still present | Closed(JSON) for Health and in-flight failure for Transcript. |
+
+### Guard inventory
+
+| Guard | Plan decision and protected invariant | Positive control |
+|---|---|---|
+| G-1 | D-1/D-3. A current-epoch miss enters bounded drain before decode. | PC-1 |
+| G-2 | D-1/D-3. A live receipt over the fast threshold gets a correlated 413. | PC-2 |
+| G-3 | D-3. Finish exactly the drained message and resume with fresh state. | PC-3 |
+| G-4 | D-2. Admit a split prefix at 512 bytes even below the page limit. | PC-4 |
+| G-5 | D-1. A live ordinary Transcript retains its full body up to the wire limit. | PC-5 |
+| G-6 | D-3. Count every fragment against the wire limit throughout discard. | PC-6 |
+| G-7 | D-2. Inspect a short final prefix using coordinates alone. | PC-7 |
+| G-8 | D-1. A stale epoch takes precedence over an otherwise live ID. | PC-8 |
+| G-9 | D-3. Borderline receipts allow equality and measure only payload JSON. | PC-9 |
+| G-10 | D-2/D-3. A live decode fault still terminates the connection. | PC-10 |
+
+Guards=10, mapped=10, missing=0, duplicate PC maps=0. D-4 preserves the existing runner entry point and introduces no runner policy.
+
+### Positive controls
+
+**Unbound recipes, binding required after Code.** One variant A per PC, one non-parameterized case per filter. All ten are `higher-tier-required` for `binding-missing`. After confirmed land, the binder resolves the exact production edits, file and blob identities, unique contexts, hashes, assertion sites, commands and evidence paths against the landed SHA under the [mechanical PC contract](../../mechanical-pc-contract.md). Recheck reachability against the S1 bodies and S2 branches before classifying eligibility. Change only the named behavior, never the peer, timers or assertions.
+
+| PC | Compiling defect for variant A and why the case reaches it | Detecting filter | First red assertion, expected → observed |
+|---|---|---|---|
+| PC-1 | In the connection callback return Decode on a same-epoch dictionary miss. V-1 has removed only the receipt ID. No live receipt can intercept the oversized canary. | `/*/*/PhoneHomeLateReplyTests/Deadline_drains_large_result` | Health Result → Closed(JSON). |
+| PC-2 | Return Decode for a live receipt. V-2 holds both waiters and exceeds page plus allowance but stays under the wire limit. The trailer now reaches decode. | `/*/*/PhoneHomeLateReplyTests/Live_receipt_refuses_large_result` | First RPC 413 → in-flight close with JSON reason. Health also closes. |
+| PC-3 | In framing return null at drained message end. V-3 uses a valid cancelled reply, so only the false close prevents reading the waiting Health reply. | `/*/*/PhoneHomeLateReplyTests/Valid_late_result_keeps_connection` | Health Result → Closed(close_received). |
+| PC-4 | Gate the whole prefix decision on received bytes exceeding the page limit, including at message end. V-4 crosses 512 but never 4 MiB. | `/*/*/PhoneHomeLateReplyTests/Short_late_result_skips_decode` | Health Result → Closed(JSON). |
+| PC-5 | Route an ordinary live Transcript waiter to Receipt. V-5 has an object payload over the fast threshold, valid status and no cancellation. | `/*/*/PhoneHomeLateReplyTests/Ordinary_transcript_keeps_body` | First RPC Result → Error 413. |
+| PC-6 | Bypass CanAccept on every fragment after Drain is chosen. Keep counting and reset at message end. V-6 crosses the cap well after admission. Finish the trailer and send Health on the still-open mutant socket. | `/*/*/PhoneHomeLateReplyTests/Late_result_obeys_wire_limit` | Health Closed(wire) → marked Result. |
+| PC-7 | Remove the end-of-message alternative to reaching 512 bytes. The complete R-1 array reply stays short, so the canary reaches decode. | `/*/*/PhoneHomeLateReplyTests/Compact_late_list_skips_decode` | Health Result → Closed(JSON). |
+| PC-8 | Omit only the admission epoch comparison. R-2 reuses the actual live ID, so lookup selects Decode. The JSON fault precedes the retained dispatch epoch check. | `/*/*/PhoneHomeLateReplyTests/Stale_result_cannot_take_health` | Health Result → Closed(JSON). |
+| PC-9 | Make ReceiptPayloadExceedsLimit return false after skipping the object. R-3 stays inside the envelope allowance, so fast refusal cannot mask it. | `/*/*/PhoneHomeLateReplyTests/Receipt_measures_payload_bytes` | First exchange stays green. Second receipt 413 → Result at +1. |
+| PC-10 | In Decode catch JsonException and return a 413 Error with the original epoch, ID and operation read via JsonDocument from the same bytes. R-4 has valid JSON, invalid typed status and a live ordinary waiter. Send the real Health reply. | `/*/*/PhoneHomeLateReplyTests/Live_decode_fault_remains_visible` | Health Closed(JSON) → marked Result. Transcript receives 413. |
+
+Code runs ordinary V/R. Review judges those results and the pending designs. Separately commissioned post-land SourceLanding Mutation runs all ten, one at a time, using the CP-1 project and only the method shown, Min 1. With the bound checkpoint driver, force each build and await each phase. Baseline green, apply defect, named red, restore exact bytes even on failure, restored green. Require one execution, zero skips each time, exit 0 with one pass for each green and exit 1 with only the named assertion failure for red. Build, selection, fixture, watchdog and unrelated failures are invalid. Keep distinct baseline, mutant and restored TRX, logs, verified loaded output identities and restoration evidence in the external evidence root. Never commit from the snapshot.
+
+### Out of scope
+
+- Cancellation **after** live header admission can still race decode. Final removal prevents delivery to a gone waiter. These schedules establish absence before the first byte. No polling, tombstone or new timing guarantee.
+- No new runner policy, reordered-prefix discard, DTO parsing guarantee, real five-second observation, heartbeat test or allocator benchmark. See D-4 and Known issues. Repeated checks for outside writes to owned paths add complexity under CARD-2590.
+
+### Existing tests affected
+
+The [CARD-1782 lookup](../../testing-and-build.md#impacted-classes-card-1782) on the three proposed paths selected `C1729LayeringGuardTests` and `TestFixtureCleanupGuardTests`, with derived readers including `PhoneHomeConnectionTests`, `PhoneHomeReadAdmissionTests`, `PhoneHomeConnectionServiceTests`, `PhoneHomeServerHeartbeatDeadlineTests` and `PhoneHomeBackpressureTests`. No Windows-only filters. Reconcile the actual range at Code. No migrations, public DTOs/routes, operation labels, remote scripts or statement budgets change. Leave those wider consumers and `StandingResumeReceiptReadinessTests.Pages.cs:227–291` (live oversize and peer abort) to rc. Only the new class runs here.
+
 ### Cost
 
-**Ordinary floor 11 min** per CP-1 pass, **22 min** including the required S1 red and S2 green. One exact class saves nine repeated build and discovery cycles per version. **Mutation floor 340 min** across ten separate method filters above, each 3 × 11 min for baseline, defect and restored build plus driver, and 1 min for edit and restore. **Combined floors 351 min**, or **362 min including Code red**. These are sums of independent allowances. No aggregate run is proposed. Exclude authoring, binding, bootstrap, queue waits, reruns and reporting.
+| Work | Build and test allowance | Floor in minutes |
+|---|---|---:|
+| Code ordinary V/R, CP-1 exact class | One 11-minute row per committed SHA | 11 per pass, 22 for S1 and S2 |
+| Mutation, each exact method filter above | 3 forced build and driver phases at 11 min plus 1 min to edit and restore | 34 per PC, 340 total |
+| Combined | Ordinary plus all ten independent cycles | 351, or 362 including S1 red |
+
+These are sums of separate allowances, excluding authoring, binding, discovery of additional controls, launcher bootstrap, queue waits, reruns and reporting. At the phase estimates above, CP-1 costs 44 + 20 + 5 + (8 × 3 + 3 × 5) + 5 = 113 s plus remainder. Grouping ten methods saves nine build, discovery and host cycles per SHA, about 9 × 74 s = 11.1 min versus separate runs. For Mutation, using those same provisional costs, each phase is about 77 s, 79 s for V-6 and 84 s for R-3, before any forced-build premium. No savings claimed across mutants sharing the receive path. Each phase is its own run. A forecast or observed run, selection or batch over 30 min triggers Debug.
+
+**Timeout calculation.** The default total would be max(30, 2 × 11 + 10) = 32 min. The single row already budgets twice the larger measured pair p95, ceil(2 × 304.23 / 60) = 11 min. Applying the default again would double that allowance and add 10 min. The four same-project samples alone would give 4 min. The 212 s probe is one observation. Use the pooled 23-run proxy provisionally for CARD-2146/1404. The explicit 6 min build/driver override replaces the importer's 33 min row default. The 12 min wall allows 1 min beyond the execution budget for admission. Report actual slot wait separately even if it consumes more of the wall budget.
+
+**[R10 and R11](../../test-performance-standards.md#r10-cheap-seams)** apply to every method, including both R-3 exchanges.
+
+| Questions | Estimate and decision |
+|---|---|
+| 1–3, 6 | Setup, product and teardown start 0 / 0 / 0 children on Linux and Windows, including launchers, so Windows start premium is 0 × 0.6 s. Build and driver are per pass. Use direct requests and generated bytes on one in-process host, no setup replay, database, CLI contract or command assertions. The actual socket and endpoint supply fragment and close behavior. |
+| 4–5 | Compact messages suffice for R-1/2. Retain one chunk for the short comparison, 80 for the investigation comparison, 256 to cross the wire limit and exact sizes for R-3. Use the S1 fake caller clock and peer signals. Neither the 60 s RPC timer nor elapsed speed determines a pass. |
+| 7–8 | Reuse each captured frame, one chunk and one prefix decision. A final removal serves delivery because a waiter may disappear. Count bytes once, avoid repeated concatenation, rescans and exact capacity growth per fragment. Doubling input should double transfer work. |
+| 9–10 | Methods share one runner slot and directory, so parallel connects would supersede one another. Serialize them. Each exchange owns its peer, epoch, IDs, tokens and tasks. No child-process limiter needed. |
+| 11–12 | No forced cold Code builds. Schedule one native build per SHA, potentially cold on first use. All ten results share it. There are no other Unit shards. CP-1 covers both server caller paths and the next Health. No missing seam or budget. Exact-class, forced-build and Windows timings remain provisional under the collection plan above. |
 
 ### Checkpoints
 
-Closed list for Code. **Any lane**, no runner or platform pin. Both defaults and catalogue were checked via `GET /api/runner-defaults` and `GET /api/session-runners`. Eligible Linux and Windows lanes support this loopback fixture. The proposed class name has no existing match or suffix collision. Use one isolated checkpoint build and one exact class filter per pass, with native warm outputs. The table is the green target. Run once at committed S1 and repeat the same row at committed S2. Check all ten named methods in each fresh TRX, including the first expected failures. Internal exchanges do not add results.
+Closed list for Code. **Any lane**, no runner or platform pin. Both defaults and catalogue were checked via `GET /api/runner-defaults` and `GET /api/session-runners`. Eligible Linux and Windows lanes support this loopback fixture. The proposed class name has no existing match or suffix collision. Use one isolated checkpoint build and one exact class filter per pass, with native warm outputs. The table is the green target. Run once at committed S1 and repeat the same row at committed S2. Require a fresh `.antiphon/checkpoints/<run-id>/rows/CP-1/run.trx` per pass with all ten methods exactly once. S1 expects exit 1, six passes and only V-1, V-4, R-1 and R-2 red at Health with Closed(JSON). S2 expects exit 0 and ten passes. No skips or retries. Min sets `--min-executed 10`. R-3 contributes one result.
 
 totalTimeoutMinutes: 11
-totalTimeoutOverrideReason: CARD-2146 single row at twice the 304.23 s paired proxy p95 rounded up, with admission separate.
+totalTimeoutOverrideReason: CARD-2146 single row already rounds twice the 304.23 s paired p95 (n=23) up to 11 min. The default 32 min counts that margin twice. Admission is separate.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
