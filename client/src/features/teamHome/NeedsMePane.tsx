@@ -12,6 +12,8 @@ import {
 } from '../../api/teamHome'
 import { AttentionRow } from '../attention/AttentionPanel'
 import { formatRelativeAgo } from '../home/tasks/homeTasksModel'
+import { partitionFleet } from '../attention/attentionVisuals'
+import { StandingRecoveryList } from '../attention/StandingRecoveryList'
 import { useSuggestion } from '../../shared/suggestions'
 import { NeedsYouList } from './NeedsYouList'
 import { AUDIENCE_LABEL, KIND_META, LENS_STORAGE_KEY } from './needsMeVisuals'
@@ -92,8 +94,10 @@ function NeedsMePaneToday({ now }: { now: number }) {
 }
 
 export function NeedsMeList({ data, now }: { data: NeedsMeDto; now: number }) {
+  const { recovery, remaining } = partitionFleet(data.fleet)
   return (
     <Stack gap="xs">
+      <StandingRecoveryList items={recovery} />
       {data.items.length === 0 ? (
         <Paper withBorder radius="md" p="md">
           <Group gap="xs" wrap="nowrap" align="flex-start">
@@ -116,7 +120,7 @@ export function NeedsMeList({ data, now }: { data: NeedsMeDto; now: number }) {
       ) : (
         data.items.map((item) => <NeedsMeRow key={item.id} item={item} now={now} />)
       )}
-      {data.fleet && <FleetGroup items={data.fleet} />}
+      <FleetGroup items={remaining} />
     </Stack>
   )
 }
@@ -143,7 +147,7 @@ function FleetGroup({ items }: { items: NonNullable<NeedsMeDto['fleet']> }) {
       </UnstyledButton>
       <Collapse in={open}>
         <Stack gap={6} mt="xs">
-          {items.map((item, i) => (
+          {open && items.map((item, i) => (
             <AttentionRow key={`${item.kind}-${item.taskId ?? item.cardId ?? item.messageId ?? i}`} item={item} onOpen={(target) => navigate(target)} />
           ))}
         </Stack>

@@ -29,6 +29,7 @@ import { useWorkspaceGitInfos, useWorkspaceWorktrees } from '../../api/filesyste
 import { DelegateModal } from '../delegations/DelegateModal'
 import { FilesReviewPanel, type FilesPanelHeights } from '../agents/FilesReviewPanel'
 import { SessionTranscriptPanel } from '../agents/SessionTranscriptPanel'
+import { StandingRecoveryList } from '../attention/StandingRecoveryList'
 import { AttentionGlance } from '../attention/AttentionGlance'
 import { useSuggestion } from '../../shared/suggestions'
 import { AgentRail } from './AgentRail'
@@ -67,7 +68,16 @@ const FILES_HEIGHTS: FilesPanelHeights = { viewer: 'max(240px, calc(100vh - 275p
 export function HomePage() {
   const isMobile = useMediaQuery('(max-width: 48em)') ?? false
   const newPhone = useSuggestion('cockpit-phone')
-  return isMobile ? (newPhone ? <CockpitPhone /> : <MobileHomePage />) : <DesktopHomePage />
+  const agents = useAgentList()
+  const recovery = (agents.data ?? []).flatMap(({ id, name, standingRecovery }) =>
+    standingRecovery ? [{ id, name, guidance: standingRecovery }] : [],
+  )
+  return (
+    <>
+      <StandingRecoveryList items={recovery} />
+      {isMobile ? (newPhone ? <CockpitPhone /> : <MobileHomePage />) : <DesktopHomePage agents={agents} />}
+    </>
+  )
 }
 
 /**
@@ -75,8 +85,7 @@ export function HomePage() {
  * project (a working directory) now and again, watch its agents, live in the files view (rendered
  * docs first), talk to the selected agent, and queue work for the pool without leaving the page.
  */
-function DesktopHomePage() {
-  const agents = useAgentList()
+function DesktopHomePage({ agents }: { agents: ReturnType<typeof useAgentList> }) {
   const tasks = useAgentTasks(false, { since: 'default' })
   const [delegateOpen, delegate] = useDisclosure(false)
   const newRows = useSuggestion('cockpit-rows')

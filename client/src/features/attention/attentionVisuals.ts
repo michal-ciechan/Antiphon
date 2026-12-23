@@ -149,6 +149,10 @@ export const ATTENTION_VISUALS: Record<AttentionKind, AttentionVisual> = {
     hint: 'A queued task has waited on a dispatcher hold past the warning age.',
   },
   DispatchWarningUnconfirmed: { label: 'Dispatch receipt missing', color: 'danger', icon: TbMailExclamation, hint: 'The caller has no complete matching UserPrompt for a dispatch-base warning.' },
+  StandingAgentUnavailable: {
+    label: 'Agent unavailable', color: 'danger', icon: TbUserOff,
+    hint: 'Open the agent and check the failure or boot hold before starting it.',
+  },
   StandingContinuityDecision: {
     label: 'Conversation decision', color: 'danger', icon: TbHelpCircle,
     hint: 'Inspect the conversation, retry after repair, select owned history, or explicitly start fresh.',
@@ -625,6 +629,23 @@ export function targetOf(item: AttentionItemDto): string | null {
 export function ageSeconds(item: AttentionItemDto, now: number = Date.now()): number | null {
   if (!item.sinceUtc) return null
   return Math.max(0, (now - Date.parse(item.sinceUtc)) / 1000)
+}
+
+export function isStandingRecovery(item: AttentionItemDto): boolean {
+  return item.conditionKey?.startsWith('standing-recovery:') === true
+}
+
+export function partitionFleet(items?: AttentionItemDto[] | null) {
+  const recovery = []
+  const remaining: AttentionItemDto[] = []
+  for (const item of items ?? []) {
+    if (item.agentId && isStandingRecovery(item)) {
+      recovery.push({ id: item.agentId, name: item.title, guidance: item.headline })
+    } else {
+      remaining.push(item)
+    }
+  }
+  return { recovery, remaining }
 }
 
 /**

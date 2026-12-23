@@ -36,6 +36,7 @@ const ALL_KINDS: AttentionKind[] = [
   'DispatchHeld',
   'HerdrSupervisionHeld',
   'StandingContinuityDecision',
+  'StandingAgentUnavailable',
   'BlockedQuestion',
   'BlockedRunnerSync',
   'BlockedReportCompleted',
