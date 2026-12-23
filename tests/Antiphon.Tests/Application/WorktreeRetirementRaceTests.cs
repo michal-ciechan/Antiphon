@@ -602,11 +602,57 @@ public sealed class WorktreeRetirementRaceTests
     {
         await using var world = await RaceWorld.CreateAsync();
         var session = await world.SeedInteractiveSessionAsync();
-        (await world.Journal.TryClaimRetirementAsync(world.SessionProductionCommand(), CancellationToken.None)).Accepted.ShouldBeTrue();
-        world.LaunchQueue.EnqueueInteractiveSession(session.Id, world.AgentId, session.StartedAt, world.LaunchSpec(session.Id), null);
-        await world.LaunchQueue.WaitForIdleAsync(LoadTimeoutBounds.LaunchQueueIdleWait, CancellationToken.None);
-        var adapterStarts = world.Adapter.Started ? 1 : 0;
-        adapterStarts.ShouldBe(0);
+        var generation = await world.OwnStandingLaunchAsync(session.Id);
+        var fence = await world.Journal.TryClaimRetirementAsync(world.SessionProductionCommand(), CancellationToken.None);
+
+        var (stored, launches) = await world.ObserveInteractiveLaunchAsync(session.Id, generation, fence, resume: false);
+
+        stored.Status.ShouldBe(SessionStatus.Failed);
+        stored.FailureReason.ShouldBe("workspace_reserved");
+        world.Adapter.Started.ShouldBeFalse();
+        launches.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task C2680_StandingResumeUsesOwnCheckout()
+    {
+        await using var world = await RaceWorld.CreateAsync();
+        var session = await world.SeedInteractiveSessionAsync();
+        var generation = await world.OwnStandingLaunchAsync(session.Id);
+        var fence = await world.FenceCompletedWorktreeAsync();
+
+        var (stored, launches) = await world.ObserveInteractiveLaunchAsync(session.Id, generation, fence, resume: true);
+
+        stored.Status.ShouldBe(SessionStatus.Running, $"FailureReason={stored.FailureReason}, started={world.Adapter.Started}");
+        stored.InteractiveLaunchCompletedAt.ShouldNotBeNull();
+        world.Adapter.Started.ShouldBeTrue();
+        world.Adapter.StartedCwd.ShouldBe(world.Path);
+        world.Adapter.StartedSessionId.ShouldBe(session.Id);
+        world.Adapter.StartedAcceptedGeneration.ShouldBe(generation);
+        var launch = launches.ShouldHaveSingleItem();
+        launch.Active.ShouldBeTrue();
+        launch.TaskId.ShouldBeNull();
+        launch.CanonicalPath.ShouldBe(world.Key.CanonicalPath);
+        launch.SourceFullRef.ShouldBeEmpty();
+        launch.CommonDirectory.ShouldBe(world.Key.CommonDirectory);
+    }
+
+    [Test]
+    public async Task C2680_BoundSessionKeepsTaskFence()
+    {
+        await using var world = await RaceWorld.CreateAsync();
+        var session = await world.SeedInteractiveSessionAsync();
+        var generation = await world.OwnStandingLaunchAsync(session.Id);
+        var fence = await world.FenceCompletedWorktreeAsync(boundSessionId: session.Id);
+        var newer = await world.SeedTaskAsync(AgentTaskStatus.Succeeded, landPending: false);
+        newer.CreatedAt.ShouldBeGreaterThan(world.OwnerTask.CreatedAt);
+
+        var (stored, launches) = await world.ObserveInteractiveLaunchAsync(session.Id, generation, fence, resume: true);
+
+        stored.Status.ShouldBe(SessionStatus.Failed, $"started={world.Adapter.Started}, cwd={world.Adapter.StartedCwd}");
+        stored.FailureReason.ShouldBe("workspace_reserved");
+        world.Adapter.Started.ShouldBeFalse();
+        launches.ShouldBeEmpty();
     }
 
     [Test]
@@ -1567,7 +1613,50 @@ public sealed class WorktreeRetirementRaceTests
             return row;
         }
 
-        public async Task<AgentSession> SeedSessionAsync(SessionStatus status)
+        public async Task<WorkspaceReservationCommitResult> FenceCompletedWorktreeAsync(Guid? boundSessionId = null)
+        {
+            var sibling = Path + "-retired";
+            var sessionId = boundSessionId ?? (await SeedSessionAsync(SessionStatus.Stopped, sibling)).Id;
+            await using var db = CreateDb();
+            var owner = await db.AgentTasks.SingleAsync(t => t.Id == OwnerTask.Id);
+            owner.AgentSessionId = sessionId;
+            owner.AgentId = boundSessionId.HasValue ? AgentId : null;
+            owner.Workspace = WorkspaceMode.Worktree;
+            owner.DesktopWorkspaceKind = DesktopWorkspaceKind.Checkout;
+            owner.WorktreePath = sibling;
+            owner.WorktreeBranch = "feat/card-task-retired";
+            await db.SaveChangesAsync();
+
+            var key = WorkspaceReservationKey.For(sibling, "refs/heads/" + owner.WorktreeBranch, Path);
+            return await Journal.TryClaimRetirementAsync(new WorkspaceReservationCommand(
+                key, WorkspaceReservationKind.Retirement, owner.Id, RetirementId: RetirementId), CancellationToken.None);
+        }
+
+        public async Task<(AgentSession Session, List<WorkspaceUseReservation> Launches)> ObserveInteractiveLaunchAsync(
+            Guid sessionId, DateTime generation, WorkspaceReservationCommitResult fence, bool resume)
+        {
+            fence.Accepted.ShouldBeTrue(fence.Reason);
+            var fenceId = fence.Snapshot!.Id;
+            Adapter.RegisterOnStart = Provider.GetRequiredService<AgentSessionRuntime>();
+            LaunchQueue.EnqueueInteractiveSession(sessionId, AgentId, generation, LaunchSpec(sessionId), null, resume);
+            await LaunchQueue.WaitForIdleAsync(LoadTimeoutBounds.LaunchQueueIdleWait, CancellationToken.None);
+            try
+            {
+                await using var db = CreateDb();
+                var session = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == sessionId);
+                var launches = await db.WorkspaceUseReservations.AsNoTracking()
+                    .Where(r => r.SessionId == sessionId && r.Kind == WorkspaceReservationKind.Launch).ToListAsync();
+                (await db.WorkspaceUseReservations.AnyAsync(r => r.Id == fenceId && r.Active)).ShouldBeTrue();
+                return (session, launches);
+            }
+            finally
+            {
+                if (Adapter.Started)
+                    await Sessions.KillAsync(sessionId, SessionTerminationSource.OperatorRequest, CancellationToken.None);
+            }
+        }
+
+        public async Task<AgentSession> SeedSessionAsync(SessionStatus status, string? cwd = null)
         {
             await using var db = CreateDb();
             var now = DateTime.UtcNow;
@@ -1575,7 +1664,7 @@ public sealed class WorktreeRetirementRaceTests
             var session = new AgentSession
             {
                 Id = Guid.NewGuid(), DefinitionName = "fake", AgentKind = AgentKind.ClaudeCode,
-                Status = status, Cwd = Path, Cols = 120, Rows = 30,
+                Status = status, Cwd = cwd ?? Path, Cols = 120, Rows = 30,
                 CreatedAt = now.AddHours(-3), StartedAt = now.AddHours(-3), LastSeenAt = now,
                 EndedAt = ended ? now.AddHours(-2) : null,
             };
