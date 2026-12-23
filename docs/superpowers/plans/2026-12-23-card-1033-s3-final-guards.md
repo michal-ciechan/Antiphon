@@ -21,3 +21,5 @@ No whole assembly, extra service or deployed runner is required.
 | CP-56 | S3 | `tests/Antiphon.Tests -> bin-c1033-56/` | review-repairs | `/*/*/CardWorktreeCleanupRecoveryTests/C1033_Repair*` | V-1/V-2 Review 4538e513 | 7 methods, 10 results | 10 | 10 | true |
 | CP-57 | Red | `tests/Antiphon.Tests -> bin-c1033-57/` | red-crash | `/*/*/CardWorktreeCleanupRecoveryTests/(C1033_AdmissionPrecedesIo*)\|(C1033_ClaimsDoNotHoldDbAcrossIo*)` | Red subset of CP-6, use CP-6 for Final | 2 methods | 2 | 5 | true |
 | CP-58 | Red | `tests/Antiphon.Tests -> bin-c1033-58/` | red-direct | `/*/*/CardWorktreeCleanupRecoveryTests/C1033_RepairRunBoundEntry` | Red subset of CP-56 after fixture correction | 1 method | 1 | 4 | true |
+| CP-59 | S3 | `tests/Antiphon.Tests -> bin-c1033-59/` | request-admission | `/*/*/CardWorktreeCleanupRecoveryTests/C1033_UnadmittedPublicationCannotStrandTask` | V-2 request insertion without a debit | 1 method | 1 | 4 | true |
+| CP-60 | S3 | `tests/Antiphon.Tests -> bin-c1033-60/` | admitted-request | `/*/*/WorktreeResidueRecoveryTests/C459_RunIntentPrecedesEnqueue` | R-4 only existing run-bound request fixture caller | 1 method | 1 | 3 | true |

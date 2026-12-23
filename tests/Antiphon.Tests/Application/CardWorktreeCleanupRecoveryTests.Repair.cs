@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -22,6 +23,27 @@ public sealed partial class CardWorktreeCleanupRecoveryTests
             if (interrupt) throw new OperationCanceledException("interrupted after request commit");
             return true;
         }
+    }
+
+    [Test]
+    public async Task C1033_UnadmittedPublicationCannotStrandTask()
+    {
+        await using var f = await CompletedCardCleanupFixture.CreateAsync();
+        var scheduler = new CompletedCardSchedulingFixture(f);
+        var op = await scheduler.PublishAsync();
+        await f.MoveAsync(f.ReviewColumnId);
+        await using var db = f.Host.CreateContext();
+        var run = new WorktreeResidueRun { Id = Guid.NewGuid(), Execute = true, StartedAt = DateTime.UtcNow, ActionBudget = 1 };
+        db.WorktreeResidueRuns.Add(run);
+        await db.SaveChangesAsync();
+        await using var scope = f.Host.Services.CreateAsyncScope();
+        var lands = scope.ServiceProvider.GetRequiredService<AgentTaskLandService>();
+        var refusal = await Should.ThrowAsync<ConflictException>(() => lands.RequestCleanupRetryAsync(f.TaskId, op, run.Id, default));
+        refusal.Code.ShouldBe("admission_required");
+        (await db.AgentTaskLandRequests.AnyAsync(r => r.IsPending)).ShouldBeFalse();
+        (await db.AgentTasks.SingleAsync(t => t.Id == f.TaskId)).CurrentLandRequestId.ShouldBeNull();
+        f.Host.Queue.IsActive(f.TaskId).ShouldBeFalse();
+        (await scheduler.RunAsync()).Queued.ShouldBe(1);
     }
 
     [Test]
