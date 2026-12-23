@@ -91,11 +91,12 @@ internal static class BuildObservationReplay
         {
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
             using var gate = await LockTaskAsync(ownedRunDirectory, budget.Token).ConfigureAwait(false);
-            if (!WithinTaskBudget(ownedRunDirectory, 0, 0, budget.Token))
+            var inventory = InventoryTask(ownedRunDirectory, 0, 0, budget.Token);
+            if (inventory == null)
                 return new([], "observation-read-bound-exceeded");
             var (read, failure) = await TimingJournal.Open(path, CheckpointBuildObservation.ByteLimit)
                 .RecoverAndReadAsync(read: true, budget.Token, (newShards, peakBytes) =>
-                    InventoryTask(ownedRunDirectory, 0, 0, budget.Token)?.CanRecover(newShards, peakBytes) == true)
+                    inventory.CanRecover(newShards, peakBytes))
                 .ConfigureAwait(false);
             var events = read.Events.Where(item => item.BuildPhase is { Version: "antiphon-timing-phase-v1" }).ToArray();
             var issue = failure ?? read.Warnings.FirstOrDefault(warning => warning.StartsWith("observation-", StringComparison.Ordinal));

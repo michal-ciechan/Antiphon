@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Antiphon.Checkpoints;
 
-// Collection only touches a small per-run buffer. File and HTTP work start after the
+// Collection only touches a small per-run buffer. Journal and POST work start after the
 // authoritative report is complete and the invocation has released its last lease.
 internal sealed class TaskPhases
 {
@@ -11,6 +11,32 @@ internal sealed class TaskPhases
     private readonly Mark _start;
     private readonly List<TaskPhase> _events = [];
     private bool _truncated;
+    private Task<AssignmentRead>? _assignment;
+
+    // Start the one assignment read at invocation entry. Only the publication worker
+    // may wait for it. A live session keeps its launch environment through handoffs.
+    internal static TaskPhases? Standalone(TimeProvider time, CheckpointApp.Runtime runtime, string run)
+    {
+        var env = runtime.EnvironmentLookup;
+        var phases = Start(time, env("ANTIPHON_TASK_ID"), env("ANTIPHON_SESSION_ID"), null, "standalone", run);
+        if (phases != null && !string.IsNullOrWhiteSpace(env("ANTIPHON_TASK_TOKEN")) && !string.IsNullOrWhiteSpace(env("ANTIPHON_API")))
+            phases._assignment = Task.Run(ReadAsync);
+        return phases;
+
+        async Task<AssignmentRead> ReadAsync()
+        {
+            try
+            {
+                using var reader = new HttpTaskOwnerReader(env("ANTIPHON_API"), env("ANTIPHON_TASK_TOKEN"),
+                    runtime.OwnerHandler, runtime.OwnerDeadline);
+                return await reader.ReadAssignmentAsync(TimeSpan.FromSeconds(2), runtime.CancellationToken);
+            }
+            catch (Exception) { return AssignmentRead.Failed(OwnerReadFault.Transport); }
+        }
+    }
+
+    internal async Task<Guid?> AssignedTaskAsync(CancellationToken ct) =>
+        _assignment == null ? _identity.TaskId : (await _assignment.WaitAsync(ct)).TaskId;
     internal readonly record struct Mark(DateTimeOffset At, long Tick);
 
     private TaskPhases(TimeProvider time, Guid task, Guid session, int? attempt, string producer, string run)
@@ -71,6 +97,7 @@ internal sealed class TaskPhases
         private Mark _wait;
         private Mark? _grant, _launch, _exit;
         private string? _outcome;
+        private string _cache = "unknown";
         internal void Waiting() => _wait = owner.Now();
         internal void Granted(SlotLease lease)
         {
@@ -88,9 +115,10 @@ internal sealed class TaskPhases
             if (_grant is Mark start && Lease != null)
                 owner.Record("hold", start, activity: this);
         }
-        internal void Built(int code)
+        internal void Built(DriverResult result)
         {
-            _outcome = Outcome(code);
+            _outcome = Outcome(result.TimedOut ? ExitCodes.Timeout : result.ExitCode);
+            _cache = Cache(false, result.VerifiedWarm, result.CleanBuild);
             if (_launch.HasValue && !_exit.HasValue) Exited();
         }
         internal void FinishBuild(string? outcome = null)
@@ -102,7 +130,7 @@ internal sealed class TaskPhases
             if (_launch is Mark launched)
             {
                 var exited = _exit ?? end;
-                owner.Record("build", launched, _outcome ?? result, exited, this, "unknown");
+                owner.Record("build", launched, _outcome ?? result, exited, this, _cache);
                 if (_exit.HasValue) owner.Record("verification", exited, result, end, this);
             }
             owner.Record("producer", _begin, result, end, this);
@@ -146,31 +174,38 @@ internal sealed class TaskPhases
                 try
                 {
                     var end = Now();
+                    var identity = _identity;
+                    if (_assignment != null)
+                    {
+                        var assignment = await _assignment.WaitAsync(ct);
+                        if (assignment.TaskId is Guid assigned && assignment.Attempt != null)
+                            identity = identity with { TaskId = assigned, Attempt = assignment.Attempt };
+                    }
                     using var buffer = new MemoryStream();
                     int count = 0;
                     foreach (var phase in _events)
                     {
-                        var bytes = JsonSerializer.SerializeToUtf8Bytes(phase, TaskPhase.Json);
+                        var bytes = JsonSerializer.SerializeToUtf8Bytes(phase with { TaskId = identity.TaskId, Attempt = identity.Attempt }, TaskPhase.Json);
                         if (!TaskPhaseJournal.Fits((int)buffer.Length + bytes.Length + 1 + 1024, count + 2))
                         { _truncated = true; break; }
                         buffer.Write(bytes);
                         buffer.WriteByte(10);
                         count++;
                     }
-                    var marker = _identity with
+                    var marker = identity with
                     {
                         EventId = Guid.NewGuid(), Sequence = count + 1, Phase = "terminal", StartedAt = _start.At,
                         EndedAt = end.At, DurationSeconds = _time.GetElapsedTime(_start.Tick, end.Tick).TotalSeconds,
                         AdmissionOnlySeconds = admissionOnly, Outcome = _truncated ? "truncated" : Outcome(exit),
                     };
                     var terminal = JsonSerializer.SerializeToUtf8Bytes(marker, TaskPhase.Json);
-                    var journal = new TaskPhaseJournal(run, _identity.TaskId, _time);
+                    var journal = new TaskPhaseJournal(run, identity.TaskId, _time);
                     await journal.WriteAsync(buffer.ToArray(), [.. terminal, 10], ct, runtime.PhaseFault);
                     var token = runtime.EnvironmentLookup("ANTIPHON_TASK_TOKEN");
                     var api = runtime.EnvironmentLookup("ANTIPHON_API");
-                    if (string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(api))
+                    if (identity.Attempt == null || string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(api))
                     { Diagnostic("local-only"); return; }
-                    var endpoint = new Uri(api.TrimEnd('/') + "/api/agent-tasks/" + _identity.TaskId + "/timing");
+                    var endpoint = new Uri(api.TrimEnd('/') + "/api/agent-tasks/" + identity.TaskId + "/timing");
                     if (endpoint.Scheme is not ("http" or "https")) return;
                     buffer.Write(terminal);
                     buffer.WriteByte(10);

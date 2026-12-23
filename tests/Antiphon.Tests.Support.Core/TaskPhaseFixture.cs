@@ -17,6 +17,7 @@ internal sealed class TaskPhaseFixture(string repo, Guid task, Guid session) : I
     internal Guid? LaunchTask { get; init; }
     internal string? Token { get; init; } = "fixture";
     internal TimingFault Fault { get; init; }
+    internal DriverResult? BuildResult { get; init; }
     internal bool Observe { get; init; }
     internal bool Fails { get; init; }
     internal bool Suppress { get; init; }
@@ -57,7 +58,7 @@ internal sealed class TaskPhaseFixture(string repo, Guid task, Guid session) : I
         Driver.When(CheckpointFixtures.IsBuild, (_, _) =>
         {
             Clock.Advance(TimeSpan.FromSeconds(5));
-            return Task.FromResult(new DriverResult(0, "console-canary", ""));
+            return Task.FromResult(BuildResult ?? new DriverResult(0, "console-canary", ""));
         });
         Driver.When(CheckpointFixtures.IsRun, (request, _) =>
         {

@@ -239,7 +239,7 @@ public sealed class RowRunner
                 _time,
                 cancellationToken).ConfigureAwait(false);
             buildWatch.Stop();
-            request.Activity?.Built(built.TimedOut ? ExitCodes.Timeout : built.ExitCode);
+            request.Activity?.Built(built);
             var verified = false;
             try
             {

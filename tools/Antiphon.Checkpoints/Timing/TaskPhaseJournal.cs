@@ -13,7 +13,8 @@ internal sealed class TaskPhaseJournal(string run, Guid task, TimeProvider time,
     internal const int Days = 14;
     internal const string Final = "checkpoint-v1.jsonl";
     internal const string Stage = "checkpoint-v1.pending";
-    private string DirectoryPath => Path.Combine(run, "timing", task.ToString("D"));
+    private string Root => Path.GetDirectoryName(run)!;
+    private string DirectoryPath => Path.Combine(Root, "timing", task.ToString("D"), Path.GetFileName(run));
     internal static bool Fits(int bytes, int records) =>
         bytes <= TaskPhase.MaxBytes && records <= TaskPhase.MaxRecords;
 
@@ -21,8 +22,7 @@ internal sealed class TaskPhaseJournal(string run, Guid task, TimeProvider time,
 
     internal static bool Admitted(string root)
     {
-        // The two new components may not exist yet. An existing link (even a dangling one)
-        // cannot serve as either component.
+        // Reject existing links, including dangling ones, before creating new components.
         var dir = new DirectoryInfo(root);
         while (!dir.Exists)
         {
@@ -38,18 +38,20 @@ internal sealed class TaskPhaseJournal(string run, Guid task, TimeProvider time,
     {
         var result = new List<Shard>();
         var remaining = 32768;
-        foreach (var runPath in Directory.EnumerateDirectories(root))
+        var timing = Path.Combine(root, "timing");
+        if (!Directory.Exists(timing)) return result;
+        if (File.GetAttributes(timing).HasFlag(FileAttributes.ReparsePoint)) throw new TimingRootException("timing-refused");
+        foreach (var taskDir in Directory.EnumerateDirectories(timing))
         {
             ct.ThrowIfCancellationRequested();
             if (--remaining < 0) throw new TimingReadBoundException();
-            if (File.GetAttributes(runPath).HasFlag(FileAttributes.ReparsePoint)) continue;
-            var timing = Path.Combine(runPath, "timing");
-            if (!Directory.Exists(timing) || File.GetAttributes(timing).HasFlag(FileAttributes.ReparsePoint)) continue;
-            foreach (var dir in Directory.EnumerateDirectories(timing))
+            if (!Guid.TryParseExact(Path.GetFileName(taskDir), "D", out var id)
+                || File.GetAttributes(taskDir).HasFlag(FileAttributes.ReparsePoint)) continue;
+            foreach (var dir in Directory.EnumerateDirectories(taskDir))
             {
+                ct.ThrowIfCancellationRequested();
                 if (--remaining < 0) throw new TimingReadBoundException();
-                if (!Guid.TryParseExact(Path.GetFileName(dir), "D", out var id)
-                    || File.GetAttributes(dir).HasFlag(FileAttributes.ReparsePoint)) continue;
+                if (File.GetAttributes(dir).HasFlag(FileAttributes.ReparsePoint)) continue;
                 foreach (var name in new[] { Stage, Final })
                 {
                     var file = new FileInfo(Path.Combine(dir, name));
@@ -79,8 +81,11 @@ internal sealed class TaskPhaseJournal(string run, Guid task, TimeProvider time,
     {
         var directory = DirectoryPath;
         if (!Admitted(directory) || fault == TimingFault.BeforeSpool) throw new TimingRootException("timing-refused");
+        if (events.Length > TaskPhase.MaxBytes - terminal.Length
+            || !Fits(events.Length + terminal.Length, events.AsSpan().Count((byte)10) + 1))
+            throw new TimingReadBoundException();
         var bytes = events.Length + terminal.Length;
-        var root = Path.GetDirectoryName(run)!;
+        var root = Root;
         using var gate = await TimingJournal.LockAsync(Path.Combine(root, ".build-observation.lock"), ct);
         var existing = Inventory(root, ct);
         var victims = Victims(existing, bytes);
@@ -89,7 +94,14 @@ internal sealed class TaskPhaseJournal(string run, Guid task, TimeProvider time,
         if (retained.Sum(s => s.Size) + bytes > rootBytes || same.Count >= shards
             || !BuildObservationReplay.WithinTaskBudget(run, same.Count + 1, checked((int)same.Sum(s => s.Size) + bytes), ct))
             throw new TimingReadBoundException();
-        foreach (var old in victims) File.Delete(old.Path);
+        foreach (var old in victims)
+        {
+            File.Delete(old.Path);
+            var parent = Path.GetDirectoryName(old.Path)!;
+            if (!Directory.EnumerateFileSystemEntries(parent).Any()) Directory.Delete(parent);
+            var owner = Path.GetDirectoryName(parent)!;
+            if (!Directory.EnumerateFileSystemEntries(owner).Any()) Directory.Delete(owner);
+        }
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, Stage);
         using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -111,7 +123,7 @@ internal sealed class TaskPhaseJournal(string run, Guid task, TimeProvider time,
         var complete = File.Exists(path);
         if (!complete) path = Path.Combine(DirectoryPath, Stage);
         if (!File.Exists(path)) return ([], false);
-        var bytes = ConfinedFileReader.ReadBytes(run, path, TaskPhase.MaxBytes, cancellationToken: ct);
+        var bytes = ConfinedFileReader.ReadBytes(Root, path, TaskPhase.MaxBytes, cancellationToken: ct);
         var records = new List<TaskPhase>();
         ReadOnlySpan<byte> remaining = bytes;
         while (remaining.IndexOf((byte)'\n') is >= 0 and var length)

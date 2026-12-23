@@ -36,6 +36,17 @@ internal sealed class CheckpointBuildObservation(string runDirectory, string run
     private int _recordBytes;
     private bool _truncated;
 
+    internal void Bind(Guid? assigned)
+    {
+        taskId = assigned?.ToString("D");
+        foreach (var record in _records)
+            if (record.BuildPhase is { } phase)
+            {
+                record.BuildPhase = phase with { TaskId = taskId };
+                record.EventId = Event(record.EventKind, phase.BuildId, phase.RequestedAt).EventId;
+            }
+    }
+
     internal static string JournalRoot(string ownedRunDirectory) => Path.Combine(ownedRunDirectory, "build-observation");
 
     internal sealed class Attempt(string invocation, string id, string? project, SourceObservation source,

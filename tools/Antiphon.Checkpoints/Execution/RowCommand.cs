@@ -84,8 +84,7 @@ internal static class RowCommand
         row.Worktree = repo;
 
         row.Source.SourceMode = input.SourceMode;
-        var phases = TaskPhases.Start(time, runtime.EnvironmentLookup("ANTIPHON_TASK_ID"),
-            runtime.EnvironmentLookup("ANTIPHON_SESSION_ID"), null, "standalone", row.RunId);
+        var phases = TaskPhases.Standalone(time, runtime, row.RunId);
         var result = await ExecuteAsync(options, repo, project, outputPath, input, row, runtime, phases).ConfigureAwait(false);
         var report = phases?.Now();
         var exit = row.Complete(result);
@@ -280,8 +279,11 @@ internal static class RowCommand
             {
                 observation!.Complete(observed, observedResult?.BuildState ?? "interrupted", source.BuildSource,
                     observedResult?.Timings?.TestHostWallSeconds);
-                runtime.BuildObservationPublication.Queue(token => observation.PublishAsync(
-                    runtime.BuildObservationJournal, Console.Error.WriteLine, cancellationToken: token), runtime.TimeProvider);
+                runtime.BuildObservationPublication.Queue(async token =>
+                {
+                    if (phases != null) observation.Bind(await phases.AssignedTaskAsync(token));
+                    await observation.PublishAsync(runtime.BuildObservationJournal, Console.Error.WriteLine, cancellationToken: token);
+                }, runtime.TimeProvider);
             }
         }
     }

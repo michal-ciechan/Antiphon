@@ -32,6 +32,11 @@ public sealed record DriverResult(int ExitCode, string Stdout, string Stderr, bo
 {
     // Set only by a driver that observed the child exit and its redirected output close (CARD-1242).
     public DateTimeOffset? Exited { get; init; }
+
+    // Only an executor with actual restoration or clean-start evidence can set these.
+    // The native incremental driver makes neither claim from bin/obj presence.
+    public bool? VerifiedWarm { get; init; }
+    public bool CleanBuild { get; init; }
 }
 
 // The build-observation attempt a driver stamps when the build child starts and when it exits (CARD-1242).

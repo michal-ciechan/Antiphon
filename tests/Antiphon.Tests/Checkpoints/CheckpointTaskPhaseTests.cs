@@ -197,9 +197,14 @@ public sealed class CheckpointTaskPhaseTests : CheckpointTestBase
             events.ShouldNotContain(e => e.Phase == "restore");
             events.Single(e => e.Phase == "build").Cache.ShouldBe("unknown");
         }
-        TaskPhases.Activity.Cache(false, clean: true).ShouldBe("cold");
-        TaskPhases.Activity.Cache(false, true).ShouldBe("verified-warm");
-        TaskPhases.Activity.Cache(false, false, true).ShouldBe("cold-fallback");
+        foreach (var (warm, clean, expected) in new (bool?, bool, string)[]
+                 { (null, true, "cold"), (true, false, "verified-warm"), (false, true, "cold-fallback"), (null, false, "unknown") })
+        {
+            var producer = new TaskPhaseFixture(TempDir(), TaskKey, SessionKey)
+                { BuildResult = new DriverResult(0, "", "") { VerifiedWarm = warm, CleanBuild = clean } };
+            (await producer.ExecuteAsync(false, ct)).ShouldBe(0);
+            producer.Journal.Read(ct).Events.Single(e => e.Phase == "build").Cache.ShouldBe(expected);
+        }
         new[] { 130, 1, 5 }.Select(TaskPhases.Outcome).ShouldBe(["canceled", "failed", "timeout"]);
     }
 
@@ -336,10 +341,17 @@ public sealed class CheckpointTaskPhaseTests : CheckpointTestBase
         await exact.WriteAsync(Padded(65536), terminal, ct);
         exact.Read(ct).Complete.ShouldBeTrue();
         await Should.ThrowAsync<TimingReadBoundException>(() => Empty().WriteAsync(Padded(65537), terminal, ct));
-        var line = sample[..(Array.IndexOf(sample, (byte)10) + 1)];
-        byte[] Lines(int count) => Enumerable.Range(0, count).SelectMany(_ => line).ToArray();
-        await Empty().WriteAsync(Lines(127), terminal, ct);
-        await Should.ThrowAsync<TimingReadBoundException>(() => Empty().WriteAsync(Lines(128), terminal, ct));
+        var seed = arm.Journal.Read(ct).Events.Last();
+        byte[] Lines(int count) => System.Text.Encoding.UTF8.GetBytes(string.Concat(
+            Enumerable.Range(1, count).Select(n => JsonSerializer.Serialize(seed with
+                { Phase = "scan", EventId = Guid.NewGuid(), Sequence = n }, TaskPhase.Json) + "\n")));
+        var marker = JsonSerializer.SerializeToUtf8Bytes(seed with { Sequence = 128 }, TaskPhase.Json);
+        var atCount = Empty();
+        await atCount.WriteAsync(Lines(127), [.. marker, 10], ct);
+        atCount.Read(ct).Events.Length.ShouldBe(128);
+        var overCount = Lines(128);
+        (overCount.Length + terminal.Length).ShouldBeLessThan(65536);
+        await Should.ThrowAsync<TimingReadBoundException>(() => Empty().WriteAsync(overCount, terminal, ct));
         var run = Directory.CreateDirectory(Path.Combine(TempDir(), Stamp)).FullName;
         var many = TaskPhases.Start(arm.Clock, TaskId, SessionId, 1, "grouped", Stamp)!;
         for (var i = 0; i < 129; i++) many.Record("scan", many.Now());

@@ -503,7 +503,7 @@ public sealed class RunScheduler
                 TimeSpan.FromMinutes(deadlineMinutes),
                 _buildTimeProvider,
                 cancellationToken).ConfigureAwait(false);
-            phase?.Built(result.TimedOut ? ExitCodes.Timeout : result.ExitCode);
+            phase?.Built(result);
             sourceOk = request.SourceGuard?.Observe() != false;
             cancellationToken.ThrowIfCancellationRequested();
 
