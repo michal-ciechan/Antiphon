@@ -619,10 +619,10 @@ public sealed class C2682WarmRetentionTests
         File.Copy(checkout + "/README.md", checkout + "/" + source);
         using (var repo = new LibGit2Sharp.Repository(checkout))
         {
-            repo.Index.Add(repo.Lookup<LibGit2Sharp.Blob>(repo.Index["README.md"].Id),
+            repo.Index.Add((LibGit2Sharp.Blob)repo.Lookup(repo.Index["README.md"].Id),
                 source, LibGit2Sharp.Mode.NonExecutableFile);
             repo.Index.Write();
-            var head = repo.Commit("tracked output", ScratchGit.Sig(), ScratchGit.Sig());
+            var head = repo.Commit("tracked output", ScratchGit.Sig(), ScratchGit.Sig(), new LibGit2Sharp.CommitOptions());
             ScratchGit.SetRef(checkout, "refs/remotes/origin/published", head.Sha);
         }
         await tracked.Pool.MaintainAsync(ct);
