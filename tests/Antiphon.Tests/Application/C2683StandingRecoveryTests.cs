@@ -6,6 +6,7 @@ using Antiphon.Messaging.Client.Testing;
 using Antiphon.Messaging.Slack;
 using Antiphon.Messaging.Tests.FakeSlack;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -194,6 +195,7 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
         await CheckAfterClearAsync("Failed");
         both.Status = AgentStatus.Idle;
         await CheckAfterClearAsync(null);
+        await CheckCombinedStartsAsync(f);
 
         async Task CheckAfterClearAsync(string? expected)
         {
@@ -210,6 +212,70 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
             row.ConditionKey.ShouldBe(Marker(both));
             row.Headline.ShouldContain(expected);
             row.Headline.ShouldBe(summary);
+        }
+    }
+
+    private static async Task CheckCombinedStartsAsync(Scenario f)
+    {
+        // Both continuity choices, every pair of holds and all three together.
+        var cases = new (Reason? Reason, bool Herdr, bool Latch)[]
+        {
+            (Reason.NativeSessionMissing, true, false),
+            (Reason.TargetMissing, true, true),
+            (Reason.NativeSessionMissing, false, true),
+            (null, true, true),
+        };
+        var starts = cases.Select(c =>
+        {
+            var agent = f.Add();
+            var session = f.Session(agent, SessionStatus.Failed);
+            var state = f.State(agent);
+            if (c.Herdr) state.HerdrFailureHeldAt = f.Now;
+            if (c.Latch) state.LivenessLatchedAt = f.Now;
+            if (c.Reason != null)
+            {
+                state.ContinuityHeldAt = f.Now;
+                state.ContinuityReason = c.Reason;
+                if (c.Reason == Reason.TargetMissing) agent.PersistentSessionId = null;
+                else state.ContinuitySessionId = session.Id;
+            }
+            return (agent, session, c.Reason, c.Herdr, adapter: new FakeAgentProtocolAdapter());
+        }).ToArray();
+        await f.Db.SaveChangesAsync(Ct);
+        var summaries = await f.SummariesAsync();
+        await using var launch = AgentSupervisionTests.BuildHarness(f.Root, starts.Select(s => s.adapter).ToArray(),
+            definitionKind: "ClaudeCode", connectionString: f.ConnectionString);
+        var retry = new StartAgentRequest(RetryContinuity: true);
+        var refused = await Should.ThrowAsync<ConflictException>(() => launch.Control.StartAsync(starts[0].agent.Id, retry, Ct));
+        refused.Code.ShouldBe("herdr_supervision_held");
+        foreach (var (agent, session, reason, herdr, adapter) in starts)
+        {
+            var guidance = summaries[agent.Id]!;
+            StartAgentRequest request;
+            if (herdr && reason != null)
+            {
+                const string post = "POST /api/agents/{id}/start ";
+                guidance.ShouldContain(post);
+                (guidance + " " + Link(agent)).Length.ShouldBeLessThan(200);
+                var body = guidance.Split(post).Last().Replace("<owned-id>", session.Id.ToString("D"));
+                request = JsonSerializer.Deserialize<StartAgentRequest>(body, JsonSerializerOptions.Web)!;
+                request.ShouldBe(reason == Reason.TargetMissing
+                    ? new StartAgentRequest(ResumeSessionId: session.Id, ResetHerdrFailureHold: true)
+                    : retry with { ResetHerdrFailureHold = true });
+            }
+            else
+            {
+                guidance.ShouldContain(herdr ? "Retry and resume" : Repair);
+                request = herdr ? new StartAgentRequest(ResetHerdrFailureHold: true) : retry;
+            }
+            await using var scope = launch.Provider.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<AgentControlService>().StartAsync(agent.Id, request, Ct);
+            await launch.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(10), Ct);
+            adapter.StartedSessionId.ShouldBe(session.Id);
+            var saved = await f.Db.AgentSupervisionStates.AsNoTracking().SingleAsync(s => s.AgentId == agent.Id, Ct);
+            saved.ContinuityHeldAt.ShouldBeNull();
+            saved.HerdrFailureHeldAt.ShouldBeNull();
+            saved.LivenessLatchedAt.ShouldBeNull();
         }
     }
 
@@ -539,9 +605,16 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
             var lost = f.Add();
             await f.Db.SaveChangesAsync(Ct);
             f.SinkFault.Enabled = failLookup;
+            // Red-only fault: silently skip routing on the second cut, leaving Attempts at one.
+            f.Routing.RoutingEnabled = failLookup;
             await f.TickAsync();
+            f.Routing.RoutingEnabled = true;
             var before = (await f.ErrorsAsync(lost)).ShouldHaveSingleItem();
             f.SinkFault.Attempts.ShouldBe(1);
+            var pending = f.Harness.Provider.GetRequiredService<AlertThrottle>().Reserve(sink.Id, f.Now,
+                TimeSpan.FromMinutes(f.Routing.MinMinutesBetweenSends), f.Routing.CriticalBypassWindow);
+            if (failLookup) pending.ShouldBeNull();
+            else pending.ShouldNotBeNull().ShouldHaveSingleItem().ExemplarAlertId.ShouldBe(before.Id);
             f.SinkFault.Enabled = false;
             await f.RestartAsync();
             await f.TickAsync();
@@ -619,6 +692,7 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
         stored.Body.ShouldBe(Canary);
         stored.DeliveryAttempts.ShouldBe(1);
         stored.LastDeliveryBaselineSequence.ShouldBe(42);
+        await CheckLargeRefusalAsync(f);
 
         async Task VerifyAsync(Agent agent, AgentSession previous, string action)
         {
@@ -642,6 +716,41 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
             line.ShouldContain(Link(agent));
             line.ShouldContain(action);
             line.ShouldNotContain(Canary);
+        }
+    }
+
+    private static async Task CheckLargeRefusalAsync(Scenario f)
+    {
+        var agent = f.Add(AgentStatus.Idle);
+        var session = f.Session(agent, SessionStatus.Failed);
+        var messages = Enumerable.Range(1, 100).Select(i => new SessionQueuedMessage
+        {
+            Id = Guid.NewGuid(), AgentSessionId = session.Id, Sequence = i, Body = Canary,
+            CreatedAt = session.CreatedAt, DeliveryAttempts = 1, LastDeliveryBaselineSequence = 42,
+        }).ToArray();
+        f.Db.SessionQueuedMessages.AddRange(messages);
+        await f.Db.SaveChangesAsync(Ct);
+        await f.HoldAsync(agent, session.Id, Reason.AutomaticFreshRefused);
+        await f.TickAsync();
+        var alert = (await f.ErrorsAsync(agent)).ShouldHaveSingleItem();
+        var incident = await f.Db.AgentIncidents.AsNoTracking().SingleAsync(i => i.AgentId == agent.Id
+            && i.Kind == AgentIncidentKind.StandingAutomaticFreshRefused, Ct);
+        var stored = await f.Db.SessionQueuedMessages.AsNoTracking().Where(m => m.AgentSessionId == session.Id)
+            .OrderBy(m => m.Sequence).ToListAsync(Ct);
+        stored.Select(m => (m.Id, m.Sequence)).ShouldBe(messages.Select(m => (m.Id, m.Sequence)));
+        stored.ShouldAllBe(m => m.Status == QueuedMessageStatus.Pending && m.Body == Canary
+            && m.DeliveryAttempts == 1 && m.LastDeliveryBaselineSequence == 42);
+        var preview = alert.Detail![..199];
+        preview.ShouldContain(Refusal);
+        preview.ShouldContain(Link(agent));
+        foreach (var text in new[] { incident.Message, alert.Detail })
+        {
+            text.ShouldContain(agent.Id.ToString("D"));
+            text.ShouldContain(session.Id.ToString("D"));
+            text.ShouldNotContain(Canary);
+            text.ShouldContain(messages[^1].Id.ToString("D"));
+            text.ShouldContain(string.Join(",", messages.Select(m => m.Id)));
+            text.ShouldContain("prior conversation retained");
         }
     }
 
