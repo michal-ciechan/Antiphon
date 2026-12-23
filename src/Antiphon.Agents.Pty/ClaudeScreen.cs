@@ -81,14 +81,23 @@ public static partial class ClaudeScreen
         if (string.IsNullOrEmpty(screen))
             return false;
 
-        var rows = screen.ReplaceLineEndings("\n").Split('\n');
+        var rows = screen.TrimEnd().ReplaceLineEndings("\n").Split('\n');
         var bottom = LastRuleRow(rows, rows.Length - 1);
         if (bottom < 0)
             return false;
         var below = 0;
         for (var r = bottom + 1; r < rows.Length; r++)
         {
-            if (rows[r].Trim().Length == 0)
+            var row = rows[r].Trim();
+            // In Claude 2.1.280 the Working footer replaces the entire hint bar.
+            if (row.Replace('\u00a0', ' ') == "⏸ manual mode on · esc to interrupt · ← for agents")
+            {
+                if (r != bottom + 1 || r != rows.Length - 1)
+                    return false;
+                below++;
+                continue;
+            }
+            if (row.Length == 0)
                 continue;
             if (!IsComposerHintRow(rows[r]))
                 return false;
@@ -100,13 +109,21 @@ public static partial class ClaudeScreen
         if (top < 0 || bottom - top < 2 || rows[top].Trim().Length != rows[bottom].Trim().Length)
             return false;
 
-        var first = rows[top + 1].Trim().Trim('│').Trim();
+        // Only a border before the prompt can establish sides. A plain draft can itself be "││".
+        var hasSides = rows[top + 1].TrimStart().StartsWith('│');
+        string ComposerLine(string row)
+        {
+            var text = row.Trim();
+            return hasSides && text is ['│', .., '│'] ? text[1..^1].Trim() : text;
+        }
+
+        var first = ComposerLine(rows[top + 1]);
         if (first.Length == 0 || first[0] is not ('❯' or '>'))
             return false;
 
         var lines = new List<string> { first[1..].Trim() };
         for (var r = top + 2; r < bottom; r++)
-            lines.Add(rows[r].Trim().Trim('│').Trim());
+            lines.Add(ComposerLine(rows[r]));
         content = string.Join('\n', lines).Trim();
         return true;
     }
@@ -139,8 +156,6 @@ public static partial class ClaudeScreen
             || compact.Contains("bypasspermissionson", StringComparison.Ordinal)
             || compact.Contains("accepteditson", StringComparison.Ordinal)
             || compact.Contains("planmodeon", StringComparison.Ordinal)
-            // CARD-1517: match the full 2.1.280 Working footer. "esc to interrupt" alone can be scrollback.
-            || row.Trim().Replace('\u00a0', ' ') == "⏸ manual mode on · esc to interrupt · ← for agents"
             || compact.Contains("shifttabtocycle", StringComparison.Ordinal)
             || compact.Contains("autocompact", StringComparison.Ordinal)
             || compact.Contains("usagelimit", StringComparison.Ordinal)
