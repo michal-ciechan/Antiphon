@@ -9215,21 +9215,22 @@
     },
     {
       "path": "server/Application/Services/TypedBodySpill.cs",
-      "classes": 37,
+      "classes": 38,
       "reason": "cap",
-      "owed": 12,
+      "owed": 13,
       "first": [
         "SessionMessageQueueServiceTests",
         "SessionRuntimeActionDeferralTests",
         "ChannelInboundRecoveryTests",
+        "CheckNoteDeliveryHandoffTests",
         "LandReceiptScanCacheTests",
         "PostLandMutationDeliveryTests",
         "PtyDeliveryCeilingsTests",
-        "ReceiptScanDestinationTests",
-        "RemoteSpillCourierUnitTests"
+        "ReceiptScanDestinationTests"
       ],
       "owedClasses": [
         "ChannelInboundRecoveryTests",
+        "CheckNoteDeliveryHandoffTests",
         "LandReceiptScanCacheTests",
         "PostLandMutationDeliveryTests",
         "PtyDeliveryCeilingsTests",
@@ -13405,14 +13406,14 @@
       "reason": "cap",
       "owed": 187,
       "first": [
+        "RemoteCompletionSpillTests",
         "RemoteControlRecoveryPtyIntegrationTests",
         "StandingRestartEscalationTests",
         "AgentSessionLaunchQueueOwnershipTests",
         "AgentTaskDispatchFailureTests",
         "AttentionServiceTests",
         "CallerWakeTests",
-        "CheckCompactionReceiptTests",
-        "DiagnosticsBundleServiceUnitTests"
+        "CheckCompactionReceiptTests"
       ],
       "owedClasses": [
         "AgentChannelServiceIntegrationTests",
@@ -13471,7 +13472,6 @@
         "CheckCompactionCrashTests",
         "CheckCompactionFactLoadTests",
         "CheckCompactionReceiptTests",
-        "CheckNoteDeliveryHandoffTests",
         "ClosedCardSweepTests",
         "CodexCliObservationGapTests",
         "CodexStartupDeliveryTests",
@@ -13552,6 +13552,7 @@
         "ReceiptScanDestinationIntegrationTests",
         "ReceiptScanDestinationTests",
         "RefocusBriefIdentityTests",
+        "RemoteCompletionSpillTests",
         "RemoteControlMaintenanceQueueTests",
         "RemoteControlModalPersistenceTests",
         "RemoteControlRecoveryPtyIntegrationTests",
@@ -47622,10 +47623,10 @@
         "ChannelOutboundDeliveryTests",
         "ChannelOutboundDiscoveryServiceUnitTests",
         "ChannelOutboundRecoveryTests",
+        "CheckNoteDeliveryHandoffTests",
         "DataRetentionServiceTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "Phase9AgentTaskCheckStoreTests",
-        "RemoteCompletionSpillTests",
         "RemoteControlRecoveryServiceUnitTests",
         "RemoteSpillCourierUnitTests",
         "ReviewReplyDispatcherTests",
@@ -61832,6 +61833,7 @@
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/DeliveredSpillFixture.cs",
       "classes": [
+        "CheckNoteDeliveryHandoffTests",
         "SessionMessageQueueDeliveredSpillRecoveryTests",
         "SessionMessageQueueDeliveredSpillTests"
       ]
@@ -63387,6 +63389,12 @@
       "classes": [
         "ProcessSpawnLimitTests",
         "TestDbFixtureLazyInitializationInvariantTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Application/CheckNoteDeliveryHandoffTests.Confirmation.cs",
+      "classes": [
+        "ProcessSpawnLimitTests"
       ]
     },
     {
