@@ -15511,6 +15511,46 @@ namespace Antiphon.Server.Migrations
                     b.ToTable("TaskSupervisionNotices");
                 });
 
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.TaskTimingSummary", b =>
+                {
+                    b.Property<Guid>("TaskId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("ProjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("Truncated")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("TaskId");
+
+                    b.HasIndex("CompletedAt");
+
+                    b.HasIndex("ProjectId", "UpdatedAt");
+
+                    b.ToTable("TaskTimingSummaries", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_TaskTimingSummaries_Payload", "octet_length(\"Payload\") <= 65536");
+                        });
+                });
+
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.TaskWorktreeMirrorBinding", b =>
                 {
                     b.Property<Guid>("Id")
