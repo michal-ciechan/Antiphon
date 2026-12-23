@@ -5,6 +5,8 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using Antiphon.Agents.Pty;
+using Antiphon.Server.Api.Endpoints;
+using Antiphon.Server.Api.Middleware;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -21,6 +23,7 @@ using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -2028,6 +2031,285 @@ public class AgentSessionLaunchFailureTests
             lookupBarrier.SignalRelease();
             ready.TrySetResult(true);
             await queue.WaitForIdleAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+        }
+    }
+
+    private sealed class LaunchReleasePause : SaveChangesInterceptor
+    {
+        public Guid SessionId { get; set; }
+        public Guid ReservationId { get; private set; }
+        public PauseBarrier Barrier { get; } = new();
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (Barrier.Paused.Task.IsCompleted) return result;
+            var release = eventData.Context!.ChangeTracker.Entries<WorkspaceUseReservation>()
+                .SingleOrDefault(e => e.Entity.SessionId == SessionId && e.Entity.Kind == WorkspaceReservationKind.Launch
+                    && e.Property(r => r.Active).OriginalValue && !e.Entity.Active);
+            if (release is not null)
+            {
+                ReservationId = release.Entity.Id;
+                Barrier.SignalPaused();
+                await Barrier.Release.Task.WaitAsync(cancellationToken);
+            }
+            return result;
+        }
+    }
+
+    private sealed record StartResponse(int Status, string? MediaType, bool RetryAfter, JsonElement Body);
+
+    [Test]
+    public async Task C2248_Cleanup_rejects_prompt_then_retry_delivers_once()
+    {
+        // Start the teardown budget only when leaving the case, including disposal of the clone.
+        using var teardown = new CancellationTokenSource();
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            await CheckCleanupRetryAsync(teardown, timer, TestContext.Current!.Execution.CancellationToken)
+                .WaitAsync(teardown.Token);
+        }
+        finally
+        {
+            Console.WriteLine($"C2248 total including disposal {timer.ElapsedMilliseconds}ms");
+        }
+    }
+
+    private static async Task CheckCleanupRetryAsync(CancellationTokenSource teardown,
+        System.Diagnostics.Stopwatch timer, CancellationToken testToken)
+    {
+        void Mark(string phase) => Console.WriteLine($"C2248 +{timer.ElapsedMilliseconds}ms {phase}");
+
+        const string prompt = "Retry the standing launch.\nKeep the complete second line.";
+        const string policyRefreshDelta = "Instructions updated.";
+        var plain = JsonSerializer.SerializeToUtf8Bytes(new { prompt });
+        var pause = new LaunchReleasePause();
+        var failed = new FakeAgentProtocolAdapter { ReadyResult = false };
+        var retry = new FakeAgentProtocolAdapter();
+        await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
+        Mark("clone ready");
+        await using var fixture = await LaunchFixture.CreateAsync(failed, db => db.AddInterceptors(pause), services =>
+        {
+            services.AddSingleton<IAgentProtocolAdapterFactory>(new QueueAdapterFactory([failed, retry]));
+            services.AddScoped<IWorkspaceReservationJournal, WorkspaceReservationJournal>();
+            services.AddScoped<WorkspaceUseAdmission>();
+            services.AddScoped<IWorkspaceUseAdmissionStore, WorkspaceUseAdmissionStore>();
+            services.AddSingleton(Options.Create(new Antiphon.Server.Application.Settings.SessionRunnerSettings
+            {
+                VerifyExecutablesOnServer = false,
+            }));
+            services.AddSingleton<IOptionsMonitor<AgentRegistrySettings>>(
+                new BridgeQueueHarness.OptionsMonitorStub<AgentRegistrySettings>(new()
+                {
+                    DefaultDefinition = "fake",
+                    Definitions = { ["fake"] = new AgentDefinition { Kind = "ClaudeCode", Exe = "fake" } },
+                }));
+        }, database.ConnectionString);
+        fixture.WireDelivery(retry);
+        var sessionId = fixture.SessionId;
+        pause.SessionId = sessionId;
+        var agentId = fixture.AgentId;
+        Mark("bridge and workspace ready");
+
+        // Bind the real routes, with one new scope of the launch fixture per HTTP request.
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Logging.ClearProviders();
+        builder.Services.AddScoped(_ => fixture.Services.CreateScope());
+        void Forward<T>() where T : class => builder.Services.AddScoped(sp =>
+            sp.GetRequiredService<IServiceScope>().ServiceProvider.GetRequiredService<T>());
+        Forward<AgentService>();
+        Forward<AgentControlService>();
+        Forward<AgentRegistry>();
+        Forward<AgentDraftService>();
+        await using var app = builder.Build();
+        app.UseMiddleware<ExceptionMiddleware>();
+        app.MapAgentEndpoints();
+        await app.StartAsync(testToken);
+        using var client = app.GetTestClient();
+        Mark("TestServer started");
+
+        var baseline = await fixture.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
+        await using var db = fixture.CreateObserverContext();
+        db.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.NoTracking;
+        var sessions = db.AgentSessions.Where(s => s.Id == sessionId);
+        var agents = db.Agents.Where(a => a.Id == agentId);
+        var supervision = db.AgentSupervisionStates.Where(s => s.AgentId == agentId);
+        var incidents = db.AgentIncidents.Where(i => i.AgentId == agentId &&
+            (i.Kind == AgentIncidentKind.StandingContinuityHeld || i.Kind == AgentIncidentKind.PolicyRefreshed
+                || i.Kind == AgentIncidentKind.PolicyRefreshFailed)).OrderBy(i => i.Kind).Select(i => i.Kind);
+        var messages = db.SessionQueuedMessages.Where(m => m.AgentSessionId == sessionId);
+        var prompts = db.TranscriptEntries.Where(t => t.AgentSessionId == sessionId && t.Kind == TranscriptKinds.UserPrompt);
+        await sessions.ExecuteUpdateAsync(u => u.SetProperty(s => s.StandingAgentId, agentId)
+            .SetProperty(s => s.ComposedBundleStamp, "board-api v00000001")
+            .SetProperty(s => s.InstructionFileStamp, "AGENTS.md v00000002"), testToken);
+        await agents.ExecuteUpdateAsync(u => u.SetProperty(a => a.WorkingDirectory, fixture.Workspace)
+            .SetProperty(a => a.Kind, AgentKind.ClaudeCode).SetProperty(a => a.AlwaysOn, true)
+            .SetProperty(a => a.RemoteControlEnabled, false).SetProperty(a => a.SystemPromptAppend, (string?)null), testToken);
+        db.AgentSupervisionStates.Add(new AgentSupervisionState
+        {
+            AgentId = agentId, NextRestartAt = DateTime.UtcNow.AddHours(1), UpdatedAt = DateTime.UtcNow,
+        });
+        await db.SaveChangesAsync(testToken);
+        var original = await sessions.SingleAsync(testToken);
+        original.ComposedBundleStamp.ShouldNotBeNullOrWhiteSpace();
+        original.InstructionFileStamp.ShouldNotBeNullOrWhiteSpace();
+        var restartAt = (await supervision.SingleAsync(testToken)).NextRestartAt.ShouldNotBeNull();
+        var originalIncidents = await incidents.ToArrayAsync(testToken);
+        var generation = original.StartedAt;
+        var queue = fixture.Services.GetRequiredService<AgentSessionLaunchQueue>();
+        var joinClock = new FakeTimeProvider();
+        Mark($"seeded session={sessionId} generation={generation:O} baseline={baseline} restart={restartAt:O}");
+
+        using var watchdog = CancellationTokenSource.CreateLinkedTokenSource(testToken);
+        watchdog.CancelAfter(TimeSpan.FromSeconds(20));
+        var ct = watchdog.Token;
+        Task JoinAsync(CancellationToken token) => queue.WaitForIdleAsync(TimeSpan.FromSeconds(5), token, joinClock);
+
+        async Task<StartResponse> PostAsync(string shape, byte[] json, bool held = true)
+        {
+            using var content = new ByteArrayContent(json);
+            content.Headers.ContentType = new("application/json");
+            using var response = await client.PostAsync($"/api/agents/{agentId}/start", content, ct);
+            var body = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
+            Mark($"{shape} HTTP {(int)response.StatusCode}");
+            if (response.StatusCode == HttpStatusCode.OK)
+            {
+                body.GetProperty("id").GetGuid().ShouldBe(agentId);
+                body.GetProperty("persistentSessionId").GetString().ShouldBe(sessionId.ToString("D"));
+                if (held) body.GetProperty("status").GetInt32().ShouldBe((int)AgentStatus.Failed);
+            }
+            return new((int)response.StatusCode, response.Content.Headers.ContentType?.MediaType,
+                response.Headers.Contains("Retry-After"), body);
+        }
+
+        async Task CheckFailedAsync(bool held)
+        {
+            if (held) queue.OwnsGeneration(sessionId, generation).ShouldBeTrue();
+            else queue.Owns(sessionId).ShouldBeFalse();
+            failed.KillGenerationCalls.ShouldBe([generation]);
+            failed.Lifecycle.ShouldBe(["KillGeneration", "Dispose"]);
+            retry.Started.ShouldBeFalse();
+            failed.Inputs.ShouldBeEmpty();
+            retry.Inputs.ShouldBeEmpty();
+            var reservation = await db.WorkspaceUseReservations.SingleAsync(r => r.SessionId == sessionId
+                && r.Kind == WorkspaceReservationKind.Launch, ct);
+            reservation.Id.ShouldBe(pause.ReservationId);
+            reservation.Active.ShouldBe(held);
+            var agent = await agents.SingleAsync(ct);
+            agent.SessionBackend.ShouldBe(SessionBackend.PtyHost);
+            agent.PersistentSessionId.ShouldBe(sessionId.ToString("D"));
+            agent.Status.ShouldBe(AgentStatus.Failed);
+            var session = await sessions.SingleAsync(ct);
+            session.StartedAt.ShouldBe(generation);
+            session.Status.ShouldBe(SessionStatus.Failed);
+            session.FailureReason.ShouldBe(AgentSessionService.NotReadyBase);
+            session.ComposedBundleStamp.ShouldBe(original.ComposedBundleStamp);
+            session.InstructionFileStamp.ShouldBe(original.InstructionFileStamp);
+            var state = await supervision.SingleAsync(ct);
+            state.NextRestartAt.ShouldBe(restartAt);
+            state.ContinuityHeldAt.ShouldBeNull();
+            state.ContinuityReason.ShouldBeNull();
+            (await incidents.ToArrayAsync(ct)).ShouldBe(originalIncidents);
+            var queued = await messages.CountAsync(ct);
+            var received = await prompts.CountAsync(ct);
+            Mark($"Failed owner={held} reservation={reservation.Id} active={reservation.Active} queued={queued} prompts={received}");
+            queued.ShouldBe(0);
+            received.ShouldBe(0);
+        }
+
+        async Task<(DateTime Generation, Guid Message, Guid Prompt, long Sequence)> CheckDeliveryAsync()
+        {
+            await JoinAsync(ct);
+            var running = await sessions.SingleAsync(ct);
+            running.Status.ShouldBe(SessionStatus.Running);
+            running.StartedAt.ShouldBeGreaterThan(generation);
+            retry.StartedSessionId.ShouldBe(sessionId);
+            retry.StartedAcceptedGeneration.ShouldBe(running.StartedAt);
+            var receipt = (await prompts.ToListAsync(ct)).ShouldHaveSingleItem();
+            string.Equals(receipt.Text, prompt, StringComparison.Ordinal)
+                .ShouldBeTrue($"Expected both lines with LF, received {JsonSerializer.Serialize(receipt.Text)}");
+            var message = (await messages.ToListAsync(ct)).ShouldHaveSingleItem();
+            message.Body.ShouldBe(prompt);
+            message.Status.ShouldBe(QueuedMessageStatus.Sent);
+            message.DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
+            message.DeliveryAttempts.ShouldBe(1);
+            message.LastDeliveryGeneration.ShouldBe(running.StartedAt);
+            message.LastDeliveryBaselineSequence.ShouldBe(baseline);
+            receipt.Sequence.ShouldBeGreaterThan(baseline);
+            receipt.CreatedAt.ShouldBeGreaterThanOrEqualTo(running.StartedAt);
+            retry.Inputs.ShouldBe([$"\u001b[200~{prompt}\u001b[201~", "\r"]);
+            Mark($"Running generation={running.StartedAt:O} messages=1 id={message.Id} prompts=1 id={receipt.Id} sequence={receipt.Sequence} exact=true");
+            return (running.StartedAt, message.Id, receipt.Id, receipt.Sequence);
+        }
+
+        try
+        {
+            queue.EnqueueInteractiveSession(sessionId, agentId, generation,
+                new AgentLaunchSpec("fake", AgentKind.ClaudeCode, "fake", [], new Dictionary<string, string>(),
+                    fixture.Workspace, 120, 30), remoteControlName: null, initialPrompt: "Original launch prompt.");
+            StartResponse[] held;
+            StartResponse mixed;
+            try
+            {
+                await pause.Barrier.Paused.Task.WaitAsync(ct);
+                Mark("readiness failed, launch release paused");
+                await CheckFailedAsync(held: true);
+                held =
+                [
+                    await PostAsync("ordinary", plain),
+                    await PostAsync("resume", JsonSerializer.SerializeToUtf8Bytes(new { prompt, resumeSessionId = sessionId })),
+                    await PostAsync("continuity", JsonSerializer.SerializeToUtf8Bytes(new { prompt, retryContinuity = true })),
+                ];
+                mixed = await PostAsync("mixed", JsonSerializer.SerializeToUtf8Bytes(new { prompt, policyRefreshDelta }));
+                (await PostAsync("omitted", "{}"u8.ToArray())).Status.ShouldBe(200);
+                (await PostAsync("blank", JsonSerializer.SerializeToUtf8Bytes(new { prompt = " \t\n" }))).Status.ShouldBe(200);
+                (await PostAsync("policy", JsonSerializer.SerializeToUtf8Bytes(new { prompt = (string?)null, policyRefreshDelta }))).Status.ShouldBe(200);
+                foreach (var conflict in new[]
+                {
+                    await PostAsync("fresh", JsonSerializer.SerializeToUtf8Bytes(new { prompt, fresh = true })),
+                    await PostAsync("switch", JsonSerializer.SerializeToUtf8Bytes(new { prompt, resumeSessionId = Guid.NewGuid() })),
+                })
+                {
+                    conflict.Status.ShouldBe(409);
+                    conflict.Body.GetProperty("code").GetString().ShouldBe("standing_resume_current_active");
+                }
+                await CheckFailedAsync(held: true);
+            }
+            finally
+            {
+                pause.Barrier.SignalRelease();
+            }
+            await JoinAsync(ct);
+            await CheckFailedAsync(held: false);
+
+            (await PostAsync("resend", plain, held: false)).Status.ShouldBe(200);
+            var delivered = await CheckDeliveryAsync();
+            (await PostAsync("live", plain, held: false)).Status.ShouldBe(200);
+            (await CheckDeliveryAsync()).ShouldBe(delivered);
+
+            // Compare last so even a 200 on the old server proves loss through release and one receipt on resend.
+            var statuses = held.Select(r => r.Status).ToArray();
+            Mark($"held statuses=[{string.Join(",", statuses)}]");
+            statuses.ShouldBe([409, 409, 409]);
+            foreach (var refusal in held.Append(mixed))
+            {
+                refusal.Status.ShouldBe(409);
+                refusal.MediaType.ShouldBe("application/problem+json");
+                refusal.Body.GetProperty("status").GetInt32().ShouldBe(409);
+                refusal.Body.GetProperty("code").GetString().ShouldBe("standing_start_cleanup_pending");
+                refusal.Body.GetProperty("detail").GetString().ShouldBe(
+                    "The previous launch is still settling. No prompt was accepted. Retry Start after cleanup.");
+                refusal.Body.GetProperty("traceId").GetString().ShouldNotBeNullOrWhiteSpace();
+                refusal.RetryAfter.ShouldBeFalse();
+            }
+        }
+        finally
+        {
+            teardown.CancelAfter(TimeSpan.FromSeconds(50));
+            await JoinAsync(teardown.Token);
+            Mark("disposing host, bridge and clone");
         }
     }
 
