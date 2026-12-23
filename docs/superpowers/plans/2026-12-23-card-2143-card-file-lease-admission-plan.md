@@ -45,7 +45,9 @@ For real sync use these steps in the existing partial service.
 | Eligible target but toplevel missing, failed or unusable, or authoritative target differs | Reuse the existing sanitized inspection-failure result. HTTP 200, both skip reasons `git_error`, non-null generic error, null SHA, zero written/deleted/unchanged, ineligible `status_unavailable`, warning codes including `git_error`, null pending flags so `RemovalPending` stays true. No raw path or exception text from the failure. Do not pin, invalidate ownership, mark clean or attempt cleanup/publication. Let a later ordinary call retry. |
 | Dry run | A resolvable busy project-path root still conflicts. A missed project lookup still allows read-only projection when inspection succeeds. No pin, temporary cleanup, file, index, HEAD, clean-skip or warning-cache changes. |
 
-Retain the current per-board conflict wrapping in `SyncAllAsync` and the existing exception/result distinction of direct callers. A failure reported as a result does not turn the pre-commit sweep into a new whole-index commit veto.
+Retain the current per-board conflict wrapping in `SyncAllAsync` and the existing exception/result distinction of direct callers. **Round 1 repair (37cca80f).** A failed inspection alone must not veto unrelated commits. When Git cleanup is unknown, the pre-commit sweep must establish whether the refused board's managed markdown is dirty. Use one read-only, scoped Git status across those boards, including untracked files because one caller stages everything. Limit the selection to immediate markdown children of each pinned or computed board directory. A clean selection permits the commit. Changed managed paths or an unavailable selection raise `card_file_cleanup_required` before committing or staging anything further. Preserve working and staged bytes for a fresh ordinary retry. Never retry the failed identity lookup inside that sweep.
+
+The only production caller is the scoped callback in AntiphonComposition. CardFilePreCommitSweep awaits it and propagates conflicts to both GitWorkspaceService.CommitOnlyAsync without paths and GitService.CommitAllChangesAsync. Explicit pathspecs bypass this sweep. No signature, endpoint, hosted sweep or lease changes. An outside writer changing the selection after the check remains unsupported.
 
 ## Known issues
 
@@ -134,6 +136,8 @@ Closed list, **Any** lane for both rows. On December 23 the runner defaults and 
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2143-red/` | any-lease-red | `/*/Antiphon.Tests.Application/CardFileSyncAdmissionTests/*` | V-1 through V-9, R-1 through R-9 | 9 executed, V-1 through V-6 fail as specified, 3 pass, 0 skipped | 9 | 10 |
 | CP-2 | S2 | `tests/Antiphon.Tests -> bin-c2143-green/` | any-lease-green | `/*/Antiphon.Tests.Application/CardFileSyncAdmissionTests/*` | V-1 through V-9, R-1 through R-9 | 9 passed, 0 failed or skipped | 9 | 10 |
+| CP-3 | S3 | `tests/Antiphon.Tests -> bin-c2143-commit-red/` | any-commit-red | `/*/Antiphon.Tests.Application/CardFileBoardLookupTests/C2143_*` | V-10 through V-14, R-10 through R-14 | 4 red on HEAD, unrelated control passes | 5 | 10 |
+| CP-4 | S4 | `tests/Antiphon.Tests -> bin-c2143-commit-green/` | any-commit-green | `/*/Antiphon.Tests.Application/CardFileBoardLookupTests/*` | V-10 through V-14, R-10 through R-14 and existing callers | 50 passed, 0 failed or skipped | 50 | 10 |
 
 Import with `scripts/antiphon checkpoints import --plan docs/superpowers/plans/2026-12-23-card-2143-card-file-lease-admission-plan.md --out .antiphon/c2143-plan.yaml`. Apply the timeout pins above in that ignored manifest. Run in the assigned worktree with `row` set to CP-1 after S1, then CP-2 after S2, one isolated build and one filter per invocation. The build labels identify distinct inputs. Use the runner's native output and build slots. Follow `wait` through exit 75. No other ordinary builds, tests or PC runs.
 
@@ -267,3 +271,29 @@ The Windows import read both rows in 144 s including cold launcher and tool setu
 - No missing seam or blocking budget gap. All phase splits and Windows estimates remain provisional. Keep the [measurement plan](#performance-budget) under CARD-2143/1404, separating CP-1 reds and slot waits. Report store and Git decisions, setup, I/O, actual starts and unknown timings with each run. Recalibrate from up to 20 routine successes per platform/filter over 14 days.
 
 **Handoff** — guards=13, mapped=13, missing=0, duplicate PC maps=0. Code owns CP-1 and CP-2. Post-land Mutation owns all 13 PCs.
+
+## Round 1 repair verification (CARD-2143, 37cca80f)
+
+The S1 and S2 results, costs and controls above remain historical. S3 adds [five integration cases](../../../tests/Antiphon.Tests/Application/CardFilePreCommitAdmissionTests.cs) in the existing CardFileBoardLookupTests partial. Run CP-3 against unchanged production. S4 changes only SweepRepositoryAsync in CardTaskFileService. Replay CP-1 and CP-2 green on the repair tip alongside CP-4 and the Final profile's named guards and impacted rows, sharing one build per project. Retain the same timeout pins. The CP-4 class includes the entire CP-3 selection. No manual or OS-specific change.
+
+Use the shared scratch Git template, in-memory opted-out ownership, libgit2 seed and independent HEAD/index reads. Timeout one toplevel lookup in the real sweep. Both commit recipients must observe the conflict, keep HEAD at the original commit, leave the export and notes intact with their original staging, then commit just the notes on retry after cleanup. Verify the new commit's parent and actual bytes. The single unrelated success needs no retry.
+
+| IDs | Exact method in CardFileBoardLookupTests | Distinguishing input and S3 observation |
+|---|---|---|
+| V-10 / R-10 | `C2143_Commit_only_refuses_staged_export` | No pathspec, staged notes and pinned export under the old board name. Export enters HEAD. |
+| V-11 / R-11 | `C2143_Commit_all_refuses_staged_export` | Staged export and unstaged notes. Export enters HEAD. |
+| V-12 / R-12 | `C2143_Commit_all_refuses_untracked_export` | Unpinned board, untracked export in its computed directory. Export enters HEAD. |
+| V-13 / R-13 | `C2143_Unavailable_change_list_refuses_commit` | Also fail scoped status. Export enters HEAD. |
+| V-14 / R-14 | `C2143_Unrelated_changes_can_commit_after_lookup_failure` | Only nested markdown and notes are changed. Both reach HEAD on the first attempt. Pass. |
+
+Additional method-scoped controls for SourceLanding Mutation, each variant a, higher-tier-required until bound. Use the exact V/R method in `/*/*/CardFileBoardLookupTests/<method>` with the same baseline, red, restoration and green requirements above.
+
+| Guard | Control | Compiling defect | Decisive assertion |
+|---|---|---|---|
+| G-14 | PC-14 | Ignore the refused result when collecting managed paths. | R-10 first HEAD contains the export. |
+| G-15 | PC-15 | Select the current name instead of the pinned directory. | R-11 first HEAD contains the export. |
+| G-16 | PC-16 | Skip unpinned boards when collecting paths. | R-12 first HEAD contains the export. |
+| G-17 | PC-17 | Treat a null change list as clean. | R-13 first HEAD contains the export. |
+| G-18 | PC-18 | Refuse even an empty change list. | R-14 receives a conflict. |
+
+Provisional repair budget under CARD-2143/1404 uses the same paired proxy. Allow 10 minutes per main build with its first driver, plus 2 minutes per additional shared driver and a separate invariants build. Five more independent PC cycles add 185 minutes at the original rate. The template costs three Git calls once. In-process seed and assertions avoid replaying export history. Allow up to 22 Git calls per staged retry case including the real cleanup and commit, 13 for working-only retry and 6 for the unrelated case, about 0.6 s per call on the Windows proxy. Only production CLI recipients and cleanup need real Git in this integration class. Its existing Git limiter, per-case repository, event-free fault injection and unchanged product deadlines apply. Keep the same timing collection window and record actuals in the repair report. All 18 controls remain pending.
