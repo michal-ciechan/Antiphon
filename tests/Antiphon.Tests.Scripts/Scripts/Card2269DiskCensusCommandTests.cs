@@ -310,10 +310,18 @@ public sealed class Card2269DiskCensusCommandTests
 
     private static void Veto(RunResult result, string cause)
     {
-        Complete(result.Report).ShouldBe("complete=false");
+        Complete(result.Report).ShouldBe("complete=false", result.Report + result.Stdout);
         result.Exit.ShouldBe(1);
         result.Stdout.Length.ShouldBe(0);
         result.Report.ShouldContain(cause);
+    }
+
+    private static void RefusedBeforeTraversal(RunResult result, string cause)
+    {
+        Veto(result, cause);
+        result.Report.ShouldContain("total bytes=0 ");
+        result.Io.Calls.ShouldNotContain(call => call.StartsWith("list ", StringComparison.Ordinal));
+        result.Io.Probes.ShouldBeEmpty();
     }
 
     [Test]
@@ -431,18 +439,21 @@ public sealed class Card2269DiskCensusCommandTests
     {
         var population = Root + "/" + name;
         var path = population + "/" + CloneName;
-        var io = TempRoot();
+        var io = TempRoot(CloneName);
         io.Dir(population, 1654, Now, CloneName);
-        EligibleClone(io, path, 49);
-        io.File(path + "/payload.txt", 1654, Age(49), 7);
-        foreach (var temp in new[] { population, path, Root })
+        foreach (var child in new[] { path, Clone })
         {
-            var refused = Run(io, Clear, proof: [path], temp: temp);
-            Veto(refused, "cause=overlapping_populations");
-            refused.Report.ShouldContain("total bytes=0 ");
-            io.Calls.ShouldNotContain(call => call.StartsWith("list ", StringComparison.Ordinal));
-            io.Probes.ShouldBeEmpty();
+            io.Dir(child, 1654, Now, "payload.txt");
+            io.File(child + "/payload.txt", 1654, Age(49), 7);
         }
+        foreach (var temp in new[] { population, path, Root })
+            RefusedBeforeTraversal(Run(io, Clear, proof: [path], temp: temp), "cause=overlapping_populations");
+
+        // The same directory is visible at a different path, even without a mount flag.
+        io.Alias(Temp, population);
+        RefusedBeforeTraversal(Run(io, Clear, proof: [Clone]), "cause=overlapping_populations");
+        io.Mount(Temp, bind: true);
+        RefusedBeforeTraversal(Run(io, Clear, proof: [Clone]), "cause=mount");
 
         var sibling = population + "-other";
         io.Dir(sibling, 1654, Now);
@@ -499,13 +510,29 @@ public sealed class Card2269DiskCensusCommandTests
         DiskCensusCommand.Run(["disk-census", "--bad-option"]).ShouldBe(2);
 
         Listed(Run(EligibleTemp(49), Clear, proof: [Clone]));
-        foreach (var fault in new[] { "iterator", "stat", "link", "file", "probe", "control" })
+        foreach (var fault in new[] { "stat", "link", "file", "mount" })
         {
             var bad = EligibleTemp(49);
-            if (fault == "iterator") bad.Stream(Temp, LateFailure());
             if (fault == "stat") bad.ThrowOn(Root + "/review-evidence");
             if (fault == "link") bad.Link(Root + "/evidence", "/fixture/outside");
             if (fault == "file") bad.File(Root + "/evidence", 1654, Age(49));
+            if (fault == "mount") bad.Mount(Root + "/retained", bind: true);
+            RefusedBeforeTraversal(Run(bad, Clear, proof: [Clone]), fault switch
+            {
+                "stat" => "cause=IOException",
+                "mount" => "cause=mount",
+                _ => "cause=invalid_root",
+            });
+        }
+        foreach (var fault in new[] { "iterator", "stat", "probe", "control" })
+        {
+            var bad = EligibleTemp(49);
+            if (fault == "iterator") bad.Stream(Temp, LateFailure());
+            if (fault == "stat")
+            {
+                bad.Dir(Root + "/evidence", 1654, Now, "task-0123abcd");
+                bad.ThrowOn(Evidence);
+            }
             if (fault == "probe") bad = Pair();
             if (fault == "control")
             {
@@ -622,6 +649,8 @@ public sealed class Card2269DiskCensusCommandTests
             Dir("/fixture", 1654, Now);
             Dir(Root, 1654, Now);
         }
+
+        public void Alias(string path, string target) => _nodes[path] = _nodes[target];
 
         public void Mount(string path, bool bind) => _nodes[path] =
             new(DiskCensusKind.Directory, 1654, Now, null, device: bind ? 0UL : 2UL) { MountPoint = bind };
