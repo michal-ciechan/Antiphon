@@ -193,6 +193,30 @@ public sealed class C1677TempSweepTests
             .ShouldBe((0L, true));
         RunnerTempSweep.MeasureUnregistered(target, ref budget).ShouldBe((13L, true));
         RunnerTempSweep.MeasureUnregistered(target + "/missing", ref budget).ShouldBe((0L, false));
+
+        if (OperatingSystem.IsLinux())
+        {
+            using var native = new Scratch();
+            var tree = native.Entry(master, age, 1, 7);
+            var late = native.Entry(master + "/nested", age, 1, 11) + "/f0.bin";
+            var runner = RunnerTempSweep.CreateDefault(native.Root + "/retiring", native.Tmp);
+            var before = await runner.SweepAsync(Request(execute: false), ct);
+            Single(before, master).Bytes.ShouldBe(18);
+            budget = 5;
+            RunnerTempSweep.MeasureUnregistered("/dev/null", ref budget).ShouldBe((0L, true));
+            // The parent file is counted before descending. Lose only the nested file's
+            // native type, after its managed attributes succeeded.
+            var measured = RunnerTempSweep.MeasureUnregistered(tree, ref budget, path =>
+            {
+                var attributes = File.GetAttributes(path);
+                if (path == late)
+                    File.Move(path, native.Root + "/moved");
+                return attributes;
+            });
+            TempSweepNative.LstatKind(late).ShouldBe(-1);
+            budget.ShouldBe(0);
+            measured.ShouldBe((7L, false));
+        }
     }
 
     [Test]

@@ -459,6 +459,48 @@ public sealed class C1677TempSweepServerTests
     }
 
     [Test]
+    public async Task C2269_scratch_rows_keep_the_sweep_identity(CancellationToken ct)
+    {
+        await using var world = await World.StartAsync();
+        world.Settings.TempSweep.Enabled = true;
+        var root = OwnedTempRoot.CreateOwned();
+        try
+        {
+            const string master = "antiphon-1f38be41-master", stage = "antiphon-36404b5a-s1-MMedzmA0";
+            var temp = Directory.CreateDirectory(Path.Combine(root, "tmp")).FullName;
+            foreach (var name in new[] { master, stage, "antiphon-ffffffff-master" })
+            {
+                var tree = Directory.CreateDirectory(Path.Combine(temp, name));
+                await File.WriteAllBytesAsync(Path.Combine(tree.FullName, "payload"), new byte[7], ct);
+            }
+            var runner = new RunnerTempSweep(temp, RunnerTempSweep.RegisteredFamilies, new EmptyHolderScan(),
+                _ => 1654, 1654, TimeProvider.System,
+                new TempSweepLimits { MaxReportedKept = 2, UnregisteredWalkEntries = 3 }, _ => false);
+            world.Rig.Peer.ReplyAsync = async frame =>
+            {
+                if (frame.Operation != PhoneHomeOperation.TempSweep) return null;
+                var request = frame.Payload!.Value.Deserialize<PhoneHomeTempSweepRequest>(PhoneHomeFraming.Json)!;
+                request.Mode.ShouldBe(TempSweepModes.DryRun);
+                return World.Result(frame, await runner.SweepAsync(request, ct));
+            };
+            await world.TickAsync(ct: ct);
+            var sweep = world.Sweeps().ShouldHaveSingleItem();
+            var rows = await world.TempRowsAsync();
+            var path = temp.Replace('\\', '/');
+            rows.Select(r => (r.Path, r.Outcome, r.ReasonCode, r.Branch)).ShouldBe(
+            [
+                (path, "Deferred", "temp_report_truncated", null),
+                (path + "/" + master, "Held", "unregistered_task_scratch", "temp:task-scratch;bytes=7"),
+                (path + "/" + stage, "Held", "scratch_measurement_incomplete", "temp:task-scratch;bytes=0"),
+            ]);
+            rows.ShouldAllBe(r => r.RunnerId == world.Rig.RunnerId && r.DirectoryRemoved == null);
+            rows.Select(r => r.RunId).Distinct().ShouldHaveSingleItem();
+            rows.ShouldAllBe(r => r.OperationId == sweep.RequestId);
+        }
+        finally { OwnedTempRoot.Release(root); }
+    }
+
+    [Test]
     public async Task Enabled_sweep_defaults_to_dry_run_and_records_rows()
     {
         // V-51b (G-112). Execute stays at its default (false), so the frame is DryRun; the reply becomes rows.

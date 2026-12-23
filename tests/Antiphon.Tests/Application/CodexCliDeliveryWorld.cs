@@ -34,6 +34,7 @@ internal static partial class CodexCliRemoteDeliveryFixture
         public required Freeze Freeze { get; init; }
         public bool Remote { get; init; } = true;
         public bool Busy { get; set; }
+        private int? CheckpointHoldGiB { get; init; }
         public AgentKind Kind { get; init; } = AgentKind.Codex;
         // The queue's receipt waits, the terminal and its transcript share this clock. RunnerClaudeAdapter ages a boot by
         // the machine's clock, so a Claude world keeps speed 1.
@@ -51,7 +52,7 @@ internal static partial class CodexCliRemoteDeliveryFixture
         public AppDbContext Context() => new(TestDbFixture.CreateDbContextOptions(Schema.ConnectionString));
 
         public static async Task<World> CreateAsync(RunnerCodexCliVersionDto? sample = null, bool busy = false,
-            AgentKind kind = AgentKind.Codex, bool remote = true, World? after = null)
+            AgentKind kind = AgentKind.Codex, bool remote = true, World? after = null, int? checkpointHoldGiB = null)
         {
             var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
             // The seed commit pushed to a bare origin comes from a per-process template copy (no fixture git per world);
@@ -60,7 +61,7 @@ internal static partial class CodexCliRemoteDeliveryFixture
             try { git = await ScratchGitRepo.CreateSeededWithOriginAsync("c1029-world", "seed.txt", "C1029 retained recipient\n"); }
             catch { await schema.DisposeAsync(); throw; }
             var root = System.IO.Directory.CreateTempSubdirectory("c1029-recipient-").FullName;
-            var world = new World { Schema = schema, Git = git, Root = root, Busy = busy, Kind = kind,
+            var world = new World { Schema = schema, Git = git, Root = root, Busy = busy, Kind = kind, CheckpointHoldGiB = checkpointHoldGiB,
                 // Two worlds that one case compares share a timeline: a world made after another starts at its time.
                 Clock = QueueTestClock.Advancing(kind == AgentKind.ClaudeCode ? 1 : 5, after?.Clock.GetUtcNow()),
                 Remote = remote, Recipient = new(sample) { Kind = kind }, Freeze = new(schema.ConnectionString) };
@@ -138,6 +139,12 @@ internal static partial class CodexCliRemoteDeliveryFixture
                     services.AddSingleton<ISessionRunnerClient>(Remote ? new RoutingSessionRunnerClient(Host.Directory) : local);
                     services.AddSingleton(Host.App.Services.GetRequiredService<IOptions<PhoneHomeRunnerSettings>>());
                     services.AddSingleton<PhoneHomeLaunchPolicy>();
+                    if (CheckpointHoldGiB is int hold)
+                        services.AddSingleton(new WorkspaceDiskPressure(new HostStatsCache(new HostStatsSettings(), Clock),
+                            Options.Create(new WorkspaceDiskAlarmSettings
+                            {
+                                HoldFreeGiB = hold, Runners = { [Host.AllowedRunnerId] = Root },
+                            }), Clock));
                     services.AddSingleton<IOptions<AgentRegistrySettings>>(Options.Create(registry));
                     services.AddSingleton<IOptionsMonitor<AgentRegistrySettings>>(new BridgeQueueHarness.OptionsMonitorStub<AgentRegistrySettings>(registry));
                     services.AddSingleton<IAgentProtocolAdapterFactory>(sp => new KindFactory(
@@ -187,11 +194,11 @@ internal static partial class CodexCliRemoteDeliveryFixture
             await Harness.Runtime.CatchUpTranscriptAsync(sessionId, CancellationToken.None);
         }
 
-        public async Task<Guid> CreateTaskAsync(string body)
+        public async Task<Guid> CreateTaskAsync(string body, AgentTaskRole role = AgentTaskRole.Docs)
         {
             using var scope = Harness.Provider.CreateScope();
             return (await scope.ServiceProvider.GetRequiredService<AgentTaskService>().CreateAsync(
-                new(body, Title: "C1029 delivery", Role: AgentTaskRole.Docs, AgentKind: Kind,
+                new(body, Title: "C1029 delivery", Role: role, AgentKind: Kind,
                     ModelLevel: AgentModelLevel.High, Workspace: WorkspaceMode.Worktree, RunnerId: Remote ? Host.AllowedRunnerId : "local"),
                 new(null, null, Git.Path), CancellationToken.None)).Id;
         }

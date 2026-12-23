@@ -30,6 +30,26 @@ public sealed class CheckpointAppTests : CheckpointTestBase
     }
 
     [Test]
+    [Arguments("start")]
+    [Arguments("run")]
+    public async Task C2269_task_storage_admission_baseline(string verb)
+    {
+        await Start(null, c => { c.Verb = verb; c.Environment.Clear(); }, baseline: true);
+        await Start("checkpoint_baseline_refused", c => c.Verb = verb, baseline: true);
+    }
+
+    [Test]
+    [Arguments("../outside")]
+    [Arguments("/outside")]
+    [Arguments(@"..\outside")]
+    [Arguments("CP-safe.2")]
+    public async Task C2269_task_storage_admission_manifest_id(string id)
+    {
+        await Start(id == "CP-safe.2" ? null : "checkpoint id must be a single path segment",
+            _ => { }, secondId: id);
+    }
+
+    [Test]
     public async Task C2269_task_evidence_budget()
     {
         var message = await Start(StorageCase.Exceeded, c =>
@@ -71,20 +91,24 @@ public sealed class CheckpointAppTests : CheckpointTestBase
         await Start("canceled: caller-requested", c => c.Inventory.CancelAt(c.DebugLeaf, c.Cancel));
     }
 
-    private async Task<string> Start(string? refusal, Action<StorageCase> arrange)
+    private async Task<string> Start(string? refusal, Action<StorageCase> arrange,
+        bool baseline = false, string? secondId = null)
     {
         using var custody = CustodyCheckouts.Answer();
         var c = new StorageCase(TempDir(), custody);
         arrange(c);
-        var manifest = CheckpointFixtures.SampleYaml().Replace("tests/Antiphon.Tests", c.Project)
-            + "\nresultsRoot: " + c.Results + "\n";
+        var manifest = CheckpointFixtures.SampleYaml().Replace("tests/Antiphon.Tests", c.Project);
+        if (secondId != null)
+            manifest += $"\n  - id: '{secondId}'\n    after: [S1]\n    build: bin-ex\n    filter: '/*/*/SiblingTests/*'";
+        manifest += "\nresultsRoot: " + c.Results + "\n";
         File.WriteAllText(Path.Combine(c.Repo, "test.yaml"), manifest);
         var args = new List<string> { c.Verb, "test.yaml", "--repo-root", c.Repo, "--expected-source-sha", new string('a', 40) };
         if (c.Override != null) args.AddRange(["--results-root", c.Override]);
+        if (baseline) args.AddRange(["--baseline", "HEAD"]);
         var output = new StringWriter();
         var guard = new ScriptedOwnerGuard { StarterRefusal = c.OwnerRefusal, TaskId = c.Owner };
         int copies = 0, launches = 0, waits = 0;
-        var exit = await Antiphon.Checkpoints.Program.RunAsync(args.ToArray(), new CheckpointApp.Runtime
+        var runtime = new CheckpointApp.Runtime
         {
             EvidenceEntries = c.Entries, CleanupContext = c.Context, CancellationToken = c.Cancel.Token,
             AvailableBytes = c.ReadVolume, Output = output, EnvironmentLookup = c.Lookup, OwnerGuard = guard.Create,
@@ -93,7 +117,14 @@ public sealed class CheckpointAppTests : CheckpointTestBase
             CopyToolOutput = (from, to) => { copies++; ShadowCopy.CopyToolOutput(from, to, c.Context); },
             Launch = _ => { launches++; return Environment.ProcessId; },
             Wait = run => { waits++; Path.GetDirectoryName(run).ShouldBe(c.Output); return Task.FromResult(0); },
-        });
+        };
+        int exit;
+        try { exit = await Antiphon.Checkpoints.Program.RunAsync(args.ToArray(), runtime); }
+        catch (ManifestValidationException ex) when (secondId != null && ex.Field == "id")
+        {
+            output.WriteLine(ex.Message);
+            exit = ex.ExitCode;
+        }
         var text = output.ToString();
         c.Verify(exit, refusal, text);
         copies.ShouldBe(refusal == null ? 1 : 0);
@@ -105,6 +136,9 @@ public sealed class CheckpointAppTests : CheckpointTestBase
             var request = System.Text.Json.JsonSerializer.Deserialize<RunRequest>(
                 File.ReadAllText(Path.Combine(run, "request.json")), CheckpointApp.Json);
             request!.OwnerTaskId.ShouldBe(guard.TaskId);
+            request.OwnerSessionId.ShouldBe(guard.SessionId);
+            request.OwnerAttempt.ShouldBe(guard.Attempt);
+            if (baseline) request.Baseline.ShouldBe("HEAD");
         }
         return text;
     }

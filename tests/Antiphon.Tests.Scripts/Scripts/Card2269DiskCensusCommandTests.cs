@@ -425,6 +425,35 @@ public sealed class Card2269DiskCensusCommandTests
     }
 
     [Test]
+    [Arguments("debug-evidence")]
+    [Arguments("retained")]
+    public void C2269_overlapping_populations_refuse_before_traversal(string name)
+    {
+        var population = Root + "/" + name;
+        var path = population + "/" + CloneName;
+        var io = TempRoot();
+        io.Dir(population, 1654, Now, CloneName);
+        EligibleClone(io, path, 49);
+        io.File(path + "/payload.txt", 1654, Age(49), 7);
+        foreach (var temp in new[] { population, path, Root })
+        {
+            var refused = Run(io, Clear, proof: [path], temp: temp);
+            Veto(refused, "cause=overlapping_populations");
+            refused.Report.ShouldContain("total bytes=0 ");
+            io.Calls.ShouldNotContain(call => call.StartsWith("list ", StringComparison.Ordinal));
+            io.Probes.ShouldBeEmpty();
+        }
+
+        var sibling = population + "-other";
+        io.Dir(sibling, 1654, Now);
+        var separate = Run(io, Clear, proof: [path], temp: sibling);
+        separate.Exit.ShouldBe(0);
+        separate.Report.ShouldContain($"refused:report_only {path} bytes=7");
+        separate.Report.ShouldContain("total bytes=7 ");
+        separate.Stdout.ShouldBeEmpty();
+    }
+
+    [Test]
     public void C2269_report_only_and_partial_failures()
     {
         const string debug = Root + "/debug-evidence/task-0123abcd";
@@ -538,12 +567,13 @@ public sealed class Card2269DiskCensusCommandTests
         return io;
     }
 
-    private static RunResult Run(CensusIo io, Func<string, DiskCensusObservation> probe, DiskCensusLimits? limits = null, IReadOnlyList<string>? proof = null)
+    private static RunResult Run(CensusIo io, Func<string, DiskCensusObservation> probe, DiskCensusLimits? limits = null,
+        IReadOnlyList<string>? proof = null, string temp = Temp)
     {
         var before = io.Snapshot();
         var stdout = new StringWriter();
         var report = new StringWriter();
-        var exit = DiskCensusCommand.Execute(io, Clock, path => { io.Probes.Add(path); return probe(path); }, 1654, limits ?? DiskCensusLimits.Production, Root, Temp, proof ?? Array.Empty<string>(), stdout, report);
+        var exit = DiskCensusCommand.Execute(io, Clock, path => { io.Probes.Add(path); return probe(path); }, 1654, limits ?? DiskCensusLimits.Production, Root, temp, proof ?? Array.Empty<string>(), stdout, report);
         io.Snapshot().ShouldBe(before);
         var outText = stdout.ToString();
         var reportText = report.ToString();

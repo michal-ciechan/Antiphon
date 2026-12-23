@@ -177,6 +177,106 @@ public sealed class CodexCliObservationGapTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2269_checkpoint_policy_reaches_the_recipient(bool busy)
+    {
+        await using var w = await World.CreateAsync(busy: busy, checkpointHoldGiB: 23);
+        var id = await w.CreateTaskAsync(Body, AgentTaskRole.Custom);
+        if (busy) w.Launches.LoseAcknowledgement = true;
+        else w.Fault.TaskId = id;
+        await w.DispatchAsync();
+        var task = await TaskAsync(w, id);
+        task.Status.ShouldBe(AgentTaskStatus.Dispatched, task.FailureReason);
+        var first = task.AgentSessionId.ShouldNotBeNull();
+        await using var db = w.Context();
+        if (busy)
+        {
+            (await db.AgentTaskEvents.AnyAsync(e => e.AgentTaskId == id && e.Type == AgentTaskEventType.Warning
+                && e.Detail!.Contains("C2269 launch acknowledgement lost"))).ShouldBeTrue();
+        }
+        else
+        {
+            // Brief insertion failed before commit. No process took this launch.
+            w.Fault.Hits.ShouldBe(1);
+            (await db.SessionQueuedMessages.AnyAsync(q => q.ExecutionTaskId == id)).ShouldBeFalse();
+            w.Launches.Discard();
+            w.Clock.Advance(TimeSpan.FromMinutes(w.Harness.Delegation.DeliveryFailTimeoutMinutes + 1));
+            using var scope = w.Harness.Provider.CreateScope();
+            var dispatcher = scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>();
+            (await dispatcher.FailNeverStartedAsync(CancellationToken.None)).ShouldBe(1);
+            await scope.ServiceProvider.GetRequiredService<AgentTaskService>().RetryAsync(id, CancellationToken.None);
+            await w.DispatchAsync();
+            var retry = await TaskAsync(w, id);
+            retry.Attempt.ShouldBe(task.Attempt + 1);
+            retry.AgentSessionId.ShouldNotBe(first);
+            retry.Status.ShouldBe(AgentTaskStatus.Dispatched, retry.FailureReason);
+            task = retry;
+        }
+
+        var session = task.AgentSessionId.ShouldNotBeNull();
+        var mirror = task.RemoteWorktreePath.ShouldNotBeNull();
+        var brief = await QueueAsync(w, id);
+        brief.ExecutionTaskId.ShouldBe(id);
+        brief.AgentSessionId.ShouldBe(session);
+        brief.Status.ShouldBe(QueuedMessageStatus.Pending);
+        brief.RemoteSpillBody.ShouldBe(w.Freeze.Full[id]);
+        var observed = ObserveFile(w, task);
+        w.Launch();
+        await w.JoinLaunchAsync();
+        var terminal = w.Recipient.Terminals[session];
+        var env = terminal.StartedEnv;
+        terminal.StartedCwd.ShouldBe(mirror);
+        env["ANTIPHON_TASK_ID"].ShouldBe(id.ToString());
+        env["ANTIPHON_SESSION_ID"].ShouldBe(session.ToString());
+        if (mirror.StartsWith('/'))
+        {
+            env["ANTIPHON_CHECKPOINT_WORKTREE"].ShouldBe(mirror);
+            env["ANTIPHON_CHECKPOINT_HOLD_GIB"].ShouldBe("23");
+            brief.RemoteSpillBody!.ShouldContain("Assigned checkout: runner mirror " + mirror);
+            brief.RemoteSpillBody.ShouldContain("files only");
+            brief.RemoteSpillBody.ShouldContain("separate verification task");
+            var runtime = new Antiphon.Checkpoints.CheckpointApp.Runtime
+            {
+                EnvironmentLookup = key => env.GetValueOrDefault(key),
+                AvailableBytes = path => { path.ShouldBe(mirror); return (23L << 30) - 1; },
+            };
+            Antiphon.Checkpoints.TaskStorageAdmission.Refusal(runtime, mirror, [],
+                Path.Combine(mirror, ".antiphon/checkpoints"), env["ANTIPHON_TASK_ID"])!
+                .ShouldStartWith("checkpoint_disk_low ");
+        }
+        else
+        {
+            OperatingSystem.IsWindows().ShouldBeTrue();
+            env.ContainsKey("ANTIPHON_CHECKPOINT_WORKTREE").ShouldBeFalse();
+            env.ContainsKey("ANTIPHON_CHECKPOINT_HOLD_GIB").ShouldBeFalse();
+        }
+        if (busy)
+        {
+            terminal.SubmittedBodies.ShouldBeEmpty();
+            await w.RecreateAsync(session);
+            var retained = await QueueAsync(w, id);
+            retained.Id.ShouldBe(brief.Id);
+            retained.RemoteSpillBody.ShouldBe(brief.RemoteSpillBody);
+            retained.DeliveryAttempts.ShouldBe(0);
+            await w.EligibleAsync(session);
+            await w.FlushAsync(session);
+        }
+        await AssertReceiptAsync(w, task, observed, $"C2269 busy={busy}");
+        var generation = await db.AgentSessions.Where(s => s.Id == session).Select(s => s.StartedAt).SingleAsync();
+        var request = new DispatchBriefEnsureRequest(id, task.Attempt, session, task.DispatchedAt!.Value, generation);
+        var receipt = await w.Harness.Queue.EnsureDispatchBriefAsync(request, CancellationToken.None);
+        receipt.Kind.ShouldBe(DispatchBriefKind.Received);
+        receipt.MessageId.ShouldBe(brief.Id);
+        (await w.Harness.Queue.EnsureDispatchBriefAsync(request with { Attempt = task.Attempt + 1 }, CancellationToken.None))
+            .Kind.ShouldBe(DispatchBriefKind.Superseded);
+        terminal.SubmittedBodies.Count.ShouldBe(1);
+        if (session != first)
+            (await db.TranscriptEntries.AnyAsync(e => e.AgentSessionId == first && e.Kind == TranscriptKinds.UserPrompt))
+                .ShouldBeFalse();
+    }
+
+    [Test]
     public async Task C1029_Enqueue_fault_and_retry_keep_identity()
     {
         // Each case owns its world, so the cases run side by side.
