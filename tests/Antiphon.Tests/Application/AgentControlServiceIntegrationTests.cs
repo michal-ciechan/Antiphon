@@ -684,17 +684,15 @@ public class AgentControlServiceIntegrationTests
         {
             var workspace = Path.Combine(tempRoot, "agent-workspace");
             Directory.CreateDirectory(workspace);
-            // Temporary CARD-2681 reproduction. Hold the actual first launch past the old idle budget.
-            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var firstAdapter = new FakeAgentProtocolAdapter { StartGate = gate };
+            var firstAdapter = new FakeAgentProtocolAdapter();
             var freshAdapter = new FakeAgentProtocolAdapter();
             await using var harness = BuildHarness(tempRoot, [firstAdapter, freshAdapter], defaultKind: "ClaudeCode");
 
             async Task WaitForLaunchIdleAsync(string label)
             {
-                // CARD-2681: await queue completion, including persistence after adapter start.
-                // Provisional 23s guard: twice the 11.49s gated launch (6e49e2a9). Revisit with
-                // the next 20 comparable loaded waits in 14 days (CARD-1563). No loaded p95 yet.
+                // Wait through persistence after adapter start. Two loaded waits exceeded 10s (CARD-2681).
+                // The provisional guard doubles the 11.49s launch with an 11s gate (6e49e2a9).
+                // Revisit p95 after 20 comparable loaded waits or 14 days (CARD-1563).
                 using var span = TestTrace.Span(label);
                 await LoadTimeoutWait.UntilSignaledAsync(
                     ct => harness.LaunchQueue.WaitForIdleAsync(Timeout.InfiniteTimeSpan, ct),
@@ -710,23 +708,7 @@ public class AgentControlServiceIntegrationTests
 
             var first = await harness.Control.StartAsync(
                 agent.Id, new StartAgentRequest(Fresh: true, RemoteControl: false), CancellationToken.None);
-            var idle = WaitForLaunchIdleAsync("Herdr queue idle after first launch");
-            try
-            {
-                if (Environment.GetEnvironmentVariable("CARD2681_HOLD") != "never")
-                {
-                    await Task.Delay(TimeSpan.FromSeconds(11));
-                    gate.SetResult();
-                }
-                await idle;
-            }
-            catch
-            {
-                // Release the probe and join the worker before fixture cleanup, even on the expected red.
-                gate.TrySetResult();
-                await harness.LaunchQueue.WaitForIdleAsync(LoadTimeoutBounds.LaunchQueueIdleWait, CancellationToken.None);
-                throw;
-            }
+            await WaitForLaunchIdleAsync("Herdr queue idle after first launch");
             first.PersistentSessionId.ShouldNotBeNull();
             var previousId = Guid.Parse(first.PersistentSessionId);
 
