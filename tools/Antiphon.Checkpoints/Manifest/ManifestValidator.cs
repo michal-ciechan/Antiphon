@@ -55,8 +55,8 @@ public static class ManifestValidator
         var firstRepeat = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var row in manifest.Checkpoints)
         {
-            if (string.IsNullOrWhiteSpace(row.Id))
-                throw new ManifestValidationException("id", "checkpoint id is empty");
+            if (!OutputCleanup.IsPathSegment(row.Id))
+                throw new ManifestValidationException("id", "checkpoint id must be a single path segment");
             if (!cpIds.Add(row.Id))
                 throw new ManifestValidationException("id", $"duplicate checkpoint id '{row.Id}'");
             if (row.After.Count == 0)

@@ -777,7 +777,7 @@ public sealed class RunnerTempSweep
                     continue;
                 }
                 var file = (FileInfo)info;
-                if (!IsRegular(file))
+                if (IsRegular(file) != true)
                     return new WalkResult(TempSweepCodes.UnprovenContent, bytes, null, false, "non-regular " + Relative(path, info.FullName));
                 bytes += file.Length;
                 var byteLimit = _limits.InventoryBytes;
@@ -812,6 +812,7 @@ public sealed class RunnerTempSweep
         Func<string, FileAttributes>? attributes = null)
     {
         long bytes = 0;
+        var complete = true;
         if (budget <= 0) return (0, false);
         var directories = new Stack<string>();
         void Count(string entry)
@@ -822,7 +823,8 @@ public sealed class RunnerTempSweep
             else if (!kind.HasFlag(FileAttributes.ReparsePoint))
             {
                 var file = new FileInfo(entry);
-                if (IsRegular(file)) bytes = checked(bytes + file.Length);
+                if (IsRegular(file) is not { } regular) complete = false;
+                else if (regular) bytes = checked(bytes + file.Length);
             }
         }
 
@@ -839,7 +841,7 @@ public sealed class RunnerTempSweep
                     Count(entry);
                 }
             }
-            return (bytes, true);
+            return (bytes, complete);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OverflowException)
         {
@@ -900,7 +902,7 @@ public sealed class RunnerTempSweep
                     ConfirmHolders();
                     // Portable sweep fixtures use the existing Windows branch.
                     var file = new FileInfo(facts.Path);
-                    if (IsLink(file) || !IsRegular(file) || file.Length != facts.Bytes || file.LastWriteTimeUtc != facts.Newest)
+                    if (IsLink(file) || IsRegular(file) != true || file.Length != facts.Bytes || file.LastWriteTimeUtc != facts.Newest)
                         fileFailure = (TempSweepCodes.ChangedSinceInventory, null);
                     else
                         File.Delete(facts.Path);
@@ -973,12 +975,12 @@ public sealed class RunnerTempSweep
     private static bool IsLink(FileSystemInfo info) =>
         info.Attributes.HasFlag(FileAttributes.ReparsePoint) || info.LinkTarget is not null;
 
-    private static bool IsRegular(FileInfo file)
+    private static bool? IsRegular(FileInfo file)
     {
         if (OperatingSystem.IsWindows())
             return !file.Attributes.HasFlag(FileAttributes.Device);
         var mode = TempSweepNative.LstatKind(file.FullName);
-        return mode == 0x8000;
+        return mode < 0 ? null : mode == 0x8000;
     }
 
     private static bool Exists(string path)

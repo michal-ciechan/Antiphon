@@ -10,7 +10,7 @@ internal static class TaskStorageAdmission
     internal const string Hold = "ANTIPHON_CHECKPOINT_HOLD_GIB";
 
     internal static string? Refusal(CheckpointApp.Runtime runtime, string repo, IEnumerable<string> projects,
-        string resultsRoot, string? taskId, string? rowName = null)
+        string resultsRoot, string? taskId, string? rowName = null, string? baseline = null)
     {
         var assigned = runtime.EnvironmentLookup(Worktree);
         var hold = runtime.EnvironmentLookup(Hold);
@@ -22,9 +22,11 @@ internal static class TaskStorageAdmission
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(assigned));
         if (root != Path.TrimEndingDirectorySeparator(Path.GetFullPath(repo)))
             return $"checkpoint_wrong_worktree assigned={root} selected={repo}";
+        if (!string.IsNullOrWhiteSpace(baseline))
+            return "checkpoint_baseline_refused: use a separate verification task at the baseline commit";
 
         var checkpoints = Path.Combine(root, ".antiphon", "checkpoints");
-        if (!Under(checkpoints, resultsRoot) || rowName != null && Path.GetFileName(rowName) != rowName)
+        if (!Under(checkpoints, resultsRoot) || rowName != null && !OutputCleanup.IsPathSegment(rowName))
             return "checkpoint_results_refused";
 
         foreach (var project in projects)

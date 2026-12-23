@@ -176,13 +176,23 @@ namespace Antiphon.Scripts
                 return node;
             }
 
+            static bool Overlaps(string left, string right) =>
+                left == right || left.StartsWith(right + "/", StringComparison.Ordinal)
+                    || right.StartsWith(left + "/", StringComparison.Ordinal);
+
             try
             {
-                if (DirectoryRoot(temp) is { } tempNode) ConsiderPopulation(temp, tempNode, reportOnly: false);
-                else Incomplete("temp", "invalid_root");
-                if (DirectoryRoot(root) == null) Incomplete("work", "invalid_root");
-                else foreach (var name in EvidenceNames)
-                    ConsiderPopulation(Join(root, name), null, reportOnly: name is "debug-evidence" or "retained");
+                // Evidence roots are siblings. Only the caller's temp root can intersect one.
+                if (Array.Exists(EvidenceNames, name => Overlaps(temp, Join(root, name))))
+                    Incomplete("temp", "overlapping_populations");
+                else
+                {
+                    if (DirectoryRoot(temp) is { } tempNode) ConsiderPopulation(temp, tempNode, reportOnly: false);
+                    else Incomplete("temp", "invalid_root");
+                    if (DirectoryRoot(root) == null) Incomplete("work", "invalid_root");
+                    else foreach (var name in EvidenceNames)
+                        ConsiderPopulation(Join(root, name), null, reportOnly: name is "debug-evidence" or "retained");
+                }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OverflowException)
             {

@@ -716,7 +716,8 @@ public sealed class RunnerWorktreeRetentionService
             Row(run, LaneTemp, WorktreeResidueCandidateOutcome.Deferred, response.Reason ?? "temp_scan_incomplete",
                 null, root, null, runnerId).OperationId = request.RequestId;
         if (response.Truncated)
-            Row(run, LaneTemp, WorktreeResidueCandidateOutcome.Deferred, "temp_report_truncated", null, root, null, runnerId);
+            Row(run, LaneTemp, WorktreeResidueCandidateOutcome.Deferred, "temp_report_truncated", null, root, null, runnerId)
+                .OperationId = request.RequestId;
         await SaveRowsAsync();
         _logger.LogInformation(
             "Runner temp sweep {RunnerId} mode {Mode} emergency={Emergency}: candidates {Candidates} removed {Removed} ({RemovedBytes} bytes) planned {Planned} ({PlannedBytes} bytes) unregistered prefixes {Unregistered}{Truncated}",
