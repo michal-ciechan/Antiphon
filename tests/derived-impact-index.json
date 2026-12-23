@@ -11549,9 +11549,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 581,
+      "classes": 582,
       "reason": "cap",
-      "owed": 556,
+      "owed": 557,
       "first": [
         "DispatchHoldVisibilityTests",
         "DispatchSiblingInspectionTests",
@@ -11895,6 +11895,7 @@
         "PendingNoteWithholdTests",
         "PermissionWaitTests",
         "Phase9AgedQueueRowExpiryStoreTests",
+        "Phase9AgentTaskCheckStoreTests",
         "Phase9AgentTaskDispatcherPartialsStoreTests",
         "Phase9AgentTaskInputStoreTests",
         "Phase9AgentTaskLandRequestStoreTests",
@@ -12123,18 +12124,18 @@
     },
     {
       "path": "server/Domain/Entities/AgentTaskLandNotification.cs",
-      "classes": 56,
+      "classes": 57,
       "reason": "cap",
-      "owed": 31,
+      "owed": 32,
       "first": [
+        "SessionStatePinQueryTests",
         "SettlementSyncRecoveryTests",
         "AgentTaskLandReceiptWatermarkTests",
         "VerificationRoundDeliveryTests",
         "AgentTaskLandQueuedReceiptTests",
         "C0747LandReceiptReplayTests",
         "C0824RefOnlyLandingTests",
-        "AgentTaskLandHeldNotificationTests",
-        "CheckCompactionContinuationUnitTests"
+        "AgentTaskLandHeldNotificationTests"
       ],
       "owedClasses": [
         "AgentTaskLandHeldNotificationTests",
@@ -12162,6 +12163,7 @@
         "ReceiptScanDestinationIntegrationTests",
         "ReviewEvidenceRecoveryUnitTests",
         "ReviewEvidenceSettlementTests",
+        "SessionStatePinQueryTests",
         "SettlementSyncRecoveryTests",
         "TerminalRunnerSeatReleaseTests",
         "VerificationRoundDeliveryTests",
@@ -13403,14 +13405,14 @@
       "reason": "cap",
       "owed": 187,
       "first": [
+        "RemoteControlRecoveryPtyIntegrationTests",
         "StandingRestartEscalationTests",
         "AgentSessionLaunchQueueOwnershipTests",
         "AgentTaskDispatchFailureTests",
         "AttentionServiceTests",
         "CallerWakeTests",
         "CheckCompactionReceiptTests",
-        "DiagnosticsBundleServiceUnitTests",
-        "Phase9ChannelBridgeStoreTests"
+        "DiagnosticsBundleServiceUnitTests"
       ],
       "owedClasses": [
         "AgentChannelServiceIntegrationTests",
@@ -13511,7 +13513,6 @@
         "PendingNoteWithholdTests",
         "PendingSettlementDeliveryTests",
         "Phase9AgedQueueRowExpiryStoreTests",
-        "Phase9AgentTaskCheckStoreTests",
         "Phase9AgentTaskDispatcherPartialsStoreTests",
         "Phase9AgentTaskReplyStoreTests",
         "Phase9BootReplyStoreTests",
@@ -13553,6 +13554,7 @@
         "RefocusBriefIdentityTests",
         "RemoteControlMaintenanceQueueTests",
         "RemoteControlModalPersistenceTests",
+        "RemoteControlRecoveryPtyIntegrationTests",
         "RemoteWorkspacePreparerTests",
         "ReviewPackDispatchApiTests",
         "ReviewReplyDispatcherPostgresTests",
@@ -45947,6 +45949,7 @@
         "LandCompletionFactsUnitTests",
         "LandReceiptScanCacheTests",
         "Phase9AgedQueueRowExpiryStoreTests",
+        "Phase9AgentTaskCheckStoreTests",
         "Phase9ExpectationSnapshotStoreTests",
         "Phase9LandNoteExpirySweepStoreTests",
         "Phase9MergeHelperOutcomeStoreTests",
@@ -45954,8 +45957,7 @@
         "Phase9PublicationAndDistillationStoreTests",
         "Phase9RemoteSpillCourierStoreTests",
         "ReceiptScanDestinationTests",
-        "RemoteCompletionSpillTests",
-        "SessionStatePinQueryTests"
+        "RemoteCompletionSpillTests"
       ]
     },
     {
@@ -47604,8 +47606,8 @@
         "ChannelOutboundRecoveryTests",
         "DataRetentionServiceTests",
         "DelegationDispatchRecoveryBoundaryTests",
+        "Phase9AgentTaskCheckStoreTests",
         "RemoteCompletionSpillTests",
-        "RemoteControlRecoveryPtyIntegrationTests",
         "RemoteControlRecoveryServiceUnitTests",
         "RemoteSpillCourierUnitTests",
         "ReviewReplyDispatcherTests",
@@ -49990,7 +49992,8 @@
       "path": "server/Infrastructure/Data/DbCallSiteMetrics.cs",
       "classes": [
         "DbCallSiteMetricsTests",
-        "DbRateSamplerWiringTests"
+        "DbRateSamplerWiringTests",
+        "Phase9AgentTaskCheckStoreTests"
       ]
     },
     {
@@ -49999,6 +50002,7 @@
         "DbCommandMetricsTests",
         "DbRateSamplerWiringTests",
         "ExternalBoundaryTests",
+        "Phase9AgentTaskCheckStoreTests",
         "PromptSpanOutcomeTests"
       ]
     },
