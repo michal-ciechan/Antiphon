@@ -10,6 +10,10 @@ public interface IWorktreeManager
     Task<WorktreeInfo> CreateVerificationAsync(string repoPath, string identifier, string sha, RepositoryLease lease, CancellationToken ct)
         => throw new NotSupportedException("Verification creation is unavailable.");
 
+    /// <summary>Coordinates of a card creation, before creating or healing anything on disk.</summary>
+    WorkspaceReservationKey CardWorkspace(string repoPath, string cardId) =>
+        throw new NotSupportedException("Card workspace coordinates are unavailable.");
+
     Task<WorktreeInfo> CreateAsync(string repoPath, string cardId, string baseRef, CancellationToken ct);
 
     Task<WorktreeInfo> CreateAsync(string repoPath, string cardId, string baseRef, RepositoryLease lease, CancellationToken ct)

@@ -73,7 +73,7 @@ public interface IRunnerWorktreeRetentionStore
     /// <summary>The session ids on the task's events.</summary>
     Task<List<Guid>> ListEventSessionIdsAsync(Guid taskId, CancellationToken ct);
 
-    /// <summary>Whether any of the sessions is Created, Starting, Running or Stopping.</summary>
+    /// <summary>Whether a linked session is live or still holds a canceled resume's workspace.</summary>
     Task<bool> AnyLiveSessionAsync(List<Guid> sessionIds, CancellationToken ct);
 
     /// <summary>The runner's evidence owners finished by <paramref name="cutoff"/>, by id, at most 100 001 (one past the census limit).</summary>

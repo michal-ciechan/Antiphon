@@ -159,9 +159,14 @@ public sealed class AgentSupervisorStore(AppDbContext db) : IAgentSupervisorStor
                 || !i.FailureReason.StartsWith(StandingBootReceiptKey.Prefix))
             : db.AgentIncidents.Where(i => i.FailureReason == null || !protectedKeys.Contains(i.FailureReason));
 
+        // An obsolete close distinguishes the pending successor from a pre-upgrade launch
+        // in InitializeLegacyAsync. Both pruning policies must keep that evidence.
         prunable = prunable.Where(i => i.Kind != AgentIncidentKind.RunnerSlotReleaseIntent
             || i.FailureReason == null
-            || !i.FailureReason.StartsWith(RunnerSlotIntentMarkers.Pending));
+            || (!i.FailureReason.StartsWith(RunnerSlotIntentMarkers.Pending)
+                && !(i.FailureReason.StartsWith(RunnerSlotIntentMarkers.ClosedResumeFence)
+                    && db.AgentSessions.Any(s => s.Id == i.SessionId && s.Status == SessionStatus.Stopping
+                        && s.FailureReason == DirectResumeCancellation.PendingReason))));
         var resumeNotes = StandingResumeNote.CurrentUnresolved(db);
         prunable = prunable.Where(i => i.FailureReason != StandingResumeNote.RefusalReason
             || !resumeNotes.Any(m => m.AgentSessionId == i.SessionId && m.Id == i.Id));

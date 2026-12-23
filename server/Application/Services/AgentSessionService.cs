@@ -190,10 +190,27 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         DateTime? bootWriteStartedAt = null;
         var bootWriteInFlight = false;
         long? bootWriteBaseline = null;
+        var sessionId = request.PreclaimedSessionId ?? Guid.NewGuid();
+        using var workspaceScope = _scopeFactory.CreateScope();
+        var admission = workspaceScope.ServiceProvider.GetService<WorkspaceUseAdmission>();
+        WorkspaceReservationSnapshot? preparing = null;
 
         try
         {
-            var (worktree, createdWorktree) = await ResolveOrCreateWorktreeAsync(card, attempt, ct);
+            // Touch, creation recovery and hooks can all write the selected directory.
+            // Admit that exact tree once, before any of them, for the eventual session.
+            var current = card.CurrentWorktree is { Status: WorktreeStatus.Active } tree && Directory.Exists(tree.Path)
+                ? tree : null;
+            var repo = current?.RepoPath ?? await ResolveRepoPathAsync(card.Board.Project, ct);
+            WorkspaceReservationKey? key = null;
+            if (admission is not null)
+            {
+                key = current is null ? _worktreeManager.CardWorkspace(repo, card.Identifier)
+                    : WorkspaceReservationKey.For(current.Path, current.Branch, repo);
+                preparing = await admission.RequireConsumerAsync(new(key, WorkspaceReservationKind.Launch,
+                    SessionId: sessionId), ct);
+            }
+            var (worktree, createdWorktree) = await ResolveOrCreateWorktreeAsync(card, attempt, current, repo, key, ct);
 
             var hookContext = new WorkspaceHookContext(
                 worktree.Path,
@@ -212,7 +229,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             RunAttemptStateMachine.Transition(attempt, RunPhase.LaunchingAgent, UtcNow());
             await _store.SaveAsync(ct);
 
-            session = await ResolveSessionAsync(request, card, worktree, ct);
+            session = await ResolveSessionAsync(request, card, worktree, sessionId, ct);
             card.OwnerSessionId = session.Id;
             attempt.AgentSessionId = session.Id;
             attempt.AgentSession = session;
@@ -222,7 +239,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             var spec = await BuildRuntimeLaunchSpecAsync(launchSpec, session, worktree.Path, resumeMode: null, ct);
             EnsureHerdrLaunchAllowed(session, spec);
             claimedLaunch = _launchOwnership?.TryRegister(session.Id, session.StartedAt) ?? false;
-            await AdmitWorkspaceAsync(session, ct);
+            preparing = null; // From here session cleanup owns the reservation.
             await adapter.StartAsync(spec, ct);
 
             RunAttemptStateMachine.Transition(attempt, RunPhase.InitializingSession, UtcNow());
@@ -397,6 +414,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         }
         finally
         {
+            if (preparing is not null)
+                await admission!.ReleaseAsync(preparing, CancellationToken.None);
             if (claimedLaunch && session is not null)
                 _launchOwnership?.Unregister(session.Id);
             if (enrichReadinessFailure && session is not null)
@@ -2567,7 +2586,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             await _store.SaveAsync(ct);
             startingPublished = true;
 
-            var spec = await BuildRuntimeLaunchSpecAsync(launchSpec with { AcceptedStartedAt = generation },
+            var spec = await BuildRuntimeLaunchSpecAsync(launchSpec with
+                { AcceptedStartedAt = generation, ExpectedRunnerStoreId = session.RunnerStoreId },
                 session, cwd, effectiveResumeMode, ct);
             EnsureHerdrLaunchAllowed(session, spec);
             reservation = await AdmitWorkspaceAsync(session, ct);
@@ -2687,6 +2707,11 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             // for the not-found needle, then kill what this resume started (KillAndDisposeAsync —
             // disposing alone leaks the process).
             var sessionNotFound = IsClaudeSessionNotFound(adapter, ex);
+            if (ex is ResumeStoreChangedException && adapter is not null)
+            {
+                await adapter.DisposeAsync();
+                adapter = null;
+            }
             var cleanupKill = adapter is null ? null : await PrepareLaunchCleanupAsync(session, adapter, generation);
             var notReady = ex is AgentNotReadyException && !sessionNotFound;
 
@@ -2815,6 +2840,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         StartAgentSessionRequest request,
         Card card,
         Worktree worktree,
+        Guid sessionId,
         CancellationToken ct)
     {
         var now = UtcNow();
@@ -2848,7 +2874,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
 
         var session = new AgentSession
         {
-            Id = Guid.NewGuid(),
+            Id = sessionId,
             CardId = card.Id,
             WorktreeId = worktree.Id,
             DefinitionName = request.DefinitionName,
@@ -4118,11 +4144,13 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     private async Task<(Worktree Worktree, bool Created)> ResolveOrCreateWorktreeAsync(
         Card card,
         RunAttempt attempt,
+        Worktree? existing,
+        string repoPath,
+        WorkspaceReservationKey? admitted,
         CancellationToken ct)
     {
         var now = UtcNow();
-        if (card.CurrentWorktree is { Status: WorktreeStatus.Active } existing
-            && Directory.Exists(existing.Path))
+        if (existing is not null)
         {
             existing.LastTouchedAt = now;
             attempt.WorktreeId = existing.Id;
@@ -4140,7 +4168,6 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             return (existing, Created: false);
         }
 
-        var repoPath = await ResolveRepoPathAsync(card.Board.Project, ct);
         WorktreeInfo worktreeInfo;
         try
         {
@@ -4154,7 +4181,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         {
             var orphanedWorktree = (await _worktreeManager.ListAsync(repoPath, ct))
                 .FirstOrDefault(w => w.CardId == card.Identifier && !w.CreationIncomplete && Directory.Exists(w.Path));
-            if (orphanedWorktree is null)
+            if (orphanedWorktree is null || (admitted is not null && !WorkspaceReservationKey.Same(
+                    orphanedWorktree.Path, orphanedWorktree.Branch, orphanedWorktree.RepoPath, admitted)))
                 throw;
 
             worktreeInfo = orphanedWorktree;

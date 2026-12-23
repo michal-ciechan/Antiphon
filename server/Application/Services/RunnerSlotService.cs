@@ -154,7 +154,7 @@ public static partial class RunnerSlotService
                     }
                 }
 
-                if (await FinishAsync(store, work, runnerId, sessionId, intent.Message, ct))
+                if (await FinishAsync(store, work, runnerId, sessionId, intent.CreatedAt, intent.Message, ct))
                     finished.Add(sessionId);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -429,7 +429,7 @@ public static partial class RunnerSlotService
             throw;
         }
 
-        await FinishAsync(store, work, runnerId, sessionId, reason, ct);
+        await FinishAsync(store, work, runnerId, sessionId, intent.CreatedAt, reason, ct);
     }
 
     /// <summary>
@@ -438,7 +438,8 @@ public static partial class RunnerSlotService
     /// failed audit save leaves the intents pending.
     /// </summary>
     private static async Task<bool> FinishAsync(
-        IRunnerSlotStore store, IUnitOfWork work, string runnerId, Guid sessionId, string reason, CancellationToken ct)
+        IRunnerSlotStore store, IUnitOfWork work, string runnerId, Guid sessionId, DateTime requestedAt,
+        string reason, CancellationToken ct)
     {
         await using var transaction = await work.BeginAsync(ct, joinExisting: false);
         var direct = PendingPrefix + runnerId;
@@ -446,7 +447,7 @@ public static partial class RunnerSlotService
         var claimed = await store.ClaimPendingAsync(sessionId, direct, swept, ct);
         if (claimed == 0)
             return false;
-        await AuditAsync(store, runnerId, sessionId, reason, ct);
+        await AuditAsync(store, runnerId, sessionId, requestedAt, reason, ct);
         await work.SaveAsync(ct);
         await transaction.CommitAsync(ct);
         return true;
@@ -489,11 +490,15 @@ public static partial class RunnerSlotService
     }
 
     private static async Task AuditAsync(
-        IRunnerSlotStore store, string runnerId, Guid sessionId, string reason, CancellationToken ct)
+        IRunnerSlotStore store, string runnerId, Guid sessionId, DateTime requestedAt, string reason, CancellationToken ct)
     {
         var now = DateTime.UtcNow;
         var session = await store.FindSessionAsync(sessionId, ct);
+        // A lost response can predate a new card launch. Keep the audit, but only
+        // the current owner may end a session on this runner.
         if (session is not null
+            && RunnerRequestIntent.CanonicalRunnerId(session.RunnerId) == RunnerRequestIntent.CanonicalRunnerId(runnerId)
+            && (session.CardId is null || session.StartedAt <= requestedAt)
             && session.Status is SessionStatus.Created or SessionStatus.Starting
                 or SessionStatus.Running or SessionStatus.Stopping)
         {

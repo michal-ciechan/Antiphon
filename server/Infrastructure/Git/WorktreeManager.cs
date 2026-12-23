@@ -55,6 +55,10 @@ public sealed partial class WorktreeManager : IWorktreeManager
         _cardFiles = cardFiles;
     }
 
+    public WorkspaceReservationKey CardWorkspace(string repoPath, string cardId) =>
+        WorkspaceReservationKey.For(Path.Combine(ResolveWorktreeRoot(create: false), BuildDirectoryName(cardId)),
+            BuildBranchName(cardId), repoPath);
+
     public async Task<WorktreeInfo> CreateAsync(string repoPath, string cardId, string baseRef, CancellationToken ct)
     {
         var repository = ResolveExistingDirectory(repoPath, nameof(repoPath));

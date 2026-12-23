@@ -312,6 +312,11 @@ public sealed class PhoneHomeRunnerClient : IPhoneHomeRunnerClient, IVerificatio
 
     public async Task<SessionRunnerSessionDto> StartAsync(Guid sessionId, AgentLaunchSpec spec, CancellationToken ct)
     {
+        // RunnerScopedSessionRunnerClient resolves again on reconnect. Check the
+        // exact connection that will write this frame, even after replacement.
+        if (spec.ExpectedRunnerStoreId is Guid store && _connection.RunnerStoreId != store)
+            throw new Antiphon.Server.Application.Services.ResumeStoreChangedException();
+
         var request = _mapper.ToLaunchRequest(sessionId, spec);
         var constrained = RunnerPlatformWire.IsSpecific(spec.RequiredPlatform);
         var operation = constrained ? PhoneHomeOperation.LaunchPlatformConstrained : PhoneHomeOperation.Launch;

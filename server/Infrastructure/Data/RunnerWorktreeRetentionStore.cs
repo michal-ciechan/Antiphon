@@ -200,7 +200,19 @@ public sealed class RunnerWorktreeRetentionStore(AppDbContext db) : IRunnerWorkt
             .ToListAsync(ct);
 
     public Task<bool> AnyLiveSessionAsync(List<Guid> sessionIds, CancellationToken ct) =>
-        db.AgentSessions.AsNoTracking().AnyAsync(s => sessionIds.Contains(s.Id) && LiveSession.Contains(s.Status), ct);
+        SessionsHoldingWorkspace().AnyAsync(s => sessionIds.Contains(s.Id), ct);
+
+    // Both mirror classification passes and evidence retention need the same hold.
+    // The fence belongs to the incident by id, even when the mirror and server paths differ.
+    private IQueryable<AgentSession> SessionsHoldingWorkspace()
+    {
+        var pending = RunnerSlotStore.ResumeIntents(db);
+        return db.AgentSessions.AsNoTracking().Where(s => LiveSession.Contains(s.Status)
+            || pending.Any(i => i.SessionId == s.Id)
+            || db.AgentIncidents.Any(i => i.SessionId == s.Id && i.Kind == AgentIncidentKind.RunnerSlotReleaseIntent
+                && db.WorkspaceUseReservations.Any(r => r.Id == i.Id && r.Active
+                    && r.Kind == WorkspaceReservationKind.HistoricalFence)));
+    }
 
     public async Task<List<(Guid Id, Guid ConcurrencyToken)>> ListEvidenceOwnersAsync(string runnerId, DateTime cutoff,
         CancellationToken ct)
@@ -235,15 +247,17 @@ public sealed class RunnerWorktreeRetentionStore(AppDbContext db) : IRunnerWorkt
         return owners.Select(owner => (owner.Id, owner.Status)).ToList();
     }
 
-    private IQueryable<AgentTask> EligibleEvidenceOwners(string runnerId, DateTime cutoff) =>
-        db.AgentTasks.AsNoTracking().Where(task => task.RunnerId == runnerId
+    private IQueryable<AgentTask> EligibleEvidenceOwners(string runnerId, DateTime cutoff)
+    {
+        var held = SessionsHoldingWorkspace();
+        return db.AgentTasks.AsNoTracking().Where(task => task.RunnerId == runnerId
             && Terminal.Contains(task.Status) && task.CompletedAt <= cutoff
             && (task.RemoteWorkspaceSlotId == null || task.RemoteWorkspaceSlotReleasedAt != null)
             && (task.Result != null || task.ResultFilePath == null)
             && task.LandRequestedAt == null && task.LandStartedAt == null
             && !db.AgentTaskLandRequests.Any(land => land.TaskId == task.Id && land.IsPending)
             && !db.AgentTaskSyncDebts.Where(SyncDebtRetentionPolicy.Unpaid).Any(debt => debt.TaskId == task.Id)
-            && !db.AgentSessions.Any(session => LiveSession.Contains(session.Status)
-                && (session.Id == task.AgentSessionId || db.AgentTaskEvents.Any(evt =>
-                    evt.AgentTaskId == task.Id && evt.AgentSessionId == session.Id))));
+            && !held.Any(session => session.Id == task.AgentSessionId
+                || db.AgentTaskEvents.Any(evt => evt.AgentTaskId == task.Id && evt.AgentSessionId == session.Id)));
+    }
 }

@@ -43,7 +43,8 @@ public sealed class RunnerSlotStore(AppDbContext db) : IRunnerSlotStore
         }
         return query
             .OrderBy(incident => incident.CreatedAt)
-            .Select(incident => new RunnerSlotPendingIntent(incident.Id, incident.SessionId, incident.FailureReason, incident.Message))
+            .Select(incident => new RunnerSlotPendingIntent(incident.Id, incident.SessionId, incident.FailureReason,
+                incident.Message, incident.CreatedAt))
             .ToListAsync(ct);
     }
 
@@ -151,8 +152,20 @@ public sealed class RunnerSlotStore(AppDbContext db) : IRunnerSlotStore
 
     public void AddIncident(AgentIncident incident) => db.AgentIncidents.Add(incident);
 
-    public Task<AgentSession?> FindSessionAsync(Guid sessionId, CancellationToken ct) =>
-        db.AgentSessions.FirstOrDefaultAsync(s => s.Id == sessionId, ct);
+    public async Task<AgentSession?> FindSessionAsync(Guid sessionId, CancellationToken ct)
+    {
+        var pending = ResumeIntents(db);
+        var tracked = db.AgentSessions.Local.FindEntry(sessionId);
+        var session = await db.AgentSessions.FromSqlInterpolated(
+                $"""SELECT * FROM "AgentSessions" WHERE "Id" = {sessionId} FOR UPDATE""")
+            .Where(s => s.Status != SessionStatus.Stopping || s.FailureReason != DirectResumeCancellation.PendingReason)
+            .Where(s => !pending.Any(i => i.SessionId == s.Id))
+            .SingleOrDefaultAsync(ct);
+        // A tracking query does not refresh an existing entity. The audit needs
+        // the runner, status and generation under this transaction's lock.
+        if (session is not null && tracked is not null) await tracked.ReloadAsync(ct);
+        return session;
+    }
 
     public Task<Guid?> FindPointerAgentIdAsync(string sessionKey, CancellationToken ct) =>
         db.Agents.AsNoTracking()

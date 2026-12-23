@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -5,6 +6,10 @@ using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Application.Services;
+
+// A local refusal before sending Launch. A remote error with the same code cannot skip cleanup.
+internal sealed class ResumeStoreChangedException() : ConflictException(
+    "The connected runner store does not own this session.", "runner_store_changed");
 
 /// <summary>The original recipient and admission of a canceled launch. Cardless stops have no incident or deadline.</summary>
 public sealed record ResumeFence(Guid SessionId, Guid? CardId, DateTime Generation, string RunnerId,
@@ -24,17 +29,21 @@ public sealed record ResumeFence(Guid SessionId, Guid? CardId, DateTime Generati
     internal static ResumeFence? Parse(Guid id, Guid? sessionId, string? marker, DateTime created)
     {
         if (sessionId is not Guid session || !RunnerSlotIntentMarkers.IsResume(marker)) return null;
-        var parts = marker!.Split(':');
-        if (parts.Length != 4 || string.IsNullOrWhiteSpace(parts[2]) || parts[2] == PhoneHomeProtocol.LocalRunnerId)
-            return null;
-        var fields = parts[3].Split('/');
+        var prefix = marker!.StartsWith(RunnerSlotIntentMarkers.ResumeFence, StringComparison.Ordinal)
+            ? RunnerSlotIntentMarkers.ResumeFence : RunnerSlotIntentMarkers.ResumeRecovery;
+        // Runner ids may contain colons. Only the typed suffix is delimiter-free.
+        var separator = marker.LastIndexOf(':');
+        if (separator <= prefix.Length) return null;
+        var runner = marker[prefix.Length..separator];
+        if (string.IsNullOrWhiteSpace(runner) || runner == PhoneHomeProtocol.LocalRunnerId) return null;
+        var fields = marker[(separator + 1)..].Split('/');
         if (fields.Length != 4 || !Guid.TryParse(fields[0], out var store) || store == Guid.Empty
             || !long.TryParse(fields[1], out var ticks) || ticks <= 0 || ticks > DateTime.MaxValue.Ticks
             || ticks % SessionGeneration.MicrosecondTicks != 0
             || !Guid.TryParse(fields[2], out var card) || card == Guid.Empty)
             return null;
         Guid? reservation = Guid.TryParse(fields[3], out var snapshot) ? snapshot : null;
-        var fence = new ResumeFence(session, card, new DateTime(ticks, DateTimeKind.Utc), parts[2], store,
+        var fence = new ResumeFence(session, card, new DateTime(ticks, DateTimeKind.Utc), runner, store,
             reservation, id, created);
         return marker == fence.RetryMarker || marker == fence.RecoveryMarker ? fence : null;
     }

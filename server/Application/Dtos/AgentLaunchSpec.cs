@@ -105,4 +105,8 @@ public sealed record AgentLaunchSpec(
     DateTime? AcceptedStartedAt = null,
     // CARD-0710. Canonical windows/linux when this launch is platform-constrained. Null keeps the legacy route.
     string? RequiredPlatform = null,
-    global::Antiphon.SessionRunner.Contracts.RunnerTaskLaunch? TaskLaunch = null);
+    global::Antiphon.SessionRunner.Contracts.RunnerTaskLaunch? TaskLaunch = null)
+{
+    // Server-only transport constraint. The runner cannot attest to its own selection.
+    internal Guid? ExpectedRunnerStoreId { get; init; }
+}

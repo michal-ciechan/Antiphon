@@ -58,7 +58,7 @@ public interface IRunnerSlotStore
 
     void AddIncident(AgentIncident incident);
 
-    /// <summary>The desktop session row, tracked.</summary>
+    /// <summary>Lock the desktop session for ordinary audit, excluding launches held by resume cancellation.</summary>
     Task<AgentSession?> FindSessionAsync(Guid sessionId, CancellationToken ct);
 
     /// <summary>The agent whose persistent-session pointer is <paramref name="sessionKey"/>, untracked.</summary>
@@ -68,7 +68,8 @@ public interface IRunnerSlotStore
     Task<VerificationExecution?> FindExecutionAsync(Guid executionId, Guid sessionId, DateTime generation, CancellationToken ct);
 }
 
-public sealed record RunnerSlotPendingIntent(Guid Id, Guid? SessionId, string? FailureReason, string Message);
+public sealed record RunnerSlotPendingIntent(Guid Id, Guid? SessionId, string? FailureReason, string Message,
+    DateTime CreatedAt = default);
 
 public sealed record RunnerSlotIntentState(Guid Id, Guid? SessionId, string? FailureReason);
 

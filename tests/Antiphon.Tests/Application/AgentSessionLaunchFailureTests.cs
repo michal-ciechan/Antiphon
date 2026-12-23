@@ -2205,6 +2205,16 @@ public class AgentSessionLaunchFailureTests
         async Task<bool> EligibleAsync(Guid id) => await retention.IsEvidenceOwnerAsync(w.Runner, w.Now.AddHours(-12), id, ct);
         (await EligibleAsync(direct)).ShouldBeFalse();
         (await EligibleAsync(late)).ShouldBeFalse();
+        // Neither an incomplete incident nor a missing reservation grants authority.
+        var marker = (await Debts(db, subject.Id).SingleAsync(ct)).FailureReason;
+        var incidents = db.AgentIncidents.Where(i => i.Id == subject.Intent.Id);
+        var fences = db.WorkspaceUseReservations.Where(r => r.Id == subject.Intent.Id);
+        await incidents.ExecuteUpdateAsync(u => u.SetProperty(i => i.FailureReason, "reconciled"), ct);
+        (await PreviewAsync()).Eligible.ShouldBe(1, "mirror-fence");
+        await incidents.ExecuteUpdateAsync(u => u.SetProperty(i => i.FailureReason, marker), ct);
+        await fences.ExecuteUpdateAsync(u => u.SetProperty(r => r.Active, false), ct);
+        (await PreviewAsync()).Eligible.ShouldBe(1, "mirror-debt");
+        await fences.ExecuteUpdateAsync(u => u.SetProperty(r => r.Active, true), ct);
         (await PreviewAsync()).Eligible.ShouldBe(1);
         await w.CloseAsync(subject.Intent);
         (await EligibleAsync(direct)).ShouldBeTrue();
@@ -5760,9 +5770,12 @@ public class AgentSessionLaunchFailureTests
     {
         public List<string> Writes { get; } = [];
 
+        public WorkspaceReservationKey CardWorkspace(string repoPath, string cardId) =>
+            WorkspaceReservationKey.For(Path.Combine(repoPath, $"card-{cardId}"), $"feat/card-{cardId}", repoPath);
+
         public Task<WorktreeInfo> CreateAsync(string repoPath, string cardId, string baseRef, CancellationToken ct)
         {
-            var worktreePath = Path.Combine(repoPath, $"card-{cardId}");
+            var worktreePath = CardWorkspace(repoPath, cardId).CanonicalPath;
             Writes.Add(worktreePath);
             Directory.CreateDirectory(worktreePath);
             var now = DateTimeOffset.UtcNow;
