@@ -206,7 +206,7 @@ dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-0348/ -- --t
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-0348/ -- --treenode-filter "/*/*/AgentTaskReplyOverlayTests/*"
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-0348/ -- --treenode-filter "/*/*/AgentTaskServiceIntegrationTests/*"
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-0348/ -- --treenode-filter "/*/*/DelegationUnitTests/*"
-dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-0348/ -- --treenode-filter "/*/*/DelegateCheckProbeTests/*"
+dotnet run --project tests/Antiphon.Server.ContextCompaction.Tests --property:OutputPath=bin-0348/ -- --treenode-filter "/*/*/DelegateCheckProbeTests/*"
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-0348/ -- --treenode-filter "/*/*/AgentTaskCheckInterpreterTests/*"
 pwsh -File scripts/test-client.ps1
 Get-ChildItem . -Recurse -Depth 2 -Directory -Filter bin-0348 | Remove-Item -Recurse -Force

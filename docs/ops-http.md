@@ -230,7 +230,7 @@ The `delegate`, `status-snapshot`, `checkpoint-task` and `card` commands (`scrip
 | Runner worktree retention preview (CARD-1677) | POST | `/api/agent-tasks/worktree-residue/runner-retention/{runnerId}/preview` — one DryRun tick for an allow-listed runner (`RunnerWorktreeRetention:Enabled` and `Runners` must name it; shipped on for `server2`); returns `[{ runnerId, sent, runId, examined, eligible, backedOff, stopped, absentSent, queued, minTerminalHours }]`. Never executes, even with the shipped `Execute=true`; with `TempSweep:Enabled=true` it also sends one DryRun temp sweep (Lane `RunnerTemp` rows, CARD-1677 S2). CARD-1804: it runs on the request, so a client timeout cancels it; its run then finishes with a Deferred `tick_cancelled` row (give curl a generous `--max-time`). Kill switch and dry run: docs/docker-stack.md "Runner worktree retention (CARD-1677)". |
 | Runner worktree retention execute (CARD-1794) | POST | `/api/agent-tasks/worktree-residue/runner-retention/{runnerId}/execute` — the operator one-shot reclaim: requires `X-Antiphon-Operator-Token` (403 `operator_token_required` otherwise, a task token included), then one Execute tick for an allow-listed runner even while `Execute=false`; `Enabled` and `Runners` still gate it (409 `retention_disabled` / `runner_not_listed`). CARD-1796: 202 `{ runnerId, runId }` at once, the tick runs in the background; read `GET /api/agent-tasks/worktree-residue/runs/{runId}` until `finishedAt`. The temp sweep stays DryRun. One retention tick runs at a time: this route and preview answer 409 `tick_in_progress` while another (scheduled, preview or execute) runs, in this or (CARD-1804, database advisory lock) another server process. CARD-1804: the run exists when the 202 is answered; a failed, host-stop-cancelled or switched-off tick finishes it with a Deferred `tick_failed` / `tick_cancelled` / `tick_stopped_disabled` / `runner_not_listed` row. CARD-1812: the run save ignores the request abort token; a client already gone before the 202 finishes the run `tick_cancelled` and does not start the tick. A failed unlock drops that connection from the pool, and an Execute send re-checks the tick lock (`tick_lock_lost` when this session no longer holds it). A retain already in flight still relies on the runner's deletion guards and `already_absent`. |
 | Desktop legacy release preview (CARD-0824 S4a) | POST | `/api/agent-tasks/worktree-residue/desktop-legacy-release/preview` — one dry-run tick of the automatic desktop `card-task-*` release (operator only; a child token is refused). Runs even while `WorktreeLegacyRelease:Enabled=false`, never files a release or runs mutating git; returns `{ runId, examined, eligible, filed, retired, backedOff, stopped }`, rows in that run (`would_release`, Held reasons, `over_cap`). Kill switch and dry run: docs/orchestration-loop.md "Automatic desktop worktree release". |
-| Worktree residue run | GET | `/api/agent-tasks/worktree-residue/runs/{runId}?page=` — durable candidate page. A daily (non-preview) run's page omits `Held` candidates whose verdict is unchanged since the previous daily run (CARD-1446 D-5); the run's `candidates`/`held` counters still count them, and a preview lists every row. |
+| Worktree residue run | GET | `/api/agent-tasks/worktree-residue/runs/{runId}?page=0` — use the preview's `id` or the logged run ID. Increment `page` until you have read `totalRows` using `pageSize`. Daily pages omit unchanged cursor-backed `Held` verdicts (CARD-1446 D-5). The run's `candidates` and `held` still count them. Preview lists every row. Compare `path` values for `Inventory` / `Held` / `set_aside_present` across runs. Every scan records these root-wide sightings, even with no matching task. Paths over 1,000 characters appear as the exact leaf with a warning. A sighting never authorizes deletion. Desktop release byte totals and task details are in the [tick logs](orchestration-loop.md) only (CARD-2401). |
 | Release a settled worktree | POST | `/api/agent-tasks/{id}/worktree-retirement` `{ expectedTaskRevision, sourceSha, reportDigest?, noFurtherWorkspaceUse: true, reason, handoffDispositions? }`. Records release; does not delete. Child task tokens cannot release siblings. |
 | Revoke a release | DELETE | `/api/agent-tasks/{id}/worktree-retirement/{retirementId}` — refused after claim or deletion intent. |
 | Land a succeeded Worktree task | POST | `/api/agent-tasks/{id}/land/v2` (CARD-0495; same body and handler as `/land`) — `{ expectedSourceSha: string, reviewEvidenceId?: guid, verify?: string }` — 202 `{ status: "queued" \| "requeued" }`. `GET /api/version` advertises `capabilities: ["land-v2"]` with the build SHA. `scripts/antiphon delegate land` requires that exact marker (case-sensitive) and a full 40/64-hex SHA, then POSTs only `/land/v2`; missing marker/SHA, 404 version, or timeout is exit 1 with zero POSTs. A 404/405 on `/land/v2` is a loud compatibility failure, never a retry to `/land`. Fresh work requires a full 40- or 64-hex `expectedSourceSha` (422 `expected_source_sha_required` if omitted; 422 `expected_source_sha_invalid` if abbreviated). Optional `reviewEvidenceId` must name a clean Review row whose subject/SHA/ref/repository match (409 otherwise). A pending request cannot change SHA, evidence or filter (409 `land_request_identity_conflict`). 409 `land_running` means a land is running in this server now. Read `Landed` / `AlreadyPresent` / `LandedWithResidue` / `LandRefused` and the structured `landing` / `landRequest` / `reviewEvidence` on the task. `GET /api/agent-tasks/{id}` exposes `landRequestedAt`, `landStartedAt`, `landAttempt`, approved original vs verified SHAs. Re-POST of identical pending fields preserves identity; omitted resume fields inherit stored approval. Schema 3 never moves the local target before publication; a schema-2 row (pre-2026-09-25) may have. Legacy `/land` remains for old clients on an upgraded server. |
@@ -460,22 +460,45 @@ Authorization failures are **403**, not conflicts: `handoff_principal_denied`,
 
 ### Runner workspace slots (CARD-0824 S1)
 
-`GET /api/session-runners` and the `runners` array in `GET /api/agent-tasks/pipeline` share an
-optional `workspaceSlotPool` observation from each eligible phone-home runner. The runner reports
-its configured limit (default 100). For example,
-`{"openQuarantines":101,"maxQuarantinedDirectories":100,"degraded":true}` means new slot leases are
-blocked even if the runner has spare seats. Count every open directory, including multiple
-generations of one slot. Equality with the configured limit still permits a new lease under this
-check. The runner checks the ledger again for each new lease. With open quarantines, low disk
-space can also cause `workspace_slot_pool_degraded` while `degraded` is false. The runner
-warning gives the free bytes and the required floor.
+`GET /api/session-runners` and the `runners` array in `GET /api/agent-tasks/pipeline` share the
+optional `workspaceSlotPool` observation from each eligible phone-home runner. When `degraded`
+is true, new slot leases are blocked even with spare seats. Read `reason` in this order.
 
-An omitted observation means unknown. Desktop, disabled slots, older peers, an unreadable initial
-ledger and stale connections can all give this result. A new connection starts without a sample.
-For each current breach, `GET /api/attention` shows one `WorkspaceSlotPoolDegraded` Warning with
-the key `workspace-slot-pool-degraded:{runnerId}` and code `workspace_slot_pool_degraded`. The
-warning clears on the next read after recovery or loss of the observation. Only a fresh count can
-confirm recovery. The warning changes neither seat capacity nor cleanup policy.
+- `quarantine_count` means `openQuarantines` exceeds `maxQuarantinedDirectories` (default 100).
+  Each open directory counts, including different generations of one slot. The runner skips the
+  volume read when over the limit or when no quarantines are open.
+- `disk_floor` means at least one quarantine is open, the count is within the limit and
+  `freeBytes` on the worktree volume is below `floorBytes`. The floor is the larger of 20 GiB
+  and one tenth of total bytes rounded down. `shortfallBytes` is the difference. With 8 open
+  out of 100, 89,638,514,688 B free and a 96,801,251,737 B floor, the pool is 7,162,737,049 B short.
+
+`quarantinedBytes` estimates the size of open directories from their recorded sizes. It can be
+absent and does not predict how much a release would free. A negative entry or overflowing
+sum makes the estimate unavailable. Each applicable heartbeat allows up to one second for a fresh
+reading of the worktree directory's volume. With a heartbeat deadline, the runner reserves
+the configured cadence and 500 ms for delivery, skipping the read if no time remains.
+While a read is stuck, heartbeats continue
+without the pool, even across reconnects. On Windows the observation follows directory
+mounts. Lease admission retains its previous drive-root check, so consult the refusal log
+if the two volumes differ. At or above the floor the new readings remain, `degraded` is false and
+`reason` and `shortfallBytes` disappear even if the count stays the same. A sample reserves
+no space. The runner checks current conditions again for each new lease.
+
+For each breach, `GET /api/attention` shows one `WorkspaceSlotPoolDegraded` Warning with key
+`workspace-slot-pool-degraded:{runnerId}` and code `workspace_slot_pool_degraded`. A disk warning
+includes the byte deficit. Recovery or loss of the sample clears the warning on the next read.
+An omitted pool means **unknown**. This includes a failed volume read, unreadable initial ledger,
+disabled slots, desktop, a new or stale connection, or a peer without pool reporting.
+
+Registration advertises the server's receive limit in `maxMessageUtf8Bytes`. If the extra
+fields exceed either peer's limit, the runner sends just the original pool counts and count
+verdict alongside the other heartbeat data. A frame that still exceeds the limit fails.
+With an older server that omits the limit the runner skips the volume read and sends counts
+alone. Older runners may also send counts alone. The receiver drops invalid or incomplete
+byte pairs. An older panel can show a generic warning. Check the
+runner log for free and floor bytes if the readings are missing with open quarantines. Confirm
+disk recovery from a fresh healthy reading or a fresh zero-open count. Capacity, dispatch
+eligibility and cleanup policy are unchanged.
 
 - Check `GET /api/session-runners/{runnerId}/status` for `workspaceSlotTransitions`.
   The latest live heartbeat lists Leasing, Releasing and Rehoming lasting at least 300 seconds.

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "f5c5d1299bb709d26c514f8429fa1e1ff060ba14bea623e6d5cde95ab9fae7fb",
+  "policyHash": "3cea49f957e13b18a9baa90be672e743271c91a5c17d68f48fbd1de562b329f0",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -54,7 +54,8 @@
     "server-trackersync",
     "server-capacityrecovery",
     "server-dataretention",
-    "server-outbounddelivery"
+    "server-outbounddelivery",
+    "server-contextcompaction"
   ],
   "profiles": {
     "nightly": {
@@ -111,7 +112,8 @@
         "server-trackersync",
         "server-capacityrecovery",
         "server-dataretention",
-        "server-outbounddelivery"
+        "server-outbounddelivery",
+        "server-contextcompaction"
       ],
       "description": "The unattended suites, including the standalone CARD-1564 observability assembly. E2E stays out; OptIn/Explicit still excludes.",
       "exclusions": []
@@ -173,7 +175,8 @@
         "server-trackersync",
         "server-capacityrecovery",
         "server-dataretention",
-        "server-outbounddelivery"
+        "server-outbounddelivery",
+        "server-contextcompaction"
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
@@ -2245,7 +2248,8 @@
     "tests/Antiphon.Server.TrackerSync.Tests/Antiphon.Server.TrackerSync.Tests.csproj",
     "tests/Antiphon.Server.CapacityRecovery.Tests/Antiphon.Server.CapacityRecovery.Tests.csproj",
     "tests/Antiphon.Server.DataRetention.Tests/Antiphon.Server.DataRetention.Tests.csproj",
-    "tests/Antiphon.Server.OutboundDelivery.Tests/Antiphon.Server.OutboundDelivery.Tests.csproj"
+    "tests/Antiphon.Server.OutboundDelivery.Tests/Antiphon.Server.OutboundDelivery.Tests.csproj",
+    "tests/Antiphon.Server.ContextCompaction.Tests/Antiphon.Server.ContextCompaction.Tests.csproj"
   ],
   "suites": {
     "antiphon": {
@@ -2667,6 +2671,13 @@
       "name": "Antiphon.Server.OutboundDelivery.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.OutboundDelivery.Tests",
+      "mode": "unattended"
+    },
+    "server-contextcompaction": {
+      "project": "tests/Antiphon.Server.ContextCompaction.Tests/Antiphon.Server.ContextCompaction.Tests.csproj",
+      "name": "Antiphon.Server.ContextCompaction.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.ContextCompaction.Tests",
       "mode": "unattended"
     }
   },
@@ -3129,10 +3140,16 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.OutboundDelivery.Tests/Antiphon.Server.OutboundDelivery.Tests.csproj",
       "reason": "Smaller builds step 5ad gives outbound delivery tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.ContextCompaction.Tests/Antiphon.Server.ContextCompaction.Tests.csproj",
+      "reason": "Smaller builds step 5ae gives context compaction tests their own nightly and rc suite."
     }
   ],
   "selectionCatalog": {
-    "hash": "5d320804ecd982ddd9945ec5e865f683170cd24503e15775ca51124110f4dad6",
+    "hash": "482ed082af0315072ecfbeb7dd621f8cca3c3091874930d9d6aea6b4bbb26ad6",
     "path": "tests/test-selection-policy.json"
   }
 }

@@ -380,6 +380,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.ContextCompaction\\.Tests/.*$",
+      "sets": [
+        "server.contextcompaction"
+      ],
+      "full": false,
+      "id": "P-SERVER-CONTEXTCOMPACTION"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
         "host.cleanup"
@@ -4478,6 +4487,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.ContextCompaction.Tests/Antiphon.Server.ContextCompaction.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5ae selects context compaction tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.contextcompaction",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -5126,7 +5163,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "5d320804ecd982ddd9945ec5e865f683170cd24503e15775ca51124110f4dad6",
+  "catalogHash": "482ed082af0315072ecfbeb7dd621f8cca3c3091874930d9d6aea6b4bbb26ad6",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

@@ -189,16 +189,21 @@ argument. The historical 63 passes are not a fixed count.
 
 ### Opt-in rc Impact build scope
 
-Set the process environment variable `ANTIPHON_RC_BUILD_MODE=selected` when
-starting the next owned qualification supervisor. The starter binds it for
-the detached launch and the nightly tests hop. An unset variable, an empty
-value, or `clean` selects the existing whole-solution build. Other values
-refuse at binding. Full qualification uses the whole-solution build while
-the selected build awaits its native Windows witness.
+**Keep selected mode disabled** pending the [same-pin Windows comparison (W-1)](superpowers/plans/2026-12-23-card-2271-rc-selected-build-evidence-plan.md#native-windows-acceptance-before-any-enablement).
+Leave `ANTIPHON_RC_BUILD_MODE` unset or set it to `clean`. An empty value also
+selects the whole solution. Only the separately commissioned comparison
+attempt may set `ANTIPHON_RC_BUILD_MODE=selected` in its process environment.
+The supervisor binds the mode for the detached launch and the nightly tests
+hop. Unknown values refuse at binding. Full qualification builds the whole solution.
 
 The selected build writes `rc-preparation.slnf` under the run log directory.
 Its roots come from every native suite the pinned policy and effective suite
 selection can prepare, including suites later omitted by Impact carry.
+After excluding non-required manual suites, selected Impact requires a
+matching assembly and project for every host, including required manual E2E.
+Only `client` and `scripts` have separate dispatch paths. Missing or invalid
+host metadata stops preparation with `unresolved-suite-host:<id>` before
+writing the filter or building either target.
 MSBuild resolves the project references and the existing build-only helper
 targets. The client and script preparation paths still apply. Selected Impact
 requires every native root to have an enabled Debug build mapping before it
@@ -224,10 +229,11 @@ scope, not its outputs: the sync keeps every `bin/` and `obj/`, so it builds
 warm. To build from nothing, delete the checkout's `bin/` and `obj/` folders
 first.
 
-The next eligible Windows Impact run should witness the detached handoff,
-the MSBuild closure and staged helper files. Compare its discovered UIDs
-and selected dispatch entries with a clean run at the same pin and with the
-same suite and carry inputs. Apply the Impact evidence checks above.
+For W-1, run clean and selected Impact attempts serially on native Windows
+at the same pin with identical baseline, policy, suites, selection, seed and
+carry inputs. Compare the detached handoff, MSBuild closure, staged helpers,
+discovered UIDs, planned manifests and ordered dispatch entries. Apply the
+Impact evidence checks above. A whole-solution fallback leaves W-1 open.
 
 ## Inspecting and stopping a qualification
 
@@ -480,15 +486,34 @@ R-2 junction and custody qualification stays pending/required.
 rows and that those obligation gaps still leave coverage incomplete. Since CARD-1686
 it keeps no list of its own: it derives the census from the prefixed policy rows and
 the `[NativeLinuxOnly]` markers under each suite's project directory, and fails on a
-marker without a row or a row without a marker. The census is line-based and never
-lexes C# strings or comments. A line whose trimmed text starts with `[NativeLinuxOnly(`
-is a marker and is parsed. Any other use of the whole word `NativeLinuxOnly` or
-`NativeLinuxOnlyAttribute` fails closed as `marker-noncanonical`, unless its line
-starts with `//`, `/*` or `*` or its file is one of the exact-path exemptions listed
-in `tests/Antiphon.Tests/Scripts/LinuxOnlyCensus.cs` (the attribute definition and the witnesses that reflect over it). So a
-stacked, qualified, spaced or split-line marker, a `using` alias, a string literal and
-a trailing comment all fail, and a marker inside `#if false` or a block comment still
-counts (`C1686_LinuxOnlyCensus` proves these on fixtures). The selection set `release-gate.platform` runs
+marker without a row or a row without a marker. Roslyn parses candidate sources
+as portable .NET 9 Release, C# 13, with all native platforms enabled on every host.
+The first syntax error, even after the last marker, gives `lexer-failure` with the
+physical file, line and diagnostic ID. Only complete declarations before that line
+can count. Explicit `#error` and `#warning` messages do not affect syntax validity.
+
+The trimmed line must start with `[NativeLinuxOnly(` and the attribute must be
+alone in a complete one-line list on a class, record, struct or method. An unsupported
+owner gives `marker-unparsed`. Other whole-word uses of `NativeLinuxOnly` or
+`NativeLinuxOnlyAttribute`, including second uses, literals and trailing comments,
+give `marker-noncanonical`. Exceptions cover comment-only lines beginning with
+`//`, leading block comments and their star-prefixed continuations up to the first
+`*/`, and specific reference forms in the exact files listed in
+`tests/Antiphon.Tests/Scripts/LinuxOnlyCensus.cs`. A block comment cannot supply a key.
+
+A genuine marker inside disabled text such as `#if false` still counts. The census
+first lexes all conditional arms together with a non-branching directive at each
+possible directive line. If a comment or string hides one, the file fails and
+only complete declarations before the first conditional can count. The census
+then parses a separate view for each enclosing sequence of conditional arms
+containing a disabled marker word. A broken view fails and cannot override the
+original parse. A type marker must stay with its type name. A marked method can
+sit inside a conditional, but the whole method must stay in the marker's arm.
+Even an unrelated earlier `#endif` on the path to the method prevents attribution
+because an alternative arm could have changed its enclosing types.
+An unresolved arm, ambiguous declaration or 257th distinct requested path gives
+`unsupported-conditional-marker` with the file and physical line.
+The selection set `release-gate.platform` runs
 `ReleaseGatePlatformTests` when the policy, the census (`LinuxOnlyCensus.cs`) or a narrowly routed marker
 file changes; any other marker file has no rule and selects Full. The compiled
 marker witness is `NativeLinuxPolicyWitnessTests` in each of the four suites.

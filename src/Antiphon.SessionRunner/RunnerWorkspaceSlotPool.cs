@@ -278,26 +278,25 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             throw Refuse("slot_preparation_mismatch");
     }
 
+    internal static WorkspaceSlotPoolSummary WithVolume(WorkspaceSlotPoolSummary summary,
+        IWorkspaceSlotDiskProbe disk, string worktreeRoot)
+    {
+        if (summary.Degraded || summary.OpenQuarantines == 0) return summary;
+        var (free, total) = disk.Volume(worktreeRoot);
+        return summary with { FreeBytes = free, FloorBytes = FreeFloorBytes(total) };
+    }
+
     private void RequirePoolAdmission(WorkspaceSlotLedgerState state)
     {
-        var summary = state.PoolSummary(Settings.MaxQuarantinedDirectories);
-        if (summary.Degraded)
-        {
+        var summary = WithVolume(state.PoolSummary(Settings.MaxQuarantinedDirectories), _disk, _service.WorktreeRoot);
+        if (summary.Reason is not { } reason) return;
+        if (reason == "quarantine_count")
             _logger?.LogWarning("Workspace slot pool degraded: {OpenQuarantines} open quarantined directories exceed {Maximum}",
                 summary.OpenQuarantines, summary.MaxQuarantinedDirectories);
-            throw Refuse(WorkspaceSlotCodes.PoolDegraded);
-        }
-        if (summary.OpenQuarantines > 0)
-        {
-            var (free, total) = _disk.Volume(_service.WorktreeRoot);
-            var floor = FreeFloorBytes(total);
-            if (free < floor)
-            {
-                _logger?.LogWarning("Workspace slot pool degraded: {OpenQuarantines} open quarantined directories, " +
-                    "{FreeBytes} free bytes below floor {FloorBytes}", summary.OpenQuarantines, free, floor);
-                throw Refuse(WorkspaceSlotCodes.PoolDegraded);
-            }
-        }
+        else
+            _logger?.LogWarning("Workspace slot pool degraded: {OpenQuarantines} open quarantined directories, " +
+                "{FreeBytes} free bytes below floor {FloorBytes}", summary.OpenQuarantines, summary.FreeBytes, summary.FloorBytes);
+        throw Refuse(WorkspaceSlotCodes.PoolDegraded);
     }
 
     private async Task<(WorkspaceSlotRecord Slot, bool Created)> PickAsync(WorkspaceSlotLeaseRequest request, CancellationToken ct)

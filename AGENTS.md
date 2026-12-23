@@ -14,7 +14,7 @@ AGENTS.md is the universal repository index and mandatory safety core. Read the 
 | Working GitHub issues directly | [Issue workflow](docs/github-issue-workflow.md) |
 | Operator status, rc progress and ETA, and in-flight work | scripts/antiphon status and [antiphon-status-update](.claude/skills/antiphon-status-update/SKILL.md) |
 | Card state versus session state and decision questions | [docs/agent-card-lifecycle.md](docs/agent-card-lifecycle.md) |
-| Inspecting agents, boards, and live sessions over HTTP | [docs/ops-http.md](docs/ops-http.md); full route map [docs/antiphon-api.md](docs/antiphon-api.md) |
+| Inspecting agents, boards, and live sessions over HTTP | [docs/ops-http.md](docs/ops-http.md); full route map [docs/antiphon-api.md](docs/antiphon-api.md); failed standing agent [docs/incident-runbook-standing-agent-recovery.md](docs/incident-runbook-standing-agent-recovery.md) |
 | Retrieving desktop, runner, Hangfire, remote, and transcript logs | [docs/logs.md](docs/logs.md) |
 | Workflow tracker configuration | [docs/workflow-tracker-block.md](docs/workflow-tracker-block.md) |
 | Review-engine checks: writing them, or importing an external review prompt or skill | [Importing an external review prompt or skill](docs/features/012-review-engine/getting-started.md#importing-an-external-review-prompt-or-skill-github-70), [antiphon-review-checks](.claude/skills/antiphon-review-checks/SKILL.md) |

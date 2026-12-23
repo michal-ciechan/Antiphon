@@ -6,6 +6,7 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
+using Win32Exception = System.ComponentModel.Win32Exception;
 
 namespace Antiphon.SessionRunner.Tests;
 
@@ -292,6 +293,322 @@ public sealed partial class CodexSubscriptionUsageProbeTests
             start.Environment["SystemRoot"].ShouldBe(systemRoot);
     }
 
+    [Test]
+    public async Task C2264_Rotation_preserves_capacity(CancellationToken ct)
+    {
+        var attempts = 0;
+        var allowKill = false;
+        await using var fixture = new Replay("init-error", child =>
+        {
+            attempts++;
+            if (!allowKill)
+                throw new Win32Exception("synthetic termination failure");
+            child.Kill(entireProcessTree: true);
+        });
+        var a = fixture.Request;
+        var b = fixture.AddBinding();
+        int StartsFor(Guid id) => fixture.Starts.Count(start => start.BindingId == id);
+
+        (await fixture.DispatchAsync(a, ct)).Status.ShouldBe(CodexQuotaReadStatus.Unavailable);
+        var first = fixture.Child.ShouldNotBeNull();
+        first.HasExited.ShouldBeFalse();
+        attempts.ShouldBe(1);
+        (await fixture.DispatchAsync(a with { RequestId = Guid.NewGuid() }, ct)).Status
+            .ShouldBe(CodexQuotaReadStatus.Unavailable);
+        attempts.ShouldBe(2);
+        StartsFor(a.BindingId).ShouldBe(1);
+        for (var generation = 2; generation <= 24; generation++)
+        {
+            a = fixture.RotateBinding(a);
+            var refusal = await fixture.DispatchAsync(a, ct);
+            StartsFor(a.BindingId).ShouldBe(1, $"A{generation} must not start while A1 is alive");
+            refusal.Status.ShouldBe(CodexQuotaReadStatus.Unavailable);
+        }
+
+        fixture.Scenario = "verified";
+        var independent = await fixture.DispatchAsync(b, ct);
+        independent.Status.ShouldBe(CodexQuotaReadStatus.Observed);
+        independent.Primary!.RemainingPercent.ShouldBe(73);
+        first.HasExited.ShouldBeFalse();
+        StartsFor(b.BindingId).ShouldBe(1);
+
+        allowKill = true;
+        var exitedBeforeStart = false;
+        fixture.BeforeStart = () => exitedBeforeStart = first.HasExited;
+        var latest = await fixture.DispatchAsync(a with { RequestId = Guid.NewGuid() }, ct);
+        latest.Status.ShouldBe(CodexQuotaReadStatus.Observed);
+        latest.Primary!.RemainingPercent.ShouldBe(73);
+        exitedBeforeStart.ShouldBeTrue();
+        StartsFor(a.BindingId).ShouldBe(2);
+        StartsFor(b.BindingId).ShouldBe(1);
+        fixture.Starts.Last().Generation.ShouldBe(24);
+    }
+
+    [Test]
+    public async Task C2264_Disposal_keeps_ownership(CancellationToken ct)
+    {
+        const string marker = "c2264-private-stop-detail";
+        var attempts = new List<Process>();
+        var active = 0;
+        var peak = 0;
+        var third = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fourth = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var fixture = new Replay("init-error", child =>
+        {
+            var concurrent = Interlocked.Increment(ref active);
+            try
+            {
+                int number;
+                lock (attempts)
+                {
+                    peak = Math.Max(peak, concurrent);
+                    attempts.Add(child);
+                    number = attempts.Count;
+                }
+                if (number == 3)
+                    third.TrySetResult();
+                if (number <= 3)
+                    throw new Win32Exception(marker);
+                fourth.TrySetResult();
+                child.Kill(entireProcessTree: true);
+            }
+            finally { Interlocked.Decrement(ref active); }
+        });
+
+        (await fixture.DispatchAsync(fixture.Request, ct)).Status.ShouldBe(CodexQuotaReadStatus.Unavailable);
+        var handle = attempts.Single();
+        var observed = fixture.Child.ShouldNotBeNull();
+        handle.Id.ShouldBe(observed.Id);
+        var warning = fixture.Logs.Single(line => line.StartsWith("[Warning]", StringComparison.Ordinal));
+        warning.ShouldContain(nameof(Win32Exception));
+        warning.ShouldNotContain(marker);
+        fixture.Settings.CodexQuota.Enabled = false;
+        await fixture.Probe.DisposeAsync();
+        attempts.Count.ShouldBe(2);
+        observed.HasExited.ShouldBeFalse();
+        await fixture.Probe.DisposeAsync();
+        attempts.Count.ShouldBe(2);
+        var refused = await fixture.Probe.ReadAsync(fixture.Request with { RequestId = Guid.NewGuid() }, ct);
+        refused.Status.ShouldBe(CodexQuotaReadStatus.Unavailable);
+        refused.Primary.ShouldBeNull();
+        refused.Secondary.ShouldBeNull();
+        attempts.Count.ShouldBe(2);
+        fixture.ChildCount.ShouldBe(1);
+
+        var retired = fixture.Clock.Retired;
+        var firstEvent = Task.WhenAny(fourth.Task, retired);
+        var tick = TimeSpan.FromSeconds(5);
+        fixture.Clock.Advance(tick);
+        fixture.Clock.Callbacks.ShouldBe(1);
+        await third.Task.WaitAsync(ct);
+        attempts.Count.ShouldBe(3);
+        attempts[2].ShouldBeSameAs(handle);
+        observed.HasExited.ShouldBeFalse();
+        fixture.Clock.Advance(tick);
+        (await firstEvent.WaitAsync(ct)).ShouldBeSameAs(fourth.Task);
+        using (TestTrace.Span("quota retained child exit and drain"))
+        {
+            await observed.WaitForExitAsync(ct);
+            await retired.WaitAsync(ct);
+        }
+        fixture.Clock.Advance(tick);
+        fixture.Clock.Callbacks.ShouldBe(2);
+        attempts.Count.ShouldBe(4);
+        foreach (var attempt in attempts)
+            attempt.ShouldBeSameAs(handle);
+        peak.ShouldBe(1);
+        fixture.ChildCount.ShouldBe(1);
+        observed.HasExited.ShouldBeTrue();
+    }
+
+    [Test]
+    [Arguments("same")]
+    [Arguments("user5")]
+    [Arguments("workspace5")]
+    public async Task C2264_Interrupted_quota_read(string scenario, CancellationToken ct)
+    {
+        await using var fixture = new Replay("rpc-" + scenario);
+        var answer = await fixture.DispatchAsync(fixture.Request, ct);
+        fixture.AssertExchange(scenario == "same" ? 9 : 5);
+        if (scenario == "same")
+        {
+            answer.Status.ShouldBe(CodexQuotaReadStatus.Observed);
+            answer.HasValidReadings.ShouldBeTrue();
+            answer.Primary.ShouldBe(new CodexQuotaWindow(300, 73, DateTimeOffset.FromUnixTimeSeconds(1796304600)));
+            answer.Secondary.ShouldBe(new CodexQuotaWindow(10080, 45, null));
+        }
+        else
+            answer.Status.ShouldBe(CodexQuotaReadStatus.AccountUnverified);
+    }
+
+    [Test]
+    [Arguments("wrong-id")]
+    [Arguments("mixed")]
+    [Arguments("malformed")]
+    [Arguments("second")]
+    [Arguments("login")]
+    [Arguments("early")]
+    [Arguments("account5")]
+    public async Task C2264_Error_frames(string scenario, CancellationToken ct)
+    {
+        const string update = """{"method":"account/updated","params":{"authMode":"chatgpt"}}""";
+        const string interrupted = """{"id":4,"error":{"code":-32603,"message":"different"}}""";
+        const string account = """{"id":5,"result":{"account":{"type":"chatgpt"}}}""";
+        static StreamReader Frames(params string[] lines) =>
+            new(new MemoryStream(Encoding.UTF8.GetBytes(string.Join('\n', lines) + "\n")));
+
+        CodexSubscriptionUsageProbe.AppServerReader Established(StreamReader input) =>
+            new(input, ct) { IdentityEstablished = true };
+
+        async Task RejectAsync(params string[] lines)
+        {
+            using var input = Frames(lines);
+            var reader = Established(input);
+            await Should.ThrowAsync<InvalidDataException>(() => reader.ReplyOrInterruptionAsync(4));
+        }
+
+        switch (scenario)
+        {
+            case "wrong-id":
+                await RejectAsync(update, """{"id":40,"error":{"code":-32603,"message":"different"}}""");
+                await RejectAsync(update, """{"id":"4","error":{"code":-32603,"message":"different"}}""");
+                break;
+            case "mixed":
+                await RejectAsync(update, """{"id":4,"result":{},"error":{"code":-32603,"message":"different"}}""");
+                await RejectAsync(update, """{"id":4,"method":"account/read","error":{"code":-32603,"message":"different"}}""");
+                await RejectAsync("""{"method":"account/updated","error":{"code":-32603,"message":"different"}}""", interrupted);
+                await RejectAsync("""{"method":"account/updated","result":{}}""", interrupted);
+                break;
+            case "malformed":
+            {
+                await RejectAsync(update, """{"id":4,"error":{"code":1.5,"message":"different"}}""");
+                await RejectAsync(update, """{"id":4,"error":{"code":-32603,"message":42}}""");
+                await RejectAsync(update, """{"id":4,"error":"different"}""");
+                using var input = Frames(update);
+                var reader = Established(input);
+                await Should.ThrowAsync<EndOfStreamException>(() => reader.ReplyOrInterruptionAsync(4));
+                break;
+            }
+            case "second":
+            {
+                // Confirm that interruption alone leaves the retry for the caller.
+                using var control = Frames(update, interrupted, account);
+                var valid = Established(control);
+                (await valid.ReplyOrInterruptionAsync(4)).ShouldBeNull();
+                valid.IdentityChanged.ShouldBeTrue();
+                await valid.ReplyAsync(5);
+                valid.TryRetryStartupUpdate().ShouldBeTrue();
+                valid.IdentityChanged.ShouldBeFalse();
+
+                await RejectAsync(update, update, interrupted);
+                using var input = Frames(update, interrupted, update, account);
+                var reader = Established(input);
+                (await reader.ReplyOrInterruptionAsync(4)).ShouldBeNull();
+                await reader.ReplyAsync(5);
+                reader.TryRetryStartupUpdate().ShouldBeFalse();
+                reader.IdentityChanged.ShouldBeTrue();
+                break;
+            }
+            case "login":
+                await RejectAsync(update, """{"method":"account/login/completed","params":{"success":true}}""", interrupted);
+                break;
+            case "early":
+            {
+                using var input = Frames(update, """{"id":3,"result":{}}""", update, interrupted);
+                var reader = new CodexSubscriptionUsageProbe.AppServerReader(input, ct);
+                await reader.ReplyAsync(3);
+                reader.IdentityEstablished = true;
+                await Should.ThrowAsync<InvalidDataException>(() => reader.ReplyOrInterruptionAsync(4));
+                break;
+            }
+            case "account5":
+            {
+                using var input = Frames(update, interrupted, """{"id":5,"error":{"code":-32603,"message":"different"}}""");
+                var reader = Established(input);
+                (await reader.ReplyOrInterruptionAsync(4)).ShouldBeNull();
+                await Should.ThrowAsync<InvalidDataException>(() => reader.ReplyAsync(5));
+                break;
+            }
+            default:
+                throw new ArgumentOutOfRangeException(nameof(scenario));
+        }
+    }
+
+    [Test]
+    [Arguments("alone", 4, CodexQuotaReadStatus.Unavailable)]
+    [Arguments("error8", 8, CodexQuotaReadStatus.Unavailable)]
+    [Arguments("workspace7", 7, CodexQuotaReadStatus.AccountUnverified)]
+    [Arguments("user9", 9, CodexQuotaReadStatus.AccountUnverified)]
+    [Arguments("owner8", 9, CodexQuotaReadStatus.AccountUnverified)]
+    [Arguments("proof8", 9, CodexQuotaReadStatus.AccountUnverified)]
+    public async Task C2264_Retry_guards(string scenario, int lastId, CodexQuotaReadStatus expected, CancellationToken ct)
+    {
+        await using var fixture = new Replay("rpc-" + scenario);
+        var answer = await fixture.DispatchAsync(fixture.Request, ct);
+        fixture.AssertExchange(lastId);
+        answer.Status.ShouldBe(expected);
+    }
+
+    [Test]
+    public async Task C2264_Retry_cancellation(CancellationToken ct)
+    {
+        await using var fixture = new Replay("rpc-cancel");
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var received = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var watcher = new FileSystemWatcher(fixture.Home, "retry-ready");
+        watcher.Created += (_, _) => received.TrySetResult();
+        watcher.EnableRaisingEvents = true;
+        var dispatch = fixture.DispatchAsync(fixture.Request, caller.Token);
+        using (TestTrace.Span("quota retry receipt"))
+        {
+            (await Task.WhenAny(received.Task, dispatch).WaitAsync(ct)).ShouldBeSameAs(received.Task);
+            dispatch.IsCompleted.ShouldBeFalse();
+            fixture.Child.ShouldNotBeNull().HasExited.ShouldBeFalse();
+        }
+        using (TestTrace.Span("quota caller cancellation and child exit"))
+        {
+            caller.Cancel();
+            await Should.ThrowAsync<OperationCanceledException>(() => dispatch);
+            ct.ThrowIfCancellationRequested();
+            await fixture.Child!.WaitForExitAsync(ct);
+        }
+        fixture.AssertExchange(8);
+    }
+
+    private sealed class CleanupClock : FakeTimeProvider
+    {
+        public int Callbacks { get; private set; }
+        public Task Retired { get; private set; } = Task.CompletedTask;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var retired = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Retired = retired.Task;
+            return new RecordingTimer(base.CreateTimer(s =>
+            {
+                Callbacks++;
+                callback(s);
+            }, state, dueTime, period), retired);
+        }
+
+        private sealed class RecordingTimer(ITimer timer, TaskCompletionSource retired) : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => timer.Change(dueTime, period);
+
+            public void Dispose()
+            {
+                timer.Dispose();
+                retired.TrySetResult();
+            }
+
+            public async ValueTask DisposeAsync()
+            {
+                await timer.DisposeAsync();
+                retired.TrySetResult();
+            }
+        }
+    }
+
     private sealed class Replay : IAsyncDisposable
     {
         private readonly string _root = Path.Combine(Path.GetTempPath(), $"c0290-probe-{Guid.NewGuid():N}");
@@ -304,13 +621,17 @@ public sealed partial class CodexSubscriptionUsageProbeTests
         public Process? Child => _children.LastOrDefault();
         public int ChildCount => _children.Count;
         public List<string> Logs { get; } = [];
-        public FakeTimeProvider Clock { get; } = new();
+        public CleanupClock Clock { get; } = new();
+        public List<CodexQuotaProbeBinding> Starts { get; } = [];
+        public Action? BeforeStart { get; set; }
+        private int _dispatches;
         public CodexSubscriptionUsageProbe Probe { get; }
         public string Scenario { get; set; }
         public string?[] AdditionalInteractiveHomes => [null, Path.Combine(_root, "profile", ".codex")];
 
         public Replay(string scenario, Action<Process>? kill = null)
         {
+            using var setup = TestTrace.Span("quota replay files");
             Scenario = scenario;
             var executable = PowerShell();
             var binding = new CodexQuotaProbeBinding
@@ -349,34 +670,67 @@ public sealed partial class CodexSubscriptionUsageProbeTests
 
         public CodexQuotaReadRequest RotateBinding(CodexQuotaReadRequest request)
         {
-            var binding = Settings.CodexQuota.Bindings.Single() with { Generation = request.Generation + 1 };
+            var bindings = Settings.CodexQuota.Bindings;
+            var current = bindings.Single(b => b.BindingId == request.BindingId);
+            var binding = current with { Generation = request.Generation + 1 };
             CreateHome(binding);
-            Settings.CodexQuota.Bindings = [binding];
+            Settings.CodexQuota.Bindings = [.. bindings.Select(b => b == current ? binding : b)];
             return request with { RequestId = Guid.NewGuid(), Generation = binding.Generation };
         }
 
         private void CreateHome(CodexQuotaProbeBinding binding)
         {
+            using var setup = TestTrace.Span("quota replay additional home");
             var home = Directory.CreateDirectory(Path.Combine(Settings.CodexQuota.HomeRoot, $"{binding.BindingId:N}-{binding.Generation}"));
             File.WriteAllText(Path.Combine(home.FullName, "auth.json"), "{}");
         }
 
         public async Task<CodexQuotaReadResult> DispatchAsync(CodexQuotaReadRequest request, CancellationToken ct)
         {
+            using var exchange = TestTrace.Span("quota dispatch and stdio");
+            _dispatches++;
             var frame = new PhoneHomeFrame(PhoneHomeFrameKind.Request, 1, Guid.NewGuid(), PhoneHomeOperation.ReadCodexQuota,
                 JsonSerializer.SerializeToElement(request, PhoneHomeFraming.Json));
             var response = await _dispatcher.DispatchAsync(frame, ct);
             response.Kind.ShouldBe(PhoneHomeFrameKind.Result);
             response.RequestId.ShouldBe(frame.RequestId);
             response.Operation.ShouldBe(PhoneHomeOperation.ReadCodexQuota);
-            return response.Payload!.Value.Deserialize<CodexQuotaReadResult>(PhoneHomeFraming.Json)!;
+            var payload = response.Payload!.Value;
+            payload.GetRawText().ShouldNotContain("c2264-private-rpc-detail");
+            var answer = payload.Deserialize<CodexQuotaReadResult>(PhoneHomeFraming.Json)!;
+            exchange?.SetTag("outcome", answer.Status.ToString());
+            answer.Request.ShouldBe(request);
+            if (answer.Status != CodexQuotaReadStatus.Observed)
+            {
+                answer.Primary.ShouldBeNull();
+                answer.Secondary.ShouldBeNull();
+            }
+            return answer;
+        }
+
+        public void AssertExchange(int lastId)
+        {
+            using var read = TestTrace.Span("quota peer receipts");
+            string[] expected =
+            [
+                "initialize:1", "initialized:", "account/read:2:false", "account/read:3:false",
+                "account/rateLimits/read:4:true:false", "account/read:5:false", "account/read:7:false",
+                "account/rateLimits/read:8:true:false", "account/read:9:false",
+            ];
+            var end = Array.FindIndex(expected, line => line.Split(':')[1] == lastId.ToString());
+            File.ReadAllLines(Path.Combine(Home, "receipts")).ShouldBe(expected[..(end + 1)]);
+            _dispatches.ShouldBe(1);
+            _children.Single().HasExited.ShouldBeTrue();
+            Starts.Single().BindingId.ShouldBe(Request.BindingId);
+            string.Join('\n', Logs).ShouldNotContain("c2264-private-rpc-detail");
         }
 
         private Process Start(ProcessStartInfo start)
         {
+            using var spawn = TestTrace.Span("quota peer spawn");
             start.ArgumentList.ShouldBe(new[] { "app-server", "--listen", "stdio://" });
             start.FileName.ShouldBe(Settings.CodexQuota.Executable);
-            Settings.CodexQuota.Bindings.ShouldContain(binding =>
+            var launched = Settings.CodexQuota.Bindings.Single(binding =>
                 Path.Combine(Settings.CodexQuota.HomeRoot, $"{binding.BindingId:N}-{binding.Generation}") == start.WorkingDirectory);
             start.Environment["CODEX_HOME"].ShouldBe(start.WorkingDirectory);
             start.Environment.ContainsKey("OPENAI_API_KEY").ShouldBeFalse();
@@ -397,25 +751,41 @@ public sealed partial class CodexSubscriptionUsageProbeTests
                 start.ArgumentList.Add(arg);
             if (Scenario == "rotated-generation")
                 Settings.CodexQuota.Bindings = [Settings.CodexQuota.Bindings.Single() with { Generation = 2 }];
+            BeforeStart?.Invoke();
             var child = Process.Start(start) ?? throw new InvalidOperationException("Synthetic stdio child did not start.");
+            Starts.Add(launched);
             _children.Add(Process.GetProcessById(child.Id));
             return child;
         }
 
         public async ValueTask DisposeAsync()
         {
-            await Probe.DisposeAsync();
-            foreach (var child in _children)
+            using var cleanup = TestTrace.Span("quota replay cleanup");
+            try
             {
-                using (child)
-                {
-                    if (child.HasExited)
-                        continue;
-                    child.Kill(entireProcessTree: true);
-                    child.WaitForExit(2_000).ShouldBeTrue("the fixture must reap its replay child");
-                }
+                using var drain = TestTrace.Span("quota probe exit and drain");
+                await Probe.DisposeAsync();
             }
-            Directory.Delete(_root, recursive: true);
+            finally
+            {
+                foreach (var child in _children)
+                {
+                    using (child)
+                    {
+                        if (child.HasExited)
+                            continue;
+                        using var rescue = TestTrace.Span("quota emergency exit");
+                        child.Kill(entireProcessTree: true);
+                        child.WaitForExit(2_000).ShouldBeTrue("the fixture must reap its replay child");
+                    }
+                }
+                if (!Clock.Retired.IsCompleted)
+                {
+                    Clock.Advance(TimeSpan.FromSeconds(5));
+                    await Clock.Retired.WaitAsync(TimeSpan.FromSeconds(2));
+                }
+                Directory.Delete(_root, recursive: true);
+            }
         }
 
         private static string PowerShell() =>
@@ -424,12 +794,27 @@ public sealed partial class CodexSubscriptionUsageProbeTests
                 .Where(Path.IsPathFullyQualified).First(File.Exists);
     }
 
-    // Sanitized 0.169.1 wire shape. The fake fails the exchange if any extra request
-    // arrives, including login, refresh, thread creation or a prompt.
+    // Sanitized 0.169.1 wire shape. The interrupted exchange records even unexpected
+    // requests so a later rejection cannot hide a crossed identity or extra retry.
     private const string StdioReplay = """
         $ErrorActionPreference = 'Stop'
+        $rpc = $scenario.StartsWith('rpc-')
+        function Flag($value) {
+            if ($value -isnot [bool]) { return 'invalid' }
+            return $value.ToString().ToLowerInvariant()
+        }
+        function Record($request) {
+            $line = "$($request.method):$($request.id)"
+            if ($request.method -ceq 'account/read') {
+                $line += ":$(Flag $request.params.refreshToken)"
+            } elseif ($request.method -ceq 'account/rateLimits/read') {
+                $line += ":$(Flag $request.params.excludeResetCreditDetails):$(Flag $request.params.supportsLunaReserve)"
+            }
+            [IO.File]::AppendAllText((Join-Path $env:CODEX_HOME 'receipts'), $line + "`n")
+        }
         function Request($method, $id) {
             $request = [Console]::ReadLine() | ConvertFrom-Json
+            if ($rpc) { Record $request }
             if ($null -eq $request -or $request.method -cne $method -or $request.id -ne $id) { exit 31 }
             return $request
         }
@@ -445,10 +830,15 @@ public sealed partial class CodexSubscriptionUsageProbeTests
         }
         $init = Request 'initialize' 1
         if (!$init.params.capabilities.experimentalApi -or !$init.params.capabilities.explicitGatewayOauth) { exit 32 }
+        if ($scenario -eq 'init-error') {
+            [Console]::WriteLine('{"id":1,"error":{"code":-32000,"message":"synthetic"}}')
+            $null = [Console]::ReadLine()
+            exit 0
+        }
         Reply 1 @{userAgent = 'antiphon-quota/0.169.1 (synthetic)'; codexHome = $env:CODEX_HOME}
         $null = Request 'initialized' $null
         $pre = Request 'account/read' 2
-        if ($pre.params.refreshToken -ne $false) { exit 33 }
+        if (!$rpc -and $pre.params.refreshToken -ne $false) { exit 33 }
         $workspace = if ($scenario -eq 'other-workspace') { 'workspace-synthetic-b' } else { 'workspace-synthetic-a' }
         $user = if ($scenario -eq 'other-user') { 'user-synthetic-b' } else { 'user-synthetic-a' }
         Account 2 $user $workspace
@@ -456,7 +846,7 @@ public sealed partial class CodexSubscriptionUsageProbeTests
             [Console]::WriteLine('{"method":"account/updated","params":{"authMode":"chatgpt","planType":"pro"}}')
         }
         $baseline = Request 'account/read' 3
-        if ($baseline.params.refreshToken -ne $false) { exit 39 }
+        if (!$rpc -and $baseline.params.refreshToken -ne $false) { exit 39 }
         Account 3 $user $workspace
         if ($scenario.StartsWith('late-startup-')) {
             [System.Threading.Thread]::Sleep(100)
@@ -493,6 +883,37 @@ public sealed partial class CodexSubscriptionUsageProbeTests
             limitId = 'codex'
             primary = @{ usedPercent = 27; windowDurationMins = $shortDuration; resetsAt = 1796304600 }
             secondary = @{ usedPercent = 55; windowDurationMins = 10080 }
+        }
+        if ($rpc) {
+            if ($scenario -ne 'rpc-alone') {
+                [Console]::WriteLine('{"method":"account/updated","params":{"authMode":"chatgpt","planType":"pro"}}')
+            }
+            [Console]::WriteLine('{"id":4,"error":{"code":-32000,"message":"c2264-private-rpc-detail"}}')
+            while ($null -ne ($line = [Console]::ReadLine())) {
+                $next = $line | ConvertFrom-Json
+                Record $next
+                $id = $next.id
+                if ($next.method -ceq 'account/read') {
+                    $u = if ($scenario -eq "rpc-user$id") { 'user-synthetic-b' } else { $user }
+                    $w = if ($scenario -eq "rpc-workspace$id") { 'workspace-synthetic-b' } else { $workspace }
+                    Account $id $u $w
+                } elseif ($next.method -ceq 'account/rateLimits/read') {
+                    if ($id -eq 8 -and $scenario -eq 'rpc-cancel') {
+                        if (!$next.params.excludeResetCreditDetails -or $next.params.supportsLunaReserve -ne $false) { exit 46 }
+                        [IO.File]::WriteAllText((Join-Path $env:CODEX_HOME 'retry-ready'), 'ready')
+                        continue
+                    }
+                    if ($id -eq 8 -and $scenario -eq 'rpc-error8') {
+                        [Console]::WriteLine('{"id":8,"error":{"code":-32000,"message":"c2264-private-rpc-detail"}}')
+                        continue
+                    }
+                    $result = @{accountId = $owner; ordinaryUsageAllowed = $false; rateLimitsByLimitId = @{codex = $bucket}}
+                    if ($id -eq 8 -and $scenario -eq 'rpc-owner8') { $result.accountId = 'workspace-synthetic-b' }
+                    if ($id -eq 8 -and $scenario -eq 'rpc-proof8') { $result.Remove('ordinaryUsageAllowed') }
+                    Reply $id $result
+                } else { exit 45 }
+            }
+            exit 0
         }
         if ($startupDuringLimits) { $bucket.primary.usedPercent = 90 }
         Reply 4 @{

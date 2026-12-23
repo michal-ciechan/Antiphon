@@ -602,3 +602,13 @@ After normalizing the generated task GUID in C672, all 21,263 retained cases plu
 The discovery hook defaults to one concurrent test for PostgreSQL and web fixtures. The conversion manifest junction fallback invokes cmd.exe on Windows. It and the deadline tests use the assembly-local process limiter. ChannelOutboundDeadlineTests includes its matrix partial. ChannelOutboundGateTests.cs stays with ChannelOutboundDeliveryTests in the original project.
 
 ChannelOutboundPumpTestFactory moves to Support for both test assemblies. Antiphon.ChannelOutbound.Probe still compiles the same source by link. The probe built successfully against the relocated factory. Nine retained pump consumers passed 512 cases and two additional channel classes passed 46 cases. The new project links the fake runner client and Phase9DispatcherStore and carries the durability schema slow-test allowance.
+
+### Step 5ae — Session context usage, compaction and delegate checks
+
+Antiphon.Server.ContextCompaction.Tests covers session context accounting, compaction sweeps, delegate check probes, receipts, restart and recovery. The four-day history at origin/master 0732632d29 showed no edits to the 20 selected files. Their 178 test methods yielded 195 cases (73 unit and 122 integration). Two full runs at default processor count passed all 195 without skips in 65.26 and 59.34 seconds including build-slot overhead. The same classes passed on origin/master 005f73ef3a in 286 seconds across 20 separate class invocations including repeated startup.
+
+After normalizing the generated task GUID in C672, all 21,069 retained cases plus 195 ContextCompaction cases matched the 21,264 parent entries at 005f73ef3a by name and multiplicity. After the rebase onto 3af9eafd5d the retained listing gained only the two cases master added.
+
+The discovery hook defaults to one concurrent test because the bridge, sweep, probe and agent fixtures write to one shared PostgreSQL schema under different NotInParallel keys. The assembly warms the bridge model. DelegateCheckProbeTests starts Git and uses the assembly-local ProcessSpawnLimit. Process sampling during the full runs saw Git as the only child process. Both assemblies link the same fake session runner client. CheckCompactionCrashTests stays with its worker and SessionContextUsagePersistenceTests stays with SessionStateTestFixture.
+
+The CARD-2082 deferred fact-load case follows CheckCompactionFactEquivalenceTests into the new assembly. The original project stages it for checkpoint class selection. The CARD-0822 compaction and endpoint row now builds Antiphon.Server.ApiSettings.Tests for its endpoint class. Its companion and the CARD-1259 companion require the seven cases CompactionRecoveryTests has.

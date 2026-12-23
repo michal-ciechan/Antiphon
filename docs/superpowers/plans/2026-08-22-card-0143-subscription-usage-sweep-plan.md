@@ -467,7 +467,7 @@ Pure tests in `SubscriptionUsageParserTests.cs` and `ProviderContractCatalogTest
 | T3 | `The_hosted_service_exits_without_ticking_when_disabled` | `ExecuteAsync` returns; no scope is ever created. |
 | T4 | **`Codex_is_only_ever_sent_slash_status`** | Idle Codex session, sweep enabled → the joined `h.Adapter.Inputs` contains `/status`, and `ShouldNotContain("/usage")`; the stored sample's `SourceCommand == "/status"`. |
 | T5 | **`The_catalog_forbids_slash_usage_for_Codex_with_a_reason`** | `Forbidden` contains `/usage` with a non-empty reason naming the reset-redemption hazard; `TryPollLocalCommandAsync` throws if handed `/usage` for a Codex session. |
-| T6 | **`Nothing_is_sent_to_a_session_that_is_not_idle`** | Seed activity after the last `TurnEnd` (the `ContextCompactionSweepTests.Skips_busy` recipe, `tests/Antiphon.Tests/Application/ContextCompactionSweepTests.cs:49`) → `h.Adapter.Inputs.ShouldBeEmpty()`, no sample. |
+| T6 | **`Nothing_is_sent_to_a_session_that_is_not_idle`** | Seed activity after the last `TurnEnd` (the `ContextCompactionSweepTests.Skips_busy` recipe, `tests/Antiphon.Server.ContextCompaction.Tests/Application/ContextCompactionSweepTests.cs:49`) → `h.Adapter.Inputs.ShouldBeEmpty()`, no sample. |
 | T7 | `Skips_a_session_that_is_not_Running_or_not_live` | Two cases; nothing typed. |
 | T8 | `Skips_kinds_with_no_established_command` | ClaudeCode / OpenCode / Raw sessions → nothing typed, and they are absent from the eligible-kind array. |
 | T9 | `Grok_is_skipped_while_it_is_Degraded` | With `IncludeDegradedProviders = false` (default) a Grok session is not polled; with it `true` it is. |

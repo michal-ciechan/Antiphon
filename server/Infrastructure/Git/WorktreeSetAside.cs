@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace Antiphon.Server.Infrastructure.Git;
 
@@ -28,6 +29,15 @@ internal static class WorktreeSetAside
         var full = Normalize(worktreePath);
         var parent = Path.GetDirectoryName(full) ?? throw new IOException("worktree_root_has_no_parent");
         return Path.Combine(parent, $".{Path.GetFileName(full)}.removing-{Key(full)}");
+    }
+
+    // A matching name is enough for inventory only. Removal still requires the original receipt.
+    internal static bool IsTaskSetAside(string path)
+    {
+        var match = Regex.Match(Path.GetFileName(path), @"\A\.(card-task-[0-9a-f]{8})\.removing-[0-9a-f]{16}\z");
+        if (!match.Success) return false;
+        var original = Path.Combine(Path.GetDirectoryName(path)!, match.Groups[1].Value);
+        return LandingGit.PathsEqual(path, SetAsidePath(original));
     }
 
     /// <summary>Where Git's administrative entry is moved when its registration is dropped.</summary>

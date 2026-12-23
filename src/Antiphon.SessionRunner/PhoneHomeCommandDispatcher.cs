@@ -142,6 +142,7 @@ public sealed class PhoneHomeCommandDispatcher
     private readonly PhoneHomeLaunchGenerationStore _launchGenerations;
     private RunnerWorkspaceService? _workspace;
     private readonly RunnerWorkspaceSlotLedger? _slotLedger;
+    private int _observingVolume;
     private readonly RunnerWorkspaceSlotExecutor _slots;
     private readonly RunnerWorkspaceActivity _workspaceActivity;
     private readonly RunnerRepositoryActivity? _repositoryActivity;
@@ -181,7 +182,35 @@ public sealed class PhoneHomeCommandDispatcher
         _slots = new RunnerWorkspaceSlotExecutor(Workspace, settings.RunnerId, null, _time);
     }
 
-    internal WorkspaceSlotPoolSummary? WorkspaceSlotPool => _slotLedger?.LastCommittedSummary;
+    internal WorkspaceSlotPoolSummary? CommittedWorkspaceSlotPool => _slotLedger?.LastCommittedSummary;
+
+    internal async Task<WorkspaceSlotPoolSummary?> ObserveWorkspaceSlotPoolAsync(TimeSpan budget, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var summary = CommittedWorkspaceSlotPool;
+        if (summary is null || summary.Degraded || summary.OpenQuarantines == 0) return summary;
+        if (budget <= TimeSpan.Zero) return null;
+
+        // A filesystem call cannot be cancelled. Only its worker releases the slot, even
+        // across connection teardown. Never publish a result after its heartbeat moved on.
+        if (Interlocked.Exchange(ref _observingVolume, 1) != 0) return null;
+        var probe = Task.Run(() =>
+        {
+            try
+            {
+                var root = RunnerWorkspaceService.WorkspaceRoots(_settings.AllowedCwd).Worktrees;
+                return RunnerWorkspaceSlotPool.WithVolume(summary, HeartbeatDisk, root);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogDebug("Workspace slot volume observation unavailable ({Error})", ex.GetType().Name);
+                return null;
+            }
+            finally { Volatile.Write(ref _observingVolume, 0); }
+        });
+        try { return await probe.WaitAsync(budget, _time, ct); }
+        catch (TimeoutException) { return null; }
+    }
 
     /// <summary>
     /// CARD-0604: the same DTO the Capabilities operation answers with, exposed so registration
@@ -236,7 +265,7 @@ public sealed class PhoneHomeCommandDispatcher
         if (_settings.WorkspaceSlots.Enabled && _workspace.SlotPool is null)
             _workspace.SlotPool = new RunnerWorkspaceSlotPool(
                 _workspace, _settings.WorkspaceSlots, _capacity.Capacity, _time, processes: SlotProcessesForTest,
-                activity: _repositoryActivity, logger: _logger, ledger: _slotLedger);
+                disk: SlotDisk, activity: _repositoryActivity, logger: _logger, ledger: _slotLedger);
         if (_workspace.SlotPool is { } pool)
             pool.RunnerId = _settings.RunnerId;
         return _workspace;
@@ -256,6 +285,8 @@ public sealed class PhoneHomeCommandDispatcher
     /// platform probe; the Linux one fails closed on another user's unreadable process (CARD-2126).
     /// </summary>
     internal IWorkspaceSlotProcessProbe? SlotProcessesForTest { get; init; }
+    internal IWorkspaceSlotDiskProbe SlotDisk { get; init; } = new PhysicalWorkspaceSlotDiskProbe();
+    internal IWorkspaceSlotDiskProbe HeartbeatDisk => new HeartbeatVolumeProbe(SlotDisk);
     internal RunnerEvidenceOwnerProbe? ReleaseAuthority { get; init; }
 
     /// <summary>CARD-0824 S1 test seam: a scratch workspace service (and its pool) for wire tests.</summary>

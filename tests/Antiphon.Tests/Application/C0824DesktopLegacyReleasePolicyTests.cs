@@ -17,6 +17,7 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -580,14 +581,59 @@ public sealed class C0824DesktopLegacyReleasePolicyTests
         w.Fixture.Git.Trace.ShouldNotContain(x => x.Contains("--force"));
     }
 
+    private static long CheckoutBytes(DesktopLegacyWorld.Handle task, params string[] extra)
+    {
+        string[] files = ["keep.txt", "fixture-owner.txt", ".gitignore", task.Id8 + ".txt", .. extra];
+        var bytes = files.Sum(name => new FileInfo(Path.Combine(task.Path, name)).Length);
+        bytes.ShouldBeGreaterThan(0L);
+        return bytes;
+    }
+
+    private static async Task AssertMeasurementsAsync(DesktopLegacyWorld w, DesktopLegacyReleasePolicyService.TickResult tick,
+        int retired, params (Guid TaskId, string? RunnerId, long Bytes)[] measured)
+    {
+        var log = (RecordingLogger<DesktopLegacyReleasePolicyService>)w.Host.Services
+            .GetRequiredService<ILogger<DesktopLegacyReleasePolicyService>>();
+        var summary = log.Entries.Single(e => Equals(e.State.GetValueOrDefault("RunId"), tick.RunId)).State;
+        summary.Keys.ShouldContain("MeasuredRetirements");
+        summary.Keys.ShouldContain("RemovedPayloadBytes");
+        summary["MeasuredRetirements"].ShouldBe(measured.Length);
+        summary["RemovedPayloadBytes"].ShouldBe(measured.Sum(m => m.Bytes));
+        tick.Retired.ShouldBe(retired);
+        summary["Retired"].ShouldBe(retired);
+        await using var db = w.Db();
+        (await db.WorktreeResidueRuns.SingleAsync(r => r.Id == tick.RunId)).Removed.ShouldBe(retired);
+        var details = log.Entries.Where(e => Equals(e.State.GetValueOrDefault("ReleaseRunId"), tick.RunId))
+            .Select(e => e.State).ToList();
+        var rows = await w.RowsAsync(tick.RunId);
+        foreach (var (task, runner, bytes) in measured)
+        {
+            var row = rows.Single(r => r.TaskId == task);
+            row.Outcome.ShouldBe("Removed");
+            row.RunnerId.ShouldBe(runner);
+            var detail = details.Where(d => Equals(d.GetValueOrDefault("TaskId"), task)).ShouldHaveSingleItem();
+            detail.Keys.ShouldNotContain("RunId");
+            detail.Keys.ShouldContain("RunnerId");
+            detail.Keys.ShouldContain("RemovedPayloadBytes");
+            detail["RunnerId"].ShouldBe(runner);
+            detail["RemovedPayloadBytes"].ShouldBe(bytes);
+        }
+        details.Count.ShouldBe(measured.Length);
+    }
+
     /// <summary>V-11/G-33/G-34: ignored files go through the CARD-0665 gate (evidence retained, protected refused).</summary>
     [Test]
     [Arguments("evidence-allowlisted")]
     [Arguments("protected")]
     public async Task Ignored_content_goes_through_the_evidence_step(string shape)
     {
-        await using var w = await DesktopLegacyWorld.CreateAsync();
-        var control = await w.AddTaskAsync(ageHours: 60);
+        await using var w = await DesktopLegacyWorld.CreateAsync(configure: DesktopDisk.Configure);
+        const string runner = "fixture-runner";
+        w.Retention.Value.Runners.Add(runner);
+        var mirror = Directory.CreateDirectory(Path.Combine(w.Fixture.Root, "mirror")).FullName;
+        var sentinel = Path.Combine(mirror, "sentinel");
+        File.WriteAllText(sentinel, "remote copy");
+        var control = await w.AddTaskAsync(t => { t.RunnerId = runner; t.RemoteWorktreePath = mirror; }, ageHours: 60);
         var a = await w.AddTaskAsync();
         var relative = shape == "protected" ? "bin-test/.claude/settings.local.json" : ".antiphon/task-" + a.Id8 + ".md";
         var classifier = w.Host.Services.GetRequiredService<WorktreeIgnoredContentClassifier>();
@@ -607,10 +653,16 @@ public sealed class C0824DesktopLegacyReleasePolicyTests
         await File.WriteAllBytesAsync(file, bytes);
         var origin = await w.OriginRefsAsync();
         var before = await w.SnapshotAsync(a.Path);
+        var controlBytes = CheckoutBytes(control);
+        var subjectBytes = CheckoutBytes(a, relative, "bin-test/a.dll", "obj/a.tmp");
 
         var tick = await w.TickAsync();
 
         await w.AssertRetiredAsync(control, origin);
+        (await w.ReleasesAsync(control)).Single().CallerIdentity.ShouldBe(SystemIdentity);
+        (await w.RowAsync(tick.RunId, control)).ReasonCode.ShouldBe("runner_mirror_owned_by_retention");
+        (await OwnerAsync(w, control)).RemoteWorktreePath.ShouldBe(mirror);
+        File.ReadAllText(sentinel).ShouldBe("remote copy");
         var row = await w.RowAsync(tick.RunId, a);
         if (shape == "evidence-allowlisted")
         {
@@ -623,6 +675,8 @@ public sealed class C0824DesktopLegacyReleasePolicyTests
             retained.Count.ShouldBe(1, "the evidence was retained before the tree was deleted");
             (await File.ReadAllBytesAsync(retained[0])).ShouldBe(bytes);
             copies.ShouldNotContain(p => Path.GetFileName(p) == "a.dll" || Path.GetFileName(p) == "a.tmp");
+            (await w.ReleasesAsync(a)).Single().CallerIdentity.ShouldBe(SystemIdentity);
+            await AssertMeasurementsAsync(w, tick, 2, (control.Id, runner, controlBytes), (a.Id, null, subjectBytes));
             return;
         }
         row.Outcome.ShouldBe(nameof(WorktreeResidueCandidateOutcome.Refused));
@@ -636,6 +690,7 @@ public sealed class C0824DesktopLegacyReleasePolicyTests
         var retry = await w.RetryCursorAsync(a);
         retry!.NotBefore.ShouldNotBeNull("the backoff cursor is stamped");
         retry.NotBefore.Value.ShouldBeGreaterThan(w.Now);
+        await AssertMeasurementsAsync(w, tick, 1, (control.Id, runner, controlBytes));
     }
 
     /// <summary>V-12/G-29..G-31: the guarded removal re-proves every fact after the policy filed.</summary>
@@ -2263,6 +2318,7 @@ public sealed class C0824DesktopLegacyReleasePolicyTests
         AlignClock(w);
         var a = await w.AddTaskAsync(ageHours: 60);
         var b = await w.AddTaskAsync();
+        var bBytes = CheckoutBytes(b);
         var origin = await w.OriginRefsAsync();
         async Task AssertDeferredAsync(Guid? runId, string reason)
         {
@@ -2278,9 +2334,10 @@ public sealed class C0824DesktopLegacyReleasePolicyTests
         }
 
         Guid id;
+        DesktopLegacyReleasePolicyService.TickResult first;
         await using (await w.Harness.LeaseAsync())
         {
-            var first = await w.TickAsync();
+            first = await w.TickAsync();
             await AssertDeferredAsync(first.RunId, "repository_lease_required");
             (await w.RowAsync(first.RunId, b)).ReasonCode.ShouldBe("over_cap");
             first.Filed.ShouldBe(1);
@@ -2296,6 +2353,8 @@ public sealed class C0824DesktopLegacyReleasePolicyTests
         (await w.RowAsync(second.RunId, a)).ReasonCode.ShouldBe("over_cap");
         await w.AssertRetiredAsync(b, origin);
         (await w.CheckCursorAsync(b)).ShouldBeNull();
+        await AssertMeasurementsAsync(w, second, 1, (b.Id, null, bBytes));
+        await AssertMeasurementsAsync(w, first, 0);
         var probe = new WorkspaceAdmissionWaitProbe();
         w.Host.CommandInterceptor = probe;
         await w.Host.RestartServicesAsync();
@@ -2320,16 +2379,29 @@ public sealed class C0824DesktopLegacyReleasePolicyTests
         (await w.RegisteredAsync(a.Path)).ShouldBeFalse();
         (await w.BranchExistsAsync(a)).ShouldBeFalse();
         (await w.ReleasesAsync(a)).Single().State.ShouldBe(WorktreeRetirementState.CommandStarted);
+        await AssertMeasurementsAsync(w, third, 0);
 
         w.Clock.Advance(TimeSpan.FromSeconds(1));
         var checks = new List<Guid>();
+        DesktopLegacyReleasePolicyService.TickResult resume;
         await using (var scope = w.Host.Services.CreateAsyncScope())
         {
-            var resume = await ObserveChecks(scope.ServiceProvider, checks).RunTickAsync(default);
+            resume = await ObserveChecks(scope.ServiceProvider, checks).RunTickAsync(default);
             await AssertDeferredAsync(resume.RunId, "workspace_admission_busy");
         }
         checks.ShouldBeEmpty();
+        await AssertMeasurementsAsync(w, resume, 0);
         probe.Refuse = false;
+        w.Clock.Advance(TimeSpan.FromSeconds(1));
+        var preview = await w.TickAsync(preview: true);
+        (await w.RowAsync(preview.RunId, a)).ReasonCode.ShouldBe("would_release");
+        await AssertMeasurementsAsync(w, preview, 0);
+        w.Settings.Value.Execute = false;
+        w.Clock.Advance(TimeSpan.FromSeconds(1));
+        var dry = await w.TickAsync();
+        (await w.RowAsync(dry.RunId, a)).ReasonCode.ShouldBe("would_release");
+        await AssertMeasurementsAsync(w, dry, 0);
+        w.Settings.Value.Execute = true;
         w.Clock.Advance(TimeSpan.FromSeconds(1));
         var finished = await w.TickAsync();
         (await w.RowAsync(finished.RunId, a)).RetirementId.ShouldBe(id);
@@ -2337,6 +2409,8 @@ public sealed class C0824DesktopLegacyReleasePolicyTests
         await w.AssertRetiredAsync(a, origin);
         var final = (await w.AttemptsAsync(a)).Single();
         (final.Id, final.CommandIntentId).ShouldBe((attempt.Id, attempt.CommandIntentId));
+        await AssertMeasurementsAsync(w, finished, 1);
+        new[] { first, second, third, resume, preview, dry, finished }.Select(t => t.RunId).Distinct().Count().ShouldBe(7);
     }
 
     private static string RescueRef(DesktopLegacyWorld.Handle task) => $"refs/heads/rescue/{task.Id:D}";

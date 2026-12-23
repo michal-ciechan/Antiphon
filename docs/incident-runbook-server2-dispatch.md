@@ -113,7 +113,7 @@ Backoff is 30 seconds times 2^(attempt-1), capped at 900 seconds (`RemoteWorkspa
 
 ### Cause
 
-The runner refuses new slot leases when open quarantines exceed `PhoneHome:WorkspaceSlots:MaxQuarantinedDirectories`. The default is 100, so 100 passes the count check and 101 blocks the pool. With any open quarantine, free space on the worktree volume must also be at least the larger of 20 GiB and 10% of capacity. A disk refusal has the same code. Look for free and floor bytes in the runner warning. The heartbeat and attention show only the count check.
+The runner refuses new slot leases when open quarantines exceed `PhoneHome:WorkspaceSlots:MaxQuarantinedDirectories`. The default is 100, so 100 passes the count check and 101 blocks the pool. With any open quarantine, free space on the worktree volume must also be at least the larger of 20 GiB and 10% of capacity rounded down to whole bytes. Both refusals use `workspace_slot_pool_degraded`. The count check runs first.
 
 `IsOpen` is `ClosedAt is null` (`RunnerWorkspaceSlotLedger.cs:78`). The ledger is written with camelCase (`RunnerWorkspaceSlotLedger.cs:109`), so the JSON fields are `quarantinedDirectories`, `isOpen`, `closedAt`.
 
@@ -121,7 +121,13 @@ At 01:13Z the investigation counted 5 open entries. At 01:40Z the same five were
 
 ### Count the open quarantines
 
-With CARD-2440 visibility deployed, first find the affected runner in `GET /api/session-runners` or the pipeline's `runners` array. Read [`workspaceSlotPool`](ops-http.md#runner-workspace-slots-card-0824-s1). The pool blocks new slot leases when `openQuarantines` exceeds `maxQuarantinedDirectories`. The pipeline shows both counts even when empty. Attention shows one `WorkspaceSlotPoolDegraded` warning per affected runner. A missing observation leaves the count unknown, so a disappearing warning alone cannot confirm recovery.
+Find the runner in `GET /api/session-runners` or the pipeline's `runners` array. Check [`workspaceSlotPool`](ops-http.md#runner-workspace-slots-card-0824-s1) even when the pipeline is empty. Attention shows one `WorkspaceSlotPoolDegraded` warning per affected runner.
+
+- For `reason=quarantine_count`, compare `openQuarantines` with `maxQuarantinedDirectories`. Check again after reducing the count because a disk refusal can then become visible.
+- For `reason=disk_floor`, compare `freeBytes` with `floorBytes` on the worktree volume. `shortfallBytes` gives the deficit at that heartbeat. Treat `quarantinedBytes` as an estimate from the ledger. Releasing a directory may recover a different amount.
+- After freeing space, look for a fresh heartbeat with `degraded=false` and `freeBytes >= floorBytes` even if the count is unchanged. Zero open also clears the disk condition. A failed probe can remove the observation and warning. Absence leaves the state unknown.
+
+Full disk reporting needs the updated runner, server and panel. Older runners and servers can show a healthy count during a disk refusal. Older panels show only counts and a generic warning. If readings are missing, check the runner warning for free and floor bytes at the refusal and verify current space on the worktree volume.
 
 If the count is unavailable or you need individual directory details, read the ledger inside the standing runner container. The investigation used container `antiphon-runner-session-runner-1` and path `/work/workspace-slots/ledger.json`. Print only `dirId`, `slotId`, `class`, `reason`, `branch`, and `bytes`. Do not print paths, heads, errors, or file contents, and do not paste the ledger. The runner image (`docker/session-runner-grok/Dockerfile`, target `session-testing`) installs `jq` and does not install `python3`. This count runs `jq` inside the container. No command in this runbook runs `python3` on the server2 host.
 
@@ -204,8 +210,8 @@ A `custody/lingering` quarantine does not by itself roll back. Confirm the holde
 | Hold `Held: RunnerUnavailable: runner 'server2' is not dispatch-eligible (Phone-home runner has not completed recovery.)` | A | `GET /api/session-runners` and `GET /api/session-runners/server2/status` |
 | Catalogue `unavailableReason: stale`, `capacity: null`, and status `dispatchEligible: false` with `lastCatchUpMs` not moving | A | Grep `server/logs/antiphon-<date>.log` for `Phone-home inventory refresh List for runner server2` and `phone_home_request_timeout` |
 | Status `available: true`, heartbeat fresh, `dispatchEligible: false` | A, stuck recovery, not a dead container | AppHost restart in section 1. Do not restart the server2 container |
-| Hold or log contains `workspace_slot_pool_degraded`, task stays Queued, backoff up to 15 minutes | B | Compare the ledger count with the runner’s configured limit |
-| Open count within the limit and the hold is still `workspace_slot_pool_degraded` | Possible disk floor with open quarantines | Check the runner warning for free and floor bytes. Re-read the count |
+| Hold or log contains `workspace_slot_pool_degraded`, task stays Queued, backoff up to 15 minutes | B | Read `workspaceSlotPool.reason` in `GET /api/session-runners`. For `quarantine_count`, compare the open count and limit |
+| Open count within the limit and the hold is still `workspace_slot_pool_degraded` | B, possible `disk_floor` with open quarantines | Check free, floor and shortfall bytes. If absent, consult the runner warning. Confirm recovery on a fresh heartbeat |
 | Both holds at once | A blocks dispatch; B blocks slot prep | Confirm A first. A restart does not close quarantines. Roles `none` does not repair a stuck phone-home pump |
 
 ## 4. What we measured

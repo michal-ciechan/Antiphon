@@ -77,8 +77,8 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         // The cold-dispatch prepare call (the dispatcher's own call site is V-18 cold-fresh) is the
         // same routed client method; here it travels the authenticated phone-home connection.
         var routing = new RoutingSessionRunnerClient(remote.Host.Directory);
-        (await routing.PrepareAbsenceEvidenceAsync(seeded.SessionId, seeded.StartedAt, remote.Runtime.RunnerStoreId, default))
-            .Prepared.ShouldBeTrue(transport);
+        var prepared = await routing.PrepareAbsenceEvidenceAsync(seeded.SessionId, seeded.StartedAt, remote.Runtime.RunnerStoreId, default);
+        prepared.Prepared.ShouldBeTrue($"{transport}: {prepared.Reason}");
         // A misleading local list names the session; the remote owner's inventory decides.
         var runner = new CountingRunner { Evidence = routing };
         // Exited, not Running: a locally Running id is the separate CARD-0056 gate that leaves any task
@@ -247,8 +247,8 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         }
         else
             client = evidence!.Client;
-        (await client.PrepareAbsenceEvidenceAsync(seeded.SessionId, seeded.StartedAt, store, default))
-            .Prepared.ShouldBeTrue(condition);
+        var prepared = await client.PrepareAbsenceEvidenceAsync(seeded.SessionId, seeded.StartedAt, store, default);
+        prepared.Prepared.ShouldBeTrue($"{condition}: {prepared.Reason}");
         var change = new LockedReadChange(schema.ConnectionString, seeded.SessionId, condition, clock);
         var runner = new CountingRunner { Evidence = client };
         var stopper = new RecordingSessionStopper();
@@ -1285,13 +1285,14 @@ public partial class DelegationDispatchRecoveryBoundaryTests
     /// <summary>
     /// The remote owner: a real runtime behind <c>PhoneHomeRuntimeAdapter</c> and a real
     /// <c>PhoneHomeCommandDispatcher</c>, answering the server's authenticated phone-home
-    /// connection as the scripted peer. The runtime's clock follows the system clock (the
-    /// phone-home client's), started one replay window in the past so requests are admissible.
+    /// connection as the scripted peer. The runner and client share a clock independent of
+    /// host load and the dispatcher's grace-period advance, which would expire the runner lease.
     /// <paramref name="oldRunner"/> registers capabilities without the absence feature.
     /// </summary>
     private sealed class RemoteEvidence : IAsyncDisposable
     {
         private readonly string _root;
+        private CancellationTokenRegistration _abortOnTimeout;
         private int _certifyFrames;
         private int _prepareFrames;
 
@@ -1307,12 +1308,12 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         {
             var remote = new RemoteEvidence(Path.Combine(Path.GetTempPath(), "c1153-remote-" + Guid.NewGuid().ToString("N")));
             Directory.CreateDirectory(remote._root);
-            var clock = new ShiftedSystemClock { Offset = -(RunnerAbsenceEvidence.RequestFreshness + TimeSpan.FromSeconds(1)) };
+            var clock = new FakeTimeProvider();
             var settings = new RunnerSettings { SessionLogPath = Path.Combine(remote._root, "runner") };
             remote.Runtime = new SessionRunnerRuntime(Options.Create(settings), NullLogger<SessionRunnerRuntime>.Instance,
                 timeProvider: clock);
             await remote.Runtime.AdoptOrphanedHostsAsync(new SystemProcessLivenessProbe(), CancellationToken.None);
-            clock.Offset = TimeSpan.Zero;
+            clock.Advance(RunnerAbsenceEvidence.RequestFreshness + TimeSpan.FromSeconds(1));
             var adapter = new PhoneHomeRuntimeAdapter(remote.Runtime, new RunnerBuildDto("test", null, DateTime.UtcNow, DateTime.UtcNow));
             var dispatcher = new PhoneHomeCommandDispatcher(adapter, new PhoneHomeSettings
             {
@@ -1320,7 +1321,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
                 CapacityStatePath = Path.Combine(remote._root, "capacity.json"),
                 LaunchGenerationsPath = Path.Combine(remote._root, "generations"),
             });
-            remote.Host = await PhoneHomeTestHost.StartAsync(connectionString: connection);
+            remote.Host = await PhoneHomeTestHost.StartAsync(clock, connectionString: connection);
             var capabilities = adapter.Capabilities();
             if (oldRunner)
                 capabilities = capabilities with
@@ -1328,13 +1329,15 @@ public partial class DelegationDispatchRecoveryBoundaryTests
                     Features = capabilities.Features!.Where(f => f != RunnerAbsenceEvidence.Feature).ToList(),
                 };
             remote.Peer = await remote.Host.ConnectPeerAsync(storeId: remote.Runtime.RunnerStoreId, capabilities: capabilities);
-            remote.Peer.Reply = request =>
+            // A silent peer must still release pending requests at the test's real timeout.
+            remote._abortOnTimeout = TestContext.Current!.Execution.CancellationToken.Register(remote.Peer.Socket.Abort);
+            remote.Peer.ReplyAsync = async request =>
             {
                 if (request.Operation == PhoneHomeOperation.CertifyAbsence)
                     Interlocked.Increment(ref remote._certifyFrames);
                 if (request.Operation == PhoneHomeOperation.PrepareAbsenceEvidence)
                     Interlocked.Increment(ref remote._prepareFrames);
-                var reply = dispatcher.DispatchAsync(request, CancellationToken.None).GetAwaiter().GetResult();
+                var reply = await dispatcher.DispatchAsync(request, CancellationToken.None);
                 if (oldRunner && request.Operation == PhoneHomeOperation.Capabilities && reply?.Payload is { } payload)
                 {
                     // An old runner build: the capability set without the absence feature.
@@ -1351,24 +1354,11 @@ public partial class DelegationDispatchRecoveryBoundaryTests
 
         public async ValueTask DisposeAsync()
         {
+            _abortOnTimeout.Dispose();
             await Peer.DisposeAsync();
             await Host.DisposeAsync();
             await Runtime.DisposeAsync();
             try { Directory.Delete(_root, recursive: true); } catch (Exception) { }
         }
-    }
-
-    /// <summary>The system clock moved by <see cref="Offset"/>; wall and monotonic move together.</summary>
-    private sealed class ShiftedSystemClock : TimeProvider
-    {
-        public TimeSpan Offset { get; set; }
-
-        public override DateTimeOffset GetUtcNow() => TimeProvider.System.GetUtcNow() + Offset;
-
-        public override long GetTimestamp() =>
-            TimeProvider.System.GetTimestamp()
-            + (long)(Offset.Ticks * (double)TimeProvider.System.TimestampFrequency / TimeSpan.TicksPerSecond);
-
-        public override long TimestampFrequency => TimeProvider.System.TimestampFrequency;
     }
 }

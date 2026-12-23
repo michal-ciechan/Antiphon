@@ -219,6 +219,8 @@ public sealed class DesktopLegacyReleasePolicyService
         var wrote = false;
         var filed = 0;
         var retired = 0;
+        var measuredRetirements = 0;
+        long removedPayloadBytes = 0;
         var leaseDeferrals = 0;
         string? stopped = null;
         foreach (var candidate in ordered)
@@ -245,6 +247,11 @@ public sealed class DesktopLegacyReleasePolicyService
             wrote = outcome.Wrote;
             if (outcome.Filed) filed++;
             if (outcome.Retired) retired++;
+            if (outcome.RemovedPayloadBytes is long bytes)
+            {
+                measuredRetirements++;
+                removedPayloadBytes += bytes;
+            }
             if (outcome.LeaseDeferred) leaseDeferrals++;
             if (outcome.Stopped is not null)
             {
@@ -263,17 +270,19 @@ public sealed class DesktopLegacyReleasePolicyService
         await _work.SaveAsync(ct);
         var unseenChecked = Math.Min(unseen, prechecks);
         _logger.LogInformation(
-            "Desktop legacy release run {RunId} preview={Preview} execute={Execute} mode={Mode} budget={Budget} checks={Checks} unseen={Unseen} due={Due} leaseDeferrals={LeaseDeferrals} elapsedMs={ElapsedMs} examined {Examined} eligible {Eligible} backedOff {BackedOff} filed {Filed} retired {Retired}{Stopped}",
+            "Desktop legacy release run {RunId} preview={Preview} execute={Execute} mode={Mode} budget={Budget} checks={Checks} unseen={Unseen} due={Due} leaseDeferrals={LeaseDeferrals} elapsedMs={ElapsedMs} examined {Examined} eligible {Eligible} backedOff {BackedOff} filed {Filed} retired {Retired} measuredRetirements={MeasuredRetirements} removedPayloadBytes={RemovedPayloadBytes}{Stopped}",
             run.Id, preview, execute, pressure ? "pressure" : "ordinary", run.ActionBudget, prechecks, unseenChecked,
             prechecks - unseenChecked, leaseDeferrals, (run.FinishedAt.Value - tickStarted).TotalMilliseconds,
-            candidates.Count, eligible.Count, backedOff, filed, retired, stopped is null ? "" : " stopped=" + stopped);
+            candidates.Count, eligible.Count, backedOff, filed, retired, measuredRetirements, removedPayloadBytes,
+            stopped is null ? "" : " stopped=" + stopped);
         return new TickResult(run.Id, candidates.Count, eligible.Count, filed, retired, backedOff, stopped);
     }
 
     /// <summary><c>Wrote</c>: the candidate filed a release or ran the guarded removal (the pause follows it).
     /// <c>Stopped</c> is set when the switch or the tick budget refused this row after its pre-check; the row is
     /// already written, so the tick breaks without a second deferred row.</summary>
-    private sealed record ActOutcome(bool Wrote, bool Filed, bool Retired, string? Stopped = null, bool LeaseDeferred = false);
+    private sealed record ActOutcome(bool Wrote, bool Filed, bool Retired, string? Stopped = null,
+        bool LeaseDeferred = false, long? RemovedPayloadBytes = null);
 
     private async Task<ActOutcome> ActAsync(WorktreeResidueRun run, AgentTask candidate, WorktreeLegacyReleaseSettings settings,
         string root, bool execute, Dictionary<string, WorktreeResidueCandidateCursor> rowCursors,
@@ -436,7 +445,13 @@ public sealed class DesktopLegacyReleasePolicyService
             row.RunnerId = fresh.RunnerId;
             await _work.SaveAsync(ct);
             OnRow?.Invoke(fresh.Id);
-            return new(true, filedNow, removed.IsClean);
+            // A journal replay can complete the retirement without deleting any files on this pass.
+            var bytes = removed.IsClean ? removed.RemovedPayloadBytes : null;
+            if (bytes.HasValue)
+                _logger.LogInformation(
+                    "Desktop legacy release {ReleaseRunId} task={TaskId} runner={RunnerId} removedPayloadBytes={RemovedPayloadBytes}",
+                    run.Id, fresh.Id, row.RunnerId, bytes.Value);
+            return new(true, filedNow, removed.IsClean, RemovedPayloadBytes: bytes);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {

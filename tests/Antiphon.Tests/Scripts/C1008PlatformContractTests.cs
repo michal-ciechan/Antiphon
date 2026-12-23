@@ -125,21 +125,15 @@ public sealed class C1008PlatformContractTests
         var root = Directory.CreateDirectory(Path.Combine(evidenceRoot, Guid.NewGuid().ToString("N"))).FullName;
         var assembly = typeof(C1008PlatformContractTests).Assembly;
         var assemblyPath = assembly.Location;
-        var executable = Path.Combine(Path.GetDirectoryName(assemblyPath)!, "Antiphon.Tests.exe");
-        File.Exists(executable).ShouldBeTrue("c1050-child-apphost: already built native host");
-        var source = Antiphon.Checkpoints.SourceSnapshot.CaptureHead(DelegateScriptRunner.RepoRoot);
-        var binding = OuterRowBuildStamp.EnsureForBuildOutput(DelegateScriptRunner.RepoRoot, source);
-        var stampPath = binding.PathName;
-        var stamp = Path.Combine(root, "checkpoint-build-source.json");
-        File.Copy(stampPath, stamp);
-        var psi = new ProcessStartInfo(executable)
+        (Path.IsPathFullyQualified(assemblyPath) && File.Exists(assemblyPath)).ShouldBeTrue("c1050-child-dll");
+        var psi = new ProcessStartInfo("dotnet")
         {
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             WorkingDirectory = DelegateScriptRunner.RepoRoot,
         };
-        foreach (var argument in new[] { "--treenode-filter", filter, "--report-trx", "--report-trx-filename",
+        foreach (var argument in new[] { "exec", assemblyPath, "--treenode-filter", filter, "--report-trx", "--report-trx-filename",
                      "raw.trx", "--results-directory", root, "--output", "Detailed" })
             psi.ArgumentList.Add(argument);
         // Never inherit fixture worker/repeat selectors into this ordinary same-build child.
@@ -150,6 +144,22 @@ public sealed class C1008PlatformContractTests
             psi.Environment.Remove(key);
         psi.Environment[ProductionRunnerGuard.BaseUrlEnvVar] = ProductionRunnerGuard.DeadRunnerBaseUrl;
         psi.Environment[ProductionRunnerGuard.CheckInterpreterEnvVar] = "false";
+        string[] expected = ["exec", typeof(C1008PlatformContractTests).Assembly.Location, "--treenode-filter",
+            hosts == RemoteHosts ? RemoteFilter : RollingFilter, "--report-trx", "--report-trx-filename",
+            "raw.trx", "--results-directory", root, "--output", "Detailed"];
+        psi.FileName.ShouldBe("dotnet", "c1050-child-host");
+        psi.UseShellExecute.ShouldBeFalse("c1050-child-shell");
+        psi.ArgumentList.ShouldBe(expected, Case.Sensitive, "c1050-child-arguments");
+        var executable = psi.FileName;
+        var argv = psi.ArgumentList.ToArray();
+        executable.ShouldBe("dotnet", "c1050-receipt-host");
+        argv.ShouldBe(expected, "c1050-receipt-arguments");
+
+        var source = Antiphon.Checkpoints.SourceSnapshot.CaptureHead(DelegateScriptRunner.RepoRoot);
+        var binding = OuterRowBuildStamp.EnsureForBuildOutput(DelegateScriptRunner.RepoRoot, source);
+        var stampPath = binding.PathName;
+        var stamp = Path.Combine(root, "checkpoint-build-source.json");
+        File.Copy(stampPath, stamp);
         var started = DateTimeOffset.UtcNow;
         using var process = Process.Start(psi)!;
         var pid = process.Id;
@@ -168,7 +178,7 @@ public sealed class C1008PlatformContractTests
             var raw = Path.Combine(root, "raw.trx");
             var metadata = new
             {
-                executable, argv = psi.ArgumentList.ToArray(), pid, started, ended = DateTimeOffset.UtcNow,
+                executable, argv, pid, started, ended = DateTimeOffset.UtcNow,
                 exit = process.ExitCode, os = System.Runtime.InteropServices.RuntimeInformation.OSDescription,
                 assemblyPath, assemblySha256 = Hash(assemblyPath), mvid = assembly.ManifestModule.ModuleVersionId,
                 stampPath, stampSha256 = Hash(stamp), rawTrxSha256 = File.Exists(raw) ? Hash(raw) : null,

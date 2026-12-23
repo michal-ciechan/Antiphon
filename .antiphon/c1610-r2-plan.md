@@ -17,8 +17,8 @@ One shared isolated build; all rows serial, including timing-sensitive rows. Reu
 | CP-22 | S2-S4 | CP-15 | server-integration-AgentTaskOverdueDeadlineTests | `/*/*/AgentTaskOverdueDeadlineTests/*` | full affected class | 36 passed; no failed/skipped | 36 | 4 |
 | CP-25 | S2-S4 | CP-15 | server-integration-TaskDeadlinePolicyTests | `/*/*/TaskDeadlinePolicyTests/*` | full affected class | 39 passed; no failed/skipped | 39 | 3 |
 | CP-38 | S2-S4 | CP-15 | server-integration-TaskProgressStallSweepTests | `/*/*/TaskProgressStallSweepTests/*` | full affected class | 13 passed; no failed/skipped | 13 | 2 |
-| CP-90 | S2-S4 | CP-15 | server-integration-CheckCompactionAutomaticRestartTests | `/*/*/CheckCompactionAutomaticRestartTests/*` | CARD-0079 full regression | 11 passed; no failed/skipped | 11 | 3 |
-| CP-91 | S2-S4 | CP-15 | server-integration-CheckCompactionRecoveryPersistenceTests | `/*/*/CheckCompactionRecoveryPersistenceTests/*` | CARD-0079 full regression | 2 passed; no failed/skipped | 2 | 1 |
+| CP-90 | S2-S4 | `tests/Antiphon.Server.ContextCompaction.Tests -> bin-contextcompaction-cp-90/` | server-integration-CheckCompactionAutomaticRestartTests | `/*/*/CheckCompactionAutomaticRestartTests/*` | CARD-0079 full regression | 11 passed; no failed/skipped | 11 | 3 |
+| CP-91 | S2-S4 | CP-90 | server-integration-CheckCompactionRecoveryPersistenceTests | `/*/*/CheckCompactionRecoveryPersistenceTests/*` | CARD-0079 full regression | 2 passed; no failed/skipped | 2 | 1 |
 | CP-92 | S2-S4 | `tests/Antiphon.Server.DataRetention.Tests -> bin-dataretention-cp-92/` | server-integration-supervision-retention | `/*/*/DataRetentionServiceTests/C1610_Unresolved_supervision_retains_evidence_until_told` | S3 retention safeguards | 6 passed; no failed/skipped | 6 | 2 |
 | CP-93 | S2-S4 | CP-15 | server-integration-terminal-release | `/*/*/TerminalRunnerSeatReleaseTests/*` | Cancel post-commit seat release | no failed/skipped after fix | 41 | 4 |
 | CP-94 | S2-S4 | CP-15 | server-integration-capacity-lock-order | `/*/*/CapacityLockOrderTests/*` | Cancel gate lock order | no failed/skipped | 17 | 3 |

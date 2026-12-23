@@ -66,7 +66,7 @@ export const ATTENTION_VISUALS: Record<AttentionKind, AttentionVisual> = {
   },
   WorkspaceSlotPoolDegraded: {
     label: 'Workspace pool degraded', color: 'warning', icon: TbAlertTriangle,
-    hint: 'Open quarantines exceed the runner’s limit and block new workspace slot leases.',
+    hint: 'With open quarantines, the runner blocks new workspace slot leases if the count exceeds its limit or free space falls below the disk floor.',
   },
   WorkspaceSlotTransitionStuck: {
     label: 'Workspace slot delayed', color: 'warning', icon: TbClockPause,

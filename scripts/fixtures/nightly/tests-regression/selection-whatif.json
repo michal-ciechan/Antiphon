@@ -58,7 +58,8 @@
       "server-trackersync",
       "server-capacityrecovery",
       "server-dataretention",
-      "server-outbounddelivery"
+      "server-outbounddelivery",
+      "server-contextcompaction"
     ]
   },
   "trace": [

@@ -115,7 +115,7 @@ Not a shared cause, and not a shared mechanism. CARD-0340 is "dispatched, and no
 - `server/Application/Services/DelegateCheckProbe.cs` — `CheckFacts.Deadline`, `CheckSessionFacts.BootTurn`, `RenderDigest`
 - `server/Bundles/check-interpreter.md` (contract v5 — the bundle version is the behaviour change, per its own header)
 - `docs/orchestration-loop.md` §3 and §4, `docs/agent-kinds.md` (Grok), `docs/session-runtime-invariants.md`
-- Tests: `tests/Antiphon.Tests/Application/DelegateCheckProbeTests.cs`
+- Tests: `tests/Antiphon.Server.ContextCompaction.Tests/Application/DelegateCheckProbeTests.cs`
 
 1. **Digest facts.** `DelegateCheckProbe` evaluates `TaskDeadlinePolicy` (the same call `AttentionService` makes; it is read-only) and renders a `DEADLINE:` line with the verdict's `Summary` when one is worth surfacing, or `DEADLINE: none near` otherwise. When the boot predicate from S1 holds, the `SESSION` line gains `BOOT TURN — prompt confirmed HH:MM:SSZ, no model response since`. This is the fact the interpreter lacked.
 
@@ -143,7 +143,7 @@ Not a shared cause, and not a shared mechanism. CARD-0340 is "dispatched, and no
 
 ## Order, sizing, and what to run
 
-S1 → S2 → S3 → S4 is the dependency order; S3's doc edits can land with S1. S1 and S2 are one Code dispatch (they share `TaskDeadlinePolicy` and the overdue sweep, and S2's tests need S1's classification). S3 is a second, small dispatch. S4 is a third, Grok- or Codex-sized, and is the one that should be watched on a real pty. Verification: `dotnet run --project tests/Antiphon.Tests` chunked by namespace per `docs/testing-and-build.md`, then `TaskDeadlinePolicyTests`, `AgentTaskOverdueDeadlineTests`, `DelegateCheckProbeTests`, `GrokDelegateEndToEndTests` targeted. Pre-existing red per the CARD-0336 triage is to be verified by stashing, not re-fixed here.
+S1 → S2 → S3 → S4 is the dependency order; S3's doc edits can land with S1. S1 and S2 are one Code dispatch (they share `TaskDeadlinePolicy` and the overdue sweep, and S2's tests need S1's classification). S3 is a second, small dispatch. S4 is a third, Grok- or Codex-sized, and is the one that should be watched on a real pty. Verification: `dotnet run --project tests/Antiphon.Tests` chunked by namespace per `docs/testing-and-build.md`, then `TaskDeadlinePolicyTests`, `AgentTaskOverdueDeadlineTests`, `GrokDelegateEndToEndTests` targeted. Run `DelegateCheckProbeTests` in `tests/Antiphon.Server.ContextCompaction.Tests`. Pre-existing red per the CARD-0336 triage is to be verified by stashing, not re-fixed here.
 
 ## What this plan does not do
 

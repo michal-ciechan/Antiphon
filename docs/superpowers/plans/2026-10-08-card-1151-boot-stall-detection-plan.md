@@ -472,8 +472,8 @@ availability is a separate lane obligation, never a skipped-pass substitute.
 | CP-29 | S5 | `CP-13` | portable-launch-failure | `/*/*/AgentTaskDispatchFailureTests/*` | R-launch | all listed, 0 failed/skipped | 15 | 3 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-30 | S5 | `CP-13` | portable-launch-owner | `/*/*/AgentSessionLaunchQueueOwnershipTests/*` | R-launch-custody | all listed, 0 failed/skipped | 7 | 3 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-31 | S5 | `CP-13` | portable-resume | `/*/*/AgentSessionInterruptedLaunchResumeTests/*` | R-resume | all listed, 0 failed/skipped | 8 | 3 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-32 | S5 | `CP-13` | portable-compaction | `/*/*/CheckCompactionContinuationTests/*` | R-C0079 | all listed, 0 failed/skipped | 2 | 3 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-33 | S5 | `CP-13` | portable-compaction-flow | `/*/*/CheckCompactionRecoveryFlowTests/*` | R-C0079-conditional-stop | all listed, 0 failed/skipped | 1 | 4 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-32 | S5 | `tests/Antiphon.Server.ContextCompaction.Tests -> bin-contextcompaction-cp-32/` | portable-compaction | `/*/*/CheckCompactionContinuationTests/*` | R-C0079 | all listed, 0 failed/skipped | 2 | 3 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-33 | S5 | CP-32 | portable-compaction-flow | `/*/*/CheckCompactionRecoveryFlowTests/*` | R-C0079-conditional-stop | all listed, 0 failed/skipped | 1 | 4 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-34 | S6 | `tests/Antiphon.Tests -> bin-c1151-s6/` | windows-conpty-boot | `/*/*/GrokDelegateEndToEndTests/a_provider_that_never_answers_boot_is_detected_until_explicit_retry*` | R-native | 1 executed, 0 failed/skipped | 1 | 8 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 
 ## Handoff

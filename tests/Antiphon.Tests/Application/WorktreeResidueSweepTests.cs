@@ -7,7 +7,9 @@ using Antiphon.Server.Infrastructure.Agents;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Git;
 using Antiphon.Tests.TestHelpers;
+using Antiphon.Tests.TestHelpers.Ports;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -24,6 +26,140 @@ namespace Antiphon.Tests.Application;
 [ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class WorktreeResidueSweepTests
 {
+    [Test]
+    public async Task C2401_SetAsideInventory()
+    {
+        await using var world = await DesktopLegacyWorld.CreateAsync();
+        var root = Path.Combine(world.Fixture.Root, "inventory");
+        var common = Path.Combine(world.Fixture.Root, "common");
+        var missing = Path.Combine(root, "card-task-aaaaaaaa");
+        var original = Path.Combine(root, "card-task-bbbbbbbb");
+        var a = WorktreeSetAside.SetAsidePath(missing);
+        var b = WorktreeSetAside.SetAsidePath(original);
+        var wrong = a[..^1] + (a[^1] == '0' ? '1' : '0');
+        var outside = Path.Combine(world.Fixture.Root, "outside");
+        var paths = new[] { a, b, original, wrong, outside, Path.Combine(root, ".unrelated") };
+        foreach (var path in paths)
+        {
+            Directory.CreateDirectory(path);
+            File.WriteAllText(Path.Combine(path, "sentinel"), Path.GetFileName(path));
+        }
+        WorktreeSetAside.Record(common, new(original, b, Path.Combine(common, "admin"), world.Now));
+        var receipt = Directory.GetFiles(common, "*.json", SearchOption.AllDirectories).Single();
+        var before = File.ReadAllBytes(receipt);
+        using var link = DirectoryLink.TryCreate(WorktreeSetAside.SetAsidePath(Path.Combine(root, "card-task-cccccccc")), outside);
+        link.ShouldNotBeNull();
+        var git = Options.Create(new GitSettings { WorktreeBasePath = root, DefaultBranch = "master" });
+        var manager = new WorktreeManager(git, world.Clock, NullLogger<WorktreeManager>.Instance);
+        var scan = await manager.ScanResidueCandidatesAsync([], default);
+        scan.Count(e => e.Path == a).ShouldBe(1, "the detached sibling has no receipt or original");
+        scan.Count(e => e.Path == wrong).ShouldBe(0);
+        scan.Count(e => e.Path == link.Path).ShouldBe(0);
+        scan.Count(e => e.Path == b).ShouldBe(1);
+        scan.Select(e => e.Path).Order().ShouldBe(new[] { a, b, original }.Order());
+        foreach (var entry in scan.Where(e => e.Path != original))
+        {
+            entry.Branch.ShouldBeEmpty();
+            entry.RepoPath.ShouldBeNull();
+            entry.DirectoryExists.ShouldBeTrue();
+            entry.Registered.ShouldBeFalse();
+        }
+
+        var task = await world.AddTaskAsync(t => { t.RepoPath = null; t.WorktreeBranch = null; }, shape: "none", path: b);
+        var settings = Options.Create(new WorktreeResidueSettings { MaxActionsPerRun = 2 });
+        var seen = new HashSet<Guid>();
+        async Task CheckRunAsync(bool preview, bool execute, int written)
+        {
+            settings.Value.Execute = execute;
+            var log = new RecordingLogger<WorktreeResidueSweepService>();
+            WorktreeResidueRunDto? page = null;
+            await using (var scope = world.Host.Services.CreateAsyncScope())
+            await using (var db = world.Db())
+            {
+                var service = new WorktreeResidueSweepService(new WorktreeResidueSweepStore(db), new EfUnitOfWork(db),
+                    manager, settings, git, world.Clock, log, scope.ServiceProvider.GetRequiredService<TaskWorktreeRetirementService>());
+                if (preview) page = await service.PreviewAsync(null, null, default);
+                else await service.RunAsync(default);
+            }
+            await using var read = world.Db();
+            var run = (await read.WorktreeResidueRuns.ToListAsync()).Single(r => !seen.Contains(r.Id));
+            seen.Add(run.Id);
+            var rows = await world.RowsAsync(run.Id);
+            var siblings = rows.Where(r => r.Lane == "Inventory" && r.Outcome == "Held" && r.ReasonCode == "set_aside_present").ToList();
+            siblings.Count(r => r.Path == b).ShouldBe(1, "a coincident task path cannot absorb a sighting");
+            siblings.Select(r => r.Path).Order().ShouldBe(new[] { a, b }.Order());
+            foreach (var row in siblings)
+            {
+                row.Branch.ShouldBeNull();
+                row.TaskId.ShouldBeNull();
+                row.RetirementId.ShouldBeNull();
+                row.OperationId.ShouldBeNull();
+                row.LandingOperationId.ShouldBeNull();
+                row.LandRequestId.ShouldBeNull();
+                row.ActionKey.ShouldBeNull();
+                row.AcceptedAt.ShouldBeNull();
+                row.DirectoryRemoved.ShouldBeNull();
+                row.RegistrationRemoved.ShouldBeNull();
+                row.BranchRemoved.ShouldBeNull();
+                row.Retryable.ShouldBeNull();
+                row.NextAttemptAt.ShouldBeNull();
+            }
+            run.ActionsAccepted.ShouldBe(0);
+            (run.Preview, run.Execute, run.ActionBudget).ShouldBe((preview, execute, 2));
+            (run.Candidates, run.Held).ShouldBe((4, 4));
+            (run.Deferred, run.Queued, run.Refused, run.Partial, run.Removed).ShouldBe((0, 0, 0, 0, 0));
+            rows.Count.ShouldBe(written);
+            rows.Single(r => r.Path == original).ReasonCode.ShouldBe("identity_unknown");
+            if (written == 4) rows.Single(r => r.TaskId == task.Id).ReasonCode.ShouldBe("release_required");
+            else rows.ShouldNotContain(r => r.TaskId != null);
+            log.Entries.Single(e => Equals(e.State.GetValueOrDefault("RunId"), run.Id)).State["Rows"].ShouldBe(written);
+            if (page is not null)
+            {
+                page.Id.ShouldBe(run.Id);
+                page.Rows.Select(r => (r.Id, r.Path, r.ReasonCode)).OrderBy(r => r.Id)
+                    .ShouldBe(rows.Select(r => (r.Id, r.Path, r.ReasonCode)).OrderBy(r => r.Id));
+            }
+            var cursors = await read.WorktreeResidueCandidateCursors.ToListAsync();
+            if (preview) cursors.ShouldBeEmpty();
+            else cursors.ShouldHaveSingleItem().CandidateKey.ShouldBe(WorktreeResidueSweepService.TaskCursorKey(task.Id));
+            (await read.TaskWorktreeRetirementAttempts.AnyAsync()).ShouldBeFalse();
+        }
+
+        await CheckRunAsync(preview: true, execute: false, written: 4);
+        await CheckRunAsync(preview: false, execute: false, written: 4);
+        await CheckRunAsync(preview: false, execute: true, written: 3);
+        (await world.ReleasesAsync(task)).ShouldBeEmpty();
+
+        var recording = new RecordingResidueWorktrees { Scan = [.. scan] };
+        var store = new InMemoryWorktreeResidueSweepStore();
+        var logger = new RecordingLogger<WorktreeResidueSweepService>();
+        var legacy = new WorktreeResidueSweepService(store, store.UnitOfWork, recording, settings, git, world.Clock, logger);
+        var result = await legacy.RunAsync(default);
+        recording.Inspections.Count(p => p == a || p == b).ShouldBe(0);
+        recording.Inspections.ShouldHaveSingleItem().ShouldBe(original);
+        result.Execute.ShouldBeTrue();
+        foreach (var path in new[] { a, b })
+        {
+            var row = result.Rows.Single(r => r.Path == path);
+            (row.Label, row.Keep, row.Detail).ShouldBe((WorktreeResidueLabel.Unknown, true, "set_aside_present"));
+            row.TaskId.ShouldBeNull();
+        }
+        result.Counts.Eligible.ShouldBe(0);
+        result.Removed.ShouldBe(0);
+        recording.RemoveCalls.ShouldBe(0);
+        recording.TypedRemovalRequests.ShouldBeEmpty();
+
+        var leaf = Path.GetFileName(a);
+        recording.Scan.Clear();
+        recording.Scan.Add(scan.Single(e => e.Path == a) with { Path = Path.Combine(root, new string('x', 1000), leaf) });
+        await legacy.PreviewAsync(null, null, default);
+        store.Candidates.Snapshot().ShouldHaveSingleItem().Path.ShouldBe(leaf);
+        logger.Entries.ShouldContain(e => e.Level == LogLevel.Warning && e.Message.Contains(leaf));
+        foreach (var path in paths)
+            File.ReadAllText(Path.Combine(path, "sentinel")).ShouldBe(Path.GetFileName(path));
+        File.ReadAllBytes(receipt).ShouldBe(before);
+        WorktreeSetAside.Read(common, missing).ShouldBeNull();
+    }
 
     [Test]
     public async Task C1213_ResidueBothFormsKeepsDirectory()
@@ -237,8 +373,15 @@ public sealed class WorktreeResidueSweepTests
     internal sealed class RecordingResidueWorktrees : Antiphon.Server.Application.Interfaces.IWorktreeManager
     {
         public List<WorktreeResidueScanEntry> Scan { get; init; } = [];
+        public List<string?> Inspections { get; } = [];
         public int RemoveCalls { get; private set; }
         public List<WorktreeRemovalRequest> TypedRemovalRequests { get; } = [];
+
+        public Task<WorktreeRemoval> TryRemoveAsync(string repoPath, string worktreePath, string? mergedInto, CancellationToken ct)
+        {
+            RemoveCalls++;
+            return Task.FromResult(new WorktreeRemoval(false, false, false, "typed_removal_authority_required"));
+        }
 
         public Task<WorktreeRemoval> TryRemoveAsync(WorktreeRemovalRequest request, CancellationToken ct)
         {
@@ -267,8 +410,11 @@ public sealed class WorktreeResidueSweepTests
             Task.FromResult<IReadOnlyList<WorktreeResidueScanEntry>>(Scan);
 
         public Task<WorktreeResidueGitState> InspectResidueAsync(
-            string? repoPath, string? worktreePath, string? branch, string targetRef, CancellationToken ct) =>
-            Task.FromResult(new WorktreeResidueGitState(false, true, 0, false, false));
+            string? repoPath, string? worktreePath, string? branch, string targetRef, CancellationToken ct)
+        {
+            Inspections.Add(worktreePath);
+            return Task.FromResult(new WorktreeResidueGitState(false, true, 0, false, false));
+        }
     }
 
     internal sealed class ListLogger<T> : ILogger<T>

@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Antiphon.Nightly;
 using Antiphon.Tests.Scripts.Nightly;
@@ -44,6 +45,107 @@ public sealed class NightlyPrerequisiteTests
         => CheckImpactBuild("selected", missingRoot: false, disabledRunnerRoot: true);
 
     [Test]
+    public void Selected_build_refuses_incomplete_native_metadata()
+    {
+        using var world = NightlyTestsRunTests.NpmWorld(out var npm, out _);
+        world.Variable("ANTIPHON_RC_BUILD_MODE", "selected");
+        world.Probe.PlatformName = "linux";
+        var json = JsonNode.Parse(File.ReadAllText(world.PolicyPath))!;
+        var gitRow = json["suites"]!["server-git"]!.AsObject();
+        var assembly = gitRow["assembly"]!.GetValue<string>();
+        gitRow.Remove("assembly");
+        var hash = ExecutionPolicy.HashOf(json.ToJsonString());
+        json["policyHash"] = hash;
+        File.WriteAllText(world.PolicyPath, json.ToJsonString());
+
+        const string mapping = "{4EC1651C-23F4-4981-ACA1-9722265A5ECA}.Debug|Any CPU.Build.0 = Debug|Any CPU";
+        var solution = File.ReadAllLines(Path.Combine(NightlyPlanCases.Repo, "Antiphon.sln"));
+        var disabled = solution.Where(line => line.Trim() == mapping).ShouldHaveSingleItem();
+        var solutionPath = Path.Combine(world.Clone, "Antiphon.sln");
+        File.WriteAllLines(solutionPath, solution.Where(line => line != disabled));
+        var oldHost = WriteNativeOutputs(world, assembly, "old build");
+        File.SetLastWriteTimeUtc(oldHost, DateTime.UnixEpoch.AddDays(1));
+
+        string[] selected = ["antiphon", "server-git", "client"];
+        var options = ImpactOptions(world, selected);
+        world.Behaviour = launch => launch.FileName == "git" ? CleanSource(launch)
+            : NightlyTestsWorld.Result(launch.Arguments.Contains(npm) ? 0 : 1);
+        var result = NightlyTests.Run(options, world.Host(), NightlyTestsWorld.SeamedBindings());
+        const string reason = "unresolved-suite-host:server-git";
+        result.Reasons.ShouldContain(reason, "missing assembly must stop preparation before either build target");
+        result.ExitCode.ShouldBe(1);
+        result.Selected.ShouldBe(selected);
+        result.PolicyHash.ShouldBe(hash);
+        result.TestsPassed.ShouldBeFalse();
+        result.CoverageComplete.ShouldBeFalse();
+        var summary = NightlyTestsWorld.Summary(result);
+        summary.GetProperty("outcome").GetString().ShouldBe("BUILD");
+        summary.GetProperty("reasons").EnumerateArray().Select(r => r.GetString()).ShouldContain(reason);
+        summary.GetProperty("selectedSuites").EnumerateArray().Select(s => s.GetString()).ShouldBe(selected);
+        summary.GetProperty("policyHash").GetString().ShouldBe(hash);
+        summary.GetProperty("testsPassed").GetBoolean().ShouldBeFalse();
+        summary.GetProperty("coverageComplete").GetBoolean().ShouldBeFalse();
+        world.Launcher.Launches.Where(l => l.FileName != "git" && !l.Arguments.Contains(npm)).ShouldBeEmpty(
+            "only source checks and npm preparation may run before refusal");
+        foreach (var file in new[] { "rc-preparation.slnf", "rc-build-prerequisite.json", "dispatch-schedule.json" })
+            File.Exists(Path.Combine(options.LogRoot, file)).ShouldBeFalse(file);
+        Directory.EnumerateFiles(options.LogRoot, "*.discovery.json").ShouldBeEmpty();
+
+        // With the mapping enabled, vary just the host fields and preparation requirements in memory.
+        File.WriteAllLines(solutionPath, solution);
+        var policy = NightlyPolicy.Read(world.Clone, world.PolicyPath);
+        var git = policy.Object.Suites["server-git"];
+        var project = git.Project;
+        string Logs(string name) => Directory.CreateDirectory(world.Fixture.PathOf(name)).FullName;
+        void Refuse(string name, string id = "server-git")
+        {
+            var logs = Logs(name);
+            Should.Throw<NightlyRefusal>(() => RcPrerequisiteBuild.Plan(world.Clone, logs, policy, [id], [id], true), name)
+                .Message.ShouldBe("unresolved-suite-host:" + id, name);
+            File.Exists(Path.Combine(logs, "rc-preparation.slnf")).ShouldBeFalse(name);
+        }
+
+        Refuse("sole");
+        git.Assembly = " ";
+        Refuse("blank");
+        git.Assembly = assembly;
+        git.Project = "";
+        Refuse("missing-project");
+        git.Project = project;
+        git.Assembly = "path/" + assembly;
+        Refuse("path-like");
+        git.Assembly = "Other.Tests";
+        Refuse("mismatch");
+        policy.Object.Suites["e2e"].Assembly = "";
+        Refuse("required-manual", "e2e");
+
+        git.Assembly = "";
+        git.Requires = ["unknown-preparation"];
+        Refuse("before-fallback");
+        git.Assembly = assembly;
+        var root = new RcPrerequisiteRoot("server-git", project, assembly);
+        var fallback = RcPrerequisiteBuild.Plan(world.Clone, Logs("fallback"), policy, ["server-git"], [], true);
+        fallback.FallbackReason.ShouldBe("unresolved-preparation-suite:server-git");
+        fallback.Target.ShouldBe("Antiphon.sln");
+        fallback.Roots.ShouldBe([root]);
+
+        git.Requires = [];
+        var valid = Should.NotThrow(() => RcPrerequisiteBuild.Plan(world.Clone, Logs("manual"), policy,
+            ["server-git", "e2e", "client", "scripts"], ["server-git"], true));
+        valid.Roots.ShouldBe([root]);
+        valid.UsesFilter.ShouldBeTrue();
+        FilterProjects(valid.Target).ShouldBe([project.Replace('/', '\\')]);
+        var mixedCase = Should.NotThrow(() => RcPrerequisiteBuild.Plan(world.Clone, Logs("mixed-case"), policy,
+            ["server-git", "ClIeNt", "ScRiPtS"], ["server-git"], true));
+        mixedCase.Roots.ShouldBe([root]);
+
+        git.Assembly = "";
+        var other = RcPrerequisiteBuild.Plan(world.Clone, Logs("non-impact"), policy, ["server-git"], [], false);
+        other.FallbackReason.ShouldBe("selected-build-requires-rc-impact");
+        other.Roots.ShouldBeEmpty();
+    }
+
+    [Test]
     public async Task Selected_source_proof_refuses_hidden_test_edits()
     {
         using var repo = new ScratchGitRepo("rc-source-proof");
@@ -71,6 +173,9 @@ public sealed class NightlyPrerequisiteTests
     public void Selected_discovery_and_execution_use_validated_dll_with_stale_apphost()
         => CheckImpactBuild("selected", missingRoot: false, staleApphost: true);
 
+    private static NightlyLaunchResult CleanSource(NightlyLaunch launch) =>
+        new() { ExitCode = 0, StandardOutputText = launch.Arguments.Contains("rev-parse") ? NightlyTestsWorld.Sha : "" };
+
     private static void CheckImpactBuild(string? mode, bool missingRoot, bool omitRunnerOutput = false,
         bool disabledRunnerRoot = false, bool staleApphost = false, bool filterUnavailable = false)
     {
@@ -94,19 +199,7 @@ public sealed class NightlyPrerequisiteTests
             File.WriteAllText(staleExe, "stale apphost");
         }
         File.WriteAllText(Path.Combine(world.Clone, "Antiphon.sln"), solution);
-        // CARD-2607 S1: an explicit Impact attempt binds its impact selection by digest, retained beside the attempt. A
-        // release-uncapped selection of the antiphon class leaves the session-runner suite no chunk to execute (a restart
-        // carry did that before; a restart selection now also needs the stopped run's seed and carry), so the build must
-        // still cover both preparation roots.
-        var request = NightlyTestsRunTests.SelectionFixture(world.Fixture, mode: "Impact", impactJson: JsonSerializer.Serialize(new
-        {
-            ok = true,
-            mode = "release-uncapped",
-            schema = 1,
-            complete = true,
-            classes = new[] { new { @class = "Ns.SampleClass", project = "tests/Antiphon.Tests" } },
-        }));
-        var impact = request.ImpactSelectionPath!;
+        var options = ImpactOptions(world, ["antiphon", "session-runner", "client"]);
 
         var order = new List<string>();
         var antiphon = NativePass("uid-antiphon", "SampleClass");
@@ -115,7 +208,7 @@ public sealed class NightlyPrerequisiteTests
         {
             var argv = launch.Arguments;
             if (launch.FileName == "git")
-                return new NightlyLaunchResult { ExitCode = 0, StandardOutputText = argv.Contains("rev-parse") ? NightlyTestsWorld.Sha : "" };
+                return CleanSource(launch);
             if (argv[0] == "build")
             {
                 order.Add("dotnet build");
@@ -146,26 +239,8 @@ public sealed class NightlyPrerequisiteTests
             return NightlyTestsWorld.Result(0);
         };
 
-        var logs = world.Fixture.PathOf("run logs");
+        var logs = options.LogRoot;
         if (filterUnavailable) Directory.CreateDirectory(Path.Combine(logs, "rc-preparation.slnf"));
-        var options = world.Options(o =>
-        {
-            o.Suites = ["antiphon", "session-runner", "client"];
-            o.LogRoot = logs;
-            o.ReleaseRoot = request.ReleaseRoot!;
-            o.CandidateId = request.CandidateId!;
-            o.RunId = request.RunId!;
-            o.Profile = request.Profile!;
-            o.ExpectedSha = request.CandidateSha!;
-            o.GitRef = request.CandidateRef!;
-            o.TimingRoot = request.TimingRoot!;
-            o.SelectionMode = request.SelectionMode!;
-            o.SelectionAttemptPath = request.SelectionAttemptPath!;
-            o.SelectionAttemptDigest = request.SelectionAttemptDigest!;
-            o.SelectionPath = request.SelectionPath!;
-            o.SelectionDigest = request.SelectionDigest!;
-            o.ImpactSelectionPath = impact;
-        });
         var host = world.Host();
         host.Variables("ANTIPHON_RC_BUILD_MODE").ShouldBe(mode);
         var result = NightlyTests.Run(options, host, NightlyTestsWorld.SeamedBindings());
@@ -233,6 +308,37 @@ public sealed class NightlyPrerequisiteTests
         using var schedule = JsonDocument.Parse(File.ReadAllText(Path.Combine(logs, "dispatch-schedule.json")));
         schedule.RootElement.GetProperty("entries").EnumerateArray().Select(e => e.GetProperty("suite").GetString()).ShouldBe(["antiphon", "client"]);
         File.Exists(Path.Combine(logs, "session-runner-profile.discovery.json")).ShouldBeTrue();
+    }
+
+    private static NightlyTestsOptions ImpactOptions(NightlyTestsWorld world, string[] suites)
+    {
+        // The digest-bound attempt selects a class only in antiphon. Other hosts still require preparation.
+        var request = NightlyTestsRunTests.SelectionFixture(world.Fixture, mode: "Impact", impactJson: JsonSerializer.Serialize(new
+        {
+            ok = true,
+            mode = "release-uncapped",
+            schema = 1,
+            complete = true,
+            classes = new[] { new { @class = "Ns.SampleClass", project = "tests/Antiphon.Tests" } },
+        }));
+        return world.Options(o =>
+        {
+            o.Suites = suites;
+            o.LogRoot = world.Fixture.PathOf("run logs");
+            o.ReleaseRoot = request.ReleaseRoot!;
+            o.CandidateId = request.CandidateId!;
+            o.RunId = request.RunId!;
+            o.Profile = request.Profile!;
+            o.ExpectedSha = request.CandidateSha!;
+            o.GitRef = request.CandidateRef!;
+            o.TimingRoot = request.TimingRoot!;
+            o.SelectionMode = request.SelectionMode!;
+            o.SelectionAttemptPath = request.SelectionAttemptPath!;
+            o.SelectionAttemptDigest = request.SelectionAttemptDigest!;
+            o.SelectionPath = request.SelectionPath!;
+            o.SelectionDigest = request.SelectionDigest!;
+            o.ImpactSelectionPath = request.ImpactSelectionPath!;
+        });
     }
 
     private static string NativeAssembly(NightlyTestsWorld world, string assembly) =>

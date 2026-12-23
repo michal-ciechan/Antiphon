@@ -5,6 +5,8 @@ using System.Text.Json;
 
 namespace Antiphon.SessionRunner.Contracts;
 
+public enum PhoneHomeResultDisposition { Decode, Receipt, Drain }
+
 public static class PhoneHomeFraming
 {
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -29,65 +31,73 @@ public static class PhoneHomeFraming
     }
 
     public static Task<PhoneHomeFrame?> ReadFrameAsync(WebSocket socket, int maxUtf8Bytes, CancellationToken ct) =>
-        ReadFrameAsync(socket, maxUtf8Bytes, isReceiptResult: null, ct);
+        ReadFrameAsync(socket, maxUtf8Bytes, classifyResult: null, ct);
 
     public static async Task<PhoneHomeFrame?> ReadFrameAsync(
-        WebSocket socket, int maxUtf8Bytes, Func<PhoneHomeFrame, bool>? isReceiptResult, CancellationToken ct)
+        WebSocket socket, int maxUtf8Bytes, Func<long, Guid, PhoneHomeResultDisposition>? classifyResult, CancellationToken ct)
     {
-        var received = 0;
-        MemoryStream? overflowSafe = null;
-        PhoneHomeFrame? receipt = null;
-        var payloadOffset = 0;
-        var checkedReceipt = false;
-        var discard = false;
         var fragmentSize = Math.Min(64 * 1024, maxUtf8Bytes);
         var buffer = ArrayPool<byte>.Shared.Rent(fragmentSize);
+        MemoryStream? message = null;
         try
         {
-            WebSocketReceiveResult result;
-            do
+            while (true)
             {
-                result = await socket.ReceiveAsync(new ArraySegment<byte>(buffer, 0, fragmentSize), ct);
-                if (result.MessageType == WebSocketMessageType.Close)
-                    return null;
-                if (!CanAccept(received, result.Count, maxUtf8Bytes))
-                    throw new PhoneHomeTransportException(PhoneHomeProblemTypes.MessageTooLarge,
-                        $"UTF-8 message exceeded {maxUtf8Bytes} bytes.");
-                received += result.Count;
-                if (!checkedReceipt && received > TranscriptPage.MaxBytes && isReceiptResult is not null)
+                var received = 0;
+                var inspect = classifyResult;
+                var discard = false;
+                PhoneHomeFrame? receipt = null;
+                var payloadOffset = 0;
+                WebSocketReceiveResult result;
+                do
                 {
-                    checkedReceipt = true;
-                    // Once a 64 KiB fragment crosses the page limit, the buffered
-                    // prefix already contains the complete v1 result header.
-                    var header = ReceiptResultHeader(overflowSafe!, out payloadOffset);
-                    if (header is not null && isReceiptResult(header))
-                        receipt = header;
-                }
-                if (receipt is not null && received > TranscriptPage.MaxBytes + ReceiptEnvelopeBytes)
-                {
-                    // Drain to the normal frame limit, keeping later replies and heartbeats
-                    // on this connection usable without allocating the refused body.
-                    discard = true;
-                    overflowSafe?.Dispose();
-                    overflowSafe = null;
-                }
-                if (!discard)
-                {
-                    overflowSafe ??= new MemoryStream(Math.Min(maxUtf8Bytes, 64 * 1024));
-                    if (receipt is not null && overflowSafe.Capacity < received)
-                        overflowSafe.Capacity = received;
-                    overflowSafe.Write(buffer, 0, result.Count);
-                }
-            } while (!result.EndOfMessage);
+                    result = await socket.ReceiveAsync(new ArraySegment<byte>(buffer, 0, fragmentSize), ct);
+                    if (result.MessageType == WebSocketMessageType.Close)
+                        return null;
+                    if (!CanAccept(received, result.Count, maxUtf8Bytes))
+                        throw new PhoneHomeTransportException(PhoneHomeProblemTypes.MessageTooLarge,
+                            $"UTF-8 message exceeded {maxUtf8Bytes} bytes.");
+                    received += result.Count;
+                    if (discard)
+                        continue;
 
-            return discard || receipt is not null && ReceiptPayloadExceedsLimit(overflowSafe!, payloadOffset)
-                ? receipt! with { Kind = PhoneHomeFrameKind.Error, ErrorCode = PhoneHomeProblemTypes.MessageTooLarge, StatusCode = 413 }
-                : Decode(overflowSafe!);
+                    message ??= new MemoryStream(inspect is null ? fragmentSize : ReceiptEnvelopeBytes);
+                    var copied = 0;
+                    if (inspect is not null && (received >= ReceiptEnvelopeBytes || result.EndOfMessage))
+                    {
+                        // Complete the bounded prefix before retaining any more of this fragment.
+                        copied = Math.Min(result.Count, ReceiptEnvelopeBytes - (int)message.Length);
+                        message.Write(buffer, 0, copied);
+                        (discard, receipt, payloadOffset) = InspectResultHeader(message, inspect);
+                        inspect = null;
+                    }
+
+                    if (discard || receipt is not null && received > TranscriptPage.MaxBytes + ReceiptEnvelopeBytes)
+                    {
+                        discard = true;
+                        message.Dispose();
+                        message = null;
+                        continue;
+                    }
+
+                    // Cap the last doubling for a receipt at one page plus the envelope.
+                    if (receipt is not null && received > message.Capacity && message.Capacity > TranscriptPage.MaxBytes / 2)
+                        message.Capacity = TranscriptPage.MaxBytes + ReceiptEnvelopeBytes;
+                    message.Write(buffer, copied, result.Count - copied);
+                } while (!result.EndOfMessage);
+
+                if (receipt is not null && (discard || received > TranscriptPage.MaxBytes
+                    && ReceiptPayloadExceedsLimit(message!, payloadOffset)))
+                    return receipt with { Kind = PhoneHomeFrameKind.Error, ErrorCode = PhoneHomeProblemTypes.MessageTooLarge, StatusCode = 413 };
+                if (!discard)
+                    return Decode(message!);
+                // An undeliverable Result has no caller. Start the next message on this socket.
+            }
         }
         finally
         {
             ArrayPool<byte>.Shared.Return(buffer);
-            overflowSafe?.Dispose();
+            message?.Dispose();
         }
     }
 
@@ -95,20 +105,34 @@ public static class PhoneHomeFraming
         JsonSerializer.Deserialize<PhoneHomeFrame>(message.GetBuffer().AsSpan(0, (int)message.Length), Json)
         ?? throw new JsonException("Phone-home frame was empty.");
 
-    private static PhoneHomeFrame? ReceiptResultHeader(MemoryStream message, out int payloadOffset)
+    private static (bool Drain, PhoneHomeFrame? Receipt, int PayloadOffset) InspectResultHeader(
+        MemoryStream prefix, Func<long, Guid, PhoneHomeResultDisposition> classifyResult)
     {
-        payloadOffset = 0;
-        var reader = new Utf8JsonReader(message.GetBuffer().AsSpan(0, ReceiptEnvelopeBytes),
+        var reader = new Utf8JsonReader(prefix.GetBuffer().AsSpan(0, (int)prefix.Length),
             isFinalBlock: false, state: default);
-        if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject
-            || !ReadMember(ref reader, "kind"u8, JsonTokenType.Number) || !reader.TryGetInt32(out var kind) || kind != (int)PhoneHomeFrameKind.Result
-            || !ReadMember(ref reader, "epoch"u8, JsonTokenType.Number) || !reader.TryGetInt64(out var epoch)
-            || !ReadMember(ref reader, "requestId"u8, JsonTokenType.String) || !reader.TryGetGuid(out var id)
-            || !ReadMember(ref reader, "operation"u8, JsonTokenType.Number) || !reader.TryGetInt32(out var op) || op != (int)PhoneHomeOperation.Transcript
-            || !ReadMember(ref reader, "payload"u8, JsonTokenType.StartObject))
-            return null;
-        payloadOffset = (int)reader.TokenStartIndex;
-        return new(PhoneHomeFrameKind.Result, epoch, id, PhoneHomeOperation.Transcript);
+        try
+        {
+            if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject
+                || !ReadMember(ref reader, "kind"u8, JsonTokenType.Number) || !reader.TryGetInt32(out var kind) || kind != (int)PhoneHomeFrameKind.Result
+                || !ReadMember(ref reader, "epoch"u8, JsonTokenType.Number) || !reader.TryGetInt64(out var epoch)
+                || !ReadMember(ref reader, "requestId"u8, JsonTokenType.String) || !reader.TryGetGuid(out var id))
+                return default;
+
+            var disposition = classifyResult(epoch, id);
+            if (disposition == PhoneHomeResultDisposition.Drain)
+                return (true, null, 0);
+            if (disposition != PhoneHomeResultDisposition.Receipt
+                || !ReadMember(ref reader, "operation"u8, JsonTokenType.Number) || !reader.TryGetInt32(out var op) || op != (int)PhoneHomeOperation.Transcript
+                || !ReadMember(ref reader, "payload"u8, JsonTokenType.StartObject))
+                return default;
+
+            return (false, new(PhoneHomeFrameKind.Result, epoch, id, PhoneHomeOperation.Transcript), (int)reader.TokenStartIndex);
+        }
+        catch (JsonException)
+        {
+            // An unrecognized prefix grants no discard authority. Decode the complete frame normally.
+            return default;
+        }
     }
 
     private static bool ReadMember(ref Utf8JsonReader reader, ReadOnlySpan<byte> name, JsonTokenType valueType) =>
@@ -126,9 +150,29 @@ public static class PhoneHomeFraming
         return reader.BytesConsumed > TranscriptPage.MaxBytes;
     }
 
-    public static async Task WriteFrameAsync(WebSocket socket, PhoneHomeFrame frame, int maxUtf8Bytes, CancellationToken ct)
+    public static Task WriteFrameAsync(WebSocket socket, PhoneHomeFrame frame, int maxUtf8Bytes, CancellationToken ct) =>
+        WriteFrameAsync(socket, frame, maxUtf8Bytes, countOnlyPool: false, ct);
+
+    public static async Task WriteFrameAsync(WebSocket socket, PhoneHomeFrame frame, int maxUtf8Bytes,
+        bool countOnlyPool, CancellationToken ct)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(frame, Json);
+        // Only shrink before any socket write. A peer that budgeted for the original
+        // heartbeat still gets all its fields, including the count-only pool verdict.
+        if ((countOnlyPool || bytes.Length > maxUtf8Bytes) && frame.Kind == PhoneHomeFrameKind.Heartbeat
+            && frame.Payload is { ValueKind: JsonValueKind.Object } payload
+            && payload.TryGetProperty("workspaceSlotPool", out var sample)
+            && sample.Deserialize<WorkspaceSlotPoolSummary>(Json) is { } pool)
+        {
+            var fields = payload.Deserialize<Dictionary<string, JsonElement>>(Json)!;
+            fields["workspaceSlotPool"] = JsonSerializer.SerializeToElement(new
+            {
+                pool.OpenQuarantines, pool.MaxQuarantinedDirectories,
+                Degraded = pool.Reason == "quarantine_count",
+            }, Json);
+            frame = frame with { Payload = JsonSerializer.SerializeToElement(fields, Json) };
+            bytes = JsonSerializer.SerializeToUtf8Bytes(frame, Json);
+        }
         if (bytes.Length > maxUtf8Bytes)
             throw new PhoneHomeTransportException(PhoneHomeProblemTypes.MessageTooLarge,
                 $"UTF-8 message exceeded {maxUtf8Bytes} bytes.");
