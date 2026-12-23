@@ -64,6 +64,10 @@ On review stories, the purple bar at the top changes who you are. **Viewing as**
 3. Choose **Use it**, **Change it** or **Keep today's**, and say what to change.
 4. Press **Copy my answers** on the first page and paste them to Claude.
 
+Your answers are saved as you click, in `.antiphon/storybook-answers` in your home folder. They survive a reload, a restart and another
+browser on the same computer, and Claude can read them there. The page shows the exact file. If it says "Saved in this browser only",
+Storybook's server did not take them: copy them before you close the page.
+
 None of it is live until then. To walk through the whole app with every change on, click the lightning button in the toolbar and pick
 **All suggestions**.
 

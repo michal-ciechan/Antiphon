@@ -3,7 +3,8 @@ import { useState } from 'react'
 import { BeforeAfter } from './BeforeAfter'
 import { SUGGESTIONS, areas, suggestion } from './registry'
 import { useStayAtTop } from './useStayAtTop'
-import { VERDICTS, decisionsText, loadDecisions, saveDecision, type Decisions, type Verdict } from './verdicts'
+import { keptWhere, useKeptAnswers } from '../keptAnswers'
+import { DECISIONS, VERDICTS, decisionsText, type Decision, type Verdict } from './verdicts'
 
 const COLOR: Record<Verdict, string> = { use: 'green', change: 'yellow', keep: 'gray' }
 
@@ -14,12 +15,10 @@ const GOES_LIVE: Record<string, string> = { Bugs: 'Goes live first', 'Review pag
 export function SuggestionPage({ id }: { id: string }) {
   const s = suggestion(id)
   useStayAtTop(id)
-  const [decision, setDecision] = useState(() => loadDecisions()[id] ?? {})
+  const { answers, save, file } = useKeptAnswers(DECISIONS)
+  const decision = answers[id] ?? {}
   if (!s) return <Alert color="red">There is no suggestion called {id}.</Alert>
-  const set = (next: typeof decision) => {
-    setDecision(next)
-    saveDecision(id, next)
-  }
+  const set = (next: Decision) => save({ [id]: next })
   return (
     <Stack gap="md">
       <Group justify="space-between" align="flex-start">
@@ -41,6 +40,7 @@ export function SuggestionPage({ id }: { id: string }) {
             </Group>
             <Textarea size="xs" autosize minRows={2} aria-label="Note" placeholder="What to change" value={decision.note ?? ''}
               onChange={(e) => set({ ...decision, note: e.currentTarget.value })} />
+            <Text size="xs" c={file === null ? 'yellow.4' : 'dimmed'} style={{ overflowWrap: 'anywhere' }}>{keptWhere(file)}</Text>
           </Stack>
         </Paper>
       </Group>
@@ -51,22 +51,12 @@ export function SuggestionPage({ id }: { id: string }) {
 
 /** Every suggestion on one page, with the answers so far and the text to paste back. */
 export function SuggestionIndex() {
-  const [decisions, setDecisions] = useState<Decisions>(loadDecisions)
-  const [copied, setCopied] = useState('')
   const [open, setOpen] = useState<string | null>(null)
-  const text = decisionsText(SUGGESTIONS, decisions)
-  const of = (area: string) => SUGGESTIONS.filter((s) => s.area === area)
-  const unanswered = (area: string) => of(area).filter((s) => !decisions[s.id]?.verdict)
-  const acceptRest = (area: string) => {
-    unanswered(area).forEach((s) => saveDecision(s.id, { ...decisions[s.id], verdict: 'use' }))
-    setDecisions(loadDecisions())
-  }
-  const left = SUGGESTIONS.filter((s) => !decisions[s.id]?.verdict).length
   if (open)
     return (
       <Stack>
         <Group>
-          <Button size="compact-sm" variant="default" onClick={() => { setDecisions(loadDecisions()); setOpen(null) }}>All suggestions</Button>
+          <Button size="compact-sm" variant="default" onClick={() => setOpen(null)}>All suggestions</Button>
           {SUGGESTIONS.at(-1)?.id !== open && (
             <Button size="compact-sm" onClick={() => setOpen(SUGGESTIONS[SUGGESTIONS.findIndex((s) => s.id === open) + 1].id)}>Next</Button>
           )}
@@ -74,6 +64,18 @@ export function SuggestionIndex() {
         <SuggestionPage key={open} id={open} />
       </Stack>
     )
+  return <AllSuggestions onOpen={setOpen} />
+}
+
+function AllSuggestions({ onOpen }: { onOpen: (id: string) => void }) {
+  const { answers: decisions, save, file } = useKeptAnswers(DECISIONS)
+  const [copied, setCopied] = useState('')
+  const text = decisionsText(SUGGESTIONS, decisions)
+  const of = (area: string) => SUGGESTIONS.filter((s) => s.area === area)
+  const unanswered = (area: string) => of(area).filter((s) => !decisions[s.id]?.verdict)
+  const acceptRest = (area: string) =>
+    save(Object.fromEntries(unanswered(area).map((s) => [s.id, { ...decisions[s.id], verdict: 'use' as const }])))
+  const left = SUGGESTIONS.filter((s) => !decisions[s.id]?.verdict).length
   return (
     <Stack gap="md" maw={1100}>
       <Title order={2} size="h3">Suggestions waiting for your final review</Title>
@@ -81,6 +83,7 @@ export function SuggestionIndex() {
       <Group gap="sm">
         <Button size="compact-md" onClick={() => navigator.clipboard.writeText(text).then(() => setCopied('Copied. Paste it to Claude.'), () => setCopied('Could not copy. Select the text at the bottom.'))}>Copy my answers</Button>
         <Text size="sm" role="status">{copied}</Text>
+        <Text size="xs" c={file === null ? 'yellow.4' : 'dimmed'}>{keptWhere(file)}</Text>
       </Group>
       {areas().map((area) => (
         <Paper key={area} withBorder p="sm">
@@ -97,7 +100,7 @@ export function SuggestionIndex() {
                 return (
                   <Table.Tr key={s.id}>
                     <Table.Td>
-                      <Anchor component="button" size="sm" ta="left" onClick={() => setOpen(s.id)}>{s.title}</Anchor>
+                      <Anchor component="button" size="sm" ta="left" onClick={() => onOpen(s.id)}>{s.title}</Anchor>
                       <Text size="xs" c="dimmed">{s.changed[0]}</Text>
                     </Table.Td>
                     <Table.Td w={130}>{d?.verdict && <Badge variant="light" color={COLOR[d.verdict]}>{VERDICTS[d.verdict]}</Badge>}</Table.Td>

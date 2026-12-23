@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { SUGGESTIONS, type Suggestion } from './registry'
-import { decisionsText, loadDecisions, saveDecision, voteBody, voteIssueUrl } from './verdicts'
+import { decisionsText, voteBody, voteIssueUrl } from './verdicts'
 
 const list = [
   { id: 'a', title: 'Menu', area: 'Menu', asked: '', changed: [], stories: [] },
@@ -8,12 +8,7 @@ const list = [
 ] satisfies Suggestion[]
 
 describe('suggestion verdicts', () => {
-  beforeEach(() => localStorage.clear())
-
-  it('keeps other answers when one is saved, and names what was not answered', () => {
-    saveDecision('a', { verdict: 'use' })
-    saveDecision('c', { verdict: 'keep' })
-    expect(loadDecisions()).toEqual({ a: { verdict: 'use' }, c: { verdict: 'keep' } })
+  it('names what was not answered', () => {
     const text = decisionsText(list, { a: { verdict: 'change', note: ' smaller ' } })
     expect(text).toContain('- a (Menu): **Change it**. smaller\n')
     expect(text).toContain('- b (List): not answered\n')

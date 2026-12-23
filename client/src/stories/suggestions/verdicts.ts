@@ -1,33 +1,15 @@
+import type { AnswerStore, Kept } from '../keptAnswers'
 import type { Suggestion } from './registry'
 
 export const VERDICTS = { use: 'Use it', change: 'Change it', keep: 'Keep today’s' } as const
 export type Verdict = keyof typeof VERDICTS
-export interface Decision {
+export interface Decision extends Kept {
   verdict?: Verdict
   note?: string
 }
 export type Decisions = Record<string, Decision>
 
-const KEY = 'antiphon-suggestions'
-
-export function loadDecisions(): Decisions {
-  try {
-    return (JSON.parse(localStorage.getItem(KEY) ?? 'null') as Decisions | null) ?? {}
-  } catch {
-    return {}
-  }
-}
-
-/** Kept in this browser only. Reads first, so two open stories do not wipe each other's answers. */
-export function saveDecision(id: string, decision: Decision): Decisions {
-  const all = { ...loadDecisions(), [id]: decision }
-  try {
-    localStorage.setItem(KEY, JSON.stringify(all))
-  } catch {
-    // The answer stays on the page until it is closed.
-  }
-  return all
-}
+export const DECISIONS: AnswerStore<Decision> = { name: 'suggestions', key: 'antiphon-suggestions' }
 
 /** The final review as text to paste to an agent. An unanswered suggestion is named as such, never read as a yes. */
 export function decisionsText(list: Suggestion[], decisions: Decisions): string {

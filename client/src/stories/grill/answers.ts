@@ -1,7 +1,8 @@
+import type { AnswerStore, Kept, KeptAnswers } from '../keptAnswers'
 import { ALL_BUGS, bugKey } from './bugs'
 import type { Topic } from './topics'
 
-export interface Answers {
+export interface Answers extends Kept {
   /** The chosen option per topic: A, B, C, or 'none'. */
   picks: Record<string, string>
   /** The chosen answer per question id. */
@@ -9,25 +10,13 @@ export interface Answers {
   notes: Record<string, string>
 }
 
-const KEY = 'antiphon-review-grill'
 export const NO_ANSWERS: Answers = { picks: {}, replies: {}, notes: {} }
 
-/** Kept in this browser only. A browser that refuses storage just starts empty. */
-export function loadAnswers(): Answers {
-  try {
-    const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<Answers> | null
-    return { picks: saved?.picks ?? {}, replies: saved?.replies ?? {}, notes: saved?.notes ?? {} }
-  } catch {
-    return NO_ANSWERS
-  }
-}
-
-export function saveAnswers(a: Answers): void {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(a))
-  } catch {
-    // Nothing to do: the answers stay on the page until it is closed.
-  }
+/** All answers are one entry, called `all`. */
+export const GRILL: AnswerStore<Answers> = {
+  name: 'review-grill',
+  key: 'antiphon-review-grill',
+  upgrade: (saved) => ('picks' in (saved as object) ? { all: { ...NO_ANSWERS, ...(saved as Answers) } } : (saved as KeptAnswers<Answers>)),
 }
 
 /** The answers as text to paste to an agent. What was left open says what the pack recommends, so silence is not read as a yes. */

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { answersText, loadAnswers, saveAnswers, type Answers } from './answers'
+import { useKeptAnswers } from '../keptAnswers'
+import { GRILL, NO_ANSWERS, answersText, type Answers } from './answers'
 import { ALL_BUGS, BUGS, FIX_CHOICES, bugKey } from './bugs'
 import './grill.css'
 import './pack.css'
@@ -196,11 +197,9 @@ function Summary({ answers, set, go }: { answers: Answers; set: (a: Answers) => 
 export function GrillPack({ start = 0 }: { start?: number }) {
   const scheme = useScheme()
   const [i, setI] = useState(start)
-  const [answers, setAnswers] = useState<Answers>(loadAnswers)
-  const set = (a: Answers) => {
-    setAnswers(a)
-    saveAnswers(a)
-  }
+  const { answers: kept, save, file } = useKeptAnswers(GRILL)
+  const answers = kept.all ?? NO_ANSWERS
+  const set = (all: Answers) => save({ all })
   const go = (n: number) => {
     setI(n)
     window.scrollTo(0, 0)
@@ -213,7 +212,7 @@ export function GrillPack({ start = 0 }: { start?: number }) {
       <div className="gx-shell">
         <nav className="toc" aria-label="Questions">
           <h1>Review pages: 13 choices</h1>
-          <p className="dim sm" style={{ margin: '0 12px 12px' }}>Look, try the options, pick one. Saved in this browser.</p>
+          <p className="dim sm" style={{ margin: '0 12px 12px' }}>Look, try the options, pick one. {file ? 'Saved on this computer.' : 'Saved in this browser.'}</p>
           {names.map((n, k) => (
             <button key={n} className={`pick ${k === i ? 'on' : ''}`} aria-current={k === i ? 'page' : undefined} onClick={() => go(k)}>
               <span className="grow">{n}</span>

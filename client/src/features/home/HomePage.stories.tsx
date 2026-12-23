@@ -104,7 +104,8 @@ function busy(path: string): Story {
   return {
     parameters: { now: undefined, path },
     beforeEach: () => {
-      for (const key of Object.keys(window.localStorage)) if (key.startsWith('antiphon-')) window.localStorage.removeItem(key)
+      // Only what these screens remember: this browser also holds the reader's answers to the suggestions.
+      for (const key of Object.keys(window.localStorage)) if (/^antiphon-(home|cockpit|menu|mobile)-/.test(key)) window.localStorage.removeItem(key)
       const mode = currentReviewApiMode()
       forceReviewApiMode('http')
       useConnectionStore.getState().setStatus('connected')

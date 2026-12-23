@@ -1,4 +1,5 @@
 import type { StorybookConfig } from '@storybook/react-vite'
+import { storybookAnswers } from '../scripts/storybook-answers.mjs'
 
 const PROXY_HOSTS = ['.laptop.codeperf.net', '.desktop.codeperf.net', '.localhost.codeperf.net']
 
@@ -27,6 +28,8 @@ const config: StorybookConfig = {
   viteFinal: (viteConfig) => {
     viteConfig.server ??= {}
     viteConfig.server.allowedHosts = PROXY_HOSTS
+    // Answers given in the suggestions and the grill pack are written to a file, not only to the browser.
+    viteConfig.plugins = [...(viteConfig.plugins ?? []), storybookAnswers()]
     // Force a single React copy — Storybook's pre-bundle and the app deps must share one React or
     // Mantine's hooks fail with "Cannot read properties of null (reading 'useRef')".
     viteConfig.resolve ??= {}
