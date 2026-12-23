@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace Antiphon.Scripts
 {
@@ -13,6 +14,84 @@ namespace Antiphon.Scripts
     {
         internal static (string Path, string CallerPid, string Mode) StartArguments(string path, int callerPid) =>
             (path, callerPid.ToString(CultureInfo.InvariantCulture), "0");
+    }
+
+    // A mountinfo root is a path on the filesystem, never a path to open in this namespace.
+    internal sealed class DiskCensusMount(string path, string point, ulong device)
+    {
+        private string? _root;
+        private bool _seen;
+        private bool _conflict;
+
+        internal static (string? Temp, string? Work) Project(IEnumerable<string> lines, DiskCensusMount temp, DiskCensusMount? work)
+        {
+            foreach (var line in lines)
+            {
+                // Fields 3–5 precede the variable number of optional fields and the "-".
+                var fields = line.Split(' ');
+                if (fields.Length < 10 || fields[^4] != "-" || Array.IndexOf(fields, "") >= 0
+                    || DecodePath(fields[4]) is not { } mount)
+                    return default;
+                temp.Observe(mount, fields[2], fields[3]);
+                work?.Observe(mount, fields[2], fields[3]);
+            }
+            return (temp.Projection(), work?.Projection());
+        }
+
+        private void Observe(string mount, string mountedDevice, string root)
+        {
+            if (mount == point)
+            {
+                if (_seen) _conflict = true;
+                _seen = true;
+                if (mountedDevice == DeviceNumber(device)) _root = DecodePath(root);
+            }
+            else if (mount.Length > point.Length && (path == mount || DiskCensus.Below(path, mount)))
+                _conflict = true; // A deeper point disagrees with the observed boundary.
+        }
+
+        private string? Projection()
+        {
+            if (_conflict || _root == null) return null;
+            if (path == point) return _root;
+            var suffix = point == "/" ? path : path[point.Length..];
+            return _root == "/" ? suffix : _root + suffix;
+        }
+
+        private static string DeviceNumber(ulong device)
+        {
+            // Linux dev_t splits the low 8 minor and low 12 major bits from their high bits.
+            var major = ((device >> 8) & 0xfff) | ((device >> 32) & 0xfffff000);
+            var minor = (device & 0xff) | ((device >> 12) & 0xffffff00);
+            return string.Create(CultureInfo.InvariantCulture, $"{major}:{minor}");
+        }
+
+        private static string? DecodePath(string raw)
+        {
+            if (raw == "/") return raw;
+            if (!raw.StartsWith('/') || raw.Contains('\uFFFD')) return null;
+            if (raw.Contains('\\'))
+            {
+                var decoded = new StringBuilder(raw.Length);
+                for (var i = 0; i < raw.Length; i++)
+                {
+                    if (raw[i] != '\\') decoded.Append(raw[i]);
+                    else
+                    {
+                        if (i + 3 >= raw.Length) return null;
+                        switch (raw.Substring(i + 1, 3))
+                        {
+                            case "040": decoded.Append(' '); break;
+                            case "134": decoded.Append('\\'); break;
+                            default: return null; // Includes escaped tabs and newlines.
+                        }
+                        i += 3;
+                    }
+                }
+                raw = decoded.ToString();
+            }
+            return Array.TrueForAll(raw[1..].Split('/'), DiskCensus.SafeName) ? raw : null;
+        }
     }
 
     /// <summary>
@@ -170,11 +249,14 @@ namespace Antiphon.Scripts
             private const uint FormatLink = 0xA000;
 
             // Bind mounts can have the same device as their parent. Capture mount paths once.
-            private readonly HashSet<string> _mounts = new(StringComparer.Ordinal);
-            public LinuxDiskCensusIo()
+            private readonly Lazy<HashSet<string>> _mounts = new(() =>
             {
-                foreach (var drive in DriveInfo.GetDrives()) _mounts.Add(drive.Name);
-            }
+                var mounts = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var drive in DriveInfo.GetDrives()) mounts.Add(drive.Name);
+                return mounts;
+            });
+
+            public IEnumerable<string> ReadMountInfo() => File.ReadLines("/proc/self/mountinfo");
 
             public DiskCensusNode Stat(string path)
             {
@@ -203,7 +285,7 @@ namespace Antiphon.Scripts
                     throw new IOException("unreadable stat time", ex);
                 }
                 return new DiskCensusNode(kind, unchecked((int)stat.Uid), DateTime.SpecifyKind(written, DateTimeKind.Utc), null,
-                    kind == DiskCensusKind.File ? stat.Size : 0, stat.Device) { Inode = stat.Inode, MountPoint = _mounts.Contains(path) };
+                    kind == DiskCensusKind.File ? stat.Size : 0, stat.Device) { Inode = stat.Inode, MountPoint = _mounts.Value.Contains(path) };
             }
 
             public IEnumerable<string> ListChildren(string path)
