@@ -21,7 +21,7 @@ public sealed class MergeHighRadiusSubsetTests
     [Test]
     public async Task C2082_Merge_executes_invariants_on_empty_and_unrelated_diffs()
     {
-        const string category = "/*/*/*/*[Category=RepositoryInvariant]";
+        const string category = "/*/*.Invariants/*/*";
         var root = Root();
         string[] expectedOwners =
         [
@@ -101,7 +101,7 @@ public sealed class MergeHighRadiusSubsetTests
     {
         const string rowId = "CP-invariants-antiphon";
         const string project = "tests/Antiphon.Tests";
-        const string filter = "/*/*/*/*[Category=RepositoryInvariant]";
+        const string filter = "/*/*.Invariants/*/*";
         const string className = "Fixture.Invariants.TwoArguments";
         const string firstUid = className + ".1.1.Case(System.Int32).1.1.0";
         const string secondUid = className + ".1.1.Case(System.Int32).2.1.0";

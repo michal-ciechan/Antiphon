@@ -411,7 +411,10 @@ namespace Antiphon.Nightly
         }
 
         public const string RepositoryInvariantCategory = "RepositoryInvariant";
-        public const string RepositoryInvariantFilter = "/*/*/*/*[Category=RepositoryInvariant]";
+        // By namespace, not category: TUnit narrows discovery by names, while a category filter builds a node for every test of
+        // the assembly first (12 s of the Antiphon.Tests row). The selector and the launch plan both refuse a class that has
+        // only one of the two designations, so both forms select the same tests.
+        public const string RepositoryInvariantFilter = "/*/*.Invariants/*/*";
 
         internal static bool RepositoryInvariantNode(object node) =>
             PsValue.AsArray(PsValue.Prop(node, "Categories")).Any(category =>

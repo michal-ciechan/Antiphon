@@ -547,6 +547,10 @@ public sealed class TestDbFixtureLifecycleTests
                      "/*/*/*/*[Category=Unit]&[Category!=Slow]", "/*/*/*/*[Category=Un*]", "/*/*/*/*[Owner=Unit]",
                  })
             SharedStoreWarmup.SelectedCategory(filter).ShouldBeNull(filter);
+
+        SharedStoreWarmup.SelectedNamespaceSuffix(Antiphon.Nightly.NightlyTestsPlan.RepositoryInvariantFilter).ShouldBe(".Invariants");
+        foreach (var filter in new[] { null, "", "/*/*/*/*", "/*/*.Invariants/SomeTests/*", "/*/Antiphon.Tests.Invariants/*/*", "/*/*.Inv*/*/*" })
+            SharedStoreWarmup.SelectedNamespaceSuffix(filter).ShouldBeNull(filter);
     }
 
     [Test]
@@ -558,6 +562,8 @@ public sealed class TestDbFixtureLifecycleTests
         SharedStoreWarmup.SelectionNeedsSharedStore(own, null).ShouldBeTrue();
         SharedStoreWarmup.SelectionNeedsSharedStore(own, $"/*/*/*/*[Category={category}]").ShouldBeTrue();
         SharedStoreWarmup.SelectionNeedsSharedStore(own, "/*/*/*/*[Category=NoSuchCategory]").ShouldBeFalse();
+        SharedStoreWarmup.SelectionNeedsSharedStore(own, "/*/*.TestHelpers/*/*").ShouldBeTrue();
+        SharedStoreWarmup.SelectionNeedsSharedStore(own, "/*/*.Invariants/*/*").ShouldBeFalse();
     }
 
     [Test]

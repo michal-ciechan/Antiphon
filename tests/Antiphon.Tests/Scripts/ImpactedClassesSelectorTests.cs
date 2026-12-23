@@ -1591,8 +1591,8 @@ public sealed partial class ImpactedClassesSelectorTests
             return;
         }
 
-        const string categoryFilter = "/*/*/*/*[Category=RepositoryInvariant]";
-        rows.Count(row => row == (project, categoryFilter)).ShouldBe(1, project);
+        const string invariantFilter = "/*/*.Invariants/*/*";
+        rows.Count(row => row == (project, invariantFilter)).ShouldBe(1, project);
         AssertProjectsOf(rows, fixture);
 
         var path = Path.Combine(root, project, "Invariants", fixture + ".cs");
@@ -1602,7 +1602,7 @@ public sealed partial class ImpactedClassesSelectorTests
         var category = type.AttributeLists.SelectMany(list => list.Attributes).Any(attribute =>
             attribute.Name.ToString() == "Category" &&
             attribute.ArgumentList?.Arguments.Single().Expression is LiteralExpressionSyntax { Token.ValueText: "RepositoryInvariant" });
-        category.ShouldBeTrue(fixture + " must be admitted by the category filter.");
+        category.ShouldBeTrue(fixture + " must carry the invariant category.");
         type.Members.OfType<MethodDeclarationSyntax>()
             .Where(method => method.AttributeLists.SelectMany(list => list.Attributes).Any(attribute => attribute.Name.ToString() == "Test"))
             .Select(method => method.Identifier.ValueText).ShouldBe(expectedMethods, ignoreOrder: true);
@@ -1649,6 +1649,30 @@ public sealed partial class ImpactedClassesSelectorTests
         finally
         {
             File.Delete(tablePath);
+            DeleteTree(scratch);
+        }
+    }
+
+    // The invariant rows select by namespace, so a class that only carries the category would silently not run.
+    [Test]
+    public void An_invariant_class_outside_the_invariant_namespace_is_refused()
+    {
+        var scratch = Path.Combine(Path.GetTempPath(), "impacted-classes-invariant-namespace-" + Guid.NewGuid().ToString("N"));
+        const string file = "tests/Antiphon.Tests/Scripts/StrayGuardTests.cs";
+        static string Source(string ns) => "namespace " + ns + ";\n[Category(\"RepositoryInvariant\")]\npublic sealed class StrayGuardTests\n{\n    [Test]\n    public void Guards() { }\n}\n";
+        Antiphon.Nightly.ImpactedClassesCensus Scan() =>
+            Antiphon.Nightly.ImpactedClassesCensus.Scan(scratch, new Regex(@"class\s+(\w+)"), [], includeInvariants: true);
+        try
+        {
+            WriteScratch(scratch, file, Source("Antiphon.Tests.Scripts"));
+            Should.Throw<Antiphon.Nightly.NightlyRefusal>(Scan).Message
+                .ShouldContain("repository-invariant-namespace-missing:" + file + ":StrayGuardTests", Case.Sensitive);
+
+            WriteScratch(scratch, file, Source("Antiphon.Tests.Invariants"));
+            Scan().FilesByClass.Keys.ShouldBe(["StrayGuardTests"]);
+        }
+        finally
+        {
             DeleteTree(scratch);
         }
     }

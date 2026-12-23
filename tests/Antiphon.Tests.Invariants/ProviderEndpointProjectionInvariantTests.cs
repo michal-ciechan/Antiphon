@@ -12,7 +12,7 @@ public sealed class ProviderEndpointProjectionInvariantTests
     {
         const string count = "The six-class Antiphon.Tests subset is 53 results. Do not describe that subset as 78.";
         const string wider = "78 is the nine-class Antiphon.Tests union of that subset plus MechanicalPcContractTests, TaskPlatformGuidanceTests and C1729LayeringGuardTests.";
-        RepoFile("docs/testing-and-build.md").ShouldContain("/*/*/*/*[Category=RepositoryInvariant]", Case.Sensitive);
+        RepoFile("docs/testing-and-build.md").ShouldContain("/*/*.Invariants/*/*", Case.Sensitive);
         foreach (var relative in new[]
                  {
                      "docs/testing-and-build.md",

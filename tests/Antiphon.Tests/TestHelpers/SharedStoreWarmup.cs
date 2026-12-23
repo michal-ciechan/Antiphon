@@ -43,8 +43,16 @@ internal static class SharedStoreWarmup
             ? match.Groups["name"].Value
             : null;
 
+    /// <summary>The namespace suffix a whole-assembly namespace filter (<c>/*/*.Name/*/*</c>) selects, else null.</summary>
+    public static string? SelectedNamespaceSuffix(string? filter) =>
+        filter is not null && Regex.Match(filter, @"^/\*/\*(?<suffix>\.[A-Za-z0-9_]+)/\*/\*$") is { Success: true } match
+            ? match.Groups["suffix"].Value
+            : null;
+
     public static bool SelectionNeedsSharedStore(IEnumerable<TestContext> tests, string? filter)
     {
+        if (SelectedNamespaceSuffix(filter) is { } suffix)
+            tests = tests.Where(test => test.Metadata.TestDetails.ClassType.Namespace?.EndsWith(suffix, StringComparison.Ordinal) == true);
         if (SelectedCategory(filter) is { } category)
             tests = tests.Where(test => test.Metadata.TestDetails.Categories.Contains(category, StringComparer.OrdinalIgnoreCase));
 

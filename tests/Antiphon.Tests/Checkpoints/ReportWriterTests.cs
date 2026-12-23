@@ -166,7 +166,7 @@ public sealed class ReportWriterTests
         report.Source.SourceMode = row.Source.SourceMode = mode;
         row.Id = id;
         row.Build = "build-1";
-        row.Filter = id.StartsWith("CP-invariants-") ? "/*/*/*/*[Category=RepositoryInvariant]" : $"/*/*/{id}/*";
+        row.Filter = id.StartsWith("CP-invariants-") ? "/*/*.Invariants/*/*" : $"/*/*/{id}/*";
         row.Line = FormatLine(row);
         report.Builds = [new ReportBuild { Id = row.Build, Project = "tests/Antiphon.Tests", State = "ok", Source = report.Source }];
         return report;

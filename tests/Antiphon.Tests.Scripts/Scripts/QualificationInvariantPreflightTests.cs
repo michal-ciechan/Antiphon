@@ -17,7 +17,7 @@ public sealed class QualificationInvariantPreflightTests
     private const string Pin = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     private const string Main = "tests/Antiphon.Tests";
     private const string Standalone = "tests/Antiphon.Tests.Invariants";
-    private const string CategoryFilter = "/*/*/*/*[Category=RepositoryInvariant]";
+    private const string CategoryFilter = "/*/*.Invariants/*/*";
     private static readonly Row Portable = new("CP-invariants-main", Main, CategoryFilter);
     private static readonly Row Native = new("CP-invariants-windows-one", Standalone, "/*/Tests/NativeTests/One");
 
