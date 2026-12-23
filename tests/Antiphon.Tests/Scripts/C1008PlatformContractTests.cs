@@ -149,7 +149,7 @@ public sealed class C1008PlatformContractTests
             "raw.trx", "--results-directory", root, "--output", "Detailed"];
         psi.FileName.ShouldBe("dotnet", "c1050-child-host");
         psi.UseShellExecute.ShouldBeFalse("c1050-child-shell");
-        psi.ArgumentList.ShouldBe(expected, "c1050-child-arguments");
+        psi.ArgumentList.ShouldBe(expected, Case.Sensitive, "c1050-child-arguments");
         var executable = psi.FileName;
         var argv = psi.ArgumentList.ToArray();
         executable.ShouldBe("dotnet", "c1050-receipt-host");
