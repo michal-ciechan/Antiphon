@@ -247,7 +247,9 @@ recovery pull and persist readiness and reconcile the original attempt before
 Working or additional input. Only a complete UserPrompt above its stored floor
 confirms the note; screen and queued-command evidence do not. After confirmation
 and grace, Behind/Unknown defers the negative verdict and preserves the original attempt
-coordinates. Every receipt poll, including confirmation and grace, records a deduplicated
+coordinates. A clipped UserPrompt that identifies the note on the final pull parks
+that attempt as Truncated, even while Behind. Absence handling must preserve the park
+and cannot restart the session over that note. Every receipt poll, including confirmation and grace, records a deduplicated
 Attention incident on the first hard page refusal while holding input and recovery.
 Attention, queue arbitration and retention use the exact active launch key and queue note ID
 to associate the outstanding note with its incident. A complete matching

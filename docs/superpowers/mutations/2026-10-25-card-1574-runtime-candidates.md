@@ -47,3 +47,16 @@ PC-13 variants: NeedsReload and retained persist-failure guard; V-3 covers commi
 PC-26: runtime timeout/caller cancellation distinction is covered by V-3, but launch-cleanup containment remains unbound until V-4 exists.
 
 All bind to StandingResumeReceiptReadinessTests.C1574_Transport_and_persistence_fence_readiness for the implemented runtime scope. Physical standing owner, current agent pointer, store revision/reset, structural binding/extent and post-persistence ownership checks are additional unbound discovery candidates; do not infer independently proven mutant coverage. PC-14..PC-25 and the launcher portion of PC-26 await S2 integration. Reader sites remain in the prior reader handoff. The 84-minute Mutation floor in the amended plan is provisional and excludes unpriced discovery additions.
+
+## S3 unbound candidates (cb5b7e8e)
+
+All variants remain pending for SourceLanding Mutation. The methods below belong
+to `StandingResumeReceiptReadinessTests`. Bind against the reviewed source.
+
+| PC | Source and defect | Method and observable failure |
+|---|---|---|
+| PC-15 | `AgentSessionService.DeliverLaunchNoteAsync` generates another key on lost enqueue acknowledgement | `C1574_Crash_after_launch_enqueue_ack_loss_recovers_before_any_claim` finds more than the one producer row or submits a different nonce |
+| PC-19, PC-25 | Skip the interrupted readiness gate or clear the accepted attempt coordinates | `C1574_Crash_after_native_acceptance_precedes_receipt_persistence` observes new input, a kill or changed claim after reattachment |
+| PC-21 | `TranscriptConfirm.Classify` accepts a matching head without the tail | `C1574_Composer_clipped_prompt_on_final_pull_stays_parked` loses the Truncated park |
+| PC-23 | Admit a queued command or screen redraw as delivery on the keyed path | `C1574_Composer_redraw_and_queued_command_cannot_confirm` loses the held attempt before the real UserPrompt arrives |
+| PC-29 | Drop the truncation result in `ObserveResumeReceiptFenceAsync` or revert `DeferResumeAbsenceAsync` to complete confirmations only | `C1574_Composer_clipped_prompt_on_final_pull_stays_parked` observes NoTranscriptRecord in place of Truncated. Exercise Ready and Behind separately |

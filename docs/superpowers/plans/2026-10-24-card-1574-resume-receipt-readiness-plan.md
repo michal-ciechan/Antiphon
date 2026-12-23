@@ -529,3 +529,9 @@ The 12-minute estimate is provisional using the October queue timings.
 Reuse TestDbFixture's shared template and isolate the new cases by schema.
 Dispose each original graph before attaching the next. No live provider,
 runner deployment or Mutation is part of this qualification.
+
+S3 adds G-29 and pending PC-29 for V-7. The last pull after grace must keep
+the identified, clipped prompt parked for the same note on both Ready and
+Behind. Dropping the truncation result or only honoring complete receipts
+at the absence check overwrites that verdict. See the [unbound candidates](../mutations/2026-10-25-card-1574-runtime-candidates.md#s3-unbound-candidates-cb5b7e8e)
+for the method and variants. The original 28 controls remain pending.

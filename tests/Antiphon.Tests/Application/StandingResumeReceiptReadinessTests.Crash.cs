@@ -118,6 +118,7 @@ public partial class StandingResumeReceiptReadinessTests
         });
         rebuilt.Runner.TranscriptPull = (sid, _) => Task.FromResult(Snapshot(sid, generation, "Behind", []));
         await rebuilt.Queue.FlushStrandedQueuesAsync(default);
+        rebuilt.Runner.TranscriptGets.ShouldBeGreaterThan(0, "the sweep must discover the interrupted attempt");
         var held = await RowAsync(rebuilt, original.Id);
         held.Status.ShouldBe(original.Status);
         held.DeliveryVerdict.ShouldBeNull();
@@ -267,6 +268,8 @@ public partial class StandingResumeReceiptReadinessTests
         parked.DeliveryVerdict.ShouldBe(DeliveryVerdict.Truncated, readiness);
         parked.DeliveryVerdictAt.ShouldNotBeNull();
         parked.Status.ShouldBe(QueuedMessageStatus.Pending);
+        (await db.TranscriptEntries.SingleAsync(t => t.AgentSessionId == h.SessionId
+            && t.Kind == TranscriptKinds.UserPrompt)).Text.ShouldBe(submitted[..PromptSubmissionMatch.MatchWindowChars]);
         (await h.Queue.GetQueueAsync(h.SessionId, default)).Messages.ShouldHaveSingleItem().Parked.ShouldBeTrue();
         await h.Queue.FlushSessionAsync(h.SessionId, default);
         h.Adapter.Inputs.ShouldBe([body, "\r"]);
