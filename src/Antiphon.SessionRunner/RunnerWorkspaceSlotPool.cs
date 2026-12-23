@@ -329,7 +329,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                         (picked, created) = (NewSlot(state, "base", request.TaskId), true);
                     else if (active.Count - Target >= Settings.MaxOverflowSlots)
                         refusal = WorkspaceSlotCodes.OverflowCap;
-                    else if (!DiskAllowsOverflow(state))
+                    else if (!DiskAllowsOverflow(state, ct))
                         refusal = WorkspaceSlotCodes.DiskBudget;
                     else
                     {
@@ -403,15 +403,100 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
     private static long FreeFloorBytes(long total) => Math.Max(20 * GiB, total / 10);
 
-    private bool DiskAllowsOverflow(WorkspaceSlotLedgerState state)
+    private bool CanonicalRoot(string path, string id, int generation) =>
+        generation > 0 && TerminalSlotRelease.IsSlotId(id) &&
+        path == _service.WorktreeRoot + "/" + id + (generation == 1 ? "" : "-d" +
+            generation.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+    // Validate the ledger namespace without opening sibling slots. A path shared by an active
+    // directory and an open quarantine cannot be assigned a size or a discretionary clean.
+    private bool DistinctRoots(WorkspaceSlotLedgerState state)
+    {
+        var paths = new HashSet<string>(StringComparer.Ordinal);
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var slot in state.Slots.Where(s => WorkspaceSlotStates.IsActive(s.State)))
+            if (!CanonicalRoot(slot.Path, slot.Id, slot.DirectoryGeneration) || !ids.Add(slot.Id) || !paths.Add(slot.Path))
+                return false;
+        foreach (var entry in state.QuarantinedDirectories.Where(q => q.IsOpen))
+            if (!CanonicalRoot(entry.Path, entry.SlotId, entry.DirectoryGeneration) || !paths.Add(entry.Path))
+                return false;
+        return true;
+    }
+
+    private long? MeasureRoots(IEnumerable<string> roots, WorkspaceSlotWalk budget)
+    {
+        long total = 0;
+        foreach (var root in roots)
+        {
+            var size = _disk.Measure(root, budget);
+            if (size.Bytes is not long bytes || bytes < 0 || bytes > long.MaxValue - total)
+            {
+                _logger?.LogWarning("Workspace pool measurement incomplete: {Reason}", size.Unknown ?? "overflow");
+                return null;
+            }
+            total += bytes;
+        }
+        return total;
+    }
+
+    internal bool DiskAllowsOverflow(WorkspaceSlotLedgerState state, CancellationToken ct)
     {
         var estimate = Settings.SlotBytesEstimateGiB * GiB;
         var (free, total) = _disk.Volume(_service.WorktreeRoot);
-        if (free < FreeFloorBytes(total) + 2 * estimate)
+        if (free < FreeFloorBytes(total) + 2 * estimate || !DistinctRoots(state))
             return false;
-        var pool = state.Slots.Where(slot => WorkspaceSlotStates.IsActive(slot.State)).Sum(slot => _disk.Measure(slot.Path))
-                   + state.QuarantinedDirectories.Where(entry => entry.IsOpen).Sum(entry => _disk.Measure(entry.Path));
-        return pool + estimate <= Settings.PoolDiskBudgetGiB * GiB;
+        var roots = state.Slots.Where(slot => WorkspaceSlotStates.IsActive(slot.State)).Select(slot => slot.Path)
+            .Concat(state.QuarantinedDirectories.Where(entry => entry.IsOpen).Select(entry => entry.Path));
+        var pool = MeasureRoots(roots, new(_clock, TimeSpan.FromSeconds(60), ct));
+        return pool <= Settings.PoolDiskBudgetGiB * GiB - estimate;
+    }
+
+    private long Allowance(WorkspaceSlotLedgerState state, long quarantine)
+    {
+        var configured = (long)Capacity + Math.Max(0, Settings.Headroom) + Math.Max(0, Settings.MaxOverflowSlots);
+        var count = Math.Max(configured, state.Slots.Count(s => WorkspaceSlotStates.IsActive(s.State)));
+        var remaining = Math.Max(0, Settings.PoolDiskBudgetGiB * GiB - Settings.SlotBytesEstimateGiB * GiB);
+        return Math.Max(0, remaining - quarantine) / count;
+    }
+
+    private sealed record ResetMode(bool Cold, IReadOnlySet<string>? Output = null)
+    {
+        public string Kind => Cold ? "cold" : Output is null ? "warm" : "trim";
+    }
+
+    private WorkspaceSlotMeasurement MeasureForTrim(WorkspaceSlotRecord slot, long allowance, WorkspaceSlotWalk budget)
+    {
+        var size = _disk.Measure(slot.Path, budget, collectOutput: true);
+        if (size.Bytes is null)
+            _logger?.LogWarning("Workspace slot {SlotId} trim deferred: {Reason}", slot.Id, size.Unknown);
+        else
+            _logger?.LogInformation("Workspace slot {SlotId} bytes={Bytes} allowance={Allowance} eligible={Eligible}",
+                slot.Id, size.Bytes, allowance, size.Output?.Count ?? 0);
+        return size;
+    }
+
+    private ResetMode SettlementMode(WorkspaceSlotRecord slot, CancellationToken ct)
+    {
+        if (slot.ColdResetPending is not null) return new(!_fence.Held());
+        if (!OperatingSystem.IsLinux() || _ledger.IsDirect || !slot.ReleaseRequested || !slot.SettledRelease
+            || slot.TaskId is null || slot.TerminalReleaseVerified || _fence.Held())
+            return new(false);
+
+        var state = _ledger.Read();
+        if (!DistinctRoots(state)) return new(false);
+        long quarantine = 0;
+        foreach (var entry in state.QuarantinedDirectories.Where(q => q.IsOpen))
+        {
+            if (entry.Bytes <= 0 || entry.Bytes > long.MaxValue - quarantine)
+            {
+                _logger?.LogInformation("Workspace slot {SlotId} trim deferred: quarantine size unknown", slot.Id);
+                return new(false);
+            }
+            quarantine += entry.Bytes;
+        }
+        var allowance = Allowance(state, quarantine);
+        var size = MeasureForTrim(slot, allowance, new(_clock, TimeSpan.FromSeconds(8), ct));
+        return new(false, size.Bytes > allowance && size.Output is { Count: > 0 } ? size.Output : null);
     }
 
     private async Task<string?> ResetForLeaseAsync(WorkspaceSlotRecord slot, WorkspaceSlotLeaseRequest request, bool cold, CancellationToken ct)
@@ -420,7 +505,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         var (owned, broken) = ProveOwnership(slot);
         if (owned is null)
             return "identity: " + broken!.Detail;
-        if (await ResetSlotCheckoutAsync(slot, owned, cold, ct, resetScans: null, "-B", request.Branch, request.Sha) is { } refusal)
+        if (await ResetSlotCheckoutAsync(slot, owned, new(cold), ct, resetScans: null, "-B", request.Branch, request.Sha) is { } refusal)
             return refusal;
         await ClearWorktreeStateAsync(owned, ct);
         return null;
@@ -665,7 +750,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
         // Inventory exactly the output a reset could remove. No cleanup before
         // authority, even for a pending cold reset that would include native output.
-        if (await CheckOrCleanLinuxAsync(slot.Path, ActiveColdReset(slot) != null, ct, null, inspectOnly: true) is { } error)
+        if (await CheckOrCleanLinuxAsync(slot.Path, new(ActiveColdReset(slot) != null), ct, null, inspectOnly: true) is { } error)
             throw Refuse(WorkspaceSlotNestedRepositories.Reason(error) ?? "dirty_or_status_unknown");
         return published;
     }
@@ -800,13 +885,13 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
         PhaseCut?.Invoke("before-clean");
         // D-10: warm release continues while the qualification lock is held. The pending cold wipe waits.
-        var cold = slot.ColdResetPending is not null && !_fence.Held();
+        var mode = SettlementMode(slot, ct);
         var resetScans = new System.Runtime.CompilerServices.StrongBox<int>(ResetIncompleteScanRetries);
-        var error = await ResetForFreeAsync(slot, published, cold, ct, resetScans);
+        var error = await ResetForFreeAsync(slot, published, mode, ct, resetScans);
         if (error is null && await CheckFreeAsync(slot, ct, resetScans) is not null)
         {
             // One retry for a residue the first pass left; a second failure is an undeletable residue.
-            error = await ResetForFreeAsync(slot, published, cold, ct, resetScans);
+            error = await ResetForFreeAsync(slot, published, mode, ct, resetScans);
             if (error is null && await CheckFreeAsync(slot, ct, resetScans) is { } residue)
                 error = "residue: " + residue.Detail;
         }
@@ -826,8 +911,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         {
             var record = state.Slot(slot.Id)!;
             MarkFree(state, record);
-            record.LastResetKind = cold ? "cold" : "warm";
-            if (cold && record.ColdResetPending is { } pending)
+            record.LastResetKind = mode.Kind;
+            if (mode.Cold && record.ColdResetPending is { } pending)
             {
                 record.LastColdReset = Stamp(pending);
                 CompleteDirectColdReset(state, record, "cold_reset");
@@ -880,7 +965,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         record.Detail = null;
     }
 
-    private async Task<string?> ResetForFreeAsync(WorkspaceSlotRecord slot, string published, bool cold, CancellationToken ct,
+    private async Task<string?> ResetForFreeAsync(WorkspaceSlotRecord slot, string published, ResetMode mode, CancellationToken ct,
         System.Runtime.CompilerServices.StrongBox<int> resetScans)
     {
         // D-1: re-proved here, immediately before the first destructive command, not only at the preflight.
@@ -892,10 +977,10 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         if (!holders.Complete || holders.Holders.Count != 0)
             return "lingering: " + HolderDetail(holders);
         var branch = slot.Branch;
-        if (await ResetSlotCheckoutAsync(slot, owned, cold, ct, resetScans, "--detach", published) is { } refusal)
+        if (await ResetSlotCheckoutAsync(slot, owned, mode, ct, resetScans, "--detach", published) is { } refusal)
             return refusal;
         // Warm only. A nested obj/, bin/ or node_modules/ makes git clean -e keep the ignored parent.
-        if (!OperatingSystem.IsLinux() && !cold && await ClearRejectedIgnoredAsync(path, ct) is { } scoped)
+        if (!OperatingSystem.IsLinux() && !mode.Cold && await ClearRejectedIgnoredAsync(path, ct) is { } scoped)
             return scoped;
         await ClearWorktreeStateAsync(owned, ct);
         if (branch is not null && branch != _service.PublishedBranch)
@@ -909,7 +994,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         return null;
     }
 
-    private async Task<string?> ResetSlotCheckoutAsync(WorkspaceSlotRecord slot, Owned owned, bool cold,
+    private async Task<string?> ResetSlotCheckoutAsync(WorkspaceSlotRecord slot, Owned owned, ResetMode mode,
         CancellationToken ct, System.Runtime.CompilerServices.StrongBox<int>? resetScans, params string[] target)
     {
         var path = owned.Path;
@@ -917,7 +1002,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         {
             await AbortSequencersAsync(owned, ct);
             var forced = await SlotGitAsync(path, ct, ["checkout", "--force", .. target]);
-            return forced.ExitCode == 0 ? await CleanSlotAsync(path, cold, ct, resetScans) : "checkout: " + Bound(forced.Stderr);
+            return forced.ExitCode == 0 ? await CleanSlotAsync(path, mode, ct, resetScans) : "checkout: " + Bound(forced.Stderr);
         }
 
         if (await DirtAsync(path, ct, verifyTrackedIndex: true) is { } dirt)
@@ -926,7 +1011,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         UnlinkUnwritableHeadReflog(owned.AdminDir);
         if (target is ["--detach", _] && await DetachReleaseHeadAsync(slot, owned, ct) is { } detach)
             return detach;
-        if (await CleanSlotAsync(path, cold, ct, resetScans) is { } blocked)
+        if (await CleanSlotAsync(path, mode, ct, resetScans) is { } blocked)
             return blocked;
 
         // Quit sequencers without replaying their saved index or applying an autostash.
@@ -1247,19 +1332,19 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             .Where(entry => !(entry.Code == "!!" && WorkspaceSlotResetPolicy.IsKeepListPath(entry.Path)))
             .ToList();
 
-    private async Task<string?> CleanSlotAsync(string path, bool cold, CancellationToken ct,
+    private async Task<string?> CleanSlotAsync(string path, ResetMode mode, CancellationToken ct,
         System.Runtime.CompilerServices.StrongBox<int>? resetScans = null)
     {
         if (!OperatingSystem.IsLinux())
         {
-            var clean = await SlotGitAsync(path, ct, [.. WorkspaceSlotResetPolicy.CleanArguments(cold)]);
+            var clean = await SlotGitAsync(path, ct, [.. WorkspaceSlotResetPolicy.CleanArguments(mode.Cold)]);
             return clean.ExitCode == 0 ? null : "clean: " + Bound(clean.Stderr);
         }
 
-        return await CheckOrCleanLinuxAsync(path, cold, ct, resetScans, inspectOnly: false);
+        return await CheckOrCleanLinuxAsync(path, mode, ct, resetScans, inspectOnly: false);
     }
 
-    private async Task<string?> CheckOrCleanLinuxAsync(string path, bool cold, CancellationToken ct,
+    private async Task<string?> CheckOrCleanLinuxAsync(string path, ResetMode mode, CancellationToken ct,
         System.Runtime.CompilerServices.StrongBox<int>? resetScans, bool inspectOnly)
     {
         var status = await SlotGitAsync(path, ct, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching");
@@ -1273,10 +1358,15 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             RunnerWorkspaceNoFollowDelete.Entry[] Entries)>();
         try
         {
+            var selected = 0;
             foreach (var item in StatusEntries(status.Stdout))
             {
-                if (item.Code != "??" && (item.Code != "!!" || !cold && WorkspaceSlotResetPolicy.IsKeepListPath(item.Path)))
-                    continue;
+                if (item.Code is not ("??" or "!!")) continue;
+                if (item.Code == "!!" && !mode.Cold && WorkspaceSlotResetPolicy.IsKeepListPath(item.Path))
+                {
+                    if (mode.Output?.Contains(item.Path) != true) continue;
+                    selected++;
+                }
                 var relative = item.Path.TrimEnd('/');
                 if (relative.Length == 0 || Path.IsPathRooted(relative) || relative.Split('/').Any(segment =>
                         segment is "" or "." or ".." || Protected(segment)))
@@ -1296,6 +1386,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                     : [];
                 inventory.Add((candidate, leaf, entries));
             }
+            if (!inspectOnly)
+                _logger?.LogInformation("Workspace slot {SlotId} reset={Mode} trim selected={Selected}",
+                    Path.GetFileName(path), mode.Kind, selected);
 
             // CARD-2505: custody of every nested repository between the inventory and the delete. The delete
             // re-inventories, so a repository or commit that appears after custody refuses changed_since_inventory.
@@ -1652,9 +1745,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         var locked = linked
             ? (ExitCode: 1, Stdout: "", Stderr: "slot path is a link or unreadable; not locked")
             : await RepositoryGitAsync(ct, "worktree", "lock", "--reason", lockReason, slot.Path);
-        long bytes = 0;
-        try { bytes = _disk.Measure(slot.Path); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        var bytes = !linked && CanonicalRoot(slot.Path, slot.Id, slot.DirectoryGeneration)
+            ? _disk.Measure(slot.Path, new(_clock, TimeSpan.FromSeconds(60), ct)).Bytes ?? 0 : 0;
         var storedError = error.Length > ErrorLimit ? error[..ErrorLimit] : error;
         return new QuarantinedDirectoryRecord
         {
@@ -2456,7 +2548,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
     // Cold reset uses the lease's preflight and preserves any directory the lease would quarantine.
     private async Task<(Failure? Failure, bool Fenced)> CleanColdSlotAsync(
-        WorkspaceSlotRecord slot, CancellationToken ct, bool direct)
+        WorkspaceSlotRecord slot, CancellationToken ct, bool direct, ResetMode? mode = null)
     {
         if (direct && _fence.Held())
             return (null, true);
@@ -2469,7 +2561,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             return (null, true);
         // CARD-2126: the no-follow clean keeps any entry it cannot prove (unreadable file, Git store).
         var clean = owned.Owned is { } proven
-            ? await CleanSlotAsync(proven.Path, cold: true, ct)
+            ? await CleanSlotAsync(proven.Path, mode ?? new(true), ct)
             : "clean: " + owned.Failure!.Detail;
         failure = clean is null
             ? await CheckFreeAsync(slot, ct)
@@ -2494,8 +2586,89 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                      && slot.ReleaseRequested && slot.NextLingerAt <= now).ToList())
             await SettleAsync(slot.Id, allowDefer: true, ct);
         await RecheckSettledQuarantinesAsync(ct);
-        if (OperatingSystem.IsLinux() && Settings.ScheduledExecute && !_fence.Held())
-            await RetireIdleAsync(ct);
+        if (OperatingSystem.IsLinux() && !_fence.Held())
+        {
+            if (Settings.ScheduledExecute) await RetireIdleAsync(ct);
+            if (!_ledger.IsDirect) await TrimFreeAsync(ct);
+        }
+    }
+
+    private static bool MayTrim(WorkspaceSlotRecord slot) =>
+        slot.State == WorkspaceSlotStates.Free && slot.TaskId is null && slot.PreparationId is null
+        && slot.Recipient is null && slot.BoundAttempt is null && slot.Branch is null && slot.Sha is null
+        && !slot.Cold && !slot.ReleaseRequested && !slot.SettledRelease && !slot.TerminalReleaseVerified
+        && slot.Creation is null && slot.ColdResetPending is null && slot.LastResetKind is null or "warm" or "rehome";
+
+    // The executor serializes maintenance. Size before reserving, then compare the exact Free
+    // generation under the pool lock so a lease that won during the walk always takes priority.
+    private async Task TrimFreeAsync(CancellationToken ct)
+    {
+        var state = _ledger.Read();
+        if (!state.Slots.Any(MayTrim) || !DistinctRoots(state)) return;
+        var budget = new WorkspaceSlotWalk(_clock, TimeSpan.FromSeconds(60), ct);
+        var open = state.QuarantinedDirectories.Where(q => q.IsOpen).Select(q => q.Path);
+        if (MeasureRoots(open, budget) is not long quarantine) return;
+        var allowance = Allowance(state, quarantine);
+        long largest = 0;
+        WorkspaceSlotRecord? winner = null;
+        IReadOnlySet<string>? output = null;
+        foreach (var slot in state.Slots.Where(MayTrim))
+        {
+            var size = MeasureForTrim(slot, allowance, budget);
+            if (size.Bytes is not long bytes) return;
+            if (bytes <= allowance || size.Output is not { Count: > 0 }) continue;
+            if (winner is not null && (bytes < largest || bytes == largest && slot.Number >= winner.Number)) continue;
+            largest = bytes;
+            winner = slot;
+            output = size.Output;
+        }
+        if (winner is null) return;
+
+        PhaseCut?.Invoke("trim-selected");
+        var reserved = await MutateAsync(current =>
+        {
+            var slot = current.Slot(winner.Id);
+            if (slot is null || !MayTrim(slot) || slot.Path != winner.Path
+                || slot.LeaseGeneration != winner.LeaseGeneration || slot.DirectoryGeneration != winner.DirectoryGeneration)
+                return false;
+            slot.State = WorkspaceSlotStates.ColdResetting;
+            return true;
+        }, ct);
+        if (!reserved) return;
+
+        async Task RestoreFreeAsync(bool trimmed)
+        {
+            await MutateAsync(current =>
+            {
+                var slot = current.Slot(winner.Id)!;
+                slot.State = WorkspaceSlotStates.Free;
+                if (trimmed) slot.LastResetKind = "trim";
+            });
+            SignalFreed();
+        }
+
+        var started = false;
+        try
+        {
+            PhaseCut?.Invoke("trim-reserved");
+            var gate = _service.WorkspaceUseGate;
+            await using var admission = gate is null ? null : await gate.TryAcquireSlotQuarantineRemovalAsync(winner.Path, ct);
+            ct.ThrowIfCancellationRequested();
+            if (gate is not null && admission is null) return;
+
+            // From here an interruption leaves ColdResetting for startup custody and recovery.
+            started = true;
+            PhaseCut?.Invoke("before-trim-clean");
+            var (failure, _) = await CleanColdSlotAsync(winner, ct, direct: false, new(false, output));
+            if (failure is not null)
+                await QuarantineAndRehomeAsync(winner, failure.Class, failure.Reason, failure.Detail, ct);
+            else
+                await RestoreFreeAsync(trimmed: true);
+        }
+        finally
+        {
+            if (!started) await RestoreFreeAsync(trimmed: false);
+        }
     }
 
     private WorkspaceSlotColdResetRecord? ActiveColdReset(WorkspaceSlotRecord slot) =>

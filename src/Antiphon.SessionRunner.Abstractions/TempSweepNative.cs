@@ -33,6 +33,16 @@ internal static class TempSweepNative
         return stat.Mode & 0xF000;
     }
 
+    // A slot walk needs type, link count, logical length and mount from the same no-follow observation.
+    internal static (int Kind, uint Links, long Size, ulong Mount) SlotEntry(string path)
+    {
+        const uint fields = 0x1 | 0x4 | 0x200 | 0x1000;
+        if (Statx(AtFdCwd, path, AtSymlinkNoFollow, fields, out var stat) != 0
+            || (stat.Mask & fields) != fields || stat.Links == 0)
+            throw new IOException("Slot entry metadata unavailable.");
+        return (stat.Mode & 0xF000, stat.Links, checked((long)stat.Size), stat.MountId);
+    }
+
     internal static int EffectiveUid() => OperatingSystem.IsLinux() ? (int)GetEuid() : -1;
 
     internal static ulong? MountId(int fd, string name)
@@ -73,8 +83,10 @@ internal static class TempSweepNative
     private struct LinuxStatx
     {
         [FieldOffset(0)] public uint Mask;
+        [FieldOffset(16)] public uint Links;
         [FieldOffset(20)] public uint Uid;
         [FieldOffset(28)] public ushort Mode;
+        [FieldOffset(40)] public ulong Size;
         [FieldOffset(144)] public ulong MountId;
     }
 

@@ -378,11 +378,12 @@ internal sealed class FakeDisk : IWorkspaceSlotDiskProbe
 
     public (long FreeBytes, long TotalBytes) Volume(string path) => (Free, Total);
 
-    public long Measure(string path)
+    public WorkspaceSlotMeasurement Measure(string path, WorkspaceSlotWalk budget, bool collectOutput = false)
     {
         Measured.Add(path);
-        var measured = Physical?.Measure(path);
-        return Bytes.TryGetValue(path.Replace('\\', '/').TrimEnd('/'), out var bytes) ? bytes : measured ?? DefaultBytes;
+        var measured = Physical?.Measure(path, budget, collectOutput) ?? new WorkspaceSlotMeasurement(DefaultBytes);
+        return measured.Bytes.HasValue && Bytes.TryGetValue(path.Replace('\\', '/').TrimEnd('/'), out var bytes)
+            ? measured with { Bytes = bytes } : measured;
     }
 }
 

@@ -608,11 +608,136 @@ public sealed class C2682WarmRetentionTests
         links.Free(root, "trim");
         Present(outside, "kept");
         Exists(root.Path, Bin).ShouldBeFalse();
+
+        // A tracked name keeps Git from offering the whole bin/. Never promote its ignored
+        // children to a directory clean. A sibling obj/ still qualifies.
+        using var tracked = new World();
+        var original = await tracked.Warm(ct);
+        var checkout = original.Path;
+        Plant(checkout, Obj);
+        const string source = "src/P/bin/tracked";
+        File.Copy(checkout + "/README.md", checkout + "/" + source);
+        using (var repo = new LibGit2Sharp.Repository(checkout))
+        {
+            repo.Index.Add(repo.Lookup<LibGit2Sharp.Blob>(repo.Index["README.md"].Id),
+                source, LibGit2Sharp.Mode.NonExecutableFile);
+            repo.Index.Write();
+            var head = repo.Commit("tracked output", ScratchGit.Sig(), ScratchGit.Sig());
+            ScratchGit.SetRef(checkout, "refs/remotes/origin/published", head.Sha);
+        }
+        await tracked.Pool.MaintainAsync(ct);
+        tracked.Pool.Ledger().QuarantinedDirectories.ShouldBeEmpty();
+        File.ReadAllText(checkout + "/" + source).ShouldBe("c0824");
+        Present(checkout, Bin);
+        Exists(checkout, Obj).ShouldBeFalse();
     }
 
     [Test]
     public async Task Partial(CancellationToken ct)
     {
+        var handles = 0;
+        IEnumerable<string> LateFault(string path)
+        {
+            handles++;
+            try
+            {
+                yield return path + "/prefix";
+                throw new IOException("late enumeration refusal");
+            }
+            finally { handles--; }
+        }
+        var fault = new PhysicalWorkspaceSlotDiskProbe { Enumerate = LateFault };
+        using var partial = new World(1);
+        var occupied = partial.Occupy(1);
+        Plant(occupied, "prefix");
+        partial.Disk.Physical = fault;
+        await partial.Refused(DiskBudget, ct);
+        handles.ShouldBe(0);
+        var result = fault.Measure(occupied, new(partial.Scratch.Clock, TimeSpan.FromSeconds(8), ct), true);
+        result.Bytes.ShouldBeNull();
+        result.Output.ShouldBeNull();
+        result.Unknown.ShouldBe("IOException");
+        handles.ShouldBe(0);
+
+        using var warm = new World();
+        var slot = await warm.Lease(ct);
+        Plant(slot.Path, "src/P/bin/prefix");
+        warm.Disk.Physical = new PhysicalWorkspaceSlotDiskProbe
+        {
+            Enumerate = path => path.EndsWith("/bin", StringComparison.Ordinal)
+                ? LateFault(path) : Directory.EnumerateFileSystemEntries(path)
+        };
+        warm.Scratch.Processes.Holders = _ =>
+        {
+            handles.ShouldBe(0, "sizing handles must close before custody checks");
+            return [];
+        };
+        (await warm.Settle(slot, ct)).ShouldBe("released");
+        warm.Free(slot, "warm");
+        await warm.Pool.MaintainAsync(ct);
+        Present(slot.Path, Bin);
+        warm.Free(slot, "warm");
+        warm.Disk.Measured.ShouldBe(new[] { slot.Path, slot.Path });
+        handles.ShouldBe(0);
+
+        using var dirty = new World();
+        var abandoned = await dirty.Lease(ct);
+        Plant(abandoned.Path, "prefix");
+        dirty.Disk.Physical = fault;
+        (await dirty.Settle(abandoned, ct)).ShouldBe("quarantined");
+        dirty.Pool.Ledger().QuarantinedDirectories.Single().Bytes.ShouldBe(0);
+        handles.ShouldBe(0);
+
+        IEnumerable<string> Timed(World world, string path, TimeSpan elapsed, Action? cancel = null)
+        {
+            handles++;
+            try
+            {
+                foreach (var entry in Directory.EnumerateFileSystemEntries(path)) yield return entry;
+                world.Scratch.Clock.Advance(elapsed);
+                cancel?.Invoke();
+            }
+            finally { handles--; }
+        }
+        foreach (var delta in new[] { -1, 0 })
+        {
+            using var w = new World();
+            var lease = await w.Lease(ct);
+            w.Disk.Physical = new PhysicalWorkspaceSlotDiskProbe
+            {
+                Enumerate = path => path.EndsWith("/Debug", StringComparison.Ordinal)
+                    ? Timed(w, path, TimeSpan.FromSeconds(8) + TimeSpan.FromTicks(delta))
+                    : Directory.EnumerateFileSystemEntries(path)
+            };
+            (await w.Settle(lease, ct)).ShouldBe("released");
+            w.Free(lease, delta == 0 ? "warm" : "trim");
+            Exists(lease.Path, Bin).ShouldBe(delta == 0);
+            handles.ShouldBe(0);
+        }
+
+        using var shared = new World(1);
+        var active = shared.Occupy(1);
+        Plant(active, "one");
+        shared.Quarantine();
+        shared.Disk.Physical = new PhysicalWorkspaceSlotDiskProbe
+        {
+            Enumerate = path => Timed(shared, path, TimeSpan.FromSeconds(path == active ? 31 : 29))
+        };
+        await shared.Refused(DiskBudget, ct);
+        shared.Disk.Measured.Count.ShouldBe(2);
+        handles.ShouldBe(0);
+
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var canceled = new PhysicalWorkspaceSlotDiskProbe
+        {
+            Enumerate = path => Timed(shared, path, TimeSpan.FromSeconds(8), cancel.Cancel)
+        };
+        Should.Throw<OperationCanceledException>(() =>
+            canceled.Measure(active, new(shared.Scratch.Clock, TimeSpan.FromSeconds(8), cancel.Token)));
+        handles.ShouldBe(0);
+        var denied = new PhysicalWorkspaceSlotDiskProbe { Enumerate = _ => throw new UnauthorizedAccessException() };
+        denied.Measure(active, new(shared.Scratch.Clock, TimeSpan.FromSeconds(8), ct)).Bytes.ShouldBeNull();
+
         using var missing = new World(1);
         missing.Occupy(1);
         await missing.Refused(DiskBudget, ct);
@@ -628,6 +753,17 @@ public sealed class C2682WarmRetentionTests
         Directory.CreateDirectory(link.Scratch.Worktrees);
         Directory.CreateSymbolicLink(link.Occupy(1), link.Scratch.Origin);
         await link.Refused(DiskBudget, ct);
+        Directory.Delete(link.Scratch.Slot("ws-01"));
+
+        using var overflow = new World(1);
+        overflow.Disk.Physical = null;
+        overflow.Disk.Bytes[overflow.Occupy(1)] = long.MaxValue;
+        overflow.Quarantine();
+        await overflow.Refused(DiskBudget, ct);
+        overflow.Seed(state => state.Slots[0].Path = overflow.Scratch.Slot("ws-01-d2"));
+        overflow.Disk.Measured.Clear();
+        await overflow.Refused(DiskBudget, ct);
+        overflow.Disk.Measured.ShouldBeEmpty();
     }
 
     [Test]
@@ -637,6 +773,35 @@ public sealed class C2682WarmRetentionTests
         var a = await release.Lease(ct, NoQ);
         (await release.Settle(a, ct)).ShouldBe("released");
         release.Disk.Measured.ShouldBe(new[] { a.Path });
+        release.Disk.Measured.Clear();
+        var quarantine = release.Quarantine();
+        for (var n = 2; n <= 18; n++) release.Occupy(n);
+        release.Disk.Physical = null;
+        release.Disk.DefaultBytes = Share;
+        release.Disk.Bytes[a.Path] = Share;
+        release.Pool.DiskAllowsOverflow(release.Pool.Ledger(), ct).ShouldBeTrue();
+        release.Disk.Measured.Distinct().Count().ShouldBe(19);
+        release.Disk.Measured.Count.ShouldBe(19);
+        release.Disk.Measured.ShouldContain(a.Path);
+        release.Disk.Measured.ShouldContain(quarantine);
+        release.Disk.Bytes[a.Path] += 5;
+        release.Pool.DiskAllowsOverflow(release.Pool.Ledger(), ct).ShouldBeFalse();
+
+        // The walker counts both regular names, skips symlinks and only offers exact outer roots.
+        var root = release.Scratch.Root + "/node_modules/probe";
+        Plant(root, "binary/i");
+        Plant(root, "foo/obj/bin/i");
+        Plant(root, "client/dist/obj/i");
+        Plant(root, First);
+        Directory.CreateDirectory(Path.GetDirectoryName(root + "/" + Second)!);
+        NativeHardLink.Create(root + "/" + Second, root + "/" + First);
+        Plant(root, "bin");
+        Directory.CreateSymbolicLink(root + "/obj", release.Scratch.Origin);
+        var probe = new PhysicalWorkspaceSlotDiskProbe();
+        var measured = probe.Measure(root, new(release.Scratch.Clock, TimeSpan.FromSeconds(8), ct), true);
+        measured.Bytes.ShouldBe(6);
+        measured.Output!.Single().ShouldBe("foo/obj/");
+        Directory.Delete(root + "/obj");
 
         foreach (var extra in new[] { 0, 1 })
         {
