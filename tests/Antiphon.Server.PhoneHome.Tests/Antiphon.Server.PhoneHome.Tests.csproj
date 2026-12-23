@@ -20,7 +20,6 @@
     <Compile Include="../Antiphon.Tests/TestHelpers/ProductionRunnerGuardAssemblyHook.cs" Link="TestHelpers/ProductionRunnerGuardAssemblyHook.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/AgentControlServiceFixture.cs" Link="TestHelpers/AgentControlServiceFixture.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/RollingRunnerSettings.cs" Link="TestHelpers/RollingRunnerSettings.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/Phase9DispatcherStore.cs" Link="TestHelpers/Phase9DispatcherStore.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/FakeSessionRunnerClient.cs" Link="TestHelpers/FakeSessionRunnerClient.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/RecordingLogger.cs" Link="TestHelpers/RecordingLogger.cs" />
     <Compile Include="../Antiphon.SessionRunner.Tests/TestHelpers/PhoneHomeTestWebSocket.cs" Link="TestHelpers/PhoneHomeTestWebSocket.cs" />

@@ -10,9 +10,9 @@ namespace Antiphon.Tests.Invariants;
 /// Master ae7bf7368 (2c1b05349): TestDbFixtureLifecycle.cs started using TestDbFailureEvidence from a
 /// new file, and Antiphon.Resilience.Tests, which links Antiphon.Tests helpers one file at a time, did
 /// not compile. Building Antiphon.Tests alone cannot see that. This census reads every project that
-/// links a file from Antiphon.Tests or Antiphon.Tests.Support and fails when it names a type the project
-/// neither links nor declares. A type counts when its file is named TypeName.cs anywhere under
-/// either project, and also when it is a namespace-level type under TestHelpers whose file
+/// links a file from Antiphon.Tests, Antiphon.Tests.Support or Antiphon.Tests.Support.Core and fails when it names a
+/// type the project neither links nor declares. A type counts when its file is named TypeName.cs anywhere under
+/// those projects, and also when it is a namespace-level type under TestHelpers whose file
 /// has another name (CARD-1996). Nested types are not simple names in another file, so they are
 /// not indexed; a TestHelpers glob is not a substitute, because each mirror links a different subset.
 /// </summary>
@@ -133,7 +133,9 @@ public sealed class LinkedTestHelperClosureTests
     {
         var testsRoot = Path.Combine(repoRoot, "tests", "Antiphon.Tests") + Path.DirectorySeparatorChar;
         var supportRoot = Path.Combine(repoRoot, "tests", "Antiphon.Tests.Support") + Path.DirectorySeparatorChar;
-        var roots = new[] { testsRoot, supportRoot }.Where(Directory.Exists).ToArray();
+        // Antiphon.GitInProcess.Tests references no support library and links a helper from here.
+        var supportCoreRoot = Path.Combine(repoRoot, "tests", "Antiphon.Tests.Support.Core") + Path.DirectorySeparatorChar;
+        var roots = new[] { testsRoot, supportRoot, supportCoreRoot }.Where(Directory.Exists).ToArray();
         var helperRoots = roots.Select(root => root + "TestHelpers" + Path.DirectorySeparatorChar).ToArray();
         var typeFiles = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         foreach (var file in roots.SelectMany(root => SourceFiles(root, "*.cs")))
@@ -191,7 +193,7 @@ public sealed class LinkedTestHelperClosureTests
         return new ClosureScan(linking, missing, typeFiles.ContainsKey("TestDbFixtureLifecycle"));
     }
 
-    // Literal Compile includes plus the SDK default source files of the shared harness library.
+    // Literal Compile includes plus the SDK default source files of the shared harness libraries.
     private static IEnumerable<string> ReferencedIncludes(string project, HashSet<string> seen)
     {
         var projectDir = Path.GetDirectoryName(project)!;
@@ -204,7 +206,7 @@ public sealed class LinkedTestHelperClosureTests
             if (!File.Exists(reference) || !seen.Add(reference))
                 continue;
             var referenceDir = Path.GetDirectoryName(reference)!;
-            if (Path.GetFileName(reference) == "Antiphon.Tests.Support.csproj")
+            if (Path.GetFileName(reference) is "Antiphon.Tests.Support.csproj" or "Antiphon.Tests.Support.Core.csproj")
                 foreach (var source in SourceFiles(referenceDir, "*.cs"))
                     yield return source;
             foreach (var include in XDocument.Load(reference).Descendants()

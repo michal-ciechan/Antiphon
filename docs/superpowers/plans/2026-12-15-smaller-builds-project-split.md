@@ -662,3 +662,9 @@ InMemoryPipelineDefinitionStore and InMemoryWorkflowEngineStore move with their 
 The slice is smaller than usual so that the project keeps one subject. Projects form the next area: readiness, setup, deletion, cascades and worker defaults hold about 200 cases, but ProjectReadinessTests.PathIdentity.cs changed in step 5u during the window. CardWorkflowRunFactoryTests stays with C1281ProducerPackFixture. Card reviews, run attempt retries and stalls, Kanban persistence, home tasks, plan catalog, feature status, diagnostics, health and folder browsing do not fit this project.
 
 The CARD-2082 roster names none of the moved classes. The floors lowered by this split are the real case counts of their filters. The CARD-1043 CP-1 row and the CARD-1281 CP-2 and CP-13 rows also select StageOutcomeSummaryUnitTests, where commit 99c0f07b98 moved four of the five summary cases.
+
+### Seam step 1 — Shared helpers and the repository root question
+
+The agent task classes cannot move while they share helpers inside Antiphon.Tests. ScratchGitRepo moves to Antiphon.Tests.Support.Core, beside the GitTreeTemplate it copies from. Phase9DispatcherStore and RecordingGitWorkspaceService move to Antiphon.Tests.Support, the only support library that references the server and can see the internals of Antiphon.Server.Git. Nothing in the three files changes.
+
+Ten projects drop their link because they already reference the support library. Two keep a link to the new path: Antiphon.GitInProcess.Tests references no support library and Antiphon.ChannelOutbound.Probe takes only the server. LinkedTestHelperClosureTests now indexes Antiphon.Tests.Support.Core as well, so the first of those links stays checked.

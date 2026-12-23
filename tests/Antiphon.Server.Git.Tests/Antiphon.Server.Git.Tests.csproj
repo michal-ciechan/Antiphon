@@ -44,6 +44,5 @@
     <Compile Include="..\Antiphon.Tests\TestHelpers\LibGit2ConfigIsolationAssemblyHook.cs" Link="TestHelpers\LibGit2ConfigIsolationAssemblyHook.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\ProcessSpawnLimit.cs" Link="TestHelpers\ProcessSpawnLimit.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\RecordingLogger.cs" Link="TestHelpers\RecordingLogger.cs" />
-    <Compile Include="..\Antiphon.Tests\TestHelpers\ScratchGitRepo.cs" Link="TestHelpers\ScratchGitRepo.cs" />
   </ItemGroup>
 </Project>
