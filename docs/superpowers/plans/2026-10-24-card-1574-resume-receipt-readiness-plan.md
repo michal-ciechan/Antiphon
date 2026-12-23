@@ -388,6 +388,10 @@ location in commands. Use the checkpoint tool and host build-slot gate.
 | CP-35 | S2-red | `tests/Antiphon.Tests -> bin-c1574-queue-red/` | queue-body-scope | `/*/*/StandingResumeReceiptReadinessTests/C1574_Ordinary_repeated_note_body_keeps_direct_send_contract` | D-4,R-5 | 1 executed; exact compatibility witness | 1 | 2 |
 | CP-45 | S2 | `tests/Antiphon.Tests -> bin-c1574-queue/` | queue-body-scope | `/*/*/StandingResumeReceiptReadinessTests/C1574_Ordinary_repeated_note_body_keeps_direct_send_contract` | D-4,R-5 | 1 executed; exact compatibility witness | 1 | 2 |
 | CP-5 | S2 | `tests/Antiphon.Tests -> bin-c1574-queue/` | portable-existing-contracts | `/*/*/SessionMessageQueueDeliveryVerificationTests/Card0164_ModeNow_*` | R-5 | 3 passed, 0 failed/skipped; existing direct-send grace remains intact | 3 | 2 |
+| CP-36 | S3-red | `tests/Antiphon.Tests -> bin-c1574-cuts-red/` | crash-composer | `/*/*/StandingResumeReceiptReadinessTests/C1574_C*` | V-6,V-7,R-4,R-5 | 7 executed, record the final-pull truncation failures and independent baseline outcomes | 7 | 4 |
+| CP-46 | S3 | `tests/Antiphon.Tests -> bin-c1574-cuts/` | card-receipts | `/*/*/StandingResumeReceiptReadinessTests/C1574_*` | V-3..V-7,R-2..R-5 | 13 passed including both clipped variants | 13 | 4 |
+| CP-48 | S3 | CP-46 | impacted-boot | `/*/*/CodexBootPointerCanaryTests/*` | queue input compatibility | 1 passed using an isolated local stub | 1 | 2 |
+| CP-49 | S3 | CP-46 | impacted-layers | `/*/*/C1729LayeringGuardTests/*` | application references | 12 passed | 12 | 2 |
 
 CP-1/CP-3 deliberately exit with failed assertions and are historical diagnostic
 red receipts, never green qualification. Compile scaffolding must default Unknown;
@@ -509,3 +513,19 @@ Scope follow-up: CP-35 witnesses an ordinary identical-body Now send after the k
 Final continuation qualification expands V-4 with eligible/channel/own-timeout and real fresh bootstrap cases, V-5 with legacy-null readiness and watchdog direct admission, and V-6 with post-commit acknowledgement failure and immutable-key replay. These remain one execution per exact method. V-3 and S1 are not repeated. No PC is discharged.
 
 The final V-5 extension admits the first attempt through both a real durable runtime-action queue entry and SendNow. It asserts the action remains Deferred and forced send returns the retained queue when receipt evidence is non-Ready. This fixes result propagation after the already-qualified persistence/kill fence; repeat the exact affected rows only.
+
+## S3 continuation cb5b7e8e (2026-12-23)
+
+Use CP-36 before repair and CP-46 after repair. CP-46 includes the earlier
+claim reconstruction alongside two new independent service restarts, and
+the Ready recovery controls alongside missing composer, queued, redraw and
+final-pull truncation cases. Count each TUnit argument separately. S1 and
+the old direct Now grace smoke retain their published receipts. S3 changes
+neither reader nor ordinary Now grace. CP-48 and CP-49 are due only for the
+queue partial's matching impact globs. CP-48 alone runs the installed Codex
+CLI against a disposable home and local model stub. Run serially with the
+existing eight-minute server row limit, one verified build per source.
+The 12-minute estimate is provisional using the October queue timings.
+Reuse TestDbFixture's shared template and isolate the new cases by schema.
+Dispose each original graph before attaching the next. No live provider,
+runner deployment or Mutation is part of this qualification.
