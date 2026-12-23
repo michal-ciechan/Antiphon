@@ -261,6 +261,15 @@ public static class DelegationReportFormatter
             sb.AppendLine("Work left unpushed is invisible to the caller and is destroyed when the mirror is retired.").AppendLine();
         }
 
+        if (RemoteWorkspaceService.BindsCheckpointWorktree(task))
+        {
+            if (task.CommitOnSettle == CommitOnSettlePolicy.Never)
+                sb.AppendLine($"Assigned checkout: runner mirror {task.RemoteWorktreePath}.");
+            sb.AppendLine("Run checkpoints only in the assigned checkout. Scratch in ignored .antiphon/<name>/ is for files only. "
+                + "Keep out of tracked .antiphon/review/. Never build a second checkout here or in temp. "
+                + "For another base inspect Git objects read-only or request a separate verification task.").AppendLine();
+        }
+
         if (task.WorktreeBaseSource == WorktreeBaseSource.CardCurrent
             && task.WorktreeBaseTaskId is Guid sourceTaskId)
         {

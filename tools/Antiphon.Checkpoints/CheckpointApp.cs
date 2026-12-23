@@ -16,6 +16,7 @@ public static class CheckpointApp
         public string? RepoRoot { get; init; }
         public string? SourceBranch { get; init; }
         public Func<string, string?> EnvironmentLookup { get; init; } = Environment.GetEnvironmentVariable;
+        internal Func<string, long> AvailableBytes { get; init; } = path => new DriveInfo(path).AvailableFreeSpace;
         public HttpMessageHandler? OwnerHandler { get; init; }
         public Func<TimeSpan, CancellationToken, Task>? Delay { get; init; }
         public Func<TimeSpan, CancellationToken, CancellationTokenSource>? OwnerDeadline { get; init; }
@@ -573,6 +574,11 @@ public static class CheckpointApp
         }
 
         var resultsPreview = Path.GetFullPath(Path.IsPathRooted(manifest.ResultsRoot) ? manifest.ResultsRoot : Path.Combine(repo, manifest.ResultsRoot));
+        if (TaskStorageAdmission.Refusal(runtime, repo, manifest.Builds.Select(b => b.Project), resultsPreview) is { } refusal)
+        {
+            output.WriteLine("refused: " + refusal);
+            return new StartResult(ExitCodes.Invalid, "");
+        }
         var writeRoots = new List<string> { resultsPreview };
         foreach (var build in manifest.Builds)
         {

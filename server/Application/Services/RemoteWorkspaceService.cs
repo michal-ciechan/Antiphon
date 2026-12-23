@@ -554,6 +554,13 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
         && task.Role != AgentTaskRole.Mutation
         && task.SourceLandingOperationId is null;
 
+    internal static bool BindsCheckpointWorktree(AgentTask task) =>
+        IsEligible(task) && task.Kind == AgentTaskKind.Worker && task.RepairSourceTaskId is null
+        && task.Role is AgentTaskRole.Review or AgentTaskRole.Code or AgentTaskRole.Debug or AgentTaskRole.Test or AgentTaskRole.Custom
+        && !RunnerRequestIntent.IsDesktopAlias(task.RunnerId!)
+        && task.RequiredPlatform != RequiredPlatform.Windows && task.ObservedPlatform != RunnerPlatformWire.Windows
+        && task.RemoteWorktreePath?.StartsWith('/') == true;
+
     public static string OwnedBranch(Guid taskId) => DelegateBranchName.Legacy(taskId);
 
     public static string? OwnedBranch(AgentTask task) =>

@@ -67,6 +67,10 @@ public sealed class ProcessDriver : IDriver
             foreach (var (name, value) in request.Environment)
                 psi.Environment[name] = value;
 
+        // A child may run isolated checkpoint fixtures of its own.
+        psi.Environment.Remove(TaskStorageAdmission.Worktree);
+        psi.Environment.Remove(TaskStorageAdmission.Hold);
+
         var buildEnvironment = new Antiphon.Build.BuildDriverEnvironment();
         buildEnvironment.Apply(psi);
         if (TestStartOverride is not null)

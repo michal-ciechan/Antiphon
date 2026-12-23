@@ -14,13 +14,18 @@ public sealed class CheckpointAppTests : CheckpointTestBase
     {
         await Start("checkpoint_wrong_worktree", c => c.Repo = c.Nested);
         await Start("checkpoint_wrong_worktree", c => c.Repo = c.Sibling);
-        await Start("checkpoint_project_refused", c => c.Project = "other/tests");
+        await Start("checkpoint_project_refused", c => c.Project = "other/" + c.Project);
         await Start("checkpoint_results_refused", c => c.Results = ".antiphon/checkpoints-other");
         await Start("checkpoint_results_refused", c => c.Override = "elsewhere");
         await Start("checkpoint_binding_invalid", c => c.Environment[StorageCase.Hold] = "-1");
         await Start(null, c => c.Environment.Clear());
         await Start(null, c => c.Environment[StorageCase.Worktree] += "/.");
         await Start(null, c => c.Verb = "run");
+        await Start("owner-ended", c => { c.Disk(-1); c.OwnerRefusal = "owner-ended"; });
+        await Start("checkpoint_disk_unknown", c => c.Disk(null));
+        await Start("checkpoint_disk_low", c => c.Disk(-1));
+        await Start(null, c => c.Disk(0));
+        await Start(null, c => c.Disk(1));
     }
 
     private async Task<string> Start(string? refusal, Action<StorageCase> arrange)
@@ -38,7 +43,7 @@ public sealed class CheckpointAppTests : CheckpointTestBase
         int copies = 0, launches = 0, waits = 0;
         var exit = await Antiphon.Checkpoints.Program.RunAsync(args.ToArray(), new CheckpointApp.Runtime
         {
-            Output = output, EnvironmentLookup = c.Lookup, OwnerGuard = guard.Create,
+            AvailableBytes = c.ReadVolume, Output = output, EnvironmentLookup = c.Lookup, OwnerGuard = guard.Create,
             SourceBranch = "fixture", SourceCapture = _ => CheckpointFixtures.CleanSource(),
             HostSnapshotText = "fixture", GitSnapshotText = "fixture", ToolDirectory = TinyToolDirectory(),
             CopyToolOutput = (from, to) => { copies++; ShadowCopy.CopyToolOutput(from, to); },
@@ -155,6 +160,21 @@ internal sealed class StorageCase
     public string? OwnerRefusal { get; set; }
     public Dictionary<string, string> Environment { get; } = new();
     public string? Lookup(string key) => Environment.GetValueOrDefault(key);
+    private long? _bytes;
+    private int _reads;
+    public void Disk(long? offset)
+    {
+        Environment[Hold] = "23";
+        _bytes = (23L << 30) + offset;
+    }
+
+    public long ReadVolume(string path)
+    {
+        path.ShouldBe(Assigned);
+        _reads++;
+        return _bytes ?? throw new IOException("unavailable");
+    }
+
     public string Receipt => Path.Combine(Assigned, ".antiphon/checkpoints/old/report.json");
 
     public StorageCase(string root, CustodyCheckouts custody)
@@ -184,6 +204,13 @@ internal sealed class StorageCase
             text.ShouldContain(refusal);
             Directory.Exists(Output).ShouldBeFalse();
             Directory.Exists(Path.Combine(Repo, Results)).ShouldBeFalse();
+        }
+        _reads.ShouldBe(Lookup(Hold) == "23" && OwnerRefusal == null ? 1 : 0);
+        if (refusal == "checkpoint_disk_low")
+        {
+            text.ShouldContain(Assigned);
+            text.ShouldContain("available=24696061951");
+            text.ShouldContain("required=24696061952");
         }
         File.ReadAllText(Receipt).ShouldBe("old");
         foreach (var root in new[] { Assigned, Nested, Temp })
