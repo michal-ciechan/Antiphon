@@ -212,11 +212,16 @@ public sealed class PhoneHomeConnectionService : BackgroundService
         registrationTiming?.Complete();
         registrationTiming?.Dispose();
         var connectedAt = _clock.GetTimestamp();
+        await RunConnectedAsync(ws, ticket, ct);
+        return _clock.GetElapsedTime(connectedAt);
+    }
+
+    internal Task RunConnectedAsync(WebSocket ws, PhoneHomeRegistrationResponse ticket, CancellationToken ct)
+    {
         var deadline = ticket.HeartbeatDeadlineSeconds is int seconds && seconds > 0
             ? TimeSpan.FromSeconds(seconds)
             : (TimeSpan?)null;
-        await RunConnectedAsync(ws, ticket.Epoch, ticket.EventWindow, deadline, ct);
-        return _clock.GetElapsedTime(connectedAt);
+        return RunConnectedAsync(ws, ticket.Epoch, ticket.EventWindow, deadline, ct);
     }
 
     /// <summary>

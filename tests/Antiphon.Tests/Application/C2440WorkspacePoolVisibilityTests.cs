@@ -14,7 +14,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -350,36 +349,143 @@ public sealed class C2440WorkspacePoolVisibilityTests
     }
 
     [Test]
+    public async Task Held_second_probe_leaves_time_for_heartbeat_delivery(CancellationToken ct)
+    {
+        await using var runner = new Runner(1);
+        runner.Settings.HeartbeatSeconds = runner.Fleet.Settings.HeartbeatSeconds = 1;
+        runner.Fleet.Settings.HeartbeatDeadlineSeconds = 2;
+        runner.Store.Write(new() { QuarantinedDirectories = [new() { DirId = "one", Bytes = 17 }] });
+        var clock = runner.Fleet.Clock;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        runner.Disk.OnVolume = () =>
+        {
+            if (runner.Disk.Paths.Count != 2) return;
+            entered.SetResult();
+            try { release.Task.Wait(ct); }
+            finally { exited.SetResult(); }
+        };
+        using var service = runner.Start(runner.Dispatcher());
+        await using var link = await runner.ConnectAsync(service, ct);
+        var first = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var sender = link.CreateSender(() =>
+        {
+            if (!first.TrySetResult(clock.Events.Count)) second.SetResult();
+        });
+        var start = clock.GetUtcNow();
+        var run = service.RunConnectedAsync(sender, link.Ticket, ct);
+        try
+        {
+            var afterSend = await first.Task.WaitAsync(ct);
+            await clock.WaitForTimerAsync(e => e.Action == "create" && e.DueTime == TimeSpan.FromSeconds(1), afterSend, ct);
+            await link.ReceiptAsync(new(1, 1, true, 17, 0, 21_474_836_480, "disk_floor", 21_474_836_480), ct);
+            link.Live.HeartbeatDeadlineWaits.ShouldBe(1);
+            service.DeadlineWaitsStarted.ShouldBe(1);
+            sender.Enqueue(link.Socket.Sent.Single(f => f.Kind == PhoneHomeFrameKind.HeartbeatAck));
+
+            var beforeProbe = clock.Events.Count;
+            clock.Advance(TimeSpan.FromSeconds(1));
+            await entered.Task.WaitAsync(ct);
+            var probe = await clock.WaitForTimerAsync(e => e.Action == "create", beforeProbe, ct);
+            probe.Deadline.ShouldBeLessThan(start.AddSeconds(2), "the watchdog must leave time for delivery");
+            clock.AdvanceTo(probe.Deadline);
+            await second.Task.WaitAsync(ct);
+            await link.ReceiptAsync(null, ct);
+            sender.Enqueue(link.Socket.Sent.Last(f => f.Kind == PhoneHomeFrameKind.HeartbeatAck));
+            link.Live.LastHeartbeatUtc.ShouldBe(clock.GetUtcNow());
+            link.Socket.Sent.Count(f => f.Kind == PhoneHomeFrameKind.HeartbeatAck).ShouldBe(2);
+            link.Live.SocketOpen.ShouldBeTrue();
+            run.IsCompleted.ShouldBeFalse();
+            exited.Task.IsCompleted.ShouldBeFalse();
+        }
+        finally
+        {
+            sender.CompleteIncoming();
+            release.TrySetResult();
+            await run;
+            if (entered.Task.IsCompleted) await exited.Task.WaitAsync(ct);
+        }
+    }
+
+    [Test]
+    public async Task No_deadline_slack_skips_the_optional_volume_read(CancellationToken ct)
+    {
+        await using var runner = new Runner(1);
+        runner.Fleet.Settings.HeartbeatSeconds = 1;
+        runner.Settings.HeartbeatSeconds = runner.Fleet.Settings.HeartbeatDeadlineSeconds = 2;
+        runner.Store.Write(new() { QuarantinedDirectories = [new() { DirId = "one" }] });
+        using var service = runner.Start(runner.Dispatcher());
+        await using var link = await runner.ConnectAsync(service, ct);
+        await SendFirstAsync(service, link, link.Ticket, ct);
+        runner.Disk.Paths.ShouldBeEmpty();
+        await link.ReceiptAsync(null, ct);
+    }
+
+    [Test]
     public async Task Heartbeat_uses_the_mounted_volume_and_rejects_a_missing_directory(CancellationToken ct)
     {
         await using var runner = new Runner(1);
         runner.Store.Write(new() { QuarantinedDirectories = [new() { DirId = "one" }] });
-        var dispatcher = new PhoneHomeCommandDispatcher(new C1514Runtime(), runner.Settings);
+        var dispatcher = new PhoneHomeCommandDispatcher(new C1514Runtime(), runner.Settings, time: runner.Fleet.Clock);
         dispatcher.SlotDisk.ShouldBeOfType<PhysicalWorkspaceSlotDiskProbe>();
         var disk = dispatcher.HeartbeatDisk.ShouldBeOfType<HeartbeatVolumeProbe>();
         var local = new DriveInfo(runner.Root.FullName);
         disk.Volume(runner.Root.FullName).TotalBytes.ShouldBe(local.TotalSize);
+        var path = runner.Workspace.WorktreeRoot;
+        using var service = runner.Start(dispatcher);
+        await using var link = await runner.ConnectAsync(service, ct);
+        using var socket = link.CreateSender();
+        var writer = new PhoneHomeConnectionWriter(socket, PhoneHomeProtocol.DefaultMaxMessageUtf8Bytes);
+        async Task ObserveAsync(long? total)
+        {
+            await service.SendHeartbeatAsync(writer, link.Live.Epoch, ct);
+            await link.BarrierAsync(ct);
+            var payload = socket.Sent.Last().Payload!.Value;
+            if (total is null)
+            {
+                Check(payload, null);
+                link.Live.WorkspaceSlotPool.ShouldBeNull();
+                return;
+            }
+            var floor = Math.Max(21_474_836_480, total.Value / 10);
+            payload.GetProperty(Field).GetProperty("floorBytes").GetInt64().ShouldBe(floor);
+            link.Live.WorkspaceSlotPool.ShouldNotBeNull().FloorBytes.ShouldBe(floor);
+        }
+
+        var target = runner.Root.CreateSubdirectory("target").FullName;
+        using (DirectoryLink.TryCreate(path, target).ShouldNotBeNull())
+        {
+            DirectoryLink.IsLink(path).ShouldBeTrue();
+            await ObserveAsync(local.TotalSize);
+            Directory.Delete(target);
+            DirectoryLink.IsLink(path).ShouldBeTrue();
+            await ObserveAsync(null);
+            Directory.CreateDirectory(target);
+            await ObserveAsync(local.TotalSize);
+        }
+        Directory.Exists(path).ShouldBeFalse();
+        await ObserveAsync(null);
+
         var other = OperatingSystem.IsWindows()
             ? DriveInfo.GetDrives().FirstOrDefault(d =>
                 d.DriveType == DriveType.Fixed && d.IsReady && d.TotalSize != local.TotalSize)
-                .ShouldNotBeNull("Needs a second fixed volume with distinct capacity")
             : new DriveInfo("/dev/shm");
+        if (other is null)
+        {
+            TestContext.Current!.Output.WriteLine("CARD-2679 Windows cross-volume evidence pending. No second fixed volume with distinct capacity.");
+            return;
+        }
         other.TotalSize.ShouldNotBe(local.TotalSize);
-        var path = runner.Workspace.WorktreeRoot;
-        using var service = runner.Start(dispatcher);
-        using var socket = new PhoneHomeTestWebSocket();
-        var writer = new PhoneHomeConnectionWriter(socket, PhoneHomeProtocol.DefaultMaxMessageUtf8Bytes);
-        using (var mount = DirectoryLink.TryCreate(path, other.RootDirectory.FullName).ShouldNotBeNull())
+        using (DirectoryLink.TryCreate(path, other.RootDirectory.FullName).ShouldNotBeNull())
         {
             DirectoryLink.IsLink(path).ShouldBeTrue();
             disk.Volume(path).TotalBytes.ShouldBe(other.TotalSize);
-            await service.SendHeartbeatAsync(writer, 1, ct);
-            socket.Sent.Single().Payload!.Value.GetProperty(Field).GetProperty("floorBytes").GetInt64()
-                .ShouldBe(Math.Max(21_474_836_480, other.TotalSize / 10));
+            await ObserveAsync(other.TotalSize);
         }
         Directory.Exists(path).ShouldBeFalse();
-        await service.SendHeartbeatAsync(writer, 1, ct);
-        Check(socket.Sent.Last().Payload!.Value, null);
+        await ObserveAsync(null);
     }
 
     [Test]
@@ -463,6 +569,100 @@ public sealed class C2440WorkspacePoolVisibilityTests
             await Should.ThrowAsync<IOException>(() => service.SendHeartbeatAsync(writer, 1, ct));
             socket.Sent.Count.ShouldBe(2);
         }
+    }
+
+    [Test]
+    public async Task Registration_limits_heartbeat_to_the_smaller_peer_budget(CancellationToken ct)
+    {
+        foreach (var maximum in new[] { 1, 0 })
+        {
+            await using var runner = new Runner(maximum);
+            runner.Store.Write(new() { QuarantinedDirectories = [new() { DirId = "one", Bytes = 17 }] });
+            using var service = runner.Start(runner.Dispatcher(new Host(runner.Fleet.Clock.GetUtcNow())));
+            using var socket = new PhoneHomeTestWebSocket();
+            await service.SendHeartbeatAsync(new(socket, PhoneHomeProtocol.DefaultMaxMessageUtf8Bytes), 1, ct);
+            var enriched = socket.Sent.Single();
+            var payload = enriched.Payload!.Value.Deserialize<Dictionary<string, JsonElement>>()!;
+            payload[Field] = Wire(new CountPool(1, maximum));
+            var legacy = enriched with { Payload = Wire(payload) };
+            var limit = JsonSerializer.SerializeToUtf8Bytes(legacy, PhoneHomeFraming.Json).Length;
+            var full = JsonSerializer.SerializeToUtf8Bytes(enriched, PhoneHomeFraming.Json).Length;
+            full.ShouldBeGreaterThan(limit);
+
+            async Task DeliverAsync(int localLimit, int peerLimit, PhoneHomeFrame expected)
+            {
+                runner.Settings.Limits = new(MaxMessageUtf8Bytes: localLimit);
+                runner.Fleet.Settings.Limits = new(MaxMessageUtf8Bytes: peerLimit);
+                await using var link = await runner.ConnectAsync(service, ct);
+                var sent = await SendFirstAsync(service, link, link.Ticket, ct);
+                JsonElement.DeepEquals(sent.Payload!.Value, expected.Payload!.Value).ShouldBeTrue();
+                await link.BarrierAsync(ct);
+                var received = link.Live.WorkspaceSlotPool.ShouldNotBeNull();
+                received.OpenQuarantines.ShouldBe(1);
+                received.MaxQuarantinedDirectories.ShouldBe(maximum);
+                received.QuarantinedBytes.ShouldBe(expected == enriched ? 17L : (long?)null);
+                received.Degraded.ShouldBe(expected == enriched || maximum == 0);
+                link.Live.SocketOpen.ShouldBeTrue();
+            }
+
+            await DeliverAsync(PhoneHomeProtocol.DefaultMaxMessageUtf8Bytes, limit, legacy);
+            await DeliverAsync(limit, full, legacy);
+            await DeliverAsync(PhoneHomeProtocol.DefaultMaxMessageUtf8Bytes, full, enriched);
+            runner.Fleet.Settings.Limits = new(MaxMessageUtf8Bytes: limit - 1);
+            await using var tooSmall = await runner.ConnectAsync(service, ct);
+            var error = await Should.ThrowAsync<PhoneHomeTransportException>(
+                () => SendFirstAsync(service, tooSmall, tooSmall.Ticket, ct));
+            error.Code.ShouldBe(PhoneHomeProblemTypes.MessageTooLarge);
+        }
+    }
+
+    [Test]
+    public async Task Unadvertised_receive_limit_keeps_the_count_only_wire(CancellationToken ct)
+    {
+        foreach (var maximum in new[] { 1, 0, 2 })
+        {
+            await using var runner = new Runner(maximum);
+            var open = maximum == 2 ? 0 : 1;
+            runner.Store.Write(new() { QuarantinedDirectories = open == 0 ? [] : [new() { DirId = "one", Bytes = 17 }] });
+            using var service = runner.Start(runner.Dispatcher());
+            await using var link = await runner.ConnectAsync(service, ct);
+            var original = link.Ticket;
+            var old = Wire(new
+            {
+                original.Ticket, original.ExpiresAtUtc, original.RunnerStoreId, original.ProcessBootId,
+                original.Epoch, original.EventWindow, original.HeartbeatDeadlineSeconds,
+            }).Deserialize<PhoneHomeRegistrationResponse>(PhoneHomeFraming.Json)!;
+            var sent = await SendFirstAsync(service, link, old, ct);
+            var payload = sent.Payload!.Value;
+            CheckOldReader(payload, open, maximum, open > maximum);
+            Check(payload, new(open, maximum, open > maximum));
+            await link.ReceiptAsync(new(open, maximum, open > maximum, Reason: open > maximum ? "quarantine_count" : null), ct);
+            runner.Disk.Paths.ShouldBeEmpty();
+        }
+    }
+
+    private static async Task<PhoneHomeFrame> SendFirstAsync(PhoneHomeConnectionService service,
+        Link link, PhoneHomeRegistrationResponse ticket, CancellationToken ct)
+    {
+        using var socket = new PhoneHomeTestWebSocket
+        {
+            AfterSend = (sender, frame, _) =>
+            {
+                link.Socket.Enqueue(frame);
+                sender.CompleteIncoming();
+                return Task.CompletedTask;
+            },
+        };
+        try { await service.RunConnectedAsync(socket, ticket, ct); }
+        catch (PhoneHomeTransportException)
+        {
+            socket.Sent.ShouldBeEmpty();
+            throw;
+        }
+        var sent = socket.Sent.Single();
+        sent.Kind.ShouldBe(PhoneHomeFrameKind.Heartbeat);
+        sent.Epoch.ShouldBe(link.Live.Epoch);
+        return sent;
     }
 
     [Test]
@@ -819,7 +1019,8 @@ public sealed class C2440WorkspacePoolVisibilityTests
     private sealed class Fleet : IAsyncDisposable
     {
         private readonly ServiceProvider _services = new ServiceCollection().BuildServiceProvider();
-        public FakeTimeProvider Clock { get; } = new(new DateTimeOffset(2026, 12, 19, 0, 0, 0, TimeSpan.Zero));
+        public ControlledTimeProvider Clock { get; } = new(new DateTimeOffset(2026, 12, 19, 0, 0, 0, TimeSpan.Zero));
+        public PhoneHomeRunnerSettings Settings { get; }
         public PhoneHomeRunnerDirectory Directory { get; }
 
         public Fleet()
@@ -830,11 +1031,13 @@ public sealed class C2440WorkspacePoolVisibilityTests
                 RunnerRepository = "/work/repo", CallbackOrigin = "https://example.test", MaxCapacity = 3,
                 SharedSecret = Guid.NewGuid().ToString("N"),
             };
-            Directory = new(new PhoneHomeTestHost.RecordingLocalClient(), Options.Create(new PhoneHomeRunnerSettings
+            Settings = new()
             {
                 Enabled = true, HeartbeatDeadlineSeconds = 0, LeaseSeconds = 60,
                 Runners = new() { ["east"] = Entry(), ["west"] = Entry() },
-            }), _services.GetRequiredService<IServiceScopeFactory>(), Clock);
+            };
+            Directory = new(new PhoneHomeTestHost.RecordingLocalClient(), Options.Create(Settings),
+                _services.GetRequiredService<IServiceScopeFactory>(), Clock);
         }
 
         public async Task<Link> ConnectAsync(PhoneHomeRegistrationRequest request, CancellationToken ct)
@@ -854,7 +1057,8 @@ public sealed class C2440WorkspacePoolVisibilityTests
             live.RunnerStoreId.ShouldBe(request.RunnerStoreId);
             live.Epoch.ShouldBe(ticket.Epoch);
             Directory.MarkRecovered(live);
-            return new(Directory, live, socket, live.ReceiveLoopAsync(ct));
+            return new(Directory, live, socket, live.ReceiveLoopAsync(ct),
+                Wire(ticket).Deserialize<PhoneHomeRegistrationResponse>(PhoneHomeFraming.Json)!);
         }
 
         public async ValueTask DisposeAsync()
@@ -865,9 +1069,9 @@ public sealed class C2440WorkspacePoolVisibilityTests
     }
 
     private sealed record Link(PhoneHomeRunnerDirectory Directory, PhoneHomeLiveConnection Live,
-        PhoneHomeTestWebSocket Socket, Task Loop) : IAsyncDisposable
+        PhoneHomeTestWebSocket Socket, Task Loop, PhoneHomeRegistrationResponse Ticket) : IAsyncDisposable
     {
-        public PhoneHomeTestWebSocket CreateSender()
+        public PhoneHomeTestWebSocket CreateSender(Action? sent = null)
         {
             var ids = new HashSet<Guid>();
             return new()
@@ -878,6 +1082,7 @@ public sealed class C2440WorkspacePoolVisibilityTests
                     frame.Epoch.ShouldBe(Live.Epoch);
                     ids.Add(frame.RequestId).ShouldBeTrue();
                     Socket.Enqueue(frame);
+                    sent?.Invoke();
                     return Task.CompletedTask;
                 },
             };
