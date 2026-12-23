@@ -66,7 +66,7 @@ On this path a queued or current card refuses with the existing `standing_resume
 * **D-5a.** No client change. The existing buttons now succeed. Rendering `startNotice` in the UI is optional follow-up work.
 * **D-5b.** No in-flight-work or runner-liveness check is added to this path. Manual Fresh does not have those checks today. The held source is terminal, and the launch worker owns overlap.
 * **D-5c.** No actor attribution. Start has none today. The incident and the alert carry agent, old, new, reason, time, count and IDs.
-* **D-5d.** S1 is not needed for this goal (next section). The caller decides whether to land it.
+* **D-5d.** S1 is not needed for this goal (next section). **Decided 2026-12-23 (TestDesign brief): S1 is dropped and will not land.** `feat/card-task-90cad5c3` is not landed; PC-1, CP-1 and CP-2 are withdrawn and S2 is verified without it.
 
 ### Dropped from the old S2/S3, and what breaks without each
 
@@ -88,13 +88,13 @@ S1 (`C2685_KeepUncertain`, retention of an unresolved Sent attempt on the **curr
 
 * **Without S1:** an unconfirmed Sent row older than 30 days on the current conversation can be pruned before anyone presses Start. The notice then does not list it. For the switches that keep the veto, retention could remove a blocker. Both match "fine to let go after 30 days".
 * **With S1:** such a row survives until a Start, so the notice names it. It then ages out normally on the old session.
-* S1 does not interact with S2 (different files: `DataRetentionStore`/`DataRetentionService` versus `AgentControlService`). **Recommendation:** close S1 without landing. If the caller lands it anyway, nothing here changes. This plan leaves S1's text, rows and control as they were.
+* S1 does not interact with S2 (different files: `DataRetentionStore`/`DataRetentionService` versus `AgentControlService`). **Recommendation:** close S1 without landing. **Accepted (D-5d): S1 will not land.** This plan leaves S1's text, rows and control as they were.
 
 ## Landable slices
 
 Land in order. Each code slice is a pushed failing witness, then a pushed repair. Land only the green pair. This dispatch writes the plan and a runbook note only.
 
-### S1 · Preserve the blocker (unchanged, in review on `feat/card-task-90cad5c3`)
+### S1 · Preserve the blocker (dropped by D-5d, will not land; text kept for history)
 
 * **S1-red / V-1.** In `tests/Antiphon.Server.DataRetention.Tests/Application/DataRetentionServiceTests.cs` add `C2685_KeepUncertain`. With the real prune pass and an aged current standing session, seed a 40-day-old unkeyed System Sent attempt and old Pending, confirmed, zero-attempt and operator-canceled controls. Expect the uncertain ID to disappear on base. Verify a stamped and a pointer-only current agent, a non-standing control, then normal pruning after disposition.
 * **S1-green.** Change only the eligibility in `server/Infrastructure/Data/DataRetentionStore.cs` and document the exclusion in `server/Application/Services/DataRetentionService.cs`. Keep resolved and unrelated cleanup working.
@@ -176,7 +176,7 @@ One isolated production change per guard. These are pending post-land [Mutation 
 
 | Guard / PC | Witness method | Single compiling change → expected failure |
 |---|---|---|
-| PC-1 · Uncertain retention (S1, unchanged) | `DataRetentionServiceTests/C2685_KeepUncertain` | Remove the current-pointer exclusion → the aged unresolved ID disappears. |
+| ~~PC-1 · Uncertain retention (S1)~~ withdrawn with S1 (D-5d) | — | — |
 | PC-2 · Plain Start succeeds (G-1) | `C2685_NativeMissingStart` (plain) | Restore the held refusal for a plain request on this hold → 409 `standing_continuity_held` instead of 200. |
 | PC-3 · Manual only (G-2) | `C2685_OnlyNativeMissingLifts` (automatic case) | Drop `!automatic` from the routing condition → the automatic Start creates C. |
 | PC-4 · Veto lifted only for native-missing on the pointer (G-3) | `C2685_OnlyNativeMissingLifts` (no-hold and RepeatedResumeFailure cases) | Skip the delivery veto for every manual Fresh → those Fresh requests return 200. |
@@ -194,7 +194,7 @@ Apply [testing and build](../../testing-and-build.md#performance-standards) and 
 
 | Rows · category | Typical row, including its one build | Execution cap | Separate slot / hard wall |
 |---|---|---|---|
-| CP-1, 2 · retention (S1, unchanged) | 10 min. Build 470 s, discovery 12, DB 15, migrate/template 15, seed 8, bodies 45, cleanup 15. | 29 min | 7 / 36 min |
+| ~~CP-1, 2 · retention (S1)~~ withdrawn (D-5d) | 10 min. Build 470 s, discovery 12, DB 15, migrate/template 15, seed 8, bodies 45, cleanup 15. | 29 min | 7 / 36 min |
 | CP-3, 4 · Antiphon.Tests, 11 results | 10 min. Build 470 s, discovery 12, DB 15, migrate/template 15, clone/seed 8, bodies 60 (11 short service cases, one fake launch each, two to three seconds warm), cleanup 15. | 29 min | 7 / 36 min |
 
 * **Basis.** The [server proxy](2026-12-23-card-2269-evidence-and-scratch-retention-plan.md#performance-budget) covers 352 clean verified Linux Antiphon.Tests rows with 1–16 results, December 14–22, Debian 12, 24 cores, load 2.06–61.81. Median pair 568.7 s, pair p95 859.8 s. Twice p95, rounded up, is 29 min. This selection, its forced builds and Windows have no measured p95 of their own. Record red and green, then up to three comparable routine rc samples per OS under CARD-2685/1404, and recalibrate. Add no blanket test timeout. Keep existing fixture waits. Any selection or run projected or observed over 30 min goes to Debug with filter, SHA and timings.
@@ -204,18 +204,11 @@ Apply [testing and build](../../testing-and-build.md#performance-standards) and 
 ### Cost
 
 * **Code floor 58 min** for S2 (CP-3 29 + CP-4 29). Typical is about 20 min. CP-1/CP-2 (58 min) belong to S1's own branch and are not re-run by S2's Code. S3 is text only.
-* **Mutation floor 333 min.** 9 PCs × (3 phases × 12 min + 1 min edit/restore). The old floor was 943 min. **Combined floor 391 min**, down from 1,101, before authoring, binding and waits. No batching savings assumed.
+* **Mutation floor 296 min** after D-5d: 8 PCs (PC-2 to PC-9) × (3 phases × 12 min + 1 min edit/restore). The old floor was 943 min. **Combined floor 354 min**, down from 1,101, before authoring, binding and waits. No batching savings assumed. Measured detail is under [Verification design · Cost](#cost-1).
 
-### Checkpoints
+### Checkpoint commands
 
-Closed list. One foreground invocation per row, in order, after pushing the named SHA. Rows CP-3 and CP-4 replace the old CP-3 to CP-8, which are retired with the old S2/S3. CP-3/CP-4 select 3 new methods (4 results) plus the four R-1/R-2 methods (7 results). At this merge no other method in `Antiphon.Tests.Application` starts with these operands: `C2685_` exists only in the separate retention project. Confirm the roster in each TRX and treat an extra match as a selection error. No skips.
-
-| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
-|---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1-red | `tests/Antiphon.Server.DataRetention.Tests -> bin-c2685-retention-red/` | any-retention-red | `/*/Antiphon.Tests.Application/DataRetentionServiceTests/C2685_KeepUncertain` | V-1 | 1 executed, 1 missing-ID failure | 1 | 29 |
-| CP-2 | S1-green | `tests/Antiphon.Server.DataRetention.Tests -> bin-c2685-retention-green/` | any-retention-green | `/*/Antiphon.Tests.Application/DataRetentionServiceTests/C2685_KeepUncertain` | V-1 | 1 passed, 0 failed | 1 | 29 |
-| CP-3 | S2-red | `tests/Antiphon.Tests -> bin-c2685-start-red/` | any-start-red | `/*/Antiphon.Tests.Application/*/(C2685_*)\|(Missing_native_target_holds_after_one_resume_without_create*)\|(Any_prior_delivery_evidence_refuses_switch_and_fresh*)\|(Held_retry_selection_and_fresh_have_separate_accepted_decisions*)\|(A_corrupt_current_pointer_cannot_transfer_another_owners_pending_input*)` | S2 witnesses, R-1, R-2 | 11 executed: 3 failed (`C2685_NativeMissingStart` ×2, `C2685_NativeMissingCardRefuses`), 8 passed | 11 | 29 |
-| CP-4 | S2-green | `tests/Antiphon.Tests -> bin-c2685-start-green/` | any-start-green | `/*/Antiphon.Tests.Application/*/(C2685_*)\|(Missing_native_target_holds_after_one_resume_without_create*)\|(Any_prior_delivery_evidence_refuses_switch_and_fresh*)\|(Held_retry_selection_and_fresh_have_separate_accepted_decisions*)\|(A_corrupt_current_pointer_cannot_transfer_another_owners_pending_input*)` | S2 witnesses, R-1, R-2 | 11 passed, 0 failed | 11 | 29 |
+The closed list is the single table under [Verification design · Checkpoints](#checkpoints): CP-3 and CP-4 only. CP-1/CP-2 are withdrawn with S1 (D-5d); the old CP-3 to CP-8 are retired with the old S2/S3.
 
 Import once per checkout with `scripts/antiphon checkpoints import --plan docs/superpowers/plans/2026-12-23-card-2685-standing-agent-recovery-plan.md --out .antiphon/c2685.yaml`. Then run each row, for example CP-3:
 
@@ -229,7 +222,7 @@ scripts/antiphon checkpoints run .antiphon/c2685.yaml --rows CP-3 \
 * Use head-mode provenance, with no reuse across commits.
 * On exit 75, run `scripts/antiphon checkpoints wait <run-id>` until the run completes. Exit 4 means the row did not run. Never retry without a slot.
 * A red row needs its stated failures and no others.
-* The importer (validated on this branch: 4 rows, exit 0) warns of an 87-minute derived timeout for every row. Use the explicit 29-minute caps above.
+* The importer (re-validated by TestDesign: 2 rows, exit 0) warns of an 87-minute derived timeout for every row. Use the explicit 29-minute caps above.
 
 ## Activation
 
@@ -264,7 +257,7 @@ Rollback: stop using the path and revert S2. Nothing is persisted that an older 
 
 **Next stage** · TestDesign appends the verification design for S2 against this table: fixture seams for spawn observation and the recording alert sink, the case for each PC, and the red counts.
 
-## Retained S1 verification (from TestDesign at `a2c3d8a1a93f73e103c8810853766ccbbf2f38f7`)
+## Withdrawn S1 verification (D-5d; from TestDesign at `a2c3d8a1a93f73e103c8810853766ccbbf2f38f7`, not run)
 
 * **V-1 · CP-1/2, PostgreSQL.** Use unique markers and the real 30-day queue sweep. On separate stamped and pointer-only current agents, set 515 to System, Sent, one charged attempt, baseline zero, null verdict, age 40 days. No independent producer or runtime protection. Compare the retained IDs and check the evidence is unchanged. Expected results:
   * Base deletes 515.
@@ -275,3 +268,154 @@ Rollback: stop using the path and revert S2. Nothing is persisted that an older 
 * **PC-1.** Remove only the current standing-attempt exclusion in `DataRetentionStore.EligibleQueueRows`. Use the aged unkeyed stamped case beside a prunable row. 515 present: true → false.
 
 The old verification appendix for the earlier S2/S3 (V-2 to V-12, PC-2 to PC-28 recipes, delivery inventory) is withdrawn with those slices.
+
+## Verification design (S2 only, TestDesign 2026-12-23)
+
+Appended to the plan at `ff5de03e4b811cc0462f809a7af47f0debed3073`. The fix design above is unchanged. **D-5d is final: S1 is dropped and will not land.** PC-1, CP-1, CP-2 and V-1 are withdrawn and nothing below depends on S1. Without S1, an unconfirmed Sent row older than 30 days can be pruned before a Start; the notice then does not list it. That matches the operator's 30-day decision.
+
+### Inspection
+
+* `StandingRecoveryFixture.cs` (whole), `AgentControlServiceFixture.BuildHarness` (whole) | `configureServices` runs last, so a test `IAlertService` singleton reaches `AgentControlService._scopeFactory` and the launch queue. `StartAsync` has no `automatic` argument → seam S-A. Zero real child processes: `FakeAgentProtocolAdapter`, `FakeWorktreeManager`, `FakeSessionRunnerClient`.
+* `AgentControlService.cs` L190-L430 (`StartCoreAsync`), L590-L760 (reservation, veto), L947-L1022 (`AcceptAsync`, incident), L1541-L1585 (`ResolveStartCardAsync`) | L238 preflight held refusal → G-1/PC-2. Routing condition (new) → G-2/PC-3. L637 locked held check and L689 veto → G-3/PC-4, G-4/PC-5. L951 move loop → G-5/PC-6. L330 card refusal → G-6/PC-7. Incident at L1009 and the new notice → G-7/PC-8. Post-commit alert (new) → G-8/PC-9.
+* `AgentControlStore.cs` L130-L139 | Switch order is Sequence then ID; unresolved Sent is `Sent`, null verdict, attempts > 0. The rules-refresh row (`RulesRefreshKey` set) is never in the moved set.
+* `StandingQueueSwitchPolicy.NeverAttempted` | Any one of the eight evidence fields makes a Pending row stay behind (V-3 attempted row).
+* `CardService.SpawnAsync` L1572-L1604 | Its first durable write moves a card from an inactive column into the first active one, before definition or launch work → seam S-C, no production hook.
+* `IAlertService.cs`, `AgentSessionLaunchQueue.cs` L170-L185 | The launch queue also raises alerts (Source `launch`) once an `IAlertService` is registered, so the witnesses filter `Source == "agent-control"`.
+* `StandingSessionSelectionTests.SeedCard`, `StandingSessionQueueSwitchTests.Any_prior_delivery_evidence_refuses_switch_and_fresh`, `StandingContinuityRecoveryTests` L65-L141 | The card seed, the row-snapshot idiom (`CurrentValues` to JSON) and the R-1/R-2 bodies. Roster: R methods give 1 + 1 + 3 + 2 = 7 results. `C2685` has no other match under `tests/Antiphon.Tests`.
+* Runbook §3 | Real incident: AlwaysOn ClaudeCode agent, Failed, held `NativeSessionMissing`. Sequence 515 is Sent with `deliveryUnconfirmed`, 1 attempt, last 2025-10-25T04:56:35Z. Sequences 523, 524 and 662 are Pending with 0 attempts → V-2.
+
+### Fixture seams (Code adds them in the S2-red commit)
+
+* **S-A.** `StandingRecoveryFixture.StartAsync(StartAgentRequest request, bool automatic = false)` forwards `automatic` to `AgentControlService.StartAsync(agentId, request, default, automatic)`. The optional parameter leaves current callers unchanged.
+* **S-B.** Private nested `RecordingAlerts : IAlertService` in `C2685NativeMissingStartTests`: a lock-guarded `List<AlertRaise>` with a `Raised` snapshot. It is registered with `new StandingRecoveryFixture(s => s.AddSingleton<IAlertService>(alerts), adapters)`. Assertions read only `Raised.Where(a => a.Source == "agent-control")`.
+* **S-C spawn entries.** `SeedQueuedCardAsync(f)` calls `StandingSessionSelectionTests.SeedCard(db, f.Root)` (inactive `Ready` column, order 0). It adds one column on that board: `Doing`, `IsActive = true`, `ColumnOrder = 1`, `StateKey = "in-progress"`. It sets `AssignedAgentId = f.Agent.Id` and `AgentQueuePosition = 1`, then returns `(cardId, readyColumnId)`. **Spawn entries** = 1 if the card's `BoardColumnId` is no longer `readyColumnId`, else 0.
+* **S-D.** `Notice(AgentDetailDto d)` = `JsonSerializer.SerializeToElement(d)` property `StartNotice` as a string, or null when absent. This compiles on base.
+* **S-E.** `Snapshot(db, row)` is the `CurrentValues`-to-JSON idiom from `Any_prior_delivery_evidence_refuses_switch_and_fresh`, taken after insert and reload.
+* The class is `[Category("Integration")] [NotInParallel]`, like its siblings. No production seam is added.
+
+### Delivery inventory
+
+* **D-A · owner alert (new).** Producer: `AgentControlService`, after the reservation commits and the queue locks are released. Destination: `IAlertService.RaiseAsync`. Persistence boundary: inside the alert service. There is no outbox, and a crash between commit and raise loses the alert (Known issues, accepted). Recovery: none; the committed incident is the durable record. Receipt by durable identity: `DedupKey = agent-control:native-missing:{agentId:N}:{incidentId:N}`, joined to the committed incident row. **Declared substitute:** S-B replaces the existing, unchanged persistence and router. A replayed Start is the "already eligible" case: V-2 step 9 shows no second alert. Positive control: PC-9.
+* **D-B · moved Pending into C (existing mechanism, new admission).** Producer: the `AcceptAsync` reparent loop. Destination: C's queue, typed after launch by the unchanged `SessionMessageQueueService`. Persistence boundary: reservation commit before enqueue. Recovery: the existing queue drain on C. Receipt here: the same row IDs on C with consecutive sequences in source order. **Declared substitute:** this design asserts no UserPrompt transcript, because typing is unchanged. The transcript-confirmed delivery after a switch is `StandingSessionQueueSwitchTests.Only_unattempted_messages_move_atomically_and_keep_order_and_routing`, an rc reader. Positive controls: PC-6 (order) and PC-5 (no uncertain row enters).
+* **D-C · left-behind rows (non-delivery).** The guarantee is that 515 is never typed into C and never deleted. Evidence: the B snapshot is unchanged and the C adapter `Inputs` lacks its body. Positive control: PC-5.
+
+### Proves it works now
+
+All rows run on PostgreSQL in Antiphon.Tests (integration layer), through the real `AgentControlService` reached by `StandingRecoveryFixture.StartAsync`, with a fake provider. Reachability is the production `StartCoreAsync` → `StartInteractiveSessionAsync` → reservation → `AcceptAsync`, with no bypass.
+
+* **V-2 · real incident, plain Start** | `C2685_NativeMissingStart("plain")` | Recipe: adapters `c` and `spare`, S-B, `SeedAsync(held: true)`. Then set the agent `AlwaysOn = true` and `Status = Failed`, and B `Status = Failed` with `RestartFailureKind = ContinuityUnavailable`. Rows on B:
+  * 515: `Origin = System`, `Sent`, sequence 515, attempts 1, baseline 0, `LastDeliveryStartedAt` and `SentAt` 2025-10-25T04:56:35Z, null verdict.
+  * Three never-attempted Pending rows at sequences 662, 524 and 523, inserted in that order. Take three new GUIDs, sort them by `ToString("D")` ordinal (PostgreSQL uuid order) and give the smallest to 662, so ID order is the reverse of sequence order.
+
+  Request `new()`. Assert in this order (the order fixes where each PC fails):
+  1. Start returns without an exception, then `IdleAsync`.
+  2. `detail.Id == Agent.Id`; one agent with this working directory; pointer C ∉ {A, B}; `c.StartedSessionId == C` and `c.StartedArgs` has no `--resume`.
+  3. The supervision row has `ContinuityHeldAt`, `ContinuitySessionId` and `ContinuityReason` all null.
+  4. The 515 snapshot on B is unchanged; `c.Inputs` and `spare.Inputs` lack its body.
+  5. Non-rules rows on C ordered by `Sequence`: IDs exactly [523, 524, 662] with their bodies. Each of those IDs occurs once in the table. B has no never-attempted Pending row left.
+  6. The notice (S-D) contains C:D, B:D, `NativeSessionMissing`, `Moved 3` and 515's ID:D.
+  7. Exactly one `StandingFreshSelected` incident for the agent. Its `SessionId` is C, its message starts with `Accepted explicit fresh conversation: {B:D} -> {C:D}; launch queued.`, it contains the notice, and its severity is Info.
+  8. Exactly one agent-control alert: `Warning`, title `StandingNativeMissingNewConversation`, `DedupKey` built from the step-7 incident ID, `Detail ==` notice, `AgentId` the agent, `SessionId` C.
+  9. A second `StartAsync(new())` returns with a null notice. Session, incident and agent-control alert counts are unchanged, and `spare.Started` is false.
+
+  Oracle: base gives 409 `standing_continuity_held` at step 1 (red). Classification: new witness, red then green.
+* **V-3 · Fresh, wider seed** | `C2685_NativeMissingStart("fresh")` | Same recipe as V-2, plus two rows on B: an attempted Pending row (sequence 600, attempts 1) and a rules-refresh Pending row (sequence 700, `RulesRefreshKey = "c2685-rules"`). Request `new(Fresh: true)`. Same steps, but step 4 also snapshots the attempted and rules rows, and step 6 also requires the attempted row's ID. Oracle: base gives 409 `standing_resume_delivery_pending` at step 1. Classification: new witness, red then green.
+* **V-4 · scope** | `C2685_OnlyNativeMissingLifts` (one result; five fresh fixtures in sequence, each with 515 on B and one adapter) | Cases in this order:
+  1. `held: false`, Fresh → `standing_resume_delivery_pending`.
+  2. Held, then `ContinuitySessionId = A`, Fresh → `standing_resume_delivery_pending`.
+  3. As case 2, plain → `standing_continuity_held`.
+  4. Held, then `ContinuityReason = RepeatedResumeFailure`, Fresh → `standing_resume_delivery_pending`.
+  5. Held, `StartAsync(new(), automatic: true)` → `standing_continuity_held`.
+
+  For each case, assert the `ConflictException` code with the case number in the message. Then: session count 2, pointer B, the supervision hold triple equal to its pre-start values, the 515 snapshot unchanged, zero agent-control alerts and `adapter.Started` false. Oracle: green on base and green after S2. Classification: scope witness and the PC-3/PC-4 detector.
+* **V-5 · card first** | `C2685_NativeMissingCardRefuses` | Recipe: S-B, `SeedAsync(held: true)`, S-C. Capture any exception from `StartAsync(new())`. Assert in this order:
+  1. Spawn entries are 0.
+  2. The exception is a `ConflictException` with code `standing_resume_card_work_pending`.
+  3. The hold triple is unchanged (B, `NativeSessionMissing`).
+  4. Session count 2, pointer B, `adapter.Started` false, zero agent-control alerts.
+
+  Oracle: base gives `standing_continuity_held` at step 2 (red). Classification: new witness, red then green.
+
+### Guards the regression
+
+* **R-1** | The plan's edits in the S2-green commit. In `Missing_native_target_holds_after_one_resume_without_create`, the last line becomes: the plain Start is accepted, and `PersistentSessionId` is neither A nor B. In `Any_prior_delivery_evidence_refuses_switch_and_fresh`, seed `held: !fresh`; the fresh arm asserts `ContinuityHeldAt` null, the selection arm not-null. The nine stamps stay. The decisive assertion of the second test stays the `standing_resume_delivery_pending` code for Fresh with no hold: the existing veto.
+* **R-2** | Unchanged. `Held_retry_selection_and_fresh_have_separate_accepted_decisions` (3) still finds the incident prefix. `A_corrupt_current_pointer_cannot_transfer_another_owners_pending_input` (2) still gets `standing_resume_not_owned` on the native-missing path. That is the existing ownership proof for a non-empty move.
+
+### Guard inventory
+
+* G-1: D-1, a manual plain Start on a `NativeSessionMissing` hold for the current pointer is admitted (L238 no longer refuses it) | PC-2
+* G-2: D-1, only manual requests take the path (`!automatic && !CapacityRecovery && compactionRecoveryId is null`) | PC-3
+* G-3: D-2, the veto is lifted only when the locked hold has reason `NativeSessionMissing` **and** `ContinuitySessionId ==` pointer | PC-4
+* G-4: D-2, unresolved Sent and attempted Pending rows stay on B untouched and are not typed | PC-5
+* G-5: D-2/ground truth, moved rows keep Sequence/ID order with consecutive target sequences | PC-6
+* G-6: D-4, queued or current card work refuses on this path before any spawn | PC-7
+* G-7: D-3, the notice lists every left-behind ID | PC-8
+* G-8: D-3, one owner alert per accepted switch, raised after commit | PC-9
+
+Existing guards that S2 does not change are outside this inventory, with their existing controls: the ownership proof (R-2), the card re-check under the lock (L640), the launch worker's `workspace_reserved` fence and the CARD-1591/C466 veto for other switches (R-1 second test, V-4).
+
+**Complexity flags (CARD-2590, not guards and not PCs).**
+* The preflight read of the hold is routing only. The locked read in the reservation is the one guard. Code should write the predicate once (one private static helper used by both sites), so that PC-4 is one edit.
+* Code must not add a third hold read in `AcceptAsync`, before the alert, or on the second Start. "Once" comes from the cleared hold and the existing live/launch-owned check.
+
+### Positive controls
+
+Each control runs post-land in Mutation on a bound pack. Each is one cycle: baseline pass, forced build with the defect, red at the stated assertion, restore the exact bytes, rebuild, green. Filter `/*/*/C2685NativeMissingStartTests/<Method>`; the plain segment runs both `[Arguments]` cases. "Credited" is the case whose red counts. A compile error, fixture error, timeout or red at another assertion earns no credit.
+
+* PC-2: break G-1 by restoring the base L238 condition (the held refusal for any plain request). Expect `C2685_NativeMissingStart`, credited `plain`, red at V-2 step 1 with `ConflictException` `standing_continuity_held`. `fresh` stays green.
+* PC-3: break G-2 by dropping `!automatic` from the routing condition. Expect `C2685_OnlyNativeMissingLifts` red at case 5: no exception, or a code other than `standing_continuity_held`. Cases 1-4 stay green.
+* PC-4: break G-3 by making the native-missing predicate `ContinuityHeldAt is not null`, dropping the reason and pointer clauses wherever the predicate is used. Expect `C2685_OnlyNativeMissingLifts` red at case 2 (Fresh with the hold on A returns instead of `standing_resume_delivery_pending`). Case 1 stays green. This replaces the plan's broader "skip the veto for every manual Fresh" defect, which case 1 would also catch, because it exercises both clauses of the real predicate.
+* PC-5: break G-4 by adding the unresolved Sent rows to the moved set on this path. Expect `C2685_NativeMissingStart`, credited `fresh` (`plain` also red), red at step 4: the 515 snapshot differs because its `AgentSessionId` is C.
+* PC-6: break G-5 by iterating the moved rows in reverse in the `AcceptAsync` loop (`Enumerable.Reverse(pending)`). Expect `C2685_NativeMissingStart`, credited `plain` (`fresh` also red), red at step 5: C order is [662, 524, 523].
+* PC-7: break G-6 by removing the native-missing flag from the L330 card refusal. Expect `C2685_NativeMissingCardRefuses` red at V-5 step 1: spawn entries are 1.
+* PC-8: break G-7 by building the notice with an empty left-behind list. Expect `C2685_NativeMissingStart`, credited `plain` (`fresh` also red), red at step 6: the notice lacks 515's ID.
+* PC-9: break G-8 by removing the post-commit `RaiseAsync` call. Expect `C2685_NativeMissingStart`, credited `plain` (`fresh` also red), red at step 8: zero agent-control alerts instead of one.
+
+All eight touch `AgentControlService.cs`, so none can be batched under git-common's rule that batched mutations touch different files and methods. The cycles run one at a time.
+
+### Out of scope
+
+* The text of the `standing_resume_current_changed` mismatch branch (a plain request whose locked hold no longer matches). It needs a race between preflight and lock, which the plan drops (old V-9 to V-11). Its safety half is the locked predicate, which PC-4 controls.
+* Alert persistence, routing and delivery to channels: existing code, and the zero-channel gap is in Known issues.
+* Transcript-confirmed typing on C: unchanged mechanism; rc reader named under D-B.
+* Retention of left-behind rows: ordinary 30 days, with S1 dropped.
+* The client: no change (D-5a).
+* S3 documentation: text only, judged by Review against the S2 diff.
+
+### Existing tests affected
+
+* R-1 as above (two methods, edited in S2-green), and R-2 run unchanged.
+* `StandingRecoveryFixture.StartAsync` gains an optional parameter. These callers compile unchanged: `StandingSessionSelectionTests`, `StandingSessionQueueSwitchTests`, `StandingContinuityRecoveryTests`, `StandingSessionSwitchConcurrencyTests` (all partials) and `HerdrPaneDisposalApplicationTests`. They are rc readers.
+* CARD-1782: public DTO `AgentDetailDto` (`contracts` glob `server/**/Dtos/**`) selects `ContractSnapshotTests`. Agent detail is not snapshotted, so no update is expected (rc reader). `input-delivery-uncertainty` on `AgentControlService.cs` selects the abandon and switch classes the plan lists (rc readers).
+* Migrations, routes, operation labels, remote script functions and statement budgets: none.
+
+### Checkpoints
+
+Closed list, one isolated build and one exact filter per row, in order, after pushing the named SHA. The union is the ordinary scope for Code: 4 new results plus 7 R results. Confirm the roster in each TRX: 11 results, and an extra match is a selection error. No skips. TRX per row under ignored `.antiphon/checkpoints/<run-id>/`. Total timeout per single-row run: the formula max(30, 2 × 29 + 10) = 68 min is replaced by `--total-timeout 29m` with `totalTimeoutOverrideReason` "CARD-2685 one row at twice proxy p95" and hard wall 36 min (Performance budget).
+
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
+|---|---|---|---|---|---|---|---:|---:|
+| CP-3 | S2-red | `tests/Antiphon.Tests -> bin-c2685-start-red/` | any-start-red | `/*/Antiphon.Tests.Application/*/(C2685_*)\|(Missing_native_target_holds_after_one_resume_without_create*)\|(Any_prior_delivery_evidence_refuses_switch_and_fresh*)\|(Held_retry_selection_and_fresh_have_separate_accepted_decisions*)\|(A_corrupt_current_pointer_cannot_transfer_another_owners_pending_input*)` | V-2, V-3, V-4, V-5, R-1, R-2 | 11 executed: 3 failed (`C2685_NativeMissingStart` ×2 at step 1, `C2685_NativeMissingCardRefuses` at step 2), 8 passed | 11 | 29 |
+| CP-4 | S2-green | `tests/Antiphon.Tests -> bin-c2685-start-green/` | any-start-green | `/*/Antiphon.Tests.Application/*/(C2685_*)\|(Missing_native_target_holds_after_one_resume_without_create*)\|(Any_prior_delivery_evidence_refuses_switch_and_fresh*)\|(Held_retry_selection_and_fresh_have_separate_accepted_decisions*)\|(A_corrupt_current_pointer_cannot_transfer_another_owners_pending_input*)` | V-2, V-3, V-4, V-5, R-1, R-2 | 11 passed, 0 failed | 11 | 29 |
+
+CP-3 is red with exactly those 3 failures and 8 passes. `C2685_OnlyNativeMissingLifts` and all R methods pass on base, because the R-1 edits land with green. CP-4 is 11 passed.
+
+### Cost
+
+* **Ordinary V/R floor (Code) = 58 min** (CP-3 29 + CP-4 29). Typical is about 10 min per row: build 470 s, discovery 12 s, DB and template 30 s, bodies about 25 s (V-2/V-3 about 3 s each with one fake launch; V-4 five harnesses at about 1 s; V-5 about 1 s; R about 15 s), cleanup 15 s. About 20 min for both rows.
+* **PC floor (Mutation) = 296 min**: 8 PCs × (3 build+run phases × 12 min + 1 min edit/restore). Typical is about 8 × 31 = 248 min. Zero batching savings, because all PCs edit one file. Compared with the plan's 9 PCs (333 min), 37 min are saved by withdrawing PC-1 (D-5d). Compared with the old 28 PCs, 647 min are saved.
+* **R10.** Setup and code under test start 0 child processes per test on either OS. The provider, runner and worktree are fakes, and the database is the shared in-process Npgsql client. Windows equals Linux apart from the build. The build, driver and test host count once per row. No seam or budget gap.
+* **R11.**
+  1. 0 children per case; Windows cost is the same.
+  2. One PostgreSQL template per run. The in-process harness is rebuilt per case (well under 1 s); this is the existing pattern.
+  3. State is seeded directly as rows; no history is replayed.
+  4. The smallest fixture is 4 rows (V-2) plus 2 (V-3).
+  5. No product deadline is on the path. The launch wait is the event-driven `WaitForIdleAsync` (15 s cap, no sleep or poll).
+  6. Every decision is ours, so fakes are used; no CLI contract is involved.
+  7. Preflight and lock both read the hold, for routing and for the guard; no result can be shared across the lock (complexity flag).
+  8. No new scans: the two existing indexed queue queries run once.
+  9. `[NotInParallel]` like its siblings: shared launch queue and template.
+  10. No process spawns, so no `ProcessSpawnLimit` use beyond the assembly default.
+  11. Two cold builds for Code (one per row, head-mode, no reuse across commits). Three per PC for Mutation.
+
+Handoff: guards=8, mapped=8, missing=0, duplicate PC maps=0. Mutation runs PC-2 to PC-9 (8 controls). Floors: Code 58 min, Mutation 296 min.
