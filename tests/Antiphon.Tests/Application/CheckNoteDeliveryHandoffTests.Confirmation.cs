@@ -35,6 +35,7 @@ public partial class CheckNoteDeliveryHandoffTests
         private readonly Dictionary<DbContext, (Guid Id, DeliveryVerdict Verdict)[]> _saving = [];
         private readonly List<(Guid Id, DeliveryVerdict Verdict, int Count)[]> _saved = [];
         private RecordingLogEntry[] _beforeLateSave = [];
+        private int _previousLateSaveEnd;
 
         public void Register(IServiceCollection services) =>
             services.AddSingleton<ILogger<SessionMessageQueueService>>(Logger);
@@ -67,7 +68,12 @@ public partial class CheckNoteDeliveryHandoffTests
             if (changes.Length != 0)
             {
                 if (changes.Any(c => c.Verdict == DeliveryVerdict.LateConfirmed))
-                    _beforeLateSave = Snapshot();
+                {
+                    // The generic diagnostic describes each attempt, including a refused save.
+                    var log = Snapshot();
+                    _beforeLateSave = log[_previousLateSaveEnd..];
+                    _previousLateSaveEnd = log.Length;
+                }
                 if (RefuseOnce is Guid id && changes.Contains((id, DeliveryVerdict.LateConfirmed)))
                 {
                     RefuseOnce = null;
@@ -493,6 +499,7 @@ public partial class CheckNoteDeliveryHandoffTests
 
         probe.Refusals.ShouldBe(1);
         probe.AssertNoVerdictSaved();
+        probe.AssertLate(h.SessionId, id, UserPrompt);
         var pending = await ReadRowAsync(h, id);
         pending.Status.ShouldBe(QueuedMessageStatus.Pending);
         pending.DeliveryVerdict.ShouldBeNull();
