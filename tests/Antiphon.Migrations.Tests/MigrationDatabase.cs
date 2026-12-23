@@ -26,10 +26,16 @@ internal static class MigrationDatabase
 
     // Use the production migration pipeline without the main suite's historical seed interceptor.
     internal static AppDbContext Open(string connectionString, params IInterceptor[] interceptors) =>
-        new(new DbContextOptionsBuilder<AppDbContext>()
+        new(Options(connectionString, interceptors).ShareMigrationModels());
+
+    // The same context with EF's own migrations assembly, for the comparison with the shared models.
+    internal static AppDbContext OpenUnshared(string connectionString) => new(Options(connectionString));
+
+    private static DbContextOptions<AppDbContext> Options(string connectionString, params IInterceptor[] interceptors) =>
+        new DbContextOptionsBuilder<AppDbContext>()
             .UseNpgsql(connectionString, options => options.MigrationsAssembly(AppDbContext.MigrationsAssembly).SetPostgresVersion(16, 0))
             .AddInterceptors(interceptors)
-            .Options);
+            .Options;
 
     // Seeds rows with plain INSERTs that name only the columns the database has now. A predecessor
     // schema lacks the columns that later migrations add, so seeding it through the current model

@@ -30,6 +30,7 @@
     <Compile Include="..\Antiphon.Tests\TestHelpers\TestDbServerSettings.cs" Link="TestHelpers\TestDbServerSettings.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\TestMigrationFingerprint.cs" Link="TestHelpers\TestMigrationFingerprint.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\TestSchemaCache.cs" Link="TestHelpers\TestSchemaCache.cs" />
+    <Compile Include="..\Shared\SharedMigrationModels.cs" Link="TestHelpers\SharedMigrationModels.cs" />
     <Compile Include="..\Shared\TestTiming.cs" Link="TestHelpers\TestTiming.cs" />
     <Compile Include="..\Shared\TestTrace.cs" Link="TestHelpers\TestTrace.cs" />
   </ItemGroup>

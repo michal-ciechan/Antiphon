@@ -45,7 +45,7 @@ public sealed class ReviewOutboxSchemaTests
     {
         await using var isolated = await TestDbFixture.CreateIsolatedSchemaAsync();
         var options = new DbContextOptionsBuilder<AppDbContext>(TestDbFixture.CreateDbContextOptions(isolated.ConnectionString))
-            .AddInterceptors(new ReviewOutboxCapture()).Options;
+            .AddInterceptors(new ReviewOutboxCapture()).Options.ShareMigrationModels();
         await using var db = new AppDbContext(options);
         var run = new ReviewRun { Id = Guid.NewGuid(), Subject = new ReviewSubject { Id = Guid.NewGuid(), Repo = "test/threads" } };
         (await db.Database.GetAppliedMigrationsAsync()).ShouldContain("20261203214057_TrackReviewHostThreadResolution");

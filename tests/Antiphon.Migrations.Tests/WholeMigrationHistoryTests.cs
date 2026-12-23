@@ -3,6 +3,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Migrations;
+using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -66,6 +67,29 @@ public sealed class WholeMigrationHistoryTests
             "trigger:TranscriptEntries:c1915_truncate:O",
             "trigger:TranscriptEntries:c1915_update:O",
         });
+    }
+
+    /// <summary>The proof behind <see cref="SharedMigrationModels"/>: reused migration objects give the SQL that EF's own give, twice.</summary>
+    [Test]
+    public void Shared_migration_models_generate_the_scripts_of_an_unchanged_context()
+    {
+        const string offline = "Host=localhost;Database=metadata_only";
+        using var unshared = MigrationDatabase.OpenUnshared(offline);
+        using var shared = MigrationDatabase.Open(offline);
+        using var again = MigrationDatabase.Open(offline);
+        var ids = unshared.Database.GetMigrations().ToArray();
+        shared.Database.GetMigrations().ShouldBe(ids);
+        var from = ids[^Math.Min(11, ids.Length)];
+
+        foreach (var (start, end) in new[] { (from, ids[^1]), (ids[^1], from) })
+        {
+            var expected = unshared.GetService<IMigrator>().GenerateScript(start, end);
+            expected.ShouldContain("__EFMigrationsHistory");
+            shared.GetService<IMigrator>().GenerateScript(start, end).ShouldBe(expected);
+            again.GetService<IMigrator>().GenerateScript(start, end).ShouldBe(expected);
+        }
+        again.GetService<IMigrationsAssembly>().CreateMigration(again.GetService<IMigrationsAssembly>().Migrations[from], again.Database.ProviderName!)
+            .ShouldBeSameAs(shared.GetService<IMigrationsAssembly>().CreateMigration(shared.GetService<IMigrationsAssembly>().Migrations[from], shared.Database.ProviderName!));
     }
 
     [Test]

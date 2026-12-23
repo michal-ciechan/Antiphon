@@ -22,7 +22,7 @@ public sealed class ReviewTriggerStoreTests
     {
         const string previous = "20261206005022_AddReviewTriggerOverrides";
         await using var isolated = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(isolated.ConnectionString));
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(isolated.ConnectionString).ShareMigrationModels());
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync(previous);
         await db.Database.ExecuteSqlRawAsync("""
@@ -74,7 +74,7 @@ public sealed class ReviewTriggerStoreTests
     public async Task C273_rounds_count_once_per_head_and_spend_sums_todays_cost_per_scope()
     {
         await using var isolated = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(isolated.ConnectionString));
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(isolated.ConnectionString).ShareMigrationModels());
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync("20261214162535_AddSettingOverrides");
         await migrator.MigrateAsync();
@@ -161,7 +161,7 @@ public sealed class ReviewTriggerStoreTests
     public async Task Migration_enrollment_rule_history_and_deduplicated_decisions_round_trip()
     {
         await using var isolated = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(isolated.ConnectionString));
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(isolated.ConnectionString).ShareMigrationModels());
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync("20261205210601_AddReviewTriggerCoverageNotes");
         await migrator.MigrateAsync();

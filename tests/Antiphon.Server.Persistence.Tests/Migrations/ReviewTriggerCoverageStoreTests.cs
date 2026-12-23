@@ -17,7 +17,7 @@ public sealed class ReviewTriggerCoverageStoreTests
     public async Task Migration_round_trips_notes_groups_fallback_outcomes_and_prunes_old_notes()
     {
         await using var isolated = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(isolated.ConnectionString));
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(isolated.ConnectionString).ShareMigrationModels());
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync("20261203214057_TrackReviewHostThreadResolution");
         await migrator.MigrateAsync();
