@@ -3062,7 +3062,28 @@ Line endings, a final newline and trailing whitespace are usually invisible in t
 reviewer sees. The `conventions` node checks them in code, with no model call. It sits between
 `fix-verify` and `simple-change`, so it runs on every path, including a simple change.
 
-**What it reads.** For each changed file (not a deleted one), at most `MaxFiles` in path order:
+**Which files count.** The node considers non-deleted destinations in ordinal path order.
+Whole-file `Exclude` globs take priority. The summary counts the first matching glob for each
+excluded file. It counts snapshot and generated exclusions separately, once per file.
+
+- The effective `Review:Files:Classes` classifier skips Snapshot and Generated files, including
+  fixtures and generated lockfiles. Production overrides and custom globs apply. Pack and size
+  settings have no effect here.
+- The node also skips files under directories named `golden`, `Golden`, `snapshots`,
+  `Snapshots`, `contract-snapshots` or `ContractSnapshots`, and names matching `*.golden`,
+  `*.golden.*`, `*.snapshot` or `*.snapshot.*` at any depth. These matches are case-sensitive.
+  For example, `contracts/api.snapshot.json` is excluded and `contracts/api.json` stays eligible.
+- In the base root `.gitattributes`, `linguist-generated` or `linguist-generated=true`
+  excludes the destination even with line endings off. The last assignment wins.
+  `-linguist-generated`, `!linguist-generated`, `linguist-generated=false` and other values
+  clear that marker only. A text-only line leaves it unchanged.
+
+The first `MaxFiles` eligible destinations (default 300) consume the budget. Binary, missing,
+oversized and NUL-containing heads and files with individual rule exclusions still use a slot.
+The summary and diff coverage count only eligible paths beyond the cap. The node lists the
+first 50 of those paths without reading their heads or looking up folder settings for them.
+
+**What it reads.** The node resolves these declarations at the base.
 
 | Source | Read at | Used for |
 |---|---|---|
@@ -3073,7 +3094,10 @@ reviewer sees. The `conventions` node checks them in code, with no model call. I
 The config files are read at the base, so a PR cannot relax its own standard. When no config
 declares a rule for a file, up to `InferenceSamples` sibling files in the same folder (same
 extension first) are read at the base, and the rule follows the style that more than half of at least
-two of them share. The finding names the source, for example `inferred from 4 of 5 files in deploy/web`.
+two of them share. Sibling and repository samples skip the same excluded paths and declared
+binaries. A rename or copy into an eligible path still uses the previous path at the base for
+comparison, even if that name would be excluded. The finding names the source, for example
+`inferred from 4 of 5 files in deploy/web`.
 
 **What it reports**, one finding per file and rule, on the first line that breaks it:
 
