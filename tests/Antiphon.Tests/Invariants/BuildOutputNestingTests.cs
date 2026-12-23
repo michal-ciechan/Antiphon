@@ -21,7 +21,8 @@ public sealed class BuildOutputNestingTests
 
     // Measured 2026-10-14 on server2: 1,468 files for a relative OutputPath build, 2,228 for the
     // checkpoint tool's layout (artifacts/ included) and 97,673 when nested.
-    internal const int FileCeiling = 10_000;
+    // Raised to 15,000 by operator decision on 2026-12-23 after clean builds reached 9,564–10,311 files (settings census staging). This still catches the 97,673-file nested-helper bug.
+    internal const int FileCeiling = 15_000;
 
     [Test]
     public void Own_output_has_no_nested_helper_copy()
