@@ -130,6 +130,59 @@ public sealed class C1677TempSweepTests
     }
 
     [Test]
+    public async Task C2269_unregistered_task_scratch_is_held(CancellationToken ct)
+    {
+        using var scratch = new Scratch();
+        var age = TimeSpan.FromHours(49);
+        const string master = "antiphon-1f38be41-master", stage = "antiphon-36404b5a-s1-MMedzmA0";
+        var a = scratch.Entry(master, age, 1, 7);
+        var b = scratch.Entry(stage, age, 1, 11);
+        var enabled = RunnerTempSweep.RegisteredFamilies.ToDictionary(f => f.Id, _ => true);
+        foreach (var (entries, gib) in new[] { (128, 12L), (200, 20L) })
+        {
+            var response = await scratch.Sweep().SweepAsync(
+                Request(execute: false, maxEntries: entries, maxBytes: gib << 30, families: enabled), ct);
+            response.Complete.ShouldBeTrue();
+            response.Candidates.Count.ShouldBe(2);
+            KeptIntact(response, master, "unregistered_task_scratch", a, 1);
+            KeptIntact(response, stage, "unregistered_task_scratch", b, 1);
+            Single(response, master).Bytes.ShouldBe(7);
+            Single(response, stage).Bytes.ShouldBe(11);
+            response.Unregistered.Count.ShouldBe(0);
+            response.Removed.ShouldBe(0);
+            response.RemovedBytes.ShouldBe(0);
+        }
+        foreach (var name in new[] { master, stage })
+            RunnerTempSweep.RegisteredFamilies.Any(f => f.Container == null && f.Regex.IsMatch(name)).ShouldBeFalse();
+
+        var limited = await scratch.Sweep(new TempSweepLimits { MaxReportedKept = 1 })
+            .SweepAsync(Request(execute: false), ct);
+        limited.Candidates.Count.ShouldBe(1);
+        limited.Truncated.ShouldBeTrue();
+
+        const string dotted = "antiphon-77ea6da9-master.zN4vha";
+        scratch.Entry(dotted, age, 1, 5);
+        scratch.Entry("unrelated/" + master, age, 1, 3);
+        scratch.Entry(stage + "X", age, 1, 2);
+        var mixed = await scratch.Sweep().SweepAsync(Request(execute: false), ct);
+        Single(mixed, dotted).Family.ShouldBe(RunnerTempSweep.MasterClone);
+        Single(mixed, dotted).Reason.ShouldBe("owner_not_terminal");
+        mixed.Candidates.Count.ShouldBe(3);
+        mixed.Unregistered.Sum(row => row.Count).ShouldBe(2);
+        mixed.Unregistered.Sum(row => row.Bytes).ShouldBe(5);
+
+        using var small = new Scratch();
+        small.Entry(master, age, 1, 7);
+        small.Entry(stage + "/one/two", age, files: 0);
+        var partial = await small.Sweep(new TempSweepLimits { UnregisteredWalkEntries = 4 })
+            .SweepAsync(Request(execute: false), ct);
+        Single(partial, master).Bytes.ShouldBe(7);
+        Single(partial, master).Reason.ShouldBe("unregistered_task_scratch");
+        Single(partial, stage).Reason.ShouldBe("scratch_measurement_incomplete");
+        Single(partial, stage).Bytes.ShouldBe(0);
+    }
+
+    [Test]
     public async Task Unregistered_name_is_reported_and_kept(CancellationToken ct)
     {
         // V-41 (G-85). An old name of no registered family is never a candidate; its bytes are reported.
