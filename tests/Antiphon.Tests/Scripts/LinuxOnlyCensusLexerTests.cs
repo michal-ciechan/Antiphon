@@ -199,6 +199,60 @@ public sealed class LinuxOnlyCensusLexerTests
         cases.Check("wrapped", "#if false\n" + split + "\n#endif", [], [], [Refusal(2)]);
         cases.Check("header", "#if WINDOWS\nclass A {\n#else\nclass B {\n#endif\n    [NLO(\"x\")] public void M() { }\n}",
             [], [], [Refusal(6)]);
+        cases.Check("separate-debug-blocks", """
+            [NLO("x")] class ListedTests {
+            #if DEBUG
+            }
+            class UnlistedTests {
+            #endif
+            #if DEBUG
+                [NLO("x")] public void Run() {}
+            #endif
+            }
+            """, ["fixture|ListedTests|"], problems: [Refusal(7)]);
+        cases.Check("active-method-conditional-nesting", """
+            class Outer {
+            #if DEBUG
+                record Inner {
+            #endif
+                [NLO("x")] public void Run() {}
+            #if DEBUG
+                }
+            #endif
+            }
+            """, [], [], [Refusal(5)]);
+        cases.Check("partial-header", """
+            partial class A {}
+            partial class A
+            #if OTHER
+            {}
+            partial class B
+            #endif
+            {
+            #if FIRST
+            #elif OTHER
+                [NLO("x")] public void Run() {}
+            #endif
+            }
+            """, [], [], [Refusal(10)]);
+        cases.Check("nested-partial-else", """
+            #if DEBUG
+            class Outer {
+                partial struct Inner {}
+                partial struct Inner {
+            #region Methods
+            #if OTHER
+            #if EXTRA
+                    void Spare() {}
+            #endif
+            #else
+                    [NLO("x")] public void Run() {}
+            #endif
+            #endregion
+                }
+            }
+            #endif
+            """, ["fixture|Inner|Run"]);
         cases.Check("changed-structure", "#if false\nclass C { const string X = \"\"\"\n#if true\n" + M + "\n#endif\n\"\"\"; }\n#endif",
             [], [], [Refusal(4)]);
 
@@ -207,7 +261,7 @@ public sealed class LinuxOnlyCensusLexerTests
         arms[0] = "#if false\n// NLO\n[NLO(\"x\")] class C1 { }\n#endif";
         cases.Check("at-cap", string.Join("\n", arms.Take(256)), Enumerable.Range(1, 256).Select(i => $"fixture|C{i}|").ToArray());
         cases.Check("unrelated", "#if A || B || C || D || E || F || G || H || I\n#endif\n#if false\n" + M + "\n#endif");
-        cases.Rows.ShouldAllPass(8);
+        cases.Rows.ShouldAllPass(12);
     }
 }
 
