@@ -180,9 +180,18 @@ public static partial class ReviewFileConventionSources
     /// </summary>
     public static (string? Text, string? Eol, bool Binary, string? Source) GitAttributesFor(IReadOnlyList<ReviewGitAttributesLine> lines, string path)
     {
+        var match = MatchGitAttributes(lines, path);
+        return (match.Text, match.Eol, match.Binary, match.Source);
+    }
+
+    internal readonly record struct GitAttributesMatch(string? Text, string? Eol, bool Binary, string? Source, bool Generated);
+
+    internal static GitAttributesMatch MatchGitAttributes(IReadOnlyList<ReviewGitAttributesLine> lines, string path)
+    {
         string? text = null;
         string? eol = null;
         var binary = false;
+        var generated = false;
         string? source = null;
         foreach (var line in lines)
         {
@@ -193,6 +202,14 @@ public static partial class ReviewFileConventionSources
             {
                 switch (attribute.ToLowerInvariant())
                 {
+                    // Generation is independent of the line that decided text normalization.
+                    case "linguist-generated" or "linguist-generated=true":
+                        generated = true;
+                        break;
+                    case "-linguist-generated" or "!linguist-generated":
+                    case var value when value.StartsWith("linguist-generated=", StringComparison.Ordinal):
+                        generated = false;
+                        break;
                     case "text" or "crlf" or "crlf=input":
                         (text, binary, decided) = ("set", false, true);
                         break;
@@ -224,7 +241,7 @@ public static partial class ReviewFileConventionSources
                 source = $".gitattributes: {line.Pattern} {string.Join(' ', line.Attributes)}";
         }
 
-        return (text, eol, binary, source);
+        return new(text, eol, binary, source, generated);
     }
 
     // ---- .editorconfig
@@ -386,9 +403,13 @@ public static partial class ReviewFileConventionSources
     /// </summary>
     public static ReviewFileStandard Resolve(string path, IReadOnlyList<ReviewGitAttributesLine>? attributes,
         IReadOnlyList<ReviewEditorConfig> editorConfigs, ReviewYamlLint? yamlLint,
-        string lineEndingsSource = ReviewFileConventionsSettings.AutoLineEndings)
+        string lineEndingsSource = ReviewFileConventionsSettings.AutoLineEndings) =>
+        ResolveMatched(path, MatchGitAttributes(attributes ?? [], path), editorConfigs, yamlLint, lineEndingsSource);
+
+    internal static ReviewFileStandard ResolveMatched(string path, GitAttributesMatch attributes,
+        IReadOnlyList<ReviewEditorConfig> editorConfigs, ReviewYamlLint? yamlLint, string lineEndingsSource)
     {
-        var (text, eol, binary, attributeSource) = attributes is null ? (null, null, false, null) : GitAttributesFor(attributes, path);
+        var (text, eol, binary, attributeSource, _) = attributes;
         if (binary)
             return new ReviewFileStandard { Binary = true };
         var normalized = text is "set" or "auto" || (eol is not null && text is not "unset");
