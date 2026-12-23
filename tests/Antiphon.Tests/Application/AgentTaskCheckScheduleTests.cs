@@ -211,7 +211,7 @@ public class AgentTaskCheckScheduleTests
 
     private static AgentTaskService CreateService(AppDbContext db) =>
         new(new AgentTaskStore(db),
-            new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
+            new FakeRepoToplevel().CreateResolver(),
             Options.Create(new DelegationSettings()),
             new MockEventBus(),
             new RecordingSessionStopper(),

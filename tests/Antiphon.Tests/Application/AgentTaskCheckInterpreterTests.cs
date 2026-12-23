@@ -1232,7 +1232,7 @@ public class AgentTaskCheckInterpreterTests
             services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
             services.AddSingleton<SessionMessageQueueService>();
             services.AddSingleton<IDelegateSessionStopper>(new RecordingSessionStopper());
-            services.AddSingleton<DelegationWorkspaceResolver>();
+            services.AddSingleton(new FakeRepoToplevel().CreateResolver());
             services.AddDelegationWorktreeGraph(new GitSettings
             {
                 WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-interp-wt"),

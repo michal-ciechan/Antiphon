@@ -22,6 +22,9 @@ namespace Antiphon.Tests.Application;
 [Category("Integration")]
 public class AgentTaskConcurrencyLimitTests
 {
+    // Every create leaves the workspace out, so it needs a checkout to branch; nothing here reads the repository.
+    private readonly FakeRepoToplevel _git = new();
+
     [Test]
     public void max_open_tasks_defaults_to_six_and_does_not_change_the_desktop_cap()
     {
@@ -55,7 +58,7 @@ public class AgentTaskConcurrencyLimitTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-c0147");
+        using var workspace = _git.CreateCheckout("antiphon-c0147");
         var seeded = await SeedOpenAsync(db, workspace.Path,
             (AgentTaskRole.Custom, AgentTaskStatus.Queued),
             (AgentTaskRole.Custom, AgentTaskStatus.Dispatched),
@@ -99,7 +102,7 @@ public class AgentTaskConcurrencyLimitTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-c0147");
+        using var workspace = _git.CreateCheckout("antiphon-c0147");
         var open = await SeedOpenAsync(db, workspace.Path, (AgentTaskRole.Debug, AgentTaskStatus.Working));
         var goal = Unique("second-debug");
 
@@ -127,7 +130,7 @@ public class AgentTaskConcurrencyLimitTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-c0147");
+        using var workspace = _git.CreateCheckout("antiphon-c0147");
         await SeedOpenAsync(db, workspace.Path,
             (AgentTaskRole.Plan, AgentTaskStatus.Working),
             (AgentTaskRole.Code, AgentTaskStatus.Queued),
@@ -152,7 +155,7 @@ public class AgentTaskConcurrencyLimitTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-c0147");
+        using var workspace = _git.CreateCheckout("antiphon-c0147");
         await SeedOpenAsync(db, workspace.Path,
             (AgentTaskRole.Custom, AgentTaskStatus.Queued),
             (AgentTaskRole.Plan, AgentTaskStatus.Working));
@@ -180,7 +183,7 @@ public class AgentTaskConcurrencyLimitTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-c0147");
+        using var workspace = _git.CreateCheckout("antiphon-c0147");
         await SeedOpenAsync(db, workspace.Path,
             (AgentTaskRole.Custom, AgentTaskStatus.Queued),
             (AgentTaskRole.Custom, AgentTaskStatus.Queued),
@@ -201,7 +204,7 @@ public class AgentTaskConcurrencyLimitTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-c0147");
+        using var workspace = _git.CreateCheckout("antiphon-c0147");
         await SeedTaskAsync(db, workspace.Path, AgentTaskRole.Debug, AgentTaskStatus.Blocked, Unique("blocked"));
         await SeedTaskAsync(db, workspace.Path, AgentTaskRole.Debug, AgentTaskStatus.Succeeded, Unique("done"));
         await SeedTaskAsync(db, workspace.Path, AgentTaskRole.Debug, AgentTaskStatus.Failed, Unique("failed"));
@@ -219,7 +222,7 @@ public class AgentTaskConcurrencyLimitTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-c0147");
+        using var workspace = _git.CreateCheckout("antiphon-c0147");
         await SeedOpenAsync(db, workspace.Path,
             (AgentTaskRole.Plan, AgentTaskStatus.Working),
             (AgentTaskRole.Code, AgentTaskStatus.Queued),
@@ -238,7 +241,7 @@ public class AgentTaskConcurrencyLimitTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-c0147");
+        using var workspace = _git.CreateCheckout("antiphon-c0147");
         var agentId = await SeedAgentAsync(db, workspace.Path);
         var prior = await SeedTaskAsync(db, workspace.Path, AgentTaskRole.Code, AgentTaskStatus.Succeeded, Unique("prior"));
         prior.AgentId = agentId;
@@ -265,7 +268,7 @@ public class AgentTaskConcurrencyLimitTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-c0147");
+        using var workspace = _git.CreateCheckout("antiphon-c0147");
         var prior = await SeedTaskAsync(db, workspace.Path, AgentTaskRole.Code, AgentTaskStatus.Succeeded, Unique("retired-prior"));
         prior.AgentId = Guid.NewGuid();
         await db.SaveChangesAsync();
@@ -293,7 +296,7 @@ public class AgentTaskConcurrencyLimitTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-c0147");
+        using var workspace = _git.CreateCheckout("antiphon-c0147");
         await SeedOpenAsync(db, workspace.Path,
             (AgentTaskRole.Plan, AgentTaskStatus.Working),
             (AgentTaskRole.Code, AgentTaskStatus.Queued),
@@ -323,7 +326,7 @@ public class AgentTaskConcurrencyLimitTests
         CancellationToken ct)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        using var workspace = new ScratchGitRepo("antiphon-c0147");
+        using var workspace = _git.CreateCheckout("antiphon-c0147");
         var settings = new DelegationSettings
         {
             MaxOpenTasks = 1,
@@ -363,7 +366,7 @@ public class AgentTaskConcurrencyLimitTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-c0147");
+        using var workspace = _git.CreateCheckout("antiphon-c0147");
         var open = await SeedOpenAsync(db, workspace.Path,
             (AgentTaskRole.Plan, AgentTaskStatus.Working),
             (AgentTaskRole.Code, AgentTaskStatus.Queued),
@@ -411,7 +414,7 @@ public class AgentTaskConcurrencyLimitTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-c0147");
+        using var workspace = _git.CreateCheckout("antiphon-c0147");
         var projectP = await SeedProjectAsync(db);
         var projectQ = await SeedProjectAsync(db);
         var parentP = await SeedOrchestratorParentAsync(db, workspace.Path, projectP);
@@ -441,7 +444,7 @@ public class AgentTaskConcurrencyLimitTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-c0147");
+        using var workspace = _git.CreateCheckout("antiphon-c0147");
         var projectP = await SeedProjectAsync(db);
         var projectQ = await SeedProjectAsync(db);
         var parentP = await SeedOrchestratorParentAsync(db, workspace.Path, projectP);
@@ -461,7 +464,7 @@ public class AgentTaskConcurrencyLimitTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-c0147");
+        using var workspace = _git.CreateCheckout("antiphon-c0147");
         var projectP = await SeedProjectAsync(db);
         var parentP = await SeedOrchestratorParentAsync(db, workspace.Path, projectP);
         var nullOpen = await SeedOpenAsync(db, workspace.Path,
@@ -497,7 +500,7 @@ public class AgentTaskConcurrencyLimitTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-c0147");
+        using var workspace = _git.CreateCheckout("antiphon-c0147");
         var projectP = await SeedProjectAsync(db);
         var projectQ = await SeedProjectAsync(db);
         var parentP = await SeedOrchestratorParentAsync(db, workspace.Path, projectP);
@@ -537,7 +540,7 @@ public class AgentTaskConcurrencyLimitTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-c0147");
+        using var workspace = _git.CreateCheckout("antiphon-c0147");
         var projectP = await SeedProjectAsync(db);
         var projectQ = await SeedProjectAsync(db);
         var parentP = await SeedOrchestratorParentAsync(db, workspace.Path, projectP);
@@ -565,7 +568,7 @@ public class AgentTaskConcurrencyLimitTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-c0147");
+        using var workspace = _git.CreateCheckout("antiphon-c0147");
         var projectP = await SeedProjectAsync(db);
         var parentP = await SeedOrchestratorParentAsync(db, workspace.Path, projectP);
         await SeedTaskAsync(db, workspace.Path, AgentTaskRole.Custom, AgentTaskStatus.Queued, Unique("p-open-1"), projectP);
@@ -593,7 +596,7 @@ public class AgentTaskConcurrencyLimitTests
     public async Task the_lock_still_serialises_creates_within_one_project(CancellationToken ct)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        using var workspace = new ScratchGitRepo("antiphon-c0147");
+        using var workspace = _git.CreateCheckout("antiphon-c0147");
         var settings = new DelegationSettings
         {
             MaxOpenTasks = 2,
@@ -636,7 +639,7 @@ public class AgentTaskConcurrencyLimitTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = CreateContext(schema);
-        using var workspace = new ScratchGitRepo("antiphon-c0147");
+        using var workspace = _git.CreateCheckout("antiphon-c0147");
         await SeedOpenAsync(db, workspace.Path, (AgentTaskRole.Plan, AgentTaskStatus.Working));
 
         var created = await CreateService(db).CreateAsync(
@@ -662,7 +665,7 @@ public class AgentTaskConcurrencyLimitTests
         }
     }
 
-    private static AgentTaskService CreateService(AppDbContext db, DelegationSettings? settings = null)
+    private AgentTaskService CreateService(AppDbContext db, DelegationSettings? settings = null)
     {
         var resolved = settings ?? new DelegationSettings
         {
@@ -675,7 +678,7 @@ public class AgentTaskConcurrencyLimitTests
         var concurrency = new DispatchConcurrencySettingsService(new DispatchConcurrencySettingsStore(db), new EfUnitOfWork(db), new EfAdvisoryLocks(db), options, TimeProvider.System, new MockEventBus());
         return new AgentTaskService(
             new AgentTaskStore(db),
-            new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
+            _git.CreateResolver(),
             options,
             new MockEventBus(),
             new RecordingSessionStopper(),

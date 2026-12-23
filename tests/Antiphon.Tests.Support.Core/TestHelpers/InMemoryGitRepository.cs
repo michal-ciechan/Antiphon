@@ -9,9 +9,10 @@ namespace Antiphon.Tests.TestHelpers;
 /// <c>.git</c> knows, not how any interface asks for it: the commit graph (parents, committer times, trees and blobs),
 /// local and remote refs, worktrees (each path's HEAD, symbolic ref or detached state, and common directory), a
 /// per-worktree index with its hidden flags, and <c>.gitignore</c> rules. Adapters translate an interface onto it:
-/// <c>InMemoryCheckpointGit</c> (ICheckpointGit, over a real work tree on disk) and <c>FakeTaskProgressGit</c>
-/// (ITaskProgressGit, a pure commit graph). The real-git fidelity contracts (CheckpointGitFidelityTests,
-/// TaskProgressGitFidelityTests) hold the model to git through those adapters.
+/// <c>InMemoryCheckpointGit</c> (ICheckpointGit, over a real work tree on disk), <c>FakeTaskProgressGit</c>
+/// (ITaskProgressGit, a pure commit graph) and <c>FakeRepoToplevel</c> (which checkout a directory is in). The real-git
+/// fidelity contracts (CheckpointGitFidelityTests, TaskProgressGitFidelityTests, RepoToplevelFidelityTests) hold the
+/// model to git through those adapters.
 /// <para>
 /// The state is plain collections so a test can shape a world directly; the methods are the git rules over them.
 /// Object ids compare case-insensitively (git reads hex either way), ref names and index paths ordinally, worktree
@@ -165,6 +166,39 @@ internal sealed class InMemoryGitRepository
     {
         if (HeadCommit(worktree) is { } commit) HeadsByPath[worktree] = commit;
         DetachedHeads.Add(worktree);
+    }
+
+    /// <summary>Every checkout path the world names: attached (an unborn branch included), detached or with a known HEAD.</summary>
+    public IEnumerable<string> Worktrees =>
+        SymbolicHeads.Keys.Concat(HeadsByPath.Keys).Concat(DetachedHeads)
+            .Where(path => path != Head)
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Takes <paramref name="worktree"/>'s checkout out of the world; commits and refs stay.</summary>
+    public void RemoveWorktree(string worktree)
+    {
+        SymbolicHeads.Remove(worktree);
+        HeadsByPath.Remove(worktree);
+        DetachedHeads.Remove(worktree);
+        Indexes.Remove(worktree);
+        CommonDirectoriesByPath.Remove(worktree);
+    }
+
+    /// <summary>
+    /// <c>rev-parse --show-toplevel</c> run in <paramref name="directory"/>: the nearest checkout at or above it, spelled as
+    /// the world spells it. Null outside every checkout, and inside a <c>.git</c> directory, where git has no work tree.
+    /// Links are not followed (git resolves them first).
+    /// </summary>
+    public string? Toplevel(string directory)
+    {
+        for (var at = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)); at is not null; at = Path.GetDirectoryName(at))
+        {
+            if (Worktrees.FirstOrDefault(path => string.Equals(path, at, StringComparison.OrdinalIgnoreCase)) is { } checkout)
+                return checkout;
+            if (string.Equals(Path.GetFileName(at), ".git", StringComparison.OrdinalIgnoreCase))
+                return null;
+        }
+        return null;
     }
 
     /// <summary>The tree of <paramref name="worktree"/>'s HEAD commit (empty while unborn or for a graph-only commit).</summary>

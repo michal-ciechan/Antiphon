@@ -349,7 +349,7 @@ public sealed class AgentTaskInternalDecisionLifecycleTests
     private static AgentTaskService CreateService(AppDbContext db) =>
         new(
             new AgentTaskStore(db),
-            new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
+            new FakeRepoToplevel().CreateResolver(),
             Options.Create(new DelegationSettings { AllowedRoots = [] }),
             new MockEventBus(),
             new RecordingSessionStopper(),
