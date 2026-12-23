@@ -115,7 +115,8 @@ function item(overrides: Partial<AttentionItemDto> & { kind: AttentionKind }): A
 
 describe('attentionVisuals', () => {
   it('C1081_visuals', () => {
-    for (const kind of ['BlockedRunnerSync', 'BlockedReportCompleted', 'BlockedAged'] as AttentionKind[]) {
+    for (const wire of ['BlockedRunnerSync', 'BlockedReportCompleted', 'BlockedAged']) {
+      const kind = wire as AttentionKind
       const visual = ATTENTION_VISUALS[kind]
       expect(visual, kind).toBeDefined()
       expect(ALL_KINDS).toContain(kind)
