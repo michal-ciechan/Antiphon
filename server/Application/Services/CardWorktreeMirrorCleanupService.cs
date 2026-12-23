@@ -35,9 +35,12 @@ public sealed class CardWorktreeMirrorCleanupService(ICardWorktreeMirrorCleanupS
         Func<CancellationToken, Task<string?>>? accept, CancellationToken ct)
     {
         var endpoint = await store.GetEndpointAsync(endpointId, ct);
-        var preview = runId is Guid run && await store.FindPreviewAsync(run, ct) == true;
-        if (CardWorktreeCleanupPolicy.DestructiveAdmissionRefusal(settings.Value, endpoint.Target.Cleanup.DoneAt, preview) is { } policy)
+        if (runId is Guid run && accept is null)
+            return Hold(await store.FindPreviewAsync(run, ct) == true ? "preview" : "admission_required");
+        if (CardWorktreeCleanupPolicy.DestructiveAdmissionRefusal(settings.Value, endpoint.Target.Cleanup.DoneAt, preview: false) is { } policy)
             return Hold(policy);
+        if (endpoint.State == CardWorktreeCleanupEndpointState.Complete)
+            return Hold("already_complete");
         // UTC scheduling fact; a fresh coordinator sends nothing before it (C1032_RecoveryCrashHandoffs).
         if (endpoint.NextAttemptAt is { } due && due > clock.GetUtcNow().UtcDateTime) return Hold("retry_not_due");
         if (endpoint.MirrorBinding is not { } row || endpoint.RunnerId is null || endpoint.RunnerStoreId is null)
@@ -103,51 +106,49 @@ public sealed class CardWorktreeMirrorCleanupService(ICardWorktreeMirrorCleanupS
         {
             await store.LockCardAsync(command.CardId, ct);
             var freshEndpoint = await store.LockEndpointAsync(endpoint.Id, ct);
-            if (freshEndpoint.OperationId is not null)
+            // Only a visit that started with an issued command may replay it.
+            if (freshEndpoint.OperationId is not null || freshEndpoint.ConcurrencyToken != endpoint.ConcurrencyToken)
             {
-                command = ReadCommand(freshEndpoint) ?? throw new InvalidOperationException("immutable_request_unreadable");
-                await tx.CommitAsync(ct); await store.ReloadEndpointAsync(endpoint, ct);
+                await store.ReloadEndpointAsync(endpoint, ct);
+                return Hold("endpoint_already_claimed");
             }
-            else
+            var fresh = await store.LockTaskAsync(task.Id, ct);
+            try
             {
-                var fresh = await store.LockTaskAsync(task.Id, ct);
-                try
-                {
-                    await admissionLock.AcquireAsync(ct);
-                }
-                catch (WorkspaceAdmissionBusyException)
-                {
-                    return Hold(WorkspaceAdmissionBusyException.ProblemCode);
-                }
-                var freshBinding = await store.GetBindingAsync(row.Id, ct);
-                var reason = await EligibilityAsync(fresh, endpoint, freshBinding, ct);
-                if (reason is null && (fresh.Result != task.Result || fresh.ResultFilePath != task.ResultFilePath
-                    || fresh.DeliverablePath != task.DeliverablePath || fresh.DeliverablePdfPath != task.DeliverablePdfPath
-                    || fresh.DeliverableBundleDir != task.DeliverableBundleDir)) reason = "artifact_changed";
-                if (reason is null && Binding(freshBinding) != binding) reason = "stale_mirror_binding";
-                if (reason is null && fresh.ConcurrencyToken != task.ConcurrencyToken) reason = "task_snapshot_changed";
-                var currentPublication = await PublicationAsync(fresh, endpoint, freshBinding, inspection.HeadSha, destination.Fingerprint, ct);
-                if (reason is null && JsonSerializer.Serialize(currentPublication) != JsonSerializer.Serialize(publication)) reason = "publication_identity_changed";
-                if (reason is not null)
-                {
-                    await tx.RollbackAsync(ct);
-                    admissionLock.Released();
-                    return await RefuseAsync(endpoint, reason, ct);
-                }
-                endpoint.OperationId = command.OperationId;
-                endpoint.ImmutableRequest = JsonSerializer.SerializeToUtf8Bytes(command, PhoneHomeFraming.Json);
-                endpoint.RequestDigest = CompletedCardWorkspaceContract.CanonicalDigest(Encoding.UTF8.GetString(endpoint.ImmutableRequest));
-                endpoint.SourceSha = inspection.HeadSha; endpoint.ReportDigest = command.ReportDigest;
-                endpoint.IntentAt = clock.GetUtcNow().UtcDateTime; endpoint.State = CardWorktreeCleanupEndpointState.IntentRecorded;
-                endpoint.Reason = null; endpoint.UpdatedAt = endpoint.IntentAt.Value; endpoint.ConcurrencyToken = Guid.NewGuid();
-                store.AddReservation(new WorkspaceUseReservation
-                {
-                    Id = Guid.NewGuid(), CanonicalPath = binding.WorktreePath, SourceFullRef = binding.SourceFullRef,
-                    CommonDirectory = binding.CommonDirectory, TaskId = task.Id, Kind = WorkspaceReservationKind.HistoricalFence,
-                    Active = true, CreatedAt = endpoint.IntentAt.Value
-                });
-                await work.SaveAsync(ct); await tx.CommitAsync(ct);
+                await admissionLock.AcquireAsync(ct);
             }
+            catch (WorkspaceAdmissionBusyException)
+            {
+                return Hold(WorkspaceAdmissionBusyException.ProblemCode);
+            }
+            var freshBinding = await store.GetBindingAsync(row.Id, ct);
+            var reason = await EligibilityAsync(fresh, endpoint, freshBinding, ct);
+            if (reason is null && (fresh.Result != task.Result || fresh.ResultFilePath != task.ResultFilePath
+                || fresh.DeliverablePath != task.DeliverablePath || fresh.DeliverablePdfPath != task.DeliverablePdfPath
+                || fresh.DeliverableBundleDir != task.DeliverableBundleDir)) reason = "artifact_changed";
+            if (reason is null && Binding(freshBinding) != binding) reason = "stale_mirror_binding";
+            if (reason is null && fresh.ConcurrencyToken != task.ConcurrencyToken) reason = "task_snapshot_changed";
+            var currentPublication = await PublicationAsync(fresh, endpoint, freshBinding, inspection.HeadSha, destination.Fingerprint, ct);
+            if (reason is null && JsonSerializer.Serialize(currentPublication) != JsonSerializer.Serialize(publication)) reason = "publication_identity_changed";
+            if (reason is not null)
+            {
+                await tx.RollbackAsync(ct);
+                admissionLock.Released();
+                return await RefuseAsync(endpoint, reason, ct);
+            }
+            endpoint.OperationId = command.OperationId;
+            endpoint.ImmutableRequest = JsonSerializer.SerializeToUtf8Bytes(command, PhoneHomeFraming.Json);
+            endpoint.RequestDigest = CompletedCardWorkspaceContract.CanonicalDigest(Encoding.UTF8.GetString(endpoint.ImmutableRequest));
+            endpoint.SourceSha = inspection.HeadSha; endpoint.ReportDigest = command.ReportDigest;
+            endpoint.IntentAt = clock.GetUtcNow().UtcDateTime; endpoint.State = CardWorktreeCleanupEndpointState.IntentRecorded;
+            endpoint.Reason = null; endpoint.UpdatedAt = endpoint.IntentAt.Value; endpoint.ConcurrencyToken = Guid.NewGuid();
+            store.AddReservation(new WorkspaceUseReservation
+            {
+                Id = Guid.NewGuid(), CanonicalPath = binding.WorktreePath, SourceFullRef = binding.SourceFullRef,
+                CommonDirectory = binding.CommonDirectory, TaskId = task.Id, Kind = WorkspaceReservationKind.HistoricalFence,
+                Active = true, CreatedAt = endpoint.IntentAt.Value
+            });
+            await work.SaveAsync(ct); await tx.CommitAsync(ct);
         }
         if (AfterIntentAsync is not null) await AfterIntentAsync(ct);
         return await SendAsync(endpoint, command, client, ct);

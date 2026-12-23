@@ -29,6 +29,8 @@ public sealed class CardWorktreeCleanupExecutor(ICardWorktreeExecutorStore store
         Func<CancellationToken, Task<string?>>? accept, CancellationToken ct)
     {
         var endpoint = await store.GetEndpointAsync(endpointId, ct);
+        if (runId is Guid run && accept is null)
+            return new(false, false, false, await store.FindPreviewAsync(run, ct) == true ? "preview" : "admission_required");
         var entry = endpoint.OperationId is null ? "card-admission" : "card-replay";
         if (DesktopBoundaryAsync is not null) await DesktopBoundaryAsync("before:" + entry, endpoint.Target.TaskId, ct);
         var owner = await store.GetTaskAsync(endpoint.Target.TaskId, ct);
@@ -40,7 +42,7 @@ public sealed class CardWorktreeCleanupExecutor(ICardWorktreeExecutorStore store
         if (endpoint.State == CardWorktreeCleanupEndpointState.Complete)
             return new(endpoint.RegistrationRemoved == true, endpoint.DirectoryRemoved == true, endpoint.BranchRemoved == true, null);
         // D-2: Execute, preview and cohort bind every destructive entry, including an already admitted replay.
-        var policyReason = await DestructivePolicyAsync(endpoint, runId, ct);
+        var policyReason = CardWorktreeCleanupPolicy.DestructiveAdmissionRefusal(settings.Value, endpoint.Target.Cleanup.DoneAt, preview: false);
         if (policyReason is not null)
         {
             if (endpoint.OperationId is not null)
@@ -207,17 +209,6 @@ public sealed class CardWorktreeCleanupExecutor(ICardWorktreeExecutorStore store
         if (AfterIntentAsync is not null) await AfterIntentAsync(ct);
         if (publication is not null) return await QueuePublicationAsync(endpoint, runId, ct);
         return await ExecuteAsync(endpoint, await store.GetRetirementAsync(retirementId, ct), runId, ct);
-    }
-
-    private async Task<string?> DestructivePolicyAsync(CardWorktreeCleanupEndpoint endpoint, Guid? runId, CancellationToken ct)
-    {
-        var preview = false;
-        if (runId is Guid id)
-        {
-            preview = await store.FindPreviewAsync(id, ct) == true;
-        }
-
-        return CardWorktreeCleanupPolicy.DestructiveAdmissionRefusal(settings.Value, endpoint.Target.Cleanup.DoneAt, preview);
     }
 
     private async Task<string?> EligibilityAsync(AgentTask task, CardWorktreeCleanupEndpoint endpoint, CancellationToken ct)
