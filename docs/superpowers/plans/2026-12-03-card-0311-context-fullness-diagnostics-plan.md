@@ -76,7 +76,7 @@ Commit and push the witness before the fix. Each V-row names one exact red metho
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c0311-check/` | portable-server-check | `/*/Antiphon.Tests.Application/DelegateCheckProbeTests/*` | V-1 | direct class, 0 failed | 44 | 11 |
+| CP-1 | S1 | `tests/Antiphon.Server.ContextCompaction.Tests -> bin-contextcompaction-cp-1/` | portable-server-check | `/*/Antiphon.Tests.Application/DelegateCheckProbeTests/*` | V-1 | direct class, 0 failed | 44 | 11 |
 | CP-2 | S2 | `tests/Antiphon.Tests -> bin-c0311-standing/` | portable-server-standing | `/*/Antiphon.Tests.Application/StandingBootWatchdogTests/*` | V-2 | direct class, 0 failed | 6 | 11 |
 | CP-3 | S3 | `tests/Antiphon.Tests -> bin-c0311-boot/` | portable-server-boot | `/*/Antiphon.Tests.Application/BootStallDetectionTests/*` | V-3 | direct class, 0 failed | 14 | 11 |
 | CP-4 | S4 | `tests/Antiphon.Tests -> bin-c0311-progress/` | portable-server-progress | `/*/Antiphon.Tests.Application/TaskProgressStallSweepTests/*` | V-4 | direct class, 0 failed | 16 | 11 |

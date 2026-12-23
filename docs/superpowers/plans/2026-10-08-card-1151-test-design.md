@@ -873,9 +873,9 @@ CP-16 `Min` is 8, and the regression rows plus CP-37/CP-38 run after S1-S3 on th
 | CP-31 | S1-S3 | `CP-1` | portable-launch-failure | `/*/*/AgentTaskDispatchFailureTests/*` | R-11 | all listed, 0 failed/skipped | 15 | 3 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-32 | S1-S3 | `CP-1` | portable-launch-owner | `/*/*/AgentSessionLaunchQueueOwnershipTests/*` | R-12 | all listed, 0 failed/skipped | 7 | 3 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-33 | S1-S3 | `CP-1` | portable-resume | `/*/*/AgentSessionInterruptedLaunchResumeTests/*` | R-13 | all listed, 0 failed/skipped | 8 | 3 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-34 | S1-S3 | `CP-1` | portable-compaction | `/*/*/CheckCompactionContinuationTests/*` | R-14 | all listed, 0 failed/skipped | 2 | 3 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-35 | S1-S3 | `CP-1` | portable-compaction-flow | `/*/*/CheckCompactionRecoveryFlowTests/*` | R-14 | all listed, 0 failed/skipped | 1 | 4 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-37 | S1-S3 | `CP-1` | portable-check-probe | `/*/*/DelegateCheckProbeTests/*` | R-18 | all listed, 0 failed/skipped | 43 | 4 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-34 | S1-S3 | `tests/Antiphon.Server.ContextCompaction.Tests -> bin-contextcompaction-cp-34/` | portable-compaction | `/*/*/CheckCompactionContinuationTests/*` | R-14 | all listed, 0 failed/skipped | 2 | 3 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-35 | S1-S3 | CP-34 | portable-compaction-flow | `/*/*/CheckCompactionRecoveryFlowTests/*` | R-14 | all listed, 0 failed/skipped | 1 | 4 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-37 | S1-S3 | CP-34 | portable-check-probe | `/*/*/DelegateCheckProbeTests/*` | R-18 | all listed, 0 failed/skipped | 43 | 4 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-38 | S1-S3 | `CP-1` | portable-registry-guard | `/*/*/(TestClassificationGuardTests*)\|(SlowTestTripwireTests*)/*` | R-19 | all listed, 0 failed/skipped | 3 | 2 | true | n/a |
 | CP-39 | S1-S3 | `CP-1` | portable-r1-policy | `/*/*/TaskDeadlinePolicyTests/C1151_Boot_facts_need_an_accepted_prompt*` | V-18 | 6 executed, 0 failed/skipped | 6 | 1 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-40 | S1-S3 | `CP-1` | portable-r1-overdue | `/*/*/AgentTaskOverdueDeadlineTests/a_queued_only_prompt_is_no_boot_and_keeps_the_ceiling_failure*` | V-18 | 3 executed, 0 failed/skipped | 3 | 2 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |

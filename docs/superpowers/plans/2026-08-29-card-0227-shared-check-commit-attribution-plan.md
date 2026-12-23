@@ -107,7 +107,7 @@ name would imply that a range proves authorship.
 
 ## 4. Verification
 
-Extend `tests/Antiphon.Tests/Application/DelegateCheckProbeTests.cs` with real temporary Git
+Extend `tests/Antiphon.Server.ContextCompaction.Tests/Application/DelegateCheckProbeTests.cs` with real temporary Git
 repositories (the class's existing `TempRepo` helper already creates them).
 
 1. **Deterministic incident regression:** seed a Shared task with `DispatchedAt` in the past; make
@@ -128,7 +128,7 @@ repositories (the class's existing `TempRepo` helper already creates them).
 Run the focused suites from the main checkout with isolated build output:
 
 ```powershell
-dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c227/ -- --treenode-filter "/*/Antiphon.Tests.Application/DelegateCheckProbeTests/*"
+dotnet run --project tests/Antiphon.Server.ContextCompaction.Tests --property:OutputPath=bin-c227/ -- --treenode-filter "/*/Antiphon.Tests.Application/DelegateCheckProbeTests/*"
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c227/ -- --treenode-filter "/*/Antiphon.Tests.Application/CheckInterpreterProvisionerTests/*"
 ```
 

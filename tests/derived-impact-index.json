@@ -60138,6 +60138,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.ContextCompaction.Tests/Antiphon.Server.ContextCompaction.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj",
       "classes": [
         "TestSelectionCatalogTests"

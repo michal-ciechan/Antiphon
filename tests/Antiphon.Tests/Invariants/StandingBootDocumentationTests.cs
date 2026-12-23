@@ -119,7 +119,7 @@ public class StandingBootDocumentationTests
             Pin(nameof(StandingBootWatchdogTests),
                 nameof(StandingBootWatchdogTests.C1156_Evidence_variants_never_authorize_recovery)));
         Pinned(runtime, ReportedSentence,
-            $"`{nameof(CheckCompactionRecoveryFlowTests)}`",
+            "`CheckCompactionRecoveryFlowTests`",
             Pin(nameof(StandingBootWatchdogTests),
                 nameof(StandingBootWatchdogTests.C1156_Working_boot_keeps_its_session_and_supervisor_custody)));
 
