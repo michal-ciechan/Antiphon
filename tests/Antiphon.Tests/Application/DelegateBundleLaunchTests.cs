@@ -29,13 +29,13 @@ namespace Antiphon.Tests.Application;
 public class DelegateBundleLaunchTests
 {
     [Test]
-    public void C2269_worktree_launch_carries_checkpoint_policy()
+    public async Task C2269_worktree_launch_carries_checkpoint_policy()
     {
         const string runner = "fixture-linux", mirror = "/work/worktrees/ws-12-d2";
         const string root = "ANTIPHON_CHECKPOINT_WORKTREE", hold = "ANTIPHON_CHECKPOINT_HOLD_GIB";
         var settings = new WorkspaceDiskAlarmSettings { HoldFreeGiB = 23, Runners = { [runner] = "/work" } };
-        var (dispatcher, provider) = CreateHarness(disk: settings);
-        using var services = provider;
+        var (dispatcher, provider) = CreateHarness(() => "Host=unused.invalid", disk: settings);
+        await using var services = provider;
         var policy = new PhoneHomeLaunchPolicy(Options.Create(new PhoneHomeRunnerSettings
         {
             Enabled = true, AllowedRunnerId = runner, CallbackOrigin = "http://callback.invalid",
@@ -515,11 +515,14 @@ public class DelegateBundleLaunchTests
     };
 
     private static (AgentTaskDispatcher Dispatcher, ServiceProvider Provider) CreateHarness(
-        int? budgetChars = null, WorkspaceDiskAlarmSettings? disk = null)
+        int? budgetChars = null) => CreateHarness(() => TestDbFixture.ConnectionString, budgetChars);
+
+    private static (AgentTaskDispatcher Dispatcher, ServiceProvider Provider) CreateHarness(
+        Func<string> connection, int? budgetChars = null, WorkspaceDiskAlarmSettings? disk = null)
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddDbContext<AppDbContext>(o => o.UseNpgsql(disk is null ? TestDbFixture.ConnectionString : "Host=unused.invalid"));
+        services.AddDbContext<AppDbContext>(o => o.UseNpgsql(connection()));
         if (disk is not null)
             services.AddSingleton(new WorkspaceDiskPressure(new HostStatsCache(new HostStatsSettings(), TimeProvider.System),
                 Options.Create(disk), TimeProvider.System));
