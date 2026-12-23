@@ -25,6 +25,11 @@ public sealed class TestTimingChokePointTests
     // 300 s test timeout.
     private const double PairCollectionBudgetMilliseconds = 180_000d;
 
+    // October V-13, opt-in only. Windows took 14-16 reps per two seconds.
+    // Fix the work before warmup and reject a short arm instead of topping it up.
+    private const int V13Repetitions = 86;
+    private const double V13FloorMilliseconds = 10_000d;
+
     [Test]
     [Timeout(300_000)]
     public async Task C1514T_DbHostGit(CancellationToken cancellationToken)
@@ -131,7 +136,13 @@ public sealed class TestTimingChokePointTests
     [Timeout(300_000)]
     public async Task C1514T_Overhead(CancellationToken cancellationToken)
     {
-        var evidence = C1514Support.FreshRoot();
+        var v13Root = Environment.GetEnvironmentVariable("ANTIPHON_C1514_V13_ROOT");
+        var certify = !string.IsNullOrWhiteSpace(v13Root);
+        var evidence = certify
+            ? Directory.CreateDirectory(Path.Combine(v13Root!, Guid.NewGuid().ToString("N"))).FullName
+            : C1514Support.FreshRoot();
+        string SampleRoot(string name) => certify ? Path.Combine(evidence, name) : C1514Support.FreshRoot();
+        var floor = certify ? V13FloorMilliseconds : ArmFloorMilliseconds;
         Console.WriteLine("C1514_OVERHEAD " + evidence);
         // An instrumented rc parent must not accidentally enable the OFF arm.
         using var disabled = TestTimingSession.TryOpen(new TestTimingConfig());
@@ -140,13 +151,13 @@ public sealed class TestTimingChokePointTests
         // Pin one CPU, leave the idle P-state before the clocks, and interleave
         // OFF/ON repetitions so both walls share one frequency window. Acceptance
         // is the paired wall median under 10% and the paired processor-time
-        // median under 5%. `reps` is the hot-sample estimate for the arm floor.
-        // It is recorded and is not a minimum: under load that minimum was what
-        // stretched a 10 s arm to about 24 s.
+        // median under 5%. Routine runs report a hot-sample estimate only.
+        // V-13 fixes the repetition count and also checks both 2% bounds.
         PinCurrentCpu();
         HeatUntilFast();
         var one = TimeInProcessRep();
-        var reps = Math.Clamp((int)Math.Ceiling(ArmFloorMilliseconds / Math.Max(one.TotalMilliseconds, 0.01d)), 4, 80);
+        var reps = certify ? V13Repetitions
+            : Math.Clamp((int)Math.Ceiling(floor / Math.Max(one.TotalMilliseconds, 0.01d)), 4, 80);
         var testClock = Stopwatch.StartNew();
         var lifecycle = new TestDbFixtureLifecycle();
         var setup = Stopwatch.StartNew();
@@ -154,9 +165,13 @@ public sealed class TestTimingChokePointTests
         {
             await using (var schema = await lifecycle.CreateIsolatedSchemaAsync())
                 schema.ShouldNotBeNull();
-            await RecordHostStartupAsync(cancellationToken);
+            // V-13 shares one isolated TestServer and charges a health request to each arm.
+            await using var host = certify ? new AntiphonWebAppFactory() : null;
+            using var client = host?.CreateClient();
+            if (!certify)
+                await RecordHostStartupAsync(cancellationToken);
             setup.Stop();
-            var warm = await PairedSampleAsync(lifecycle, offFirst: true, cancellationToken);
+            var warm = await PairedSampleAsync(lifecycle, client, SampleRoot("warm"), offFirst: true, cancellationToken);
             var ratios = new List<double>();
             var cpuRatios = new List<double>();
             var samples = new List<object>();
@@ -164,10 +179,13 @@ public sealed class TestTimingChokePointTests
             // count; do not accept a shorter sample because the ratio looks small.
             for (var pairIndex = 0; pairIndex < PairedOverheadStatistics.MinimumPairs; pairIndex++)
             {
-                if (testClock.Elapsed.TotalMilliseconds >= PairCollectionBudgetMilliseconds)
+                // Twenty fixed arms including warmup already exceed the routine budget.
+                // V-13 stays under the method's original 300 s timeout.
+                if (!certify && testClock.Elapsed.TotalMilliseconds >= PairCollectionBudgetMilliseconds)
                     break;
                 var offFirst = pairIndex % 2 == 0;
-                var pair = await PairedSampleAsync(lifecycle, offFirst, cancellationToken);
+                var pair = await PairedSampleAsync(
+                    lifecycle, client, SampleRoot($"pair-{pairIndex + 1}"), offFirst, cancellationToken);
                 samples.Add(new
                 {
                     offFirst,
@@ -185,11 +203,14 @@ public sealed class TestTimingChokePointTests
                 });
                 // Keep observed numbers even if a later acceptance assertion fails.
                 await File.WriteAllTextAsync(Path.Combine(evidence, "overhead-raw.json"),
-                    System.Text.Json.JsonSerializer.Serialize(new { status = "collecting", samples }), cancellationToken);
+                    System.Text.Json.JsonSerializer.Serialize(new
+                    {
+                        status = "collecting", setupMs = setup.Elapsed.TotalMilliseconds, warm, samples,
+                    }), cancellationToken);
                 if (!pair.ReachedArmFloor)
                     break;
-                pair.Off.Wall.TotalMilliseconds.ShouldBeGreaterThanOrEqualTo(ArmFloorMilliseconds);
-                pair.On.Wall.TotalMilliseconds.ShouldBeGreaterThanOrEqualTo(ArmFloorMilliseconds);
+                pair.Off.Wall.TotalMilliseconds.ShouldBeGreaterThanOrEqualTo(floor);
+                pair.On.Wall.TotalMilliseconds.ShouldBeGreaterThanOrEqualTo(floor);
                 pair.Off.Repetitions.ShouldBe(pair.On.Repetitions, "paired-work-matches");
                 pair.On.Dropped.ShouldBe(0);
                 ratios.Add(OverheadAcceptance.Ratio(pair.On.Wall.TotalMilliseconds, pair.Off.Wall.TotalMilliseconds));
@@ -200,8 +221,8 @@ public sealed class TestTimingChokePointTests
                 PairedOverheadStatistics.MinimumPairs,
                 "pairs that reached the arm floor inside the wall budget");
 
-            var emptyOff = TimeEmptyScopes(enabled: false);
-            var emptyOn = TimeEmptyScopes(enabled: true);
+            var emptyOff = TimeEmptyScopes(SampleRoot("empty-off"), enabled: false);
+            var emptyOn = TimeEmptyScopes(SampleRoot("empty-on"), enabled: true);
             var median = PairedOverheadStatistics.Median(ratios);
             var cpuMedian = PairedOverheadStatistics.Median(cpuRatios);
             var upper = PairedOverheadStatistics.BootstrapUpper(ratios);
@@ -209,12 +230,13 @@ public sealed class TestTimingChokePointTests
             {
                 oneMs = one.TotalMilliseconds,
                 reps,
-                armFloorMs = ArmFloorMilliseconds,
-                armCeilingMs = ArmCeilingMilliseconds,
+                armFloorMs = floor,
+                armCeilingMs = certify ? (double?)null : ArmCeilingMilliseconds,
                 elapsedMs = testClock.Elapsed.TotalMilliseconds,
                 setupMs = setup.Elapsed.TotalMilliseconds,
                 warmMs = warm.On.Wall.TotalMilliseconds,
                 warmDropped = warm.On.Dropped,
+                warm,
                 ratios,
                 cpuRatios,
                 median,
@@ -235,6 +257,11 @@ public sealed class TestTimingChokePointTests
             median.ShouldBeLessThan(OverheadAcceptance.WallMedianBound);
             cpuMedian.ShouldBeLessThan(OverheadAcceptance.CpuMedianBound);
             OverheadAcceptance.Accepts(ratios, cpuRatios).ShouldBeTrue();
+            if (certify)
+            {
+                median.ShouldBeLessThan(0.02d);
+                upper.ShouldBeLessThan(0.02d);
+            }
             emptyOn.BytesPerCase.ShouldBeGreaterThan(0d);
             // Worst observed empty-scope ON cost was 5.5 us. 50 us is about 9x.
             emptyOn.ScopeNs.ShouldBeLessThan(50_000d);
@@ -413,12 +440,14 @@ public sealed class TestTimingChokePointTests
     }
 
     private static async Task<PairResult> PairedSampleAsync(
-        TestDbFixtureLifecycle lifecycle, bool offFirst, CancellationToken cancellationToken)
+        TestDbFixtureLifecycle lifecycle, HttpClient? client, string root, bool offFirst, CancellationToken cancellationToken)
     {
-        var root = C1514Support.FreshRoot();
+        var certify = client is not null;
+        var floor = certify ? V13FloorMilliseconds : ArmFloorMilliseconds;
         var session = OpenReal(Path.Combine(root, "timing"), Guid.NewGuid().ToString("N"));
         var path = session.ShardPath!;
-        HeatUntilFast();
+        if (!certify)
+            HeatUntilFast();
         var testId = TestContext.Current!.Metadata.TestDetails.TestId;
         TestTiming.BindTestId(testId);
         session.BeginCase(testId, "TestTimingChokePointTests", "C1514T_Overhead", [], session.NowTicks());
@@ -435,7 +464,7 @@ public sealed class TestTimingChokePointTests
         {
             var cpu = process.TotalProcessorTime;
             var allocated = GC.GetTotalAllocatedBytes(precise: false);
-            var wall = await TimeIoAsync(lifecycle, session, enabled, cancellationToken);
+            var wall = await TimeIoAsync(lifecycle, client, session, enabled, cancellationToken);
             var elapsedCpu = process.TotalProcessorTime - cpu;
             var elapsedAllocated = GC.GetTotalAllocatedBytes(precise: false) - allocated;
             if (enabled) { on += wall; onCpu += elapsedCpu; onAllocated += elapsedAllocated; }
@@ -443,19 +472,17 @@ public sealed class TestTimingChokePointTests
         }
         try
         {
-            // Stop at the first equal repetition where both arms have reached
+            // In routine runs stop at the first equal repetition where both arms have reached
             // the floor. Eight spans per repetition and a 400-repetition cap
             // stay under SpanCap. The ceiling refuses another repetition once
             // either arm is already past it, so a slow host cannot be kept on
             // a fast-sample repetition count.
-            for (var repetition = 0; repetition < 400; repetition++)
+            var limit = certify ? V13Repetitions : 400;
+            for (var repetition = 0; repetition < limit; repetition++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (off.TotalMilliseconds >= ArmFloorMilliseconds
-                    && on.TotalMilliseconds >= ArmFloorMilliseconds)
-                    break;
-                if (off.TotalMilliseconds >= ArmCeilingMilliseconds
-                    || on.TotalMilliseconds >= ArmCeilingMilliseconds)
+                if (!certify && (Math.Min(off.TotalMilliseconds, on.TotalMilliseconds) >= floor
+                    || Math.Max(off.TotalMilliseconds, on.TotalMilliseconds) >= ArmCeilingMilliseconds))
                     break;
                 for (var step = 0; step < 2; step++)
                 {
@@ -480,8 +507,7 @@ public sealed class TestTimingChokePointTests
                 completedRepetitions++;
             }
 
-            reachedArmFloor = off.TotalMilliseconds >= ArmFloorMilliseconds
-                && on.TotalMilliseconds >= ArmFloorMilliseconds;
+            reachedArmFloor = off.TotalMilliseconds >= floor && on.TotalMilliseconds >= floor;
 
             if (offFirst)
             {
@@ -535,19 +561,19 @@ public sealed class TestTimingChokePointTests
     }
 
     private static async Task<TimeSpan> TimeIoAsync(
-        TestDbFixtureLifecycle lifecycle, TestTimingSession session, bool enabled, CancellationToken cancellationToken)
+        TestDbFixtureLifecycle lifecycle, HttpClient? client, TestTimingSession session, bool enabled, CancellationToken cancellationToken)
     {
         var watch = Stopwatch.StartNew();
         if (!enabled)
         {
-            await IoWorkloadAsync(lifecycle, cancellationToken);
+            await IoWorkloadAsync(lifecycle, client, cancellationToken);
             watch.Stop();
             return watch.Elapsed;
         }
 
         using (TestTiming.Install(session))
         {
-            await IoWorkloadAsync(lifecycle, cancellationToken);
+            await IoWorkloadAsync(lifecycle, client, cancellationToken);
             var testId = TestContext.Current!.Metadata.TestDetails.TestId;
             session.EndCase(testId, "Passed", session.NowTicks());
         }
@@ -556,10 +582,13 @@ public sealed class TestTimingChokePointTests
         return watch.Elapsed;
     }
 
-    private static async Task IoWorkloadAsync(TestDbFixtureLifecycle lifecycle, CancellationToken cancellationToken)
+    private static async Task IoWorkloadAsync(TestDbFixtureLifecycle lifecycle, HttpClient? client, CancellationToken cancellationToken)
     {
         await using (var schema = await lifecycle.CreateIsolatedSchemaAsync())
             schema.ShouldNotBeNull();
+
+        if (client is not null)
+            (await client.GetStringAsync("/health", cancellationToken)).ShouldBe("Healthy");
 
         await using var git = new LandingGitFixture();
         var scratch = Path.Combine(git.Root, "scratch");
@@ -574,9 +603,8 @@ public sealed class TestTimingChokePointTests
         ReadOnlyDirectory.Delete(tree);
     }
 
-    private static EmptyCost TimeEmptyScopes(bool enabled)
+    private static EmptyCost TimeEmptyScopes(string root, bool enabled)
     {
-        var root = C1514Support.FreshRoot();
         var watch = Stopwatch.StartNew();
         TestTimingSession? session = null;
         IDisposable? lease = null;
