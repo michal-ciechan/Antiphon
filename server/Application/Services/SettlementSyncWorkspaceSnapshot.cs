@@ -32,7 +32,7 @@ internal sealed record SettlementSyncWorkspaceSnapshot(
     // Only a live, separate slot may be returned. On restart the debt keeps its
     // original path even though the confirmed release cleared the task's copy.
     internal static bool CanRelease(AgentTask task, AgentTaskSyncDebt debt) =>
-        MatchesPersisted(task, debt, forRelease: true, out _);
+        task.RemoteWorkspaceSlotReleasedAt is null && MatchesPersisted(task, debt, forRelease: true, out _);
 
     internal static bool MatchesSource(AgentTask task, AgentTaskSyncDebt debt) =>
         MatchesPersisted(task, debt, forRelease: false, out _);
@@ -50,15 +50,16 @@ internal sealed record SettlementSyncWorkspaceSnapshot(
             || !GitObjectId.IsFull(debt.SourceSha))
             return false;
 
-        var released = task.RemoteWorkspaceSlotReleasedAt is not null;
-        if (released)
+        // A drain redirect can leave the previous slot's stamp alongside a live per-task mirror.
+        var cleared = task.RemoteWorktreePath is null;
+        if (cleared)
         {
-            if (forRelease || task.RemoteWorktreePath is not null) return false;
+            if (task.RemoteWorkspaceSlotReleasedAt is null) return false;
         }
         else if (string.IsNullOrWhiteSpace(task.RemoteWorktreePath) || task.RemoteWorktreePath != debt.RemoteWorktreePath)
             return false;
 
-        if ((forRelease || released) && !IsPublishedMirror(task, debt, source)) return false;
+        if ((forRelease || cleared) && !IsPublishedMirror(task, debt, source)) return false;
 
         // A snapshot cannot become Checkout debt by changing the live mode or binding.
         if (debt.WorkspaceSnapshotJson is null)
