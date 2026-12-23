@@ -362,10 +362,13 @@ internal static class LinuxOnlyCensus
                 if (trivia.IsKind(SyntaxKind.DisabledTextTrivia)) return false;
                 if (scan[column] == ' ' || CommentLine(view, trivia, trimmed)) continue;
 
+                // Match the actual name token. ContainsSkippedText on the whole list also sees
+                // leading directive messages such as #error, outside the attribute's span.
                 if (column != raw.Length - trimmed.Length + 1 || !trimmed.StartsWith("[" + Name + "(", StringComparison.Ordinal)
                     || syntax.FindToken(position).Parent is not IdentifierNameSyntax
                         { Parent: AttributeSyntax { Parent: AttributeListSyntax list } }
-                    || list.Attributes.Count != 1 || list.Span.End > line.End || list.ContainsSkippedText)
+                    || list.Attributes.Count != 1 || list.Attributes[0].Name.SpanStart != position
+                    || list.SpanStart != position - 1 || list.Span.End > line.End)
                 {
                     issues.Add((number, $"marker-noncanonical:{path}:{number + 1}"));
                     break;
