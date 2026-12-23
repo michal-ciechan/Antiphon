@@ -634,3 +634,21 @@ CP-2 adds the two unchanged callers. No skips or wildcard extras.
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S1-red | tests/Antiphon.SessionRunner.Tests -> bin-c2541-pass-red/ | pass-red | `/*/Antiphon.SessionRunner.Tests/(C2546WorkspaceSlotRecoveryTests*)\|(C2541QuarantineAutoReleaseTests*)\|(C0824WorkspaceSlotRehomeTests*)/(C2541_Pass_*)\|(C2061_SettledLingeringQuarantineReleasesOnlyWhenPublishedAndClean*)\|(C2624_Unpublished_reset_survives_replacement_settlement*)` | V-1, V-2, V-3, V-4, V-5, R-1, R-3 | 6 intended assertion failures, R-1 and R-3 pass, 0 skipped | 8 | 8 |
 | CP-2 | S1-green | tests/Antiphon.SessionRunner.Tests -> bin-c2541-pass-green/ | pass-green | `/*/Antiphon.SessionRunner.Tests/(C2546WorkspaceSlotRecoveryTests*)\|(C2541QuarantineAutoReleaseTests*)\|(C0824WorkspaceSlotRehomeTests*)/(C2541_Pass_*)\|(C2061_SettledLingeringQuarantineReleasesOnlyWhenPublishedAndClean*)\|(InterruptedLeaseReusesTreeAndReplays*)\|(C2624_Unpublished_reset_survives_replacement_settlement*)\|(Low_disk_with_an_open_quarantine_refuses_lease*)` | V-1, V-2, V-3, V-4, V-5, R-1, R-2, R-3, R-4 | 10 passed, 0 failed or skipped | 10 | 8 |
+| CP-3 | Repair-green | tests/Antiphon.Tests.Invariants -> bin-c2541-cleanup/ | fixture-cleanup | `/*/*/(TestFixtureCleanupGuardTests*)/*` | test-fixture-cleanup | 1 passed | 1 | 8 |
+| CP-4 | Repair-red, Repair-green | tests/Antiphon.SessionRunner.Tests -> bin-c2541-interruption/ | interruption | `/*/*/C2541QuarantineAutoReleaseTests/C2541_Interrupted_registration*` | V-6, R-5 | 3 recovery failures before repair, 8 passed after | 8 | 8 |
+
+#### Round 2 repair (Review 16d55ecf)
+
+Run CP-4 alone on repair red. Run CP-1 through CP-4 serially on repair
+green, sharing the runner build. CP-1 and CP-2 now include the earlier
+rotation and cancellation cases (11 and 13 green). CP-3 retains the
+previous repair's fixture guard. Use the same 8 minute row limit.
+The prior three rows took 139 seconds total. Allow the V-4 per-case
+cost for each additional isolated registration and live sibling.
+
+- V-6 interrupts actual unlinks after gitdir, inside a nested directory
+  (after also stopping before the first child) and before root unlink.
+  Reopen the ledger and require one durable automatic close and intact B.
+- R-5 substitutes the empty registration or its parent, adds or edits a
+  child, or removes a later child out of order. Require an open hold,
+  zero releases, intact remaining contents and intact B.

@@ -772,6 +772,121 @@ public sealed class C2541QuarantineAutoReleaseTests
         File.ReadAllText(Path.Combine(sibling, "gitdir")).ShouldBe(pointer);
     }
 
+    private sealed class InterruptedUnlink : Exception;
+
+    [Test]
+    [Arguments("gitdir")]
+    [Arguments("nested")]
+    [Arguments("empty")]
+    [Arguments("replacement")]
+    [Arguments("parent")]
+    [Arguments("extra")]
+    [Arguments("changed")]
+    [Arguments("gap")]
+    public async Task C2541_Interrupted_registration(string scenario, CancellationToken ct)
+    {
+        using var scratch = Create();
+        var scans = new ResetScan();
+        QuarantineSnapshot row;
+        WorkspaceSlotLease b;
+        string sibling, pointer;
+        using (RunnerWorkspaceSlotPool pool = scratch.Pool(processes: scans))
+        {
+            if (await OpenSettledAsync(scratch, pool, scans, ct) is not { } original)
+                return;
+            row = original;
+            b = await pool.LeaseAsync(scratch.RequestB(), ct);
+            Plant(b.Path, "marker", "live B");
+            sibling = GitDir(b.Path);
+            pointer = File.ReadAllText(Path.Combine(sibling, "gitdir"));
+            Plant(row.Registration, "zz-last/child");
+
+            // Stop the nested case twice, first before any child, then inside recovery.
+            await InterruptAsync(pool, scenario == "nested" ? "first" : scenario);
+        }
+        if (scenario == "nested")
+        {
+            using var recovery = scratch.Pool(processes: scans);
+            await InterruptAsync(recovery, scenario);
+        }
+
+        var root = row.Registration;
+        Directory.Exists(root).ShouldBeTrue();
+        Path.Exists(Path.Combine(root, "gitdir")).ShouldBeFalse();
+        var last = Path.Combine(root, "zz-last");
+        if (scenario is "empty" or "replacement" or "parent")
+            Directory.EnumerateFileSystemEntries(root).ShouldBeEmpty();
+        else if (scenario == "nested")
+            Directory.EnumerateFileSystemEntries(last).ShouldBeEmpty();
+        else
+            File.ReadAllText(Path.Combine(last, "child")).ShouldBe("x");
+
+        // Empty replacements isolate directory identity from child comparisons.
+        var aside = Path.Combine(scratch.Root, "original");
+        switch (scenario)
+        {
+            case "replacement":
+                Directory.Move(root, aside);
+                Directory.CreateDirectory(root);
+                break;
+            case "parent":
+                var parent = Path.GetDirectoryName(root)!;
+                Directory.Move(parent, aside);
+                Directory.CreateDirectory(parent);
+                foreach (var directory in Directory.GetDirectories(aside))
+                    Directory.Move(directory, Path.Combine(parent, Path.GetFileName(directory)));
+                break;
+            case "extra": Plant(root, "unexpected", "only copy"); break;
+            case "changed": Plant(last, "child", "new bytes"); break;
+            case "gap": File.Delete(Path.Combine(last, "child")); break;
+        }
+
+        var resume = scenario is "gitdir" or "nested" or "empty";
+        var before = resume ? null : Tree(root);
+        using var restarted = scratch.Pool(processes: scans);
+        await restarted.StartAsync(ct);
+        var state = restarted.Ledger();
+        var now = scratch.Clock.GetUtcNow();
+        if (resume)
+        {
+            row.AssertClosed(state, now);
+            scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+            await restarted.MaintainAsync(ct);
+            row.AssertClosed(restarted.Ledger(), now);
+        }
+        else
+        {
+            row.AssertHeld(row.Single(state), "automatic: registration_changed", now, started: true);
+            Directory.Exists(root).ShouldBeTrue();
+            Tree(root).ShouldBe(before!);
+        }
+        AssertLeased(restarted, b);
+        File.ReadAllText(Path.Combine(b.Path, "marker")).ShouldBe("live B");
+        File.ReadAllText(Path.Combine(sibling, "gitdir")).ShouldBe(pointer);
+
+        async Task InterruptAsync(RunnerWorkspaceSlotPool owner, string cut)
+        {
+            var target = cut switch
+            {
+                "first" => null,
+                "nested" => "zz-last/child",
+                "empty" or "replacement" or "parent" => "zz-last",
+                _ => "gitdir",
+            };
+            owner.BeforeRegistrationUnlink = () =>
+            {
+                if (target is null || !Path.Exists(Path.Combine(row.Registration, target)))
+                    throw new InterruptedUnlink();
+            };
+            try { await Should.ThrowAsync<InterruptedUnlink>(() => owner.StartAsync(ct)); }
+            finally { owner.BeforeRegistrationUnlink = null; }
+            Path.Exists(row.Worktree).ShouldBeFalse();
+            var intent = row.Single(owner.Ledger());
+            row.AssertHeld(intent, null, null, started: true);
+            intent.AutoRemovalRegistration.ShouldNotBeNull().GitDirPointer.ShouldBe(row.Pointer);
+        }
+    }
+
     [Test]
     public async Task C2541_Pass_propagates_caller_cancellation(CancellationToken ct)
     {
