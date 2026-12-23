@@ -144,7 +144,7 @@ public sealed class GrokRulesReadyOrderingTests
     {
         var hold = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var factory = new Factory();
-        await using var h = await BridgeQueueHarness.CreateAsync(new() { ConfigureServices = s => {
+        await using var h = await BridgeQueueHarness.CreateAsync(new() { ClockSpeed = 5, ConfigureServices = s => {
             s.AddSingleton(Options.Create(new GrokRulesSettings()));
             s.AddSingleton<GrokRulesRefreshService>();
             s.AddSingleton<IAgentProtocolAdapterFactory>(factory);

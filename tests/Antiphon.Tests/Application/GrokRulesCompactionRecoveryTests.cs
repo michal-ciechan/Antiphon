@@ -47,13 +47,13 @@ public sealed class GrokRulesCompactionRecoveryTests
     [Arguments("in-flight", "standing")]
     public async Task Captured_native_boundary_reaches_one_durable_refresh_without_idle_input(string lane, string population)
     {
-        await using var h = await BridgeQueueHarness.CreateAsync(new() { ConfigureServices = services => {
+        await using var h = await BridgeQueueHarness.CreateAsync(new() { ClockSpeed = 5, ConfigureServices = services => {
             services.AddSingleton(Options.Create(new GrokRulesSettings()));
             services.AddSingleton<GrokRulesRefreshService>();
             services.AddSingleton<CompactionRecoveryService>();
             services.AddSingleton(sp => new PtyDeliveryProfile(
                 sp.GetRequiredService<IServiceScopeFactory>(), NullLogger<PtyDeliveryProfile>.Instance,
-                sp.GetRequiredService<IOptions<DelegationSettings>>(), TimeProvider.System, backendOverride: "inbox", windowsBuild: 19041));
+                sp.GetRequiredService<IOptions<DelegationSettings>>(), sp.GetRequiredService<TimeProvider>(), backendOverride: "inbox", windowsBuild: 19041));
             services.AddSingleton<SessionDeliveryProfile>();
         }});
         h.Runner.Capabilities = new("InboxConhost", "inbox", "test", false,
@@ -164,7 +164,7 @@ public sealed class GrokRulesCompactionRecoveryTests
             h.Adapter.SubmittedBodies.ShouldBeEmpty("an already-started ordinary delivery must finish before a refresh can type");
             (await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.Id == priorId)).DeliveryAttempts.ShouldBe(1);
             await h.InsertTranscriptEntryAsync(TranscriptKinds.UserPrompt,
-                "ordinary work already submitted before the boundary", timestamp: DateTime.UtcNow);
+                "ordinary work already submitted before the boundary", timestamp: h.Now);
             await h.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
             await h.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
             (await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.Id == priorId)).DeliveryVerdict.ShouldBe(DeliveryVerdict.LateConfirmed);
