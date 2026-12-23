@@ -137,6 +137,10 @@ internal sealed class TaskPhases
         }
         try
         {
+            // S0 has first claim on the shared quota lock. Do not wait twice for a stalled sink.
+            var previous = runtime.BuildObservationPublication;
+            await previous.FlushOnExitAsync();
+            if (!previous.Completion.IsCompleted) { Diagnostic("publication-timeout"); return; }
             sink.Queue(async ct =>
             {
                 try
@@ -164,7 +168,8 @@ internal sealed class TaskPhases
                     await journal.WriteAsync(buffer.ToArray(), [.. terminal, 10], ct, runtime.PhaseFault);
                     var token = runtime.EnvironmentLookup("ANTIPHON_TASK_TOKEN");
                     var api = runtime.EnvironmentLookup("ANTIPHON_API");
-                    if (string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(api)) return;
+                    if (string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(api))
+                    { Diagnostic("local-only"); return; }
                     var endpoint = new Uri(api.TrimEnd('/') + "/api/agent-tasks/" + _identity.TaskId + "/timing");
                     if (endpoint.Scheme is not ("http" or "https")) return;
                     buffer.Write(terminal);
@@ -179,7 +184,7 @@ internal sealed class TaskPhases
                     if (!response.IsSuccessStatusCode) Diagnostic("local-only");
                 }
                 catch (Exception) { Diagnostic("publication-failed"); }
-            }, _time);
+            }, _time, previous);
             await sink.FlushOnExitAsync();
         }
         catch (Exception) { Diagnostic("handoff-failed"); }
