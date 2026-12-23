@@ -95,3 +95,258 @@ The first useful outcome is a task view that tells the operator whether to inves
 ## Handoff
 
 Next stage is **test-design**. Start with S1a. The cross-process ordering, ownership, bounded retention, migration and red/green witness need a separate verification design. Keep S1b and S2–S5 independently dispatchable once their respective witnesses and lanes are pinned.
+
+## Verification design
+
+### Inspection
+
+**S1a only, 2026-12-23.** [CARD-2103 triage](https://github.com/michal-ciechan/Antiphon/blob/172fae5ce73b842bd33bc2fd1b6f8a744b9bf753/docs/investigations/2026-12-22-card-1033-triage-inprogress-column-old-cards.md) at `172fae5ce73b842bd33bc2fd1b6f8a744b9bf753` separates S0. This appendix follows plan `499a66f0d9228cc06f1fa931be4890b8339a83f4`. The [inspected master](https://github.com/michal-ciechan/Antiphon/tree/02072b2602fffce1c2f3d55abf2ecf09cfc75e6b) is the reference for Code. The old checkout predates the project splits, migration baseline and S0. History searches for `TimingCommand`, `TaskTiming` and `antiphon-timing-phase-v1` and a tree search found only the separate opt-in build observation for that schema. No S1a tests exist yet. All methods below are new. No existing test edits assumed.
+
+| Bodies inspected on the implementation base | Boundary covered |
+|---|---|
+| `Program.MainAsync`, `CheckpointApp.ExecuteAsync` and finalization, `RowCommand.RunAsync/ExecuteAsync`, `RunScheduler` build drive, `ProcessDriver.RunAsync`, `RowRunner`, `RunBudgetClock.Accumulate`, `PhaseTimings.Reduce` | V-1–V-4, R-1–R-3, R-8. Standalone queues the S0 observation in a `finally` inside the lease, before receipt completion. Grouped releases per invocation. Observe the actual terminal boundary for each. |
+| `CheckpointBuildObservation`, `BuildObservationPublication`, `TimingJournal`, `RunSchedulerTests` C2103 parity, stall, lease and handoff arms, `TimingJournalTests` root budgets, `CheckpointAppTests` finish, `RowVerbTests` lease and busy arms, `CheckpointReceiptSafetyTests` file types | V-1–V-3, R-2–R-7. Use the runtime and private root pattern from `RunObservationArmAsync`, `CheckpointTestBase`, `CheckpointFixtures`, `ScriptedBuildProcessFactory`, `CheckpointTimingHarness` and `ControlledTimeProvider`. Avoid running the S0 battery. |
+| `AgentTaskEndpoints` task GET and caller resolution, `AgentTaskService.AuthenticateAsync`, `AgentTaskCallerResolutionTests`, `C1514HostLoadApiTests` scope and paging, `C1514HostLoadFixture`, `AdvisoryChangePolicyTests.Correction` TestServer setup, `CheckpointReceiptValidator.ImportAsync` | V-5, R-9–R-14, R-17. Status polling permits unattributed reads. Exercise the actual task write and project read policies independently. |
+| Dispatcher claim commit, enqueue and refusal, `AgentTaskDispatcherPredicateTests`, `DelegationDispatchRecoveryBoundaryTests.AbsentLaunch`, `AgentTaskReplyService` settlement, remote prep, store and parent note, `AgentReportStore.StoreAsync`, `AgentReportStoreTests`, `RunnerSettlementSyncTests`, `CompletionNoteDurableSweepTests`, `BridgeQueueHarness` submitted transcript callback | V-6, R-15–R-17. Observe the existing lifecycle, including an interrupted claim. Keep Git, validation child and terminal behavior outside the new fixtures. |
+| Scripts command dictionary, `StatusSnapshotCommand`, `StatusSnapshotScriptTests`, `TestTimingReportTests` comparison and parse/run, `MigrationDatabase`, `AddReviewRunExecutorClaimMigrationTests` predecessor and row comparisons | V-7–V-9, R-13–R-14, R-18. Exercise task and top via the server wire, migration in its own assembly. |
+
+### Delivery inventory
+
+Use distinct full task IDs A and B, real attempts 1 and 2 with sessions S1 and S2, a run per invocation, producer, sequence/event ID, build, lease and row where available. Bind summaries by task, proven attempt/session, producer and invocation with digest. Reuse a row name on both attempts. Read back in a **fresh** service scope and connection, with prior tracked objects discarded. A POST, accepted event, commit or acknowledgement alone earns no delivery credit.
+
+| Producer → destination | Persistence, failure and receipt |
+|---|---|
+| Grouped executor and standalone row → owned timing journal → terminal task API → PostgreSQL → operator | V-1–V-3, V-5, V-7, R-1–R-14. Drive both real entry points with S0 off and a paired S0-on arm. Exercise the actual publication worker/queue where used. Pause the grouped consumer after it takes the batch, then release it. Start standalone with an available consumer. Observe the same event after reopen and its phase, units and attempt once through real GET and CLI after removing access to the producer tree. Exercise refusal before handoff, crash after durable stage, incomplete terminal publication, failed send, commit then lost response and replay. Without durable bytes expect explicit missing coverage. With only local bytes require verified operator recovery, no silent retry or automatic success. |
+| Server claim, settlement, validation and landing observations → server evidence and task summary → task and scoped top | V-5–V-8, R-10–R-17. Exercise no-checkpoint tasks, overlap two writers and interrupt before commit. Fresh reads see the prior complete state or committed union. Replay preserves both producers. Match known landing operation IDs and only existing labelled milestones. |
+| Existing caller note → persisted session queue → caller transcript, observed by timing | R-15–R-16. No new input or launch queue. Use the real enqueue, flush and recovery paths for idle, busy then idle, failed insert and lost wake after commit. Join task, note digest, row, caller session/generation and confirming sequence to one complete `UserPrompt`. A partial prompt, other session, `Sent` or enqueue time leaves delivery unknown. A failed insert leaves no receipt. Release the failure and use the existing producer recovery path for a recoverable obligation. |
+
+Substitute a scripted process handle below the real driver, deterministic slot/owner replies, isolated source and Git answers, in-process HTTP transport to mapped TestServer routes, test launch/sync/validator outcomes and the bridge adapter that writes stamped transcript rows from submitted bytes. For CP-3 use the public driver request/result seam in the server assembly. The checkpoint project's internal scripted factory stays in CP-1/2. Keep the actual collectors, journal, auth, transaction, operator reader and queue. Faults at acknowledged transitions simulate a crash by abandoning volatile state and reopening durable state. No live runner, physical broker, real shell, PTY or external API. These checks establish application delivery and attribution only.
+
+### Proves it works now
+
+Each `Class.Method` denotes one non-parameterized TUnit result. Named arms run inside that result. Use integral seconds from a scripted monotonic clock and matching UTC unless specified. Keep comparison baselines under the same logical IDs, clock, paths and source with isolated storage.
+
+| ID | Behaviour and layer | Method and expected result |
+|---|---|---|
+| V-1 | Default collection, checkpoint entry | `CheckpointTaskPhaseTests.RecordsByDefault`. Run one bound standalone green row through `Program.MainAsync`, no timing flags. Verify exit 0, one passing TRX result and a released known lease. Read the owned timing shard as data, treating absence as an empty set. Use a stamped passing case and advance the clock through host exit. Exactly one distinct test-host interval belongs to A/S1/run/CP-1 with that lease and source. |
+| V-2 | Producer boundaries | `CheckpointTaskPhaseTests.MeasuresBoundaries`. Advance 1 scan, 2 wait, 3 admitted preflight, 5 launched build, 2 verification. Expect 13 producer wall, 10 held, 5 invocation. Two rows share one build and retain their separate waits and test hosts. Check `cold`, `verified-warm`, `row-reuse`, `cold-fallback` and `unknown` against supplied evidence. Native bin/obj presence alone gives `unknown`. No inferred restore. Time a stamped TRX with host 8, startup 1, case window 5, teardown 2. A missing stamp keeps the split unknown. |
+| V-3 | Terminal ordering | `CheckpointTaskPhaseTests.TerminalOrder`. Grouped and standalone, default and assigned evidence roots. Capture release and authoritative report completion independently. At send entry assert both complete, finalized bytes readable and exactly one terminal send per invocation. Grouped cleanup after release costs 4, report write 1. Exclude both from hold. |
+| V-4 | Reducer | `TaskTimingProjectionTests.AlignedWall`. Envelope [0,20), waits [0,8) and [2,7), active [5,12) and [10,14), cleanup [16,18). Wait sum 13, admission-only 5, active union 9 plus cleanup 2, attributed 16, remainder 4. Respect existing admission-only evidence. With unaligned hosts keep measured sums and null exclusive wall. |
+| V-5 | Checkpoint to operator, integration | `TaskTimingEndpointTests.PublishedReachesReader`. Feed actual grouped and standalone producers to the mapped endpoint using the in-process HTTP bridge. Vary immediate and blocked consumption, once with S0 enabled. Reopen without local files. GET and command return each run's 5-second build once, stable IDs and source. A sibling run remains separate. |
+| V-6 | Server lifecycle, integration | `TaskTimingEndpointTests.LifecycleWithoutRows`. Tick a real queued task. First claim refused at launch sink after commit, stop and recover, then retry with a new session. Advance queue 3, claim to accept 2, sync 4, store 1. For sync use a runner-bound Worktree task with its owned branch, valid baseline, ordinary role, no source landing and an observed `IRemoteSettlementSync` call. Enable canonical storage with a fixture root. Expect separate refused and accepted attempts, exact durations, no synthetic checkpoint or launch success. Match a recorded landing operation and keep push-to-confirmation labelled as a combined interval. |
+| V-7 | CLI task, server wire | `TaskTimingCommandTests.TaskView`. Exercise the registered command's parse/run path with full and unique short ID, ambiguous prefix and unknown ID. Assert successful versioned JSON and text agree on elapsed, phases, remainder, coverage and provenance. Check reasons for missing, local-only, expired and truncated data wherever observed. Ambiguous input selects no task. Check the thin registration in Review. |
+| V-8 | CLI ranking, server wire | `TaskTimingCommandTests.PhaseTop`. Run `timing top --phases --since` with equivalent UTC and relative windows and project key. Eleven ranked items plus one older and one foreign item. Check descending totals, first ten in default text, page continuity, matching JSON, scope mismatch and read-only effects. Reject conflicting grouping options. |
+| V-9 | Additive schema, integration | `TaskTimingMigrationTests.UpgradePreservesTasks`. Use `MigrationTarget(Target, needsPredecessor: true)` with the actual generated ID, clone its predecessor, seed task and event via `MigrationDatabase.InsertAsync`, apply target. Verify old row images, unique task key, indexed project/time, and an older writer still works. Reopen, write one summary and exercise operational task pruning. Its summary remains readable. |
+
+### Guards the regression
+
+| ID | Failure to expose | Method and decisive check |
+|---|---|---|
+| R-1 | Pre-launch refusal counted as compilation | `CheckpointTaskPhaseTests.MeasuresBoundaries` also refuses after grant before start. Zero launches, null invocation duration, observed refusal and wait. Retain cancel, failure and timeout outcomes separately. |
+| R-2 | Early or repeated publication | `CheckpointTaskPhaseTests.TerminalOrder` holds release and report barriers independently. Snapshot both flags at the first transport call, then count calls after join. No per-row send. |
+| R-3 | Sink changes authority or occupies a slot | `CheckpointTaskPhaseTests.PreservesVerdict`. Compare no-op observer, failing append, rejected handoff, 503, unavailable token and stalled sink. For green and failed tests preserve original exit 0/1, TRX, report bytes, roster, release order and invocation counts. At a registered two-second deadline advance the clock while blocked, observe verdict with sink outstanding, release and join in finally. No transport without credentials. |
+| R-4 | Torn handoff earns credit | `CheckpointTaskPhaseTests.RecoversStaged`. Record a 5 s build. Cut before durable stage, after stage before append and after flush before acknowledgement. Reopen twice. Expect 0/1/1 unique events, partial coverage without terminal summary, same IDs and 5 s exactly once when recovered. |
+| R-5 | Producer overflow or unsafe pruning | `CheckpointTaskPhaseTests.BoundsJournal`. Exercise last fitting and first excess UTF-8 byte, record and shard independently, including reserved coverage. Pin 64 KiB/128 per shard, 16 shards, 1 MiB/2,048 per task per root including S0 where shared. One task split over runs cannot multiply this. Exercise 14 days and 512 MiB using scaled policy inputs. Oldest finalized first, active survives, no safe victim means drop and mark coverage. |
+| R-6 | Timing writes or deletes outside custody | `CheckpointTaskPhaseTests.OwnsOnlyTiming`. Present an already redirected timing root to initial admission alongside a good private root. Test a sibling outside the authorized root, pre-existing link, protected report, receipt and unrelated source. Assert refusal before the first mutation and unchanged canaries on failure and prune. |
+| R-7 | Sensitive payload escapes | `CheckpointTaskPhaseTests.TypedOnly`. Distinct synthetic canaries in environment, path, URL, arguments, console, exception and displayed parameter. Inspect persisted records, diagnostics and wire. Only allowlisted fields and values, zero canaries. Repeat for untrusted input and DB/read surfaces in `TaskTimingEndpointTests.BoundWritersOnly`. Never use live credentials. |
+| R-8 | Attempt mixing and fabricated finishes | `TaskTimingProjectionTests.AttemptsStaySeparate`. Two sessions reuse CP-1, with costs 7 refused and 3 failed, plus an open span. Retain both attempts, total 10, age only for open, null finish and null missing duration. Check repeated event ID and a UTC jump against monotonic duration. |
+| R-9 | Forged authority | `TaskTimingEndpointTests.BoundWritersOnly`. Pair each invalid request with valid control. Missing/revoked or non-task credential, wrong task, session or attempt, unproved old attempt, server-owned producer, foreign field and bad digest each fail with unchanged committed image. Recompute digest on every arm except bad digest. |
+| R-10 | Conflicting or repeated producer | `TaskTimingEndpointTests.ReplaysAndMerges`. Drop reply after commit, submit identical bytes, then changed valid digest for that finished key. Expect idempotent success once, conflict on changed content, original value unchanged. A proven prior attempt replays only under its own key. |
+| R-11 | Lost or partial update | `TaskTimingEndpointTests.MergeContention`. Two independent PostgreSQL scopes read the same version. Commit server first, release checkpoint second. Require a real conflict, bounded retry and union in a third scope. Also force exhaustion and fail before commit. Retain original committed bytes, visible incomplete coverage and local evidence. |
+| R-12 | Unauthorized recovery or unbounded parsing | `TaskTimingEndpointTests.ImportVerified`. Simulate retirement by withholding fixture source access after retaining a verified bundle from a failed send. Exercise explicit operator import twice, verify imported provenance once through GET. A legacy receipt keeps unknown IDs null. Deny task principal, unpinned or changed digest, link/non-file, wrong identity, torn, oversized, over-count and over-time input before acceptance. No unrelated scan. |
+| R-13 | Cross-project disclosure | `TaskTimingEndpointTests.ScopedReads`. Use a restricted viewer with a same-scope control and an inaccessible task with the largest phase. Check task, top, count, next page and mismatched project. No foreign identifiers, cost or presence leak. |
+| R-14 | Merged history over budget | `TaskTimingEndpointTests.SummaryLimits`. Two individually legal producers exceed 64 KiB together. Bound final stored bytes including coverage. Exercise 90-day expiry, 10,000 summaries and no safe victim via a small limit and fixed time. Verify defaults separately. Preserve active tasks and old committed state on refusal. |
+| R-15 | Enqueue mistaken for receipt | `TaskTimingEndpointTests.ReportReceipt`. Run the caller cases above. After `Sent` with a truncated tail and a full sibling prompt expect unknown delivery. Only the complete matching transcript plus existing receipt confirms the measured boundary once. |
+| R-16 | Telemetry vetoes task outcome | `TaskTimingEndpointTests.ObserverFault`. Fault server timing at claim, sync and settlement after genuine work. Compare with healthy arms. Same launch decision, sync debt, success/failure, canonical report digest and caller obligation. |
+| R-17 | Timing substitutes for validation | `TaskTimingEndpointTests.ValidationIndependent`. Time a rejecting receipt validator with complete telemetry, then an accepting one with absent timings. Rejection stays rejected and acceptance stays accepted. Keep measured validation separate from cleanup and report storage. |
+| R-18 | Summary disappears with task or upgrade loses existing data | `TaskTimingMigrationTests.UpgradePreservesTasks` checks the exact pre-upgrade task/event images and reads the timing row by full ID after operational pruning. Inspect Down for a safe reversal or explicit refusal on populated storage under the migration policy. Use separate tasks for the old-row comparison and the prune arm. No live rollback. |
+
+### Guard inventory
+
+One PC per protected invariant. Variants are independent breaks of that same invariant. Routine format, ranking and optional source labels are functional assertions. Re-evaluate this inventory against the actual diff before Review.
+
+| Guard | Plan reference and invariant | Control |
+|---|---|---|
+| G-1 | S1a, V-1. A bound row records without S0 | PC-1 |
+| G-2 | D-3, R-1. Only actual launch gets invocation time | PC-2 |
+| G-3 | D-2, R-2. Terminal send follows release and publication | PC-3 |
+| G-4 | D-2, R-2. One terminal handoff | PC-4 |
+| G-5 | D-2, R-3. Checkpoint verdict is independent | PC-5 |
+| G-6 | Performance budget, R-3. Terminal wait is bounded | PC-6 |
+| G-7 | D-2, R-4. Interrupted work stays incomplete | PC-7 |
+| G-8 | D-2, R-4. Recovery preserves event identity | PC-8 |
+| G-9 | D-7, R-5. Per-shard and aggregate limits include coverage | PC-9 |
+| G-10 | D-7, R-6. Only owned timing data may be mutated | PC-10 |
+| G-11 | D-7, R-5. Prune only finalized artifacts, refuse if full | PC-11 |
+| G-12 | D-7, R-7. Only typed telemetry leaves the producer | PC-12 |
+| G-13 | D-3, V-4. Active work wins over overlapping waits | PC-13 |
+| G-14 | D-3, R-8. Attempt is part of child identity | PC-14 |
+| G-15 | D-2, V-5. Publication reaches durable reader | PC-15 |
+| G-16 | D-2, R-9. Only a credential for this task, session and attempt may write | PC-16 |
+| G-17 | D-2, R-9. Server facts have a server writer | PC-17 |
+| G-18 | D-7, R-7. Ingest excludes untyped content | PC-18 |
+| G-19 | D-2, R-9. Content must match claimed digest | PC-19 |
+| G-20 | D-2, R-10. Identical replay is idempotent | PC-20 |
+| G-21 | D-2, R-10. A finished key is immutable | PC-21 |
+| G-22 | D-2, R-11. Disjoint updates survive contention | PC-22 |
+| G-23 | D-2, R-11. Atomic summary visibility | PC-23 |
+| G-24 | D-2, R-12. Recovery requires operator authority | PC-24 |
+| G-25 | D-2/D-7, R-12. Only a verified bundle can be credited | PC-25 |
+| G-26 | D-7, R-12. Import work is bounded | PC-26 |
+| G-27 | D-6, R-13. Read scope applies before projection | PC-27 |
+| G-28 | D-7, R-14. Limit the merged server summary and population | PC-28 |
+| G-29 | D-7, R-14. Preserve active history and expire old finished summaries | PC-29 |
+| G-30 | D-2, R-15. Only a matching complete prompt proves delivery | PC-30 |
+| G-31 | D-2, R-16. Observation cannot change settlement | PC-31 |
+| G-32 | D-2, R-17. Receipt validation retains authority | PC-32 |
+| G-33 | D-2, V-6. Refused dispatch remains distinct | PC-33 |
+| G-34 | D-2, R-18. Timing survives operational pruning | PC-34 |
+| G-35 | D-2, V-9/R-18. Upgrade preserves existing operational data | PC-35 |
+
+### Positive controls
+
+**Recipe S1a v1, binding required after Code.** Every variant below is **higher-tier-required** (`binding-missing`). PC-22 and PC-23 also need `backend-race-unproven` resolved by acknowledged barriers on isolated PostgreSQL sessions. Code records the actual cap K including the initial attempt, parser limits, deadlines, producer names, successful and denied wire fields, assertion sites and expanded rosters. Use those values in binding. No inferred routes, edits or wildcard discovery.
+
+Post-land Mutation runs every variant under the [mechanical contract](../../mechanical-pc-contract.md). At verified landed L bind literal compiling production edits, preimages, exact changed files, hashes, commands, prerequisites, phase output roots and loaded build identity. Run one literal method below, Min 1, in the project from its green row. Each variant starts from clean L. Force rebuild for baseline, break and observe the named red, restore exact bytes even after failure, rebuild for restored green. Each phase executes one, skips zero, passes 1/0/1, fails 0/1/0, exits 0/1/0. Require only the named assertion to fail. No compile, fixture, timeout, stale binary, extra red or selector failure qualifies. Preserve fresh TRX, receipts and restoration per attempt and phase in the assigned external evidence root. Use inherited local execution only and give no external process snapshot access. No snapshot commits. Code runs ordinary V/R and Review assesses the pending controls before land.
+
+**Reachability.** Pair invalid inputs with a known good sibling. Vary just the indicated field. Assert the first decisive production decision before downstream rejection can conceal the break, then check unchanged effects on green. Use distinct empty keys except on replay and contention. Capture first-call state inside transport, finish all joins even on failure, and read the independent representation before any fallback. For a busy path release only after observing handoff or an explicit failed handoff. For contention record both database session IDs, read versions, first commit, conflicting write and retry. At binding require working schedules, production branch evidence and exact before/after assertion values. A missing seam or equivalent mutation goes back for repair.
+
+| PC | Variant and case | Compiling defect and path to decision | Exact method filter | Decisive assertion, baseline → mutant |
+|---|---|---|---|---|
+| PC-1 | default | Gate task recording on ObserveBuilds. Valid owner and no flag. | `/*/*/CheckpointTaskPhaseTests/RecordsByDefault` | distinct-host 1 → 0 |
+| PC-2 | refusal | On refusal immediately before start use preflight as invocation time. Grant first and advance 3 s, with no process start. | `/*/*/CheckpointTaskPhaseTests/MeasuresBoundaries` | refused-invocation null → 3 s |
+| PC-3 | grouped | Move grouped send before final report publication. Hold the write with leases released. | `/*/*/CheckpointTaskPhaseTests/TerminalOrder` | grouped-report-ready true → false |
+| PC-3 | standalone | Move standalone send into the lease scope. Observe the release flag first, before checking the report. | `/*/*/CheckpointTaskPhaseTests/TerminalOrder` | standalone-released true → false |
+| PC-4 | once | Issue one additional terminal transport call for a completed two-row grouped run. Count before recipient deduplication. | `/*/*/CheckpointTaskPhaseTests/TerminalOrder` | grouped-posts 1 → 2 |
+| PC-5 | failed | Return success on a timing append fault after a one-failure TRX. Compare exit before parsing outputs. | `/*/*/CheckpointTaskPhaseTests/PreservesVerdict` | failed-exit 1 → 0 |
+| PC-6 | deadline | Set the shared terminal deadline to 3 s. Capture its timer registration while transport is gated, before advancing time. | `/*/*/CheckpointTaskPhaseTests/PreservesVerdict` | wait-budget 2 → 3 s |
+| PC-7 | partial | Report complete for a recovered nonempty journal lacking the terminal record. Cut after durable stage, allow append on reopen. | `/*/*/CheckpointTaskPhaseTests/RecoversStaged` | terminal-complete false → true |
+| PC-8 | replay | Count the staged event twice when reducing after lost acknowledgement. Inspect the recovered cost before returning the summary. | `/*/*/CheckpointTaskPhaseTests/RecoversStaged` | recovered build 5 → 10 s |
+| PC-9 | bytes | Accept the next byte above the shard allocation. Use an otherwise empty root and pin the admission result before IO. | `/*/*/CheckpointTaskPhaseTests/BoundsJournal` | byte-overflow refused → admitted |
+| PC-9 | records | Accept one more record at the reserved data count. Use a scaled count and spare byte headroom. | `/*/*/CheckpointTaskPhaseTests/BoundsJournal` | record-overflow refused → admitted |
+| PC-9 | shards | Relax only the shard maximum to 17 at admission. Use 16 tiny shards and a distinct new producer. | `/*/*/CheckpointTaskPhaseTests/BoundsJournal` | shard-17 refused → admitted |
+| PC-10 | root | Return admitted at the initial root decision for the redirected child. Inspect admission before IO in a disposable two-root fixture. | `/*/*/CheckpointTaskPhaseTests/OwnsOnlyTiming` | link-admitted false → true |
+| PC-10 | prune | Include the equally old canonical receipt in the eligible deletion set. Inspect the candidate set before applying it. | `/*/*/CheckpointTaskPhaseTests/OwnsOnlyTiming` | receipt-candidate false → true |
+| PC-11 | active | Treat active artifacts as finalized for pruning. Only an active old shard exists when the managed root is full. | `/*/*/CheckpointTaskPhaseTests/BoundsJournal` | active-victims 0 → 1 |
+| PC-11 | age | Shorten diagnostic expiry to 13 days. Finalized age 13.5 days and ample space. | `/*/*/CheckpointTaskPhaseTests/BoundsJournal` | kept-before-14d true → false |
+| PC-12 | output | Pass the raw synthetic exception message into the emitted diagnostic in place of a reason code. Trigger the sink fault after a valid event. | `/*/*/CheckpointTaskPhaseTests/TypedOnly` | diagnostic-canaries 0 → 1 |
+| PC-13 | overlap | Use wait sum as admission-only on the compatible raw-span arm with no receipt subtotal. | `/*/*/TaskTimingProjectionTests/AlignedWall` | admission-only 5 → 13 s |
+| PC-13 | clock | Return same-host exclusive wall for the unaligned arm with otherwise identical spans. | `/*/*/TaskTimingProjectionTests/AlignedWall` | exclusive-known false → true |
+| PC-14 | retry | Index attempted CP-1 costs by task and row alone, retaining the last value. Same task and build labels, two distinct attempts. | `/*/*/TaskTimingProjectionTests/AttemptsStaySeparate` | CP-1 costs [7,3] → [3] |
+| PC-15 | busy | Drop the grouped producer at the send boundary after the worker takes its batch. Release a busy reader, join the worker and query with no local fallback. | `/*/*/TaskTimingEndpointTests/PublishedReachesReader` | busy-run build 5 s → absent |
+| PC-15 | ready | Return from standalone publication after local persistence and before the API call. Use an available server, join the worker and query without local files. | `/*/*/TaskTimingEndpointTests/PublishedReachesReader` | ready-run build 5 s → absent |
+| PC-16 | credential | Allow a valid session-only principal at the task-principal decision. Use the same bound session and correct payload. | `/*/*/TaskTimingEndpointTests/BoundWritersOnly` | session-only admitted false → true |
+| PC-16 | task | Omit the task equality test for authentic A submitting a B payload under B's URL. Supply B's valid session and attempt. Inspect the task decision before session checks. | `/*/*/TaskTimingEndpointTests/BoundWritersOnly` | other-task admitted false → true |
+| PC-16 | session | Ignore the session comparison on the correct task and attempt with a foreign session. | `/*/*/TaskTimingEndpointTests/BoundWritersOnly` | other-session admitted false → true |
+| PC-16 | attempt | Accept a historical attempt without ownership proof. Keep task and submitted session consistent, omit just the historical binding. | `/*/*/TaskTimingEndpointTests/BoundWritersOnly` | unproven-attempt admitted false → true |
+| PC-17 | authority | Permit a valid server producer label through checkpoint allowlisting. Use otherwise valid fields and digest. | `/*/*/TaskTimingEndpointTests/BoundWritersOnly` | server-producer admitted false → true |
+| PC-18 | input | Admit a free-form phase value containing a synthetic canary at typed input validation. Keep producer and digest valid. | `/*/*/TaskTimingEndpointTests/BoundWritersOnly` | unsafe-phase admitted false → true |
+| PC-19 | digest | Accept the declared digest without comparing it to computed content on the first valid key. | `/*/*/TaskTimingEndpointTests/BoundWritersOnly` | bad-digest admitted false → true |
+| PC-20 | same | Classify an existing identical digest as a conflict on replay after lost response. | `/*/*/TaskTimingEndpointTests/ReplaysAndMerges` | replay-success true → false |
+| PC-21 | different | Treat a distinct valid digest on the same finished key as identical. Recompute the changed payload's digest. | `/*/*/TaskTimingEndpointTests/ReplaysAndMerges` | conflict true → false |
+| PC-22 | merge | On the acknowledged optimistic conflict retry, write only the second producer. First commit is visible on reload. | `/*/*/TaskTimingEndpointTests/MergeContention` | producer-count 2 → 1 |
+| PC-22 | bounded | Permit one extra retry at exhaustion. Inject a conflict on every attempt and count until the fixed cap plus one. | `/*/*/TaskTimingEndpointTests/MergeContention` | attempts K → K+1 |
+| PC-23 | atomic | Commit the replacement before injecting the precommit fault. Read from a third connection after handling the fault. | `/*/*/TaskTimingEndpointTests/MergeContention` | digest original → replacement |
+| PC-24 | principal | Allow an ordinary task principal at import entry with a valid retained bundle and no prior key. | `/*/*/TaskTimingEndpointTests/ImportVerified` | task-import admitted false → true |
+| PC-25 | bundle | Accept the wrong pinned bundle digest. Keep inner bytes and all bindings valid. | `/*/*/TaskTimingEndpointTests/ImportVerified` | bundle admitted false → true |
+| PC-25 | file | Accept a symlink as a regular import entry at initial admission. Target identical fixture bytes in a private sibling. | `/*/*/TaskTimingEndpointTests/ImportVerified` | linked-entry admitted false → true |
+| PC-26 | size | Allow limit plus one byte through initial size admission. Keep count and clock below bounds. | `/*/*/TaskTimingEndpointTests/ImportVerified` | oversize admitted false → true |
+| PC-26 | count | Allow one additional small record at the count limit with spare bytes. | `/*/*/TaskTimingEndpointTests/ImportVerified` | over-count admitted false → true |
+| PC-26 | time | Extend the reader deadline by one second. Advance half a second beyond the bound just before one more valid record. | `/*/*/TaskTimingEndpointTests/ImportVerified` | extra-read 0 → 1 |
+| PC-27 | task | Skip the restricted reader's task-scope decision on direct lookup. Use an exact foreign ID and authenticated viewer. | `/*/*/TaskTimingEndpointTests/ScopedReads` | foreign task visible false → true |
+| PC-27 | top | Drop viewer restriction from the top query. No explicit project requested, foreign item ranks first. | `/*/*/TaskTimingEndpointTests/ScopedReads` | foreign top items 0 → 1 |
+| PC-28 | merged | Apply the size ceiling to each input alone. Two valid payloads overflow only when combined. Measure encoded output before database constraints. | `/*/*/TaskTimingEndpointTests/SummaryLimits` | merged bytes ≤65536 → >65536 |
+| PC-28 | population | Allow a third summary in a scaled full two-entry store with no eligible victim. | `/*/*/TaskTimingEndpointTests/SummaryLimits` | stored count 2 → 3 |
+| PC-29 | retention | Make an expired active task eligible. Seed active and finished entries older than 90 days with space to spare. | `/*/*/TaskTimingEndpointTests/SummaryLimits` | active retained true → false |
+| PC-29 | expiry | Extend expiry to 91 days. Finalized age 90.5 days, under byte and count limits. | `/*/*/TaskTimingEndpointTests/SummaryLimits` | expired finished retained false → true |
+| PC-30 | sent | Set delivery time from SentAt when the note tail is missing. Keep a complete prompt on the other session. | `/*/*/TaskTimingEndpointTests/ReportReceipt` | delivery-known false → true |
+| PC-31 | settle | Convert timing-store failure to failed task status before saving an otherwise valid successful report. | `/*/*/TaskTimingEndpointTests/ObserverFault` | settled success → failed |
+| PC-31 | launch | Suppress enqueue on timing failure after a committed claim. Use a ready launch sink and inspect its count first. | `/*/*/TaskTimingEndpointTests/ObserverFault` | launch calls 1 → 0 |
+| PC-32 | validator | Return complete on a missing required row solely when timing is complete. Validator refusal is deterministic. | `/*/*/TaskTimingEndpointTests/ValidationIndependent` | credited false → true |
+| PC-33 | refusal | Map the measured post-claim launch refusal to accepted. Reopen attempt 1 after a successful retry. | `/*/*/TaskTimingEndpointTests/LifecycleWithoutRows` | launch outcome refused → accepted |
+| PC-34 | pruning | Add a cascading task foreign key in migration Up. Use an isolated matching operational task for the summary, then prune it. Inspect its remaining summary before other schema assertions. | `/*/*/TaskTimingMigrationTests/UpgradePreservesTasks` | retained summaries 1 → 0 |
+| PC-35 | upgrade | In Up change the seeded old task's title using a single migration SQL update matching its fixture title. Read through a new connection immediately after migration. | `/*/*/TaskTimingMigrationTests/UpgradePreservesTasks` | old task title original → changed |
+
+### Out of scope
+
+- S0 observation and replay remain separate. S1b owns MSBuild restore and inner project events. Run history, full class/method rankings, broker restoration, Git accounting and trend flags belong to S2–S5. Do not replay the historical CP-6 or the long incident selections.
+- Outside writes to owned paths are unsupported. Check custody once at the trust boundary before the first write or delete. Repeating Git queries, spawns or hashes to detect later outside changes adds complexity. The supported concurrent database producers and initial untrusted imports are in scope.
+- No change to caller transport, scheduler decisions, validation policy, receipt schemas or deployment. Native Windows reparse/ownership parity remains owed before Windows activation. Repeat the affected portable cases on a native Windows lane if the actual diff introduces Windows-specific behavior. No activation credit here.
+
+### Existing tests affected
+
+Use the current [standing rule](../../orchestration-loop.md#standing-operating-rules) and [CARD-1782 lookup](../../testing-and-build.md#impacted-classes-card-1782). These are impact notes for rc. Refresh against the actual diff. Only the new direct classes below enter ordinary verification.
+
+- Migration/model at the inspected master. `AppDbContextModelTests`, `RunnerDefaultMigrationTests`, `MigrationWindowGuardTests`, `BaselineEquivalenceTests`, `LegacyMigrationChainTests`, `WholeMigrationHistoryTests`, `SessionTranscriptSummaryMigrationInvariantTests`. Include window and derived callers `AddReviewRunExecutorClaimMigrationTests`, `RestrictCapabilityScopeDeleteMigrationTests`, `InboxConversationMigrationTests`, `ReviewOutboxSchemaTests`, `ReviewTriggerCoverageStoreTests`, `ReviewTriggerStoreTests`, `AgentTuiSecretMigrationPolicyTests` and textual hits such as `AdditiveMigrationRuleWitnessTests`, `ImpactedClassesSelectorTests` and `TestDbFixtureLifecycleTests`. Follow the [migration window](../../database-migrations.md#migration-testing-policy-2026-11-28) when the new ID is known. The old plan's pre-baseline downgrade roster is historical.
+- Public DTOs, routes and migration select `ContractSnapshotTests`. Statement budgets select `DelegationDispatchRecoveryBoundaryTests.C1149_C1150_Statement_budgets`. Dispatcher composition reaches `PhoneHomeRollingRunnerTests`, `RefOnlyProductionCompositionTests`, `DelegationTestServicesTests`, `DelegationHarnessCensusTests`. Also inspect `AgentTaskDispatcherPredicateTests`, `RunnerSettlementSyncTests` and `AgentReportStoreTests`.
+- Checkpoints reach `CheckpointReceiptSafetyTests`, `CheckpointTerminalReceiptTests`, `HostCleanupCheckpointReceiptTests`, `CheckpointAppTests`, `RowVerbTests`, `RunSchedulerTests`, `TimingJournalTests`. Old `CheckpointWarmBuildTests` is absent on this master. Check `CheckpointBuildBindingPathTests` for current binding. Include `CheckpointToolProjectContractTests` if project files change.
+- No existing TestTiming operation label or remote script function changes planned. `TestTimingOperationLabelTests` applies if Code adds a phase literal or changes a covered helper. No `RemoteScriptContractTests` selection.
+
+### Checkpoints
+
+Portable. Run on the assigned Code branch based on current master with this plan available. **S1a-red** commits and pushes only `RecordsByDefault` and its fixture. Use the existing runtime, fixture task/session IDs, valid source, slot trace, scripted one-result TRX and a reader for the agreed D-2/D-3 journal shape. No dependence on a future product type. S0's optional build record cannot satisfy the test-host predicate. CP-1 must fail at `distinct-host` (expected 1, actual 0) after the green inner row. **S1a-green** commits and pushes S1a and the other cases. CP-2 repeats that method within its class. CP-3 exercises the server, reducer and CLI together against one build. CP-4 covers the one new migration. Never run the red row on the green commit for original-red credit.
+
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
+|---|---|---|---|---|---|---|---:|---:|
+| CP-1 | S1a-red | `tests/Antiphon.Tests.Checkpoints -> bin-c2103-red/` | phase-red | `/*/*/CheckpointTaskPhaseTests/RecordsByDefault` | V-1 | 1 executed, 1 named failure, 0 skipped | 1 | 4 |
+| CP-2 | S1a-green | `tests/Antiphon.Tests.Checkpoints -> bin-c2103-tool/` | phase-tool | `/*/*/CheckpointTaskPhaseTests/*` | V-1, V-2, V-3, R-1, R-2, R-3, R-4, R-5, R-6, R-7 | 8 passed, 0 failed/skipped | 8 | 4 |
+| CP-3 | S1a-green | `tests/Antiphon.Tests -> bin-c2103-task/` | phase-task | `/*/*/(TaskTimingProjectionTests*)\|(TaskTimingEndpointTests*)\|(TaskTimingCommandTests*)/*` | V-4, V-5, V-6, V-7, V-8, R-7, R-8, R-9, R-10, R-11, R-12, R-13, R-14, R-15, R-16, R-17 | 15 passed, 0 failed/skipped | 15 | 30 |
+| CP-4 | S1a-green | `tests/Antiphon.Migrations.Tests -> bin-c2103-migration/` | phase-schema | `/*/*/TaskTimingMigrationTests/*` | V-9, R-18 | 1 passed, 0 failed/skipped | 1 | 7 |
+
+Run each listed row separately with its own slot-gated checkpoint driver and clean committed SHA. Use the row IDs explicitly. The bin names identify the isolated records. Use native bin/obj per the current driver. Keep each unedited CHECKPOINT line and fresh `.antiphon/checkpoints/<run-id>/rows/<CP>/run.trx` with its run ID, expected SHA, source and verified build. Check method identity and exact counts including the 2 + 11 + 2 CP-3 split. No suffix matches, skips, extra methods or parameter expansion. Exit 75 requires continued wait, 4 means no slot. CP-1 expects exit 1 only for the stated assertion. Others require 0. Do not use a build or fixture failure for red.
+
+```sh
+plan=docs/superpowers/plans/2026-11-27-card-2103-where-the-time-goes-plan.md
+sha=$(git rev-parse HEAD)
+row=CP-1  # change to CP-2, CP-3 or CP-4 on the green SHA
+case "$row" in
+  CP-1|CP-2) limit=4 total=4 wall=5 ;;
+  CP-3) limit=26 total=30 wall=36 ;;
+  CP-4) limit=5 total=7 wall=10 ;;
+esac
+scripts/antiphon checkpoints run --plan "$plan" --rows "$row" --expected-source-sha "$sha" \
+  --row-timeout "${limit}m" --total-timeout "${total}m" --hard-wall-timeout "${wall}m" \
+  --total-timeout-override-reason "CARD-2103 single row near twice retained paired execution p95"
+```
+
+### Cost
+
+**Code floor 45 minutes** = 4 + 4 + 30 + 7. Typical work about 14 minutes (1 + 1 + 9.5 + 2.5) excluding admission, authoring and any repair. CP-3 shares one verified build across three classes, saving two builds, about 14.7 minutes at the cohort median. No build reuse across changed SHAs or different projects. Allow separately for migration scaffolding during implementation, provisionally one incremental server build of 5 minutes plus 1 minute setup. No test run for scaffolding.
+
+**Mutation floor 1,040 minutes** for all 53 variants, 159 method runs. Each term pays for a fresh build plus setup, test and cleanup in each of three phases, plus one minute per variant to apply, check and restore. No shared outputs or batching discount. **Combined floor 1,085 minutes** before admission, binding, discovery, reporting and authoring.
+
+| Exact filters in the control table | Variants | Typical minutes per phase | Cycle minutes | Floor |
+|---|---:|---:|---:|---:|
+| PC-1–PC-12, checkpoint project | 17 | 1 | 3 × 1 + 1 | 68 |
+| PC-13–PC-33, server test project | 34 | 9 | 3 × 9 + 1 | 952 |
+| PC-34–PC-35, migration project | 2 | 3 | 3 × 3 + 1 | 20 |
+
+**Calibration.** Read-only sample of retained `/work/retained/*/*/.antiphon/checkpoints/202612{18..23}-*/report.json` on server2 through 2026-12-23 03:47 UTC. Debian 12, 24 cores, one-minute load 3.38–48.27 across these cohorts, analyzers off, clean verified source, successful granted build and granted green row with no skips. Pair by build ID, count once per run/row, add `executedSeconds` for paired time, keep waits separate. For the server single-method proxy use the first matching row per run in ordinal ID order to limit repeated build weighting. Times below are seconds, nearest rank. Mixed graph, cache and load make these project proxies. No exact S1a or Windows samples.
+
+| Cohort | n | Build / driver p95 | Paired median / p95 | Wait p95 build / driver | Paired p95 witness |
+|---|---:|---:|---:|---:|---|
+| Checkpoints 1–30 results, no exact singleton | 15 | 101.2 / 18.2 | 48.9 / 116.3 | 0 / 30 | 20261220-191357-6607 CP-2, `50117f97b940e879b98ee99c3807d605d03a83b9` |
+| Server 10–20 results | 127 | 761.4 / 170.2 | 538.1 / 877.5 | 45 / 120 | 20261220-005420-72c5 CP-5, `5c6aae3a5840d11c6b3de877b9db83ac82b5050b` |
+| Server single result | 53 | 813.9 / 176.6 | 501.4 / 906.2 | 60 / 195 | 20261219-184859-eec9 CP-4, `caf45362078033bfedf88eadd8edeb706be1799d` |
+| Migration single result | 21 | 123.4 / 105.5 | 128.5 / 193.2 | 15 / 75 | 20261222-140042-ace9 CP-3, `74b1ecb07c63d162559f74ade0067f93a7fe75a7` |
+
+**Timeouts.** EstimatedMinutes rounds twice paired p95 up. Derived total `max(30, 2 × 45 + 10) = 100` for the unused union, 30/30/70/30 by row. The importer's legacy `totalMinutes: 90` is distinct from `ExplicitTotalMinutes`. Leave the latter unset for derivation. Imported row limits are 15/15/90/21 minutes. Its 90-minute advisory reflects a shared server build. Splitting that row duplicates setup. Use the explicit single-row override above for each separate run. Row and build share one limit, sized to the larger p95. The measured driver targets alone are 1/1/6/4 minutes. Hard wall includes separate admission headroom near twice the two wait p95s. Keep the existing finite broker policy. Use the same project limits at binding, except server single-method phases budget 28/31/40 minutes. These are ceilings. Send any selection, batch or run expected or observed above 30 minutes to Debug with the filter, SHA, platform, host/load, run and phase evidence. Execute phases separately.
+
+**[R10 and R11](../../test-performance-standards.md#r10-cheap-seams)**
+
+1. Every new method and internal arm targets **0 setup / 0 product / 0 teardown child starts** on Linux and Windows. No Git launcher (three processes per Windows call), dotnet, shell, runner, validator CLI or timing subprocess. Windows start penalty 0 × 0.6 s. Count the checkpoint driver, SDK, outer test host, shared database bootstrap/container and any cache helpers separately per run. Capture actual counts including descendants.
+2. Share one PostgreSQL fixture and migrated template per assembly process and one TestServer for CP-3. Route isolated database clones by fixture identity. CP-4 separately needs the real predecessor for migration replay. Budget CP-3 readiness 15 s, template 15 s, clones and seed 10 s, host 10 s, bodies 20 s, teardown 10 s. CP-4 readiness 15 s, migrations 35 s, clone and seed 5 s, body 10 s, teardown 5 s. Checkpoint driver fixture target 2 s setup, 8 s bodies, 3 s cleanup. These are provisional phase estimates within driver time.
+3. Seed rows and files directly. Replay only the measured transition, lost acknowledgement, interrupted publication, upgrade or queue delivery. Use in-process repository facts. Keep the scratch project outside a checkout and supply source, host, tool and Git observations explicitly.
+4. One tiny project and case, two rows only for reuse/overlap, two attempts and one sibling for isolation. Use small injected limits with at-limit and limit+1 inputs and pin production defaults. Count encoded bytes. No 512 MiB tree or 10,000-row seed.
+5. Use `ControlledTimeProvider` for executor, publication and import deadlines, `FakeTimeProvider` for lifecycle, queue and expiry. Gate on armed timers, entry, release, commit, recovery and receipt. No sleeps or host-speed verdicts. Bound async waits by test cancellation, retain fixture hang/cleanup bounds and join all owners. Propagate cancellation into individual IO, HTTP and database calls.
+6. Assert the operation, observed interval and durable outcome. Scripted child, slot and sync answers suffice. Use the real timing parser/handler with an injected transport to the server fixture. No exact command-string assertions or new CLI process contract. The existing driver fidelity and platform suites own actual process behavior.
+7. Share the source observation, lease identity, parsed TRX and receipt snapshot per invocation. Preserve authoritative receipt handling. No extra Git, restore, launch or repeated file hashes for timing.
+8. Group by qualified ID once, sort intervals once and page the indexed summary. Doubling inputs should avoid a pairwise overlap walk, replay per row or full directory scan per producer.
+9. Parallel cases own independent clocks, roots, IDs, fault gates and clones. Serialize shared mutable fixture bindings and the deliberate two-writer schedule within its case. Use a distinct session for each queue world.
+10. No child-process limiter for pure in-process cases. Keep existing database clone throttling. If a path reaches a real spawner, record it and apply the owning assembly's limiter. Avoid global console/environment mutation.
+11. Four build identities, at most three cold projects with one changed-SHA rebuild. One isolated build per row. Keep standard outputs incremental. No Unit shard duplication.
+12. CP-1 is the narrow first red. CP-2 is Checkpoints Unit, CP-3 is two reducer Unit results and 13 server/CLI Integration results, CP-4 is migration Integration. Server-backed command tests consume the same mapped routes. Record Checkpoints/Driver, Nightly/Scripts, server Core/Persistence/Migrations/API and downstream test project references with the executed manifest. Leave broader dependency coverage to rc.
+
+**Gaps and measurement.** Existing runtime, driver, queue, DB and HTTP seams suffice for these witnesses. S1a must expose its new timing boundaries to the scripted clock, including monotonic process observation where S0 records UTC, plus its terminal handoff, limit inputs and fault gates. The actual retry cap, parse limits and mutation bytes require Code binding. No new product timeout or schema choice is implied. Retain TRX, row/build receipts, exact membership, platform, load, source, timing JSONL and fixture/external-call spans by run, attempt and category. Report unavailable spans, unattributed time and overlapping work separately. Record absolute and relative overhead against a comparable already-budgeted baseline, the 1% goal and task/top read targets from Performance budget. Missing comparable data remains unknown. Under CARD-2103/1404 refine after up to three routine deliveries per cohort, at most 20 comparable observations, without calibration runs.
+
+Handoff — guards=35, mapped=35, missing=0, duplicate PC maps=0. Mutation runs all 35 PCs and all 53 variants after land.
