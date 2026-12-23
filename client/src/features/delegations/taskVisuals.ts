@@ -1,5 +1,5 @@
 import type { AgentModelLevel } from '../../api/agents'
-import type { AgentTaskStatus, AgentTaskSummaryDto, WorkspaceMode } from '../../api/agentTasks'
+import type { AgentTaskStatus, AgentTaskSummaryDto, BlockedContextDto, WorkspaceMode } from '../../api/agentTasks'
 import type { AgentKind } from '../../api/boards'
 
 /**
@@ -108,6 +108,10 @@ export type LaneKey = 'queued' | 'working' | 'blocked' | 'done'
 
 /** Terminal statuses — the server's `since` clause, Home's `IsOpenBound`, and this board all agree. */
 export const SETTLED_STATUSES: AgentTaskStatus[] = ['Succeeded', 'Failed', 'Canceled']
+
+export function isReportBlock(blocked?: BlockedContextDto | null): boolean {
+  return blocked?.kind === 'RunnerSync' || blocked?.kind === 'ReportCompleted'
+}
 
 export function isSettled(status: AgentTaskStatus): boolean {
   return SETTLED_STATUSES.includes(status)

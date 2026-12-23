@@ -4046,6 +4046,7 @@ public sealed partial class AgentTaskDispatcher
     {
         // Typed decisions are saved in another scope. A long-lived sweep context must
         // observe acknowledgement/rearm before using its outstanding-hold shortcut.
+        var batchRevision = task.ConcurrencyToken;
         if (task.CeilingHoldEpisodeId is not null)
             await _store.ReloadAsync(task, ct);
         if (task.Status is not (AgentTaskStatus.Dispatched or AgentTaskStatus.Working)
@@ -4053,9 +4054,13 @@ public sealed partial class AgentTaskDispatcher
             return false;
         var sessionId = task.AgentSessionId!.Value;
 
+        // A Reply while an earlier task was being swept can close another pause.
+        var revision = task.ConcurrencyToken;
+        if (revision != batchRevision)
+            paused = await TaskDeadlinePolicy.PauseAsync(_store.Deadlines, task, UtcNow(), ct);
+
         // First pass on the stored rows alone. TaskDeadlinePolicy returns null in one
         // comparison for anything not yet near a limit, so the ordinary tick costs nothing.
-        var revision = task.ConcurrencyToken;
         var suspected = await TaskDeadlinePolicy.EvaluateAsync(_store.Deadlines, task, UtcNow(), _settings, ct, paused: paused);
         if (suspected is not { Breached: true })
             return false;
