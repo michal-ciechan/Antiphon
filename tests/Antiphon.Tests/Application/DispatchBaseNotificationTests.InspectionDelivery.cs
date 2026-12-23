@@ -112,7 +112,6 @@ public partial class DispatchBaseNotificationTests
             }
             var originalQueues = new Dictionary<Guid, Guid>();
             var originalAttempts = new Dictionary<Guid, int>();
-            DateTime? interruptedDue = null;
             await using (var read = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
             {
                 var rows = await read.SessionQueuedMessages.AsNoTracking().Where(q => q.SourceTaskId == taskId && q.SourceLandNotificationId != null).ToListAsync();
@@ -143,7 +142,7 @@ public partial class DispatchBaseNotificationTests
                     foreach (var row in interrupted)
                     {
                         originalAttempts[row.Id] = row.DeliveryAttempts;
-                        interruptedDue = row.LastDeliveryStartedAt!.Value.AddSeconds(37);
+                        row.LastDeliveryStartedAt.ShouldNotBeNull();
                         prompts.ShouldContain(p => PromptSubmissionMatch.IsCompleteIn(row.Body, p.Text ?? ""));
                     }
                 }
@@ -156,8 +155,7 @@ public partial class DispatchBaseNotificationTests
             await h.DisposeAsync();
             h = await OpenAsync(parent, parentAgent);
             if (scenario == "busy") await h.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
-            if (scenario == "enqueue-fails") await Task.Delay(TimeSpan.FromSeconds(6));
-            if (interruptedDue is DateTime due && due > DateTime.UtcNow) await Task.Delay(due - DateTime.UtcNow);
+            if (scenario is "enqueue-fails" or "prompt-before-verdict") await AgeAsync(TimeSpan.FromSeconds(37));
             await ScanAsync(h, boundary);
             if (scenario is "prompt-before-verdict" or "lost-wakeup")
             {
@@ -197,6 +195,19 @@ public partial class DispatchBaseNotificationTests
             (await final.TranscriptEntries.CountAsync(p => p.AgentSessionId == replacement.SessionId && p.Kind == TranscriptKinds.UserPrompt)).ShouldBe(0);
         }
         finally { boundary.Disable(); await h.DisposeAsync(); }
+
+        // The restart reads its deadlines from the database, so moving the stored times back is the passing of that time.
+        async Task AgeAsync(TimeSpan age)
+        {
+            await using var stored = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+            foreach (var note in await stored.AgentTaskLandNotifications.Where(n => n.TaskId == taskId).ToListAsync())
+                note.NextAttemptAt -= age;
+            foreach (var row in await stored.SessionQueuedMessages.Where(q => q.SourceTaskId == taskId).ToListAsync())
+                row.LastDeliveryStartedAt -= age;
+            foreach (var prompt in await stored.TranscriptEntries.Where(p => p.AgentSessionId == parent).ToListAsync())
+                prompt.Timestamp -= age;
+            await stored.SaveChangesAsync();
+        }
 
         async Task<BridgeQueueHarness> OpenAsync(Guid? session = null, Guid? agent = null)
         {

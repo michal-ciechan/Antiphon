@@ -649,7 +649,7 @@ public partial class DispatchBaseNotificationTests
 
         var scans = new ScanBoundary();
         await using var provider = CreateProvider(schema.ConnectionString, Path.GetTempPath(), "master", boundary: scans);
-        await RunIntentScanAsync(provider, scans, cycles: 1, ct);
+        await RunIntentScanAsync(provider, scans.IntentPulse, cycles: 1, ct);
 
         await using var afterFirst = CreateContext(schema);
         foreach (var id in dueIds)
@@ -666,7 +666,7 @@ public partial class DispatchBaseNotificationTests
         await afterFirst.AgentTaskDispatchWarningIntents.Where(i => i.Id == futureId)
             .ExecuteUpdateAsync(u => u.SetProperty(i => i.NextAttemptAt, now.AddMinutes(-1)), ct);
 
-        await RunIntentScanAsync(provider, scans, cycles: 1, ct);
+        await RunIntentScanAsync(provider, scans.IntentPulse, cycles: 1, ct);
         await using var afterSecond = CreateContext(schema);
         (await afterSecond.AgentTaskDispatchWarningIntents.SingleAsync(i => i.Id == futureId, ct))
             .MaterializedAt.ShouldNotBeNull("PC-88: a newly due low Id must be revisited after cursor reset");
@@ -676,10 +676,8 @@ public partial class DispatchBaseNotificationTests
     /// V-27 / G-89, G-90: one poison row cannot abort later rows, and an intent-query fault cannot
     /// suppress the notification pass.
     /// </summary>
-    // R5 (CARD-1638): 2x the one measured sample, 90.6s on Windows rc run d47848cc.
-    // Provisional: n=1.
     [Test]
-    [Timeout(182_000)]
+    [Timeout(120_000)]
     [Arguments("row")]
     [Arguments("query")]
     public async Task C508_IntentScanIsolation(string fault, CancellationToken ct)
@@ -717,7 +715,8 @@ public partial class DispatchBaseNotificationTests
         var scans = new ScanBoundary { PoisonId = fault == "row" ? poisonId : Guid.Empty };
         await using var provider = CreateProvider(schema.ConnectionString, Path.GetTempPath(), "master",
             interceptor: interceptor, boundary: scans);
-        await RunIntentScanAsync(provider, scans, cycles: 1, ct);
+        // The query fault ends the intent scan before its pulse, so that arm waits for the end of the whole pass.
+        await RunIntentScanAsync(provider, fault == "query" ? scans.NotificationPulse : scans.IntentPulse, cycles: 1, ct);
 
         await using var verify = CreateContext(schema);
         if (fault == "row")
@@ -834,7 +833,7 @@ public partial class DispatchBaseNotificationTests
     }
 
     private static async Task RunIntentScanAsync(
-        ServiceProvider provider, ScanBoundary scans, int cycles, CancellationToken ct)
+        ServiceProvider provider, SemaphoreSlim pulse, int cycles, CancellationToken ct)
     {
         var worker = new AgentTaskLandNotificationHostedService(
             provider.GetRequiredService<IServiceScopeFactory>(),
@@ -845,7 +844,7 @@ public partial class DispatchBaseNotificationTests
         try
         {
             for (var i = 0; i < cycles; i++)
-                await scans.IntentPulse.WaitAsync(TimeSpan.FromSeconds(90), ct);
+                (await pulse.WaitAsync(TimeSpan.FromSeconds(90), ct)).ShouldBeTrue("the hosted scan never reached its pulse");
         }
         finally
         {
