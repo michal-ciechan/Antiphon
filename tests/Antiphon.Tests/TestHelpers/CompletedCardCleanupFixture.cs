@@ -41,7 +41,7 @@ internal sealed class CompletedCardCleanupFixture : IAsyncDisposable
     /// <summary>Fixture-only cohort. Shipped configuration stays Execute=false and CardDoneAfterUtc=null.</summary>
     public WorktreeResidueSettings Residue { get; } = new() { Execute = true, MinSettledMinutes = 120 };
 
-    private CompletedCardCleanupFixture(TimeProvider? clock, string? sourceRoot = null, string? reportRoot = null)
+    internal CompletedCardCleanupFixture(TimeProvider? clock, string? sourceRoot = null, string? reportRoot = null, Guid? taskId = null)
     {
         var checkout = new DirectoryInfo(AppContext.BaseDirectory);
         while (checkout is not null && !File.Exists(Path.Combine(checkout.FullName, "Antiphon.sln"))) checkout = checkout.Parent;
@@ -49,7 +49,7 @@ internal sealed class CompletedCardCleanupFixture : IAsyncDisposable
             ".antiphon", "test-output", "c1017", Guid.NewGuid().ToString("N"));
         if (FixtureRootRefusal(root, reportRoot, Path.GetTempPath()) is { } refusal)
             throw new InvalidOperationException($"{refusal}: {root} is under {Path.GetTempPath()}; run from a checkout outside the temp directory.");
-        Host = new LandingSafetyHarness(root)
+        Host = new LandingSafetyHarness(root, taskId)
         {
             Clock = clock ?? TimeProvider.System,
             ConfigureServices = services =>

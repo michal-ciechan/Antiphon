@@ -344,20 +344,34 @@ public sealed partial class CardWorktreeCleanupRecoveryTests
         race.Count(c => c == "already_accepted").ShouldBe(1);
         (await observer.WorktreeResidueRuns.AsNoTracking().SingleAsync(r => r.Id == concurrent)).ActionsAccepted.ShouldBe(1);
         (await s.RowsAsync(concurrent)).Count.ShouldBe(1);
-        var crashed = await NewRunAsync();
-        await CompletedCardCleanupCrashWorker.CrashAsync(f, crashed);
-        (await s.RowsAsync(crashed)).Single().EndpointId.ShouldBe(f.EndpointId);
+        await observer.WorktreeResidueRuns.ExecuteUpdateAsync(x => x.SetProperty(r => r.FinishedAt, DateTime.UtcNow));
+        await CompletedCardCleanupCrashWorker.CrashAsync(f);
+        var crashed = await observer.WorktreeResidueRuns.Where(r => r.FinishedAt == null).Select(r => r.Id).SingleAsync();
+        var original = (await s.RowsAsync(crashed)).Single();
+        original.EndpointId.ShouldBe(f.EndpointId);
+        original.AcceptedAt.ShouldNotBeNull();
+        original.OperationId.ShouldBeNull();
         (await f.IntentsAsync()).ShouldBe(0);
         (await f.SentinelAsync()).ShouldBe(f.OriginalBytes);
         await f.Host.RestartServicesAsync();
-        var replacement = Path.Combine(f.Host.Fixture.Root, "trees", "replacement");
-        Directory.CreateDirectory(replacement);
-        var sentinel = Path.Combine(replacement, "keep");
-        await File.WriteAllTextAsync(sentinel, "other workspace");
-        await f.ChangeTaskAsync(t => t.WorktreePath = replacement);
-        (await s.RunAsync()).ActionsAccepted.ShouldBe(0);
-        (await File.ReadAllTextAsync(sentinel)).ShouldBe("other workspace");
-        await f.ChangeTaskAsync(t => t.WorktreePath = f.Tree);
+        // A second owned branch at the managed path is independently eligible.
+        // Discovery will see both targets. The spent visit belongs only to the first.
+        var git = f.Host.Fixture;
+        var replacement = "feat/card-1017-code-" + f.TaskId.ToString("N")[..8];
+        var oldBranch = "feat/card-task-" + f.TaskId.ToString("N")[..8];
+        await git.RequiredAsync(f.Tree, "switch", "-c", replacement);
+        await f.ChangeTaskAsync(t => t.WorktreeBranch = replacement);
+        CardWorktreeCleanupService.ClassifyOwnership(await observer.AgentTasks.AsNoTracking().SingleAsync(), f.Tree,
+            replacement, Path.GetDirectoryName(f.Tree)).ShouldBeNull();
+        var changed = await s.RunAsync();
+        changed.ActionsAccepted.ShouldBe(0);
+        var replacementVisit = (await s.RowsAsync(changed.Id)).Single(r => r.Branch == "refs/heads/" + replacement);
+        replacementVisit.ReasonCode.ShouldBe("admission_identity_changed");
+        replacementVisit.EndpointId.ShouldNotBe(f.EndpointId);
+        (await f.SentinelAsync()).ShouldBe(f.OriginalBytes);
+        (await git.RequiredAsync(f.Tree, "rev-parse", "HEAD")).Trim().ShouldBe(git.SeedSha);
+        await git.RequiredAsync(f.Tree, "switch", oldBranch);
+        await f.ChangeTaskAsync(t => t.WorktreeBranch = oldBranch);
 
         var admissionVisibleAtIo = false;
         f.Host.Fixture.Git.BeforeCommandAsync = async (_, _, ct) =>
@@ -378,6 +392,11 @@ public sealed partial class CardWorktreeCleanupRecoveryTests
         (await observer.WorktreeResidueRuns.AsNoTracking().SingleAsync(r => r.Id == crashed)).ActionsAccepted.ShouldBe(1);
         (await observer.TaskWorktreeRetirements.SingleAsync(r => r.TaskId == f.TaskId)).CommandIntentId
             .ShouldBe((await s.RowsAsync(run.Id)).Single(r => r.AcceptedAt != null).OperationId);
+        var recovered = (await s.RowsAsync(crashed)).Single();
+        recovered.Id.ShouldBe(original.Id);
+        recovered.AcceptedAt.ShouldBe(original.AcceptedAt);
+        recovered.EndpointId.ShouldBe(f.EndpointId);
+        recovered.OperationId.ShouldBe((await observer.TaskWorktreeRetirements.SingleAsync()).CommandIntentId.ShouldNotBeNull());
         (await f.IntentsAsync()).ShouldBe(1);
         await f.AssertRemovedAsync();
     }
@@ -395,7 +414,7 @@ public sealed partial class CardWorktreeCleanupRecoveryTests
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             await using var writer = owner.Host.CreateContext();
             var run = await writer.WorktreeResidueRuns.AsNoTracking().SingleAsync(r => r.FinishedAt == null, timeout.Token);
-            var lane = seam == "runner" ? "CardDoneMirror" : "CardDoneLocal";
+            var lane = seam is "runner" or "inspection" ? "CardDoneMirror" : "CardDoneLocal";
             var visits = await writer.WorktreeResidueRunCandidates.AsNoTracking()
                 .Where(r => r.RunId == run.Id && r.AcceptedAt != null).ToListAsync(timeout.Token);
             visits.Count.ShouldBe(run.ActionsAccepted);
@@ -413,10 +432,11 @@ public sealed partial class CardWorktreeCleanupRecoveryTests
             reached.Add(seam);
         }
         f.Host.Fixture.Git.BeforeUnregister = _ => WriterAsync(f, "git");
+        m.BeforeInspection = _ => WriterAsync(f, "inspection");
         m.BeforeRemoval = (_, _) => WriterAsync(f, "runner");
         var result = await s.RunAsync();
         result.ActionsAccepted.ShouldBe(2);
-        m.EnteredRemovalOperationIds.Distinct().Count().ShouldBe(1);
+        m.EnteredRemovalOperationIds.Count.ShouldBe(1);
         await f.AssertRemovedAsync();
         Directory.Exists(m.Mirror).ShouldBeFalse();
 
@@ -425,7 +445,7 @@ public sealed partial class CardWorktreeCleanupRecoveryTests
         await queue.PublishAsync();
         published.Host.Boundary = new QueueWitness(() => WriterAsync(published, "queue"));
         (await queue.RunAsync()).Queued.ShouldBe(1);
-        reached.Order().ShouldBe(new[] { "git", "queue", "runner" });
+        reached.Order().ShouldBe(new[] { "git", "inspection", "queue", "runner" });
 
         await using var racing = await CompletedCardCleanupFixture.CreateAsync();
         var other = new CompletedCardSchedulingFixture(racing);

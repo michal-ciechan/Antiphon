@@ -13,15 +13,15 @@ internal static class CompletedCardCleanupCrashWorker
     internal const string Marker = "ANTIPHON_C1033_DEBIT_WORKER";
     private const string Connection = "ANTIPHON_C1033_TEST_CONNECTION";
     private const string Cut = "after-debit";
-    private sealed record Request(string Root, Guid Owner, Guid Run, Guid TaskId, Guid EndpointId);
+    private sealed record Request(string Root, Guid Owner, Guid TaskId, Guid EndpointId, string SeedSha);
 
-    internal static async Task CrashAsync(CompletedCardCleanupFixture f, Guid runId)
+    internal static async Task CrashAsync(CompletedCardCleanupFixture f)
     {
         var root = f.Host.Fixture.Root;
         var owner = Guid.NewGuid();
         await File.WriteAllTextAsync(Path.Combine(root, "owner"), owner.ToString());
         var ready = Path.Combine(root, "debit-ready");
-        var request = new Request(root, owner, runId, f.TaskId, f.EndpointId);
+        var request = new Request(root, owner, f.TaskId, f.EndpointId, f.Host.Fixture.SeedSha);
         var prepared = CrashWorkerProcess.Prepare(new(Marker, JsonSerializer.Serialize(request), Connection,
             f.Host.Schema.ConnectionString, "/*/*/CardWorktreeCleanupRecoveryTests/C1033_AdmissionPrecedesIo", ready, Cut));
         await using var worker = CrashWorkerProcess.Start(prepared);
@@ -50,12 +50,17 @@ internal static class CompletedCardCleanupCrashWorker
             .SingleAsync(e => e.Id == r.EndpointId && e.Target.TaskId == r.TaskId, ct);
         if (endpoint.WorktreePath != Path.Combine(r.Root, "trees", "card-task-" + r.TaskId.ToString("N")[..8]))
             throw new InvalidOperationException("foreign endpoint");
-        var admission = new WorktreeResidueAdmission(new WorktreeResidueSweepStore(db), new EfUnitOfWork(db), TimeProvider.System);
-        var row = WorktreeResidueSweepService.EndpointRow(endpoint, r.Run, DateTime.UtcNow);
-        if (await admission.AcceptAsync(row, $"endpoint:{endpoint.Id:N}", ct) is not null)
-            throw new InvalidOperationException("visit refused");
-        await File.WriteAllTextAsync(Path.Combine(r.Root, "debit-ready"),
-            JsonSerializer.Serialize(new { cut = Cut, worker = Environment.ProcessId }), ct);
-        await Task.Delay(Timeout.Infinite, ct);
+        // The parent owns disposal. Drive the real sweep to its first Git boundary.
+        var fixture = new CompletedCardCleanupFixture(null, r.Root, taskId: r.TaskId);
+        fixture.SetCutoff(endpoint.Target.Cleanup.DoneAt.AddDays(-1));
+        fixture.Host.Attach(new IsolatedTestSchema("worker-observer-only", Environment.GetEnvironmentVariable(Connection)!), r.SeedSha);
+        fixture.Host.Fixture.Git.BeforeCommandAsync = async (_, _, token) =>
+        {
+            await File.WriteAllTextAsync(Path.Combine(r.Root, "debit-ready"),
+                JsonSerializer.Serialize(new { cut = Cut, worker = Environment.ProcessId }), token);
+            await Task.Delay(Timeout.Infinite, token);
+        };
+        await new CompletedCardSchedulingFixture(fixture).RunAsync(ct);
+        throw new InvalidOperationException("scheduled visit did not reach inspection");
     }
 }
