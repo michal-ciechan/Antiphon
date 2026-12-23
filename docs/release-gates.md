@@ -480,15 +480,27 @@ R-2 junction and custody qualification stays pending/required.
 rows and that those obligation gaps still leave coverage incomplete. Since CARD-1686
 it keeps no list of its own: it derives the census from the prefixed policy rows and
 the `[NativeLinuxOnly]` markers under each suite's project directory, and fails on a
-marker without a row or a row without a marker. The census is line-based and never
-lexes C# strings or comments. A line whose trimmed text starts with `[NativeLinuxOnly(`
-is a marker and is parsed. Any other use of the whole word `NativeLinuxOnly` or
-`NativeLinuxOnlyAttribute` fails closed as `marker-noncanonical`, unless its line
-starts with `//`, `/*` or `*` or its file is one of the exact-path exemptions listed
-in `tests/Antiphon.Tests/Scripts/LinuxOnlyCensus.cs` (the attribute definition and the witnesses that reflect over it). So a
-stacked, qualified, spaced or split-line marker, a `using` alias, a string literal and
-a trailing comment all fail, and a marker inside `#if false` or a block comment still
-counts (`C1686_LinuxOnlyCensus` proves these on fixtures). The selection set `release-gate.platform` runs
+marker without a row or a row without a marker. Roslyn parses candidate sources
+as portable .NET 9 Release, C# 13, with all native platforms enabled on every host.
+The first syntax error, even after the last marker, gives `lexer-failure` with the
+physical file, line and diagnostic ID. Only complete declarations before that line
+can count. Explicit `#error` and `#warning` messages do not affect syntax validity.
+
+The trimmed line must start with `[NativeLinuxOnly(` and the attribute must be
+alone in a complete one-line list on a class, record, struct or method. An unsupported
+owner gives `marker-unparsed`. Other whole-word uses of `NativeLinuxOnly` or
+`NativeLinuxOnlyAttribute`, including second uses, literals and trailing comments,
+give `marker-noncanonical`. Exceptions cover comment-only lines beginning with
+`//`, leading block comments and their star-prefixed continuations up to the first
+`*/`, and specific reference forms in the exact files listed in
+`tests/Antiphon.Tests/Scripts/LinuxOnlyCensus.cs`. A block comment cannot supply a key.
+
+A genuine marker inside disabled text such as `#if false` still counts. The census
+parses a separate view for each enclosing sequence of conditional arms containing
+a disabled marker word. A broken view fails and cannot override the original parse.
+An unresolved arm, ambiguous declaration or 257th distinct requested path gives
+`unsupported-conditional-marker` with the file and physical line.
+The selection set `release-gate.platform` runs
 `ReleaseGatePlatformTests` when the policy, the census (`LinuxOnlyCensus.cs`) or a narrowly routed marker
 file changes; any other marker file has no rule and selects Full. The compiled
 marker witness is `NativeLinuxPolicyWitnessTests` in each of the four suites.
