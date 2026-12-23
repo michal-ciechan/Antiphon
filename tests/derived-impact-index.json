@@ -24217,8 +24217,8 @@
         "ScheduleCardActionTests",
         "Server2RollingDriverTests",
         "VolumeRetirementApplyGateTests",
-        "WindowsUnitPlatformAdmissionInvariantTests",
-        "WindowsUnitPlatformAdmissionTests"
+        "WindowsUnitPlatformAdmissionTests",
+        "AntiphonLogsTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -24591,14 +24591,14 @@
       "reason": "cap",
       "owed": 65,
       "first": [
+        "RunnerPushCredentialDocsTests",
         "AdditiveMigrationRuleWitnessTests",
         "CodexGpt62LadderTests",
         "CodexRootExecContractInvariantTests",
         "CommitOnSettleDocumentationTests",
         "DockerStackDocumentationTests",
         "EvidencePolicyWorkflowTests",
-        "GrokRunnerImageContractTests",
-        "GrokSha256PinTests"
+        "GrokRunnerImageContractTests"
       ],
       "owedClasses": [
         "AdditiveMigrationRuleWitnessTests",
@@ -24620,7 +24620,6 @@
         "E2ECopyOwnedPtyHostAppHostContractTests",
         "EvidencePolicyWorkflowTests",
         "GitMinimumVersionGuardTests",
-        "GitRepositoryProbeBoundaryTests",
         "GithubCredentialHelperTests",
         "GrokRunnerImageContractTests",
         "GrokSha256PinTests",
@@ -24649,6 +24648,7 @@
         "ReviewEvalCaseFormatTests",
         "ReviewTestQualityChecklistWitnessTests",
         "RunnerDrainScriptInvariantTests",
+        "RunnerPushCredentialDocsTests",
         "RunnerSlotsCommandInvariantTests",
         "SeedSmokeTargetingPackContractTests",
         "SelectorLineEndingAttributeTests",
@@ -26332,9 +26332,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 839,
+      "classes": 838,
       "reason": "cap",
-      "owed": 814,
+      "owed": 813,
       "first": [
         "AgentTaskCardBindingTests",
         "AgentTaskLandApprovalRequestTests",
@@ -26533,7 +26533,6 @@
         "ChannelInputWithheldIncidentTests",
         "ChannelOutboundCaptureTests",
         "ChannelOutboundComposedTransportTests",
-        "ChannelOutboundContractTests",
         "ChannelOutboundDeadlineTests",
         "ChannelOutboundDiscoveryTests",
         "ChannelOutboundDispatchIntegrationTests",
@@ -64846,6 +64845,7 @@
         "DindRunnerContractTests",
         "DockerStackContractTests",
         "DotnetToolManifestContractTests",
+        "GitRepositoryProbeBoundaryTests",
         "HangfireStorageSelectionTests",
         "HostCleanupCheckpointExtractionTests",
         "KeepSixDocumentationTests",
@@ -64855,7 +64855,6 @@
         "PostgresPoolConfigurationTests",
         "RcBridgeProbePlatformTests",
         "RemoteScriptContractTests",
-        "RunnerPushCredentialDocsTests",
         "Server2PostgresComposeInvariantTests",
         "Server2ProductionServerContractTests",
         "Server2SidecarStandingAgentsTests",
@@ -64982,6 +64981,19 @@
       "path": "tests/Antiphon.Tests/Invariants/C1514LandingSplitBudgetTests.cs",
       "classes": [
         "DerivedImpactIndexInvariantTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Invariants/CheckoutSnapshot.cs",
+      "classes": [
+        "CodexRootExecContractInvariantTests",
+        "DerivedImpactIndexInvariantTests",
+        "GitRepositoryProbeBoundaryTests",
+        "LiveLaneGateScanInvariantTests",
+        "LiveLaneInventoryInvariantTests",
+        "PlanCheckpointClassSelectionGuardTests",
+        "TestLaneCategoryGuardTests",
+        "WindowsUnitPlatformAdmissionInvariantTests"
       ]
     },
     {
@@ -68640,6 +68652,7 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixtureLifecycle.cs",
       "classes": [
+        "ChannelOutboundContractTests",
         "PostgresJitPolicyTests",
         "TestDbBakedImageDataDirectoryTests",
         "TestDbBakedImageLifecycleTests",
