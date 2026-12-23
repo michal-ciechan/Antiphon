@@ -188,7 +188,7 @@ public sealed class PhoneHomeCommandDispatcher
             if (_slotLedger?.LastCommittedSummary is not { } summary) return null;
             // Free space can change between heartbeats without a ledger write or a lease attempt.
             var root = RunnerWorkspaceService.WorkspaceRoots(_settings.AllowedCwd).Worktrees;
-            try { return RunnerWorkspaceSlotPool.WithVolume(summary, SlotDisk, root); }
+            try { return RunnerWorkspaceSlotPool.WithVolume(summary, HeartbeatDisk, root); }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogDebug("Workspace slot volume observation unavailable ({Error})", ex.GetType().Name);
@@ -271,6 +271,7 @@ public sealed class PhoneHomeCommandDispatcher
     /// </summary>
     internal IWorkspaceSlotProcessProbe? SlotProcessesForTest { get; init; }
     internal IWorkspaceSlotDiskProbe SlotDisk { get; init; } = new PhysicalWorkspaceSlotDiskProbe();
+    internal IWorkspaceSlotDiskProbe HeartbeatDisk => SlotDisk;
     internal RunnerEvidenceOwnerProbe? ReleaseAuthority { get; init; }
 
     /// <summary>CARD-0824 S1 test seam: a scratch workspace service (and its pool) for wire tests.</summary>
