@@ -915,7 +915,7 @@ Keep tracked `.antiphon/review/` unchanged. To inspect a different base use read
 or request a separate verification task at that commit. Never build a second checkout in scratch or temp.
 Keep projects outside scratch and nested checkouts, and results under `.antiphon/checkpoints/`.
 Each manifest checkpoint ID must be a single path segment. Bound `run` and `start` reject
-`--baseline` with `checkpoint_baseline_refused` because comparison builds a separate checkout.
+`--baseline` with `checkpoint_baseline_refused` because comparison builds the base outside this worktree.
 New starts check the configured workspace hold (normally 20 GiB, zero disables the volume read).
 A low or unreadable volume refuses before output or a slot request. No bytes are reserved.
 Existing unbound launches and admitted executors continue as before. Outside writers replacing
