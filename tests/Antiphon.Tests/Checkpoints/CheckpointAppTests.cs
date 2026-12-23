@@ -78,7 +78,7 @@ public sealed class CheckpointAppTests : CheckpointTestBase
             AvailableBytes = c.ReadVolume, Output = output, EnvironmentLookup = c.Lookup, OwnerGuard = guard.Create,
             SourceBranch = "fixture", SourceCapture = _ => CheckpointFixtures.CleanSource(),
             HostSnapshotText = "fixture", GitSnapshotText = "fixture", ToolDirectory = TinyToolDirectory(),
-            CopyToolOutput = (from, to) => { copies++; ShadowCopy.CopyToolOutput(from, to); },
+            CopyToolOutput = (from, to) => { copies++; ShadowCopy.CopyToolOutput(from, to, c.Context); },
             Launch = _ => { launches++; return Environment.ProcessId; },
             Wait = run => { waits++; Path.GetDirectoryName(run).ShouldBe(c.Output); return Task.FromResult(0); },
         });
