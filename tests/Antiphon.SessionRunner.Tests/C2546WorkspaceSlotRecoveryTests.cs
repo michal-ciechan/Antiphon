@@ -134,6 +134,139 @@ public sealed class C2546WorkspaceSlotRecoveryTests
         Registrations(scratch).ShouldBe([a.Path, replacement]);
     }
 
+    [Test]
+    public async Task C2541_Pass_bounds_mirror_and_rotates(CancellationToken ct)
+    {
+        using var scratch = Create();
+        await using var runner = new Runner(scratch);
+        runner.Pool.Settings.LingerRetries = 0;
+        runner.Pool.Settings.ScheduledExecute.ShouldBeFalse();
+        var a = await QuarantineAsync(scratch.RequestA());
+        scratch.Clock.Advance(TimeSpan.FromSeconds(1));
+        var b = await QuarantineAsync(scratch.RequestB());
+        scratch.Clock.Advance(TimeSpan.FromSeconds(1));
+        var c = await QuarantineAsync(scratch.RequestC());
+        var request = scratch.Extra(1);
+        var start = T0.AddMinutes(15);
+        scratch.Clock.Advance(start - scratch.Clock.GetUtcNow());
+        if (!OperatingSystem.IsLinux())
+        {
+            await runner.Mirror(request, ct);
+            var unsupported = Rows(runner.Pool.Ledger());
+            foreach (var row in new[] { a, b, c })
+                row.AssertHeld(unsupported[row.Id], "automatic: protected_removal_unsupported", start);
+            return;
+        }
+
+        var scans = new List<string>();
+        scratch.Processes.Holders = path =>
+        {
+            if (path == a.Worktree || path == b.Worktree || path == c.Worktree)
+                scans.Add(path);
+            if (path == a.Worktree)
+            {
+                scratch.Clock.Advance(TimeSpan.FromMilliseconds(12_825));
+                return [new(42, "busy", "cwd")];
+            }
+            if (path == b.Worktree)
+                scratch.Clock.Advance(TimeSpan.FromMilliseconds(7_175));
+            return [];
+        };
+        try
+        {
+            var receipt = await runner.Mirror(request, ct);
+            scans.Count(path => path == c.Worktree).ShouldBe(0);
+            scans.ToArray().ShouldBe([a.Worktree, b.Worktree]);
+            var first = runner.Pool.Ledger();
+            var rows = Rows(first);
+            var aTime = start.AddMilliseconds(12_825);
+            var bTime = start.AddSeconds(20);
+            a.AssertHeld(rows[a.Id], "automatic: holders", aTime);
+            b.AssertHeld(rows[b.Id], QuarantineSnapshot.BudgetHold, bTime);
+            c.AssertHeld(rows[c.Id], null, null);
+            AssertBytes();
+            var slot = first.Slot(receipt.SlotId!).ShouldNotBeNull();
+            slot.State.ShouldBe(WorkspaceSlotStates.Leased);
+            slot.TaskId.ShouldBe(request.TaskId);
+            slot.PreparationId.ShouldBe(request.PreparationId);
+            slot.LeaseGeneration.ShouldBe(receipt.Generation!.Value);
+            slot.Path.ShouldBe(receipt.Path);
+            slot.Path.ShouldNotBeOneOf(a.Worktree, b.Worktree, c.Worktree);
+            ScratchGit.HeadRef(slot.Path).ShouldBe("refs/heads/" + request.Branch);
+            ScratchGit.Head(slot.Path).ShouldBe(request.Sha);
+            runner.Log.Rechecks.ToArray().ShouldBe([(a.Id, "holders"), (b.Id, "recheck_budget_exhausted")]);
+            runner.Log.Passes.ShouldHaveSingleItem().ShouldBe((20000L, 20000L, 3, 2, 2, 0, 1, true));
+
+            scans.Clear();
+            (await runner.Mirror(request, ct)).ShouldBe(receipt);
+            scans.ShouldBeEmpty();
+            runner.Log.Passes.Count.ShouldBe(1);
+
+            // Delayed return after C's real hold must neither overwrite it nor hide the overrun.
+            runner.Log.OnRecheck = id =>
+            {
+                if (id == c.Id)
+                    scratch.Clock.Advance(TimeSpan.FromSeconds(22));
+            };
+            var due = start.AddMinutes(15);
+            scratch.Clock.Advance(due - scratch.Clock.GetUtcNow());
+            (await runner.Mirror(request, ct)).ShouldBe(receipt);
+            scans.ShouldHaveSingleItem().ShouldBe(c.Worktree);
+            rows = Rows(runner.Pool.Ledger());
+            c.AssertHeld(rows[c.Id], "automatic: dirty_or_status_unknown", due);
+            a.AssertHeld(rows[a.Id], "automatic: holders", aTime);
+            b.AssertHeld(rows[b.Id], QuarantineSnapshot.BudgetHold, bTime);
+            AssertBytes();
+            runner.Log.Rechecks.Count.ShouldBe(3);
+            runner.Log.Rechecks[2].ShouldBe((c.Id, "dirty_or_status_unknown"));
+            runner.Log.Passes.Count.ShouldBe(2);
+            runner.Log.Passes[1].ShouldBe((20000L, 22000L, 3, 1, 1, 0, 2, true));
+        }
+        finally
+        {
+            scratch.Processes.Holders = _ => [];
+            runner.Log.OnRecheck = null;
+        }
+
+        void AssertBytes()
+        {
+            File.ReadAllText(Path.Combine(a.Worktree, "a.txt")).ShouldBe("task a");
+            ScratchGit.Head(b.Worktree).ShouldBe(b.Head);
+            File.ReadAllText(Path.Combine(b.Worktree, "local.txt")).ShouldBe("unpublished B");
+            File.ReadAllText(Path.Combine(c.Worktree, "dirty.txt")).ShouldBe("untracked C");
+        }
+
+        static Dictionary<string, QuarantinedDirectoryRecord> Rows(WorkspaceSlotLedgerState state)
+        {
+            QuarantineSnapshot.NoRelease(state);
+            state.QuarantinedDirectories.Count.ShouldBe(3);
+            return state.QuarantinedDirectories.ToDictionary(row => row.DirId);
+        }
+
+        async Task<QuarantineSnapshot> QuarantineAsync(WorkspaceSlotLeaseRequest lease)
+        {
+            var old = await runner.Mirror(lease, ct);
+            string? commit = null;
+            if (lease.TaskId == TaskB)
+            {
+                Plant(old.Path, "local.txt", "unpublished B");
+                commit = ScratchGit.CommitPath(old.Path, "local.txt", "local", "c2541");
+                using var origin = new LibGit2Sharp.Repository(scratch.Origin);
+                origin.Lookup(new LibGit2Sharp.ObjectId(commit)).ShouldBeNull();
+            }
+            if (lease.TaskId == TaskC)
+                Plant(old.Path, "dirty.txt", "untracked C");
+            scratch.Processes.Holders = path => path == old.Path ? [new(42, "busy", "cwd")] : [];
+            var release = Frame(PhoneHomeOperation.WorkspaceSlotRelease, new PhoneHomeWorkspaceSlotReleaseRequest(
+                old.SlotId!, old.Generation!.Value, lease.TaskId, TaskSettled: true));
+            try { Outcome(await runner.Send(release, ct)).ShouldBe("quarantined"); }
+            finally { scratch.Processes.Holders = _ => []; }
+            var row = QuarantineSnapshot.Capture(runner.Pool.Ledger(), old.Path, lease.TaskId, old.Generation.Value);
+            row.Head.ShouldBe(commit ?? lease.Sha);
+            return row;
+        }
+    }
+
     private static string[] Registrations(C0824SlotScratch scratch)
     {
         var root = Path.Combine(scratch.Clone, ".git", "worktrees");
@@ -600,6 +733,9 @@ public sealed class C2546WorkspaceSlotRecoveryTests
     private sealed class SlotLog : ILogger<PhoneHomeCommandDispatcher>
     {
         public List<string> Entries { get; } = [];
+        public List<(string Id, string Outcome)> Rechecks { get; } = [];
+        public List<(long Budget, long Elapsed, int Selected, int Attempted, int Held, int Removed, int Unstarted, bool Expired)> Passes { get; } = [];
+        public Action<string>? OnRecheck { get; set; }
         private readonly List<Dictionary<string, object?>> _deferred = [];
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public bool IsEnabled(LogLevel level) => true;
@@ -607,6 +743,20 @@ public sealed class C2546WorkspaceSlotRecoveryTests
         {
             var message = format(state, error);
             Entries.Add(message + " " + error?.Message);
+            if (message.StartsWith("Workspace slot quarantine ", StringComparison.Ordinal)
+                && state is IEnumerable<KeyValuePair<string, object?>> values)
+            {
+                var row = values.ToDictionary();
+                if (row.TryGetValue("DirId", out var directory))
+                {
+                    Rechecks.Add(((string)directory!, (string)row["Outcome"]!));
+                    OnRecheck?.Invoke((string)directory!);
+                }
+                else if (row.ContainsKey("BudgetMs"))
+                    Passes.Add(((long)row["BudgetMs"]!, (long)row["ElapsedMs"]!, (int)row["Selected"]!,
+                        (int)row["Attempted"]!, (int)row["Held"]!, (int)row["Removed"]!, (int)row["Unstarted"]!,
+                        (bool)row["Expired"]!));
+            }
             if (message.Contains("deferred", StringComparison.OrdinalIgnoreCase)
                 && state is IEnumerable<KeyValuePair<string, object?>> fields)
                 _deferred.Add(fields.ToDictionary(StringComparer.OrdinalIgnoreCase));

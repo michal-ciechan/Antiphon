@@ -461,7 +461,6 @@ public sealed class C0824WorkspaceSlotRehomeTests
         var settings = Settings(settings =>
         {
             settings.LingerRetries = 0;
-            settings.ScheduledExecute = true;
             settings.MaxQuarantinedDirectories = 0;
         });
         var pool = scratch.Pool(settings);
@@ -482,10 +481,13 @@ public sealed class C0824WorkspaceSlotRehomeTests
         var release = payload.Deserialize<PhoneHomeWorkspaceSlotReleaseRequest>(PhoneHomeFraming.Json)!;
         (await pool.ReleaseAsync(release, ct)).Outcome.ShouldBe("quarantined");
         (await pool.ReleaseAsync(release, ct)).Outcome.ShouldBe("already_free");
-        var dirId = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().DirId;
+        var snapshot = QuarantineSnapshot.Capture(pool.Ledger(), lease.Path, TaskA, lease.Generation);
+        var dirId = snapshot.Id;
+        pool.Dispose();
 
         // A fresh runner must retain both the release authority and the work while holders remain.
         pool = scratch.Pool(settings);
+        pool.Settings.ScheduledExecute.ShouldBeFalse();
         await pool.StartAsync(ct);
         Directory.Exists(lease.Path).ShouldBeTrue();
         var holderOutcome = pool.Ledger().QuarantinedDirectories.Single().Outcome;
@@ -514,9 +516,41 @@ public sealed class C0824WorkspaceSlotRehomeTests
         Directory.Exists(lease.Path).ShouldBeTrue();
         pool.Ledger().QuarantinedDirectories.Single().Outcome.ShouldBe("automatic: origin_unavailable");
 
+        // Exhaust the allowance only in the final holder scan, after both inventories.
+        var finalScans = 0;
+        pool.PhaseCut = phase =>
+        {
+            if (phase != "before-quarantine-removal") return;
+            scratch.Processes.Holders = path =>
+            {
+                if (path == lease.Path)
+                {
+                    finalScans++;
+                    scratch.Clock.Advance(TimeSpan.FromSeconds(20));
+                }
+                return [];
+            };
+        };
+        scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+        try { await pool.MaintainAsync(ct); }
+        finally
+        {
+            pool.PhaseCut = null;
+            scratch.Processes.Holders = _ => [];
+        }
+        finalScans.ShouldBe(1);
+        var interrupted = snapshot.Single(pool.Ledger());
+        interrupted.AutoRemovalStarted.ShouldBeFalse();
+        snapshot.AssertHeld(interrupted, QuarantineSnapshot.BudgetHold, scratch.Clock.GetUtcNow());
+        File.ReadAllText(Path.Combine(lease.Path, ".antiphon/reports/task.md")).ShouldBe("task evidence");
+        var refusal = await Should.ThrowAsync<PhoneHomeAdmissionException>(() => pool.LeaseAsync(scratch.RequestB(), ct));
+        refusal.Message.ShouldBe(WorkspaceSlotCodes.PoolDegraded);
+
         scratch.Clock.Advance(TimeSpan.FromMinutes(15));
         await pool.MaintainAsync(ct);
-        var closed = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        var state = pool.Ledger();
+        snapshot.AssertClosed(state, scratch.Clock.GetUtcNow());
+        var closed = state.QuarantinedDirectories.ShouldHaveSingleItem();
         closed.IsOpen.ShouldBeFalse("a settled, holder-free, published and clean directory must close without an operator");
         closed.Disposition.ShouldBe("Pushed");
         closed.Outcome.ShouldNotBeNull().ShouldContain("automatic");
@@ -527,7 +561,7 @@ public sealed class C0824WorkspaceSlotRehomeTests
         Git(scratch.Clone, "worktree", "list", "--porcelain").ShouldNotContain("worktree " + lease.Path + "\n");
         File.ReadAllText(Path.Combine(pool.RetainedRoot, TaskA.ToString("N"), lease.Generation.ToString(),
             ".antiphon", "reports", "task.md")).ShouldBe("task evidence");
-        pool.Ledger().Attention.ShouldContain(entry => entry.Detail != null && entry.Detail.Contains(dirId)
+        state.Attention.ShouldContain(entry => entry.Detail != null && entry.Detail.Contains(dirId)
             && entry.Key == WorkspaceSlotCodes.QuarantineAutoReleased);
         var next = await pool.LeaseAsync(scratch.RequestB(), ct);
         next.SlotId.ShouldBe(lease.SlotId);

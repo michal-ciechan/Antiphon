@@ -2204,6 +2204,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                             return true;
                         }))
                         throw new RunnerWorkspaceNoFollowDelete.Refusal("quarantine_closed", owned.Path);
+                    if (quarantine is not null)
+                        PhaseCut?.Invoke("quarantine-removal-started");
                 });
             if (quarantine is not null)
                 PhaseCut?.Invoke("after-quarantine-worktree-unlink");

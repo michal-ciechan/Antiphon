@@ -3,6 +3,7 @@ using LibGit2Sharp;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 using static Antiphon.SessionRunner.Tests.C0824SlotScratch;
@@ -151,7 +152,7 @@ public sealed class C2541QuarantineAutoReleaseTests
     {
         using var scratch = Create();
         var scans = new ResetScan();
-        using var pool = scratch.Pool(Settings(settings => settings.ScheduledExecute = true), processes: scans);
+        using var pool = scratch.Pool(processes: scans);
         var (reset, replacement) = await SettleReplacementAsync(scratch, pool, scans, ct);
         var file = Path.Combine(reset.Path, "only.txt");
         var bytes = Guid.NewGuid().ToByteArray();
@@ -421,6 +422,285 @@ public sealed class C2541QuarantineAutoReleaseTests
         row.Outcome.ShouldBeNull();
     }
 
+    private static async Task<QuarantineSnapshot?> OpenSettledAsync(
+        C0824SlotScratch scratch, RunnerWorkspaceSlotPool pool, ResetScan scans, CancellationToken ct)
+    {
+        pool.Settings.ScheduledExecute.ShouldBeFalse();
+        var a = await pool.LeaseAsync(scratch.RequestA(), ct);
+        await QuarantineSettledAsync(a, pool, scans, ct);
+        var snapshot = QuarantineSnapshot.Capture(pool.Ledger(), a.Path, TaskA, a.Generation);
+        if (OperatingSystem.IsLinux())
+            return snapshot;
+
+        await pool.StartAsync(ct);
+        snapshot.AssertHeld(snapshot.Single(pool.Ledger()), "automatic: protected_removal_unsupported", scratch.Clock.GetUtcNow());
+        return null;
+    }
+
+    [Test]
+    public async Task C2541_Pass_cancels_refresh_wait(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var scans = new ResetScan();
+        using var pool = scratch.Pool(processes: scans);
+        if (await OpenSettledAsync(scratch, pool, scans, ct) is not { } row)
+            return;
+
+        CancellationToken? observed = null;
+        scans.OnScan = (_, token) =>
+        {
+            observed = token;
+            scratch.Clock.Advance(TimeSpan.FromMilliseconds(12_825));
+            return new(true, []);
+        };
+        var calls = scratch.Argv.Count;
+        Task? pass = null;
+        bool pending = false, before = false, expired = false, refreshBlocked = false;
+        try
+        {
+            await pool.RunUnderRepositoryLockAsync(async () =>
+            {
+                // With no transition to recover, the first incomplete await is the repository semaphore.
+                pass = pool.StartAsync(ct);
+                pending = observed.HasValue && !pass.IsCompleted;
+                scratch.Clock.Advance(TimeSpan.FromMilliseconds(7_174));
+                before = observed.GetValueOrDefault().IsCancellationRequested;
+                pending &= !pass.IsCompleted;
+                scratch.Clock.Advance(TimeSpan.FromMilliseconds(1));
+                expired = observed.GetValueOrDefault().IsCancellationRequested;
+                if (expired)
+                    await pass.WaitAsync(ct);
+                refreshBlocked = scratch.Argv.Count == calls;
+            }, ct);
+        }
+        finally
+        {
+            scans.OnScan = null;
+            if (pass is not null)
+                await pass;
+        }
+
+        (before, expired).ShouldBe((false, true));
+        pending.ShouldBeTrue();
+        refreshBlocked.ShouldBeTrue();
+        ct.IsCancellationRequested.ShouldBeFalse();
+        row.AssertHeld(row.Single(pool.Ledger()), QuarantineSnapshot.BudgetHold, scratch.Clock.GetUtcNow());
+    }
+
+    [Test]
+    public async Task C2541_Pass_stops_evidence_copy(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var scans = new ResetScan();
+        using var pool = scratch.Pool(processes: scans);
+        if (await OpenSettledAsync(scratch, pool, scans, ct) is not { } row)
+            return;
+        const string first = ".antiphon/reports/a.md", second = ".antiphon/reports/b.md";
+        Plant(row.Worktree, first, "first bytes");
+        Plant(row.Worktree, second, "second bytes");
+        var retained = Path.Combine(pool.RetainedRoot, TaskA.ToString("N"), row.Generation.ToString());
+        var copies = new List<string>();
+        scratch.FileSystem.CopyFault = source =>
+        {
+            copies.Add(source);
+            if (source == row.Worktree + "/" + first)
+                scratch.Clock.Advance(TimeSpan.FromSeconds(20));
+            return null;
+        };
+        try { await pool.StartAsync(ct); }
+        finally { scratch.FileSystem.CopyFault = _ => null; }
+
+        copies.Count.ShouldBe(1);
+        copies.Single().ShouldBe(row.Worktree + "/" + first);
+        File.ReadAllText(Path.Combine(retained, first)).ShouldBe("first bytes");
+        File.Exists(Path.Combine(retained, second)).ShouldBeFalse();
+        File.ReadAllText(Path.Combine(row.Worktree, first)).ShouldBe("first bytes");
+        File.ReadAllText(Path.Combine(row.Worktree, second)).ShouldBe("second bytes");
+        row.AssertHeld(row.Single(pool.Ledger()), QuarantineSnapshot.BudgetHold, scratch.Clock.GetUtcNow());
+
+        scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+        await pool.MaintainAsync(ct);
+        File.ReadAllText(Path.Combine(retained, first)).ShouldBe("first bytes");
+        File.ReadAllText(Path.Combine(retained, second)).ShouldBe("second bytes");
+        row.AssertClosed(pool.Ledger(), scratch.Clock.GetUtcNow());
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2541_Pass_resumes_proved_registration(bool replace, CancellationToken ct)
+    {
+        using var scratch = Create();
+        var scans = new ResetScan();
+        QuarantineSnapshot row;
+        WorkspaceSlotLease b;
+        string sibling, pointer;
+        QuarantineRegistrationProof saved;
+        using (var pool = scratch.Pool(processes: scans))
+        {
+            if (await OpenSettledAsync(scratch, pool, scans, ct) is not { } original)
+                return;
+            row = original;
+            b = await pool.LeaseAsync(scratch.RequestB(), ct);
+            Plant(b.Path, "marker", "live B");
+            sibling = GitDir(b.Path);
+            pointer = File.ReadAllText(Path.Combine(sibling, "gitdir"));
+            var leaf = RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(row.Registration);
+            QuarantinedDirectoryRecord? intent = null;
+            var cuts = 0;
+            pool.PhaseCut = phase =>
+            {
+                if (phase != "quarantine-removal-started") return;
+                cuts++;
+                intent = pool.Ledger().QuarantinedDirectories.Single();
+                scratch.Clock.Advance(TimeSpan.FromSeconds(21));
+            };
+            try { await pool.StartAsync(ct); }
+            finally { pool.PhaseCut = null; }
+
+            cuts.ShouldBe(1);
+            Path.Exists(row.Worktree).ShouldBeFalse();
+            Directory.Exists(row.Registration).ShouldBeTrue();
+            File.Exists(Path.Combine(row.Registration, "locked")).ShouldBeTrue();
+            File.ReadAllText(Path.Combine(row.Registration, "gitdir")).ShouldBe(row.Pointer);
+            intent.ShouldNotBeNull().DirId.ShouldBe(row.Id);
+            intent.AutoRemovalStarted.ShouldBeTrue();
+            saved = intent.AutoRemovalRegistration.ShouldNotBeNull();
+            saved.Path.ShouldBe(row.Registration);
+            saved.Leaf.ShouldBe(leaf);
+            saved.GitDirPointer.ShouldBe(row.Pointer);
+            saved.Entries.ShouldNotBeEmpty();
+            AssertProofHeld(pool, QuarantineSnapshot.BudgetHold);
+        }
+
+        if (replace)
+        {
+            var aside = Path.Combine(scratch.Root, "original-registration");
+            Directory.Move(row.Registration, aside);
+            Directory.CreateDirectory(row.Registration);
+            foreach (var file in Directory.EnumerateFiles(aside))
+                File.Copy(file, Path.Combine(row.Registration, Path.GetFileName(file)));
+            Plant(row.Registration, "only-copy", "replacement registration");
+        }
+
+        scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+        var service = scratch.Service();
+        using var restarted = new RunnerWorkspaceSlotPool(service, Settings(), 2,
+            new LateTimerClock(scratch.Clock), scratch.FileSystem, scans, scratch.Disk);
+        service.SlotPool = restarted;
+        if (replace)
+        {
+            await restarted.StartAsync(ct);
+            AssertProofHeld(restarted, "automatic: registration_changed");
+            File.ReadAllText(Path.Combine(row.Registration, "only-copy")).ShouldBe("replacement registration");
+            File.ReadAllText(Path.Combine(row.Registration, "gitdir")).ShouldBe(row.Pointer);
+        }
+        else
+        {
+            var listings = 0;
+            service.GitCallForTest = _ =>
+            {
+                if (!Path.Exists(row.Worktree) && !Path.Exists(row.Registration))
+                {
+                    listings++;
+                    scratch.Clock.Advance(TimeSpan.FromSeconds(20));
+                }
+            };
+            try { await restarted.StartAsync(ct); }
+            finally { service.GitCallForTest = null; }
+            listings.ShouldBe(1);
+            Path.Exists(row.Worktree).ShouldBeFalse();
+            Path.Exists(row.Registration).ShouldBeFalse();
+            AssertProofHeld(restarted, QuarantineSnapshot.BudgetHold);
+
+            scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+            await restarted.MaintainAsync(ct);
+            var closed = scratch.Clock.GetUtcNow();
+            row.AssertClosed(restarted.Ledger(), closed);
+            scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+            await restarted.MaintainAsync(ct);
+            row.AssertClosed(restarted.Ledger(), closed);
+        }
+
+        AssertLeased(restarted, b);
+        File.ReadAllText(Path.Combine(b.Path, "marker")).ShouldBe("live B");
+        File.ReadAllText(Path.Combine(sibling, "gitdir")).ShouldBe(pointer);
+
+        void AssertProofHeld(RunnerWorkspaceSlotPool owner, string reason)
+        {
+            var current = row.Single(owner.Ledger());
+            row.AssertHeld(current, reason, scratch.Clock.GetUtcNow(), started: true);
+            var proof = current.AutoRemovalRegistration.ShouldNotBeNull();
+            proof.Path.ShouldBe(saved.Path);
+            proof.Leaf.ShouldBe(saved.Leaf);
+            proof.GitDirPointer.ShouldBe(saved.GitDirPointer);
+            proof.Entries.ShouldBe(saved.Entries);
+        }
+    }
+
+    private sealed class LateTimerClock(TimeProvider elapsed) : TimeProvider
+    {
+        private readonly FakeTimeProvider _frozen = new();
+        public override DateTimeOffset GetUtcNow() => elapsed.GetUtcNow();
+        public override long TimestampFrequency => elapsed.TimestampFrequency;
+        public override long GetTimestamp() => elapsed.GetTimestamp();
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+            _frozen.CreateTimer(callback, state, dueTime, period);
+    }
+
+    [Test]
+    public async Task C2541_Pass_propagates_caller_cancellation(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var scans = new ResetScan();
+        using var pool = scratch.Pool(processes: scans);
+        if (await OpenSettledAsync(scratch, pool, scans, ct) is not { } row)
+            return;
+
+        foreach (var mode in new[] { "unrelated", "caller", "both" })
+        {
+            using var caller = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            scans.OnScan = (_, token) =>
+            {
+                if (mode == "both")
+                    scratch.Clock.Advance(TimeSpan.FromSeconds(20));
+                if (mode != "unrelated")
+                    caller.Cancel();
+                token.ThrowIfCancellationRequested();
+                throw new OperationCanceledException();
+            };
+            try { await Should.ThrowAsync<OperationCanceledException>(() => pool.StartAsync(caller.Token), mode); }
+            finally { scans.OnScan = null; }
+            ct.IsCancellationRequested.ShouldBeFalse();
+            caller.IsCancellationRequested.ShouldBe(mode != "unrelated");
+            row.AssertHeld(row.Single(pool.Ledger()), null, null);
+        }
+
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        pool.PhaseCut = phase =>
+        {
+            if (phase == "quarantine-removal-started")
+                stop.Cancel();
+        };
+        try { await Should.ThrowAsync<OperationCanceledException>(() => pool.StartAsync(stop.Token)); }
+        finally { pool.PhaseCut = null; }
+        stop.IsCancellationRequested.ShouldBeTrue();
+        ct.IsCancellationRequested.ShouldBeFalse();
+        row.AssertIntact();
+        var intent = row.Single(pool.Ledger());
+        row.AssertHeld(intent, null, null, started: true);
+        var proof = intent.AutoRemovalRegistration.ShouldNotBeNull();
+        proof.Path.ShouldBe(row.Registration);
+        proof.GitDirPointer.ShouldBe(row.Pointer);
+        proof.Entries.ShouldNotBeEmpty();
+
+        await pool.StartAsync(ct);
+        var held = row.Single(pool.Ledger());
+        row.AssertHeld(held, "automatic: worktree_reappeared", scratch.Clock.GetUtcNow(), started: true);
+        held.AutoRemovalRegistration.ShouldNotBeNull().Leaf.ShouldBe(proof.Leaf);
+        row.AssertIntact();
+    }
+
     private static PhoneHomeWorkspaceSlotSettings Bind(Dictionary<string, string?> values)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
@@ -577,10 +857,107 @@ public sealed class C2541QuarantineAutoReleaseTests
         public void Arm(string path, bool namedHolder) => (_path, _calls, _namedHolder) = (path, 0, namedHolder);
         public void Clear() => _path = null;
 
+        public Func<string, CancellationToken, HolderScan>? OnScan { get; set; }
+
+        public HolderScan Scan(string path, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            return OnScan?.Invoke(path, ct) ?? Scan(path);
+        }
+
         public HolderScan Scan(string path) => path == _path && ++_calls > 1
             ? new(false, _namedHolder ? [new WorkspaceSlotHolder(4242, "fixture", "cwd")] : [])
             : new(true, []);
 
         public IReadOnlyList<WorkspaceSlotHolder> Holders(string path) => Scan(path).Holders;
+    }
+}
+
+// Snapshot the original authority before the pass. Never infer the old registration from a replacement slot.
+internal sealed class QuarantineSnapshot(QuarantinedDirectoryRecord original, string registration)
+{
+    public const string BudgetHold = "automatic: recheck_budget_exhausted";
+    public string Id => original.DirId;
+    public string? Head => original.Head;
+    public int Generation => original.SettledLeaseGeneration!.Value;
+    public string Worktree => original.Path;
+    public string Registration => registration;
+    public string Pointer { get; } = File.ReadAllText(Path.Combine(registration, "gitdir"));
+
+    public static QuarantineSnapshot Capture(WorkspaceSlotLedgerState state, string path, Guid task, int generation)
+    {
+        var row = state.QuarantinedDirectories.Single(item => item.Path == path);
+        row.TaskId.ShouldBe(task);
+        row.SettledLeaseGeneration.ShouldBe(generation);
+        row.LastAutoCheckAt.ShouldBeNull();
+        row.Outcome.ShouldBeNull();
+        RunnerWorkspaceSlotPool.IsAutoRecheckable(row).ShouldBeTrue();
+        var replacement = state.Slot(row.SlotId).ShouldNotBeNull();
+        replacement.Path.ShouldNotBe(path);
+        replacement.DirectoryGeneration.ShouldBeGreaterThan(row.DirectoryGeneration);
+        var snapshot = new QuarantineSnapshot(row, GitDir(path));
+        snapshot.AssertHeld(row, null, null);
+        return snapshot;
+    }
+
+    public QuarantinedDirectoryRecord Single(WorkspaceSlotLedgerState state)
+    {
+        var row = state.QuarantinedDirectories.ShouldHaveSingleItem();
+        if (row.IsOpen)
+            NoRelease(state);
+        return row;
+    }
+
+    public static void NoRelease(WorkspaceSlotLedgerState state) =>
+        state.Attention.ShouldNotContain(item => item.Key == WorkspaceSlotCodes.QuarantineAutoReleased);
+
+    private void AssertIdentity(QuarantinedDirectoryRecord row)
+    {
+        row.DirId.ShouldBe(Id);
+        row.Path.ShouldBe(Worktree);
+        row.SlotId.ShouldBe(original.SlotId);
+        row.TaskId.ShouldBe(original.TaskId);
+        row.DirectoryGeneration.ShouldBe(original.DirectoryGeneration);
+        row.SettledLeaseGeneration.ShouldBe(original.SettledLeaseGeneration);
+        row.At.ShouldBe(original.At);
+        row.Head.ShouldBe(original.Head);
+    }
+
+    public void AssertHeld(QuarantinedDirectoryRecord row, string? outcome, DateTimeOffset? at, bool started = false)
+    {
+        AssertIdentity(row);
+        row.IsOpen.ShouldBeTrue();
+        row.Disposition.ShouldBeNull();
+        row.ClosedAt.ShouldBeNull();
+        row.Locked.ShouldBeTrue();
+        row.AutoRemovalStarted.ShouldBe(started);
+        row.LastAutoCheckAt.ShouldBe(at);
+        row.Outcome.ShouldBe(outcome);
+        if (!started)
+        {
+            row.AutoRemovalRegistration.ShouldBeNull();
+            AssertIntact();
+        }
+    }
+
+    public void AssertIntact()
+    {
+        File.ReadAllText(Path.Combine(Worktree, "README.md")).ShouldBe("c0824");
+        File.Exists(Path.Combine(Registration, "locked")).ShouldBeTrue();
+        File.ReadAllText(Path.Combine(Registration, "gitdir")).ShouldBe(Pointer);
+    }
+
+    public void AssertClosed(WorkspaceSlotLedgerState state, DateTimeOffset at)
+    {
+        var row = Single(state);
+        AssertIdentity(row);
+        row.IsOpen.ShouldBeFalse();
+        row.Disposition.ShouldBe("Pushed");
+        row.ClosedAt.ShouldBe(at);
+        row.Outcome.ShouldBe("removed: automatic settled-task recheck");
+        Path.Exists(Worktree).ShouldBeFalse();
+        Path.Exists(Registration).ShouldBeFalse();
+        state.Attention.Where(item => item.Key == WorkspaceSlotCodes.QuarantineAutoReleased)
+            .ShouldHaveSingleItem().Detail.ShouldBe(Id);
     }
 }
