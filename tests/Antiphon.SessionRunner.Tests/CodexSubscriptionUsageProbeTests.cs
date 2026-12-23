@@ -441,6 +441,138 @@ public sealed partial class CodexSubscriptionUsageProbeTests
             answer.Status.ShouldBe(CodexQuotaReadStatus.AccountUnverified);
     }
 
+    [Test]
+    [Arguments("wrong-id")]
+    [Arguments("mixed")]
+    [Arguments("malformed")]
+    [Arguments("second")]
+    [Arguments("login")]
+    [Arguments("early")]
+    [Arguments("account5")]
+    public async Task C2264_Error_frames(string scenario, CancellationToken ct)
+    {
+        const string update = """{"method":"account/updated","params":{"authMode":"chatgpt"}}""";
+        const string interrupted = """{"id":4,"error":{"code":-32603,"message":"different"}}""";
+        const string account = """{"id":5,"result":{"account":{"type":"chatgpt"}}}""";
+        static StreamReader Frames(params string[] lines) =>
+            new(new MemoryStream(Encoding.UTF8.GetBytes(string.Join('\n', lines) + "\n")));
+
+        CodexSubscriptionUsageProbe.AppServerReader Established(StreamReader input) =>
+            new(input, ct) { IdentityEstablished = true };
+
+        async Task RejectAsync(params string[] lines)
+        {
+            using var input = Frames(lines);
+            var reader = Established(input);
+            await Should.ThrowAsync<InvalidDataException>(() => reader.ReplyOrInterruptionAsync(4));
+        }
+
+        switch (scenario)
+        {
+            case "wrong-id":
+                await RejectAsync(update, """{"id":40,"error":{"code":-32603,"message":"different"}}""");
+                await RejectAsync(update, """{"id":"4","error":{"code":-32603,"message":"different"}}""");
+                break;
+            case "mixed":
+                await RejectAsync(update, """{"id":4,"result":{},"error":{"code":-32603,"message":"different"}}""");
+                await RejectAsync(update, """{"id":4,"method":"account/read","error":{"code":-32603,"message":"different"}}""");
+                break;
+            case "malformed":
+            {
+                await RejectAsync(update, """{"id":4,"error":{"code":1.5,"message":"different"}}""");
+                await RejectAsync(update, """{"id":4,"error":{"code":-32603,"message":42}}""");
+                await RejectAsync(update, """{"id":4,"error":"different"}""");
+                using var input = Frames(update);
+                var reader = Established(input);
+                await Should.ThrowAsync<EndOfStreamException>(() => reader.ReplyOrInterruptionAsync(4));
+                break;
+            }
+            case "second":
+            {
+                // Confirm that interruption alone leaves the retry for the caller.
+                using var control = Frames(update, interrupted, account);
+                var valid = Established(control);
+                (await valid.ReplyOrInterruptionAsync(4)).ShouldBeNull();
+                valid.IdentityChanged.ShouldBeTrue();
+                await valid.ReplyAsync(5);
+                valid.TryRetryStartupUpdate().ShouldBeTrue();
+                valid.IdentityChanged.ShouldBeFalse();
+
+                await RejectAsync(update, update, interrupted);
+                using var input = Frames(update, interrupted, update, account);
+                var reader = Established(input);
+                (await reader.ReplyOrInterruptionAsync(4)).ShouldBeNull();
+                await reader.ReplyAsync(5);
+                reader.TryRetryStartupUpdate().ShouldBeFalse();
+                reader.IdentityChanged.ShouldBeTrue();
+                break;
+            }
+            case "login":
+                await RejectAsync(update, """{"method":"account/login/completed","params":{"success":true}}""", interrupted);
+                break;
+            case "early":
+            {
+                using var input = Frames(update, """{"id":3,"result":{}}""", update, interrupted);
+                var reader = new CodexSubscriptionUsageProbe.AppServerReader(input, ct);
+                await reader.ReplyAsync(3);
+                reader.IdentityEstablished = true;
+                await Should.ThrowAsync<InvalidDataException>(() => reader.ReplyOrInterruptionAsync(4));
+                break;
+            }
+            case "account5":
+            {
+                using var input = Frames(update, interrupted, """{"id":5,"error":{"code":-32603,"message":"different"}}""");
+                var reader = Established(input);
+                (await reader.ReplyOrInterruptionAsync(4)).ShouldBeNull();
+                await Should.ThrowAsync<InvalidDataException>(() => reader.ReplyAsync(5));
+                break;
+            }
+            default:
+                throw new ArgumentOutOfRangeException(nameof(scenario));
+        }
+    }
+
+    [Test]
+    [Arguments("alone", 4, CodexQuotaReadStatus.Unavailable)]
+    [Arguments("error8", 8, CodexQuotaReadStatus.Unavailable)]
+    [Arguments("workspace7", 7, CodexQuotaReadStatus.AccountUnverified)]
+    [Arguments("user9", 9, CodexQuotaReadStatus.AccountUnverified)]
+    [Arguments("owner8", 9, CodexQuotaReadStatus.AccountUnverified)]
+    [Arguments("proof8", 9, CodexQuotaReadStatus.AccountUnverified)]
+    public async Task C2264_Retry_guards(string scenario, int lastId, CodexQuotaReadStatus expected, CancellationToken ct)
+    {
+        await using var fixture = new Replay("rpc-" + scenario);
+        var answer = await fixture.DispatchAsync(fixture.Request, ct);
+        fixture.AssertExchange(lastId);
+        answer.Status.ShouldBe(expected);
+    }
+
+    [Test]
+    public async Task C2264_Retry_cancellation(CancellationToken ct)
+    {
+        await using var fixture = new Replay("rpc-cancel");
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var received = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var watcher = new FileSystemWatcher(fixture.Home, "retry-ready");
+        watcher.Created += (_, _) => received.TrySetResult();
+        watcher.EnableRaisingEvents = true;
+        var dispatch = fixture.DispatchAsync(fixture.Request, caller.Token);
+        using (TestTrace.Span("quota retry receipt"))
+        {
+            (await Task.WhenAny(received.Task, dispatch).WaitAsync(ct)).ShouldBeSameAs(received.Task);
+            dispatch.IsCompleted.ShouldBeFalse();
+            fixture.Child.ShouldNotBeNull().HasExited.ShouldBeFalse();
+        }
+        using (TestTrace.Span("quota caller cancellation and child exit"))
+        {
+            caller.Cancel();
+            await Should.ThrowAsync<OperationCanceledException>(() => dispatch);
+            ct.ThrowIfCancellationRequested();
+            await fixture.Child!.WaitForExitAsync(ct);
+        }
+        fixture.AssertExchange(8);
+    }
+
     private sealed class CleanupClock : FakeTimeProvider
     {
         public int Callbacks { get; private set; }
@@ -751,7 +883,9 @@ public sealed partial class CodexSubscriptionUsageProbeTests
             secondary = @{ usedPercent = 55; windowDurationMins = 10080 }
         }
         if ($rpc) {
-            [Console]::WriteLine('{"method":"account/updated","params":{"authMode":"chatgpt","planType":"pro"}}')
+            if ($scenario -ne 'rpc-alone') {
+                [Console]::WriteLine('{"method":"account/updated","params":{"authMode":"chatgpt","planType":"pro"}}')
+            }
             [Console]::WriteLine('{"id":4,"error":{"code":-32000,"message":"c2264-private-rpc-detail"}}')
             while ($null -ne ($line = [Console]::ReadLine())) {
                 $next = $line | ConvertFrom-Json
@@ -762,7 +896,19 @@ public sealed partial class CodexSubscriptionUsageProbeTests
                     $w = if ($scenario -eq "rpc-workspace$id") { 'workspace-synthetic-b' } else { $workspace }
                     Account $id $u $w
                 } elseif ($next.method -ceq 'account/rateLimits/read') {
-                    Reply $id @{accountId = $owner; ordinaryUsageAllowed = $false; rateLimitsByLimitId = @{codex = $bucket}}
+                    if ($id -eq 8 -and $scenario -eq 'rpc-cancel') {
+                        if (!$next.params.excludeResetCreditDetails -or $next.params.supportsLunaReserve -ne $false) { exit 46 }
+                        [IO.File]::WriteAllText((Join-Path $env:CODEX_HOME 'retry-ready'), 'ready')
+                        continue
+                    }
+                    if ($id -eq 8 -and $scenario -eq 'rpc-error8') {
+                        [Console]::WriteLine('{"id":8,"error":{"code":-32000,"message":"c2264-private-rpc-detail"}}')
+                        continue
+                    }
+                    $result = @{accountId = $owner; ordinaryUsageAllowed = $false; rateLimitsByLimitId = @{codex = $bucket}}
+                    if ($id -eq 8 -and $scenario -eq 'rpc-owner8') { $result.accountId = 'workspace-synthetic-b' }
+                    if ($id -eq 8 -and $scenario -eq 'rpc-proof8') { $result.Remove('ordinaryUsageAllowed') }
+                    Reply $id $result
                 } else { exit 45 }
             }
             exit 0
