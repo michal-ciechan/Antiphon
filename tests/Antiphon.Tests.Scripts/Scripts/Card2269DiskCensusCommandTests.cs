@@ -313,7 +313,7 @@ public sealed class Card2269DiskCensusCommandTests
         Complete(result.Report).ShouldBe("complete=false", label + "\n" + result.Report + result.Stdout);
         result.Exit.ShouldBe(1);
         result.Stdout.Length.ShouldBe(0);
-        result.Report.ShouldContain(cause, label);
+        result.Report.ShouldContain(cause);
     }
 
     private static void RefusedBeforeTraversal(RunResult result, string cause, string label = "")
