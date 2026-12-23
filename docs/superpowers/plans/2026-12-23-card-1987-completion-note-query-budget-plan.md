@@ -147,6 +147,191 @@ scripts/antiphon checkpoints run --plan "$plan" --rows "$row" --expected-source-
 
 Wait again on exit 75. Preserve the intentional red separately. A zero count or unexpected failure earns no credit. No additional suites or mutation cycles in Code.
 
+## Verification design
+
+### Inspection
+
+Read against Plan `f9a49a2af4e96bf9b739d8faaf3c2ce0b2fff52c`. The two new methods are A1 specifications. No implementation or results exist for them yet.
+
+| Bodies inspected | Boundary and use |
+|---|---|
+| `IAgentTaskCheckStore`, [AgentTaskCheckStore](../../../server/Infrastructure/Data/AgentTaskCheckStore.cs#L64), [Phase9AgentTaskCheckStoreTests](../../../tests/Antiphon.Server.Persistence.Tests/Infrastructure/Phase9AgentTaskCheckStoreTests.cs) | V-1 and R-1 cover the three short-circuit branches. V-2 covers successive calls on one context. R-2 keeps the existing claim and tracking checks. |
+| `Phase9Rows`, `Phase9AgedQueueRowExpiryStoreTests`, `AppDbContext` mappings, Persistence `AssemblyHooks`, `TestDbFixture` and `TestDbFixtureLifecycle` | V-1/V-2 use the real provider, independent writer and reader, unique source events and isolated clones. |
+| `ReviewRoundReaderTests.CommandLog`, `DbCommandMetricsTests`, `DbCallSiteMetricsTests`, both interceptors and `PgStatLabel.FromQuery` | V-1/V-2 count every command and transaction event. Sampled stacks and folded database labels cannot establish a budget. |
+| `RunCheckAsync`, `WaitForCompletionNoteAsync`, `ReconcileSupersededChecksAsync`, queue enqueue/cancel/flush, `RecoverMissingAsync`, `CompletionNoteStamp`, notification reconciliation and `LandNoteReceipt` | V-1/V-2 and R-1 protect the input to all four decisions. The caller and recipient tests below exercise separate boundaries outside the Persistence project. |
+
+### Delivery inventory
+
+**No new or changed asynchronous route.** The read can still suppress work. A false hit can lose a needed Check or leave a report unqueued. A false miss can send a stale Check or reoffer an existing report. Test both directions at the read boundary. Review the four call sites against D-2. Preserve the following real-queue evidence in rc and use the exact caller controls below after land.
+
+| Producer → parent session | Durable identity, persistence and recovery | Observable result and inspected witnesses |
+|---|---|---|
+| Check service after interpretation → Check queue | Checked task, check number, parent, `check:{taskId:N}` and queue ID. Retain captured facts on enqueue failure. For durable publication retain the request or legacy publication. Read at grace zero and each 100 ms poll. A miss at expiry keeps the bannered note eligible. | `AgentTaskCheckSweepTests` lines 609–737 distinguish supersession from fallback. `CheckNoteDeliveryHandoffTests` lines 620–781 cover failed insert and retry, already idle and busy then idle through the queue. `AssertNoteArrivedWholeAsync` compares one caller prompt to the produced body. `Legacy_produced_note_survives_pre_enqueue_worker_death` covers restart before enqueue for both busy values. |
+| Dispatcher sweep and queue flush → same Check | An eligible, later-settled task resolves to its parent and root. A sweep hit cancels only Pending, never-typed rows under lock and retains the digest on success. A miss leaves the row alone. Flush decides afresh under the session lock, including attempted rows. Keep the legacy exclusion, late confirmation and composer holds. | `AgentTaskCheckSweepTests` lines 653–792 cover one cancellation and digest, typed exemption in the sweep, last-look cancellation and occupied/empty composer. A missing note preserves bannered delivery. Status and writes alone prove only these decisions. |
+| Sourced settlement → completion worker → Delegation queue | Committed result, parent, root, source task, settlement time and digest. Repair eligible leftovers first, skip stamped history, enqueue on absence under locked deduplication, commit queue and stamp together. A busy lock leaves work owed. Signals, startup and sweep recover missing work and lost wakeups. | `PostLandMutationDeliveryTests` cases `C478_G150_CompletionEnqueue`, `C478_V09c_SettlementCrashMatrix`, `C478_CompletionNoteScannerRepairsCanceledRow` and `C699_Startup_recovers_a_missed_event_and_restarts_do_not_duplicate` cover failed insert, busy/idle, attempt cuts, repair and restart. `ConfirmPersistedQueuedReceiptAsync` can seed transcript rows. Treat that part as simulated catch-up. |
+| Profile-v1 settlement → TaskCompletion outbox → same parent | Settlement event and notification commit together. Reconcile by notification ID to the keyed row and frozen wire rendering. Resume the same obligation after insert failure, lost wakeup or restart. | `AgentTaskReplyIntegrationTests.C544_shared_commit_on_settle_mints_one_task_completion`, `VerificationRoundDeliveryTests.C544_CompletionReceipt`, `C544_CompletionRecovery`, `C544_StampIsNotReceipt` and `C544_CompletionReceiptWholeWire` cover idle/busy, cuts and false evidence. `C544DeliveryRig` records the actual fake terminal submission. `AssertReceivedOnceAsync` joins the row, rendering, caller and confirming sequence. |
+
+Require exactly one matching **complete UserPrompt** in the destination transcript above the attempt floor, with intact referenced content for a spill. Reject stale, wrong-session, partial and ID-only prompts. The bridge substitutes a terminal adapter. The persistence tests substitute committed rows for producers. A presence hit, stamp, request, event, Sent row, ack or screen cannot prove receipt. CP-1/2 run only the persistence witnesses.
+
+### Proves it works now
+
+Use two parameterless Integration methods in `Phase9AgentTaskCheckStoreTests`. Pin the case order on both SHAs. Use a disposable `DbCommandMetrics` and `DbCallSiteMetrics.Transactions` per reader. Around **each** store await capture the deltas for Total, the fixed tag (absent = 0), Untagged and Begin/Commit/Rollback/Savepoint/Release. Capture tracker size. Keep setup, writer commits and oracle work outside those deltas.
+
+| ID | Postgres 16 witness | Answers on both SHAs | CP-1 decisive red → CP-2 green |
+|---|---|---|---|
+| V-1 | `Phase9AgentTaskCheckStoreTests.C1987_completion_budget`, in order N only, Q only, S only, empty | T T T F | `budget-counts` actual [1,2,3,3] → [1,1,1,1] |
+| V-2 | `Phase9AgentTaskCheckStoreTests.C1987_completion_follows_commits`, same store, reader and (parent, root) throughout | F T F T | `commit-counts` actual [3,2,3,3] → [1,1,1,1] |
+
+For V-2 start absent. Commit a Pending keyed Delegation row with null source IDs, then commit its cancellation, then delete it and commit a sibling stamp in the same save. Await each save before the next call. No ambient transaction, reader reset, polling or sleeps. The null source task prevents repair from masking the third answer. Use the caller's isolation. A later commit is evidence for the **next** decision.
+
+Add a local reader interceptor as in `ReviewRoundReaderTests`. Inspect the emitted command in the fixture for a single parameterized read covering all three relations in one boolean result. Reject a batch even if Total is one. Check for an internal statement separator after removing an optional final delimiter on this generated SELECT. Record the shape without parameters or exact SQL assertions. Review the translation for server evaluation, no locks or writes and a single terminal call. After V-2's vector, exercise a pre-canceled token and separately arm the interceptor to throw a known `InvalidOperationException` on async reader execution. Record cancellation and the same injected exception with exactly one attempt, neither returning a boolean. Keep both outside the successful-call totals.
+
+Emit the labeled cases, answers and vectors before assertions. Assert **all semantics first**, including the four V-2 answers in order before checking the cancellation and fault outcomes. Then check the four-call Total vector, each extra Total, tag = 1, Untagged = 0, all five transaction deltas = 0, empty tracker and statement shape for successful calls. Neither assertion order nor expected results change by SHA. The old store must fail **only** the two named count assertions. A build error, missing case, invalid seed, absent tag or fixture failure cannot stand in for either red.
+
+### Guards the regression
+
+**R-1 · `Phase9AgentTaskCheckStoreTests.C1987_completion_budget`.** Generate 32 small, reproducible worlds in one clone. Assign distinct query pairs with no shared parent or root between worlds, fresh row IDs, valid sessions, unique session sequences and one real task event per notification. Use `Phase9Rows` and the fixed UTC time. Batch the seeds. The filtered unique source index allows one row per non-null source, including a fresh unmatched ID for the dangling case. Give each case a stable name independent of its GUIDs.
+
+| Cases in assertion order | Generator and expected result |
+|---|---|
+| 8 presence masks | Generate N/Q/S bits in order 100, 010, 001, 000, 110, 101, 011, 111. Only 000 is false. N is a Canceled **notification** of kind TaskCompletion, unlinked, for an unstamped child whose own parent differs. Q is Pending, null source, no task required. S is a stamped sibling with ID different from root. |
+| 7 other N states | Iterate the remaining `LandNotificationState` values with N alone. All true. |
+| 3 S exclusions | `S-null`, `S-parent`, `S-root`. Remove the stamp or change just the stamped task's parent or root. All false. |
+| 4 N exclusions | `N-kind` (Outcome), `N-parent`, `N-root` (linked task has another root and no task has the requested root), `N-cross` (same wrong root plus an unrelated unstamped task at the requested root). All false. |
+| 2 Q inclusions | `Q-sent` without a verdict or task and `Q-linked` with a TaskCompletion source whose own parent and root differ. Both true through Q alone. |
+| 8 Q exclusions | `Q-session`, `Q-origin` (Check), `Q-suffix` (extra character), `Q-root` (another key), `Q-null` (null key), `Q-canceled`, `Q-dangling` and `Q-kind` (linked Outcome). Start from a valid Q and vary one discriminator. All false. Keep an unrelated TaskCompletion present for the dangling ID. |
+
+Use an independent in-memory oracle on the actual seed rows. Index tasks and notifications by ID. Reproduce the old short circuit in order, returning the first matching branch and its cost.
+
+1. For N select TaskCompletion notifications addressed to the parent. Follow **each notification's TaskId** to a task with the requested root. Any match returns true at cost 1.
+2. For Q require the same session, Delegation origin, exact ordinal `task:{root:N}` and non-Canceled status. Accept a null source or a matching notification ID of kind TaskCompletion. Any match returns true at cost 2.
+3. For S require both keys and a non-null stamp on the same task. Return true on a match or false on exhaustion, both at cost 3.
+
+Share no production expression or result. Check generator expectations against the oracle and every database answer against the oracle, reporting the case name and first branch on mismatch. CP-1 exercises the actual old implementation. Compare its saved trace with CP-2 by case, including the old branch costs. This avoids replaying extra SQL or assuming a UNION evaluation order. The 28 extra observations predict 61 → 28 commands, separate from the planned eight at 20 → 8.
+
+**R-2 · `Phase9AgentTaskCheckStoreTests.Snapshot_claim_settlement_completion_note_and_blocked_reads_filter_as_the_service_did`.** Retain the original method unchanged in CP-2. Stale claim writes zero, current claim writes one. Stamp and Sent hits, foreign parent/root misses and the empty tracker precede the intentionally tracked blocked row.
+
+### Guard inventory
+
+The changed boundary is the store answer. Count each independent discriminator once across all callers. The last five rows pin consumption of that answer and the separate receipt boundary. D-3 attribution, empty tracking and zero transaction counts are ordinary diagnostics. No caller, receipt or transaction code belongs in the fix.
+
+| Guard | Plan decision and invariant | Control |
+|---|---|---|
+| G-1 | D-1 one statement and snapshot per decision | PC-1 |
+| G-2 | D-1 N includes unlinked completions in any state | PC-2 |
+| G-3 | D-1 N requires TaskCompletion | PC-3 |
+| G-4 | D-1 N uses the notification parent | PC-4 |
+| G-5 | D-1 N follows the referenced task | PC-5 |
+| G-6 | D-1 N matches that task's root | PC-6 |
+| G-7 | D-1 Q accepts unsourced rows without a task | PC-7 |
+| G-8 | D-1 Q requires the recipient session | PC-8 |
+| G-9 | D-1 Q requires Delegation | PC-9 |
+| G-10 | D-1 Q requires the exact root key | PC-10 |
+| G-11 | D-1 Q excludes Canceled and includes Pending and Sent | PC-11 |
+| G-12 | D-1 Q accepts a linked completion independently of N | PC-12 |
+| G-13 | D-1 Q resolves the actual non-null source ID | PC-13 |
+| G-14 | D-1 Q rejects a linked non-completion | PC-14 |
+| G-15 | D-1 S requires a stamp | PC-15 |
+| G-16 | D-1 S matches parent | PC-16 |
+| G-17 | D-1 S matches root | PC-17 |
+| G-18 | D-1 S survives queue retention on a sibling | PC-18 |
+| G-19 | D-2 a committed enqueue invalidates an earlier miss | PC-19 |
+| G-20 | D-2 a canceled-only row invalidates an earlier hit | PC-20 |
+| G-21 | D-2 a read failure propagates without retry or suppression | PC-21 |
+| G-22 | D-2 cancellation reaches the database operation | PC-22 |
+| G-23 | D-2 grace expiry on absence keeps the bannered Check | PC-23 |
+| G-24 | D-2 sweep consumes a hit through locked untyped cancellation | PC-24 |
+| G-25 | D-2 independent locked last look protects the next caller turn | PC-25 |
+| G-26 | D-2 recovery still enqueues a missing sourced result after repair | PC-26 |
+| G-27 | D-2 presence cannot confirm delivery without a complete recipient prompt | PC-27 |
+
+### Positive controls
+
+**guards=27, mapped=27, missing=0, duplicate PC maps=0.** One variant A per row. All unbound, `higher-tier-required` (`binding-missing`), **binding required after Code**. At confirmed operation O and landed L the binder resolves each unique compiling edit, preimage and payload digest, exact phase commands, case, failure site, output identity and restore evidence under the [mechanical contract](../../mechanical-pc-contract.md). Keep tests unchanged. Code runs V/R only. Review judges ordinary evidence and these pending recipes. SourceLanding Mutation runs all 27 after land.
+
+Each case below selects one parameterless method, Min 1. B and C use `tests/Antiphon.Server.Persistence.Tests`. The other five use `tests/Antiphon.Tests` only in Mutation.
+
+| Case | Exact `--treenode-filter` |
+|---|---|
+| B | `/*/*/Phase9AgentTaskCheckStoreTests/C1987_completion_budget` |
+| C | `/*/*/Phase9AgentTaskCheckStoreTests/C1987_completion_follows_commits` |
+| Grace | `/*/*/AgentTaskCheckSweepTests/a_settled_check_without_a_completion_note_falls_back_to_the_bannered_delivery` |
+| Sweep | `/*/*/AgentTaskCheckSweepTests/a_pending_check_note_is_canceled_when_its_task_settles` |
+| Flush | `/*/*/AgentTaskCheckSweepTests/the_flush_cancels_a_settled_check_already_typed_once_before_it_retypes` |
+| Recover | `/*/*/PostLandMutationDeliveryTests/C699_Startup_recovers_a_missed_event_and_restarts_do_not_duplicate` |
+| Receipt | `/*/*/VerificationRoundDeliveryTests/C544_CompletionReceiptWholeWire` |
+
+For B and C change only `AgentTaskCheckStore.HasCompletionNoteAsync` (plus a private instance flag for each cache mutant). Target just the named branch. B isolates the deciding fact with the other arms absent. C observes committed changes on one instance. Values below run from expected to mutant at the first failing assertion.
+
+| PC | Case | Compiling defect and reachability | Decisive red |
+|---|---|---|---|
+| PC-1 | B | Await an additional untagged `db.AgentTasks.AnyAsync(ct)` before the tagged read. Ignore its result. All answers and tag counts survive. | `budget-counts` [1,1,1,1] → [2,2,2,2] |
+| PC-2 | B | Exclude Canceled notifications from N. The sole child completion has no queue link. | 100 true → false |
+| PC-3 | B | Omit N kind. Outcome has the right parent and linked task. | N-kind false → true |
+| PC-4 | B | Omit N parent. Only the destination differs. | N-parent false → true |
+| PC-5 | B | Drop `t.Id == n.TaskId`. Only the unrelated task matches the requested root. | N-cross false → true |
+| PC-6 | B | Drop N's root comparison, keeping the task ID join. | N-root false → true |
+| PC-7 | B | Require `m.SourceTaskId != null`. The keyed Pending row stands alone. | 010 true → false |
+| PC-8 | B | Drop Q's session comparison. The other session owns a valid key. | Q-session false → true |
+| PC-9 | B | Omit Q origin. A Check carries the exact task key. | Q-origin false → true |
+| PC-10 | B | Use a non-null key prefix match. The first extra character now passes. | Q-suffix false → true |
+| PC-11 | B | Remove the status exclusion. No stamp or notification can cover the canceled row. | Q-canceled false → true |
+| PC-12 | B | Keep only the null-source alternative. The linked completion cannot qualify through N. | Q-linked true → false |
+| PC-13 | B | Omit source ID correlation inside Q. Another world's TaskCompletion satisfies the uncorrelated existence test. | Q-dangling false → true |
+| PC-14 | B | Omit kind inside Q's source lookup. The ID resolves to Outcome. | Q-kind false → true |
+| PC-15 | B | Drop the non-null S condition. An unstamped task matches both keys. | S-null false → true |
+| PC-16 | B | Omit S parent. One stamp matches the root only. | S-parent false → true |
+| PC-17 | B | Omit S root. One stamp matches the parent only. | S-root false → true |
+| PC-18 | B | Compare S task ID to root instead of its root field. Only a sibling is stamped. | 001 true → false |
+| PC-19 | C | Remember the first false and return false on later calls. The writer commits Q after the first miss. | Answer 2 true → false |
+| PC-20 | C | Remember the first true and return true on later calls. Cancellation removes the only match. | Answer 3 false → true |
+| PC-21 | C | Catch `InvalidOperationException` at the terminal await and return true. Arm only after successful calls. | Fault outcome changes from the injected exception to true |
+| PC-22 | C | Pass `CancellationToken.None` to the terminal await. The sibling is still stamped. | Canceled outcome becomes true |
+| PC-23 | Grace | In `AgentTaskCheckService.WaitForCompletionNoteAsync` return true on deadline expiry. Settlement during interpretation, zero grace and no completion reach the first miss. | `RunCheckAsync` outcome Delivered → SupersededBeforeDelivery |
+| PC-24 | Sweep | In `AgentTaskDispatcher.ReconcileSupersededChecksAsync` invert the presence test. One pre-settlement untyped row and a live completion reach it. | First canceled count ≥1 → 0 |
+| PC-25 | Flush | In `SessionMessageQueueService.DeliverNextLockedAsync` replace the last-look hit block with `return FlushResult.Nothing`. Live session and one typed attempt reach the locked decision before composer hold. | Stored Check status Canceled → Pending |
+| PC-26 | Recover | In `CompletionNoteWorkHostedService.RecoverMissingAsync` continue on a miss instead of a hit. The failed insert left no row to repair. The startup sweep reaches the fake timer. | First restart `CompletionNoteQueuedAt.ShouldNotBeNull()` sees null |
+| PC-27 | Receipt | In `LandNoteReceipt.FirstReceiptAsync` accept the first non-null candidate without matching the wire. The adapter submits a header alone in the initial row above the baseline. | First `refused.State.ShouldNotBe(Confirmed)` sees Confirmed |
+
+Follow the [method-scoped driver](../../testing-and-build.md#mutation-stage-positive-control-execution-card-0451) serially. Each variant gets fresh baseline, mutant and restored directories under the assigned external evidence root. Force the affected build each phase. Require exactly one executed, zero skipped, exits 0/1/0 with only the named failure between two passes. Restore exact bytes, verify restored output identity and retain each fresh TRX, receipt and diagnostic. A timeout, wrong roster, build error, missing transcript fixture or unrelated red is inconclusive. No class-wide mutation run.
+
+### Out of scope
+
+No production caller edits, new delivery path, transport policy change or extra query to close a post-snapshot race. The four caller controls and receipt control are temporary defects only. Existing queue locks, history selection, repair, retries, deduplication and composer policy retain their own tests. Outside edits to owned paths are unsupported. Rechecking them would add complexity.
+
+Keep land reconciliation and transaction changes closed. Require M-2 full statement identities plus M-3 measured repeated non-parkable work before S4, and M-2 plus M-4 attribution, locking and rollback evidence before S5. No live savings claim or activation from fixture counts.
+
+### Existing tests affected
+
+Only `Phase9AgentTaskCheckStoreTests` changes. The other derived [CARD-1782](../../../tests/derived-impact-index.json) classes are `AgentTaskCheckInterpreterTests`, `AgentTaskCheckRemapTests`, `AgentTaskCheckSweepTests`, `AgentTaskLandNotificationRecoveryTests`, `AgentTaskReplyIntegrationTests`, `CheckNoteDeliveryHandoffTests`, `DispatchBaseNotificationTests`, `PostLandMutationDeliveryTests` and `ReceiptFailureDeliveryTests`. The [static mappings](../../../tests/impacted-classes.json) add `C1729LayeringGuardTests`, `AppDbContextModelTests`, `SessionTranscriptSummaryMigrationInvariantTests` and `TestFixtureCleanupGuardTests`. Keep wider coverage with rc.
+
+The new label `rt.check.completion-note` and one-command budget have no predecessor to rename or relax. Preserve `DbCommandMetricsTests`, `DbCallSiteMetricsTests` and `PostLandMutationDeliveryTests.C699_History_is_excluded_from_bounded_recovery_and_stamp_repair_queries`. That last case must still skip the lookup entirely for stamped history. No migrations, public DTOs/routes or remote script functions affected.
+
+### Cost
+
+**Ordinary V/R floor (Code) = 10 minutes** from the unchanged 5 + 5 below. One pushed SHA per invocation. CP-1 selects B and C, `--min-executed 2`, both intentional reds. CP-2 selects those two and R-2, `--min-executed 3`, all green. The 32 generated cases, transitions and failure probes add no TUnit results. Check exact roster and retain a fresh `rows/<id>/run.trx` per run alongside the phase evidence specified above. No shared build across different SHAs.
+
+**Provisional refinement.** The [baseline](#performance-budget) was 1/1 in 250.57 s on Linux at `4fa6e78904165ac218080320c27341ff64f1719e`, with 126.59 s build, 109.32 s test host and 14.66 s other work. Allow B 12 s (1 s clone, 4 s batch seed, 6 s reads and assertions, 1 s dispose), C 6 s and R-2 6 s. Adding 130 s build, 70 s shared setup, 45 s teardown and 15 s overhead gives **278 s red and 284 s green**, 562 s together before admission. Keep `EstimatedMinutes` as the rounded wall estimates pending comparable measurements. One old method cannot establish p95.
+
+**Tool setup outside the rows.** TestDesign's first import in the Linux mirror took about 120 s wall including 54 s reported for the checkpoint tool build. Allow 2 min once for cold tooling here. Keep this separate from the earlier 50 s setup sample and the product baseline. TestDesign ran no product build or test.
+
+The default total is `max(30, 2 × 10 + 10) = 30` minutes, also 30 for either single row. Use the explicit `--total-timeout-override-reason` in the plan command for 9 min charged per single-row run, near twice the 250.57 s sample. The 4 min per build/test phase approximates twice 126.59/109.32 s. Admission remains separate at 45 min per acquisition, 54 min hard wall per run. Keep the CARD-1563/1404 14-day, 20-success collection target by filter and platform above. Recalibrate toward twice measured p95. Retain expected-red timing separately. Windows, new methods and forced rebuild timings remain provisional.
+
+**PC floor (Mutation) = 537 minutes.** Each exact filter above includes a forced build, fixture, driver and result collection on every phase. No build sharing across edits.
+
+| Filters | Cycles | Minutes per cycle, baseline + red + restore + green | Minutes |
+|---|---:|---|---:|
+| B × 18, C × 4 | 22 | 5 + 5 + 1 + 5, same cold Persistence allowance | 352 |
+| Grace, Sweep, Flush, Recover, Receipt once each | 5 | 12 + 12 + 1 + 12, allow 9 build and 3 host per phase | 185 |
+
+The second rate uses the [43 Linux single-result Antiphon.Tests pairs](2026-12-21-card-2605-two-parent-merge-publication-plan.md#cost), median 700.29 s, p95 936.44 s. **Combined floor 547 minutes**, plus 10 for discovery and reporting. Excludes authoring, binding, bootstrap, admission and reruns. These are 81 independent phase invocations. Route any selection, row, batch or run forecast or measured over 30 min to Debug with filter, timings, SHA, host/load and run identity, including any proposed combined battery.
+
+**[R10 and R11](../../test-performance-standards.md#r10-cheap-seams)**
+
+- **1–4.** B, C and R-2 each start 0/0/0 children in setup/product/teardown on Linux and Windows, including launcher descendants, so add 0 s at 0.6 s/start. Build and test hosts, Docker, migration or restore and bake belong to the run. One shared migrated template, one disposable clone per method. Seed tiny final rows directly. Eight masks cover overlaps, the other 24 worlds isolate discriminator and state changes. Four reads across three commits suffice for both cache directions and retention.
+- **5–8.** Fixed UTC seed time and completed saves replace waits. No product deadline here. Use fixture database limits, cancellation and the phase bounds. Keep database, filesystem and startup spans with the timing root, reporting missing splits as unknown. No HTTP, CLI contract or Git fixture for the store. Postgres is necessary for translation, visibility and command counts. Use dictionaries and per-world rows for the independent oracle. Avoid scanning the full seed list per case or nesting task scans inside notification scans. Share immutable seed data and the computed key within one call. Never share answers across calls.
+- **9–12.** B, C and R-2 may overlap on private databases, contexts and counters. Serialize calls within a reader. No process limiter change. The separate caller controls retain their existing isolation and limiters. Allow for real Git in the recovery and receipt fixtures, including the roughly 110 Git starts to build the post-land world and three scratch worlds for the whole-wire test. Record actual descendants separately. Two builds, at most one cold with native incremental reuse. No Unit shards. The narrow Persistence filters avoid three extra builds versus one per selected method across both commits, about 6.3 minutes at the observed build time. Measured wall saving remains unknown. No missing seam or blocking budget gap.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
