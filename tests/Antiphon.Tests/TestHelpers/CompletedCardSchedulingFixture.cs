@@ -17,16 +17,23 @@ namespace Antiphon.Tests.TestHelpers;
 internal sealed class CompletedCardSchedulingFixture(CompletedCardCleanupFixture card, CompletedCardMirrorFixture? mirror = null)
 {
     internal readonly WorktreeResidueSweepTests.RecordingResidueWorktrees Inventory = new();
+    internal Func<CancellationToken, Task>? BeforeIntent { get; init; }
+    internal Func<CancellationToken, Task>? AfterIntent { get; init; }
     internal Action<AppDbContext>? Configure { get; set; }
 
     private WorktreeResidueSweepService Sweep(IServiceProvider services)
     {
         var db = services.GetRequiredService<AppDbContext>();
         Configure?.Invoke(db);
+        var executor = services.GetRequiredService<CardWorktreeCleanupExecutor>();
+        executor.BeforeIntentAsync = BeforeIntent;
+        executor.AfterIntentAsync = AfterIntent;
         return new(new WorktreeResidueSweepStore(db), new EfUnitOfWork(db), Inventory,
             Options.Create(card.Residue), services.GetRequiredService<IOptions<GitSettings>>(),
             card.Host.Clock, NullLogger<WorktreeResidueSweepService>.Instance,
-            services.GetRequiredService<TaskWorktreeRetirementService>(), services.GetRequiredService<AgentTaskLandService>());
+            services.GetRequiredService<TaskWorktreeRetirementService>(), services.GetRequiredService<AgentTaskLandService>(),
+            cards: new(services.GetRequiredService<CardWorktreeCleanupService>(),
+                executor, mirror?.Coordinator(db, services)));
     }
 
     internal async Task<WorktreeResidueRunDto> PreviewAsync(Guid? project = null, Guid? board = null)

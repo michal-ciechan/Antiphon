@@ -23,7 +23,9 @@ public enum WorktreeResidueLane
 {
     SettledTask = 0,
     Publication = 1,
-    Inventory = 2
+    Inventory = 2,
+    CardDoneLocal = 3,
+    CardDoneMirror = 4
 }
 
 public enum WorktreeResidueCandidateOutcome

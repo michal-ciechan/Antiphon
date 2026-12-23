@@ -22,7 +22,11 @@ public sealed class CardWorktreeCleanupExecutor(ICardWorktreeExecutorStore store
     internal Func<CancellationToken, Task>? BeforeOutcomeAsync { get; set; }
     internal Func<string, Guid, CancellationToken, Task>? DesktopBoundaryAsync { get; set; }
 
-    public async Task<WorktreeRemoval> TryAsync(Guid endpointId, Guid? runId, CancellationToken ct)
+    public Task<WorktreeRemoval> TryAsync(Guid endpointId, Guid? runId, CancellationToken ct) =>
+        TryScheduledAsync(endpointId, runId, null, ct);
+
+    internal async Task<WorktreeRemoval> TryScheduledAsync(Guid endpointId, Guid? runId,
+        Func<CancellationToken, Task<string?>>? accept, CancellationToken ct)
     {
         var endpoint = await store.GetEndpointAsync(endpointId, ct);
         var entry = endpoint.OperationId is null ? "card-admission" : "card-replay";
@@ -43,14 +47,16 @@ public sealed class CardWorktreeCleanupExecutor(ICardWorktreeExecutorStore store
                 return new(false, false, false, policyReason);
             return await RefuseAsync(endpoint, policyReason, ct);
         }
+        var task = owner;
+        if (endpoint.OperationId is null && await EligibilityAsync(task, endpoint, ct) is { } refusal)
+            return await RefuseAsync(endpoint, refusal, ct);
+        if (accept is not null && await accept(ct) is { } withheld)
+            return new(false, false, false, withheld);
         if (endpoint.OperationId is not null && endpoint.Target.RetirementId is Guid prior)
             return await ExecuteAsync(endpoint, await store.GetRetirementAsync(prior, ct), runId, ct);
         if (endpoint.OperationId is not null && endpoint.Target.LandingOperationId is not null)
             return await QueuePublicationAsync(endpoint, runId, ct);
 
-        var task = await store.GetTaskAsync(endpoint.Target.TaskId, ct);
-        var reason = await EligibilityAsync(task, endpoint, ct);
-        if (reason is not null) return await RefuseAsync(endpoint, reason, ct);
         var publication = await ConfirmedPublicationAsync(task, endpoint, ct);
         var source = new LandSourceCoordinates(task.Id, endpoint.RepositoryPath, endpoint.WorktreePath,
             endpoint.SourceFullRef, WorkspaceReservationKey.NormalizeRef(task.MergeTargetRef ?? "master"));
@@ -75,7 +81,7 @@ public sealed class CardWorktreeCleanupExecutor(ICardWorktreeExecutorStore store
         var priorRelease = await store.FindActiveRetirementAsync(task.Id, task.Attempt, ct);
         var missingReviewed = publication is null && priorRelease?.MissingReportReviewed == true;
         var recordedReportPath = task.ResultFilePath;
-        reason = await artifacts.EnsureAsync(task, roots, missingReviewed, ct);
+        var reason = await artifacts.EnsureAsync(task, roots, missingReviewed, ct);
         if (reason is not null) return await RefuseAsync(endpoint, reason, ct);
         var digest = CardDoneArtifactPreservation.Digest(task.Result);
         if (BeforeIntentAsync is not null) await BeforeIntentAsync(ct);
@@ -88,6 +94,11 @@ public sealed class CardWorktreeCleanupExecutor(ICardWorktreeExecutorStore store
         await using (var tx = await unitOfWork.BeginAsync(ct, joinExisting: false))
         {
             var card = await store.LockCardAsync(endpoint.Target.Cleanup.CardId, ct);
+            // The card lock serializes competing issuers. A losing inspector must
+            // neither start a second command nor overwrite the winner's receipt.
+            await store.ReloadEndpointAsync(endpoint, ct);
+            if (endpoint.OperationId is not null)
+                return new(false, false, false, "endpoint_already_claimed");
             var currentGeneration = await store.LatestDoneRevisionIdAsync(card.Id, ct);
             var fresh = await store.LockTaskAsync(task.Id, ct);
             if (await DesktopWorkspaceCleanup.DecideAsync(workspaces, fresh, ct) is { } intentDesktop)

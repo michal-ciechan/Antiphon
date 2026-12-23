@@ -39,6 +39,32 @@ internal sealed class InMemoryWorktreeResidueSweepStore : IWorktreeResidueSweepS
     public InMemoryRows<WorktreeResidueCandidateCursor> Cursors { get; }
     public InMemoryUnitOfWork UnitOfWork { get; }
 
+    internal Dictionary<Guid, ResidueCard> Cards { get; } = [];
+    internal List<CardWorktreeCleanupEndpoint> Endpoints { get; } = [];
+
+    public Task<IReadOnlyDictionary<Guid, ResidueCard>> LoadCardsAsync(Guid[] cardIds, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, ResidueCard>>(Cards.Where(c => cardIds.Contains(c.Key)).ToDictionary());
+
+    public Task<CardWorktreeCleanupEndpoint> ReadEndpointAsync(Guid id, CancellationToken ct) =>
+        Task.FromResult(Endpoints.Single(e => e.Id == id));
+
+    public Task<List<CardWorktreeCleanupEndpoint>> LoadEndpointsAsync(Guid[] taskIds, CancellationToken ct) =>
+        Task.FromResult(Endpoints.Where(e => taskIds.Contains(e.Target.TaskId)).ToList());
+
+    public Task<WorktreeResidueRun> LockRunAsync(Guid id, CancellationToken ct) =>
+        Task.FromResult(_runs.Single(r => r.Id == id));
+
+    public Task<bool> HasAdmissionAsync(Guid runId, string key, CancellationToken ct) =>
+        Task.FromResult(Candidates.Snapshot().Any(c => c.RunId == runId && c.ActionKey == key));
+
+    public Task EnsureCursorsAsync(string[] keys, CancellationToken ct)
+    {
+        var existing = Cursors.Snapshot().Select(c => c.CandidateKey).ToHashSet();
+        foreach (var key in keys.Where(k => existing.Add(k)))
+            Cursors.Insert(new WorktreeResidueCandidateCursor { Id = Guid.NewGuid(), CandidateKey = key });
+        return Task.CompletedTask;
+    }
+
     public void AddRun(WorktreeResidueRun run) => _runs.Add(run);
 
     public Task<List<AgentTask>> LoadWorktreeTasksAsync(CancellationToken ct) =>

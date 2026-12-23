@@ -8,6 +8,47 @@ namespace Antiphon.Server.Infrastructure.Data;
 
 public sealed class WorktreeResidueSweepStore(AppDbContext db) : IWorktreeResidueSweepStore
 {
+    public async Task<IReadOnlyDictionary<Guid, ResidueCard>> LoadCardsAsync(Guid[] cardIds, CancellationToken ct) =>
+        await db.Cards.AsNoTracking().Where(c => cardIds.Contains(c.Id))
+            .Select(c => new ResidueCard(c.Id, c.BoardId, c.Board.ProjectId, c.Status,
+                db.CardRevisions.Where(r => r.CardId == c.Id && r.ToStatus != null && r.FromStatus != r.ToStatus)
+                    .OrderByDescending(r => r.RevisionNumber)
+                    .Select(r => r.ToStatus == CardStatus.Done ? (Guid?)r.Id : null).FirstOrDefault()))
+            .ToDictionaryAsync(c => c.Id, ct);
+
+    public Task<CardWorktreeCleanupEndpoint> ReadEndpointAsync(Guid id, CancellationToken ct) =>
+        db.CardWorktreeCleanupEndpoints.Include(e => e.Target).SingleAsync(e => e.Id == id, ct);
+
+    public Task<List<CardWorktreeCleanupEndpoint>> LoadEndpointsAsync(Guid[] taskIds, CancellationToken ct) =>
+        db.CardWorktreeCleanupEndpoints.AsNoTracking().Include(e => e.Target).ThenInclude(t => t.Cleanup)
+            .Where(e => taskIds.Contains(e.Target.TaskId) && e.State != CardWorktreeCleanupEndpointState.Revoked)
+            .ToListAsync(ct);
+
+    public async Task<WorktreeResidueRun> LockRunAsync(Guid id, CancellationToken ct)
+    {
+        var run = await db.WorktreeResidueRuns
+            .FromSqlInterpolated($"""SELECT * FROM "WorktreeResidueRuns" WHERE "Id" = {id} FOR UPDATE""")
+            .AsNoTracking().SingleAsync(ct);
+        // Keep in-progress counters on the tracked header. Only the debit is shared by claimants.
+        var current = db.WorktreeResidueRuns.Local.FindEntry(id)?.Entity;
+        if (current is null) return db.Attach(run).Entity;
+        current.ActionsAccepted = run.ActionsAccepted;
+        current.FinishedAt = run.FinishedAt;
+        return current;
+    }
+
+    public Task<bool> HasAdmissionAsync(Guid runId, string key, CancellationToken ct) =>
+        db.WorktreeResidueRunCandidates.AnyAsync(c => c.RunId == runId && c.ActionKey == key, ct);
+
+    // Two overlapping sweeps can both see the first evaluation. Seed missing keys in
+    // a consistent order so neither cursor insertion conflicts with the other's work.
+    public Task EnsureCursorsAsync(string[] keys, CancellationToken ct) =>
+        db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "WorktreeResidueCandidateCursors" ("Id", "CandidateKey", "LastEvaluatedAt")
+            SELECT gen_random_uuid(), k, '-infinity' FROM unnest({keys}) AS k ORDER BY k
+            ON CONFLICT ("CandidateKey") DO NOTHING
+            """, ct);
+
     public void AddRun(WorktreeResidueRun run) => db.WorktreeResidueRuns.Add(run);
 
     public Task<List<AgentTask>> LoadWorktreeTasksAsync(CancellationToken ct) =>

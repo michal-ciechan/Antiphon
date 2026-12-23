@@ -20,6 +20,7 @@ internal static class TestWorkerModes
         new(LandingRemovalCrashWorker.Marker, LandingRemovalCrashWorker.RunAsync),
         new(RepositoryJournalCrashWorker.Marker, RepositoryJournalCrashWorker.RunAsync),
         new(LandProtocolCrashWorker.Marker, LandProtocolCrashWorker.RunAsync),
+        new(CompletedCardCleanupCrashWorker.Marker, CompletedCardCleanupCrashWorker.RunAsync),
         new(WorktreeRetirementCrashWorker.Marker, WorktreeRetirementCrashWorker.RunAsync),
     ];
 

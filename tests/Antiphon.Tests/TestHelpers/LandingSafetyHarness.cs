@@ -345,7 +345,7 @@ internal sealed class LandingSafetyHarness : IAsyncDisposable
             services.GetRequiredService<AgentTaskLandingProtocol>(),
             Services.GetRequiredService<IRepositoryMutationLease>(), GitOverride ?? Fixture.Git, Boundary,
             gitSettings: Options.Create(LandGitSettings),
-            leaseWaiters: Services.GetService<RepositoryLeaseWaiters>());
+            leaseWaiters: Services.GetService<RepositoryLeaseWaiters>(), residue: services.GetService<IOptions<WorktreeResidueSettings>>());
     }
 
     public async Task<LandRequestResult> RequestAsync(string? filter = null, string? expectedSourceSha = null,

@@ -19,6 +19,7 @@ namespace Antiphon.Server.Application.Services;
 public sealed class AgentTaskLandService
 {
     private readonly AgentTaskLandingProtocol? _protocol;
+    private readonly WorktreeResidueSettings _residue;
     private readonly IRepositoryMutationLease? _leases;
     private readonly ILandExecutionLease? _executionLeases;
     private readonly ILandingGit? _landingGit;
@@ -59,8 +60,10 @@ public sealed class AgentTaskLandService
         AgentTaskLandingProtocol? protocol = null, IRepositoryMutationLease? leases = null, ILandingGit? landingGit = null,
         LandDeliveryBoundary? boundary = null, IOptions<GitSettings>? gitSettings = null,
         WorkspaceUseAdmission? workspaceUse = null,
-        RepositoryLeaseWaiters? leaseWaiters = null, ILandExecutionLease? executionLeases = null)
+        RepositoryLeaseWaiters? leaseWaiters = null, ILandExecutionLease? executionLeases = null,
+        IOptions<WorktreeResidueSettings>? residue = null)
     {
+        _residue = residue?.Value ?? new();
         _executionLeases = executionLeases ?? (landingGit is null ? null
             : new Infrastructure.Git.LandExecutionLease(landingGit));
         _leaseWaiters = leaseWaiters;
@@ -529,6 +532,15 @@ public sealed class AgentTaskLandService
     private async Task<LandRunResult> RunEnsuredRequestAsync(AgentTask task, AgentTaskLandRequest request, CancellationToken ct)
     {
         if (!request.IsPending) return LandRunResult.Complete;
+        // Queued cleanup can outlive the settings that admitted it. Hold the exact
+        // pending request so a later authorized visit resumes the same operation.
+        if (request.CleanupOnly && request.RequiredLandingOperationId is Guid publication
+            && await _store.FindCleanupCohortAsync(request.Id, publication, task.Id, request.SweepRunId, ct) is { } cohort
+            && CardWorktreeCleanupPolicy.DestructiveAdmissionRefusal(_residue, cohort.DoneAt, cohort.Preview) is { } withheld)
+        {
+            await HoldAsync(task, request, withheld, null, "CardDone cleanup withheld: " + withheld, ct);
+            return LandRunResult.Held;
+        }
         await _boundary.ReachedAsync("before-execution", task.Id, request.Id, ct);
         request.LastEvaluatedAt = _clock.GetUtcNow().UtcDateTime;
         if (task.Status == AgentTaskStatus.Blocked && request.RecoveryMode == LandRecoveryMode.None)

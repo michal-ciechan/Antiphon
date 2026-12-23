@@ -1,6 +1,7 @@
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -276,12 +277,59 @@ public sealed partial class CardWorktreeCleanupRecoveryTests
         await using var f = await CompletedCardCleanupFixture.CreateAsync();
         await f.DiscoverAsync();
         var s = new CompletedCardSchedulingFixture(f);
+        await using var observer = f.Host.CreateContext();
+        var endpoint = await observer.CardWorktreeCleanupEndpoints.Include(e => e.Target).ThenInclude(t => t.Cleanup)
+            .SingleAsync(e => e.Id == f.EndpointId);
+        async Task<Guid> NewRunAsync()
+        {
+            var header = new WorktreeResidueRun { Id = Guid.NewGuid(), StartedAt = DateTime.UtcNow, Execute = true, ActionBudget = 25 };
+            observer.WorktreeResidueRuns.Add(header);
+            await observer.SaveChangesAsync();
+            return header.Id;
+        }
+        async Task<string?> ClaimAsync(Guid id, bool fault = false)
+        {
+            await using var db = f.Host.CreateContext();
+            if (fault) db.SavingChanges += (_, _) =>
+            {
+                if (db.WorktreeResidueRunCandidates.Local.Any(r => r.ActionKey != null)) throw new IntentCut();
+            };
+            var admission = new WorktreeResidueAdmission(new WorktreeResidueSweepStore(db), new EfUnitOfWork(db), f.Host.Clock);
+            return await admission.AcceptAsync(WorktreeResidueSweepService.EndpointRow(endpoint, id, DateTime.UtcNow),
+                $"endpoint:{endpoint.Id:N}", default);
+        }
+        var failed = await NewRunAsync();
+        await Should.ThrowAsync<IntentCut>(() => ClaimAsync(failed, fault: true));
+        (await observer.WorktreeResidueRuns.AsNoTracking().SingleAsync(r => r.Id == failed)).ActionsAccepted.ShouldBe(0);
+        (await s.RowsAsync(failed)).ShouldBeEmpty();
+        var concurrent = await NewRunAsync();
+        var race = await Task.WhenAll(ClaimAsync(concurrent), ClaimAsync(concurrent));
+        race.Count(c => c == null).ShouldBe(1);
+        race.Count(c => c == "already_accepted").ShouldBe(1);
+        (await observer.WorktreeResidueRuns.AsNoTracking().SingleAsync(r => r.Id == concurrent)).ActionsAccepted.ShouldBe(1);
+        (await s.RowsAsync(concurrent)).Count.ShouldBe(1);
+        var crashed = await NewRunAsync();
+        await CompletedCardCleanupCrashWorker.CrashAsync(f, crashed);
+        (await s.RowsAsync(crashed)).Single().EndpointId.ShouldBe(f.EndpointId);
+        (await f.IntentsAsync()).ShouldBe(0);
+        (await f.SentinelAsync()).ShouldBe(f.OriginalBytes);
+        await f.Host.RestartServicesAsync();
+        var replacement = Path.Combine(f.Host.Fixture.Root, "trees", "replacement");
+        Directory.CreateDirectory(replacement);
+        var sentinel = Path.Combine(replacement, "keep");
+        await File.WriteAllTextAsync(sentinel, "other workspace");
+        await f.ChangeTaskAsync(t => t.WorktreePath = replacement);
+        (await s.RunAsync()).ActionsAccepted.ShouldBe(0);
+        (await File.ReadAllTextAsync(sentinel)).ShouldBe("other workspace");
+        await f.ChangeTaskAsync(t => t.WorktreePath = f.Tree);
+
         var admissionVisibleAtIo = false;
         f.Host.Fixture.Git.BeforeCommandAsync = async (_, _, ct) =>
         {
             if (admissionVisibleAtIo) return;
             await using var db = f.Host.CreateContext();
-            var row = await db.WorktreeResidueRunCandidates.SingleOrDefaultAsync(r => r.EndpointId == f.EndpointId, ct);
+            var row = await db.WorktreeResidueRunCandidates.SingleOrDefaultAsync(
+                r => r.EndpointId == f.EndpointId && r.AcceptedAt != null && r.RunId != concurrent && r.RunId != crashed, ct);
             row.ShouldNotBeNull();
             row.ActionKey.ShouldBe($"endpoint:{f.EndpointId:N}");
             row.AcceptedAt.ShouldNotBeNull();
@@ -291,6 +339,10 @@ public sealed partial class CardWorktreeCleanupRecoveryTests
         var run = await s.RunAsync();
         admissionVisibleAtIo.ShouldBeTrue();
         run.ActionsAccepted.ShouldBe(1);
+        (await observer.WorktreeResidueRuns.AsNoTracking().SingleAsync(r => r.Id == crashed)).ActionsAccepted.ShouldBe(1);
+        (await observer.TaskWorktreeRetirements.SingleAsync(r => r.TaskId == f.TaskId)).CommandIntentId
+            .ShouldBe((await s.RowsAsync(run.Id)).Single(r => r.AcceptedAt != null).OperationId);
+        (await f.IntentsAsync()).ShouldBe(1);
         await f.AssertRemovedAsync();
     }
 
@@ -331,6 +383,33 @@ public sealed partial class CardWorktreeCleanupRecoveryTests
         published.Host.Boundary = new QueueWitness(() => WriterAsync(published, "queue"));
         (await queue.RunAsync()).Queued.ShouldBe(1);
         reached.Order().ShouldBe(new[] { "git", "queue", "runner" });
+
+        await using var racing = await CompletedCardCleanupFixture.CreateAsync();
+        var other = new CompletedCardSchedulingFixture(racing);
+        var first = new CompletedCardSchedulingFixture(racing)
+        {
+            BeforeIntent = async ct =>
+            {
+                using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                limit.CancelAfter(TimeSpan.FromSeconds(10));
+                (await other.RunAsync(limit.Token)).Removed.ShouldBe(1);
+            }
+        };
+        await first.RunAsync();
+        await using var db = racing.Host.CreateContext();
+        (await db.WorktreeResidueRuns.CountAsync(r => r.FinishedAt != null)).ShouldBe(2);
+        (await db.TaskWorktreeRetirements.Select(r => r.CommandIntentId).Distinct().ToListAsync()).Single().ShouldNotBeNull();
+        await racing.AssertRemovedAsync();
+
+        await using var reopened = await CompletedCardCleanupFixture.CreateAsync();
+        var losing = new CompletedCardSchedulingFixture(reopened) { BeforeIntent = ct => reopened.MoveAsync(reopened.ReviewColumnId, ct) };
+        (await losing.RunAsync()).Refused.ShouldBe(1);
+        (await reopened.IntentsAsync()).ShouldBe(0);
+        (await reopened.SentinelAsync()).ShouldBe(reopened.OriginalBytes);
+        await reopened.MoveAsync(reopened.DoneColumnId);
+        var winning = new CompletedCardSchedulingFixture(reopened) { AfterIntent = ct => reopened.MoveAsync(reopened.ReviewColumnId, ct) };
+        (await winning.RunAsync()).Removed.ShouldBe(1);
+        await reopened.AssertRemovedAsync();
     }
 
     private sealed class QueueWitness(Func<Task> observe) : LandDeliveryBoundary

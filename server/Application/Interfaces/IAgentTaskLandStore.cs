@@ -119,6 +119,8 @@ public interface IAgentTaskLandStore
     /// <summary>The Added Cleanup stage outcome for the task, from the local tracker. Null when none is pending.</summary>
     StageOutcome? FindAddedCleanupStage(Guid taskId);
 
+    Task<CleanupCohort?> FindCleanupCohortAsync(Guid requestId, Guid operationId, Guid taskId, Guid? runId, CancellationToken ct);
+
     /// <summary>The cleanup endpoint bound to this request, operation and task, with its target, tracked.</summary>
     Task<CardWorktreeCleanupEndpoint?> FindCleanupEndpointTrackedAsync(
         Guid requestId, Guid operationId, Guid taskId, CancellationToken ct);
@@ -132,3 +134,5 @@ public interface IAgentTaskLandStore
 
 /// <summary>One kept sibling worktree. The service still decides containment.</summary>
 public sealed record LandSiblingRow(Guid Id, string? WorktreeBranch, string? RepoPath, string? WorktreePath);
+
+public sealed record CleanupCohort(DateTime DoneAt, bool Preview);

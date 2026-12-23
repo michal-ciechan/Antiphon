@@ -3,6 +3,7 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Domain.Entities;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
@@ -31,6 +32,7 @@ public sealed class WorktreeResidueSweepService
     private readonly ILogger<WorktreeResidueSweepService> _logger;
     private readonly TaskWorktreeRetirementService? _retirement;
     private readonly AgentTaskLandService? _lands;
+    private readonly CardWorktreeCleanupScheduler? _cards;
     private readonly IWorkspaceReservationJournal? _reservations;
     internal Func<string, Guid, CancellationToken, Task>? DesktopBoundaryAsync { get; set; }
 
@@ -44,7 +46,8 @@ public sealed class WorktreeResidueSweepService
         ILogger<WorktreeResidueSweepService> logger,
         TaskWorktreeRetirementService? retirement = null,
         AgentTaskLandService? lands = null,
-        IWorkspaceReservationJournal? reservations = null)
+        IWorkspaceReservationJournal? reservations = null,
+        CardWorktreeCleanupScheduler? cards = null)
     {
         _store = store;
         _unitOfWork = unitOfWork;
@@ -56,6 +59,7 @@ public sealed class WorktreeResidueSweepService
         _retirement = retirement;
         _lands = lands;
         _reservations = reservations;
+        _cards = cards;
     }
 
     public Task<WorktreeResidueRunDto> PreviewAsync(Guid? projectId, Guid? boardId, CancellationToken ct) =>
@@ -162,218 +166,238 @@ public sealed class WorktreeResidueSweepService
             ProjectId = projectId,
             BoardId = boardId,
         };
+        var all = await _store.LoadWorktreeTasksAsync(ct);
+        var scoped = projectId.HasValue || boardId.HasValue;
+        var cardIds = all.Where(t => t.CardId.HasValue).Select(t => t.CardId!.Value).Distinct().ToArray();
+        var cards = await _store.LoadCardsAsync(cardIds, ct);
+        bool InScope(AgentTask task)
+        {
+            if (task.CardId is not Guid id) return boardId is null && (projectId is null || task.ProjectId == projectId);
+            return cards.TryGetValue(id, out var card)
+                && (task.ProjectId is null || task.ProjectId == card.ProjectId)
+                && (projectId is null || projectId == card.ProjectId)
+                && (boardId is null || boardId == card.BoardId);
+        }
+        var tasks = all.Where(InScope).ToDictionary(t => t.Id);
+        var scan = scoped ? Array.Empty<WorktreeResidueScanEntry>()
+            : await _worktrees.ScanResidueCandidatesAsync(all.Select(t => t.RepoPath)
+                .Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!).Distinct(PathComparer).ToList(), ct);
+        var allIds = all.Select(t => t.Id).ToHashSet();
+        var landings = (await _store.LoadCleanupLandingsAsync(ct))
+            .Where(op => tasks.ContainsKey(op.TaskId) || !scoped && !allIds.Contains(op.TaskId)).ToList();
+        var landingIds = landings.Select(o => o.Id).ToList();
+        var queuedBefore = landingIds.Count == 0 ? new Dictionary<Guid, int>()
+            : await _store.CountQueuedRetriesAsync(landingIds, nameof(WorktreeResidueCandidateOutcome.Queued), ct);
+        var releases = (await _store.LoadActiveRetirementsAsync(ct)).ToDictionary(r => (r.TaskId, r.TaskAttempt));
+
+        // Discovery can lose an insert race and clear the unit of work. Run it before
+        // tracking the header or any cursor. A completed header never closes discovery.
+        if (_cards is not null)
+        {
+            var selectedCards = tasks.Values.Where(t => t.CardId.HasValue).Select(t => cards[t.CardId!.Value]).Distinct();
+            await _cards.DiscoverAsync(selectedCards, ct);
+        }
         _store.AddRun(run);
         await _unitOfWork.SaveAsync(ct);
 
-        var tasks = await _store.LoadWorktreeTasksAsync(ct);
-        if (projectId is Guid pid)
-            tasks = tasks.Where(t => t.ProjectId == pid).ToList();
-
-        var extraRepos = tasks.Select(t => t.RepoPath).Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!)
-            .Distinct(PathComparer).ToList();
-        var scan = await _worktrees.ScanResidueCandidatesAsync(extraRepos, ct);
-        // CARD-1446 D-4 (S4c): an Abandoned cleanup has left the lane; only an explicit -Land retries it.
-        var landings = await _store.LoadCleanupLandingsAsync(ct);
-        var landingKeys = landings.Select(o => PublicationLanePolicy.CursorKey(o.Id)).ToList();
-        // CARD-1446 D-5 (S5): one cursor per candidate (task:<id:N>, landing:<opId:N>) carries the pacing
-        // columns and LastOutcomeKey, the last non-preview verdict that decides whether a Held row is rewritten.
-        var cursors = await LoadCursorsAsync(tasks.Select(t => TaskCursorKey(t.Id)).Concat(landingKeys).ToList(), ct);
-        var rows = 0;
-        var landingIds = landings.Select(o => o.Id).ToList();
-        var queuedOutcome = nameof(WorktreeResidueCandidateOutcome.Queued);
-        var queuedBefore = landingIds.Count == 0 ? new Dictionary<Guid, int>()
-            : await _store.CountQueuedRetriesAsync(landingIds, queuedOutcome, ct);
-        var releases = await _store.LoadActiveRetirementsAsync(ct);
-
-        var actions = 0;
-        foreach (var task in tasks.OrderBy(t => t.CompletedAt ?? t.CreatedAt).ThenBy(t => t.Id))
+        var endpoints = await _store.LoadEndpointsAsync(tasks.Keys.ToArray(), ct);
+        var linkedReleases = new HashSet<Guid>();
+        var linkedLandings = new HashSet<Guid>();
+        var localTasks = new HashSet<Guid>();
+        var candidates = new List<(string Key, WorktreeResidueRunCandidate Row)>();
+        foreach (var endpoint in endpoints)
         {
-            ct.ThrowIfCancellationRequested();
-            var release = releases.FirstOrDefault(r => r.TaskId == task.Id && r.TaskAttempt == task.Attempt);
-            var taskCursorKey = TaskCursorKey(task.Id);
-            var outcome = WorktreeResidueCandidateOutcome.Held;
-            var code = "release_required";
-            if (DesktopBoundaryAsync is not null) await DesktopBoundaryAsync("before:residue-settled", task.Id, ct);
-            if (DesktopWorkspaceCleanup.Reason(task) is { } desktopReason)
-            {
-                code = desktopReason;
-                run.Held++;
-            }
-            else if (release?.State == WorktreeRetirementState.Complete)
-            {
-                outcome = WorktreeResidueCandidateOutcome.Removed;
-                code = "removed";
-                run.Removed++;
-            }
-            else
-            {
-            if (DesktopBoundaryAsync is not null) await DesktopBoundaryAsync("unsafe:residue-settled", task.Id, ct);
-            var (authorized, reason) = _retirement is null
-                ? (false, "release_required")
-                : await _retirement.EvaluateEligibilityAsync(task, release, ct);
-            code = reason ?? "release_required";
-            if (authorized && execute && !preview && actions < run.ActionBudget && _retirement is not null && release is not null)
-            {
-                // CARD-1717 D-1: system:desktop-legacy-policy admission (the live switch and the retry cursor)
-                // is inside TryRetireAsync, under the repository lease. This sweep does not apply that switch.
-                WorktreeRemoval? removed = null;
-                try
-                {
-                    removed = await _retirement.TryRetireAsync(release, run.Id, ct);
-                }
-                catch (WorkspaceAdmissionBusyException)
-                {
-                    outcome = WorktreeResidueCandidateOutcome.Deferred;
-                    code = WorkspaceAdmissionBusyException.ProblemCode;
-                    run.Deferred++;
-                }
-                actions++;
-                if (removed is { IsClean: true })
-                {
-                    outcome = WorktreeResidueCandidateOutcome.Removed;
-                    code = "removed";
-                    run.Removed++;
-                }
-                else if (removed is not null && (removed.DirectoryGone || removed.Unregistered || removed.BranchDeleted))
-                {
-                    outcome = WorktreeResidueCandidateOutcome.Partial;
-                    code = removed.Residue ?? "partial";
-                    run.Partial++;
-                }
-                else if (removed is not null)
-                {
-                    outcome = WorktreeResidueCandidateOutcome.Refused;
-                    code = removed.Residue ?? "refused";
-                    run.Refused++;
-                    StampTaskCooldown(cursors, taskCursorKey, now);
-                }
-            }
-            else if (!authorized)
-            {
-                run.Held++;
-            }
-            }
+            var target = endpoint.Target;
+            var task = tasks[target.TaskId];
+            if (target.RetirementId is Guid releaseId) linkedReleases.Add(releaseId);
+            if (target.LandingOperationId is Guid opId) linkedLandings.Add(opId);
+            if (_cards is null) continue;
+            var current = task.CardId == target.Cleanup.CardId && task.Attempt == target.TaskAttempt
+                && cards[target.Cleanup.CardId] is { Status: CardStatus.Done } currentCard
+                && currentCard.DoneRevisionId == target.Cleanup.DoneRevisionId;
+            if (!current && (endpoint.OperationId is null || endpoint.State == CardWorktreeCleanupEndpointState.Complete))
+                continue;
 
-            if (ShouldWriteRow(cursors, taskCursorKey, nameof(WorktreeResidueLane.SettledTask), outcome, code, preview, now))
+            if (endpoint.EndpointIdentity == "local" && current)
             {
-                rows++;
-                _store.AddCandidate(new Domain.Entities.WorktreeResidueRunCandidate
-                {
-                    Id = Guid.NewGuid(),
-                    RunId = run.Id,
-                    Lane = nameof(WorktreeResidueLane.SettledTask),
-                    Outcome = outcome.ToString(),
-                    ReasonCode = code,
-                    TaskId = task.Id,
-                    RetirementId = release?.Id,
-                    DirectoryRemoved = DesktopWorkspaceCleanup.Reason(task) is not null ? false : null,
-                    RegistrationRemoved = DesktopWorkspaceCleanup.Reason(task) is not null ? false : null,
-                    BranchRemoved = DesktopWorkspaceCleanup.Reason(task) is not null ? false : null,
-                    Path = task.WorktreePath,
-                    Branch = task.WorktreeBranch,
-                    EvaluatedAt = now,
-                });
+                localTasks.Add(task.Id);
+                if (task.ActiveLandingId is Guid landingId) linkedLandings.Add(landingId);
             }
-            run.Candidates++;
+            candidates.Add(($"endpoint:{endpoint.Id:N}", EndpointRow(endpoint, run.Id, now)));
         }
 
+        foreach (var task in tasks.Values)
+        {
+            if (localTasks.Contains(task.Id)) continue;
+            var release = releases.GetValueOrDefault((task.Id, task.Attempt));
+            if (release is not null && (linkedReleases.Contains(release.Id) || release.CallerIdentity == "card-done")) continue;
+            var missing = _cards is not null && task.CardId is Guid cid
+                && cards[cid] is { Status: CardStatus.Done, DoneRevisionId: null };
+            candidates.Add((TaskCursorKey(task.Id), new()
+            {
+                Id = Guid.NewGuid(), RunId = run.Id, Lane = nameof(WorktreeResidueLane.SettledTask),
+                TaskId = task.Id, TaskAttempt = task.Attempt, CardId = task.CardId, RetirementId = release?.Id,
+                Path = task.WorktreePath, Branch = task.WorktreeBranch, EvaluatedAt = now,
+                ReasonCode = missing ? "done_revision_missing" : ""
+            }));
+        }
+        var byOperation = landings.ToDictionary(o => o.Id);
         foreach (var op in landings)
         {
+            if (linkedLandings.Contains(op.Id)) continue;
+            candidates.Add((PublicationLanePolicy.CursorKey(op.Id), new()
+            {
+                Id = Guid.NewGuid(), RunId = run.Id, Lane = nameof(WorktreeResidueLane.Publication),
+                TaskId = op.TaskId, LandingOperationId = op.Id, Path = op.WorktreePath, Branch = op.SourceFullRef, EvaluatedAt = now
+            }));
+        }
+
+        var keys = candidates.Select(c => c.Key).ToList();
+        if (!preview && keys.Count != 0) await _store.EnsureCursorsAsync(keys.ToArray(), ct);
+        var cursors = await LoadCursorsAsync(keys, ct);
+        var admission = new WorktreeResidueAdmission(_store, _unitOfWork, _clock);
+        var rows = 0;
+        foreach (var (key, row) in candidates.OrderBy(c => cursors.GetValueOrDefault(c.Key)?.LastEvaluatedAt)
+                     .ThenBy(c => c.Key, StringComparer.Ordinal))
+        {
             ct.ThrowIfCancellationRequested();
+            var task = tasks.GetValueOrDefault(row.TaskId!.Value);
+            var cursor = cursors.GetValueOrDefault(key);
+            Task<string?> Accept(CancellationToken token) => admission.AcceptAsync(row, key, token);
             var outcome = WorktreeResidueCandidateOutcome.Held;
-            var code = "publication_retry";
-            Guid? requestId = null;
-            var cursorKey = PublicationLanePolicy.CursorKey(op.Id);
-            var cursor = cursors.GetValueOrDefault(cursorKey);
-            var earlierRetries = queuedBefore.GetValueOrDefault(op.Id);
-            var decision = PublicationLanePolicy.Decide(op, earlierRetries, cursor, now, _settings);
-            var owner = tasks.SingleOrDefault(t => t.Id == op.TaskId);
-            if (op.SourceDesktopWorkspaceKind != DesktopWorkspaceKind.Checkout || op.SourceTaskRefWorkspaceBindingId is not null
-                || owner is not null && DesktopWorkspaceCleanup.Reason(owner) is not null)
+            var code = row.ReasonCode;
+            if (row.EndpointId.HasValue)
             {
-                code = op.SourceDesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly
-                    || owner?.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly ? "desktop_not_required" : "desktop_workspace_kind_invalid";
-                run.Held++;
-            }
-            else if (decision == PublicationLaneDecision.Cooldown)
-            {
-                // Paced: the retry queued within CleanupRetryCooldownDays has not had its daily run yet.
-                code = "cooldown";
-                run.Held++;
-            }
-            else if (execute && !preview && actions < run.ActionBudget && _lands is not null)
-            {
-                if (decision == PublicationLaneDecision.Abandon)
+                if (row.EndpointState == CardWorktreeCleanupEndpointState.Complete)
+                    (outcome, code) = (WorktreeResidueCandidateOutcome.Removed, "removed");
+                else if (row.EndpointState == CardWorktreeCleanupEndpointState.NotRequired) code = "desktop_not_required";
+                else if (row.NextAttemptAt > now || cursor?.NotBefore > now) code = "cooldown";
+                else if (!run.Execute) code = preview ? "preview" : "execute_disabled";
+                else
                 {
-                    try
+                    (outcome, code) = await _cards!.VisitAsync(row, Accept, ct);
+                    if (row.AcceptedAt is not null)
                     {
-                        await _lands.AbandonCleanupAsync(op.TaskId, op.Id, earlierRetries, ct);
-                        actions++;
-                        outcome = WorktreeResidueCandidateOutcome.Refused;
-                        code = "cleanup_abandoned";
-                        run.Refused++;
-                        _logger.LogWarning("Worktree residue cleanup abandoned task={TaskId} operation={OperationId} retries={Retries} reason={Reason} path={Path}",
-                            op.TaskId, op.Id, earlierRetries, op.LastReason, op.WorktreePath);
-                    }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
-                    {
-                        outcome = WorktreeResidueCandidateOutcome.Refused;
-                        code = (ex as Antiphon.Server.Application.Exceptions.HttpException)?.Code ?? "cleanup_abandon_refused";
-                        run.Refused++;
+                        var updated = await _store.ReadEndpointAsync(row.EndpointId.Value, ct);
+                        CopyEndpoint(row, updated);
+                        if (outcome == WorktreeResidueCandidateOutcome.Queued) row.LandRequestId = updated.OperationId;
+                        if (updated.State == CardWorktreeCleanupEndpointState.Partial) outcome = WorktreeResidueCandidateOutcome.Partial;
                     }
                 }
+            }
+            else if (row.LandingOperationId is Guid opId)
+            {
+                var op = byOperation[opId];
+                int retries = queuedBefore.GetValueOrDefault(opId);
+                var decision = PublicationLanePolicy.Decide(op, retries, cursor, now, _settings);
+                if (op.SourceDesktopWorkspaceKind != DesktopWorkspaceKind.Checkout || op.SourceTaskRefWorkspaceBindingId is not null
+                    || task is not null && DesktopWorkspaceCleanup.Reason(task) is not null)
+                {
+                    code = op.SourceDesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly
+                        || task?.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly ? "desktop_not_required" : "desktop_workspace_kind_invalid";
+                    row.DirectoryRemoved = row.RegistrationRemoved = row.BranchRemoved = false;
+                }
+                else if (decision == PublicationLaneDecision.Cooldown) code = "cooldown";
+                else if (!run.Execute || _lands is null) code = "publication_retry";
+                else if (task is null || task.ActiveLandingId != op.Id || !new AgentTaskLandingState().HasPublication(op))
+                    code = "publication_unconfirmed";
+                else if (task.CurrentLandRequestId is not null && task.LandRequestedAt is not null) code = "land_request_pending";
+                else if (await Accept(ct) is { } blocked) (outcome, code) = (WorktreeResidueCandidateOutcome.Deferred, blocked);
                 else
                 {
                     try
                     {
-                        var queued = await _lands.RequestCleanupRetryAsync(op.TaskId, op.Id, run.Id, ct);
-                        actions++;
-                        outcome = WorktreeResidueCandidateOutcome.Queued;
-                        code = "retry_queued";
-                        requestId = queued.RequestId;
-                        run.Queued++;
-                        StampLandingCooldown(cursors, cursorKey, now);
+                        if (decision == PublicationLaneDecision.Abandon)
+                        {
+                            await _lands.AbandonCleanupAsync(op.TaskId, op.Id, retries, ct);
+                            (outcome, code) = (WorktreeResidueCandidateOutcome.Refused, "cleanup_abandoned");
+                            _logger.LogWarning("Worktree residue cleanup abandoned task={TaskId} operation={OperationId} retries={Retries} reason={Reason} path={Path}",
+                                op.TaskId, op.Id, retries, op.LastReason, op.WorktreePath);
+                        }
+                        else
+                        {
+                            var queued = await _lands.RequestCleanupRetryAsync(op.TaskId, op.Id, run.Id, ct);
+                            row.LandRequestId = queued.RequestId;
+                            (outcome, code) = (WorktreeResidueCandidateOutcome.Queued, "retry_queued");
+                            StampLandingCooldown(cursors, key, now);
+                        }
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
                         outcome = WorktreeResidueCandidateOutcome.Refused;
-                        code = "publication_unconfirmed";
-                        run.Refused++;
+                        code = decision == PublicationLaneDecision.Abandon
+                            ? (ex as HttpException)?.Code ?? "cleanup_abandon_refused" : "publication_unconfirmed";
                     }
                 }
             }
             else
             {
-                run.Held++;
+                var owner = task!;
+                var release = releases.GetValueOrDefault((owner.Id, owner.Attempt));
+                if (DesktopBoundaryAsync is not null) await DesktopBoundaryAsync("before:residue-settled", owner.Id, ct);
+                if (DesktopWorkspaceCleanup.Reason(owner) is { } desktop)
+                {
+                    row.DirectoryRemoved = row.RegistrationRemoved = row.BranchRemoved = false;
+                    code = desktop;
+                }
+                else if (release?.State == WorktreeRetirementState.Complete)
+                    (outcome, code) = (WorktreeResidueCandidateOutcome.Removed, "removed");
+                else if (cursor?.NotBefore > now) code = "cooldown";
+                else if (code.Length == 0)
+                {
+                    if (DesktopBoundaryAsync is not null) await DesktopBoundaryAsync("unsafe:residue-settled", owner.Id, ct);
+                    var (authorized, reason) = _retirement is null ? (false, "release_required")
+                        : await _retirement.EvaluateEligibilityAsync(owner, release, ct);
+                    code = reason ?? "release_required";
+                    if (authorized && run.Execute && release is not null)
+                    {
+                        if (await Accept(ct) is { } blocked) (outcome, code) = (WorktreeResidueCandidateOutcome.Deferred, blocked);
+                        else
+                        {
+                            try
+                            {
+                                var result = await _retirement!.TryRetireAsync(release, run.Id, ct);
+                                if (result.IsClean) (outcome, code) = (WorktreeResidueCandidateOutcome.Removed, "removed");
+                                else if (result.DirectoryGone || result.Unregistered || result.BranchDeleted)
+                                    (outcome, code) = (WorktreeResidueCandidateOutcome.Partial, result.Residue ?? "partial");
+                                else
+                                {
+                                    (outcome, code) = (WorktreeResidueCandidateOutcome.Refused, result.Residue ?? "refused");
+                                    StampTaskCooldown(cursors, key, now);
+                                }
+                            }
+                            catch (WorkspaceAdmissionBusyException)
+                            {
+                                (outcome, code) = (WorktreeResidueCandidateOutcome.Deferred, WorkspaceAdmissionBusyException.ProblemCode);
+                            }
+                        }
+                    }
+                }
             }
 
-            if (ShouldWriteRow(cursors, cursorKey, nameof(WorktreeResidueLane.Publication), outcome, code, preview, now))
+            switch (outcome)
             {
+                case WorktreeResidueCandidateOutcome.Held: run.Held++; break;
+                case WorktreeResidueCandidateOutcome.Deferred: run.Deferred++; break;
+                case WorktreeResidueCandidateOutcome.Queued: run.Queued++; break;
+                case WorktreeResidueCandidateOutcome.Refused: run.Refused++; break;
+                case WorktreeResidueCandidateOutcome.Removed: run.Removed++; break;
+                case WorktreeResidueCandidateOutcome.Partial: run.Partial++; break;
+            }
+            row.Outcome = outcome.ToString();
+            row.ReasonCode = code;
+            // A budget loser keeps its old place ahead of the visits we just spent.
+            if (code == "budget_exhausted" || ShouldWriteRow(cursors, key, row.Lane, outcome, code, preview, now))
+            {
+                if (row.AcceptedAt is null) _store.AddCandidate(row);
                 rows++;
-                _store.AddCandidate(new Domain.Entities.WorktreeResidueRunCandidate
-                {
-                    Id = Guid.NewGuid(),
-                    RunId = run.Id,
-                    Lane = nameof(WorktreeResidueLane.Publication),
-                    Outcome = outcome.ToString(),
-                    ReasonCode = code,
-                    TaskId = op.TaskId,
-                    LandingOperationId = op.Id,
-                    LandRequestId = requestId,
-                    DirectoryRemoved = code == "desktop_not_required" ? false : null,
-                    RegistrationRemoved = code == "desktop_not_required" ? false : null,
-                    BranchRemoved = code == "desktop_not_required" ? false : null,
-                    Path = op.WorktreePath,
-                    Branch = op.SourceFullRef,
-                    EvaluatedAt = now,
-                });
             }
             run.Candidates++;
         }
 
         foreach (var entry in scan)
         {
-            var matched = tasks.Count(t => PathsEqual(t.WorktreePath, entry.Path)
+            var matched = all.Count(t => PathsEqual(t.WorktreePath, entry.Path)
                 || BranchesEqual(t.WorktreeBranch, entry.Branch));
             if (matched == 1) continue;
             _store.AddCandidate(new Domain.Entities.WorktreeResidueRunCandidate
@@ -392,7 +416,6 @@ public sealed class WorktreeResidueSweepService
             run.Held++;
         }
 
-        run.ActionsAccepted = actions;
         _logger.LogInformation(
             "Worktree residue run {RunId} preview={Preview} candidates={Candidates} rows={Rows} unchanged={Unchanged}",
             run.Id, preview, run.Candidates, rows, run.Candidates - rows);
@@ -406,6 +429,38 @@ public sealed class WorktreeResidueSweepService
                 c.Id, c.Lane, c.Outcome, c.ReasonCode, c.TaskId, c.RetirementId, c.LandingOperationId, c.LandRequestId,
                 c.Path, c.Branch, c.DirectoryRemoved, c.RegistrationRemoved, c.BranchRemoved)).ToList(),
             0, _settings.RunResultPageSize, run.Candidates);
+    }
+
+    internal static WorktreeResidueRunCandidate EndpointRow(CardWorktreeCleanupEndpoint endpoint, Guid runId, DateTime now)
+    {
+        var target = endpoint.Target;
+        var row = new WorktreeResidueRunCandidate
+        {
+            Id = Guid.NewGuid(), RunId = runId, EvaluatedAt = now, TaskId = target.TaskId, TaskAttempt = target.TaskAttempt,
+            CardId = target.Cleanup.CardId, DoneRevisionId = target.Cleanup.DoneRevisionId, TargetId = target.Id,
+            EndpointId = endpoint.Id, EndpointIdentity = endpoint.EndpointIdentity, RunnerId = endpoint.RunnerId,
+            RunnerStoreId = endpoint.RunnerStoreId, Path = endpoint.WorktreePath, Branch = endpoint.SourceFullRef,
+            Lane = endpoint.EndpointIdentity == "local" ? nameof(WorktreeResidueLane.CardDoneLocal) : nameof(WorktreeResidueLane.CardDoneMirror)
+        };
+        CopyEndpoint(row, endpoint);
+        return row;
+    }
+
+    private static void CopyEndpoint(WorktreeResidueRunCandidate row, CardWorktreeCleanupEndpoint endpoint)
+    {
+        if (endpoint.EndpointIdentity == "local")
+        {
+            row.RetirementId = endpoint.Target.RetirementId;
+            row.LandingOperationId = endpoint.Target.LandingOperationId;
+        }
+        row.OperationId = endpoint.OperationId;
+        row.RequestDigest = endpoint.RequestDigest;
+        row.EndpointState = endpoint.State;
+        row.Retryable = endpoint.Retryable;
+        row.NextAttemptAt = endpoint.NextAttemptAt;
+        row.DirectoryRemoved = endpoint.DirectoryRemoved;
+        row.RegistrationRemoved = endpoint.RegistrationRemoved;
+        row.BranchRemoved = endpoint.BranchRemoved;
     }
 
     /// <summary>

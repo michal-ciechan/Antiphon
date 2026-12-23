@@ -159,6 +159,13 @@ public sealed class AgentTaskLandStore : IAgentTaskLandStore
         db.StageOutcomes.Local.LastOrDefault(s => s.SubjectTaskId == taskId
             && s.Stage == OrchestrationStage.Cleanup && db.Entry(s).State == EntityState.Added);
 
+    public Task<CleanupCohort?> FindCleanupCohortAsync(Guid requestId, Guid operationId, Guid taskId, Guid? runId, CancellationToken ct) =>
+        db.CardWorktreeCleanupEndpoints.Where(e => e.OperationId == requestId && e.Target.LandingOperationId == operationId
+                && e.Target.TaskId == taskId)
+            .Select(e => new CleanupCohort(e.Target.Cleanup.DoneAt, runId != null
+                && !db.WorktreeResidueRuns.Any(r => r.Id == runId && r.Execute && !r.Preview)))
+            .SingleOrDefaultAsync(ct);
+
     public Task<CardWorktreeCleanupEndpoint?> FindCleanupEndpointTrackedAsync(
         Guid requestId, Guid operationId, Guid taskId, CancellationToken ct) =>
         db.CardWorktreeCleanupEndpoints.Include(e => e.Target).SingleOrDefaultAsync(e =>

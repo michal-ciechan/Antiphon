@@ -1,3 +1,4 @@
+using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Domain.Entities;
 
@@ -11,6 +12,15 @@ namespace Antiphon.Server.Application.Interfaces;
 /// </summary>
 public interface IWorktreeResidueSweepStore
 {
+    Task<IReadOnlyDictionary<Guid, ResidueCard>> LoadCardsAsync(Guid[] cardIds, CancellationToken ct);
+    Task<CardWorktreeCleanupEndpoint> ReadEndpointAsync(Guid id, CancellationToken ct);
+    Task<List<CardWorktreeCleanupEndpoint>> LoadEndpointsAsync(Guid[] taskIds, CancellationToken ct);
+
+    /// <summary>Lock the persisted run until commit and refresh its debit even in a reused scope.</summary>
+    Task<WorktreeResidueRun> LockRunAsync(Guid id, CancellationToken ct);
+    Task<bool> HasAdmissionAsync(Guid runId, string key, CancellationToken ct);
+    Task EnsureCursorsAsync(string[] keys, CancellationToken ct);
+
     void AddRun(WorktreeResidueRun run);
 
     /// <summary>Tasks with a worktree path or branch, untracked.</summary>
@@ -42,3 +52,5 @@ public interface IWorktreeResidueSweepStore
     /// <summary>The first <paramref name="take"/> candidate rows of a run, by evaluation time then id, untracked.</summary>
     Task<List<WorktreeResidueRunCandidate>> LoadRunPageAsync(Guid runId, int take, CancellationToken ct);
 }
+
+public sealed record ResidueCard(Guid Id, Guid BoardId, Guid ProjectId, CardStatus Status, Guid? DoneRevisionId);

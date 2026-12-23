@@ -28,7 +28,11 @@ public sealed class CardWorktreeMirrorCleanupService(ICardWorktreeMirrorCleanupS
     // C1032_RecoveryCrashHandoffs: delay persisted as NextAttemptAt after a transport loss.
     internal static readonly TimeSpan RetryDelay = TimeSpan.FromMinutes(5);
 
-    public async Task<CompletedCardWorkspaceRemovalResponse> TryAsync(Guid endpointId, Guid? runId, CancellationToken ct)
+    public Task<CompletedCardWorkspaceRemovalResponse> TryAsync(Guid endpointId, Guid? runId, CancellationToken ct) =>
+        TryScheduledAsync(endpointId, runId, null, ct);
+
+    internal async Task<CompletedCardWorkspaceRemovalResponse> TryScheduledAsync(Guid endpointId, Guid? runId,
+        Func<CancellationToken, Task<string?>>? accept, CancellationToken ct)
     {
         var endpoint = await store.GetEndpointAsync(endpointId, ct);
         var preview = runId is Guid run && await store.FindPreviewAsync(run, ct) == true;
@@ -48,10 +52,12 @@ public sealed class CardWorktreeMirrorCleanupService(ICardWorktreeMirrorCleanupS
         {
             var replay = ReadCommand(endpoint);
             if (replay is null) return Hold("immutable_request_unreadable");
+            if (accept is not null && await accept(ct) is { } blocked) return Hold(blocked);
             return await SendAsync(endpoint, replay, client, ct);
         }
         var task = await store.GetTaskAsync(endpoint.Target.TaskId, ct);
         if (await EligibilityAsync(task, endpoint, row, ct) is { } eligibilityReason) return await RefuseAsync(endpoint, eligibilityReason, ct);
+        if (accept is not null && await accept(ct) is { } withheld) return Hold(withheld);
         var binding = Binding(row);
         CompletedCardWorkspaceInspectionResponse inspection;
         try { inspection = await client.InspectCompletedCardWorkspaceAsync(new(1, binding), ct); }

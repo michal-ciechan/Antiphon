@@ -370,7 +370,7 @@ public sealed class TaskWorktreeRetirementService
             if (await _admission.HasLiveSessionOwnerAsync(path, ct))
                 return (false, "live_owner");
         }
-        try { await RequireUniqueOrdinaryOwnerAsync(task, null, ct); }
+        try { await RequireUniqueOwnerAsync(task, ct); }
         catch (ConflictException ex) { return (false, ex.Code ?? "identity_unknown"); }
         return (true, null);
     }
@@ -782,27 +782,7 @@ public sealed class TaskWorktreeRetirementService
     private async Task<RetirementIdentity> RequireUniqueOrdinaryOwnerAsync(AgentTask task, string? destinationFullRef,
         CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(task.WorktreePath) || string.IsNullOrWhiteSpace(task.WorktreeBranch)
-            || string.IsNullOrWhiteSpace(task.RepoPath))
-            throw new ConflictException("Retirement needs exact recorded worktree coordinates.", "identity_unknown");
-        var shortId = DelegationReportFormatter.Short(task.Id);
-        var leaf = "card-task-" + shortId;
-        var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(task.WorktreePath));
-        if (!name.Equals(leaf, StringComparison.OrdinalIgnoreCase)
-            || !DelegateBranchName.IsOwned(task.WorktreeBranch, task.Id))
-            throw new ConflictException("Retirement is limited to ordinary card-task leaf worktrees.", "outside_scope");
-        var root = ResolveManagedRoot();
-        if (!string.IsNullOrWhiteSpace(root) && !DelegationWorkspaceResolver.IsWithinRoot(task.WorktreePath, root))
-            throw new ConflictException("Worktree is outside the managed root.", "outside_scope");
-
-        var pathHits = await _store.ListWorkspaceOwnersAsync(ct);
-        var owners = pathHits.Where(t =>
-                PathsEqual(t.WorktreePath, task.WorktreePath)
-                || string.Equals(BranchName(t.WorktreeBranch), BranchName(task.WorktreeBranch), StringComparison.OrdinalIgnoreCase))
-            .Select(t => t.Id).Distinct().ToList();
-        if (owners.Count != 1 || owners[0] != task.Id)
-            throw new ConflictException("Authority requires exactly one full task owner.", "identity_ambiguous");
-
+        await RequireUniqueOwnerAsync(task, ct);
         var source = FullRef(task.WorktreeBranch);
         var target = FullRef(ChooseTarget(task));
         var destinationRef = destinationFullRef ?? target;
@@ -823,6 +803,30 @@ public sealed class TaskWorktreeRetirementService
             : await _gitIo.DestinationAsync(repo, destinationRef, ct);
         return new RetirementIdentity(repo, common, task.WorktreePath!, gitDir, source,
             target, destination.RemoteName, destination.FullRef, destination.Fingerprint);
+    }
+
+    private async Task RequireUniqueOwnerAsync(AgentTask task, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(task.WorktreePath) || string.IsNullOrWhiteSpace(task.WorktreeBranch)
+            || string.IsNullOrWhiteSpace(task.RepoPath))
+            throw new ConflictException("Retirement needs exact recorded worktree coordinates.", "identity_unknown");
+        var shortId = DelegationReportFormatter.Short(task.Id);
+        var leaf = "card-task-" + shortId;
+        var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(task.WorktreePath));
+        if (!name.Equals(leaf, StringComparison.OrdinalIgnoreCase)
+            || !DelegateBranchName.IsOwned(task.WorktreeBranch, task.Id))
+            throw new ConflictException("Retirement is limited to ordinary card-task leaf worktrees.", "outside_scope");
+        var root = ResolveManagedRoot();
+        if (!string.IsNullOrWhiteSpace(root) && !DelegationWorkspaceResolver.IsWithinRoot(task.WorktreePath, root))
+            throw new ConflictException("Worktree is outside the managed root.", "outside_scope");
+
+        var pathHits = await _store.ListWorkspaceOwnersAsync(ct);
+        var owners = pathHits.Where(t =>
+                PathsEqual(t.WorktreePath, task.WorktreePath)
+                || string.Equals(BranchName(t.WorktreeBranch), BranchName(task.WorktreeBranch), StringComparison.OrdinalIgnoreCase))
+            .Select(t => t.Id).Distinct().ToList();
+        if (owners.Count != 1 || owners[0] != task.Id)
+            throw new ConflictException("Authority requires exactly one full task owner.", "identity_ambiguous");
     }
 
     private string ChooseTarget(AgentTask task)
