@@ -29,8 +29,10 @@ namespace Antiphon.Server.Application.Services;
 /// task attempt as well (CARD-1649 A-1): a reset runner can lease the same slot and generation to the same task again.
 /// </summary>
 public sealed class WorkspaceSlotReleaseService(
-    IWorkspaceSlotReleaseStore store, IUnitOfWork unitOfWork, RemoteWorkspaceService remote, TimeProvider clock, ILogger<WorkspaceSlotReleaseService> logger)
+    IWorkspaceSlotReleaseStore store, IUnitOfWork unitOfWork, RemoteWorkspaceService remote, TimeProvider clock,
+    ILogger<WorkspaceSlotReleaseService> logger, IOptions<DelegationSettings>? settings = null)
 {
+    private readonly bool _releaseWhilePending = settings?.Value.ReleaseWorkspaceSlotsWhileSyncPending == true;
     private static readonly AgentTaskStatus[] Terminal = [AgentTaskStatus.Succeeded, AgentTaskStatus.Failed, AgentTaskStatus.Canceled];
     internal const int UnknownSlotAttempts = SlotReleaseHistory.RefusalLimit;
     /// <summary>CARD-1649 A-2. The longest requester the operator route records, in UTF-16 code units (<see cref="string.Length"/>).</summary>
@@ -356,7 +358,7 @@ public sealed class WorkspaceSlotReleaseService(
         {
             // CARD-2451. Held recovery never reads the runner slot.
             if (debt.State != AgentTaskSyncDebtState.Pending) continue;
-            if (!SettlementSyncWorkspaceSnapshot.CanRelease(task, debt)) return Custody.Held;
+            if (!_releaseWhilePending || !SettlementSyncWorkspaceSnapshot.CanRelease(task, debt)) return Custody.Held;
             custody = Custody.PublishedPending;
         }
         return await store.HasFollowUpAsync(task.Id, Live, ct) ? Custody.Held : custody;

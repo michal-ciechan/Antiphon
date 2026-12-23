@@ -12,6 +12,7 @@ using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -30,8 +31,20 @@ public sealed class C2682PendingSlotReleaseTests
     [Test]
     public async Task PendingReleaseDefaultsOff(CancellationToken ct)
     {
+        const string key = "Delegation:ReleaseWorkspaceSlotsWhileSyncPending";
+        var values = new Dictionary<string, string?> { ["Delegation:WorkspaceSlotsEnabled"] = "true" };
+        DelegationSettings Bind()
+        {
+            var config = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+            using var provider = new ServiceCollection().AddDelegationSettings(config).BuildServiceProvider();
+            return provider.GetRequiredService<IOptions<DelegationSettings>>().Value;
+        }
+
         await using var world = await World.CreateAsync();
         var e = world.New();
+        values.ContainsKey(key).ShouldBeFalse();
+        e.Settings = Bind();
+        e.Settings.WorkspaceSlotsEnabled.ShouldBeTrue();
         await e.SeedAsync(ct);
         (await e.ReleaseAsync(ct)).ShouldBe(0, "an upgrade alone must keep Pending custody");
         e.Sent.ShouldBeEmpty();
@@ -39,6 +52,11 @@ public sealed class C2682PendingSlotReleaseTests
         await e.RecoverAsync(ct);
         (await e.ReleaseAsync(ct)).ShouldBe(1, "ordinary release after Ready");
         await e.AssertStampAsync(true, ct);
+
+        values[key] = "";
+        Should.Throw<InvalidOperationException>(() => Bind());
+        values[key] = "true";
+        Bind().ReleaseWorkspaceSlotsWhileSyncPending.ShouldBeTrue();
     }
 
     [Test]
@@ -160,6 +178,8 @@ public sealed class C2682PendingSlotReleaseTests
         await good.SeedAsync(ct);
         (await good.ReadTaskAsync(ct)).ObservedPlatform.ShouldBe(RunnerPlatformWire.Linux);
         (await good.ReleaseAsync(ct)).ShouldBe(1, "ordinary Linux slot");
+        good.Owner.RemoteWorkspaceSlotReleasedAt = good.Now;
+        SettlementSyncWorkspaceSnapshot.CanRelease(good.Owner, good.Debt).ShouldBeFalse("no outstanding lease");
         await world.RequireVetoesAsync(new()
         {
             ["windows"] = e => e.Owner.ObservedPlatform = RunnerPlatformWire.Windows,
@@ -711,6 +731,8 @@ public sealed class C2682PendingSlotReleaseTests
         public Guid Preparation { get; set; } = Guid.NewGuid();
         public List<PhoneHomeWorkspaceSlotReleaseRequest> Sent { get; } = [];
         public string Answer { get; set; } = "released";
+        public DelegationSettings Settings { get; set; } = new()
+            { WorkspaceSlotsEnabled = true, ReleaseWorkspaceSlotsWhileSyncPending = true };
         public RemoteWorkspacePreparerFixture.HoldableLease Lease { get; } = new();
         public MockEventBus Events { get; } = new();
         public List<string> Stages { get; } = [];
@@ -807,6 +829,7 @@ public sealed class C2682PendingSlotReleaseTests
             Owner.Status = AgentTaskStatus.Succeeded;
             Owner.CompletedAt = Now;
             Owner.AgentSessionId = Seat.Id;
+            Debt.CreatedAt = Debt.UpdatedAt = Now;
             Debt.RunnerId = target;
             Debt.RemoteWorktreePath = conflictingPath ? path + "-other" : path;
             db.AddRange(Seat, Debt, new AgentTaskEvent
@@ -938,7 +961,7 @@ public sealed class C2682PendingSlotReleaseTests
             var remote = new RemoteWorkspaceService(directory, new RemoteWorkspacePreparerFixture.PushOnlyGit(),
                 NullLogger<RemoteWorkspaceService>.Instance);
             return new(new WorkspaceSlotReleaseStore(db), new EfUnitOfWork(db), remote, Clock,
-                NullLogger<WorkspaceSlotReleaseService>.Instance);
+                NullLogger<WorkspaceSlotReleaseService>.Instance, Options.Create(Settings));
         }
 
         public async Task<int> ReleaseAsync(CancellationToken ct, ISessionRunnerDirectory? directory = null)
