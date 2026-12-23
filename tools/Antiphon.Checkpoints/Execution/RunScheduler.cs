@@ -98,7 +98,41 @@ public sealed class RunScheduler
         var reportedBuilds = new HashSet<string>(StringComparer.Ordinal);
         var running = new List<(CheckpointSpec Spec, Task<RowRunResult> Task, RowProgress Progress)>();
         var finished = new List<RowRunResult>();
-        Task? buildTask = null;
+        Task<BuildLease?>? buildTask = null;
+        string? buildInFlight = null;
+        // The slot of a build that has just finished, for that build's first row (operator, 2026-12-23): the row starts
+        // on it instead of queueing again behind every other waiter. The next pass of the loop hands it over once or
+        // releases it, before anything else, so no lease is ever held for a row that cannot start at once.
+        BuildLease? finishedLease = null;
+
+        async Task ReleaseFinishedAsync()
+        {
+            if (finishedLease is not { } unclaimed)
+                return;
+            finishedLease = null;
+            await unclaimed.Lease.DisposeAsync().ConfigureAwait(false);
+        }
+
+        void StartRow(CheckpointSpec next, SlotLease? carried)
+        {
+            pending.Remove(next);
+            var rowProgress = request.State.Rows.First(row => row.Id == next.Id);
+            rowProgress.State = "running";
+            rowProgress.StartedAt = _buildTimeProvider.GetUtcNow();
+            rowProgress.LastOutputAt = rowProgress.StartedAt;
+            // RunRowAsync's first step is to wait for the row's slot. Publishing that here, in the one write
+            // that marks the row running, replaces a second write made synchronously right after this one.
+            rowProgress.Slot = "acquiring";
+            var concurrent = running.Count + 1;
+            if (concurrent > request.State.MaxConcurrentRows)
+                request.State.MaxConcurrentRows = concurrent;
+            Publish(request);
+            var buildState = next.IsCommand
+                ? "n/a"
+                : reportedBuilds.Add(next.Build ?? "") ? "ok" : "reused";
+            var producer = next.IsCommand ? null : buildStates[next.Build!];
+            running.Add((next, RunRowAsync(request, next, session, carried, rowProgress, buildState, producer, budget, total.Token), rowProgress));
+        }
 
         try
         {
@@ -109,6 +143,7 @@ public sealed class RunScheduler
             var totalTimedOut = total.IsCancellationRequested && !externallyCanceled;
             if (totalTimedOut || externallyCanceled)
             {
+                await ReleaseFinishedAsync().ConfigureAwait(false);
                 var state = ownerCancellation ?? "skipped";
                 var code = ownerCancellation is not null ? ExitCodes.ForOwnerReason(ownerCancellation)
                     : externallyCanceled ? ExitCodes.Canceled : ExitCodes.Timeout;
@@ -132,6 +167,7 @@ public sealed class RunScheduler
                 admissionBlock = request.SourceGuard.Reason;
             if (admissionBlock is not null)
             {
+                await ReleaseFinishedAsync().ConfigureAwait(false);
                 var admissionCode = admissionBlock.StartsWith("source_", StringComparison.Ordinal)
                     ? ExitCodes.Invalid : ExitCodes.ForOwnerReason(admissionBlock);
                 foreach (var row in pending.ToList())
@@ -193,6 +229,22 @@ public sealed class RunScheduler
                 }
 
                 var exclusiveRunning = running.Any(item => IsExclusive(item.Spec, request));
+                if (finishedLease is { } handOver)
+                {
+                    if (Pick(pending, running.Count, request, buildStates, exclusiveRunning, null) is { } first && first.Build == handOver.BuildId)
+                    {
+                        // Cleared only once the row owns it: a failed publication inside StartRow leaves it to be released.
+                        StartRow(first, handOver.Lease);
+                        finishedLease = null;
+                        exclusiveRunning = running.Any(item => IsExclusive(item.Spec, request));
+                    }
+                    else
+                    {
+                        // Before the next build asks for a slot, as when the build released it itself.
+                        await ReleaseFinishedAsync().ConfigureAwait(false);
+                    }
+                }
+
                 // A ready exclusive row claims the idle lane before the next build does.
                 var readyExclusive = running.Count == 0 && pending.FirstOrDefault(row =>
                     row.IsCommand || buildStates.TryGetValue(row.Build ?? "", out var progress) && progress.State == "ok") is { } ready
@@ -205,6 +257,7 @@ public sealed class RunScheduler
                     if (nextBuild is not null)
                     {
                         var buildSpec = request.Manifest.Builds.First(build => build.Id == nextBuild.Build);
+                        buildInFlight = buildSpec.Id;
                         buildTask = BuildOneAsync(request, buildSpec, buildStates[buildSpec.Id], session, budget, total.Token);
                         Publish(request);
                     }
@@ -212,33 +265,18 @@ public sealed class RunScheduler
 
                 if (buildTask?.IsCompleted == true)
                 {
-                    await buildTask.ConfigureAwait(false);
+                    finishedLease = await buildTask.ConfigureAwait(false);
                     buildTask = null;
+                    buildInFlight = null;
                     continue;
                 }
 
                 while (true)
                 {
                     exclusiveRunning = running.Any(item => IsExclusive(item.Spec, request));
-                    if (Pick(pending, running.Count, request, buildStates, exclusiveRunning, buildTask is not null) is not CheckpointSpec next)
+                    if (Pick(pending, running.Count, request, buildStates, exclusiveRunning, buildInFlight) is not CheckpointSpec next)
                         break;
-                    pending.Remove(next);
-                    var rowProgress = request.State.Rows.First(row => row.Id == next.Id);
-                    rowProgress.State = "running";
-                    rowProgress.StartedAt = _buildTimeProvider.GetUtcNow();
-                    rowProgress.LastOutputAt = rowProgress.StartedAt;
-                    // RunRowAsync's first step is to wait for the row's slot. Publishing that here, in the one write
-                    // that marks the row running, replaces a second write made synchronously right after this one.
-                    rowProgress.Slot = "acquiring";
-                    var concurrent = running.Count + 1;
-                    if (concurrent > request.State.MaxConcurrentRows)
-                        request.State.MaxConcurrentRows = concurrent;
-                    Publish(request);
-                    var buildState = next.IsCommand
-                        ? "n/a"
-                        : reportedBuilds.Add(next.Build ?? "") ? "ok" : "reused";
-                    var producer = next.IsCommand ? null : buildStates[next.Build!];
-                    running.Add((next, RunRowAsync(request, next, session, rowProgress, buildState, producer, budget, total.Token), rowProgress));
+                    StartRow(next, null);
                 }
             }
 
@@ -258,8 +296,9 @@ public sealed class RunScheduler
             finally { schedulerWork.SetWorking(true); }
             if (completed == buildTask)
             {
-                await buildTask!.ConfigureAwait(false);
+                finishedLease = await buildTask!.ConfigureAwait(false);
                 buildTask = null;
+                buildInFlight = null;
                 continue;
             }
             var index = running.FindIndex(item => item.Task == completed);
@@ -316,10 +355,11 @@ public sealed class RunScheduler
             Publish(request);
         }
 
+        await ReleaseFinishedAsync().ConfigureAwait(false);
         try
         {
-            if (buildTask is not null)
-                await buildTask.ConfigureAwait(false);
+            if (buildTask is not null && await buildTask.ConfigureAwait(false) is { } unclaimed)
+                await unclaimed.Lease.DisposeAsync().ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -344,6 +384,8 @@ public sealed class RunScheduler
         catch (Exception failure)
         {
             total.Cancel();
+            try { await ReleaseFinishedAsync().ConfigureAwait(false); }
+            catch { /* preserve the original scheduler failure */ }
             foreach (var (spec, task, progress) in running)
             {
                 try
@@ -367,7 +409,11 @@ public sealed class RunScheduler
             }
             if (buildTask is not null)
             {
-                try { await buildTask.ConfigureAwait(false); }
+                try
+                {
+                    if (await buildTask.ConfigureAwait(false) is { } unclaimed)
+                        await unclaimed.Lease.DisposeAsync().ConfigureAwait(false);
+                }
                 catch { /* preserve the original scheduler failure after draining */ }
             }
             if (failure is StatePublicationException publication)
@@ -412,7 +458,8 @@ public sealed class RunScheduler
 
     // One build of the project in its standard output (bin/ and obj/ beside it), warm and incremental. The source proof
     // is the run's tracked-file guard before launch and after the build; nothing outside git is read or hashed.
-    private async Task BuildOneAsync(
+    // A successful build keeps its slot and returns it for its first row; every other outcome releases it here.
+    private async Task<BuildLease?> BuildOneAsync(
         SchedulerRequest request,
         BuildSpec build,
         BuildProgress progress,
@@ -424,6 +471,8 @@ public sealed class RunScheduler
         var wallStarted = _buildTimeProvider.GetTimestamp();
         var observation = request.BuildObservation?.Begin("grouped-producer", build.Id, build.Project, request.State.Source.Start);
         long? admittedAt = null;
+        SlotLease? lease = null;
+        BuildLease? handOver = null;
         try
         {
         if (!OutputCleanup.IsIsolatedOutputId(build.Id))
@@ -431,7 +480,7 @@ public sealed class RunScheduler
             progress.AdmissionExitCode = ExitCodes.Invalid;
             progress.SlotReason = "unsafe-build-id";
             progress.State = "failed";
-            return;
+            return null;
         }
 
         progress.State = "building";
@@ -457,7 +506,7 @@ public sealed class RunScheduler
         {
             progress.Slot = "acquiring";
             Publish(request);
-            await using var lease = await budget.AcquireAsync(request.Slots, session, "build:" + build.Id, activity,
+            lease = await budget.AcquireAsync(request.Slots, session, "build:" + build.Id, activity,
                 TimeSpan.FromMinutes(request.Manifest.Build.SlotWaitMinutes), value => progress.WaitedSeconds = Math.Max(progress.WaitedSeconds, value), cancellationToken).ConfigureAwait(false);
             progress.Slot = lease.State;
             if (observation is not null)
@@ -471,7 +520,7 @@ public sealed class RunScheduler
                 progress.TerminalReason = lease.ExitCode == ExitCodes.SlotTimeout ? "slot-admission-deadline-exceeded" : null;
                 progress.State = "failed";
                 Publish(request);
-                return;
+                return null;
             }
 
             admittedAt = _buildTimeProvider.GetTimestamp();
@@ -482,7 +531,7 @@ public sealed class RunScheduler
                 progress.SlotReason = request.SourceGuard.Reason;
                 progress.State = "failed";
                 progress.Source = request.SourceGuard.Copy("unknown");
-                return;
+                return null;
             }
             if (binding.Invalidate(_outputContext) is { } invalidated)
             {
@@ -490,7 +539,7 @@ public sealed class RunScheduler
                 progress.SlotReason = "refused: " + invalidated;
                 progress.State = "failed";
                 Publish(request);
-                return;
+                return null;
             }
             var cpu = lease.MaxCpuCount > 0 ? lease.MaxCpuCount : 4;
             started = _buildTimeProvider.GetUtcNow();
@@ -537,6 +586,17 @@ public sealed class RunScheduler
             result = null;
             MarkBuildCanceled();
         }
+        finally
+        {
+            // An observed build measures its own hold from the broker's grant and release, so it keeps none.
+            if (lease is not null && (result is not { ExitCode: 0, TimedOut: false } || !sourceOk || lease.CarryAsync is null
+                || observation is not null || cancellationToken.IsCancellationRequested))
+            {
+                var done = lease;
+                lease = null;
+                await done.DisposeAsync().ConfigureAwait(false);
+            }
+        }
 
         if (result is not null)
         {
@@ -576,14 +636,20 @@ public sealed class RunScheduler
         }
 
         Publish(request);
+        if (progress.State == "ok" && lease is not null)
+            handOver = new BuildLease(build.Id, lease);
+        return handOver;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             MarkBuildCanceled();
             Publish(request);
+            return null;
         }
         finally
         {
+            if (lease is not null && handOver is null)
+                await lease.DisposeAsync().ConfigureAwait(false);
             progress.WallSeconds = _buildTimeProvider.GetElapsedTime(wallStarted).TotalSeconds;
             progress.ExecutedSeconds = admittedAt is long at ? _buildTimeProvider.GetElapsedTime(at).TotalSeconds : 0;
             if (observation is not null)
@@ -596,6 +662,33 @@ public sealed class RunScheduler
             progress.TerminalReason = budget.Reason;
             progress.AdmissionExitCode = ExitCodes.Timeout;
         }
+    }
+
+    private sealed record BuildLease(string BuildId, SlotLease Lease);
+
+    // The row's slot: its build's own lease while the broker still confirms it, else one from the back of the queue.
+    private static async Task<SlotLease> AdmitRowAsync(SchedulerRequest request, SlotSession session, SlotLease? carried, string label,
+        RowProgress progress, RunBudgetClock budget, RunBudgetClock.Activity activity, CancellationToken cancellationToken)
+    {
+        if (carried is not null)
+        {
+            SlotLease? kept = null;
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                kept = await carried.CarryAsync!(label, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                if (kept is null)
+                    await carried.DisposeAsync().ConfigureAwait(false);
+            }
+            if (kept is not null)
+                return kept;
+        }
+
+        return await budget.AcquireAsync(request.Slots, session, label, activity, TimeSpan.FromMinutes(request.Manifest.Build.SlotWaitMinutes),
+            value => progress.WaitedSeconds = Math.Max(progress.WaitedSeconds, value), cancellationToken).ConfigureAwait(false);
     }
 
     // The first "refused:" line of a child's output, the reason a build or host reported for refusing.
@@ -617,6 +710,7 @@ public sealed class RunScheduler
         SchedulerRequest request,
         CheckpointSpec spec,
         SlotSession session,
+        SlotLease? carried,
         RowProgress progress,
         string buildState,
         BuildProgress? producer,
@@ -630,8 +724,8 @@ public sealed class RunScheduler
         {
         var started = _buildTimeProvider.GetUtcNow();
         // The scheduler published this row running with its slot acquiring just before calling here.
-        await using var lease = await budget.AcquireAsync(request.Slots, session, spec.Id + "@" + (spec.Build ?? "command"), activity,
-            TimeSpan.FromMinutes(request.Manifest.Build.SlotWaitMinutes), value => progress.WaitedSeconds = Math.Max(progress.WaitedSeconds, value), cancellationToken).ConfigureAwait(false);
+        await using var lease = await AdmitRowAsync(request, session, carried, spec.Id + "@" + (spec.Build ?? "command"),
+            progress, budget, activity, cancellationToken).ConfigureAwait(false);
         progress.Slot = lease.State;
         progress.SlotReason = lease.SlotReason;
         Publish(request);
@@ -786,7 +880,7 @@ public sealed class RunScheduler
         SchedulerRequest request,
         Dictionary<string, BuildProgress> builds,
         bool exclusiveRunning,
-        bool buildInFlight)
+        string? buildInFlight)
     {
         if (exclusiveRunning)
             return null;
@@ -798,10 +892,13 @@ public sealed class RunScheduler
                     continue;
                 if (build.State is "pending" or "building" or "failed")
                     continue;
+                // Ready, but its build task has not returned yet: the row waits those few instructions for its slot.
+                if (row.Build == buildInFlight)
+                    continue;
             }
 
             if (IsExclusive(row, request))
-                return running == 0 && !buildInFlight ? row : null;
+                return running == 0 && buildInFlight is null ? row : null;
             return running < Math.Max(1, request.Width) ? row : null;
         }
 

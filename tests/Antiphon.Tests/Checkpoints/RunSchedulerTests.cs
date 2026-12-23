@@ -507,6 +507,193 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         handler.LiveCount.ShouldBe(0);
     }
 
+    // Operator, 2026-12-23: a finished build's slot goes to the first row that runs on it, once; every other row queues.
+    [Test]
+    [Arguments(1)]
+    [Arguments(2)]
+    public async Task the_first_row_runs_on_its_builds_slot_and_the_second_row_queues(int width)
+    {
+        var slots = new OneSlotBroker();
+        var ran = new List<string>();
+        var driver = InstantDriver(driver => driver.When(CheckpointFixtures.IsRun, (request, _) =>
+        {
+            lock (ran) ran.Add(slots.Holder ?? "none");
+            CheckpointFixtures.WriteResults(CheckpointFixtures.TrxFile(request), ("Antiphon.Tests.Sample.alpha", "Passed"));
+            return Task.FromResult(new DriverResult(0, "", ""));
+        }));
+
+        var result = await ScheduleOn(slots, driver, OneBuildTwoRows(), width);
+
+        result.ExitCode.ShouldBe(ExitCodes.Green, slots.Trace);
+        slots.Events.ShouldBe(["grant L1 build:bin-a", "confirm L1", "release L1", "grant L2 CP-2@bin-a", "release L2"]);
+        ran.ShouldBe(["L1", "L2"], "each row ran while exactly its own lease was held");
+        slots.Log.Count(line => line.StartsWith("BUILD SLOT carried lease=L1 label=\"CP-1@bin-a\" from=\"build:bin-a\" waited=0s", StringComparison.Ordinal)).ShouldBe(1);
+        slots.Log.ShouldContain("BUILD SLOT released lease=L1 label=\"CP-1@bin-a\"");
+        var first = result.Rows.Single(row => row.Id == "CP-1");
+        (first.Slot, first.SlotReason, first.WaitedSeconds).ShouldBe(("granted", null, 0));
+        first.Line.ShouldContain("slot=granted waited=0s");
+        result.Rows.Single(row => row.Id == "CP-2").Slot.ShouldBe("granted");
+    }
+
+    // No row of the finished build can start: its slot goes back before anything else runs or asks.
+    [Test]
+    [Arguments("width")]
+    [Arguments("exclusive")]
+    public async Task a_builds_slot_is_released_at_once_when_its_row_cannot_start(string reason)
+    {
+        var slots = new OneSlotBroker(capacity: 2);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var driver = InstantDriver(driver => driver.When(request => CheckpointFixtures.IsRun(request) && HasProject(request, ProjectA), async (request, token) =>
+        {
+            await releaseFirst.Task.WaitAsync(token);
+            CheckpointFixtures.WriteResults(CheckpointFixtures.TrxFile(request), ("Antiphon.Tests.Sample.alpha", "Passed"));
+            return new DriverResult(0, "", "");
+        }));
+        var manifest = TwoBuildRows();
+        manifest.Checkpoints[1].Serial = reason == "exclusive";
+        var task = ScheduleOn(slots, driver, manifest, reason == "width" ? 1 : 2);
+        string[] whileBusy;
+        try
+        {
+            await CheckpointFixtures.WaitUntil(() => slots.Events.Contains("release L2"));
+            whileBusy = slots.Events;
+        }
+        finally { releaseFirst.TrySetResult(); }
+        var result = await task;
+
+        whileBusy.ShouldBe(["grant L1 build:bin-a", "confirm L1", "grant L2 build:bin-b", "release L2"], "the first row still holds L1");
+        result.ExitCode.ShouldBe(ExitCodes.Green, slots.Trace);
+        slots.Events.Skip(4).ShouldBe(["release L1", "grant L3 CP-2@bin-b", "release L3"]);
+    }
+
+    [Test]
+    [Arguments("failed")]
+    [Arguments("canceled")]
+    [Arguments("source")]
+    [Arguments("budget")]
+    public async Task a_build_without_a_row_to_run_releases_its_slot(string outcome)
+    {
+        var slots = new OneSlotBroker();
+        using var cancel = new CancellationTokenSource();
+        var block = false;
+        var clock = new ControlledTimeProvider(DateTimeOffset.UtcNow);
+        var driver = InstantDriver(driver => driver.When(CheckpointFixtures.IsBuild, (_, _) => Task.FromResult(new DriverResult(outcome == "failed" ? 1 : 0, "", ""))));
+
+        var result = await ScheduleOn(slots, driver, OneBuildTwoRows(), 2, cancel.Token, clock, () => block ? "source_changed" : null,
+            // The build has succeeded here, with its slot still held for the first row.
+            () =>
+            {
+                if (outcome == "canceled") cancel.Cancel();
+                if (outcome == "source") block = true;
+                if (outcome == "budget") clock.Advance(TimeSpan.FromMinutes(6));
+            });
+
+        slots.Events.ShouldBe(["grant L1 build:bin-a", "release L1"], outcome);
+        driver.Count(CheckpointFixtures.IsRun).ShouldBe(0, outcome);
+        result.ExitCode.ShouldNotBe(ExitCodes.Green, outcome);
+    }
+
+    [Test]
+    public async Task a_row_whose_builds_lease_the_broker_lost_takes_its_own()
+    {
+        var slots = new OneSlotBroker { LoseOnConfirm = true };
+        var result = await ScheduleOn(slots, InstantDriver(), OneBuildTwoRows(), 1);
+
+        result.ExitCode.ShouldBe(ExitCodes.Green, slots.Trace);
+        slots.Events.ShouldBe(["grant L1 build:bin-a", "lost L1", "release-unknown L1", "grant L2 CP-1@bin-a", "release L2",
+            "grant L3 CP-2@bin-a", "release L3"]);
+        slots.Log.ShouldNotContain(line => line.StartsWith("BUILD SLOT carried", StringComparison.Ordinal));
+        slots.Log.ShouldContain(line => line.Contains("operation=carry status=404", StringComparison.Ordinal));
+    }
+
+    [Test]
+    public async Task a_state_write_that_fails_as_the_first_row_starts_still_releases_the_builds_slot()
+    {
+        var slots = new OneSlotBroker();
+        SchedulerRequest? scheduled = null;
+        await Should.ThrowAsync<StatePublicationException>(ScheduleOn(slots, InstantDriver(), OneBuildTwoRows(), 1,
+            configure: request => scheduled = request, publish: () =>
+            {
+                if (scheduled!.State.Rows.Any(row => row.State == "running")) throw new StatePublicationException(new IOException("full"));
+            }));
+        slots.Events.ShouldBe(["grant L1 build:bin-a", "release L1"]);
+    }
+
+    private async Task<SchedulerResult> ScheduleOn(OneSlotBroker slots, FakeDriver driver, CheckpointManifest manifest, int width,
+        CancellationToken cancellationToken = default, TimeProvider? clock = null, Func<string?>? block = null, Action? built = null,
+        Action<SchedulerRequest>? configure = null, Action? publish = null)
+    {
+        var root = TempDir();
+        foreach (var row in manifest.Checkpoints) row.Expect = [];
+        foreach (var build in manifest.Builds)
+            Directory.CreateDirectory(ProjectWriteRoots.DirectoryOf(Path.GetFullPath(Path.Combine(root, build.Project))));
+        var request = new SchedulerRequest
+        {
+            Manifest = manifest, Rows = manifest.Checkpoints, RunDirectory = root, WorkingDirectory = root,
+            State = new RunState { RunId = "carry", StartedAt = DateTimeOffset.UtcNow }, Slots = slots.Client(),
+            Commit = new string('a', 40), Width = width, TotalTimeout = TimeSpan.FromMinutes(5), AdmissionBlock = block, Publish = publish,
+            BeforeBuildReceiptWrite = built is null ? null : (_, _) => { built(); return Task.CompletedTask; },
+        };
+        configure?.Invoke(request);
+        return await new RunScheduler(driver, new FakePlatform(), clock ?? TimeProvider.System).RunAsync(request, cancellationToken)
+            .WaitAsync(TimeSpan.FromSeconds(30));
+    }
+
+    // The broker's contract with a small budget: POST grants or answers busy, /renew answers 204 for a live lease and 404
+    // for any other, DELETE releases.
+    private sealed class OneSlotBroker(int capacity = 1) : HttpMessageHandler
+    {
+        private readonly object _gate = new();
+        private readonly List<string> _live = [];
+        private readonly List<string> _events = [];
+        private int _next;
+
+        public bool LoseOnConfirm { get; init; }
+        public System.Collections.Concurrent.ConcurrentQueue<string> Log { get; } = new();
+        public string[] Events { get { lock (_gate) return _events.ToArray(); } }
+        public string Trace => string.Join(" | ", Events);
+        public string? Holder { get { lock (_gate) return _live.Count == 1 ? _live[0] : string.Join("+", _live); } }
+
+        public BuildSlotClient Client() => new(this, "http://slots.test/build-slots", pid: 11, processStartUtc: "2026-12-23T00:00:00.0000000Z",
+            delay: (_, token) => Task.Delay(1, token), log: Log.Enqueue);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.Method == HttpMethod.Get)
+                return Answer(HttpStatusCode.OK, """{"enabled":true,"budget":1,"maxCpuCount":4}""");
+            var parts = request.RequestUri!.AbsolutePath.Trim('/').Split('/');
+            if (request.Method == HttpMethod.Delete)
+                lock (_gate)
+                {
+                    var known = _live.Remove(parts[1]);
+                    _events.Add((known ? "release " : "release-unknown ") + parts[1]);
+                    return known ? new(HttpStatusCode.NoContent) : Answer(HttpStatusCode.NotFound, """{"type":"build_slot_unknown"}""");
+                }
+            if (parts[^1] == "renew")
+                lock (_gate)
+                {
+                    if (LoseOnConfirm) _live.Remove(parts[1]);
+                    var known = _live.Contains(parts[1]);
+                    _events.Add((known ? "confirm " : "lost ") + parts[1]);
+                    return known ? new(HttpStatusCode.NoContent) : Answer(HttpStatusCode.NotFound, """{"type":"build_slot_unknown"}""");
+                }
+            using var body = System.Text.Json.JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+            var label = body.RootElement.GetProperty("label").GetString();
+            lock (_gate)
+            {
+                if (_live.Count >= capacity)
+                    return Answer(HttpStatusCode.Conflict, """{"type":"build_slot_busy","queuePosition":1,"occupied":1,"budget":1,"retryAfterMs":5}""");
+                var lease = "L" + ++_next;
+                _live.Add(lease);
+                _events.Add("grant " + lease + " " + label);
+                return Answer(HttpStatusCode.OK, "{\"leaseId\":\"" + lease + "\",\"maxCpuCount\":4}");
+            }
+        }
+
+        private static HttpResponseMessage Answer(HttpStatusCode status, string body) =>
+            new(status) { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") };
+    }
+
     [Test]
     public void build_deadline_is_the_largest_dependent_row_timeout_and_the_row_override_replaces_it()
     {

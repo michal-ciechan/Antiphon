@@ -146,6 +146,8 @@ internal sealed class PidIdempotentSlotHandler : HttpMessageHandler
                 removed = _live.Remove(id);
             return new HttpResponseMessage(removed ? HttpStatusCode.NoContent : HttpStatusCode.NotFound);
         }
+        if (request.RequestUri?.AbsolutePath.EndsWith("/renew", StringComparison.Ordinal) == true)
+            return new HttpResponseMessage(IsLive(request.RequestUri.Segments[^2].Trim('/')) ? HttpStatusCode.NoContent : HttpStatusCode.NotFound);
 
         var json = request.Content is null ? "{}" : await request.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
         using var doc = System.Text.Json.JsonDocument.Parse(string.IsNullOrWhiteSpace(json) ? "{}" : json);

@@ -26,6 +26,12 @@ public sealed class SlotLease : IAsyncDisposable
     internal string? BrokerEndpoint { get; init; }
     public Func<CancellationToken, Task>? ReleaseAsync { get; init; }
 
+    /// <summary>
+    /// Hands this lease to the driver named by the label: the same broker lease as a grant of its own that waited 0 s, or
+    /// null when the broker no longer confirms the lease. The caller disposes the returned lease, or this one on null.
+    /// </summary>
+    internal Func<string, CancellationToken, Task<SlotLease?>>? CarryAsync { get; init; }
+
     public ValueTask DisposeAsync() =>
         ReleaseAsync is null ? ValueTask.CompletedTask : new ValueTask(ReleaseAsync(CancellationToken.None));
 }
@@ -280,34 +286,47 @@ public sealed class BuildSlotClient : IBuildSlotClient
                         }
                         var owned = holder;
                         holder = null;
+                        // The label of the driver that holds the lease now: a carried lease's later lines name the row.
+                        var current = label;
                         var renewalStop = renewEvery > 0 ? new CancellationTokenSource() : null;
                         var renewal = renewalStop is null ? Task.CompletedTask
-                            : RenewUntilReleasedAsync(leaseId!, label, renewEvery, renewalStop.Token);
+                            : RenewUntilReleasedAsync(leaseId!, () => current, renewEvery, renewalStop.Token);
+                        var endpoint = response.RequestMessage?.RequestUri is { IsAbsoluteUri: true } broker
+                            ? broker.AbsoluteUri : _endpoint;
+                        async Task Release(CancellationToken token)
+                        {
+                            try
+                            {
+                                if (renewalStop is not null)
+                                {
+                                    renewalStop.Cancel();
+                                    await renewal.ConfigureAwait(false);
+                                }
+                                await ReleaseAsync(leaseId!, current, token).ConfigureAwait(false);
+                            }
+                            finally
+                            {
+                                renewalStop?.Dispose();
+                                _held.TryRemove(leaseId!, out _);
+                                if (owned is not null)
+                                    await owned.DisposeAsync().ConfigureAwait(false);
+                            }
+                        }
+                        async Task<SlotLease?> Carry(string next, CancellationToken token)
+                        {
+                            if (!await ConfirmAsync(leaseId!, next, token).ConfigureAwait(false))
+                                return null;
+                            _log?.Invoke($"BUILD SLOT carried lease={leaseId} label={SlotDiagnostic.Excerpt(next, _sensitiveToken)} from={SlotDiagnostic.Excerpt(current, _sensitiveToken)} waited=0s maxcpucount={cpu}");
+                            current = next;
+                            return new SlotLease
+                            {
+                                State = "granted", LeaseId = leaseId, MaxCpuCount = cpu, BrokerEndpoint = endpoint, ReleaseAsync = Release,
+                            };
+                        }
                         return new SlotLease
                         {
-                            State = "granted", LeaseId = leaseId, MaxCpuCount = cpu,
-                            BrokerEndpoint = response.RequestMessage?.RequestUri is { IsAbsoluteUri: true } broker
-                                ? broker.AbsoluteUri : _endpoint,
-                            WaitedSeconds = elapsed,
-                            ReleaseAsync = async token =>
-                            {
-                                try
-                                {
-                                    if (renewalStop is not null)
-                                    {
-                                        renewalStop.Cancel();
-                                        await renewal.ConfigureAwait(false);
-                                    }
-                                    await ReleaseAsync(leaseId!, label, token).ConfigureAwait(false);
-                                }
-                                finally
-                                {
-                                    renewalStop?.Dispose();
-                                    _held.TryRemove(leaseId!, out _);
-                                    if (owned is not null)
-                                        await owned.DisposeAsync().ConfigureAwait(false);
-                                }
-                            },
+                            State = "granted", LeaseId = leaseId, MaxCpuCount = cpu, BrokerEndpoint = endpoint,
+                            WaitedSeconds = elapsed, ReleaseAsync = Release, CarryAsync = Carry,
                         };
                     }
                     var reason = SlotDiagnostic.ReasonOf(body, "http_" + (int)response.StatusCode);
@@ -385,7 +404,26 @@ public sealed class BuildSlotClient : IBuildSlotClient
         return place < broker ? place : broker;
     }
 
-    private async Task RenewUntilReleasedAsync(string leaseId, string label, int everySeconds, CancellationToken ct)
+    // Whether the broker still counts this lease. Its renew route answers 204 for a live lease in both liveness modes and
+    // 404 for one it released or reaped; an older broker without the route is a no.
+    private async Task<bool> ConfirmAsync(string leaseId, string label, CancellationToken ct)
+    {
+        try
+        {
+            using var response = await _http.PostAsync(_endpoint + "/" + leaseId + "/renew", null, ct).ConfigureAwait(false);
+            if (response.StatusCode == HttpStatusCode.NoContent)
+                return true;
+            var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            Observe("carry", (int)response.StatusCode, SlotDiagnostic.ReasonOf(body, "http_" + (int)response.StatusCode), body, 0, label);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException && !ct.IsCancellationRequested)
+        {
+            Note(SlotDiagnostic.Failure("carry", "runner_unreachable", ex, 0, _sensitiveToken), label);
+        }
+        return false;
+    }
+
+    private async Task RenewUntilReleasedAsync(string leaseId, Func<string> label, int everySeconds, CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
         {
@@ -397,7 +435,7 @@ public sealed class BuildSlotClient : IBuildSlotClient
                 {
                     var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
                     var diagnostic = Observe("renew", (int)response.StatusCode,
-                        SlotDiagnostic.ReasonOf(body, "http_" + (int)response.StatusCode), body, 0, label);
+                        SlotDiagnostic.ReasonOf(body, "http_" + (int)response.StatusCode), body, 0, label());
                     if (response.StatusCode == HttpStatusCode.NotFound)
                         return;
                 }
@@ -405,7 +443,7 @@ public sealed class BuildSlotClient : IBuildSlotClient
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
             {
-                Note(SlotDiagnostic.Failure("renew", "runner_unreachable", ex, 0, _sensitiveToken), label);
+                Note(SlotDiagnostic.Failure("renew", "runner_unreachable", ex, 0, _sensitiveToken), label());
             }
         }
     }

@@ -84,8 +84,10 @@ public sealed class CheckpointSlotExecutorTests : CheckpointTestBase
         report.Builds.Single().Slot.ShouldBe("granted");
         host.Broker.List().Occupied.ShouldBe(0);
         var posts = recorder.Calls.Where(call => call.Method == "POST" && call.Path == "/build-slots").ToList();
-        posts.Count.ShouldBeGreaterThanOrEqualTo(3);
-        holderStarts.Count.ShouldBe(3, "simultaneous-holder-roster: build and rows need distinct children");
+        // The first row runs on the build's lease and its holder; the second row takes its own.
+        posts.Count.ShouldBeGreaterThanOrEqualTo(2);
+        holderStarts.Count.ShouldBe(2, "simultaneous-holder-roster: the build with its first row and the second row need distinct children");
+        report.Rows.Single(row => row.Id == "CP-1").WaitedSeconds.ShouldBe(0, "the first row waited for no slot of its own");
         foreach (var post in posts)
         {
             using var body = JsonDocument.Parse(post.Body);
@@ -296,11 +298,18 @@ public sealed class CheckpointSlotExecutorTests : CheckpointTestBase
         comparer.ToolRuns.ShouldContain(line => line.Contains("slot-reason=build_slot_invalid"));
         var builtRecorder = (BuildSlotBrokerFixture.Recorder)host.Recording(omitStartAfter: 1);
         var builtDriver = new FakeDriver();
-        var builtRun = NewRun(BuiltManifest(twoRows: false));
+        builtDriver.When(CheckpointFixtures.IsRun, (request, _) =>
+        {
+            CheckpointFixtures.WriteResults(CheckpointFixtures.TrxFile(request), ("ExampleSurfaceTests.case", "Passed"));
+            return Task.FromResult(new DriverResult(0, "", ""));
+        });
+        // The first row runs on the build's lease, so the refused request is the second row's.
+        var builtRun = NewRun(BuiltManifest(twoRows: true));
         (await CheckpointApp.ExecuteAsync(builtRun, CancellationToken.None, Runtime(builtRecorder, builtDriver))).ShouldBe(2);
         builtDriver.Calls.Count(CheckpointFixtures.IsBuild).ShouldBe(1);
-        builtDriver.Calls.Count(CheckpointFixtures.IsRun).ShouldBe(0, "refused-row-driver-count: TUnit row must not launch");
-        ReadReport(builtRun).Rows.Single().SlotReason.ShouldBe("build_slot_invalid");
+        builtDriver.Calls.Count(CheckpointFixtures.IsRun).ShouldBe(1, "refused-row-driver-count: the refused TUnit row must not launch");
+        ReadReport(builtRun).Rows.Select(row => (row.Id, row.Slot, row.SlotReason))
+            .ShouldBe([("CP-1", "granted", null), ("CP-2", "refused", "build_slot_invalid")], ignoreOrder: true);
     }
 
     [Test]
