@@ -221,8 +221,8 @@ public sealed class TimingJournalTests : CheckpointTestBase
     [Test, ParallelLimiter<CheckpointToolSpawnLimit>]
     public async Task C2103_concurrent_recovery_counts_the_staged_event_once()
     {
-        var root = Fresh("concurrent-recovery");
-        var path = CheckpointBuildObservation.JournalRoot(root);
+        var path = CheckpointBuildObservation.JournalRoot(Fresh("concurrent-recovery"));
+        var root = Path.GetDirectoryName(path)!; // The recovery children signal beside the journal.
         var journal = TimingJournal.Open(path);
         journal.Fault = TimingFault.AfterSpoolBeforeAppend;
         await Should.ThrowAsync<TimingPersistenceException>(() => journal.AppendAsync(Event("pending", "fixture", "run")));
