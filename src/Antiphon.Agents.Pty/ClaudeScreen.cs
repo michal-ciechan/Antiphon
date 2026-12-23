@@ -50,14 +50,29 @@ public static partial class ClaudeScreen
     /// which never leave the screen, so keying on it makes a turn look like it runs forever.
     /// </summary>
     public static bool IsWorking(string screen) =>
-        Compact(screen).Contains("esctointerrupt", StringComparison.Ordinal);
+        CompactStatusRows(screen).Any(row => row.Contains("esctointerrupt", StringComparison.Ordinal));
 
     /// <summary>True when the composer is present and accepting input.</summary>
-    public static bool ComposerIsLive(string screen)
+    public static bool ComposerIsLive(string screen) =>
+        CompactStatusRows(screen).Any(row => row.Contains("forshortcuts", StringComparison.Ordinal)
+            || row.Contains("bypasspermissionson", StringComparison.Ordinal));
+
+    private static bool IsWorkingFooter(string row) =>
+        row.Trim().Replace('\u00a0', ' ') == "⏸ manual mode on · esc to interrupt · ← for agents";
+
+    // The dialog guard can use a spinner row even when the box is unreadable.
+    // Keep row boundaries so a damaged footer cannot supply a spinner or a live hint.
+    private static IEnumerable<string> CompactStatusRows(string screen)
     {
-        var compact = Compact(screen);
-        return compact.Contains("forshortcuts", StringComparison.Ordinal)
-            || compact.Contains("bypasspermissionson", StringComparison.Ordinal);
+        foreach (var row in screen.ReplaceLineEndings("\n").Split('\n'))
+        {
+            var compact = Compact(row);
+            var manualMode = row.Contains('⏸')
+                || compact.Contains("manualmode", StringComparison.Ordinal)
+                || compact.Contains("esctointerruptforagents", StringComparison.Ordinal);
+            if (!manualMode || IsWorkingFooter(row))
+                yield return compact;
+        }
     }
 
     /// <summary>
@@ -88,18 +103,17 @@ public static partial class ClaudeScreen
         var below = 0;
         for (var r = bottom + 1; r < rows.Length; r++)
         {
-            var row = rows[r].Trim();
+            var row = rows[r];
             // The 2.1.280 Working footer replaces the entire hint bar. A mixed row can
             // contain a legacy hint (e.g. "1. Yes, keep plan mode on") during a redraw.
             if (row.Contains('⏸'))
             {
-                if (r != bottom + 1 || r != rows.Length - 1
-                    || row.Replace('\u00a0', ' ') != "⏸ manual mode on · esc to interrupt · ← for agents")
+                if (r != bottom + 1 || r != rows.Length - 1 || !IsWorkingFooter(row))
                     return false;
                 below++;
                 continue;
             }
-            if (row.Length == 0)
+            if (string.IsNullOrWhiteSpace(row))
                 continue;
             if (!IsComposerHintRow(rows[r]))
                 return false;
