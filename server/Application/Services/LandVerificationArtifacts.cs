@@ -18,6 +18,7 @@ public sealed class LandVerificationArtifacts
     private const int KeepSetAside = 2;
 
     internal string? SdkIdentity { get; init; }
+    internal TimeProvider Clock { get; init; } = TimeProvider.System;
 
     public async Task<Generation> PrepareAsync(string common, string worktree, bool reuse,
         Action<string> diagnostic, CancellationToken ct, string? target = null)
