@@ -876,16 +876,25 @@ public class DataRetentionServiceTests
         var old = clock.GetUtcNow().UtcDateTime.AddDays(-40);
         var stamped = Guid.NewGuid();
         var legacy = Guid.NewGuid();
+        var compact = Guid.NewGuid();
         var pool = Guid.NewGuid();
         var previous = Guid.NewGuid();
         var owner = PointingAt(stamped);
+        var compactOwner = PointingAt(compact);
+        compactOwner.PersistentSessionId = compact.ToString("N").ToUpperInvariant();
+        var malformed = PointingAt(previous);
+        malformed.PersistentSessionId = previous.ToString("N").Insert(1, "-");
         await SeedStoppedSessionAsync(options, stamped, old, owner.Id);
         await SeedStoppedSessionAsync(options, legacy, old);
+        await SeedStoppedSessionAsync(options, compact, old);
         await SeedStoppedSessionAsync(options, pool, old);
         await SeedStoppedSessionAsync(options, previous, old, owner.Id);
 
         var uncertain = Sent(stamped, 515);
         var pointerOnly = Sent(legacy, 515);
+        var compactAttempt = Sent(compact, 515);
+        var compactSibling = Sent(compact, 516);
+        compactSibling.DeliveryAttempts = 0;
         var pending = new SessionQueuedMessage
         {
             Id = Guid.NewGuid(), AgentSessionId = stamped, Sequence = 523, Body = "waiting",
@@ -902,9 +911,9 @@ public class DataRetentionServiceTests
         abandoned.CanceledAt = old;
         await using (var seed = new AppDbContext(options))
         {
-            seed.Agents.AddRange(owner, PointingAt(legacy), PointingAt(pool, isPool: true));
+            seed.Agents.AddRange(owner, PointingAt(legacy), compactOwner, malformed, PointingAt(pool, isPool: true));
             seed.SessionQueuedMessages.AddRange(uncertain, pointerOnly, pending, confirmed,
-                uncharged, abandoned, Sent(pool, 515), Sent(previous, 515));
+                uncharged, abandoned, compactAttempt, compactSibling, Sent(pool, 515), Sent(previous, 515));
             await seed.SaveChangesAsync();
         }
 
@@ -912,13 +921,14 @@ public class DataRetentionServiceTests
         var service = CreateService(db, clock: clock);
         await service.PruneQueuedMessagesAsync(CancellationToken.None);
 
-        Guid[] sessions = [stamped, legacy, pool, previous];
+        Guid[] sessions = [stamped, legacy, compact, pool, previous];
         var queue = db.SessionQueuedMessages.Where(m => sessions.Contains(m.AgentSessionId));
         var retained = await queue.ToDictionaryAsync(m => m.Id);
         retained.ContainsKey(uncertain.Id).ShouldBeTrue("stamped current session lost unresolved Sent 515");
-        retained.Keys.ShouldBe([uncertain.Id, pointerOnly.Id, pending.Id], ignoreOrder: true);
+        retained.ContainsKey(compactAttempt.Id).ShouldBeTrue("uppercase N-format current pointer lost unresolved Sent 515");
+        retained.Keys.ShouldBe([uncertain.Id, pointerOnly.Id, compactAttempt.Id, pending.Id], ignoreOrder: true);
         retained[pending.Id].Status.ShouldBe(QueuedMessageStatus.Pending);
-        foreach (var expected in new[] { uncertain, pointerOnly })
+        foreach (var expected in new[] { uncertain, pointerOnly, compactAttempt })
         {
             var row = retained[expected.Id];
             row.AgentSessionId.ShouldBe(expected.AgentSessionId);
@@ -941,7 +951,7 @@ public class DataRetentionServiceTests
         retained[uncertain.Id].DeliveryVerdictAt = clock.GetUtcNow().UtcDateTime;
         await db.SaveChangesAsync();
         await service.PruneQueuedMessagesAsync(CancellationToken.None);
-        (await queue.Select(m => m.Id).ToListAsync()).ShouldBe([pointerOnly.Id, pending.Id], ignoreOrder: true);
+        (await queue.Select(m => m.Id).ToListAsync()).ShouldBe([pointerOnly.Id, compactAttempt.Id, pending.Id], ignoreOrder: true);
 
         Agent PointingAt(Guid sessionId, bool isPool = false) => new()
         {
