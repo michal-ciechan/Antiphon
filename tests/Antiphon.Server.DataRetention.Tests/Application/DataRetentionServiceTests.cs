@@ -955,6 +955,8 @@ public class DataRetentionServiceTests
             Origin = QueuedMessageOrigin.System, Status = QueuedMessageStatus.Sent, CreatedAt = old, SentAt = old,
             DeliveryAttempts = 1, LastDeliveryBaselineSequence = 0, LastDeliveryStartedAt = old,
             LastDeliveryGeneration = old.AddDays(-1),
+            // Open reply discovery independently protects System rows, even after confirmation.
+            ChannelReplyDiscoveryClosedAt = old,
         };
     }
 
