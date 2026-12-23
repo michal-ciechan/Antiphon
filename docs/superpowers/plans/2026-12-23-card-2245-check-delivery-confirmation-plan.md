@@ -126,6 +126,169 @@ scripts/antiphon checkpoints run --plan "$plan" --rows "$row" --expected-source-
 
 Rows take their own slots. Continue `scripts/antiphon checkpoints wait --run <id>` on exit 75 through completion. Exit 4 means unrun. Keep the unedited CHECKPOINT lines, full tested SHAs, build provenance, counts and failure details. No other ordinary rows.
 
+## Verification design
+
+### Inspection
+
+| Bodies read at the Plan tip | Boundary and witnesses |
+|---|---|
+| [Handoff, SeedCheckedDelegateAsync, AssertNoteArrivedWholeAsync and both eligible digests](../../../tests/Antiphon.Tests/Application/CheckNoteDeliveryHandoffTests.cs), [RunCheckAsync](../../../server/Application/Services/AgentTaskCheckService.cs#L143), [completion lookup](../../../server/Infrastructure/Data/AgentTaskCheckStore.cs#L64) | Real production and inline delivery R-1, recovery R-4, locked supersession R-5. The new partial does not exist yet. |
+| [Bridge setup, inserts and seeds](../../../tests/Antiphon.Tests.Support/TestHelpers/BridgeQueueHarness.cs#L138), [Claude dialog](../../../tests/Antiphon.Tests.Support/TestHelpers/ClaudeDialogFixture.cs), [adapter input](../../../tests/Antiphon.Tests.Support/Agents/FakeAgentProtocolAdapter.cs#L515), RecordingLogger and [refund test](../../../tests/Antiphon.Server.SessionQueue.Tests/Application/SessionMessageQueueDeliveryVerificationTests.cs#L1667) | Generation, visible composer, actual writes and awaited transcript V-1–V-4, V-6, R-1–R-6. |
+| [Matcher](../../../src/Antiphon.SessionRunner.Contracts/PromptSubmissionMatch.cs), both store queries, both selection loops, poll, reporter and the five D-2 save sites | Sequence V-1, V-3, V-4, V-6, R-1–R-4. Timestamp V-2. Screen and later U V-5. Failure handling R-4, R-6. |
+| [DeliveredSpillFixture](../../../tests/Antiphon.Tests.Support/TestHelpers/DeliveredSpillFixture.cs), [ReceiptSaveFault](../../../tests/Antiphon.Server.SessionQueue.Tests/Application/SessionMessageQueueDeliveredSpillRecoveryTests.cs#L397), store SaveAsync and QueueAttention | Capture through release V-5, failed commit and fresh scope V-6. The existing handoff insert fault fires too early for V-6. |
+
+### Delivery inventory
+
+**No new asynchronous delivery.** The only changed output goes synchronously from the five verdict owners to the queue logger. Capture the actual Information entry after the save. It has no enqueue, independent retry or crash recovery. A failed save leaves the durable row eligible for the existing recovery. Loss after commit and before logging remains possible.
+
+| Existing producer → caller session | Persistence and recovery | Evidence |
+|---|---|---|
+| Real interpreter-off Check → eligible caller | WhenIdle insert, attempt claim, verdict. R-1 delivers inline. R-4 holds the original composer until a fresh flush. | Join task, session and queue ID to the submitted wire and exactly one complete U above the saved floor. |
+| Same producer → busy caller or failed insert | Pending waits for idle. A failed insert leaves no row or prompt and a fresh producer scope retries. A legacy worker death after production leaves a durable publication for scanning. | Existing [busy](../../../tests/Antiphon.Tests/Application/CheckNoteDeliveryHandoffTests.cs#L749), [failed insert](../../../tests/Antiphon.Tests/Application/CheckNoteDeliveryHandoffTests.cs#L620) and [both crash cases](../../../tests/Antiphon.Tests/Application/CheckNoteDeliveryHandoffTests.H5.cs#L21) check the complete caller prompt. These unchanged boundaries stay with rc, outside the 12 results. |
+| Check-shaped input → real queue and caller | Direct enqueue V-1, V-2, V-4, V-5, R-2, R-3, R-5, R-6. Prior attempt seeded in V-3 and V-6. Flush reuses the stored attempt or reconciles retained bytes. | Use the same join. Seeded U proves the stored evidence seen by recovery only. Q, partial text, Sent, screen activity, publication and logs alone never prove receipt. |
+
+The fake adapter replaces the terminal, the harness runner replaces transcript transport, and the logger replaces the sink. Use real queue locking, scoped stores, PostgreSQL and verdict writes. Keep the [witness inputs](#witnesses-for-testdesign) and [controls](#behavior-controls). Each method below is one parameterless server integration result. Comparisons within a method reuse its clone.
+
+**Common assertions, in order**
+
+1. Capture IDs from the insert or seeded row. Read the recipient's ordered transcript and rows by ID in a fresh context after each transition. Compare actual text to the original wire, sequence or timestamp, attempt start and generation. Check status, verdict, attempts, writes and submitted bodies independently. Await all inserts including the final unstamped TurnEnd. On live-input paths build transcript records from the adapter's actual submission.
+2. Check diagnostic selection separately. On each complete inline match require one Debug entry with SessionId, numeric Baseline (1 for the initial sequence cases, 0 and the unobservable suffix for V-2, prior turn end for subsequent inputs), Enters, Strength and selected TranscriptKind. Late Information uses **MessageId**, attempt 1 and baseline string "1". In V-3 capture that diagnostic by ID at the start of the verdict save to preserve its earlier timing.
+3. In one test-local interceptor capture Modified queue IDs whose verdict changes **to** Delivered or LateConfirmed, keyed by DbContext and target verdict in SavingChangesAsync. Carry that list into SavedChangesAsync, where EF may already have accepted the changes. Snapshot the Check counts there under the logger lock. Require exactly one matching successful callback per transition, zero for that ID inside it, then the specified count after return. Ignore inserts, claims, failure reverts and unrelated saves. Clear refused state without manufacturing a callback. V-6 compares its cumulative pair before asserting the successful callback count.
+4. Count the [Check template](../../../server/Application/Services/SessionMessageQueueService.cs#L4180) by QueueId across the whole snapshot. Check each ID before checking the total. Reject extra IDs, wrong level or template and duplicates. Never prefilter on expected task, session or kind. For each positive require Information, the resolved TaskId, exact SessionId and QueueId, TranscriptKind UserPrompt and the original rendered confirmation. Keep R-1's existing assertions. No change to assertions between CP-1 and CP-2.
+
+### Proves it works now
+
+These six methods alone must fail CP-1, each at its own event count. Values show **observed on unchanged code → required on both commits**. A broken setup, earlier assertion or wrong failing method invalidates the reproduction.
+
+| ID | Test | Independent evidence and decisive assertion |
+|---|---|---|
+| V-1 | `CheckNoteDeliveryHandoffTests.C2245_MixedSequence` | TurnEnd 1, Q2 and whole U3 in the same poll. Sent/Delivered once, Debug Q. Check count 0 → 1. |
+| V-2 | `CheckNoteDeliveryHandoffTests.C2245_MixedTimestamp` | Start empty. Stamp Q1 and whole U2 explicitly with harness UTC after start. Null sequence floor, Sent/Delivered once, Debug Q. Count 0 → 1. |
+| V-3 | `CheckNoteDeliveryHandoffTests.C2245_MixedLate` | Pending, floor 1, key only, Q2 and whole U3. LateConfirmed with generic Q, no input. First check the primary count 0 → 1. Check neighbors below, then flush again with unchanged counts and no input. |
+| V-4 | `CheckNoteDeliveryHandoffTests.C2245_SendNow` | Prove Pending, zero attempts, no input or event before SendNowAsync. Direct arm, U2, Sent/Delivered, one submission and attempt. Count 0 → 1. |
+| V-5 | `CheckNoteDeliveryHandoffTests.C2245_SpillReceipt` | CaptureScreenAsync proves one wire, empty transcript and retained bytes. Publish that wire as U1 at or after start, verify committed text and timestamp, flush, require ReleasedAsync and NoInput. Counts [0,0] → [0,1]. A second flush adds nothing. |
+| V-6 | `CheckNoteDeliveryHandoffTests.C2245_FailedSaveRetry` | Arm once for this ID entering LateConfirmed. Catch only the injected fault, one hit, no successful callback. Fresh Pending/null then Sent/LateConfirmed on retry with the same U2, logger, ID, generation, start, floor 1 and one charged attempt. Zero input. Assert **[1,2] → [0,1] together**, then flush once more and require total 1. |
+
+**V-3 batch.** Seed separate attempted bodies before the flush. After the primary Q2/U3 pair use the following neighbors in order.
+
+- A Q-only Check with a valid key, then a Ui row with a valid Check key and full U. Give these two bodies the same 200 ASCII characters followed by different final letters. Each record identifies both bodies but completes only its own. Require generic kinds Q then U. This tests a later identity-only U and a complete match following an earlier partial without more rows.
+- An unidentified Check with full U and neither source nor parseable key.
+- A second eligible Check for the primary task with its own Q then complete U. Set its SourceTaskId explicitly and give it a different parseable key to distinguish precedence. Selecting Q first keeps CP-1 free of premature sibling confirmations.
+
+Keep all other heads distinct. Require one successful save for all five IDs, Sent/LateConfirmed with attempts still 1, no writes or submissions, and counts in seed order **[1,0,0,0,1]**.
+
+**V-5 spill.** Assert zero at screen delivery. After the fixture's single-row capture, seed one other Sent/Delivered Check with an attempt, valid key, different wire and retained bytes but no matching U. Its bytes, verdict and zero count must survive both flushes. Read by ID after adding this row.
+
+### Guards the regression
+
+All six pass in **both** rows. CP-1 covers the nine measured cases with R-1–R-3 and V-1–V-6, plus the three behavior controls R-4–R-6.
+
+| ID | Test | Decisive unchanged behavior |
+|---|---|---|
+| R-1 | `CheckNoteDeliveryHandoffTests.A_digest_note_reaches_an_already_eligible_recipient_as_one_whole_prompt` | Real digest, one attempt, one whole submitted body and U2, Sent/Delivered, one correlated post-save event. |
+| R-2 | `CheckNoteDeliveryHandoffTests.C2245_QueuedOnly` | Q2 only, Debug Q, Delivered once, zero events. After these checks use a separate ID with an 11-character Check and the default whole U callback. Require weak Debug U, Delivered and zero events even with a valid task. |
+| R-3 | `CheckNoteDeliveryHandoffTests.C2245_PartialUserPrompt` | Whole Q2 then U3 clipped to 70 characters. Debug Q, Delivered once, zero events. For a separate 220-letter ASCII body record only Q and U prefixes of 200 and 205 characters. Both identify it. Require the truncation Warning (Q, Recorded 200), Pending/Truncated at the cap of 3, no retype and zero events. |
+| R-4 | `CheckNoteDeliveryHandoffTests.A_digest_note_reaches_an_already_eligible_recipient_whole_after_enter_only_recovery` | Keep SwallowSubmits, Pending after one charge, no initial submission, U or event. Release, flush, only Enter added. Same ID, generation, start, floor and one charge. Preserve whole-note assertions and require one post-save confirmation. |
+| R-5 | `CheckNoteDeliveryHandoffTests.C2245_Superseded` | Enqueue without flushing while Dispatched. Settle and stamp completion on the same root and parent, then flush idle. Canceled with CanceledAt, zero attempts, input, submissions, U and events. |
+| R-6 | `CheckNoteDeliveryHandoffTests.C2245_NoComposerEvidence` | Use ClaudeDialogFixture directly with AlwaysOn **true**. Handoff disables it and would hide a kill. Fresh idle session, no echo. Exactly body, Esc, body. No Enter, U or submission. Require empty KillGenerationCalls, Killed false and zero events. Fresh Pending/NoComposerEvidence, null floor, retained start, refunded to zero. |
+
+### Guard inventory
+
+| Guard | Plan invariant | Control |
+|---|---|---|
+| G-1 | D-1 · Sequence selection carries later complete U evidence | PC-1 |
+| G-2 | D-1 · Timestamp selection carries later complete U evidence | PC-2 |
+| G-3 | D-1 · Preserve the first complete diagnostic | PC-3 |
+| G-4 | D-1 · Preserve the first identity fallback and its text | PC-4 |
+| G-5 | D-1 · Q still delivers independently of logging | PC-5 |
+| G-6 | D-1/D-2 · Q alone cannot certify U | PC-6 |
+| G-7 | D-1 · A later U must match completely | PC-7 |
+| G-8 | D-2 · Require identifiable text | PC-8 |
+| G-9 | D-2 · Require Check origin | PC-9 |
+| G-10 | D-2 · Reject unresolved task identity | PC-10 |
+| G-11 | D-2 · Accept key-only identity | PC-11 |
+| G-12 | D-2 · Prefer the source when both IDs exist | PC-12 |
+| G-13 | D-2 · Keep the correlated Information event about U | PC-13 |
+| G-14 | D-2 · Inline confirmation follows the verdict save | PC-14 |
+| G-15 | D-2 · Enter-only confirmation follows its save | PC-15 |
+| G-16 | D-2 · Direct Send Now confirmation follows its save | PC-16 |
+| G-17 | D-2/D-3 · A refused late save emits nothing and remains retryable | PC-17 |
+| G-18 | D-2 · Spill confirmation follows release persistence | PC-18 |
+| G-19 | D-1/D-2 · Screen success provides no U evidence | PC-19 |
+| G-20 | D-2 · Report only released spill IDs | PC-20 |
+| G-21 | D-2 · Late evidence belongs to each promoted row | PC-21 |
+| G-22 | D-3 · Distinct rows for one task each count | PC-22 |
+| G-23 | D-3 · A saved ID cannot replay | PC-23 |
+| G-24 | D-4 · Recovery enters the held body without typing again | PC-24 |
+| G-25 | D-4 · A superseded untyped Check stays suppressed | PC-25 |
+| G-26 | D-4 · Failed composer evidence withholds Enter | PC-26 |
+| G-27 | D-4 · Pre-first-turn failure refunds the charge | PC-27 |
+| G-28 | D-4 · A refunded first turn cannot trigger a kill | PC-28 |
+
+### Positive controls
+
+**guards=28, mapped=28, missing=0, duplicate PC maps=0.** Each recipe has one variant A, one exact parameterless case and one first failing assertion (expected → mutant). All are `higher-tier-required` for `binding-missing`, **binding required after Code**. The only edit is in SessionMessageQueueService.cs except PC-23 in [SessionMessageQueueStore.Queue.cs](../../../server/Infrastructure/Data/SessionMessageQueueStore.Queue.cs#L286). No test changes. Bind the unique compiling replacement, preimage and payload hashes, command, assertion site, phase outputs and restoration to confirmed operation O and landed L under the [mechanical contract](../../mechanical-pc-contract.md).
+
+| PC | Detecting filter | Compiling defect and reachability | Decisive red |
+|---|---|---|---|
+| PC-1 | `/*/*/CheckNoteDeliveryHandoffTests/C2245_MixedSequence` | Clear the evidence bit on a selected Q only in the sequence helper. U3 follows Q2. | Final count 1 → 0. |
+| PC-2 | `/*/*/CheckNoteDeliveryHandoffTests/C2245_MixedTimestamp` | Apply the same loss only in the timestamp helper. No sequence baseline exists. | Final count 1 → 0. |
+| PC-3 | `/*/*/CheckNoteDeliveryHandoffTests/C2245_MixedSequence` | Return the later complete U match itself with the bit set. Both records are complete. | Debug kind Q → U before the count. |
+| PC-4 | `/*/*/CheckNoteDeliveryHandoffTests/C2245_PartialUserPrompt` | Replace the saved fallback at every identity-only match. Neither long prefix is complete. | Warning (Q,200) → (U,205). |
+| PC-5 | `/*/*/CheckNoteDeliveryHandoffTests/C2245_QueuedOnly` | Treat a complete Q as incomplete in the poll's truncation branch. Q2 is the only candidate. | First row Sent → Pending (Truncated). |
+| PC-6 | `/*/*/CheckNoteDeliveryHandoffTests/C2245_QueuedOnly` | Pass transcript acceptance as the inline reporter bit. The Q-only verdict is transcript-backed. | First count 0 → 1. |
+| PC-7 | `/*/*/CheckNoteDeliveryHandoffTests/C2245_PartialUserPrompt` | Set the bit on the first later U by kind alone. The 70-character clip follows complete Q. | First count 0 → 1. |
+| PC-8 | `/*/*/CheckNoteDeliveryHandoffTests/C2245_QueuedOnly` | Drop RequiresTextMatch only in the reporter. The second Check has valid identity and weak U. | Second count 0 → 1. |
+| PC-9 | `/*/*/CheckNoteDeliveryHandoffTests/C2245_MixedLate` | Drop the origin test. Ui has both a valid key and its own matching U. | Ui count 0 → 1. |
+| PC-10 | `/*/*/CheckNoteDeliveryHandoffTests/C2245_MixedLate` | On failed key parse and null source, log with Guid.Empty instead of returning. U is complete. | Unidentified count 0 → 1. |
+| PC-11 | `/*/*/CheckNoteDeliveryHandoffTests/C2245_MixedLate` | Require a source ID in the reporter. The primary can resolve only by key. | Primary count 1 → 0. |
+| PC-12 | `/*/*/CheckNoteDeliveryHandoffTests/C2245_MixedLate` | Resolve the key first, falling back to source. Only the last eligible row has conflicting identities. | Last event TaskId changes from source to key GUID. |
+| PC-13 | `/*/*/CheckNoteDeliveryHandoffTests/C2245_MixedTimestamp` | Pass QueuedUserPrompt as the structured kind in the reporter. Debug Q and the event count survive. | Check TranscriptKind U → Q. |
+| PC-14 | `/*/*/CheckNoteDeliveryHandoffTests/A_digest_note_reaches_an_already_eligible_recipient_as_one_whole_prompt` | Move just the inline report loop before its save. The real digest has complete U2. | Delivered callback count 0 → 1. |
+| PC-15 | `/*/*/CheckNoteDeliveryHandoffTests/A_digest_note_reaches_an_already_eligible_recipient_whole_after_enter_only_recovery` | Move just the recovery report loop before its save. Only the released Enter submits. | Delivered callback count 0 → 1. |
+| PC-16 | `/*/*/CheckNoteDeliveryHandoffTests/C2245_SendNow` | Move the direct call before the final save. Zero prior attempts bypass late recovery. | Delivered callback count 0 → 1. |
+| PC-17 | `/*/*/CheckNoteDeliveryHandoffTests/C2245_FailedSaveRetry` | Move the late report loop just before the shared save. Both passes find U2, the first throws. | Cumulative pair [0,1] → [1,2]. |
+| PC-18 | `/*/*/CheckNoteDeliveryHandoffTests/C2245_SpillReceipt` | Move the release report loop before the shared save. U1 qualifies the captured wire. | LateConfirmed callback count 0 → 1. |
+| PC-19 | `/*/*/CheckNoteDeliveryHandoffTests/C2245_SpillReceipt` | Set the evidence bit on the poll's Screen return. Keep ConfirmedBy unchanged so bytes stay owed. | After screen delivery count 0 → 1. |
+| PC-20 | `/*/*/CheckNoteDeliveryHandoffTests/C2245_SpillReceipt` | Iterate owed rows for reporting after a successful release. The unrelated owed Check has a valid key. | Unreleased count 0 → 1. |
+| PC-21 | `/*/*/CheckNoteDeliveryHandoffTests/C2245_MixedLate` | Accept Identity instead of Complete on later U candidates. The Ui prompt shares the Q-only Check's head but has a different final letter. | Q-only count 0 → 1. |
+| PC-22 | `/*/*/CheckNoteDeliveryHandoffTests/C2245_MixedLate` | Keep only the first collected late row per resolved task ID. The first and last Check resolve to the same task. | Last count 1 → 0. |
+| PC-23 | `/*/*/CheckNoteDeliveryHandoffTests/C2245_FailedSaveRetry` | In ListDeliverablePendingAsync also admit Sent/LateConfirmed. The extra flush still sees U2. | After third flush total 1 → 2. |
+| PC-24 | `/*/*/CheckNoteDeliveryHandoffTests/A_digest_note_reaches_an_already_eligible_recipient_whole_after_enter_only_recovery` | Write the held body again immediately before the recovery Enter. The original is still present. | Added non-Enter writes 0 → 1. |
+| PC-25 | `/*/*/CheckNoteDeliveryHandoffTests/C2245_Superseded` | Exclude Check rows from the locked supersession loop. Completion is already stamped, the caller idle. | Status Canceled → Sent. |
+| PC-26 | `/*/*/CheckNoteDeliveryHandoffTests/C2245_NoComposerEvidence` | Send one Enter immediately before returning the second evidence miss. Echo is disabled so no body submits. | Input count 3 → 4 with trailing Enter. |
+| PC-27 | `/*/*/CheckNoteDeliveryHandoffTests/C2245_NoComposerEvidence` | Remove only the refund decrement. Keep the refund tally so the kill stays withheld. | Attempts 0 → 1. |
+| PC-28 | `/*/*/CheckNoteDeliveryHandoffTests/C2245_NoComposerEvidence` | Remove only the preFirstTurn veto from the kill predicate. The idle AlwaysOn agent has a captured generation. | KillGenerationCalls count 0 → 1. |
+
+The historical omissions in V-4 and V-5 also reproduce by deleting their respective post-save calls. Moving each call across the save tests the stronger ordering condition while keeping the final count correct. For V-3, passing only the originally selected kind to the late collection drops the primary even with the key intact.
+
+Code runs only V/R. Ordinary Review checks the evidence, pending controls and D-4 diff. Post-land SourceLanding Mutation runs **all 28** separately using the [phase driver](../../testing-and-build.md#mutation-stage-positive-control-execution-card-0451), `tests/Antiphon.Tests`, exact filter above, Min 1. Force a green baseline build/run, apply the defect and rebuild for the named red, restore exact bytes even after failure and rebuild for green. Require exits 0/1/0, one execution each, failures 0/1/0, skips zero, verified fresh outputs. Wrong assertion, stale binary, build or fixture failure, missing callback or roster drift gives no credit. Use only local inherited children, separate fresh TRX and logs per phase and restoration evidence in the assigned external root. Never commit or push from the snapshot.
+
+### Out of scope
+
+Review both selector callers and all five save sites against the base. The bit may feed only reporting. Verify the same queries, floors, fullInline classifier, selected text and kind, ConfirmedBy, Q acceptance for receipts and byte release, attempt policy, generic late log, suppression and missing-completion banner, grace, overlay and failure paths. The tests exercise representative transitions. They cannot establish absence of a new query or changes in unselected branches by themselves.
+
+No new producer, broker, outbox, terminal protocol, watchdog or state transition. Mode.Now lacks an ID, overlay lacks Check identity, and refinement and Delegation pointers use other contracts. No retrospective U search, live October screen reconstruction, sink durability or process-death guarantee. Keep [activation](#activation) separate. No owned-path rechecks are warranted. Outside writes are unsupported and such rechecks would add complexity.
+
+### Existing tests affected
+
+Only `CheckNoteDeliveryHandoffTests` changes, with ten new methods and two existing digest methods in scope. Preserve the [CARD-1782 inventory](#existing-tests-affected) above, including `AgentTaskCheckSweepTests`, `SessionMessageQueueDeliveryVerificationTests` and `SessionMessageQueueDeliveredSpillRecoveryTests`. No changes owed for migrations, public DTOs or routes, operation labels, remote script functions or statement budgets. No limiter or terminal-state semantic change.
+
+### Cost
+
+**Ordinary V/R floor (Code) 20 min Linux**, 10 + 10 for the exact filter below, independent S1 and S2 builds. Windows fallback 27 + 27 = 54 min. Each selected row has its own fresh TRX and Min 12. Compare the complete executed method set to the two tables above, each once. CP-1 must report exactly V-1 through V-6 failed, R-1 through R-6 passed. CP-2 must report all 12 passed. Zero skips in both. Preserve the expected red receipt as red.
+
+- **Per Linux invocation.** The [91 paired runs](#measurements-and-cost) give 547.74 s median. The [69 smaller single-row runs](2026-12-23-card-2269-evidence-and-scratch-retention-plan.md#cost) give 530.4 s median and 901.8 s p95. Neither measures this exact filter. Allow 480 s build, 72 s discovery, shared setup, clones, teardown and overhead as split above, then **48 s** bodies. Refined seconds in ID order are V **3, 3, 5, 3, 7, 4** and R **3, 4, 5, 6, 1, 4**. This includes the extra comparisons. Total 600 s. Keep cold tooling, queue waits and retries separate.
+- **Import and limits.** The TestDesign import built the checkpoint tool in 76 s on Linux, separate from the product estimates. Both imported prefix tokens and Min 12 still require exact TRX inspection. Use the [one-row commands](#checkpoint-instructions-for-testdesign) and deadlines above. Default execution total max(30, 2 × sum + 10) is 30 min per Linux selection (50 for the unused union), close to twice the measured pair p95. Windows derives 64 per row. Retain the explicit override reason for its provisional 54 min. Keep 26/30/36 min Linux and 49/54/60 Windows for coupled limit, execution and wall respectively. Preserve the 45 min acquisition cap subject to the wall. Use the stated CARD-2245/1404 calibration window and CARD-1720 coupled-limit exception.
+- **PC floor (Mutation) 1,036 min Linux**. Each listed method filter costs 12 min per forced phase including about 9 build and 3 setup, driver and results. The [43 single-result pairs](2026-12-21-card-2605-two-parent-merge-publication-plan.md#cost) measured median 700.29 s and p95 936.44 s. Allow 28 × (12 baseline + 12 mutant + 1 edit and restore + 12 restored) = 84 independent builds and drivers plus 28 minutes. **Combined floor 1,056 min**, plus binding, discovery, reporting, bootstrap and admission. Provisional Windows at 27 min per phase gives 2,296 min Mutation and 2,350 combined. No batching savings assumed. The sums are workload estimates, never one driver deadline. Any planned or observed selection, row, batch or run above 30 min needs Debug with run ID, SHA, filter, timing and host load before running or repeating it.
+
+**[R10 and R11](../../test-performance-standards.md#testdesign)**
+
+- **1–4.** Setup/product/teardown starts per case are 0/0/0 for V-1–V-6, R-2, R-3, R-5 and R-6 on both OSes. R-1 and R-4 keep the real digest probe. [Shared directory discovery](../../../server/Application/Services/DelegateCheckProbe.cs#L454) can fall back to one Git invocation per case with no log or status. Budget 0/1/0 Linux, 0/3/0 Windows including launchers (up to 1.8 s each, 3.6 s total, already within driver allowances). No CLI contract or command-text assertion. Account for launcher, build, host and container helpers once per invocation. Share TestDbFixture, model and migrated template, clone per method. Seed only the required prior attempts, task facts and contrasting rows. One injected fault and one retry suffice. Retain the spill fixture's actual 3,000-character payload suffix.
+- **5–8.** Use the admitted system clock in Handoff and bridge, ScaledTimeProvider(1) in the spill fixture. Await submission, save callbacks and flush completion. Evidence is already committed by the first poll or deliberately absent through the whole window. Use a new enqueue inside the eight-minute refund grace. No timing race or assertion on re-press cadence. The in-process fake controls writes, PostgreSQL supplies real visibility and failure boundaries. Share the materialized candidates, select once and inspect only remaining U records. Linear work per message at fixed body size. Doubling both attempted rows and candidate counts can quadruple existing matching work. Keep the batch small and avoid another query or nested scan.
+- **9–12.** Independent clones own adapters, loggers, clocks and interceptors. Keep MessageQueue serialization and the existing assembly-local ProcessSpawnLimit width 1 for the digest Git fallback and process-using siblings. Two ordinary builds, at most one cold in this worktree. No Unit shards. The method OR excludes worker/restart siblings. One driver per SHA avoids 22 extra host starts versus separate methods with a shared build, about **5.5 min** in estimated discovery alone at 15 s each. No build sharing across SHAs or PC edits.
+- **Gaps.** No missing seam. Exact method, forced-build and Windows p95s remain provisional. Use the [timing and evidence instructions](#setup-waits-and-recording) for actual process counts, per-call waits, phase spans, admission and unattributed time. Keep existing cancellation and command limits, including the 60 s fixture SQL helper. Missing timings remain unknown.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | EstimatedMinutesWindows |
