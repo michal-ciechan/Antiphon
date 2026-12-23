@@ -631,16 +631,160 @@ public sealed class C0824WorkspaceSlotCustodyTests
         using var scratch = Create();
         var pool = scratch.Pool();
         var a = await pool.LeaseAsync(scratch.RequestA(), ct);
-        ScratchGit.CheckoutNewBranch(a.Path, "side");
-        Plant(a.Path, "side.txt", "side work");
-        ScratchGit.CommitPath(a.Path, "side.txt", "side", "c0824");
-        ScratchGit.CheckoutBranch(a.Path, BranchA);
-        ScratchGit.DeleteBranch(a.Path, "side");
-        ScratchGit.Push(a.Path, "refs/heads/" + BranchA + ":refs/heads/" + BranchA);
+        ReflogOnlyCommit(a.Path);
 
         (await Release(pool, a, TaskA)).Outcome.ShouldBe("quarantined");
         pool.Ledger().QuarantinedDirectories.Count(entry => entry.Reason == "unpushed").ShouldBe(1, "quarantined count 1");
         Directory.Exists(a.Path).ShouldBeTrue();
+    }
+
+    private static string ReflogOnlyCommit(string path)
+    {
+        ScratchGit.CheckoutNewBranch(path, "side");
+        Plant(path, "side.txt", "side work");
+        var side = ScratchGit.CommitPath(path, "side.txt", "side", "c0824");
+        ScratchGit.CheckoutBranch(path, BranchA);
+        ScratchGit.DeleteBranch(path, "side");
+        ScratchGit.Push(path, "refs/heads/" + BranchA + ":refs/heads/" + BranchA);
+        return side;
+    }
+
+    [Test]
+    [Arguments("HEAD reflog")]
+    [Arguments("HEAD")]
+    [Arguments("task branch")]
+    [Arguments("task fetch")]
+    [Arguments("published fetch")]
+    [Arguments("published tip")]
+    [Arguments("rev-list")]
+    public async Task C2689_FailedHistoryReadKeepsLeaseUntilRetry(string read, CancellationToken ct)
+    {
+        using var scratch = Create();
+        using var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var path = lease.Path;
+        var request = new PhoneHomeWorkspaceSlotReleaseRequest(lease.SlotId, lease.Generation, TaskA, TaskSettled: true);
+        const string branch = "refs/heads/" + BranchA;
+        var log = Path.Combine(GitDir(path), "logs", "HEAD");
+        string? unpublished = null;
+        if (read == "HEAD reflog")
+        {
+            unpublished = ReflogOnlyCommit(path);
+            ScratchGit.HasRef(path, "refs/heads/side").ShouldBeFalse();
+            File.ReadAllText(log).ShouldContain(unpublished);
+        }
+        if (read == "task branch")
+        {
+            ScratchGit.DetachAt(path, scratch.ShaA);
+            unpublished = ScratchGit.CommitOnTreeOf(path, scratch.ShaA, "branch only", "c2689");
+            ScratchGit.SetRef(path, branch, unpublished);
+            File.ReadAllText(log).ShouldNotContain(unpublished);
+        }
+        var history = File.ReadAllBytes(log);
+        var before = Tree(path);
+        const string error = "fatal: injected read failure";
+        var fault = read switch
+        {
+            "HEAD reflog" => GitFault.In(path, "reflog", error, exitCode: 128),
+            "HEAD" => GitFault.In(path, "rev-parse", error, exitCode: 128),
+            "task branch" => new GitFault((dir, args) => dir == path && args[^1] == branch
+                && (args.Contains("rev-parse") || args.Contains("show-ref")), error, exitCode: 128),
+            "task fetch" => GitFault.In(scratch.Clone.Replace('\\', '/'), "fetch", error, exitCode: 128),
+            "published fetch" => new GitFault((_, args) => args.Contains("fetch")
+                && args[^1].EndsWith("/main", StringComparison.Ordinal), error, exitCode: 128),
+            "published tip" => GitFault.In(scratch.Clone.Replace('\\', '/'), "rev-parse", error, exitCode: 128),
+            "rev-list" => GitFault.In(path, "rev-list", error, exitCode: 128),
+            _ => throw new ArgumentOutOfRangeException(nameof(read)),
+        };
+        scratch.Faults.Add(fault);
+
+        var held = await pool.ReleaseAsync(request, ct);
+        fault.Hits.ShouldBe(1);
+        held.Outcome.ShouldBe("deferred");
+        held.Detail.ShouldNotBeNull().ShouldContain(read);
+        var ledger = pool.Ledger();
+        ledger.QuarantinedDirectories.ShouldBeEmpty();
+        var slot = ledger.Slot(lease.SlotId).ShouldNotBeNull();
+        slot.State.ShouldBe(WorkspaceSlotStates.Leased);
+        slot.TaskId.ShouldBe(TaskA);
+        slot.LeaseGeneration.ShouldBe(lease.Generation);
+        slot.Path.ShouldBe(path);
+        slot.ReleaseRequested.ShouldBeTrue();
+        Tree(path).ShouldBe(before);
+        ScratchGit.Head(path).ShouldBe(scratch.ShaA);
+        ScratchGit.RefSha(path, branch).ShouldBe(read == "task branch" ? unpublished : scratch.ShaA);
+        File.ReadAllBytes(log).ShouldBe(history);
+
+        scratch.Clock.Advance(TimeSpan.FromMinutes(1));
+        var retry = await pool.ReleaseAsync(request, ct);
+        if (unpublished is null)
+        {
+            retry.Outcome.ShouldBe("released");
+            pool.Ledger().QuarantinedDirectories.ShouldBeEmpty();
+        }
+        else
+        {
+            retry.Outcome.ShouldBe("quarantined");
+            var entry = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+            entry.Path.ShouldBe(path);
+            entry.Error.ShouldContain(unpublished);
+            File.ReadAllBytes(log).ShouldBe(history);
+            if (read == "task branch") ScratchGit.RefSha(path, branch).ShouldBe(unpublished);
+        }
+    }
+
+    [Test]
+    public async Task C2689_MalformedPrimaryReflogCannotPassAsEmpty(CancellationToken ct)
+    {
+        using var scratch = Create();
+        using var pool = scratch.Pool(Settings(s => s.LingerRetries = 1));
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var log = Path.Combine(GitDir(lease.Path), "logs", "HEAD");
+        File.WriteAllText(log, "unreadable history\n");
+        var request = new PhoneHomeWorkspaceSlotReleaseRequest(lease.SlotId, lease.Generation, TaskA, TaskSettled: true);
+        (await pool.ReleaseAsync(request, ct)).Outcome.ShouldBe("deferred");
+        scratch.Clock.Advance(TimeSpan.FromMinutes(1));
+        await pool.MaintainAsync(ct);
+        var entry = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        entry.Path.ShouldBe(lease.Path);
+        entry.Error.ShouldContain("HEAD reflog");
+        File.ReadAllText(log).ShouldBe("unreadable history\n");
+    }
+
+    [Test]
+    [Arguments("present")]
+    [Arguments("empty")]
+    [Arguments("missing")]
+    [Arguments("absent branch")]
+    public async Task C2689_PublishedHistoryReleases(string shape, CancellationToken ct)
+    {
+        using var scratch = Create();
+        using var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var log = Path.Combine(GitDir(lease.Path), "logs", "HEAD");
+        File.ReadAllText(log).ShouldContain(scratch.ShaA);
+        if (shape != "present") ScratchGit.DetachAt(lease.Path, scratch.ShaA);
+        switch (shape)
+        {
+            case "empty":
+                File.WriteAllBytes(log, []);
+                new FileInfo(log).Length.ShouldBe(0);
+                break;
+            case "missing":
+                File.Delete(log);
+                File.Exists(log).ShouldBeFalse();
+                break;
+            case "absent branch":
+                ScratchGit.DeleteRef(lease.Path, "refs/heads/" + BranchA);
+                ScratchGit.HasRef(lease.Path, "refs/heads/" + BranchA).ShouldBeFalse();
+                break;
+        }
+        ScratchGit.Head(lease.Path).ShouldBe(ScratchGit.RefSha(scratch.Origin, "refs/heads/" + BranchA));
+        var result = await pool.ReleaseAsync(new(lease.SlotId, lease.Generation, TaskA, TaskSettled: true), ct);
+        result.Outcome.ShouldBe("released", result.Detail);
+        pool.Ledger().QuarantinedDirectories.ShouldBeEmpty();
+        pool.Ledger().Slot(lease.SlotId)!.State.ShouldBe(WorkspaceSlotStates.Free);
+        ScratchGit.Head(lease.Path).ShouldBe(scratch.Base);
     }
 
     [Test]
