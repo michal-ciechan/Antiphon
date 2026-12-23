@@ -1,6 +1,5 @@
 using System.Reflection;
 using System.Text.Json;
-using Antiphon.GitApi;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -31,6 +30,9 @@ public sealed class C2682PendingSlotReleaseTests
     public async Task PushedTip(CancellationToken ct)
     {
         await using var world = await World.CreateAsync();
+        var rolledBack = world.New();
+        await rolledBack.SeedAsync(ct, rollback: true);
+        (await rolledBack.SweepAsync(ct)).ShouldBe(0, "settlement rollback");
         foreach (var kind in new[] { "descendant", "baseline", "unfetched", "ref" })
         {
             var e = world.New(refOnly: kind == "ref");
@@ -236,11 +238,12 @@ public sealed class C2682PendingSlotReleaseTests
             var e = world.New();
             await e.SeedAsync(ct);
             var before = JsonSerializer.Serialize(await e.ReadDebtAsync(ct));
+            var requests = 0;
             foreach (var refusal in new[] { "deferred", "offline", "unknown" })
             {
                 e.Answer = refusal;
                 await e.ReleaseAsync(ct);
-                e.Sent.LastOrDefault().ShouldNotBeNull(refusal + " request");
+                e.Sent.Count.ShouldBe(++requests, refusal + " request");
                 await e.AssertStampAsync(false, ct);
             }
             e.Answer = outcome;
@@ -461,7 +464,7 @@ public sealed class C2682PendingSlotReleaseTests
             else e.AssertReady(first);
             first.Revision.ShouldBe(e.Debt.Revision + 2);
             first.Attempts.ShouldBe(1);
-            await e.AssertStampAsync(true, ct);
+            await e.AssertStampAsync(true, ct, first.UpdatedAt);
         }
 
         foreach (var drift in new[] { "slot", "generation", "attempt", "ref-token", "ref-revision", "baseline",
@@ -523,6 +526,12 @@ public sealed class C2682PendingSlotReleaseTests
             }
             e.Git.Advances.ShouldBe(1);
         }
+
+        var missed = world.New();
+        await missed.SeedAsync(ct, edit: x => x.Stamp());
+        missed.Events.ThrowOnceOnEvent = "AgentTaskChanged";
+        await missed.RecoverAsync(ct);
+        missed.Events.PublishedEvents.ShouldBeEmpty();
 
         var busy = world.New();
         await busy.SeedAsync(ct, edit: x => x.Stamp());
@@ -782,11 +791,11 @@ public sealed class C2682PendingSlotReleaseTests
             return await new WorkspaceSlotReleaseStore(db).CountWarningsAsync(Owner.Id, prefix, ct);
         }
 
-        public async Task AssertStampAsync(bool released, CancellationToken ct)
+        public async Task AssertStampAsync(bool released, CancellationToken ct, DateTime? releasedAt = null)
         {
             var current = await ReadTaskAsync(ct);
             current.RemoteWorktreePath.ShouldBe(released ? null : Debt.RemoteWorktreePath);
-            current.RemoteWorkspaceSlotReleasedAt.ShouldBe(released ? Now : (DateTime?)null);
+            current.RemoteWorkspaceSlotReleasedAt.ShouldBe(released ? releasedAt ?? Now : (DateTime?)null);
             current.RemoteWorkspaceSlotGeneration.ShouldBe(Owner.RemoteWorkspaceSlotGeneration);
             current.RemoteWorkspaceSlotId.ShouldBe(Owner.RemoteWorkspaceSlotId);
             current.ConcurrencyToken.ShouldBe(Owner.ConcurrencyToken);
