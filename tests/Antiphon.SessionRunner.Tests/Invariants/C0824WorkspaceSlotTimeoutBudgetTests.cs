@@ -60,6 +60,21 @@ public sealed class C0824WorkspaceSlotTimeoutBudgetTests
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Direct_reset_replays_only_completed_outcomes), "fence", 1.725, 1.725)]
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Direct_reset_replays_only_completed_outcomes), "next-admission", 2.442, 2.442)]
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2140_Direct_reset_replays_only_completed_outcomes), "startup", 2.097, 2.097)]
+    // CARD-2689 CP-2 at 239085a1f00f851813b06504dd38a07abb37656f. One provisional Linux sample
+    // per case, rounded up to milliseconds. Keep the 60s Git floor pending CARD-1722 Windows rc data.
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2689_FailedHistoryReadKeepsLeaseUntilRetry), "HEAD reflog", 0.234, 0.234)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2689_FailedHistoryReadKeepsLeaseUntilRetry), "HEAD", 0.152, 0.152)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2689_FailedHistoryReadKeepsLeaseUntilRetry), "published fetch", 0.239, 0.239)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2689_FailedHistoryReadKeepsLeaseUntilRetry), "published tip", 0.211, 0.211)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2689_FailedHistoryReadKeepsLeaseUntilRetry), "rev-list", 0.377, 0.377)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2689_FailedHistoryReadKeepsLeaseUntilRetry), "task branch", 0.120, 0.120)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2689_FailedHistoryReadKeepsLeaseUntilRetry), "task fetch", 0.250, 0.250)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2689_MalformedPrimaryReflogCannotPassAsEmpty), "single", 0.258, 0.258)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2689_NonRegularPrimaryReflogHoldsRelease), "single", 0.162, 0.162)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2689_PublishedHistoryReleases), "absent branch", 0.421, 0.421)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2689_PublishedHistoryReleases), "empty", 0.315, 0.315)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2689_PublishedHistoryReleases), "missing", 0.648, 0.648)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2689_PublishedHistoryReleases), "present", 2.177, 2.177)]
     public void C0824_BudgetCoversMeasuredCase(string methodName, string caseName,
         double medianSeconds, double p95Seconds)
     {
