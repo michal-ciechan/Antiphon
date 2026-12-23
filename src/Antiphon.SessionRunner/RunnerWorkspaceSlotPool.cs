@@ -29,6 +29,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     private const int ErrorLimit = 4096;
     private const int QuarantineChecksPerPass = 4;
     private static readonly TimeSpan QuarantineBudget = TimeSpan.FromSeconds(20);
+    private const string RecheckBudgetExhausted = "recheck_budget_exhausted";
     private const int ResetIncompleteScanRetries = 2;
     private const string AutomaticQuarantineReason = "automatic settled-task recheck";
     private static readonly Regex SlotLeaf = new(@"^ws-(?<n>[0-9]{2,})(-d(?<k>[0-9]+))?$", RegexOptions.Compiled);
@@ -1583,22 +1584,30 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             if (OperatingSystem.IsLinux() && TempSweepNative.LstatKind(sourceFile) != 0x8000)
                 continue;
             var length = new FileInfo(sourceFile).Length;
-            if (length > Settings.EvidenceFileCapBytes || used + length > Settings.EvidenceCapBytes)
-            {
-                truncated = true;
-                continue;
-            }
-
             var target = destination + "/" + relative;
             for (var parent = Path.GetDirectoryName(target); parent is not null && parent != taskRoot;
                  parent = Path.GetDirectoryName(parent))
                 if (Path.Exists(parent) && IsLink(parent))
                     throw new IOException("evidence_link: " + Path.GetFileName(parent));
-            if (Path.Exists(target) && IsLink(target))
-                throw new IOException("evidence_link: " + Path.GetFileName(target));
+            // CopyVerified overwrites this file. Use the same metadata for the link guard and the credit.
+            long replaced = 0;
+            if (Path.Exists(target))
+            {
+                var retained = new FileInfo(target);
+                if ((retained.Attributes & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("evidence_link: " + retained.Name);
+                replaced = retained.Length;
+            }
+            var afterCopy = checked(used - replaced + length);
+            if (length > Settings.EvidenceFileCapBytes || afterCopy > Settings.EvidenceCapBytes)
+            {
+                truncated = true;
+                continue;
+            }
+
             pass?.Check();
             _fileSystem.CopyVerified(sourceFile, target);
-            used += length;
+            used = afterCopy;
         }
 
         if (truncated)
@@ -1966,33 +1975,38 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         }
     }
 
-    // Validation observes both cancellations. Once this root is authorized, interrupting its
-    // recursive walk on local expiry would leave a partial tree that recovery cannot prove.
+    // Validation observes both cancellations. Local expiry cannot split an authorized walk.
+    // Only the registration must also finish on caller cancellation: removing even one child
+    // invalidates the saved registration proof needed on restart.
     private sealed class RecheckUnlink : IDisposable
     {
         private readonly RecheckPass _pass;
-        private readonly CancellationTokenSource _walk;
+        private readonly CancellationTokenSource _walk = new();
+        private readonly CancellationTokenRegistration _caller;
         private readonly CancellationTokenRegistration _expiry;
 
         public RecheckUnlink(RecheckPass pass)
         {
             pass.Check();
             _pass = pass;
-            _walk = CancellationTokenSource.CreateLinkedTokenSource(pass.Caller);
+            _caller = pass.Caller.Register(_walk.Cancel);
             _expiry = pass.Deadline.Register(_walk.Cancel);
         }
 
         public CancellationToken Token => _walk.Token;
 
-        public void Commit()
+        public void Commit(bool registration = false)
         {
             _expiry.Dispose();
+            if (registration)
+                _caller.Dispose();
             _pass.Check();
         }
 
         public void Dispose()
         {
             _expiry.Dispose();
+            _caller.Dispose();
             _walk.Dispose();
         }
     }
@@ -2001,6 +2015,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     {
         var start = _clock.GetTimestamp();
         var timer = new CancellationTokenSource(QuarantineBudget, _clock);
+        var startedAt = _clock.GetUtcNow();
         var pass = new RecheckPass(_clock, start, ct, timer.Token);
         int selected = 0, attempted = 0, held = 0, removed = 0;
         try
@@ -2008,7 +2023,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, pass.Deadline);
             var entries = _ledger.Read().QuarantinedDirectories
                 .Where(IsAutoRecheckable)
-                .OrderBy(entry => entry.LastAutoCheckAt).ThenBy(entry => entry.At)
+                .OrderBy(entry => entry.AutoCheckDeferredSince ?? entry.LastAutoCheckAt ?? entry.At)
+                .ThenBy(entry => entry.LastAutoCheckAt)
                 .Take(QuarantineChecksPerPass).ToList();
             selected = entries.Count;
             foreach (var entry in entries)
@@ -2026,7 +2042,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                     || ex.CancellationToken == pass.Deadline)
                 {
                     ct.ThrowIfCancellationRequested();
-                    reason = "recheck_budget_exhausted";
+                    reason = RecheckBudgetExhausted;
                 }
                 catch (PhoneHomeAdmissionException)
                 {
@@ -2047,6 +2063,10 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                         var record = state.QuarantinedDirectories.First(item => item.DirId == entry.DirId);
                         if (!record.IsOpen)
                             return;
+                        // Keep a shortened turn behind older untouched rows but ahead of this
+                        // pass's completed holds. A full turn rotates even if it too expires.
+                        record.AutoCheckDeferredSince = attempted > 1 && reason == RecheckBudgetExhausted
+                            ? record.AutoCheckDeferredSince ?? startedAt : null;
                         record.LastAutoCheckAt = _clock.GetUtcNow();
                         record.Outcome = "automatic: " + reason;
                     }, ct);
@@ -2223,7 +2243,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                                 throw new RunnerWorkspaceNoFollowDelete.Refusal("scheduled_execution_not_authorized", worktree);
                             if (!RunnerWorkspaceNoFollowDelete.IsLinuxEntryAbsent(worktree))
                                 throw new RunnerWorkspaceNoFollowDelete.Refusal("worktree_reappeared", worktree);
-                            unlink.Commit();
+                            unlink.Commit(registration: true);
                             return Task.CompletedTask;
                         });
                 }
@@ -2346,7 +2366,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 {
                     if (!RunnerWorkspaceNoFollowDelete.IsLinuxEntryAbsent(owned.Path))
                         throw new RunnerWorkspaceNoFollowDelete.Refusal("worktree_reappeared", owned.Path);
-                    registration?.Commit();
+                    registration?.Commit(registration: true);
                     return Task.CompletedTask;
                 });
             return null;

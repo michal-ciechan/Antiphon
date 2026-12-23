@@ -100,6 +100,8 @@ public sealed class QuarantinedDirectoryRecord
     public string? Outcome { get; set; }
     public int? SettledLeaseGeneration { get; set; }
     public DateTimeOffset? LastAutoCheckAt { get; set; }
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal DateTimeOffset? AutoCheckDeferredSince { get; set; }
     public bool AutoRemovalStarted { get; set; }
 
     [JsonInclude]
