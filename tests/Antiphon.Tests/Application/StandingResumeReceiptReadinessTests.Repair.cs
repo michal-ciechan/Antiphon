@@ -59,6 +59,7 @@ public partial class StandingResumeReceiptReadinessTests
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
         {
             ConnectionString = schema.ConnectionString,
+            ConfigureServices = ConfigureReceiptRuntime(),
             ConfigureDbContext = options => options.AddInterceptors(commit),
             ConfigureDeliveryVerification = v =>
             {
@@ -100,8 +101,8 @@ public partial class StandingResumeReceiptReadinessTests
             (await db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == h.SessionId)).ShouldBeFalse();
 
         stream = "reader-b";
-        (await h.Runtime.ObserveReceiptReadinessAsync(h.SessionId, generation, h.AgentId, default))
-            .Status.ShouldBe(ReceiptReadinessStatus.Ready);
+        var readopted = await h.Runtime.ObserveReceiptReadinessAsync(h.SessionId, generation, h.AgentId, default);
+        readopted.Status.ShouldBe(ReceiptReadinessStatus.Ready, readopted.Reason);
         await h.Queue.FlushSessionAsync(h.SessionId, default);
         await h.Queue.FlushSessionAsync(h.SessionId, default);
 
@@ -124,6 +125,7 @@ public partial class StandingResumeReceiptReadinessTests
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
         {
             ConnectionString = schema.ConnectionString,
+            ConfigureServices = ConfigureReceiptRuntime(),
             ConfigureDbContext = options => options.AddInterceptors(commit)
         });
         var generation = await OwnAsync(h);

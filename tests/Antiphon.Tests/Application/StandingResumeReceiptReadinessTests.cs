@@ -3,6 +3,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -12,6 +13,7 @@ using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
@@ -22,6 +24,16 @@ namespace Antiphon.Tests.Application;
 [Category("Integration")]
 public partial class StandingResumeReceiptReadinessTests
 {
+    // Only the runtime deadline is under test. Queue delivery and confirmation need advancing timers.
+    private static Action<IServiceCollection> ConfigureReceiptRuntime(
+        ISessionRunnerClient? client = null, FakeTimeProvider? clock = null) => services =>
+    {
+        if (client is not null)
+            services.AddSingleton(client);
+        services.AddSingleton(sp => ActivatorUtilities.CreateInstance<AgentSessionRuntime>(
+            sp, clock ?? new FakeTimeProvider(DateTimeOffset.UtcNow)));
+    };
+
     [Test]
     public async Task C1574_Transport_and_persistence_fence_readiness()
     {
@@ -33,8 +45,7 @@ public partial class StandingResumeReceiptReadinessTests
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
         {
             ConnectionString = schema.ConnectionString,
-            TimeProvider = clock,
-            QueueClockOptIn = QueueTestClock.WithoutQueueTimers("Only the runtime observation deadline is exercised."),
+            ConfigureServices = ConfigureReceiptRuntime(clock: clock),
             ConfigureDbContext = options => options.AddInterceptors(commit, fence)
         });
         await using (var db = h.CreateObserverContext())
