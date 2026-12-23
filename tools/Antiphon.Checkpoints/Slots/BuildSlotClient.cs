@@ -289,9 +289,13 @@ public sealed class BuildSlotClient : IBuildSlotClient
                         };
                     }
                     var reason = SlotDiagnostic.ReasonOf(body, "http_" + (int)response.StatusCode);
-                    last = Observe("acquire", (int)response.StatusCode, reason, body, elapsed, label);
+                    var queued = response.StatusCode == HttpStatusCode.Conflict && reason is ("build_slot_busy" or "build_slot_memory_floor");
+                    // A queued waiter logs its refusal when the reason changes and once a minute, however often it asks.
+                    last = queued && last?.Reason == reason && _clock() - lastPrinted < TimeSpan.FromMinutes(1)
+                        ? SlotDiagnostic.Answer("acquire", (int)response.StatusCode, reason, body, elapsed, _sensitiveToken)
+                        : Observe("acquire", (int)response.StatusCode, reason, body, elapsed, label);
                     observed(last);
-                    if (response.StatusCode == HttpStatusCode.Conflict && reason is ("build_slot_busy" or "build_slot_memory_floor"))
+                    if (queued)
                     {
                         // A busy reply is a live broker answer. Transport grace starts afresh
                         // only if a later request stops receiving an answer.
@@ -308,8 +312,7 @@ public sealed class BuildSlotClient : IBuildSlotClient
                             _log?.Invoke($"BUILD SLOT waiting label={SlotDiagnostic.Excerpt(label, _sensitiveToken)} reason={reason} elapsed={(int)(_clock() - started).TotalMinutes}m");
                             lastPrinted = _clock();
                         }
-                        var retryMs = ReadInt(body, "retryAfterMs", 5000);
-                        var delay = TimeSpan.FromMilliseconds(Math.Clamp(retryMs, 1, 60_000));
+                        var delay = QueuedDelay(reason, ReadInt(body, "queuePosition", 0), ReadInt(body, "retryAfterMs", 5000));
                         var remaining = _wait - SecondsSince(started);
                         await _delay(delay < remaining ? delay : remaining, cancellationToken).ConfigureAwait(false);
                         continue;
@@ -346,6 +349,18 @@ public sealed class BuildSlotClient : IBuildSlotClient
             if (holder is not null)
                 await holder.DisposeAsync().ConfigureAwait(false);
         }
+    }
+
+    // The broker grants in queue order and never calls back, so a freed slot stays idle until the waiter at the head asks
+    // again. A waiter asks after one second per place in the queue, never later than the broker's own interval. Asking
+    // sooner cannot overtake anyone. Memory frees on its own schedule, so that refusal keeps the broker's interval.
+    internal static TimeSpan QueuedDelay(string reason, int queuePosition, int retryAfterMs)
+    {
+        var broker = TimeSpan.FromMilliseconds(Math.Clamp(retryAfterMs, 1, 60_000));
+        if (reason != "build_slot_busy" || queuePosition < 1)
+            return broker;
+        var place = TimeSpan.FromSeconds(Math.Min(queuePosition, 60));
+        return place < broker ? place : broker;
     }
 
     private async Task RenewUntilReleasedAsync(string leaseId, string label, int everySeconds, CancellationToken ct)

@@ -101,6 +101,30 @@ public sealed class CheckpointSlotContractTests
     }
 
     [Test]
+    public async Task busy_waiter_near_the_head_looks_again_before_the_brokers_interval()
+    {
+        // The broker serves waiters in order, so a freed slot stays idle until the head asks again.
+        foreach (var (refusal, seconds) in new[]
+                 {
+                     ("""{"type":"build_slot_busy","queuePosition":1,"retryAfterMs":15000}""", 1),
+                     ("""{"type":"build_slot_busy","queuePosition":3,"retryAfterMs":15000}""", 3),
+                     ("""{"type":"build_slot_busy","queuePosition":40,"retryAfterMs":15000}""", 15),
+                     ("""{"type":"build_slot_busy","queuePosition":3,"retryAfterMs":2000}""", 2),
+                     ("""{"type":"build_slot_busy","retryAfterMs":15000}""", 15),
+                     ("""{"type":"build_slot_memory_floor","queuePosition":1,"retryAfterMs":15000}""", 15),
+                 })
+        {
+            var handler = new ScriptedHttpHandler();
+            handler.Enqueue(HttpStatusCode.Conflict, refusal);
+            handler.Enqueue(HttpStatusCode.OK, """{"leaseId":"L-head","maxCpuCount":4}""");
+            var (client, elapsed) = Virtual(handler);
+            var lease = await client.AcquireAsync(Enabled, "head", CancellationToken.None);
+            lease.State.ShouldBe("granted", refusal);
+            elapsed().ShouldBe(TimeSpan.FromSeconds(seconds), refusal);
+        }
+    }
+
+    [Test]
     public async Task probe_400_refuses_without_delay()
     {
         var handler = new ScriptedHttpHandler();
