@@ -105,14 +105,16 @@ internal static partial class BlockedContextBuilder
             return new(BlockedKind.RoutingExhausted, block);
 
         var question = new CurrentBlock(BlockedKind.Question, block);
-        if (block is null || task.ReportEvidence is AgentTaskReportEvidence.QuestionHeuristic or AgentTaskReportEvidence.UnmarkedWaiting)
-            return question;
+        if (block is null) return question;
 
         const string bind = "Blocked: bind refusal recovery cannot confirm the runner's pushed commit (";
         var missing = block.Detail.StartsWith(bind, StringComparison.Ordinal);
         var done = false;
         if (!missing)
         {
+            // Bind recovery writes its own block but can retain the previous attempt's question flag.
+            if (task.ReportEvidence is AgentTaskReportEvidence.QuestionHeuristic or AgentTaskReportEvidence.UnmarkedWaiting)
+                return question;
             var report = ReportEvent().Match(block.Detail);
             if (!report.Success) return question;
             done = report.Groups["done"].Success;

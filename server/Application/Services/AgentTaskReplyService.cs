@@ -386,7 +386,7 @@ public sealed partial class AgentTaskReplyService
 
     public async Task<AgentTaskSummaryDto> AnswerAsync(
         Guid taskId, string message, AnswerOrigin origin, int? round, CancellationToken ct,
-        string? repliedDetailPrefix = null, WorkspaceAdmissionWaitPolicy admissionWait = WorkspaceAdmissionWaitPolicy.Background)
+        Guid? authorityRevision = null, WorkspaceAdmissionWaitPolicy admissionWait = WorkspaceAdmissionWaitPolicy.Background)
     {
         if (string.IsNullOrWhiteSpace(message))
             throw new ValidationException(nameof(message), "A reply message is required.");
@@ -413,6 +413,9 @@ public sealed partial class AgentTaskReplyService
                 if (task.AgentSessionId != answerSession)
                     throw new ConflictException("The task moved to another attempt while the answer waited.");
             }
+            if (authorityRevision is { } revision
+                && (task.Status != AgentTaskStatus.Blocked || task.ConcurrencyToken != revision))
+                throw new ConflictException("The task changed before answer acceptance.", "answer_revision_changed");
             var tasks = scope.ServiceProvider.GetRequiredService<AgentTaskService>();
             // CARD-1069: fields stay until a later tick matches the UserPrompt. A live
             // ask_user_question in the current turn is this turn's reply, not a second acceptance.
@@ -460,8 +463,8 @@ public sealed partial class AgentTaskReplyService
                 task.RepliedAtSequence = watermark;
                 task.ConcurrencyToken = Guid.NewGuid();
                 var repliedDetail = BlockedQuestion.RepliedEventDetail(origin, currentRound, message.Trim());
-                if (!string.IsNullOrEmpty(repliedDetailPrefix))
-                    repliedDetail = repliedDetailPrefix + repliedDetail;
+                if (authorityRevision is not null)
+                    repliedDetail = BlockedNote.RepliedContinuePrefix + repliedDetail;
                 // CARD-1472 D-1: the reopened turn settles this task again, so the wire restates the
                 // complete-report contract. The caller's text stays first; the contract follows it.
                 var blockedBody = ($"{DelegationReportFormatter.TaskMarker(taskId)}\n\n{message.Trim()}\n\n"
@@ -622,9 +625,9 @@ public sealed partial class AgentTaskReplyService
             taskId,
             BlockedNote.ContinueMessage(task.StandingAuthority.Trim()),
             origin,
-            round: null,
+            BlockedContextBuilder.CurrentRound(events),
             ct,
-            BlockedNote.RepliedContinuePrefix, admissionWait);
+            task.ConcurrencyToken, admissionWait);
     }
 
     /// <summary>

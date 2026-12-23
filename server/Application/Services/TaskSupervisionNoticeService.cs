@@ -150,7 +150,8 @@ internal sealed class TaskSupervisionNoticeService(ITaskSupervisionNoticeStore s
             || !SessionGeneration.Equal(attempted, accepted)) return false;
         var floor = Math.Max(notice.RecipientFloor, row.LastDeliveryBaselineSequence ?? 0);
         var prompts = await store.ListPromptsAsync(notice.RecipientSessionId, floor, row.LastDeliveryStartedAt!.Value, 256, ct);
-        var receipt = prompts.FirstOrDefault(t => PromptSubmissionMatch.IsConfirmedBy(notice.Body, t.Text ?? ""));
+        var receipt = prompts.FirstOrDefault(t => PromptSubmissionMatch.IsConfirmedBy(notice.Body, t.Text)
+            && PromptSubmissionMatch.IsCompleteIn(notice.Body, t.Text));
         if (receipt is null) return false;
         notice.State = TaskSupervisionNoticeState.Told;
         notice.ToldAt = receipt.Timestamp ?? receipt.CreatedAt;

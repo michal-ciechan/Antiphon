@@ -31,7 +31,7 @@ import { attentionKeys } from '../../api/attention'
 import { getApiErrorMessage } from '../../api/client'
 import { useSuggestion } from '../../shared/suggestions'
 import { RenderedMarkdown } from '../../shared/RenderedMarkdown'
-import { formatCost, shortId } from './taskVisuals'
+import { formatCost, isReportBlock, shortId } from './taskVisuals'
 
 /**
  * CARD-0033: the question, the box, then the context — one component for the drawer (`full`) and
@@ -61,10 +61,6 @@ export function BlockedQuestionCard({
       )}
     </Stack>
   )
-}
-
-function isReportBlock(blocked: BlockedContextDto) {
-  return blocked.kind === 'RunnerSync' || blocked.kind === 'ReportCompleted'
 }
 
 function FullCard({

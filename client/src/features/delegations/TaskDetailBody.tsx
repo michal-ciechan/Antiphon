@@ -60,6 +60,7 @@ import {
   formatCost,
   formatDuration,
   isLegacyCostEstimate,
+  isReportBlock,
   shortId,
   tierAlias,
   totalTokens,
@@ -558,22 +559,24 @@ function TaskDetail({ detail, onClose }: { detail: AgentTaskDetailDto; onClose: 
       )}
 
       <Group justify="flex-end">
-        <Tooltip label={settled ? 'Run it again at the same tier' : 'Stop the delegate and run it again'} withArrow>
-          <Button
-            variant="light"
-            size="xs"
-            leftSection={<TbRefresh size={14} />}
-            loading={retry.isPending}
-            disabled={summary.status === 'Queued'}
-            onClick={() =>
-              act('Retried', (done) =>
-                retry.mutate(summary.id, { onSuccess: done, onError: onError('Retry failed') }),
-              )
-            }
-          >
-            Retry
-          </Button>
-        </Tooltip>
+        {!isReportBlock(detail.blocked) && (
+          <Tooltip label={settled ? 'Run it again at the same tier' : 'Stop the delegate and run it again'} withArrow>
+            <Button
+              variant="light"
+              size="xs"
+              leftSection={<TbRefresh size={14} />}
+              loading={retry.isPending}
+              disabled={summary.status === 'Queued'}
+              onClick={() =>
+                act('Retried', (done) =>
+                  retry.mutate(summary.id, { onSuccess: done, onError: onError('Retry failed') }),
+                )
+              }
+            >
+              Retry
+            </Button>
+          </Tooltip>
+        )}
         <Tooltip
           label={atTopTier ? 'Already at the top of the ladder' : 'Run it again one tier up, carrying what this attempt found'}
           withArrow
