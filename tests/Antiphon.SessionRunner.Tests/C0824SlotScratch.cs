@@ -60,6 +60,7 @@ internal sealed class C0824SlotScratch : IDisposable
     public string ShaC { get; private set; } = "";
     public FakeTimeProvider Clock { get; } = new(T0);
     public List<string[]> Argv { get; } = [];
+    public string? GitTrace { get; set; }
     public List<GitFault> Faults { get; } = [];
     public FakeDisk Disk { get; } = new();
     public FakeProcesses Processes { get; } = new();
@@ -189,6 +190,8 @@ internal sealed class C0824SlotScratch : IDisposable
         public Process? Start(ProcessStartInfo psi)
         {
             Isolate(psi);
+            if (scratch.GitTrace is { } trace)
+                psi.Environment["GIT_TRACE2_EVENT"] = trace;
             var args = psi.ArgumentList.ToArray();
             Record(psi);
             GitFault? fault;
@@ -370,11 +373,17 @@ internal sealed class FakeDisk : IWorkspaceSlotDiskProbe
     public long Total { get; set; } = 1000 * GiB;
     public Dictionary<string, long> Bytes { get; } = new(StringComparer.Ordinal);
     public long DefaultBytes { get; set; } = GiB;
+    public List<string> Measured { get; } = [];
+    public PhysicalWorkspaceSlotDiskProbe? Physical { get; set; }
 
     public (long FreeBytes, long TotalBytes) Volume(string path) => (Free, Total);
 
-    public long Measure(string path) =>
-        Bytes.TryGetValue(path.Replace('\\', '/').TrimEnd('/'), out var bytes) ? bytes : DefaultBytes;
+    public long Measure(string path)
+    {
+        Measured.Add(path);
+        var measured = Physical?.Measure(path);
+        return Bytes.TryGetValue(path.Replace('\\', '/').TrimEnd('/'), out var bytes) ? bytes : measured ?? DefaultBytes;
+    }
 }
 
 internal sealed class FakeProcesses : IWorkspaceSlotProcessProbe

@@ -1,0 +1,698 @@
+using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.TestHelpers;
+using Antiphon.TestSupport;
+using Shouldly;
+using TUnit.Core;
+using static Antiphon.SessionRunner.Tests.C0824SlotScratch;
+
+namespace Antiphon.SessionRunner.Tests;
+
+// CARD-2682/1404: provisional CARD-1722 real Git floor. Measure the first five ordinary runs.
+[Category("Integration")]
+[ParallelLimiter<ProcessSpawnLimit>]
+[Timeout(60_000)]
+[NativeLinuxOnly("Linux phone-home slot cleaning uses no-follow statx and native unlink")]
+public sealed class C2682WarmRetentionTests
+{
+    private const long Residual = 211_527_139_328;
+    private const long Q = 39_681_665_914;
+    private const long Share = 9_546_970_745;
+    private const long NoQ = 11_751_507_740;
+    private const string Bin = "src/P/bin/Debug/a";
+    private const string Obj = "src/P/obj/a";
+    private const string Report = ".antiphon/checkpoints/r/report.json";
+    private const string First = "client/node_modules/@esbuild/linux-x64/bin/esbuild";
+    private const string Second = "client/node_modules/esbuild/bin/esbuild";
+    private static readonly WorkspaceSlotRecipient Peer = new("runner-a", Guid.Parse("11111111-1111-1111-1111-111111111111"));
+
+    private sealed class World : IDisposable
+    {
+        internal readonly C0824SlotScratch Scratch = Create("bin");
+        internal readonly RunnerWorkspaceService Service;
+        internal readonly RunnerWorkspaceSlotPool Pool;
+        internal FakeDisk Disk => Scratch.Disk;
+        internal WorkspaceSlotLeaseRequest A => Scratch.RequestA() with { Recipient = Peer };
+        internal WorkspaceSlotLeaseRequest B => Scratch.RequestB() with { Recipient = Peer };
+        internal RunnerWorkspaceSlotExecutor Executor() => new(() => Service, Peer.RunnerId, null, Scratch.Clock);
+
+        internal World(int capacity = 10, IWorkspaceSlotFence? fence = null)
+        {
+            Scratch.GitTrace = Scratch.Root + "/git-events";
+            Service = Scratch.Service();
+            Disk.Physical = new PhysicalWorkspaceSlotDiskProbe();
+            var settings = Settings(s =>
+            {
+                s.PoolDiskBudgetGiB = 200;
+                s.SlotBytesEstimateGiB = 3;
+                s.Headroom = capacity == 1 ? 0 : 4;
+                s.MaxOverflowSlots = capacity == 1 ? 1 : 4;
+                s.ScheduledExecute = s.AutoReleaseVerifiedQuarantines = false;
+            });
+            Pool = new RunnerWorkspaceSlotPool(Service, settings, capacity, Scratch.Clock, Scratch.FileSystem,
+                Scratch.Processes, Disk, fence: fence);
+            Service.SlotPool = Pool;
+        }
+
+        public void Dispose()
+        {
+            Pool.Dispose();
+            if (File.Exists(Scratch.GitTrace))
+            {
+                var events = File.ReadAllLines(Scratch.GitTrace);
+                Console.WriteLine("Git starts including helpers=" + events.Count(e => e.Contains("\"event\":\"version\"")));
+            }
+            Scratch.Dispose();
+        }
+
+        internal void Seed(Action<WorkspaceSlotLedgerState> edit)
+        {
+            using var ledger = new RunnerWorkspaceSlotLedger(Pool.LedgerRoot);
+            var state = Pool.Ledger();
+            edit(state);
+            ledger.Write(state);
+        }
+
+        internal string Occupy(int number)
+        {
+            var id = "ws-" + number.ToString("D2");
+            var path = Scratch.Slot(id);
+            Seed(state => state.Slots.Add(new() { Number = number, Id = id, Path = path,
+                TaskId = Guid.NewGuid(), State = WorkspaceSlotStates.Leased }));
+            return path;
+        }
+
+        internal string Quarantine(long hint = Q, long measured = Q, int number = 90)
+        {
+            var id = "ws-" + number;
+            var path = Scratch.Slot(id);
+            Plant(path, "kept");
+            Seed(state => state.QuarantinedDirectories.Add(new() { SlotId = id, DirectoryGeneration = 1,
+                Path = path, Bytes = hint, DirId = id }));
+            Disk.Bytes[path] = measured;
+            return path;
+        }
+
+        internal async Task<WorkspaceSlotLease> Lease(CancellationToken ct, long bytes = NoQ + 1,
+            WorkspaceSlotLeaseRequest? request = null)
+        {
+            var lease = await Pool.LeaseAsync(request ?? A, ct);
+            Disk.Bytes[lease.Path] = bytes;
+            Plant(lease.Path, Bin);
+            return lease;
+        }
+
+        internal async Task<string> Settle(WorkspaceSlotLease lease, CancellationToken ct,
+            bool settled = true, Guid? task = null) =>
+            (await Pool.ReleaseAsync(new(lease.SlotId, lease.Generation, task ?? TaskA, settled), ct)).Outcome;
+
+        internal async Task<WorkspaceSlotLease> Warm(CancellationToken ct)
+        {
+            var lease = await Lease(ct);
+            (await Settle(lease, ct, settled: false)).ShouldBe("released");
+            Free(lease, "warm");
+            Present(lease.Path, Bin);
+            return lease;
+        }
+
+        internal WorkspaceSlotRecord Free(WorkspaceSlotLease lease, string kind)
+        {
+            var slot = Pool.Ledger().Slot(lease.SlotId).ShouldNotBeNull();
+            slot.State.ShouldBe(WorkspaceSlotStates.Free);
+            slot.Path.ShouldBe(lease.Path);
+            slot.LeaseGeneration.ShouldBe(lease.Generation);
+            slot.DirectoryGeneration.ShouldBe(1);
+            slot.LastResetKind.ShouldBe(kind);
+            ScratchGit.HeadRef(lease.Path).ShouldBe(Scratch.Base);
+            return slot;
+        }
+
+        internal async Task Refused(string reason, CancellationToken ct)
+        {
+            var count = Pool.Ledger().Slots.Count;
+            var failure = await Should.ThrowAsync<PhoneHomeAdmissionException>(() => Pool.LeaseAsync(B, ct));
+            failure.Message.ShouldBe(reason);
+            Pool.Ledger().Slots.Count.ShouldBe(count);
+        }
+    }
+
+    private static bool Exists(string root, string name) => File.Exists(Path.Combine(root, name));
+    private static void Present(string root, string name) => File.ReadAllText(Path.Combine(root, name)).ShouldBe("x", name);
+    private static string DiskBudget => WorkspaceSlotCodes.UnavailableDetail(WorkspaceSlotCodes.DiskBudget);
+
+    [Test]
+    public async Task Allowance(CancellationToken ct)
+    {
+        foreach (var (quarantine, population, allowance) in new (long?, int, long)[]
+                 { (Q, 1, Share), (Q, 19, 9_044_498_600), (null, 1, NoQ), (Residual, 1, 0), (Residual + 1, 1, 0) })
+        {
+            using var w = new World();
+            if (quarantine.HasValue) w.Quarantine(quarantine.Value);
+            var lease = await w.Lease(ct, allowance + 1);
+            for (var n = 2; n <= population; n++) w.Occupy(n);
+            (await w.Settle(lease, ct)).ShouldBe("released");
+            w.Free(lease, "trim");
+            w.Disk.Measured.ShouldBe(new[] { lease.Path });
+            Exists(lease.Path, Bin).ShouldBeFalse();
+        }
+
+        foreach (var delta in new[] { -1, 0 })
+        {
+            using var w = new World();
+            w.Quarantine();
+            var lease = await w.Lease(ct, Share + delta);
+            (await w.Settle(lease, ct)).ShouldBe("released");
+            w.Free(lease, "warm");
+            Present(lease.Path, Bin);
+        }
+
+        using var unknown = new World();
+        var path = unknown.Quarantine(0, 0);
+        var warm = await unknown.Lease(ct);
+        (await unknown.Settle(warm, ct)).ShouldBe("released");
+        unknown.Disk.Measured.ShouldBeEmpty();
+        unknown.Free(warm, "warm");
+        await unknown.Pool.MaintainAsync(ct);
+        unknown.Disk.Measured.ShouldBe(new[] { path, warm.Path });
+        unknown.Free(warm, "trim");
+
+        using var retained = new World();
+        var dependency = await retained.Pool.LeaseAsync(retained.A, ct);
+        retained.Disk.Bytes[dependency.Path] = Residual;
+        Plant(dependency.Path, First);
+        (await retained.Settle(dependency, ct)).ShouldBe("released");
+        retained.Free(dependency, "warm");
+        Present(dependency.Path, First);
+    }
+
+    private static NativeHardLink.Observation Dependencies(string path, bool linked)
+    {
+        Plant(path, First);
+        if (linked)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path + "/" + Second)!);
+            NativeHardLink.Create(path + "/" + Second, path + "/" + First);
+        }
+        else Plant(path, Second);
+        var first = NativeHardLink.Observe(path + "/" + First);
+        first.Links.ShouldBe(linked ? 2u : 1u);
+        (NativeHardLink.Observe(path + "/" + Second) == first).ShouldBe(linked);
+        Plant(path, "client/dist/bin/kept");
+        Plant(path, Obj);
+        Plant(path, "src/P/bin/Release/a");
+        return first;
+    }
+
+    private static void CheckDependencies(string path, NativeHardLink.Observation original)
+    {
+        Present(path, First);
+        Present(path, Second);
+        Present(path, "client/dist/bin/kept");
+        NativeHardLink.Observe(path + "/" + First).ShouldBe(original);
+        if (original.Links == 2) NativeHardLink.Observe(path + "/" + Second).ShouldBe(original);
+    }
+
+    private static PhoneHomeWorkspaceSlotColdResetRequest Cold() => new(Guid.NewGuid(), ["ws-01"], false, "operator", "explicit");
+
+    [Test]
+    public async Task SettledClean(CancellationToken ct)
+    {
+        foreach (var linked in new[] { true, false })
+        {
+            using var release = new World();
+            using var catchUp = new World();
+            using var cold = new World();
+            var a = await release.Lease(ct);
+            var b = await catchUp.Warm(ct);
+            var c = await cold.Warm(ct);
+            var one = Dependencies(a.Path, linked);
+            var two = Dependencies(b.Path, linked);
+            Dependencies(c.Path, linked);
+            Plant(a.Path, Report);
+            Plant(a.Path, "other/bin/node_modules/x");
+            Plant(a.Path, "other/bin/ordinary");
+            Plant(a.Path, "one/obj/link");
+            NativeHardLink.Create(a.Path + "/one/obj/alias", a.Path + "/one/obj/link");
+            Plant(a.Path, "two/bin/link");
+            Directory.CreateDirectory(a.Path + "/three/obj");
+            NativeHardLink.Create(a.Path + "/three/obj/alias", a.Path + "/two/bin/link");
+            Plant(a.Path, "four/bin/link");
+            NativeHardLink.Create(a.Path + "/client/dist/alias", a.Path + "/four/bin/link");
+            var releaseResult = await release.Settle(a, ct);
+            await catchUp.Pool.MaintainAsync(ct);
+            var request = Cold();
+            var explicitResult = (await cold.Pool.ColdResetAsync(request, ct)).Slots.Single().Outcome;
+            var quarantine = cold.Pool.Ledger().QuarantinedDirectories.SingleOrDefault();
+            Console.WriteLine("release/maintenance/explicit " + releaseResult + "/" +
+                catchUp.Pool.Ledger().Slot(b.SlotId)!.LastResetKind + "/" + explicitResult + " " + quarantine?.Error);
+            if (quarantine is not null)
+            {
+                linked.ShouldBeTrue();
+                explicitResult.ShouldBe("quarantined");
+                quarantine.Path.ShouldBe(c.Path);
+                quarantine.Class.ShouldBe("filesystem");
+                quarantine.Reason.ShouldBe("cold-reset");
+                quarantine.Error.ShouldEndWith("changed_since_inventory: esbuild/bin/esbuild");
+                Exists(c.Path, First).ShouldBeFalse();
+                Present(c.Path, Second);
+            }
+            else
+            {
+                explicitResult.ShouldBe("cold_reset");
+                cold.Free(c, "cold").LastColdReset!.RequestId.ShouldBe(request.RequestId.ToString("D"));
+                foreach (var name in new[] { First, Second, Bin, Obj, "client/dist/bin/kept" })
+                    Exists(c.Path, name).ShouldBeFalse(name);
+            }
+
+            releaseResult.ShouldBe("released");
+            foreach (var (world, lease, before) in new[] { (release, a, one), (catchUp, b, two) })
+            {
+                Exists(lease.Path, Bin).ShouldBeFalse("oversized ignored Debug output in original root");
+                Directory.Exists(lease.Path + "/src/P/bin").ShouldBeFalse();
+                Directory.Exists(lease.Path + "/src/P/obj").ShouldBeFalse();
+                CheckDependencies(lease.Path, before);
+                var slot = world.Free(lease, "trim");
+                slot.LastColdReset.ShouldBeNull();
+                slot.ColdResetPending.ShouldBeNull();
+                var state = world.Pool.Ledger();
+                state.ColdResetRequests.ShouldBeEmpty();
+                state.QuarantinedDirectories.ShouldBeEmpty();
+                state.Settlements!.Single().TaskId.ShouldBe(TaskA);
+                File.ReadAllText(lease.Path + "/src/P/P.csproj").ShouldBe("<Project />");
+            }
+            Present(release.Pool.RetainedRoot + "/" + TaskA.ToString("N") + "/" + a.Generation, Report);
+            foreach (var kept in new[] { "other/bin/node_modules/x", "other/bin/ordinary", "one/obj/link",
+                         "one/obj/alias", "two/bin/link", "three/obj/alias", "four/bin/link", "client/dist/alias" })
+                Present(a.Path, kept);
+        }
+
+        using var atLimit = new World();
+        var warm = await atLimit.Lease(ct, NoQ);
+        var identity = Dependencies(warm.Path, true);
+        Plant(warm.Path, Report);
+        (await atLimit.Settle(warm, ct)).ShouldBe("released");
+        atLimit.Free(warm, "warm");
+        CheckDependencies(warm.Path, identity);
+        Present(warm.Path, Bin);
+        Present(warm.Path, "src/P/bin/Release/a");
+        Present(warm.Path, Obj);
+        Present(atLimit.Pool.RetainedRoot + "/" + TaskA.ToString("N") + "/1", Report);
+    }
+
+    [Test]
+    public async Task Fence(CancellationToken ct)
+    {
+        using var clear = new World();
+        var control = await clear.Lease(ct);
+        (await clear.Settle(control, ct)).ShouldBe("released");
+        Exists(control.Path, Bin).ShouldBeFalse();
+
+        foreach (var mode in new[] { "held", "unreadable", "unsettled", "terminal", "direct" })
+        {
+            var fence = new WorkspaceSlotFenceFile("lock", _ => mode == "unreadable"
+                ? throw new IOException() : mode == "held");
+            using var w = new World(fence: fence);
+            if (mode == "direct") w.Pool.OpenDirect(() => Peer.StoreId);
+            var request = mode == "direct" ? w.Scratch.RequestA() with { BoundAttempt = 1 } : w.A;
+            var lease = await w.Lease(ct, request: request);
+            if (mode == "terminal")
+            {
+                var terminal = new TerminalSlotRelease(Peer.RunnerId, Peer.StoreId, lease.SlotId, lease.Generation,
+                    TaskA, 1, Guid.NewGuid(), request.PreparationId, BranchA, lease.Path);
+                (await w.Pool.ReleaseTerminalAsync(terminal, _ => false, _ => Task.CompletedTask, ct)).Outcome.ShouldBe("released");
+            }
+            else (await w.Settle(lease, ct, settled: mode != "unsettled")).ShouldBe("released");
+            Present(lease.Path, Bin);
+            w.Free(lease, "warm");
+            if (mode is "held" or "unreadable" or "direct") await w.Pool.MaintainAsync(ct);
+            w.Disk.Measured.ShouldBeEmpty(mode);
+        }
+
+        foreach (var schedule in new[] { false, true })
+        {
+            var held = true;
+            using var w = new World(fence: new WorkspaceSlotFenceFile("lock", _ => held));
+            var lease = await w.Lease(ct, 1);
+            Dependencies(lease.Path, false);
+            string mark;
+            if (schedule)
+            {
+                w.Pool.Settings.ScheduledExecute = true;
+                await w.Pool.MaintainAsync(ct);
+                w.Scratch.Clock.Advance(TimeSpan.FromDays(7));
+                await w.Pool.MaintainAsync(ct);
+                mark = w.Pool.Ledger().Slot(lease.SlotId)!.ColdResetPending!.RequestId;
+                mark.ShouldStartWith("schedule:");
+            }
+            else
+            {
+                var request = Cold();
+                (await w.Pool.ColdResetAsync(request, ct)).Slots.Single().Outcome.ShouldBe("pending");
+                mark = request.RequestId.ToString("D");
+            }
+            (await w.Settle(lease, ct)).ShouldBe("released");
+            w.Free(lease, "warm").ColdResetPending!.RequestId.ShouldBe(mark);
+            Present(lease.Path, Bin);
+            var next = await w.Pool.LeaseAsync(w.B, ct);
+            held = false;
+            (await w.Settle(next, ct, task: TaskB)).ShouldBe("released");
+            var slot = w.Free(next, "cold");
+            slot.ColdResetPending.ShouldBeNull();
+            slot.LastColdReset!.RequestId.ShouldBe(mark);
+            w.Disk.Measured.ShouldBeEmpty();
+            foreach (var name in new[] { First, Second, Bin, Obj, "client/dist/bin/kept" })
+                Exists(lease.Path, name).ShouldBeFalse(name);
+        }
+    }
+
+    [Test]
+    public async Task CatchUp(CancellationToken ct)
+    {
+        using var w = new World();
+        var a = await w.Lease(ct, Share + 1);
+        var b = await w.Lease(ct, Share + 1, w.B);
+        var first = Dependencies(a.Path, true);
+        var second = Dependencies(b.Path, true);
+        (await w.Settle(a, ct, false)).ShouldBe("released");
+        (await w.Settle(b, ct, false, TaskB)).ShouldBe("released");
+        var age = w.Free(a, "warm").IdleSince;
+        var q = w.Quarantine(hint: 1);
+        var leased = w.Occupy(3);
+        Plant(leased, Bin);
+        var irreducible = w.Occupy(4);
+        Plant(irreducible, First);
+        w.Disk.Bytes[irreducible] = Residual;
+        w.Seed(state =>
+        {
+            var row = state.Slot("ws-04")!;
+            row.State = WorkspaceSlotStates.Free;
+            row.LastResetKind = "warm";
+            row.TaskId = null;
+            foreach (var (n, kind) in new[] { (5, "trim"), (6, "cold") })
+                state.Slots.Add(new() { Id = "ws-0" + n, Number = n, Path = w.Scratch.Slot("ws-0" + n), LastResetKind = kind });
+        });
+        var executor = w.Executor();
+        await executor.MaintainAsync(ct);
+        Exists(a.Path, Bin).ShouldBeFalse("lower slot wins a tie with scheduling disabled");
+        w.Free(a, "trim").IdleSince.ShouldBe(age);
+        CheckDependencies(a.Path, first);
+        w.Free(b, "warm");
+        Present(b.Path, Bin);
+        CheckDependencies(b.Path, second);
+        w.Disk.Measured.ShouldBe(new[] { q, a.Path, b.Path, irreducible });
+        w.Disk.Measured.Clear();
+        w.Scratch.Clock.Advance(TimeSpan.FromMinutes(15) - TimeSpan.FromTicks(1));
+        await executor.MaintainAsync(ct);
+        w.Disk.Measured.ShouldBeEmpty();
+        w.Scratch.Clock.Advance(TimeSpan.FromTicks(1));
+        await executor.MaintainAsync(ct);
+        w.Free(b, "trim");
+        Exists(b.Path, Bin).ShouldBeFalse();
+        CheckDependencies(b.Path, second);
+        w.Disk.Measured.ShouldBe(new[] { q, b.Path, irreducible });
+        w.Disk.Measured.Clear();
+        using var reopened = w.Scratch.Pool(w.Pool.Settings, 10, w.Service);
+        await w.Executor().MaintainAsync(ct);
+        w.Disk.Measured.ShouldBe(new[] { q, irreducible });
+        reopened.Ledger().Settlements!.Count.ShouldBe(2);
+        Present(q, "kept");
+        Present(leased, Bin);
+        Present(irreducible, First);
+
+        using var unequal = new World();
+        var small = await unequal.Lease(ct);
+        var large = await unequal.Lease(ct, NoQ + 2, unequal.B);
+        (await unequal.Settle(small, ct, false)).ShouldBe("released");
+        (await unequal.Settle(large, ct, false, TaskB)).ShouldBe("released");
+        await unequal.Pool.MaintainAsync(ct);
+        Present(small.Path, Bin);
+        Exists(large.Path, Bin).ShouldBeFalse();
+    }
+
+    private static async Task ProveClean(CancellationToken ct)
+    {
+        using var w = new World();
+        var lease = await w.Warm(ct);
+        await w.Pool.MaintainAsync(ct);
+        Exists(lease.Path, Bin).ShouldBeFalse("clean Free root should be trimmed");
+    }
+
+    [Test]
+    public async Task Reservation(CancellationToken ct)
+    {
+        await ProveClean(ct);
+        using var w = new World();
+        var a = await w.Warm(ct);
+        var gate = new RunnerWorkspaceUseGate(new(w.Scratch.Root + "/journal", Peer.StoreId.ToString()));
+        w.Service.WorkspaceUseGate = gate;
+        gate.CompleteCensus();
+        var occupied = true;
+        gate.RecordOwner(a.Path, Guid.NewGuid(), () => occupied);
+        await w.Pool.MaintainAsync(ct);
+        Present(a.Path, Bin);
+        w.Free(a, "warm");
+        occupied = false;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        w.Pool.PhaseCut = phase => { if (phase == "trim-reserved") stop.Cancel(); };
+        await Should.ThrowAsync<OperationCanceledException>(() => w.Pool.MaintainAsync(stop.Token));
+        w.Free(a, "warm");
+        Present(a.Path, Bin);
+
+        w.Pool.PhaseCut = phase => { if (phase == "before-trim-clean") throw new IOException("cut"); };
+        await Should.ThrowAsync<IOException>(() => w.Pool.MaintainAsync(ct));
+        w.Pool.Ledger().Slot(a.SlotId)!.State.ShouldBe(WorkspaceSlotStates.ColdResetting);
+        using var reopened = w.Scratch.Pool(w.Pool.Settings, 10, w.Service);
+        await reopened.RecoverAsync(null, ct);
+        var recovered = reopened.Ledger().Slot(a.SlotId)!;
+        recovered.State.ShouldBe(WorkspaceSlotStates.Free);
+        recovered.LastResetKind.ShouldBe("warm");
+        recovered.LastColdReset.ShouldBeNull();
+        Present(a.Path, Bin);
+        await reopened.MaintainAsync(ct);
+        Exists(a.Path, Bin).ShouldBeFalse();
+        reopened.Ledger().Settlements!.Count.ShouldBe(1);
+
+        foreach (var lose in new[] { true, false })
+        {
+            using var race = new World();
+            var old = await race.Warm(ct);
+            var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var proceed = new ManualResetEventSlim();
+            race.Pool.PhaseCut = phase =>
+            {
+                if (phase != (lose ? "trim-selected" : "before-trim-clean")) return;
+                reached.TrySetResult();
+                proceed.Wait(ct);
+            };
+            var maintain = Task.Run(() => race.Pool.MaintainAsync(ct), ct);
+            var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            race.Pool.WaitingForRelease = () => waiting.TrySetResult();
+            Task<WorkspaceSlotLease>? lease = null;
+            try
+            {
+                await reached.Task.WaitAsync(ct);
+                lease = race.Pool.LeaseAsync(race.B, ct);
+                if (lose) await lease;
+                else await waiting.Task.WaitAsync(ct);
+            }
+            finally
+            {
+                proceed.Set();
+                await maintain;
+                if (lease is not null) await lease;
+            }
+            var next = await lease;
+            next.Path.ShouldBe(old.Path);
+            next.Generation.ShouldBe(old.Generation + 1);
+            ScratchGit.Head(next.Path).ShouldBe(race.Scratch.ShaB);
+            Exists(next.Path, Bin).ShouldBe(lose);
+            race.Pool.Ledger().Slots.Single().TaskId.ShouldBe(TaskB);
+        }
+
+        using var skip = new World();
+        var free = await skip.Warm(ct);
+        foreach (var edit in new Action<WorkspaceSlotLedgerState>[]
+                 {
+                     state => state.Slot(free.SlotId)!.ColdResetPending = new() { RequestId = "operator" },
+                     state => state.Slot(free.SlotId)!.TaskId = TaskA,
+                     state => state.Slot(free.SlotId)!.Creation = new(1, skip.Scratch.Base),
+                     state => state.QuarantinedDirectories.Add(new() { Path = free.Path, SlotId = free.SlotId, DirectoryGeneration = 1 })
+                 })
+        {
+            var original = skip.Pool.Ledger();
+            skip.Seed(edit);
+            await skip.Pool.MaintainAsync(ct);
+            Present(free.Path, Bin);
+            skip.Disk.Measured.ShouldBeEmpty();
+            using var ledger = new RunnerWorkspaceSlotLedger(skip.Pool.LedgerRoot);
+            ledger.Write(original);
+        }
+    }
+
+    [Test]
+    public async Task Custody(CancellationToken ct)
+    {
+        await ProveClean(ct);
+        foreach (var reason in new[] { "dirty", "unpushed", "nested_unpushed", "lingering" })
+        {
+            using var w = new World();
+            var lease = await w.Warm(ct);
+            var path = lease.Path;
+            var nested = path + "/src/P/bin/repo";
+            string? lost = null;
+            switch (reason)
+            {
+                case "dirty": Plant(path, "only-copy"); break;
+                case "unpushed":
+                    Plant(path, "unpublished");
+                    lost = ScratchGit.CommitPath(path, "unpublished", "late", "slot");
+                    ScratchGit.DetachAt(path, w.Scratch.Base);
+                    break;
+                case "nested_unpushed":
+                    Directory.CreateDirectory(nested);
+                    ScratchGit.InitOnMain(nested, "slot");
+                    Plant(nested, "only-copy");
+                    ScratchGit.CommitPath(nested, "only-copy", "late", "slot");
+                    break;
+                case "lingering":
+                    w.Scratch.Processes.Holders = p => p == path ? [new(42, "find", "fd")] : [];
+                    break;
+            }
+            await w.Pool.MaintainAsync(ct);
+            if (reason == "dirty") Present(path, "only-copy");
+            if (lost != null) File.ReadAllText(GitDir(path) + "/logs/HEAD").ShouldContain(lost);
+            if (reason == "nested_unpushed") Present(nested, "only-copy");
+            Present(path, Bin);
+            var entry = w.Pool.Ledger().QuarantinedDirectories.Single();
+            entry.Class.ShouldBe("custody");
+            entry.Reason.ShouldBe(reason);
+            entry.Path.ShouldBe(path);
+        }
+
+        using var evidence = new World();
+        var slot = await evidence.Lease(ct);
+        Plant(slot.Path, Report);
+        evidence.Scratch.FileSystem.CopyFault = _ => new IOException("copy");
+        (await evidence.Settle(slot, ct)).ShouldBe("quarantined");
+        var q = evidence.Pool.Ledger().QuarantinedDirectories.Single();
+        q.Path.ShouldBe(slot.Path);
+        q.Reason.ShouldBe("evidence");
+        Present(slot.Path, Report);
+        Present(slot.Path, Bin);
+        evidence.Disk.Measured.Count.ShouldBe(1, "only quarantine recording");
+
+        foreach (var persists in new[] { true, false })
+        {
+            using var w = new World();
+            var lease = await w.Lease(ct);
+            w.Scratch.Processes.Holders = p => p == lease.Path ? [new(42, "find", "fd")] : [];
+            foreach (var minutes in new[] { 1, 2, 4 })
+            {
+                (await w.Settle(lease, ct)).ShouldBe("deferred");
+                w.Pool.Ledger().Slot(lease.SlotId)!.NextLingerAt.ShouldBe(w.Scratch.Clock.GetUtcNow().AddMinutes(minutes));
+                Present(lease.Path, Bin);
+                w.Scratch.Clock.Advance(TimeSpan.FromMinutes(minutes));
+            }
+            w.Disk.Measured.ShouldBeEmpty();
+            if (!persists) w.Scratch.Processes.Holders = _ => [];
+            (await w.Settle(lease, ct)).ShouldBe(persists ? "quarantined" : "released");
+            if (persists) w.Pool.Ledger().QuarantinedDirectories.Single().Reason.ShouldBe("lingering");
+            Exists(lease.Path, Bin).ShouldBe(persists);
+        }
+
+        using var links = new World();
+        var root = await links.Warm(ct);
+        var outside = links.Scratch.Root + "/outside";
+        Plant(outside, "kept");
+        Directory.CreateSymbolicLink(root.Path + "/src/P/bin/redirect", outside);
+        await links.Pool.MaintainAsync(ct);
+        links.Free(root, "trim");
+        Present(outside, "kept");
+        Exists(root.Path, Bin).ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task Partial(CancellationToken ct)
+    {
+        using var missing = new World(1);
+        missing.Occupy(1);
+        await missing.Refused(DiskBudget, ct);
+
+        using var alias = new World(1);
+        var leased = alias.Occupy(1);
+        alias.Seed(state => state.QuarantinedDirectories.Add(new() { SlotId = "ws-01", DirectoryGeneration = 1, Path = leased }));
+        alias.Disk.Physical = null;
+        await alias.Refused(DiskBudget, ct);
+        alias.Disk.Measured.ShouldBeEmpty();
+
+        using var link = new World(1);
+        Directory.CreateDirectory(link.Scratch.Worktrees);
+        Directory.CreateSymbolicLink(link.Occupy(1), link.Scratch.Origin);
+        await link.Refused(DiskBudget, ct);
+    }
+
+    [Test]
+    public async Task CountOnce(CancellationToken ct)
+    {
+        using var release = new World();
+        var a = await release.Lease(ct, NoQ);
+        (await release.Settle(a, ct)).ShouldBe("released");
+        release.Disk.Measured.ShouldBe(new[] { a.Path });
+
+        foreach (var extra in new[] { 0, 1 })
+        {
+            using var w = new World(1);
+            var leased = w.Occupy(1);
+            var q = w.Quarantine();
+            w.Disk.Physical = null;
+            w.Disk.Bytes[leased] = Residual - Q + extra;
+            w.Seed(state =>
+            {
+                state.Slots.Add(new() { State = WorkspaceSlotStates.Failed });
+                state.Slots.Add(new() { State = WorkspaceSlotStates.Retired });
+                state.QuarantinedDirectories.Add(new() { ClosedAt = T0 });
+            });
+            if (extra == 0)
+            {
+                var granted = await w.Pool.LeaseAsync(w.B, ct);
+                w.Pool.Ledger().Slot(granted.SlotId)!.CreatedAs.ShouldBe("overflow");
+            }
+            else await w.Refused(DiskBudget, ct);
+            w.Disk.Measured.Order().ShouldBe(new[] { leased, q }.Order());
+        }
+
+        const long floor = 96_801_251_737;
+        using var incident = new World(1);
+        var free = await incident.Warm(ct);
+        incident.Disk.Total = 968_012_517_370;
+        incident.Disk.Free = 94_207_905_792;
+        var first = await incident.Pool.LeaseAsync(incident.B, ct);
+        first.Path.ShouldBe(free.Path);
+        (await incident.Settle(first, ct, false, TaskB)).ShouldBe("released");
+        incident.Pool.Settings.MaxQuarantinedDirectories = 2;
+        incident.Quarantine();
+        await incident.Refused(WorkspaceSlotCodes.PoolDegraded, ct);
+        incident.Quarantine(number: 91);
+        await incident.Refused(WorkspaceSlotCodes.PoolDegraded, ct);
+        incident.Disk.Free = floor - 1;
+        await incident.Refused(WorkspaceSlotCodes.PoolDegraded, ct);
+        foreach (var bytes in new[] { floor, floor + 1 })
+        {
+            incident.Disk.Free = bytes;
+            var lease = await incident.Pool.LeaseAsync(incident.B, ct);
+            lease.Path.ShouldBe(free.Path);
+            (await incident.Settle(lease, ct, false, TaskB)).ShouldBe("released");
+        }
+        incident.Quarantine(number: 92);
+        incident.Disk.Free = Residual;
+        await incident.Refused(WorkspaceSlotCodes.PoolDegraded, ct);
+        incident.Disk.Measured.ShouldBeEmpty();
+
+        using var low = new World(1);
+        low.Occupy(1);
+        low.Quarantine();
+        low.Disk.Total = 968_012_517_370;
+        low.Disk.Free = floor;
+        await low.Refused(DiskBudget, ct);
+        low.Disk.Measured.ShouldBeEmpty();
+    }
+}
