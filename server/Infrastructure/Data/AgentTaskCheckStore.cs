@@ -63,28 +63,29 @@ public sealed class AgentTaskCheckStore(AppDbContext db) : IAgentTaskCheckStore
 
     public async Task<bool> HasCompletionNoteAsync(Guid parentSessionId, Guid rootTaskId, CancellationToken ct)
     {
-        if (await db.AgentTaskLandNotifications.AsNoTracking().AnyAsync(n =>
-            n.Kind == LandNotificationKind.TaskCompletion && n.ParentSessionId == parentSessionId
-            && db.AgentTasks.Any(t => t.Id == n.TaskId && t.RootTaskId == rootTaskId), ct))
-            return true;
-        if (await db.SessionQueuedMessages.AsNoTracking().AnyAsync(
-                m => m.AgentSessionId == parentSessionId
-                    // CARD-0544 D-9: a Completion obligation's keyed row is the caller's completion note.
-                    && (m.SourceLandNotificationId == null || db.AgentTaskLandNotifications.Any(n =>
-                        n.Id == m.SourceLandNotificationId && n.Kind == LandNotificationKind.TaskCompletion))
-                    && m.Origin == QueuedMessageOrigin.Delegation
-                    && m.ConversationKey == $"task:{rootTaskId:N}"
-                    && m.Status != QueuedMessageStatus.Canceled, ct))
-            return true;
+        var notifications = db.AgentTaskLandNotifications.AsNoTracking()
+            .Where(n => n.Kind == LandNotificationKind.TaskCompletion && n.ParentSessionId == parentSessionId
+                && db.AgentTasks.Any(t => t.Id == n.TaskId && t.RootTaskId == rootTaskId))
+            .Select(n => n.Id);
 
-        // Sent queue rows age out; sourced tasks do not. The stamp on the task is the
-        // durable idempotency evidence once the queue row is gone. A queue row without a
-        // stamp is not enough on its own — CompletionNoteStamp repairs that leftover
-        // before retention, and this read still treats the live row as present.
-        return await db.AgentTasks.AsNoTracking().AnyAsync(
-            t => t.RootTaskId == rootTaskId
-                && t.ParentSessionId == parentSessionId
-                && t.CompletionNoteQueuedAt != null, ct);
+        // A keyed queue row can stand alone. For a linked row only the source kind matters.
+        var key = $"task:{rootTaskId:N}";
+        var messages = db.SessionQueuedMessages.AsNoTracking()
+            .Where(m => m.AgentSessionId == parentSessionId && m.Origin == QueuedMessageOrigin.Delegation
+                && m.ConversationKey == key && m.Status != QueuedMessageStatus.Canceled
+                && (m.SourceLandNotificationId == null || db.AgentTaskLandNotifications.Any(n =>
+                    n.Id == m.SourceLandNotificationId && n.Kind == LandNotificationKind.TaskCompletion)))
+            .Select(m => m.Id);
+
+        // A sibling's stamp survives retention of the Sent queue row.
+        var stamps = db.AgentTasks.AsNoTracking()
+            .Where(t => t.RootTaskId == rootTaskId && t.ParentSessionId == parentSessionId
+                && t.CompletionNoteQueuedAt != null)
+            .Select(t => t.Id);
+
+        return await notifications.Concat(messages).Concat(stamps)
+            .TagWith("rt.check.completion-note")
+            .AnyAsync(ct);
     }
 
     public Task<Guid?> FindCheckOwnerAsync(CancellationToken ct) =>
