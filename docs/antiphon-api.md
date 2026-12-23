@@ -599,6 +599,10 @@ GET    /api/agent-tasks/{id}                 {id} accepts the 8-char short id.
                                              `landRequestedAt`, `landStartedAt`,
                                              `landAttempt` (a pending land without
                                              reading events).
+GET    /api/agent-tasks/{id}/timing          versioned task timing, scoped full or unique short ID
+POST   /api/agent-tasks/{id}/timing          bound task token, JSONL with X-Timing-Digest
+POST   /api/agent-tasks/{id}/timing/import/{digest}  operator-only recovery of pinned retained bytes
+GET    /api/timing/phases                    since, optional project, limit and offset. Scoped phase sums
 GET    /api/agent-tasks/{id}/watch           receipt-free watch status. Accepts a GUID or
                                              8-character task ID. Requires an authenticated
                                              viewer or a valid delegation token, under the

@@ -1781,6 +1781,50 @@ precede closing the window and reacquiring a genuine repository lease.
 Interrupted Prepared operations verify again. A completed artifact generation
 is never a publication receipt.
 
+#### Task phase timing (CARD-2103 S1a)
+
+Grouped checkpoints and standalone rows record task phases by default when
+the assigned task and session IDs are present. The optional S0 build observer
+below retains its own switch and journal. The publishers share one two-second
+exit budget. A task run may have locally retained timings even when publication
+fails or credentials are missing. The authoritative checkpoint report, TRX
+and task verdict are independent of timing coverage.
+
+```sh
+scripts/antiphon timing task <full-or-unique-short-task-id> [--json]
+scripts/antiphon timing top --phases --since 7d [--project <project-id-or-board-key>] [--json]
+```
+
+The CLI uses the task credential for project-scoped reads, falling back to
+the existing operator token file when no task token is set. Supply a UTC
+instant or 1–90 days. Rankings show the first ten summed phase durations.
+Use `--offset` and `--limit` for more. Parent spans, waits, retries and child
+spans can overlap. Only use the wall fields for elapsed time and exclusive
+attribution. The task view leaves exclusive time unknown across unaligned
+clocks and shows a caller delivery only with a confirmed prompt receipt.
+A missing checkpoint on the server can still have a local journal.
+
+Each owned results directory can contain
+`timing/<task-guid>/checkpoint-v1.jsonl`. A pending file is recovery evidence
+and can lack the terminal record. Preserve the exact finalized bytes and
+their SHA-256 when retaining a failed upload. For explicit operator recovery,
+place the verified regular file at
+`<CheckpointReceipts:StorageRoot>/timing/<task-guid>/<lowercase-sha256>` on
+the server and use an operator-only context to run
+`scripts/antiphon timing import <task-guid> --digest <lowercase-sha256>`.
+An identical replay is idempotent. A different digest for a finished producer
+is refused. A pinned legacy report can contribute its measured envelope,
+with missing attempt and lease data left unknown. Timing import grants no
+checkpoint proof.
+
+Budgets are 64 KiB and 128 records per shard, 16 shards per task per root,
+14 days and 512 MiB per managed diagnostic root. Server diagnostics use the
+configured report storage root or the server's local application data.
+The server keeps at most 10,000 task summaries, each up to 64 KiB, with
+90-day expiry after completion. Rotation runs during writes. Out-of-band
+writes within admitted timing directories are unsupported. An outside writer
+can invalidate the quota inventory or redirect a previously admitted path.
+
 #### Checkpoint build observation (CARD-2103 S0)
 
 Build observation defaults off. Add `--observe-builds` to a normal
