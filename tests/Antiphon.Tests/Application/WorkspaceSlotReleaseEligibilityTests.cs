@@ -103,9 +103,9 @@ public sealed class WorkspaceSlotReleaseEligibilityTests
         public Task<bool> SessionHoldsSeatAsync(Guid sessionId, CancellationToken ct) =>
             Task.FromResult(Sessions.Any(s => s.Id == sessionId && s.Status is not (SessionStatus.Stopped or SessionStatus.Failed)));
 
-        public Task<List<OpenSyncDebt>> ListOpenDebtsAsync(Guid taskId, CancellationToken ct) =>
+        public Task<List<AgentTaskSyncDebt>> ListOpenDebtsAsync(Guid taskId, CancellationToken ct) =>
             Task.FromResult(Debts.Snapshot().Where(d => d.TaskId == taskId && d.State is AgentTaskSyncDebtState.Pending or AgentTaskSyncDebtState.Held)
-                .Select(d => new OpenSyncDebt(d.State, d.ReasonCode)).ToList());
+                .ToList());
 
         public Task<bool> HasFollowUpAsync(Guid taskId, AgentTaskStatus[] statuses, CancellationToken ct) =>
             Task.FromResult(Tasks.Any(t => t.FollowUpOfTaskId == taskId && statuses.Contains(t.Status)));
