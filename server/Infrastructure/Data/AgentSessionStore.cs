@@ -419,12 +419,11 @@ public sealed class AgentSessionStore : IAgentSessionStore, IDisposable
     public Task<Worktree?> FindWorktreeUntrackedAsync(Guid worktreeId, CancellationToken ct) =>
         db.Worktrees.AsNoTracking().FirstOrDefaultAsync(w => w.Id == worktreeId, ct);
 
-    public Task<AgentTask?> LatestAdmissionTaskAsync(Guid sessionId, Guid? cardId, string path, CancellationToken ct) =>
+    public Task<AgentTask?> LatestAdmissionTaskAsync(Guid sessionId, Guid? cardId, string? fallbackPath, CancellationToken ct) =>
         db.AgentTasks.AsNoTracking()
             .Where(t => t.AgentSessionId == sessionId
                 || (cardId != null && t.CardId == cardId)
-                || t.WorktreePath == path
-                || t.WorkingDirectory == path)
+                || (fallbackPath != null && (t.WorktreePath == fallbackPath || t.WorkingDirectory == fallbackPath)))
             .OrderByDescending(t => t.CreatedAt)
             .FirstOrDefaultAsync(ct);
 
