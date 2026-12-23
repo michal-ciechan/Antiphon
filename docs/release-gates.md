@@ -189,16 +189,21 @@ argument. The historical 63 passes are not a fixed count.
 
 ### Opt-in rc Impact build scope
 
-Set the process environment variable `ANTIPHON_RC_BUILD_MODE=selected` when
-starting the next owned qualification supervisor. The starter binds it for
-the detached launch and the nightly tests hop. An unset variable, an empty
-value, or `clean` selects the existing whole-solution build. Other values
-refuse at binding. Full qualification uses the whole-solution build while
-the selected build awaits its native Windows witness.
+**Keep selected mode disabled** pending the [same-pin Windows comparison (W-1)](superpowers/plans/2026-12-23-card-2271-rc-selected-build-evidence-plan.md#native-windows-acceptance-before-any-enablement).
+Leave `ANTIPHON_RC_BUILD_MODE` unset or set it to `clean`. An empty value also
+selects the whole solution. Only the separately commissioned comparison
+attempt may set `ANTIPHON_RC_BUILD_MODE=selected` in its process environment.
+The supervisor binds the mode for the detached launch and the nightly tests
+hop. Unknown values refuse at binding. Full qualification builds the whole solution.
 
 The selected build writes `rc-preparation.slnf` under the run log directory.
 Its roots come from every native suite the pinned policy and effective suite
 selection can prepare, including suites later omitted by Impact carry.
+After excluding non-required manual suites, selected Impact requires a
+matching assembly and project for every host, including required manual E2E.
+Only `client` and `scripts` have separate dispatch paths. Missing or invalid
+host metadata stops preparation with `unresolved-suite-host:<id>` before
+writing the filter or building either target.
 MSBuild resolves the project references and the existing build-only helper
 targets. The client and script preparation paths still apply. Selected Impact
 requires every native root to have an enabled Debug build mapping before it
@@ -224,10 +229,11 @@ scope, not its outputs: the sync keeps every `bin/` and `obj/`, so it builds
 warm. To build from nothing, delete the checkout's `bin/` and `obj/` folders
 first.
 
-The next eligible Windows Impact run should witness the detached handoff,
-the MSBuild closure and staged helper files. Compare its discovered UIDs
-and selected dispatch entries with a clean run at the same pin and with the
-same suite and carry inputs. Apply the Impact evidence checks above.
+For W-1, run clean and selected Impact attempts serially on native Windows
+at the same pin with identical baseline, policy, suites, selection, seed and
+carry inputs. Compare the detached handoff, MSBuild closure, staged helpers,
+discovered UIDs, planned manifests and ordered dispatch entries. Apply the
+Impact evidence checks above. A whole-solution fallback leaves W-1 open.
 
 ## Inspecting and stopping a qualification
 
