@@ -528,6 +528,14 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   `workspace_slot_terminal_completed` atomically with the conditional stamp.
   Only that completion can replay an already stamped request. A changed task keeps
   its path and fields. See the [operator procedure](ops-http.md#runner-workspace-slots-card-0824-s1).
+- CARD-2689. An ordinary settled release needs successful task and published fetches, a
+  published tip, readable HEAD and reflog history, a readable or provably absent local
+  task branch and a successful origin reachability check. An empty or missing HEAD log
+  is valid here. Operator terminal intent still requires a nonempty primary log ending
+  at HEAD. An unreadable history source names the failed read and shares the lingering
+  process retry budget. The same lease stays pending for the minute reconciler or due
+  runner maintenance, without opening a quarantine. Confirmed unpublished work, exhausted
+  retries and failures where deferral is unavailable keep the directory in quarantine.
 - A lingering process defers the release (1, 2, 4 min), then quarantines the directory. Unpushed commits
   (branch tip and HEAD reflog), dirt, an identity-broken directory or a reset that cannot finish
   quarantine the DIRECTORY in place: it is `git worktree lock`ed, never deleted or moved, and the slot
