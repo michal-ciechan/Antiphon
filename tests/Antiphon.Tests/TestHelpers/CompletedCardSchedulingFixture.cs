@@ -63,9 +63,12 @@ internal sealed class CompletedCardSchedulingFixture(CompletedCardCleanupFixture
     // prove the difference between a queued retry and an authorized CardDone removal.
     internal async Task<Guid> PublishAsync()
     {
+        await card.Host.Fixture.RequiredAsync(card.Tree, "push", "origin", "HEAD");
         await card.Host.RequestAsync(expectedSourceSha: card.Host.Fixture.SeedSha);
         await card.Host.RunQueuedAsync();
-        var op = (await card.Host.OperationAsync()).ShouldNotBeNull();
+        await using var db = card.Host.CreateContext();
+        var op = (await card.Host.OperationAsync()).ShouldNotBeNull(
+            string.Join(" ", await db.AgentTaskEvents.Select(e => e.Detail).ToListAsync()));
         new AgentTaskLandingState().HasPublication(op).ShouldBeTrue(op.LastReason);
         op.Cleanup.ShouldBe(LandCleanupStatus.Refused);
         (await card.SentinelAsync()).ShouldBe(card.OriginalBytes);
