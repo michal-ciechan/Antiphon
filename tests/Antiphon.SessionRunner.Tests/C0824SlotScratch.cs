@@ -60,6 +60,7 @@ internal sealed class C0824SlotScratch : IDisposable
     public string ShaC { get; private set; } = "";
     public FakeTimeProvider Clock { get; } = new(T0);
     public List<string[]> Argv { get; } = [];
+    internal int GitStarts;
     public List<GitFault> Faults { get; } = [];
     public FakeDisk Disk { get; } = new();
     public FakeProcesses Processes { get; } = new();
@@ -225,6 +226,7 @@ internal sealed class C0824SlotScratch : IDisposable
                 return Process.Start(shell);
             }
 
+            Interlocked.Increment(ref scratch.GitStarts);
             return Process.Start(psi);
         }
     }

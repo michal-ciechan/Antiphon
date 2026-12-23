@@ -22,7 +22,13 @@ public sealed class TaskTimingCommandTests(TimingApiFixture fixture)
         (await w.Success(client, "task", id)).ShouldContain("Coverage missing");
         var bytes = Batch(w.Span(task));
         (await Post(client, task, bytes)).Code.ShouldBe(HttpStatusCode.OK);
+        w.Queries = new();
         var text = await w.Success(client, "task", id[..8]);
+        var lookup = w.Queries.Commands.Single(sql => sql.Contains("UNION"));
+        lookup.ShouldNotContain("::text");
+        lookup.ShouldNotContain("CASE");
+        lookup.ShouldContain(">=");
+        lookup.ShouldContain("<=");
         var json = JsonSerializer.Deserialize<JsonElement>(await w.Success(client, "task", id, "--json"));
         json.GetProperty("version").GetInt32().ShouldBe(1);
         json.GetProperty("taskId").GetGuid().ShouldBe(task.Id);
@@ -68,7 +74,11 @@ public sealed class TaskTimingCommandTests(TimingApiFixture fixture)
             .Code.ShouldBe(HttpStatusCode.OK);
         var before = await w.Read(task.Id);
         string[] args = ["top", "--phases", "--since", "2d", "--project", project.ToString()];
+        w.Queries = new();
         var text = await w.Success(client, args);
+        var ranking = w.Queries.Commands.Single(sql => sql.Contains("TaskTimingSummaries"));
+        ranking.ShouldContain("substr");
+        ranking.ShouldContain("LIMIT");
         var first = await w.Success(client, [..args, "--json"]);
         args[3] = w.Now.AddDays(-2).UtcDateTime.ToString("O");
         (await w.Success(client, [..args, "--json"])).ShouldBe(first);

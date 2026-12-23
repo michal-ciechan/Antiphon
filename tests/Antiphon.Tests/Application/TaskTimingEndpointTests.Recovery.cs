@@ -121,7 +121,7 @@ public sealed partial class TaskTimingEndpointTests
         }
         finally { release.TrySetResult(); await running; }
         await timing.FlushAsync(ct);
-        var view = JsonSerializer.SerializeToElement(await store.TaskAsync(h.Git.TaskId.ToString(), new(true, null), ct));
+        var view = JsonSerializer.SerializeToElement(await store.TaskAsync(h.Git.TaskId.ToString(), new(true, null), ct), JsonSerializerOptions.Web);
         view.GetProperty("coverage").GetString().ShouldBe("truncated");
         Events(view).ShouldContain(e => e.Phase == "sync");
         Events(view).ShouldNotContain(e => e.Phase == "settlement");
@@ -181,19 +181,29 @@ public sealed partial class TaskTimingEndpointTests
         await store.MergeAsync(await store.OwnerAsync(terminal.Id, ct), new("cancel", "server", [w.Span(terminal)]), ct);
         await store.MergeAsync(delayed, new("late", "server", [w.Span(terminal)]), ct);
         (await w.Read(terminal.Id))!.CompletedAt.ShouldBe(w.Now.UtcDateTime);
+        // A cancellation need not produce a terminal observation. At full capacity
+        // the authoritative task must still make its launch summary evictable.
+        var canceled = await w.Seed();
+        await store.MergeAsync(await store.OwnerAsync(canceled.Id, ct), new("launch", "server", [w.Span(canceled)]), ct);
+        (await w.Read(terminal.Id)).ShouldBeNull();
+        await db.AgentTasks.Where(t => t.Id == canceled.Id).ExecuteUpdateAsync(s => s
+            .SetProperty(t => t.Status, AgentTaskStatus.Canceled).SetProperty(t => t.CompletedAt, w.Now.UtcDateTime), ct);
+        (await w.Read(canceled.Id))!.CompletedAt.ShouldBeNull();
         w.Clock.Advance(TimeSpan.FromDays(91));
         var extra = await w.Seed();
         await store.MergeAsync(await store.OwnerAsync(extra.Id, ct), new("new", "server", [w.Span(extra)]), ct);
         (await w.Read(active.Id)).ShouldNotBeNull();
         (await w.Read(orphan.Id)).ShouldBeNull();
-        (await w.Read(terminal.Id)).ShouldBeNull();
+        (await w.Read(canceled.Id)).ShouldBeNull();
         var settings = Options.Create(new DelegationSettings { ReportStorageRoot = w.Root });
-        await new TaskTimingEvidence(settings, w.Clock).WriteAsync(orphan.Id, Guid.NewGuid(), [1], ct);
-        w.Clock.Advance(TimeSpan.FromDays(15));
-        await new TaskTimingEvidence(settings, w.Clock).WriteAsync(active.Id, Guid.NewGuid(), [2], ct);
+        var fileClock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await new TaskTimingEvidence(settings, fileClock).WriteAsync(orphan.Id, Guid.NewGuid(), [1], ct);
+        var oldFile = Directory.GetFiles(Path.Combine(w.Root, "timing", orphan.Id.ToString())).Single();
+        File.SetLastWriteTimeUtc(oldFile, fileClock.GetUtcNow().UtcDateTime.AddDays(-15));
+        await new TaskTimingEvidence(settings, fileClock).WriteAsync(active.Id, Guid.NewGuid(), [2], ct);
         Directory.Exists(Path.Combine(w.Root, "timing", orphan.Id.ToString())).ShouldBeFalse();
         foreach (var id in new[] { terminal.Id, extra.Id, orphan.Id })
-            await new TaskTimingEvidence(settings, w.Clock) { ShardLimit = 2 }.WriteAsync(id, Guid.NewGuid(), [1], ct);
+            await new TaskTimingEvidence(settings, fileClock) { ShardLimit = 2 }.WriteAsync(id, Guid.NewGuid(), [1], ct);
         Directory.GetDirectories(Path.Combine(w.Root, "timing")).Length.ShouldBe(2);
     }
 

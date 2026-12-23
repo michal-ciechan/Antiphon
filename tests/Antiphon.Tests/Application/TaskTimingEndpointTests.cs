@@ -252,7 +252,7 @@ public sealed partial class TaskTimingEndpointTests(TimingApiFixture fixture)
         File.Delete(Path.Combine(lease.Path, "sample", "sample.csproj"));
         (await C0824SlotScratch.Release(pool, lease, task.Id)).Outcome.ShouldBe("released");
         Directory.Exists(arm.Run).ShouldBeFalse();
-        Console.WriteLine("Slot Git calls including in-process reads=" + scratch.Argv.Count);
+        Console.WriteLine("Slot Git starts=" + scratch.GitStarts + " calls including in-process reads=" + scratch.Argv.Count);
         string PathOf(string hash) => Path.Combine(dir, hash);
         string Route(string hash) => PathFor(task) + "/import/" + hash;
         File.Exists(PathOf(digest)).ShouldBeTrue("retained journal missing after release");
