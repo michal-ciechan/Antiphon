@@ -494,12 +494,17 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
             return owner with { Pid = int.Parse(fields[^3]), StartUtcTicks = long.Parse(OperatingSystem.IsLinux() ? fields[^1] : fields[^2]) };
         }
 
-        void Stop(ProcessIdentity id)
+        bool StopIfAlive(ProcessIdentity id)
         {
-            using var process = Process.GetProcessById(id.Pid);
-            if (OperatingSystem.IsWindows()) _ = process.SafeHandle;
-            probe.Observe(id).Verdict.ShouldBe(ProcessVerdict.AliveSame);
-            process.Kill();
+            try
+            {
+                using var process = Process.GetProcessById(id.Pid);
+                if (OperatingSystem.IsWindows()) _ = process.SafeHandle;
+                if (probe.Observe(id).Verdict != ProcessVerdict.AliveSame) return false;
+                process.Kill();
+                return true;
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { return false; }
         }
 
         async Task AssertDeadAsync(ProcessIdentity[] identities, CancellationToken token)
@@ -525,12 +530,13 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
             var ready = Path.Combine(root, "ready");
             while (!File.Exists(ready) && !call.IsCompleted) await Task.Delay(20, watchdog.Token);
             File.ReadAllText(ready).ShouldBe(OperatingSystem.IsWindows() ? nonce + " " + scenario : scenario);
+            var readyMs = clock.ElapsedMilliseconds;
             tree = roles.Select(Identity).ToArray();
             File.Move(Path.Combine(root, "nonce"), Path.Combine(root, "observed"));
             if (scenario == "LiveRoot")
             {
                 // Orphan the pipe holder before the root times out so a tree walk misses it.
-                Stop(tree[1]);
+                StopIfAlive(tree[1]).ShouldBeTrue();
                 await AssertDeadAsync([tree[1]], watchdog.Token);
                 probe.Observe(tree[0]).Verdict.ShouldBe(ProcessVerdict.AliveSame);
             }
@@ -540,23 +546,24 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
             var finished = await Task.WhenAny(call, Task.Delay(Timeout.Infinite, watchdog.Token));
             (finished == call).ShouldBeTrue(scenario + " waited for inherited EOF beyond the 8 s watchdog");
             var result = await call;
-            clock.ElapsedMilliseconds.ShouldBeLessThan(6_000);
+            var elapsedMs = clock.ElapsedMilliseconds;
+            elapsedMs.ShouldBeLessThan(6_000);
             result.Exit.ShouldBe(-1, result.Output);
             result.Output.ShouldStartWith("HUNG:");
             await AssertDeadAsync(tree, cancellationToken);
+            Console.WriteLine($"{scenario} ready={readyMs}ms return={elapsedMs}ms deathCheck={clock.ElapsedMilliseconds - elapsedMs}ms");
         }
         catch
         {
             if (tree.Length == 0) tree = roles.Where(role => File.Exists(Path.Combine(root, role))).Select(Identity).ToArray();
-            foreach (var id in tree)
-                if (probe.Observe(id).Verdict == ProcessVerdict.AliveSame) Stop(id);
+            foreach (var id in tree) StopIfAlive(id);
             await call.WaitAsync(TimeSpan.FromSeconds(2));
             await AssertDeadAsync(tree, CancellationToken.None);
             throw;
         }
     }
 
-    private Task<(int Exit, string Output)> Child(string root, string run, string verb)
+    private static Task<(int Exit, string Output)> Child(string root, string run, string verb)
     {
         var start = new ProcessStartInfo("dotnet");
         var testAssembly = typeof(CheckpointReceiptSafetyTests).Assembly.Location;
@@ -566,28 +573,19 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
         return Child(start);
     }
 
-    private async Task<(int Exit, string Output)> Child(ProcessStartInfo start)
+    private static async Task<(int Exit, string Output)> Child(ProcessStartInfo start)
     {
-        start.UseShellExecute = false;
-        start.RedirectStandardOutput = true;
-        start.RedirectStandardError = true;
-        using var process = new Process { StartInfo = start };
         var launch = Stopwatch.StartNew();
-        process.Start();
-        RegisterCheckpointChild(process);
-        var stdout = process.StandardOutput.ReadToEndAsync();
-        var stderr = process.StandardError.ReadToEndAsync();
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(4));
-        try { await process.WaitForExitAsync(deadline.Token); }
-        catch (OperationCanceledException)
+        try
         {
-            var elapsed = launch.Elapsed.TotalSeconds;
-            process.Kill(entireProcessTree: true);
-            await process.WaitForExitAsync();
-            return (-1, FormattableString.Invariant($"HUNG: killed and awaited at four-second hard bound (wall={elapsed:F3}s) ")
-                + await stdout + await stderr);
+            var result = await CheckpointFixtureProcess.RunAsync(start, deadline.Token);
+            return (result.Exit, result.Stdout + result.Stderr);
         }
-        return (process.ExitCode, await stdout + await stderr);
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+        {
+            return (-1, FormattableString.Invariant($"HUNG: four-second hard bound on exit and output drains (wall={launch.Elapsed.TotalSeconds:F3}s)"));
+        }
     }
 
     [DllImport("libc", EntryPoint = "mkfifo", SetLastError = true)]
