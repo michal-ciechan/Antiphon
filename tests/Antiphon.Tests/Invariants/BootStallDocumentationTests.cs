@@ -131,7 +131,7 @@ public class BootStallDocumentationTests
         runtimeSection.ShouldContain("- **A boot stall is detection, never a stop**", Case.Sensitive);
         var loopSection = Section(loop,
             "**A session showing only its own prompt, and WORKING, is a provider stall",
-            "**A session past the general deadline is Failed");
+            "**A Blocked task keeps its remaining role budget");
         foreach (var (owner, section) in new[] { ("runtime", runtimeSection), ("loop", loopSection) })
         {
             foreach (var promise in RetiredPromises)

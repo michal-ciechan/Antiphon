@@ -91,10 +91,10 @@ read one by one. All of them test SQL, concurrency or statement counts, so they 
 The rc cut now makes two runs per lane, `tests/Antiphon.Tests` and everything else, instead of one per project. A
 strict run also writes a report per project, so a failed row voids only its own project.
 
-The run shapes measured below let two rows overlap. The documented Merge rows are all `Serial: true`, so in a cut
-they run one at a time. With tonight's speedups the Mac arithmetic is:
+The run shapes measured below let two rows overlap. The documented Merge rows were all `Serial: true`, so in a cut
+they ran one at a time. Since 2026-12-23 they are not, and Linux runs two at a time. With tonight's speedups the Mac arithmetic is:
 
-| Shape | Rows serial, as documented | Two rows at a time |
+| Shape | Rows serial, as before | Two rows at a time |
 |---|---|---|
 | One run per project (20 runs) | about 455 s | about 330 s |
 | Two runs | about 410 s | about 215 s |
@@ -130,8 +130,6 @@ the rc cut should keep one setting per worktree.
 
 ## Problems found, not fixed
 
-- `C1819_linux_kind_classes_do_not_skip_off_windows` fails on master since the CARD-1233 receipt tests landed. It
-  reads the "neither Linux nor Windows" skip in `CheckpointReceiptSafetyTests.C1233_FailurePaths` as a Linux skip.
 - `CheckpointTrackedBaselineBuildContractTests` leaves compiler servers on the shared socket. Once, later builds were
   much slower; the link is likely, not proven.
 - `src/Antiphon.HostCleanup` hard-codes x64 file-open flags, so checkpoint receipts cannot be proven on arm64 Linux.

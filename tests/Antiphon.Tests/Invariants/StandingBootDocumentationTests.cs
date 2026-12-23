@@ -146,7 +146,7 @@ public class StandingBootDocumentationTests
                 "<!-- CARD-0254 preserved source begins -->")),
             ("loop", Section(loop,
                 "**A taskless AlwaysOn session showing only its boot prompt is reported, not recovered (CARD-1156).**",
-                "**A session past the general deadline is Failed")),
+                "**A Blocked task keeps its remaining role budget")),
             ("agent-kinds", Section(kinds,
                 "- **Grok Build 1.0.13 has no first-token timeout",
                 "- **Grok's own diagnostics, for a human")),
@@ -273,7 +273,7 @@ public class StandingBootDocumentationTests
                 + "current facts,"),
             ("loop", Prose(Section(Read("docs/orchestration-loop.md"),
                     "**A taskless AlwaysOn session showing only its boot prompt is reported, not recovered (CARD-1156).**",
-                    "**A session past the general deadline is Failed")),
+                    "**A Blocked task keeps its remaining role budget")),
                 "Its `LivenessProbeFailed` attention row is Warning from the boot due and Error from the operator "
                 + "threshold, both computed from the session's current boot facts; its evidence gives the prompt "
                 + "time, its age and both due times."),
