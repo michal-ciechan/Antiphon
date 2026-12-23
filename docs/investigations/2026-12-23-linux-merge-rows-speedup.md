@@ -86,6 +86,23 @@ check nearly the same thing: `C467_V09` with `C488_ApprovalReceiptQueueKeyRequir
 The ten classes that only touch the database (attention, refine, land receipts, runner defaults and similar) were
 read one by one. All of them test SQL, concurrency or statement counts, so they stay on real PostgreSQL.
 
+## Decided: two runs per lane (2026-12-23)
+
+The rc cut now makes two runs per lane, `tests/Antiphon.Tests` and everything else, instead of one per project. A
+report per project from one run is the next step.
+
+The run shapes measured below let two rows overlap. The documented Merge rows are all `Serial: true`, so in a cut
+they run one at a time. With tonight's speedups the Mac arithmetic is:
+
+| Shape | Rows serial, as documented | Two rows at a time |
+|---|---|---|
+| One run per project (20 runs) | about 455 s | about 330 s |
+| Two runs | about 410 s | about 215 s |
+
+These are sums of recorded row times, not new measurements. No reason for `Serial: true` is recorded in the commits
+that introduced it. In two overlapping runs of all 34 rows on the unchanged tool, every row had the same counts as in
+its own run.
+
 ## Decisions for the owner
 
 Nothing in this list is on master. Savings are Mac figures; "estimate" means no prototype was timed. Prototypes are
@@ -93,7 +110,7 @@ local branches in the owner's checkout, not on GitHub.
 
 | # | Change | Saving | Risk | Prototype |
 |---|---|---|---|---|
-| 1 | One checkpoint run for all projects, longest row first, Pty rows last | All rows 565 to 362 s | Goes against CARD-2648: one failed row voids every receipt in its report. Needs per-project reports from one run first | None for the reports |
+| 1 | One checkpoint run for all projects, longest row first, Pty rows last | All rows 565 to 362 s | Superseded by the two-run decision above. The saving also needs the rows not to be `Serial` | None |
 | 2 | Three rows at a time, on top of 1 and 3 | All rows down to 248 s | Server2 is often loaded; the Mac was idle | `--parallel 3` |
 | 3 | One build for all projects | About 15 s warm, 10 s cold in the quick rows | One of about 20 builds failed on a nested PtyHost build; the prototype then builds one by one | `proposal/linux-rows-build`, `1d4dc00179` |
 | 4 | Invariants filter by namespace instead of category (`NightlyTestsPlan.cs`) | 50.3 to 37.5 s | Low; a guard must keep both sets equal | None |

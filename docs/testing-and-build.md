@@ -967,7 +967,7 @@ prune the stale registration with `git worktree prune`.
 
 `report_failed` means the overall report failed even if a selected row was green. A failed
 strict report lists the green rows it cannot certify. At an rc cut, follow the
-[project and lane recovery procedure](orchestration-loop.md#rc-cut-receipts) before retrying.
+[group and lane recovery procedure](orchestration-loop.md#rc-cut-receipts) before retrying.
 Use the build log and row state to diagnose the failure. After a refusal, collect a new receipt
 from the exact missing row.
 
