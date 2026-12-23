@@ -112,7 +112,7 @@ namespace Antiphon.Scripts
     internal static class DiskCensusCommand
     {
         internal const string Name = "disk-census";
-        internal const string Usage = "disk-census --root <dir> --temp <dir> [--probe <path>] [--proof <file>] [--report <file>]";
+        internal const string Usage = "disk-census --root <dir> --temp <dir> [--probe <path>] [--proof <file>] [--report <new-file>]";
 
         private const string DefaultRoot = "/work";
         private const string DefaultTemp = "/tmp";
@@ -149,31 +149,31 @@ namespace Antiphon.Scripts
             }
 
             IReadOnlyList<string> proof;
+            StreamWriter? owned = null;
             try
             {
                 proof = proofFile is null ? Array.Empty<string>() : File.ReadAllLines(proofFile);
+                if (reportFile is not null)
+                {
+                    // Check ancestors from the root down before opening a fresh leaf.
+                    var file = new FileInfo(reportFile);
+                    var parents = new Stack<DirectoryInfo>();
+                    for (var parent = file.Directory; parent != null; parent = parent.Parent)
+                        parents.Push(parent);
+                    foreach (var parent in parents)
+                        if ((parent.Attributes & FileAttributes.ReparsePoint) != 0)
+                            return UsageError();
+                    owned = new StreamWriter(file.Open(FileMode.CreateNew, FileAccess.Write, FileShare.Read));
+                }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
                 return UsageError();
             }
 
-            TextWriter report = Console.Error;
-            StreamWriter? owned = null;
-            if (reportFile is not null)
-            {
-                owned = new StreamWriter(new FileStream(reportFile, FileMode.Create, FileAccess.Write, FileShare.Read));
-                report = owned;
-            }
-            try
-            {
+            using (owned)
                 return Execute(new LinuxDiskCensusIo(), TimeProvider.System, target => ObserveProbe(probe, target), ExpectedUid,
-                    DiskCensusLimits.Production, root, temp, proof, Console.Out, report);
-            }
-            finally
-            {
-                owned?.Dispose();
-            }
+                    DiskCensusLimits.Production, root, temp, proof, Console.Out, owned ?? Console.Error);
         }
 
         internal static int Execute(

@@ -1504,7 +1504,9 @@ live owner makes these paths reclaimable. They remain outside the registered fam
 with execution enabled.
 
 Run the read-only Linux census with `scripts/antiphon disk-census --root /work --temp /tmp`.
-Keep stdout separate from the report on stderr or in `--report <file>`. The first report line is
+Keep stdout separate from the report on stderr or use `--report <new-file>` in an existing
+directory. Choose a fresh filename on each run. An existing destination or a symlink in
+the report path gives exit 2 before the census starts. The first report line is
 `complete=true` or `complete=false`. Exit 1 always gives zero stdout bytes. Inspect the first
 incomplete population and cause. A new unclassified temp name, unsafe line, unreadable or linked
 population, failed walk, limit breach or unknown required holder check vetoes the entire list.
@@ -1516,8 +1518,8 @@ For separate mounts on one device, the census uses both mappings to compare the 
 temp and evidence directories within that filesystem. Equal, nested or aliased populations
 and missing proof of separation give `overlapping_populations`. An evidence directory
 mounted separately under work or on another device still gives `mount`.
-An unreadable identity or required mount inventory also stops the census. Zero bytes on
-admission failure means no walk ran.
+The census also stops if it cannot read an identity or parse a required mount inventory.
+Zero bytes on admission failure means no walk ran.
 A missing optional evidence directory is empty. Usage errors return 2.
 
 The cap per population is 100,000 raw direct entries and 10,000 matches after filtering temp names
