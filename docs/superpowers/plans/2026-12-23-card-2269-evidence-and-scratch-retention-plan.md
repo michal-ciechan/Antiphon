@@ -87,19 +87,7 @@ Apply [performance standards](../../testing-and-build.md#performance-standards) 
 - Share build, discovery, fixture service configuration and test host once per row. Fresh in-memory state per case, private checkpoint/test temp roots only. Allow 1 s preparation, <1 s per normal case, ≤2 s for the synthetic census and 2 s teardown, with remaining driver time for launch/discovery. No production runner, DB session, container, migrations, web host, readiness, snapshot or clone. Use fixed clocks, fake free bytes, fake holder/owner results, in-process Git and captured child launches. No sleeps. Zero real child starts per case in setup/product/cleanup on either OS. Count checkpoint launcher, build and host separately. No new test timeout. Keep the runner fixture's inherited 10 s cap provisional under CARD-2269.
 - Record actual per-case, build, discovery, wait, execution, setup, teardown and bounded file/process spans in ignored `.antiphon/checkpoints/<run-id>/` reports, TRX and timing journals. Keep SHA, platform/load, filter, membership, unedited CHECKPOINT lines, refusals, failures, unknown phases and remainder. Refine timeouts to about twice actual p95 with red, green and the next three comparable routine observations per OS under CARD-2269. No timing-only reruns.
 
-### Checkpoints
-
-Plan-stage roster for TestDesign to bind to V/R IDs and refine before Code. All are **Any**, portable in-process fixtures, including simulated Linux input. Read `GET /api/runner-defaults` (revision 2) and `GET /api/session-runners` at planning. Both OS lanes were available. Omit placement flags. Native Linux rollout observation is separate. The class prefixes below have unique declarations under `tests/`. The new method names have no current matches. Require exact class/method membership in fresh TRX, including each class sharing a method name.
-
-| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
-|---|---|---|---|---|---|---|---|---|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2269-launch/` | launch | `/*/Antiphon.Tests.Application/DelegateBundleLaunchTests/C2269_worktree_launch_carries_checkpoint_policy` | S1 launch and brief | 1 executed, 0 failed | 1 | 29 |
-| CP-2 | S1 | `tests/Antiphon.Tests.Checkpoints -> bin-c2269-root/` | assigned-root | `/*/Antiphon.Tests.Checkpoints/(CheckpointAppTests*)\|(RowVerbTests*)\|(ProcessDriverTests*)/C2269_task_storage_admission` | S1 root, floor and child | 3 executed, 0 failed | 3 | 7 |
-| CP-3 | S2 | `tests/Antiphon.SessionRunner.Tests -> bin-c2269-scratch/` | scratch | `/*/Antiphon.SessionRunner.Tests/C1677TempSweepTests/C2269_unregistered_task_scratch_is_held` | S2 | 1 executed, 0 failed | 1 | 7 |
-| CP-4 | S3 | `tests/Antiphon.Tests.Checkpoints -> bin-c2269-budget/` | aggregate | `/*/Antiphon.Tests.Checkpoints/(CheckpointAppTests*)\|(RowVerbTests*)/C2269_task_evidence_budget` | S3 | 2 executed, 0 failed | 2 | 7 |
-| CP-5 | S4 | `tests/Antiphon.Tests.Scripts -> bin-c2269-census/` | census | `/*/Antiphon.Tests.Scripts/Card2269DiskCensusCommandTests/*` | S4 | 12 executed, 0 failed | 12 | 4 |
-
-Run `scripts/antiphon checkpoints run --plan <this-plan> --rows CP-n --expected-source-sha <full-HEAD> --row-timeout <cap> --total-timeout <cap> --total-timeout-override-reason "CARD-2269 single row, twice paired p95" --hard-wall-timeout <wall>` with the minutes above in the assigned worktree. Each takes its own slot. Wait on exit 75. One green pass has 19 results and a 54-minute sum of estimates, 108 budgeted minutes including red, excluding admission. Keep each SHA and invocation separate. Code and Review do no mutations. TestDesign owns the verification section and positive controls.
+The [five checkpoint rows and execution limits](#checkpoints) are bound to the verification cases below.
 
 ## Activation and acceptance
 
@@ -121,3 +109,281 @@ Compare the next completed Reviews by task and slot generation against the three
 ## Postgres follow-up outside CARD-2269
 
 The November incident establishes shared-disk exposure. The nested daemon cannot establish current PGDATA placement or WAL headroom. Commission two read-only samples on the **outer host** over a representative busy interval. Correlate the production volume mountpoint, device and any quota with runner mounts using `findmnt`, `df -B1` and host Docker accounting. Record allocated PGDATA and `pg_wal` separately (WAL can be a subset), WAL growth, database size, recovery state, postmaster start, restart counters and logs. Size an independent reserve or separate volume only with that evidence. No database integrity claim, storage migration, LV extension or reserve change here.
+
+## Verification design
+
+### Inspection
+
+Read at `970b03acbb605745259e533b8389348412389e22` against the [CARD-2126 observations](../../investigations/2026-12-23-card-2126-server2-disk-filled-by-unbounded-task-evidence-postgres-crashed.md) at `04ace8d81740635c05e9400637cf9ebea2fe5d9f`. The C2269 methods are new. Each row uses one result per method, including methods with several labelled cases.
+
+| Bodies and nearest fixtures read | Boundary exercised |
+|---|---|
+| DelegateBundleLaunchTests (worker environment, phone brief, SpecOf, TaskFor, CreateHarness), CodexPhoneHomeProjectionTests, C2126PhoneHomeHostStatsTests.Open | BuildEnv through BuildLaunchSpec and Project, BuildBrief and the shared fresh launch path in FinishDispatchedLaunchSpecAsync → V-1/R-1 |
+| CheckpointAppTests (all three), CheckpointLaunchCleanupTests, CheckpointTaskOwnershipTests starter pair, ScriptedOwnerGuard, CheckpointTestScope | Program.LoadSelection → StartAsync before CreateRun, copy and launch → V-2/R-2, V-4/R-4 |
+| RowVerbTests (Row, input refusals, lease timeline, child environment), ProcessDriverTests, FakeDriver and ScriptedBuildProcessFactory | RowCommand after ReadInputs, before results and broker. ProcessDriver.RunAsync through the final child start info → V-2/R-2, V-4/R-4 |
+| C1677TempSweepTests (Scratch, Request, unregistered, inventory and tick cases), C2126CloneFamilySweepTests, RunnerTempSweep.Unregistered, Keep and MeasureUnregistered | Dry-run candidate versus prefix, measurement and action totals → V-3/R-3 |
+| CheckpointEvidenceContentTests, ForwardingNativeIo, CustodyCheckouts and EvidenceContentPolicy | Admission metadata and requested pack size → V-4/R-4. Existing post-output validation and retention copy stay separate. |
+| All eight Card2269DiskCensusCommandTests, Run, CensusIo, DiskCensus.Classify, ClassifyProbe, DiskCensusCommand.Execute, LinuxDiskCensusIo | Direct population through walk, proof, holder result and final writers → V-5/R-5. Native syscall and helper execution remain deployment checks. |
+
+### Delivery inventory
+
+No new or changed asynchronous delivery, retry, persistence or recovery protocol. The changed decisions return directly to the caller. There is no new queue, busy/eligible transition or enqueue/crash window to exercise.
+
+- S1 changes launch values and formatted instructions. CP-1 ends at the projected pool spec and brief for a task ID and fresh session ID. CP-2/4 substitute that environment and observe the tool's decision, the admitted request's pinned identity or the fake broker and driver. No real agent, detached executor or session input. For activation, tie an actual launch and its checkpoint to task, attempt, session, generation and assigned path. Only a matching complete UserPrompt in the pulled transcript proves brief delivery. Spec creation, queue acceptance and acknowledgements cannot do that.
+- S2 returns a sweep response. The unchanged RunnerWorktreeRetentionService maps reasoned Kept rows to Held, stores the request ID as OperationId and saves the rows. CP-3 observes the response only. After rollout inspect all run pages by run ID, runner, operation and exact path for Held, reason, bytes and truncation. A later dry tick is a new observation. No recovery of a lost response is claimed.
+- S3 refusals and S4 stdout/report have no downstream worker. If transport or recovery changes, return that expansion to Plan for producer-to-recipient tests through the real queue with already eligible, busy, crash and enqueue-failure cases and controls.
+
+### Proves it works now
+
+**No execution authority in these tests.** Keep all D-3 switches off. Every sweep passes `Request(execute: false, ...)` explicitly because the fixture defaults to true. Use private disposable fixtures only. No retention API, unlink, clean verb, volume pressure, real checkout copy or census-to-remover pipeline, including during mutations. Only ordinary fixture teardown owns the private test files.
+
+| ID | Layer and method | Passing observation |
+|---|---|---|
+| V-1 | CP-1 Integration · `DelegateBundleLaunchTests.C2269_worktree_launch_carries_checkpoint_policy` | A prepared Linux Worktree pool task gets the assigned mirror as Cwd and ANTIPHON_CHECKPOINT_WORKTREE, typed HoldFreeGiB as ANTIPHON_CHECKPOINT_HOLD_GIB and the original task ID after projection. A fresh session for the same task gets the same policy. |
+| V-2 | CP-2 Unit · `CheckpointAppTests.C2269_task_storage_admission`, `RowVerbTests.C2269_task_storage_admission`, `ProcessDriverTests.C2269_task_storage_admission` | Assigned normalized root, ordinary project and child results directory pass at the floor and one byte above. One manifest launch, or granted broker → fake build → fresh TRX → release. The nested test child keeps task and slot values and has neither launch-only key. |
+| V-3 | CP-3 Integration · `C1677TempSweepTests.C2269_unregistered_task_scratch_is_held` | Two exact old names give two Held inputs, each with its own path, Kept verdict and byte count. No action or duplicate prefix. |
+| V-4 | CP-4 Unit · `CheckpointAppTests.C2269_task_evidence_budget`, `RowVerbTests.C2269_task_evidence_budget` | 805,306,368 existing logical bytes plus 268,435,456 requested pass on both entry paths. Missing roots are empty. Foreign and native output bytes have no effect. |
+| V-5 | CP-5 Unit · Card2269DiskCensusCommandTests methods below | A complete snapshot with one proved clear sibling returns exit 0, first report line complete=true and exactly that absolute path plus LF. A complete all-held set gives empty stdout. No fake filesystem change. |
+
+**CP-2/4 fixture.** Use a fresh child of a private `TempDir()` per independent invocation. Model `work/worktrees/ws-12-d2`, a tiny tracked project, an old receipt with known bytes and a secondary root with an independent sentinel. Give both roots the same clean 40-hex observation. Use `CustodyCheckouts.Answer()` and model each checkout, including a nested Git marker when relevant. Supply tracked answers explicitly on synthetic cleanup contexts. Keep the project, filter, build label, source and owner valid except for the fact under test.
+
+- Run the manifest through `Program.RunAsync` with a real filter row, `--repo-root`, `start` and a `run` case using Runtime.Wait. Use ScriptedOwnerGuard, fixture branch and snapshots, TinyToolDirectory, counted copy, launch returning the current PID and a recording wait. Verify the success request's OwnerTaskId and run directory. The starter stops at fake launch. No real wait or child.
+- Adapt Row's input construction locally. Replace its default `results` argument with `.antiphon/checkpoints/new` for bound cases. Use the existing Broker with a grant, ThisProcess, manual slot clock, clean capture and FakeDriver copying c585-green.trx. Leave the broker enabled so a premature probe is observable. These inner fixture results count as no extra checkpoint executions.
+- For every storage refusal require exit 2 and the specific reason, absent new results including under any redirected root, unchanged old receipt and checkout sentinels, no copy, launch or wait on the starter and empty broker timeline and driver calls on the row. Compare against state before the call even when checkpoints already exists. An earlier parse, custody, source or owner error cannot satisfy a storage refusal. Use one input change per case and run a passing twin.
+
+### Guards the regression
+
+Use the existing interfaces in the pushed tests-only commit. Introduce deterministic volume input with S1, bind the portable name and measurement cases to the actual S2 decisions, and adapt the census fake's signatures when S4 adds streaming and node metadata. Do not reference future symbols in the red commit. Keep each initial failing assertion on the fixed SHA.
+
+**R-1 · CP-1.** Start with a Never Review in Worktree mode. TaskFor defaults to Shared and SpecOf builds a local pool agent. Supply the runner on task, pool agent and session, prepared path `/work/worktrees/ws-12-d2`, a distinct Windows desktop path, branch, enabled PhoneHomeLaunchPolicy and a watched /work with a nondefault 23 GiB hold. Call Project with the prepared cwd. Assert that projection happened. The old spec lacks the worktree key. Check Review's assigned-path line, files-only scratch, tracked review exclusion, wrong-base remedy and no publish instructions, keeping DoNotCommitLine. Normalize generated line endings. Include Code, Debug, Test and Custom with a single assignment line and their existing publication contract where applicable. Disabled and unwatched cases send zero while still binding the root. Desktop, Shared, standing, Merge, Mutation, SourceLanding and repair-source controls get neither key.
+
+**R-2 · CP-2.** Start the two admission methods with an explicit secondary repo under `.antiphon/verify2531/s1` and in private temp respectively. Today the clean source reaches work. Require wrong-checkout refusal even at identical SHA. Cover the sibling-prefix root, an outside project, a scratch-only project without Git, a nested checkout outside scratch and redirected results within the repo but outside checkpoints. Exercise manifest fields and CLI overrides independently, including a checkpoints-prefix sibling. Use a valid label ending in a forward slash. An in-tree output can reach admission past ManifestValidator.
+
+- No launch keys preserves legacy behavior. A partial or malformed binding refuses distinctly. For enabled 23 GiB read the assigned filesystem once. At 24,696,061,951 available require `checkpoint_disk_low`, path, actual and required 24,696,061,952 bytes. A read failure must differ from low space. Zero disables the read. An owner refusal with competing low space must still give the original owner exit and no volume read.
+- Pass nonempty values for both keys via DriverRequest.Environment to the real ProcessDriver with ScriptedBuildProcessFactory. Capture a test run with compilation disabled and explicit private TMPDIR. Inspect the started child's final StartInfo.Environment after overrides. Today both keys survive. Preserve ANTIPHON_TASK_ID, ANTIPHON_SESSION_ID, ANTIPHON_BUILD_SLOT_MAXCPUCOUNT and an unrelated sentinel. Avoid process-wide environment edits.
+
+**R-3 · CP-3.** Use Scratch, frozen Now, scripted uid and clear holders. Give `antiphon-1f38be41-master` and `antiphon-36404b5a-s1-MMedzmA0` one 49-hour-old file each of 7 and 11 bytes. Old Candidates has zero such rows. Require one per name with `unregistered_task_scratch`, unchanged files, zero duplicate Unregistered rows, zero WouldRemove/Removed and zero Removed/RemovedBytes counters (these count planned work even in DryRun). Repeat with 128 entries / 12 GiB and 200 entries / 20 GiB. Simulate the S2 opt-in only at the mode-independent eligibility decision. With just the two unmatched names, neither matches any registered family or enters the action set even when every family is enabled. Never pass Execute to SweepAsync.
+
+- Keep the dotted `antiphon-77ea6da9-master.zN4vha` control separate. With no evidence policy or live list it stays master-clone, owner_not_terminal. No Linux-only evidence request. Check prefix, suffix, uppercase hex, non-ASCII, wrong-length and final LF against the actual name predicate in process. Use legal filenames on both hosts. Nested and near-miss names stay outside the new rows.
+- With MaxReportedKept 1 demand one row and Truncated. With a tiny shared UnregisteredWalkEntries put an earlier counted entry before a directory-only chain that exceeds the remainder. Require `scratch_measurement_incomplete` and only measured bytes. Exercise the actual measurement descent decision with directory plus ReparsePoint attributes and a 13-byte sentinel beyond the link. Assert no descent before inspecting totals. Exercise the measurement error path with a missing private entry passed directly to the measurement helper. A partial count must never acquire a complete label.
+
+**R-4 · CP-4.** Use ForwardingNativeIo.ListAnchored with synthetic sizes, delegating unrelated I/O to the private fixture. Split 768 MiB as four 192 MiB groups of eight 24 MiB regular files, across local attempts, two retained generations, Debug and general evidence. Keep receipts within these totals. Add a single byte in a further allowed leaf. Both old paths admit a new pack. Require `task_evidence_budget_exceeded` before output even with a fresh results subdirectory. Check full task ID, category totals or marked lower bounds, 268,435,456 requested and 1,073,741,824 allowed. Assert the refusal before asserting the diagnostic breakdown.
+
+- Vary the decisive byte across earlier failures, shadow copies, reports, the exact task markdown, all six S3 roots and accepted N, D, eight-hex and task-prefixed leaves. Include retained content outside the slot copier layout and historical node_modules. These bytes still cost space. Hold exact-fit constant while poisoning foreign task/slot, native bin/obj, temp, tracked review and irregular external names against traversal. Use a distinct full ID with the same prefix and a separate short leaf. Only the short leaf is conservatively charged.
+- Manifest owner A with a stale launch ID B accounts to pinned A. Row uses its own full launch ID. Missing or malformed bound identity refuses. Try a configured 128 MiB pack at 896 MiB and one byte over, and an allowance over 1 GiB on an empty tree. No wraparound on extreme lengths. A present unreadable root, link, invalid length, inconsistent or truncated inventory and shared entry cap + 1 yield `task_evidence_unknown` without using partial sums. Split a scaled cap across roots and pin the production 100,000 default. Cancel during traversal and require cancellation without work. Put an unvisited failing tail beyond a decisive overage.
+
+**R-5 · CP-5.** Run the real Execute and Classify with CensusIo, fixed clock, uid 1654, separate StringWriters and per-path probe capture. Execute here formats the read-only CLI result. Preserve Run's snapshot including new metadata, the no-delete/no-retention checks, literal LF protocol and holder argv contract. Keep usage exit 2. Give existing cases explicit exact proof wherever custody is not the variable. Never manufacture proof in the Run default.
+
+| Existing method | Required outcomes |
+|---|---|
+| `eligible_clone_is_listed_only_when_old_unheld_and_complete` | 49 h and exactly 48 h pass. Empty, 47 h, newer nested file and wrong uid stay refused. |
+| `a_holder_line_refuses_the_candidate` | Both positive pid modes hold, exit 0, complete and empty. |
+| `missing_probe_is_unknown_and_prints_no_delete_list` | Missing, failed, timed out, canceled or malformed probes veto even with a separately clear sibling. |
+| `unclassified_antiphon_name_blocks_the_delete_list` | Keep the rc25, bare ID and bare pty unknowns and the otherwise eligible siblings. |
+| `known_keep_names_are_not_candidates` | Cache and PTY keeps survive beside one eligible path. Ignore unrelated names. |
+| `evidence_child_without_proof_is_owner_unproven` | Empty, prefix, trailing slash and wrong root fail. Exact succeeds. Absent optional roots are empty. |
+| `a_symlink_candidate_is_refused_and_not_followed` | No target access, proved sibling alone listed. Regular top file still refused. |
+| `an_entry_cap_is_incomplete` | Keep the three injected cap-2 refusals, unreadable stat and default counts. Change the literal depth assertion to 16. Old value 8 is red. |
+
+| New method | Isolated old failure and decisive cases |
+|---|---|
+| `C2269_population_limits` | Lazily yield 52,657 unrelated names, all nine S4 keeps and one proved clone. Old exit 1 must become 0 with only the clone. Independently vary raw, matching and per-candidate walk limits at cap and +1 with other limits slack. Pin 100,000 / 10,000 / 100,000. Count the candidate at depth 0 and one entry. Depth 14 and 16 succeed, 17 vetoes. Stop the affected enumeration on the first excess, with a throwing tail after it. Require population, cause, count and cap. |
+| `C2269_known_keeps_and_unknown` | Small nine-name set with a safe sibling, no raw limit pressure. Old unclassified becomes nine keeps with no candidate visit or probe for them. Independently add one unknown, a false dot separator, extra suffix and malformed token. Each vetoes the sibling. |
+| `C2269_proof_and_custody` | An old clear temp candidate with no proof is listed today. Require owner_unproven, also for prefix, case change, extra slash and other-root proof. Exact proof plus clear probe lists once even with duplicate lines. With proof, vary descendant uid, link, mount, checkout, Git metadata, protected state and credentials separately. Keep those candidates without entering protected subtrees. A known refusal leaves its clear sibling visible. |
+| `C2269_report_only_and_partial_failures` | Old reports omit Debug and retained. Give both exact proof and old files. Use 3 + 5 nested bytes in Debug, 7 retained, 11 in an irregular evidence leaf and 13 and 17 in the two unproved S2 names. Expect 8, 7, 11 unattributed and 30 temp bytes (56 total before any sibling). Neither report-only root contributes stdout. Check measured/skipped/incomplete counts, unmeasured protected content and no candidacy for quarantine or recovery records. Add a late iterator exception, unreadable stat, linked/invalid population root, malformed required probe and unsafe control-character path separately. |
+
+For each incomplete case put a proved, 49-hour-old clear path before the fault wherever possible. Verify the positive control run without the fault prints that line. For late failures also assert that the clear probe ran. Check first report line `complete=false`, exit 1 and **raw stdout length zero**, including no newline. An empty parsed list alone misses a blank line. Supply proof to the bad-probe path too. A known refusal must not hide the intended fault. Proof is an external input, so model an exemption, unresolved owner, lease, delivery, sync or publication by withholding its line. The standalone tool cannot verify a dishonest terminal-owner statement.
+
+### Guard inventory
+
+Each safety decision has one control. The CP column identifies its ordinary V/R pair and project. All controls are pending. Inventory totals are guards=50, mapped=50, missing=0, duplicate PC maps=0.
+
+| Guard | CP | Boundary | Control |
+|---|---|---|---|
+| G-1 | CP-1 | D-1 · Prepared mirror survives projection including Never Review | PC-1 |
+| G-2 | CP-1 | D-2 · Forward the configured hold including zero | PC-2 |
+| G-3 | CP-1 | D-1 · Exclude nonordinary launches | PC-3 |
+| G-4 | CP-1 | D-1 · Never brief locates the checkout without granting publication | PC-4 |
+| G-5 | CP-2 | S1 · Owner refusal retains priority | PC-5 |
+| G-6 | CP-2 | D-1 · Manifest repo must equal the assignment | PC-6 |
+| G-7 | CP-2 | D-1 · Row cannot bypass admission | PC-7 |
+| G-8 | CP-2 | S1 · Project stays under the assigned root | PC-8 |
+| G-9 | CP-2 | S1 · No nested checkout project | PC-9 |
+| G-10 | CP-2 | S1 · No scratch project even without Git | PC-10 |
+| G-11 | CP-2 | S1 · Effective results confined to checkpoints | PC-11 |
+| G-12 | CP-2 | S1 · Partial binding fails closed | PC-12 |
+| G-13 | CP-2 | D-2 · Available bytes meet the enabled floor | PC-13 |
+| G-14 | CP-2 | D-2 · Unknown enabled volume refuses | PC-14 |
+| G-15 | CP-2 | S1 · Launch policy ends at the test child | PC-15 |
+| G-16 | CP-3 | D-3 · Scratch has no planning or removal authority | PC-16 |
+| G-17 | CP-3 | S2 · Exact names are counted once | PC-17 |
+| G-18 | CP-3 | S2 · One shared directory-inclusive walk bound | PC-18 |
+| G-19 | CP-3 | S2 · Link targets contribute no bytes | PC-19 |
+| G-20 | CP-3 | S2 · Kept rows respect the report limit | PC-20 |
+| G-21 | CP-4 | D-4 · Manifest charges the admitted owner | PC-21 |
+| G-22 | CP-4 | S3 · Valid bound row identity required | PC-22 |
+| G-23 | CP-4 | D-4 · All attempts and generations count together | PC-23 |
+| G-24 | CP-4 | S3 · Foreign full IDs are outside the sum | PC-24 |
+| G-25 | CP-4 | D-4 · Reserve the actual configured allowance | PC-25 |
+| G-26 | CP-4 | D-4 · Inclusive, overflow-safe 1 GiB ceiling | PC-26 |
+| G-27 | CP-4 | S3 · Links make accounting unknown | PC-27 |
+| G-28 | CP-4 | S3 · Incomplete metadata cannot authorize a run | PC-28 |
+| G-29 | CP-4 | S3 · One bounded enumeration across roots | PC-29 |
+| G-30 | CP-5 | D-5 · Bound raw names per population | PC-30 |
+| G-31 | CP-5 | D-5 · Bound only matching direct children after filtering | PC-31 |
+| G-32 | CP-5 | S4 · Bound work per candidate | PC-32 |
+| G-33 | CP-5 | S4 · Depth cannot truncate to success | PC-33 |
+| G-34 | CP-5 | D-5 · Only known exceptions can bypass classification | PC-34 |
+| G-35 | CP-5 | D-5 · A real unknown vetoes the whole list | PC-35 |
+| G-36 | CP-5 | S4 · Temp needs finished-owner proof | PC-36 |
+| G-37 | CP-5 | S4 · Proof is an exact ordinal path | PC-37 |
+| G-38 | CP-5 | S4 · Newest regular file is at least 48 h old | PC-38 |
+| G-39 | CP-5 | S4 · Ownership covers descendants | PC-39 |
+| G-40 | CP-5 | S4 · No traversal through links | PC-40 |
+| G-41 | CP-5 | S4 · Never cross a mount | PC-41 |
+| G-42 | CP-5 | S4 · Checkout or Git metadata keeps the tree | PC-42 |
+| G-43 | CP-5 | S4 · Protected subtrees are not opened | PC-43 |
+| G-44 | CP-5 | S4 · A live holder keeps the path | PC-44 |
+| G-45 | CP-5 | S4 · Probe uncertainty vetoes completion | PC-45 |
+| G-46 | CP-5 | S4 · Report-only populations cannot qualify | PC-46 |
+| G-47 | CP-5 | S4 · Invalid population differs from absent | PC-47 |
+| G-48 | CP-5 | S4 · Late enumeration failure invalidates the snapshot | PC-48 |
+| G-49 | CP-5 | S4 · Literal path lines must be safe | PC-49 |
+| G-50 | CP-5 | D-5 · Final incomplete verdict suppresses all stdout | PC-50 |
+
+### Positive controls
+
+One variant **a** per PC, one compiling product edit at the named decision, **binding required after Code**. All rows are `higher-tier-required` (`binding-missing`). The [binder](../../mechanical-pc-contract.md) resolves the actual symbols, preimages, diffs, hashes, build identities, commands and assertion sites at verified landing O/L against reviewed C. No Low execution from this recipe. Target BuildEnv or BuildBrief in CP-1, StartAsync, RowCommand, ProcessDriver or shared TaskStorageAdmission in CP-2/4, RunnerTempSweep in CP-3, DiskCensus or DiskCensusCommand in CP-5. Keep all unrelated checks active.
+
+Use each case's passing twin and the R setup above. Isolate each defect to its named branch. Within a method run the indicated discriminating case before broader variants that could fail for the same reason. Check the stated field first, including exit before secondary diagnostics for admission. Test cap verdicts on finite inputs before any separate stop-enumerating sentinel. A different earlier failure requires the binder to resolve reachability.
+
+| ID | Compiling defect and case | Detecting filter | Decisive red (expected → mutant) |
+|---|---|---|---|
+| PC-1 | BuildEnv omits the worktree key only for Never. Project a prepared Review first. | `/*/*/DelegateBundleLaunchTests/C2269_worktree_launch_carries_checkpoint_policy` | Worktree key present → missing. |
+| PC-2 | BuildEnv emits the default 20 on a watched runner. Set 23 with an empty stats cache. | `/*/*/DelegateBundleLaunchTests/C2269_worktree_launch_carries_checkpoint_policy` | Projected hold 23 → 20. |
+| PC-3 | Add Merge to the eligible roles. Give it the same prepared Worktree and enabled runner. | `/*/*/DelegateBundleLaunchTests/C2269_worktree_launch_carries_checkpoint_policy` | Merge has worktree key false → true. |
+| PC-4 | BuildBrief includes the runner push paragraph for Never. Supply a valid branch and base. | `/*/*/DelegateBundleLaunchTests/C2269_worktree_launch_carries_checkpoint_policy` | Runner publication instructions absent → present. |
+| PC-5 | StartAsync returns the low-space decision before starter admission for an ended owner on a low disk. | `/*/*/CheckpointAppTests/C2269_task_storage_admission` | Owner-ended exit 7 → 2 with checkpoint_disk_low. |
+| PC-6 | Accept the selected repo as its own assignment for a descendant. Point start at the clean verify2531/s1 checkout with its own ordinary project. | `/*/*/CheckpointAppTests/C2269_task_storage_admission` | Secondary launch exit 2 → 0. |
+| PC-7 | Skip the storage call only in RowCommand. Pass a valid row at the same SHA in private temp. | `/*/*/RowVerbTests/C2269_task_storage_admission` | Temp row exit 2 → 0, fake driver reached. |
+| PC-8 | Use a bare prefix for project containment. Supply an ordinary project beneath sibling ws-12-d20 with no intervening Git marker. | `/*/*/RowVerbTests/C2269_task_storage_admission` | Sibling project exit 2 → 0. |
+| PC-9 | Ignore nested Git markers for project ancestors. Keep repo assigned, put the second valid project in an in-tree checkout outside scratch. | `/*/*/CheckpointAppTests/C2269_task_storage_admission` | Nested project exit 2 → 0. |
+| PC-10 | Drop only the scratch exclusion. Use an ordinary project below .antiphon/files with no nested marker. | `/*/*/RowVerbTests/C2269_task_storage_admission` | Scratch project exit 2 → 0. |
+| PC-11 | Use bare string prefix on results. Set the manifest value to .antiphon/checkpoints-other inside the repo. | `/*/*/CheckpointAppTests/C2269_task_storage_admission` | Redirected start exit 2 → 0. |
+| PC-12 | Treat a present root with absent hold as legacy. Use the assigned cwd and a valid task ID. | `/*/*/RowVerbTests/C2269_task_storage_admission` | Partial binding exit 2 → 0. |
+| PC-13 | Lower the comparison by one byte. Set available to required minus one, all other checks clear. | `/*/*/RowVerbTests/C2269_task_storage_admission` | Low row exit 2 → 0. |
+| PC-14 | Substitute the required bytes on read error. Throw only for the assigned volume. | `/*/*/CheckpointAppTests/C2269_task_storage_admission` | Unreadable volume exit 2 → 0. |
+| PC-15 | ProcessDriver leaves the worktree key in the merged test environment. Seed it through the request. | `/*/*/ProcessDriverTests/C2269_task_storage_admission` | Final worktree key absent → present. |
+| PC-16 | In the unregistered branch return WouldRemove for bare master instead of Kept. Keep the real sweep in DryRun and use an old clear tree. | `/*/*/C1677TempSweepTests/C2269_unregistered_task_scratch_is_held` | Master verdict Kept → WouldRemove. |
+| PC-17 | Fall through to prefix aggregation after reporting the S1-suffix scratch name. Use only the two exact names. | `/*/*/C1677TempSweepTests/C2269_unregistered_task_scratch_is_held` | Unregistered count 0 → 1. |
+| PC-18 | Stop charging directories. Make a directory-only chain exceed the shared remainder by one. | `/*/*/C1677TempSweepTests/C2269_unregistered_task_scratch_is_held` | scratch_measurement_incomplete → unregistered_task_scratch. |
+| PC-19 | Include a reparse-point directory in the measurement descent decision. Use a link-shaped entry with a 13-byte sentinel beyond it and spare budget. | `/*/*/C1677TempSweepTests/C2269_unregistered_task_scratch_is_held` | Decision to descend false → true, before any target access. |
+| PC-20 | Raise the kept list limit by one. Give the pair a one-row limit. | `/*/*/C1677TempSweepTests/C2269_unregistered_task_scratch_is_held` | Reported count 1 → 2. |
+| PC-21 | Use launch B instead of pinned A. Only A has an over-budget retained generation. | `/*/*/CheckpointAppTests/C2269_task_evidence_budget` | Pinned-owner exit 2 → 0. |
+| PC-22 | Treat a malformed launch task ID as unbound. Keep root, floor and empty inventory valid. | `/*/*/RowVerbTests/C2269_task_evidence_budget` | Malformed-ID exit 2 → 0. |
+| PC-23 | Count only the most recent retained generation. Put 96 MiB in the earlier one, total 768 MiB + 1 byte. | `/*/*/CheckpointAppTests/C2269_task_evidence_budget` | Combined exit 2 → 0. |
+| PC-24 | Include a foreign full leaf with the same eight digits. Put one byte there beside an exact fit, no ambiguous short leaf. | `/*/*/RowVerbTests/C2269_task_evidence_budget` | Exact fit exit 0 → 2 with overage. |
+| PC-25 | Use 256 MiB despite a configured 128 MiB. Supply exactly 896 MiB across small packs. | `/*/*/RowVerbTests/C2269_task_evidence_budget` | Configured fit exit 0 → 2. |
+| PC-26 | Allow one extra byte in the comparison. Use a new results name and default request. | `/*/*/RowVerbTests/C2269_task_evidence_budget` | One-byte overage exit 2 → 0. |
+| PC-27 | Skip a symlink entry as zero. Only this synthetic entry is uncertain, all lengths small. | `/*/*/CheckpointAppTests/C2269_task_evidence_budget` | Linked inventory exit 2 → 0. |
+| PC-28 | Treat an I/O exception listing a present Debug leaf as absence. Leave the rest empty. | `/*/*/RowVerbTests/C2269_task_evidence_budget` | Unreadable leaf exit 2 → 0. |
+| PC-29 | Reset entry count per root. Together two individually fitting zero-byte trees exceed the scaled bound by one. | `/*/*/CheckpointAppTests/C2269_task_evidence_budget` | Truncated inventory exit 2 → 0. |
+| PC-30 | Drop the raw cap. Add one unrelated name after a proved candidate at the scaled raw limit, matching count low. | `/*/*/Card2269DiskCensusCommandTests/C2269_population_limits` | Raw +1 complete=false → true. |
+| PC-31 | Charge unrelated temp names to the matching cap. Use the 52,667 mix with other limits slack. | `/*/*/Card2269DiskCensusCommandTests/C2269_population_limits` | Mixed population exit 0 → 1. |
+| PC-32 | Permit one additional walked node. Use a shallow tree of exactly cap + 1 with proof and clear probe. | `/*/*/Card2269DiskCensusCommandTests/C2269_population_limits` | Walk +1 complete=false → true. |
+| PC-33 | Admit a file at depth 17 with the default limit still 16. All parents are ordinary. | `/*/*/Card2269DiskCensusCommandTests/C2269_population_limits` | Depth 17 complete=false → true. |
+| PC-34 | Accept any separator in the tests-bin pattern. Replace the literal dot by x in one otherwise exact name. | `/*/*/Card2269DiskCensusCommandTests/C2269_known_keeps_and_unknown` | False dot complete=false → true. |
+| PC-35 | Ignore the unclassified flag at completion. Use a new unknown after a proved sibling, before testing the false dot. | `/*/*/Card2269DiskCensusCommandTests/C2269_known_keeps_and_unknown` | Unknown complete=false → true. |
+| PC-36 | Restrict the proof requirement to evidence. Supply one old clear temp clone with no line. | `/*/*/Card2269DiskCensusCommandTests/C2269_proof_and_custody` | Expected owner_unproven → eligible. |
+| PC-37 | Allow a proof prefix to match an evidence path. Use the existing one-character-short line. | `/*/*/Card2269DiskCensusCommandTests/evidence_child_without_proof_is_owner_unproven` | Expected owner_unproven → eligible. |
+| PC-38 | Use 47 hours. Supply exact proof for the existing 47-hour case and clear probe. | `/*/*/Card2269DiskCensusCommandTests/eligible_clone_is_listed_only_when_old_unheld_and_complete` | Expected too_young → eligible. |
+| PC-39 | Check uid only on the candidate. Use a 1654 root with one old 1655 file. | `/*/*/Card2269DiskCensusCommandTests/C2269_proof_and_custody` | Foreign descendant path absent → listed. |
+| PC-40 | On the root symlink branch stat the recorded non-null target before returning the same refusal. CensusIo has the outside sentinel. | `/*/*/Card2269DiskCensusCommandTests/a_symlink_candidate_is_refused_and_not_followed` | Calls containing /fixture/outside 0 → 1. |
+| PC-41 | Ignore the device change on one child directory with one old file, same uid and proof. | `/*/*/Card2269DiskCensusCommandTests/C2269_proof_and_custody` | Mounted candidate absent → listed. |
+| PC-42 | Let a .git file pass as ordinary metadata. Use an old pointer file beside a plain payload and no other protector. | `/*/*/Card2269DiskCensusCommandTests/C2269_proof_and_custody` | Checkout path absent → listed. |
+| PC-43 | Remove credentials from the protected-name decision. Use a plain old file there and record directory visits. | `/*/*/Card2269DiskCensusCommandTests/C2269_proof_and_custody` | Credentials subtree listing absent → present. |
+| PC-44 | Classify a valid single holder as clear. Use the first proved 42 f case. | `/*/*/Card2269DiskCensusCommandTests/a_holder_line_refuses_the_candidate` | Expected holder → eligible. |
+| PC-45 | Accept invalid holder mode x as clear. Give both paths proof and only the second probe output 42 x. | `/*/*/Card2269DiskCensusCommandTests/missing_probe_is_unknown_and_prints_no_delete_list` | Malformed probe complete=false → true. |
+| PC-46 | Send Debug through ordinary evidence eligibility. Use a task-shaped old Debug directory with exact proof and a clear probe. | `/*/*/Card2269DiskCensusCommandTests/C2269_report_only_and_partial_failures` | Debug path absent → listed. |
+| PC-47 | Treat a linked optional root as absent. Leave the first clear temp positive intact. | `/*/*/Card2269DiskCensusCommandTests/C2269_report_only_and_partial_failures` | Linked population complete=false → true. |
+| PC-48 | Treat an IOException from the next name as end-of-sequence. Yield one proved candidate first. | `/*/*/Card2269DiskCensusCommandTests/C2269_report_only_and_partial_failures` | Iterator failure complete=false → true. |
+| PC-49 | Drop the control-character veto. Supply a candidate name with embedded LF after the clear sibling. Leave its proof absent. | `/*/*/Card2269DiskCensusCommandTests/C2269_report_only_and_partial_failures` | Unsafe framing complete=false → true. |
+| PC-50 | Make Execute print the first clear sibling even on incomplete classification, keeping the report and exit. Trigger the late-iterator error after its clear probe. | `/*/*/Card2269DiskCensusCommandTests/C2269_report_only_and_partial_failures` | First line complete=false and exit 1 still pass, raw stdout length 0 → positive. |
+
+Code runs ordinary V/R only. Ordinary Review judges the diff, results and pending recipes. Post-land SourceLanding Mutation runs **all 50** on the bound pack, each with its one literal filter and minimum 1. Follow the [phase and restoration contract](../../testing-and-build.md#mutation-stage-positive-control-execution-card-0451) using only inherited local execution. Use fresh external baseline, mutant and restored evidence directories per attempt. Verify one baseline pass at exit 0, break the guard, force a build and require exit 1 with exactly that method executed and failed at the stated assertion. Restore exact bytes even after failure, rebuild and verify one pass at exit 0. Zero skips in every phase. Retain hashes, loaded output identity, CHECKPOINT lines, TRX and restoration record externally. No snapshot commits. Missing cases, stale builds, setup errors, timeouts, survivors and unrelated red do not count.
+
+### Out of scope
+
+- D-3 settings, registration, removal, holder acquisition, quarantine release, pack publication, alerts and database recovery are unchanged. No settings mutation, destructive control or claim of reclaimed bytes. Native deployment checks remain in [Activation and acceptance](#activation-and-acceptance).
+- Check storage admission once before the first write. Repeating Git, hash, free-space or holder checks for outside writes to owned paths is unnecessary complexity under CARD-2590. The risk stays in [Known issues](#known-issues).
+- The local proof file cannot establish terminality. Its preparation remains independent. No new authority, live API lookup, journal or recovery test.
+
+### Existing tests affected
+
+The six direct classes above are the whole Code selection. CP-5 keeps all eight existing methods alongside four new ones. For CARD-1782 see [the impact inventory](#existing-tests-affected) and reconcile final paths at Code. The dispatcher path selects `DelegationDispatchRecoveryBoundaryTests/C1149_C1150_Statement_budgets` even though the new policy needs zero statements. No migration, public DTO/route, operation label or remote script function changes. Leave InstructionBundleTests, TaskPlatformGuidanceTests, C1677TempFamilyRegistryTests, C2126CloneFamilySweepTests, CheckpointEvidenceContentTests, ProcessSpawnLimitTests and existing platform contracts to rc. No limiter change.
+
+### Cost
+
+**Code floor 54 min** per pass, 108 min for the prescribed red and green. **Mutation floor 1,175 min** for 50 separate baseline/red/restored cycles. **Combined floor 1,229 min**, or 1,283 min including the initial Code red. These are summed allowances across independent invocations, excluding admission, authoring, binding and reporting. No one driver or batch gets this aggregate deadline.
+
+The [performance budget](#performance-budget) refinement uses retained generation report.json timing fields for December 14–22 UTC, Debian 12, 24 cores. The sample includes successful reports with a single row, clean verified head, analyzers off, verified build and row, both leases granted, 1–16 green results, no skips or reruns, deduplicated by run and row. Seconds below are nearest ranks from executedSeconds excluding wait. Pair sums the two observations before ranking. Load is one-minute load average. The narrow samples are provisional project proxies, including test host startup. No exact new-method or Windows p95 exists yet.
+
+| CP | n · load | Median build / driver / pair (s) | Pair p95 / wait p95 (s) | Pair p95 run · row · SHA |
+|---|---|---|---|---|
+| CP-1 | 69 · 3.47–43.29 | 438.0 / 73.0 / 530.4 | 901.8 / 210 | 20261219-024226-fb1d · CP-5 · `79cd2a31988b676d4f27883e6081f48aa9bec238` |
+| CP-2, CP-4 | 2 · 25.93–28.32 | 64.0 / 12.6 / 77.4 | 113.8 / 0 | 20261220-182732-6af7 · CP-2 · `50117f97b940e879b98ee99c3807d605d03a83b9` |
+| CP-3 | 10 · 4.22–41.98 | 41.8 / 9.5 / 52.3 | 119.8 / 0 | 20261220-154439-7c25 · CP-2 · `909c9a33a354e87ee113998586f3f9527b3831bb` |
+| CP-5 | 5 · 14.25–36.10 | 47.1 / 15.2 / 66.5 | 72.2 / 0 | 20261219-065041-8504 · CP-6 · `862a2eb1e464c84f6627b309d5cbb502bd4099e9` |
+
+Typical pairs sum to 804 s (13.4 min per pass, 26.8 min red plus green). Retain the larger Plan cohorts for bounds. CP-1's explicit **29m** is twice 859.8 s rounded up and close to twice the narrower p95. Keep 7m, 7m, 7m and 4m from the original paired p95s. Each PC budgets three project builds and exact-method drivers at the corresponding cap plus one provisional minute for backup, edit, restoration and checks. The median-pair projection is 316.4 min including those 50 minutes. Forced rebuilds may cost more. No unverified reuse or parallelism savings credited.
+
+| Filters in Positive controls | CP | Minutes per phase | Cycles × minutes | Total min |
+|---|---|---|---|---|
+| PC-1 through PC-4 | CP-1 | 29 | 4 × 88 | 352 |
+| PC-5 through PC-15 | CP-2 | 7 | 11 × 22 | 242 |
+| PC-16 through PC-20 | CP-3 | 7 | 5 × 22 | 110 |
+| PC-21 through PC-29 | CP-4 | 7 | 9 × 22 | 198 |
+| PC-30 through PC-50 | CP-5 | 4 | 21 × 13 | 273 |
+
+**[R10 and R11](../../test-performance-standards.md#testdesign)**
+
+- **1–4.** Every selected method targets 0/0/0 setup/product/teardown child starts, including launcher descendants, on both systems. Windows start penalty 0 s at 0.6 s/start. Count checkpoint bootstrap, build, driver and test host separately once per invocation. Keep CreateHarness store-free for this path. Its TestDbFixture.ConnectionString lambda can trigger SharedStoreWarmup, so use inert provider options on the projection path. No container, web host, migration, readiness, seed or clone needed. A small direct tree, two tiny payloads, synthetic metadata and one lazy incident-size stream suffice. No history replay.
+- **5–8.** Use the pressure fixture's fake time, manual broker clock, Scratch.Clock, frozen census clock and scripted probe outcomes. Observe completed calls and sentinels, no sleep or elapsed-time assertion. Use fake child start info, source, anchored metadata and an in-process holder result. No CLI contract or new exact command-string assertions. Share each measurement and ordinal proof set. Counts and bytes come from the same walk. Avoid per-candidate proof rescans, repeated subtree sums and eager enumeration past the limit. Doubling input should roughly double work up to the caps.
+- **9–12.** Independent methods own their roots, clocks, IDs, writers and request environments. Use normal concurrency and keep the existing assembly-local CheckpointToolSpawnLimit (2–3) on CheckpointAppTests and ProcessSpawnLimit (1) on C1677TempSweepTests for their existing peers. No new child or shared resource needs another limiter. Four distinct projects can start cold. Five builds and drivers per pass, ten across the changed SHAs. CP-2 and CP-4 have different After groups. Each shares its own build across the exact Unit methods. Compared with running one driver per method on those two builds this saves three extra drivers per pass, about 38 s using the narrow medians. CP-5 needs the full changed class. No wider filter.
+- **Recording and gaps.** The planned S1 volume function and S4 streaming metadata are needed for deterministic cases. Use the production S2 name and measurement decisions for portable input, without a native permission dependency. No extra service or process seam needed. Target 1 s preparation, under 1 s per normal method, 2 s for the large census, 2 s teardown inside the driver. Keep inherited 10 s scratch timeout provisional. Track fixture, build, admission, discovery, body, bounded I/O, process and teardown spans, source, OS/load, group, run, unknown phases and remainder as in Performance budget. Reconcile using Code red/green and the next three routine matching observations per OS under CARD-2269. No timing-only reruns. Any selection, batch or run expected or observed over 30 min goes to Debug with timings before repetition.
+
+### Checkpoints
+
+This is the sole ordinary selection, **Any** with portable in-process fixtures. Plan checked `GET /api/runner-defaults` (revision 2) and `GET /api/session-runners` with both OS lanes available. Omit placement flags. The five build labels identify receipts. Use native warm outputs. Min sets `--min-executed`. Verify the exact declaring class and method identities in each fresh TRX, including both class OR filters. No skipped, extra or duplicate results.
+
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
+|---|---|---|---|---|---|---|---|---|
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2269-launch/` | launch | `/*/Antiphon.Tests.Application/DelegateBundleLaunchTests/C2269_worktree_launch_carries_checkpoint_policy` | V-1, R-1 | 1 executed, 0 failed | 1 | 29 |
+| CP-2 | S1 | `tests/Antiphon.Tests.Checkpoints -> bin-c2269-root/` | assigned-root | `/*/Antiphon.Tests.Checkpoints/(CheckpointAppTests*)\|(RowVerbTests*)\|(ProcessDriverTests*)/C2269_task_storage_admission` | V-2, R-2 | 3 executed, 0 failed | 3 | 7 |
+| CP-3 | S2 | `tests/Antiphon.SessionRunner.Tests -> bin-c2269-scratch/` | scratch | `/*/Antiphon.SessionRunner.Tests/C1677TempSweepTests/C2269_unregistered_task_scratch_is_held` | V-3, R-3 | 1 executed, 0 failed | 1 | 7 |
+| CP-4 | S3 | `tests/Antiphon.Tests.Checkpoints -> bin-c2269-budget/` | aggregate | `/*/Antiphon.Tests.Checkpoints/(CheckpointAppTests*)\|(RowVerbTests*)/C2269_task_evidence_budget` | V-4, R-4 | 2 executed, 0 failed | 2 | 7 |
+| CP-5 | S4 | `tests/Antiphon.Tests.Scripts -> bin-c2269-census/` | census | `/*/Antiphon.Tests.Scripts/Card2269DiskCensusCommandTests/*` | V-5, R-5 | 12 executed, 0 failed | 12 | 4 |
+
+Commit and push each tests-only slice first. Run CP-1 and CP-2 separately at S1, then the corresponding row for each of S2–S4. On each fix commit push and repeat that slice's selection with fresh run IDs. Expect tests-only exit 1 at R-1 (missing binding), R-2 (both secondary roots and child key), R-3 (missing held paths), R-4 (both over-budget starts) and R-5 (depth default and four new census cases). Existing green companions must stay green. A compile, fixture, timeout or selection failure cannot witness red. Green requires exit 0 and 19 total passes across five rows.
+
+In the assigned worktree run the following once per selected row with committed HEAD. Shown for CP-1. Change the row ID, both caps and wall together per the table, including the `m` suffix. Bare numbers parse as seconds.
+
+```sh
+scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-23-card-2269-evidence-and-scratch-retention-plan.md \
+  --rows CP-1 --expected-source-sha "$(git rev-parse HEAD)" \
+  --row-timeout 29m --total-timeout 29m \
+  --total-timeout-override-reason "CARD-2269 single row, twice paired p95" \
+  --hard-wall-timeout 36m
+```
+
+| Row | Derived single-row total | Cap for row and execution | Admission margin | Hard wall |
+|---|---|---|---|---|
+| CP-1 | 68m | 29m | 7m | 36m |
+| CP-2 | 30m | 7m | 1m | 8m |
+| CP-3 | 30m | 7m | 10m | 17m |
+| CP-4 | 30m | 7m | 1m | 8m |
+| CP-5 | 30m | 4m | 4m | 8m |
+
+The default total is `max(30, 2*sum+10)` (118m if all five were selected). Supply the CLI override reason per invocation. The 87m CP-1 import advisory is expected. Use **29m** for both actual CP-1 limits. Each invocation takes its own slot. Exit 4 means no run. On exit 75 wait on the same run until terminal. Preserve full tested SHA, unedited CHECKPOINT lines, first failing assertion, validated build provenance, counts and `.antiphon/checkpoints/<run-id>/rows/<id>/run.trx` with the report for each SHA. Leave generated evidence ignored.
+
+TestDesign verified the five rows with `scripts/antiphon checkpoints import --plan <plan> --out <ignored-yaml>`. The tool bootstrap took 67 s separately. Import validates the roster shape only. Code must demonstrate discovery and outcomes.
