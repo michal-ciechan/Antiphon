@@ -905,7 +905,13 @@ public class AgentSessionLaunchFailureTests
     public Task C2144_ResumeNeverAcknowledged(CancellationToken ct) =>
         PhoneHomeResumeDuringPreflightAsync(true, PreflightStop.Never, ct);
 
-    private enum PreflightStop { Cancel, StopThenCancel, Connected, Standing, Never, Rebind, Supersede }
+    [Test, Timeout(35_000)]
+    [Arguments(false)]
+    [Arguments(true)]
+    public Task C2144_RepairReleaseDuringPreflight(bool replay, CancellationToken ct) =>
+        PhoneHomeResumeDuringPreflightAsync(true, replay ? PreflightStop.ReplayRelease : PreflightStop.Release, ct);
+
+    private enum PreflightStop { Cancel, StopThenCancel, Connected, Standing, Never, Rebind, Supersede, Release, ReplayRelease }
 
     private static async Task PhoneHomeResumeDuringPreflightAsync(bool omitFirstAcknowledgement, PreflightStop scenario,
         CancellationToken testToken = default, string? connection = null)
@@ -915,7 +921,9 @@ public class AgentSessionLaunchFailureTests
         using var guard = CancellationTokenSource.CreateLinkedTokenSource(testToken);
         guard.CancelAfter(TimeSpan.FromSeconds(30));
         var ct = guard.Token;
-        var clock = new FakeTimeProvider(DateTime.UtcNow.Date.AddDays(1));
+        // Direct release timestamps its intent with wall time. Keep this launch strictly earlier.
+        var ordinary = scenario is PreflightStop.Release or PreflightStop.ReplayRelease;
+        var clock = new FakeTimeProvider(DateTime.UtcNow.Date.AddDays(ordinary ? -1 : 1));
         await using var database = connection is null ? await TestDbFixture.CreateIsolatedSchemaAsync() : null;
         var dbName = connection ?? database!.ConnectionString;
         var host = await ResumeHostAsync(dbName, clock);
@@ -942,6 +950,8 @@ public class AgentSessionLaunchFailureTests
                 .SetProperty(s => s.StandingAgentId, fixture.AgentId)
                 .SetProperty(s => s.StartedAt, next), ct);
         }
+        if (ordinary)
+            await sessions.ExecuteUpdateAsync(u => u.SetProperty(s => s.StartedAt, clock.GetUtcNow().UtcDateTime.AddMinutes(-1)), ct);
         await sessions.ExecuteUpdateAsync(u => u
             .SetProperty(s => s.RunnerId, host.AllowedRunnerId)
             .SetProperty(s => s.RunnerStoreId, host.StoreId)
@@ -976,6 +986,8 @@ public class AgentSessionLaunchFailureTests
         peer.SilentFor(PhoneHomeOperation.Launch);
         peer.ReplyAsync = async frame =>
         {
+            if (ordinary && frame.Operation == PhoneHomeOperation.ReleaseSlot)
+                return await dispatcher.DispatchAsync(frame, ct);
             if (frame.Operation != PhoneHomeOperation.KillGeneration)
                 return null;
             var reply = await dispatcher.DispatchAsync(frame, ct);
@@ -1026,6 +1038,42 @@ public class AgentSessionLaunchFailureTests
 
             clock.Advance(TimeSpan.FromSeconds(1));
             var canceled = clock.GetUtcNow().UtcDateTime;
+            if (ordinary)
+            {
+                starting.Status.ShouldBe(SessionStatus.Starting);
+                HttpStatusCode? status = null;
+                if (scenario == PreflightStop.Release)
+                {
+                    using var response = await host.PostOperatorAsync(
+                        $"/api/session-runners/{host.AllowedRunnerId}/slots/{starting.Id:D}/release",
+                        new RunnerSlotReleaseRequest("ordinary release in preflight"),
+                        OperatorTokenFile.ReadOrCreate(host.OperatorTokenPath));
+                    status = response.StatusCode;
+                }
+                else
+                {
+                    // A previously sent release lost its response. Empty inventory can settle its audit only.
+                    db.Add(Obligation(starting.Id, "pending:" + host.AllowedRunnerId, generation + Epsilon));
+                    await db.SaveChangesAsync(ct);
+                    (await RunnerSlotService.ReconcilePendingReleasesAsync(host.Directory, new RunnerSlotStore(db),
+                        new EfUnitOfWork(db), ct, clock)).Single().ShouldBe(starting.Id);
+                }
+                var audit = await db.AgentIncidents.AsNoTracking().SingleAsync(i => i.SessionId == starting.Id
+                    && i.Kind == AgentIncidentKind.RunnerSlotReleaseIntent, ct);
+                audit.CreatedAt.ShouldBeGreaterThan(generation);
+                (await sessions.SingleAsync(ct)).Status.ShouldBe(SessionStatus.Starting, "preflight-audit");
+                if (scenario == PreflightStop.Release)
+                {
+                    status.ShouldBe(HttpStatusCode.Conflict);
+                    audit.FailureReason.ShouldNotBeNull().ShouldStartWith("failed:");
+                }
+                else
+                {
+                    audit.FailureReason.ShouldBe("reconciled");
+                    (await db.AgentIncidents.CountAsync(i => i.SessionId == starting.Id
+                        && i.Kind == AgentIncidentKind.RunnerSlotForceReleased, ct)).ShouldBe(1);
+                }
+            }
             if (scenario == PreflightStop.Never)
                 fixture.Services.GetRequiredService<AppDbContext>().Cards.Local.Single(c => c.Id == cardId).Title = "unsaved";
             if (operatorStop)
@@ -1890,6 +1938,12 @@ public class AgentSessionLaunchFailureTests
             CreatedAt = w.Now, UpdatedAt = w.Now, Content = "hooks:\n  before_run: witness",
         };
         db.Add(workflow);
+        var prior = new RetrySchedule
+        {
+            Id = Guid.NewGuid(), CardId = card.Id, AttemptCount = 1, LastError = "earlier launch failure",
+            LastAttemptAt = w.Now, NextRetryAt = w.Now.AddSeconds(10),
+        };
+        if (existing) db.Add(prior);
         await db.SaveChangesAsync(ct);
         clock.SetUtcNow(subject.Deadline);
         (await w.ScanAsync()).ShouldBe(1);
@@ -1901,7 +1955,8 @@ public class AgentSessionLaunchFailureTests
             await using var scope = fixture.Services.CreateAsyncScope();
             var services = scope.ServiceProvider;
             var candidate = (await services.GetRequiredService<IOrchestratorStore>().ReadEligibleCandidatesAsync(w.Now,
-                [SessionStatus.Starting, SessionStatus.Running, SessionStatus.Stopping], ct)).Single(c => c.CardId == card.Id);
+                [SessionStatus.Starting, SessionStatus.Running, SessionStatus.Stopping], ct)).SingleOrDefault(c => c.CardId == card.Id);
+            candidate.ShouldNotBeNull("recovery custody must not exhaust automatic dispatch");
             var id = await services.GetRequiredService<OrchestratorService>().TryClaimCardAsync(
                 card.Id, candidate.ConcurrencyToken, "fake", AgentKind.Raw, 120, 30, w.Now, ct);
             id.ShouldNotBeNull();
@@ -1913,15 +1968,34 @@ public class AgentSessionLaunchFailureTests
             return (await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == id, ct)).FailureReason;
         }
 
-        var rejection = await DispatchAsync();
-        hooks.Paths.Count.ShouldBe(0, "fenced-hook");
-        manager.Writes.ShouldBeEmpty();
-        rejection.ShouldBe("workspace_reserved");
+        var schedules = db.RetrySchedules.AsNoTracking().Where(r => r.CardId == card.Id);
+        for (var poll = 0; poll < 3; poll++)
+        {
+            var rejection = await DispatchAsync();
+            hooks.Paths.Count.ShouldBe(0, "fenced-hook");
+            manager.Writes.ShouldBeEmpty();
+            rejection.ShouldBe("workspace_reserved");
+            clock.Advance(TimeSpan.FromSeconds(30));
+        }
+        var held = await schedules.SingleOrDefaultAsync(ct);
+        if (existing)
+        {
+            held.ShouldNotBeNull();
+            held.Id.ShouldBe(prior.Id);
+            held.AttemptCount.ShouldBe(prior.AttemptCount, "held-retries");
+            held.LastError.ShouldBe(prior.LastError);
+            held.LastAttemptAt.ShouldBe(prior.LastAttemptAt);
+            held.NextRetryAt.ShouldBe(prior.NextRetryAt);
+        }
+        else
+            held.ShouldBeNull("held-retries");
         await w.CloseAsync(subject.Intent);
-        clock.Advance(TimeSpan.FromHours(1));
         (await DispatchAsync()).ShouldNotBeNull().ShouldContain("before_run");
         hooks.Paths.Single().ShouldBe(path);
         manager.Writes.Single().ShouldBe(path);
+        var failed = await schedules.SingleAsync(ct);
+        failed.AttemptCount.ShouldBe(existing ? 2 : 1);
+        failed.LastError.ShouldNotBeNull().ShouldContain("before_run");
     }
 
     private sealed class StartingWrites : SaveChangesInterceptor
@@ -2368,6 +2442,11 @@ public class AgentSessionLaunchFailureTests
 
         public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid id, DateTime expected, CancellationToken ct) =>
             Task.FromResult(new RunnerKillGenerationResult(id, false, KillGenerationOutcomes.Missing));
+        public Task<RunnerSessionDto> ReleaseSlotAsync(Guid id, string reason, CancellationToken ct)
+        {
+            if (_session is not null) throw new InvalidOperationException("Expected release before launch admission.");
+            return Task.FromResult(new RunnerSessionDto(id, null, DateTime.UtcNow, "Exited", null, "Released", 0));
+        }
         public RunnerBufferDto GetBuffer(Guid id) => throw new NotSupportedException();
         public Task<RunnerSnapshotDto> GetSnapshotAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
         public RunnerTranscriptDto GetTranscript(Guid id) => throw new NotSupportedException();
