@@ -33,6 +33,35 @@ public partial class CardFileBoardLookupTests
     public Task C2143_Unrelated_changes_can_commit_after_lookup_failure() =>
         CheckPreCommitAsync(addAll: true, unrelatedOnly: true);
 
+    [Test]
+    public async Task C2143_Invalid_pin_cannot_supply_a_Git_pattern()
+    {
+        using var scratch = new ScratchGitRepo("c2143");
+        var probe = new PreCommitGit(false);
+        var sweep = PrepareSweep(scratch.Path, probe, "le*se");
+        var ct = TestContext.Current!.Execution.CancellationToken;
+        var refusal = await Should.ThrowAsync<ConflictException>(() => sweep.SweepAsync(scratch.Path, ct));
+        probe.TimedOut.ShouldBeTrue();
+        refusal.Code.ShouldBe("unsafe_card_file_path");
+    }
+
+    private CardFilePreCommitSweep PrepareSweep(string root, PreCommitGit probe, string? slug)
+    {
+        var store = new InMemoryCardTaskFileStore();
+        var project = Guid.NewGuid();
+        store.Projects.Insert(new Project { Id = project, Name = "demo", LocalRepositoryPath = root });
+        store.Boards.Insert(new Board
+        {
+            Id = Guid.NewGuid(), ProjectId = project, SyncCardFiles = false,
+            Name = slug is null ? "lease" : "renamed", CardFilesDirectorySlug = slug,
+            CardFilesRepositoryPath = slug is null ? null : root
+        });
+        var files = new CardTaskFileService(store, store.Database.OpenUnitOfWork(), new InMemorySetBasedWriter(store.Database),
+            new CardTaskFileSyncGate(), probe, NullLogger<CardTaskFileService>.Instance, new CardFileTestRepository(),
+            boardLookup: _lookup);
+        return new CardFilePreCommitSweep(files.SweepRepositoryAsync);
+    }
+
     private async Task CheckPreCommitAsync(bool addAll, bool stageExport = true, bool failStatus = false,
         bool unrelatedOnly = false)
     {
@@ -58,20 +87,8 @@ public partial class CardFileBoardLookupTests
             (repo.Index[path] is not null).ShouldBe(stageExport);
         }
 
-        var store = new InMemoryCardTaskFileStore();
-        var project = Guid.NewGuid();
-        store.Projects.Insert(new Project { Id = project, Name = "demo", LocalRepositoryPath = root });
-        store.Boards.Insert(new Board
-        {
-            Id = Guid.NewGuid(), ProjectId = project, SyncCardFiles = false,
-            Name = stageExport ? "renamed" : "lease", CardFilesDirectorySlug = stageExport ? "lease" : null,
-            CardFilesRepositoryPath = stageExport ? root : null
-        });
         var probe = new PreCommitGit(failStatus);
-        var files = new CardTaskFileService(store, store.Database.OpenUnitOfWork(), new InMemorySetBasedWriter(store.Database),
-            new CardTaskFileSyncGate(), probe, NullLogger<CardTaskFileService>.Instance, new CardFileTestRepository(),
-            boardLookup: _lookup);
-        var sweep = new CardFilePreCommitSweep(files.SweepRepositoryAsync);
+        var sweep = PrepareSweep(root, probe, stageExport ? "lease" : null);
         async Task CommitAsync()
         {
             if (addAll)
