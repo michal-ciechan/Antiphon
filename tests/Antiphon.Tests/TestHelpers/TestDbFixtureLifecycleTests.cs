@@ -538,6 +538,29 @@ public sealed class TestDbFixtureLifecycleTests
     }
 
     [Test]
+    public void Only_a_whole_assembly_category_filter_narrows_the_warmup_selection()
+    {
+        SharedStoreWarmup.SelectedCategory("/*/*/*/*[Category=RepositoryInvariant]").ShouldBe("RepositoryInvariant");
+        foreach (var filter in new[]
+                 {
+                     null, "", "/*/*/*/*", "/*/*/SomeTests/*", "/*/*/SomeTests/*[Category=Unit]", "/*/*/*/*[Category!=Unit]",
+                     "/*/*/*/*[Category=Unit]&[Category!=Slow]", "/*/*/*/*[Category=Un*]", "/*/*/*/*[Owner=Unit]",
+                 })
+            SharedStoreWarmup.SelectedCategory(filter).ShouldBeNull(filter);
+    }
+
+    [Test]
+    public void A_category_selection_warms_the_store_only_when_one_of_its_tests_reaches_it()
+    {
+        // This class drives TestDbFixtureLifecycle, so its own cases reach the store.
+        var own = TestContext.Current!.ClassContext.Tests;
+        var category = own[0].Metadata.TestDetails.Categories[0];
+        SharedStoreWarmup.SelectionNeedsSharedStore(own, null).ShouldBeTrue();
+        SharedStoreWarmup.SelectionNeedsSharedStore(own, $"/*/*/*/*[Category={category}]").ShouldBeTrue();
+        SharedStoreWarmup.SelectionNeedsSharedStore(own, "/*/*/*/*[Category=NoSuchCategory]").ShouldBeFalse();
+    }
+
+    [Test]
     public void Probe_payload_defers_shared_store_warmup_unless_mode_is_mixed()
     {
         SharedStoreWarmup.ProbeDefersWarmup(null).ShouldBeFalse();

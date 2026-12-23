@@ -30,7 +30,7 @@ public class TestDbFixture
 		// CARD-0646: one awaited startup before tests, only when this selection reaches the store.
 		if (SharedStoreWarmup.ProbeDefersWarmup(Environment.GetEnvironmentVariable(ProbeMarker)))
 			return;
-		if (!SharedStoreWarmup.SelectionNeedsSharedStore(context.AllTests))
+		if (!SharedStoreWarmup.SelectionNeedsSharedStore(context.AllTests, context.TestSessionContext.TestFilter))
 			return;
 		using var span = TestTrace.ChunkSpan("TestDbFixture initialize", "antiphon.fixture", "db-assembly");
 		// Image/cache hits can prepare PostgreSQL without constructing an EF context. Build

@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using TUnit.Core;
 
 namespace Antiphon.Tests.TestHelpers;
@@ -32,8 +33,21 @@ internal static class SharedStoreWarmup
         }
     }
 
-    public static bool SelectionNeedsSharedStore(IEnumerable<TestContext> tests)
+    /// <summary>
+    /// The category a whole-assembly category filter (<c>/*/*/*/*[Category=Name]</c>) selects, else null. TUnit narrows
+    /// discovery by names only, not by category, so under such a filter the assembly context still lists every test and
+    /// the store used to start for selections that never reach it. Any other filter keeps the full list.
+    /// </summary>
+    public static string? SelectedCategory(string? filter) =>
+        filter is not null && Regex.Match(filter, @"^/\*/\*/\*/\*\[Category=(?<name>[A-Za-z0-9_]+)\]$") is { Success: true } match
+            ? match.Groups["name"].Value
+            : null;
+
+    public static bool SelectionNeedsSharedStore(IEnumerable<TestContext> tests, string? filter)
     {
+        if (SelectedCategory(filter) is { } category)
+            tests = tests.Where(test => test.Metadata.TestDetails.Categories.Contains(category, StringComparer.OrdinalIgnoreCase));
+
         var pending = new Queue<(MethodBase Method, int Depth)>();
         var seen = new HashSet<MethodBase>();
         foreach (var test in tests)

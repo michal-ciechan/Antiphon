@@ -76,7 +76,8 @@ public sealed class ChannelOutboundContractTests
     [Test]
     public void Model_keeps_optional_binding_and_unique_delivery_links()
     {
-        using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions("Host=localhost;Database=unused"));
+        // Reads the model only. TestDbFixture.CreateDbContextOptions counts as reaching the store and would start it.
+        using var db = new AppDbContext(TestDbFixtureLifecycle.BuildOptions("Host=localhost;Database=unused"));
         var channel = db.Model.FindEntityType(typeof(ChatChannel))!;
         channel.FindProperty(nameof(ChatChannel.OutboundAgentProfile))!.IsNullable.ShouldBeTrue();
         var delivery = db.Model.FindEntityType(typeof(ChannelOutboundDelivery))!;
