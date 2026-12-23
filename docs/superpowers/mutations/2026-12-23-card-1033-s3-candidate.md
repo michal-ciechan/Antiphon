@@ -1,0 +1,57 @@
+# CARD-1033 S3 unbound Mutation candidate
+
+Code owner `43cff167-0092-47e8-b013-a39b4e9653f0`. All controls and variants in the
+[verification design](../plans/2026-10-12-card-1033-test-design.md#positive-controls)
+remain pending for separately commissioned SourceLanding Mutation. This includes
+PC-1 through PC-204, including imported controls and controls belonging to later
+slices. No mutant, restoration or restore-green has been attempted. Bind each
+case to its exact assertion and run one method per mutation.
+
+## Boundaries for Review
+
+CARD-1032 at `42974ae069440f0aee9d7b446b1b11f0f1dbf105` supplies
+`TaskWorktreeMirrorBinding`, `RunnerWorkspaceBindingStore`,
+`ICompletedCardWorkspaceClient`, `CardWorktreeMirrorCleanupService`,
+`RunnerWorkspaceUseGate`, `RunnerWorkspaceRemovalJournal`,
+`RunnerCompletedCardWorkspaceRemoval` and `CompletedCardMirrorFixture`.
+The coordinator uses the landed inspection, request digest, operation and
+receipt protocol. Its new intent locks the card, endpoint and task before
+workspace admission. Local intent locks the card and task before workspace
+admission. The run transaction commits before either path or any executor I/O.
+A replay retains its recorded operation. The caller owns the workspace and
+outside filesystem writers remain unsupported.
+
+The scheduler is an optional argument to the existing sweep. Only the fixture
+composes it in this slice. Removing the admission service would require all
+four dispatch paths to own the same lock, debit and candidate insertion.
+The card scheduler keeps the two recipients separate from the legacy lanes.
+No deployed default, registration, cohort or startup hook changes.
+
+## Detecting methods
+
+Use `/*/*/CardWorktreeCleanupRecoveryTests/ExactMethod` with the exact method
+from each row below. Each variant requires its own red, restoration and green.
+
+| Pending controls | ExactMethod | Mutation and decisive observation |
+|---|---|---|
+| PC-91, PC-117 | C1033_PreviewDoesNotMutate | Execute a disabled sweep or preview. Check debit, both intent counts, fences, queue, sender, sentinel bytes and refs. Keep the original PC-91 direct method too. |
+| PC-92, PC-93, PC-112 through PC-116, PC-118, PC-119, PC-122, PC-123, PC-128 | C1033_DirectAndRecoveryGatesHold | Bypass the respective new or persisted local, runner or publication entry. Check exact refusal, request still pending, operation and fence identities, zero calls and retained bytes. The mirror checks cover missing completion and one millisecond below the floor. Retain original S1 selectors. |
+| PC-94, PC-139 | C1017_ActionBudgetIsShared | Split the cap or ignore persisted evaluation time. Check the 25 keys in order, lane counts, deferred identity and the next visit against a competing now-due release. |
+| PC-129, PC-130, PC-132, PC-133, PC-144 | C1033_AdmissionPrecedesIo | Delay debit, split the save, refund after child death or use the replacement path. Check separate observers, single first intent and replacement bytes. Also bind cooling and exclusion to the budget method. PC-131 stays on the original schema method. |
+| PC-134 through PC-138 | C1033_ScopeAndDedupAreExact | Remove the respective project, board, landing, inventory or alias predicate. Compare exact task sets, local and mirror admission, stale-store hold and single publication request. |
+| PC-140 through PC-143 | C1033_ClaimsDoNotHoldDbAcrossIo | Carry a transaction over Git, land enqueue or removal send, or bypass the local claim check. The second writer must commit while paused. Two real runs leave one issued operation. |
+| PC-5, PC-2 and generation variants | C1033_DiscoveryRemainsOpen | Seal a completed inventory or infer a Done transition from status. Assert two completed attempts, no new admission after reopen and the missing revision reason. |
+
+Additional S3 candidates use the next free IDs in this design.
+
+| Guard and PC | ExactMethod | Candidate defect and red oracle |
+|---|---|---|
+| G-205 / PC-205 | C1033_UnknownOwnershipStaysHeld | Accept a stopped agent as proof of no process. The ownership reason, zero admissions and preserved bytes must fail. |
+| G-206 / PC-206 | C1033_DirectAndRecoveryGatesHold | Omit the publication recipient's original run preview check. The pending hold and preview reason must fail. |
+| G-207 / PC-207 | C1033_DirectAndRecoveryGatesHold | Bypass the publication cohort check separately for absent and equal cutoff. The corresponding held reason must fail. |
+| G-208 / PC-208 | C1033_AdmissionPrecedesIo | Omit the locked same-key check. Two claims must yield one acceptance and one already_accepted outcome. A database exception alone cannot qualify as red. |
+| G-209 / PC-209 | C1033_ScopeAndDedupAreExact | Charge an offline store as an eligible visit or merge two bindings for one task. The independent stale-store row must have no accepted time or command. |
+| G-210 / PC-210 | C1033_DiscoveryRemainsOpen | Pick an older Done revision after a reopen without a new transition. The missing-revision reason or zero-debit assertion must fail. |
+| G-211 / PC-211 | C1033_ScopeAndDedupAreExact | Allow a task whose project disagrees with its board. The unrelated task must be absent even on an unscoped run. |
+
+Review must resolve any missing or noncompiling control and the exact variant bindings before Mutation credit.

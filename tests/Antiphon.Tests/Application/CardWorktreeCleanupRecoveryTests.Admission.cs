@@ -5,7 +5,6 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -48,6 +47,8 @@ public sealed partial class CardWorktreeCleanupRecoveryTests
         }
 
         await DeniedAsync("new");
+        await f.SetCompletedAgeAsync(null);
+        (await m.TryAsync()).Reason.ShouldBe("settling");
         await f.SetCompletedAgeAsync(TimeSpan.FromMinutes(120) - TimeSpan.FromMilliseconds(1));
         (await m.TryAsync()).Reason.ShouldBe("settling");
         m.RemovalRequests.ShouldBe(0);
@@ -135,6 +136,14 @@ public sealed partial class CardWorktreeCleanupRecoveryTests
             (await File.ReadAllTextAsync(m.Sentinel)).ShouldBe("mirror evidence\n");
             (await g.RequiredAsync(g.Repository, "show-ref")).ShouldBe(refs);
         }
+        f.Residue.Execute = false;
+        var disabled = await s.RunAsync();
+        disabled.ActionsAccepted.ShouldBe(0);
+        (await s.RowsAsync(disabled.Id)).Count(r => r.EndpointId != null && r.ReasonCode == "execute_disabled").ShouldBe(2);
+        m.RemovalRequests.ShouldBe(0);
+        DestructiveCalls(f).ShouldBe(0);
+        (await f.SentinelAsync()).ShouldBe(f.OriginalBytes);
+        (await File.ReadAllTextAsync(m.Sentinel)).ShouldBe("mirror evidence\n");
     }
 
     [Test]
@@ -224,6 +233,10 @@ public sealed partial class CardWorktreeCleanupRecoveryTests
         m.RemovalRequests.ShouldBe(6);
         run.Queued.ShouldBe(6);
         (await db.AgentTaskLandRequests.CountAsync(r => r.IsPending)).ShouldBe(6);
+        // A second eligible release now competes for the single visit. It was
+        // evaluated more recently than the deferred local endpoint.
+        await db.WorktreeResidueCandidateCursors.Where(c => c.CandidateKey == $"task:{cooling:N}")
+            .ExecuteUpdateAsync(x => x.SetProperty(c => c.NotBefore, now));
         m.Clock.Advance(TimeSpan.FromMinutes(1));
         await f.Host.RestartServicesAsync();
         f.Residue.MaxActionsPerRun = 1;
@@ -269,6 +282,29 @@ public sealed partial class CardWorktreeCleanupRecoveryTests
         physical.EndpointId.ShouldBe(f.EndpointId);
         physical.LandingOperationId.ShouldBe(op);
         (await db.AgentTaskLandRequests.CountAsync(r => r.TaskId == f.TaskId && r.IsPending)).ShouldBe(1);
+        rows.Any(r => r.TaskId == inconsistent).ShouldBeFalse();
+
+        await using var m = await CompletedCardMirrorFixture.CreateAsync(MirrorPreparation.Direct, trackPublicationChildren: false);
+        await m.AddBindingAsync(m.Binding with { BindingId = Guid.NewGuid(), PreparationId = Guid.NewGuid(),
+            RunnerStoreId = Guid.NewGuid().ToString("D"), WorktreePath = m.Mirror + "-old" });
+        var aliases = new CompletedCardSchedulingFixture(m.Card, m);
+        await using (var scope = m.Card.Host.Services.CreateAsyncScope())
+        {
+            var task = await m.TaskAsync();
+            await scope.ServiceProvider.GetRequiredService<TaskWorktreeRetirementService>().ReleaseAsync(task.Id,
+                WorktreeRetirementCrashWorker.ReleaseBody(task, m.Card.Host.Fixture.SeedSha),
+                new AgentTaskService.Caller(null, null, ""), default);
+        }
+        var aliasRun = await aliases.RunAsync();
+        var visits = await aliases.RowsAsync(aliasRun.Id);
+        visits.Count.ShouldBe(3);
+        visits.Single(r => r.Lane == "CardDoneLocal").AcceptedAt.ShouldNotBeNull();
+        visits.Single(r => r.RunnerStoreId == m.Binding.RunnerStoreId).AcceptedAt.ShouldNotBeNull();
+        var stale = visits.Single(r => r.ReasonCode == "runner_store_mismatch");
+        stale.AcceptedAt.ShouldBeNull();
+        stale.OperationId.ShouldBeNull();
+        aliasRun.ActionsAccepted.ShouldBe(2);
+        m.EnteredRemovalOperationIds.Count.ShouldBe(1);
     }
 
     [Test]
@@ -359,13 +395,20 @@ public sealed partial class CardWorktreeCleanupRecoveryTests
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             await using var writer = owner.Host.CreateContext();
             var run = await writer.WorktreeResidueRuns.AsNoTracking().SingleAsync(r => r.FinishedAt == null, timeout.Token);
-            run.ActionsAccepted.ShouldBeGreaterThan(0);
+            var lane = seam == "runner" ? "CardDoneMirror" : "CardDoneLocal";
+            var visits = await writer.WorktreeResidueRunCandidates.AsNoTracking()
+                .Where(r => r.RunId == run.Id && r.AcceptedAt != null).ToListAsync(timeout.Token);
+            visits.Count.ShouldBe(run.ActionsAccepted);
+            var visit = visits.Single(r => r.Lane == lane);
+            visit.ActionKey.ShouldBe($"endpoint:{visit.EndpointId!.Value:N}");
+            visit.TaskId.ShouldBe(owner.TaskId);
             // Take the same row locks from another connection while the original call waits.
             await using var tx = await writer.Database.BeginTransactionAsync(timeout.Token);
-            var locks = new Antiphon.Server.Infrastructure.Data.EfRowLocks(writer);
+            var locks = new EfRowLocks(writer);
             (await locks.LockAsync<WorktreeResidueRun>(run.Id, timeout.Token)).ShouldBeTrue(seam);
             (await locks.LockAsync<Card>(owner.CardId, timeout.Token)).ShouldBeTrue(seam);
             (await locks.LockAsync<AgentTask>(owner.TaskId, timeout.Token)).ShouldBeTrue(seam);
+            (await locks.LockAsync<CardWorktreeCleanupEndpoint>(visit.EndpointId.Value, timeout.Token)).ShouldBeTrue(seam);
             await tx.CommitAsync(timeout.Token);
             reached.Add(seam);
         }

@@ -1,5 +1,4 @@
 using Antiphon.Server.Application.Dtos;
-using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -46,9 +45,9 @@ internal sealed class CompletedCardSchedulingFixture(CompletedCardCleanupFixture
     {
         await using var scope = card.Host.Services.CreateAsyncScope();
         await Sweep(scope.ServiceProvider).RunAsync(ct);
+        var id = scope.ServiceProvider.GetRequiredService<AppDbContext>().WorktreeResidueRuns.Local.Single().Id;
         await using var observer = card.Host.CreateContext();
-        return await observer.WorktreeResidueRuns.Where(r => r.FinishedAt != null && !r.Preview)
-            .OrderByDescending(r => r.StartedAt).FirstAsync(ct);
+        return await observer.WorktreeResidueRuns.SingleAsync(r => r.Id == id && r.FinishedAt != null && !r.Preview, ct);
     }
 
     internal async Task<List<WorktreeResidueRunCandidate>> RowsAsync(Guid runId)
