@@ -415,6 +415,8 @@ internal sealed class C1514Clock : TimeProvider
     public DateTimeOffset Utc { get; set; } = C1514HostLoadWorld.T0;
     public TimeProvider Timers { get; set; } = TimeProvider.System;
     public override DateTimeOffset GetUtcNow() => Utc;
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+        Timers.CreateTimer(callback, state, dueTime, period);
 }
 internal sealed class C1514HostProbe : IHostStatsProbe
 {
