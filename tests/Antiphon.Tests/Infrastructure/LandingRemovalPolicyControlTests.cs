@@ -1308,14 +1308,36 @@ public sealed class LandingRemovalPolicyControlTests
         f.AfterUnregister = () => throw new IOException("review cut after real unregister");
         var first = await f.RemoveAsync();
         first.Residue.ShouldBe("worktree_removal_incomplete");
+        first.RemovedPayloadBytes.ShouldBeNull();
         var aside = f.SetAsideTrees().ShouldHaveSingleItem();
         File.Delete(Path.Combine(aside, "keep.txt"));
         f.AfterUnregister = null;
-        var second = await f.RemoveAsync();
-        second.IsClean.ShouldBeTrue(second.Residue);
+        f.FailDelete(_ => DeleteRefusal("disk-full"));
+        var failed = await f.RemoveAsync();
+        f.DeleteCalls.ShouldBe(1);
+        failed.Residue.ShouldBe("worktree_removal_incomplete");
+        failed.RemovedPayloadBytes.ShouldBeNull();
+        f.SetAsideRecords().ShouldHaveSingleItem();
+        f.BranchPresent.ShouldBeTrue();
+        File.ReadAllText(Path.Combine(aside, "notes", "keep-too.txt")).ShouldBe("also private");
+
+        f.HealDelete();
+        var resumed = await f.RemoveAsync();
+        resumed.IsClean.ShouldBeTrue(resumed.Residue);
+        resumed.RemovedPayloadBytes.ShouldBe(12L, "only the remaining file was removed on this pass");
         f.SetAsideTrees().ShouldBeEmpty();
         f.SetAsideRecords().ShouldBeEmpty();
         f.BranchPresent.ShouldBeFalse();
+
+        using var empty = new RemovalFixture();
+        empty.AfterUnregister = () => throw new IOException("cut after unregister");
+        (await empty.RemoveAsync()).Residue.ShouldBe("worktree_removal_incomplete");
+        File.Delete(Path.Combine(empty.SetAsideTrees().ShouldHaveSingleItem(), "keep.txt"));
+        empty.AfterUnregister = null;
+        var completed = await empty.RemoveAsync();
+        completed.IsClean.ShouldBeTrue(completed.Residue);
+        completed.RemovedPayloadBytes.ShouldBe(0L);
+        WorktreeRemoval.Clean.RemovedPayloadBytes.ShouldBeNull();
     }
 
     private sealed class RecordingRetention(RemovalFixture fixture) : IWorktreeEvidenceRetention

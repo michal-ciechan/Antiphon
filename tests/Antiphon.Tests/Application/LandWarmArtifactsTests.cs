@@ -8,6 +8,7 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 using System.Runtime.InteropServices;
@@ -641,6 +642,92 @@ public sealed class LandWarmArtifactsTests
         diagnostics.ShouldContain("land_artifacts quarantined " + interrupted.Path);
         diagnostics.ShouldNotContain(line => line.Contains("cold reason="));
         File.ReadAllText(target).ShouldBe("retain");
+    }
+
+    [Test]
+    public async Task C2401_BuildingExpiry()
+    {
+        await using var f = new LandingGitFixture();
+        CheckPrune(f, "equality", [new("building", 48, "stale_building")]);
+        CheckPrune(f, "grace", [new("building", 48, SecondsLater: 1), new("building", -1)]);
+        CheckPrune(f, "state", [new("quarantined", 72), new("ready", 96)]);
+        CheckPrune(f, "positions", [new("building", 49, "stale_building"), new("quarantined", 60), new("quarantined", 72)]);
+        CheckPrune(f, "pressure", [new("quarantined", 1), new("building", 2), new("building", 3, "count")]);
+    }
+
+    [Test]
+    public async Task C2401_PointerProtection()
+    {
+        await using var f = new LandingGitFixture();
+        CheckPrune(f, "malformed", [new("quarantined", 3), new("quarantined", 1), new("quarantined", 2)],
+            invalidRc: "bad-id");
+        CheckPrune(f, "oversize", [new("building", 49), new("quarantined", 60), new("quarantined", 72)],
+            invalidRc: new string('a', 4097));
+        foreach (var target in new[] { "master", "rc/2030-01-10" })
+        {
+            var other = target == "master" ? "current-rc" : "current";
+            CheckPrune(f, other,
+                [new("building", 72, Pointer: other),
+                 new("building", 96, Pointer: LandVerificationArtifacts.PointerFor("topic"), Uppercase: true),
+                 new("building", 60, "stale_building")], target);
+        }
+    }
+
+    private sealed record CacheEntry(string State, int HoursAgo, string? PruneReason = null,
+        int SecondsLater = 0, string? Pointer = null, bool Uppercase = false);
+
+    private static void CheckPrune(LandingGitFixture fixture, string name, CacheEntry[] entries,
+        string target = "master", string? invalidRc = null)
+    {
+        var now = new DateTimeOffset(2030, 1, 10, 12, 0, 0, TimeSpan.Zero);
+        var artifacts = new LandVerificationArtifacts { Clock = new FakeTimeProvider(now) };
+        var common = Path.Combine(fixture.Root, name);
+        var active = artifacts.Prepare(common, "sdk", true, _ => { }, target);
+        var root = Path.GetDirectoryName(active.Path)!;
+        File.WriteAllText(Path.Combine(active.Path, "payload"), "active");
+        active.Complete();
+        if (invalidRc is not null) File.WriteAllText(Path.Combine(root, "current-rc"), invalidRc);
+
+        var children = new List<(string Path, CacheEntry Entry)>();
+        foreach (var entry in entries)
+        {
+            var id = "abcdef" + children.Count.ToString("D26");
+            var path = Path.Combine(root, id);
+            children.Add((path, entry));
+            Directory.CreateDirectory(path);
+            File.Copy(Path.Combine(active.Path, "owner.json"), Path.Combine(path, "owner.json"));
+            File.WriteAllText(Path.Combine(path, "payload"), id);
+            if (entry.Pointer is not null)
+                File.WriteAllText(Path.Combine(root, entry.Pointer), entry.Uppercase ? id.ToUpperInvariant() : id);
+            var state = Path.Combine(path, "state");
+            File.WriteAllText(state, entry.State);
+            var at = now.UtcDateTime.AddHours(-entry.HoursAgo).AddSeconds(entry.SecondsLater);
+            File.SetLastWriteTimeUtc(state, at);
+            File.GetLastWriteTimeUtc(state).ShouldBe(at);
+        }
+        var pointers = Directory.GetFiles(root, "current*").ToDictionary(p => p, File.ReadAllBytes);
+        var diagnostics = new List<string>();
+        var next = artifacts.Prepare(common, "sdk", true, diagnostics.Add, target);
+
+        foreach (var (path, entry) in children)
+            Directory.Exists(path).ShouldBe(entry.PruneReason is null, $"{name} {entry.State} {entry.HoursAgo}h");
+        var survivors = children.Where(c => c.Entry.PruneReason is null).ToList();
+        Directory.GetDirectories(root).Order().ShouldBe(survivors.Select(c => c.Path).Append(active.Path).Order());
+        foreach (var (path, entry) in survivors)
+        {
+            File.ReadAllText(Path.Combine(path, "state")).ShouldBe(entry.State);
+            File.ReadAllText(Path.Combine(path, "payload")).ShouldBe(Path.GetFileName(path));
+        }
+        foreach (var (path, bytes) in pointers) File.ReadAllBytes(path).ShouldBe(bytes);
+        next.Path.ShouldBe(active.Path);
+        File.ReadAllText(Path.Combine(active.Path, "payload")).ShouldBe("active");
+        File.ReadAllText(Path.Combine(active.Path, "state")).ShouldBe("building");
+        diagnostics.ShouldContain("land_artifacts warm " + active.Path);
+        diagnostics.ShouldNotContain(line => line.StartsWith("land_artifacts cold "));
+        diagnostics.Any(line => line.StartsWith("land_artifacts prune-skipped ")).ShouldBe(invalidRc is not null);
+        diagnostics.Where(line => line.StartsWith("land_artifacts pruned ")).Order().ShouldBe(
+            children.Where(c => c.Entry.PruneReason is not null)
+                .Select(c => $"land_artifacts pruned {c.Path} reason={c.Entry.PruneReason}").Order());
     }
 
     [Test]

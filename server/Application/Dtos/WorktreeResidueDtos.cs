@@ -22,7 +22,10 @@ public sealed record WorktreeResidueScanEntry(
     string Branch,
     string? RepoPath,
     bool Registered,
-    bool DirectoryExists);
+    bool DirectoryExists)
+{
+    internal bool IsSetAside { get; init; }
+}
 
 /// <summary>Git facts for one residue candidate. Missing repo/branch/dir degrades to zeros.</summary>
 public sealed record WorktreeResidueGitState(
