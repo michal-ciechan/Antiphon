@@ -474,7 +474,7 @@ Full V/R/PC binding, fixtures and the wire contract are in
 | CP-12 | S-B | CP-11 | effective-http | `/*/*/ComplexityEffectiveHttpTests/*` | V-B5, V-B6, V-B12 | 3 methods, 0 failed/skipped | 3 | 6 | false |
 | CP-13 | S-B | CP-11 | chain-http-regression | `/*/*/ComplexityChainRoleHttpTests/*` | R-B1 | the class roster, 0 failed/skipped | 3 | 5 | false |
 | CP-14 | S-B | CP-11 | chain-service-regression | `/*/*/ComplexityChainServiceTests/*` | R-B2 | the class roster, 0 failed/skipped | 10 | 5 | false |
-| CP-15 | S-B | `tests/Antiphon.Tests -> bin-c097m-b/` | role-policy-read-regression | `/*/*/RolePolicyReadServiceTests/*` | R-B3 | the class roster and its `MethodDataSource` rows (15 cases), 0 failed/skipped | 7 | 5 | false |
+| CP-15 | S-B | `tests/Antiphon.Server.AgentInstructions.Tests -> bin-agentinstructions-cp-15/` | role-policy-read-regression | `/*/*/RolePolicyReadServiceTests/*` | R-B3 | the class roster and its `MethodDataSource` rows (15 cases), 0 failed/skipped | 7 | 5 | false |
 | CP-16 | S-C1 | n/a | client-overlay | `pwsh -NoProfile -File scripts/test-client.ps1 src/features/settings/routingSettingsModel.test.ts src/features/settings/RoutingSettingsTab.test.tsx src/api/complexityChains.test.tsx` | V-C1–V-C6, R-C1 | 3 files run, nonzero aggregate printed, 0 failed/skipped | n/a | 5 | false |
 | CP-17 | S-D | `tests/Antiphon.Tests -> bin-c097m-d/` | script-row-verb | `/*/*/ComplexityChainScriptTests/*` | V-D1–V-D7, R-D | 16 methods (9 existing + 7 new), 0 failed/skipped | 16 | 8 | false |
 | CP-18 | S-E | `tests/Antiphon.Tests -> bin-c097m-e/` | migration-script | `/*/*/MigrateStagePinsScriptTests/*` | V-E1–V-E6, V-E12 | 7 methods (10 results: V-E4 2 rows, V-E6 3 rows), 0 failed/skipped | 7 | 8 | false |

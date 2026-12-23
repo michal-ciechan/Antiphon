@@ -407,6 +407,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.AgentInstructions\\.Tests/.*$",
+      "sets": [
+        "server.agentinstructions"
+      ],
+      "full": false,
+      "id": "P-SERVER-AGENTINSTRUCTIONS"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
         "host.cleanup"
@@ -4589,6 +4598,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.AgentInstructions.Tests/Antiphon.Server.AgentInstructions.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5ah selects agent instruction and role policy tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.agentinstructions",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -5237,7 +5274,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "bb76c6db0f7984ab6b3de3dc16e5470a50a92146a1d0ce8fef44bc0411804326",
+  "catalogHash": "e374b7fd842af5f3627935ea3829174f263d0f2394862bb076144e123f73b4c3",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

@@ -60284,6 +60284,18 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.AgentInstructions.Tests/Antiphon.Server.AgentInstructions.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.AgentInstructions.Tests/TestHelpers/Ports/InMemoryAgentPinnedInstructionStore.cs",
+      "classes": [
+        "AgentPinnedInstructionValidationTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.AgentTui.Tests/AgentTui/AgentTuiApiTests.cs",
       "classes": [
         "ReleaseImpactRuntimeTests"
@@ -62377,6 +62389,14 @@
         "RoutingPinCreateTests",
         "RoutingPinDispatcherTests",
         "RoutingPinServiceTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/SeededWorkflowTemplates.cs",
+      "classes": [
+        "AgentReplyStyleEndpointTests",
+        "AgentServiceIntegrationTests",
+        "ProjectSetupServiceTests"
       ]
     },
     {
@@ -68218,12 +68238,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryAgentPinnedInstructionStore.cs",
-      "classes": [
-        "AgentPinnedInstructionValidationTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryAgentTaskLandMonitorStore.cs",
       "classes": [
         "AgentTaskLandMonitoringTests"
@@ -68886,14 +68900,6 @@
         "SessionRunnerEventPumpTests",
         "SessionRuntimeActionRoutingTests",
         "SessionRuntimeActionTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/SeededWorkflowTemplates.cs",
-      "classes": [
-        "AgentReplyStyleEndpointTests",
-        "AgentServiceIntegrationTests",
-        "ProjectSetupServiceTests"
       ]
     },
     {

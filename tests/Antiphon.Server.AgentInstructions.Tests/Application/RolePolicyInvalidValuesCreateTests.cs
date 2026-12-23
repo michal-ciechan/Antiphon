@@ -37,6 +37,7 @@ namespace Antiphon.Tests.Application;
 /// </summary>
 [Category("Integration")]
 [NotInParallel("AgentQueue")]
+[ParallelLimiter<ProcessSpawnLimit>]
 public sealed class RolePolicyInvalidValuesCreateTests
 {
     private static readonly AgentKind UndefinedKind = (AgentKind)999;

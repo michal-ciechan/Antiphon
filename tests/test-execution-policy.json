@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "e005fa7426be0d55a30d2d735c77f9ad4ad233abfea8aa70eb42437ae36ffa8a",
+  "policyHash": "0877c9648f27496516afb5f9ff52f09920f8e95a86e87f2f08bfe65a5f2d1de9",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -57,7 +57,8 @@
     "server-outbounddelivery",
     "server-contextcompaction",
     "server-cards",
-    "server-notifications"
+    "server-notifications",
+    "server-agentinstructions"
   ],
   "profiles": {
     "nightly": {
@@ -117,7 +118,8 @@
         "server-outbounddelivery",
         "server-contextcompaction",
         "server-cards",
-        "server-notifications"
+        "server-notifications",
+        "server-agentinstructions"
       ],
       "description": "The unattended suites, including the standalone CARD-1564 observability assembly. E2E stays out; OptIn/Explicit still excludes.",
       "exclusions": []
@@ -182,7 +184,8 @@
         "server-outbounddelivery",
         "server-contextcompaction",
         "server-cards",
-        "server-notifications"
+        "server-notifications",
+        "server-agentinstructions"
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
@@ -2257,7 +2260,8 @@
     "tests/Antiphon.Server.OutboundDelivery.Tests/Antiphon.Server.OutboundDelivery.Tests.csproj",
     "tests/Antiphon.Server.ContextCompaction.Tests/Antiphon.Server.ContextCompaction.Tests.csproj",
     "tests/Antiphon.Server.Cards.Tests/Antiphon.Server.Cards.Tests.csproj",
-    "tests/Antiphon.Server.Notifications.Tests/Antiphon.Server.Notifications.Tests.csproj"
+    "tests/Antiphon.Server.Notifications.Tests/Antiphon.Server.Notifications.Tests.csproj",
+    "tests/Antiphon.Server.AgentInstructions.Tests/Antiphon.Server.AgentInstructions.Tests.csproj"
   ],
   "suites": {
     "antiphon": {
@@ -2700,6 +2704,13 @@
       "name": "Antiphon.Server.Notifications.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.Notifications.Tests",
+      "mode": "unattended"
+    },
+    "server-agentinstructions": {
+      "project": "tests/Antiphon.Server.AgentInstructions.Tests/Antiphon.Server.AgentInstructions.Tests.csproj",
+      "name": "Antiphon.Server.AgentInstructions.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.AgentInstructions.Tests",
       "mode": "unattended"
     }
   },
@@ -3180,10 +3191,16 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.Notifications.Tests/Antiphon.Server.Notifications.Tests.csproj",
       "reason": "Smaller builds step 5ag gives notification and schedule tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.AgentInstructions.Tests/Antiphon.Server.AgentInstructions.Tests.csproj",
+      "reason": "Smaller builds step 5ah gives agent instruction and role policy tests their own nightly and rc suite."
     }
   ],
   "selectionCatalog": {
-    "hash": "bb76c6db0f7984ab6b3de3dc16e5470a50a92146a1d0ce8fef44bc0411804326",
+    "hash": "e374b7fd842af5f3627935ea3829174f263d0f2394862bb076144e123f73b4c3",
     "path": "tests/test-selection-policy.json"
   }
 }

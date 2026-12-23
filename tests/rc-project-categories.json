@@ -508,6 +508,9 @@
     ],
     "tests/Antiphon.Server.Notifications.Tests/Antiphon.Server.Notifications.Tests.csproj": [
       "server"
+    ],
+    "tests/Antiphon.Server.AgentInstructions.Tests/Antiphon.Server.AgentInstructions.Tests.csproj": [
+      "server"
     ]
   },
   "batches": [
@@ -564,6 +567,7 @@
     "tests/Antiphon.Server.ContextCompaction.Tests/Antiphon.Server.ContextCompaction.Tests.csproj",
     "tests/Antiphon.Server.Cards.Tests/Antiphon.Server.Cards.Tests.csproj",
     "tests/Antiphon.Server.Notifications.Tests/Antiphon.Server.Notifications.Tests.csproj",
+    "tests/Antiphon.Server.AgentInstructions.Tests/Antiphon.Server.AgentInstructions.Tests.csproj",
     "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj",
     "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj",
     "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",

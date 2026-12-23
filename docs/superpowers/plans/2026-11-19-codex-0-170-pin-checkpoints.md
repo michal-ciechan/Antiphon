@@ -36,7 +36,8 @@ Run through the checkpoint tool with `--expected-source-sha` set to committed HE
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---|---|---|
 | CP-1 | all | tests/Antiphon.Tests -> bin-codex170/ | ladder | `/*/*/CodexGpt62LadderTests/*` | V-1 | 4 pass, 0 failed/skipped | 4 | 15 | true |
-| CP-2 | all | CP-1 | alias-display | `/*/*/(ModelAliasTests*)\|(ModelLevelAliasDisplayTests*)\|(LaunchModelArgumentAppenderTests*)\|(RolePolicyReadServiceTests*)/*` | V-2 | all listed, 0 failed/skipped | 115 | 6 | true |
+| CP-2 | all | CP-1 | alias-display | `/*/*/(ModelAliasTests*)\|(ModelLevelAliasDisplayTests*)\|(LaunchModelArgumentAppenderTests*)/*` | V-2 | Combined with CP-2-agentinstructions, all listed, 0 failed/skipped | 120 | 6 | true |
+| CP-2-agentinstructions | all | `tests/Antiphon.Server.AgentInstructions.Tests -> bin-agentinstructions-cp-2/` | alias-display-agentinstructions | `/*/*/RolePolicyReadServiceTests*/*` | V-2 | Run the selected agent instruction and role policy cases. Apply the combined expectation in CP-2. | 21 | 6 | true |
 | CP-3 | all | CP-1 | image-pin | `/*/*/CodexRunnerImageContractTests/*` | V-3 | all listed, 0 failed/skipped | 21 | 6 | true |
 | CP-4 | all | CP-1 | sol-floor | `/*/*/CodexCliObservationTests/C959_Ladder_and_exact_models_share_floor*` | V-4 | 1 pass, 0 failed/skipped | 1 | 4 | true |
 | CP-5 | all | CP-1 | codex-dispatch | `/*/*/CodexDelegateDispatchTests/*` | V-5 | all listed, 0 failed/skipped | 23 | 8 | true |

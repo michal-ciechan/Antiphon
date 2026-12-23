@@ -124,7 +124,7 @@ same way **on this path only** — do not reclassify service-layer parse failure
 
 Do not throw `ValidationException` from the converter.
 
-### 3.3 HTTP tests — `tests/Antiphon.Tests/Application/AgentModelLevelBindTests.cs`
+### 3.3 HTTP tests — `tests/Antiphon.Server.AgentInstructions.Tests/Application/AgentModelLevelBindTests.cs`
 
 Use `AntiphonWebAppFactory` (`[NotInParallel]`, `ClassDataSource` per test session) like
 `CardCorrectionApiTests`. Post **raw JSON** (`StringContent`), not `PostAsJsonAsync` of a C#
@@ -161,7 +161,7 @@ is 400. Not required to close the card; the converter is global.
 ## 4. What the Code agent runs
 
 ```
-dotnet run --project tests/Antiphon.Tests --treenode-filter /*/*AgentModelLevelBindTests/* --property:OutputPath=bin-card0007/
+dotnet run --project tests/Antiphon.Server.AgentInstructions.Tests --property:OutputPath=bin-card0007/ -- --treenode-filter "/*/*/AgentModelLevelBindTests/*"
 ```
 
 Forward slash on `OutputPath`. Delete the `bin-card0007/` directories after. If other HTTP tests

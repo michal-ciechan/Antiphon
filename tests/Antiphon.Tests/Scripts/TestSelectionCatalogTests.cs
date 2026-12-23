@@ -81,6 +81,7 @@ public sealed class TestSelectionCatalogTests
             (Suite: "server-contextcompaction", Project: "tests/Antiphon.Server.ContextCompaction.Tests/Antiphon.Server.ContextCompaction.Tests.csproj"),
             (Suite: "server-cards", Project: "tests/Antiphon.Server.Cards.Tests/Antiphon.Server.Cards.Tests.csproj"),
             (Suite: "server-notifications", Project: "tests/Antiphon.Server.Notifications.Tests/Antiphon.Server.Notifications.Tests.csproj"),
+            (Suite: "server-agentinstructions", Project: "tests/Antiphon.Server.AgentInstructions.Tests/Antiphon.Server.AgentInstructions.Tests.csproj"),
         }.Where(entry => File.Exists(Path.Combine(Repo, entry.Project))).ToArray();
         var rc = policy.Object.Profiles["rc"].RequiredSuites;
         var nightly = policy.Object.Profiles["nightly"].RequiredSuites;

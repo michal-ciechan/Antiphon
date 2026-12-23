@@ -14,5 +14,7 @@ No V-n/R-n IDs or PC rows are added. The descriptor test is the plan's S4 witnes
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-5 | S4 | `tests/Antiphon.Tests -> bin-c0167d/` | runner-types | `/*/*/AgentTuiApiTests/(C0167_*)\|(Runner_catalogue_and_profile_crud*)` | D-12 descriptor | 2 passed, 0 failed, 0 skipped | 2 | 10 |
-| CP-8 | S4 | CP-5 | runner-types-affected | `/*/*/(AgentTuiApiTests*)\|(AgentTuiProfileServiceTests*)\|(ProviderContractCatalogTests*)/*` | DTO shape change across the catalogue's readers | all listed, 0 failed, 0 skipped | 70 | 12 |
+| CP-5 | S4 | `tests/Antiphon.Server.AgentTui.Tests -> bin-c0167d/` | runner-types | `/*/*/AgentTuiApiTests/(C0167_*)\|(Runner_catalogue_and_profile_crud*)` | D-12 descriptor | 2 passed, 0 failed, 0 skipped | 2 | 10 |
+| CP-8 | S4 | CP-5 | runner-types-affected | `/*/*/AgentTuiApiTests*/*` | DTO shape change across the catalogue's readers | Combined with CP-8-agentinstructions, Combined with CP-8-tui, all listed, 0 failed, 0 skipped | 11 | 12 |
+| CP-8-agentinstructions | S4 | `tests/Antiphon.Server.AgentInstructions.Tests -> bin-agentinstructions-cp-8/` | runner-types-affected-agentinstructions | `/*/*/ProviderContractCatalogTests*/*` | DTO shape change across the catalogue's readers | Run the selected agent instruction and role policy cases. Apply the combined expectation in CP-8. | 37 | 12 |
+| CP-8-tui | S4 | `tests/Antiphon.Tests.Tui -> bin-c0167d-tui/` | runner-types-affected-tui | `/*/*/(AgentTuiProfileServiceTests*)\|(AgentTuiProfileImportValidationTests*)\|(AgentTuiProfilePolicyTests*)/*` | DTO shape change across the catalogue's readers | Run the selected profile service cases. Apply the combined expectation in CP-8. | 23 | 12 |
