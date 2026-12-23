@@ -212,6 +212,7 @@ public sealed partial class TaskTimingEndpointTests(TimingApiFixture fixture)
         await using var observer = new TaskTimingObserver(interrupted, evidence, w.Clock);
         observer.Finish(task, "settlement", observer.Start(), "ok");
         await observer.FlushAsync(TestContext.Current!.Execution.CancellationToken);
+        (await w.Read(task.Id))!.DroppedObservations.ShouldBe(3L, "contention, failed insert and failed observation");
         var shard = Directory.EnumerateFiles(Path.Combine(w.Root, "timing", task.Id.ToString())).Single();
         (await File.ReadAllTextAsync(shard)).ShouldContain("settlement");
         Events(await w.Get(task)).ShouldNotContain(e => e.Phase == "settlement");

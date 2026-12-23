@@ -1948,6 +1948,12 @@ namespace Antiphon.Server.Migrations
                     b.Property<int?>("ModelLevel")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("TimingAttempt")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("TimingSessionId")
+                        .HasColumnType("uuid");
+
                     b.Property<int>("Type")
                         .HasColumnType("integer");
 
@@ -15518,6 +15524,11 @@ namespace Antiphon.Server.Migrations
 
                     b.Property<DateTime?>("CompletedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("DroppedObservations")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L);
 
                     b.Property<string>("Payload")
                         .IsRequired()

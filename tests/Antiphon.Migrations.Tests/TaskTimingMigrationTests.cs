@@ -8,9 +8,11 @@ namespace Antiphon.Migrations.Tests;
 
 [Category("Integration")]
 [MigrationTarget(Target, needsPredecessor: true)]
+[MigrationTarget(Identity)]
 public sealed class TaskTimingMigrationTests
 {
     private const string Target = "20261223063213_AddTaskTimingSummaries";
+    private const string Identity = "20261223103828_AddDurableTaskTimingIdentity";
 
     [Test]
     public async Task UpgradePreservesTasks(CancellationToken ct)
@@ -32,6 +34,14 @@ public sealed class TaskTimingMigrationTests
         await using var upgraded = MigrationDatabase.Open(schema.ConnectionString);
         (await upgraded.AgentTasks.SingleAsync(t => t.Id == original.Id, ct)).Title.ShouldBe(original.Title);
         (await ImagesAsync(upgraded, ct)).ShouldBe(before);
+        await MigrationDatabase.InsertAsync(upgraded, ct, new TaskTimingSummary
+            { TaskId = original.Id, StartedAt = now, UpdatedAt = now, Payload = "[]" });
+        await upgraded.Database.MigrateAsync(Identity, ct);
+        var oldEvent = await upgraded.AgentTaskEvents.SingleAsync(e => e.AgentTaskId == original.Id, ct);
+        oldEvent.Detail.ShouldBe("retained");
+        oldEvent.TimingAttempt.ShouldBeNull();
+        oldEvent.TimingSessionId.ShouldBeNull();
+        (await upgraded.TaskTimingSummaries.SingleAsync(s => s.TaskId == original.Id, ct)).DroppedObservations.ShouldBe(0L);
         var prune = TaskRow("old writer");
         await MigrationDatabase.InsertAsync(upgraded, ct, prune);
         upgraded.TaskTimingSummaries.Add(new() { TaskId = prune.Id, StartedAt = now, UpdatedAt = now, Payload = "[]" });

@@ -17,14 +17,72 @@ internal readonly record struct TimingScope(bool Operator, Guid? ProjectId);
 // Keep a bounded process-local warning until a later merge can persist it.
 public sealed class TaskTimingLoss
 {
-    private readonly HashSet<Guid> _ids = [];
+    internal sealed class Pending(Guid task)
+    {
+        internal Guid Task { get; } = task;
+        internal long Count;
+        internal long Saving;
+    }
+
+    private readonly Dictionary<Guid, LinkedListNode<Pending>> _pending = [];
+    private readonly LinkedList<Pending> _age = [];
+    internal long Evicted { get; private set; }
+
     internal void Record(Guid task)
     {
-        lock (_ids) if (_ids.Count < TaskTimingStore.Maximum) _ids.Add(task);
+        lock (_pending)
+        {
+            if (_pending.TryGetValue(task, out var entry))
+            {
+                _age.Remove(entry);
+                _age.AddLast(entry);
+            }
+            else
+            {
+                if (_pending.Count == TaskTimingStore.Maximum)
+                {
+                    var oldest = _age.First!.Value;
+                    _age.RemoveFirst();
+                    _pending.Remove(oldest.Task);
+                    Evicted += oldest.Count;
+                }
+                _pending.Add(task, entry = _age.AddLast(new Pending(task)));
+            }
+            entry.Value.Count++;
+        }
     }
-    internal bool Missing(Guid task)
+
+    internal long Count(Guid task)
     {
-        lock (_ids) return _ids.Count == TaskTimingStore.Maximum || _ids.Contains(task);
+        lock (_pending) return _pending.GetValueOrDefault(task)?.Value.Count ?? 0;
+    }
+    internal bool Missing(Guid task) => Count(task) > 0;
+
+    // One writer claims a snapshot. It stays visible until commit, and later drops stay pending.
+    internal Pending? Claim(Guid task)
+    {
+        lock (_pending)
+        {
+            var item = _pending.GetValueOrDefault(task)?.Value;
+            if (item == null || item.Saving != 0) return null;
+            item.Saving = item.Count;
+            return item;
+        }
+    }
+
+    internal void Finish(Pending? item, bool committed)
+    {
+        if (item == null) return;
+        lock (_pending)
+        {
+            if (committed) item.Count -= item.Saving;
+            item.Saving = 0;
+            if (item.Count == 0 && _pending.TryGetValue(item.Task, out var node) && node.Value == item)
+            {
+                _pending.Remove(item.Task);
+                _age.Remove(node);
+            }
+        }
     }
 }
 
@@ -66,8 +124,8 @@ public sealed class TaskTimingStore(DbContextOptions<AppDbContext> options, Time
     internal async Task<TimingOwner> SettlementOwnerAsync(Guid task, Guid source, CancellationToken ct)
     {
         await using var db = new AppDbContext(options);
-        return await db.AgentTaskEvents.Where(e => e.Id == source && e.AgentTaskId == task && e.LoadAttempt != null)
-            .Select(e => new TimingOwner(task, e.AgentTask.ProjectId, e.LoadSessionId, e.LoadAttempt!.Value,
+        return await db.AgentTaskEvents.Where(e => e.Id == source && e.AgentTaskId == task && e.TimingAttempt != null)
+            .Select(e => new TimingOwner(task, e.AgentTask.ProjectId, e.TimingSessionId, e.TimingAttempt!.Value,
                 e.AgentTask.CreatedAt, e.AgentTask.CompletedAt)).SingleAsync(ct);
     }
 
@@ -75,13 +133,11 @@ public sealed class TaskTimingStore(DbContextOptions<AppDbContext> options, Time
     {
         if (owner.Id != input.TaskId) throw new ForbiddenException("Wrong timing task.");
         if (input.AttemptId == owner.Session && input.Attempt == owner.Attempt) return owner.Attempt;
-        if (imported && input.Attempt == null && owner.Attempt == 1 && input.AttemptId == owner.Session)
-            return owner.Attempt;
         if (input.Attempt is int attempt && attempt < owner.Attempt)
         {
             await using var db = new AppDbContext(options);
             if (imported && await db.AgentTaskEvents.AnyAsync(e => e.AgentTaskId == owner.Id
-                && e.Type == AgentTaskEventType.Dispatched && e.LoadAttempt == attempt && e.LoadSessionId == input.AttemptId, ct))
+                && e.Type == AgentTaskEventType.Dispatched && e.TimingAttempt == attempt && e.TimingSessionId == input.AttemptId, ct))
                 return attempt;
             var prior = await db.TaskTimingSummaries.Where(s => s.TaskId == owner.Id).Select(s => s.Payload).SingleOrDefaultAsync(ct);
             if (prior != null && TaskTimingBatch.Decode(prior).Any(b => b.Digest == digest)) return null; // Already stored. Do not reopen a historical key.
@@ -98,13 +154,19 @@ public sealed class TaskTimingStore(DbContextOptions<AppDbContext> options, Time
         catch
         {
             Loss.Record(owner.Id);
+            var pending = Loss.Claim(owner.Id);
+            if (pending == null) throw;
+            var committed = false;
             try
             {
                 await using var db = new AppDbContext(options);
-                await db.TaskTimingSummaries.Where(s => s.TaskId == owner.Id)
-                    .ExecuteUpdateAsync(set => set.SetProperty(s => s.Truncated, true), ct);
+                committed = await db.TaskTimingSummaries.Where(s => s.TaskId == owner.Id)
+                    .ExecuteUpdateAsync(set => set.SetProperty(s => s.Truncated, true)
+                        .SetProperty(s => s.DroppedObservations, s => s.DroppedObservations + pending.Saving)
+                        .SetProperty(s => s.Revision, s => s.Revision + 1), ct) == 1;
             }
             catch (Exception) { /* Preserve the original error and the process-local warning. */ }
+            Loss.Finish(pending, committed);
             throw;
         }
     }
@@ -117,6 +179,8 @@ public sealed class TaskTimingStore(DbContextOptions<AppDbContext> options, Time
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             var table = db.TaskTimingSummaries;
             var row = await table.SingleOrDefaultAsync(s => s.TaskId == owner.Id, ct);
+            TaskTimingLoss.Pending? pending = null;
+            var committed = false;
             try
             {
                 if (AfterRead != null) await AfterRead(db, attempt, row?.Revision ?? 0, ct);
@@ -129,13 +193,14 @@ public sealed class TaskTimingStore(DbContextOptions<AppDbContext> options, Time
                     table.Add(row);
                 }
                 var batches = TaskTimingBatch.Decode(row.Payload);
-                if (batches.FirstOrDefault(b => b.SameKey(input)) is { } prior)
-                {
-                    if (prior.Digest == input.Digest) return "replay";
+                var prior = batches.FirstOrDefault(b => b.SameKey(input));
+                if (prior != null && prior.Digest != input.Digest)
                     throw new ConflictException("A different timing batch already finished.", "timing_conflict");
-                }
-                var payload = TaskTimingBatch.Encode([.. batches, input]);
-                if (payload == null || Loss.Missing(owner.Id)) row.Truncated = true;
+                pending = Loss.Claim(owner.Id);
+                if (prior != null && pending == null) return "replay";
+                var payload = prior == null ? TaskTimingBatch.Encode([.. batches, input]) : row.Payload;
+                row.DroppedObservations += (pending?.Saving ?? 0) + (payload == null ? 1 : 0);
+                if (row.DroppedObservations > 0) row.Truncated = true;
                 if (payload != null) row.Payload = payload;
                 row.UpdatedAt = Now;
                 if (owner.CompletedAt is DateTime completed && (row.CompletedAt == null || completed > row.CompletedAt))
@@ -144,9 +209,11 @@ public sealed class TaskTimingStore(DbContextOptions<AppDbContext> options, Time
                 await db.SaveChangesAsync(ct);
                 if (BeforeCommit != null) await BeforeCommit(ct);
                 await transaction.CommitAsync(ct);
-                return payload == null ? "truncated" : "stored";
+                committed = true;
+                return prior != null ? "replay" : payload == null ? "truncated" : "stored";
             }
             catch (DbUpdateConcurrencyException) { }
+            finally { Loss.Finish(pending, committed); }
         }
         throw new ConflictException("Timing summary write contention.", "timing_contention");
     }
@@ -205,13 +272,14 @@ public sealed class TaskTimingStore(DbContextOptions<AppDbContext> options, Time
         var currentNote = owner == null || !facts.Any(e => e.Phase == "caller-delivery") ? null
             : await db.AgentTaskLandNotifications.Where(n => n.TaskId == id && n.Kind == LandNotificationKind.TaskCompletion)
                 .OrderByDescending(n => n.CreatedAt).ThenByDescending(n => n.Id).Select(n => (Guid?)n.Id).FirstOrDefaultAsync(ct);
-        var coverage = expired ? "expired" : row?.Truncated == true || row != null && Loss.Missing(id) || facts.Any(e => e.Outcome == "truncated") ? "truncated"
+        var droppedObservations = (row?.DroppedObservations ?? 0) + Loss.Count(id);
+        var coverage = expired ? "expired" : row?.Truncated == true || droppedObservations > 0 || facts.Any(e => e.Outcome == "truncated") ? "truncated"
             : !batches.Any() ? "missing"
             : batches.Any(b => b.Origin == "pending") || facts.Any(e => e.Outcome == "partial" || e.EndedAt == null) ? "partial" : "observed";
         return new
         {
             version = 1, taskId = id, projectId = owner?.ProjectId ?? row?.ProjectId, startedAt = start, endedAt = end,
-            outcome = owner?.Status.ToString() ?? "unknown", coverage,
+            outcome = owner?.Status.ToString() ?? "unknown", coverage, droppedObservations,
             delivery = currentNote != null && facts.Any(e => e.Phase == "caller-delivery" && e.OperationId == currentNote
                 && e.Attempt == owner!.Attempt && e.AttemptId == owner.AgentSessionId) ? "confirmed" : "unknown",
             checkpoint = batches.Any(b => b.Origin != "server") ? coverage : "missing",

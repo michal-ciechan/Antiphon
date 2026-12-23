@@ -141,14 +141,30 @@ public sealed partial class TaskTimingEndpointTests
         var store = w.Store;
         var unaffected = await w.Seed();
         for (int i = 0; i <= 10000; i++) store.Loss.Record(Guid.NewGuid());
+        store.Loss.Evicted.ShouldBe(1L);
         await store.MergeAsync(await store.OwnerAsync(unaffected.Id, ct), new("ok", "server", [w.Span(unaffected)]), ct);
         (await w.Read(unaffected.Id))!.Truncated.ShouldBeFalse("an unrelated task lost no observations");
         var affected = await w.Seed();
         store.Loss.Record(affected.Id);
         store.Loss.Missing(affected.Id).ShouldBeTrue();
-        await store.MergeAsync(await store.OwnerAsync(affected.Id, ct), new("ok", "server", [w.Span(affected)]), ct);
+        var writer = new TaskTimingStore(w.Options, w.Clock, store.Loss)
+        {
+            BeforeCommit = _ =>
+            {
+                store.Loss.Count(affected.Id).ShouldBe(1L);
+                store.Loss.Record(affected.Id);
+                return Task.CompletedTask;
+            },
+        };
+        var owner = await store.OwnerAsync(affected.Id, ct);
+        var batch = new TaskTimingBatch("ok", "server", [w.Span(affected)]);
+        await writer.MergeAsync(owner, batch, ct);
         (await w.Read(affected.Id))!.Truncated.ShouldBeTrue();
+        (await w.Read(affected.Id))!.DroppedObservations.ShouldBe(1L);
+        store.Loss.Count(affected.Id).ShouldBe(1L);
+        (await store.MergeAsync(owner, batch, ct)).ShouldBe("replay");
         store.Loss.Missing(affected.Id).ShouldBeFalse();
+        (await w.Read(affected.Id))!.DroppedObservations.ShouldBe(2L);
     }
 
     [Test]

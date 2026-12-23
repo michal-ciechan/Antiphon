@@ -103,6 +103,7 @@ public sealed class TaskTimingObserver : IAsyncDisposable
         {
             if (item.Barrier != null) { item.Barrier.TrySetResult(); continue; }
             var id = item.Events[0].TaskId;
+            bool merging = false;
             try
             {
                 using var budget = new ExecutionBudget(_clock.GetUtcNow().AddSeconds(2), _clock, CancellationToken.None);
@@ -113,9 +114,15 @@ public sealed class TaskTimingObserver : IAsyncDisposable
                 var bytes = System.Text.Encoding.UTF8.GetBytes(string.Concat(events.Select(e => JsonSerializer.Serialize(e, TaskPhase.Json) + "\n")));
                 try { await evidence.WriteAsync(id, events[0].EventId, bytes, budget.Token); }
                 catch (Exception) { /* The database remains usable without local diagnostics. */ }
-                await store.MergeAsync(owner, new(TaskPhase.Digest(bytes), "server", events), budget.Token);
+                var batch = new TaskTimingBatch(TaskPhase.Digest(bytes), "server", events);
+                merging = true;
+                await store.MergeAsync(owner, batch, budget.Token);
             }
-            catch (Exception) { _loss.Record(id); }
+            catch (Exception)
+            {
+                // MergeAsync owns accounting once it accepts the batch.
+                if (!merging) _loss.Record(id);
+            }
         }
     }
 
