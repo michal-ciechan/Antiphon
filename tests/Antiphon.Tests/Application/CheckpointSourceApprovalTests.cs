@@ -1,3 +1,5 @@
+using System.Data.Common;
+using System.Diagnostics;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Services;
@@ -6,6 +8,7 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -85,27 +88,41 @@ public sealed class CheckpointSourceApprovalTests
     [Test]
     public async Task recovery_and_resume_recheck_source_assertion()
     {
+        var ordinal = 0;
         foreach (var latched in new[] { false, true })
         foreach (LandPhase? cut in new LandPhase?[] { null, LandPhase.Prepared, LandPhase.Verified, LandPhase.PushStarted })
         foreach (bool? assertion in new bool?[] { false, null, true })
         {
             var label = $"ordinary latched={latched} cut={cut?.ToString() ?? "queued"} clean={assertion?.ToString() ?? "null"}";
-            await using var h = new LandingProtocolHarness();
+            using var scenario = TraceCase(++ordinal, "ordinary", cut?.ToString() ?? "queued", assertion, latched);
+            await using var h = Construct(() => new LandingProtocolHarness());
+            if (scenario is not null) h.Interceptors.Add(new SqlTrace());
             await h.InitializeAsync();
-            var sha = await h.AddSourceAsync();
-            await SetLatchAsync(h, latched);
-            var evidence = await SeedEvidenceAsync(h, sha, true);
-            var request = await h.RequestAsync(expectedSourceSha: sha, reviewEvidenceId: evidence.Id);
+            string sha;
+            using (TestTrace.ChunkSpan("approval source"))
+                sha = await h.AddSourceAsync();
+            StageOutcome evidence;
+            using (TestTrace.ChunkSpan("approval seed"))
+            {
+                await SetLatchAsync(h, latched);
+                evidence = await SeedEvidenceAsync(h, sha, true);
+            }
+            LandRequestResult request;
+            using (TestTrace.ChunkSpan("approval request"))
+                request = await h.RequestAsync(expectedSourceSha: sha, reviewEvidenceId: evidence.Id);
             request.Status.ShouldBe("queued", label);
             if (cut is LandPhase phase)
             {
                 h.Fault.Phase = phase;
                 h.Fault.AfterCommit = true;
-                await Should.ThrowAsync<LandingProtocolHarness.InjectedSaveFailure>(() => h.RunAsync(), label);
+                using (TestTrace.ChunkSpan("approval cut"))
+                    await Should.ThrowAsync<LandingProtocolHarness.InjectedSaveFailure>(() => h.RunAsync(), label);
                 h.Fault.Phase = null;
                 h.Fault.AfterCommit = false;
-                (await h.OperationAsync()).ShouldNotBeNull(label).Phase.ShouldBe(phase, label);
+                using (TestTrace.ChunkSpan("approval observe cut"))
+                    (await h.OperationAsync()).ShouldNotBeNull(label).Phase.ShouldBe(phase, label);
             }
+            using (TestTrace.ChunkSpan("approval change"))
             await using (var db = h.CreateContext())
                 await db.StageOutcomes.Where(o => o.Id == evidence.Id)
                     .ExecuteUpdateAsync(s => s.SetProperty(o => o.ReviewedSourceClean, assertion));
@@ -113,11 +130,16 @@ public sealed class CheckpointSourceApprovalTests
             var target = h.Git.TargetHead;
             var remote = h.Git.RemoteTarget;
             var verifierCalls = h.Verifier.Calls;
-            var durableRefs = h.Git.Refs.Where(r => !LandRefRetention.IsObservation(r.Key))
-                .OrderBy(r => r.Key, StringComparer.Ordinal).ToArray();
+            KeyValuePair<string, string>[] durableRefs;
+            using (TestTrace.ChunkSpan("approval snapshot"))
+                durableRefs = h.Git.Refs.Where(r => !LandRefRetention.IsObservation(r.Key))
+                    .OrderBy(r => r.Key, StringComparer.Ordinal).ToArray();
             h.Git.Trace.Clear();
-            await h.RestartServicesAsync();
-            await h.RunAsync();
+            using (TestTrace.ChunkSpan("approval restart"))
+                await h.RestartServicesAsync();
+            using (TestTrace.ChunkSpan("approval resume"))
+                await h.RunAsync();
+            using var observe = TestTrace.ChunkSpan("approval observe");
             var op = await h.OperationAsync();
             if (assertion == true)
             {
@@ -157,8 +179,11 @@ public sealed class CheckpointSourceApprovalTests
         foreach (bool? assertion in new bool?[] { false, null, true })
         {
             var label = $"{mode} {timing} clean={assertion?.ToString() ?? "null"}";
-            await using var h = new LandingSafetyHarness();
+            using var scenario = TraceCase(++ordinal, mode, timing, assertion);
+            await using var h = Construct(() => new LandingSafetyHarness());
+            if (scenario is not null) h.CommandInterceptor = new SqlTrace();
             await h.InitializeAsync();
+            scenario?.SetTag("template", h.Fixture.FromTemplate);
             var (reviewed, evidenceId, sourceId) = await SeedRecoveryAsync(h, mode,
                 timing == "admission" ? assertion : true);
             Task<LandRequestResult> Request() => h.RequestAsync(expectedSourceSha: reviewed,
@@ -167,7 +192,10 @@ public sealed class CheckpointSourceApprovalTests
             var traceStart = h.Fixture.Git.Trace.Count;
             if (timing == "admission" && assertion != true)
             {
-                var error = await Should.ThrowAsync<ConflictException>(Request, label);
+                ConflictException error;
+                using (TestTrace.ChunkSpan("approval request"))
+                    error = await Should.ThrowAsync<ConflictException>(Request, label);
+                using var refusal = TestTrace.ChunkSpan("approval observe");
                 error.Code.ShouldBe("review_evidence_source_not_clean", label);
                 await using var db = h.CreateContext();
                 (await db.AgentTaskLandRequests.CountAsync()).ShouldBe(0, label);
@@ -176,24 +204,36 @@ public sealed class CheckpointSourceApprovalTests
                 continue;
             }
 
-            var accepted = await Request();
+            LandRequestResult accepted;
+            using (TestTrace.ChunkSpan("approval request"))
+                accepted = await Request();
             accepted.Status.ShouldBe("queued", label);
             if (timing == "resume")
             {
                 await using var db = h.CreateContext();
-                await db.StageOutcomes.Where(o => o.Id == evidenceId)
-                    .ExecuteUpdateAsync(s => s.SetProperty(o => o.ReviewedSourceClean, assertion));
-                await h.RestartServicesAsync();
+                using (TestTrace.ChunkSpan("approval change"))
+                    await db.StageOutcomes.Where(o => o.Id == evidenceId)
+                        .ExecuteUpdateAsync(s => s.SetProperty(o => o.ReviewedSourceClean, assertion));
+                using (TestTrace.ChunkSpan("approval restart"))
+                    await h.RestartServicesAsync();
             }
-            var remoteSource = (await h.Fixture.RequiredAsync(h.Fixture.Remote, "rev-parse",
-                h.Fixture.SourceRef)).Trim();
-            var remoteTarget = (await h.Fixture.RequiredAsync(h.Fixture.Remote, "rev-parse",
-                h.Fixture.TargetRef)).Trim();
-            var localBranches = await h.Fixture.RequiredAsync(h.Fixture.Repository,
-                "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/");
+            string remoteSource, remoteTarget, localBranches;
+            using (TestTrace.ChunkSpan("approval snapshot"))
+            {
+                remoteSource = (await h.Fixture.RequiredAsync(h.Fixture.Remote, "rev-parse",
+                    h.Fixture.SourceRef)).Trim();
+                remoteTarget = (await h.Fixture.RequiredAsync(h.Fixture.Remote, "rev-parse",
+                    h.Fixture.TargetRef)).Trim();
+                localBranches = await h.Fixture.RequiredAsync(h.Fixture.Repository,
+                    "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/");
+            }
             h.Fixture.Git.Trace.Clear();
-            if (timing == "resume") await h.RunAsync();
-            else await h.RunQueuedAsync();
+            using (TestTrace.ChunkSpan(timing == "resume" ? "approval resume" : "approval run"))
+            {
+                if (timing == "resume") await h.RunAsync();
+                else await h.RunQueuedAsync();
+            }
+            using var observe = TestTrace.ChunkSpan("approval observe");
             if (assertion == true)
             {
                 var op = (await h.OperationAsync()).ShouldNotBeNull(label);
@@ -222,15 +262,20 @@ public sealed class CheckpointSourceApprovalTests
         foreach (bool? assertion in new bool?[] { false, null })
         {
             var label = $"published-cleanup {mode} clean={assertion?.ToString() ?? "null"}";
-            await using var h = new LandingSafetyHarness();
+            using var scenario = TraceCase(++ordinal, mode, "published", assertion);
+            await using var h = Construct(() => new LandingSafetyHarness());
+            if (scenario is not null) h.CommandInterceptor = new SqlTrace();
             await h.InitializeAsync();
+            scenario?.SetTag("template", h.Fixture.FromTemplate);
             string reviewed;
             Guid evidenceId;
             Guid? sourceId;
             if (mode == "ordinary")
             {
-                reviewed = await h.AddSourceAsync();
+                using (TestTrace.ChunkSpan("approval source"))
+                    reviewed = await h.AddSourceAsync();
                 sourceId = null;
+                using var seed = TestTrace.ChunkSpan("approval seed");
                 await using var db = h.CreateContext();
                 var evidence = new StageOutcome
                 {
@@ -250,23 +295,38 @@ public sealed class CheckpointSourceApprovalTests
                 (reviewed, evidenceId, sourceId) = await SeedRecoveryAsync(h, mode, true);
             }
             var sentinel = Path.Combine(h.Fixture.Source, ".antiphon", "report.md");
-            Directory.CreateDirectory(Path.GetDirectoryName(sentinel)!);
-            await File.WriteAllTextAsync(sentinel, "owned cleanup residue");
-            await h.RequestAsync(expectedSourceSha: reviewed, reviewEvidenceId: evidenceId,
-                recoverReviewedSource: mode == "self", adoptFromTaskId: sourceId);
-            await h.RunQueuedAsync();
-            var published = (await h.OperationAsync()).ShouldNotBeNull(label);
-            new AgentTaskLandingState().HasPublication(published).ShouldBeTrue(label);
-            published.Cleanup.ShouldBe(LandCleanupStatus.Refused, label);
+            using (TestTrace.ChunkSpan("approval sentinel write"))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(sentinel)!);
+                await File.WriteAllTextAsync(sentinel, "owned cleanup residue");
+            }
+            using (TestTrace.ChunkSpan("approval request"))
+                await h.RequestAsync(expectedSourceSha: reviewed, reviewEvidenceId: evidenceId,
+                    recoverReviewedSource: mode == "self", adoptFromTaskId: sourceId);
+            using (TestTrace.ChunkSpan("approval run"))
+                await h.RunQueuedAsync();
+            AgentTaskLanding published;
+            using (TestTrace.ChunkSpan("approval observe cut"))
+            {
+                published = (await h.OperationAsync()).ShouldNotBeNull(label);
+                new AgentTaskLandingState().HasPublication(published).ShouldBeTrue(label);
+                published.Cleanup.ShouldBe(LandCleanupStatus.Refused, label);
+            }
+            using (TestTrace.ChunkSpan("approval change"))
             await using (var db = h.CreateContext())
                 await db.StageOutcomes.Where(o => o.Id == evidenceId)
                     .ExecuteUpdateAsync(s => s.SetProperty(o => o.ReviewedSourceClean, assertion));
             var verifierCalls = h.Verifier.Calls;
             h.Fixture.Git.Trace.Clear();
-            await h.RestartServicesAsync();
-            File.Delete(sentinel);
-            await h.RequestCleanupRetryAsync(published.Id);
-            await h.RunQueuedAsync();
+            using (TestTrace.ChunkSpan("approval restart"))
+                await h.RestartServicesAsync();
+            using (TestTrace.ChunkSpan("approval sentinel delete"))
+                File.Delete(sentinel);
+            using (TestTrace.ChunkSpan("approval retry request"))
+                await h.RequestCleanupRetryAsync(published.Id);
+            using (TestTrace.ChunkSpan("approval retry run"))
+                await h.RunQueuedAsync();
+            using var observe = TestTrace.ChunkSpan("approval observe");
             var after = (await h.OperationAsync()).ShouldNotBeNull(label);
             after.Id.ShouldBe(published.Id, label);
             after.Cleanup.ShouldBe(LandCleanupStatus.Complete, label);
@@ -276,28 +336,82 @@ public sealed class CheckpointSourceApprovalTests
         }
     }
 
+    private static Activity? TraceCase(int ordinal, string mode, string cut, bool? clean, bool? latched = null)
+    {
+        var span = TestTrace.ChunkSpan("approval case", "ordinal", ordinal);
+        span?.SetTag("mode", mode);
+        span?.SetTag("cut", cut);
+        span?.SetTag("clean", clean?.ToString() ?? "null");
+        if (latched.HasValue) span?.SetTag("latched", latched.Value);
+        return span;
+    }
+
+    private static T Construct<T>(Func<T> create)
+    {
+        using var span = TestTrace.ChunkSpan("approval construct");
+        return create();
+    }
+
+    // Only installed for a chunk trace. Use EF's completed interval, excluding reader consumption.
+    private sealed class SqlTrace : DbCommandInterceptor
+    {
+        private static T Completed<T>(CommandExecutedEventData data, T result)
+        {
+            using var span = TestTrace.Source.StartActivity("approval sql", ActivityKind.Internal,
+                Activity.Current?.Context ?? default, startTime: data.StartTime);
+            span?.SetTag("kind", data.CommandSource);
+            span?.SetTag("method", data.ExecuteMethod);
+            span?.SetEndTime(data.StartTime.UtcDateTime + data.Duration);
+            return result;
+        }
+
+        public override DbDataReader ReaderExecuted(DbCommand command, CommandExecutedEventData eventData,
+            DbDataReader result) => Completed(eventData, result);
+
+        public override ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData,
+            DbDataReader result, CancellationToken cancellationToken = default) => new(Completed(eventData, result));
+
+        public override int NonQueryExecuted(DbCommand command, CommandExecutedEventData eventData,
+            int result) => Completed(eventData, result);
+
+        public override ValueTask<int> NonQueryExecutedAsync(DbCommand command, CommandExecutedEventData eventData,
+            int result, CancellationToken cancellationToken = default) => new(Completed(eventData, result));
+
+        public override object? ScalarExecuted(DbCommand command, CommandExecutedEventData eventData,
+            object? result) => Completed(eventData, result);
+
+        public override ValueTask<object?> ScalarExecutedAsync(DbCommand command, CommandExecutedEventData eventData,
+            object? result, CancellationToken cancellationToken = default) => new(Completed(eventData, result));
+    }
+
     private static async Task<(string Reviewed, Guid EvidenceId, Guid? SourceId)> SeedRecoveryAsync(
         LandingSafetyHarness h, string mode, bool? clean)
     {
-        var ownerHead = await h.AddSourceAsync();
-        await h.Fixture.RequiredAsync(h.Fixture.Source, "push", "origin", h.Fixture.SourceRef);
-        var reviewed = ownerHead;
+        string ownerHead, reviewed;
         Guid? sourceId = null;
-        string sourceRef = h.Fixture.SourceRef;
-        string sourcePath = h.Fixture.Source;
-        if (mode == "adoption")
+        string sourceRef, sourcePath;
+        using (TestTrace.ChunkSpan("approval source"))
         {
-            sourceId = Guid.NewGuid();
-            sourceRef = $"refs/heads/feat/card-task-{sourceId:N}";
-            sourcePath = Path.Combine(h.Fixture.Root, "trees", "reviewed-repair");
-            await h.Fixture.RequiredAsync(h.Fixture.Repository, "worktree", "add", "-b", sourceRef[11..],
-                sourcePath, ownerHead);
-            await File.WriteAllTextAsync(Path.Combine(sourcePath, "repair.txt"), "reviewed repair\n");
-            await h.Fixture.RequiredAsync(sourcePath, "add", ".");
-            await h.Fixture.RequiredAsync(sourcePath, "commit", "-m", "reviewed repair");
-            reviewed = (await h.Fixture.RequiredAsync(sourcePath, "rev-parse", "HEAD")).Trim();
-            await h.Fixture.RequiredAsync(sourcePath, "push", "origin", sourceRef);
+            ownerHead = await h.AddSourceAsync();
+            await h.Fixture.RequiredAsync(h.Fixture.Source, "push", "origin", h.Fixture.SourceRef);
+            reviewed = ownerHead;
+            sourceRef = h.Fixture.SourceRef;
+            sourcePath = h.Fixture.Source;
+            if (mode == "adoption")
+            {
+                sourceId = Guid.NewGuid();
+                sourceRef = $"refs/heads/feat/card-task-{sourceId:N}";
+                sourcePath = Path.Combine(h.Fixture.Root, "trees", "reviewed-repair");
+                await h.Fixture.RequiredAsync(h.Fixture.Repository, "worktree", "add", "-b", sourceRef[11..],
+                    sourcePath, ownerHead);
+                await File.WriteAllTextAsync(Path.Combine(sourcePath, "repair.txt"), "reviewed repair\n");
+                await h.Fixture.RequiredAsync(sourcePath, "add", ".");
+                await h.Fixture.RequiredAsync(sourcePath, "commit", "-m", "reviewed repair");
+                reviewed = (await h.Fixture.RequiredAsync(sourcePath, "rev-parse", "HEAD")).Trim();
+                await h.Fixture.RequiredAsync(sourcePath, "push", "origin", sourceRef);
+            }
         }
+        using var seed = TestTrace.ChunkSpan("approval seed");
         await using var db = h.CreateContext();
         var owner = await db.AgentTasks.SingleAsync(t => t.Id == h.Fixture.TaskId);
         owner.Status = AgentTaskStatus.Failed;
