@@ -376,6 +376,7 @@ internal static class AntiphonComposition
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<DesktopRunnerHostPollClient>()));
         builder.Services.AddScoped<IHostStatsCountersStore, HostStatsCountersStore>();
+        builder.Services.AddScoped<IHostLoadCapacityStore, HostLoadCapacityStore>();
         builder.Services.AddSingleton<IHostStatsAntiphonCounters, HostStatsAntiphonCounters>();
         Antiphon.Server.Infrastructure.HostLoad.HostLoadRegistration.AddHostLoadHistory(builder.Services, builder.Configuration);
         builder.Services.Configure<DiagnosticsSettings>(builder.Configuration.GetSection("Diagnostics"));
