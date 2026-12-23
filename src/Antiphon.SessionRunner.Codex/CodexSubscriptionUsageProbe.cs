@@ -34,8 +34,9 @@ public sealed class CodexSubscriptionUsageProbe : ICodexQuotaProbe, IAsyncDispos
     private static readonly TimeSpan StartupQuiescence = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan CleanupInterval = TimeSpan.FromSeconds(5);
     private readonly SemaphoreSlim _gate = new(CodexQuotaReadRequest.Concurrency, CodexQuotaReadRequest.Concurrency);
-    // A null entry owns the home while a request or cleanup is active. A child entry retains exit custody.
-    private readonly Dictionary<string, Child?> _homes = new(StringComparer.Ordinal);
+    // A request or sweep owns both identities while the retained handle is absent.
+    private sealed record Reservation(Guid BindingId, Child? Retained = null);
+    private readonly Dictionary<string, Reservation> _homes = new(StringComparer.Ordinal);
     private readonly Func<ICodexPhoneHomeSettings> _settings;
     private readonly Func<ProcessStartInfo, Process?> _start;
     private readonly Action<Process> _kill;
@@ -117,10 +118,11 @@ public sealed class CodexSubscriptionUsageProbe : ICodexQuotaProbe, IAsyncDispos
                 out var identity, _additionalInteractiveHomes);
             lock (_homes)
             {
-                // Also bound custody if termination keeps failing across many rotations.
-                if (_homes.ContainsKey(identity) || _homes.Count >= CodexQuotaReadRequest.MaxEnrollments)
+                // A new generation changes the home, but cannot displace a live child.
+                if (_homes.Count >= CodexQuotaReadRequest.MaxEnrollments || _homes.ContainsKey(identity)
+                    || _homes.Values.Any(entry => entry.BindingId == binding.BindingId))
                     return new(request, CodexQuotaReadStatus.Unavailable);
-                _homes.Add(identity, null);
+                _homes.Add(identity, new Reservation(binding.BindingId));
                 reservedHome = identity;
             }
 
@@ -182,36 +184,41 @@ public sealed class CodexSubscriptionUsageProbe : ICodexQuotaProbe, IAsyncDispos
                 return;
             }
 
-            _homes[home] = retained;
+            _homes[home] = _homes[home] with { Retained = retained };
             // Collection may be disabled before another request arrives.
-            _reaper ??= ReapPeriodicallyAsync(_stopping.Token);
+            if (Volatile.Read(ref _disposed) == 0)
+                _reaper ??= ReapPeriodicallyAsync(drainOnly: false, _stopping.Token);
         }
     }
 
     private async Task SweepRetainedAsync()
     {
-        KeyValuePair<string, Child?>[] retained;
+        KeyValuePair<string, Reservation>[] retained;
         lock (_homes)
         {
-            retained = _homes.Where(entry => entry.Value is not null).ToArray();
-            foreach (var (home, _) in retained)
-                _homes[home] = null;
+            retained = _homes.Where(entry => entry.Value.Retained is not null).ToArray();
+            foreach (var (home, reservation) in retained)
+                _homes[home] = reservation with { Retained = null };
         }
 
         await Task.WhenAll(retained.Select(async entry =>
         {
-            var child = entry.Value!;
+            var child = entry.Value.Retained!;
             ReleaseHome(entry.Key, await StopAsync(child) ? null : child);
         }));
     }
 
-    private async Task ReapPeriodicallyAsync(CancellationToken ct)
+    private async Task ReapPeriodicallyAsync(bool drainOnly, CancellationToken ct)
     {
         using var timer = new PeriodicTimer(CleanupInterval, _time);
         try
         {
             while (await timer.WaitForNextTickAsync(ct))
+            {
                 await SweepRetainedAsync();
+                if (drainOnly && _homes.Count == 0)
+                    return;
+            }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
     }
@@ -229,6 +236,10 @@ public sealed class CodexSubscriptionUsageProbe : ICodexQuotaProbe, IAsyncDispos
         if (_reaper is not null)
             await _reaper;
         await SweepRetainedAsync();
+        // Admission is closed and all other owners have joined. Only this loop can
+        // touch the survivors, even after the stopping token is disposed.
+        if (_homes.Count != 0)
+            _reaper = ReapPeriodicallyAsync(drainOnly: true, CancellationToken.None);
         _stopping.Dispose();
     }
 
