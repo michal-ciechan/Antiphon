@@ -61,6 +61,8 @@ public sealed partial class TaskTimingEndpointTests
                 services.AddSingleton<IAgentTaskLaunchSink>(sink);
                 services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
                 services.AddSingleton<DelegationWorkspaceResolver>();
+                services.AddSingleton(DispatchProxy.Create<IGitWorkspace, OutsideRepository>());
+                services.AddSingleton<ITaskProgressGit>(new FakeTaskProgressGit());
                 services.AddDelegationWorktreeGraph();
                 services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
                 services.AddScoped<AgentTaskService>();
@@ -144,6 +146,7 @@ public sealed partial class TaskTimingEndpointTests
         {
             nameof(IGitWorkspace.GetWorkspaceInfoAsync) => Task.FromResult(new WorkspaceGitInfoDto((string)args![0]!, false, null, null, false)),
             nameof(IGitWorkspace.GetRepoToplevelAsync) => Task.FromResult<string?>(null),
+            nameof(IGitWorkspace.CountRangeAsync) => Task.FromResult<(int?, int?)>((null, null)),
             _ => throw new NotSupportedException(method.Name),
         };
     }
@@ -153,7 +156,9 @@ public sealed partial class TaskTimingEndpointTests
     {
         await using var workspace = new ReportWorkspace();
         var settings = new DelegationSettings { ReportStorageRoot = workspace.Main, DistillMinChars = 1 };
-        var store = new AgentReportStore(DispatchProxy.Create<IGitWorkspace, OutsideRepository>(), Options.Create(settings),
+        var git = DispatchProxy.Create<IGitWorkspace, OutsideRepository>();
+        var progress = new FakeTaskProgressGit();
+        var store = new AgentReportStore(git, Options.Create(settings),
             NullLogger<AgentReportStore>.Instance)
         {
             BeforePublishAsync = _ => { w.Clock.Advance(TimeSpan.FromSeconds(1)); return Task.CompletedTask; },
@@ -163,6 +168,8 @@ public sealed partial class TaskTimingEndpointTests
             connectionString: w.Connection, configureServices: collection =>
             {
                 collection.AddSingleton(observer);
+                collection.AddSingleton(git);
+                collection.AddSingleton<ITaskProgressGit>(progress);
                 collection.AddSingleton<IRemoteSettlementSync>(sync);
                 collection.AddSingleton<IAgentReportStore>(store);
             });
@@ -175,12 +182,12 @@ public sealed partial class TaskTimingEndpointTests
             row.WorkingDirectory = w.Root;
             row.Workspace = WorkspaceMode.Worktree;
             row.RunnerId = "fixture";
-            row.RepoPath = workspace.Main;
+            row.RepoPath = w.Root;
             row.WorktreePath = workspace.Worktree;
             row.RemoteWorktreePath = w.Root;
             row.WorktreeBranch = RemoteWorkspaceService.OwnedBranch(row.Id);
             row.WorktreeBaseSha = new string('a', 40);
-            var baseline = new ProgressSourceBaseline(workspace.Main, Path.Combine(workspace.Main, ".git"),
+            var baseline = new ProgressSourceBaseline(w.Root, Path.Combine(w.Root, ".git"),
                 row.Id, row.WorktreePath, "refs/heads/" + row.WorktreeBranch, row.WorktreeBaseSha,
                 new ProgressRemoteBaseline(ProgressRemoteState.Present, row.WorktreeBaseSha));
             row.ProgressBaselineJson = TaskProgressJson.SerializeBaseline(new ProgressBaselineSnapshot(1,
@@ -212,6 +219,7 @@ public sealed partial class TaskTimingEndpointTests
         debts.Count.ShouldBe(success ? 1 : 0);
         if (success)
         {
+            progress.Trace.ShouldContain(call => call.Contains(new string('b', 40)), "source object checked in memory");
             debts.Single().State.ShouldBe(AgentTaskSyncDebtState.Pending);
             debts.Single().SourceSha.ShouldBe(new string('b', 40));
         }
