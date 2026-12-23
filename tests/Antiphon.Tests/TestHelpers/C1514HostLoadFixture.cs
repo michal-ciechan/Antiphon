@@ -413,6 +413,7 @@ internal sealed class C1514HostLoadWorld : IAsyncDisposable
 internal sealed class C1514Clock : TimeProvider
 {
     public DateTimeOffset Utc { get; set; } = C1514HostLoadWorld.T0;
+    public TimeProvider Timers { get; set; } = TimeProvider.System;
     public override DateTimeOffset GetUtcNow() => Utc;
 }
 internal sealed class C1514HostProbe : IHostStatsProbe

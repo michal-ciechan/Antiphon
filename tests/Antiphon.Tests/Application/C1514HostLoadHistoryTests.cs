@@ -240,10 +240,16 @@ public class C1514HostLoadHistoryTests(C1514HostLoadFixture fixture)
             world.ReadLimit = 1;
             var gate = new C1514HostLoadSqlProbe { Hold = sql => sql.Contains("INSERT INTO \"HostLoadSamples\"", StringComparison.Ordinal) };
             world.Interceptor = gate; world.RecreateServices(); await world.PollOnceAsync("grok-linux", world.Token);
+            // Keep the deliberately blocked write off wall time. Once it reaches SQL its
+            // deadline is registered, so subsequent history polls can use real timers.
+            var ingestTimers = new ControlledTimeProvider();
+            world.Clock.Timers = ingestTimers;
             var held = world.Own(world.ProcessOneAsync(world.Token));
             try
             {
                 await world.WaitForAsync(gate.Entered.Task);
+                world.Clock.Timers = TimeProvider.System;
+                ingestTimers.Events.ShouldNotBeEmpty("the held insert must use a controlled deadline");
                 for (var i = 1; i < 4; i++) await world.ProduceAsync(C1514HostLoadWorld.T0.AddSeconds(i * 5));
                 (await world.PollOnceAsync("grok-linux", world.Token)).ShouldBeTrue();
                 (await world.PollOnceAsync("grok-linux", world.Token)).ShouldBeTrue();
