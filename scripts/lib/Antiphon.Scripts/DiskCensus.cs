@@ -218,12 +218,13 @@ namespace Antiphon.Scripts
             {
                 // A bind of an ancestor can hide nesting even with distinct population inodes.
                 var compareBackingPaths = work.Device == tempNode.Device && workMount != tempMount;
+                var tempMapping = new DiskCensusMount(temp, tempMount, tempNode.Device);
                 string? projectedTemp = null, projectedWork = null;
-                if (tempMount == temp || compareBackingPaths)
+                if (tempMapping.IsExactMount || compareBackingPaths)
                 {
-                    var inventory = DiskCensusMount.Project(io.ReadMountInfo(),
-                        new(temp, tempMount, tempNode.Device), new(root, workMount, work.Device));
-                    if (inventory is not { } mappings || (tempMount == temp && mappings.Temp == null))
+                    var inventory = DiskCensusMount.Project(io.ReadMountInfo(), tempMapping, new(root, workMount, work.Device));
+                    // Either inventory can identify an exact temp mount, even with no evidence directories.
+                    if (inventory is not { } mappings || (tempMapping.IsExactMount && mappings.Temp == null))
                     {
                         Incomplete(temp, "mount");
                         return;
