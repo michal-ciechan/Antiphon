@@ -690,6 +690,17 @@ public class AgentControlServiceIntegrationTests
             var freshAdapter = new FakeAgentProtocolAdapter();
             await using var harness = BuildHarness(tempRoot, [firstAdapter, freshAdapter], defaultKind: "ClaudeCode");
 
+            async Task WaitForLaunchIdleAsync(string label)
+            {
+                // CARD-2681: await queue completion, including persistence after adapter start.
+                // Provisional 23s guard: twice the 11.49s gated launch (6e49e2a9). Revisit with
+                // the next 20 comparable loaded waits in 14 days (CARD-1563). No loaded p95 yet.
+                using var span = TestTrace.Span(label);
+                await LoadTimeoutWait.UntilSignaledAsync(
+                    ct => harness.LaunchQueue.WaitForIdleAsync(Timeout.InfiniteTimeSpan, ct),
+                    clock: null, budget: null, wallCap: TimeSpan.FromSeconds(23), label: label);
+            }
+
             var agent = await harness.AgentService.CreateAsync(
                 new CreateAgentRequest(
                     "Reuse Pane Grok",
@@ -699,7 +710,7 @@ public class AgentControlServiceIntegrationTests
 
             var first = await harness.Control.StartAsync(
                 agent.Id, new StartAgentRequest(Fresh: true, RemoteControl: false), CancellationToken.None);
-            var idle = harness.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
+            var idle = WaitForLaunchIdleAsync("Herdr queue idle after first launch");
             try
             {
                 if (Environment.GetEnvironmentVariable("CARD2681_HOLD") != "never")
@@ -725,7 +736,7 @@ public class AgentControlServiceIntegrationTests
             var control = scope.ServiceProvider.GetRequiredService<AgentControlService>();
             var second = await control.StartAsync(
                 agent.Id, new StartAgentRequest(Fresh: true, RemoteControl: false), CancellationToken.None);
-            await harness.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
+            await WaitForLaunchIdleAsync("Herdr queue idle after second launch");
 
             second.PersistentSessionId.ShouldNotBe(first.PersistentSessionId);
             freshAdapter.StartedHerdr.ShouldNotBeNull();
