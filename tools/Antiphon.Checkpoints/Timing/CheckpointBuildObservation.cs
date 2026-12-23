@@ -127,8 +127,11 @@ internal sealed class CheckpointBuildObservation(string runDirectory, string run
             }
             var shards = records.Select(record => record.StartedAt!.Value.UtcDateTime.Date).Distinct().Count();
             var stagingBytes = records.Max(record => JsonSerializer.SerializeToUtf8Bytes(record, TimingJournal.Json).Length);
-            if (!BuildObservationReplay.WithinTaskBudget(runDirectory, shards,
-                    _recordBytes + DiagnosticReserve + stagingBytes, budget.Token))
+            var shared = Guid.TryParse(taskId, out var task)
+                ? TaskPhaseJournal.Inventory(Path.GetDirectoryName(runDirectory)!, budget.Token).Where(s => s.Task == task).ToArray()
+                : [];
+            if (!BuildObservationReplay.WithinTaskBudget(runDirectory, shards + shared.Length,
+                    _recordBytes + DiagnosticReserve + stagingBytes + checked((int)shared.Sum(s => s.Size)), budget.Token))
                 throw new TimingReadBoundException();
 
             var path = JournalRoot(runDirectory);

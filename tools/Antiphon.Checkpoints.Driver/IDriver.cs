@@ -20,6 +20,8 @@ public sealed record DriverRequest(
 {
     // A non-null result refuses the already prepared request before the build child starts.
     internal Func<CancellationToken, Task<DriverResult?>>? BeforeBuildStart { get; init; }
+    internal Action? PhaseStarted { get; init; }
+    internal Action? PhaseExited { get; init; }
     internal IBuildLaunchObservation? BuildObservation { get; init; }
 
     // Inherited environment names starting with one of these (ignoring case) are removed before Environment is applied.

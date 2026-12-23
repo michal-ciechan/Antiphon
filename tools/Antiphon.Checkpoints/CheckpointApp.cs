@@ -51,6 +51,10 @@ public static class CheckpointApp
         public Func<string>? RowStamp { get; init; }
         internal Func<string>? RunStamp { get; init; }
         internal ReportHost? ReportHost { get; init; }
+        internal HttpMessageHandler? PhaseHandler { get; init; }
+        internal TimingFault PhaseFault { get; init; }
+        internal BuildObservationPublication PhasePublication { get; init; } = new();
+        internal Action<string>? PhaseBoundary { get; init; }
         internal Func<string, TimingJournal>? BuildObservationJournal { get; init; }
         internal BuildObservationPublication BuildObservationPublication { get; init; } = new();
         internal string? HostSnapshotText { get; init; }
@@ -200,6 +204,8 @@ public static class CheckpointApp
         state.HardWallTimeoutAt = budget.StartedAt + budget.HardWallLimit;
         var scheduler = new RunScheduler(driver, platform, runtime.TimeProvider ?? TimeProvider.System, context);
         // The owner's session GUID identifies its launch attempt on broker lease records.
+        var phases = TaskPhases.Start(runtime.TimeProvider ?? TimeProvider.System, owner.TaskId, owner.SessionId,
+            owner.Attempt, "grouped", state.RunId);
         var buildObservation = request.ObserveBuilds
             ? new CheckpointBuildObservation(runDirectory, state.RunId, owner.TaskId, owner.SessionId,
                 runtime.TimeProvider ?? TimeProvider.System)
@@ -259,6 +265,7 @@ public static class CheckpointApp
                 SourceGuard = sourceGuard,
                 ExpectedSourceSha = request.ExpectedSourceSha,
                 TimingRoot = Environment.GetEnvironmentVariable("ANTIPHON_TEST_TIMING_ROOT"),
+                Phases = phases,
                 BuildObservation = buildObservation,
             }, workCancel.Token).ConfigureAwait(false);
             }
@@ -389,9 +396,19 @@ public static class CheckpointApp
 
         var finalizationTime = runtime.TimeProvider ?? TimeProvider.System;
         var finalizationStarted = finalizationTime.GetTimestamp();
+        var phaseStart = phases?.Now();
         var finalizationPhaseStarted = finalizationStarted;
         void FinalizationPhase(string phase)
         {
+            if (phaseStart is { } start)
+            {
+                runtime.PhaseBoundary?.Invoke(phase);
+                var finish = phases!.Now();
+                if (phase != "output-discovery")
+                    phases.Record(phase switch { "output-cleanup" => "cleanup", "report-publication" => "report", _ => "evidence" },
+                        start, end: finish);
+                phaseStart = finish;
+            }
             var ended = finalizationTime.GetTimestamp();
             Note(FormattableString.Invariant($"FINALIZATION phase={phase} seconds={finalizationTime.GetElapsedTime(finalizationPhaseStarted, ended).TotalSeconds:F3}"));
             finalizationPhaseStarted = ended;
@@ -485,6 +502,8 @@ public static class CheckpointApp
             runtime.BuildObservationPublication.Queue(token => buildObservation.PublishAsync(
                 runtime.BuildObservationJournal, Console.Error.WriteLine, cleanupStartedAt, cleanupEndedAt, model.CleanedOutputs, token),
                 runtime.TimeProvider);
+        if (phases != null)
+            await phases.PublishAsync(runDirectory, model.ExitCode, model.Budget.AdmissionOnlySeconds, runtime);
         return model.ExitCode;
         }
         finally

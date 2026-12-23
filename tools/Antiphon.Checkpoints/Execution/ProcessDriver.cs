@@ -114,6 +114,7 @@ public sealed class ProcessDriver : IDriver
             else if (prelaunch is null)
             {
                 started = true;
+                request.PhaseStarted?.Invoke();
                 if (request.BuildObservation is { } observation)
                     observation.LaunchedAt = DateTimeOffset.UtcNow;
                 _running.TryAdd(process, 0);
@@ -121,6 +122,7 @@ public sealed class ProcessDriver : IDriver
                     line => { lock (outputGate) Capture(line, stdout, log, request.OnOutput); },
                     line => { lock (outputGate) Capture(line, stderr, log, request.OnOutput); });
                 await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+                request.PhaseExited?.Invoke();
                 processExit = process.ExitCode;
                 exitedAt = DateTimeOffset.UtcNow;
                 if (request.BuildObservation is { } completed)

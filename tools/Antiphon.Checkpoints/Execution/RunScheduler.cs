@@ -29,6 +29,7 @@ public sealed class SchedulerRequest
     public SourceRunGuard? SourceGuard { get; init; }
     public string? ExpectedSourceSha { get; init; }
     public string? TimingRoot { get; init; }
+    internal TaskPhases? Phases { get; init; }
     internal CheckpointBuildObservation? BuildObservation { get; init; }
     internal Func<CheckpointBuildBinding, CancellationToken, Task>? BeforeBuildReceiptWrite { get; init; }
 }
@@ -422,6 +423,7 @@ public sealed class RunScheduler
     {
         using var activity = budget.Work();
         var wallStarted = _buildTimeProvider.GetTimestamp();
+        var phase = request.Phases?.Begin(null, build.Id, build.Project, request.State.Source.Start);
         var observation = request.BuildObservation?.Begin("grouped-producer", build.Id, build.Project, request.State.Source.Start);
         long? admittedAt = null;
         try
@@ -457,8 +459,10 @@ public sealed class RunScheduler
         {
             progress.Slot = "acquiring";
             Publish(request);
+            phase?.Waiting();
             await using var lease = await budget.AcquireAsync(request.Slots, session, "build:" + build.Id, activity,
                 TimeSpan.FromMinutes(request.Manifest.Build.SlotWaitMinutes), value => progress.WaitedSeconds = Math.Max(progress.WaitedSeconds, value), cancellationToken).ConfigureAwait(false);
+            phase?.Granted(lease);
             progress.Slot = lease.State;
             if (observation is not null)
                 observation.RecordLease(lease);
@@ -499,6 +503,7 @@ public sealed class RunScheduler
                 TimeSpan.FromMinutes(deadlineMinutes),
                 _buildTimeProvider,
                 cancellationToken).ConfigureAwait(false);
+            phase?.Built(result.TimedOut ? ExitCodes.Timeout : result.ExitCode);
             sourceOk = request.SourceGuard?.Observe() != false;
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -520,11 +525,14 @@ public sealed class RunScheduler
                 var defersLaunch = _driver is ProcessDriver;
                 if (!defersLaunch && await CheckLaunchAsync(token).ConfigureAwait(false) is { } refused)
                     return refused;
+                if (!defersLaunch) phase?.Launched();
                 if (!defersLaunch && observation is not null)
                     observation.LaunchedAt = _buildTimeProvider.GetUtcNow();
                 var driven = await _driver.RunAsync(new DriverRequest("dotnet", args, request.WorkingDirectory, log)
                 {
                     BeforeBuildStart = defersLaunch ? CheckLaunchAsync : null,
+                    PhaseStarted = phase == null ? null : phase.Launched,
+                    PhaseExited = phase == null ? null : phase.Exited,
                     BuildObservation = observation,
                 }, token).ConfigureAwait(false);
                 if (!defersLaunch && observation is not null)
@@ -537,6 +545,7 @@ public sealed class RunScheduler
             result = null;
             MarkBuildCanceled();
         }
+        finally { phase?.Released(); }
 
         if (result is not null)
         {
@@ -586,6 +595,8 @@ public sealed class RunScheduler
         {
             progress.WallSeconds = _buildTimeProvider.GetElapsedTime(wallStarted).TotalSeconds;
             progress.ExecutedSeconds = admittedAt is long at ? _buildTimeProvider.GetElapsedTime(at).TotalSeconds : 0;
+            phase?.FinishBuild(progress.State == "ok" ? "ok" : progress.State == "failed"
+                ? TaskPhases.Outcome(progress.AdmissionExitCode == 0 ? ExitCodes.FailedTests : progress.AdmissionExitCode) : "canceled");
             if (observation is not null)
                 request.BuildObservation!.Complete(observation, progress.State, progress.Source.BuildSource);
         }
@@ -625,13 +636,16 @@ public sealed class RunScheduler
     {
         using var activity = budget.Work();
         var wallStarted = _buildTimeProvider.GetTimestamp();
+        var phase = request.Phases?.Begin(spec.Id, spec.Build, null, request.State.Source.Start);
         long? admittedAt = null;
         try
         {
         var started = _buildTimeProvider.GetUtcNow();
         // The scheduler published this row running with its slot acquiring just before calling here.
+        phase?.Waiting();
         await using var lease = await budget.AcquireAsync(request.Slots, session, spec.Id + "@" + (spec.Build ?? "command"), activity,
             TimeSpan.FromMinutes(request.Manifest.Build.SlotWaitMinutes), value => progress.WaitedSeconds = Math.Max(progress.WaitedSeconds, value), cancellationToken).ConfigureAwait(false);
+        phase?.Granted(lease);
         progress.Slot = lease.State;
         progress.SlotReason = lease.SlotReason;
         Publish(request);
@@ -682,6 +696,7 @@ public sealed class RunScheduler
         var minutes = RowDeadlineMinutes(spec, request.Manifest, request.RowTimeoutOverride);
         var result = await _rows.RunAsync(new RowRequest
         {
+            Activity = phase,
             Name = spec.Id,
             Project = build?.Project,
             OutputPath = build?.OutputPath,
@@ -729,6 +744,7 @@ public sealed class RunScheduler
         {
             progress.WallSeconds = _buildTimeProvider.GetElapsedTime(wallStarted).TotalSeconds;
             progress.ExecutedSeconds = admittedAt is long at ? _buildTimeProvider.GetElapsedTime(at).TotalSeconds : 0;
+            phase?.Released();
         }
     }
 

@@ -84,8 +84,17 @@ internal static class RowCommand
         row.Worktree = repo;
 
         row.Source.SourceMode = input.SourceMode;
-        var result = await ExecuteAsync(options, repo, project, outputPath, input, row, runtime).ConfigureAwait(false);
-        return row.Complete(result);
+        var phases = TaskPhases.Start(time, runtime.EnvironmentLookup("ANTIPHON_TASK_ID"),
+            runtime.EnvironmentLookup("ANTIPHON_SESSION_ID"), null, "standalone", row.RunId);
+        var result = await ExecuteAsync(options, repo, project, outputPath, input, row, runtime, phases).ConfigureAwait(false);
+        var report = phases?.Now();
+        var exit = row.Complete(result);
+        if (report.HasValue)
+        {
+            phases!.Record("report", report.Value);
+            await phases.PublishAsync(results, exit, null, runtime);
+        }
+        return exit;
     }
 
     private sealed record Outcome(int ExitCode, string? Reason = null, RowRunResult? Run = null);
@@ -128,7 +137,7 @@ internal static class RowCommand
     }
 
     private static async Task<Outcome> ExecuteAsync(Program.ArgSet options, string repo, string project, string outputPath,
-        Inputs input, Receipt row, CheckpointApp.Runtime runtime)
+        Inputs input, Receipt row, CheckpointApp.Runtime runtime, TaskPhases? phases)
     {
         var console = row.Console;
         var cancellationToken = runtime.CancellationToken;
@@ -139,7 +148,9 @@ internal static class RowCommand
 
         // (3) Source identity (CARD-0835).
         var capture = runtime.SourceCapture ?? SourceSnapshot.CaptureFor(runtime.Git);
+        var scan = phases?.Now();
         var start = capture(repo);
+        var activity = phases?.Begin(name, outputPath.TrimEnd('/'), project, start, scan);
         var source = new SourceEvidence { Start = start, SourceMode = input.SourceMode };
         row.Source = source;
         row.Commit = start.CaptureStatus == "known" && start.Commit is not null ? start.Commit : "unknown";
@@ -199,7 +210,9 @@ internal static class RowCommand
         }
 
         // (4) The host build slot (CARD-0589), after every input check so an invalid row never waits.
+        activity?.Waiting();
         await using var lease = await AcquireLeaseAsync(project, input, row, runtime).ConfigureAwait(false);
+        activity?.Granted(lease);
         if (observed is not null)
             observed.RecordLease(lease);
         RowRunResult? observedResult = null;
@@ -223,6 +236,7 @@ internal static class RowCommand
                 Expect = input.Expect,
                 Properties = input.Properties,
                 ResolvedBuildProperties = properties,
+                Activity = activity,
                 BuildObservation = observed,
                 Commit = row.Commit,
                 Source = source,
@@ -261,6 +275,7 @@ internal static class RowCommand
         }
         finally
         {
+            activity?.Released();
             if (observed is not null)
             {
                 observation!.Complete(observed, observedResult?.BuildState ?? "interrupted", source.BuildSource,

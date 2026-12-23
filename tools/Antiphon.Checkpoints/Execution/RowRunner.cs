@@ -20,6 +20,7 @@ public sealed class RowRequest
     public List<string> Expect { get; init; } = [];
     public List<KeyValuePair<string, string>> Properties { get; init; } = [];
     internal IReadOnlyList<string>? ResolvedBuildProperties { get; init; }
+    internal TaskPhases.Activity? Activity { get; init; }
     internal CheckpointBuildObservation.Attempt? BuildObservation { get; init; }
     public IReadOnlyList<string> KnownFlaky { get; init; } = [];
     public int Repeat { get; init; } = 1;
@@ -222,10 +223,13 @@ public sealed class RowRunner
             var buildArgs = BuildStep.BuildArguments(project!, properties, request.MaxCpuCount);
             if (request.BuildObservation is { } observedBuild && _driver is not ProcessDriver)
                 observedBuild.LaunchedAt = _time.GetUtcNow();
+            if (_driver is not ProcessDriver) request.Activity?.Launched();
             var built = await RowTimeout.RunWithDeadlineAsync(
                 _driver,
                 Child(request, fileName, buildArgs, "build.log", request.Environment) with
                 {
+                    PhaseStarted = request.Activity == null ? null : request.Activity.Launched,
+                    PhaseExited = request.Activity == null ? null : request.Activity.Exited,
                     BuildObservation = request.BuildObservation,
                     BeforeBuildStart = request.SourceBoundary is { } observe
                             ? _ => Task.FromResult<DriverResult?>(observe() ? null : new DriverResult(ExitCodes.Invalid, "", ""))
@@ -235,6 +239,10 @@ public sealed class RowRunner
                 _time,
                 cancellationToken).ConfigureAwait(false);
             buildWatch.Stop();
+            request.Activity?.Built(built.TimedOut ? ExitCodes.Timeout : built.ExitCode);
+            var verified = false;
+            try
+            {
             if (request.BuildObservation is { } completedBuild && _driver is not ProcessDriver)
                 completedBuild.ExitedAt = built.Exited;
             var buildSeconds = buildWatch.Elapsed.TotalSeconds;
@@ -263,6 +271,12 @@ public sealed class RowRunner
                 return WithTiming(refused, BuildOutcome(ExitCodes.Invalid, buildSeconds, false));
             }
             request.Source.BuildSource = "verified";
+            verified = true;
+            }
+            finally
+            {
+                request.Activity?.FinishBuild(verified ? "ok" : built.TimedOut ? "timeout" : "failed");
+            }
         }
 
         var trxPath = Path.Combine(request.ResultsDirectory, "run.trx");
@@ -295,8 +309,15 @@ public sealed class RowRunner
                 _time,
             cancellationToken).ConfigureAwait(false);
         var hostExit = _time.GetUtcNow();
-        var hostElapsed = _time.GetElapsedTime(hostStartTick);
-        var sourceStable = request.SourceBoundary?.Invoke() != false;
+        var hostEndTick = _time.GetTimestamp();
+        var hostElapsed = _time.GetElapsedTime(hostStartTick, hostEndTick);
+        PhaseTimings? split = null;
+        TrxParseResult parsed;
+        string? evidenceRefusal;
+        bool sourceStable;
+        try
+        {
+        sourceStable = request.SourceBoundary?.Invoke() != false;
         if (run.TimedOut)
             return WithTiming(TimeoutResult(request, buildState, buffer, combined, JournalDiagnosticFor(request, runEnvironment ?? request.Environment)), Unmeasured(ExitCodes.Timeout, "run", timedOut: true));
 
@@ -312,8 +333,8 @@ public sealed class RowRunner
             return WithTiming(noTrx, Unmeasured(ExitCodes.Invalid, "no-trx"));
         }
 
-        var parsed = TrxReport.Parse(trxPath, bindDigest: request.Source.SourceMode == SourceEvidence.StrictMode);
-        var evidenceRefusal = EvidenceRefusal(request);
+        parsed = TrxReport.Parse(trxPath, bindDigest: request.Source.SourceMode == SourceEvidence.StrictMode);
+        evidenceRefusal = EvidenceRefusal(request);
         if (evidenceRefusal is not null)
             combined.WriteLine("refused: " + evidenceRefusal);
         if (!parsed.Ok)
@@ -324,7 +345,14 @@ public sealed class RowRunner
             malformed.EvidenceRefusal = evidenceRefusal;
             return WithTiming(malformed, Unmeasured(ExitCodes.Invalid, "malformed"));
         }
-        var timings = PhaseTimings.Reduce(hostLaunch, hostExit, hostElapsed, parsed.Results);
+        split = PhaseTimings.Reduce(hostLaunch, hostExit, hostElapsed, parsed.Results);
+        }
+        finally
+        {
+            request.Activity?.Host(new(hostLaunch, hostStartTick), new(hostExit, hostEndTick),
+                run.TimedOut ? ExitCodes.Timeout : run.ExitCode, split, request.NoBuild && request.Source.BuildSource == "verified");
+        }
+        var timings = split;
 
         var repeatCheck = request.Repeat > 1
             ? RepeatEvidenceValidator.Validate(parsed, request.Repeat, nonce!, request.MinExecuted, request.Expect)
