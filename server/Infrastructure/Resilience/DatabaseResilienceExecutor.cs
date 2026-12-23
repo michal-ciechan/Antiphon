@@ -74,8 +74,8 @@ public sealed class DatabaseResilienceExecutor
             _database.Name,
             operation,
             budget,
-            exception => NpgsqlTransientFailureClassifier.IsRetryable(exception, _settings.CurrentValue, cancellationToken),
-            exception => NpgsqlTransientFailureClassifier.IsAvailabilityFailure(exception, _settings.CurrentValue, cancellationToken),
+            (exception, token) => NpgsqlTransientFailureClassifier.IsRetryable(exception, _settings.CurrentValue, token),
+            (exception, token) => NpgsqlTransientFailureClassifier.IsAvailabilityFailure(exception, _settings.CurrentValue, token),
             token => new ValueTask<T>(Once(read, token)),
             cancellationToken).ConfigureAwait(false);
     }

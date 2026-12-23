@@ -8,7 +8,7 @@ using Polly.Timeout;
 namespace Antiphon.Resilience;
 
 /// <summary>
-/// Outer handler for one named read client. Admitted GET/HEAD operations share a cached pipeline.
+/// Outer handler for one named read client. Admitted GETs and fixed read POSTs share a cached pipeline.
 /// Anything else is a single send.
 /// </summary>
 public sealed class AdmittedReadHandler : DelegatingHandler

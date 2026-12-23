@@ -7,6 +7,7 @@ public static class ResilienceClientNames
     public const string GitHubRead = "Resilience.GitHubRead";
     public const string GitHubIssuesRead = "Resilience.GitHubIssuesRead";
     public const string JiraRead = "Resilience.JiraRead";
+    public const string LinearRead = "Resilience.LinearRead";
     public const string ProviderProbeRead = "Resilience.ProviderProbeRead";
     public const string GitConnectivityRead = "Resilience.GitConnectivityRead";
 
@@ -16,6 +17,7 @@ public static class ResilienceClientNames
         GitHubRead,
         GitHubIssuesRead,
         JiraRead,
+        LinearRead,
         ProviderProbeRead,
         GitConnectivityRead,
     ];
@@ -31,6 +33,7 @@ public static class ResilienceDependencies
     public const string GitHub = "github";
     public const string GitHubIssues = "github-issues";
     public const string Jira = "jira";
+    public const string Linear = "linear";
     public const string ProviderProbe = "provider-probe";
     public const string GitConnectivity = "git-connectivity";
     public const string Database = "database";
@@ -41,6 +44,7 @@ public static class ResilienceDependencies
         ResilienceClientNames.GitHubRead => GitHub,
         ResilienceClientNames.GitHubIssuesRead => GitHubIssues,
         ResilienceClientNames.JiraRead => Jira,
+        ResilienceClientNames.LinearRead => Linear,
         ResilienceClientNames.ProviderProbeRead => ProviderProbe,
         ResilienceClientNames.GitConnectivityRead => GitConnectivity,
         _ => "unknown",
@@ -48,7 +52,7 @@ public static class ResilienceDependencies
 
     /// <summary>Authorities for these dependencies are capped and evicted.</summary>
     public static bool IsDynamic(string dependency) =>
-        dependency is ProviderProbe or GitConnectivity or Jira or GitHubIssues;
+        dependency is ProviderProbe or GitConnectivity or Jira or Linear or GitHubIssues;
 }
 
 public static class ResilienceProfiles
@@ -80,6 +84,7 @@ public static class ResilienceOperations
     public const string RunnerCompactionObservation = "runner.observe-compaction";
     public const string RunnerVerificationCustody = "runner.read-verification-custody";
     public const string RunnerInspectHerdrPane = "runner.inspect-herdr-pane";
+    public const string RunnerCheckHerdrPlacement = "runner.check-herdr-placement";
     public const string RunnerHerdrDisposal = "runner.get-herdr-pane-disposal";
     public const string RunnerHerdrDisposalPreview = "runner.get-herdr-pane-disposal-preview";
 
@@ -101,6 +106,8 @@ public static class ResilienceOperations
     public const string GitHubIssuesComments = "github-issues.fetch-comments";
 
     public const string JiraSearch = "jira.search";
+    public const string LinearIssuesByStates = "linear.issues-by-states";
+    public const string LinearIssuesByIds = "linear.issues-by-ids";
 
     public const string ProviderProbeOpenAi = "provider-probe.openai-models";
     public const string ProviderProbeOllama = "provider-probe.ollama-tags";
@@ -111,6 +118,8 @@ public static class ResilienceOperations
     public const string LlmProvidersGet = "database.llm-providers.get";
     public const string WorkflowTemplatesList = "database.workflow-templates.list";
     public const string WorkflowTemplatesGet = "database.workflow-templates.get";
+    public const string BoardsList = "database.boards.list";
+    public const string SettingOverrideRevisions = "database.setting-overrides.revisions";
 
     private static readonly Dictionary<(string Dependency, string Operation), AdmittedOperation> Catalog = Build();
 
@@ -124,7 +133,8 @@ public static class ResilienceOperations
     }
 
     public static bool IsAdmittedDatabaseRead(string? operation) =>
-        operation is LlmProvidersList or LlmProvidersGet or WorkflowTemplatesList or WorkflowTemplatesGet;
+        operation is LlmProvidersList or LlmProvidersGet or WorkflowTemplatesList or WorkflowTemplatesGet
+            or BoardsList or SettingOverrideRevisions;
 
     private static Dictionary<(string, string), AdmittedOperation> Build()
     {
@@ -142,6 +152,7 @@ public static class ResilienceOperations
         Add(ResilienceDependencies.Runner, RunnerCompactionObservation, "GET");
         Add(ResilienceDependencies.Runner, RunnerVerificationCustody, "GET");
         Add(ResilienceDependencies.Runner, RunnerInspectHerdrPane, "GET");
+        Add(ResilienceDependencies.Runner, RunnerCheckHerdrPlacement, "POST");
         Add(ResilienceDependencies.Runner, RunnerHerdrDisposal, "GET");
         Add(ResilienceDependencies.Runner, RunnerHerdrDisposalPreview, "GET");
 
@@ -163,6 +174,8 @@ public static class ResilienceOperations
         Add(ResilienceDependencies.GitHubIssues, GitHubIssuesComments, "GET");
 
         Add(ResilienceDependencies.Jira, JiraSearch, "GET");
+        Add(ResilienceDependencies.Linear, LinearIssuesByStates, "POST");
+        Add(ResilienceDependencies.Linear, LinearIssuesByIds, "POST");
 
         Add(ResilienceDependencies.ProviderProbe, ProviderProbeOpenAi, "GET");
         Add(ResilienceDependencies.ProviderProbe, ProviderProbeOllama, "GET");

@@ -2,6 +2,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Infrastructure.Configuration;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.Resilience;
 
 namespace Antiphon.Server.Composition;
 
@@ -78,6 +79,8 @@ internal static class SettingOverridesComposition
         builder.Services.AddLiveOptions<ReviewFileSettings>();
         builder.Services.AddLiveOptions<ReviewArtifactSettings>();
         builder.Services.AddScoped<ISettingOverrideStore>(sp =>
-            sp.GetService<AppDbContext>() is { } db ? new SettingOverrideStore(db) : null!);
+            sp.GetService<AppDbContext>() is { } db
+                ? new SettingOverrideStore(db, sp.GetRequiredService<DatabaseResilienceExecutor>())
+                : null!);
     }
 }

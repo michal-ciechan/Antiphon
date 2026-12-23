@@ -74,8 +74,8 @@ public sealed class ResiliencePipelineCache : IDisposable
 
     public ResiliencePipeline DatabasePipeline(
         string databaseName,
-        Func<Exception, bool> retryable,
-        Func<Exception, bool> dependencyFailure)
+        Func<Exception, CancellationToken, bool> retryable,
+        Func<Exception, CancellationToken, bool> dependencyFailure)
     {
         lock (_gate)
         {
@@ -257,8 +257,8 @@ public sealed class ResiliencePipelineCache : IDisposable
 
     private (ResiliencePipeline Pipeline, ConcurrencyLimiter Limiter) BuildDatabase(
         string databaseName,
-        Func<Exception, bool> retryable,
-        Func<Exception, bool> dependencyFailure)
+        Func<Exception, CancellationToken, bool> retryable,
+        Func<Exception, CancellationToken, bool> dependencyFailure)
     {
         var settings = _settings.CurrentValue;
         var limiter = new ConcurrencyLimiter(new ConcurrencyLimiterOptions
@@ -291,7 +291,7 @@ public sealed class ResiliencePipelineCache : IDisposable
                     return new ValueTask<bool>(false);
                 if (BudgetOf(args.Context) is { Expired: true })
                     return new ValueTask<bool>(false);
-                return new ValueTask<bool>(retryable(exception));
+                return new ValueTask<bool>(retryable(exception, args.Context.CancellationToken));
             },
             OnRetry = args =>
             {
@@ -319,7 +319,7 @@ public sealed class ResiliencePipelineCache : IDisposable
             SamplingDuration = TimeSpan.FromSeconds(settings.CircuitBreaker.SamplingDurationSeconds),
             BreakDuration = TimeSpan.FromSeconds(settings.CircuitBreaker.BreakDurationSeconds),
             ShouldHandle = args => new ValueTask<bool>(
-                args.Outcome.Exception is { } exception && dependencyFailure(exception)),
+                args.Outcome.Exception is { } exception && dependencyFailure(exception, args.Context.CancellationToken)),
             OnOpened = _ => Transition(ResilienceDependencies.Database, "open"),
             OnClosed = _ => Transition(ResilienceDependencies.Database, "closed"),
             OnHalfOpened = _ => Transition(ResilienceDependencies.Database, "half-open"),

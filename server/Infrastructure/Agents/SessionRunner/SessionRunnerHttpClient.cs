@@ -1517,9 +1517,18 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
         HerdrPlacementCheckRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var response = await _httpClient.PostAsJsonAsync("herdr/placement/check", request, JsonOptions, ct);
-        await ThrowForRunnerProblemAsync(response, ct);
-        return await response.Content.ReadFromJsonAsync<HerdrPlacementCheckResult>(JsonOptions, ct)
+        var settings = _resilience?.CurrentValue ?? new ResilienceSettings();
+        var budget = ResilienceReadClients.StartPostBudget(_time, settings, _httpClient,
+            TimeSpan.FromSeconds(Math.Max(1, _settings.RequestTimeoutSeconds)));
+        using var deadline = new CancellationTokenSource(budget.Remaining, _time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
+        using var message = new HttpRequestMessage(HttpMethod.Post, "herdr/placement/check");
+        var body = JsonSerializer.SerializeToUtf8Bytes(request, JsonOptions);
+        using var response = await ResilienceReadClients.SendBufferedPostAsync(
+            _httpClientFactory, _httpClient, ResilienceClientNames.RunnerRead, message, body,
+            ResilienceOperations.RunnerCheckHerdrPlacement, budget, settings.Enabled, linked.Token);
+        await ThrowForRunnerProblemAsync(response, linked.Token);
+        return await response.Content.ReadFromJsonAsync<HerdrPlacementCheckResult>(JsonOptions, linked.Token)
             ?? throw new InvalidOperationException("Session runner returned an empty placement-check response.");
     }
 

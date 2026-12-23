@@ -32,8 +32,8 @@ public sealed class DatabaseAttemptExecutor
         string databaseName,
         string operation,
         ResilienceBudget budget,
-        Func<Exception, bool> retryable,
-        Func<Exception, bool> dependencyFailure,
+        Func<Exception, CancellationToken, bool> retryable,
+        Func<Exception, CancellationToken, bool> dependencyFailure,
         Func<CancellationToken, ValueTask<T>> action,
         CancellationToken cancellationToken)
     {

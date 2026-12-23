@@ -1,39 +1,46 @@
+using Antiphon.Resilience;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Infrastructure.Resilience;
 using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Infrastructure.Data;
 
-public sealed class BoardStore(AppDbContext db) : IBoardStore
+public sealed class BoardStore(AppDbContext db, DatabaseResilienceExecutor? reads = null) : IBoardStore
 {
-    public async Task<IReadOnlyList<BoardSummaryDto>> ListAsync(bool includeArchived, CancellationToken ct)
+    public Task<IReadOnlyList<BoardSummaryDto>> ListAsync(bool includeArchived, CancellationToken ct)
     {
-        return await db.Boards
-            .AsNoTracking()
-            .Include(b => b.Project)
-            .Include(b => b.Cards)
-            .Where(b => includeArchived
-                || (b.ArchivedAt == null && b.Project.ArchivedAt == null))
-            .OrderBy(b => b.Project.Name)
-            .ThenBy(b => b.Name)
-            .Select(b => new BoardSummaryDto(
-                b.Id,
-                b.ProjectId,
-                b.Project.Name,
-                b.Name,
-                b.Description,
-                b.TrackerKind,
-                b.MaxConcurrentSessions,
-                // Archived cards are off the board, so they are not what "this board has N cards"
-                // means to a reader of the list.
-                b.Cards.Count(c => c.ArchivedAt == null),
-                b.CreatedAt,
-                b.UpdatedAt,
-                b.ArchivedAt,
-                b.ArchivedReason,
-                b.ArchivedBy) { SyncCardFiles = b.SyncCardFiles })
-            .ToListAsync(ct);
+        if (reads is null || db.Database.CurrentTransaction is not null)
+            return QueryAsync(db, ct);
+        return reads.ExecuteReadAsync(ResilienceOperations.BoardsList, QueryAsync, ct);
+
+        async Task<IReadOnlyList<BoardSummaryDto>> QueryAsync(AppDbContext context, CancellationToken token) =>
+            await context.Boards
+                .AsNoTracking()
+                .Include(b => b.Project)
+                .Include(b => b.Cards)
+                .Where(b => includeArchived
+                    || (b.ArchivedAt == null && b.Project.ArchivedAt == null))
+                .OrderBy(b => b.Project.Name)
+                .ThenBy(b => b.Name)
+                .Select(b => new BoardSummaryDto(
+                    b.Id,
+                    b.ProjectId,
+                    b.Project.Name,
+                    b.Name,
+                    b.Description,
+                    b.TrackerKind,
+                    b.MaxConcurrentSessions,
+                    // Archived cards are off the board, so they are not what "this board has N cards"
+                    // means to a reader of the list.
+                    b.Cards.Count(c => c.ArchivedAt == null),
+                    b.CreatedAt,
+                    b.UpdatedAt,
+                    b.ArchivedAt,
+                    b.ArchivedReason,
+                    b.ArchivedBy) { SyncCardFiles = b.SyncCardFiles })
+                .ToListAsync(token);
     }
 
     public async Task<IReadOnlyList<BoardColumn>> ListColumnsAsync(Guid id, CancellationToken ct) =>

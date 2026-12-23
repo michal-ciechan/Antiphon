@@ -1,18 +1,19 @@
 # Admitted read resilience
 
-Owner for the Round 1 Polly pipelines on admitted HTTP reads and four database DTO reads (CARD-0717). This is not a global retry policy. Delivery, launch, kill, landing, and runner commands keep their existing evidence protocols.
+The shared Polly pipelines cover explicitly admitted HTTP reads and six database reads (CARD-0717, R1 and S4a). Delivery, launch, kill, landing, and runner commands keep their existing evidence protocols.
 
 Packages: `Microsoft.Extensions.Http.Resilience` 10.10.0 and `Microsoft.Extensions.Resilience` 10.10.0 (Polly v8). Do not add `Microsoft.Extensions.Http.Polly` or a v7 policy. The library is `src/Antiphon.Resilience` (no Domain, Application, or Npgsql types). PostgreSQL classification and the database executor live in `server/Infrastructure/Resilience/`.
 
-## What Round 1 retries
+## What retries
 
-Named read clients, registered one by one (not `ConfigureHttpClientDefaults`, not an unnamed `AddHttpClient()`):
+Each named read client has its own registration.
 
-| Client | Admitted GETs |
+| Client | Admitted reads (GET unless specified) |
 |---|---|
-| `Resilience.RunnerRead` | capabilities, health, list, get, buffer, snapshot, transcript, compaction observation, verification-custody GET, Herdr pane inspect, disposal GET, disposal-preview GET |
+| `Resilience.RunnerRead` | capabilities, health, list, get, buffer, snapshot, transcript, compaction observation, verification-custody GET, Herdr pane inspect, disposal GET, disposal-preview GET, local POST `herdr/placement/check` (`runner.check-herdr-placement`) |
 | `Resilience.GitHubRead` | comments, combined status, check-runs, pull-request detail, user, paged repositories, branches, pull request by branch. Pages share one budget. |
 | `Resilience.GitHubIssuesRead` | issue-tracker `Fetch*` GETs |
+| `Resilience.LinearRead` | POST the fixed `AntiphonIssues` and `AntiphonIssuesById` queries (`linear.issues-by-states` and `linear.issues-by-ids`). Candidate lookup uses the states query. |
 | `Resilience.JiraRead` | `Fetch*` search GETs, partitioned by configured authority |
 | `Resilience.ProviderProbeRead` | OpenAI and Ollama model-list probes |
 | `Resilience.GitConnectivityRead` | `GET /info/refs?service=git-upload-pack` |
@@ -21,8 +22,14 @@ Database, fresh scope per attempt, `AsNoTracking`, materialized before return:
 
 - `LlmProviderService.GetAllAsync` and `GetByIdAsync`
 - `WorkflowTemplateService.GetAllAsync` and `GetByIdAsync`
+- `BoardService.GetAllAsync` via `BoardStore.ListAsync` (`database.boards.list`)
+- Settings history via `SettingOverrideStore.RevisionsAsync` (`database.setting-overrides.revisions`). A failed revision list restarts the lookup and list together.
+
+Both new store methods keep an explicit caller transaction on its original context for one attempt. The shared database circuit and retry predicates use the current execution's cancellation token. A retry may see newer committed rows. History retains its two-statement consistency.
 
 Admission is a code registry stamped on `HttpRequestMessage.Options`. An unknown operation or method fails closed to one attempt. There is no caller header that opts a request in.
+
+Only the three typed read POSTs above may opt in. The adapters serialize the fixed request once and check the UTF-8 body against 65,536 bytes inclusive. Oversize bodies, disabled resilience and absent or finite named clients use the unstamped primary. Streaming input and arbitrary GraphQL documents have no admission path. Only the final response is parsed. Body buffering and decoding share the original deadline, capped by the finite primary timeout and, for placement, `SessionRunner:RequestTimeoutSeconds`. A placement result describes observed occupancy. It grants no reservation and may change between attempts.
 
 ## What stays a single attempt
 
@@ -45,11 +52,11 @@ single direct host-stats read with a deadline of at most one second. The read by
 the periodic delay. Admission keeps the hold when the read supplies no fresh memory
 evidence.
 
-Runner commands stay on the typed client with no standard handler: start, input, conditional input, kill, kill-generation, stop-compaction, attach, clear, resize, placement check, disposal preview POST, dispose, and verification-custody seal. Disposal still asks the read client whether the runner advertises the capability; an open read circuit is "no evidence" and does not become a command POST.
+Runner commands stay on the typed client with no standard handler: start, input, conditional input, kill, kill-generation, stop-compaction, attach, clear, resize, potentially sealing task-transcript range POST, disposal preview POST, dispose, and verification-custody seal. Disposal still asks the read client whether the runner advertises the capability; an open read circuit is "no evidence" and does not become a command POST.
 
-Also unchanged: GitHub pull-request creation and git push, GitHub issue and Jira mutations, the Anthropic probe POST, the tracker card-push 15-second bound, phone-home and SSE, Linear, and messaging. `SessionRunnerHttpClient.EventStreamClientName` keeps its infinite timeout and idle watchdog. EF Core `EnableRetryOnFailure` stays off. `SaveChanges` is not wrapped.
+Also unchanged: GitHub pull-request creation and git push, GitHub issue and Jira mutations, the Anthropic probe POST, the tracker card-push 15-second bound, phone-home and SSE, Linear mutations, and messaging. `SessionRunnerHttpClient.EventStreamClientName` keeps its infinite timeout and idle watchdog. EF Core `EnableRetryOnFailure` stays off. `SaveChanges` is not wrapped.
 
-The other database call sites in [the census](superpowers/plans/2026-09-25-card-0717-database-call-sites.md) are not protected. Rounds 2 and 3 are still open.
+The [S4a plan](superpowers/plans/2026-12-23-card-0717-safe-read-resilience-r2-plan.md) ranks remaining candidates 6–14. The [database census](superpowers/plans/2026-09-25-card-0717-database-call-sites.md) is historical. Other reads, S5 provider loops and Round 3 write recovery remain open.
 
 ## Budget, attempts, and allowlists
 
@@ -59,13 +66,13 @@ Defaults in `server/appsettings.json` (`Resilience`, environment `Resilience__`)
 
 Owner caps that configuration cannot widen: `runner-list` 3s (also `SessionRunner:ListTimeoutSeconds`, default 3), `runner-capability` 5s on the capability probe only, `git-connectivity` 10s. Unknown profile names are invalid. A shared `ResilienceBudget` covers a paged read; later pages do not get a fresh 120s.
 
-Retryable HTTP outcomes are only 408, 429, 502, 503, and 504, plus `HttpRequestException` whose cause is one `SocketException` (optionally under a single `IOException`) with `SocketError` in ConnectionRefused, ConnectionReset, ConnectionAborted, TimedOut, NetworkDown, NetworkUnreachable, HostDown, HostUnreachable, TryAgain. 500 and 501 fail fast. TLS, DNS, auth, and a deeper wrap fail fast. `OperationCanceledException`, `TaskCanceledException`, and Polly `TimeoutRejectedException` fail fast. The pipeline does not use the framework HTTP predicate, which would retry those.
+Both pipelines also accept a plain `TimeoutException` while the call is live. The HTTP allowlist covers 408, 429, 502, 503, and 504, plus `HttpRequestException` whose cause is one `SocketException` (optionally under a single `IOException`) with `SocketError` in ConnectionRefused, ConnectionReset, ConnectionAborted, TimedOut, NetworkDown, NetworkUnreachable, HostDown, HostUnreachable, TryAgain. 500 and 501 fail fast. TLS, DNS, auth, and a deeper wrap fail fast. `OperationCanceledException`, `TaskCanceledException`, and Polly `TimeoutRejectedException` fail fast. The pipeline does not use the framework HTTP predicate, which would retry those.
 
 A valid `Retry-After` delta or HTTP-date is the wait when it fits under the max delay and the remaining budget. A longer hint returns the terminal response. Malformed headers use the jitter schedule. The failed response is disposed before the wait.
 
 Retryable PostgreSQL outcomes are only SQLSTATE `08000`, `08001`, `08003`, `08006`, `57P01`, `57P02`, `57P03`, `53300`, `40001`, `40P01`, and `25P03`, matched on `PostgresException` before `NpgsqlException`. A `25P03` idle-in-transaction expiration closes the backend and is retryable for admitted reads using a fresh scope. `IsTransient` is not an OR for those. A non-Postgres `NpgsqlException` retries only when `IsTransient` is true. `TimeoutException` retries only while the caller has not canceled. The recognized EF wrapper is one `InvalidOperationException` around the provider exception or a `DbUpdateException`, and one `DbUpdateException` around the provider exception. The outer type alone is not retryable. The database breaker counts availability failures and excludes `40001` and `40P01`, so a constraint or serialization conflict does not open the circuit.
 
-Strategy order, outer to inner, with no hedging: rate limiter, total timeout, retry, circuit breaker, attempt timeout. Pipelines are cached in a singleton `ResiliencePipelineCache`. Provider-probe, git-connectivity, Jira, and GitHub-issues authorities are an LRU of `Http:MaxAuthorityPipelines` (default 128); an evicted authority does not leave its circuit for the next host. Fixed runner and GitHub pipelines are not in that LRU. Hostnames are not metric labels.
+Strategy order, outer to inner, with no hedging: rate limiter, total timeout, retry, circuit breaker, attempt timeout. Pipelines are cached in a singleton `ResiliencePipelineCache`. Provider-probe, git-connectivity, Jira, Linear, and GitHub-issues authorities are an LRU of `Http:MaxAuthorityPipelines` (default 128); an evicted authority does not leave its circuit for the next host. Fixed runner and GitHub pipelines are not in that LRU. Hostnames are not metric labels.
 
 When `Enabled` is true, each named read client's `HttpClient.Timeout` is infinite so the pipeline owns the deadline, including response bodies. Runner reads still pass `SessionRunner:RequestTimeoutSeconds` (default 100) as an owner deadline, so that setting remains an upper bound inside the 120-second total. `ListTimeoutSeconds` and the capability probe keep their shorter caps. When `Enabled` is false, that timeout stays the normal client timeout and the handler makes one attempt. A test factory whose client timeout is not infinite keeps the primary handler, which is how existing wire tests avoid the new pipeline. Dynamic settings are read when the client is created and on each request. R1 does not reload a live circuit; a restart applies configuration.
 

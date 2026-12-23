@@ -1,8 +1,10 @@
 using System.Net.Http.Headers;
-using System.Text;
 using System.Text.Json;
+using Antiphon.Resilience;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Resilience;
+using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Infrastructure.IssueTrackers;
 
@@ -32,10 +34,17 @@ public sealed class LinearTracker : IIssueTracker
         """;
 
     private readonly HttpClient _httpClient;
+    private readonly IHttpClientFactory? _factory;
+    private readonly TimeProvider _time;
+    private readonly IOptionsMonitor<ResilienceSettings>? _resilience;
 
-    public LinearTracker(HttpClient httpClient)
+    public LinearTracker(HttpClient httpClient, IHttpClientFactory? factory = null,
+        TimeProvider? time = null, IOptionsMonitor<ResilienceSettings>? resilience = null)
     {
         _httpClient = httpClient;
+        _factory = factory;
+        _time = time ?? TimeProvider.System;
+        _resilience = resilience;
     }
 
     public TrackerKind Kind => TrackerKind.Linear;
@@ -45,7 +54,7 @@ public sealed class LinearTracker : IIssueTracker
         CancellationToken ct) =>
         FetchByStatesAsync(config, config.ActiveStates, ct);
 
-    public async Task<IReadOnlyList<TrackedIssue>> FetchByStatesAsync(
+    public Task<IReadOnlyList<TrackedIssue>> FetchByStatesAsync(
         IssueTrackerConfig config,
         IReadOnlyList<string> states,
         CancellationToken ct)
@@ -60,11 +69,10 @@ public sealed class LinearTracker : IIssueTracker
             }
         };
 
-        using var response = await PostGraphQlAsync(config, payload, ct);
-        return await ParseIssuesAsync(response, ct);
+        return QueryAsync(config, payload, ResilienceOperations.LinearIssuesByStates, ct);
     }
 
-    public async Task<IReadOnlyList<TrackedIssue>> FetchByIdsAsync(
+    public Task<IReadOnlyList<TrackedIssue>> FetchByIdsAsync(
         IssueTrackerConfig config,
         IReadOnlyList<string> externalIds,
         CancellationToken ct)
@@ -93,28 +101,30 @@ public sealed class LinearTracker : IIssueTracker
             variables = new { ids = externalIds }
         };
 
-        using var response = await PostGraphQlAsync(config, payload, ct);
-        return await ParseIssuesAsync(response, ct);
+        return QueryAsync(config, payload, ResilienceOperations.LinearIssuesByIds, ct);
     }
 
-    private async Task<HttpResponseMessage> PostGraphQlAsync(
+    private async Task<IReadOnlyList<TrackedIssue>> QueryAsync(
         IssueTrackerConfig config,
         object payload,
+        string operation,
         CancellationToken ct)
     {
+        var settings = _resilience?.CurrentValue ?? new ResilienceSettings();
+        var budget = ResilienceReadClients.StartPostBudget(_time, settings, _httpClient);
+        using var deadline = new CancellationTokenSource(budget.Remaining, _time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
         using var request = new HttpRequestMessage(HttpMethod.Post, config.BaseUrl);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         if (ResolveToken(config) is { Length: > 0 } token)
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
-        request.Content = new StringContent(
-            JsonSerializer.Serialize(payload, new JsonSerializerOptions(JsonSerializerDefaults.Web)),
-            Encoding.UTF8,
-            "application/json");
-
-        var response = await _httpClient.SendAsync(request, ct);
+        var body = JsonSerializer.SerializeToUtf8Bytes(payload, JsonSerializerOptions.Web);
+        using var response = await ResilienceReadClients.SendBufferedPostAsync(
+            _factory, _httpClient, ResilienceClientNames.LinearRead, request, body,
+            operation, budget, settings.Enabled, linked.Token);
         response.EnsureSuccessStatusCode();
-        return response;
+        return await ParseIssuesAsync(response, linked.Token);
     }
 
     private static async Task<IReadOnlyList<TrackedIssue>> ParseIssuesAsync(

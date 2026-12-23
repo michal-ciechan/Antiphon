@@ -1,11 +1,13 @@
+using Antiphon.Resilience;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Infrastructure.Resilience;
 using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Infrastructure.Data;
 
 /// <summary>GitHub #264: <see cref="ISettingOverrideStore"/> over the scoped <see cref="AppDbContext"/>.</summary>
-public sealed class SettingOverrideStore(AppDbContext db) : ISettingOverrideStore
+public sealed class SettingOverrideStore(AppDbContext db, DatabaseResilienceExecutor reads) : ISettingOverrideStore
 {
     public async Task<IReadOnlyList<SettingOverride>> ListAsync(string scope, CancellationToken ct) =>
         await db.SettingOverrides.AsNoTracking().Where(o => o.Scope == scope && !o.Deleted).OrderBy(o => o.Key).ToListAsync(ct);
@@ -69,12 +71,20 @@ public sealed class SettingOverrideStore(AppDbContext db) : ISettingOverrideStor
         return row;
     }
 
-    public async Task<IReadOnlyList<SettingOverrideRevision>> RevisionsAsync(string scope, string key, CancellationToken ct)
+    public Task<IReadOnlyList<SettingOverrideRevision>> RevisionsAsync(string scope, string key, CancellationToken ct)
     {
-        var row = await db.SettingOverrides.AsNoTracking().FirstOrDefaultAsync(o => o.Scope == scope && o.Key == key, ct);
-        if (row is null)
-            return [];
-        return await db.SettingOverrideRevisions.AsNoTracking().Where(r => r.OverrideId == row.Id)
-            .OrderByDescending(r => r.Revision).ToListAsync(ct);
+        if (db.Database.CurrentTransaction is not null)
+            return QueryAsync(db, ct);
+        return reads.ExecuteReadAsync(ResilienceOperations.SettingOverrideRevisions, QueryAsync, ct);
+
+        async Task<IReadOnlyList<SettingOverrideRevision>> QueryAsync(AppDbContext context, CancellationToken token)
+        {
+            var row = await context.SettingOverrides.AsNoTracking()
+                .FirstOrDefaultAsync(o => o.Scope == scope && o.Key == key, token);
+            if (row is null)
+                return [];
+            return await context.SettingOverrideRevisions.AsNoTracking().Where(r => r.OverrideId == row.Id)
+                .OrderByDescending(r => r.Revision).ToListAsync(token);
+        }
     }
 }
