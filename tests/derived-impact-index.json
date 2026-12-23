@@ -48076,7 +48076,8 @@
         "CardWorktreeMirrorReceiptUnitTests",
         "TaskCeilingHoldTests",
         "WholeMigrationHistoryTests",
-        "WorkspaceDiskAlertIntakeTests"
+        "WorkspaceDiskAlertIntakeTests",
+        "WorktreeRetirementRaceTests"
       ]
     },
     {
