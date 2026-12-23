@@ -55,6 +55,9 @@ public sealed class WorkspaceSlotRecord
     public string? LastResetKind { get; set; }
     public List<DateTimeOffset> Rehomes { get; set; } = [];
     public int LingerAttempts { get; set; }
+    // CARD-2689: settled-release history read failures, budgeted apart from lingering holders.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int HistoryAttempts { get; set; }
     public DateTimeOffset? NextLingerAt { get; set; }
     public bool ReleaseRequested { get; set; }
     public bool SettledRelease { get; set; }

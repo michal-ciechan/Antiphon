@@ -542,16 +542,24 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   `workspace_slot_terminal_completed` atomically with the conditional stamp.
   Only that completion can replay an already stamped request. A changed task keeps
   its path and fields. See the [operator procedure](ops-http.md#runner-workspace-slots-card-0824-s1).
-- CARD-2689. An ordinary settled release needs successful task and published fetches, a
-  published tip, readable HEAD and reflog history, a readable or provably absent local
-  task branch and a successful origin reachability check. An empty or missing HEAD log
-  is valid here. Operator terminal intent still requires a nonempty primary log ending
-  at HEAD. An unreadable history source names the failed read and shares the lingering
-  process retry budget. The same lease stays pending for the minute reconciler or due
-  runner maintenance, without opening a quarantine. Confirmed unpublished work, exhausted
-  retries and failures where deferral is unavailable keep the directory in quarantine.
+- CARD-2689. One preservation check runs before anything destroys a slot's history:
+  release, terminal release, the free-slot preflight (lease, cold reset, retirement),
+  replacement resume, automatic quarantine removal and the operator `Pushed` and
+  `Removed` (directory present) dispositions. Every commit named by the slot's own
+  history must be reachable from origin: HEAD, ORIG_HEAD, every ref and reflog in its
+  worktree registration (both sides of each reflog entry), the task branch and its
+  reflog, and a quarantine's recorded head. Other worktrees' branches never count.
+  Release, `Pushed` and `Removed` first refresh every origin head once with pruning,
+  so a branch deleted on origin proves nothing; terminal release and the automatic
+  recheck refresh once before it. Free-slot checks do not refresh: the release already
+  proved and deleted that history. Any unreadable, malformed or failed read, including a
+  Git that cannot start or times out, keeps the directory. Only `AcceptLoss` bypasses it.
+  An empty or missing HEAD log is valid; operator terminal intent still requires a
+  nonempty primary log ending at HEAD. On a settled release a failed read defers the
+  same lease on its own budget (`LingerRetries`, counted apart from lingering holders),
+  then quarantines. Confirmed unpublished work quarantines at once.
 - A lingering process defers the release (1, 2, 4 min), then quarantines the directory. Unpushed commits
-  (branch tip and HEAD reflog), dirt, an identity-broken directory or a reset that cannot finish
+  (the CARD-2689 preservation check), dirt, an identity-broken directory or a reset that cannot finish
   quarantine the DIRECTORY in place: it is `git worktree lock`ed, never deleted or moved, and the slot
   re-homes to `ws-NN-dK` under the same id and lease generation. Two failed replacements mark only that
   slot Failed. More than three re-homes in 24 h retire it. Open quarantines above the configured

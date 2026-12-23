@@ -352,6 +352,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                     picked.LeaseGeneration++;
                     CompleteDirectColdReset(state, picked, "superseded");
                     picked.LingerAttempts = 0;
+                    picked.HistoryAttempts = 0;
                     picked.NextLingerAt = null;
                     picked.ReleaseRequested = false;
                     picked.SettledRelease = false;
@@ -686,12 +687,12 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         return new("deferred", slot.Id, slot.LeaseGeneration, reason) { AgeSeconds = age };
     }
 
-    private Task DeferSettlementAsync(WorkspaceSlotRecord slot, int attempts, string detail) =>
+    private Task DeferSettlementAsync(WorkspaceSlotRecord slot, string detail, bool history) =>
         MutateAsync(state =>
         {
             var record = state.Slot(slot.Id)!;
+            var attempts = history ? ++record.HistoryAttempts : ++record.LingerAttempts;
             record.State = WorkspaceSlotStates.Leased;
-            record.LingerAttempts = attempts;
             record.NextLingerAt = _clock.GetUtcNow() + Backoff(attempts);
             record.Detail = detail;
         });
@@ -758,18 +759,18 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 return quarantined;
             }
 
-            await DeferSettlementAsync(slot, attempts, detail);
+            await DeferSettlementAsync(slot, detail, history: false);
             return Deferred(slot, attempts.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
 
-        var fetchedPublished = new System.Runtime.CompilerServices.StrongBox<string>();
-        if (await UnpushedAsync(slot.Path, slot.Branch, ct, fetchedPublished: fetchedPublished,
-                headLog: owned!.AdminDir + "/logs/HEAD") is { } failure)
+        var published = new System.Runtime.CompilerServices.StrongBox<string>();
+        if (await PreservationRefusalAsync(owned!, slot.Branch, ct, refreshOrigin: true, publishedTip: published) is { } failure)
         {
             // A settled task has a reconciler to retry the same lease. Never defer known unpublished work.
-            if (failure.Unreadable && allowDefer && slot.SettledRelease && slot.LingerAttempts < Settings.LingerRetries)
+            // History failures have their own budget, so holder deferrals cannot use it up, or the reverse.
+            if (failure.Unreadable && allowDefer && slot.SettledRelease && slot.HistoryAttempts < Settings.LingerRetries)
             {
-                await DeferSettlementAsync(slot, slot.LingerAttempts + 1, failure.Detail);
+                await DeferSettlementAsync(slot, failure.Detail, history: true);
                 return Deferred(slot, failure.Detail);
             }
             await QuarantineAndRehomeAsync(slot, "custody", "unpushed", failure.Detail, ct);
@@ -782,7 +783,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             return quarantined;
         }
 
-        return await FinishSettlementAsync(slot, fetchedPublished.Value!, ct);
+        return await FinishSettlementAsync(slot, published.Value!, ct);
     }
 
     private WorkspaceSlotRecord BeginSettlement(WorkspaceSlotRecord record)
@@ -883,6 +884,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         record.Sha = null;
         record.Cold = false;
         record.LingerAttempts = 0;
+        record.HistoryAttempts = 0;
         record.NextLingerAt = null;
         record.ReleaseRequested = false;
         record.SettledRelease = false;
@@ -952,7 +954,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     }
 
     // A readable non-writable regular file is removed so this uid recreates it. A missing, linked,
-    // unreadable or writable logs/HEAD stays: reflog show can exit 0 without the bytes UnpushedAsync kept.
+    // unreadable or writable logs/HEAD stays: reflog show can exit 0 without the bytes the preservation check kept.
     // logs itself must be a real directory, and the resolved logs/HEAD must stay inside it. unlink follows
     // an intermediate symlink and would delete another directory's HEAD.
     private static void UnlinkUnwritableHeadReflog(string adminDir)
@@ -1156,7 +1158,10 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     {
         if (await CheckFreeAsync(slot, ct) is { } failure)
             return failure;
-        return await UnpushedAsync(slot.Path, null, ct, fetch: false) is { } unpushed
+        var (owned, broken) = ProveOwnership(slot);
+        if (broken is not null)
+            return broken;
+        return await PreservationRefusalAsync(owned!, null, ct, refreshOrigin: false) is { } unpushed
             ? new Failure("custody", "unpushed", unpushed.Detail)
             : null;
     }
@@ -1409,122 +1414,142 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         return null;
     }
 
-    // Git can silently substitute the branch log or omit damaged entries. Include reset sources
-    // from the primary log. Only operator terminal intent requires a nonempty log ending at HEAD.
-    private static async Task<bool> ReadHeadHistoryAsync(string log, string? terminalHead, HashSet<string> shas, CancellationToken ct)
-    {
-        try
-        {
-            if (terminalHead is null)
-            {
-                var logs = Path.GetDirectoryName(log)!;
-                if (MissingEntry(logs)) return true;
-                if (IsLink(logs) || !Directory.Exists(logs)) return false;
-                if (MissingEntry(log)) return true;
-                // A pipe would block opening the stream before cancellation could take effect.
-                if (OperatingSystem.IsLinux() ? TempSweepNative.LstatKind(log) != 0x8000 : IsLink(log))
-                    return false;
-            }
-            else if (RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(log, requireReadableRegular: true) is not { Kind: 0x8000, Size: > 0 })
-                return false;
-            string? latest = null;
-            await foreach (var line in File.ReadLinesAsync(log, ct))
-            {
-                if (line.Split(' ', 3) is not [var from, var to, _] || !IsFullSha(from) || !IsFullSha(to))
-                    return false;
-                if (from.Any(c => c != '0')) shas.Add(from);
-                shas.Add(to);
-                latest = to;
-            }
-            return terminalHead is null || latest == terminalHead;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
-        {
-            return false;
-        }
-    }
-
     private sealed record HistoryFailure(string Detail, bool Unreadable = true);
 
     /// <summary>
-    /// §3.5. Every commit the lease could have produced (the HEAD reflog since the lease, HEAD and the task
-    /// branch tip) must be reachable from an origin head. The reflog is expired at every release, so its
-    /// entries all belong to this lease.
+    /// CARD-2689. The one preservation check before anything destroys a slot's history. Every commit named by
+    /// this worktree's own history must be reachable from origin: HEAD, ORIG_HEAD, every ref and reflog in its
+    /// registration (both sides of each reflog entry), the task branch and its reflog, and a quarantine's
+    /// recorded head. Other worktrees' branches never count. An unreadable, malformed or failed read keeps the
+    /// directory, including a Git that cannot start or times out; caller cancellation propagates. With
+    /// <paramref name="refreshOrigin"/> the origin heads are fetched once with pruning, so a branch deleted on
+    /// origin proves nothing. A caller that already refreshed in the same operation passes false, as do the
+    /// Free-slot checks, whose task history the release already proved and deleted.
     /// </summary>
-    private async Task<HistoryFailure?> UnpushedAsync(
-        string path, string? branch, CancellationToken ct, bool fetch = true, string? quarantineHead = null,
-        System.Runtime.CompilerServices.StrongBox<string>? fetchedPublished = null, string? headLog = null, string? terminalHead = null)
+    private async Task<HistoryFailure?> PreservationRefusalAsync(Owned owned, string? branch, CancellationToken ct,
+        bool refreshOrigin, string? requiredHead = null, bool terminal = false,
+        System.Runtime.CompilerServices.StrongBox<string>? publishedTip = null)
     {
-        if (fetch)
+        try
         {
-            if (branch is not null && (await RepositoryGitAsync(ct, "fetch", "origin",
-                    "+refs/heads/" + branch + ":refs/remotes/origin/" + branch)).ExitCode != 0)
-                return new("task fetch failed");
-            // The release reuses this tip for its reset instead of fetching the published branch again.
-            string publishedTip;
-            try { publishedTip = await PublishedShaAsync(ct); }
-            catch (PhoneHomeAdmissionException ex) { return new(ex.Message); }
-            if (fetchedPublished is not null) fetchedPublished.Value = publishedTip;
-        }
-        var shas = new HashSet<string>(StringComparer.Ordinal);
-        if (headLog is not null && !await ReadHeadHistoryAsync(headLog, terminalHead, shas, ct))
-            return new("HEAD reflog is unreadable");
-        var reflog = await SlotGitAsync(path, ct, "reflog", "show", "--format=%H", "HEAD");
-        if (reflog.ExitCode != 0)
-            return new("HEAD reflog read failed");
-        foreach (var sha in reflog.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            if (!IsFullSha(sha)) return new("HEAD reflog is unreadable");
-            shas.Add(sha);
-        }
-        var currentHead = terminalHead;
-        if (currentHead is null)
-        {
-            var head = await SlotGitAsync(path, ct, "rev-parse", "HEAD");
-            currentHead = head.Stdout.Trim();
-            if (head.ExitCode != 0 || !IsFullSha(currentHead))
-                return new("HEAD read failed");
-        }
-        shas.Add(currentHead);
-        if (quarantineHead is not null)
-        {
-            if (!IsFullSha(quarantineHead))
-                return new("quarantine HEAD is unreadable");
-            shas.Add(quarantineHead);
-        }
-        if (branch is not null)
-        {
-            var fullRef = "refs/heads/" + branch;
-            var tip = quarantineHead is null
-                ? await SlotGitAsync(path, ct, "rev-parse", "-q", "--verify", fullRef)
-                : await SlotGitAsync(path, ct, "show-ref", "--verify", "--hash", "--", fullRef);
-            if (tip.ExitCode == 0)
+            if (refreshOrigin && await RefreshOriginAsync(ct) is not null)
+                return new("origin refresh failed");
+            if (publishedTip is not null)
             {
-                var sha = tip.Stdout.Trim();
-                if (!IsFullSha(sha)) return new("task branch is unreadable");
-                shas.Add(sha);
+                if (await RemoteTipAsync(_service.PublishedBranch, ct) is not { } published)
+                    return new("published tip read failed");
+                publishedTip.Value = published;
             }
-            else
-            {
-                if (quarantineHead is null && tip.ExitCode != 1)
-                    return new("task branch read failed");
-                // 2 is proven absence. An unreadable ref or a Git without --exists cannot certify it.
-                var exists = await SlotGitAsync(path, ct, "show-ref", "--exists", fullRef);
-                if (exists.ExitCode != 2 || (await SlotGitAsync(path, ct, "check-ref-format", fullRef)).ExitCode != 0)
-                    return new("task branch is unreadable");
-            }
-        }
 
-        var commits = shas.Order(StringComparer.Ordinal);
-        string[] args = quarantineHead is null
-            ? ["rev-list", "--max-count=1", .. commits, "--not", "--remotes=origin"]
-            : ["--no-replace-objects", "rev-list", "--max-count=1", .. commits.Select(sha => sha + "^{commit}"),
-                "--not", "--remotes=origin"];
-        var missing = await SlotGitAsync(path, ct, args);
-        if (missing.ExitCode != 0)
-            return new("unpushed check failed: rev-list");
-        var commit = missing.Stdout.Trim();
-        return commit.Length == 0 ? null : new("commit " + commit + " is not on origin", Unreadable: false);
+            var shas = new HashSet<string>(StringComparer.Ordinal);
+            var head = await SlotGitAsync(owned.Path, ct, "rev-parse", "--verify", "HEAD");
+            if (head.ExitCode != 0 || !IsFullSha(head.Stdout.Trim()))
+                return new("HEAD read failed");
+            shas.Add(head.Stdout.Trim());
+            if (requiredHead is not null)
+            {
+                if (!IsFullSha(requiredHead))
+                    return new("quarantine HEAD is unreadable");
+                shas.Add(requiredHead);
+            }
+
+            string? branchLog = null;
+            if (branch is not null)
+            {
+                var fullRef = "refs/heads/" + branch;
+                if ((await SlotGitAsync(owned.Path, ct, "check-ref-format", fullRef)).ExitCode != 0)
+                    return new("task branch is unreadable");
+                var tip = await SlotGitAsync(owned.Path, ct, "show-ref", "--verify", "--hash", "--", fullRef);
+                if (tip.ExitCode == 0 && IsFullSha(tip.Stdout.Trim()))
+                    shas.Add(tip.Stdout.Trim());
+                // Exit 2 from --exists is proven absence. An unreadable ref or a Git without --exists cannot certify it.
+                else if (tip.ExitCode == 0 || (await SlotGitAsync(owned.Path, ct, "show-ref", "--exists", fullRef)).ExitCode != 2)
+                    return new("task branch read failed");
+                branchLog = _service.PrimaryRepository + "/.git/logs/" + fullRef;
+            }
+
+            string? headLogTip = null;
+            if (ReadHistoryTree(owned.AdminDir, "refs", shas, ref headLogTip) is { } refs)
+                return new(refs + " is unreadable");
+            if (ReadHistoryTree(owned.AdminDir, "logs", shas, ref headLogTip) is { } logs)
+                return new(logs + " is unreadable");
+            if (!MissingEntry(owned.AdminDir + "/ORIG_HEAD") && !ReadHistoryFile(owned.AdminDir + "/ORIG_HEAD", false, shas, out _))
+                return new("ORIG_HEAD is unreadable");
+            if (branchLog is not null && !MissingEntry(branchLog) && !ReadHistoryFile(branchLog, true, shas, out _))
+                return new("task branch reflog is unreadable");
+            // Operator terminal intent needs the primary log itself, ending at the HEAD it verified.
+            if (terminal && (headLogTip is null || headLogTip != requiredHead))
+                return new("terminal commit history is unreadable");
+
+            var missing = await SlotGitAsync(owned.Path, ct, ["--no-replace-objects", "rev-list", "--max-count=1",
+                .. shas.Order(StringComparer.Ordinal).Select(sha => sha + "^{commit}"), "--not", "--remotes=origin"]);
+            if (missing.ExitCode != 0)
+                return new("unpushed check failed: rev-list");
+            var commit = missing.Stdout.Trim();
+            return commit.Length == 0 ? null : new("commit " + commit + " is not on origin", Unreadable: false);
+        }
+        catch (PhoneHomeAdmissionException ex)
+        {
+            return new(Bound(ex.Message));
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return new("history read timed out");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return new("history files are unreadable: " + ex.GetType().Name);
+        }
+    }
+
+    // Every file under the registration's refs/ and logs/ is this worktree's own ref or reflog. Returns the
+    // first unreadable source by name (logs/HEAD is "HEAD reflog"). Directories are allowed only for ref names.
+    private static string? ReadHistoryTree(string adminDir, string relative, HashSet<string> shas, ref string? headLogTip)
+    {
+        var path = adminDir + "/" + relative;
+        var reflog = relative.StartsWith("logs", StringComparison.Ordinal);
+        var source = reflog ? relative is "logs" ? "reflogs" : relative["logs/".Length..] + " reflog" : relative;
+        if (MissingEntry(path))
+            return null;
+        if (IsLink(path))
+            return source;
+        if (Directory.Exists(path))
+        {
+            if (relative is not ("refs" or "logs") && !relative.StartsWith("refs/", StringComparison.Ordinal)
+                && !relative.StartsWith("logs/refs/", StringComparison.Ordinal) && relative != "logs/refs")
+                return source;
+            foreach (var child in Directory.EnumerateFileSystemEntries(path).Order(StringComparer.Ordinal))
+                if (ReadHistoryTree(adminDir, relative + "/" + Path.GetFileName(child), shas, ref headLogTip) is { } bad)
+                    return bad;
+            return null;
+        }
+        if (relative is "refs" or "logs" || !ReadHistoryFile(path, reflog, shas, out var tip))
+            return source;
+        if (relative == "logs/HEAD")
+            headLogTip = tip;
+        return null;
+    }
+
+    // A loose ref is one SHA line; a reflog line is "<old> <new> <identity>\t<message>". Any other content,
+    // a link or a special file is unreadable. Only a regular file is opened: a pipe would block the read.
+    private static bool ReadHistoryFile(string path, bool reflog, HashSet<string> shas, out string? tip)
+    {
+        tip = null;
+        if (OperatingSystem.IsLinux() ? TempSweepNative.LstatKind(path) != 0x8000 : IsLink(path) || !File.Exists(path))
+            return false;
+        var lines = File.ReadAllLines(path);
+        if (!reflog && lines.Length != 1)
+            return false;
+        foreach (var line in lines)
+        {
+            var named = !reflog ? new[] { line } : line.Split(' ', 3) is [var from, var to, _] ? new[] { from, to } : null;
+            if (named is null || !named.All(IsFullSha))
+                return false;
+            foreach (var sha in named.Where(sha => sha.Any(c => c != '0')))
+                shas.Add(sha);
+            tip = named[^1];
+        }
+        return true;
     }
 
     private static bool IsFullSha(string value) => value.Length == 40 && value.All(Uri.IsHexDigit);
@@ -1801,7 +1826,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             return new("custody", "identity", "replacement HEAD differs from the recorded creation");
         if (await CheckFreeContentsAsync(registration, ct) is { } failure)
             return failure;
-        if (await UnpushedAsync(registration.Path, null, ct, fetch: false) is { } unpushed)
+        if (await PreservationRefusalAsync(registration, null, ct, refreshOrigin: false) is { } unpushed)
             return new("custody", "unpushed", unpushed.Detail);
         if (registration.NeedsStamp)
             WriteStamp(registration.AdminDir, replacement.Id, replacement.DirectoryGeneration, 0, null, null);
@@ -1840,13 +1865,18 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         switch (request.Disposition)
         {
             case "Pushed":
-                if (await UnpushedAsync(entry.Path, entry.Branch, ct) is { } unpushed)
-                    return new(entry.DirId, "refused", unpushed.Detail);
+                if (await QuarantineHistoryRefusalAsync(entry, ct) is { } unpushed)
+                    return new(entry.DirId, "refused", unpushed);
                 if (await DirtAsync(entry.Path, ct) is { } dirt)
                     return new(entry.DirId, "refused", "dirty: " + dirt);
                 break;
             case "AcceptLoss":
                 RetainLoss(entry, await LossAsync(entry, ct));
+                break;
+            // CARD-2689: only AcceptLoss removes a directory whose history is not proved published.
+            case "Removed" when Path.Exists(entry.Path):
+                if (await QuarantineHistoryRefusalAsync(entry, ct) is { } held)
+                    return new(entry.DirId, "refused", held);
                 break;
             case "Removed":
                 break;
@@ -1856,6 +1886,25 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
         return await RemoveQuarantineAsync(entry, request.Disposition, request.Reason, ct);
     }
+
+    private async Task<string?> QuarantineHistoryRefusalAsync(QuarantinedDirectoryRecord entry, CancellationToken ct)
+    {
+        var lease = QuarantineLease(entry);
+        if (ProveOwnership(lease, requireLease: entry.SettledLeaseGeneration is not null).Owned is not { } owned)
+            return "identity";
+        return (await PreservationRefusalAsync(owned, QuarantineBranch(entry), ct, refreshOrigin: true,
+            requiredHead: entry.Head))?.Detail;
+    }
+
+    // An unsettled row has no lease stamp. Its ownership is the slot id and directory generation.
+    private static WorkspaceSlotRecord QuarantineLease(QuarantinedDirectoryRecord entry) => new()
+    {
+        Id = entry.SlotId,
+        Path = entry.Path,
+        TaskId = entry.TaskId,
+        DirectoryGeneration = entry.DirectoryGeneration,
+        LeaseGeneration = entry.SettledLeaseGeneration ?? 0,
+    };
 
     private async Task<PhoneHomeWorkspaceSlotQuarantineReleaseResponse> RemoveQuarantineAsync(
         QuarantinedDirectoryRecord entry, string disposition, string reason, CancellationToken ct)
@@ -2022,8 +2071,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     private async Task<string?> PublicationRefusalAsync(Owned owned, string? branch, string requiredHead,
         CancellationToken ct, bool terminal = false)
     {
-        if (await UnpushedAsync(owned.Path, branch, ct, fetch: false, quarantineHead: requiredHead,
-                headLog: owned.AdminDir + "/logs/HEAD", terminalHead: terminal ? requiredHead : null) is not null)
+        if (await PreservationRefusalAsync(owned, branch, ct, refreshOrigin: false, requiredHead, terminal) is not null)
             return "unpushed_or_history_unknown";
         if (MarkerIn(owned.AdminDir) is not null || await DirtAsync(owned.Path, ct, verifyTrackedIndex: true) is not null)
             return "dirty_or_status_unknown";
@@ -2051,16 +2099,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         if (entry.AutoRemovalStarted)
             return await FinishInterruptedQuarantineAsync(entry, ct);
 
-        // An unsettled row has no lease stamp. Its ownership is the slot id and directory generation.
         var settled = entry.SettledLeaseGeneration is not null;
-        var lease = new WorkspaceSlotRecord
-        {
-            Id = entry.SlotId,
-            Path = entry.Path,
-            TaskId = entry.TaskId,
-            DirectoryGeneration = entry.DirectoryGeneration,
-            LeaseGeneration = entry.SettledLeaseGeneration ?? 0,
-        };
+        var lease = QuarantineLease(entry);
         if (ProveOwnership(lease, requireLease: settled).Owned is not { } owned)
             return "identity";
         // A direct store also proves the quarantine's recorded directory identity before removal.
@@ -2185,8 +2225,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             // and unlink must still pass the held identity and inventory checks.
             if (await DirtAsync(owned.Path, ct, verifyTrackedIndex: true) is not null)
                 return "dirty_or_status_unknown";
-            if (await UnpushedAsync(owned.Path, quarantine is null ? null : QuarantineBranch(quarantine), ct, fetch: false,
-                    quarantineHead: quarantine?.Head) is not null)
+            if (await PreservationRefusalAsync(owned, quarantine is null ? null : QuarantineBranch(quarantine), ct,
+                    refreshOrigin: false, requiredHead: quarantine?.Head) is not null)
                 return "unpushed_or_history_unknown";
             // CARD-2505: nested repositories inside the worktree (never its own root .git) need their own custody.
             if (await WorkspaceSlotNestedRepositories.CustodyAsync(_service.InspectionGitAsync, owned.Path,
