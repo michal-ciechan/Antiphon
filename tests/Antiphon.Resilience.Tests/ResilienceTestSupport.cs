@@ -46,7 +46,7 @@ internal sealed class ScriptHandler : HttpMessageHandler
 }
 
 internal readonly record struct ResilienceLogLine(
-    string Message,
+    string Category, LogLevel Level, string Message,
     IReadOnlyDictionary<string, string?> Properties);
 
 internal sealed class CollectingLoggerProvider : ILoggerProvider
@@ -58,13 +58,13 @@ internal sealed class CollectingLoggerProvider : ILoggerProvider
 
     public List<string> Lines { get; } = [];
 
-    public ILogger CreateLogger(string categoryName) => new Collector(Lines, _onLine);
+    public ILogger CreateLogger(string categoryName) => new Collector(categoryName, Lines, _onLine);
 
     public void Dispose()
     {
     }
 
-    private sealed class Collector(List<string> lines, Action<ResilienceLogLine>? onLine) : ILogger
+    private sealed class Collector(string category, List<string> lines, Action<ResilienceLogLine>? onLine) : ILogger
     {
         public IDisposable BeginScope<TState>(TState state) where TState : notnull => NullScope.Instance;
 
@@ -87,7 +87,7 @@ internal sealed class CollectingLoggerProvider : ILoggerProvider
                 }
             }
 
-            onLine?.Invoke(new ResilienceLogLine(message, properties));
+            onLine?.Invoke(new ResilienceLogLine(category, logLevel, message, properties));
         }
     }
 

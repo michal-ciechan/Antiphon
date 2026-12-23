@@ -1,0 +1,536 @@
+using System.Data.Common;
+using System.Text.Json;
+using Antiphon.Resilience;
+using Antiphon.Server.Api.Endpoints;
+using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.Resilience;
+using Antiphon.Tests.TestHelpers;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Npgsql;
+using Shouldly;
+using TUnit.Core;
+using static Antiphon.Tests.Infrastructure.Resilience.ReadTestSupport;
+using RevisionDto = Antiphon.Server.Api.Endpoints.SettingOverrideEndpoints.SettingOverrideRevisionDto;
+
+namespace Antiphon.Tests.Infrastructure.Resilience;
+
+[Category("Integration")]
+public class CatalogReadResilienceTests
+{
+    private static readonly DateTime Stamp = new(2026, 12, 21, 12, 0, 0, DateTimeKind.Utc);
+    private const string Scope = "runner:one";
+    private const string Key = "Runner:Marker";
+
+    [Test]
+    public async Task BoardSummariesRetryOnFreshContext()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var trace = new Trace();
+        await using var provider = trace.Host(schema);
+        var a = new Project { Id = Guid.NewGuid(), Name = "A", GitRepositoryUrl = "a" };
+        var z = new Project { Id = Guid.NewGuid(), Name = "Z", GitRepositoryUrl = "z", ArchivedAt = Stamp };
+        Board NewBoard(string name, Project project) => new()
+        {
+            Id = Guid.NewGuid(), Name = name, Project = project, ProjectId = project.Id,
+            Description = "summary-marker-" + name, SyncCardFiles = name == "B", TrackerKind = TrackerKind.Linear,
+            MaxConcurrentSessions = 3, CreatedAt = Stamp, UpdatedAt = Stamp.AddMinutes(1)
+        };
+        var b = NewBoard("B", a);
+        var c = NewBoard("C", a);
+        var d = NewBoard("D", a);
+        var archivedProject = NewBoard("A", z);
+        d.ArchivedAt = Stamp.AddDays(1);
+        d.ArchivedBy = "owner";
+        d.ArchivedReason = "archived";
+        var column = new BoardColumn { Id = Guid.NewGuid(), Name = "Active", StateKey = "active", Board = b };
+        foreach (var archived in new[] { true, false })
+            b.Cards.Add(new Card { Id = Guid.NewGuid(), BoardColumn = column, Title = "card",
+                Identifier = archived ? "CARD-0001" : "CARD-0002", ArchivedAt = archived ? Stamp : null });
+        await SeedAsync(provider, archivedProject, d, c, b);
+
+        BoardSummaryDto Summary(Board row) => new(row.Id, row.ProjectId, row.Project.Name, row.Name, row.Description,
+            row.TrackerKind, row.MaxConcurrentSessions, row == b ? 1 : 0, row.CreatedAt, row.UpdatedAt,
+            row.ArchivedAt, row.ArchivedReason, row.ArchivedBy) { SyncCardFiles = row.SyncCardFiles };
+        await using var scope = provider.CreateAsyncScope();
+        var boards = scope.ServiceProvider.GetRequiredService<BoardService>();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        trace.Start("boards");
+        var read = boards.GetAllAsync(TestToken);
+        var error = await trace.DriveAsync(read);
+        trace.Commands.Count.ShouldBe(2, "board-selects");
+        trace.CheckAttempts(db, "database.boards.list", 1);
+        error.ShouldBeNull();
+        (await read).ToArray().ShouldBe(new[] { Summary(b), Summary(c) });
+        trace.Start();
+        var all = await boards.GetAllAsync(true, TestToken);
+        all.ToArray().ShouldBe(new[] { Summary(b), Summary(c), Summary(d), Summary(archivedProject) });
+        trace.Commands.Single().Kind.ShouldBe("boards");
+        trace.Tracked.ShouldBe(0);
+        trace.Saves.Count.ShouldBe(0);
+        trace.Bus.Events.ShouldBeEmpty();
+
+        await using (var tx = await db.Database.BeginTransactionAsync(TestToken))
+        {
+            var row = await db.Boards.SingleAsync(x => x.Id == b.Id, TestToken);
+            row.Name = "inside";
+            await db.SaveChangesAsync(TestToken);
+            trace.Start();
+            var inside = await boards.GetAllAsync(TestToken);
+            trace.CheckTransaction(db, tx, "board-tx");
+            inside.Single(x => x.Id == b.Id).Name.ShouldBe("inside");
+            trace.Start("boards");
+            var failed = await trace.DriveAsync(boards.GetAllAsync(TestToken));
+            trace.CheckTransaction(db, tx, "board-tx");
+            trace.Commands.Count.ShouldBe(1);
+            trace.CheckFault(failed);
+            await tx.RollbackAsync(TestToken);
+        }
+
+        await using var effect = provider.CreateAsyncScope();
+        trace.Start();
+        var unarchive = effect.ServiceProvider.GetRequiredService<BoardService>()
+            .UnarchiveAsync(d.Id, new("restore", "operator"), TestToken);
+        var failure = await ErrorAsync(unarchive);
+        trace.Bus.Events.Count.ShouldBe(1, "board-events");
+        trace.Bus.Events.Single().ShouldBe(("BoardChanged", d.Id, false));
+        failure.ShouldBeOfType<PostgresException>().SqlState.ShouldBe("08006");
+        trace.Saves.Count.ShouldBe(1);
+        (await db.Boards.AsNoTracking().SingleAsync(x => x.Id == d.Id, TestToken)).ArchivedAt.ShouldBeNull();
+    }
+
+    [Test]
+    public async Task HistoryRestartsBothQueries()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var trace = new Trace();
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Configuration.Sources.Clear();
+        typeof(SettingOverrideEndpoints).Assembly.GetType("Antiphon.Server.Composition.SettingOverridesComposition", true)!
+            .GetMethod("AddAntiphonSettingOverrides")!.Invoke(null, [builder]);
+        builder.Services.AddSingleton(new ReviewViewer("operator", null, []));
+        builder.Services.AddSingleton(new ReviewReadScope(null!, Options.Create(new ReviewSettings()), null!));
+        trace.Configure(builder.Services, schema);
+        await using var app = builder.Build();
+        app.MapSettingOverrideEndpoints();
+        var history = ((IEndpointRouteBuilder)app).DataSources.SelectMany(s => s.Endpoints).OfType<RouteEndpoint>()
+            .Single(e => e.RoutePattern.RawText == "/api/settings/overrides/history").RequestDelegate!;
+        var id = Guid.NewGuid();
+        var decoy = Guid.NewGuid();
+        var later = Stamp.AddHours(1);
+        await SeedAsync(app.Services,
+            new SettingOverride { Id = id, Scope = Scope, Key = Key, Revision = 2, Deleted = true, UpdatedAt = later },
+            new SettingOverride { Id = decoy, Scope = "server", Key = Key, Revision = 1, UpdatedAt = Stamp },
+            new SettingOverrideRevision { OverrideId = id, Revision = 1, Value = "value-marker",
+                UpdatedAt = Stamp, UpdatedBy = "one", Reason = "set" },
+            new SettingOverrideRevision { OverrideId = id, Revision = 2, Deleted = true,
+                UpdatedAt = later, UpdatedBy = "two", Reason = "clear" },
+            new SettingOverrideRevision { OverrideId = decoy, Revision = 1, UpdatedAt = Stamp });
+
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var store = scope.ServiceProvider.GetRequiredService<ISettingOverrideStore>();
+        async Task<RevisionDto[]> GetAsync(string key)
+        {
+            var http = new DefaultHttpContext { RequestServices = scope.ServiceProvider, RequestAborted = TestToken };
+            http.Request.Method = "GET";
+            http.Request.QueryString = new QueryString($"?scope={Scope}&key={key}");
+            using var buffer = new MemoryStream();
+            http.Response.Body = buffer;
+            await history(http);
+            http.Response.StatusCode.ShouldBe(200);
+            using var json = JsonDocument.Parse(buffer.ToArray());
+            if (json.RootElement.GetArrayLength() == 2)
+                json.RootElement[0].GetProperty("value").ValueKind.ShouldBe(JsonValueKind.Null);
+            return json.RootElement.Deserialize<RevisionDto[]>(JsonSerializerOptions.Web)!;
+        }
+
+        trace.Start("list");
+        var read = GetAsync(Key);
+        var error = await trace.DriveAsync(read);
+        trace.Commands.Select(c => c.Kind).ToArray().ShouldBe(new[] { "lookup", "list", "lookup", "list" }, "history-trace");
+        trace.CheckAttempts(db, "database.setting-overrides.revisions", 2);
+        error.ShouldBeNull();
+        var revisions = await read;
+        revisions.Select(r => r.Revision).ToArray().ShouldBe(new[] { 2, 1 }, "history-order");
+        revisions.ShouldBe(new[]
+        {
+            new RevisionDto(2, null, true, "two", later, "clear"),
+            new RevisionDto(1, "value-marker", false, "one", Stamp, "set")
+        });
+        trace.Start();
+        (await GetAsync("missing")).ShouldBeEmpty();
+        trace.Commands.Single().Kind.ShouldBe("lookup");
+        trace.Saves.Count.ShouldBe(0);
+
+        await using (var tx = await db.Database.BeginTransactionAsync(TestToken))
+        {
+            db.SettingOverrideRevisions.Add(new SettingOverrideRevision { OverrideId = id, Revision = 3, UpdatedAt = later });
+            await db.SaveChangesAsync(TestToken);
+            trace.Start();
+            var inside = await store.RevisionsAsync(Scope, Key, TestToken);
+            trace.CheckTransaction(db, tx, "history-tx");
+            inside.First().Revision.ShouldBe(3);
+            trace.Start("lookup");
+            var failed = await trace.DriveAsync(store.RevisionsAsync(Scope, Key, TestToken));
+            trace.CheckTransaction(db, tx, "history-tx");
+            trace.Commands.Count.ShouldBe(1);
+            trace.CheckFault(failed);
+            await tx.RollbackAsync(TestToken);
+        }
+
+        await using var writer = app.Services.CreateAsyncScope();
+        trace.Start();
+        trace.Saves.FailAfterSave = true;
+        var write = writer.ServiceProvider.GetRequiredService<ISettingOverrideStore>()
+            .WriteAsync(Scope, Key, "new", "three", "write", later, TestToken);
+        var failure = await ErrorAsync(write);
+        trace.Saves.Count.ShouldBe(1, "write-saves");
+        failure.ShouldBeOfType<PostgresException>().SqlState.ShouldBe("08006");
+        await using var verify = app.Services.CreateAsyncScope();
+        var rows = await verify.ServiceProvider.GetRequiredService<AppDbContext>().SettingOverrideRevisions
+            .AsNoTracking().Where(r => r.OverrideId == id && r.Revision > 2).ToListAsync(TestToken);
+        rows.Single().Value.ShouldBe("new");
+    }
+
+    [Test]
+    public async Task CachedRetryUsesCurrentCaller()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var trace = new Trace();
+        await using var provider = trace.Host(schema);
+        var item = new LlmProvider { Id = Guid.NewGuid(), Name = "probe", ProviderType = ProviderType.OpenAI,
+            DefaultModel = "test", CreatedAt = Stamp, UpdatedAt = Stamp };
+        await SeedAsync(provider, item);
+        await WarmAsync(provider);
+        await using var live = provider.CreateAsyncScope();
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
+        trace.Start("providers");
+        var read = live.ServiceProvider.GetRequiredService<LlmProviderStore>().ListAsync(caller.Token);
+        var error = await trace.DriveAsync(read);
+        trace.Commands.Count.ShouldBe(2, "live-retry");
+        error.ShouldBeNull();
+        caller.IsCancellationRequested.ShouldBeFalse();
+        (await read).Single().Id.ShouldBe(item.Id);
+        CheckRetry(trace.Logs, "database.llm-providers.list", "database");
+    }
+
+    [Test]
+    public async Task CachedBreakerCountsCurrentCaller()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var trace = new Trace();
+        await using var provider = trace.Host(schema, Tight);
+        await WarmAsync(provider);
+        await using var live = provider.CreateAsyncScope();
+        trace.Start("providers");
+        var failed = await trace.DriveAsync(live.ServiceProvider.GetRequiredService<LlmProviderStore>().ListAsync(TestToken));
+        var probe = await ErrorAsync(live.ServiceProvider.GetRequiredService<WorkflowTemplateStore>().ListAsync(TestToken));
+        trace.Commands.Count(c => c.Kind == "templates").ShouldBe(0, "shared-open");
+        probe.ShouldBeOfType<ResilienceAdmissionException>().Reason.ShouldBe("circuit-open");
+        failed.ShouldBeOfType<ResilienceAdmissionException>().Reason.ShouldBe("circuit-open");
+        trace.Commands.Single().Kind.ShouldBe("providers");
+
+        var late = new Trace();
+        await using var fresh = late.Host(schema, Tight);
+        await WarmAsync(fresh, cancel: false);
+        await using var scope = fresh.CreateAsyncScope();
+        var store = scope.ServiceProvider.GetRequiredService<LlmProviderStore>();
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
+        late.Start("providers", cancel: caller);
+        var canceled = await late.DriveAsync(store.ListAsync(caller.Token));
+        late.Commands.Count.ShouldBe(1);
+        caller.IsCancellationRequested.ShouldBeTrue();
+        canceled.ShouldNotBeNull();
+        late.Retries.ShouldBe(0, "canceled-retries");
+        late.Start();
+        var subsequent = await ErrorAsync(store.ListAsync(TestToken));
+        late.Commands.Count.ShouldBe(1, "canceled-availability");
+        subsequent.ShouldBeNull();
+        late.Successes.ShouldBe(1);
+    }
+
+    [Test]
+    public async Task BoardCancellationStopsBackoff()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var trace = new Trace();
+        await using var provider = trace.Host(schema);
+        await using var scope = provider.CreateAsyncScope();
+        var boards = scope.ServiceProvider.GetRequiredService<BoardService>();
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
+        trace.Start("boards");
+        var canceled = await trace.DriveAsync(boards.GetAllAsync(caller.Token), caller);
+        trace.DisposedBeforeDelay.HasValue.ShouldBeTrue("backoff-entered");
+        trace.Commands.Count.ShouldBe(1, "cancel-commands");
+        trace.Ended.Count.ShouldBe(1);
+        trace.DisposedBeforeDelay.ShouldBe(true);
+        (canceled is OperationCanceledException).ShouldBeTrue();
+
+        foreach (var policy in new[] { "denied", "narrowed", "disabled" })
+        {
+            var excluded = new Trace();
+            await using var host = excluded.Host(schema, settings =>
+            {
+                if (policy == "narrowed") settings.Database.AllowedSqlStates = ["40001"];
+                if (policy == "disabled") settings.Enabled = false;
+            });
+            await using var current = host.CreateAsyncScope();
+            excluded.Start("boards", policy == "denied" ? "55P03" : "08006");
+            var failure = await excluded.DriveAsync(current.ServiceProvider.GetRequiredService<BoardService>()
+                .GetAllAsync(TestToken));
+            excluded.Commands.Count.ShouldBe(1, policy + "-sql");
+            excluded.CheckFault(failure);
+        }
+
+        var conflict = new Trace();
+        await using var tight = conflict.Host(schema, Tight);
+        await using var active = tight.CreateAsyncScope();
+        var service = active.ServiceProvider.GetRequiredService<BoardService>();
+        conflict.Start("boards", "40001");
+        (await conflict.DriveAsync(service.GetAllAsync(TestToken))).ShouldBeNull();
+        conflict.Commands.Count.ShouldBe(2);
+        conflict.Retries.ShouldBe(1);
+        conflict.Successes.ShouldBe(1);
+        conflict.Start();
+        await service.GetAllAsync(TestToken);
+        conflict.Successes.ShouldBe(1);
+    }
+
+    private static void Tight(ResilienceSettings s)
+    {
+        s.CircuitBreaker.MinimumThroughput = 2;
+        s.CircuitBreaker.FailureRatio = 0.5;
+    }
+
+    private static async Task SeedAsync(IServiceProvider provider, params object[] rows)
+    {
+        using var timing = TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "seed");
+        await using var scope = provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.AddRange(rows);
+        await db.SaveChangesAsync(TestToken);
+    }
+
+    private static async Task WarmAsync(IServiceProvider provider, bool cancel = true)
+    {
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
+        await using var scope = provider.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<LlmProviderStore>().ListAsync(caller.Token);
+        if (cancel) await caller.CancelAsync();
+    }
+
+    private sealed class Trace : DbCommandInterceptor, IDatabaseReadObserver
+    {
+        public readonly ControlledTimeProvider Clock = new();
+        public readonly List<(string Kind, AppDbContext Db, DbTransaction? Transaction)> Commands = [];
+        public readonly List<(AppDbContext Db, bool Disposed)> Ended = [];
+        public readonly List<ResilienceLogLine> Logs = [];
+        public readonly SaveCounter Saves = new();
+        public readonly RecordingBus Bus = new();
+        public bool? DisposedBeforeDelay;
+        public int Successes;
+        public int Tracked;
+        public int Retries => Logs.Count(l => l.Level == LogLevel.Warning && l.Properties.ContainsKey("RetryNumber"));
+        private string? _fail;
+        private PostgresException? _fault;
+        private CancellationTokenSource? _cancel;
+        private IDisposable? _sql;
+        private int _after;
+
+        public ServiceProvider Host(IsolatedTestSchema schema, Action<ResilienceSettings>? configure = null)
+        {
+            var services = new ServiceCollection();
+            Configure(services, schema, configure);
+            return services.BuildServiceProvider();
+        }
+
+        public void Configure(IServiceCollection services, IsolatedTestSchema schema, Action<ResilienceSettings>? configure = null)
+        {
+            using var setup = TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "prepare");
+            services.AddLogging(b => b.AddFilter((category, _) =>
+                category?.StartsWith("Antiphon.Resilience.", StringComparison.Ordinal) == true)
+                .AddProvider(new CollectingLoggerProvider(Logs.Add)));
+            services.AddSingleton<TimeProvider>(Clock);
+            services.AddSingleton<IResilienceJitter>(new FixedResilienceJitter(1));
+            services.AddAntiphonResilience(new ConfigurationBuilder().Build());
+            services.PostConfigure<ResilienceSettings>(s =>
+            {
+                s.BaseDelayMilliseconds = s.MaxDelayMilliseconds = 200;
+                s.MaxRetryAttempts = 1;
+                s.CircuitBreaker.MinimumThroughput = 100;
+                configure?.Invoke(s);
+            });
+            var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString, this, Saves);
+            services.AddScoped(_ =>
+            {
+                var db = new AppDbContext(options);
+                db.ChangeTracker.Tracked += (_, _) => Tracked++;
+                return db;
+            });
+            services.AddSingleton(new DatabaseResilienceName(new NpgsqlConnectionStringBuilder(schema.ConnectionString).Database));
+            services.AddSingleton<IDatabaseReadObserver>(this);
+            services.AddSingleton<DatabaseResilienceExecutor>();
+            services.AddScoped<LlmProviderStore>();
+            services.AddScoped<WorkflowTemplateStore>();
+            services.AddScoped<IBoardStore, BoardStore>();
+            services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+            services.AddScoped(sp => new BoardService(sp.GetRequiredService<IBoardStore>(), null!,
+                sp.GetRequiredService<IUnitOfWork>(), Bus, Clock));
+        }
+
+        public void Start(string? fail = null, string state = "08006", CancellationTokenSource? cancel = null)
+        {
+            Commands.Clear();
+            Ended.Clear();
+            Logs.Clear();
+            Successes = Tracked = Saves.Count = 0;
+            _fail = fail;
+            _fault = fail is null ? null : Fault(state);
+            _cancel = cancel;
+            _after = Clock.Events.Count;
+            DisposedBeforeDelay = null;
+        }
+
+        public async Task<Exception?> DriveAsync(Task work, CancellationTokenSource? cancel = null)
+        {
+            var delay = await DelayAsync(Clock, _after, work, TimeSpan.FromMilliseconds(200));
+            if (delay is not null)
+            {
+                DisposedBeforeDelay = Ended.Count == 1 && Ended[0].Disposed;
+                var count = Commands.Count;
+                if (cancel is not null) await cancel.CancelAsync();
+                Clock.AdvanceTo(delay.Deadline.AddTicks(-1));
+                Commands.Count.ShouldBe(count);
+                Clock.AdvanceTo(delay.Deadline);
+            }
+            return await ErrorAsync(work);
+        }
+
+        public void CheckAttempts(AppDbContext caller, string operation, int perAttempt)
+        {
+            Ended.Count.ShouldBe(2);
+            var first = Ended[0].Db;
+            var second = Ended[1].Db;
+            (first != second && first != caller && second != caller &&
+                Commands.Take(perAttempt).All(c => c.Db == first) &&
+                Commands.Skip(perAttempt).All(c => c.Db == second)).ShouldBeTrue("board-context");
+            DisposedBeforeDelay.ShouldBe(true, "disposed-before-delay");
+            Ended[1].Disposed.ShouldBeTrue();
+            Tracked.ShouldBe(0);
+            Successes.ShouldBe(2 * perAttempt - 1);
+            Saves.Count.ShouldBe(0);
+            CheckRetry(Logs, operation, "database");
+            var lines = string.Join('\n', Logs.Select(l => l.Message + string.Join(",", l.Properties.Values)));
+            new[] { "SELECT ", "Host=", "Database=", "value-marker", "summary-marker", "fault-marker", Key, Scope }
+                .Any(m => lines.Contains(m, StringComparison.OrdinalIgnoreCase)).ShouldBeFalse("database-log-leak");
+        }
+
+        public void CheckTransaction(AppDbContext db, IDbContextTransaction tx, string label)
+        {
+            (Commands.Count > 0 && Commands.All(c => c.Db == db && c.Transaction == tx.GetDbTransaction()))
+                .ShouldBeTrue(label);
+            Ended.ShouldBeEmpty();
+            Saves.Count.ShouldBe(0);
+        }
+
+        public void CheckFault(Exception? error)
+        {
+            error.ShouldNotBeNull().GetBaseException().ShouldBeSameAs(_fault);
+            Retries.ShouldBe(0);
+        }
+
+        public void OnAttemptEnded(AppDbContext context)
+        {
+            bool disposed = false;
+            try { _ = context.Boards.Local.Count; }
+            catch (ObjectDisposedException) { disposed = true; }
+            Ended.Add((context, disposed));
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            _sql = TestTiming.BeginPhase(TestPhaseKind.NetworkLoopback, "run");
+            var sql = command.CommandText;
+            string kind = sql switch
+            {
+                _ when sql.Contains("\"Boards\"") => "boards",
+                _ when sql.Contains("\"SettingOverrideRevisions\"") => "list",
+                _ when sql.Contains("\"SettingOverrides\"") => "lookup",
+                _ when sql.Contains("\"LlmProviders\"") => "providers",
+                _ when sql.Contains("\"WorkflowTemplates\"") => "templates",
+                _ => "other"
+            };
+            Commands.Add((kind, (AppDbContext)eventData.Context!, command.Transaction));
+            if (_fail == kind)
+            {
+                _fail = null;
+                _sql.Dispose();
+                _cancel?.Cancel();
+                throw _fault!;
+            }
+            return ValueTask.FromResult(result);
+        }
+
+        public override ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData,
+            DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            _sql!.Dispose();
+            Successes++;
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    private static PostgresException Fault(string state = "08006") => new("fault-marker", "ERROR", "ERROR", state);
+
+    private sealed class SaveCounter : SaveChangesInterceptor
+    {
+        public int Count;
+        public bool FailAfterSave;
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
+            InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            Count++;
+            return ValueTask.FromResult(result);
+        }
+
+        public override ValueTask<int> SavedChangesAsync(SaveChangesCompletedEventData eventData, int result,
+            CancellationToken cancellationToken = default)
+        {
+            if (!FailAfterSave) return ValueTask.FromResult(result);
+            FailAfterSave = false;
+            throw Fault();
+        }
+    }
+
+    private sealed class RecordingBus : IEventBus
+    {
+        public readonly List<(string Name, Guid Board, bool Archived)> Events = [];
+        public Task PublishToGroupAsync(string group, string eventName, object payload, CancellationToken ct = default) =>
+            throw new InvalidOperationException("Unexpected group publish");
+
+        public Task PublishToAllAsync(string eventName, object payload, CancellationToken ct = default)
+        {
+            var value = JsonSerializer.SerializeToElement(payload);
+            Events.Add((eventName, value.GetProperty("boardId").GetGuid(), value.GetProperty("archived").GetBoolean()));
+            return Events.Count == 1 ? Task.FromException(Fault()) : Task.CompletedTask;
+        }
+    }
+}

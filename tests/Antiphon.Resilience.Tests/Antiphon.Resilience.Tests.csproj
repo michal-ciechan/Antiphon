@@ -41,6 +41,8 @@
     <Compile Include="..\Antiphon.Tests\TestHelpers\TestMigrationFingerprint.cs" Link="TestHelpers\TestMigrationFingerprint.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\TestSchemaCache.cs" Link="TestHelpers\TestSchemaCache.cs" />
     <Compile Include="..\Shared\TestTiming.cs" Link="TestHelpers\TestTiming.cs" />
+    <Compile Include="..\Shared\TestTimingAttribute.cs" Link="TestHelpers\TestTimingAttribute.cs" />
+    <Compile Include="..\Shared\TestTimingRegistration.cs" Link="TestHelpers\TestTimingRegistration.cs" />
     <Compile Include="..\Shared\TestTrace.cs" Link="TestHelpers\TestTrace.cs" />
   </ItemGroup>
 </Project>
