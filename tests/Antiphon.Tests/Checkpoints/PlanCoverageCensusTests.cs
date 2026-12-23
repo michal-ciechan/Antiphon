@@ -46,6 +46,10 @@ public sealed class PlanCoverageCensusTests : CheckpointTestBase
     {
         var output = new StringWriter();
         new CoverageCommand().Run(w.Root, w.Plan, new[] { w.Source }.Concat(extra).ToArray(), "json", inline ? null : w.Checklist, output);
+        return ReadReport(w, output);
+    }
+    private static PlanCoverageReport ReadReport(World w, StringWriter output)
+    {
         var text = output.ToString();
         var report = JsonSerializer.Deserialize<PlanCoverageReport>(text, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
         if (report.Invalid && CheckpointNativeDiagnostics.Enabled)
@@ -232,12 +236,7 @@ public sealed class PlanCoverageCensusTests : CheckpointTestBase
         File.AppendAllText(disjoint.Plan, "| CP-2 | S1 | CP-1 | other | `/*/*/B/*` | V-1 | all | 1 | 1 |\n");
         Census(Run(disjoint)).ShouldBe(["One.A.First:selected method absent from checklist", "One.B.Second:selected method absent from checklist"], "c1005-pc-33");
 
-        const string growingRows = """
-            | CP-1 | S1 | `tests/Sample -> bin-demo/` | first | `/*/*/PolicyExistingTests/*` | V-1 | all | 1 | 1 |
-            | CP-2 | S1 | CP-1 | second | `/*/*/Policy*/*` | V-1 | all | 1 | 1 |
-            """;
-        var growing = Make(source: "namespace One; class PolicyExistingTests { [Test] void Listed() {} }",
-            roster: ["PolicyExistingTests.Listed"], rows: growingRows);
+        var growing = MakePolicyWorld();
         Run(growing).ExitCode.ShouldBe(0, "census-unchanged-project-is-clean");
 
         var output = new StringWriter();
@@ -245,12 +244,88 @@ public sealed class PlanCoverageCensusTests : CheckpointTestBase
             beforeCheckpoint: row =>
             {
                 if (row.Id == "CP-2")
-                    Add(growing, "tests/Sample/PolicyAddedTests.cs", "namespace One; class PolicyAddedTests { [Test] void Unlisted() {} }");
+                    Add(growing, "tests/Sample/PolicyAddedTests.cs", AddedPolicySource);
             });
         exit.ShouldBe(1, "census-new-source-before-second-row\n" + output);
         output.ToString().ShouldContain(
             "COVERAGE code=CLASS_CENSUS_MISMATCH planLine=14 planColumn=3 id=CP-2 test=\"One.PolicyAddedTests.Unlisted\" name=\"\" testPath=\"tests/Sample/PolicyAddedTests.cs\" testLine=1 detail=\"selected method absent from checklist\"",
             Case.Sensitive, "census-new-source-belongs-to-second-row");
+    }
+
+    private const string SampleProject = "tests/Sample/Sample.csproj";
+    private const string OtherPolicyPath = "tests/Other/PolicyAddedTests.cs";
+    private const string AddedPolicySource = "namespace One; class PolicyAddedTests { [Test] void Unlisted() {} }";
+
+    private World MakePolicyWorld() => Make(
+        source: "namespace One; class PolicyExistingTests { [Test] void Listed() {} }",
+        roster: ["PolicyExistingTests.Listed"], rows: """
+            | CP-1 | S1 | `tests/Sample -> bin-demo/` | first | `/*/*/PolicyExistingTests/*` | V-1 | all | 1 | 1 |
+            | CP-2 | S1 | CP-1 | second | `/*/*/Policy*/*` | V-1 | all | 1 | 1 |
+            """);
+
+    [Test]
+    [Arguments(true, true)]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    public void census_resolves_project_links_at_each_row(bool existingProject, bool explicitLink)
+    {
+        var w = MakePolicyWorld();
+        var other = Add(w, OtherPolicyPath, AddedPolicySource);
+        string[] tests = explicitLink ? [w.Source, other] : [w.Source];
+        if (existingProject)
+        {
+            Add(w, SampleProject, "<Project />");
+            var initial = new StringWriter();
+            new CoverageCommand().Run(w.Root, w.Plan, tests, "json", w.Checklist, initial).ShouldBe(0, "unlinked");
+            ReadReport(w, initial).Diagnostics.ShouldBeEmpty("unlinked");
+        }
+
+        const string linked = """<Project><ItemGroup><Compile Include="../Other/PolicyAddedTests.cs" /></ItemGroup></Project>""";
+        CheckProjectEdit(w, tests, linked, explicitLink ? 1 : 2, OtherPolicyPath,
+            explicitLink ? "selected method absent from checklist" : "linked source requires explicit scope or tests");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void census_rejects_invalid_project_on_later_row(bool oversized)
+    {
+        var w = MakePolicyWorld();
+        Add(w, OtherPolicyPath, AddedPolicySource);
+        Add(w, SampleProject, "<Project />");
+        var xml = oversized ? "<Project />".PadRight(ConfinedFileReader.SourceLimit + 1) : "<Project>";
+        CheckProjectEdit(w, [w.Source], xml, 2, SampleProject, oversized ? "selected file exceeds size limit" : null);
+    }
+
+    private static void CheckProjectEdit(World w, string[] tests, string xml, int expectedExit, string expectedPath, string? expectedDetail)
+    {
+        var edit = new StringWriter();
+        var editExit = new CoverageCommand().Run(w.Root, w.Plan, tests, "json", w.Checklist, edit,
+            beforeCheckpoint: row =>
+            {
+                if (row.Id == "CP-2") Add(w, SampleProject, xml);
+            });
+        var replay = new StringWriter();
+        var replayExit = new CoverageCommand().Run(w.Root, w.Plan, tests, "json", w.Checklist, replay);
+        Check(replayExit, replay, "replay");
+        Check(editExit, edit, "edit");
+
+        void Check(int exit, StringWriter output, string phase)
+        {
+            exit.ShouldBe(expectedExit, phase);
+            var report = ReadReport(w, output);
+            report.Invalid.ShouldBe(expectedExit == 2, phase);
+            report.Diagnostics.Count.ShouldBe(1, phase);
+            var diagnostic = report.Diagnostics[0];
+            diagnostic.Code.ShouldBe(expectedExit == 2 ? "INPUT_INVALID" : "CLASS_CENSUS_MISMATCH", phase);
+            diagnostic.TestPath.ShouldBe(expectedPath, phase);
+            if (expectedExit == 1)
+            {
+                (diagnostic.Id, diagnostic.PlanLine, diagnostic.PlanColumn).ShouldBe(("CP-2", 14, 3), phase);
+                (diagnostic.Test, diagnostic.TestLine).ShouldBe(("One.PolicyAddedTests.Unlisted", 1), phase);
+            }
+            if (expectedDetail is not null) diagnostic.Detail.ShouldBe(expectedDetail, phase);
+        }
     }
 
     [Test]
