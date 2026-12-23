@@ -139,6 +139,8 @@ public static partial class ClaudeScreen
             || compact.Contains("bypasspermissionson", StringComparison.Ordinal)
             || compact.Contains("accepteditson", StringComparison.Ordinal)
             || compact.Contains("planmodeon", StringComparison.Ordinal)
+            // CARD-1517: match the full 2.1.280 Working footer. "esc to interrupt" alone can be scrollback.
+            || row.Trim().Replace('\u00a0', ' ') == "⏸ manual mode on · esc to interrupt · ← for agents"
             || compact.Contains("shifttabtocycle", StringComparison.Ordinal)
             || compact.Contains("autocompact", StringComparison.Ordinal)
             || compact.Contains("usagelimit", StringComparison.Ordinal)
