@@ -797,9 +797,10 @@ public class AgentSessionLaunchFailureTests
     {
         public PhoneHomeScriptedPeer Peer => peer;
 
-        public static async Task<ResumeConnection> OpenAsync(PhoneHomeTestHost host, CancellationToken ct)
+        public static async Task<ResumeConnection> OpenAsync(PhoneHomeTestHost host, CancellationToken ct,
+            RunnerCapabilitiesDto? capabilities = null)
         {
-            var peer = await host.ConnectPeerAsync();
+            var peer = await host.ConnectPeerAsync(capabilities: capabilities);
             var live = await host.WaitLiveAsync(epoch: peer.Epoch);
             host.Directory.MarkRecovered(live);
             return new(peer, live.Closed, ct);
@@ -1195,6 +1196,7 @@ public class AgentSessionLaunchFailureTests
             void CheckRequests()
             {
                 host.Directory.GetLiveStoreId(host.AllowedRunnerId).ShouldBe(host.StoreId);
+                peer.RequestCount(PhoneHomeOperation.ReleaseSlot).ShouldBe(0, "plain-release");
                 proofs.Count.ShouldBe(stopAttempts);
                 foreach (var proof in proofs)
                 {
@@ -1328,6 +1330,74 @@ public class AgentSessionLaunchFailureTests
                 AddAdmission(services);
                 if (directory is not null) services.AddSingleton(directory);
             }, database, clock);
+
+    [Test, Timeout(35_000)]
+    public async Task C2144_RepairReplacementLaunch(CancellationToken ct)
+    {
+        await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var clock = new FakeTimeProvider(DateTime.UtcNow.Date.AddDays(1));
+        var host = await ResumeHostAsync(database.ConnectionString, clock);
+        await using var link = await ResumeConnection.OpenAsync(host, ct);
+        await using var fixture = await LaunchFixture.CreateAsync(new FakeAgentProtocolAdapter(), _ => { }, services =>
+        {
+            services.AddSingleton<ISessionRunnerDirectory>(host.Directory);
+            services.AddSingleton<IAgentProtocolAdapterFactory>(new Antiphon.Server.Infrastructure.Agents.Pty.AgentProtocolAdapterFactory(
+                Options.Create(new AgentRegistrySettings()), host.Local, directory: host.Directory));
+            AddAdmission(services);
+        }, database.ConnectionString, clock);
+        var card = await fixture.PrepareDirectResumeAsync();
+        await using var db = fixture.CreateObserverContext();
+        var original = Guid.NewGuid();
+        var rows = db.AgentSessions.AsNoTracking().Where(s => s.Id == fixture.SessionId);
+        await rows.ExecuteUpdateAsync(u => u.SetProperty(s => s.RunnerId, host.AllowedRunnerId)
+            .SetProperty(s => s.RunnerStoreId, original).SetProperty(s => s.RunnerCwd, "/work"), ct);
+        original.ShouldNotBe(host.StoreId);
+        host.Directory.GetLiveStoreId(host.AllowedRunnerId).ShouldBe(host.StoreId);
+        (await host.Directory.GetInventoryAsync(host.AllowedRunnerId, ct)).ShouldBeOfType<RunnerInventory.Available>()
+            .Sessions.ShouldBeEmpty();
+        // Reject an unexpected Launch immediately so the assertion never depends on readiness timing.
+        link.Peer.Reply = frame => frame.Operation is PhoneHomeOperation.Launch or PhoneHomeOperation.LaunchPlatformConstrained
+            ? new(PhoneHomeFrameKind.Error, frame.Epoch, frame.RequestId, frame.Operation,
+                ErrorCode: "unexpected_launch", ErrorDetail: "Wrong store", StatusCode: 409) : null;
+        var refusal = await Should.ThrowAsync<ConflictException>(fixture.ResumeDirectAsync(ct));
+        link.Peer.Launches.Count.ShouldBe(0, "replacement-launch");
+        refusal.Code.ShouldBe("runner_store_changed");
+        link.Peer.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(0);
+        (await rows.SingleAsync(ct)).RunnerStoreId.ShouldBe(original);
+        (await db.Cards.SingleAsync(c => c.Id == card, ct)).OwnerSessionId.ShouldBeNull();
+        (await Debts(db, fixture.SessionId).AnyAsync(ct)).ShouldBeFalse();
+    }
+
+    [Test, Timeout(35_000)]
+    public async Task C2144_RepairColonRunner(CancellationToken ct)
+    {
+        await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var clock = new FakeTimeProvider();
+        await using var fixture = await SeedFixtureAsync(database.ConnectionString, clock);
+        var w = new ResumeWorld(database.ConnectionString, fixture, clock, ct) { Runner = "rack:west" };
+        var subject = await w.SeedAsync();
+        await using var db = w.Open();
+        async Task CheckPageAsync(string prefix)
+        {
+            var store = new RunnerSlotStore(db);
+            var page = await RunnerSlotService.ListPendingIntentsAsync(store, w.Runner, subject.Id, null, 10, ct);
+            page.Intents.Single().FailureReason.ShouldBe(prefix + Identity(subject.Row, subject.Launch!.Id));
+            (await RunnerSlotService.ListPendingIntentsAsync(store, "rack", subject.Id, null, 10, ct)).Intents.ShouldBeEmpty();
+        }
+        await CheckPageAsync(RetryPrefix);
+        await w.ScanAsync();
+        w.Client.Cancellations.Count.ShouldBe(1, "colon-retry");
+        w.Client.Cancellations.Single().ShouldBe((subject.Id, subject.Row.StartedAt, subject.Row.RunnerStoreId!.Value));
+        clock.SetUtcNow(subject.Deadline);
+        (await w.ScanAsync()).ShouldBe(1);
+        w.Client.Cancellations.Count.ShouldBe(1);
+        await CheckPageAsync(RecoveryPrefix);
+        await CheckTransferAsync(db, subject.Row, subject.Claim, subject.Launch, subject.Intent, w.Now, ct);
+        var closed = await w.CloseAsync(subject.Intent);
+        closed.FailureReason!.ShouldStartWith("closed:" + RecoveryPrefix + Identity(subject.Row, subject.Launch!.Id));
+        (await Debts(db, subject.Id).AnyAsync(ct)).ShouldBeFalse();
+        (await db.WorkspaceUseReservations.SingleAsync(r => r.Id == subject.Intent.Id, ct)).Active.ShouldBeFalse();
+    }
 
     [Test, Timeout(35_000)]
     [Arguments("replacement")]
@@ -1625,6 +1695,24 @@ public class AgentSessionLaunchFailureTests
                     (await Debts(db, selected.Id).AnyAsync(ct)).ShouldBeFalse();
                     (await rows.SingleAsync(s => s.Id == selected.Id, ct)).StartedAt.ShouldBe(generation);
                     (await reservations.SingleAsync(r => r.Id == next.Id, ct)).Active.ShouldBeTrue();
+
+                    var expired = Obligation(selected.Id, "reconciled", selected.Intent.CreatedAt);
+                    var capped = Obligation(selected.Id, "reconciled", w.Now.AddSeconds(-1));
+                    db.AddRange(expired, capped, Obligation(selected.Id, "reconciled", w.Now));
+                    await db.SaveChangesAsync(ct);
+                    await new AgentSupervisorStore(db).PruneIncidentsAsync(false, [], w.Now.AddMinutes(-1), 1, ct);
+                    (await db.AgentIncidents.AnyAsync(i => i.Id == expired.Id || i.Id == capped.Id, ct)).ShouldBeFalse();
+                    var restarted = new ResumeWorld(database.ConnectionString, fixture, clock, ct);
+                    (await restarted.ScanAsync(retired)).ShouldBe(0, "pruned-successor");
+                    var successor = await rows.SingleAsync(s => s.Id == selected.Id, ct);
+                    successor.StartedAt.ShouldBe(generation);
+                    successor.Status.ShouldBe(SessionStatus.Stopping);
+                    successor.FailureReason.ShouldBe(PendingResume);
+                    successor.LastSeenAt.ShouldBe(after.LastSeenAt);
+                    (await cards.SingleAsync(c => c.Id == selected.Claim.Id, ct)).OwnerSessionId.ShouldBe(selected.Id);
+                    (await Debts(db, selected.Id).AnyAsync(ct)).ShouldBeFalse();
+                    (await reservations.Where(r => r.SessionId == selected.Id && r.Active && r.ReleasedAt == null)
+                        .Select(r => r.Id).ToListAsync(ct)).ShouldBe([selected.Launch.Id, next.Id], ignoreOrder: true);
                 }
                 (await cards.SingleAsync(c => c.Id == selected.Claim.Id, ct)).ConcurrencyToken.ShouldBe(selected.Claim.ConcurrencyToken);
             }
@@ -1739,6 +1827,103 @@ public class AgentSessionLaunchFailureTests
         await CheckTransferAsync(db, due.Row, due.Claim, due.Launch, due.Intent, w.Now, ct);
     }
 
+    private sealed class DispatchHook : IWorkspaceHookRunner
+    {
+        public List<string> Paths { get; } = [];
+
+        public Task<WorkspaceHookResult?> RunAsync(WorkspaceHookContext context, string hookName,
+            Antiphon.Server.Domain.ValueObjects.WorkspaceHookDefinition? hook, CancellationToken ct)
+        {
+            if (hook is null) return Task.FromResult<WorkspaceHookResult?>(null);
+            Paths.Add(context.WorkspacePath);
+            // Stop the permitted dispatch here, before it needs a process.
+            return Task.FromResult<WorkspaceHookResult?>(new(hookName, hook.Command, 1, false, "", "", TimeSpan.Zero));
+        }
+
+        public Task<WorkspaceHookResult> RunAsync(WorkspaceHookContext context, string hookName, string command,
+            TimeSpan timeout, CancellationToken ct) => throw new NotSupportedException();
+    }
+
+    [Test, Timeout(35_000)]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task C2144_RepairDispatchAfterExpiry(bool existing, CancellationToken ct)
+    {
+        await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var clock = new FakeTimeProvider();
+        var hooks = new DispatchHook();
+        var manager = new StubWorktreeManager();
+        await using var fixture = await LaunchFixture.CreateAsync(new FakeAgentProtocolAdapter(), _ => { }, services =>
+        {
+            AddAdmission(services);
+            services.AddSingleton<IWorkspaceHookRunner>(hooks);
+            services.AddSingleton<IWorktreeManager>(manager);
+        }, database.ConnectionString, clock);
+        var w = new ResumeWorld(database.ConnectionString, fixture, clock, ct);
+        var subject = await w.SeedAsync(useCwd: true);
+        await using var db = w.Open();
+        var card = await db.Cards.Include(c => c.Board).ThenInclude(b => b.Project)
+            .SingleAsync(c => c.Id == subject.Claim.Id, ct);
+        card.BoardColumnId = await db.BoardColumns.Where(c => c.BoardId == card.BoardId && c.IsActive && !c.IsTerminal)
+            .Select(c => c.Id).FirstAsync(ct);
+        var repo = card.Board.Project.LocalRepositoryPath!;
+        var path = existing ? fixture.Workspace : Path.Combine(repo, $"card-{card.Identifier}");
+        if (existing)
+        {
+            var tree = new Worktree
+            {
+                Id = Guid.NewGuid(), CardId = card.Id, RepoPath = repo, Path = path, Branch = "feat/current",
+                BaseRef = "main", CreatedAt = w.Now, LastTouchedAt = w.Now,
+            };
+            db.Add(tree);
+            await db.SaveChangesAsync(ct);
+            card.CurrentWorktreeId = tree.Id;
+        }
+        else
+        {
+            await db.WorkspaceUseReservations.Where(r => r.Id == subject.Launch!.Id).ExecuteUpdateAsync(u =>
+                u.SetProperty(r => r.CanonicalPath, path).SetProperty(r => r.CommonDirectory, path), ct);
+        }
+        var workflow = new BoardWorkflowDefinition
+        {
+            Id = Guid.NewGuid(), BoardId = card.BoardId, Version = 2144, Name = "Dispatch", IsActive = true,
+            CreatedAt = w.Now, UpdatedAt = w.Now, Content = "hooks:\n  before_run: witness",
+        };
+        db.Add(workflow);
+        await db.SaveChangesAsync(ct);
+        clock.SetUtcNow(subject.Deadline);
+        (await w.ScanAsync()).ShouldBe(1);
+        (await db.WorkspaceUseReservations.SingleAsync(r => r.Id == subject.Intent.Id && r.Active, ct))
+            .CanonicalPath.ShouldBe(path);
+
+        async Task<string?> DispatchAsync()
+        {
+            await using var scope = fixture.Services.CreateAsyncScope();
+            var services = scope.ServiceProvider;
+            var candidate = (await services.GetRequiredService<IOrchestratorStore>().ReadEligibleCandidatesAsync(w.Now,
+                [SessionStatus.Starting, SessionStatus.Running, SessionStatus.Stopping], ct)).Single(c => c.CardId == card.Id);
+            var id = await services.GetRequiredService<OrchestratorService>().TryClaimCardAsync(
+                card.Id, candidate.ConcurrencyToken, "fake", AgentKind.Raw, 120, 30, w.Now, ct);
+            id.ShouldNotBeNull();
+            var queue = services.GetRequiredService<AgentSessionLaunchQueue>();
+            queue.Enqueue(new(card.Id, "fake", AgentKind.Raw, "dispatch", PreclaimedSessionId: id,
+                    BoardWorkflowDefinitionId: workflow.Id),
+                new("fake", AgentKind.Raw, "fake", [], new Dictionary<string, string>(), repo, 120, 30));
+            await queue.WaitForIdleAsync(TimeSpan.FromSeconds(10), ct);
+            return (await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == id, ct)).FailureReason;
+        }
+
+        var rejection = await DispatchAsync();
+        hooks.Paths.Count.ShouldBe(0, "fenced-hook");
+        manager.Writes.ShouldBeEmpty();
+        rejection.ShouldBe("workspace_reserved");
+        await w.CloseAsync(subject.Intent);
+        clock.Advance(TimeSpan.FromHours(1));
+        (await DispatchAsync()).ShouldNotBeNull().ShouldContain("before_run");
+        hooks.Paths.Single().ShouldBe(path);
+        manager.Writes.Single().ShouldBe(path);
+    }
+
     private sealed class StartingWrites : SaveChangesInterceptor
     {
         public int Count { get; private set; }
@@ -1813,6 +1998,18 @@ public class AgentSessionLaunchFailureTests
         (await CloseAsync()).ShouldBe(HttpStatusCode.Conflict, "early-close");
         clock.Advance(TimeSpan.FromMinutes(6));
         await CheckDebtAsync(false);
+        var lost = Obligation(id, "pending:" + w.Runner, intent.CreatedAt.AddMinutes(-1));
+        db.Add(lost);
+        await db.SaveChangesAsync(ct);
+        var job = new RunnerSlotReconcileJob(w.Directory, new RunnerSlotStore(db), new EfUnitOfWork(db),
+            NullLogger<RunnerSlotReconcileJob>.Instance, clock: clock);
+        (await job.ExecuteAsync(ct)).ShouldBe(1);
+        (await db.AgentIncidents.AsNoTracking().SingleAsync(i => i.Id == lost.Id, ct)).FailureReason.ShouldBe("reconciled");
+        var audited = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == id, ct);
+        audited.Status.ShouldBe(SessionStatus.Stopping, "ordinary-audit");
+        audited.FailureReason.ShouldBe(PendingResume);
+        audited.LastSeenAt.ShouldBe(pending.Row.LastSeenAt);
+        (await Debts(db, id).SingleAsync(ct)).Id.ShouldBe(intent.Id);
         clock.SetUtcNow(pending.Deadline);
         (await w.ScanAsync(new SingleRunnerDirectory(w.Client))).ShouldBe(1);
         await CheckDebtAsync(true);
@@ -1935,6 +2132,86 @@ public class AgentSessionLaunchFailureTests
         (await db.AgentTasks.AnyAsync(ct)).ShouldBeFalse();
         (await journal.TryAdmitConsumerAsync(command, ct)).Accepted.ShouldBeTrue();
         link.Peer.Incoming.Count.ShouldBe(sends);
+    }
+
+    [Test, Timeout(35_000)]
+    public async Task C2144_RepairMirrorRetention(CancellationToken ct)
+    {
+        await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var clock = new FakeTimeProvider();
+        var host = await ResumeHostAsync(database.ConnectionString, clock);
+        await using var link = await ResumeConnection.OpenAsync(host, ct, new RunnerCapabilitiesDto(
+            "InboxConhost", "inbox", "test", false, Features: [RunnerCapabilityFeatures.WorkspaceRetentionV1],
+            VerificationCustodyBackend: null));
+        await using var fixture = await SeedFixtureAsync(database.ConnectionString, clock);
+        var w = new ResumeWorld(database.ConnectionString, fixture, clock, ct) { Runner = host.AllowedRunnerId };
+        var subject = await w.SeedAsync();
+        clock.SetUtcNow(subject.Deadline);
+        (await w.ScanAsync()).ShouldBe(1);
+        await using var db = w.Open();
+        await CheckTransferAsync(db, subject.Row, subject.Claim, subject.Launch, subject.Intent, w.Now, ct);
+        Guid Mirror(int hours, Guid? bound = null)
+        {
+            var id = Guid.NewGuid();
+            db.Add(new AgentTask
+            {
+                Id = id, RootTaskId = id, Status = AgentTaskStatus.Succeeded, AgentSessionId = bound,
+                RunnerId = w.Runner, Workspace = WorkspaceMode.Worktree, WorktreeBranch = "feat/test",
+                RemoteWorktreePath = C1677RetentionServerTests.World.PathOf(id), Result = "done",
+                CreatedAt = w.Now.AddDays(-2), CompletedAt = w.Now.AddHours(-hours),
+            });
+            return id;
+        }
+        var control = Mirror(26);
+        var direct = Mirror(25, subject.Id);
+        var late = Mirror(24);
+        await db.SaveChangesAsync(ct);
+        var monitor = new C1677RetentionServerTests.Monitor(new RunnerWorktreeRetentionSettings
+            { Runners = [w.Runner], PauseBetweenSeconds = 0 });
+        var ticks = new RunnerWorktreeRetentionTicks(fixture.Services.GetRequiredService<IServiceScopeFactory>(),
+            monitor, NullLogger<RunnerWorktreeRetentionTicks>.Instance);
+        async Task<RunnerWorktreeRetentionService.TickResult> PreviewAsync()
+        {
+            await using var scope = w.Open();
+            var service = new RunnerWorktreeRetentionService(new RunnerWorktreeRetentionStore(scope), new EfUnitOfWork(scope),
+                host.Directory, monitor, clock, NullLogger<RunnerWorktreeRetentionService>.Instance, ticks);
+            return (await service.RunPreviewAsync(w.Runner, ct)).Single();
+        }
+        var sent = new List<Guid>();
+        link.Peer.ReplyAsync = async frame =>
+        {
+            if (frame.Operation == PhoneHomeOperation.WorkspaceRetentionInventory)
+                return C1677RetentionServerTests.World.Answer(frame, new PhoneHomeWorkspaceRetentionInventoryResponse([], false));
+            if (frame.Operation != PhoneHomeOperation.WorkspaceRetain) return null;
+            var request = frame.Payload!.Value.Deserialize<PhoneHomeWorkspaceRetainRequest>(PhoneHomeFraming.Json)!;
+            if (request.TaskId == control && sent.Count == 0)
+            {
+                // Initial classification has ended. Only the final recheck can see this association.
+                await using var writer = w.Open();
+                writer.Add(new AgentTaskEvent { Id = Guid.NewGuid(), AgentTaskId = late, AgentSessionId = subject.Id,
+                    Type = AgentTaskEventType.Dispatched, At = w.Now });
+                await writer.SaveChangesAsync(ct);
+            }
+            sent.Add(request.TaskId);
+            return C1677RetentionServerTests.World.Answer(frame, new PhoneHomeWorkspaceRetainResponse(WorkspaceRetentionCodes.WouldRemove));
+        };
+        var tick = await PreviewAsync();
+        tick.Examined.ShouldBe(3);
+        sent.First().ShouldBe(control);
+        (await db.AgentTaskEvents.AnyAsync(e => e.AgentTaskId == late && e.AgentSessionId == subject.Id, ct)).ShouldBeTrue();
+        sent.ShouldBe([control], "mirror-custody");
+        tick.Eligible.ShouldBe(2);
+        var retention = new RunnerWorktreeRetentionStore(db);
+        async Task<bool> EligibleAsync(Guid id) => await retention.IsEvidenceOwnerAsync(w.Runner, w.Now.AddHours(-12), id, ct);
+        (await EligibleAsync(direct)).ShouldBeFalse();
+        (await EligibleAsync(late)).ShouldBeFalse();
+        (await PreviewAsync()).Eligible.ShouldBe(1);
+        await w.CloseAsync(subject.Intent);
+        (await EligibleAsync(direct)).ShouldBeTrue();
+        (await EligibleAsync(late)).ShouldBeTrue();
+        (await PreviewAsync()).Eligible.ShouldBe(3);
+        sent.ShouldContain(direct);
+        sent.ShouldContain(late);
     }
 
     [Test, Timeout(35_000)]
@@ -5481,9 +5758,12 @@ public class AgentSessionLaunchFailureTests
     /// <summary>Creates the worktree directory and nothing else — no git in these tests.</summary>
     private sealed class StubWorktreeManager : IWorktreeManager
     {
+        public List<string> Writes { get; } = [];
+
         public Task<WorktreeInfo> CreateAsync(string repoPath, string cardId, string baseRef, CancellationToken ct)
         {
             var worktreePath = Path.Combine(repoPath, $"card-{cardId}");
+            Writes.Add(worktreePath);
             Directory.CreateDirectory(worktreePath);
             var now = DateTimeOffset.UtcNow;
             return Task.FromResult(
@@ -5495,7 +5775,11 @@ public class AgentSessionLaunchFailureTests
 
         public Task RemoveAsync(string repoPath, string worktreePath, CancellationToken ct) => Task.CompletedTask;
 
-        public Task TouchAsync(string worktreePath, CancellationToken ct) => Task.CompletedTask;
+        public Task TouchAsync(string worktreePath, CancellationToken ct)
+        {
+            Writes.Add(worktreePath);
+            return Task.CompletedTask;
+        }
 
         public Task<int> PruneStaleAsync(CancellationToken ct) => Task.FromResult(0);
     }
