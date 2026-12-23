@@ -60,7 +60,8 @@
       "server-dataretention",
       "server-outbounddelivery",
       "server-contextcompaction",
-      "server-cards"
+      "server-cards",
+      "server-notifications"
     ]
   },
   "trace": [

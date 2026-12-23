@@ -91,7 +91,7 @@ Six methods: the plan's five named methods (its "field pass-through" case is PC-
 `Fault_frame_round_trips_every_field`), the forward-compatibility case on both events, and
 `Malformed_payload_throws_like_the_other_branches` for D-1's malformed-payload behaviour.
 
-### Guard: `tests/Antiphon.Tests/Application/TranscriptIncidentReplayGuardTests.cs`
+### Guard: `tests/Antiphon.Server.Notifications.Tests/Application/TranscriptIncidentReplayGuardTests.cs`
 
 `[Category("Unit")]`. Recipe: `var clock = new FakeTimeProvider(Epoch0); var guard = new
 TranscriptIncidentReplayGuard(clock, TimeSpan.FromSeconds(900));` (capacity 3 in the eviction test).
@@ -310,11 +310,11 @@ Integration rows need the shared test Postgres (isolated schema per test) and a 
 |---|---|---|---|---|---|---|---:|---:|---|
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1219-s1/` | mapper-transcript-events | `/*/*/RunnerContractMapperTranscriptEventTests/*` | V-1, V-2 | all listed, 0 failed | 6 | 8 | false |
 | CP-2 | S1 | `tests/Antiphon.Server.Quotas.Tests -> bin-quotas-cp-2/` | quota-wire-regression | `/*/*/QuotaEvidenceWireTests/*` | R-1 | all listed, 0 failed | 4 | 2 | true |
-| CP-3 | S2 | `tests/Antiphon.Tests -> bin-c1219-s2/` | replay-guard | `/*/*/TranscriptIncidentReplayGuardTests/*` | V-3 | all listed, 0 failed | 5 | 8 | false |
-| CP-4 | S2 | CP-3 | pump-transcript-incidents | `/*/*/PhoneHomeTranscriptIncidentTests/*` | V-4, V-5, V-6 | all listed, 0 failed | 5 | 4 | true |
-| CP-5 | S2 | CP-3 | pump-regression | `/*/*/PhoneHomeEventPumpTests/*` | R-2 | all listed, 0 failed | 8 | 4 | true |
-| CP-6 | S2 | CP-3 | settings-validator | `/*/*/PhoneHomeRunnerSettingsValidatorTests/*` | V-7, R-4 | all listed, 0 failed | 8 | 1 | false |
-| CP-7 | S2 | CP-3 | local-lane-regression | `/*/*/TranscriptBindingIncidentTests/*` | R-3 | all listed, 0 failed | 15 | 5 | true |
+| CP-3 | S2 | `tests/Antiphon.Server.Notifications.Tests -> bin-notifications-cp-3/` | replay-guard | `/*/*/TranscriptIncidentReplayGuardTests/*` | V-3 | all listed, 0 failed | 5 | 8 | false |
+| CP-4 | S2 | `tests/Antiphon.Server.PhoneHome.Tests -> bin-c1219-phonehome-s2/` | pump-transcript-incidents | `/*/*/PhoneHomeTranscriptIncidentTests/*` | V-4, V-5, V-6 | all listed, 0 failed | 5 | 4 | true |
+| CP-5 | S2 | CP-4 | pump-regression | `/*/*/PhoneHomeEventPumpTests/*` | R-2 | all listed, 0 failed | 8 | 4 | true |
+| CP-6 | S2 | CP-4 | settings-validator | `/*/*/PhoneHomeRunnerSettingsValidatorTests/*` | V-7, R-4 | all listed, 0 failed | 8 | 1 | false |
+| CP-7 | S2 | CP-3 | local-lane-regression | `/*/*/(TranscriptBindingIncidentTests*)\|(TranscriptBindingIncidentServiceUnitTests*)/*` | R-3 | all listed, 0 failed | 15 | 5 | true |
 
 Run through the checkpoint tool: `run --plan <this file> --after S1 --expected-source-sha <S1 commit>
 --serial --max-wait 55s`, then `wait` until the exit is not 75; the same for `--after S2`. The tool
@@ -343,7 +343,7 @@ two pump arms with the per-runner holder, one setting with its rule, one docs se
 `-ExpectAbout 100` minutes (authoring plus the 32-minute floor plus the bootstrap build).
 Scope string as the plan's, with the validator file dropped from the edit list but kept in scope
 by the `PhoneHomeRunnerSettings*.cs` glob:
-`server/Infrastructure/Agents/SessionRunner/RunnerContractMapper.cs,server/Infrastructure/Agents/SessionRunner/PhoneHomeRecoveryPump.cs,server/Infrastructure/Agents/SessionRunner/TranscriptIncidentReplayGuard.cs,server/Application/Settings/PhoneHomeRunnerSettings*.cs,tests/Antiphon.Tests/Application/RunnerContractMapperTranscriptEventTests.cs,tests/Antiphon.Tests/Application/PhoneHomeTranscriptIncidentTests.cs,tests/Antiphon.Tests/Application/TranscriptIncidentReplayGuardTests.cs,tests/Antiphon.Tests/Application/PhoneHomeRunnerSettingsValidatorTests.cs,docs/session-runtime-invariants.md`.
+`server/Infrastructure/Agents/SessionRunner/RunnerContractMapper.cs,server/Infrastructure/Agents/SessionRunner/PhoneHomeRecoveryPump.cs,server/Infrastructure/Agents/SessionRunner/TranscriptIncidentReplayGuard.cs,server/Application/Settings/PhoneHomeRunnerSettings*.cs,tests/Antiphon.Tests/Application/RunnerContractMapperTranscriptEventTests.cs,tests/Antiphon.Tests/Application/PhoneHomeTranscriptIncidentTests.cs,tests/Antiphon.Server.Notifications.Tests/Application/TranscriptIncidentReplayGuardTests.cs,tests/Antiphon.Tests/Application/PhoneHomeRunnerSettingsValidatorTests.cs,docs/session-runtime-invariants.md`.
 Checkpoint reference line for the brief: `checkpoints: docs/superpowers/plans/2026-10-13-card-1219-test-design.md@<this commit> section "### Checkpoints"`.
 
 --- next stage ---
