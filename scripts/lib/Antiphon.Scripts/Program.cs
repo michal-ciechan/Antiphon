@@ -22,6 +22,7 @@ namespace Antiphon.Scripts
         {
             // The evidence scan answers every input itself (exit 0 or 2).
             ["live-lane-evidence"] = LiveLaneEvidenceCommand,
+            ["timing"] = TimingCommand.Run,
             // The rc ledger commands answer every input themselves: exit 0 done, 1 refused (one stderr line), 2 usage.
             ["rc-ledger-stamp"] = RcLedgerStamp,
             ["rc-ledger-import"] = RcLedgerCommand,
