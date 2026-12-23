@@ -385,7 +385,7 @@ public sealed class PhysicalWorkspaceSlotDiskProbe : IWorkspaceSlotDiskProbe
                 {
                     if (budget.Expired) return new(null, Unknown: "timeout");
                     var entry = Entry(child);
-                    if (entry.Mount != root.Mount) return new(null, Unknown: "mount");
+                    if (entry.Mount.HasValue && entry.Mount != root.Mount) return new(null, Unknown: "mount");
                     var candidate = parent.Candidate;
                     if (entry.Kind == 0x8000)
                         total = checked(total + entry.Size);
@@ -424,7 +424,7 @@ public sealed class PhysicalWorkspaceSlotDiskProbe : IWorkspaceSlotDiskProbe
         }
     }
 
-    private static (int Kind, uint Links, long Size, ulong Mount) Entry(string path)
+    private static (int Kind, uint Links, long Size, ulong? Mount) Entry(string path)
     {
         if (OperatingSystem.IsLinux()) return TempSweepNative.SlotEntry(path);
         var attributes = File.GetAttributes(path);
