@@ -411,7 +411,7 @@ public sealed class MergeHighRadiusSubsetTests
         dropped.ShouldNotBe(table);
         Should.Throw<ShouldAssertException>(() => AssertRows(dropped));
         var e2eRow = table.Split('\n').Single(line => line.Contains("| CP-merge-subset-e2e |", StringComparison.Ordinal));
-        e2eRow.ShouldEndWith("| true | n/a |");
+        e2eRow.ShouldEndWith("| false | n/a |");
         var withEnvironment = table.Replace(
             e2eRow,
             e2eRow[..^"| n/a |".Length] + "| " + CheckInterpreterWorkaround + " |",
@@ -460,6 +460,8 @@ public sealed class MergeHighRadiusSubsetTests
             row.Filter.ShouldBe(expected.Filter, expected.Id);
             row.MinExecuted.ShouldBe(expected.Min, expected.Id);
             row.Group.ShouldBe("merge-high-radius", expected.Id);
+            // Operator, 2026-12-23: Linux runs two Merge rows at a time.
+            row.Serial.ShouldBeFalse(expected.Id);
             var environment = row.Environment.Select(pair => pair.Key + "=" + pair.Value).ToArray();
             environment.ShouldBeEmpty(expected.Id);
             manifest.Builds.Single(build => build.Id == row.Build).Project.ShouldBe(expected.Project, expected.Id);
