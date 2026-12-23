@@ -111,7 +111,7 @@ public sealed class PlanCheckpointClassSelectionGuardTests
              .. CompiledCheckoutCases.ReceiptScan]);
         rosterFailures.ShouldBeEmpty(string.Join('\n', rosterFailures));
 
-        var classAudit = PlanCheckpointClassAudit.Run(root);
+        var classAudit = CheckoutSnapshot.PlanClasses();
         classAudit.Unresolved.ShouldBeEmpty(string.Join('\n', classAudit.Unresolved));
         classAudit.UnusedRetirements.ShouldBeEmpty(string.Join('\n', classAudit.UnusedRetirements));
 
@@ -224,7 +224,7 @@ public sealed class PlanCheckpointClassSelectionGuardTests
     public void Plan_checkpoint_rows_select_declared_test_classes_or_are_retired()
     {
         var root = DockerStackDocuments.RepoRoot;
-        var audit = PlanCheckpointClassAudit.Run(root);
+        var audit = CheckoutSnapshot.PlanClasses();
         Console.WriteLine(audit.Summary);
         if (Directory.Exists(Path.Combine(root, PlanCheckpointClassAudit.PlansPath)))
         {
@@ -480,6 +480,7 @@ internal static partial class PlanCheckpointClassAudit
         if (!Directory.Exists(tests))
             return classes;
         var pending = new Stack<string>([tests]);
+        var files = new List<string>();
         while (pending.Count > 0)
         {
             var directory = pending.Pop();
@@ -492,17 +493,19 @@ internal static partial class PlanCheckpointClassAudit
                     continue;
                 pending.Push(child);
             }
-            foreach (var file in Directory.EnumerateFiles(directory, "*.cs"))
-            {
-                var text = File.ReadAllText(file);
-                var namespaces = NamespaceDeclaration.Matches(text).Select(match => match.Groups["name"].Value).DefaultIfEmpty("").ToArray();
-                foreach (Match match in Declaration.Matches(text))
-                {
-                    if (!classes.TryGetValue(match.Groups["name"].Value, out var set))
-                        classes.Add(match.Groups["name"].Value, set = new HashSet<string>(StringComparer.Ordinal));
-                    set.UnionWith(namespaces);
-                }
-            }
+            files.AddRange(Directory.EnumerateFiles(directory, "*.cs"));
+        }
+        foreach (var (names, namespaces) in files.AsParallel().AsOrdered().Select(file =>
+                 {
+                     var text = File.ReadAllText(file);
+                     return (Names: Declaration.Matches(text).Select(match => match.Groups["name"].Value).ToArray(),
+                         Namespaces: NamespaceDeclaration.Matches(text).Select(match => match.Groups["name"].Value).DefaultIfEmpty("").ToArray());
+                 }).ToArray())
+        foreach (var name in names)
+        {
+            if (!classes.TryGetValue(name, out var set))
+                classes.Add(name, set = new HashSet<string>(StringComparer.Ordinal));
+            set.UnionWith(namespaces);
         }
         return classes;
     }

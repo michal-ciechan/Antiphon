@@ -75,12 +75,11 @@ public sealed class TestLaneCategoryGuardTests
         Directory.Exists(receiptScanRoot).ShouldBeTrue("lane-guard-receipt-scan-root-exists");
         Directory.Exists(taskProgressRoot).ShouldBeTrue("lane-guard-task-progress-root-exists");
         var sourceFiles = new[] { testsRoot, scriptsRoot, invariantsRoot, tuiRoot, gitRoot, reviewRoot, cleanupRoot, byoaRoot, teamHomeRoot, apiSettingsRoot, apiKeysRoot, agentTuiRoot, hostingRoot, phonehomeRoot, sessionqueueRoot, reviewwebRoot, routingRoot, channelsRoot, distillationRoot, quotasRoot, bootRoot, worktreeCleanupRoot, heldEventsRoot, workspacePathsRoot, receiptScanRoot, taskProgressRoot }
-            .SelectMany(root => Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
-            .Where(path => !IsBuildOutput(path)).ToArray();
+            .SelectMany(root => CheckoutSnapshot.Files(Path.GetRelativePath(RepoRoot, root), IsBuildOutput))
+            .Where(path => path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) && !IsBuildOutput(path)).ToArray();
         sourceFiles.ShouldNotBeEmpty("root-has-files");
 
-        AssertLanes(sourceFiles.Select(path =>
-            (Path.GetRelativePath(RepoRoot, path).Replace('\\', '/'), File.ReadAllText(path))));
+        AssertLanes(CheckoutSnapshot.ParseAll(sourceFiles).Select(tree => (tree.FilePath, tree)));
     }
 
     [Test]
@@ -125,19 +124,19 @@ public sealed class TestLaneCategoryGuardTests
             }
             """";
 
-        Should.Throw<ShouldAssertException>(() => AssertLanes([("example.cs", source)]))
+        Should.Throw<ShouldAssertException>(() => AssertLanes([("example.cs", CSharpSyntaxTree.ParseText(source))]))
             .Message.ShouldEndWith("untagged test classes: example.cs::UntaggedTests, example.cs::NestedTests");
     }
 
-    private static void AssertLanes(IEnumerable<(string Path, string Source)> sources)
+    private static void AssertLanes(IEnumerable<(string Path, SyntaxTree Tree)> sources)
     {
         var missing = new List<string>();
         var both = new List<string>();
         var methodBoth = new List<string>();
 
-        foreach (var (path, source) in sources)
+        foreach (var (path, tree) in sources)
         {
-            var root = CSharpSyntaxTree.ParseText(source).GetRoot();
+            var root = tree.GetRoot();
             foreach (var type in root.DescendantNodes().OfType<ClassDeclarationSyntax>())
             {
                 // Keep the existing census of public class and public sealed class declarations.

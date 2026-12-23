@@ -37,7 +37,7 @@ public sealed class LiveLaneInventoryInvariantTests
     {
         var repo = LiveLaneProcess.FindRepo();
         var exclusions = Antiphon.Nightly.LiveLaneGateScan.RcExclusions(repo);
-        var required = Antiphon.Nightly.LiveLaneGateScan.Scan(repo).Gates
+        var required = CheckoutSnapshot.LiveGates().Gates
             .Where(gate => gate.Shapes.Contains("Explicit", StringComparer.Ordinal))
             .Where(gate => Antiphon.Nightly.LiveLaneGateScan.Disposition(gate, exclusions).Disposition == "diagnostic")
             .Select(gate => gate.Key)
@@ -60,7 +60,7 @@ public sealed class LiveLaneInventoryInvariantTests
     {
         var repo = LiveLaneProcess.FindRepo();
         var exclusions = Antiphon.Nightly.LiveLaneGateScan.RcExclusions(repo);
-        var required = Antiphon.Nightly.LiveLaneGateScan.Scan(repo).Gates
+        var required = CheckoutSnapshot.LiveGates().Gates
             .Where(gate => gate.Shapes.Any(SelfSkippingShapes.Contains))
             .Where(gate => Antiphon.Nightly.LiveLaneGateScan.Disposition(gate, exclusions).Disposition == "policy-excluded")
             .Where(gate => !exclusions.Any(row => string.Equals(row.Class, gate.Class, StringComparison.OrdinalIgnoreCase)

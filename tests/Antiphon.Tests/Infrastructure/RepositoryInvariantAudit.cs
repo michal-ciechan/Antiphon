@@ -1,3 +1,4 @@
+using Antiphon.Tests.Invariants;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -12,21 +13,23 @@ internal sealed class RepositoryInvariantAudit
 
     private RepositoryInvariantAudit(string root, string[] tracked)
     {
+        // The live checkout's trees are shared with the other source invariants.
+        var shared = root == DockerStackDocuments.RepoRoot;
         _tracked = tracked.ToHashSet(StringComparer.Ordinal);
         if (!_tracked.Contains("Antiphon.sln"))
             throw new InvalidDataException("The tracked checkout has no Antiphon.sln: " + root);
 
         _declarations = tracked
             .Where(path => path.StartsWith("tests/", StringComparison.Ordinal) && path.EndsWith(".cs", StringComparison.Ordinal))
-            .SelectMany(path =>
-            {
-                var tree = CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(root, path)),
-                    new CSharpParseOptions(LanguageVersion.Preview), path);
-                var error = tree.GetDiagnostics().FirstOrDefault(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
-                if (error is not null)
-                    throw new InvalidDataException($"Cannot examine {path}: {error}");
-                return tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>();
-            })
+            .AsParallel().AsOrdered()
+            .Select(path => shared ? CheckoutSnapshot.Tree(path) : CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(root, path)),
+                new CSharpParseOptions(LanguageVersion.Preview), path))
+            .Select(tree => (Path: tree.FilePath,
+                Error: tree.GetDiagnostics().FirstOrDefault(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error),
+                Types: tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>().ToArray()))
+            .ToArray()
+            .SelectMany(file => file.Error is null ? file.Types
+                : throw new InvalidDataException($"Cannot examine {file.Path}: {file.Error}"))
             .ToLookup(TypeKey, StringComparer.Ordinal);
         if (_declarations.Count == 0)
             throw new InvalidDataException("The tracked checkout has no test source declarations: " + root);
@@ -138,6 +141,8 @@ internal sealed class RepositoryInvariantAudit
             return args.Length != 0 && Resolve(args[0], scope, visiting) is { Path: "", Checkout: true } liveRoot
                 ? new Input("tests/", $"{liveRoot.Trace} -> {target} (tracked tests and live-lane declarations)", Read: true)
                 : null;
+        if (target == "CheckoutSnapshot.LiveGates")
+            return new Input("tests/", target + "() (tracked tests and live-lane declarations)", Read: true);
         if (target == "Path.Combine" && args.Length > 1 && Resolve(args[0], scope, visiting) is { Read: false } root
             && args.Skip(1).All(arg => arg is LiteralExpressionSyntax literal && literal.IsKind(SyntaxKind.StringLiteralExpression)
                 && !Path.IsPathRooted(literal.Token.ValueText)))

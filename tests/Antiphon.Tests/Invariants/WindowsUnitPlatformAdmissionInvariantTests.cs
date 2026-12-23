@@ -22,13 +22,13 @@ public sealed class WindowsUnitPlatformAdmissionInvariantTests
     [Test]
     public void C1210_Native_linux_entries_guard_before_work()
     {
-        var methods = SourceMethods();
+        var methods = SourceMethods().ToLookup(Identity, StringComparer.Ordinal);
         var observed = WindowsUnitPlatformAdmissionTests.WindowsShapedHostObservations();
         WindowsUnitSkipRoster.Native.Length.ShouldBe(observed.Distinct(StringComparer.Ordinal).Count(), "c1210-native-identity-count");
         WindowsUnitSkipRoster.Native.Sum(entry => entry.Results).ShouldBe(observed.Length, "c1210-native-result-count");
         foreach (var entry in WindowsUnitSkipRoster.Native)
         {
-            var matches = methods.Where(method => Identity(method) == entry.Identity).ToArray();
+            var matches = methods[entry.Identity].ToArray();
             matches.Length.ShouldBe(1, "c1210-first-statement: " + entry.Identity);
             SyntaxFactory.AreEquivalent(matches[0].Body?.Statements.FirstOrDefault(),
                 SyntaxFactory.ParseStatement("NativeLinuxGate.Require(NativeLinuxReason);"))
@@ -129,13 +129,11 @@ public sealed class WindowsUnitPlatformAdmissionInvariantTests
     private static MethodDeclarationSyntax[] SourceMethods() => SourceRoots()
         .SelectMany(root => root.DescendantNodes().OfType<MethodDeclarationSyntax>()).ToArray();
 
-    private static SyntaxNode[] SourceRoots() => CheckoutSources.Value;
+    private static SyntaxNode[] SourceRoots() => CheckoutSources.Value.Select(tree => tree.GetRoot()).ToArray();
 
-    private static readonly Lazy<SyntaxNode[]> CheckoutSources = new(() => Directory.EnumerateFiles(
-            Path.Combine(DelegateScriptRunner.RepoRoot, "tests/Antiphon.Tests"), "*.cs", SearchOption.AllDirectories)
-        .Where(path => !Path.GetRelativePath(DelegateScriptRunner.RepoRoot, path).Split(Path.DirectorySeparatorChar)
-            .Any(part => part == "obj" || part == "bin" || part.StartsWith("bin-", StringComparison.Ordinal)))
-        .Select(path => CSharpSyntaxTree.ParseText(File.ReadAllText(path)).GetRoot()).ToArray());
+    private static readonly Lazy<SyntaxTree[]> CheckoutSources = new(() => CheckoutSnapshot.ParseAll(CheckoutSnapshot.Files("tests/Antiphon.Tests",
+            part => part == "obj" || part == "bin" || part.StartsWith("bin-", StringComparison.Ordinal))
+        .Where(path => path.EndsWith(".cs", StringComparison.Ordinal))));
 
     private static string Identity(MethodDeclarationSyntax method) =>
         (method.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().FirstOrDefault()?.Name.ToString() ?? "") + "."
