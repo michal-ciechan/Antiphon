@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -7,6 +6,7 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
+using Win32Exception = System.ComponentModel.Win32Exception;
 
 namespace Antiphon.SessionRunner.Tests;
 
