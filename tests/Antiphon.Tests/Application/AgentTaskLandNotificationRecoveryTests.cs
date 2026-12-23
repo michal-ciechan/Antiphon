@@ -26,10 +26,10 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
     public async Task C488_ApprovalReceiptDestinationImmutable() => await C467_V08_DestinationSnapshotsRemainOwed("destination-edit");
 
     [Test]
-    public async Task C488_ApprovalReceiptQueueKeyRequired() => await C467_V09_KeyedQueueRacesAndDistinctEvents();
+    public async Task C488_ApprovalReceiptQueueKeyRequired() => await KeyedQueueRace.Value;
 
     [Test]
-    public async Task C488_ApprovalReceiptKeyCollisionRefuses() => await C467_V09_KeyedQueueRacesAndDistinctEvents();
+    public async Task C488_ApprovalReceiptKeyCollisionRefuses() => await KeyedQueueRace.Value;
 
     [Test]
     public async Task C488_PreOperationReceiptUsesRequest()
@@ -153,7 +153,12 @@ public sealed partial class AgentTaskLandNotificationRecoveryTests
         (await db.SessionQueuedMessages.CountAsync(m => m.SourceTaskId == note.TaskId)).ShouldBe(2);
     }
     [Test]
-    public async Task C467_V09_KeyedQueueRacesAndDistinctEvents()
+    public async Task C467_V09_KeyedQueueRacesAndDistinctEvents() => await KeyedQueueRace.Value;
+
+    // One two-process race answers the three tests that name it: they assert the same body, and it starts two test hosts.
+    private static readonly Lazy<Task> KeyedQueueRace = new(RunKeyedQueueRaceAsync);
+
+    private static async Task RunKeyedQueueRaceAsync()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var first = await ClaudeDialogFixture.CreateBridgeAsync(new() { AlwaysOn = false, ConnectionString = schema.ConnectionString });
