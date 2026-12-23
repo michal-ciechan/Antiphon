@@ -153,7 +153,7 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
         return await db.TranscriptEntries.Where(t => t.AgentSessionId == sessionId).ExecuteDeleteAsync(ct);
     }
 
-    private IQueryable<SessionQueuedMessage> EligibleQueueRows(DateTime cutoff)
+    private IQueryable<SessionQueuedMessage> EligibleQueueRows(DateTime cutoff, List<Guid> alternatePointerIds)
     {
         var unresolvedRecovery = CheckCompactionRecoveryStates.Unresolved;
         var outboundSources = ChannelOutboundEvidence.ProtectedSources(db);
@@ -163,7 +163,8 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
             .Where(m => (m.Status == QueuedMessageStatus.Sent || m.Status == QueuedMessageStatus.Canceled)
                 && m.CreatedAt < cutoff
                 && !(m.Status == QueuedMessageStatus.Sent && m.DeliveryAttempts > 0 && m.DeliveryVerdict == null
-                    && db.Agents.Any(a => !a.IsPoolDelegate && a.PersistentSessionId == m.AgentSessionId.ToString()))
+                    && (alternatePointerIds.Contains(m.AgentSessionId)
+                        || db.Agents.Any(a => !a.IsPoolDelegate && a.PersistentSessionId == m.AgentSessionId.ToString())))
                 && !supervision.Any(n => n.Id == m.SourceTaskSupervisionNoticeId || n.QueueMessageId == m.Id)
                 && !resumeNotes.Any(n => n.Id == m.Id)
                 && !db.SessionRuntimeActions.Any(a => a.AgentSessionId == m.AgentSessionId)
@@ -181,7 +182,8 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
                         || (r.OwningCheckTaskId != null && r.OwningCheckTaskId == m.SourceTaskId))));
     }
 
-    public async Task<List<Guid>> ReadQueueSessionCandidatesAsync(DateTime cutoff, CancellationToken ct)
+    public async Task<(List<Guid> SessionIds, List<Guid> AlternatePointerIds)> ReadQueueSessionCandidatesAsync(
+        DateTime cutoff, CancellationToken ct)
     {
         await CompletionNoteStamp.RecoverReceiptsAsync(db, db.SessionQueuedMessages.Where(m => m.CreatedAt < cutoff), ct);
         await CompletionNoteStamp.RepairFromAsync(
@@ -190,12 +192,27 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
                 (m.Status == QueuedMessageStatus.Sent || m.Status == QueuedMessageStatus.Canceled)
                 && m.CreatedAt < cutoff),
             ct);
-        return await EligibleQueueRows(cutoff).Select(m => m.AgentSessionId).Distinct().ToListAsync(ct);
+
+        // Fresh accepts any Guid.TryParse spelling. Parse older spellings once per sweep.
+        // Current writers use D format, so keep the live match in the DELETE for concurrent switches.
+        var pointers = await db.Agents.Where(a => !a.IsPoolDelegate && a.PersistentSessionId != null)
+            .Select(a => a.PersistentSessionId).ToListAsync(ct);
+        var alternatePointerIds = new List<Guid>();
+        foreach (var pointer in pointers)
+        {
+            if (Guid.TryParse(pointer, out var id) && pointer != id.ToString("D"))
+                alternatePointerIds.Add(id);
+        }
+
+        var sessionIds = await EligibleQueueRows(cutoff, alternatePointerIds)
+            .Select(m => m.AgentSessionId).Distinct().ToListAsync(ct);
+        return (sessionIds, alternatePointerIds);
     }
 
-    public Task<int> DeleteEligibleQueueRowsAsync(Guid sessionId, DateTime cutoff, CancellationToken ct)
+    public Task<int> DeleteEligibleQueueRowsAsync(Guid sessionId, DateTime cutoff, List<Guid> alternatePointerIds,
+        CancellationToken ct)
     {
-        return EligibleQueueRows(cutoff).Where(m => m.AgentSessionId == sessionId).ExecuteDeleteAsync(ct);
+        return EligibleQueueRows(cutoff, alternatePointerIds).Where(m => m.AgentSessionId == sessionId).ExecuteDeleteAsync(ct);
     }
 
     public Task<int> DeleteResolvedModalEpisodesAsync(DateTime cutoff, CancellationToken ct)

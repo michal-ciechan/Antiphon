@@ -324,9 +324,10 @@ public sealed class DataRetentionService
 
         var cutoff = UtcNow().AddDays(-_settings.QueuedMessageRetentionDays);
         var removed = 0;
-        foreach (var sessionId in await _store.ReadQueueSessionCandidatesAsync(cutoff, ct))
+        var (sessionIds, alternatePointerIds) = await _store.ReadQueueSessionCandidatesAsync(cutoff, ct);
+        foreach (var sessionId in sessionIds)
             removed += await MutateTranscriptAsync(sessionId,
-                () => _store.DeleteEligibleQueueRowsAsync(sessionId, cutoff, ct), ct);
+                () => _store.DeleteEligibleQueueRowsAsync(sessionId, cutoff, alternatePointerIds, ct), ct);
         if (removed > 0)
         {
             _logger.LogInformation(

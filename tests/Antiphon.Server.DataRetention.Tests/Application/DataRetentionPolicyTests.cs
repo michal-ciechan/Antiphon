@@ -75,8 +75,10 @@ public sealed class DataRetentionPolicyTests
         public Task<int> DeleteEligibleSessionAsync(Guid sessionId, DateTime cutoff, HashSet<Guid> protectedIds, CancellationToken ct) => throw new NotSupportedException();
         public Task<List<Guid>> ReadTranscriptCandidatesAsync(DateTime cutoff, HashSet<Guid> protectedIds, CancellationToken ct) => throw new NotSupportedException();
         public Task<int> DeleteEligibleTranscriptAsync(Guid sessionId, DateTime cutoff, CancellationToken ct) => throw new NotSupportedException();
-        public Task<List<Guid>> ReadQueueSessionCandidatesAsync(DateTime cutoff, CancellationToken ct) => throw new NotSupportedException();
-        public Task<int> DeleteEligibleQueueRowsAsync(Guid sessionId, DateTime cutoff, CancellationToken ct) => throw new NotSupportedException();
+        public Task<(List<Guid> SessionIds, List<Guid> AlternatePointerIds)> ReadQueueSessionCandidatesAsync(
+            DateTime cutoff, CancellationToken ct) => throw new NotSupportedException();
+        public Task<int> DeleteEligibleQueueRowsAsync(Guid sessionId, DateTime cutoff, List<Guid> alternatePointerIds,
+            CancellationToken ct) => throw new NotSupportedException();
         public Task<int> DeleteResolvedModalEpisodesAsync(DateTime cutoff, CancellationToken ct) => throw new NotSupportedException();
         public IDisposable UseCommandTimeout(TimeSpan timeout) => throw new NotSupportedException();
         public Task<List<Guid>> ReadTaskRootsAsync(DateTime cutoff, Guid? cursor, int batchSize, CancellationToken ct) => throw new NotSupportedException();

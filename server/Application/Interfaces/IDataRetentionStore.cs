@@ -15,8 +15,10 @@ public interface IDataRetentionStore
     Task<int> DeleteEligibleSessionAsync(Guid sessionId, DateTime cutoff, HashSet<Guid> protectedIds, CancellationToken ct);
     Task<List<Guid>> ReadTranscriptCandidatesAsync(DateTime cutoff, HashSet<Guid> protectedIds, CancellationToken ct);
     Task<int> DeleteEligibleTranscriptAsync(Guid sessionId, DateTime cutoff, CancellationToken ct);
-    Task<List<Guid>> ReadQueueSessionCandidatesAsync(DateTime cutoff, CancellationToken ct);
-    Task<int> DeleteEligibleQueueRowsAsync(Guid sessionId, DateTime cutoff, CancellationToken ct);
+    Task<(List<Guid> SessionIds, List<Guid> AlternatePointerIds)> ReadQueueSessionCandidatesAsync(
+        DateTime cutoff, CancellationToken ct);
+    Task<int> DeleteEligibleQueueRowsAsync(Guid sessionId, DateTime cutoff, List<Guid> alternatePointerIds,
+        CancellationToken ct);
     Task<int> DeleteResolvedModalEpisodesAsync(DateTime cutoff, CancellationToken ct);
     IDisposable UseCommandTimeout(TimeSpan timeout);
     Task<List<Guid>> ReadTaskRootsAsync(DateTime cutoff, Guid? cursor, int batchSize, CancellationToken ct);
