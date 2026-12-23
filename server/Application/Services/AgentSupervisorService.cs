@@ -726,19 +726,22 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
         try
         {
             await _store.CreateSavepointAsync("c510_fresh_alert", ct);
-            var queues = "none";
-            if (state.ContinuitySessionId is Guid sessionId)
-            {
-                var ids = await _store.ListPendingQueueIdsAsync(sessionId, ct);
-                if (ids.Count > 0)
-                    queues = string.Join(",", ids.Select(id => id.ToString("D")));
-            }
-
+            var guidance = StandingRecovery.AlertDetail(agent.Id, StandingRecovery.ContinuityGuidance(state));
             var session = state.ContinuitySessionId?.ToString("D") ?? "none";
-            var reason = state.ContinuityReason?.ToString() ?? "none";
-            var message = ColumnText.Clip(
-                $"StandingAutomaticFreshRefused agent {state.AgentId:D} session {session} queues {queues} reason {reason}; prior conversation retained.",
-                AgentIncident.MessageMaxLength);
+            var incidentPrefix = $"StandingAutomaticFreshRefused agent {state.AgentId:D} session {session} queues ";
+            const string retained = "; prior conversation retained.";
+            var incidentSuffix = $" reason {state.ContinuityReason}{retained}";
+            // The alert title and guidance already identify the refusal, agent and reason.
+            var shortPrefix = $"{guidance} session {session} queues ";
+            var budget = Math.Min(AgentIncident.MessageMaxLength - incidentPrefix.Length - incidentSuffix.Length,
+                Alert.DetailMaxLength - shortPrefix.Length - retained.Length);
+            var queues = state.ContinuitySessionId is Guid sessionId
+                ? FreshQueueIds(await _store.ListPendingQueueIdsAsync(sessionId, ct), budget)
+                : "none";
+            var message = incidentPrefix + queues + incidentSuffix;
+            var detail = guidance.Length + 1 + message.Length <= Alert.DetailMaxLength
+                ? $"{guidance} {message}"
+                : shortPrefix + queues + retained;
             _store.AddIncident(new AgentIncident
             {
                 Id = Guid.NewGuid(),
@@ -752,9 +755,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
             state.AutomaticFreshAlertedHoldAt = heldAt;
             state.UpdatedAt = UtcNow();
             await _work.SaveAsync(ct);
-            var guidance = StandingRecovery.AlertDetail(agent.Id, StandingRecovery.ContinuityGuidance(state));
-            return new FreshHoldAlert(state.AgentId, state.ContinuitySessionId, StandingRecovery.AlertTitle(agent),
-                $"{guidance} {message}", heldAt);
+            return new FreshHoldAlert(state.AgentId, state.ContinuitySessionId, StandingRecovery.AlertTitle(agent), detail, heldAt);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -766,6 +767,16 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
             await ForgetFreshHoldAlertAttemptAsync(state, ct);
             return null;
         }
+    }
+
+    private static string FreshQueueIds(IReadOnlyList<Guid> ids, int budget)
+    {
+        if (ids.Count == 0) return "none";
+        // Each D-format ID plus its comma costs 37 characters. Drop hyphens before dropping IDs.
+        if (ids.Count <= (budget + 1) / 37) return string.Join(",", ids);
+        var limit = (budget - 1) / 33; // 32 hex digits and a comma, leaving room for the ellipsis
+        var compact = string.Join(",", ids.Take(limit).Select(id => id.ToString("N")));
+        return ids.Count > limit ? compact + ",…" : compact;
     }
 
     private async Task ForgetFreshHoldAlertAttemptAsync(AgentSupervisionState state, CancellationToken ct)

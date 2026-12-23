@@ -605,10 +605,7 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
             var lost = f.Add();
             await f.Db.SaveChangesAsync(Ct);
             f.SinkFault.Enabled = failLookup;
-            // Red-only fault: silently skip routing on the second cut, leaving Attempts at one.
-            f.Routing.RoutingEnabled = failLookup;
             await f.TickAsync();
-            f.Routing.RoutingEnabled = true;
             var before = (await f.ErrorsAsync(lost)).ShouldHaveSingleItem();
             f.SinkFault.Attempts.ShouldBe(1);
             var pending = f.Harness.Provider.GetRequiredService<AlertThrottle>().Reserve(sink.Id, f.Now,
@@ -692,7 +689,8 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
         stored.Body.ShouldBe(Canary);
         stored.DeliveryAttempts.ShouldBe(1);
         stored.LastDeliveryBaselineSequence.ShouldBe(42);
-        await CheckLargeRefusalAsync(f);
+        await CheckLargeRefusalAsync(f, 100);
+        await CheckLargeRefusalAsync(f, 113);
 
         async Task VerifyAsync(Agent agent, AgentSession previous, string action)
         {
@@ -719,11 +717,11 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
         }
     }
 
-    private static async Task CheckLargeRefusalAsync(Scenario f)
+    private static async Task CheckLargeRefusalAsync(Scenario f, int count)
     {
         var agent = f.Add(AgentStatus.Idle);
         var session = f.Session(agent, SessionStatus.Failed);
-        var messages = Enumerable.Range(1, 100).Select(i => new SessionQueuedMessage
+        var messages = Enumerable.Range(1, count).Select(i => new SessionQueuedMessage
         {
             Id = Guid.NewGuid(), AgentSessionId = session.Id, Sequence = i, Body = Canary,
             CreatedAt = session.CreatedAt, DeliveryAttempts = 1, LastDeliveryBaselineSequence = 42,
@@ -748,8 +746,16 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
             text.ShouldContain(agent.Id.ToString("D"));
             text.ShouldContain(session.Id.ToString("D"));
             text.ShouldNotContain(Canary);
-            text.ShouldContain(messages[^1].Id.ToString("D"));
-            text.ShouldContain(string.Join(",", messages.Select(m => m.Id)));
+            if (count == 100)
+            {
+                text.ShouldContain(messages[^1].Id.ToString("D"));
+                text.ShouldContain(string.Join(",", messages.Select(m => m.Id)));
+            }
+            else
+            {
+                // The first 112 fit without hyphens. Mark the omitted tail after a whole ID.
+                text.ShouldContain(string.Join(",", messages.Take(112).Select(m => m.Id.ToString("N"))) + ",…");
+            }
             text.ShouldContain("prior conversation retained");
         }
     }

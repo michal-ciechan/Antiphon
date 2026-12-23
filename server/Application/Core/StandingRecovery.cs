@@ -61,6 +61,9 @@ public sealed record StandingRecovery(
     public static string ContinuityGuidance(AgentSupervisionState state)
     {
         var reason = state.ContinuityReason;
+        if (state.HerdrFailureHeldAt != null)
+            return CombinedGuidance(reason);
+
         var headline = StandingContinuityText.Headline(reason);
         var action = reason switch
         {
@@ -74,13 +77,25 @@ public sealed record StandingRecovery(
         };
         if (reason is null || !Enum.IsDefined(reason.Value))
             headline = "Unknown conversation hold";
-        if (state.HerdrFailureHeldAt != null)
-        {
-            if (reason is { } known && Enum.IsDefined(known) && known != StandingContinuityReason.NativeSessionMissing)
-                headline = known.ToString();
-            headline += ". Herdr also held";
-        }
         return $"{headline}. {action}";
+    }
+
+    // The recovery buttons each acknowledge only one hold. A manual Start can acknowledge both.
+    private static string CombinedGuidance(StandingContinuityReason? reason)
+    {
+        const string post = " POST /api/agents/{id}/start ";
+        const string retry = post + """{"retryContinuity":true,"resetHerdrFailureHold":true}""";
+        const string select = post + """{"resumeSessionId":"<owned-id>","resetHerdrFailureHold":true}""";
+        return reason switch
+        {
+            StandingContinuityReason.NativeSessionMissing => "Native conversation history missing. Fix Herdr. Restore & verify." + retry,
+            StandingContinuityReason.TargetMissing => "TargetMissing. Fix Herdr. Select verified history." + select,
+            StandingContinuityReason.TargetIncompatible => "TargetIncompatible. Fix Herdr, agent kind and working directory." + retry,
+            StandingContinuityReason.OwnershipUnproven => "OwnershipUnproven. Fix Herdr. Verify history ownership." + select,
+            StandingContinuityReason.RepeatedResumeFailure => "RepeatedResumeFailure. Repair Herdr and the repeated failure." + retry,
+            StandingContinuityReason.AutomaticFreshRefused => "AutomaticFreshRefused. Fix Herdr. Resolve work and deliveries." + retry,
+            _ => "Unknown conversation hold. Fix Herdr. Verify ownership." + select,
+        };
     }
 
     public static string AlertTitle(Agent agent) =>
