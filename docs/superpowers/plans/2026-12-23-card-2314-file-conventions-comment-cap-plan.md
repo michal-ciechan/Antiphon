@@ -309,6 +309,269 @@ web and integration suites remain with rc qualification. No project graph change
   Record unmeasured phases as unknown. Refer any selection, row, batch or run expected or
   observed over 30 min to Debug with the timing evidence.
 
+## Verification design
+
+TestDesign at `b8d7bdeed154255022cb62325bac9eec97e5f714`. This fills in the
+[cases](#cases-for-testdesign) and [control recipes](#guard-inventory-and-positive-controls)
+above. The first failing assertions are predictions for Code and Mutation.
+
+### Inspection
+
+| Bodies read | Boundary and coverage |
+|---|---|
+| All 44 [direct tests and their helper](../../../tests/Antiphon.Server.Review.Tests/Review/ReviewFileConventionsTests.cs), [classifier settings case](../../../tests/Antiphon.Server.Review.Tests/Review/ReviewFileClassifierTests.cs#L70), `Classify`, `GlobMatches`, `GitAttributesFor`, `Resolve` | Base rules, overrides and destination admission → V-1–4, R-1. The direct helper sets only sibling samples to zero. |
+| `CheckAsync`, `ConventionReader` changed/sample reads, `StoredAsync`, `RepositoryNotesAsync`, `WithFileStyle`, `Evaluate`, `Applies`, `AnchorLine`, `ReviewDiffCoverage.MeasureAsync` | Bounded evidence, overflow and anchor before grouping → V-5–6, V-8–10, R-1–2. Coverage takes the supplied tail only with a pack ledger. Assert at `NotChecked`. |
+| `ReviewPackSizeTests.Added/Save/World`, [ReviewTestPort](../../../tests/Antiphon.Tests.Support.Core/ReviewTestPort.cs), `ReviewVerifyUnitsTests.VerifyWorld`, `ReviewWalk.Output/ChecksAsync`, `SimpleChangeAsync`, `LocateLine`, `CollateAsync`, `ReviewCrossCheckDedupe.Merge`, `VerifyCoreAsync`, `PublishAsync`, `CommentBody`, `ScriptedCodeHost` reads and posts | Stored output, rule identity, real inline placement and accepted comment → V-7–9. The [web flip case](../../../tests/Antiphon.Server.ReviewWeb.Tests/Review/ReviewEndToEndApiTests.FileConventions.cs) remains rc coverage for R-2. |
+
+### Delivery inventory
+
+D-4 changes the payload on the existing awaited call from `PublishAsync` to
+`ICodeHost.PostReviewAsync`. V-7 uses the real steps, with
+`ReviewWalk.ToJson` → `Output<T>` on succeeded nodes as the stored-output substitute,
+a recording store for tracked entities and [ScriptedPr](../../../tests/Antiphon.Tests/Review/ReviewEndToEndFakes.cs#L572)
+as recipient. There is no changed queue, recovery or session input. Busy, already eligible,
+crash/enqueue and UserPrompt cases do not apply. No claim about a DB commit or live GitHub.
+
+- For V-7 and V-9 use fresh round/iteration 1, `DryRun=false`, trigger `opened`, GitHub `acme/widgets` PR 1,
+  matching subject and iteration SHAs, fake clock, default workflow, no prior nodes,
+  open/deferred findings, external threads, packs or model. Follow the one-line hunk
+  in `ReviewPackSizeTests.Added` with each actual path and text. Keep file statuses explicit. Save real
+  outputs in sequence under the workflow node IDs. Require success and the right output
+  type, then read the saved output for the next step.
+- Use `ReviewTestPort.For<IReviewWalkStore>` returning fresh empty `List<ReviewFinding>`
+  tasks for `TrackedOpenFindingsAsync` and `TrackedFindingsAsync`. Record each
+  `AddFinding` object by reference in a **separate** list and return null. Publish adds
+  to its own list and fills in thread fields after the call. Reject unexpected store calls.
+  Add `IOptions<ReviewSettings>` (no public URL or instance directory) and a real
+  `ReviewCheckCatalogue` with those options and `NullLogger<ReviewCheckCatalogue>.Instance`
+  to the policy and router services. Publish requires both even without model findings.
+- In V-7 run conventions → collate → verify → publish. First count **all**
+  `pr.AcceptedReviews.Values.SelectMany(r => r.Posted.Comments)`. Then assert the
+  returned path and line. Only then inspect request and node counts. On each nonempty
+  result require one request and one acceptance keyed by `PublishOutput.ReviewId`
+  equal to `Posted.ReviewId` (`r1`), with matching target, head `Review.CommitSha` and
+  review URL. Compare the single `Reviews` comment to the receipt's `Review.Comments`
+  entry including body. Match its location to `Posted.Comments` and its content to the
+  finding. Require the inline comment to contain the finding body, `F1`, minor,
+  `file-conventions/final-newline`, count 3 and the three paths in order.
+- Join the sole tracked finding by run ID and key. Expect `PublishOutput.Inline` to
+  contain only `F1`. Require the same check, file, line, body, inline placement, `Posted` true and
+  `(ExternalCommentId, ExternalThreadId, ExternalThreadUrl)` equal to the returned
+  `(CommentId, ThreadId, Url)`, with `c1`, `t1` and a nonempty URL. No proxy, summary-only
+  or below-bar keys. Publish can set `Posted` even without a matching comment.
+  The accepted count and location are the delivery witnesses for PC-10 and PC-11.
+
+### Proves it works now
+
+Add only the ten named, argument-free Unit methods. Each starts with the first variant
+below. Use the quoted assertion labels as Shouldly messages. Check these outcomes
+before dependent indexing, JSON parsing, summary text or secondary variants. The
+[checkpoint commands](#checkpoints) cover every case on both trees.
+
+Use the class helper's base SHA (40 a's), head SHA (40 b's), readable scripted files
+and default router. Unless specified use added `x`, base `[*]` requiring a final newline, both
+sample settings zero and a fresh host per variant. Capture `BoundedReads` at the end
+of conventions. “Heads” means the full ordered head-SHA path sequence, keeping
+duplicates. Check the SHA and configured limit for every blob, including previous paths.
+Log whole reads with `BeforeRead`. It sees paths only and bypasses
+`MissingFilesReadAsNull` for whole reads. Require zero whole reads of changed, previous
+or sample blobs during conventions. Check config reads separately. Leave existing
+CARD-2308 fixtures intact. Normalize generated display line endings only, preserving raw
+blobs, paths and JSON values.
+
+**V-1 · `C2314_ClassPaths`.** With classifier absent from DI, use `Case.verified.txt`,
+`Case.received.txt`, `Case.approved.txt`, `__snapshots__/data.snap`,
+`client/src/test/fixtures/contract/agent-files.json`, `AppDbContextModelSnapshot.cs`,
+`View.g.cs` renamed from missing `old.cs`, `a.generated.cs`, `Generated/t.cs` and
+`package-lock.json`. Require no reads
+including configs and no warnings, checks or findings. Then inject a real classifier with
+Snapshot `ExtraGlobs=["src/Extra.cs"]`, `Summarise=false` and Production
+`Globs=["src/Keep.g.cs"]`. Submit those two paths. Only Keep gets a read and singleton.
+Separately replace Snapshot globs with `["src/Only.cs"]` and require Only excluded
+and `Case.approved.txt` admitted.
+For both rename and copy into `keep.cs` from `old.verified.txt` containing `y`, expect
+one bounded head, one bounded previous base, one checked and no finding or warning.
+
+**V-2 · `C2314_GoldenAndContracts`.** Give each D-1 pattern a path it alone catches.
+Use `golden/a.txt`, `t/Golden/n/b.txt`, `a.golden`, `t/a.golden.txt`, `snapshots/a.txt`,
+`t/Snapshots/n/b.txt`, `contract-snapshots/a.json`, `t/ContractSnapshots/n/b.json`,
+`a.snapshot`, `contracts/api.snapshot.json` and
+`tests/Antiphon.Agents.Pty.Tests/golden/claude-turn.golden.txt`.
+No blob reads, findings or checks. Give each of D-1's five near misses and `GOLDEN/x.cs`
+its own walk and require one final-newline finding on that path with null check detail.
+
+**V-3 · `C2314_GeneratedMarkers`.** With line endings off use root `a.cs` through `h.cs`.
+In order supply base markers bare, true, false, minus, bang, `=other`, absent, absent.
+Also put a minus on `i.verified.txt`. Head attributes clear a and b and set h bare.
+Check a then b individually, then heads exactly c through h and no base blobs. Check
+one root attribute read. With absent and separately refused base attributes, a sole
+head-marked path still produces a singleton.
+
+**V-4 · `C2314_AttributeOverrides`.** Start with `*.cs linguist-generated`. For a through
+g apply these later lines by basename. Give a `text` then a separate `linguist-generated=false`,
+b minus, c bang, d minus then a later bare positive, e only `text`, f bare then minus
+on one line and g `=other`. Also declare `h.bin binary`. Use `x\r\n` on a and `x\n`
+elsewhere. Expect heads a,b,c,f,g only, one binary skip and one line-endings finding
+on a citing `.gitattributes: a.cs text (git stores text with LF)`. A marker reset
+must leave that citation intact.
+
+**V-5 · `C2314_FileCap`.** Use the reversed cap-2 case above, with `Exclude=["b.cs","b.*"]`,
+base positives on b and c and `d.bin binary`. Check heads first, then overflow
+`(Files,Cap)=(51,2)`, listed length 50 and actual ordered f01…f50 names.
+Require `51 over the cap of 2 files not checked`, one checked e singleton, one skipped, one explicit exclusion
+citing only b.cs and three automatic exclusions. The deletion contributes nothing.
+Run both zero-tail variants above. At cap 1 put a NUL, over-limit, missing or
+rule-only-excluded a.cs before `tail/b.cs` in separate walks. Require the one attempted
+head, only b in overflow and no `tail/.editorconfig` read. Use `xxx` with
+`MaxFileChars=2` for the oversize case. A rule-only exclusion counts as checked,
+the other three as skipped.
+
+**V-6 · `C2314_SampleEligibility`.** Set `CanReadFiles=true`, source auto,
+`MaxFileChars=80`, `src/keep.cs="x\n"`, base LF EditorConfig and two `y\r\n` base
+neighbors in src, a.g.cs and positively marked b.cs. Run sibling-only (2,0) first,
+then repository-only (0,2). Require zero base blob reads in both, one checked head,
+no findings, no repository note on output or walk. Repeat with one binary and one
+whole-file exclusion. Replace the pair with unmarked ordinary a.cs and b.cs.
+Require two base reads at 1,000,000, a CRLF standard cited from two stored files and
+one line-endings finding. Only repository sampling produces the disagreement note.
+With both enabled (2,2), require the same two reads once each across inference and notes.
+
+**V-7 · `C2314_OnePostedComment`.** Use untouched convention defaults including samples,
+only the root EditorConfig at base and the investigation's 218 `tests/Case001.verified.txt`
+through `Case218` plus `src/C.cs`, `src/B.cs`, `src/A.cs`. Apply the delivery assertions
+above. Then require heads A,B,C, one C1, one matching ran check, one in-diff candidate
+at A:1 with anchor `x`, no drops and `VerifyOutput.Kept` equal to that candidate's ID.
+Repeat without snapshots and with the mixed set plus `Exclude=["**/*.verified.*"]`.
+In the latter 218 count only as explicit. Snapshots alone give empty heads, checks,
+findings, candidates, kept IDs, saved rows, request and acceptance collections.
+
+**V-8 · `C2314_ExamplesAndList`.** Use Type24.cs down to Type01.cs. Override only
+Type02 with a later `[Type02.cs]`, final newline false and head `x\ny\n`. Require one
+group at Type01:1, no Type06 in the body, then deserialize the matching check's `Detail` from
+the round-tripped node into strings and compare all 24 ordinal paths. Require count 24,
+exactly five ordered path/line/diagnosis examples, the opposite diagnosis and source
+at Type02:2, 19 more and the detail pointer. Reuse V-7's publish path for this
+24-file variant, with a two-line diff for Type02. Require one accepted comment whose
+body retains the examples and remainder and omits Type06. At five require no remainder, at six
+one omitted. In a two-file walk include a basename starting with a comma, backtick and
+LF followed by 520 letters and `.cs`. Give the other a nested `.editorconfig` repeating
+the newline rule under three 180-letter directories so its source exceeds 512 characters.
+Require both examples on single lines, escaped delimiters, each clipped field
+at most 512 including
+ellipsis, line numbers intact, detail pointer despite zero omissions and exact recovered
+paths including punctuation and LF. Keep the LF in the basename so `[*]` matches.
+
+**V-9 · `C2314_RuleAccounting`.** Use `src/{C,B,A}.cs` with head `"x "`, trim enabled,
+`Rules["final-newline"].Exclude=["src/B.cs"]` and major whitespace. Rename C from
+`old.g.cs`, refusing that path via `ReadFailure` with Unavailable, message `base refused`.
+Check finding count, newline detail, whitespace severity and summary prefix in that order.
+Require C1 minor A/C and C2 major A/B/C with independent ran checks, both at A:1,
+and the exact D-4 prefix. Require one bounded old-path attempt, one unverified in the
+summary and the same single warning naming C, old path and reason on output and walk.
+Save conventions. Supply one simple-change rule with ID `bump`, files `src/**`, allowed key
+`image.tag` and no lane, so the no-rules exit cannot mask the decision. Call
+`SimpleChangeAsync` and require outcome `normal`, `Broken="file conventions"` and a
+two-finding reason. Collate must keep both distinct checks in diff at A:1 with no fold.
+
+**V-10 · `C2314_FiveRules`.** Add B.cs then A.cs, each `\tone \r\n   two`, declaring LF,
+final newline, trimming, spaces, width 2 and enabling indent-size. Check five findings
+then individual check links in order. Require C1–C5 for line-endings, final-newline,
+trailing-whitespace, indent-style, indent-size, respectively. Each has confidence 1,
+flag `file-conventions`, null suggestion,
+A as representative, line and both range endpoints 1,2,1,1,2, trimmed anchor `one`
+or `two` accordingly and detail A,B. With indent-size disabled and line endings off,
+repeat the additions and exercise a real LF → CRLF flip with edited files whose base
+is `x\n`. Only newline, whitespace and indent-style remain. Blank-only `"  "` triggers raw violations but
+neither a finding nor a check.
+
+### Guards the regression
+
+The first named assertions below must distinguish S1 from the completed S2–S3 tree. The 44 unchanged
+results stay green on both trees. Retain the [affected-class inventory](#existing-tests-affected)
+and its rc boundary. Only `ReviewFileConventionsTests` changes.
+
+| Case | First assertion | S1 actual → required |
+|---|---|---|
+| V-1 | `class heads` count | 10 → 0 |
+| V-2 | `local heads` count | 11 → 0 |
+| V-3 | `bare head` count | 1 → 0 |
+| V-4 | `override heads` ordered basenames | a,b,c,d,e,f,g → a,b,c,f,g |
+| V-5 | `cap heads` | [a.verified.txt] → [e.cs] |
+| V-6 | `sibling reads` bounded base count | 2 → 0 |
+| V-7 | `accepted comments` | 221 → 1 |
+| V-8 | `example findings` count | 24 → 1 |
+| V-9 | `rule findings` count | 5 → 2 |
+| V-10 | `five findings` count | 10 → 5 |
+
+- **R-1** preserves the four `C2308_*` methods' bounded caps, binary no-read, missing
+  and refused warnings and head-only findings. Keep the rename, deletion, NUL,
+  oversize and inherited edit expectations, including no inherited newline report.
+  V-1 and V-9 distinguish skipped destinations from required previous blobs.
+- **R-2** keeps the exact singleton flip title and location, Issue 186 stored-source
+  body and single note, Issue 195 style, rule and summary checks and the workflow
+  ordering. V-8–10 distinguish full membership from displayed examples and IDs.
+
+### Guard inventory
+
+Use the [single guard-to-PC table](#guard-inventory-and-positive-controls) above.
+D-1 owns G-1–3, D-2 owns G-4–6, D-3 owns G-7–9 and G-19–23 (including the
+CARD-2308 and inherited-style invariants), D-4 owns G-10–18. The example cap
+includes safe display, the detail retains the lossless list, and the representative
+must reach the recipient. **23 guards, 23 mapped, 0 missing, 0 duplicate PC maps.**
+The following rows refine those same controls. Each has one variant and one case.
+
+### Positive controls
+
+All pending, **binding required after Code**, `higher-tier-required` (`binding-missing`).
+Use the exact method in the map for each PC, with
+`--treenode-filter "/*/*/ReviewFileConventionsTests/<method>"`, no suffix wildcard.
+Cases V-1–10 refer to the named methods above, R cases to unchanged methods in the
+map. Mutate production only in `ReviewFileConventions.cs` except PC-4 and PC-6 in
+`ReviewFileConventionSources.cs`. Keep all earlier checks intact. Arrows here run
+from fixed to mutant, reversing the S1 table.
+
+| PC | Case and variant | Compiling change and why it reaches the assertion | First red oracle |
+|---|---|---|---|
+| PC-1 | V-1 defaults | Return eligible for both excluded classes at the class decision. None of the ten names matches a supplementary pattern or marker. | `class heads` 0 → 10 |
+| PC-2 | V-1 injected | Resolve `ReviewFileClassifier.Default` unconditionally. The fallback case passes. Extra.cs is ordinary by default. Check it before Keep. | `extra head` count 0 → 1 |
+| PC-3 | V-2 names | Return false from the supplemental match. All eleven paths miss the class filter and there is no user exclusion. | `local heads` 0 → 11 |
+| PC-4 | V-3 true | Treat `linguist-generated=true` as an unknown value. The earlier bare check passes and b has no other positive. | `true head` count 0 → 1 |
+| PC-5 | V-3 authority | Pass the head SHA for the reader's base SHA. The head clears a. Sampling is off and heads are observed before rule output. | `bare head` 0 → 1 |
+| PC-6 | V-4 reset | Preserve the generated bit on `=false` alone. Only a needs that clear after the broad positive. Its text line changes no marker. | `override heads` a,b,c,f,g → b,c,f,g |
+| PC-7 | V-5 early cap | Iterate `changed.Take(settings.MaxFiles)` with remaining checks intact. Both raw slots are excluded before d or e. | `cap heads` [e.cs] → [] |
+| PC-8 | V-5 full tail | Use `MaxListed - 1` only as the listing bound. Keep the full count and compare against literal 50 before indexing. | `listed paths` 50 → 49 |
+| PC-9 | V-6 sibling | On sample cache miss go straight to the existing bounded sample read. Both base .cs names are listable, within allowance and uncached. | `sibling reads` 0 → 2 |
+| PC-10 | V-7 mixed | Key the group lookup and insertion by rule plus path. Keep the original rule for output. Three distinct in-diff locations evade fingerprint and same-file folds. | `accepted comments` 1 → 3 |
+| PC-11 | V-7 mixed | Overwrite the representative with each hit, leaving examples ordered. C also has a real hunk and the recipient still accepts one comment. | `accepted location` src/A.cs:1 → src/C.cs:1 |
+| PC-12 | V-8 display | Change the example limit to 6 at collection and rendering. Check presence before the remainder or list. | `sixth example` body contains Type06.cs false → true |
+| PC-13 | V-8 storage | Serialize only the first five paths in multi-file detail. The display stays fixed. Decode valid JSON before comparing contents. | `stored paths` length 24 → 5 |
+| PC-14 | V-9 rule mask | Make `Applies` return `settings.RuleOn(rule)`. B has a usable anchor and only the per-rule glob excludes it. | `newline paths` A,C → A,B,C |
+| PC-15 | V-9 override | Use the global severity on grouped findings. Newline membership stays correct. Only whitespace differs from the default. | `whitespace severity` major → minor |
+| PC-16 | V-9 union | Replace the summary numerator with distinct representative count. Both groups point at A. | `affected files` prefix contains 3 of 3 → 1 of 3 |
+| PC-17 | V-10 links | Set each check's `FindingIds` to `["C1"]`. The first passes. Read the second check before counting distinct links. | `final-newline link` [C2] → [C1] |
+| PC-18 | R-2 LF flip | Use `Line endings` as the singleton line-endings title. Keep the location so the earlier tuple passes. | `finding.Title` Line endings changed LF -> CRLF → Line endings |
+| PC-19 | R-1 big head | Pass `int.MaxValue` at the head call only. The 101-character head still fails the local size check, so no base comparison masks the wrong cap. | first cap-80 bounded count 1 → 0, whole reads still empty |
+| PC-20 | R-1 binary | Move only the declared-binary skip below the bounded head call. The host invokes the existing read recorder even if the file is then skipped. | `reads.ShouldNotContain(FilePath)` absent → present |
+| PC-21 | R-1 missing first | Skip adding the unverified entry for a missing base. No declared violation or stored neighbor can produce a finding. | `Summary.ShouldNotContain` forbidden clean phrase absent → present |
+| PC-22 | R-1 refused rename | Continue after recording the unreadable base. The old path throws and the valid CRLF head never reaches evaluation. | `Findings.ShouldHaveSingleItem()` 1 → 0 |
+| PC-23 | R-1 inherited newline | Assign null instead of the readable base text **before** `WithFileStyle`. Nulling only the argument to `Evaluate` leaves the own-style override in place and can survive. | projected checks `ShouldBeEmpty` [] → [file-conventions/final-newline] |
+
+Code runs ordinary V/R. Review checks the diff, evidence and recipes before landing.
+After confirmed publication the binder must resolve the exact edits, symbols, filters,
+assertion sites and preimage/mutant hashes at the operation's verified SHA under the
+[mechanical contract](../../mechanical-pc-contract.md). SourceLanding Mutation runs
+**all 23** separately, baseline → break/red → restore/green. Force verified builds,
+one execution per phase, exits 0/1/0, passes 1/0/1, failures 0/1/0, zero skips.
+Only the named assertion counts. Retain fresh phase logs, TRX and restoration proof
+in the external evidence root. No snapshot commits or pushes.
+
+### Out of scope
+
+No changes to host adapters, global classification, dedupe, posting policy or historical
+threads. Keep HTTP and database integration with rc. CARD-2590 treats repeated checks
+against outside writes to owned paths as complexity. The unsupported risk is documented
+in [Known issues](#known-issues).
+
 ### Cost
 
 - **Ordinary Code floor 22 min** = 11 + 11. Expected execution about 12 min before queues.
@@ -319,6 +582,55 @@ web and integration suites remain with rc qualification. No project graph change
   Provisionally allow 6 min per forced build plus method, fixture and driver. Budget 138 min
   baseline and 276 min red/restore-green. These are separate exact-method phases, never one
   long run. **Combined floors 436 min** before authoring, binding, admission, reruns and reports.
+
+**TestDesign timing check.** The sample uses retained server2 checkpoint `report.json`
+metadata deduplicated by run ID. Each green, no-skip row pairs with its successful
+timed Review test project build. Rank the sum of their `executedSeconds`, tracking
+slot waits and wall separately. Debian 12, 24 cores, analyzers off, 2026-12-16 through
+`20261223-124617-695b`. These are execution proxies only.
+
+- Reproduced the original 69 pairs through `20261218-025212-227a`, including the
+  [312.48 s paired p95](#performance-budget). Extending to 1–75 results gives 177
+  pairs, load 2.61–61.81, nearest-rank p95 264.59 s build, 25.82 s driver and
+  285.97 s paired (`20261217-144645-181e`, `0e822d1cc7693ca3da8391df2605c0646da6c760`,
+  load 36.39). Slot p95 120/180 s, paired wall p95 570.05 s.
+- Of those, 17 rows of 40–75 results include four 73-result rows with this class's
+  44 tests. The class-inclusive green pairs took 154.47–291.37 s. The largest was
+  `20261219-200707-d930`, `3b852406e4a7257818d1e0ad75d5f12b3bfabb2b`, load 34.55.
+  Across the 17, startup/test wall/teardown maxima were 6.81/3.57/1.21 s and driver
+  maximum 27.42 s. Use provisional 7/4/1.3 s inside the 30 s driver, with the rest for
+  discovery and overhead. Do not sum overlapping class times. No 54-result or exact
+  filter row, no comparable Windows sample and little recent warm-build history.
+- Retain the larger observed p95 for both CPs. Twice 312.48 s rounds up to **11 min**
+  and twice 288.47 s to **10 min**. Use the single-row override below. Driver target
+  about 52 s, admission targets 240/360 s inside the independent 21 min wall.
+  These refine the earlier estimates. TestDesign imported both rows with minimum 54
+  and 11 estimated minutes each. The importer emits 33-minute row defaults, so pass
+  the overrides below. The checkpoint tool bootstrap took 66 s separately. Import
+  establishes manifest shape only. The shared row/build timeout remains the
+  CARD-1404 exception. Windows provisionally inherits the same execution budget.
+- For one result, the original 11 pairs still have a maximum of 315.37 s
+  (`20261216-204535-45d6`, `c3a5cceaca5f2601ea931affea9bb8008f703768`, load 33.11).
+  This small sample supports **6 min per phase** including build and driver as a
+  provisional cost. The exact method p95 remains unknown. At 69 forced phases that
+  is **414 min**, plus **22 min** for the two Code filters. Expected execution at the
+  6 min allowance for each of 71 phases is 426 min. Keep the **436 min** combined
+  floor separate from actual wall and admission. No PC build savings assumed. Every phase
+  requires a fresh forced build and its own evidence.
+- Under CARD-2314/1404 record CP-1 and CP-2, the first three comparable rc samples per
+  OS and the first three bound phases per available OS from scheduled runs. Separate
+  warm, forced and platform timings. Preserve failed attempts and unknowns with the
+  [phase records above](#performance-budget). No additional timing runs. Refer any
+  individual selection, row, batch or run over 30 min to Debug.
+
+**R10 and R11.** All ten methods and their internal variants share these answers.
+
+| Questions | Decision |
+|---|---|
+| 1–3, 9–10 | 0/0/0 children in setup/product/teardown including launchers. At 0.6 s per Windows start the penalty is 0 s on either OS. Assembly hooks isolate the environment once. Seed final blobs and diffs directly. Each parallel test owns services, walk, host, receipts and clock. No shared mutable backend, repeated expensive setup or limiter. |
+| 4–6 | One-character violations, two neighbors for a majority, two files to group, 5/6 and 51 at the limits, 24 and 218+3 for the reported counts. Only the clipping case needs long fields. Use fake walk time for workflow timestamps. Immediate in-memory template reads and simple globs fit the unchanged 10 s and 1 s deadlines. Await node completion. No sleeps, speed checks, CLI contracts or command-string assertions. |
+| 7–8 | Share each base attribute parse, path decision and bounded sample within its walk. Keep baseline reads distinct. Repeated list membership scans per hit or regrouping per file would approach four times the work on doubled input. Use the sorted walk and per-rule membership once. |
+| 11–12 | Two build requests on different SHAs, at most two cold starts, native incremental reuse allowed. Share one build within each tree. One exact class covers all 54 results including the caller witnesses. Combining S2 and S3 saves 11 budgeted minutes. No missing fixture seam or blocking budget gap. |
 
 ### Checkpoints
 
