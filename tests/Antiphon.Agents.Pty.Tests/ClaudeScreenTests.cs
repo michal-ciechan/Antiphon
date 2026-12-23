@@ -134,6 +134,29 @@ public class ClaudeScreenTests
     }
 
     [Test]
+    [Arguments(WorkingFooter + "  1. Yes, keep plan mode on")]
+    [Arguments("? for shortcuts" + WorkingFooter)]
+    [Arguments("界" + WorkingFooter + "  high effort")]
+    [Arguments(WorkingFooter + "界  usage limit")]
+    [Arguments("⏸\u00a0manual\u00a0mode\u00a0on · shift+tab to cycle")]
+    [Arguments("⏸ manu界al mode on · accept edits on")]
+    [Arguments("manual mode on · auto-compact")]
+    [Arguments("bypass permissions on · esc to interrupt · ← for agents")]
+    public void C1517_MixedWorkingFooterCannotPassAsALegacyHint(string row)
+    {
+        ClaudeScreen.TryReadComposer(Box("") + row, out _).ShouldBeFalse();
+    }
+
+    [Test]
+    public void C1517_AnsiRemnantsInWorkingFooterCannotPassAsShortcuts()
+    {
+        var shortcuts = Box("") + "? for shortcuts";
+        ClaudeScreen.TryReadComposer(shortcuts, out _).ShouldBeTrue();
+        var damaged = WorkingFooter.Replace("mode", "\u001b[31mmode\u001b[0m");
+        ClaudeScreen.TryReadComposer(shortcuts + damaged, out _).ShouldBeFalse();
+    }
+
+    [Test]
     [Arguments("│", "│")]
     [Arguments("\n││", "││")]
     public void C1517_PlainComposerKeepsLiteralBars(string draft, string expected)
@@ -150,6 +173,33 @@ public class ClaudeScreenTests
         ClaudeScreen.TryReadComposer(box + WorkingFooter + "\n  ", out var content).ShouldBeTrue();
         content.ShouldBe("│");
         ClaudeScreen.ComposerContentIsEmpty(content).ShouldBeFalse();
+    }
+
+    [Test]
+    [Arguments("│ ❯       │")] // The draft bar remains in column eleven after column twelve was erased.
+    [Arguments("  ❯        │")]
+    [Arguments("  ❯")]
+    [Arguments(" │ ❯        │")]
+    [Arguments("│ ❯         │")]
+    [Arguments("│ ❯        │\n│         │")]
+    [Arguments("│ ❯        │\n           │")]
+    [Arguments("│ ❯        │\n│")]
+    [Arguments("│ ❯        │\n")]
+    public void C1517_RoundedComposerNeedsAlignedSidesOnEveryRow(string body)
+    {
+        var box = $"╭──────────╮\n{body}\n╰──────────╯\n";
+        ClaudeScreen.TryReadComposer(box + WorkingFooter, out _).ShouldBeFalse();
+    }
+
+    [Test]
+    [Arguments("╰──────────╯")]
+    [Arguments("  ────────────")]
+    public void C1517_RoundedComposerNeedsMatchingRules(string bottom)
+    {
+        const string box = "  ╭──────────╮\n  │ ❯        │\n  │         ││\n";
+        ClaudeScreen.TryReadComposer(box + "  ╰──────────╯\n" + WorkingFooter, out var draft).ShouldBeTrue();
+        draft.ShouldBe("│");
+        ClaudeScreen.TryReadComposer(box + bottom + "\n" + WorkingFooter, out _).ShouldBeFalse();
     }
 
     [Test]
