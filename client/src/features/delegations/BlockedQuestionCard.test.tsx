@@ -85,6 +85,45 @@ function detail(blockedOverrides: Partial<BlockedContextDto> = {}): AgentTaskDet
 }
 
 describe('BlockedQuestionCard', () => {
+  it('C1081_drawer', async () => {
+    for (const variant of ['full', 'compact'] as const) {
+      for (const [kind, reason, canAnswer] of [
+        ['ReportCompleted', 'settlement blocked', false],
+        ['RunnerSync', 'runner_sync_lease_busy', false],
+        ['RunnerSync', 'runner_sync_dirty', true],
+      ] as const) {
+        const task = detail({
+          kind: kind as BlockedContextDto['kind'],
+          question: 'Report completed · ' + reason,
+          context: 'Check the owned branch before recovery.',
+          canAnswer,
+          cannotAnswerReason: canAnswer ? null : 'Inspect settlement.',
+          canContinue: false,
+        })
+        task.result = 'Retained result 1081'
+        const view = renderWithProviders(<BlockedQuestionCard detail={task} variant={variant} />)
+        expect(screen.queryAllByRole('button', { name: 'Retry' }), kind + ' Retry').toHaveLength(0)
+        expect(screen.queryByRole('button', { name: /Continue/ })).toBeNull()
+        expect(screen.getByTestId('blocked-question')).toHaveTextContent(reason)
+        if (variant === 'compact') await userEvent.click(screen.getByText('So far'))
+        expect(screen.getByText('Retained result 1081')).toBeInTheDocument()
+        expect(screen.getByText(/Check the owned branch/)).toBeInTheDocument()
+        if (canAnswer) {
+          expect(screen.getByRole('button', { name: 'Request fresh report' })).toBeInTheDocument()
+          expect(screen.getByRole('textbox', { name: 'Request fresh report' })).toBeInTheDocument()
+        } else {
+          expect(screen.queryByRole('textbox')).toBeNull()
+        }
+        view.unmount()
+      }
+      const question = detail({ canContinue: true, authority: 'Choose the release' })
+      const view = renderWithProviders(<BlockedQuestionCard detail={question} variant={variant} />)
+      expect(screen.getByRole('textbox', { name: 'Answer the delegate' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Continue with authority' })).toBeInTheDocument()
+      view.unmount()
+    }
+  })
+
   it('labels committed source and unknown runner counts without calling it on disk', () => {
     const progress = { ...blocked().progress!, changedFiles: null, untrackedFiles: null }
     renderWithProviders(<BlockedQuestionCard detail={detail({ progress })} variant="full" />)

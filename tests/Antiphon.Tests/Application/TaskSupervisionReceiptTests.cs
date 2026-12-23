@@ -716,7 +716,7 @@ public sealed partial class TaskSupervisionReceiptTests
     private static Task InvokeAsync(object target, string method, params object?[] arguments) =>
         (Task)target.GetType().GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(target, arguments)!;
 
-    private static async Task<BridgeQueueHarness> OpenAsync(TaskCeilingHarness h, Guid? session = null, NoticeInsertFault? fault = null,
+    internal static async Task<BridgeQueueHarness> OpenAsync(TaskCeilingHarness h, Guid? session = null, NoticeInsertFault? fault = null,
         Action<DbContextOptionsBuilder>? configure = null, Action<IServiceCollection>? services = null)
     {
         var bridge = await BridgeQueueHarness.CreateAsync(new BridgeQueueHarness.HarnessOptions
@@ -744,7 +744,7 @@ public sealed partial class TaskSupervisionReceiptTests
         return bridge;
     }
 
-    private static async Task RecoverAsync(BridgeQueueHarness h, TimeProvider clock)
+    internal static async Task RecoverAsync(BridgeQueueHarness h, TimeProvider clock)
     {
         var worker = new CompletionNoteWorkHostedService(h.Provider.GetRequiredService<IServiceScopeFactory>(),
             new CompletionNoteFlushQueue(), new SpecialistFailureQueue(), clock,
@@ -757,14 +757,14 @@ public sealed partial class TaskSupervisionReceiptTests
         await (Task)recover.Invoke(worker, [.. arguments, .. recover.GetParameters().Skip(arguments.Length).Select(_ => Type.Missing)])!;
     }
 
-    private static async Task<List<TranscriptEntry>> PromptsAsync(TaskCeilingHarness h, Guid session, long floor)
+    internal static async Task<List<TranscriptEntry>> PromptsAsync(TaskCeilingHarness h, Guid session, long floor)
     {
         await using var db = h.Context();
         return await db.TranscriptEntries.AsNoTracking().Where(t => t.AgentSessionId == session
             && t.Kind == TranscriptKinds.UserPrompt && t.Sequence > floor).ToListAsync();
     }
 
-    private sealed class NoticeInsertFault : DbCommandInterceptor
+    internal sealed class NoticeInsertFault : DbCommandInterceptor
     {
         public Guid? PoisonNoticeId { get; init; }
         public int PoisonHits { get; private set; }

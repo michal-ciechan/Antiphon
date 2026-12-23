@@ -40,10 +40,10 @@ internal sealed class TaskCeilingHarness : IAsyncDisposable
     }
 
     public static async Task<TaskCeilingHarness> CreateAsync(AgentTaskRole role = AgentTaskRole.Code,
-        int ageMinutes = 241, string kind = TranscriptKinds.ToolCall, int lastAgeMinutes = 6)
+        int ageMinutes = 241, string kind = TranscriptKinds.ToolCall, int lastAgeMinutes = 6, DateTimeOffset? nowUtc = null)
     {
         var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var h = new TaskCeilingHarness(schema, new FakeTimeProvider(new DateTimeOffset(2026, 10, 30, 12, 0, 0, TimeSpan.Zero)));
+        var h = new TaskCeilingHarness(schema, new FakeTimeProvider(nowUtc ?? new DateTimeOffset(2026, 10, 30, 12, 0, 0, TimeSpan.Zero)));
         await using var db = h.Context();
         var now = h.Clock.GetUtcNow().UtcDateTime;
         db.AgentSessions.AddRange(new AgentSession { Id = h.SessionId, StartedAt = now.AddMinutes(-ageMinutes),

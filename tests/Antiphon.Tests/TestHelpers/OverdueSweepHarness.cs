@@ -39,7 +39,7 @@ public static class OverdueSweepHarness
         SaveChangesInterceptor? saveInterceptor = null,
         TimeProvider? clock = null,
         ISessionRunnerClient? runner = null,
-        string? connectionString = null)
+        string? connectionString = null, DbCommandInterceptor? counter = null)
     {
         var stopper = new RecordingSessionStopper();
         var seededObservation = runner is null;
@@ -75,6 +75,7 @@ public static class OverdueSweepHarness
             o.UseNpgsql(connectionString ?? TestDbFixture.ConnectionString);
             if (saveInterceptor is not null)
                 o.AddInterceptors(saveInterceptor);
+            if (counter is not null) o.AddInterceptors(counter);
         });
         services.AddSingleton<IEventBus, MockEventBus>();
         // CARD-1604: a fixed clock and a stub runner let one sweep judge the real 20-minute
