@@ -138,7 +138,9 @@ internal sealed class TimingWorld(IsolatedTestSchema schema, TestServer server) 
     {
         using var output = new StringWriter();
         using var error = new StringWriter();
-        var exit = await TimingCommand.RunAsync(args, client, Clock, output, error, default);
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        var exit = await TimingCommand.RunAsync(args, client, Clock, output, error, TUnit.Core.TestContext.Current!.Execution.CancellationToken);
+        if (exit == 0) Console.WriteLine($"Timing read operation={args[0]} ms={timer.Elapsed.TotalMilliseconds:F1}");
         return (exit, exit == 0 ? output.ToString() : error.ToString());
     }
 

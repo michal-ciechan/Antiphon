@@ -141,12 +141,13 @@ public sealed class TaskTimingStore(DbContextOptions<AppDbContext> options, Time
         if (owner == null && row == null) throw new NotFoundException("task", key);
         var start = owner?.CreatedAt ?? row!.StartedAt;
         var end = owner == null ? row!.CompletedAt : owner.Status > AgentTaskStatus.Blocked ? owner.CompletedAt : null;
-        var expired = end <= Now.AddDays(-RetentionDays);
+        var now = clock.GetUtcNow();
+        var expired = end <= now.UtcDateTime.AddDays(-RetentionDays);
         var batches = row == null || expired ? [] : TaskTimingBatch.Decode(row.Payload);
         var facts = batches.SelectMany(b => b.Events).ToArray();
         var aligned = facts.Select(e => (e.Producer == "server", e.RunId)).Distinct().Count() <= 1
             && facts.All(e => e.Producer == "server");
-        var view = TaskTimingProjection.Reduce(facts, start, end, clock.GetUtcNow(), aligned);
+        var view = TaskTimingProjection.Reduce(facts, start, end, now, aligned);
         var coverage = expired ? "expired" : row?.Truncated == true || facts.Any(e => e.Outcome == "truncated") ? "truncated"
             : !batches.Any() ? "missing"
             : facts.Any(e => e.Outcome == "partial" || e.EndedAt == null) ? "partial" : "observed";
@@ -156,13 +157,14 @@ public sealed class TaskTimingStore(DbContextOptions<AppDbContext> options, Time
             outcome = owner?.Status.ToString() ?? "unknown", coverage,
             delivery = facts.Any(e => e.Phase == "caller-delivery") ? "confirmed" : "unknown",
             checkpoint = batches.Any(b => b.Origin != "server") ? "observed" : "missing",
-            view.Wall, view.Phases, view.Events, view.AgeSeconds,
+            view.Wall, view.Phases, view.Events,
+            ageSeconds = view.AgeSeconds ?? (end == null && now.UtcDateTime >= start ? (now.UtcDateTime - start).TotalSeconds : (double?)null),
             provenance = batches.Select(b => new { b.Digest, b.Origin }),
             runs = batches.Where(b => b.Events[0].RunId != null).Select(b =>
             {
                 var terminal = b.Events.Last();
                 return new { terminal.RunId, terminal.Attempt, terminal.AttemptId, terminal.Outcome,
-                    wall = TaskTimingProjection.Reduce(b.Events, terminal.StartedAt, terminal.EndedAt, clock.GetUtcNow(),
+                    wall = TaskTimingProjection.Reduce(b.Events, terminal.StartedAt, terminal.EndedAt, now,
                         terminal.Phase == "terminal", terminal.AdmissionOnlySeconds).Wall };
             }),
         };
@@ -177,7 +179,11 @@ public sealed class TaskTimingStore(DbContextOptions<AppDbContext> options, Time
         Guid? projectId = null;
         if (project != null)
         {
-            if (Guid.TryParse(project, out var id)) projectId = id;
+            if (Guid.TryParse(project, out var id))
+            {
+                projectId = await db.Boards.Where(b => b.Id == id && (scope.Operator || b.ProjectId == scope.ProjectId))
+                    .Select(b => (Guid?)b.ProjectId).SingleOrDefaultAsync(ct) ?? id;
+            }
             else
             {
                 var matches = await db.Boards.Where(b => (scope.Operator || b.ProjectId == scope.ProjectId)

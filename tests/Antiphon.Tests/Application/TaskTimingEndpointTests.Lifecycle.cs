@@ -122,7 +122,7 @@ public sealed partial class TaskTimingEndpointTests
         return task;
     }
 
-    private sealed class Sync(TimingWorld w, bool confirm) : IRemoteSettlementSync
+    private sealed class Sync(TimingWorld w) : IRemoteSettlementSync
     {
         public int Calls;
         public Task<RemoteSettlementSyncResult> SyncAsync(AgentTask task, CancellationToken ct,
@@ -130,11 +130,9 @@ public sealed partial class TaskTimingEndpointTests
         {
             Calls++;
             w.Clock.Advance(TimeSpan.FromSeconds(4));
-            return Task.FromResult(confirm
-                ? new RemoteSettlementSyncResult(RemoteSettlementSyncState.Synchronized,
-                    FullRef: "refs/heads/" + task.WorktreeBranch, BaselineSha: task.WorktreeBaseSha,
-                    RemoteSha: new string('b', 40), DesktopAfterSha: new string('b', 40))
-                : new RemoteSettlementSyncResult(RemoteSettlementSyncState.Refused, RemoteSettlementSyncReasons.BranchMismatch));
+            return Task.FromResult(new RemoteSettlementSyncResult(RemoteSettlementSyncState.Unavailable,
+                RemoteSettlementSyncReasons.LeaseBusy, "refs/heads/" + task.WorktreeBranch, task.WorktreeBaseSha,
+                new string('b', 40), task.WorktreeBaseSha));
         }
     }
 
@@ -150,7 +148,7 @@ public sealed partial class TaskTimingEndpointTests
         };
     }
 
-    private static async Task<(AgentTaskStatus Status, string Digest, int Notes, RemoteSettlementSyncState Sync)> Settle(
+    private static async Task<(AgentTaskStatus Status, string Digest, int Notes, int Debts)> Settle(
         TimingWorld w, AgentTask task, TaskTimingObserver observer, bool success)
     {
         await using var workspace = new ReportWorkspace();
@@ -160,7 +158,7 @@ public sealed partial class TaskTimingEndpointTests
         {
             BeforePublishAsync = _ => { w.Clock.Advance(TimeSpan.FromSeconds(1)); return Task.CompletedTask; },
         };
-        var sync = new Sync(w, success);
+        var sync = new Sync(w);
         using var services = new AgentTaskReplyIntegrationTests.TestScopeFactory(delegation: settings,
             connectionString: w.Connection, configureServices: collection =>
             {
@@ -168,15 +166,6 @@ public sealed partial class TaskTimingEndpointTests
                 collection.AddSingleton<IRemoteSettlementSync>(sync);
                 collection.AddSingleton<IAgentReportStore>(store);
             });
-        // Exercise the remote preparation branch with an owned baseline and an isolated transport.
-        task.Workspace = WorkspaceMode.Worktree;
-        task.RunnerId = "fixture";
-        task.WorktreeBranch = RemoteWorkspaceService.OwnedBranch(task.Id);
-        task.WorktreeBaseSha = new string('a', 40);
-        var prepared = await AgentTaskReplyService.PrepareRemoteAsync(services, task, default);
-        sync.Calls.ShouldBe(1);
-        prepared!.Confirmed.ShouldBe(success);
-
         var session = task.AgentSessionId!.Value;
         var parent = await AgentTaskReplyIntegrationTests.SeedSessionAsync(w.Root, w.Connection);
         const string report = "Work complete. The retained result is available for inspection.";
@@ -184,7 +173,18 @@ public sealed partial class TaskTimingEndpointTests
         {
             var row = await db.AgentTasks.SingleAsync(t => t.Id == task.Id);
             row.WorkingDirectory = w.Root;
-            row.Workspace = WorkspaceMode.ReadOnly;
+            row.Workspace = WorkspaceMode.Worktree;
+            row.RunnerId = "fixture";
+            row.RepoPath = workspace.Main;
+            row.WorktreePath = workspace.Worktree;
+            row.RemoteWorktreePath = w.Root;
+            row.WorktreeBranch = RemoteWorkspaceService.OwnedBranch(row.Id);
+            row.WorktreeBaseSha = new string('a', 40);
+            var baseline = new ProgressSourceBaseline(workspace.Main, Path.Combine(workspace.Main, ".git"),
+                row.Id, row.WorktreePath, "refs/heads/" + row.WorktreeBranch, row.WorktreeBaseSha,
+                new ProgressRemoteBaseline(ProgressRemoteState.Present, row.WorktreeBaseSha));
+            row.ProgressBaselineJson = TaskProgressJson.SerializeBaseline(new ProgressBaselineSnapshot(1,
+                row.DispatchedAt!.Value, row.CreatedAt, baseline, null));
             row.ParentSessionId = parent;
             row.ReplyTo = AgentTaskReplyTo.Session;
             row.VerificationProfileVersion = 1;
@@ -207,7 +207,15 @@ public sealed partial class TaskTimingEndpointTests
         (await store.IsUsableAsync(saved.ResultFilePath, saved.Result!, default)).ShouldBeTrue();
         var notes = await fresh.AgentTaskLandNotifications.CountAsync(n => n.TaskId == task.Id && n.Kind == LandNotificationKind.TaskCompletion);
         notes.ShouldBe(1);
-        return (saved.Status, Path.GetFileNameWithoutExtension(saved.ResultFilePath), notes, prepared.State);
+        sync.Calls.ShouldBe(success ? 1 : 0);
+        var debts = await fresh.AgentTaskSyncDebts.Where(d => d.TaskId == task.Id && d.Attempt == task.Attempt).ToListAsync();
+        debts.Count.ShouldBe(success ? 1 : 0);
+        if (success)
+        {
+            debts.Single().State.ShouldBe(AgentTaskSyncDebtState.Pending);
+            debts.Single().SourceSha.ShouldBe(new string('b', 40));
+        }
+        return (saved.Status, Path.GetFileNameWithoutExtension(saved.ResultFilePath), notes, debts.Count);
     }
 
     [Test]
@@ -238,7 +246,7 @@ public sealed partial class TaskTimingEndpointTests
     {
         foreach (var success in new[] { true, false })
         {
-            async Task<(AgentTaskStatus, string, int, RemoteSettlementSyncState)> Run(bool fail)
+            async Task<(AgentTaskStatus, string, int, int)> Run(bool fail)
             {
                 await using var w = await fixture.WorldAsync();
                 var observer = Observer(w, fail);
@@ -248,7 +256,7 @@ public sealed partial class TaskTimingEndpointTests
                 if (fail)
                 {
                     view.GetProperty("coverage").GetString().ShouldBe("missing");
-                    Directory.EnumerateFiles(Path.Combine(w.Root, "timing", task.Id.ToString())).Count().ShouldBeGreaterThanOrEqualTo(4);
+                    Directory.EnumerateFiles(Path.Combine(w.Root, "timing", task.Id.ToString())).Count().ShouldBeGreaterThanOrEqualTo(success ? 4 : 3);
                 }
                 else Events(view).ShouldContain(e => e.Phase == "settlement");
                 return outcome;

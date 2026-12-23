@@ -2419,7 +2419,7 @@ public sealed partial class AgentTaskReplyService
     /// CARD-0657 D-1/D-6. Prepare an eligible runner-bound task's canonical desktop checkout
     /// before any Git-dependent completion decision. Null for every task outside that flow.
     /// </summary>
-    internal static async Task<RemoteSettlementSyncResult?> PrepareRemoteAsync(
+    private static async Task<RemoteSettlementSyncResult?> PrepareRemoteAsync(
         IServiceProvider services, AgentTask task, CancellationToken ct, IReadOnlyCollection<string>? reportedTips = null,
         bool reviewEvidenceRepair = false)
     {

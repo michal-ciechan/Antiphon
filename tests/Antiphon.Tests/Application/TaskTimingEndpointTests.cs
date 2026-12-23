@@ -83,7 +83,16 @@ public sealed partial class TaskTimingEndpointTests(TimingApiFixture fixture)
         using var valid = w.Client(a);
         using var missing = w.Client();
         using var session = w.Client();
-        session.DefaultRequestHeaders.Add("X-Antiphon-Session-Id", a.AgentSessionId.ToString());
+        var sessionToken = Guid.NewGuid().ToString("N");
+        await using var db = w.Db();
+        db.AgentSessions.Add(new AgentSession
+        {
+            Id = a.AgentSessionId!.Value, DefinitionName = "fixture", Status = SessionStatus.Running,
+            Cwd = w.Root, CreatedAt = a.CreatedAt, StartedAt = a.CreatedAt, LastSeenAt = a.CreatedAt,
+            DelegationTokenHash = AgentTaskTokens.Hash(sessionToken),
+        });
+        await db.SaveChangesAsync();
+        session.DefaultRequestHeaders.Add(AgentTaskEndpoints.TokenHeader, sessionToken);
         using var op = w.Client(privileged: true);
         var phase = w.Span(a);
         var bytes = Batch(phase);
@@ -105,7 +114,6 @@ public sealed partial class TaskTimingEndpointTests(TimingApiFixture fixture)
         await Denied(valid, a, Batch(phase with { Phase = "canary" }));
         await Denied(valid, a, Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(bytes).Replace("{", "{\"canary\":1,")));
         await Denied(valid, a, bytes, new string('0', 64));
-        await using var db = w.Db();
         await db.AgentTasks.Where(t => t.Id == a.Id).ExecuteUpdateAsync(s => s.SetProperty(t => t.TokenHash, (string?)null));
         await Denied(valid, a, bytes);
         await db.AgentTasks.Where(t => t.Id == a.Id).ExecuteUpdateAsync(s => s.SetProperty(t => t.TokenHash, a.TokenHash)
@@ -166,7 +174,7 @@ public sealed partial class TaskTimingEndpointTests(TimingApiFixture fixture)
         var pending = TaskTimingInput.AcceptAsync(second, owner, input, TaskPhase.Digest(input), false, default);
         try
         {
-            if (await Task.WhenAny(pending, seen.Task) == pending) await pending;
+            if (await Task.WhenAny(pending, seen.Task).WaitAsync(TestContext.Current!.Execution.CancellationToken) == pending) await pending;
             var first = new TaskTimingStore(w.Options, w.Clock) { AfterRead = (_, _, revision, _) =>
             {
                 revision.ShouldBe(1);
@@ -192,6 +200,12 @@ public sealed partial class TaskTimingEndpointTests(TimingApiFixture fixture)
         var interrupted = new TaskTimingStore(w.Options, w.Clock) { BeforeCommit = _ => throw new IOException() };
         await Should.ThrowAsync<IOException>(() => interrupted.MergeAsync(owner, replacement, default));
         (await w.Read(task.Id))!.Payload.ShouldBe(before!.Payload);
+        var evidence = new TaskTimingEvidence(Options.Create(new DelegationSettings { ReportStorageRoot = w.Root }), w.Clock);
+        var observer = new TaskTimingObserver(interrupted, evidence, w.Clock);
+        await observer.FinishAsync(task, "settlement", observer.Start(), "ok", default);
+        var shard = Directory.EnumerateFiles(Path.Combine(w.Root, "timing", task.Id.ToString())).Single();
+        (await File.ReadAllTextAsync(shard)).ShouldContain("settlement");
+        Events(await w.Get(task)).ShouldNotContain(e => e.Phase == "settlement");
     }
 
     [Test]
@@ -275,7 +289,10 @@ public sealed partial class TaskTimingEndpointTests(TimingApiFixture fixture)
         using var foreign = w.Client(other);
         (await Post(client, task, Batch(w.Span(task)))).Code.ShouldBe(HttpStatusCode.OK);
         (await Post(foreign, other, Batch(w.Span(other, "cleanup", 560)))).Code.ShouldBe(HttpStatusCode.OK);
-        (await client.GetAsync(PathFor(task))).StatusCode.ShouldBe(HttpStatusCode.OK);
+        var visible = JsonSerializer.Deserialize<JsonElement>(await client.GetStringAsync(PathFor(task)));
+        visible.GetProperty("taskId").GetGuid().ShouldBe(task.Id);
+        visible.GetProperty("ageSeconds").GetDouble().ShouldBe(30);
+        visible.GetProperty("endedAt").ValueKind.ShouldBe(JsonValueKind.Null);
         (await client.GetAsync(PathFor(other))).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         var query = $"/api/timing/phases?since={w.Now.AddDays(-1).UtcDateTime:O}&limit=1";
         var top = JsonSerializer.Deserialize<JsonElement>(await client.GetStringAsync(query));

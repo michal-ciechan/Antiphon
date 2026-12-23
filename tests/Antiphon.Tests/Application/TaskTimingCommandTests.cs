@@ -49,6 +49,13 @@ public sealed class TaskTimingCommandTests(TimingApiFixture fixture)
         var project = Guid.NewGuid();
         var task = await w.Seed(project);
         var foreign = await w.Seed(Guid.NewGuid());
+        var boardId = Guid.NewGuid();
+        await using (var db = w.Db())
+        {
+            db.Boards.Add(new Board { Id = boardId, Name = "Sample", CardFilesDirectorySlug = "sample",
+                ProjectId = project, CreatedAt = w.Now.UtcDateTime, UpdatedAt = w.Now.UtcDateTime });
+            await db.SaveChangesAsync();
+        }
         using var client = w.Client(task);
         using var other = w.Client(foreign);
         string[] names = ["build", "test-host", "cleanup", "preflight", "verification", "slot-wait",
@@ -76,6 +83,11 @@ public sealed class TaskTimingCommandTests(TimingApiFixture fixture)
         tail.GetProperty("items").EnumerateArray().Single().GetProperty("phase").GetString().ShouldBe("cases");
         tail.GetProperty("next").ValueKind.ShouldBe(JsonValueKind.Null);
         (await w.Cli(client, [..args, "--classes"])).Code.ShouldBe(2);
+        foreach (var key in new[] { boardId.ToString(), "sample" })
+        {
+            args[5] = key;
+            (await w.Success(client, [..args, "--json"])).ShouldBe(first);
+        }
         args[5] = foreign.ProjectId.ToString()!;
         (await w.Cli(client, args)).Code.ShouldBe(1);
         (await w.Read(task.Id))!.Revision.ShouldBe(before!.Revision);
