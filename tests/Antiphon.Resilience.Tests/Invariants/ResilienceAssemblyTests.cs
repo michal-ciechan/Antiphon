@@ -1,4 +1,5 @@
 using Antiphon.Tests.Infrastructure;
+using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Antiphon.Resilience;
@@ -142,8 +143,12 @@ public sealed class ResilienceAssemblyTests
         // The owner-map fixture embeds sample declarations in string arguments.
         var declaration = new Regex(
             $@"^\s*(?:(?:public|internal|protected|private|file|abstract|sealed|static|partial|unsafe|new|record)\s+)*class\s+{Regex.Escape(name)}\b");
-        return files.Sum(file => File.ReadLines(file).Count(line => declaration.IsMatch(line)));
+        return files.Sum(file => ClassLines.GetOrAdd(file, path => File.ReadLines(path)
+            .Where(line => line.Contains("class", StringComparison.Ordinal)).ToArray()).Count(line => declaration.IsMatch(line)));
     }
+
+    /// <summary>The lines of each source file that can declare a class, read once: every count asks about the same files.</summary>
+    private static readonly ConcurrentDictionary<string, string[]> ClassLines = new(StringComparer.Ordinal);
 
     private static string RepositoryRoot()
     {
