@@ -60,7 +60,8 @@ fetch origin/master then perform merge-tree without changing branches.
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | repair | tests/Antiphon.Tests -> bin-c1281-cap-final/ | bundle-cap-and-consumers | `/*/*/(InstructionBundleTests*)\|(ScopedVerificationInstructionTests*)\|(TaskPlatformGuidanceTests*)\|(RunnerDefaultGuidanceTests*)\|(VerificationRoundInstructionTests*)\|(PostLandMutationContractTests*)\|(CheckpointManifestDocumentationTests*)\|(CheckpointRepeatDocumentationTests*)\|(RepairSourceDocumentationTests*)\|(AgentBundleAttachmentTests*)\|(DelegateBundleLaunchTests*)/*` | R-1 | all 11 named full classes, six restored guards once, all cap argument rows, 0 failed/skipped | 11 | 6 |
-| CP-13 | repair | CP-1 | advisory-policy-acceptance | `/*/*/(AdvisoryChangePolicyTests*)\|(StageOutcomeSummaryTests*)/*` | V-1,V-4,V-5,V-6,V-7 | policy 5 + summary 5, all variants, 0 failed/skipped | 10 | 2 |
+| CP-13 | repair | CP-1 | advisory-policy-acceptance | `/*/*/AdvisoryChangePolicyTests*/*` | V-1,V-4,V-5,V-6,V-7 | Combined with CP-13-workflows, policy 5 + summary 5, all variants, 0 failed/skipped | 11 | 2 |
+| CP-13-workflows | repair | `tests/Antiphon.Server.Workflows.Tests -> bin-workflows-cp-13/` | advisory-policy-acceptance-workflows | `/*/*/(StageOutcomeSummaryTests*)\|(StageOutcomeSummaryUnitTests*)/*` | V-1,V-4,V-5,V-6,V-7 | Run the selected workflow and pipeline cases. Apply the combined expectation in CP-13. | 5 | 2 |
 
 ### Cost
 

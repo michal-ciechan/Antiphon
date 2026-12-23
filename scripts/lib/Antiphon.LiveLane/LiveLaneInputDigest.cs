@@ -205,7 +205,7 @@ namespace Antiphon.LiveLane
         /// Merging step 5t with that exclusion resealed the policy hash and this pin.
         /// Merging step 5w with the CARD-2549 exclusion resealed the policy hash and this pin.
         /// </summary>
-        public const string Pinned = "bdc338bc6f025c7f026096f2b35da1b6ce4959c3a86cb456850cd1cee7da7f39";
+        public const string Pinned = "cbf98552069d2a07ab4127017b9f4051a11815006dea6298be97b2e60e283c4e";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

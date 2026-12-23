@@ -416,6 +416,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.Workflows\\.Tests/.*$",
+      "sets": [
+        "server.workflows"
+      ],
+      "full": false,
+      "id": "P-SERVER-WORKFLOWS"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
         "host.cleanup"
@@ -4626,6 +4635,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.Workflows.Tests/Antiphon.Server.Workflows.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5ai selects workflow and pipeline tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.workflows",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -5274,7 +5311,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "e374b7fd842af5f3627935ea3829174f263d0f2394862bb076144e123f73b4c3",
+  "catalogHash": "34bd9d71cd12dd9ee2f1253d0634bcea1a967fe119e9369606befbceafdf23b3",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

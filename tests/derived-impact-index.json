@@ -60995,6 +60995,46 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.Workflows.Tests/Antiphon.Server.Workflows.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Workflows.Tests/Application/CascadeServiceUnitTests.cs",
+      "classes": [
+        "CompletedCardWorkspaceRemovalTests",
+        "PhoneHomeCompletedCardTransportTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Workflows.Tests/Application/PipelineDefinitionPostgresTests.cs",
+      "classes": [
+        "DatabaseSeederTests",
+        "PipelineDefinitionEndpointTests",
+        "PipelineResolutionTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Workflows.Tests/Application/PipelineDefinitionServiceTests.cs",
+      "classes": [
+        "PipelineDefinitionEndpointTests",
+        "PipelineResolutionTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Workflows.Tests/TestHelpers/Ports/InMemoryPipelineDefinitionStore.cs",
+      "classes": [
+        "PipelineDefinitionServiceTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Workflows.Tests/TestHelpers/Ports/InMemoryWorkflowEngineStore.cs",
+      "classes": [
+        "WorkflowEngineUnitTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.WorkspacePaths.Tests/Antiphon.Server.WorkspacePaths.Tests.csproj",
       "classes": [
         "TestSelectionCatalogTests"
@@ -62153,6 +62193,17 @@
         "TaskPlatformPlacementTests",
         "WatchdogServiceTests",
         "WorkflowDefinitionLoaderTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/MockGitService.cs",
+      "classes": [
+        "C0824WindowsSlotCheckoutTests",
+        "CardReviewServiceIntegrationTests",
+        "CardReviewServiceUnitTests",
+        "CascadeServiceUnitTests",
+        "WorkflowEngineTests",
+        "WorkflowEngineUnitTests"
       ]
     },
     {
@@ -63613,13 +63664,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Application/CascadeServiceUnitTests.cs",
-      "classes": [
-        "CompletedCardWorkspaceRemovalTests",
-        "PhoneHomeCompletedCardTransportTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Application/ChannelOutboundDeliveryTests.Identity.cs",
       "classes": [
         "ChannelOutboundUnifiedPathTests"
@@ -64560,21 +64604,6 @@
       "path": "tests/Antiphon.Tests/Application/PickupPilot.cs",
       "classes": [
         "GitHubReviewPickupAdmissionTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/PipelineDefinitionPostgresTests.cs",
-      "classes": [
-        "DatabaseSeederTests",
-        "PipelineDefinitionEndpointTests",
-        "PipelineResolutionTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/PipelineDefinitionServiceTests.cs",
-      "classes": [
-        "PipelineDefinitionEndpointTests",
-        "PipelineResolutionTests"
       ]
     },
     {
@@ -68102,17 +68131,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/TestHelpers/MockGitService.cs",
-      "classes": [
-        "C0824WindowsSlotCheckoutTests",
-        "CardReviewServiceIntegrationTests",
-        "CardReviewServiceUnitTests",
-        "CascadeServiceUnitTests",
-        "WorkflowEngineTests",
-        "WorkflowEngineUnitTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/TestHelpers/MockedFileSystemWebAppFactory.cs",
       "classes": [
         "FileSystemBrowseMockedTests"
@@ -68316,12 +68334,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryPipelineDefinitionStore.cs",
-      "classes": [
-        "PipelineDefinitionServiceTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryReviewStore.cs",
       "classes": [
         "CodeOwnersRefreshTests",
@@ -68415,12 +68427,6 @@
       "classes": [
         "AgentSessionRuntimeBoundedReadTests",
         "Card1761RunnerReadPollTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryWorkflowEngineStore.cs",
-      "classes": [
-        "WorkflowEngineUnitTests"
       ]
     },
     {

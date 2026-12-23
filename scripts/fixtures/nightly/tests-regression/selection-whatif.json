@@ -62,7 +62,8 @@
       "server-contextcompaction",
       "server-cards",
       "server-notifications",
-      "server-agentinstructions"
+      "server-agentinstructions",
+      "server-workflows"
     ]
   },
   "trace": [

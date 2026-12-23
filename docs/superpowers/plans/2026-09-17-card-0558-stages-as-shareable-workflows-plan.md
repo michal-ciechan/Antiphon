@@ -912,9 +912,9 @@ Group A's final ordinary verification manifest. Each row uses a fresh result dir
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | all | `tests/Antiphon.Tests -> bin-c558a/` | unit-lane | `/*/*/*/*[Category=Unit]` | V-A1, V-A7, V-A7b, V-A16, V-A18, R-A-unit | whole Unit lane, 0 failed; report skips | 1 | 5 |
 | CP-2 | all | CP-1 | migration | `/*/*/PipelineDefinitionMigrationTests/*` | V-A1..V-A6 | all named migration results, 0 failed | 1 | 8 |
-| CP-3 | all | CP-1 | definitions | `/*/*/(PipelineDefinitionServiceTests*)\|(PipelineResolutionTests*)/*` | V-A8..V-A12 | both classes, 0 failed | 2 | 8 |
-| CP-4 | all | CP-1 | seeder | `/*/*/DatabaseSeederTests/*` | V-A13 | all seeder results, 0 failed | 1 | 6 |
-| CP-5 | all | CP-1 | http | `/*/*/PipelineDefinitionEndpointTests/*` | V-A14 | all endpoint results, 0 failed | 1 | 6 |
+| CP-3 | all | `tests/Antiphon.Server.Workflows.Tests -> bin-workflows-cp-3/` | definitions | `/*/*/(PipelineDefinitionServiceTests*)\|(PipelineResolutionTests*)/*` | V-A8..V-A12 | both classes, 0 failed | 2 | 8 |
+| CP-4 | all | CP-3 | seeder | `/*/*/DatabaseSeederTests/*` | V-A13 | all seeder results, 0 failed | 1 | 6 |
+| CP-5 | all | CP-3 | http | `/*/*/PipelineDefinitionEndpointTests/*` | V-A14 | all endpoint results, 0 failed | 1 | 6 |
 | CP-6 | all | CP-1 | script | `/*/*/PipelineDefinitionScriptTests/*` | V-A15 | all seven script operations, 0 failed | 7 | 5 |
 | CP-7 | all | CP-1 | queue-and-board | `/*/*/AgentServiceIntegrationTests*/*` | V-A17, R-A-board | Combined with CP-7-cards, both full classes, 0 failed | 1 | 12 |
 | CP-7-cards | all | `tests/Antiphon.Server.Cards.Tests -> bin-cards-cp-7/` | queue-and-board-cards | `/*/*/BoardServiceIntegrationTests*/*` | V-A17, R-A-board | Run the selected card and board cases. Apply the combined expectation in CP-7. | 1 | 12 |
