@@ -256,6 +256,27 @@ public sealed class LinuxOnlyCensusLexerTests
             #endif
             }
             """, [], [], [Refusal(11)]);
+        cases.Check("conditional-outer-type", """
+            #if DEBUG
+            class First {
+            #else
+            class Second {
+            #endif
+                class Inner {
+                    [NLO("x")] public void Run() {}
+                }
+            }
+            """, [], [], [Refusal(7)]);
+        cases.Check("conditional-member-kind", """
+            class Owner {
+                [NLO("x")] public int Value
+            #if DEBUG
+                { get; }
+            #else
+                () => 0;
+            #endif
+            }
+            """, [], [], [Refusal(2)]);
         cases.Check("literal-directives-before-owner", """"
             class Owner {
                 // #if DEBUG
@@ -347,7 +368,7 @@ public sealed class LinuxOnlyCensusLexerTests
         arms[0] = "#if false\n// NLO\n[NLO(\"x\")] class C1 { }\n#endif";
         cases.Check("at-cap", string.Join("\n", arms.Take(256)), Enumerable.Range(1, 256).Select(i => $"fixture|C{i}|").ToArray());
         cases.Check("unrelated", "#if A || B || C || D || E || F || G || H || I\n#endif\n#if false\n" + M + "\n#endif");
-        cases.Rows.ShouldAllPass(19);
+        cases.Rows.ShouldAllPass(21);
     }
 }
 
