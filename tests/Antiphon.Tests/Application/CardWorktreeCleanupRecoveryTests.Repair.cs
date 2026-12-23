@@ -42,7 +42,7 @@ public sealed partial class CardWorktreeCleanupRecoveryTests
         var queued = await requests.SingleAsync();
         queued.RequiredLandingOperationId.ShouldBe(op);
         queued.SweepRunId.ShouldBe(run.Id);
-        queued.Id.ShouldBe(drop.Dropped);
+        queued.Id.ShouldBe(drop.Dropped.ShouldNotBeNull());
         h.Queue.IsActive(f.TaskId).ShouldBeFalse();
         var published = (await h.OperationAsync()).ShouldNotBeNull();
         var before = DestructiveCalls(f);
@@ -168,7 +168,7 @@ public sealed partial class CardWorktreeCleanupRecoveryTests
         await Should.ThrowAsync<OperationCanceledException>(() => s.RunAsync());
         await using var db = f.Host.CreateContext();
         var request = await db.AgentTaskLandRequests.AsNoTracking().SingleAsync(r => r.IsPending);
-        request.Id.ShouldBe(cut.Dropped);
+        request.Id.ShouldBe(cut.Dropped.ShouldNotBeNull());
         var run = await db.WorktreeResidueRuns.AsNoTracking().SingleAsync(r => r.Id == request.SweepRunId);
         run.FinishedAt.ShouldBeNull();
         run.ActionsAccepted.ShouldBe(1);
