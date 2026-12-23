@@ -296,17 +296,16 @@ public sealed partial class CardWorktreeCleanupRecoveryTests
         await m.DiscoverAsync();
         await using var db = f.Host.CreateContext();
         var now = m.Clock.GetUtcNow().UtcDateTime;
-        var runs = new[] { "missing", "disabled", "finished", "exhausted", "active" }.Select(kind =>
+        var runs = new[] { "exhausted", "disabled", "finished", "active", "missing" }.Select(kind =>
             new WorktreeResidueRun { Id = Guid.NewGuid(), StartedAt = now, Execute = kind != "disabled",
                 FinishedAt = kind == "finished" ? now : null, ActionBudget = 1, ActionsAccepted = kind == "exhausted" ? 1 : 0 }).ToList();
-        db.WorktreeResidueRuns.AddRange(runs.Skip(1));
+        db.WorktreeResidueRuns.AddRange(runs.SkipLast(1));
         await db.SaveChangesAsync();
         foreach (var run in runs)
         {
             var local = await f.CleanupDirectAsync(run.Id);
             var mirror = await m.TryInRunAsync(run.Id, default);
-            local.Residue.ShouldBe("admission_required");
-            mirror.Reason.ShouldBe("admission_required");
+            new[] { local.Residue, mirror.Reason }.ShouldBe(new[] { "admission_required", "admission_required" });
         }
         m.InspectionRequests.ShouldBe(0);
         m.RemovalRequests.ShouldBe(0);
