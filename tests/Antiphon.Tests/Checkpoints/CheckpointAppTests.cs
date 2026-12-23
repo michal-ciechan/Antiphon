@@ -10,6 +10,57 @@ namespace Antiphon.Tests.Checkpoints;
 public sealed class CheckpointAppTests : CheckpointTestBase
 {
     [Test]
+    public async Task C2269_task_storage_admission()
+    {
+        await Start("checkpoint_wrong_worktree", c => c.Repo = c.Nested);
+        await Start("checkpoint_wrong_worktree", c => c.Repo = c.Sibling);
+        await Start("checkpoint_project_refused", c => c.Project = "other/tests");
+        await Start("checkpoint_results_refused", c => c.Results = ".antiphon/checkpoints-other");
+        await Start("checkpoint_results_refused", c => c.Override = "elsewhere");
+        await Start("checkpoint_binding_invalid", c => c.Environment[StorageCase.Hold] = "-1");
+        await Start(null, c => c.Environment.Clear());
+        await Start(null, c => c.Environment[StorageCase.Worktree] += "/.");
+        await Start(null, c => c.Verb = "run");
+    }
+
+    private async Task<string> Start(string? refusal, Action<StorageCase> arrange)
+    {
+        using var custody = CustodyCheckouts.Answer();
+        var c = new StorageCase(TempDir(), custody);
+        arrange(c);
+        var manifest = CheckpointFixtures.SampleYaml().Replace("tests/Antiphon.Tests", c.Project)
+            + "\nresultsRoot: " + c.Results + "\n";
+        File.WriteAllText(Path.Combine(c.Repo, "test.yaml"), manifest);
+        var args = new List<string> { c.Verb, "test.yaml", "--repo-root", c.Repo, "--expected-source-sha", new string('a', 40) };
+        if (c.Override != null) args.AddRange(["--results-root", c.Override]);
+        var output = new StringWriter();
+        var guard = new ScriptedOwnerGuard { StarterRefusal = c.OwnerRefusal };
+        int copies = 0, launches = 0, waits = 0;
+        var exit = await Antiphon.Checkpoints.Program.RunAsync(args.ToArray(), new CheckpointApp.Runtime
+        {
+            Output = output, EnvironmentLookup = c.Lookup, OwnerGuard = guard.Create,
+            SourceBranch = "fixture", SourceCapture = _ => CheckpointFixtures.CleanSource(),
+            HostSnapshotText = "fixture", GitSnapshotText = "fixture", ToolDirectory = TinyToolDirectory(),
+            CopyToolOutput = (from, to) => { copies++; ShadowCopy.CopyToolOutput(from, to); },
+            Launch = _ => { launches++; return Environment.ProcessId; },
+            Wait = run => { waits++; Path.GetDirectoryName(run).ShouldBe(c.Output); return Task.FromResult(0); },
+        });
+        var text = output.ToString();
+        c.Verify(exit, refusal, text);
+        copies.ShouldBe(refusal == null ? 1 : 0);
+        launches.ShouldBe(copies);
+        waits.ShouldBe(c.Verb == "run" ? copies : 0);
+        if (refusal == null)
+        {
+            var run = Directory.GetDirectories(c.Output).Single();
+            var request = System.Text.Json.JsonSerializer.Deserialize<RunRequest>(
+                File.ReadAllText(Path.Combine(run, "request.json")), CheckpointApp.Json);
+            request!.OwnerTaskId.ShouldBe(guard.TaskId);
+        }
+        return text;
+    }
+
+    [Test]
     public void create_run_uses_the_manifest_results_root()
     {
         var repo = TempDir();
@@ -84,5 +135,58 @@ public sealed class CheckpointAppTests : CheckpointTestBase
         File.ReadAllText(Path.Combine(finished, "tool/Antiphon.Checkpoints.dll")).ShouldBe("old");
         File.ReadAllText(Path.Combine(live, "tool/Antiphon.Checkpoints.dll")).ShouldBe("live");
         Directory.Exists(Path.Combine(live, "tool")).ShouldBeTrue();
+    }
+}
+
+
+internal sealed class StorageCase
+{
+    public const string Worktree = "ANTIPHON_CHECKPOINT_WORKTREE", Hold = "ANTIPHON_CHECKPOINT_HOLD_GIB";
+    public string Assigned { get; }
+    public string Nested => Path.Combine(Assigned, ".antiphon", "verify2531", "s1");
+    public string Sibling => Assigned + "0";
+    public string Temp { get; }
+    public string Repo { get; set; }
+    public string Verb { get; set; } = "start";
+    public string Project { get; set; } = "tests/Antiphon.Tests";
+    public string Results { get; set; } = ".antiphon/checkpoints/new";
+    public string? Override { get; set; }
+    public string Output => Path.GetFullPath(Override ?? Results, Repo);
+    public string? OwnerRefusal { get; set; }
+    public Dictionary<string, string> Environment { get; } = new();
+    public string? Lookup(string key) => Environment.GetValueOrDefault(key);
+    public string Receipt => Path.Combine(Assigned, ".antiphon/checkpoints/old/report.json");
+
+    public StorageCase(string root, CustodyCheckouts custody)
+    {
+        Repo = Assigned = Path.Combine(root, "work", "worktrees", "ws-12-d2");
+        Temp = Path.Combine(root, "temp");
+        Environment[Worktree] = Assigned;
+        Environment[Hold] = "0";
+        Environment["ANTIPHON_TASK_ID"] = FakeOwnerReader.TaskId.ToString();
+        foreach (var path in new[] { Assigned, Nested, Sibling, Temp, Path.Combine(Assigned, "other") })
+        {
+            Directory.CreateDirectory(Path.Combine(path, Project));
+            File.WriteAllText(Path.Combine(path, Project, "Test.csproj"), "<Project />");
+            if (path != Sibling) Directory.CreateDirectory(Path.Combine(path, ".git"));
+            custody.Model(path, Project + "/Test.csproj");
+        }
+        Directory.CreateDirectory(Path.Combine(Assigned, ".antiphon/files"));
+        Directory.CreateDirectory(Path.GetDirectoryName(Receipt)!);
+        File.WriteAllText(Receipt, "old");
+    }
+
+    public void Verify(int exit, string? refusal, string text)
+    {
+        exit.ShouldBe(refusal == null ? 0 : OwnerRefusal != null ? 7 : 2, text);
+        if (refusal != null)
+        {
+            text.ShouldContain(refusal);
+            Directory.Exists(Output).ShouldBeFalse();
+            Directory.Exists(Path.Combine(Repo, Results)).ShouldBeFalse();
+        }
+        File.ReadAllText(Receipt).ShouldBe("old");
+        foreach (var root in new[] { Assigned, Nested, Temp })
+            File.ReadAllText(Path.Combine(root, "tests/Antiphon.Tests/Test.csproj")).ShouldBe("<Project />");
     }
 }
