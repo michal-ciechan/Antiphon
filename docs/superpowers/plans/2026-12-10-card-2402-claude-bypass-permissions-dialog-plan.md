@@ -136,7 +136,7 @@ Direct red runs use native `bin/` and `obj/`. Checkpoint builds use the isolated
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---|---|---|
-| CP-1 | S0 | tests/Antiphon.Tests -> bin-c2402-policy/ | policy-key | `/*/*/CheckSpecialistLaunchPolicyTests/C2402_ArmedSettingsFileSetsSkipDangerousModePermissionPrompt` | S0 | all listed, 0 failed | 1 | 12 | true |
+| CP-1 | S0 | tests/Antiphon.Server.Specialists.Tests -> bin-c2402-policy/ | policy-key | `/*/*/CheckSpecialistLaunchPolicyTests/C2402_ArmedSettingsFileSetsSkipDangerousModePermissionPrompt` | S0 | all listed, 0 failed | 1 | 12 | true |
 | CP-2 | S1-S4 | tests/Antiphon.Agents.Pty.Tests -> bin-c2402-pty/ | classify-screen | `/*/*/ClaudeDialogObservationTests/(C2402_CapturedBypassScreen_is_blocked_with_bypass_kind*)\|(C2402_ChangedWording_stays_a_generic_choice*)\|(C2402_NumberedBypassMenu_is_not_the_bypass_kind*)` | S1 screen | all listed, 0 failed | 3 | 8 | true |
 | CP-3 | S1-S4 | CP-2 | classify-highlight | `/*/*/ClaudeStartupTrustPromptTests/(C2402_BypassHighlight_no_exit_is_no*)\|(C2402_BypassHighlight_yes_i_accept_is_yes*)\|(C2402_TrustHighlight_does_not_call_yes_i_accept_yes*)` | S1 highlight | all listed, 0 failed | 3 | 2 | true |
 | CP-4 | S1-S4 | CP-2 | readiness | `/*/*/ClaudeStartupReadinessTests/(C2402_BypassLaunch_moves_to_yes_and_enters_once*)\|(C2402_FlagOff_does_not_write*)\|(C2402_LookAlike_does_not_write*)\|(C2402_NoHighlight_never_sends_enter*)\|(C2402_StuckYes_sends_at_most_two_enters_then_blocks*)` | S2 readiness | all listed, 0 failed | 5 | 2 | true |
@@ -385,7 +385,7 @@ Head mode. The checkpoint tool takes its own slot. Do not wrap it in `build-slot
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-1 | S0 | `tests/Antiphon.Tests -> bin-c2402-policy/` | policy-key | `/*/*/CheckSpecialistLaunchPolicyTests/C2402_ArmedSettingsFileSetsSkipDangerousModePermissionPrompt` | V-1, V-2, R-1, R-2 | all listed, 0 failed, 0 skipped | 1 | 12 | true |
+| CP-1 | S0 | `tests/Antiphon.Server.Specialists.Tests -> bin-c2402-policy/` | policy-key | `/*/*/CheckSpecialistLaunchPolicyTests/C2402_ArmedSettingsFileSetsSkipDangerousModePermissionPrompt` | V-1, V-2, R-1, R-2 | all listed, 0 failed, 0 skipped | 1 | 12 | true |
 | CP-2 | S1-S4 | `tests/Antiphon.Agents.Pty.Tests -> bin-c2402-pty/` | classify-screen | `/*/*/ClaudeDialogObservationTests/(C2402_CapturedBypassScreen_is_blocked_with_bypass_kind*)\|(C2402_ChangedWording_stays_a_generic_choice*)\|(C2402_NumberedBypassMenu_is_not_the_bypass_kind*)` | V-3, V-4, V-5, R-3 | all listed, 0 failed, 0 skipped | 3 | 8 | true |
 | CP-3 | S1-S4 | CP-2 | classify-highlight | `/*/*/ClaudeStartupTrustPromptTests/(C2402_BypassHighlight_no_exit_is_no*)\|(C2402_BypassHighlight_yes_i_accept_is_yes*)\|(C2402_TrustHighlight_does_not_call_yes_i_accept_yes*)` | V-6, V-7, R-4 | all listed, 0 failed, 0 skipped | 3 | 2 | true |
 | CP-4 | S1-S4 | CP-2 | readiness | `/*/*/ClaudeStartupReadinessTests/(C2402_BypassLaunch_moves_to_yes_and_enters_once*)\|(C2402_FlagOff_does_not_write*)\|(C2402_LookAlike_does_not_write*)\|(C2402_NoHighlight_never_sends_enter*)\|(C2402_StuckYes_sends_at_most_two_enters_then_blocks*)` | V-8, V-9, V-10, V-11, V-12, R-5, R-6, R-7, R-8, R-9 | all listed, 0 failed, 0 skipped | 5 | 2 | true |

@@ -381,7 +381,7 @@ Files: `src/Antiphon.Agents.Pty/ClaudeProjectTrust.cs` (if not already in S2);
 `tests/Antiphon.Agents.Pty.Tests/ClaudeProjectTrustTests.cs` (new);
 `server/Application/Services/StandingSpecialistProvisioner.cs`, `CheckInterpreterProvisioner.cs`,
 `DiagnoseProvisioner.cs`;
-`tests/Antiphon.Tests/Application/DiagnoseProvisionerTests.cs`, `CheckInterpreterProvisionerTests.cs`.
+`tests/Antiphon.Server.Specialists.Tests/Application/DiagnoseProvisionerTests.cs`, `CheckInterpreterProvisionerTests.cs`.
 
 - `ClaudeProjectTrustTests` (temp config file per test, never the real one):
   - seeds `C:/…` forward-slash, case-preserved key; other projects, top-level fields, numbers and

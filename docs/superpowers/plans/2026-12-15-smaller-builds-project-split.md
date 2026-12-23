@@ -439,6 +439,7 @@ After normalizing the C672 task GUID, the 23,540 remaining cases plus 151 channe
 | CP-7 | 5u | `tests/Antiphon.Server.WorkspacePaths.Tests -> bin-split-5u/` | workspace-paths | `/*/*/*/*` | Full workspace path assembly | All 152 pass on Windows. Five drive-letter cases skip elsewhere. | 147 | 5 |
 | CP-8 | 5v | `tests/Antiphon.Server.ReceiptScan.Tests -> bin-split-5v/` | receipt-scan | `/*/*/*/*` | Full receipt scan assembly | All cases pass without skips | 153 | 5 |
 | CP-9 | 5w | `tests/Antiphon.Server.TaskProgress.Tests -> bin-split-5w/` | task-progress | `/*/*/*/*` | Full task progress assembly | All cases pass without skips | 153 | 5 |
+| CP-10 | 5x | `tests/Antiphon.Server.Specialists.Tests -> bin-split-5x/` | specialists | `/*/*/*/*` | Full specialist assembly | All cases pass without skips | 168 | 5 |
 
 ### Step 5p — Output distillation
 
@@ -526,3 +527,13 @@ The selector follows the shared Git model and adapter to their new paths. The CA
 After normalizing the C672 task GUID, the 22,338 retained cases and 153 TaskProgress cases matched all 22,491 parent entries at 8c1b984d9c by name and multiplicity. Both checkpoint assemblies retained identical listings of 770 logic cases and 254 contract cases. Across the six classes using the checkpoint Git model, both revisions passed 57 cases and skipped the same Linux-only index age check on Windows.
 
 The plan and lane guards passed on both revisions. Nightly parity reported the same extra chunk-attempt files in eight scenarios on both revisions.
+
+### Step 5x — Check and diagnosis specialists
+
+Antiphon.Server.Specialists.Tests covers check interpretation, diagnosis, specialist provisioning, launch policy, attempt evidence and failure decisions. The four-day history at origin/master d954d954dc showed no edits to the seven test files. Their 72 methods yielded 168 cases. Both whole runs at the default processor count passed all 168 without skips. Wall times including build-slot were 5.21 and 2.68 seconds.
+
+The provisioners use InMemoryStandingSpecialistStore from Support and isolated temporary configuration files. They omit the optional agent control service. Launch policy tests construct launch specifications without starting a process. The assembly keeps default parallelism and needs no database or web host.
+
+The CARD-2082 roster marks all 26 provisioner methods STAY because they check product behavior or test fixtures. They remain in the unit lane. RepositoryInvariantRosterAudit checks compiled owners only for MOVE and SPLIT. No moved class appears in the historical case selections or slow-test allowlist. The existing duration and nightly cost entries for DiagnoseProvisionerTests still match its unchanged namespace and class name.
+
+After normalizing the C672 task GUID, the 22,195 retained cases and 168 Specialists cases matched all 22,363 parent entries at 734496e6e4 by name and multiplicity. The plan and lane guards passed on both revisions. Nightly parity reported the same extra chunk-attempt files in eight scenarios on both revisions.

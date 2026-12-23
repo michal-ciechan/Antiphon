@@ -51,7 +51,8 @@
       "server-held-events",
       "server-workspace-paths",
       "server-receipt-scan",
-      "server-task-progress"
+      "server-task-progress",
+      "server-specialists"
     ]
   },
   "trace": [

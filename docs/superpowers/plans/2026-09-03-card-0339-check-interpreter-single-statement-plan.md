@@ -89,7 +89,7 @@ This differs from CARD-0079's completed session-migration and delivery kill-rest
 - server/Application/Services/CheckInterpretation.cs
 - server/Application/Services/DelegationReportFormatter.cs
 - server/Application/Services/AgentTaskCheckService.cs
-- tests/Antiphon.Tests/Application/CheckInterpreterProvisionerTests.cs
+- tests/Antiphon.Server.Specialists.Tests/Application/CheckInterpreterProvisionerTests.cs
 - tests/Antiphon.Tests/Application/AgentTaskCheckInterpreterTests.cs
 - tests/Antiphon.Tests/Application/InstructionBundleTests.cs
 

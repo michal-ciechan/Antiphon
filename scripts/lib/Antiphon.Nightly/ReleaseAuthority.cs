@@ -314,6 +314,7 @@ namespace Antiphon.Nightly
             ("tests/Antiphon.Server.WorkspacePaths.Tests/Antiphon.Server.WorkspacePaths.Tests.csproj", "server-workspace-paths"),
             ("tests/Antiphon.Server.ReceiptScan.Tests/Antiphon.Server.ReceiptScan.Tests.csproj", "server-receipt-scan"),
             ("tests/Antiphon.Server.TaskProgress.Tests/Antiphon.Server.TaskProgress.Tests.csproj", "server-task-progress"),
+            ("tests/Antiphon.Server.Specialists.Tests/Antiphon.Server.Specialists.Tests.csproj", "server-specialists"),
         };
 
         private static NightlyRefusal Refuse(string reason) => new NightlyRefusal(reason);

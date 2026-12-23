@@ -180,7 +180,7 @@ Each slice is one commit. Commit and push after each; commit before starting V-6
 
 ### S4. `CheckInterpreterProvisionerTests` isolated database
 
-- `tests/Antiphon.Tests/Application/CheckInterpreterProvisionerTests.cs`: `TempWorkspace` becomes
+- `tests/Antiphon.Server.Specialists.Tests/Application/CheckInterpreterProvisionerTests.cs`: `TempWorkspace` becomes
   async-created and async-disposed with an `IsolatedTestSchema`; helpers take the scratch; nine tests
   change their first line to `await using var scratch = await TempWorkspace.CreateAsync(…)`; doc
   comments updated per D-4. Pattern reference: `AgentTaskCheckSweepTests.Harness` (lines 887-961).
@@ -234,7 +234,8 @@ it.
 
 | Id | What | Filter (`--treenode-filter`) | Pre-fix (recorded) | Post-fix expected |
 |---|---|---|---|---|
-| V-1 | Items 1-3 red→green in the triage's combined batch (`Antiphon.Tests`) | `/*/*/(DelegateScriptKindTests*)\|(ComplexityChainRoleHttpTests*)\|(UnmarkedWaitingContractTests*)\|(AgentBundleAttachmentTests*)\|(StageOutcomeFindingEndpointTests*)\|(TestLaneCategoryGuardTests*)\|(CardCorrectionIntegrationTests*)\|(HerdrSupervisionBackoffTests*)\|(DelegateLaunchArgvIntegrityTests*)\|(InstructionBundleTests*)\|(DelegationHarnessCensusTests*)\|(CheckInterpreterProvisionerTests*)/*` (233 tests, ~4 min) | `batch1.trx`: 5 failed (`WorktreeHealth_…`, `every_test_class_…` [now CARD-0560], `An_edit_snapshots_…`, `Put_get_delete_…`, `A_launch_still_owned_…`) | 0 failed for items 1-3; `every_test_class_…` green (CARD-0560); `A_launch_still_owned_…` is V-7's combined leg, read separately |
+| V-1 | Items 1-3 red→green in the triage's combined batch (`Antiphon.Tests`) | `/*/*/(DelegateScriptKindTests*)\|(ComplexityChainRoleHttpTests*)\|(UnmarkedWaitingContractTests*)\|(AgentBundleAttachmentTests*)\|(StageOutcomeFindingEndpointTests*)\|(TestLaneCategoryGuardTests*)\|(CardCorrectionIntegrationTests*)\|(HerdrSupervisionBackoffTests*)\|(DelegateLaunchArgvIntegrityTests*)\|(InstructionBundleTests*)\|(DelegationHarnessCensusTests*)/*` (original combined run with V-1-specialists, 233 tests, ~4 min) | `batch1.trx`: 5 failed (`WorktreeHealth_…`, `every_test_class_…` [now CARD-0560], `An_edit_snapshots_…`, `Put_get_delete_…`, `A_launch_still_owned_…`) | 0 failed for items 1-3; `every_test_class_…` green (CARD-0560); `A_launch_still_owned_…` is V-7's combined leg, read separately |
+| V-1-specialists | Provisioning cases (`tests/Antiphon.Server.Specialists.Tests`) | `/*/*/CheckInterpreterProvisionerTests*/*` | Included in the original V-1 batch | Apply the combined V-1 expectation |
 | V-2 | Item 1 method-scoped | `/*/*/DelegateScriptKindTests/WorktreeHealth_posts_and_prints_findings_without_pruning` | red (text in ground truth #1) | 1/1 pass; output contains `feat/card-task-aabbccdd` |
 | V-3 | Item 3 method-scoped, 3 runs | `/*/*/CardCorrectionIntegrationTests/An_edit_snapshots_importance_urgency_and_due_and_maintains_UrgentSince` | red ~90% of runs (any non-zero sub-µs ticks) | 3/3 pass |
 | V-4 | Item 5: class + floor | `/*/*/GitDiffSpikeTests/*` and `/*/*/ProcessSpawnLimitTests/*` (`Antiphon.Tests`) | 3/3 + 3/3 pass (attribute absent, floor one-directional) | 3/3 + 3/3 pass; `class.trx` shows `GitDiffSpikeTests` ran (limiter changes scheduling, not outcome); duration tripwire on its TRX reports no new ≥5 s test |
