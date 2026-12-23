@@ -87,6 +87,7 @@ public sealed class RowVerbTests : CheckpointTestBase
             Platform = new FakePlatform { IsWindows = fixture.Windows },
             SourceCapture = _ => CheckpointFixtures.CleanSource(),
             EnvironmentLookup = key => fixture.Storage?.Lookup(key),
+            AvailableBytes = path => fixture.Storage!.ReadVolume(path),
             RowStamp = fixture.Stamp is null ? null : () => fixture.Stamp,
             SlotHandler = new Broker(fixture),
             SlotClock = () => fixture.Now,
@@ -109,6 +110,9 @@ public sealed class RowVerbTests : CheckpointTestBase
         await StorageRow("checkpoint_binding_invalid", c => c.Environment[StorageCase.Hold] = "");
         await StorageRow(null, c => { c.Environment.Clear(); c.Results = "results"; });
         await StorageRow(null, c => c.Environment[StorageCase.Worktree] += "/.");
+        await StorageRow("checkpoint_disk_low", c => c.Disk(-1));
+        await StorageRow(null, c => c.Disk(0));
+        await StorageRow(null, c => c.Disk(1));
     }
 
     private async Task<string> StorageRow(string? refusal, Action<StorageCase> arrange)

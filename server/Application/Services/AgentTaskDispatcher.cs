@@ -7567,6 +7567,14 @@ public sealed partial class AgentTaskDispatcher
             ["ANTIPHON_TASK_KIND"] = task.Kind.ToString(),
         };
 
+        if (agent.IsPoolDelegate && RemoteWorkspaceService.BindsCheckpointWorktree(task))
+        {
+            var root = task.RemoteWorktreePath!;
+            env["ANTIPHON_CHECKPOINT_WORKTREE"] = root;
+            env["ANTIPHON_CHECKPOINT_HOLD_GIB"] = (_diskPressure?.CheckpointHoldGiB(task.RunnerId!, root) ?? 0)
+                .ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
         // Consume the creation-time token when it survived. The final fresh-launch boundary
         // replaces a lost/stale token and persists its hash before enqueue.
         if (AgentTaskService.RawTokens.TryRemove(task.Id, out var token))

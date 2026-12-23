@@ -73,6 +73,8 @@ internal static class RowCommand
         var stamp = runtime.RowStamp?.Invoke()
             ?? DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N")[..4];
         var results = Path.Combine(resultsRoot, name + "-" + stamp);
+        if (TaskStorageAdmission.Refusal(runtime, repo, [project], resultsRoot, name) is { } refusal)
+            return row.Invalid(refusal);
         if (Directory.Exists(results) || File.Exists(results))
             return row.Invalid("results directory exists: " + results);
         var resultsRefusal = SafeWrite.CreateDirectory(resultsRoot, SafeWrite.Under(resultsRoot))

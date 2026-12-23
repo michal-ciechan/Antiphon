@@ -908,6 +908,17 @@ is internal to Antiphon. It supports only the Antiphon repository. Running it
 against any other repository or against a project outside Antiphon's tracked tree
 is unsupported.
 
+For ordinary Linux Worktree Review, Code, Debug, Test and Custom tasks, the server supplies
+`ANTIPHON_CHECKPOINT_WORKTREE` and `ANTIPHON_CHECKPOINT_HOLD_GIB` on fresh launches.
+Run checkpoints only from the assigned mirror. Use ignored `.antiphon/<name>/` for scratch files only.
+Keep tracked `.antiphon/review/` unchanged. To inspect a different base use read-only Git objects
+or request a separate verification task at that commit. Never build a second checkout in scratch or temp.
+Keep projects outside scratch and nested checkouts, and results under `.antiphon/checkpoints/`.
+New starts check the configured workspace hold (normally 20 GiB, zero disables the volume read).
+A low or unreadable volume refuses before output or a slot request. No bytes are reserved.
+Existing unbound launches and admitted executors continue as before. Outside writers replacing
+owned paths after admission are unsupported and can invalidate the checks.
+
 Run task checkpoints in your assigned worktree with `--expected-source-sha <full SHA>`
 set to committed HEAD. The default `head` source mode records HEAD and checks for
 tracked changes and hidden index entries from Git's worktree top level, even
