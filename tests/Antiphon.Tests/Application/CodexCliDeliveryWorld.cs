@@ -35,7 +35,9 @@ internal static partial class CodexCliRemoteDeliveryFixture
         public bool Remote { get; init; } = true;
         public bool Busy { get; set; }
         public AgentKind Kind { get; init; } = AgentKind.Codex;
-        public ScaledTimeProvider Clock { get; } = QueueTestClock.Advancing();
+        // The queue's receipt waits, the terminal and its transcript share this clock. RunnerClaudeAdapter ages a boot by
+        // the machine's clock, so a Claude world keeps speed 1.
+        public required ScaledTimeProvider Clock { get; init; }
         public QueueFault Fault { get; } = new();
         public PhoneHomeTestHost Host { get; private set; } = null!;
         public PhoneHomeScriptedPeer Peer { get; private set; } = null!;
@@ -49,7 +51,7 @@ internal static partial class CodexCliRemoteDeliveryFixture
         public AppDbContext Context() => new(TestDbFixture.CreateDbContextOptions(Schema.ConnectionString));
 
         public static async Task<World> CreateAsync(RunnerCodexCliVersionDto? sample = null, bool busy = false,
-            AgentKind kind = AgentKind.Codex, bool remote = true)
+            AgentKind kind = AgentKind.Codex, bool remote = true, World? after = null)
         {
             var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
             // The seed commit pushed to a bare origin comes from a per-process template copy (no fixture git per world);
@@ -59,6 +61,8 @@ internal static partial class CodexCliRemoteDeliveryFixture
             catch { await schema.DisposeAsync(); throw; }
             var root = System.IO.Directory.CreateTempSubdirectory("c1029-recipient-").FullName;
             var world = new World { Schema = schema, Git = git, Root = root, Busy = busy, Kind = kind,
+                // Two worlds that one case compares share a timeline: a world made after another starts at its time.
+                Clock = QueueTestClock.Advancing(kind == AgentKind.ClaudeCode ? 1 : 5, after?.Clock.GetUtcNow()),
                 Remote = remote, Recipient = new(sample) { Kind = kind }, Freeze = new(schema.ConnectionString) };
             world.Recipient.Clock = world.Clock;
             try
@@ -115,7 +119,11 @@ internal static partial class CodexCliRemoteDeliveryFixture
             System.IO.Directory.CreateDirectory(Path.Combine(Root, "grok-home"));
             await File.WriteAllTextAsync(Path.Combine(Root, "grok-home", "auth.json"), "{\"test\":{\"key\":\"synthetic-owned-fixture\"}}");
             registry.GrokStartupCaptureDirectory = Root;
-            // Keep production readiness/verification deadlines; the scripted screen is immediately stable.
+            // Keep every production readiness/verification deadline. The scripted screen is stable at once, so the
+            // quiet periods and minimum boot ages that let a real CLI finish painting run at a tenth.
+            registry.ClaudeReadyQuietPeriodMs /= 10; registry.ClaudeReadyMinTotalWaitMs /= 10;
+            registry.CodexReadyQuietPeriodMs /= 10;
+            registry.GrokReadyQuietPeriodMs /= 10; registry.GrokReadyMinTotalWaitMs /= 10;
             Launches = new();
             var local = new LocalRecipientClient(Recipient);
             Harness = await BridgeQueueHarness.CreateAsync(new()

@@ -254,7 +254,7 @@ public sealed class CodexCliObservationGapTests
             var priorTask = await TaskAsync(prior, priorTaskId);
             var priorSession = priorTask.AgentSessionId!.Value;
             prior.Launch(); await prior.JoinLaunchAsync();
-            await using var w = await World.CreateAsync(busy: true, remote: remote);
+            await using var w = await World.CreateAsync(busy: true, remote: remote, after: prior);
             var id = await w.CreateTaskAsync(Body);
             await w.DispatchAsync();
             var task = await TaskAsync(w, id);
@@ -460,7 +460,7 @@ public sealed class CodexCliObservationGapTests
             var submitted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             w.Recipient.RecordPrompt = (session, text) =>
             {
-                var actual = new Submitted(session, text, DateTimeOffset.UtcNow);
+                var actual = new Submitted(session, text, w.Clock.GetUtcNow());
                 held.Add(actual);
                 w.Fault.Submitted = true;
                 w.Recipient.Append(session, TranscriptKinds.UserPrompt, actual.Text, timestamp: actual.Timestamp);
@@ -581,7 +581,7 @@ public sealed class CodexCliObservationGapTests
     private static List<Submitted> HoldPrompts(World w, bool loseInputReply = false)
     {
         var held = new List<Submitted>();
-        w.Recipient.RecordPrompt = (id, text) => { held.Add(new(id, text, DateTimeOffset.UtcNow)); if (loseInputReply) throw new InvalidOperationException("C1029 lost reply after actual terminal submit"); return Task.CompletedTask; };
+        w.Recipient.RecordPrompt = (id, text) => { held.Add(new(id, text, w.Clock.GetUtcNow())); if (loseInputReply) throw new InvalidOperationException("C1029 lost reply after actual terminal submit"); return Task.CompletedTask; };
         return held;
     }
     private static async Task ReleaseAsync(World w, Guid session, List<Submitted> held)
