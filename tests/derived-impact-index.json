@@ -25002,7 +25002,7 @@
       "reason": "cap",
       "owed": 8,
       "first": [
-        "C1960WorkspaceSlotsScriptTests",
+        "RegisteredCallerScriptTests",
         "C2503WorkspaceSlotsColdResetGateTests",
         "C2549TerminalLeaseReleaseTests",
         "OrchestratorWorkspaceCommandTests",
@@ -25012,13 +25012,13 @@
         "DelegateScriptRunnerSwitchTests"
       ],
       "owedClasses": [
-        "C1960WorkspaceSlotsScriptTests",
         "C2503WorkspaceSlotsColdResetGateTests",
         "C2549TerminalLeaseReleaseTests",
         "DelegateScriptInterruptSwitchTests",
         "DelegateScriptRunnerSwitchTests",
         "OrchestratorWorkspaceCommandTests",
         "ProjectScriptWorkspaceTests",
+        "RegisteredCallerScriptTests",
         "RoutingPinScriptTests"
       ]
     },
@@ -65939,6 +65939,7 @@
       "path": "tests/Antiphon.Tests/Scripts/RecordingOperatorHttp.cs",
       "classes": [
         "AntiphonLogsTests",
+        "C1960WorkspaceSlotsScriptTests",
         "CapabilityScriptTests",
         "CardCommandTests",
         "CheckpointTaskScriptTests",
@@ -65954,7 +65955,6 @@
         "OrchestrationWatcherTests",
         "PipelineDefinitionScriptTests",
         "ProjectCommandTests",
-        "RegisteredCallerScriptTests",
         "ReviewEngineScriptsTests",
         "RunnerDrainScriptTests",
         "RunnerRestartOsTests",
