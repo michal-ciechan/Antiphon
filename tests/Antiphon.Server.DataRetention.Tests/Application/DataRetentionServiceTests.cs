@@ -868,6 +868,97 @@ public class DataRetentionServiceTests
     }
 
     [Test]
+    public async Task C2685_KeepUncertain()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 23, 12, 0, 0, TimeSpan.Zero));
+        var old = clock.GetUtcNow().UtcDateTime.AddDays(-40);
+        var stamped = Guid.NewGuid();
+        var legacy = Guid.NewGuid();
+        var pool = Guid.NewGuid();
+        var previous = Guid.NewGuid();
+        var owner = PointingAt(stamped);
+        await SeedStoppedSessionAsync(options, stamped, old, owner.Id);
+        await SeedStoppedSessionAsync(options, legacy, old);
+        await SeedStoppedSessionAsync(options, pool, old);
+        await SeedStoppedSessionAsync(options, previous, old, owner.Id);
+
+        var uncertain = Sent(stamped, 515);
+        var pointerOnly = Sent(legacy, 515);
+        var pending = new SessionQueuedMessage
+        {
+            Id = Guid.NewGuid(), AgentSessionId = stamped, Sequence = 523, Body = "waiting",
+            Origin = QueuedMessageOrigin.System, Status = QueuedMessageStatus.Pending, CreatedAt = old,
+        };
+        var confirmed = Sent(stamped, 516);
+        confirmed.DeliveryVerdict = DeliveryVerdict.Delivered;
+        confirmed.DeliveryVerdictAt = old;
+        var uncharged = Sent(stamped, 517);
+        uncharged.DeliveryAttempts = 0;
+        // Operator abandonment keeps the attempt and null verdict.
+        var abandoned = Sent(legacy, 518);
+        abandoned.Status = QueuedMessageStatus.Canceled;
+        abandoned.CanceledAt = old;
+        await using (var seed = new AppDbContext(options))
+        {
+            seed.Agents.AddRange(owner, PointingAt(legacy), PointingAt(pool, isPool: true));
+            seed.SessionQueuedMessages.AddRange(uncertain, pointerOnly, pending, confirmed,
+                uncharged, abandoned, Sent(pool, 515), Sent(previous, 515));
+            await seed.SaveChangesAsync();
+        }
+
+        await using var db = new AppDbContext(options);
+        var service = CreateService(db, clock: clock);
+        await service.PruneQueuedMessagesAsync(CancellationToken.None);
+
+        Guid[] sessions = [stamped, legacy, pool, previous];
+        var queue = db.SessionQueuedMessages.Where(m => sessions.Contains(m.AgentSessionId));
+        var retained = await queue.ToDictionaryAsync(m => m.Id);
+        retained.ContainsKey(uncertain.Id).ShouldBeTrue("stamped current session lost unresolved Sent 515");
+        retained.Keys.ShouldBe([uncertain.Id, pointerOnly.Id, pending.Id], ignoreOrder: true);
+        retained[pending.Id].Status.ShouldBe(QueuedMessageStatus.Pending);
+        foreach (var expected in new[] { uncertain, pointerOnly })
+        {
+            var row = retained[expected.Id];
+            row.AgentSessionId.ShouldBe(expected.AgentSessionId);
+            row.Sequence.ShouldBe(515);
+            row.Body.ShouldBe(expected.Body);
+            row.Origin.ShouldBe(QueuedMessageOrigin.System);
+            row.CreatedAt.ShouldBe(old);
+            row.Status.ShouldBe(QueuedMessageStatus.Sent);
+            row.DeliveryAttempts.ShouldBe(1);
+            row.LastDeliveryBaselineSequence.ShouldBe(0);
+            row.LastDeliveryStartedAt.ShouldBe(old);
+            row.LastDeliveryGeneration.ShouldBe(old.AddDays(-1));
+            row.SentAt.ShouldBe(old);
+            row.CanceledAt.ShouldBeNull();
+            row.DeliveryVerdict.ShouldBeNull();
+            row.DeliveryVerdictAt.ShouldBeNull();
+        }
+
+        retained[uncertain.Id].DeliveryVerdict = DeliveryVerdict.LateConfirmed;
+        retained[uncertain.Id].DeliveryVerdictAt = clock.GetUtcNow().UtcDateTime;
+        await db.SaveChangesAsync();
+        await service.PruneQueuedMessagesAsync(CancellationToken.None);
+        (await queue.Select(m => m.Id).ToListAsync()).ShouldBe([pointerOnly.Id, pending.Id], ignoreOrder: true);
+
+        Agent PointingAt(Guid sessionId, bool isPool = false) => new()
+        {
+            Id = Guid.NewGuid(), Name = NewMarker(), Slug = NewMarker(), WorkingDirectory = Path.GetTempPath(),
+            PersistentSessionId = sessionId.ToString("D"), IsPoolDelegate = isPool, CreatedAt = old, UpdatedAt = old,
+        };
+
+        SessionQueuedMessage Sent(Guid sessionId, long sequence) => new()
+        {
+            Id = Guid.NewGuid(), AgentSessionId = sessionId, Sequence = sequence, Body = $"msg {sequence}",
+            Origin = QueuedMessageOrigin.System, Status = QueuedMessageStatus.Sent, CreatedAt = old, SentAt = old,
+            DeliveryAttempts = 1, LastDeliveryBaselineSequence = 0, LastDeliveryStartedAt = old,
+            LastDeliveryGeneration = old.AddDays(-1),
+        };
+    }
+
+    [Test]
     public async Task Queue_keeps_Pending_and_unsettled_channel_rows_and_deletes_settled_old_ones()
     {
         var marker = NewMarker();
@@ -2928,12 +3019,14 @@ public class DataRetentionServiceTests
         CreatedAt = stale, CompletedAt = stale.AddHours(1),
     };
 
-    private static async Task SeedStoppedSessionAsync(DbContextOptions<AppDbContext> options, Guid sessionId, DateTime lastSeenAt)
+    private static async Task SeedStoppedSessionAsync(
+        DbContextOptions<AppDbContext> options, Guid sessionId, DateTime lastSeenAt, Guid? standingAgentId = null)
     {
         await using var db = new AppDbContext(options);
         db.AgentSessions.Add(new AgentSession
         {
             Id = sessionId,
+            StandingAgentId = standingAgentId,
             DefinitionName = "claude",
             AgentKind = AgentKind.ClaudeCode,
             Status = SessionStatus.Stopped,
@@ -3434,14 +3527,15 @@ public class DataRetentionServiceTests
     private static DataRetentionService CreateService(
         AppDbContext db,
         RetentionSettings? settings = null,
-        AuditSettings? auditSettings = null)
+        AuditSettings? auditSettings = null,
+        TimeProvider? clock = null)
     {
         var audit = auditSettings ?? new AuditSettings();
         return new DataRetentionService(
             new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db),
             Options.Create(settings ?? new RetentionSettings()),
             Options.Create(audit),
-            TimeProvider.System,
+            clock ?? TimeProvider.System,
             NullLogger<DataRetentionService>.Instance,
             new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), Options.Create(audit)));
     }
