@@ -99,6 +99,26 @@ public class ClaudeScreenTests
     }
 
     [Test]
+    public void C1517_WorkingManualModeFooterIdentifiesTheComposer()
+    {
+        // Claude 2.1.280, UnixPty, 120x40. While Bash runs, the interrupt hint replaces "? for shortcuts".
+        var rule = new string('─', 120);
+        string Box(string text) => $"{rule}\n❯\u00a0{text}\n{rule}\n";
+        const string footer = "  ⏸ manual mode on · esc to interrupt · ← for agents";
+        var working = Box("") + footer;
+
+        ClaudeScreen.IsWorking(working).ShouldBeTrue();
+        ClaudeScreen.TryReadComposer(working, out var content).ShouldBeTrue();
+        content.ShouldBeEmpty();
+
+        var draft = Box("draft") + footer.Replace(' ', '\u00a0');
+        ClaudeScreen.TryReadComposer(draft, out content).ShouldBeTrue();
+        content.ShouldBe("draft");
+        ClaudeScreen.TryReadComposer(Box("") + "Earlier: " + footer, out _).ShouldBeFalse();
+        ClaudeScreen.TryReadComposer(working + "\n1. Yes, proceed", out _).ShouldBeFalse();
+    }
+
+    [Test]
     [Arguments("")]
     [Arguments("   ")]
     public void empty_input_is_handled(string screen)
