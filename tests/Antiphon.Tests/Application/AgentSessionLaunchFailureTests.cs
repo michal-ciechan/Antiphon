@@ -1884,21 +1884,24 @@ public class AgentSessionLaunchFailureTests
         await db.SaveChangesAsync(ct);
         foreach (var defect in new[] { "absent", "owned", "stale" })
         {
-            var test = Obligation(Guid.NewGuid(), exact.FailureReason!, w.Now);
+            // Recovery keeps the original cancellation clock. Each case must reach
+            // the conditional write, not stop at the automatic-retry deadline.
+            var test = Obligation(Guid.NewGuid(), exact.FailureReason!, intent.CreatedAt);
             db.Add(test);
             if (defect != "absent") db.Add(Fence(test.Id, defect == "owned" ? Guid.NewGuid() : null));
             await db.SaveChangesAsync(ct);
             var marker = test.FailureReason!;
             var barrier = new BeforeSettlement(async () =>
             {
+                if (defect != "stale") return;
                 marker = marker.Replace(pending.Row.RunnerStoreId.ToString()!, Guid.NewGuid().ToString());
                 await db.AgentIncidents.Where(i => i.Id == test.Id)
                     .ExecuteUpdateAsync(u => u.SetProperty(i => i.FailureReason, marker), ct);
             });
             var closed = 0;
-            try { await w.CloseAsync(test, defect == "stale" ? barrier : null); closed++; }
+            try { await w.CloseAsync(test, barrier); closed++; }
             catch (ConflictException) { }
-            if (defect == "stale") barrier.Hit.ShouldBeTrue();
+            barrier.Hit.ShouldBeTrue(defect);
             closed.ShouldBe(0, defect == "stale" ? "stale-close" : "absent-fence");
             (await db.AgentIncidents.AsNoTracking().SingleAsync(i => i.Id == test.Id, ct)).FailureReason.ShouldBe(marker);
             if (defect != "absent") (await reservations.SingleAsync(r => r.Id == test.Id, ct)).Active.ShouldBeTrue();
