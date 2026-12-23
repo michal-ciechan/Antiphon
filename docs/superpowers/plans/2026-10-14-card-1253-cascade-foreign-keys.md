@@ -120,7 +120,8 @@ R-3 remains deferred under the explicit repair brief. R-4 retained for cumulativ
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S2 | `tests/Antiphon.Tests -> bin-1147dfb0/` | cascade-fks | `/*/*/(ProjectCascadeForeignKeyTests*)/*` | V-1, V-2, V-3, V-4, V-5, V-6, V-7, V-8 | 41 cases, 0 failed/skipped; S1 first run intentionally red | 41 | 8 |
-| CP-2 | S2 | CP-1 | deletion-regressions | `/*/*/(ProjectDeletionTests*)\|(BoardProjectArchiveApiTests*)\|(CardFilePrivacyOwnershipAcceptanceTests*)/*` | R-1, R-2 | all 38 cases, 0 failed/skipped | 38 | 3 |
+| CP-2 | S2 | CP-1 | deletion-regressions | `/*/*/(ProjectDeletionTests*)\|(CardFilePrivacyOwnershipAcceptanceTests*)/*` | R-1, R-2 | Combined with CP-2-cards, all 38 cases, 0 failed/skipped | 36 | 3 |
+| CP-2-cards | S2 | `tests/Antiphon.Server.Cards.Tests -> bin-cards-cp-2/` | deletion-regressions-cards | `/*/*/BoardProjectArchiveApiTests*/*` | R-1, R-2 | Run the selected card and board cases. Apply the combined expectation in CP-2. | 2 | 3 |
 | CP-4 | S2 | CP-1 | deletion-consumers | `/*/*/(SessionStateWarmupTests*)\|(CardFileBoardLookupTests*)/*` | R-4 | all 61 cases, 0 failed/skipped | 61 | 3 |
 | CP-5 | S2 | CP-1 | expectation-hold-regressions | `/*/*/(ExpectationDirectDeliveryTests*)\|(ExpectationHoldReleaseEndpointTests*)/*` | R-5 | 18 cases, 0 failed/skipped | 18 | 4 |
 

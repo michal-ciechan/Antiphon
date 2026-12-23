@@ -32,6 +32,7 @@ namespace Antiphon.Tests.Application;
 /// </remarks>
 [Category("Integration")]
 [NotInParallel("CardCorrection")]
+[ParallelLimiter<ProcessSpawnLimit>]
 public class CardCorrectionIntegrationTests
 {
     // A live 500, not a hypothetical: Cards.Description was varchar(4000) with no application

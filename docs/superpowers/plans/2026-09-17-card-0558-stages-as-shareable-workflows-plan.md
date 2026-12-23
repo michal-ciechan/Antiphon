@@ -916,7 +916,8 @@ Group A's final ordinary verification manifest. Each row uses a fresh result dir
 | CP-4 | all | CP-1 | seeder | `/*/*/DatabaseSeederTests/*` | V-A13 | all seeder results, 0 failed | 1 | 6 |
 | CP-5 | all | CP-1 | http | `/*/*/PipelineDefinitionEndpointTests/*` | V-A14 | all endpoint results, 0 failed | 1 | 6 |
 | CP-6 | all | CP-1 | script | `/*/*/PipelineDefinitionScriptTests/*` | V-A15 | all seven script operations, 0 failed | 7 | 5 |
-| CP-7 | all | CP-1 | queue-and-board | `/*/*/(AgentServiceIntegrationTests*)\|(BoardServiceIntegrationTests*)/*` | V-A17, R-A-board | both full classes, 0 failed | 2 | 12 |
+| CP-7 | all | CP-1 | queue-and-board | `/*/*/AgentServiceIntegrationTests*/*` | V-A17, R-A-board | Combined with CP-7-cards, both full classes, 0 failed | 1 | 12 |
+| CP-7-cards | all | `tests/Antiphon.Server.Cards.Tests -> bin-cards-cp-7/` | queue-and-board-cards | `/*/*/BoardServiceIntegrationTests*/*` | V-A17, R-A-board | Run the selected card and board cases. Apply the combined expectation in CP-7. | 1 | 12 |
 | CP-8 | all | CP-1 | persistence-and-home | `/*/*/(KanbanPersistenceTests*)\|(ProjectDeletionTests*)\|(HomeTaskServiceIntegrationTests*)/*` | V-A19, R-A-persistence | all three classes, 0 failed | 3 | 12 |
 | CP-9 | all | CP-1 | downgrade-regression | `/*/*/(CommitOnSettleMigrationTests*)\|(AgentTaskInternalDecisionMigrationTests*)\|(StandingSpecialistRoutingMigrationTests*)/*` | R-A-migrations | all three classes, 0 failed | 3 | 9 |
 | CP-10 | all | `tests/Antiphon.E2E -> bin-c558e2e/` | browser | `/*/*/AgentE2ETests/*` | R-A-browser | all named browser results, 0 failed | 1 | 15 |
