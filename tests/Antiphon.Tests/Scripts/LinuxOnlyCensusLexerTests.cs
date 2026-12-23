@@ -192,6 +192,23 @@ public sealed class LinuxOnlyCensusLexerTests
     {
         using var cases = new CensusCases();
         static string Refusal(int line) => $"unsupported-conditional-marker:{P}:{line}";
+        cases.Check("review-2-hidden-endif", """
+            [NLO("x")] partial class ListedTests {}
+            #if DEBUG
+            class UnlistedTests { /*
+            #endif
+            partial class ListedTests {
+            // */
+            #if DEBUG
+                [NLO("x")] public void Run() {}
+            #endif
+            }
+            #if !DEBUG
+            /*
+            #endif
+            // */
+            #endif
+            """, ["fixture|ListedTests|"], problems: [Refusal(8)]);
         cases.Check("broken-view", "#if false\nclass Broken { string V = ; }\n" + M + "\n#endif",
             [], [], [$"lexer-failure:{P}:2:CS1525"]);
         const string split = "[NLO(\"x\")]\n#if WINDOWS\nclass A { }\n#else\nclass B { }\n#endif";
@@ -261,7 +278,7 @@ public sealed class LinuxOnlyCensusLexerTests
         arms[0] = "#if false\n// NLO\n[NLO(\"x\")] class C1 { }\n#endif";
         cases.Check("at-cap", string.Join("\n", arms.Take(256)), Enumerable.Range(1, 256).Select(i => $"fixture|C{i}|").ToArray());
         cases.Check("unrelated", "#if A || B || C || D || E || F || G || H || I\n#endif\n#if false\n" + M + "\n#endif");
-        cases.Rows.ShouldAllPass(12);
+        cases.Rows.ShouldAllPass(13);
     }
 }
 
