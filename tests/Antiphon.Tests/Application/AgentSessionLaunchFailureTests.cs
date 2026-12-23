@@ -1053,10 +1053,22 @@ public class AgentSessionLaunchFailureTests
                 else
                 {
                     // A previously sent release lost its response. Empty inventory can settle its audit only.
+                    // The same sweep must still stop a normal Running session on that runner.
+                    var running = new AgentSession
+                    {
+                        Id = Guid.NewGuid(), Status = SessionStatus.Running, AgentKind = starting.AgentKind,
+                        CreatedAt = generation, StartedAt = generation, LastSeenAt = generation, Cwd = starting.Cwd,
+                        RunnerId = starting.RunnerId, RunnerStoreId = starting.RunnerStoreId, RunnerCwd = starting.RunnerCwd,
+                    };
+                    db.Add(running);
+                    db.Add(Obligation(running.Id, "pending:" + host.AllowedRunnerId, generation + Epsilon));
                     db.Add(Obligation(starting.Id, "pending:" + host.AllowedRunnerId, generation + Epsilon));
                     await db.SaveChangesAsync(ct);
-                    (await RunnerSlotService.ReconcilePendingReleasesAsync(host.Directory, new RunnerSlotStore(db),
-                        new EfUnitOfWork(db), ct, clock)).Single().ShouldBe(starting.Id);
+                    await using var sweep = fixture.CreateObserverContext();
+                    (await RunnerSlotService.ReconcilePendingReleasesAsync(host.Directory, new RunnerSlotStore(sweep),
+                        new EfUnitOfWork(sweep), ct, clock)).ShouldBe([starting.Id, running.Id], ignoreOrder: true);
+                    (await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == running.Id, ct))
+                        .Status.ShouldBe(SessionStatus.Stopped, "ordinary-running-audit");
                 }
                 var audit = await db.AgentIncidents.AsNoTracking().SingleAsync(i => i.SessionId == starting.Id
                     && i.Kind == AgentIncidentKind.RunnerSlotReleaseIntent, ct);
