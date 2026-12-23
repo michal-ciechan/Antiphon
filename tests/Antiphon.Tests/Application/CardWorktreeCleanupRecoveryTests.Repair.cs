@@ -33,6 +33,8 @@ public sealed partial class CardWorktreeCleanupRecoveryTests
         var op = await scheduler.PublishAsync();
         await f.MoveAsync(f.ReviewColumnId);
         await using var db = f.Host.CreateContext();
+        var published = await db.AgentTaskLandRequests.AsNoTracking().SingleAsync(r => r.TaskId == f.TaskId
+            && r.LandingOperationId == op && !r.IsPending && r.TerminalEventId != null);
         var run = new WorktreeResidueRun { Id = Guid.NewGuid(), Execute = true, StartedAt = DateTime.UtcNow, ActionBudget = 1 };
         db.WorktreeResidueRuns.Add(run);
         await db.SaveChangesAsync();
@@ -41,7 +43,11 @@ public sealed partial class CardWorktreeCleanupRecoveryTests
         var refusal = await Should.ThrowAsync<ConflictException>(() => lands.RequestCleanupRetryAsync(f.TaskId, op, run.Id, default));
         refusal.Code.ShouldBe("admission_required");
         (await db.AgentTaskLandRequests.AnyAsync(r => r.IsPending)).ShouldBeFalse();
-        (await db.AgentTasks.SingleAsync(t => t.Id == f.TaskId)).CurrentLandRequestId.ShouldBeNull();
+        var owner = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == f.TaskId);
+        owner.CurrentLandRequestId.ShouldBe(published.Id);
+        owner.LandRequestedAt.ShouldBeNull();
+        owner.LandStartedAt.ShouldBeNull();
+        (await db.AgentTaskLandRequests.CountAsync()).ShouldBe(1);
         f.Host.Queue.IsActive(f.TaskId).ShouldBeFalse();
         (await scheduler.RunAsync()).Queued.ShouldBe(1);
     }
