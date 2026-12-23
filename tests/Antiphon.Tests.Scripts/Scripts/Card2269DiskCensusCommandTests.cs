@@ -781,14 +781,32 @@ public sealed class Card2269DiskCensusCommandTests
             var io = Volumes(below);
             io.Absent(DebugRoot);
             io.MountInfo = records;
-            return Run(io, Clear, temp: below, work: "/work");
+            var run = Run(io, Clear, temp: below, work: "/work");
+            io.Calls.Count(call => call == "mountinfo").ShouldBe(1);
+            return run;
         }
 
         var shared = TempLine.Replace(" - ", " shared:7 - ", StringComparison.Ordinal);
         var shifted = shared.Replace("rw,relatime ", "", StringComparison.Ordinal);
         WithoutEvidence(WorkLine, TempLine).Exit.ShouldBe(0);
         WithoutEvidence(WorkLine, shared).Exit.ShouldBe(0);
+        // A plain descendant needs no projection when there is no population to compare.
+        WithoutEvidence(WorkLine).Exit.ShouldBe(0);
+        WithoutEvidence(WorkLine, TempLine, Mapping(3, "/other", "/tmp/sub")).Exit.ShouldBe(0);
+        WithoutEvidence(TempLine).Exit.ShouldBe(0);
+        var separate = Volumes(tempDevice: 2049);
+        separate.MountInfo = [Mapping(2, "/", "/tmp", "8:1")];
+        Run(separate, Clear, temp: "/tmp", work: "/work").Exit.ShouldBe(0);
+
+        var present = Volumes(below);
+        present.MountInfo = [WorkLine, TempLine, Mapping(3, "/data/a", below)];
         this.ShouldSatisfyAllConditions(
+            _ => AdmissionVeto(WithoutEvidence(WorkLine, TempLine, Mapping(3, "/data/a", below), Mapping(4, "/data/b", below)),
+                below, "mount", "stacked exact temp missed by drive flags"),
+            _ => AdmissionVeto(WithoutEvidence(WorkLine, Mapping(3, "/data/a", below), TempLine),
+                below, "mount", "exact temp before its parent"),
+            _ => AdmissionVeto(Run(present, Clear, temp: below, work: "/work"),
+                below, "mount", "exact temp before evidence comparison"),
             _ => AdmissionVeto(WithoutEvidence(WorkLine, TempLine, "broken"), below, "mount", "broken inventory"),
             _ => AdmissionVeto(WithoutEvidence(WorkLine, shifted), below, "mount", "missing mount options"));
 
