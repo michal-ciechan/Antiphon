@@ -52,7 +52,7 @@ internal static partial class CodexCliRemoteDeliveryFixture
         public AppDbContext Context() => new(TestDbFixture.CreateDbContextOptions(Schema.ConnectionString));
 
         public static async Task<World> CreateAsync(RunnerCodexCliVersionDto? sample = null, bool busy = false,
-            AgentKind kind = AgentKind.Codex, bool remote = true, World? after = null)
+            AgentKind kind = AgentKind.Codex, bool remote = true, World? after = null, ControlledTimeProvider? control = null)
         {
             var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
             // The seed commit pushed to a bare origin comes from a per-process template copy (no fixture git per world);
@@ -63,7 +63,9 @@ internal static partial class CodexCliRemoteDeliveryFixture
             var root = System.IO.Directory.CreateTempSubdirectory("c1029-recipient-").FullName;
             var world = new World { Schema = schema, Git = git, Root = root, Busy = busy, Kind = kind,
                 // Two worlds that one case compares share a timeline: a world made after another starts at its time.
-                Clock = QueueTestClock.Advancing(kind == AgentKind.ClaudeCode ? 1 : 5, after?.Clock.GetUtcNow()),
+                Clock = control is null
+                    ? QueueTestClock.Advancing(kind == AgentKind.ClaudeCode ? 1 : 5, after?.Clock.GetUtcNow())
+                    : new ScaledTimeProvider(1, source: control),
                 Remote = remote, Recipient = new(sample) { Kind = kind }, Freeze = new(schema.ConnectionString) };
             world.Recipient.Clock = world.Clock;
             try
@@ -74,7 +76,7 @@ internal static partial class CodexCliRemoteDeliveryFixture
             catch { await world.DisposeAsync(); throw; }
         }
 
-        private async Task OpenGraphAsync()
+        private async Task OpenPhoneHomeAsync()
         {
             var storePath = Path.Combine(Root, "store-id");
             await File.WriteAllTextAsync(storePath, _store.ToString("D"));
@@ -114,6 +116,12 @@ internal static partial class CodexCliRemoteDeliveryFixture
                 return response;
             };
             Host.Directory.MarkRecovered(await Host.WaitLiveAsync());
+        }
+
+        private async Task OpenGraphAsync()
+        {
+            // The manually driven local recipient needs no peer or live-host polling.
+            if (Remote || Clock.UsesSystemClock) await OpenPhoneHomeAsync();
             var registry = CodexCliObservationTests.Registry();
             registry.Definitions["grok"] = new() { Kind = "Grok", Exe = "grok",
                 Env = new() { ["GROK_HOME"] = Path.Combine(Root, "grok-home"), ["GROK_AUTH_PATH"] = Path.Combine(Root, "grok-home", "auth.json") } };
@@ -130,6 +138,8 @@ internal static partial class CodexCliRemoteDeliveryFixture
             Harness = await BridgeQueueHarness.CreateAsync(new()
             {
                 AlwaysOn = false, ConnectionString = Schema.ConnectionString, TimeProvider = Clock,
+                QueueClockOptIn = Clock.UsesSystemClock ? null : QueueTestClock.DriveQueueTimers(
+                    "CARD-1038 advances the registered readiness, settle and Enter timers on both graphs."),
                 PreserveDatabaseOnDispose = true, AttachSessionId = _helperSession, AttachAgentId = _helperAgent,
                 ConfigureDbContext = o => o.AddInterceptors(Fault),
                 Delegation = new() { DefaultWorkerWorkspace = WorkspaceMode.Worktree, MaxConcurrentTasks = 20, RolePolicy = new() },
@@ -137,7 +147,8 @@ internal static partial class CodexCliRemoteDeliveryFixture
                 {
                     services.AddSingleton<ISessionRunnerDirectory>(Remote ? Host.Directory : new LocalDirectory(local));
                     services.AddSingleton<ISessionRunnerClient>(Remote ? new RoutingSessionRunnerClient(Host.Directory) : local);
-                    services.AddSingleton(Host.App.Services.GetRequiredService<IOptions<PhoneHomeRunnerSettings>>());
+                    services.AddSingleton(Host?.App.Services.GetRequiredService<IOptions<PhoneHomeRunnerSettings>>()
+                        ?? Options.Create(new PhoneHomeRunnerSettings { Enabled = false }));
                     services.AddSingleton<PhoneHomeLaunchPolicy>();
                     services.AddSingleton(new WorkspaceDiskPressure(
                         new HostStatsCache(new Server.Application.Settings.HostStatsSettings(), Clock), Options.Create(Disk), Clock));
@@ -227,20 +238,16 @@ internal static partial class CodexCliRemoteDeliveryFixture
         public Task FlushAsync(Guid session) => Harness.Queue.FlushSessionAsync(session, CancellationToken.None);
         private async Task CloseGraphAsync()
         {
-            if (!_graph)
+            if (_graph)
             {
-                if (Peer is not null) await Peer.DisposeAsync();
-                if (Host is not null) await Host.DisposeAsync();
-                Peer = null!; Host = null!;
-                return;
+                await JoinLaunchAsync();
+                await Harness.Provider.GetRequiredService<RemoteWorkspacePreparer>().WhenIdleAsync();
+                await Harness.DisposeAsync();
+                _graph = false;
             }
-            await JoinLaunchAsync();
-            await Harness.Provider.GetRequiredService<RemoteWorkspacePreparer>().WhenIdleAsync();
-            await Harness.DisposeAsync();
-            await Peer.DisposeAsync();
-            await Host.DisposeAsync();
+            if (Peer is not null) await Peer.DisposeAsync();
+            if (Host is not null) await Host.DisposeAsync();
             Peer = null!; Host = null!;
-            _graph = false;
         }
         public async ValueTask DisposeAsync()
         {

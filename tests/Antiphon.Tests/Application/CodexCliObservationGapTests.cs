@@ -6,6 +6,7 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -24,6 +25,221 @@ namespace Antiphon.Tests.Application.Codex;
 public sealed class CodexCliObservationGapTests
 {
     private const string Body = "C959 delivery α\nsecond line\nEND-C959";
+
+    private sealed record RulesCut(FakeAgentProtocolAdapter Terminal, RunnerTranscriptEvent Prompt,
+        bool Owned, AgentSession Session, SessionQueuedMessage Row);
+
+    [Test]
+    public async Task C1038_Grok_pending_recovery_waits_for_rules_ack()
+    {
+        var ct = TestContext.Current!.Execution.CancellationToken;
+        var clock = new ControlledTimeProvider(DateTimeOffset.UtcNow);
+        await using var w = await World.CreateAsync(kind: AgentKind.Grok, remote: false, control: clock);
+        w.Recipient.Ack = false;
+        var taskId = await w.CreateTaskAsync(Body);
+        await TestTrace.SpanAsync("grok dispatch", w.DispatchAsync);
+        var task = w.Freeze.Tasks[taskId];
+        task.Status.ShouldBe(AgentTaskStatus.Dispatched);
+        var session = task.AgentSessionId.ShouldNotBeNull();
+        DateTime generation;
+        await using (var db = w.Context())
+            generation = SessionGeneration.Normalize(await db.AgentSessions.Where(s => s.Id == session)
+                .Select(s => s.StartedAt).SingleAsync(ct));
+
+        var owner = w.Harness.Provider.GetRequiredService<AgentSessionLaunchQueue>();
+        var cuts = new List<RulesCut>();
+        w.Recipient.AfterRulesAckHeld = async prompt =>
+        {
+            if (prompt.SessionId != session) return;
+            w.Recipient.AfterRulesAckHeld = null;
+            var terminal = w.Recipient.Terminals[session];
+            var owned = owner.OwnsGeneration(session, generation);
+            var (running, row) = await ReadLaunchAsync();
+            cuts.Add(new(terminal, prompt, owned, running, row));
+            throw new OperationCanceledException("CARD-1892 lost Input reply after rules Enter");
+        };
+
+        var after = clock.Events.Count;
+        try
+        {
+            w.Launch();
+            await DriveAsync(w.JoinLaunchAsync());
+        }
+        finally
+        {
+            w.Recipient.AfterRulesAckHeld = null;
+            if (owner.Owns(session))
+            {
+                w.Recipient.ReleaseAcks();
+                await DriveAsync(w.JoinLaunchAsync(), teardown: true);
+            }
+        }
+
+        // A faulted launch also joins. Check the committed state on both sides of the lost reply.
+        var cut = cuts.ShouldHaveSingleItem("lost the reply to the original rules submission");
+        cut.Owned.ShouldBeTrue();
+        owner.Owns(session).ShouldBeFalse();
+        AssertRecipient();
+        cut.Prompt.Kind.ShouldBe(TranscriptKinds.UserPrompt);
+        cut.Prompt.Uuid.ShouldNotBeNullOrWhiteSpace();
+        cut.Terminal.SubmittedBodies.ShouldHaveSingleItem().ShouldBe(cut.Row.Body);
+        cut.Prompt.Text.ShouldBe(cut.Row.Body);
+        var receipt = (await w.Recipient.GetAsync(session, ct)).GrokRulesReceipt.ShouldNotBeNull();
+        cut.Session.GrokRulesGeneration.ShouldBe(receipt.Generation);
+        cut.Session.GrokRulesExpectedSha256.ShouldBe(receipt.Sha256);
+        cut.Session.GrokRulesExpectedByteCount.ShouldBe(receipt.ByteCount);
+        GrokRulesRefreshService.ParseReceipt(cut.Row.RulesReceiptJson).ShouldBe(receipt);
+        cut.Row.LastDeliveryStartedAt.ShouldNotBeNull();
+        var floor = cut.Row.LastDeliveryBaselineSequence ?? cut.Session.GrokRulesLaunchTranscriptFloor ?? 0;
+        AssertPending(cut.Session, cut.Row);
+        cut.Row.RulesPromptSequence.ShouldBeNull();
+        cut.Row.DeliveryVerdict.ShouldBeNull();
+
+        var (joined, sent) = await ReadOriginalAsync();
+        AssertPending(joined, sent);
+        sent.RulesPromptSequence.ShouldBeNull();
+        sent.DeliveryVerdict.ShouldBeNull();
+        await AssertNoHandoffAsync("no task handoff on uncertain launch");
+
+        await TestTrace.SpanAsync("grok reattach", () => w.RecreateAsync(session));
+        var fresh = w.Harness.Provider.GetRequiredService<AgentSessionLaunchQueue>();
+        fresh.ShouldNotBeSameAs(owner);
+        fresh.Owns(session).ShouldBeFalse();
+        AssertRecipient();
+        await using (var db = w.Context())
+        {
+            var before = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(q => q.Id == cut.Row.Id, ct);
+            before.RulesPromptSequence.ShouldBeNull();
+            before.DeliveryVerdict.ShouldBeNull();
+            var prompt = await db.TranscriptEntries.AsNoTracking().SingleAsync(e => e.AgentSessionId == session
+                && e.Kind == TranscriptKinds.UserPrompt && e.Sequence > floor, ct);
+            prompt.Uuid.ShouldBe(cut.Prompt.Uuid);
+            prompt.Text.ShouldBe(cut.Prompt.Text);
+        }
+
+        var recovery = w.Harness.Provider.GetRequiredService<GrokRulesRefreshService>();
+        await TestTrace.SpanAsync("grok recover pending", () => DriveAsync(recovery.RecoverSessionAsync(session, ct)));
+        var (pending, confirmed) = await ReadOriginalAsync();
+        AssertPending(pending, confirmed);
+        confirmed.DeliveryVerdict.ShouldBe(DeliveryVerdict.LateConfirmed);
+        await using (var db = w.Context())
+        {
+            var prompt = await db.TranscriptEntries.AsNoTracking().SingleAsync(e => e.AgentSessionId == session
+                && e.Sequence > floor, ct);
+            prompt.Kind.ShouldBe(TranscriptKinds.UserPrompt);
+            prompt.Uuid.ShouldBe(cut.Prompt.Uuid);
+            prompt.Text.ShouldBe(confirmed.Body);
+            confirmed.RulesPromptSequence.ShouldBe(prompt.Sequence);
+        }
+        await AssertNoHandoffAsync("C1029-pc-274 no task row after recovery before rules ACK");
+        TaskBodies(w, session).ShouldBeEmpty();
+
+        var observed = ObserveFile(w, task);
+        w.Recipient.ReleaseAcks();
+        await TestTrace.SpanAsync("grok recover acknowledged", () => DriveAsync(recovery.RecoverSessionAsync(session, ct)));
+        var (ready, acknowledged) = await ReadOriginalAsync();
+        ready.StartedAt.ShouldBe(generation);
+        ready.GrokRulesState.ShouldBe(GrokRulesState.Ready);
+        ready.GrokRulesReadyAt.ShouldNotBeNull();
+        acknowledged.RulesPromptSequence.ShouldBe(confirmed.RulesPromptSequence);
+        acknowledged.RulesAcknowledgedAt.ShouldNotBeNull();
+        var turn = w.Recipient.GetTranscript(session).Entries;
+        turn[1].Kind.ShouldBe(TranscriptKinds.AssistantText);
+        turn[1].Text.ShouldBe($"ANTIPHON_RULES_ACK id={cut.Row.Id:N} generation={receipt.Generation:N} sha256={receipt.Sha256}");
+        TranscriptKinds.IsReportBoundary(turn[2].Kind, turn[2].StopReason).ShouldBeTrue();
+        acknowledged.RulesTurnEndSequence.ShouldBe(turn[2].Sequence);
+        var brief = await QueueAsync(w, taskId);
+        brief.Origin.ShouldBe(QueuedMessageOrigin.Delegation);
+        brief.SourceTaskId.ShouldBe(taskId);
+        brief.AgentSessionId.ShouldBe(session);
+        var delivered = await TaskAsync(w, taskId);
+        delivered.Attempt.ShouldBe(task.Attempt);
+        delivered.AgentSessionId.ShouldBe(session);
+        cut.Terminal.SubmittedBodies.Count.ShouldBe(2, "one rules submission and one task before draining actions");
+        TaskBodies(w, session).ShouldHaveSingleItem();
+        await DriveAsync(AssertReceiptAsync(w, task, observed, "Grok recovery after owner loss"));
+        AssertRecipient();
+
+        void AssertRecipient()
+        {
+            w.Recipient.Terminals.ShouldHaveSingleItem();
+            w.Recipient.Terminals[session].ShouldBeSameAs(cut.Terminal);
+            cut.Terminal.Killed.ShouldBeFalse();
+            SessionGeneration.Equal(cut.Terminal.StartedAcceptedGeneration, generation).ShouldBeTrue();
+        }
+
+        async Task<(AgentSession, SessionQueuedMessage)> ReadLaunchAsync()
+        {
+            await using var db = w.Context();
+            return (await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == session, ct),
+                await db.SessionQueuedMessages.AsNoTracking().SingleAsync(q => q.AgentSessionId == session
+                    && q.RulesRefreshKey != null, ct));
+        }
+
+        async Task<(AgentSession, SessionQueuedMessage)> ReadOriginalAsync()
+        {
+            var (running, row) = await ReadLaunchAsync();
+            row.Id.ShouldBe(cut.Row.Id);
+            row.LastDeliveryStartedAt.ShouldBe(cut.Row.LastDeliveryStartedAt);
+            row.LastDeliveryBaselineSequence.ShouldBe(cut.Row.LastDeliveryBaselineSequence);
+            running.GrokRulesLaunchTranscriptFloor.ShouldBe(cut.Session.GrokRulesLaunchTranscriptFloor);
+            return (running, row);
+        }
+
+        void AssertPending(AgentSession running, SessionQueuedMessage row)
+        {
+            running.StartedAt.ShouldBe(generation);
+            running.Status.ShouldBe(SessionStatus.Running);
+            running.InteractiveLaunchCompletedAt.ShouldBeNull();
+            running.EndedAt.ShouldBeNull();
+            running.FailureReason.ShouldBeNull();
+            running.GrokRulesState.ShouldBe(GrokRulesState.Pending);
+            running.GrokRulesReadyAt.ShouldBeNull();
+            running.GrokRulesFailure.ShouldBeNull();
+            GrokRulesRefreshService.Receipt(running).ShouldBe(receipt);
+            row.RulesRefreshKey.ShouldBe($"launch:{receipt.Generation:N}");
+            row.Status.ShouldBe(QueuedMessageStatus.Sent);
+            row.DeliveryAttempts.ShouldBe(1);
+            row.LastDeliveryGeneration.ShouldBe(generation);
+            row.RulesAcknowledgedAt.ShouldBeNull();
+            row.RulesTurnEndSequence.ShouldBeNull();
+            row.RulesFailure.ShouldBeNull();
+        }
+
+        async Task AssertNoHandoffAsync(string reason)
+        {
+            await using var db = w.Context();
+            var active = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == taskId, ct);
+            active.Status.ShouldBe(AgentTaskStatus.Dispatched);
+            active.Attempt.ShouldBe(task.Attempt);
+            active.AgentSessionId.ShouldBe(session);
+            (await db.SessionQueuedMessages.CountAsync(
+                q => q.SourceTaskId == taskId || q.ExecutionTaskId == taskId, ct)).ShouldBe(0, reason);
+        }
+
+        // Observe just the live poll and Enter delays. Only an interrupted launch may
+        // need InitializeAsync's next 250 ms poll to see the teardown ACK.
+        async Task DriveAsync(Task operation, bool teardown = false)
+        {
+            using var wait = new CancellationTokenSource();
+            while (!operation.IsCompleted)
+            {
+                var timer = clock.WaitForTimerAsync(e => e.Action == "create"
+                    && (e.DueTime.TotalMilliseconds is 20 or 50 || (teardown && e.DueTime.TotalMilliseconds == 250))
+                    && clock.TimerStates[e.TimerId] == "create", after, wait.Token);
+                if (await Task.WhenAny(operation, timer) == operation)
+                {
+                    await wait.CancelAsync();
+                    try { await timer; } catch (OperationCanceledException) { }
+                    break;
+                }
+                var registered = await timer;
+                after = registered.Sequence;
+                clock.AdvanceTo(registered.Deadline);
+            }
+            await operation;
+        }
+    }
 
     [Test]
     public async Task C1029_Per_kind_receipts()

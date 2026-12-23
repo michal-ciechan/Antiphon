@@ -298,6 +298,7 @@ internal static partial class CodexCliRemoteDeliveryFixture
         public List<RunnerCodexCliProbeRequest> ProbeRequests { get; } = [];
         public Func<Guid, string, Task>? BeforeBody { get; set; }
         public Func<Guid, string, Task>? RecordPrompt { get; set; }
+        public Func<RunnerTranscriptEvent, Task>? AfterRulesAckHeld { get; set; }
         public void Append(Guid id, string kind, string? text = null, string? stopReason = null, DateTimeOffset? timestamp = null, bool nullTimestamp = false, long? sequence = null)
         {
             var entries = _transcripts[id];
@@ -345,7 +346,12 @@ internal static partial class CodexCliRemoteDeliveryFixture
                     Append(request.SessionId, TranscriptKinds.UserPrompt, text);
                     var receipt = _rules[request.SessionId];
                     var ack = $"ANTIPHON_RULES_ACK id={text[21..text.IndexOf(']')]} generation={receipt.Generation:N} sha256={receipt.Sha256}";
-                    if (!Ack) { _heldAcks.Add((request.SessionId, ack)); return; }
+                    if (!Ack)
+                    {
+                        _heldAcks.Add((request.SessionId, ack));
+                        if (AfterRulesAckHeld is { } held) await held(_transcripts[request.SessionId][^1]);
+                        return;
+                    }
                     Append(request.SessionId, TranscriptKinds.AssistantText, ack);
                 }
                 else if (RecordPrompt is { } record) await record(request.SessionId, text);
