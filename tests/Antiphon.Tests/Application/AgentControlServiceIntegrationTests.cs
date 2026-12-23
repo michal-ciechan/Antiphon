@@ -684,7 +684,9 @@ public class AgentControlServiceIntegrationTests
         {
             var workspace = Path.Combine(tempRoot, "agent-workspace");
             Directory.CreateDirectory(workspace);
-            var firstAdapter = new FakeAgentProtocolAdapter();
+            // Temporary CARD-2681 reproduction. Hold the actual first launch past the old idle budget.
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var firstAdapter = new FakeAgentProtocolAdapter { StartGate = gate };
             var freshAdapter = new FakeAgentProtocolAdapter();
             await using var harness = BuildHarness(tempRoot, [firstAdapter, freshAdapter], defaultKind: "ClaudeCode");
 
@@ -697,7 +699,23 @@ public class AgentControlServiceIntegrationTests
 
             var first = await harness.Control.StartAsync(
                 agent.Id, new StartAgentRequest(Fresh: true, RemoteControl: false), CancellationToken.None);
-            await harness.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
+            var idle = harness.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
+            try
+            {
+                if (Environment.GetEnvironmentVariable("CARD2681_HOLD") != "never")
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(11));
+                    gate.SetResult();
+                }
+                await idle;
+            }
+            catch
+            {
+                // Release the probe and join the worker before fixture cleanup, even on the expected red.
+                gate.TrySetResult();
+                await harness.LaunchQueue.WaitForIdleAsync(LoadTimeoutBounds.LaunchQueueIdleWait, CancellationToken.None);
+                throw;
+            }
             first.PersistentSessionId.ShouldNotBeNull();
             var previousId = Guid.Parse(first.PersistentSessionId);
 
