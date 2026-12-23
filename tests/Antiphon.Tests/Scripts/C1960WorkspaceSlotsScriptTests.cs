@@ -122,7 +122,11 @@ public sealed class C1960WorkspaceSlotsScriptTests
     {
         using var token = new TokenFile();
         var http = new RecordingOperatorHttp(call => call.Method == "GET"
-            ? new(200, """[{"runnerId":"server2","features":["workspaceSlotV1"]},{"runnerId":"desktop","features":[]},{"runnerId":"grok","features":["WORKSPACESLOTV1"]}]""")
+            ? new(200, """
+                [{"runnerId":"server2","features":["workspaceSlotV1"]},
+                 {"runnerId":"desktop","features":[]},
+                 {"runnerId":"grok","features":["WORKSPACESLOTV1"],"available":false,"draining":true,"unavailableReason":"draining"}]
+                """)
             : call.Uri.Contains("/grok/", StringComparison.Ordinal)
                 ? new(503, "busy")
                 : new(200, """{"requestId":"r-1","slots":[{"slotId":"ws-01","outcome":"reset"},{"slotId":"ws-02","outcome":"pending"}]}"""));
@@ -159,6 +163,48 @@ public sealed class C1960WorkspaceSlotsScriptTests
         slots.RootElement.GetProperty("all").GetBoolean().ShouldBeFalse();
         slots.RootElement.GetProperty("slots").EnumerateArray().Select(slot => slot.GetString()).ShouldBe(["ws-03", "ws-01"]);
         await Task.CompletedTask;
+    }
+
+    [Test]
+    public void Cold_reset_all_runners_skips_a_retired_runner_with_cached_slot_support()
+    {
+        var run = RunColdReset("--all-runners");
+
+        run.Calls.ShouldBe([
+            "GET /api/session-runners",
+            "POST /api/session-runners/live/workspace-slots/cold-reset",
+            "GET /api/session-runners"]);
+        run.Exit.ShouldBe(0, run.Output);
+        run.Output.ShouldContain("runner=live request=r-1");
+        run.Output.ShouldContain("runner=live quarantined=0 open=unknown");
+    }
+
+    [Test]
+    public void Cold_reset_explicit_retired_runner_reports_the_failure()
+    {
+        var run = RunColdReset("--runner", "former");
+
+        run.Calls.ShouldBe(["POST /api/session-runners/former/workspace-slots/cold-reset"]);
+        run.Exit.ShouldBe(1, run.Output);
+        run.Output.ShouldContain("runner=former failed: HTTP 503");
+        run.Output.ShouldContain("phone_home_unavailable");
+    }
+
+    private static (int Exit, string Output, string[] Calls) RunColdReset(params string[] target)
+    {
+        using var token = new TokenFile();
+        var http = new RecordingOperatorHttp(call => call.Method == "GET"
+            ? new(200, """
+                [{"runnerId":"live","features":["workspaceSlotV1"],"available":true},
+                 {"runnerId":"former","features":["workspaceSlotV1"],"available":false,"draining":true,"unavailableReason":"retired"}]
+                """)
+            : call.Path.Contains("/former/", StringComparison.Ordinal)
+                ? new(503, """{"code":"phone_home_unavailable"}""")
+                : new(200, """{"requestId":"r-1","slots":[{"slotId":"ws-01","outcome":"reset"}]}"""));
+        var output = new StringWriter();
+        var options = WorkspaceSlotsOptions.Parse(["cold-reset", .. target, "--reason", "qualification"], null, null, token.Path, null);
+        var exit = WorkspaceSlots.Run(options, NightlyHost.Production(output, output), new System.IO.Abstractions.FileSystem(), http.Transport);
+        return (exit, output.ToString(), http.Calls.Select(call => call.Method + " " + call.Path).ToArray());
     }
 
     private static string SourcePath => Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "lib", "Antiphon.Nightly", "WorkspaceSlots.cs");
