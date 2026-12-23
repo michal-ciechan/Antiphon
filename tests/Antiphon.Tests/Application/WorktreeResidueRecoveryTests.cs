@@ -181,17 +181,32 @@ public sealed class WorktreeResidueRecoveryTests
             operationId = op.Id;
         }
 
-        Guid? committedRunLinkAtEnqueue = null;
-        h.Fault.AfterSaveAcknowledged = async ctx =>
+        Guid? committed = null;
+        h.Boundary = new EnqueueObserver(id =>
         {
-            if (!ctx.ChangeTracker.Entries<AgentTaskLandRequest>().Any(e => e.Entity.CleanupOnly))
-                return;
-            await using var observer = h.CreateContext();
-            committedRunLinkAtEnqueue = await observer.WorktreeResidueRuns.AsNoTracking()
-                .Where(r => r.Id == runId).Select(r => (Guid?)r.Id).SingleOrDefaultAsync();
-        };
-        await h.RequestCleanupRetryAsync(operationId, runId);
-        committedRunLinkAtEnqueue.ShouldNotBeNull();
+            h.Queue.IsActive(h.Fixture.TaskId).ShouldBeFalse();
+            using var observer = h.CreateContext();
+            committed = (from visit in observer.WorktreeResidueRunCandidates
+                         join request in observer.AgentTaskLandRequests on visit.LandRequestId equals request.Id
+                         where visit.RunId == runId && visit.AcceptedAt != null && request.Id == id
+                             && request.SweepRunId == runId && request.IsPending && request.TaskId == h.Fixture.TaskId
+                             && request.RequiredLandingOperationId == operationId
+                         select request.Id).Single();
+        });
+        var result = await h.RequestCleanupRetryAsync(operationId, runId);
+        committed.ShouldBe(result.RequestId);
+        h.Queue.TryDequeue(out var queued).ShouldBeTrue();
+        queued.RequestId.ShouldBe(result.RequestId);
+        h.Queue.Release(queued);
+    }
+
+    private sealed class EnqueueObserver(Action<Guid> observe) : LandDeliveryBoundary
+    {
+        public override bool DropWakeup(string boundary, Guid identity)
+        {
+            if (boundary == "land-request") observe(identity);
+            return false;
+        }
     }
 
     [Test]

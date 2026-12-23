@@ -82,8 +82,23 @@ public sealed class Phase9WorktreeResidueSweepStoreTests
             seed.AgentTaskLandings.AddRange(all);
             await seed.SaveChangesAsync();
             seed.WorktreeResidueRuns.Add(run);
+            AgentTaskLandRequest Retry(Guid? sweep) => new()
+            {
+                Id = Guid.NewGuid(), TaskId = pending.TaskId, RequestedAt = Now, IsPending = false,
+                RequiredLandingOperationId = pending.Id, CleanupOnly = true, SweepRunId = sweep,
+                Origin = sweep.HasValue ? LandRequestOrigin.ScheduledCleanup : LandRequestOrigin.ExplicitCaller
+            };
+            var first = Retry(run.Id);
+            var second = Retry(run.Id);
+            seed.AgentTaskLandRequests.AddRange(first, second, Retry(null));
+            WorktreeResidueRunCandidate Visit(Guid id, string outcome)
+            {
+                var visit = Candidate(run.Id, Now, pending.Id, outcome);
+                visit.LandRequestId = id;
+                return visit;
+            }
             seed.WorktreeResidueRunCandidates.AddRange(
-                Candidate(run.Id, Now, pending.Id, "Queued"),
+                Visit(first.Id, "Queued"), Visit(first.Id, "Queued"), Visit(second.Id, "Partial"),
                 Candidate(run.Id, Now, pending.Id, "Queued"),
                 Candidate(run.Id, Now, pending.Id, "Held"),
                 Candidate(run.Id, Now, complete.Id, "Queued"));

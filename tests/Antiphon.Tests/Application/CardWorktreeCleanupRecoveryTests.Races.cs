@@ -138,7 +138,7 @@ public sealed partial class CardWorktreeCleanupRecoveryTests
         await using var db = h.CreateContext();
         var request = await db.AgentTaskLandRequests.AsNoTracking().SingleAsync(r => r.IsPending);
         request.SweepRunId.ShouldBe(winner.ShouldNotBeNull().Id);
-        winner.Queued.ShouldBe(1);
+        winner!.Queued.ShouldBe(1);
         await h.SweepAsync();
         h.Queue.IsExecuting(f.TaskId).ShouldBeTrue();
         h.Queue.TryDequeue(out _).ShouldBeFalse();
@@ -219,13 +219,22 @@ public sealed partial class CardWorktreeCleanupRecoveryTests
             winner = await m.EndpointAsync();
             winner.OperationId.ShouldBe(issued.OperationId.ShouldNotBeNull());
             winner.RequestDigest.ShouldBe(issued.RequestDigest.ShouldNotBeNull());
-            if (loseReply) winner.NextAttemptAt.ShouldBe(m.Clock.GetUtcNow().UtcDateTime + CardWorktreeMirrorCleanupService.RetryDelay);
+            if (loseReply)
+            {
+                var now = m.Clock.GetUtcNow().UtcDateTime;
+                winner.NextAttemptAt.ShouldBe(now.AddTicks(-(now.Ticks % 10)) + CardWorktreeMirrorCleanupService.RetryDelay);
+            }
             else winner.ImportedReceipt.ShouldNotBeNull();
             m.AfterRemoval = null;
         };
         WorktreeResidueRun loser;
         try { loser = await s.RunAsync(); }
-        finally { m.RemovalRequests.ShouldBe(1, "stale issuer must not dispatch after replay"); }
+        catch (DbUpdateConcurrencyException)
+        {
+            m.RemovalRequests.ShouldBe(1, "stale issuer dispatched after replay");
+            throw;
+        }
+        m.RemovalRequests.ShouldBe(1);
         var final = await m.EndpointAsync();
         m.EnteredRemovalOperationIds.ShouldBe(new[] { winner!.OperationId!.Value });
         final.ConcurrencyToken.ShouldBe(winner.ConcurrencyToken);

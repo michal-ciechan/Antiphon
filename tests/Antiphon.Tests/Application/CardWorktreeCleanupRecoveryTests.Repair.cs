@@ -2,6 +2,7 @@ using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
@@ -286,11 +287,30 @@ public sealed partial class CardWorktreeCleanupRecoveryTests
         m.BeforeIntent = async ct =>
         {
             m.BeforeIntent = null;
-            if (loseReply)
-                m.AfterRemoval = _ => new PhoneHomeTransportException(PhoneHomeProblemTypes.ConnectionClosedInFlight, "lost reply");
-            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            limit.CancelAfter(TimeSpan.FromSeconds(10));
-            var run = await s.RunAsync(limit.Token);
+            // Bound the competing writer probe. Observe the real recipient reply and
+            // the committed winner before letting the original inspector continue.
+            await using (var writer = m.Card.Host.CreateContext())
+            {
+                using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                limit.CancelAfter(TimeSpan.FromSeconds(10));
+                await using var tx = await writer.Database.BeginTransactionAsync(limit.Token);
+                (await new EfRowLocks(writer).LockAsync<CardWorktreeCleanupEndpoint>(m.EndpointId, limit.Token)).ShouldBeTrue();
+                await tx.CommitAsync(limit.Token);
+            }
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            m.BeforeRemoval = (_, _) =>
+            {
+                Console.WriteLine($"mirror sweep to removal ms={elapsed.ElapsedMilliseconds}");
+                elapsed.Restart();
+                return Task.CompletedTask;
+            };
+            m.AfterRemoval = reply =>
+            {
+                Console.WriteLine($"mirror recipient reply ms={elapsed.ElapsedMilliseconds}");
+                reply.Complete.ShouldBeTrue(reply.Reason);
+                return loseReply ? new PhoneHomeTransportException(PhoneHomeProblemTypes.ConnectionClosedInFlight, "lost reply") : null;
+            };
+            var run = await s.RunAsync(ct);
             var visit = (await s.RowsAsync(run.Id)).Single(r => r.EndpointId == m.EndpointId);
             visit.Outcome.ShouldBe(loseReply ? "Refused" : "Removed", visit.ReasonCode);
             winner = await m.EndpointAsync();
