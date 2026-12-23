@@ -24920,18 +24920,18 @@
     },
     {
       "path": "tests/Antiphon.Tests/Scripts/Nightly/NightlyFixture.cs",
-      "classes": 78,
+      "classes": 79,
       "reason": "cap",
-      "owed": 53,
+      "owed": 54,
       "first": [
         "ClientChecksTests",
+        "ClientInstallReuseTests",
         "NightlyRunTests",
         "ReleaseGateRunTests",
         "CliEntryTests",
         "NightlyHostTests",
         "NightlyRunParityTests",
-        "NightlyTestsPlanTests",
-        "RcFailureHistoryTests"
+        "NightlyTestsPlanTests"
       ],
       "owedClasses": [
         "AwayDigestSendTests",
@@ -24945,6 +24945,7 @@
         "CliEntryTests",
         "CliLauncherTests",
         "ClientChecksTests",
+        "ClientInstallReuseTests",
         "DaemonBuildCheckTests",
         "DaemonSupervisorTests",
         "DelegateWatchScriptTests",
@@ -65645,6 +65646,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/Scripts/Nightly/ClientInstallReuseTests.cs",
+      "classes": [
+        "NightlyClientInstallTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/Scripts/Nightly/FailedFirstArmCases.cs",
       "classes": [
         "RcFailedFirstExecutionTests",
@@ -65886,6 +65893,7 @@
     {
       "path": "tests/Antiphon.Tests/Scripts/Nightly/NightlyTestsRunTests.cs",
       "classes": [
+        "NightlyClientInstallTests",
         "NightlyPrerequisiteTests",
         "NightlyTestsParityTests",
         "SourceRevisionStampContractTests"
@@ -65895,6 +65903,7 @@
       "path": "tests/Antiphon.Tests/Scripts/Nightly/NightlyTestsWorld.cs",
       "classes": [
         "C2607ImpactReleaseTests",
+        "NightlyClientInstallTests",
         "NightlyPrerequisiteTests",
         "NightlyTestsParityTests",
         "NightlyTestsRunTests",
