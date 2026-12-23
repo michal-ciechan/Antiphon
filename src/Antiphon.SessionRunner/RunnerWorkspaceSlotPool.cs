@@ -85,6 +85,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
     /// <summary>Test seam: named phase cuts (enter, picked, leasing, leased, releasing, before-clean, free, ...).</summary>
     internal Action<string>? PhaseCut { get; set; }
+    internal Action<string>? BeforeTrimEntry { get; set; }
 
     /// <summary>Test seam: invoked when a lease starts waiting for a Releasing slot (after its timer exists).</summary>
     internal Action? WaitingForRelease { get; set; }
@@ -1366,14 +1367,15 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             Path.GetFileName(entry).Equals(".git", StringComparison.OrdinalIgnoreCase);
 
         var inventory = new List<(string Path, RunnerWorkspaceNoFollowDelete.LinuxLeaf Leaf,
-            RunnerWorkspaceNoFollowDelete.Entry[] Entries)>();
+            RunnerWorkspaceNoFollowDelete.Entry[] Entries, bool Trim)>();
         try
         {
             var selected = 0;
             foreach (var item in StatusEntries(status.Stdout))
             {
                 if (item.Code is not ("??" or "!!")) continue;
-                if (item.Code == "!!" && !mode.Cold && WorkspaceSlotResetPolicy.IsKeepListPath(item.Path))
+                var trim = item.Code == "!!" && !mode.Cold && WorkspaceSlotResetPolicy.IsKeepListPath(item.Path);
+                if (trim)
                 {
                     if (mode.Output?.Contains(item.Path) != true) continue;
                     selected++;
@@ -1395,7 +1397,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                     ? await RunnerWorkspaceNoFollowDelete.InventoryAsync(candidate, leaf.Identity, ct,
                         allowLinks: true, metadataOnly: true, protectRepositoriesUnder: path)
                     : [];
-                inventory.Add((candidate, leaf, entries));
+                inventory.Add((candidate, leaf, entries, trim));
             }
             if (!inspectOnly)
                 _logger?.LogInformation("Workspace slot {SlotId} reset={Mode} trim selected={Selected}",
@@ -1434,7 +1436,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 ct.ThrowIfCancellationRequested();
                 if (candidate.Leaf.Kind == 0x4000)
                     await RunnerWorkspaceNoFollowDelete.DeleteOwnedAsync(candidate.Path, candidate.Leaf.Identity,
-                        candidate.Entries, null, null, ct, allowLinks: true, metadataOnly: true,
+                        candidate.Entries, candidate.Trim ? BeforeTrimEntry : null, null, ct, allowLinks: true, metadataOnly: true,
                         beforeDisposition: _ =>
                         {
                             RequireCustodiedAncestors(candidate.Path);

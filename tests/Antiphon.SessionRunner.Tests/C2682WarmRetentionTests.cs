@@ -555,6 +555,96 @@ public sealed class C2682WarmRetentionTests
     }
 
     [Test]
+    public async Task Reconnect(CancellationToken ct)
+    {
+        using var w = new World();
+        var executor = w.Executor();
+        await executor.MaintainAsync(ct);
+        var old = await w.Warm(ct);
+        var history = w.Pool.Ledger().Settlements!.Single();
+        var idle = w.Free(old, "warm").IdleSince;
+        w.Scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+        using var disconnect = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        w.Pool.PhaseCut = phase => { if (phase == "before-trim-clean") disconnect.Cancel(); };
+        await Should.ThrowAsync<OperationCanceledException>(() => executor.MaintainAsync(disconnect.Token));
+        w.Pool.Ledger().Slots.Single().State.ShouldBe(WorkspaceSlotStates.ColdResetting);
+        w.Pool.PhaseCut = null;
+        await executor.MutationLock.WaitAsync(ct);
+        try
+        {
+            await executor.PrepareMirrorAsync(TaskB, ct);
+            w.Free(old, "trim").IdleSince.ShouldBe(idle);
+            var next = await w.Pool.LeaseAsync(w.B, ct);
+            next.Path.ShouldBe(old.Path);
+            next.Generation.ShouldBe(old.Generation + 1);
+            ScratchGit.Head(next.Path).ShouldBe(w.Scratch.ShaB);
+            w.Pool.Ledger().Settlements!.Single().ShouldBe(history);
+        }
+        finally { executor.MutationLock.Release(); }
+    }
+
+    [Test]
+    public async Task InterruptedOutput(CancellationToken ct)
+    {
+        foreach (var maintenance in new[] { true, false })
+        {
+            using var w = new World();
+            var old = maintenance ? await w.Warm(ct) : await w.Lease(ct);
+            const string dll = "src/P/bin/Debug/P.dll";
+            const string deps = "src/P/bin/Debug/P.deps.json";
+            const string stamp = "src/P/obj/checkpoint-build-source.json";
+            Plant(old.Path, dll);
+            Plant(old.Path, deps);
+            Plant(old.Path, stamp);
+            w.Pool.BeforeTrimEntry = path =>
+            {
+                if (Path.GetFileName(path) != "P.dll") return;
+                File.Exists(path).ShouldBeTrue();
+                File.Exists(Path.Combine(Path.GetDirectoryName(path)!, "P.deps.json")).ShouldBeFalse();
+                throw new OperationCanceledException("cut between unlinks");
+            };
+            await Should.ThrowAsync<OperationCanceledException>(() =>
+                maintenance ? w.Pool.MaintainAsync(ct) : w.Settle(old, ct));
+            Present(old.Path, stamp);
+            w.Disk.Bytes[old.Path] = NoQ - 1;
+            using var reopened = w.Scratch.Pool(w.Pool.Settings, 10, w.Service);
+            await reopened.RecoverAsync(null, ct);
+            reopened.Ledger().Slots.Single().State.ShouldBe(WorkspaceSlotStates.Free);
+            var next = await reopened.LeaseAsync(w.B, ct);
+            next.Path.ShouldBe(old.Path);
+            Exists(next.Path, dll).ShouldBeFalse("a partially deleted build cannot be reused");
+            Exists(next.Path, deps).ShouldBeFalse();
+            Present(next.Path, stamp);
+            Directory.EnumerateFiles(next.Path + "/src/P", "P.dll", SearchOption.AllDirectories).ShouldBeEmpty();
+        }
+    }
+
+    [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "rename")]
+    private static extern int Rename(byte[] source, byte[] target);
+
+    [Test]
+    public async Task AmbiguousName(CancellationToken ct)
+    {
+        using var w = new World(1);
+        var root = w.Occupy(1);
+        Plant(root, Bin);
+        Plant(root, "alias-\uFFFD");
+        Plant(root, "original", "larger than the alias");
+        var original = System.Text.Encoding.UTF8.GetBytes(root + "/original\0");
+        byte[] invalid = [.. System.Text.Encoding.UTF8.GetBytes(root + "/alias-"), 0xff, 0];
+        Rename(original, invalid).ShouldBe(0);
+        try
+        {
+            var size = w.Disk.Physical!.Measure(root, new(w.Scratch.Clock, TimeSpan.FromSeconds(8), ct), true);
+            await w.Refused(DiskBudget, ct);
+            size.Bytes.ShouldBeNull();
+            size.Output.ShouldBeNull();
+            size.Unknown.ShouldBe("ambiguous_filename");
+        }
+        finally { Rename(invalid, original).ShouldBe(0); }
+    }
+
+    [Test]
     public async Task Custody(CancellationToken ct)
     {
         await ProveClean(ct);
