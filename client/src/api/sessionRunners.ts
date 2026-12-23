@@ -26,6 +26,11 @@ export interface SessionRunnerCatalogueEntry {
     openQuarantines: number
     maxQuarantinedDirectories: number
     degraded: boolean
+    reason?: 'quarantine_count' | 'disk_floor'
+    quarantinedBytes?: number
+    freeBytes?: number
+    floorBytes?: number
+    shortfallBytes?: number
   }
   runnerId: string
   displayName: string
