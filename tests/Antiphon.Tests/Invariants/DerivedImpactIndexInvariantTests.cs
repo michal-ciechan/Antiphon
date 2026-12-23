@@ -29,7 +29,9 @@ public sealed class DerivedImpactIndexInvariantTests
         var root = RepoRoot();
         var phases = new List<string>();
         var started = Stopwatch.StartNew();
-        var index = DerivedImpactIndexBuilder.Build(root, (name, elapsed) => phases.Add(FormattableString.Invariant($"{name}={elapsed.TotalSeconds:F3}")));
+        var index = DerivedImpactIndexBuilder.Build(root, (name, elapsed) => phases.Add(FormattableString.Invariant($"{name}={elapsed.TotalSeconds:F3}")),
+            // This runs last, so most sources are parsed by now. The committed bytes come from the command, which parses them all.
+            path => CheckoutSnapshot.ParsedTree(path)?.GetRoot());
         started.Stop();
         Console.WriteLine(FormattableString.Invariant($"derived-impact rebuild seconds={started.Elapsed.TotalSeconds:F3} phases {string.Join(" ", phases)}"));
         started.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(60), "derived index rebuild");

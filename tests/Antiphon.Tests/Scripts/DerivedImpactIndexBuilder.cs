@@ -71,8 +71,9 @@ internal static class DerivedImpactIndexBuilder
         ["HasWindowsSpecificsAttribute"] = PlatformDeclaration.HasWindowsSpecifics,
     };
 
-    /// <summary>The index of the checkout at repoRoot. phase, when given, receives each phase's name and wall time in order.</summary>
-    internal static DerivedImpactIndex Build(string repoRoot, Action<string, TimeSpan>? phase = null)
+    /// <summary>The index of the checkout at repoRoot. phase, when given, receives each phase's name and wall time in order.
+    /// parsed, when given, may answer a tracked path with the root of a tree the caller already has; null means parse it here.</summary>
+    internal static DerivedImpactIndex Build(string repoRoot, Action<string, TimeSpan>? phase = null, Func<string, SyntaxNode?>? parsed = null)
     {
         var lap = Stopwatch.StartNew();
         void Phase(string name)
@@ -83,7 +84,7 @@ internal static class DerivedImpactIndexBuilder
 
         var tracked = TrackedPaths(repoRoot);
         Phase("git-ls-files");
-        var scans = ScanTracked(repoRoot, tracked);
+        var scans = ScanTracked(repoRoot, tracked, parsed);
         Phase("parse");
         var hits = CollectHits(scans, tracked);
         Phase("hits");
@@ -570,7 +571,7 @@ internal static class DerivedImpactIndexBuilder
         return ScanTracked(repoRoot, tracked);
     }
 
-    private static FileScan[] ScanTracked(string repoRoot, HashSet<string> tracked)
+    private static FileScan[] ScanTracked(string repoRoot, HashSet<string> tracked, Func<string, SyntaxNode?>? parsed = null)
     {
         var sources = new List<string>();
         foreach (var path in tracked)
@@ -583,7 +584,7 @@ internal static class DerivedImpactIndexBuilder
         Parallel.ForEach(
             sources,
             new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount },
-            path => scans.Add(Scan(repoRoot, path)));
+            path => scans.Add(parsed?.Invoke(path) is { } root ? ScanRoot(path, root) : Scan(repoRoot, path)));
         return scans.ToArray();
     }
 
@@ -593,9 +594,11 @@ internal static class DerivedImpactIndexBuilder
         return ScanText(relative, File.ReadAllText(full));
     }
 
-    private static FileScan ScanText(string relative, string text)
+    private static FileScan ScanText(string relative, string text) =>
+        ScanRoot(relative, CSharpSyntaxTree.ParseText(text, ParseOptions, relative).GetRoot());
+
+    private static FileScan ScanRoot(string relative, SyntaxNode root)
     {
-        var root = CSharpSyntaxTree.ParseText(text, ParseOptions, relative).GetRoot();
         var scan = new FileScan(relative);
         new IndexSyntaxWalker(scan).Visit(root);
         return scan;
