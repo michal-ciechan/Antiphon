@@ -39,7 +39,8 @@ public sealed class MigrationWindowGuardTests
             if (type == typeof(MigrationWindowGuardTests)
                 || type == typeof(WholeMigrationHistoryTests)
                 || type == typeof(BaselineEquivalenceTests)
-                || type == typeof(LegacyMigrationChainTests))
+                || type == typeof(LegacyMigrationChainTests)
+                || type == typeof(MigrationTargetModelTests))
                 continue;
 
             var targets = type.GetCustomAttributes<MigrationTargetAttribute>().ToArray();

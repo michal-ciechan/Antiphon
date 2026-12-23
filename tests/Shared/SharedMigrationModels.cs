@@ -13,8 +13,9 @@ namespace Antiphon.Tests.TestHelpers;
 
 /// <summary>
 /// One set of migration objects per process for the tests that migrate a database up or down. EF creates every
-/// <see cref="Migration"/> anew for each context, and with it the migration's whole target model (about 16,000 designer
-/// lines, 60 ms), although the model is the same read-only description each time. Here the first context builds them
+/// <see cref="Migration"/> anew for each context, and with it the migration's target model (60 ms for each of the few
+/// designers that keep their model copy, docs/database-migrations.md), although the model is the same read-only
+/// description each time. Here the first context builds them
 /// (in parallel) and the others reuse them. The operations, the SQL generator, the commands and the database stay EF's
 /// own: <c>WholeMigrationHistoryTests</c> compares the generated scripts with those of an unchanged context.
 /// </summary>

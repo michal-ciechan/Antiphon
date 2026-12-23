@@ -9,6 +9,14 @@ dotnet tool restore
 scripts/antiphon build-slot --label migration-scaffold -- dotnet ef migrations add <DescriptivePascalCaseName> --project src/Antiphon.Server.Migrations --startup-project server --output-dir ../../server/Migrations
 ```
 
+Then cut the designer model copies that are no longer needed:
+
+```text
+scripts/antiphon slim-migration-designers
+```
+
+Each designer's `BuildTargetModel` is a copy of the whole model, about 750 KB of generated code. EF reads it only to generate the SQL of data operations (`InsertData`, `UpdateData`, `DeleteData`): a migration's Up reads its own copy, and its Down reads the previous migration's. `dotnet ef migrations remove` rebuilds the snapshot from the second newest copy. The command keeps the copies of the two newest migrations, of each migration whose Up has data operations, and of each migration whose successor's Down has them. It cuts every other copy and leaves the attributes EF uses to find the migration. Without a copy, EF builds an empty model and generates byte-identical SQL. That was checked for all 109 migrations when the copies were first cut (2026-12-23): the migrations folder went from 71 MB to 4 MB. `MigrationTargetModelTests` fails when a copy that is not needed is left, or when a needed one is missing. While a migration still has its copy, the test also checks that its SQL is the same without it. `migrations remove` takes out one migration at a time. Before you remove a second one, run the command: it prints the git command that restores the copy the next removal needs.
+
 `dotnet-ef` is pinned to 9.0.20 in `.config/dotnet-tools.json`. `DotnetToolManifestContractTests` checks the exact pin and its major-version match with the server’s EF Design package. If desktop Aspire is holding the build outputs open, follow the stop and restart steps in [bootstrap](bootstrap.md#creating-ef-migrations).
 
 Keep the generated `yyyyMMddHHmmss_Name` ID, migration, designer and updated `AppDbContextModelSnapshot.cs` together in `server/Migrations`. The migrations assembly is `Antiphon.Server.Migrations` (`AppDbContext.MigrationsAssembly`; it left `Antiphon.Server.Persistence` so a data-layer edit no longer recompiles the migrations), which compiles `server/Migrations` by link, so the EF CLI takes that project, the server as startup project, and `--output-dir ../../server/Migrations`. Review the generated operations and any data SQL. Every new ID must sort after master’s latest migration. If master lands a newer migration first, remove and re-scaffold the unpublished migration on the updated base. Keep published history intact.

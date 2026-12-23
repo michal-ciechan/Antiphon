@@ -75,6 +75,9 @@ namespace Antiphon.Scripts
             // The derived impact index regeneration answers every input itself (unit 41): exit 0 the index was written (changed
             // or unchanged), 1 the driver project is missing or the build or the driver failed, 2 usage.
             [DerivedImpactIndexCommand.Name] = DerivedImpactIndexCommand.Run,
+            // The designer slimming answers every input itself: exit 0 done (changed or not), 1 a missing model copy or an
+            // irregular designer (nothing written), 2 usage.
+            [SlimMigrationDesignersCommand.Name] = SlimMigrationDesignersCommand.Run,
             // The rebase that regenerates the derived impact index answers every input itself: exit 0 rebased and the index
             // current, 1 a stop handed back, a git or regeneration failure or an index left changed, 2 usage.
             [RebaseOntoCommand.Name] = RebaseOntoCommand.Run,
@@ -442,7 +445,7 @@ namespace Antiphon.Scripts
             Console.Error.WriteLine("usage: antiphon-scripts live-lane-evidence <case> [<context.json>] | " + LiveLaneScanGatesUsage + " | " + LiveLaneRosterUsage + " | " + LiveLaneBindManifestUsage
                 + " | " + LiveLaneWriteFixtureUsage + " | " + LiveLaneCensusUsage + " | " + LiveLaneEmitPolicyHashUsage + " | " + LiveLaneGroupUsage + " | " + RcLedgerStampUsage + " | " + PostLandCommand.Usage + " | " + EvidenceCommand.Usage + " | " + NightlyProbeCommand.Usage + " | " + NightlyHealthCommand.Usage + " | " + NightlyReportCommand.Usage + " | " + NightlyTestsCommand.Usage + " | " + NightlyRunCommand.Usage + " | " + SummarizeTestPhasesCommand.Usage + " | " + NightlySeedCommand.Usage + " | " + ToolchainFloorCommand.Usage
                 + " | " + TestTimingReportCommand.Usage + " | " + TestTimingEventCommand.Usage + " | " + TestSelectionCommand.Usage + " | " + ImpactedClassesCommand.Usage
-                + " | " + DerivedImpactIndexCommand.Usage + " | " + RebaseOntoCommand.Usage + " | " + QualificationEtaCommand.Usage + " | " + WatchQualCommand.Usage
+                + " | " + DerivedImpactIndexCommand.Usage + " | " + SlimMigrationDesignersCommand.Usage + " | " + RebaseOntoCommand.Usage + " | " + QualificationEtaCommand.Usage + " | " + WatchQualCommand.Usage
                 + " | " + ExportExpectedDurationRosterCommand.Usage + " | " + SummarizeTestTraceCommand.Usage + " | " + TestTraceBreakdownCommand.Usage
                 + " | " + RefreshNightlyClassCostsCommand.Usage + " | " + DigestCommand.Usage + " | " + HerdrUpstreamCheckCommand.Usage + " | " + GithubIssueQueueCommand.Usage + " | " + UxVotesCommand.Usage
                 + " | " + RcQualificationStatusCommand.Usage
