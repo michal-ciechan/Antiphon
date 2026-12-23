@@ -353,25 +353,36 @@ public sealed class WindowsUnitPlatformAdmissionTests
     {
         WindowsUnitSkipRoster.SkipOnLinux(nameof(WindowsUnitPlatformAdmissionTests), nameof(C1210_Windows_linux_only_outcomes_are_exact));
         var assembly = typeof(WindowsUnitPlatformAdmissionTests).Assembly;
-        var executable = Path.Combine(Path.GetDirectoryName(assembly.Location)!, "Antiphon.Tests.exe");
-        var source = Antiphon.Checkpoints.SourceSnapshot.CaptureHead(DelegateScriptRunner.RepoRoot);
-        source.DirtyFiles.ShouldBe(0, "c1210-child-source-stamp: clean source");
-        source.CaptureStatus.ShouldBe("known", "c1210-child-source-stamp");
-        var binding = OuterRowBuildStamp.EnsureForBuildOutput(DelegateScriptRunner.RepoRoot, source);
-        var psi = new ProcessStartInfo(executable)
+        var apphost = Path.Combine(Path.GetDirectoryName(assembly.Location)!, "Antiphon.Tests.exe");
+        var psi = new ProcessStartInfo(apphost)
         {
             UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
             WorkingDirectory = DelegateScriptRunner.RepoRoot,
         };
-        var launch = PrepareChildLaunch(File.Exists(executable), binding.Check() == "verified", psi.Environment);
+        var root = Path.Combine(DelegateScriptRunner.RepoRoot, ".antiphon", "c1210-audit", Guid.NewGuid().ToString("N"));
+        foreach (var argument in new[] { "--treenode-filter", ChildFilter, "--report-trx", "--report-trx-filename", "raw.trx",
+                     "--results-directory", root, "--output", "Detailed" }) psi.ArgumentList.Add(argument);
+        string[] expected = ["exec", typeof(WindowsUnitPlatformAdmissionTests).Assembly.Location, "--treenode-filter",
+            ChildFilter, "--report-trx", "--report-trx-filename", "raw.trx", "--results-directory", root, "--output", "Detailed"];
+        psi.FileName.ShouldBe("dotnet", "c1210-child-host");
+        psi.UseShellExecute.ShouldBeFalse("c1210-child-shell");
+        psi.ArgumentList.ShouldBe(expected, "c1210-child-arguments");
+        var executable = psi.FileName;
+        var argv = psi.ArgumentList.ToArray();
+        executable.ShouldBe("dotnet", "c1210-receipt-host");
+        argv.ShouldBe(expected, "c1210-receipt-arguments");
+
+        var source = Antiphon.Checkpoints.SourceSnapshot.CaptureHead(DelegateScriptRunner.RepoRoot);
+        source.DirtyFiles.ShouldBe(0, "c1210-child-source-stamp: clean source");
+        source.CaptureStatus.ShouldBe("known", "c1210-child-source-stamp");
+        var binding = OuterRowBuildStamp.EnsureForBuildOutput(DelegateScriptRunner.RepoRoot, source);
+        var launch = PrepareChildLaunch(File.Exists(apphost), binding.Check() == "verified", psi.Environment);
         ValidateLaunch(launch);
         psi.Environment.Clear();
         foreach (var pair in launch.Environment) psi.Environment[pair.Key] = pair.Value;
-        var root = Directory.CreateDirectory(Path.Combine(DelegateScriptRunner.RepoRoot, ".antiphon/c1210-audit", Guid.NewGuid().ToString("N"))).FullName;
+        Directory.CreateDirectory(root);
         var stamp = Path.Combine(root, "checkpoint-build-source.json");
         File.Copy(binding.PathName, stamp);
-        foreach (var argument in new[] { "--treenode-filter", ChildFilter, "--report-trx", "--report-trx-filename", "raw.trx",
-                     "--results-directory", root, "--output", "Detailed" }) psi.ArgumentList.Add(argument);
         var assemblyHash = Hash(assembly.Location);
         var stampHash = Hash(stamp);
         var started = DateTimeOffset.UtcNow;
@@ -390,7 +401,7 @@ public sealed class WindowsUnitPlatformAdmissionTests
             var raw = Path.Combine(root, "raw.trx");
             await File.WriteAllTextAsync(Path.Combine(root, "child.json"), JsonSerializer.Serialize(new
             {
-                executable, argv = psi.ArgumentList.ToArray(), pid = process.Id, started, ended = DateTimeOffset.UtcNow,
+                executable, argv, pid = process.Id, started, ended = DateTimeOffset.UtcNow,
                 exit = process.ExitCode, assemblyPath = assembly.Location, assemblySha256 = assemblyHash,
                 mvid = assembly.ManifestModule.ModuleVersionId, stampSha256 = stampHash,
                 rawTrxSha256 = File.Exists(raw) ? Hash(raw) : null, source.Commit,
