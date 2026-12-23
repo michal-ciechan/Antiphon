@@ -346,7 +346,10 @@ public sealed class C2546WorkspaceSlotObservationTests
     [Test]
     public async Task UpgradeKeepsRefusalsAndStuckReleasesOffTheFirstPage(CancellationToken ct)
     {
+        // Attention reads both configured inventories, even when this is the first test on the shared host.
+        await using var target = await ConnectRedirectAsync();
         await using var peer = await _host.ConnectPeerAsync();
+        _host.Directory.MarkRecovered(_host.Directory.SnapshotLive(_host.AllowedRunnerId));
         await using var rig = await ReleaseRig(peer);
         const string offline = "offline";
         await using var db = rig.NewDb();
@@ -383,9 +386,6 @@ public sealed class C2546WorkspaceSlotObservationTests
         }
         await Should.ThrowAsync<ConflictException>(() => RecordRelease(rig, ambiguous, ct));
         (await rig.ReadTaskAsync(ambiguous.Id)).RemoteWorktreePath.ShouldBe("/work/worktrees/ws-02");
-        // Attention reads both inventories even when this is the first case on the shared host.
-        await using var redirect = await ConnectRedirectAsync();
-        _host.Directory.MarkRecovered(_host.Directory.SnapshotLive(_host.AllowedRunnerId));
         var attention = new AttentionService(new AttentionStore(db), _host.Local, Options.Create(new SupervisionSettings()),
             Options.Create(new DelegationSettings { WorkspaceSlotsEnabled = true }), Clock, NullLogger<AttentionService>.Instance,
             runnerDirectory: _host.Directory);

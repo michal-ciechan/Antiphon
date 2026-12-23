@@ -186,9 +186,9 @@ namespace Antiphon.LiveLane
         /// hashes were resealed.
         /// Smaller builds step 3 moved it from 5a51ab7b to 254fa5a3: the server.review rule also covers src/Antiphon.Server.Review,
         /// the migrations rule src/Antiphon.Server.Migrations, and the catalog and policy hashes were resealed.
+        /// CARD-2549 adds the Windows exclusions for the Linux terminal workspace release cases.
         /// CARD-2607 adds opt-in execution display names to the diagnostic reader for Impact case reconciliation.
         /// CARD-2642 adds the session-runner windows row for C2627AbandonedSlotScanTests W-2/W-3, and the policy hash was resealed.
-        /// CARD-2549 adds the Windows exclusions for the Linux terminal workspace release cases.
         /// </summary>
         public const string Pinned = "10b8804476d82c6a4fcb72662770be026fe381d872f6198033c67a7f1bcb49ce";
 
