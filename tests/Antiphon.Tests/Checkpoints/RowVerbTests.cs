@@ -88,7 +88,7 @@ public sealed class RowVerbTests : CheckpointTestBase
             SourceCapture = _ => CheckpointFixtures.CleanSource(),
             EnvironmentLookup = key => fixture.Storage?.Lookup(key),
             AvailableBytes = path => fixture.Storage!.ReadVolume(path),
-            CleanupContext = fixture.Storage?.Context ?? Antiphon.HostCleanup.Checkpoints.CheckpointCleanupDefaults.Context,
+            CleanupContext = fixture.Storage?.Context ?? CheckpointCleanupDefaults.Context,
             CancellationToken = fixture.Storage?.Cancel.Token ?? default,
             RowStamp = fixture.Stamp is null ? null : () => fixture.Stamp,
             SlotHandler = new Broker(fixture),
