@@ -354,7 +354,7 @@ public sealed class C1081BlockedCeilingTests
             (await checks.CountAsync()).ShouldBe(count + 1);
             var row = await db.SessionQueuedMessages.AsNoTracking().Where(m => m.Origin == QueuedMessageOrigin.Check
                 && m.SourceTaskId == h.TaskId && m.AgentSessionId == h.ParentId).OrderByDescending(m => m.Sequence).FirstAsync();
-            row.Body.ShouldStartWith($"[check {DelegationReportFormatter.Short(h.TaskId)} #{task.CheckCount}]", mode);
+            row.Body.ShouldStartWith($"[check {DelegationReportFormatter.Short(h.TaskId)} #{task.CheckCount}]", Case.Sensitive, mode);
             row.ConversationKey.ShouldBe(AgentTaskCheckService.ConversationKey(h.TaskId));
             var prompts = await PromptsAsync(h, h.ParentId, floor);
             prompts.Count(p => p.Text == row.Body && p.Text.Contains(preview)).ShouldBe(1, mode + " complete charged Check");
