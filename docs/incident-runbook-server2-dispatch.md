@@ -169,6 +169,16 @@ The runner reads `PhoneHome__WorkspaceSlots__MaxQuarantinedDirectories` at start
 
 With `AutoReleaseVerifiedQuarantines` enabled (the default), Linux slot maintenance can release an eligible directory as `Pushed` after it verifies ownership, publication, clean contents and an empty holder scan. Review the latest `outcome` and the `workspace_slot_quarantine_auto_released` audit entry. An open row with unpublished or dirty work needs operator attention even if the task branch tip reached origin.
 
+Keep `ScheduledExecute=false`. The runner checks quarantines on first use and then on the first qualifying slot operation at least 15 minutes after the previous maintenance start. There is no periodic wakeup. Up to four eligible rows share **20 seconds** from selection through cleanup. The deadline covers only the rechecks. When it expires, the request continues with its original cancellation token and the usual count and disk limits.
+
+An interrupted check leaves the row open with `automatic: recheck_budget_exhausted` and updates `lastAutoCheckAt`. Unvisited rows keep their timestamps and get priority over that row next pass. Completed decisions stand. All open rows still count for admission.
+
+- Before removal intent, the locked worktree stays in place. An evidence copy already underway may finish.
+- After `autoRemovalStarted`, the runner can finish unlinking the one authorized root under the mutation lock. Caller cancellation still applies. Expiry defers the next root or the final close. Leave the registration proof intact.
+- On a later pass the runner can finish removing the proved registration if the worktree is absent. A present tree, changed registration or missing authority to remove one keeps the row open. Only confirmed absence of both roots permits the automatic `Pushed` close and one release audit entry.
+
+For each nonempty phone-home pass, correlate the `Workspace slot quarantine recheck pass` log with the individual directory outcomes and mutation-lock interval. Compare `BudgetMs` and `ElapsedMs`, then check `Selected`, `Attempted`, `Held`, `Removed`, `Unstarted` and `Expired`. Elapsed time includes cleanup and any overrun. Synchronous filesystem work, child shutdown, ledger writes and a committed unlink can delay return. **25 seconds** is a provisional operational ceiling. Investigate any breach with the build, load, timestamps and responsible phase. The extra five seconds grant no additional work.
+
 For a verified directory that remains open, use the [operator release](ops-http.md#runner-workspace-slots-card-0824-s1) with `Pushed` and the exact directory ID. Preserve any needed ignored evidence first. Re-read the ledger after each release. Stop on `refused` or `removal_failed` and resolve the cause.
 
 ### Why the quarantines opened
@@ -177,7 +187,7 @@ Release runs a warm `git clean` that excludes `obj/`, `bin/`, and `node_modules/
 
 Checkpoint runs produced `bin-<row>/artifacts/obj` on purpose until 2026-12-21 (the retired `BuildConfinement.cs`, cited by the investigation); since then they build into each project's standard `bin/` and `obj/`. Until CARD-1961 is on the server2 runner, do not put a custom `OutputPath` or a `bin-<name>/` directory in a task brief (the ordinary build rule is native default output, `docs/testing-and-build.md`, CARD-1629). Do not turn slot roles back on for Code, Debug, Review, or any other role that runs a checkpoint until the re-enable sequence below says so. Test fixtures that drop a `bin/` under an ignored control directory quarantine a slot the same way.
 
-Custody `lingering` is separate: a `sleep` left in the background. Those entries do not close themselves. The exception is a custody/lingering row whose only detail is `scan incomplete` (no `pid=`) and that has no settled lease generation: the recheck proves and removes it automatically when scheduled execution is on (CARD-2627), which on server2 waits for CARD-2626.
+A lingering process such as a background `sleep` can cause a `custody/lingering` quarantine. A settled lease can be rechecked once the holder is gone. An unsettled task's lingering row qualifies only for an incomplete scan naming no PID (CARD-2627). Both use `AutoReleaseVerifiedQuarantines` independently of scheduled execution and require the full removal proof.
 
 ### Re-enable sequence
 

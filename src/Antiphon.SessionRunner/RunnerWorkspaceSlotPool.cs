@@ -28,6 +28,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     private const long GiB = 1024L * 1024 * 1024;
     private const int ErrorLimit = 4096;
     private const int QuarantineChecksPerPass = 4;
+    private static readonly TimeSpan QuarantineBudget = TimeSpan.FromSeconds(20);
     private const int ResetIncompleteScanRetries = 2;
     private const string AutomaticQuarantineReason = "automatic settled-task recheck";
     private static readonly Regex SlotLeaf = new(@"^ws-(?<n>[0-9]{2,})(-d(?<k>[0-9]+))?$", RegexOptions.Compiled);
@@ -1540,8 +1541,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
     // ---------------------------------------------------------------- evidence
 
-    private void RetainEvidence(WorkspaceSlotRecord slot, Guid task)
+    private void RetainEvidence(WorkspaceSlotRecord slot, Guid task, RecheckPass? pass = null, CancellationToken ct = default)
     {
+        pass?.Check();
         var source = slot.Path + "/.antiphon";
         if (!Directory.Exists(source))
             return;
@@ -1551,18 +1553,29 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         foreach (var root in new[] { source, RetainedRoot, taskRoot, destination })
             if (Path.Exists(root) && IsLink(root))
                 throw new IOException("evidence_link: " + Path.GetFileName(root));
-        var used = Directory.Exists(taskRoot)
-            ? Directory.EnumerateFiles(taskRoot, "*", enumeration).Sum(file => new FileInfo(file).Length)
-            : 0;
+        long used = 0;
+        if (Directory.Exists(taskRoot))
+            foreach (var file in Directory.EnumerateFiles(taskRoot, "*", enumeration))
+            {
+                pass?.Check();
+                used = checked(used + new FileInfo(file).Length);
+            }
         var truncated = false;
-        var files = Directory.EnumerateFiles(source, "*", enumeration)
-            .Select(file => Path.GetRelativePath(slot.Path, file).Replace('\\', '/'))
-            .Where(relative => Regex.IsMatch(relative,
+        var files = new List<string>();
+        foreach (var file in Directory.EnumerateFiles(source, "*", enumeration))
+        {
+            pass?.Check();
+            var relative = Path.GetRelativePath(slot.Path, file).Replace('\\', '/');
+            if (Regex.IsMatch(relative,
                 @"^\.antiphon/(?:reports/[^/]+\.md|task-[0-9a-f]+\.md|checkpoints/[^/]+/report\.(?:md|json))\z",
                 RegexOptions.CultureInvariant))
-            .Order(StringComparer.Ordinal);
+                files.Add(relative);
+        }
+        pass?.Check();
+        files.Sort(StringComparer.Ordinal);
         foreach (var relative in files)
         {
+            pass?.Check();
             var sourceFile = slot.Path + "/" + relative;
             if (OperatingSystem.IsLinux() && TempSweepNative.LstatKind(sourceFile) != 0x8000)
                 continue;
@@ -1580,13 +1593,17 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                     throw new IOException("evidence_link: " + Path.GetFileName(parent));
             if (Path.Exists(target) && IsLink(target))
                 throw new IOException("evidence_link: " + Path.GetFileName(target));
+            pass?.Check();
             _fileSystem.CopyVerified(sourceFile, target);
             used += length;
         }
 
         if (truncated)
+        {
+            pass?.Check();
             MutateSync(state => Attention(state, WorkspaceSlotCodes.EvidenceTruncated, slot.Id, destination,
-                "evidence_budget_exceeded: per-file or per-task retention cap reached"));
+                "evidence_budget_exceeded: per-file or per-task retention cap reached"), ct);
+        }
     }
 
     // ---------------------------------------------------------------- quarantine and re-home
@@ -1844,7 +1861,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         }
 
         await RepositoryGitAsync(ct, "worktree", "prune");
-        await CloseQuarantineAsync(entry, disposition, reason, automatic: false);
+        await CloseQuarantineAsync(entry, disposition, reason);
         return new(entry.DirId, "removed");
     }
 
@@ -1870,18 +1887,20 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         { return null; }
     }
 
-    private Task CloseQuarantineAsync(QuarantinedDirectoryRecord entry, string disposition, string reason, bool automatic) =>
+    private Task CloseQuarantineAsync(QuarantinedDirectoryRecord entry, string disposition, string reason,
+        RecheckPass? pass = null, CancellationToken ct = default) =>
         MutateAsync(state =>
         {
             var record = state.QuarantinedDirectories.First(item => item.DirId == entry.DirId);
             if (!record.IsOpen)
                 return;
+            pass?.Check();
             record.Disposition = disposition;
             record.ClosedAt = _clock.GetUtcNow();
             record.Outcome = "removed: " + reason;
-            if (automatic)
+            if (pass is not null)
                 Attention(state, WorkspaceSlotCodes.QuarantineAutoReleased, entry.SlotId, entry.Path, entry.DirId);
-        });
+        }, ct);
 
     private static bool IsIncompleteScanWithoutPid(string error) =>
         error.Contains("scan incomplete", StringComparison.Ordinal) && !error.Contains("pid=", StringComparison.Ordinal);
@@ -1924,42 +1943,131 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     private static string? QuarantineBranch(QuarantinedDirectoryRecord entry) =>
         entry.SettledLeaseGeneration is null ? null : entry.Branch;
 
+    // All rows share the same timer. Also check elapsed time at decisions in case timer delivery lags.
+    private sealed class RecheckPass(TimeProvider clock, long start, CancellationToken caller, CancellationToken deadline)
+    {
+        public CancellationToken Caller => caller;
+        public CancellationToken Deadline => deadline;
+
+        public (TimeSpan Elapsed, bool Expired) Measure()
+        {
+            var elapsed = clock.GetElapsedTime(start);
+            return (elapsed, deadline.IsCancellationRequested || elapsed >= QuarantineBudget);
+        }
+
+        public void Check()
+        {
+            caller.ThrowIfCancellationRequested();
+            if (Measure().Expired)
+                throw new OperationCanceledException(deadline);
+        }
+    }
+
+    // Validation observes both cancellations. Once this root is authorized, interrupting its
+    // recursive walk on local expiry would leave a partial tree that recovery cannot prove.
+    private sealed class RecheckUnlink : IDisposable
+    {
+        private readonly RecheckPass _pass;
+        private readonly CancellationTokenSource _walk;
+        private readonly CancellationTokenRegistration _expiry;
+
+        public RecheckUnlink(RecheckPass pass)
+        {
+            pass.Check();
+            _pass = pass;
+            _walk = CancellationTokenSource.CreateLinkedTokenSource(pass.Caller);
+            _expiry = pass.Deadline.Register(_walk.Cancel);
+        }
+
+        public CancellationToken Token => _walk.Token;
+
+        public void Commit()
+        {
+            _expiry.Dispose();
+            _pass.Check();
+        }
+
+        public void Dispose()
+        {
+            _expiry.Dispose();
+            _walk.Dispose();
+        }
+    }
+
     private async Task RecheckSettledQuarantinesAsync(CancellationToken ct)
     {
-        var entries = _ledger.Read().QuarantinedDirectories
-            .Where(IsAutoRecheckable)
-            .OrderBy(entry => entry.LastAutoCheckAt).ThenBy(entry => entry.At)
-            .Take(QuarantineChecksPerPass).ToList();
-        foreach (var entry in entries)
+        var start = _clock.GetTimestamp();
+        var timer = new CancellationTokenSource(QuarantineBudget, _clock);
+        var pass = new RecheckPass(_clock, start, ct, timer.Token);
+        int selected = 0, attempted = 0, held = 0, removed = 0;
+        try
         {
-            ct.ThrowIfCancellationRequested();
-            string? held;
-            try
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, pass.Deadline);
+            var entries = _ledger.Read().QuarantinedDirectories
+                .Where(IsAutoRecheckable)
+                .OrderBy(entry => entry.LastAutoCheckAt).ThenBy(entry => entry.At)
+                .Take(QuarantineChecksPerPass).ToList();
+            selected = entries.Count;
+            foreach (var entry in entries)
             {
-                held = await CheckAndRemoveSettledQuarantineAsync(entry, ct);
-            }
-            catch (PhoneHomeAdmissionException)
-            {
-                held = "git_unavailable";
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                held = "filesystem_unreadable";
-            }
-
-            if (held is not null)
-                await MutateAsync(state =>
+                ct.ThrowIfCancellationRequested();
+                if (pass.Measure().Expired)
+                    break;
+                attempted++;
+                string? reason;
+                try
                 {
-                    var record = state.QuarantinedDirectories.First(item => item.DirId == entry.DirId);
-                    if (!record.IsOpen)
-                        return;
-                    record.LastAutoCheckAt = _clock.GetUtcNow();
-                    record.Outcome = "automatic: " + held;
-                });
-            _logger?.LogInformation(
-                "Workspace slot quarantine {DirId} slot {SlotId} task {TaskId} automatic recheck: {Outcome}",
-                entry.DirId, entry.SlotId, entry.TaskId, held ?? "removed");
+                    reason = await CheckAndRemoveSettledQuarantineAsync(entry, pass, linked.Token);
+                }
+                catch (OperationCanceledException ex) when (pass.Deadline.IsCancellationRequested
+                    || ex.CancellationToken == pass.Deadline)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    reason = "recheck_budget_exhausted";
+                }
+                catch (PhoneHomeAdmissionException)
+                {
+                    reason = "git_unavailable";
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    reason = "filesystem_unreadable";
+                }
+
+                if (reason is null)
+                    removed++;
+                else
+                {
+                    // Record the actual decision once, even if the pass expires during this write.
+                    await MutateAsync(state =>
+                    {
+                        var record = state.QuarantinedDirectories.First(item => item.DirId == entry.DirId);
+                        if (!record.IsOpen)
+                            return;
+                        record.LastAutoCheckAt = _clock.GetUtcNow();
+                        record.Outcome = "automatic: " + reason;
+                    }, ct);
+                    held++;
+                }
+                _logger?.LogInformation(
+                    "Workspace slot quarantine {DirId} slot {SlotId} task {TaskId} automatic recheck: {Outcome}",
+                    entry.DirId, entry.SlotId, entry.TaskId, reason ?? "removed");
+            }
         }
+        finally
+        {
+            timer.Dispose();
+            if (selected > 0)
+            {
+                var (elapsed, expired) = pass.Measure();
+                _logger?.LogInformation(
+                    "Workspace slot quarantine recheck pass budgetMs={BudgetMs} elapsedMs={ElapsedMs} selected={Selected} " +
+                    "attempted={Attempted} held={Held} removed={Removed} unstarted={Unstarted} expired={Expired}",
+                    (long)QuarantineBudget.TotalMilliseconds, (long)elapsed.TotalMilliseconds, selected,
+                    attempted, held, removed, selected - attempted, expired);
+            }
+        }
+        ct.ThrowIfCancellationRequested();
     }
 
     private bool RemovalAuthorized(QuarantinedDirectoryRecord? quarantine) =>
@@ -1978,7 +2086,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             if (fetch.ExitCode != 0)
                 return "origin_unavailable";
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException) when (refreshBudget.IsCancellationRequested && !ct.IsCancellationRequested)
         {
             return "origin_unavailable";
         }
@@ -2001,13 +2109,15 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     }
 
     // Null is confirmed removal. Any other result leaves the quarantine open with a stable reason.
-    private async Task<string?> CheckAndRemoveSettledQuarantineAsync(QuarantinedDirectoryRecord entry, CancellationToken ct)
+    private async Task<string?> CheckAndRemoveSettledQuarantineAsync(QuarantinedDirectoryRecord entry,
+        RecheckPass pass, CancellationToken ct)
     {
         if (_ledger.Read().Slots.Any(slot => WorkspaceSlotStates.IsActive(slot.State)
             && RunnerWorkspaceService.PathsEqual(slot.Path, entry.Path)))
             return "active_slot";
 
         var gate = _service.WorkspaceUseGate;
+        pass.Check();
         await using var admission = gate is null ? null : await gate.TryAcquireSlotQuarantineRemovalAsync(entry.Path, ct);
         if (gate is not null && admission is null)
             return "workspace_in_use_or_unknown";
@@ -2019,7 +2129,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         if (!OperatingSystem.IsLinux())
             return "protected_removal_unsupported";
         if (entry.AutoRemovalStarted)
-            return await FinishInterruptedQuarantineAsync(entry, ct);
+            return await FinishInterruptedQuarantineAsync(entry, pass, ct);
 
         // An unsettled row has no lease stamp. Its ownership is the slot id and directory generation.
         var settled = entry.SettledLeaseGeneration is not null;
@@ -2039,11 +2149,15 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             try { RequireQuarantineOwner(entry); }
             catch (PhoneHomeAdmissionException) { return "identity"; }
         }
+        pass.Check();
         var scan = ScanHolders(entry.Path, ct);
+        pass.Check();
         if (!scan.Complete || scan.Holders.Count > 0)
             return scan.Complete ? "holders" : "holder_scan_incomplete";
 
-        if (await RefreshOriginAsync(ct) is { } failure)
+        var failure = await RefreshOriginAsync(ct);
+        pass.Check();
+        if (failure is not null)
             return failure;
         if (entry.Head is null || settled && string.IsNullOrEmpty(entry.Branch))
             return "unpushed_or_history_unknown";
@@ -2053,18 +2167,20 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         try
         {
             if (entry.TaskId is { } task)
-                RetainEvidence(lease, task);
+                RetainEvidence(lease, task, pass, ct);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return "evidence_retention_failed"; }
 
-        if (await DisposeScheduledWorktreeAsync(lease, ct, entry) is { } held)
+        pass.Check();
+        if (await DisposeScheduledWorktreeAsync(lease, entry, pass, ct) is { } held)
             return held;
 
-        await CloseQuarantineAsync(entry, "Pushed", AutomaticQuarantineReason, automatic: true);
+        await CloseQuarantineAsync(entry, "Pushed", AutomaticQuarantineReason, pass, ct);
         return null;
     }
 
-    private async Task<string?> FinishInterruptedQuarantineAsync(QuarantinedDirectoryRecord entry, CancellationToken ct)
+    private async Task<string?> FinishInterruptedQuarantineAsync(QuarantinedDirectoryRecord entry,
+        RecheckPass pass, CancellationToken ct)
     {
         var worktree = entry.Path;
         var name = Path.GetFileName(worktree);
@@ -2095,14 +2211,16 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                         || RunnerWorkspaceNoFollowDelete.ReadLinuxGitDirPointer(registration + "/gitdir") != proof.GitDirPointer)
                         return "registration_changed";
 
+                    using var unlink = new RecheckUnlink(pass);
                     await RunnerWorkspaceNoFollowDelete.DeleteOwnedAsync(registration, current.Identity, proof.Entries,
-                        null, null, ct, metadataOnly: true, expectedLeaf: current, protectRepositoriesUnder: registration,
+                        null, null, unlink.Token, metadataOnly: true, expectedLeaf: current, protectRepositoriesUnder: registration,
                         registration: true, beforeDisposition: _ =>
                         {
                             if (!RemovalAuthorized(entry) || _fence.Held())
                                 throw new RunnerWorkspaceNoFollowDelete.Refusal("scheduled_execution_not_authorized", worktree);
                             if (!RunnerWorkspaceNoFollowDelete.IsLinuxEntryAbsent(worktree))
                                 throw new RunnerWorkspaceNoFollowDelete.Refusal("worktree_reappeared", worktree);
+                            unlink.Commit();
                             return Task.CompletedTask;
                         });
                 }
@@ -2110,6 +2228,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
             // This also handles historical intents. An old boolean can close a
             // fully absent quarantine, but supplies no authority to delete.
+            pass.Check();
             var listed = await SlotGitAsync(_service.PrimaryRepository, ct, "worktree", "list", "--porcelain", "-z");
             if (listed.ExitCode != 0 || listed.Stdout.Split('\0').Any(field => field.StartsWith("worktree ", StringComparison.Ordinal)
                     && RunnerWorkspaceService.PathsEqual(field["worktree ".Length..], worktree)))
@@ -2117,7 +2236,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             if (!RunnerWorkspaceNoFollowDelete.IsLinuxEntryAbsent(worktree))
                 return "worktree_reappeared";
 
-            await CloseQuarantineAsync(entry, "Pushed", AutomaticQuarantineReason, automatic: true);
+            await CloseQuarantineAsync(entry, "Pushed", AutomaticQuarantineReason, pass, ct);
             return null;
         }
         catch (RunnerWorkspaceNoFollowDelete.Refusal ex)
@@ -2136,8 +2255,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
     // Only a proven slot and its exact registration may be removed. The registration
     // is removed after the descriptor-based disposal has proved the worktree is gone.
-    private async Task<string?> DisposeScheduledWorktreeAsync(WorkspaceSlotRecord slot, CancellationToken ct,
-        QuarantinedDirectoryRecord? quarantine = null)
+    private async Task<string?> DisposeScheduledWorktreeAsync(WorkspaceSlotRecord slot,
+        QuarantinedDirectoryRecord? quarantine, RecheckPass? pass, CancellationToken ct)
     {
         await _repository.WaitAsync(ct);
         using var activity = _activity?.EnterLease();
@@ -2148,11 +2267,13 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             if (ProveOwnership(slot, requireLease).Owned is not { } owned)
                 return "identity";
             var treeLeaf = RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(owned.Path);
+            pass?.Check();
             var entries = await RunnerWorkspaceNoFollowDelete.InventoryAsync(owned.Path, treeLeaf.Identity, ct,
                 allowLinks: true, metadataOnly: true, protectRepositoriesUnder: owned.Path);
 
             // Compare Git custody after the inventory. A change between these checks
             // and unlink must still pass the held identity and inventory checks.
+            pass?.Check();
             if (await DirtAsync(owned.Path, ct, verifyTrackedIndex: true) is not null)
                 return "dirty_or_status_unknown";
             if (await UnpushedAsync(owned.Path, quarantine is null ? null : QuarantineBranch(quarantine), ct, fetch: false,
@@ -2166,6 +2287,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 return WorkspaceSlotNestedRepositories.Reason(nested);
 
             var adminLeaf = RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(owned.AdminDir);
+            pass?.Check();
             var adminEntries = await RunnerWorkspaceNoFollowDelete.InventoryAsync(owned.AdminDir, adminLeaf.Identity, ct,
                 metadataOnly: true, protectRepositoriesUnder: owned.AdminDir, registration: true);
             QuarantineRegistrationProof? proof = null;
@@ -2179,7 +2301,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 proof = new(owned.AdminDir, adminLeaf, pointer, adminEntries);
             }
             PhaseCut?.Invoke(quarantine is null ? "after-idle-retirement-inventory" : "before-quarantine-removal");
-            await RunnerWorkspaceNoFollowDelete.DeleteOwnedAsync(owned.Path, treeLeaf.Identity, entries, null, null, ct,
+            using var tree = pass is null ? null : new RecheckUnlink(pass);
+            await RunnerWorkspaceNoFollowDelete.DeleteOwnedAsync(owned.Path, treeLeaf.Identity, entries, null, null, tree?.Token ?? ct,
                 allowLinks: true, metadataOnly: true, expectedLeaf: treeLeaf, protectRepositoriesUnder: owned.Path,
                 beforeDisposition: async token =>
                 {
@@ -2194,27 +2317,32 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                             finalScan.Complete ? "holders" : "holder_scan_incomplete", owned.Path);
                     if (!RemovalAuthorized(quarantine) || _fence.Held())
                         throw new RunnerWorkspaceNoFollowDelete.Refusal("scheduled_execution_not_authorized", owned.Path);
-                    if (quarantine is not null && !await MutateAsync(state =>
+                    if (quarantine is null)
+                        return;
+                    if (!await MutateAsync(state =>
                         {
                             var entry = state.QuarantinedDirectories.First(item => item.DirId == quarantine.DirId);
                             if (!entry.IsOpen || entry.AutoRemovalStarted)
                                 return false;
+                            tree!.Commit();
                             entry.AutoRemovalStarted = true;
                             entry.AutoRemovalRegistration = proof;
                             return true;
-                        }))
+                        }, ct))
                         throw new RunnerWorkspaceNoFollowDelete.Refusal("quarantine_closed", owned.Path);
-                    if (quarantine is not null)
-                        PhaseCut?.Invoke("quarantine-removal-started");
+                    PhaseCut?.Invoke("quarantine-removal-started");
                 });
             if (quarantine is not null)
                 PhaseCut?.Invoke("after-quarantine-worktree-unlink");
+            using var registration = pass is null ? null : new RecheckUnlink(pass);
             await RunnerWorkspaceNoFollowDelete.DeleteOwnedAsync(owned.AdminDir, adminLeaf.Identity, adminEntries, null,
-                null, ct, metadataOnly: true, expectedLeaf: adminLeaf, protectRepositoriesUnder: owned.AdminDir, registration: true,
+                null, registration?.Token ?? ct, metadataOnly: true, expectedLeaf: adminLeaf,
+                protectRepositoriesUnder: owned.AdminDir, registration: true,
                 beforeDisposition: _ =>
                 {
                     if (!RunnerWorkspaceNoFollowDelete.IsLinuxEntryAbsent(owned.Path))
                         throw new RunnerWorkspaceNoFollowDelete.Refusal("worktree_reappeared", owned.Path);
+                    registration?.Commit();
                     return Task.CompletedTask;
                 });
             return null;
@@ -2582,7 +2710,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             }
 
             var failure = await PreflightFreeAsync(candidate, ct);
-            if (failure is null && await DisposeScheduledWorktreeAsync(candidate, ct) is { } refusal)
+            if (failure is null && await DisposeScheduledWorktreeAsync(candidate, null, null, ct) is { } refusal)
                 failure = new Failure("custody", "retire", refusal);
 
             var quarantine = failure is null ? null
@@ -2775,9 +2903,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         return gitDir.ExitCode == 0 && gitDir.Stdout.Trim().Length > 0 ? Normalize(gitDir.Stdout.Trim()) : null;
     }
 
-    private async Task MutateAsync(Action<WorkspaceSlotLedgerState> change)
+    private async Task MutateAsync(Action<WorkspaceSlotLedgerState> change, CancellationToken ct = default)
     {
-        await _lock.WaitAsync();
+        await _lock.WaitAsync(ct);
         try
         {
             var state = _ledger.Read();
@@ -2806,9 +2934,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         }
     }
 
-    private void MutateSync(Action<WorkspaceSlotLedgerState> change)
+    private void MutateSync(Action<WorkspaceSlotLedgerState> change, CancellationToken ct)
     {
-        _lock.Wait();
+        _lock.Wait(ct);
         try
         {
             var state = _ledger.Read();

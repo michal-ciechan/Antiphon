@@ -112,6 +112,8 @@ internal sealed class RunnerWorkspaceSlotExecutor(
 
     internal async Task<RunnerWorkspaceSlotPool> MaintainAsync(CancellationToken ct)
     {
+        // Local recheck expiry completes this pass at its normal cadence. Caller cancellation
+        // still propagates, leaving the next operation to recover any interrupted work.
         var pool = Pool();
         var now = time.GetUtcNow();
         if (_maintainedAt is null)
