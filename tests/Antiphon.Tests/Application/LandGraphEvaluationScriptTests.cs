@@ -125,7 +125,7 @@ public sealed partial class LandGraphEvaluationTests
             var check = await RunScriptAsync(repo.Root, "-Check");
             check.ExitCode.ShouldBe(variant == "valid" ? 0 : 1, variant + ": " + check.Text);
         }
-        var real = await RunScriptAsync(RepoRoot(), "-Check", extra: ["-ToolPath", ToolDll()]);
+        var real = await AuditRepo.RealRepositoryCheckAsync();
         real.ExitCode.ShouldBe(0, real.Text);
     }
 

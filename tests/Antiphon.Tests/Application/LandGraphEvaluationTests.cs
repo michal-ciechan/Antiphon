@@ -542,7 +542,19 @@ public sealed partial class LandGraphEvaluationTests
         /// of the same output, and the repository does not change during a run.</summary>
         internal static Task<ToolRun> RealRepositoryRunAsync() => RealRepositoryRun.Value;
 
-        private static readonly Lazy<Task<ToolRun>> RealRepositoryRun = new(() => RunToolAtAsync(RepoRoot()));
+        private static readonly Lazy<Task<ToolRun>> RealRepositoryRun = new(async () =>
+        {
+            // An approving check ran the same tool on the same tree, exited 0 only because the tool did, and relays its
+            // output. A refusing check may not have reached the tool, so then the tool runs on its own.
+            var check = await RealRepositoryCheckAsync();
+            return check.ExitCode == 0 ? check : await RunToolAtAsync(RepoRoot());
+        });
+
+        /// <summary>The land-graph-audit check of the real repository, run once per process.</summary>
+        internal static Task<ToolRun> RealRepositoryCheckAsync() => RealRepositoryCheck.Value;
+
+        private static readonly Lazy<Task<ToolRun>> RealRepositoryCheck =
+            new(() => RunScriptAsync(RepoRoot(), "-Check", extra: ["-ToolPath", ToolDll()]));
 
         internal static async Task<ToolRun> RunToolAtAsync(string root, params string[] extra)
             => await RunToolWithEnvironmentAtAsync(root, null, extra);
