@@ -143,3 +143,127 @@ scripts/antiphon checkpoints run .antiphon/c2143-plan.yaml --rows "$row" \
   --total-timeout-override-reason "CARD-2143 one build and driver at twice the 859.8 s paired p95" \
   --hard-wall-timeout 36m
 ```
+
+## Verification design
+
+### Inspection
+
+Read at `b44a3a5d2092d3b7dbbc2a559755842408709b5e`. S1 adds the entire test class. There are no changed test bodies at this revision. Reachability below follows the source and the [Windows investigation](../../investigations/2026-12-23-card-2143-card-file-mutation-can-proceed-without-its-repository-lease-root-resolved-once.md). CP-1 must establish it on the actual fixture.
+
+| Bodies and nearest fixtures read | Boundary → witnesses |
+|---|---|
+| CardTaskFileServiceTests first sync, skips, dry run, sweep and World, CardTaskFilePostgresTests.C2137, CardFilePrivacyOwnershipTests subdirectory case, RecordingGitWorkspaceService | EnterBoardAsync → EnterProjectAsync, GitWorkspaceService direct reads and timeout conversion, CardTaskFileSyncGate keys → V/R-1, 2, 4, 5, 8, 9. C2137 initializes before admission. |
+| CardFilePrivacyRecoveryTests revocation and FaultRepository, CardFilePrivacyWorld, InMemoryCardTaskFileStore, [InMemoryRows](../../../tests/Antiphon.Tests.Support/TestHelpers/Ports/InMemoryRows.cs), [InMemorySetBasedWriter](../../../tests/Antiphon.Tests.Support/TestHelpers/Ports/InMemoryTransactions.cs#L239), CardTaskFileStore.FindBoardAsync | Project ID, copied board with project, stored pin update, InspectBoardAsync and policy → V/R-1, 6, 7. |
+| CardFilePrivacySyncTests removal, unstage and preview, CardFilePrivacyConcurrencyTests cancellation, CardFileTestRepository, CardFileBoardLookupTests repair cases | SyncBoardAsync through final StatusUnderGateAsync, repository state, NoteSkipReason, SyncAllAsync and clean skips → V/R-3, 5, 7–9. |
+| CardFileSyncEndpoints POST, CardFilePrivacyHostedServiceTests tick, hosted ExecuteAsync, AntiphonComposition pre-commit callback and SweepRepositoryAsync | Common awaited service entry → V/R-1–9. V/R-3 exercises the sweep loop. HTTP mapping, timer and pre-commit wiring stay unchanged. |
+
+### Delivery inventory
+
+Zero new or changed asynchronous deliveries or recovery protocols. The endpoint awaits the board result, the tick awaits SyncAllAsync and the pre-commit callback awaits SweepRepositoryAsync. No queue, session input, enqueue failure or crash handoff. Observe completed effects by board ID, stored child pin, relative paths and model commit identity. V-3 retries on the next ordinary call with the same lookup. It substitutes direct invocation for the timer, memory for persistence and model Git state for external I/O. Restart durability is outside this proof.
+
+### Fixture and common assertions
+
+Use the [S1 fixture](#testdesign-handoff) in nine parameterless Unit tests. Keep variants inside their method. Give each independent example fresh rows, gate, lookup, model and disposable temporary tree. Retain them across calls within a retry. Use enabled settings, unarchived rows, Private repository visibility, opt-in, Inherit visibility, valid IDs and `LabelsJson = "[]"`. Default to an unpinned A/child project with toplevel A. For a divergent pin use project path A and pin B/child with slug lease. Create only the needed directories. Both checkouts must be usable independently. No sibling owner.
+
+- Use the [override signature](../../../tests/Antiphon.Tests/TestHelpers/RecordingGitWorkspaceService.cs#L31) locally. Record intent, full working directory and outcome. For eligible targets answer membership true even before the scripted miss. For missing or negative targets answer any legacy identity question with a miss. Consume a fault only on the intended toplevel question, then return the real parent on every later question. Never call the base runner. Record unexpected requests for failure outside the service catches. A missing injection cannot pass. In V-1 through V-6 count one direct identity resolution per eligible attempt while the project is held. In V-5 require one membership decision across both inspections. Count logical questions after the decisive observations, independently of CLI spelling. Record the old second membership read in V-7 without failing that compatibility case.
+- Return copied working paths, index and HEAD dictionaries from InspectAsync. Model a valid empty HEAD separately from a failed HEAD read. Use child-relative slash keys under `docs/cards/lease/`, converting absolute paths at the port. Ignore protection succeeds, desired paths are unignored, missing reads return null. Record attempted effects before applying them. Delete and write update working bytes, unstage removes index entries, and commits apply exactly their null removals or non-null additions to index and HEAD. Return distinct successful removal and publication SHAs. Check contents by identity and normalized text. Preserve raw bytes for unchanged snapshots.
+- **No effects** means unchanged stored slug/path, lookup generation and reinspection, working bytes, index, HEAD and commit identity, plus no temporary cleanup, delete, unstage, commit, write or ignore installation. Take independent snapshots before retry. For routing refusal also require no repository content inspection. **Unavailable** adds D-3's complete failure shape on the requested board, including both git_error skips, counts (0,0,0), null SHA, generic error without injected diagnostic or path, ineligible status_unavailable, git_error in warnings, both pending flags null and RemovalPending true. A caught sweep exception with card_file_sync_error fails this check.
+- Verify external holders were acquired. Use the raw shared gate with wait false and a live token for probes. Dispose successful probes immediately, release holders in finally and check reacquisition after unwind. Record observations in callbacks and assert after awaiting the call. Keep an unexpected exception distinct from a returned result. Require the named callbacks to have fired before interpreting probes. No waiting on a held key.
+
+### Proves it works now
+
+Both [checkpoint rows](#checkpoints) select this service class. Call SyncBoardAsync live unless specified. Each V and matching R share one method. Assert the R observation first after fixture prerequisites, so a missing guard fails for the intended reason.
+
+| ID | Method | Case and expected outcome after S2 |
+|---|---|---|
+| V-1 | `CardFileSyncAdmissionTests.C2143_Timeout_blocks_pin_and_files` | Hold A. Return (−1, empty, timeout) once through the Git override. Require unavailable and no effects. Release A. The next call resolves afresh, pins A/child and lease, invalidates ownership once, deletes old.md and writes only CARD-0001-demo.md and INDEX.md. Counts (2,1,0), autocommit_disabled. |
+| V-2 | `CardFileSyncAdmissionTests.C2143_Miss_cannot_admit_late_checkout` | Hold A. At the first identity request return 128 with empty output and make subsequent reads usable immediately, including a valid HEAD tree with no entries. Require unavailable and no effects. Repeat independently with InspectAsync configured to throw on unborn HEAD. Neither arm may reach content inspection. |
+| V-3 | `CardFileSyncAdmissionTests.C2143_Fault_blocks_sweep_cleanup` | Opt out, pin A/child and lease, enable AutoCommit. Add staged.md only to index and retired.md to HEAD and index beside working-only old.md. Hold A and throw a tagged IOException once on toplevel. SyncAllAsync must return one unavailable board with no effects. Check NeedsInspection on its opted-out entry before releasing A. Next sweep deletes old.md, unstages only staged.md, commits only retired.md removal, publishes nothing and returns the removal SHA. All sets empty, both flags false and NeedsInspection now false. |
+| V-4 | `CardFileSyncAdmissionTests.C2143_Pinned_child_contends_on_parent` | Hold B only. Capture three independent outcomes in order for the divergent pin, unpinned project B/child and unpinned project B. Require three 409 card_file_sync_running conflicts and no effects. The direct-root case separates key selection from ignoring contention. |
+| V-5 | `CardFileSyncAdmissionTests.C2143_Leases_span_reconciliation` | Divergent pin, no holder, AutoCommit on. Put old.md in working, index and HEAD. At first inspection, removal commit, writes, publication commit and post-publication inspection require both project and B unavailable. A remains free. Require temporary cleanup, deletion and successful removal commit before either write, then publication of both desired files with the second SHA returned. All managed operations use B/child. Final status eligible and drained, both leases released. |
+| V-6 | `CardFileSyncAdmissionTests.C2143_Routing_change_refuses` | Start pinned A/child with project path A/child. On first root validation only, use Boards.Edit to change just the pin to B/child. Independently change just ProjectId to a second seeded project with identical path and visibility. Keep both gates free initially. Each call must be unavailable with no effects relative to the injected state. |
+| V-7 | `CardFileSyncAdmissionTests.C2143_Policy_is_current` | Start pinned, AutoCommit on, empty model. At first root validation change only SyncCardFiles to false in storage. Expect board_not_opted_in, no writes, no publication or SHA. Normal temporary cleanup is allowed. |
+| V-8 | `CardFileSyncAdmissionTests.C2143_Dry_run_keeps_projection` | Preview free, then preview under held A with one project toplevel timeout. Both return DryRun true, (2,1,0), dry_run and no commit SHA with no effects. With A still held let resolution succeed and require the busy conflict. Require the same with a divergent pin and A held, B free. On a clean opted-out board require NeedsInspection to remain true. |
+| V-9 | `CardFileSyncAdmissionTests.C2143_Admission_exits_release` | Independently hold the project only, cancel during identity lookup, then cancel at first inspection. Require busy, propagated cancellation, propagated cancellation respectively. Also cover disabled (409 card_file_sync_disabled), missing board (404 not_found), pathless (no_repository_path, both false), missing directory and negative membership (not_a_git_repository, cleanup unknown and required), unsafe root (409 unsafe_card_file_path). No effects, both keys free after each exit. |
+
+### Guards the regression
+
+| ID | Method | Decisive observation and reachability on S1 |
+|---|---|---|
+| R-1 | `CardFileSyncAdmissionTests.C2143_Timeout_blocks_pin_and_files` | First pin pair must remain null and the effect log empty. The real timeout conversion returns null. The old project-only lease admits pinning, one deletion and two writes. Assert before the successful retry. |
+| R-2 | `CardFileSyncAdmissionTests.C2143_Miss_cannot_admit_late_checkout` | First check no deletion or writes in the usable-HEAD arm. S1 loses the sentinel and publishes both files after the miss. Init alone can already fail with git_error during inspection and cannot establish the regression. |
+| R-3 | `CardFileSyncAdmissionTests.C2143_Fault_blocks_sweep_cleanup` | First sweep log must be empty. S1 swallows the lookup exception and attempts temporary cleanup, deletion, unstage and removal commit. NeedsInspection must still be true on refusal. A later index probe could otherwise hide a false clean mark. |
+| R-4 | `CardFileSyncAdmissionTests.C2143_Pinned_child_contends_on_parent` | Compare the complete outcome triple before checking effects. S1 returns success with two writes and one deletion for the divergent pin because A is free. Both ordinary controls conflict. |
+| R-5 | `CardFileSyncAdmissionTests.C2143_Leases_span_reconciliation` | First inspection must deny a B probe. S1 holds the project and A, so B can be entered. Require every later phase and the final state as well. A successful commit alone says nothing about exclusion. |
+| R-6 | `CardFileSyncAdmissionTests.C2143_Routing_change_refuses` | Capture both examples before asserting the pair of effect logs empty. S1 reads the edited row after validation and reconciles both. InMemoryRows copies scalars, so editing the stored row leaves the routing copy intact. |
+| R-7 | `CardFileSyncAdmissionTests.C2143_Policy_is_current` | S1 passes. Assert zero writes first. The stored opt-out leaves the identity unchanged and the card otherwise publishable. Reusing the earlier policy would write both files. |
+| R-8 | `CardFileSyncAdmissionTests.C2143_Dry_run_keeps_projection` | S1 passes. Check free-preview effects first. Seed NoteSkipReason(boardId, child, sentinel) before projection and repeat it afterwards expecting false. This detects clearing or changing the board-specific cache. Use NeedsInspection on the opted-out entry, since opted-in boards always need inspection. |
+| R-9 | `CardFileSyncAdmissionTests.C2143_Admission_exits_release` | S1 passes. Check the project conflict with repository free. Cancel a linked token and throw from the selected callback only, probing with an uncancelled token afterwards. Require contention on both keys at inspection before cancellation. Keep unsafe validation throwing every time because the legacy best-effort helper swallows its first ordinary failure. |
+
+### Guard inventory
+
+The [proposed controls](#guard-inventory-and-positive-controls) are finalized here. These are the same thirteen guards. Identity, exclusion and lifetime protect all downstream effects, including opt-out cleanup.
+
+| Guard | Plan decision and invariant | Control |
+|---|---|---|
+| G-1 | D-1.1 Project contention stops entry | PC-1 |
+| G-2 | D-1.2 The pin takes precedence | PC-2 |
+| G-3 | D-1.3 The returned Git root names the lock | PC-3 |
+| G-4 | D-1.3 Missing identity closes this attempt | PC-4 |
+| G-5 | D-1.3 An ordinary lookup fault cannot authorize cleanup | PC-5 |
+| G-6 | D-1.3 Repository contention stops entry | PC-6 |
+| G-7 | D-1.4 Effective configured paths must match | PC-7 |
+| G-8 | D-1.4 Project IDs must match | PC-8 |
+| G-9 | D-1.4 Publication uses current policy | PC-9 |
+| G-10 | D-1.6 Both leases span reconciliation and status | PC-10 |
+| G-11 | D-1.6 Unwind releases acquired leases | PC-11 |
+| G-12 | D-1.5 and D-3 Preview is read-only | PC-12 |
+| G-13 | D-3 Cancellation propagates | PC-13 |
+
+### Positive controls
+
+**Binding required after Code.** Each row is one recipe, variant **a**, classified `higher-tier-required` (`binding-missing`). The case is the matching V/R fixture above. Edit just the named production decision in the S2 partials, retaining every other check. For the three-way comparison, busy always means the exact conflict, success requires the expected effects and unavailable means the D-3 result. Capture the outcomes before checking their secondary details.
+
+| ID | Compiling defect and discriminating case | Detecting filter | First decisive red, expected → mutant |
+|---|---|---|---|
+| PC-1 | Keep the nonblocking project acquisition but allow a null lease to continue. Only the project is held. | `/*/*/CardFileSyncAdmissionTests/C2143_Admission_exits_release` | Project busy → success. |
+| PC-2 | Set the configured routing value to the project path alone, retaining the pin-first comparison on the authoritative row. A is free. | `/*/*/CardFileSyncAdmissionTests/C2143_Pinned_child_contends_on_parent` | Three busy → unavailable, busy, busy. |
+| PC-3 | Pass the validated target directory to repository acquisition in place of the resolved root. Child keys are free. | `/*/*/CardFileSyncAdmissionTests/C2143_Pinned_child_contends_on_parent` | Three busy → success, success, busy. |
+| PC-4 | Coalesce a null toplevel to the validated child before the missing-root branch. The held parent does not cover that key. | `/*/*/CardFileSyncAdmissionTests/C2143_Timeout_blocks_pin_and_files` | First stored pins (null, null) → (A/child, lease). The same defect permits the late-checkout deletion in R-2. |
+| PC-5 | In the ordinary lookup catch assign the child as lock key and continue. Opt-out still permits removal. | `/*/*/CardFileSyncAdmissionTests/C2143_Fault_blocks_sweep_cleanup` | Empty first log → temporary cleanup, delete, unstage and removal commit. |
+| PC-6 | Keep repository acquisition but allow its null lease to proceed for all resolved targets. B itself is held. | `/*/*/CardFileSyncAdmissionTests/C2143_Pinned_child_contends_on_parent` | Three busy → three successes. |
+| PC-7 | Remove only the path inequality from the mismatch refusal. Project ID stays equal in the first case. | `/*/*/CardFileSyncAdmissionTests/C2143_Routing_change_refuses` | Effects present (false, false) → (true, false). |
+| PC-8 | Remove only the project inequality. Both paths match in the second case. | `/*/*/CardFileSyncAdmissionTests/C2143_Routing_change_refuses` | Effects present (false, false) → (false, true). |
+| PC-9 | Pass the routing copy to policy inspection after successful binding. That copy is opted in. | `/*/*/CardFileSyncAdmissionTests/C2143_Policy_is_current` | Written 0 → 2 after revocation. |
+| PC-10 | Dispose the acquired repository lease immediately after admission. The gate lease tolerates later disposal. | `/*/*/CardFileSyncAdmissionTests/C2143_Leases_span_reconciliation` | B acquired by first inspection probe false → true. |
+| PC-11 | Omit repository disposal on unwind by retaining acquisition and dropping its using scope. Cancel inside inspection. | `/*/*/CardFileSyncAdmissionTests/C2143_Admission_exits_release` | A reacquired after inspection cancellation true → false. |
+| PC-12 | Pass false for dryRun into reconciliation after successful preview admission. Free unpinned target runs first. | `/*/*/CardFileSyncAdmissionTests/C2143_Dry_run_keeps_projection` | Empty first effect log → temporary cleanup, deletion and two writes. |
+| PC-13 | Return the ordinary unavailable result from the lookup cancellation branch. Leave inspection cancellation intact. | `/*/*/CardFileSyncAdmissionTests/C2143_Admission_exits_release` | Lookup OperationCanceledException → returned git_error. |
+
+Code runs V/R only. Review judges ordinary receipts and this design before land. At confirmed operation O and verified landed L, the [binder](../../mechanical-pc-contract.md) must resolve reviewed source, exact symbols, unique byte replacements, allowed files, hashes, assertion sites, commands, outputs and identities against L. No Low execution from prose. Separately commissioned SourceLanding Mutation runs **all 13** one at a time with the [checkpoint driver](../../testing-and-build.md#mutation-stage-positive-control-execution-card-0451), exact filter above, Min 1, no suffix. For each forced build and run require one named execution, zero skips. Baseline exit 0 passes, mutant exit 1 fails only the named assertion, restore exact bytes even on failure, rebuilt green exit 0 passes. Wrong red, missing callback, survival, stale output, failed build or roster drift earns no credit. Use fresh external phase evidence and restoration records. No snapshot commits or pushes.
+
+### Out of scope
+
+No changes to status, settings, repair, move ordering, Git process timeout handling, or cross-process ownership. The timeout is a result injection. A late usable model follows a miss and never changes an admitted directory. Repeating root probes, hashes or lease checks per effect against outside writers on owned paths is complexity under CARD-2590. Post-effect inspection observes reconciliation's own changes.
+
+### Existing tests affected
+
+Retain the [CARD-1782 inventory](#existing-tests-affected) and rc callers above. No existing edits or migration, public DTO/route, operation label, remote script function or statement-budget impacts. Only the new class is in ordinary scope.
+
+**Windows only.** Native junctions in CardFilePrivacyPathTests.Reparse_alias_refuses_sync_and_content_mutations_before_pinning_or_touching_outside_bytes (root, cards, board) stay in Windows rc. The portable fault in V-9 checks refusal and release only. No Windows-specific CP or mutant.
+
+### Checkpoint evidence
+
+Keep the single [closed table and invocation](#checkpoints) above. Use one isolated, slot-gated build per committed input and the same exact class filter once per row, `--min-executed 9`. No argument expansion or other Unit shards. Inspect all nine distinct names in each fresh TRX. CP-1 must show precisely R-1 through R-6 red, 3 passes, 0 skips. CP-2 requires 9 passes, 0 failures, 0 skips. Import confirms manifest shape only. Retain provenance, logs, phase timings and the actual failure observations separately for each SHA.
+
+The Windows import read both rows in 144 s including cold launcher and tool setup (59 s for the checkpoint tool). In the ignored YAML change `build.slotWaitMinutes` from 45 to 7, `timeouts.rowMinutes` from 15 to 27 and both `timeoutMinutes` from 30 to 5. The [scheduler](../../../tools/Antiphon.Checkpoints/Execution/RunScheduler.cs#L384) uses the larger allowance for the build. Keep the [single-row total override](#checkpoints) and its reason. The serialized `totalMinutes: 90` default is separate from the [selected execution budget](../../../tools/Antiphon.Checkpoints/CheckpointApp.cs#L727).
+
+### Cost
+
+- **Ordinary V/R floor (Code) 20 min** = 2 × 10 min for `/*/Antiphon.Tests.Application/CardFileSyncAdmissionTests/*`. Per row 470 s build + 90 s setup/discovery + 9 s tests + 16 s teardown + 15 s remainder = 600 s. The [352-pair proxy](2026-12-23-card-2269-evidence-and-scratch-retention-plan.md#performance-budget) gives 568.7 s median rounded up to 10 minutes for planning. Deadlines use twice measured p95, rounded up. Build 782.4 s → 27 min, driver 140.6 s → 5 min, paired 859.8 s → 29 min, combined wait 210 s → 7 min. Keep the explicit single-row override reason and 36 min hard wall above. Default derived total is max(30, 2 × 20 + 10) = 50 min for the manifest, 30 for each separate invocation.
+- **Mutation floor 481 min** = 156 baseline + 156 red + 13 edit/restore + 156 green. For each exact filter in Positive controls allow 12 min per forced build with setup and driver, plus one minute per control. The [43 single-result pairs](2026-12-21-card-2605-two-parent-merge-publication-plan.md#cost) give median 700.29 s and p95 936.44 s (run `20261219-204525-7f3c`, SHA `1d2ec58bb678212c5133e002a679a5af350db586`). Driver p95 239.76 s supports about 8 min separately. Twice the pair p95 is 31.2 min, a tail estimate for binding, never a combined cycle deadline. Apply R1 to any selection or run forecast or observed over 30 min. **Combined floor 501 min** across independent invocations, excluding admission, bootstrap, binding and reruns.
+- **[R10 and R11](../../test-performance-standards.md#r11-stage-checklists), questions 1–6.** Every method and internal example has 0 setup + 0 product + 0 teardown child starts including launchers, 0 s on Linux and at 0.6 s/start on Windows. Assembly discovery and projection compilation are shared. SharedStoreWarmup has no default-store consumer. One board, one card and one stale working entry suffice. Add only the paths or second project needed to distinguish the named branch. Direct seed, in-process Git answers, empty directories and callback cancellation need no history, CLI contract, clock, polling or sleep.
+- **Questions 7–12.** Reuse the admitted target through final status. Preserve the fresh policy read. Index state by relative path and compare sets once, avoiding per-item rescans. Independent fixtures can overlap without a process limiter. Keep successive attempts in one fixture serial. Two distinct build inputs require two builds. Both use native outputs so the second can reuse warm state. The single class covers all changed decisions and the common caller boundary. It saves 16 driver launches versus nine filters per SHA. Credit **0 minutes** of savings because marginal startup is unmeasured and changed PC inputs require rebuilds.
+- No missing seam or blocking budget gap. All phase splits and Windows estimates remain provisional. Keep the [measurement plan](#performance-budget) under CARD-2143/1404, separating CP-1 reds and slot waits. Report store and Git decisions, setup, I/O, actual starts and unknown timings with each run. Recalibrate from up to 20 routine successes per platform/filter over 14 days.
+
+**Handoff** — guards=13, mapped=13, missing=0, duplicate PC maps=0. Code owns CP-1 and CP-2. Post-land Mutation owns all 13 PCs.
