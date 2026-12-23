@@ -1106,10 +1106,12 @@ acceptance run.
 
 ### Workspace slots before an rc run (CARD-0824 S1)
 
-The orchestrator that starts a whole rc qualification run first cold-resets every runner's workspace
-slots (`scripts\antiphon.cmd workspace-slots cold-reset --all-runners --reason "rc qualification <rc branch> <sha12>"`)
-so the Linux repair tasks of that run start from fresh native build output, and records the request ids
-with the run. The Windows Full run itself uses its own candidate directory, not a slot.
+Before a whole rc qualification run, the orchestrator runs
+`scripts\antiphon.cmd workspace-slots cold-reset --all-runners --reason "rc qualification <rc branch> <sha12>"`
+and records the request ids so Linux repair tasks start from fresh native build output.
+The command targets runners advertising `workspaceSlotV1` and skips catalogue rows marked
+`unavailableReason: "retired"`. A drain alone still permits a reset. An explicit `--runner`
+request goes directly to the named runner and reports any failure. The Windows Full run uses its own candidate directory.
 
 The command then prints one `runner=<id> quarantined=<n> open=<open>/<limit>[ degraded]` line per runner that answered
 (CARD-2503), read from `GET /api/session-runners` `workspaceSlotPool` after the resets; `open=unknown` means the row

@@ -9,7 +9,7 @@
 // file the server creates at startup (the CLI passes ANTIPHON_OPERATOR_TOKEN_FILE, else the server's default path); the token
 // is never printed. Without --slot every slot of the runner is targeted. A Free slot is cold-reset at once; a leased slot only
 // records the request as pending and runs it inside its release, so the call never waits for leased slots. --all-runners
-// targets every runner whose features advertise workspaceSlotV1. The request id and each slot's outcome are printed. After the
+// targets every non-retired runner advertising workspaceSlotV1. The request id and each slot's outcome are printed. After the
 // resets (CARD-2503) one GET /api/session-runners reads each answering runner's heartbeat workspaceSlotPool and prints
 // runner=<id> quarantined=<n> open=<open>/<limit>[ degraded]; open=unknown when the row, its pool or the GET is unavailable (a
 // failed GET is also reported on stderr) and never changes the exit. Exit 0 when every runner answered with no quarantined slot
@@ -60,7 +60,7 @@ namespace Antiphon.Nightly
         /// <summary>The runner; empty with --all-runners.</summary>
         public string Runner { get; init; } = "";
 
-        /// <summary>cold-reset: every runner that advertises workspaceSlotV1.</summary>
+        /// <summary>cold-reset: every non-retired runner that advertises workspaceSlotV1.</summary>
         public bool AllRunners { get; init; }
 
         /// <summary>cold-reset: the slots; empty: all of them.</summary>
@@ -229,6 +229,8 @@ namespace Antiphon.Nightly
                 var rows = catalogue is JsonArray array ? array.ToArray() : catalogue == null ? Array.Empty<JsonNode>() : new[] { catalogue };
                 foreach (var row in rows)
                 {
+                    // Retired runners can still advertise cached features.
+                    if (Text(Field(row, "unavailableReason")) == "retired") continue;
                     var features = Field(row, "features");
                     var names = features is JsonArray list ? list.Select(Text) : features == null ? Enumerable.Empty<string>() : new[] { Text(features) };
                     // PowerShell's -contains: case-insensitive.
@@ -236,7 +238,7 @@ namespace Antiphon.Nightly
                 }
                 if (runners.Count == 0)
                 {
-                    host.Out.WriteLine("no runner advertises workspaceSlotV1; nothing to cold-reset");
+                    host.Out.WriteLine("no workspaceSlotV1 targets; nothing to cold-reset");
                     return 0;
                 }
             }
