@@ -488,11 +488,61 @@ public sealed class C2541QuarantineAutoReleaseTests
     }
 
     [Test]
-    public async Task C2541_Pass_stops_evidence_copy(CancellationToken ct)
+    public async Task C2541_Pass_gives_interrupted_proof_a_full_turn(CancellationToken ct)
     {
         using var scratch = Create();
         var scans = new ResetScan();
         using var pool = scratch.Pool(processes: scans);
+        if (await OpenSettledAsync(scratch, pool, scans, ct) is not { } a)
+            return;
+        scratch.Clock.Advance(TimeSpan.FromSeconds(1));
+        var lease = await pool.LeaseAsync(scratch.RequestB(), ct);
+        scans.Arm(lease.Path, false);
+        (await pool.ReleaseAsync(new(lease.SlotId, lease.Generation, TaskB, TaskSettled: true), ct))
+            .Outcome.ShouldBe("quarantined");
+        scans.Clear();
+        var b = QuarantineSnapshot.Capture(pool.Ledger(), lease.Path, TaskB, lease.Generation);
+
+        // Model aggregate proof time at the first scan. B's final scan adds no further time.
+        var start = scratch.Clock.GetUtcNow();
+        var charged = new HashSet<string>();
+        scans.OnScan = (path, _) =>
+        {
+            if (charged.Add(path))
+            {
+                var remaining = start.AddSeconds(20) - scratch.Clock.GetUtcNow();
+                var cost = TimeSpan.FromSeconds(path == a.Worktree ? 12 : 10);
+                scratch.Clock.Advance(cost < remaining ? cost : remaining);
+            }
+            return path == a.Worktree ? new(true, [new(42, "busy", "cwd")]) : new(true, []);
+        };
+        try
+        {
+            await pool.MaintainAsync(ct);
+            var first = pool.Ledger();
+            QuarantineSnapshot.NoRelease(first);
+            var rows = first.QuarantinedDirectories.ToDictionary(row => row.DirId);
+            a.AssertHeld(rows[a.Id], "automatic: holders", start.AddSeconds(12));
+            b.AssertHeld(rows[b.Id], QuarantineSnapshot.BudgetHold, start.AddSeconds(20));
+
+            scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+            start = scratch.Clock.GetUtcNow();
+            charged.Clear();
+            await pool.MaintainAsync(ct);
+            var second = pool.Ledger();
+            rows = second.QuarantinedDirectories.ToDictionary(row => row.DirId);
+            b.AssertClosed(second, rows[b.Id], start.AddSeconds(10));
+            a.AssertHeld(rows[a.Id], QuarantineSnapshot.BudgetHold, start.AddSeconds(20));
+        }
+        finally { scans.OnScan = null; }
+    }
+
+    [Test]
+    public async Task C2541_Pass_stops_evidence_copy(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var scans = new ResetScan();
+        using var pool = scratch.Pool(Settings(settings => settings.EvidenceCapBytes = 23), processes: scans);
         if (await OpenSettledAsync(scratch, pool, scans, ct) is not { } row)
             return;
         const string first = ".antiphon/reports/a.md", second = ".antiphon/reports/b.md";
@@ -520,9 +570,12 @@ public sealed class C2541QuarantineAutoReleaseTests
 
         scratch.Clock.Advance(TimeSpan.FromMinutes(15));
         await pool.MaintainAsync(ct);
-        File.ReadAllText(Path.Combine(retained, first)).ShouldBe("first bytes");
-        File.ReadAllText(Path.Combine(retained, second)).ShouldBe("second bytes");
-        row.AssertClosed(pool.Ledger(), scratch.Clock.GetUtcNow());
+        var state = pool.Ledger();
+        row.AssertClosed(state, scratch.Clock.GetUtcNow());
+        File.ReadAllBytes(Path.Combine(retained, first)).ShouldBe("first bytes"u8.ToArray());
+        File.Exists(Path.Combine(retained, second)).ShouldBeTrue();
+        File.ReadAllBytes(Path.Combine(retained, second)).ShouldBe("second bytes"u8.ToArray());
+        state.Attention.ShouldNotContain(item => item.Key == WorkspaceSlotCodes.EvidenceTruncated);
     }
 
     [Test]
@@ -646,6 +699,77 @@ public sealed class C2541QuarantineAutoReleaseTests
         public override long GetTimestamp() => elapsed.GetTimestamp();
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
             _frozen.CreateTimer(callback, state, dueTime, period);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2541_Pass_finishes_registration_before_propagating_cancellation(bool recovery, CancellationToken ct)
+    {
+        using var scratch = Create();
+        var scans = new ResetScan();
+        QuarantineSnapshot row;
+        WorkspaceSlotLease b;
+        string sibling, pointer;
+        using (var pool = scratch.Pool(processes: scans))
+        {
+            if (await OpenSettledAsync(scratch, pool, scans, ct) is not { } original)
+                return;
+            row = original;
+            b = await pool.LeaseAsync(scratch.RequestB(), ct);
+            Plant(b.Path, "marker", "live B");
+            sibling = GitDir(b.Path);
+            pointer = File.ReadAllText(Path.Combine(sibling, "gitdir"));
+            if (recovery)
+            {
+                using var beforeGrant = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                pool.PhaseCut = phase =>
+                {
+                    if (phase == "after-quarantine-worktree-unlink")
+                        beforeGrant.Cancel();
+                };
+                try { await Should.ThrowAsync<OperationCanceledException>(() => pool.StartAsync(beforeGrant.Token)); }
+                finally { pool.PhaseCut = null; }
+                Path.Exists(row.Worktree).ShouldBeFalse();
+                File.ReadAllText(Path.Combine(row.Registration, "gitdir")).ShouldBe(row.Pointer);
+                row.AssertHeld(row.Single(pool.Ledger()), null, null, started: true);
+            }
+
+            using var caller = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            int unlinks = 0, initial = 0, remaining = 0;
+            pool.BeforeRegistrationUnlink = () =>
+            {
+                // The walk is serial. At the second unlink the first child has actually gone.
+                if (++unlinks == 1)
+                    initial = RegistrationEntries();
+                else if (unlinks == 2)
+                {
+                    remaining = RegistrationEntries();
+                    caller.Cancel();
+                }
+            };
+            try { await Should.ThrowAsync<OperationCanceledException>(() => pool.StartAsync(caller.Token)); }
+            finally { pool.BeforeRegistrationUnlink = null; }
+            caller.IsCancellationRequested.ShouldBeTrue();
+            ct.IsCancellationRequested.ShouldBeFalse();
+            remaining.ShouldBeGreaterThan(0);
+            remaining.ShouldBe(initial - 1);
+            var intent = row.Single(pool.Ledger());
+            row.AssertHeld(intent, null, null, started: true);
+            intent.AutoRemovalRegistration.ShouldNotBeNull().GitDirPointer.ShouldBe(row.Pointer);
+            Path.Exists(row.Worktree).ShouldBeFalse();
+            Path.Exists(row.Registration).ShouldBeFalse();
+
+            int RegistrationEntries() =>
+                Directory.EnumerateFileSystemEntries(row.Registration, "*", SearchOption.AllDirectories).Count();
+        }
+
+        using var restarted = scratch.Pool(processes: scans);
+        await restarted.StartAsync(ct);
+        row.AssertClosed(restarted.Ledger(), scratch.Clock.GetUtcNow());
+        AssertLeased(restarted, b);
+        File.ReadAllText(Path.Combine(b.Path, "marker")).ShouldBe("live B");
+        File.ReadAllText(Path.Combine(sibling, "gitdir")).ShouldBe(pointer);
     }
 
     [Test]
@@ -947,9 +1071,10 @@ internal sealed class QuarantineSnapshot(QuarantinedDirectoryRecord original, st
         File.ReadAllText(Path.Combine(Registration, "gitdir")).ShouldBe(Pointer);
     }
 
-    public void AssertClosed(WorkspaceSlotLedgerState state, DateTimeOffset at)
+    public void AssertClosed(WorkspaceSlotLedgerState state, DateTimeOffset at) => AssertClosed(state, Single(state), at);
+
+    public void AssertClosed(WorkspaceSlotLedgerState state, QuarantinedDirectoryRecord row, DateTimeOffset at)
     {
-        var row = Single(state);
         AssertIdentity(row);
         row.IsOpen.ShouldBeFalse();
         row.Disposition.ShouldBe("Pushed");

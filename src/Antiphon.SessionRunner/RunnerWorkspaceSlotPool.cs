@@ -87,6 +87,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     /// <summary>Test seam: named phase cuts (enter, picked, leasing, leased, releasing, before-clean, free, ...).</summary>
     internal Action<string>? PhaseCut { get; set; }
 
+    // Test seam for cancellation between registration children in either removal path.
+    internal Action? BeforeRegistrationUnlink { get; set; }
+
     /// <summary>Test seam: invoked when a lease starts waiting for a Releasing slot (after its timer exists).</summary>
     internal Action? WaitingForRelease { get; set; }
 
@@ -2214,7 +2217,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                     using var unlink = new RecheckUnlink(pass);
                     await RunnerWorkspaceNoFollowDelete.DeleteOwnedAsync(registration, current.Identity, proof.Entries,
                         null, null, unlink.Token, metadataOnly: true, expectedLeaf: current, protectRepositoriesUnder: registration,
-                        registration: true, beforeDisposition: _ =>
+                        registration: true, confirmBeforeUnlink: BeforeRegistrationUnlink, beforeDisposition: _ =>
                         {
                             if (!RemovalAuthorized(entry) || _fence.Held())
                                 throw new RunnerWorkspaceNoFollowDelete.Refusal("scheduled_execution_not_authorized", worktree);
@@ -2338,6 +2341,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             await RunnerWorkspaceNoFollowDelete.DeleteOwnedAsync(owned.AdminDir, adminLeaf.Identity, adminEntries, null,
                 null, registration?.Token ?? ct, metadataOnly: true, expectedLeaf: adminLeaf,
                 protectRepositoriesUnder: owned.AdminDir, registration: true,
+                confirmBeforeUnlink: BeforeRegistrationUnlink,
                 beforeDisposition: _ =>
                 {
                     if (!RunnerWorkspaceNoFollowDelete.IsLinuxEntryAbsent(owned.Path))
