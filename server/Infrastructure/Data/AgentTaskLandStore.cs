@@ -176,7 +176,7 @@ public sealed class AgentTaskLandStore : IAgentTaskLandStore
         string cursorKey, CancellationToken ct) =>
         (from candidate in db.WorktreeResidueRunCandidates
          where candidate.RunId == runId && candidate.TaskId == taskId && candidate.AcceptedAt != null
-             && candidate.EndpointId == endpointId && candidate.LandingOperationId == operationId
+             && candidate.EndpointId == endpointId && candidate.LandingOperationId == operationId && candidate.LandRequestId == null
          from cursor in db.WorktreeResidueCandidateCursors
          where cursor.CandidateKey == cursorKey
          select new PublicationVisit(candidate, cursor)).SingleOrDefaultAsync(ct);

@@ -55,3 +55,23 @@ Additional S3 candidates use the next free IDs in this design.
 | G-211 / PC-211 | C1033_ScopeAndDedupAreExact | Allow a task whose project disagrees with its board. The unrelated task must be absent even on an unscoped run. |
 
 Review must resolve any missing or noncompiling control and the exact variant bindings before Mutation credit.
+
+## Review 4538e513 repairs
+
+These are additional unbound candidates for the same class. Every variant still
+needs its own method-scoped red, restoration and green. Ordinary red-first test
+results do not discharge any of them.
+
+| Guard and PC | ExactMethod | Candidate defect and red oracle |
+|---|---|---|
+| G-212 / PC-212 | C1033_RepairLegacyRecipient | Independently bypass current Execute, preview or original run execution. The exact pending hold, file and ref must survive. Refuse authorized resume separately and the same request must lack its terminal receipt. |
+| G-213 / PC-213 | C1033_RepairPublicationAlias | Drop the landing cooldown or allow abandoned cleanup through a local alias. The zero debit and absent request must fail. Blocking explicit cleanup fails the final Complete assertion. |
+| G-214 / PC-214 | C1033_RepairIssuedRetirement | Suppress an issued legacy release. The recorded retirement ID, finalization of the original intent and single attempt must agree. |
+| G-215 / PC-215 | C1033_RepairRequestCommit | For legacy and CardDone separately omit the admission link, queued outcome or landing cursor at request commit. The independent observer after interruption must see all three. |
+| G-216 / PC-216 | C1033_RepairRequestCommit | Ignore the earlier queued retry at the cap or charge abandonment. The persisted abandonment event, single historical request and zero new debit must agree. |
+| G-217 / PC-217 | C1033_RepairTerminalRequest | Accept the terminal request again. Both competing releases must win the single visit and the terminal request must stay out of the queue. |
+| G-218 / PC-218 | C1033_RepairMirrorLoser | Replay a lost claim after completion or a lost reply. A second call, changed receipt or retry date, or missing Deferred outcome fails. |
+| G-219 / PC-219 | C1033_RepairRunBoundEntry | Allow direct local or mirror dispatch without admission. Exercise exhausted, disabled, finished, active and missing run variants. Check the refusal pair and zero inspection and removal. |
+| G-220 / PC-220 | C1033_UnadmittedPublicationCannotStrandTask | Accept a sweep header alone. Expect admission_required, no pending request and subsequent valid admission. |
+| G-144 / PC-144 | C1033_AdmissionPrecedesIo | Select a second owned branch on the same attempt, or omit the original visit's command association after restoration. Check zero replacement debit, preserved bytes and the durable intent on the original visit. |
+| G-142 / PC-142 | C1033_ClaimsDoNotHoldDbAcrossIo | Move admission past first runner inspection. The independent writer must already see the charged visit and acquire the same locks at inspection and send. |

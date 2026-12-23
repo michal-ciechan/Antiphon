@@ -384,7 +384,22 @@ internal sealed class LandingSafetyHarness : IAsyncDisposable
     public async Task<LandRequestResult> RequestCleanupRetryAsync(Guid operationId, Guid? sweepRunId = null)
     {
         await using var scope = Services.CreateAsyncScope();
-        return await CreateLand(scope.ServiceProvider.GetRequiredService<AppDbContext>(), scope.ServiceProvider)
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        if (sweepRunId is Guid runId)
+        {
+            // C459_RunIntentPrecedesEnqueue starts at the publication lane, after selection.
+            var store = new WorktreeResidueSweepStore(db);
+            var key = PublicationLanePolicy.CursorKey(operationId);
+            await store.EnsureCursorsAsync([key], default);
+            var admission = new WorktreeResidueAdmission(store, new EfUnitOfWork(db), Clock);
+            var row = new WorktreeResidueRunCandidate
+            {
+                Id = Guid.NewGuid(), RunId = runId, Lane = nameof(WorktreeResidueLane.Publication),
+                TaskId = Fixture.TaskId, LandingOperationId = operationId, EvaluatedAt = Clock.GetUtcNow().UtcDateTime
+            };
+            if (await admission.AcceptAsync(row, key, default) is { } reason) throw new InvalidOperationException(reason);
+        }
+        return await CreateLand(db, scope.ServiceProvider)
             .RequestCleanupRetryAsync(Fixture.TaskId, operationId, sweepRunId, CancellationToken.None);
     }
 

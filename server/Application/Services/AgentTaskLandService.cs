@@ -488,9 +488,11 @@ public sealed class AgentTaskLandService
         request.RecoverySourceTaskId = op.RecoverySourceTaskId;
         request.RecoverySourceFullRef = op.RecoverySourceFullRef;
         // The debt, its retry count and cooldown must survive a lost wakeup together.
-        if (sweepRunId is Guid runId && await _store.FindPublicationVisitAsync(runId, taskId, operationId,
-                endpointId, PublicationLanePolicy.CursorKey(operationId), ct) is { } visit)
+        if (sweepRunId is Guid runId)
         {
+            var visit = await _store.FindPublicationVisitAsync(runId, taskId, operationId,
+                endpointId, PublicationLanePolicy.CursorKey(operationId), ct)
+                ?? throw new ConflictException("A scheduled cleanup requires an accepted visit.", "admission_required");
             var row = visit.Candidate;
             row.LandRequestId = request.Id;
             row.Outcome = nameof(WorktreeResidueCandidateOutcome.Queued);
