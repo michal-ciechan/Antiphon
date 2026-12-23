@@ -443,6 +443,7 @@ try
     app.MapSessionRunnerEndpoints();
     app.MapHostStatsEndpoints();
     app.MapHostLoadEndpoints();
+    app.MapTaskTimingEndpoints();
     app.MapHostEndpoints();
     app.MapOperatorEndpoints();
     app.MapOrchestratorEndpoints();

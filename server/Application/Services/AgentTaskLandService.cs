@@ -18,6 +18,7 @@ namespace Antiphon.Server.Application.Services;
 /// </summary>
 public sealed class AgentTaskLandService
 {
+    private readonly TaskTimingObserver? _timing;
     private readonly AgentTaskLandingProtocol? _protocol;
     private readonly IRepositoryMutationLease? _leases;
     private readonly ILandExecutionLease? _executionLeases;
@@ -59,8 +60,9 @@ public sealed class AgentTaskLandService
         AgentTaskLandingProtocol? protocol = null, IRepositoryMutationLease? leases = null, ILandingGit? landingGit = null,
         LandDeliveryBoundary? boundary = null, IOptions<GitSettings>? gitSettings = null,
         WorkspaceUseAdmission? workspaceUse = null,
-        RepositoryLeaseWaiters? leaseWaiters = null, ILandExecutionLease? executionLeases = null)
+        RepositoryLeaseWaiters? leaseWaiters = null, ILandExecutionLease? executionLeases = null, TaskTimingObserver? timing = null)
     {
+        _timing = timing;
         _executionLeases = executionLeases ?? (landingGit is null ? null
             : new Infrastructure.Git.LandExecutionLease(landingGit));
         _leaseWaiters = leaseWaiters;
@@ -1606,6 +1608,7 @@ public sealed class AgentTaskLandService
         await _unit.SaveAsync(ct);
         await scope.CommitAsync(ct);
         await ReleaseLandOwnerAsync(task.Id);
+        if (op != null && _timing != null) await _timing.LandingAsync(op, ct);
         await _boundary.ReachedAsync("terminal-committed", task.Id, terminal.Id, ct);
         await PublishAsync(task, ct);
     }

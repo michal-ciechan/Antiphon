@@ -15,7 +15,7 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
     CompletionNoteFlushQueue flushes, AgentSessionRuntime runtime, TimeProvider clock, LandDeliveryBoundary? boundary = null,
     IOptions<SupervisionSettings>? supervision = null,
     IAgentReportStore? reports = null, CheckCompactionBoundary? compactionBoundary = null,
-    LandReceiptScanCache? scanCache = null)
+    LandReceiptScanCache? scanCache = null, TaskTimingObserver? timing = null)
 {
     /// <summary>
     /// Kinds whose keyed row is also the caller's completion note: task-root conversation key,
@@ -455,6 +455,8 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
                 }
             }
             await uow.SaveAsync(ct);
+            if (timing != null && note.Kind == LandNotificationKind.TaskCompletion)
+                await timing.ReceiptAsync(note, ct);
             if (scanCache is null) return;
             if (note.State == LandNotificationState.Confirmed)
                 scanCache.Invalidate(note.Id);

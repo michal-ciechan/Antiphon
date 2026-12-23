@@ -14,8 +14,24 @@ namespace Antiphon.Server.Application.Services;
 public sealed class ReviewEvidenceCorrectionService(
     IReviewEvidenceCorrectionStore store, IUnitOfWork unitOfWork, IRowLocks rowLocks,
     ICardCompletionReviewEvidence usableEvidence, ICheckpointReceiptValidator validator,
-    TimeProvider clock, LandDeliveryBoundary boundary)
+    TimeProvider clock, LandDeliveryBoundary boundary, TaskTimingObserver? timing = null)
 {
+    internal async Task<ImportedCheckpointEvidence> ValidateAsync(AgentTask review, ReviewEvidenceCorrectionRequest request, CancellationToken ct)
+    {
+        var started = timing?.Start();
+        var outcome = "refused";
+        try
+        {
+            var result = await validator.ImportAsync(request, ct);
+            if (result.MissingRows.Length == 0) outcome = "ok";
+            return result;
+        }
+        finally
+        {
+            if (started.HasValue) await timing!.FinishAsync(review, "validation", started.Value, outcome, ct);
+        }
+    }
+
     private sealed record Assessment(string Behavior, Guid SubjectTaskId, string SourceSha,
         string SourceRef, string RepositoryPath);
 
@@ -35,7 +51,7 @@ public sealed class ReviewEvidenceCorrectionService(
         RequireReview(review, request);
         var old = await store.FindOutcomeAsync(request.PredecessorEvidenceId, ct);
         RequirePredecessor(old, review, request);
-        var imported = await validator.ImportAsync(request, ct);
+        var imported = await ValidateAsync(review, request, ct);
         if (imported.MissingRows.Length > 0)
             return new("incomplete", null, null, imported.MissingRows);
         await boundary.ReachedAsync("review-correction-prepared", reviewId, old!.Id, ct);

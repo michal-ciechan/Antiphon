@@ -23,6 +23,7 @@ namespace Antiphon.Server.Application.Services;
 /// </summary>
 public sealed partial class AgentTaskDispatcher
 {
+    private readonly TaskTimingObserver? _timing;
     private readonly TerminalRunnerSeatReleaseService? _terminalSeatRelease;
     private readonly BlockedTaskSyncRecoveryService? _blockedTaskSync;
     private readonly SettlementSyncRecoveryService? _settlementSync;
@@ -244,8 +245,9 @@ public sealed partial class AgentTaskDispatcher
         IAgentKindIntegrations? kindIntegrations = null,
         // Null keeps today's unconditional running-brief handoff.
         DispatchBriefRecoveryAdmission? admission = null,
-        IGitHubReviewPickupStore? pickupStore = null)
+        IGitHubReviewPickupStore? pickupStore = null, TaskTimingObserver? timing = null)
     {
+        _timing = timing;
         _kindIntegrations = kindIntegrations ?? AgentKindIntegrations.Default;
         _admission = admission;
         _pickupStore = pickupStore;
@@ -6463,6 +6465,7 @@ public sealed partial class AgentTaskDispatcher
             throw;
         }
 
+        var timingStart = _timing?.Start();
         if (candidate is not null)
             candidate.ClaimCommitted = true;
         if (launch == LaunchCommit.LostAck)
@@ -6493,12 +6496,14 @@ public sealed partial class AgentTaskDispatcher
         // start and never prepares. Preparation is never a launch gate.
         if (claimed.ReleasedSeatAnswerId is null)
             await PrepareAbsenceEvidenceAsync(claimed, session, ct);
+        var accepted = false;
         try
         {
             if (_taskLaunchSink is not null)
                 _taskLaunchSink.Enqueue(session.Id, agent.Id, session.StartedAt, spec);
             else
                 _launchQueue.EnqueueInteractiveSession(session.Id, agent.Id, session.StartedAt, spec, remoteControlName: null, notes: null);
+            accepted = true;
             if (candidate is not null)
                 candidate.LaunchAccepted = true;
         }
@@ -6516,6 +6521,8 @@ public sealed partial class AgentTaskDispatcher
             });
             await _store.SaveAsync(ct);
         }
+        if (timingStart.HasValue)
+            await _timing!.FinishAsync(claimed, "launch", timingStart.Value, accepted ? "accepted" : "refused", ct);
         await MaybeWarnOrchestratorWorkspaceAsync(claimed, agent, session.Id, ct);
 
         // The brief goes through the message QUEUE, never straight to the pty: that is the only path

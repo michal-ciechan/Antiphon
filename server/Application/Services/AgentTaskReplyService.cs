@@ -2434,7 +2434,11 @@ public sealed partial class AgentTaskReplyService
         {
             sync = null;
         }
+        var timing = services.GetService<TaskTimingObserver>();
+        var started = timing?.Start();
         var prepared = await TaskCompletionProgressService.PrepareAsync(sync, task, ct, reportedTips, reviewEvidenceRepair);
+        if (started.HasValue && sync != null && prepared != null)
+            await timing!.FinishAsync(task, "sync", started.Value, prepared.Confirmed ? "ok" : "failed", ct);
         if (prepared is null)
             return null;
         // CARD-1082 D-2. One state for progress, the block, the evidence JSON and the debt row.
@@ -2747,6 +2751,8 @@ public sealed partial class AgentTaskReplyService
                 State = LandNotificationState.Queued,
             });
         }
+        var timing = services.GetService<TaskTimingObserver>();
+        var saveStarted = timing?.Start();
         Exception? conflict = null;
         using (var observation = new RuntimePhase(_logger, _timeProvider, task.AgentSessionId ?? Guid.Empty,
             "settlement.save", task.Id))
@@ -2794,6 +2800,8 @@ public sealed partial class AgentTaskReplyService
                 DelegationReportFormatter.Short(task.Id), task.Status);
         }
 
+        if (saveStarted.HasValue)
+            await timing!.FinishAsync(task, "settlement", saveStarted.Value, task.Status.ToString(), ct);
         try
         {
             // CARD-0664 D-2/D-3: the settlement is committed; give back the task's Launch rows.
@@ -3122,12 +3130,16 @@ public sealed partial class AgentTaskReplyService
             var deadlineAt = requestedAt.AddSeconds(Math.Max(1, _settings.OutputDistillerWaitSeconds));
             var mode = _settings.OutputDistillerMode;
             var distill = OutputDistillationService.ShouldRequest(task, _settings);
+            var timing = scope.ServiceProvider.GetService<TaskTimingObserver>();
+            var started = timing?.Start();
             await queue.EnqueueAsync(
                 parentSession, note.Body, MessageSendMode.WhenIdle, ct,
                 QueuedMessageOrigin.Delegation, $"task:{task.RootTaskId:N}",
                 task.Id, questionBlock?.NoteDigest(report) ?? DelegationNoteDigest.Compute(report), note.Header,
                 onCreated: id => queuedId = id, deliverIfIdle: false,
                 holdUntil: distill && mode == OutputDistillerMode.Apply ? deadlineAt.UtcDateTime : null);
+            if (started.HasValue && queuedId != null)
+                await timing!.FinishAsync(task, "caller-enqueue", started.Value, "ok", ct);
             if (distill && queuedId is not null)
             {
                 var request = new DistillRequest(task.Id, queuedId, requestedAt, deadlineAt, mode);
@@ -3727,7 +3739,11 @@ public sealed partial class AgentTaskReplyService
             {
                 try
                 {
+                    var timing = services.GetService<TaskTimingObserver>();
+                    var started = timing?.Start();
                     var stored = await store.StoreAsync(task, ct);
+                    if (started.HasValue)
+                        await timing!.FinishAsync(task, "report-store", started.Value, stored.Succeeded ? "ok" : "failed", ct);
                     if (stored.Path is { Length: <= 1000 } path) return path;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
