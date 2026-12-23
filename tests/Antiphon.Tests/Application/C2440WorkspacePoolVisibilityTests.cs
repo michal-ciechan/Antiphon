@@ -292,13 +292,13 @@ public sealed class C2440WorkspacePoolVisibilityTests
         var entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        Thread? starting = Thread.CurrentThread;
+        Thread? starting = null;
         runner.Disk.OnVolume = () =>
         {
             // Diagnose an inline read without deadlocking the very call that must return.
             var inline = Thread.CurrentThread == starting;
             entered.TrySetResult(inline);
-            if (!inline) release.Task.GetAwaiter().GetResult();
+            if (!inline) release.Task.Wait(ct);
             exited.TrySetResult();
         };
         using var service = runner.Start(runner.Dispatcher());
@@ -315,6 +315,7 @@ public sealed class C2440WorkspacePoolVisibilityTests
                 return Task.CompletedTask;
             },
         };
+        starting = Thread.CurrentThread;
         var connection = service.RunConnectedAsync(socket, link.Live.Epoch, ct);
         starting = null;
         try
@@ -453,7 +454,7 @@ public sealed class C2440WorkspacePoolVisibilityTests
             var limit = JsonSerializer.SerializeToUtf8Bytes(legacy, PhoneHomeFraming.Json).Length;
             JsonSerializer.SerializeToUtf8Bytes(enriched, PhoneHomeFraming.Json).Length.ShouldBeGreaterThan(limit);
             var writer = new PhoneHomeConnectionWriter(socket, limit);
-            await service.SendHeartbeatAsync(writer, 1, ct);
+            await Should.NotThrowAsync(() => service.SendHeartbeatAsync(writer, 1, ct));
             JsonElement.DeepEquals(socket.Sent.Last().Payload!.Value, legacy.Payload!.Value).ShouldBeTrue();
             var error = await Should.ThrowAsync<PhoneHomeTransportException>(
                 () => service.SendHeartbeatAsync(new(socket, limit - 1), 1, ct));
