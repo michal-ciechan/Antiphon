@@ -386,7 +386,7 @@ One control per safety decision in D-1 through D-3, including the unchanged chec
 | PC-3 | Lower only the custody refusal threshold to one entry. Keep enrollment validation at 24 so A1 starts and all A refusals stand. | `/*/*/CodexSubscriptionUsageProbeTests/C2264_Rotation_preserves_capacity` | B status Observed → Unavailable. |
 | PC-4 | Treat a nonempty table as a busy gate and return Unavailable before permit acquisition. A1 is retained. The second A1 never sweeps. Leave permit release intact so disposal can drain. | `/*/*/CodexSubscriptionUsageProbeTests/C2264_Rotation_preserves_capacity` | Kill attempts after same-home refusal 2 → 1. |
 | PC-5 | Remove the final retained-child status override. Here the read times out before kill throws, unlike V-1's already unavailable error. | `/*/*/CodexSubscriptionUsageProbeTests/Next_probe_reaps_child_retained_after_failed_termination` | First status Unavailable → TimedOut. |
-| PC-6 | On successful sweep leave the claimed entry reserved with no child. A1 exits but its binding still blocks A24. Check status before final counts. | `/*/*/CodexSubscriptionUsageProbeTests/C2264_Rotation_preserves_capacity` | Final A24 status Observed → Unavailable. |
+| PC-6 | Bind both PC-6 hunks below as one mutation. A1 exits but its binding still blocks A24. Disposal retires the stale claim after the status assertion. | `/*/*/CodexSubscriptionUsageProbeTests/C2264_Rotation_preserves_capacity` | Final A24 status Observed → Unavailable. |
 | PC-7 | Skip only the immediate disposal sweep. The ordinary clock has not advanced and the survivor still exists. | `/*/*/CodexSubscriptionUsageProbeTests/C2264_Disposal_keeps_ownership` | Attempts after first disposal 2 → 1. |
 | PC-8 | Run one more retained sweep in the repeated-disposal branch. Attempt 3 still fails, so the survivor cannot mask the extra stop. | `/*/*/CodexSubscriptionUsageProbeTests/C2264_Disposal_keeps_ownership` | Attempts after second disposal 2 → 3. |
 | PC-9 | Use null-coalescing assignment for the drain replacement. The completed ordinary task occupies the field. | `/*/*/CodexSubscriptionUsageProbeTests/C2264_Disposal_keeps_ownership` | First five-second callback delta 1 → 0. |
@@ -421,6 +421,19 @@ One control per safety decision in D-1 through D-3, including the unchanged chec
 | PC-38 | Construct the Observed result with an empty inner request ID. Frame correlation and the local store are unchanged. Only same produces a sample. | `/*/*/CodexSubscriptionUsageProbeTests/C2264_Interrupted_quota_read` | same echoed RequestId original → empty GUID. |
 | PC-39 | Append the exception message to the StopAsync warning while keeping its type. The injected Win32Exception contains a unique synthetic marker. | `/*/*/CodexSubscriptionUsageProbeTests/C2264_Disposal_keeps_ownership` | First warning contains marker false → true. |
 | PC-40 | In `TryNotification` remove only the `error` property check (A) or only the `result` check (B). Keep the ID and method checks. Each affected frame becomes the first late update on its own reader, so the following matching error at 4 qualifies for interruption. | `/*/*/CodexSubscriptionUsageProbeTests/C2264_Error_frames` | Only `mixed` fails. At the ID-less notification with `error` (A) or `result` (B), `ReplyOrInterruptionAsync(4)` returns null instead of throwing `InvalidDataException`. |
+
+**PC-6 binding (variant A, two dependent hunks in the probe).** Apply and restore both together.
+
+1. In `SweepRetainedAsync`, replace `ReleaseHome(entry.Key, await StopAsync(child) ? null : child);` with `if (!await StopAsync(child)) ReleaseHome(entry.Key, child);`. Failed stops still return A1 to the table. The successful stop leaves its claimed entry with `Retained = null`. B used the normal request release path. The binding check now refuses the final A24 read before launch.
+2. In `DisposeAsync`, immediately after the final `await SweepRetainedAsync();` and before the drain timer decision, insert the following cleanup. Admission has closed, all permits have drained and the ordinary reaper has joined. No active owner can still hold a claim.
+
+   ```csharp
+   foreach (var (home, entry) in _homes.ToArray())
+       if (entry.Retained is null)
+           _homes.Remove(home);
+   ```
+
+The table is now empty in V-1, so disposal leaves the joined timer retired. Keep `latest.Status` as the first A24 result assertion and preserve the fixture's two-second retirement wait. A teardown exception invalidates the red.
 
 Code runs V/R. Review judges the diff, receipts and pending controls before land. Post-land **SourceLanding Mutation runs all 41 variants** and audits for missing controls. Bind to confirmed O and landed L under the [mechanical contract](../../mechanical-pc-contract.md). Record reviewed C, original Code task, exact single-site payloads or explicit dependent hunks, hashes, schedules, full selectors, assertions and expected companions. Verify actual process identity and barriers before binding. Never treat a timer callback as a kill or a PID alone as a handle.
 
