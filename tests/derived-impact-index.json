@@ -4279,20 +4279,21 @@
     },
     {
       "path": "server/Application/Services/AgentRegistry.cs",
-      "classes": 96,
+      "classes": 97,
       "reason": "cap",
-      "owed": 71,
+      "owed": 72,
       "first": [
+        "AgentTaskDeadSessionReconciliationTests",
         "AgentTaskDispatchBaseGuardTests",
         "AgentTaskDispatchFailureTests",
         "AgentTaskLandActiveSourceClaimTests",
         "AgentTaskLandAdmissionControlledTests",
         "AgentTaskLandAdmissionTests",
         "AgentTaskPoolTests",
-        "AgentTaskReuseEnqueueTests",
-        "AgentTaskSettlementRaceTests"
+        "AgentTaskReuseEnqueueTests"
       ],
       "owedClasses": [
+        "AgentTaskDeadSessionReconciliationTests",
         "AgentTaskDispatchBaseGuardTests",
         "AgentTaskDispatchFailureTests",
         "AgentTaskLandActiveSourceClaimTests",
@@ -11524,23 +11525,24 @@
     },
     {
       "path": "server/Domain/Entities/AgentSupervisionState.cs",
-      "classes": 35,
+      "classes": 36,
       "reason": "cap",
-      "owed": 10,
+      "owed": 11,
       "first": [
+        "Phase9CheckCompactionContinuationStoreTests",
         "Phase9PolicyRefreshStoreTests",
         "PolicyRefreshServiceTests",
         "StandingContinuityStateUnitTests",
         "TaskCeilingHoldTests",
         "CheckCompactionContinuationUnitTests",
         "PolicyRefreshServiceUnitTests",
-        "ChannelBridgeServiceUnitTests",
-        "WholeMigrationHistoryTests"
+        "ChannelBridgeServiceUnitTests"
       ],
       "owedClasses": [
         "AppDbContextModelTests",
         "ChannelBridgeServiceUnitTests",
         "CheckCompactionContinuationUnitTests",
+        "Phase9CheckCompactionContinuationStoreTests",
         "Phase9PolicyRefreshStoreTests",
         "PolicyRefreshServiceTests",
         "PolicyRefreshServiceUnitTests",
@@ -29893,6 +29895,7 @@
       "path": "server/Api/Middleware/ExceptionMiddleware.cs",
       "classes": [
         "AdvisoryChangePolicyTests",
+        "AgentSessionLaunchFailureTests",
         "AgentTaskInputFallbackTests",
         "BlockedTaskParkDeliveryTests",
         "DelegateWatchDeliveryTests",
@@ -37467,6 +37470,12 @@
       ]
     },
     {
+      "path": "server/Application/Services/AgentDraftService.cs",
+      "classes": [
+        "AgentSessionLaunchFailureTests"
+      ]
+    },
+    {
       "path": "server/Application/Services/AgentExecutableResolver.cs",
       "classes": [
         "AgentExecutableResolverTests",
@@ -37564,12 +37573,12 @@
         "AgentLaunchEnvTests",
         "AgentRegistryTests",
         "AgentSessionLaunchComposerUnitTests",
+        "AgentSessionLaunchFailureTests",
         "AgentStartRecoveryTests",
         "AgentSupervisionTests",
         "AgentTaskCheckInterpreterTests",
         "AgentTaskCheckScheduleTests",
         "AgentTaskCheckSweepTests",
-        "AgentTaskDeadSessionReconciliationTests",
         "AgentTaskDeliveryWatchdogTests",
         "AgentTuiLaunchResolverTests",
         "ApiKeyLaunchPathTests",
@@ -45852,6 +45861,7 @@
       "path": "server/Domain/Entities/AgentSupervisionState.cs",
       "classes": [
         "AgentAttachHerdrTests",
+        "AgentSessionLaunchFailureTests",
         "AgentSupervisionTests",
         "AttentionServiceTests",
         "BootReplyWatchdogTests",
@@ -45869,7 +45879,6 @@
         "HerdrSupervisionStateUnitTests",
         "Phase9AgentSupervisorStoreTests",
         "Phase9ChannelBridgeStoreTests",
-        "Phase9CheckCompactionContinuationStoreTests",
         "Phase9StandingContinuityStoreTests",
         "Phase9StandingSpecialistSeatPolicyStoreTests",
         "RestartFailureClassificationTests",
@@ -48070,6 +48079,7 @@
       "path": "server/Domain/Entities/WorkspaceUseReservation.cs",
       "classes": [
         "AgentAttachHerdrTests",
+        "AgentSessionLaunchFailureTests",
         "AgentTaskLandActiveSourceClaimTests",
         "C1767ReflessOverlapTests",
         "CardWorktreeCleanupExecutorUnitTests",
