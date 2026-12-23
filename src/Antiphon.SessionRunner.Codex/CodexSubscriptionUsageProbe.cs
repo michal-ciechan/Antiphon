@@ -300,7 +300,7 @@ public sealed class CodexSubscriptionUsageProbe : ICodexQuotaProbe, IAsyncDispos
             var (limits, confirmed) = await ReadConfirmedLimitsAsync(input, reader, 4, 5, binding, ct);
             if (confirmed && reader.TryRetryStartupUpdate())
             {
-                if (ReadString(limits, "accountId") is { } owner && owner != binding.WorkspaceId)
+                if (limits is { } first && ReadString(first, "accountId") is { } owner && owner != binding.WorkspaceId)
                     return new(request, CodexQuotaReadStatus.AccountUnverified);
 
                 // Discard the interrupted reading and verify a fresh exchange within the same deadline.
@@ -320,12 +320,13 @@ public sealed class CodexSubscriptionUsageProbe : ICodexQuotaProbe, IAsyncDispos
             // In 0.169.1 the backend accountId is the workspace. The server emits a
             // non-null ordinaryUsageAllowed only after BOTH backend IDs match its active
             // auth. Its boolean value is immaterial to ownership, including when false.
-            if (!confirmed || reader.IdentityChanged || ReadString(limits, "accountId") != binding.WorkspaceId
-                || !limits.TryGetProperty("ordinaryUsageAllowed", out var proof)
+            if (!confirmed || reader.IdentityChanged || limits is not { } reading
+                || ReadString(reading, "accountId") != binding.WorkspaceId
+                || !reading.TryGetProperty("ordinaryUsageAllowed", out var proof)
                 || proof.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                 return new(request, CodexQuotaReadStatus.AccountUnverified);
 
-            return ReadLimits(request, limits);
+            return ReadLimits(request, reading);
         }
         finally
         {
@@ -334,13 +335,13 @@ public sealed class CodexSubscriptionUsageProbe : ICodexQuotaProbe, IAsyncDispos
         }
     }
 
-    private static async Task<(JsonElement Limits, bool Confirmed)> ReadConfirmedLimitsAsync(Stream input,
+    private static async Task<(JsonElement? Limits, bool Confirmed)> ReadConfirmedLimitsAsync(Stream input,
         AppServerReader reader, int limitsId, int accountId, CodexQuotaProbeBinding binding, CancellationToken ct)
     {
         await SendAsync(input, $$$"""
             {"id":{{{limitsId}}},"method":"account/rateLimits/read","params":{"supportsLunaReserve":false,"excludeResetCreditDetails":true}}
             """, ct);
-        var limits = await reader.ReplyAsync(limitsId);
+        var limits = await reader.ReplyOrInterruptionAsync(limitsId);
         await SendAsync(input, $$$"""{"id":{{{accountId}}},"method":"account/read","params":{"refreshToken":false}}""", ct);
         return (limits, Matches(await reader.ReplyAsync(accountId), binding));
     }
@@ -551,7 +552,7 @@ public sealed class CodexSubscriptionUsageProbe : ICodexQuotaProbe, IAsyncDispos
         await output.FlushAsync(ct);
     }
 
-    private sealed class AppServerReader(StreamReader input, CancellationToken ct)
+    internal sealed class AppServerReader(StreamReader input, CancellationToken ct)
     {
         private const int MaxFrames = 64;
         private const int MaxLineLength = 64 * 1024;
@@ -577,7 +578,12 @@ public sealed class CodexSubscriptionUsageProbe : ICodexQuotaProbe, IAsyncDispos
             return true;
         }
 
-        public async Task<JsonElement> ReplyAsync(int id)
+        public async Task<JsonElement> ReplyAsync(int id) =>
+            await ReplyOrInterruptionAsync(id) ?? throw new InvalidDataException("Expected a Codex quota result.");
+
+        // Only the first limits read can be interrupted. Keep the change pending
+        // until the account reply confirms both identities and authorizes a retry.
+        internal async Task<JsonElement?> ReplyOrInterruptionAsync(int id)
         {
             while (await NextLineAsync() is { } line)
             {
@@ -586,8 +592,18 @@ public sealed class CodexSubscriptionUsageProbe : ICodexQuotaProbe, IAsyncDispos
                 if (TryNotification(payload))
                     continue;
                 if (!payload.TryGetProperty("id", out var replyId) || replyId.ValueKind != JsonValueKind.Number
-                    || !replyId.TryGetInt32(out var received) || received != id || payload.TryGetProperty("error", out _)
-                    || !payload.TryGetProperty("result", out var result) || result.ValueKind != JsonValueKind.Object)
+                    || !replyId.TryGetInt32(out var received) || received != id || payload.TryGetProperty("method", out _))
+                    throw new InvalidDataException("Unusable Codex quota reply.");
+                if (payload.TryGetProperty("error", out var error))
+                {
+                    if (id == 4 && _retryableStartupUpdate && !payload.TryGetProperty("result", out _)
+                        && error.ValueKind == JsonValueKind.Object
+                        && error.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.Number
+                        && code.TryGetInt64(out _) && ReadString(error, "message") is not null)
+                        return null;
+                    throw new InvalidDataException("Unusable Codex quota error.");
+                }
+                if (!payload.TryGetProperty("result", out var result) || result.ValueKind != JsonValueKind.Object)
                     throw new InvalidDataException("Unusable Codex quota reply.");
                 return result.Clone();
             }
@@ -640,7 +656,8 @@ public sealed class CodexSubscriptionUsageProbe : ICodexQuotaProbe, IAsyncDispos
         {
             if (payload.ValueKind != JsonValueKind.Object)
                 throw new InvalidDataException("Unusable Codex quota frame.");
-            if (payload.TryGetProperty("id", out _) || ReadString(payload, "method") is not { } method)
+            if (payload.TryGetProperty("id", out _) || payload.TryGetProperty("error", out _)
+                || payload.TryGetProperty("result", out _) || ReadString(payload, "method") is not { } method)
                 return false;
             if (method == "account/updated")
             {
