@@ -1,6 +1,7 @@
 using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.Layering;
 using Antiphon.Tests.TestHelpers;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using System.Diagnostics;
 using Shouldly;
 using TUnit.Core;
@@ -119,6 +120,35 @@ public sealed class C1729LayeringGuardTests
             result.Stale.ShouldBeEmpty("stale-row:" + string.Join("\nstale-row:", result.Stale.Select(v => v.ToString())));
         }
         result.Passes.ShouldBeTrue("repository-verdict: " + result.Inventory);
+    }
+
+    [Test]
+    public void HostLoad_direct_database_users_are_confined_to_known_files()
+    {
+        const string folder = "server/Infrastructure/HostLoad/";
+        const string reader = folder + "HostLoadCapacityReader.cs";
+        var paths = _repository.Paths.Where(path => path.StartsWith(folder, StringComparison.Ordinal)).ToArray();
+        paths.ShouldContain(reader);
+        _repository.Analysis.Map.Layers[reader].ShouldBe("Application");
+
+        string[] expected =
+        [
+            folder + "HostLoadDerivedService.cs",
+            folder + "HostLoadHistoryService.cs",
+            folder + "HostLoadIngestPump.cs",
+            folder + "HostLoadTaskWindowObserver.cs"
+        ];
+        var actual = paths.Where(path => CheckoutSnapshot.Tree(path).GetRoot().DescendantNodes()
+                .OfType<SimpleNameSyntax>().Any(NamesDatabase))
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        actual.ShouldBe(expected,
+            $"Unexpected: [{string.Join(", ", actual.Except(expected))}] Stale: [{string.Join(", ", expected.Except(actual))}]");
+
+        static bool NamesDatabase(SimpleNameSyntax name) =>
+            name.Identifier.ValueText is "AppDbContext" or "EntityFrameworkCore"
+            || name.Identifier.ValueText == "Data" && name.Parent is QualifiedNameSyntax or MemberAccessExpressionSyntax
+                && string.Concat(name.Parent.DescendantTokens().Select(t => t.ValueText))
+                    is "Antiphon.Server.Infrastructure.Data" or "global::Antiphon.Server.Infrastructure.Data";
     }
 
     [Test]

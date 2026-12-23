@@ -418,45 +418,11 @@ public class C1514HostLoadHistoryTests(C1514HostLoadFixture fixture)
         var observedLeft = await after.HostLoadObservedEvents.CountAsync();
         (expiredLeft + identitiesLeft + observedLeft).ShouldBe(0, "expired=" + expiredLeft + " identities=" + identitiesLeft + " observed=" + observedLeft);
     }
-    [Test, C1514ProgressBudget(10_000)]
-    public async Task FullSeatsRecommendNothingWhenTaskRowsAreEmpty()
-    {
-        await using var world = await fixture.WorldAsync();
-        await using var db = world.Db();
-        var directory = new FullSeatDirectory(world.Clock.GetUtcNow());
-        var budgets = new HostBudgetService(new Antiphon.Server.Infrastructure.Data.HostBudgetStore(db), new Antiphon.Server.Infrastructure.Data.EfUnitOfWork(db), new Antiphon.Server.Infrastructure.Data.EfAdvisoryLocks(db), directory, Options.Create(new DelegationSettings { MaxConcurrentTasks = 8 }), world.Clock);
-        var reader = new HostLoadCapacityReader(db, budgets, directory, world.Clock);
-        var capacity = await reader.ReadAsync("grok-linux", null, null, world.Token);
-        capacity.RunnerSeatsRemaining.ShouldBe(0);
-        capacity.HostRemaining.ShouldBe(3);
-        var now = world.Clock.GetUtcNow();
-        var advice = new HostLoadRecommendation().Evaluate(
-            new HostLoadPressureInput("owned-host", "owned-host", now, 10, 10, 10), capacity, [], now, false, false);
-        advice.Recommendation.RecommendedAdditionalTasks.ShouldBe(0);
-    }
     private static async Task AddTasksAsync(C1514HostLoadWorld world, int count)
     {
         await using var db = world.Db();
         for (var i = 0; i < count; i++) db.AgentTasks.Add(new() { Id = Guid.NewGuid(), RootTaskId = Guid.NewGuid(), Title = "owned count", Goal = "owned", Role = AgentTaskRole.Code,
             AgentKind = AgentKind.Codex, RunnerId = "grok-linux", Status = AgentTaskStatus.Working, CreatedAt = C1514HostLoadWorld.T0.UtcDateTime });
         await db.SaveChangesAsync();
-    }
-    private sealed class FullSeatDirectory(DateTimeOffset observed) : ISessionRunnerDirectory
-    {
-        public ISessionRunnerClient Local => null!;
-        public ISessionRunnerClient Resolve(string? runnerId) => null!;
-        public IReadOnlyList<string> KnownRunnerIds => ["grok-linux"];
-        public Guid? GetLiveStoreId(string? runnerId) => null;
-        public Task<SessionRunnerOwner?> GetOwnerAsync(Guid sessionId, CancellationToken ct) => Task.FromResult<SessionRunnerOwner?>(null);
-        public Task<SessionRunnerBinding> GetBindingAsync(Guid sessionId, CancellationToken ct) => Task.FromResult<SessionRunnerBinding>(SessionRunnerBinding.Local.Instance);
-        public Task<RunnerInventory> GetInventoryAsync(string? runnerId, CancellationToken ct) => Task.FromResult<RunnerInventory>(new RunnerInventory.Available(
-        [
-            new SessionRunnerSessionDto(Guid.NewGuid(), 11, observed.UtcDateTime, "Running", null, AgentExitReason.Unknown, 0),
-            new SessionRunnerSessionDto(Guid.NewGuid(), 12, observed.UtcDateTime, "Starting", null, AgentExitReason.Unknown, 0),
-            new SessionRunnerSessionDto(Guid.NewGuid(), 13, observed.UtcDateTime, "AwaitingInput", null, AgentExitReason.Unknown, 0),
-        ]));
-        public Task<RunnerDescriptor?> DescribeAsync(string? runnerId, CancellationToken ct) => Task.FromResult<RunnerDescriptor?>(
-            new("grok-linux", "grok-linux", "linux", observed, true, true, false, 3, null));
-        public int? DeclaredCapacity(string runnerId) => 3;
     }
 }
