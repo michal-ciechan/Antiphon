@@ -159,12 +159,27 @@ public sealed class AgentTaskLandStore : IAgentTaskLandStore
         db.StageOutcomes.Local.LastOrDefault(s => s.SubjectTaskId == taskId
             && s.Stage == OrchestrationStage.Cleanup && db.Entry(s).State == EntityState.Added);
 
-    public Task<CleanupCohort?> FindCleanupCohortAsync(Guid requestId, Guid operationId, Guid taskId, Guid? runId, CancellationToken ct) =>
-        db.CardWorktreeCleanupEndpoints.Where(e => e.OperationId == requestId && e.Target.LandingOperationId == operationId
-                && e.Target.TaskId == taskId)
-            .Select(e => new CleanupCohort(e.Target.Cleanup.DoneAt, runId != null
-                && !db.WorktreeResidueRuns.Any(r => r.Id == runId && r.Execute && !r.Preview)))
-            .SingleOrDefaultAsync(ct);
+    public Task<CleanupAuthority> ReadCleanupAuthorityAsync(Guid requestId, CancellationToken ct) =>
+        (from request in db.AgentTaskLandRequests
+         where request.Id == requestId
+         from run in db.WorktreeResidueRuns.Where(r => r.Id == request.SweepRunId).DefaultIfEmpty()
+         select new CleanupAuthority(
+             db.CardWorktreeCleanupEndpoints.Where(e => e.OperationId == request.Id && e.Target.TaskId == request.TaskId
+                     && e.Target.LandingOperationId == request.RequiredLandingOperationId)
+                 .Select(e => (DateTime?)e.Target.Cleanup.DoneAt).SingleOrDefault(),
+             run != null && run.Preview, run != null && run.Execute,
+             db.WorktreeResidueRunCandidates.Any(c => c.RunId == request.SweepRunId && c.TaskId == request.TaskId
+                 && c.LandingOperationId == request.RequiredLandingOperationId && c.LandRequestId == request.Id
+                 && c.AcceptedAt != null))).SingleAsync(ct);
+
+    public Task<PublicationVisit?> FindPublicationVisitAsync(Guid runId, Guid taskId, Guid operationId, Guid? endpointId,
+        string cursorKey, CancellationToken ct) =>
+        (from candidate in db.WorktreeResidueRunCandidates
+         where candidate.RunId == runId && candidate.TaskId == taskId && candidate.AcceptedAt != null
+             && candidate.EndpointId == endpointId && candidate.LandingOperationId == operationId
+         from cursor in db.WorktreeResidueCandidateCursors
+         where cursor.CandidateKey == cursorKey
+         select new PublicationVisit(candidate, cursor)).SingleOrDefaultAsync(ct);
 
     public Task<CardWorktreeCleanupEndpoint?> FindCleanupEndpointTrackedAsync(
         Guid requestId, Guid operationId, Guid taskId, CancellationToken ct) =>

@@ -24,6 +24,13 @@ public sealed class WorktreeResidueSweepStore(AppDbContext db) : IWorktreeResidu
             .Where(e => taskIds.Contains(e.Target.TaskId) && e.State != CardWorktreeCleanupEndpointState.Revoked)
             .ToListAsync(ct);
 
+    public Task<List<WorktreeResidueRunCandidate>> LoadInterruptedVisitsAsync(Guid[] taskIds, CancellationToken ct) =>
+        (from run in db.WorktreeResidueRuns
+         join visit in db.WorktreeResidueRunCandidates on run.Id equals visit.RunId
+         where run.FinishedAt == null && visit.TaskId.HasValue && taskIds.Contains(visit.TaskId.Value)
+             && visit.EndpointId != null && visit.AcceptedAt != null && visit.ReasonCode == "admitted" && visit.OperationId == null
+         select visit).ToListAsync(ct);
+
     public async Task<WorktreeResidueRun> LockRunAsync(Guid id, CancellationToken ct)
     {
         var run = await db.WorktreeResidueRuns

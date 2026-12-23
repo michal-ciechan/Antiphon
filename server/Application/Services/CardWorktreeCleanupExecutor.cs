@@ -52,6 +52,9 @@ public sealed class CardWorktreeCleanupExecutor(ICardWorktreeExecutorStore store
         var task = owner;
         if (endpoint.OperationId is null && await EligibilityAsync(task, endpoint, ct) is { } refusal)
             return await RefuseAsync(endpoint, refusal, ct);
+        if (endpoint.Target.LandingOperationId is not null && endpoint.OperationId is Guid requestId
+            && await land.ExistingCleanupRequestAsync(requestId, ct) is { } existing)
+            return new(false, false, false, existing);
         if (accept is not null && await accept(ct) is { } withheld)
             return new(false, false, false, withheld);
         if (endpoint.OperationId is not null && endpoint.Target.RetirementId is Guid prior)
@@ -221,9 +224,13 @@ public sealed class CardWorktreeCleanupExecutor(ICardWorktreeExecutorStore store
         if (task.CardId != card.Id || task.Attempt != endpoint.Target.TaskAttempt || !CoordinatesMatch(task, endpoint)) return "task_snapshot_changed";
         var ownership = CardWorktreeCleanupService.ClassifyOwnership(task, endpoint.WorktreePath, endpoint.SourceFullRef, ManagedRoot());
         if (ownership is not null) return ownership;
-        if (await store.HasPendingLandRequestAsync(task.Id, ct)
-            || await store.HasActiveLandingAsync(task.Id, ct)
-                && await ConfirmedPublicationAsync(task, endpoint, ct) is null) return "recovery_debt";
+        if (await store.HasPendingLandRequestAsync(task.Id, ct)) return "recovery_debt";
+        if (await store.HasActiveLandingAsync(task.Id, ct))
+        {
+            var publication = await ConfirmedPublicationAsync(task, endpoint, ct);
+            if (publication is null) return "recovery_debt";
+            if (publication.Cleanup == LandCleanupStatus.Abandoned) return "cleanup_abandoned";
+        }
         if (await HasActiveConsumerAsync(task, endpoint, ct)) return "live_owner";
         // An ended DB row alone does not certify that a bound process is gone.
         if (task.AgentId is not null) return "process_ownership_unknown";
@@ -248,10 +255,11 @@ public sealed class CardWorktreeCleanupExecutor(ICardWorktreeExecutorStore store
 
     private async Task<WorktreeRemoval> QueuePublicationAsync(CardWorktreeCleanupEndpoint endpoint, Guid? runId, CancellationToken ct)
     {
-        await land.RequestCardDoneCleanupRetryAsync(endpoint.Id, runId, ct);
+        var request = await land.RequestCardDoneCleanupRetryAsync(endpoint.Id, runId, ct);
         await store.ReloadEndpointAsync(endpoint, ct);
         return new(endpoint.RegistrationRemoved == true, endpoint.DirectoryRemoved == true, endpoint.BranchRemoved == true,
-            endpoint.State == CardWorktreeCleanupEndpointState.Complete ? null : endpoint.Reason ?? "publication_cleanup_queued");
+            endpoint.State == CardWorktreeCleanupEndpointState.Complete ? null
+                : request.Status == "queued" ? "publication_cleanup_queued" : request.Status);
     }
 
     private async Task<bool> HasActiveConsumerAsync(AgentTask task, CardWorktreeCleanupEndpoint endpoint, CancellationToken ct)

@@ -433,6 +433,11 @@ public sealed class AgentTaskLandService
         await transaction.CommitAsync(ct);
     }
 
+    internal async Task<string?> ExistingCleanupRequestAsync(Guid requestId, CancellationToken ct) =>
+        await _store.FindRequestUntrackedAsync(requestId, ct) is { } request
+            ? request.IsPending ? "land_request_pending" : "land_request_terminal"
+            : null;
+
     internal async Task<LandRequestResult> RequestCardDoneCleanupRetryAsync(Guid endpointId, Guid? sweepRunId, CancellationToken ct)
     {
         var endpoint = await _store.GetEndpointUntrackedAsync(endpointId, ct);
@@ -462,11 +467,12 @@ public sealed class AgentTaskLandService
             await transaction.CommitAsync(ct);
             if (existing.IsPending && !_boundary.DropWakeup("land-request", existing.Id))
                 _queue.TryEnqueue(taskId, existing.VerifyFilter, existing.Id);
-            return new LandRequestResult(taskId, existing.IsPending ? "queued" : "complete", existing.Id, "not-required");
+            return new LandRequestResult(taskId, existing.IsPending ? "queued" : "land_request_terminal", existing.Id, "not-required");
         }
         var op = await _store.FindLandingUntrackedAsync(operationId, ct);
         if (op is null || !op.Active || op.TaskId != taskId || task.ActiveLandingId != op.Id || !new AgentTaskLandingState().HasPublication(op)
-            || op.Cleanup == LandCleanupStatus.Complete)
+            || op.Cleanup == LandCleanupStatus.Complete
+            || op.Cleanup == LandCleanupStatus.Abandoned && (sweepRunId.HasValue || endpointId.HasValue))
             throw new ConflictException("Cleanup retry requires the exact confirmed active operation.", "publication_unconfirmed");
         if (await _store.AnyPendingRequestAsync(taskId, ct))
             throw new ConflictException("A pending land request already exists.", "land_request_pending");
@@ -481,8 +487,25 @@ public sealed class AgentTaskLandService
         request.RecoveryOwnerStatus = op.RecoveryOwnerStatus;
         request.RecoverySourceTaskId = op.RecoverySourceTaskId;
         request.RecoverySourceFullRef = op.RecoverySourceFullRef;
+        // The debt, its retry count and cooldown must survive a lost wakeup together.
+        if (sweepRunId is Guid runId && await _store.FindPublicationVisitAsync(runId, taskId, operationId,
+                endpointId, PublicationLanePolicy.CursorKey(operationId), ct) is { } visit)
+        {
+            var row = visit.Candidate;
+            row.LandRequestId = request.Id;
+            row.Outcome = nameof(WorktreeResidueCandidateOutcome.Queued);
+            row.ReasonCode = endpoint is null ? "retry_queued" : "publication_cleanup_queued";
+            if (endpoint is not null)
+            {
+                row.OperationId = endpoint.OperationId;
+                row.RequestDigest = endpoint.RequestDigest;
+                row.EndpointState = endpoint.State;
+            }
+            visit.Cursor.LastEvaluatedAt = now;
+            visit.Cursor.NotBefore = _residue.CleanupRetryCooldownDays > 0 ? now.AddDays(_residue.CleanupRetryCooldownDays) : null;
+        }
         request.SweepRunId = sweepRunId;
-        request.Origin = LandRequestOrigin.ScheduledCleanup;
+        request.Origin = sweepRunId.HasValue ? LandRequestOrigin.ScheduledCleanup : LandRequestOrigin.ExplicitCaller;
         request.ReplyTo = AgentTaskReplyTo.None;
         request.ParentSessionId = null;
         _store.AddRequest(request);
@@ -529,16 +552,29 @@ public sealed class AgentTaskLandService
         }
     }
 
+    private async Task<string?> CleanupRefusalAsync(AgentTaskLandRequest request, CancellationToken ct)
+    {
+        var authority = await _store.ReadCleanupAuthorityAsync(request.Id, ct);
+        if (request.SweepRunId.HasValue || request.Origin == LandRequestOrigin.ScheduledCleanup && authority.DoneAt is null)
+        {
+            if (authority.Preview) return "preview";
+            if (!authority.ExecutingSweep) return "run_inactive";
+            if (!authority.Linked) return "admission_required";
+        }
+        // Standalone CardDone calls still require the cohort. Explicit land has neither binding.
+        if (authority.DoneAt is DateTime done)
+            return CardWorktreeCleanupPolicy.DestructiveAdmissionRefusal(_residue, done, preview: false);
+        return request.SweepRunId.HasValue && !_residue.Execute ? "execute_disabled" : null;
+    }
+
     private async Task<LandRunResult> RunEnsuredRequestAsync(AgentTask task, AgentTaskLandRequest request, CancellationToken ct)
     {
         if (!request.IsPending) return LandRunResult.Complete;
         // Queued cleanup can outlive the settings that admitted it. Hold the exact
         // pending request so a later authorized visit resumes the same operation.
-        if (request.CleanupOnly && request.RequiredLandingOperationId is Guid publication
-            && await _store.FindCleanupCohortAsync(request.Id, publication, task.Id, request.SweepRunId, ct) is { } cohort
-            && CardWorktreeCleanupPolicy.DestructiveAdmissionRefusal(_residue, cohort.DoneAt, cohort.Preview) is { } withheld)
+        if (request.CleanupOnly && await CleanupRefusalAsync(request, ct) is { } withheld)
         {
-            await HoldAsync(task, request, withheld, null, "CardDone cleanup withheld: " + withheld, ct);
+            await HoldAsync(task, request, withheld, null, "Cleanup withheld: " + withheld, ct);
             return LandRunResult.Held;
         }
         await _boundary.ReachedAsync("before-execution", task.Id, request.Id, ct);

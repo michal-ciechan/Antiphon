@@ -16,6 +16,9 @@ public interface IWorktreeResidueSweepStore
     Task<CardWorktreeCleanupEndpoint> ReadEndpointAsync(Guid id, CancellationToken ct);
     Task<List<CardWorktreeCleanupEndpoint>> LoadEndpointsAsync(Guid[] taskIds, CancellationToken ct);
 
+    /// <summary>Tracked endpoint visits interrupted between admission and recording their command.</summary>
+    Task<List<WorktreeResidueRunCandidate>> LoadInterruptedVisitsAsync(Guid[] taskIds, CancellationToken ct);
+
     /// <summary>Lock the persisted run until commit and refresh its debit even in a reused scope.</summary>
     Task<WorktreeResidueRun> LockRunAsync(Guid id, CancellationToken ct);
     Task<bool> HasAdmissionAsync(Guid runId, string key, CancellationToken ct);

@@ -119,7 +119,11 @@ public interface IAgentTaskLandStore
     /// <summary>The Added Cleanup stage outcome for the task, from the local tracker. Null when none is pending.</summary>
     StageOutcome? FindAddedCleanupStage(Guid taskId);
 
-    Task<CleanupCohort?> FindCleanupCohortAsync(Guid requestId, Guid operationId, Guid taskId, Guid? runId, CancellationToken ct);
+    Task<CleanupAuthority> ReadCleanupAuthorityAsync(Guid requestId, CancellationToken ct);
+
+    /// <summary>The accepted visit and its publication cursor, tracked for the request commit.</summary>
+    Task<PublicationVisit?> FindPublicationVisitAsync(Guid runId, Guid taskId, Guid operationId, Guid? endpointId,
+        string cursorKey, CancellationToken ct);
 
     /// <summary>The cleanup endpoint bound to this request, operation and task, with its target, tracked.</summary>
     Task<CardWorktreeCleanupEndpoint?> FindCleanupEndpointTrackedAsync(
@@ -135,4 +139,5 @@ public interface IAgentTaskLandStore
 /// <summary>One kept sibling worktree. The service still decides containment.</summary>
 public sealed record LandSiblingRow(Guid Id, string? WorktreeBranch, string? RepoPath, string? WorktreePath);
 
-public sealed record CleanupCohort(DateTime DoneAt, bool Preview);
+public sealed record CleanupAuthority(DateTime? DoneAt, bool Preview, bool ExecutingSweep, bool Linked);
+public sealed record PublicationVisit(WorktreeResidueRunCandidate Candidate, WorktreeResidueCandidateCursor Cursor);

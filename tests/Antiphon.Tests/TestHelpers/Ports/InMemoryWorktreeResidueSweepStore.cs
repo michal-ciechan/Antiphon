@@ -51,6 +51,15 @@ internal sealed class InMemoryWorktreeResidueSweepStore : IWorktreeResidueSweepS
     public Task<List<CardWorktreeCleanupEndpoint>> LoadEndpointsAsync(Guid[] taskIds, CancellationToken ct) =>
         Task.FromResult(Endpoints.Where(e => taskIds.Contains(e.Target.TaskId)).ToList());
 
+    public Task<List<WorktreeResidueRunCandidate>> LoadInterruptedVisitsAsync(Guid[] taskIds, CancellationToken ct)
+    {
+        var open = Runs.Snapshot().Where(r => r.FinishedAt == null).Select(r => r.Id).ToHashSet();
+        var visits = Candidates.Snapshot().Where(c => open.Contains(c.RunId) && c.TaskId.HasValue && taskIds.Contains(c.TaskId.Value)
+            && c.EndpointId != null && c.AcceptedAt != null && c.ReasonCode == "admitted" && c.OperationId == null).ToList();
+        _candidates.AddRange(visits);
+        return Task.FromResult(visits);
+    }
+
     public Task<WorktreeResidueRun> LockRunAsync(Guid id, CancellationToken ct) =>
         Task.FromResult(_runs.Single(r => r.Id == id));
 
@@ -122,7 +131,7 @@ internal sealed class InMemoryWorktreeResidueSweepStore : IWorktreeResidueSweepS
         foreach (var cursor in _cursors.Values)
             Upsert(Cursors, cursor);
         foreach (var candidate in _candidates)
-            Candidates.Insert(candidate);
+            Upsert(Candidates, candidate);
         _candidates.Clear();
     }
 

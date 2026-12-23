@@ -200,7 +200,12 @@ public sealed class WorktreeResidueSweepService
         _store.AddRun(run);
         await _unitOfWork.SaveAsync(ct);
 
-        var endpoints = await _store.LoadEndpointsAsync(tasks.Keys.ToArray(), ct);
+        var taskIds = tasks.Keys.ToArray();
+        var endpoints = await _store.LoadEndpointsAsync(taskIds, ct);
+        var interrupted = run.Execute && _cards is not null && endpoints.Count > 0
+            ? await _store.LoadInterruptedVisitsAsync(taskIds, ct) : [];
+        var priorVisits = interrupted.ToLookup(r => (r.TaskId, r.TaskAttempt, r.DoneRevisionId, r.EndpointIdentity));
+        var byOperation = landings.ToDictionary(o => o.Id);
         var linkedReleases = new HashSet<Guid>();
         var linkedLandings = new HashSet<Guid>();
         var localTasks = new HashSet<Guid>();
@@ -218,12 +223,30 @@ public sealed class WorktreeResidueSweepService
             if (!current && (endpoint.OperationId is null || endpoint.State == CardWorktreeCleanupEndpointState.Complete))
                 continue;
 
-            if (endpoint.EndpointIdentity == "local" && current)
+            var row = EndpointRow(endpoint, run.Id, now);
+            var pending = priorVisits[(row.TaskId, row.TaskAttempt, row.DoneRevisionId, row.EndpointIdentity)];
+            if (pending.Any(old => old.EndpointId != row.EndpointId || old.TargetId != row.TargetId
+                || old.Path != row.Path || old.Branch != row.Branch || old.RunnerStoreId != row.RunnerStoreId))
+                row.ReasonCode = "admission_identity_changed";
+            if (endpoint.EndpointIdentity == "local" && current && SameWorkspace(task, endpoint.RepositoryPath,
+                    endpoint.WorktreePath, endpoint.SourceFullRef))
             {
+                // A legacy claim owns its command through finalization. Never replace
+                // its attempt or ask the CardDone executor to cross its fence.
+                var release = releases.GetValueOrDefault((task.Id, task.Attempt));
+                if (release is not null && release.CallerIdentity != "card-done"
+                    && (release.ClaimAttemptId.HasValue || release.CommandIntentId.HasValue)
+                    && SameWorkspace(task, release.RepositoryPath, release.WorktreePath, release.SourceFullRef))
+                    continue;
                 localTasks.Add(task.Id);
-                if (task.ActiveLandingId is Guid landingId) linkedLandings.Add(landingId);
+                if (task.ActiveLandingId is Guid landingId && byOperation.TryGetValue(landingId, out var landing)
+                    && landing.TaskId == task.Id && SameWorkspace(task, landing.RepositoryPath, landing.WorktreePath, landing.SourceFullRef))
+                {
+                    linkedLandings.Add(landingId);
+                    row.LandingOperationId ??= landingId;
+                }
             }
-            candidates.Add(($"endpoint:{endpoint.Id:N}", EndpointRow(endpoint, run.Id, now)));
+            candidates.Add(($"endpoint:{endpoint.Id:N}", row));
         }
 
         foreach (var task in tasks.Values)
@@ -241,7 +264,6 @@ public sealed class WorktreeResidueSweepService
                 ReasonCode = missing ? "done_revision_missing" : ""
             }));
         }
-        var byOperation = landings.ToDictionary(o => o.Id);
         foreach (var op in landings)
         {
             if (linkedLandings.Contains(op.Id)) continue;
@@ -252,7 +274,8 @@ public sealed class WorktreeResidueSweepService
             }));
         }
 
-        var keys = candidates.Select(c => c.Key).ToList();
+        var keys = candidates.Select(c => c.Key).Concat(landingIds.Select(PublicationLanePolicy.CursorKey))
+            .Concat(localTasks.Select(TaskCursorKey)).Distinct().ToList();
         if (!preview && keys.Count != 0) await _store.EnsureCursorsAsync(keys.ToArray(), ct);
         var cursors = await LoadCursorsAsync(keys, ct);
         var admission = new WorktreeResidueAdmission(_store, _unitOfWork, _clock);
@@ -266,16 +289,24 @@ public sealed class WorktreeResidueSweepService
             Task<string?> Accept(CancellationToken token) => admission.AcceptAsync(row, key, token);
             var outcome = WorktreeResidueCandidateOutcome.Held;
             var code = row.ReasonCode;
-            if (row.EndpointId.HasValue)
+            var op = row.LandingOperationId is Guid id ? byOperation.GetValueOrDefault(id) : null;
+            var retries = op is null ? 0 : queuedBefore.GetValueOrDefault(op.Id);
+            var decision = op is null ? PublicationLaneDecision.Queue : PublicationLanePolicy.Decide(op, retries,
+                cursors.GetValueOrDefault(PublicationLanePolicy.CursorKey(op.Id)), now, _settings);
+            if (code == "admission_identity_changed") outcome = WorktreeResidueCandidateOutcome.Held;
+            else if (row.EndpointId.HasValue && decision != PublicationLaneDecision.Abandon)
             {
                 if (row.EndpointState == CardWorktreeCleanupEndpointState.Complete)
                     (outcome, code) = (WorktreeResidueCandidateOutcome.Removed, "removed");
                 else if (row.EndpointState == CardWorktreeCleanupEndpointState.NotRequired) code = "desktop_not_required";
-                else if (row.NextAttemptAt > now || cursor?.NotBefore > now) code = "cooldown";
+                else if (row.NextAttemptAt > now || cursor?.NotBefore > now || decision == PublicationLaneDecision.Cooldown
+                    || row.Lane == nameof(WorktreeResidueLane.CardDoneLocal)
+                        && cursors.GetValueOrDefault(TaskCursorKey(task!.Id))?.NotBefore > now) code = "cooldown";
                 else if (!run.Execute) code = preview ? "preview" : "execute_disabled";
                 else
                 {
                     (outcome, code) = await _cards!.VisitAsync(row, Accept, ct);
+                    if (code is "land_request_terminal" or "land_request_pending") row.LandRequestId = row.OperationId;
                     if (row.AcceptedAt is not null)
                     {
                         var updated = await _store.ReadEndpointAsync(row.EndpointId.Value, ct);
@@ -285,11 +316,8 @@ public sealed class WorktreeResidueSweepService
                     }
                 }
             }
-            else if (row.LandingOperationId is Guid opId)
+            else if (op is not null)
             {
-                var op = byOperation[opId];
-                int retries = queuedBefore.GetValueOrDefault(opId);
-                var decision = PublicationLanePolicy.Decide(op, retries, cursor, now, _settings);
                 if (op.SourceDesktopWorkspaceKind != DesktopWorkspaceKind.Checkout || op.SourceTaskRefWorkspaceBindingId is not null
                     || task is not null && DesktopWorkspaceCleanup.Reason(task) is not null)
                 {
@@ -302,7 +330,8 @@ public sealed class WorktreeResidueSweepService
                 else if (task is null || task.ActiveLandingId != op.Id || !new AgentTaskLandingState().HasPublication(op))
                     code = "publication_unconfirmed";
                 else if (task.CurrentLandRequestId is not null && task.LandRequestedAt is not null) code = "land_request_pending";
-                else if (await Accept(ct) is { } blocked) (outcome, code) = (WorktreeResidueCandidateOutcome.Deferred, blocked);
+                else if (decision == PublicationLaneDecision.Queue && await Accept(ct) is { } blocked)
+                    (outcome, code) = (WorktreeResidueCandidateOutcome.Deferred, blocked);
                 else
                 {
                     try
@@ -319,10 +348,9 @@ public sealed class WorktreeResidueSweepService
                             var queued = await _lands.RequestCleanupRetryAsync(op.TaskId, op.Id, run.Id, ct);
                             row.LandRequestId = queued.RequestId;
                             (outcome, code) = (WorktreeResidueCandidateOutcome.Queued, "retry_queued");
-                            StampLandingCooldown(cursors, key, now);
                         }
                     }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    catch (Exception ex) when (ex is not OperationCanceledException && row.LandRequestId is null)
                     {
                         outcome = WorktreeResidueCandidateOutcome.Refused;
                         code = decision == PublicationLaneDecision.Abandon
@@ -374,6 +402,18 @@ public sealed class WorktreeResidueSweepService
                     }
                 }
             }
+
+            // Only join a previously spent debit to the exact endpoint's command.
+            // Never move the debit to this run or change its accepted identity.
+            if (row.EndpointId.HasValue && row.OperationId.HasValue)
+                foreach (var prior in priorVisits[(row.TaskId, row.TaskAttempt, row.DoneRevisionId, row.EndpointIdentity)])
+                {
+                    if (prior.EndpointId != row.EndpointId || code == "admission_identity_changed") continue;
+                    prior.OperationId = row.OperationId;
+                    prior.RequestDigest = row.RequestDigest;
+                    prior.RetirementId = row.RetirementId;
+                    prior.LandingOperationId = row.LandingOperationId;
+                }
 
             switch (outcome)
             {
@@ -463,16 +503,10 @@ public sealed class WorktreeResidueSweepService
         row.BranchRemoved = endpoint.BranchRemoved;
     }
 
-    /// <summary>
-    /// CARD-1446 D-4 (S4c): a queued cleanup retry paces the next one by <c>CleanupRetryCooldownDays</c>
-    /// (0 only touches <c>LastEvaluatedAt</c>). The cursor is saved with the run.
-    /// </summary>
-    private void StampLandingCooldown(Dictionary<string, Domain.Entities.WorktreeResidueCandidateCursor> cursors, string key, DateTime now)
-    {
-        var cursor = GetOrAddCursor(cursors, key, now);
-        cursor.LastEvaluatedAt = now;
-        cursor.NotBefore = _settings.CleanupRetryCooldownDays > 0 ? now.AddDays(_settings.CleanupRetryCooldownDays) : null;
-    }
+    private static bool SameWorkspace(AgentTask task, string repo, string path, string branch) =>
+        WorkspaceReservationKey.PathsEqual(task.WorktreePath ?? "", path)
+        && WorkspaceReservationKey.PathsEqual(task.RepoPath ?? "", repo)
+        && WorkspaceReservationKey.NormalizeRef(task.WorktreeBranch) == branch;
 
     /// <summary>A refused SettledTask retirement is not retried for 24 hours (CARD-0459 fairness cursor).</summary>
     private void StampTaskCooldown(Dictionary<string, Domain.Entities.WorktreeResidueCandidateCursor> cursors, string key, DateTime now)
