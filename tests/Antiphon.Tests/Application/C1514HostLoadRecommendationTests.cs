@@ -6,7 +6,6 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.HostLoad;
 using Antiphon.Tests.TestHelpers;
 using Antiphon.Tests.TestHelpers.Ports;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
@@ -128,24 +127,8 @@ public class C1514HostLoadRecommendationTests
         var budgets = new HostBudgetService(new InMemoryHostBudgetStore(unitOfWork), unitOfWork,
             new InMemoryAdvisoryLocks(unitOfWork), directory,
             Options.Create(new DelegationSettings { MaxConcurrentTasks = 8 }), clock);
-        var services = new ServiceCollection()
-            .AddSingleton(store)
-            .AddSingleton(budgets)
-            .AddSingleton<ISessionRunnerDirectory>(directory)
-            .AddSingleton<TimeProvider>(clock)
-            .AddTransient<HostLoadCapacityReader>();
-        if (concurrency is not null)
-            services.AddSingleton(concurrency);
-        using var provider = services.BuildServiceProvider();
-        return provider.GetRequiredService<HostLoadCapacityReader>();
+        return new HostLoadCapacityReader(store, budgets, directory, clock, concurrency);
     }
-
-    private interface IHostLoadCapacityStore
-    {
-        Task<IReadOnlyList<HostLoadCapacityTaskRow>> ListOpenTasksAsync(CancellationToken ct);
-    }
-
-    private sealed record HostLoadCapacityTaskRow(string? RunnerId, Guid? ProjectId, AgentTaskRole Role);
 
     private sealed class RecordingCapacityStore(IReadOnlyList<HostLoadCapacityTaskRow> rows) : IHostLoadCapacityStore
     {

@@ -2,12 +2,10 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Enums;
-using Antiphon.Server.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Infrastructure.HostLoad;
 
-public sealed class HostLoadCapacityReader(AppDbContext db, HostBudgetService budgets,
+public sealed class HostLoadCapacityReader(IHostLoadCapacityStore store, HostBudgetService budgets,
     ISessionRunnerDirectory directory, TimeProvider time, DispatchConcurrencySettingsService? concurrency = null,
     HostLoadRunnerKeys? keys = null) : IHostLoadCapacityReader
 {
@@ -15,9 +13,7 @@ public sealed class HostLoadCapacityReader(AppDbContext db, HostBudgetService bu
     {
         var fold = keys ?? HostLoadRunnerKeys.Default;
         var canonical = fold.Canonical(runnerId);
-        var open = await db.AgentTasks.AsNoTracking().Where(t => (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working)
-            && !t.CapacityWaitRetained)
-            .Select(t => new { t.RunnerId, t.ProjectId, t.Role }).ToListAsync(ct);
+        var open = await store.ListOpenTasksAsync(ct);
         var host = await budgets.EffectiveAsync(fold.IsDirect(canonical) ? "local" : canonical, ct);
         var hostOccupied = open.Count(t => fold.Canonical(t.RunnerId ?? "desktop") == canonical);
         // Directory calls for the direct runner stay on the desktop alias.

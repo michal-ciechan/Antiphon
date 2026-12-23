@@ -3,10 +3,10 @@ using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
-using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.HostLoad;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
@@ -418,6 +418,74 @@ public class C1514HostLoadHistoryTests(C1514HostLoadFixture fixture)
         var observedLeft = await after.HostLoadObservedEvents.CountAsync();
         (expiredLeft + identitiesLeft + observedLeft).ShouldBe(0, "expired=" + expiredLeft + " identities=" + identitiesLeft + " observed=" + observedLeft);
     }
+
+    [Test, C1514ProgressBudget(10_000)]
+    public async Task CapacityStorePreservesOnlyOpenNonRetainedRows()
+    {
+        await using var world = await fixture.WorldAsync();
+        await using (var api = world.ApiServices.CreateAsyncScope())
+            _ = api.ServiceProvider.GetRequiredService<IHostLoadCapacityReader>();
+
+        var project = Guid.NewGuid();
+        using (TestTiming.BeginPhase(TestPhaseKind.FixtureSetup, "seed"))
+        {
+            await using var db = world.Db(false);
+            var now = world.Clock.GetUtcNow().UtcDateTime;
+            db.Projects.Add(new Project
+            {
+                Id = project, Name = "P", GitRepositoryUrl = "https://example.test/P.git",
+                CreatedAt = now, UpdatedAt = now
+            });
+            void Add(AgentTaskStatus status, string? runner, Guid? projectId, AgentTaskRole role, bool retained = false)
+            {
+                var id = Guid.NewGuid();
+                db.AgentTasks.Add(new AgentTask
+                {
+                    Id = id, RootTaskId = id, Title = "capacity", Goal = "capacity", CreatedAt = now,
+                    AgentKind = AgentKind.Codex, RunnerId = runner, ProjectId = projectId, Role = role,
+                    Status = status, CapacityWaitRetained = retained
+                });
+            }
+
+            Add(AgentTaskStatus.Dispatched, "grok-linux", project, AgentTaskRole.Code);
+            Add(AgentTaskStatus.Dispatched, "grok-linux", project, AgentTaskRole.Code);
+            Add(AgentTaskStatus.Working, "desktop", project, AgentTaskRole.Review);
+            Add(AgentTaskStatus.Working, null, null, AgentTaskRole.Check);
+            Add(AgentTaskStatus.Dispatched, "rd", project, AgentTaskRole.Code, retained: true);
+            Add(AgentTaskStatus.Working, "rw", project, AgentTaskRole.Review, retained: true);
+            Add(AgentTaskStatus.Queued, "q", project, AgentTaskRole.Code);
+            Add(AgentTaskStatus.Blocked, "b", project, AgentTaskRole.Code);
+            Add(AgentTaskStatus.Succeeded, "s", project, AgentTaskRole.Code);
+            await db.SaveChangesAsync(world.Token);
+        }
+        world.Progress("capacity tasks committed");
+
+        await using var scope = world.Services.CreateAsyncScope();
+        _ = scope.ServiceProvider.GetRequiredService<IHostLoadCapacityReader>();
+        var store = scope.ServiceProvider.GetRequiredService<IHostLoadCapacityStore>();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        IReadOnlyList<HostLoadCapacityTaskRow> rows;
+        using (TestTiming.BeginPhase(TestPhaseKind.OurCode, "run"))
+            rows = await store.ListOpenTasksAsync(world.Token);
+
+        var expected = new Dictionary<HostLoadCapacityTaskRow, int>
+        {
+            [new("grok-linux", project, AgentTaskRole.Code)] = 2,
+            [new("desktop", project, AgentTaskRole.Review)] = 1,
+            [new(null, null, AgentTaskRole.Check)] = 1
+        };
+        var actual = rows.CountBy(row => row).ToDictionary();
+        var differences = new List<string>();
+        foreach (var row in expected.Keys.Union(actual.Keys))
+        {
+            var delta = actual.GetValueOrDefault(row) - expected.GetValueOrDefault(row);
+            if (delta != 0)
+                differences.Add($"{(delta > 0 ? "extra" : "missing")} {row} x {Math.Abs(delta)}");
+        }
+        differences.ShouldBeEmpty();
+        context.ChangeTracker.Entries<AgentTask>().Count().ShouldBe(0);
+    }
+
     private static async Task AddTasksAsync(C1514HostLoadWorld world, int count)
     {
         await using var db = world.Db();
