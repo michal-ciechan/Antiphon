@@ -14,6 +14,8 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.Security;
+using FakeRunner = Antiphon.Tests.Application.SessionReconciliationServiceTests.FakeRunnerClient;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.Infrastructure.Resilience;
@@ -755,30 +757,180 @@ public class AgentSessionLaunchFailureTests
     public Task C2584_Connected_resume_rejection_retains_workspace_until_fence_acknowledgement() =>
         PhoneHomeResumeDuringPreflightAsync(true, PreflightStop.Connected);
 
-    private enum PreflightStop { Cancel, StopThenCancel, Connected, Standing }
+    // The class is serialized. Only the HTTP listener and the runner's store survive a case.
+    private static PhoneHomeTestHost? _resumeHost;
+    private static string? _resumeDatabase;
+    private static FakeTimeProvider? _requestClock;
 
-    private static async Task PhoneHomeResumeDuringPreflightAsync(bool omitFirstAcknowledgement, PreflightStop scenario)
+    private sealed class OperatorClock : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => (_requestClock ?? TimeProvider.System).GetUtcNow();
+    }
+
+    private static async Task<PhoneHomeTestHost> ResumeHostAsync(string database, FakeTimeProvider clock)
+    {
+        _resumeDatabase = database;
+        _requestClock = clock;
+        if (_resumeHost is null)
+        {
+            using var phase = TestTiming.BeginFixturePhase("c2144", TestPhaseKind.HostStartup, "start");
+            _resumeHost = await PhoneHomeTestHost.StartAsync(configureServices: services =>
+            {
+                services.AddScoped(_ => new AppDbContext(TestDbFixture.CreateDbContextOptions(_resumeDatabase!)));
+                services.AddSingleton<TimeProvider>(new OperatorClock());
+            });
+        }
+        return _resumeHost;
+    }
+
+    [After(Class)]
+    public static async Task StopResumeHost()
+    {
+        if (_resumeHost is null) return;
+        using var phase = TestTiming.BeginFixturePhase("c2144", TestPhaseKind.HostShutdown, "stop");
+        await _resumeHost.DisposeAsync();
+        _resumeHost = null;
+    }
+
+    private sealed class ResumeConnection(PhoneHomeScriptedPeer peer, CancellationToken closed, CancellationToken ct)
+        : IAsyncDisposable
+    {
+        public PhoneHomeScriptedPeer Peer => peer;
+
+        public static async Task<ResumeConnection> OpenAsync(PhoneHomeTestHost host, CancellationToken ct)
+        {
+            var peer = await host.ConnectPeerAsync();
+            var live = await host.WaitLiveAsync(epoch: peer.Epoch);
+            host.Directory.MarkRecovered(live);
+            return new(peer, live.Closed, ct);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            var disconnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var registration = closed.Register(() => disconnected.TrySetResult());
+            await peer.DisposeAsync();
+            await disconnected.Task.WaitAsync(ct);
+            _resumeDatabase = null;
+            _requestClock = null;
+        }
+    }
+
+    private const string PendingResume = "Waiting for the session runner to fence the canceled resume generation.";
+    private const string RetryPrefix = "pending:resume-fence:";
+    private const string RecoveryPrefix = "pending:resume-recovery:";
+    private static readonly TimeSpan Epsilon = TimeSpan.FromTicks(10);
+
+    private static string Identity(AgentSession row, Guid? reservation = null) =>
+        $"{row.RunnerId}:{row.RunnerStoreId:D}/{row.StartedAt.Ticks}/{row.CardId:D}/{reservation?.ToString("D") ?? "none"}";
+
+    private static IQueryable<AgentIncident> Debts(AppDbContext db, Guid id) =>
+        db.AgentIncidents.AsNoTracking().Where(i => i.SessionId == id && i.Kind == AgentIncidentKind.RunnerSlotReleaseIntent
+            && i.FailureReason!.StartsWith("pending:"));
+
+    private static async Task<List<AttentionItemDto>> WarningsAsync(AppDbContext db, Guid id,
+        ISessionRunnerClient local, TimeProvider clock, CancellationToken ct) =>
+        (await AttentionServiceFixture.BuildService(local, db: db, timeProvider: clock).GetAsync(ct))
+            .Items.Where(i => i.Kind == AttentionKind.SessionStopStuck && i.SessionId == id).ToList();
+
+    private static void AddAdmission(IServiceCollection services)
+    {
+        services.AddScoped<IWorkspaceReservationJournal, WorkspaceReservationJournal>();
+        services.AddScoped<WorkspaceUseAdmission>();
+        services.AddScoped<IWorkspaceUseAdmissionStore, WorkspaceUseAdmissionStore>();
+    }
+
+    private static async Task<int> SweepAsync(AppDbContext db, ISessionRunnerDirectory directory,
+        TimeProvider clock, LaunchFixture fixture, CancellationToken ct) =>
+        await SessionReconciliationServiceTests.BuildService(db, directory.Local, new MockEventBus(),
+            time: clock, directory: directory, ownership: fixture.Services.GetRequiredService<ILaunchOwnership>(),
+            workspaceAdmission: fixture.Services.GetRequiredService<WorkspaceUseAdmission>()).ScanAsync(ct);
+
+    private static async Task CheckTransferAsync(AppDbContext db, AgentSession before, Card claim,
+        WorkspaceUseReservation? launch, AgentIncident intent, DateTime now, CancellationToken ct)
+    {
+        var row = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == before.Id, ct);
+        row.Status.ShouldBe(SessionStatus.Failed);
+        row.FailureReason.ShouldNotBeNull().ShouldContain("launch fence unconfirmed");
+        row.FailureReason.ShouldContain("operator recovery required");
+        row.EndedAt.ShouldBe(now);
+        row.LastSeenAt.ShouldBe(now);
+        row.StartedAt.ShouldBe(before.StartedAt);
+        row.RunnerId.ShouldBe(before.RunnerId);
+        row.RunnerStoreId.ShouldBe(before.RunnerStoreId);
+        row.RunnerCwd.ShouldBe(before.RunnerCwd);
+        row.TerminationSource.ShouldBe(before.TerminationSource);
+        row.ExitCode.ShouldBe(before.ExitCode, "exit-proof");
+        row.ExitSignal.ShouldBe(before.ExitSignal);
+        row.ExitStopIntentJson.ShouldBe(before.ExitStopIntentJson);
+        var card = await db.Cards.AsNoTracking().SingleAsync(c => c.Id == claim.Id, ct);
+        card.BoardColumnId.ShouldBe(claim.BoardColumnId);
+        if (claim.OwnerSessionId == row.Id)
+        {
+            card.OwnerSessionId.ShouldBeNull("claim-cleared");
+            card.ConcurrencyToken.ShouldNotBe(claim.ConcurrencyToken);
+            card.UpdatedAt.ShouldBe(now);
+        }
+        else
+        {
+            card.OwnerSessionId.ShouldBe(claim.OwnerSessionId, "foreign-owner");
+            card.ConcurrencyToken.ShouldBe(claim.ConcurrencyToken);
+            card.UpdatedAt.ShouldBe(claim.UpdatedAt);
+        }
+        var recovery = await Debts(db, row.Id).SingleAsync(ct);
+        recovery.Id.ShouldBe(intent.Id);
+        recovery.CreatedAt.ShouldBe(intent.CreatedAt);
+        recovery.FailureReason.ShouldBe(intent.FailureReason!.Replace(RetryPrefix, RecoveryPrefix));
+        var reservations = db.WorkspaceUseReservations.AsNoTracking();
+        if (launch is not null)
+        {
+            var old = await reservations.SingleAsync(r => r.Id == launch.Id, ct);
+            old.Active.ShouldBeFalse("launch-ended");
+            old.ReleasedAt.ShouldBe(now);
+        }
+        var fence = await reservations.SingleAsync(r => r.Id == intent.Id, ct);
+        fence.Active.ShouldBeTrue();
+        fence.Kind.ShouldBe(WorkspaceReservationKind.HistoricalFence);
+        fence.TaskId.ShouldBeNull();
+        fence.SessionId.ShouldBeNull();
+        fence.RetirementId.ShouldBeNull();
+        fence.CanonicalPath.ShouldBe(launch?.CanonicalPath ?? row.Cwd);
+        fence.SourceFullRef.ShouldBe("");
+        fence.CommonDirectory.ShouldBe(fence.CanonicalPath);
+        fence.ReleasedAt.ShouldBeNull();
+    }
+
+    [Test, Timeout(35_000)]
+    public Task C2144_ResumeNeverAcknowledged(CancellationToken ct) =>
+        PhoneHomeResumeDuringPreflightAsync(true, PreflightStop.Never, ct);
+
+    private enum PreflightStop { Cancel, StopThenCancel, Connected, Standing, Never, Rebind, Supersede }
+
+    private static async Task PhoneHomeResumeDuringPreflightAsync(bool omitFirstAcknowledgement, PreflightStop scenario,
+        CancellationToken testToken = default, string? connection = null)
     {
         var standing = scenario == PreflightStop.Standing;
-        var operatorStop = scenario != PreflightStop.Cancel;
-        await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var host = await PhoneHomeTestHost.StartAsync();
-        await using var peer = await host.ConnectPeerAsync();
-        host.Directory.MarkRecovered(await host.WaitLiveAsync());
+        var operatorStop = scenario is PreflightStop.StopThenCancel or PreflightStop.Connected or PreflightStop.Standing;
+        using var guard = CancellationTokenSource.CreateLinkedTokenSource(testToken);
+        guard.CancelAfter(TimeSpan.FromSeconds(30));
+        var ct = guard.Token;
+        var clock = new FakeTimeProvider(DateTime.UtcNow.Date.AddDays(1));
+        await using var database = connection is null ? await TestDbFixture.CreateIsolatedSchemaAsync() : null;
+        var dbName = connection ?? database!.ConnectionString;
+        var host = await ResumeHostAsync(dbName, clock);
+        await using var link = await ResumeConnection.OpenAsync(host, ct);
+        var peer = link.Peer;
         var factory = new Antiphon.Server.Infrastructure.Agents.Pty.AgentProtocolAdapterFactory(
             Options.Create(new AgentRegistrySettings()), host.Local, directory: host.Directory);
         await using var fixture = await LaunchFixture.CreateAsync(new FakeAgentProtocolAdapter(), _ => { }, services =>
         {
             services.AddSingleton<ISessionRunnerDirectory>(host.Directory);
             services.AddSingleton<IAgentProtocolAdapterFactory>(factory);
-            services.AddScoped<IWorkspaceReservationJournal, WorkspaceReservationJournal>();
-            services.AddScoped<WorkspaceUseAdmission>();
-            services.AddScoped<IWorkspaceUseAdmissionStore, WorkspaceUseAdmissionStore>();
-        }, database.ConnectionString);
+            AddAdmission(services);
+        }, dbName, clock);
         Guid? cardId = standing ? null : await fixture.PrepareDirectResumeAsync();
         await using var db = fixture.CreateObserverContext();
-        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var ct = guard.Token;
+
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var sessions = db.AgentSessions.AsNoTracking().Where(s => s.Id == fixture.SessionId);
         if (standing)
@@ -796,6 +948,17 @@ public class AgentSessionLaunchFailureTests
         var cards = db.Cards.AsNoTracking().Where(c => c.Id == cardId);
         var reservations = db.WorkspaceUseReservations.AsNoTracking().Where(r => r.SessionId == fixture.SessionId);
 
+        if (scenario == PreflightStop.Never)
+        {
+            await db.Agents.Where(a => a.Id == fixture.AgentId).ExecuteUpdateAsync(u => u
+                .SetProperty(a => a.Status, AgentStatus.Stopped).SetProperty(a => a.PersistentSessionId, (string?)null), ct);
+            var column = await db.BoardColumns.Where(c => c.IsActive && !c.IsTerminal
+                && cards.Any(card => card.BoardId == c.BoardId)).FirstAsync(ct);
+            await cards.ExecuteUpdateAsync(u => u.SetProperty(c => c.BoardColumnId, column.Id)
+                .SetProperty(c => c.AutoDispatchHeldAt, (DateTime?)null), ct);
+            fixture.Services.GetRequiredService<AppDbContext>().ChangeTracker.Clear();
+        }
+
         var auth = new HeldResumeProviderProbe();
         var runner = new ResumePreflightRunner();
         var dispatcher = new PhoneHomeCommandDispatcher(runner, new PhoneHomeSettings
@@ -807,17 +970,25 @@ public class AgentSessionLaunchFailureTests
         var stopAnswered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseAck = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var stopAttempts = 0;
+        List<AgentIncident> atSend = [];
+        var proofs = new List<RunnerKillGenerationResult>();
         peer.SilentFor(PhoneHomeOperation.Launch);
         peer.ReplyAsync = async frame =>
         {
             if (frame.Operation != PhoneHomeOperation.KillGeneration)
                 return null;
             var reply = await dispatcher.DispatchAsync(frame, ct);
+            var result = reply.Payload!.Value.Deserialize<RunnerKillGenerationResult>(PhoneHomeFraming.Json)!;
+            proofs.Add(result);
+            if (stopAttempts == 0)
+            {
+                await using var observer = fixture.CreateObserverContext();
+                atSend = await Debts(observer, fixture.SessionId).ToListAsync(ct);
+            }
             stopAnswered.TrySetResult();
             await releaseAck.Task.WaitAsync(ct);
-            if (++stopAttempts == 1 && omitFirstAcknowledgement)
+            if ((++stopAttempts == 1 && omitFirstAcknowledgement) || scenario == PreflightStop.Never)
             {
-                var result = reply.Payload!.Value.Deserialize<RunnerKillGenerationResult>(PhoneHomeFraming.Json)!;
                 reply = reply with { Payload = JsonSerializer.SerializeToElement(
                     result with { LaunchFenced = false }, PhoneHomeFraming.Json) };
             }
@@ -852,6 +1023,10 @@ public class AgentSessionLaunchFailureTests
             var reservation = await reservations.SingleAsync(ct);
             reservation.Active.ShouldBeTrue();
 
+            clock.Advance(TimeSpan.FromSeconds(1));
+            var canceled = clock.GetUtcNow().UtcDateTime;
+            if (scenario == PreflightStop.Never)
+                fixture.Services.GetRequiredService<AppDbContext>().Cards.Local.Single(c => c.Id == cardId).Title = "unsaved";
             if (operatorStop)
             {
                 // A different request completes while the original launch is still in provider preflight.
@@ -863,6 +1038,7 @@ public class AgentSessionLaunchFailureTests
                 resume.IsCompleted.ShouldBeFalse();
                 if (scenario == PreflightStop.StopThenCancel)
                 {
+                    clock.Advance(TimeSpan.FromSeconds(1));
                     caller.Cancel();
                     await Should.ThrowAsync<OperationCanceledException>(resume.WaitAsync(ct));
                     if (omitFirstAcknowledgement)
@@ -879,6 +1055,16 @@ public class AgentSessionLaunchFailureTests
                 (await reservations.SingleAsync(r => r.Id == reservation.Id, ct)).Active.ShouldBeTrue();
             }
 
+            if (scenario == PreflightStop.Rebind)
+                await sessions.ExecuteUpdateAsync(u => u.SetProperty(s => s.RunnerStoreId, Guid.NewGuid()), ct);
+            Guid? successor = null;
+            if (scenario == PreflightStop.Supersede)
+            {
+                await sessions.ExecuteUpdateAsync(u => u.SetProperty(s => s.StartedAt, generation + Epsilon), ct);
+                successor = Guid.NewGuid();
+                db.Add(Launch(starting, reservation.CanonicalPath, successor.Value));
+                await db.SaveChangesAsync(ct);
+            }
             auth.Release.TrySetResult();
             var attemptedLaunch = await pendingLaunch.WaitAsync(ct);
             releaseAck.TrySetResult();
@@ -887,11 +1073,100 @@ public class AgentSessionLaunchFailureTests
 
             runner.StartCalls.ShouldBe(0, "the stop completed while the launch was still in runner preflight");
             attemptedLaunch.Kind.ShouldBe(PhoneHomeFrameKind.Error);
+            attemptedLaunch.ErrorCode.ShouldBe(PhoneHomeProblemTypes.SessionGenerationAlreadyAccepted);
+            if (scenario is PreflightStop.Rebind or PreflightStop.Supersede)
+            {
+                (await reservations.SingleAsync(r => r.Id == reservation.Id, ct)).Active
+                    .ShouldBe(scenario == PreflightStop.Rebind, "caller-snapshot");
+                if (successor.HasValue)
+                    (await reservations.SingleAsync(r => r.Id == successor, ct)).Active.ShouldBeTrue();
+                (await cards.SingleAsync(ct)).OwnerSessionId.ShouldBe(starting.Id);
+                return;
+            }
             if (scenario is PreflightStop.Connected or PreflightStop.Standing)
             {
                 await peer.EmitAsync(attemptedLaunch);
                 var rejection = await Should.ThrowAsync<ConflictException>(resume.WaitAsync(ct));
                 rejection.Code.ShouldBe(PhoneHomeProblemTypes.SessionGenerationAlreadyAccepted);
+            }
+            if (scenario == PreflightStop.Never)
+            {
+                var ownership = fixture.Services.GetRequiredService<ILaunchOwnership>();
+                ownership.Owns(starting.Id).ShouldBeFalse();
+                var store = new OrchestratorStore(db, Options.Create(new OrchestratorSettings()));
+                async Task<bool> CandidateAsync() =>
+                    (await store.ReadEligibleCandidatesAsync(clock.GetUtcNow().UtcDateTime,
+                        [SessionStatus.Starting, SessionStatus.Running, SessionStatus.Stopping], ct))
+                        .Any(c => c.CardId == cardId);
+                async Task<int> ScanAsync()
+                {
+                    await using var fresh = fixture.CreateObserverContext();
+                    return await SweepAsync(fresh, host.Directory, clock, fixture, ct);
+                }
+
+                clock.Advance(TimeSpan.FromMinutes(5));
+                var boundary = await WarningsAsync(db, starting.Id, host.Local, clock, ct);
+                clock.Advance(Epsilon);
+                var warnings = await WarningsAsync(db, starting.Id, host.Local, clock, ct);
+                var activity = clock.GetUtcNow().UtcDateTime;
+                await new AgentSessionRuntimeStore(db).RecordActivityAsync(starting.Id, activity);
+                await ScanAsync();
+                var afterActivity = stopAttempts;
+                clock.SetUtcNow(canceled.AddMinutes(10) - Epsilon);
+                await ScanAsync();
+                var before = await sessions.SingleAsync(ct);
+                var claim = await cards.SingleAsync(ct);
+                var held = await reservations.SingleAsync(r => r.Id == reservation.Id, ct);
+                var eligible = await CandidateAsync();
+                var debt = await Debts(db, starting.Id).SingleOrDefaultAsync(ct);
+                var beforeDeadline = stopAttempts;
+                clock.Advance(Epsilon);
+                var corrections = await ScanAsync();
+                var due = await sessions.SingleAsync(ct);
+                due.Status.ShouldBe(SessionStatus.Failed, "deadline-state");
+                atSend.Count.ShouldBe(1, "intent-at-send");
+                var intent = atSend.Single();
+                intent.FailureReason.ShouldBe(RetryPrefix + Identity(starting, reservation.Id), "first-admission");
+                intent.CreatedAt.ShouldBe(canceled);
+                debt.ShouldNotBeNull().Id.ShouldBe(intent.Id);
+                debt.CreatedAt.ShouldBe(canceled);
+                claim.Title.ShouldNotBe("unsaved");
+                claim.OwnerSessionId.ShouldBe(starting.Id);
+                held.Active.ShouldBeTrue();
+                held.ReleasedAt.ShouldBeNull();
+                eligible.ShouldBeFalse();
+                before.Status.ShouldBe(SessionStatus.Stopping);
+                before.FailureReason.ShouldBe(PendingResume);
+                before.LastSeenAt.ShouldBe(activity);
+                before.TerminationSource.ShouldBe(SessionTerminationSource.SystemRequest);
+                boundary.ShouldBeEmpty();
+                warnings.Count.ShouldBe(1);
+                afterActivity.ShouldBe(2);
+                beforeDeadline.ShouldBe(3);
+                stopAttempts.ShouldBe(beforeDeadline);
+                await CheckTransferAsync(db, before, claim, reservation, intent, canceled.AddMinutes(10), ct);
+                corrections.ShouldBe(1);
+                (await CandidateAsync()).ShouldBeTrue();
+                clock.Advance(TimeSpan.FromSeconds(15));
+                (await ScanAsync()).ShouldBe(0);
+                stopAttempts.ShouldBe(beforeDeadline);
+                CheckRequests();
+                return;
+            }
+
+            if (standing)
+                atSend.ShouldBeEmpty();
+            else
+            {
+                var first = atSend.Single();
+                first.CreatedAt.ShouldBe(canceled);
+                first.FailureReason.ShouldBe(RetryPrefix + Identity(starting, operatorStop ? null : reservation.Id));
+                if (omitFirstAcknowledgement)
+                {
+                    var retained = await Debts(db, starting.Id).SingleAsync(ct);
+                    retained.CreatedAt.ShouldBe(canceled, "stop-clock");
+                    retained.Id.ShouldBe(first.Id);
+                }
             }
             if (omitFirstAcknowledgement)
             {
@@ -903,8 +1178,9 @@ public class AgentSessionLaunchFailureTests
                 if (!standing)
                     (await cards.SingleAsync(ct)).OwnerSessionId.ShouldBe(fixture.SessionId);
                 var held = await reservations.SingleAsync(r => r.Id == reservation.Id, ct);
-                held.Active.ShouldBeTrue();
+                held.Active.ShouldBeTrue("rejection-launch");
                 held.ReleasedAt.ShouldBeNull();
+                if (standing) clock.Advance(TimeSpan.FromMinutes(11));
 
                 await using var sweep = fixture.Services.CreateAsyncScope();
                 var orchestrator = sweep.ServiceProvider.GetRequiredService<OrchestratorService>();
@@ -912,23 +1188,26 @@ public class AgentSessionLaunchFailureTests
                 (await orchestrator.PollTickAsync(ct)).Reconciled.ShouldBe(0);
 
                 var reconciliationDb = sweep.ServiceProvider.GetRequiredService<AppDbContext>();
-                var reconciliation = new SessionReconciliationService(
-                    new SessionReconciliationStore(reconciliationDb), new EfUnitOfWork(reconciliationDb),
-                    new EfRowLocks(reconciliationDb), HerdrLane.ForContext(new HerdrLaneStore(reconciliationDb)), host.Local,
-                    sweep.ServiceProvider.GetRequiredService<IEventBus>(), sweep.ServiceProvider.GetRequiredService<IAlertService>(),
-                    new RunnerReachabilityState(), new SessionReAdoptionState(), new SessionGenerationCompatState(),
-                    new PtyHostCensusProbe(), new PtyHostCensusAlertState(),
-                    Options.Create(new SessionReconciliationSettings { CensusAlertEnabled = false }), TimeProvider.System,
-                    NullLogger<SessionReconciliationService>.Instance, sweep.ServiceProvider.GetRequiredService<ILaunchOwnership>(),
-                    host.Directory, sweep.ServiceProvider.GetRequiredService<WorkspaceUseAdmission>());
-                await reconciliation.ScanAsync(ct);
+                await SweepAsync(reconciliationDb, host.Directory, clock, fixture, ct);
             }
-            stopAttempts.ShouldBe(omitFirstAcknowledgement ? 2 : 1);
-            foreach (var kill in peer.Incoming.Where(f => f.Operation == PhoneHomeOperation.KillGeneration))
+            stopAttempts.ShouldBe(omitFirstAcknowledgement ? 2 : 1, "cardless-attempts");
+            CheckRequests();
+            void CheckRequests()
             {
-                var target = kill.Payload!.Value.Deserialize<RunnerKillGenerationRequest>(PhoneHomeFraming.Json)!;
-                target.PreventLaunch.ShouldBeTrue();
-                target.ExpectedAcceptedStartedAt.ShouldBe(generation);
+                host.Directory.GetLiveStoreId(host.AllowedRunnerId).ShouldBe(host.StoreId);
+                proofs.Count.ShouldBe(stopAttempts);
+                foreach (var proof in proofs)
+                {
+                    proof.LaunchFenced.ShouldBeTrue();
+                    proof.SessionId.ShouldBe(starting.Id);
+                }
+                foreach (var kill in peer.Incoming.Where(f => f.Operation == PhoneHomeOperation.KillGeneration))
+                {
+                    var target = kill.Payload!.Value.Deserialize<RunnerKillGenerationRequest>(PhoneHomeFraming.Json)!;
+                    target.PreventLaunch.ShouldBeTrue();
+                    target.ExpectedAcceptedStartedAt.ShouldBe(generation);
+                    kill.Payload.Value.GetProperty("sessionId").GetGuid().ShouldBe(starting.Id);
+                }
             }
             var stopped = await sessions.SingleAsync(ct);
             stopped.Status.ShouldBe(SessionStatus.Stopped);
@@ -942,6 +1221,10 @@ public class AgentSessionLaunchFailureTests
             var released = await reservations.SingleAsync(r => r.Id == reservation.Id, ct);
             released.Active.ShouldBeFalse();
             released.ReleasedAt.ShouldNotBeNull();
+            (await Debts(db, starting.Id).CountAsync(ct)).ShouldBe(0, "proof-debt");
+            (await db.WorkspaceUseReservations.AsNoTracking().AnyAsync(r =>
+                r.Kind == WorkspaceReservationKind.HistoricalFence && r.CanonicalPath == reservation.CanonicalPath, ct))
+                .ShouldBeFalse();
         }
         finally
         {
@@ -954,6 +1237,807 @@ public class AgentSessionLaunchFailureTests
             catch (OperationCanceledException) { }
             catch (ConflictException ex) when (ex.Code == PhoneHomeProblemTypes.SessionGenerationAlreadyAccepted) { }
         }
+    }
+
+    private static WorkspaceUseReservation Launch(AgentSession session, string path, Guid id) => new()
+    {
+        Id = id, CanonicalPath = path, CommonDirectory = path, SourceFullRef = "refs/heads/a",
+        SessionId = session.Id, Kind = WorkspaceReservationKind.Launch, CreatedAt = session.StartedAt,
+    };
+
+    private static AgentIncident Obligation(Guid session, string marker, DateTime created) => new()
+    {
+        Id = Guid.NewGuid(), Kind = AgentIncidentKind.RunnerSlotReleaseIntent, SessionId = session,
+        FailureReason = marker, Message = "Resume cancellation", CreatedAt = created,
+    };
+
+    private sealed record PendingLaunch(AgentSession Row, Card Claim, WorkspaceUseReservation? Launch, AgentIncident Intent)
+    {
+        public Guid Id => Row.Id;
+        public DateTime Deadline => Intent.CreatedAt.AddMinutes(10);
+    }
+
+    private sealed class ResumeWorld(string database, LaunchFixture fixture, FakeTimeProvider clock, CancellationToken ct)
+    {
+        public readonly FakeRunner Client = new();
+        public DateTime Now => clock.GetUtcNow().UtcDateTime;
+        public ISessionRunnerDirectory Directory => new SingleRunnerDirectory(Client, Runner);
+        public string Runner { get; set; } = "original";
+        public AppDbContext Open(params IInterceptor[] interceptors) =>
+            new(TestDbFixture.CreateDbContextOptions(database, interceptors));
+
+        public async Task<int> ScanAsync(ISessionRunnerDirectory? directory = null, IInterceptor? barrier = null,
+            CancellationToken? token = null)
+        {
+            await using var db = barrier is null ? Open() : Open(barrier);
+            return await SweepAsync(db, directory ?? Directory, clock, fixture, token ?? ct);
+        }
+
+        public async Task<RunnerSlotIntentHistoryDto> CloseAsync(AgentIncident intent, IInterceptor? barrier = null)
+        {
+            await using var db = barrier is null ? Open() : Open(barrier);
+            return await RunnerSlotService.CloseIntentAsync(new RunnerSlotStore(db), intent.Id, "operator",
+                $"Old process isolated. Case {intent.Id:D}", clock, ct);
+        }
+
+        private Card? _template;
+        private int _number = 100;
+        public async Task<PendingLaunch> SeedAsync(DateTime? since = null, bool legacy = false,
+            bool admitted = true, bool foreign = false, bool useCwd = false)
+        {
+            var start = since ?? Now;
+            await using var db = Open();
+            if (_template is null)
+            {
+                var first = await fixture.PrepareDirectResumeAsync();
+                _template = await db.Cards.AsNoTracking().SingleAsync(c => c.Id == first, ct);
+                await db.Agents.Where(a => a.Id == fixture.AgentId).ExecuteUpdateAsync(u => u
+                    .SetProperty(a => a.Status, AgentStatus.Stopped)
+                    .SetProperty(a => a.PersistentSessionId, (string?)null), ct);
+            }
+            var claim = new Card
+            {
+                Id = Guid.NewGuid(), BoardId = _template.BoardId, BoardColumnId = _template.BoardColumnId,
+                Identifier = $"CARD-{++_number:D4}", Title = "Pending", CreatedAt = start, UpdatedAt = start,
+            };
+            var row = new AgentSession
+            {
+                Id = Guid.NewGuid(), CardId = claim.Id, AgentKind = AgentKind.ClaudeCode, Cwd = fixture.Workspace,
+                CreatedAt = start.AddMinutes(-2), StartedAt = start.AddMinutes(-1), LastSeenAt = start,
+                Status = SessionStatus.Stopping, FailureReason = PendingResume, RunnerId = Runner,
+                RunnerStoreId = Guid.NewGuid(), RunnerCwd = "/remote", TerminationSource = SessionTerminationSource.OperatorRequest,
+            };
+            db.AddRange(claim, row);
+            var launch = admitted ? Launch(row, useCwd ? row.Cwd : Path.Combine(row.Cwd, row.Id.ToString("N")), Guid.NewGuid()) : null;
+            if (launch is not null) db.Add(launch);
+            var intent = Obligation(row.Id, RetryPrefix + Identity(row, legacy ? null : launch?.Id), start);
+            if (!legacy) db.Add(intent);
+            await db.SaveChangesAsync(ct);
+            claim.OwnerSessionId = foreign ? fixture.SessionId : row.Id;
+            await db.SaveChangesAsync(ct);
+            return new(row, claim, launch, intent);
+        }
+    }
+
+    private static async Task<LaunchFixture> SeedFixtureAsync(string database, TimeProvider clock,
+        ISessionRunnerDirectory? directory = null, IInterceptor? interceptor = null) =>
+        await LaunchFixture.CreateAsync(new FakeAgentProtocolAdapter(),
+            b => { if (interceptor is not null) b.AddInterceptors(interceptor); },
+            services =>
+            {
+                AddAdmission(services);
+                if (directory is not null) services.AddSingleton(directory);
+            }, database, clock);
+
+    [Test, Timeout(35_000)]
+    [Arguments("replacement")]
+    [Arguments("unavailable")]
+    [Arguments("retired")]
+    public async Task C2144_ResumeUnavailableOwner(string mode, CancellationToken ct)
+    {
+        await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var clock = new FakeTimeProvider();
+        await using var fixture = await SeedFixtureAsync(database.ConnectionString, clock);
+        var w = new ResumeWorld(database.ConnectionString, fixture, clock, ct);
+        var host = mode == "replacement" ? await ResumeHostAsync(database.ConnectionString, clock) : null;
+        await using var link = host is null ? null : await ResumeConnection.OpenAsync(host, ct);
+        if (host is not null) w.Runner = host.AllowedRunnerId;
+        var subject = await w.SeedAsync(legacy: true);
+        await using var db = w.Open();
+        var sessions = db.AgentSessions.AsNoTracking();
+        var rows = sessions.Where(s => s.Id == subject.Id);
+        var original = await sessions.SingleAsync(s => s.Id == fixture.SessionId, ct);
+        var launches = db.WorkspaceUseReservations.AsNoTracking().Where(r => r.Id == subject.Launch!.Id);
+        clock.Advance(TimeSpan.FromMinutes(4));
+        w.Client.OnCancelLaunch = _ => throw new HttpRequestException("disconnected");
+        await w.ScanAsync();
+        var first = await Debts(db, subject.Id).SingleOrDefaultAsync(ct);
+        await new AgentSessionRuntimeStore(db).RecordActivityAsync(subject.Id, w.Now);
+        var touched = await rows.SingleAsync(ct);
+        SessionStatus? atList = null;
+        var absent = new SingleRunnerDirectory(w.Client);
+        w.Client.OnList = async token =>
+        {
+            if (w.Now == subject.Deadline)
+                atList = (await rows.SingleAsync(token)).Status;
+        };
+        w.Client.ListError = new HttpRequestException("offline");
+        ISessionRunnerDirectory owner = host is not null ? host.Directory : mode == "retired" ? absent : w.Directory;
+        clock.SetUtcNow(subject.Deadline - Epsilon);
+        await w.ScanAsync(owner);
+        var pending = await rows.SingleAsync(ct);
+        var held = await launches.SingleAsync(ct);
+        var claim = await db.Cards.AsNoTracking().SingleAsync(c => c.Id == subject.Claim.Id, ct);
+        clock.Advance(Epsilon);
+        var changes = await w.ScanAsync(owner);
+        (await rows.SingleAsync(ct)).Status.ShouldBe(SessionStatus.Failed, "offline-state");
+        if (host is not null)
+        {
+            host.Directory.GetLiveStoreId(w.Runner).ShouldBe(host.StoreId);
+            subject.Row.RunnerStoreId.ShouldNotBe(host.StoreId);
+            (await host.Directory.GetInventoryAsync(w.Runner, ct)).ShouldBeOfType<RunnerInventory.Available>();
+            link!.Peer.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(0, "foreign-send");
+        }
+        if (mode == "unavailable") atList.ShouldBe(SessionStatus.Failed, "before-list");
+        w.Client.Cancellations.Single().ShouldBe((subject.Id, subject.Row.StartedAt, subject.Row.RunnerStoreId!.Value));
+        first.ShouldNotBeNull().CreatedAt.ShouldBe(subject.Intent.CreatedAt);
+        first.FailureReason.ShouldBe(subject.Intent.FailureReason);
+        pending.Status.ShouldBe(SessionStatus.Stopping);
+        pending.LastSeenAt.ShouldBe(touched.LastSeenAt);
+        touched.LastSeenAt.ShouldBe(subject.Intent.CreatedAt.AddMinutes(4));
+        held.Active.ShouldBeTrue();
+        claim.OwnerSessionId.ShouldBe(subject.Id);
+        changes.ShouldBe(1);
+        await CheckTransferAsync(db, subject.Row, subject.Claim, subject.Launch, first, w.Now, ct);
+        clock.Advance(TimeSpan.FromSeconds(15));
+        (await w.ScanAsync(owner)).ShouldBe(0);
+        (await sessions.SingleAsync(s => s.Id == fixture.SessionId, ct)).LastSeenAt.ShouldBe(original.LastSeenAt);
+
+        w.Client.ListError = null;
+        w.Client.OnList = null;
+        w.Client.OnCancelLaunch = null;
+        w.Client.Cancellations.Clear();
+        if (mode == "retired")
+        {
+            var owned = await w.SeedAsync();
+            var ownership = fixture.Services.GetRequiredService<ILaunchOwnership>();
+            ownership.TryRegister(owned.Id, owned.Row.StartedAt).ShouldBeTrue();
+            try
+            {
+                await w.ScanAsync();
+                clock.SetUtcNow(owned.Deadline);
+                await w.ScanAsync();
+                (await sessions.SingleAsync(s => s.Id == owned.Id, ct)).Status.ShouldBe(SessionStatus.Stopping, "owner-held");
+            }
+            finally { ownership.Unregister(owned.Id); }
+            (await w.ScanAsync(absent)).ShouldBe(1);
+            await CheckTransferAsync(db, owned.Row, owned.Claim, owned.Launch, owned.Intent, w.Now, ct);
+
+            var ambiguous = await w.SeedAsync(w.Now.AddMinutes(-12), legacy: true);
+            var invalid = await w.SeedAsync(w.Now.AddMinutes(-11));
+            db.Add(Launch(ambiguous.Row, fixture.Workspace, Guid.NewGuid()));
+            await db.SaveChangesAsync(ct);
+            var missingStore = invalid.Intent.FailureReason!.Replace(invalid.Row.RunnerStoreId.ToString()!, "");
+            await Debts(db, invalid.Id).ExecuteUpdateAsync(u => u.SetProperty(i => i.FailureReason, missingStore), ct);
+            await w.ScanAsync();
+            foreach (var unresolved in new[] { ambiguous, invalid })
+            {
+                (await sessions.SingleAsync(s => s.Id == unresolved.Id, ct)).Status.ShouldBe(SessionStatus.Stopping, "ambiguous-state");
+                (await db.Cards.AsNoTracking().SingleAsync(c => c.Id == unresolved.Claim.Id, ct)).OwnerSessionId.ShouldBe(unresolved.Id);
+                (await Debts(db, unresolved.Id).CountAsync(ct)).ShouldBe(1);
+                (await WarningsAsync(db, unresolved.Id, w.Client, clock, ct)).Count.ShouldBe(1);
+            }
+            w.Client.Cancellations.ShouldBeEmpty();
+            (await db.WorkspaceUseReservations.CountAsync(r => r.Active && r.SessionId == ambiguous.Id, ct)).ShouldBe(2);
+        }
+        if (mode != "unavailable") return;
+
+        var overdue = await w.SeedAsync(w.Now.AddMinutes(-15), legacy: true, admitted: false);
+        var future = await w.SeedAsync(w.Now.AddMinutes(1), legacy: true);
+        var initialized = w.Now;
+        (await w.ScanAsync(absent)).ShouldBe(1);
+        var oldDebt = await Debts(db, overdue.Id).SingleAsync(ct);
+        oldDebt.CreatedAt.ShouldBe(overdue.Intent.CreatedAt);
+        overdue.Intent.Id = oldDebt.Id;
+        await CheckTransferAsync(db, overdue.Row, overdue.Claim, null, overdue.Intent, w.Now, ct);
+        var futureIntent = await Debts(db, future.Id).SingleAsync(ct);
+        futureIntent.CreatedAt.ShouldBe(initialized);
+        clock.Advance(TimeSpan.FromMinutes(10) - Epsilon);
+        (await w.ScanAsync(absent)).ShouldBe(0);
+        clock.Advance(Epsilon);
+        (await w.ScanAsync(absent)).ShouldBe(1);
+        await CheckTransferAsync(db, future.Row, future.Claim, future.Launch, futureIntent, w.Now, ct);
+
+        var bounded = await w.SeedAsync();
+        async Task<int> TimedAttemptAsync(TimeSpan budget, string label)
+        {
+            var started = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            w.Client.OnCancelLaunch = token =>
+            {
+                started.TrySetResult(token);
+                return answer.Task.WaitAsync(ct);
+            };
+            var scan = w.ScanAsync();
+            try
+            {
+                var token = await started.Task.WaitAsync(ct);
+                clock.Advance(budget - Epsilon);
+                token.IsCancellationRequested.ShouldBeFalse();
+                clock.Advance(Epsilon);
+                token.IsCancellationRequested.ShouldBeTrue(label);
+            }
+            finally
+            {
+                answer.TrySetResult(false);
+                await scan;
+            }
+            return await scan;
+        }
+        (await TimedAttemptAsync(TimeSpan.FromSeconds(60), "call-limit")).ShouldBe(0);
+        (await Debts(db, bounded.Id).SingleAsync(ct)).CreatedAt.ShouldBe(bounded.Intent.CreatedAt);
+        clock.SetUtcNow(bounded.Deadline.AddSeconds(-5));
+        (await TimedAttemptAsync(TimeSpan.FromSeconds(5), "short-limit")).ShouldBe(1);
+        await CheckTransferAsync(db, bounded.Row, bounded.Claim, bounded.Launch, bounded.Intent, w.Now, ct);
+
+        var late = await w.SeedAsync();
+        clock.SetUtcNow(late.Deadline - Epsilon);
+        w.Client.Cancellations.Clear();
+        w.Client.OnCancelLaunch = null;
+        w.Client.OnList = _ => { clock.Advance(Epsilon); return Task.CompletedTask; };
+        var transferred = await w.ScanAsync();
+        w.Client.Cancellations.Count.ShouldBe(0, "late-send");
+        transferred.ShouldBe(1);
+        w.Client.OnList = null;
+        var interrupted = await w.SeedAsync();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        w.Client.OnCancelLaunch = token =>
+        {
+            stop.Cancel();
+            token.ThrowIfCancellationRequested();
+            return Task.FromResult(false);
+        };
+        await Should.ThrowAsync<OperationCanceledException>(w.ScanAsync(token: stop.Token));
+        (await Debts(db, interrupted.Id).SingleAsync(ct)).Id.ShouldBe(interrupted.Intent.Id);
+    }
+
+    // These cases have already persisted their intent. The first transaction after the
+    // untracked selection is settlement. Run the competing writer before taking any locks.
+    private sealed class BeforeSettlement(Func<Task> compete) : DbTransactionInterceptor
+    {
+        public bool Hit { get; private set; }
+
+        public override async ValueTask<InterceptionResult<DbTransaction>> TransactionStartingAsync(
+            DbConnection connection, TransactionStartingEventData eventData, InterceptionResult<DbTransaction> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (Hit) return result;
+            Hit = true;
+            await compete();
+            return result;
+        }
+    }
+
+    private sealed class CommitFault : Exception;
+
+    private sealed class FenceCommit(Guid id, bool active, Func<Task>? beforeCommit = null) : DbTransactionInterceptor
+    {
+        public bool Hit { get; private set; }
+
+        public override async ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction,
+            TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
+        {
+            if (Hit) return result;
+            // Inspect the actual uncommitted change, including set-based writes.
+            await using var command = transaction.Connection!.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """SELECT "Active" FROM "WorkspaceUseReservations" WHERE "Id" = @id""";
+            command.Parameters.Add(new NpgsqlParameter("id", id));
+            if (await command.ExecuteScalarAsync(cancellationToken) is bool state && state == active)
+            {
+                Hit = true;
+                if (beforeCommit is null) throw new CommitFault();
+                await beforeCommit();
+            }
+            return result;
+        }
+    }
+
+    [Test, Timeout(35_000)]
+    [Arguments("ack")]
+    [Arguments("replacement")]
+    public async Task C2144_ResumeHandoffRace(string winner, CancellationToken ct)
+    {
+        await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var clock = new FakeTimeProvider();
+        await using var fixture = await SeedFixtureAsync(database.ConnectionString, clock);
+        var w = new ResumeWorld(database.ConnectionString, fixture, clock, ct);
+        await using var db = w.Open();
+        var rows = db.AgentSessions.AsNoTracking();
+        var cards = db.Cards.AsNoTracking();
+        var reservations = db.WorkspaceUseReservations.AsNoTracking();
+        var retired = new SingleRunnerDirectory(w.Client);
+        var control = await w.SeedAsync(w.Now.AddMinutes(-11), foreign: true);
+        var count = await w.ScanAsync(retired);
+        (await rows.SingleAsync(s => s.Id == control.Id, ct)).Status.ShouldBe(SessionStatus.Failed, "control-state");
+        count.ShouldBe(1);
+        await CheckTransferAsync(db, control.Row, control.Claim, control.Launch, control.Intent, w.Now, ct);
+        (await w.ScanAsync(retired)).ShouldBe(0);
+
+        if (winner == "replacement")
+        {
+            var early = await w.SeedAsync();
+            await rows.Where(s => s.Id == early.Id).ExecuteUpdateAsync(u =>
+                u.SetProperty(s => s.StartedAt, early.Row.StartedAt + Epsilon), ct);
+            await Should.ThrowAsync<ConflictException>(w.CloseAsync(early.Intent));
+            clock.SetUtcNow(early.Deadline);
+            await w.CloseAsync(early.Intent);
+
+            foreach (var change in new[] { "generation", "store", "intent" })
+            {
+                var selected = await w.SeedAsync(w.Now.AddMinutes(-10));
+                var generation = selected.Row.StartedAt;
+                var store = selected.Row.RunnerStoreId!.Value;
+                var marker = selected.Intent.FailureReason!;
+                var next = Launch(selected.Row, selected.Launch!.CanonicalPath, Guid.NewGuid());
+                var barrier = new BeforeSettlement(async () =>
+                {
+                    var session = rows.Where(s => s.Id == selected.Id);
+                    if (change == "generation")
+                    {
+                        generation += Epsilon;
+                        await session.ExecuteUpdateAsync(u => u.SetProperty(s => s.StartedAt, generation), ct);
+                        db.Add(next);
+                        await db.SaveChangesAsync(ct);
+                    }
+                    else if (change == "store")
+                    {
+                        store = Guid.NewGuid();
+                        await session.ExecuteUpdateAsync(u => u.SetProperty(s => s.RunnerStoreId, store), ct);
+                    }
+                    else
+                    {
+                        marker = marker.Replace(store.ToString(), Guid.NewGuid().ToString());
+                        await Debts(db, selected.Id).ExecuteUpdateAsync(u => u.SetProperty(i => i.FailureReason, marker), ct);
+                    }
+                });
+                var corrections = await w.ScanAsync(retired, barrier);
+                barrier.Hit.ShouldBeTrue();
+                var after = await rows.SingleAsync(s => s.Id == selected.Id, ct);
+                if (change == "intent") corrections.ShouldBe(0, "intent-race");
+                after.Status.ShouldBe(SessionStatus.Stopping, change == "generation" ? "successor-state" : "rebound-state");
+                after.StartedAt.ShouldBe(generation);
+                after.RunnerStoreId.ShouldBe(store);
+                corrections.ShouldBe(0);
+                (await Debts(db, selected.Id).SingleAsync(ct)).FailureReason.ShouldBe(marker);
+                (await reservations.AnyAsync(r => r.Id == selected.Intent.Id, ct)).ShouldBeFalse();
+                (await reservations.SingleAsync(r => r.Id == selected.Launch.Id, ct)).Active.ShouldBeTrue();
+                if (change == "generation")
+                {
+                    (await reservations.SingleAsync(r => r.Id == next.Id, ct)).Active.ShouldBeTrue();
+                    var closed = await w.CloseAsync(selected.Intent);
+                    closed.FailureReason!.ShouldContain("operator");
+                    (await Debts(db, selected.Id).AnyAsync(ct)).ShouldBeFalse();
+                    (await cards.SingleAsync(c => c.Id == selected.Claim.Id, ct)).OwnerSessionId.ShouldBe(selected.Id, "obsolete-owner");
+                    (await rows.SingleAsync(s => s.Id == selected.Id, ct)).StartedAt.ShouldBe(generation);
+                    (await reservations.SingleAsync(r => r.Id == next.Id, ct)).Active.ShouldBeTrue();
+                }
+                (await cards.SingleAsync(c => c.Id == selected.Claim.Id, ct)).ConcurrencyToken.ShouldBe(selected.Claim.ConcurrencyToken);
+            }
+            await PhoneHomeResumeDuringPreflightAsync(false, PreflightStop.Rebind, ct, database.ConnectionString);
+            await PhoneHomeResumeDuringPreflightAsync(false, PreflightStop.Supersede, ct, database.ConnectionString);
+            return;
+        }
+
+        w.Client.OnCancelLaunch = _ => Task.FromResult(true);
+        foreach (var ackFirst in new[] { true, false })
+        {
+            var selected = await w.SeedAsync();
+            if (!ackFirst)
+            {
+                await fixture.Runtime.ObserveExitAsync(selected.Id, 0, AgentExitReason.ProcessExited, ct, selected.Row.StartedAt);
+                var observed = await rows.SingleAsync(s => s.Id == selected.Id, ct);
+                observed.Status.ShouldBe(SessionStatus.Stopping, "exit-pending");
+                observed.FailureReason.ShouldBe(PendingResume);
+                observed.ExitCode.ShouldBe(0);
+                selected.Row.ExitCode = observed.ExitCode;
+                (await cards.SingleAsync(c => c.Id == selected.Claim.Id, ct)).OwnerSessionId.ShouldBe(selected.Id);
+                (await reservations.SingleAsync(r => r.Id == selected.Launch!.Id, ct)).Active.ShouldBeTrue();
+            }
+            clock.SetUtcNow(selected.Deadline - Epsilon);
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var ackBarrier = new BeforeSettlement(() =>
+            {
+                entered.TrySetResult();
+                return resume.Task.WaitAsync(ct);
+            });
+            var ack = w.ScanAsync(barrier: ackBarrier);
+            try
+            {
+                await entered.Task.WaitAsync(ct);
+                w.Client.Cancellations.Last().ShouldBe((selected.Id, selected.Row.StartedAt, selected.Row.RunnerStoreId!.Value));
+                clock.Advance(Epsilon);
+                var expiryBarrier = new BeforeSettlement(async () =>
+                {
+                    if (!ackFirst) return;
+                    resume.TrySetResult();
+                    await ack;
+                    (await rows.SingleAsync(s => s.Id == selected.Id, ct)).Status.ShouldBe(SessionStatus.Stopped);
+                });
+                var expiry = await w.ScanAsync(retired, expiryBarrier);
+                expiryBarrier.Hit.ShouldBeTrue();
+                if (!ackFirst)
+                    await CheckTransferAsync(db, selected.Row, selected.Claim, selected.Launch, selected.Intent, w.Now, ct);
+                resume.TrySetResult();
+                var settled = await ack;
+                if (ackFirst)
+                {
+                    (await reservations.CountAsync(r => r.Id == selected.Intent.Id && r.Active, ct)).ShouldBe(0, "ack-fences");
+                    var stopped = await rows.SingleAsync(s => s.Id == selected.Id, ct);
+                    stopped.Status.ShouldBe(SessionStatus.Stopped);
+                    stopped.TerminationSource.ShouldBe(selected.Row.TerminationSource);
+                    stopped.FailureReason.ShouldBeNull();
+                    (await cards.SingleAsync(c => c.Id == selected.Claim.Id, ct)).OwnerSessionId.ShouldBeNull();
+                    (await Debts(db, selected.Id).AnyAsync(ct)).ShouldBeFalse();
+                    (await reservations.SingleAsync(r => r.Id == selected.Launch!.Id, ct)).Active.ShouldBeFalse();
+                }
+                else
+                {
+                    (await Debts(db, selected.Id).CountAsync(ct)).ShouldBe(1, "late-proof");
+                    await CheckTransferAsync(db, selected.Row, selected.Claim, selected.Launch, selected.Intent, w.Now, ct);
+                }
+                settled.ShouldBe(ackFirst ? 1 : 0);
+                expiry.ShouldBe(ackFirst ? 0 : 1);
+                (await w.ScanAsync(retired)).ShouldBe(0);
+            }
+            finally
+            {
+                resume.TrySetResult();
+                await ack;
+            }
+        }
+
+        var due = await w.SeedAsync(w.Now.AddMinutes(-10));
+        var other = Launch(due.Row, due.Launch!.CanonicalPath, Guid.NewGuid());
+        other.SessionId = fixture.SessionId;
+        await rows.Where(s => s.Id == fixture.SessionId).ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, SessionStatus.Running), ct);
+        var task = Launch(due.Row, other.CanonicalPath, Guid.NewGuid());
+        task.TaskId = Guid.NewGuid();
+        db.AddRange(other, task);
+        await db.SaveChangesAsync(ct);
+        var fault = new FenceCommit(due.Intent.Id, true);
+        try { await w.ScanAsync(retired, fault); }
+        catch (CommitFault) { }
+        fault.Hit.ShouldBeTrue();
+        (await rows.SingleAsync(s => s.Id == due.Id, ct)).Status.ShouldBe(SessionStatus.Stopping, "transfer-rollback");
+        (await cards.SingleAsync(c => c.Id == due.Claim.Id, ct)).OwnerSessionId.ShouldBe(due.Id);
+        (await Debts(db, due.Id).SingleAsync(ct)).FailureReason.ShouldBe(due.Intent.FailureReason);
+        (await reservations.AnyAsync(r => r.Id == due.Intent.Id, ct)).ShouldBeFalse();
+        (await reservations.SingleAsync(r => r.Id == due.Launch.Id, ct)).Active.ShouldBeTrue();
+        var busy = false;
+        var probe = new FenceCommit(due.Intent.Id, true, async () =>
+        {
+            await using var scope = fixture.Services.CreateAsyncScope();
+            var admission = scope.ServiceProvider.GetRequiredService<WorkspaceUseAdmission>();
+            try
+            {
+                await admission.RequireConsumerAsync(new(WorkspaceReservationKey.For(fixture.Workspace, null, null),
+                    WorkspaceReservationKind.Launch, SessionId: Guid.NewGuid()), ct, WorkspaceAdmissionWaitPolicy.Immediate);
+            }
+            catch (WorkspaceAdmissionBusyException) { busy = true; }
+        });
+        (await w.ScanAsync(retired, probe)).ShouldBe(1);
+        probe.Hit.ShouldBeTrue();
+        busy.ShouldBeTrue("exchange-lock");
+        (await reservations.SingleAsync(r => r.Id == other.Id, ct)).Active.ShouldBeTrue("other-launch");
+        (await reservations.SingleAsync(r => r.Id == task.Id, ct)).Active.ShouldBeTrue();
+        await CheckTransferAsync(db, due.Row, due.Claim, due.Launch, due.Intent, w.Now, ct);
+    }
+
+    private sealed class StartingWrites : SaveChangesInterceptor
+    {
+        public int Count { get; private set; }
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
+            InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            Count += eventData.Context!.ChangeTracker.Entries<AgentSession>()
+                .Count(e => e.State == EntityState.Modified && e.Entity.Status == SessionStatus.Starting);
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    [Test, Timeout(35_000)]
+    public async Task C2144_ResumeOperatorCustody(CancellationToken ct)
+    {
+        await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var clock = new FakeTimeProvider();
+        var host = await ResumeHostAsync(database.ConnectionString, clock);
+        await using var link = await ResumeConnection.OpenAsync(host, ct);
+        var writes = new StartingWrites();
+        await using var fixture = await SeedFixtureAsync(database.ConnectionString, clock, host.Directory, writes);
+        var w = new ResumeWorld(database.ConnectionString, fixture, clock, ct) { Runner = host.AllowedRunnerId };
+        await using var db = w.Open();
+        var pending = await w.SeedAsync(useCwd: true);
+        var intent = pending.Intent;
+        var id = pending.Id;
+        var reservations = db.WorkspaceUseReservations.AsNoTracking();
+        var token = OperatorTokenFile.ReadOrCreate(host.OperatorTokenPath);
+        const string page = "/api/session-runners/slots/release-intents";
+        var path = $"{page}/{intent.Id:D}";
+        var proof = new RunnerSlotIntentCloseRequest("operator",
+            $"Verified {pending.Row.RunnerStoreId:D} generation {pending.Row.StartedAt.Ticks} isolated, no process or launch, ref 2144.");
+        async Task<HttpStatusCode> CloseAsync()
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, path + "/close") { Content = JsonContent.Create(proof) };
+            request.Headers.TryAddWithoutValidation(OperatorTokenFile.Header, token);
+            using var response = await host.Http.SendAsync(request, ct);
+            return response.StatusCode;
+        }
+        async Task<T> ReadAsync<T>(string url)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.TryAddWithoutValidation(OperatorTokenFile.Header, token);
+            using var response = await host.Http.SendAsync(request, ct);
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadFromJsonAsync<T>(ct))!;
+        }
+        async Task<IReadOnlyList<RunnerSlotIntentHistoryDto>> ListAsync(Guid session) =>
+            (await ReadAsync<RunnerSlotPendingIntentsPageDto>($"{page}?runnerId={w.Runner}&sessionId={session:D}")).Intents;
+        async Task CheckDebtAsync(bool recovery)
+        {
+            var marker = (recovery ? RecoveryPrefix : RetryPrefix) + Identity(pending.Row, pending.Launch!.Id);
+            var directory = new SingleRunnerDirectory(w.Client);
+            (await RunnerSlotService.ReconcilePendingReleasesAsync(directory, new RunnerSlotStore(db),
+                new EfUnitOfWork(db), ct, clock)).ShouldBeEmpty();
+            directory.Resolved.Count.ShouldBe(0, "generic-resolve");
+            var item = (await ListAsync(id)).Single();
+            item.IntentId.ShouldBe(intent.Id);
+            item.FailureReason.ShouldBe(marker);
+            (await ListAsync(Guid.NewGuid())).ShouldBeEmpty();
+            var warnings = await WarningsAsync(db, id, w.Client, clock, ct);
+            warnings.Count.ShouldBe(1, recovery ? "recovery-alert" : "retry-alert");
+            var warning = warnings.Single();
+            warning.ConditionKey.ShouldBe($"session-stop-stuck:{id:N}");
+            warning.Evidence.ShouldContain(intent.Id.ToString());
+            warning.Evidence.ShouldContain(pending.Row.RunnerStoreId.ToString()!);
+            warning.Evidence.ShouldContain(pending.Row.StartedAt.Ticks.ToString());
+            warning.Evidence.ShouldContain(pending.Deadline.ToString("O"));
+            warning.Evidence.ShouldContain(recovery ? "verify" : "retry");
+        }
+
+        (await CloseAsync()).ShouldBe(HttpStatusCode.Conflict, "early-close");
+        clock.Advance(TimeSpan.FromMinutes(6));
+        await CheckDebtAsync(false);
+        clock.SetUtcNow(pending.Deadline);
+        (await w.ScanAsync(new SingleRunnerDirectory(w.Client))).ShouldBe(1);
+        await CheckDebtAsync(true);
+        var failure = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == id, ct);
+        var releasedClaim = await db.Cards.AsNoTracking().SingleAsync(c => c.Id == pending.Claim.Id, ct);
+        var retention = new DataRetentionStore(db, new EfUnitOfWork(db));
+        (await retention.ReadSessionCandidatesAsync(w.Now.AddDays(1), [], ct)).ShouldNotContain(id, "retention-open");
+        fixture.Runtime.IsLiveOrUnknown(id, w.Runner).ShouldBeFalse();
+        Directory.Exists(failure.Cwd).ShouldBeTrue();
+        await using (var scope = fixture.Services.CreateAsyncScope())
+        {
+            var service = scope.ServiceProvider.GetRequiredService<AgentSessionService>();
+            var spec = new AgentLaunchSpec("claude", AgentKind.ClaudeCode, "claude", [],
+                new Dictionary<string, string>(), failure.Cwd, 120, 30);
+            await Should.ThrowAsync<ConflictException>(service.ResumeAsync(id, spec, AgentSessionResumeMode.New, ct));
+        }
+        writes.Count.ShouldBe(0, "resume-write");
+        (await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == id, ct)).StartedAt.ShouldBe(failure.StartedAt);
+
+        var older = Obligation(id, "pending:elsewhere", intent.CreatedAt.AddMinutes(-1));
+        db.Add(older);
+        await db.SaveChangesAsync(ct);
+        var oldest = (await WarningsAsync(db, id, w.Client, clock, ct)).Single();
+        oldest.Evidence.ShouldContain(older.Id.ToString());
+        oldest.Evidence.ShouldContain($"{page}?sessionId={id:D}");
+        await w.CloseAsync(older);
+        var expired = Obligation(id, "reconciled", intent.CreatedAt);
+        var capped = Obligation(id, "reconciled", w.Now.AddSeconds(-1));
+        db.AddRange(expired, capped, Obligation(id, "reconciled", w.Now));
+        await db.SaveChangesAsync(ct);
+        await new AgentSupervisorStore(db).PruneIncidentsAsync(false, [], w.Now.AddMinutes(-1), 1, ct);
+        (await db.AgentIncidents.AnyAsync(i => i.Id == expired.Id || i.Id == capped.Id, ct)).ShouldBeFalse();
+        (await Debts(db, id).SingleAsync(ct)).Id.ShouldBe(intent.Id);
+
+        var launch = pending.Launch!;
+        var admission = fixture.Services.GetRequiredService<WorkspaceUseAdmission>();
+        var journal = fixture.Services.GetRequiredService<IWorkspaceReservationJournal>();
+        await admission.ReleaseAsync(new(launch.Id, launch.Generation, launch.Kind, null, id, null, true), ct);
+        await admission.ReleaseSessionConsumersAsync(id, ct);
+        clock.Advance(TimeSpan.FromMinutes(16));
+        await journal.ReleaseOrphanedConsumersAsync(ct);
+        var key = WorkspaceReservationKey.For(launch.CanonicalPath, "b", null);
+        var command = new WorkspaceReservationCommand(key, WorkspaceReservationKind.Launch, SessionId: Guid.NewGuid());
+        var overlap = await journal.TryAdmitConsumerAsync(command, ct);
+        overlap.Reason.ShouldBe("workspace_reserved", "cross-ref");
+        (await journal.TryClaimRetirementAsync(new(key, WorkspaceReservationKind.Retirement, Guid.NewGuid(),
+            RetirementId: Guid.NewGuid()), ct)).Reason.ShouldBe("workspace_in_use");
+        (await journal.TryAdmitConsumerAsync(command with
+            { Key = WorkspaceReservationKey.For(fixture.Workspace + "-free", "b", null) }, ct)).Accepted.ShouldBeTrue();
+        await CheckTransferAsync(db, pending.Row, pending.Claim, launch, intent, pending.Deadline, ct);
+
+        var pair = Guid.NewGuid();
+        var exact = Obligation(pair, RecoveryPrefix + Identity(pending.Row), w.Now);
+        var sibling = Obligation(pair, exact.FailureReason!.Replace(w.Runner, w.Runner + "-other"), w.Now);
+        db.AddRange(exact, sibling);
+        await db.SaveChangesAsync(ct);
+        var filtered = await ListAsync(pair);
+        filtered.Count.ShouldBe(1, "runner-page");
+        filtered.Single().IntentId.ShouldBe(exact.Id);
+
+        WorkspaceUseReservation Fence(Guid fenceId, Guid? task = null) => new()
+        {
+            Id = fenceId, Kind = WorkspaceReservationKind.HistoricalFence, TaskId = task, CreatedAt = w.Now,
+            CanonicalPath = fixture.Workspace + "-" + fenceId, CommonDirectory = fixture.Workspace + "-" + fenceId,
+        };
+        var independent = Fence(Guid.NewGuid());
+        var owned = Fence(Guid.NewGuid(), Guid.NewGuid());
+        db.AddRange(independent, owned);
+        await db.SaveChangesAsync(ct);
+        foreach (var defect in new[] { "absent", "owned", "stale" })
+        {
+            var test = Obligation(Guid.NewGuid(), exact.FailureReason!, w.Now);
+            db.Add(test);
+            if (defect != "absent") db.Add(Fence(test.Id, defect == "owned" ? Guid.NewGuid() : null));
+            await db.SaveChangesAsync(ct);
+            var marker = test.FailureReason!;
+            var barrier = new BeforeSettlement(async () =>
+            {
+                marker = marker.Replace(pending.Row.RunnerStoreId.ToString()!, Guid.NewGuid().ToString());
+                await db.AgentIncidents.Where(i => i.Id == test.Id)
+                    .ExecuteUpdateAsync(u => u.SetProperty(i => i.FailureReason, marker), ct);
+            });
+            var closed = 0;
+            try { await w.CloseAsync(test, defect == "stale" ? barrier : null); closed++; }
+            catch (ConflictException) { }
+            if (defect == "stale") barrier.Hit.ShouldBeTrue();
+            closed.ShouldBe(0, defect == "stale" ? "stale-close" : "absent-fence");
+            (await db.AgentIncidents.AsNoTracking().SingleAsync(i => i.Id == test.Id, ct)).FailureReason.ShouldBe(marker);
+            if (defect != "absent") (await reservations.SingleAsync(r => r.Id == test.Id, ct)).Active.ShouldBeTrue();
+        }
+        var fault = new FenceCommit(intent.Id, false);
+        await Should.ThrowAsync<CommitFault>(w.CloseAsync(intent, fault));
+        fault.Hit.ShouldBeTrue();
+        (await Debts(db, id).CountAsync(ct)).ShouldBe(1, "close-rollback");
+        (await reservations.SingleAsync(r => r.Id == intent.Id, ct)).Active.ShouldBeTrue();
+
+        var sends = link.Peer.Incoming.Count;
+        (await CloseAsync()).ShouldBe(HttpStatusCode.OK);
+        (await CloseAsync()).ShouldBe(HttpStatusCode.Conflict);
+        var history = await ReadAsync<RunnerSlotIntentHistoryDto>(path);
+        history.CreatedAt.ShouldBe(intent.CreatedAt);
+        history.FailureReason!.ShouldStartWith("closed:");
+        history.FailureReason.ShouldContain(Identity(pending.Row, launch.Id));
+        history.FailureReason.ShouldContain(proof.Evidence!);
+        history.FailureReason.ShouldContain(proof.Requester!);
+        history.FailureReason.ShouldContain(clock.GetUtcNow().ToString("O"));
+        var fence = await reservations.SingleAsync(r => r.Id == intent.Id, ct);
+        fence.Active.ShouldBeFalse();
+        fence.ReleasedAt.ShouldBe(w.Now);
+        foreach (var other in new[] { independent, owned })
+            (await reservations.SingleAsync(r => r.Id == other.Id, ct)).Active.ShouldBeTrue("other-fence");
+        (await ListAsync(id)).ShouldBeEmpty();
+        (await WarningsAsync(db, id, w.Client, clock, ct)).ShouldBeEmpty();
+        (await retention.ReadSessionCandidatesAsync(w.Now.AddDays(1), [], ct)).ShouldContain(id);
+        (await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == id, ct)).FailureReason.ShouldBe(failure.FailureReason);
+        (await db.Cards.AsNoTracking().SingleAsync(c => c.Id == releasedClaim.Id, ct)).ConcurrencyToken.ShouldBe(releasedClaim.ConcurrencyToken);
+        (await db.AgentTasks.AnyAsync(ct)).ShouldBeFalse();
+        (await journal.TryAdmitConsumerAsync(command, ct)).Accepted.ShouldBeTrue();
+        link.Peer.Incoming.Count.ShouldBe(sends);
+    }
+
+    [Test, Timeout(35_000)]
+    public async Task C2144_ResumeTerminalTask(CancellationToken ct)
+    {
+        await using var database = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(database.ConnectionString));
+        var clock = new FakeTimeProvider();
+        var now = clock.GetUtcNow().UtcDateTime;
+        var store = new WorkspaceSlotReleaseStore(db);
+        var release = new WorkspaceSlotReleaseService(store, new EfUnitOfWork(db), null!, clock,
+            NullLogger<WorkspaceSlotReleaseService>.Instance);
+        async Task<(TerminalSlotRelease Lease, AgentIncident Intent)> SeedAsync(bool recovery)
+        {
+            var id = Guid.NewGuid();
+            var session = new AgentSession
+            {
+                Id = Guid.NewGuid(), Status = SessionStatus.Failed, RunnerId = "original", RunnerStoreId = Guid.NewGuid(),
+                RunnerCwd = "/work", StartedAt = now.AddHours(-1), CreatedAt = now.AddHours(-1), LastSeenAt = now, EndedAt = now,
+            };
+            var task = new AgentTask
+            {
+                Id = id, RootTaskId = id, AgentSessionId = session.Id, Status = AgentTaskStatus.Failed,
+                RunnerId = session.RunnerId, Attempt = 2, WorktreeBranch = "feat/test", RemoteWorktreePath = "/work/" + id,
+                RemoteWorkspaceSlotId = recovery ? "ws-02" : "ws-03", RemoteWorkspaceSlotGeneration = 3,
+                CreatedAt = session.CreatedAt, CompletedAt = now,
+            };
+            var binding = new TaskWorktreeMirrorBinding
+            {
+                Id = Guid.NewGuid(), TaskId = id, Attempt = task.Attempt, RunnerId = session.RunnerId,
+                RunnerStoreId = session.RunnerStoreId.Value.ToString(), PreparationId = Guid.NewGuid(), BindingId = Guid.NewGuid(),
+                WorktreePath = task.RemoteWorktreePath, SourceFullRef = "refs/heads/" + task.WorktreeBranch, CreatedAt = now,
+            };
+            var marker = (recovery ? RecoveryPrefix : RetryPrefix) +
+                $"{session.RunnerId}:{session.RunnerStoreId:D}/{session.StartedAt.Ticks}/{Guid.NewGuid():D}/none";
+            var intent = Obligation(session.Id, marker, now.AddMinutes(recovery ? -11 : -1));
+            db.AddRange(session, task, binding, intent);
+            if (recovery)
+                db.Add(new WorkspaceUseReservation
+                {
+                    Id = intent.Id, Kind = WorkspaceReservationKind.HistoricalFence, CanonicalPath = task.RemoteWorktreePath,
+                    CommonDirectory = task.RemoteWorktreePath, CreatedAt = now,
+                });
+            await db.SaveChangesAsync(ct);
+            var lease = new TerminalSlotRelease(session.RunnerId, session.RunnerStoreId.Value, task.RemoteWorkspaceSlotId,
+                3, id, 2, task.ConcurrencyToken, binding.PreparationId, task.WorktreeBranch, task.RemoteWorktreePath);
+            return (lease, intent);
+        }
+
+        async Task CheckAsync(TerminalSlotRelease lease, bool eligible, bool held)
+        {
+            db.ChangeTracker.Clear();
+            var task = (await store.ListOwedAsync(ct)).Single(t => t.Id == lease.TaskId);
+            var history = (await store.ReadHistoryAsync(task, ct)).ShouldNotBeNull();
+            history.PreparationId.ShouldBe(lease.PreparationId);
+            history.RunnerStoreId.ShouldBe(lease.RunnerStoreId.ToString());
+            history.Stuck.ShouldBeFalse();
+            history.Refusals.ShouldBe(0);
+            (await release.EligibleAsync(task, ct)).ShouldBe(eligible, "lease-eligible");
+            (await store.SessionHoldsSeatAsync(task.AgentSessionId!.Value, ct)).ShouldBe(held);
+            var decision = await release.CheckTerminalAsync(new(lease, 1, Guid.NewGuid()), ct);
+            decision.Permitted.ShouldBe(eligible);
+            if (!eligible) decision.Reason.ShouldBe(WorkspaceSlotReleaseService.TaskLiveCode);
+            task.ConcurrencyToken.ShouldBe(lease.Revision);
+            task.RemoteWorktreePath.ShouldBe(lease.Path);
+            task.RemoteWorkspaceSlotReleasedAt.ShouldBeNull();
+        }
+
+        var (lease, recovery) = await SeedAsync(true);
+        await CheckAsync(lease, false, true);
+        var retry = await SeedAsync(false);
+        await CheckAsync(retry.Lease, false, true);
+        await RunnerSlotService.CloseIntentAsync(new RunnerSlotStore(db), recovery.Id, "operator",
+            "Original host permanently isolated and all processes stopped, case 2144", clock, ct);
+        var tasks = db.AgentTasks.Where(t => t.Id == lease.TaskId);
+        foreach (var status in new[] { AgentTaskStatus.Failed, AgentTaskStatus.Succeeded, AgentTaskStatus.Canceled,
+            AgentTaskStatus.Working, AgentTaskStatus.Failed })
+        {
+            await tasks.ExecuteUpdateAsync(u => u.SetProperty(t => t.Status, status), ct);
+            await CheckAsync(lease, status != AgentTaskStatus.Working, false);
+        }
+        var sessions = db.AgentSessions.Where(s => s.Id == recovery.SessionId);
+        await sessions.ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, SessionStatus.Running), ct);
+        await CheckAsync(lease, false, true);
+        await sessions.ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, SessionStatus.Failed), ct);
+        var kill = Obligation(recovery.SessionId!.Value, $"pending:kill-generation:original:{now.Ticks}", now);
+        db.Add(kill);
+        await db.SaveChangesAsync(ct);
+        await CheckAsync(lease, false, true);
+        await db.AgentIncidents.Where(i => i.Id == kill.Id).ExecuteUpdateAsync(u => u.SetProperty(i => i.FailureReason, "reconciled"), ct);
+        var debt = new AgentTaskSyncDebt
+        {
+            Id = Guid.NewGuid(), TaskId = lease.TaskId, Attempt = lease.Attempt, SettlementEventId = Guid.NewGuid(),
+            State = AgentTaskSyncDebtState.Pending, CreatedAt = now, UpdatedAt = now,
+        };
+        db.Add(debt);
+        await db.SaveChangesAsync(ct);
+        await CheckAsync(lease, false, false);
+        await db.AgentTaskSyncDebts.Where(d => d.Id == debt.Id).ExecuteUpdateAsync(u => u
+            .SetProperty(d => d.State, AgentTaskSyncDebtState.Held).SetProperty(d => d.ReasonCode, "settlement_sync_episode_changed"), ct);
+        await CheckAsync(lease, true, false);
+        var child = Guid.NewGuid();
+        db.Add(new AgentTask
+        {
+            Id = child, RootTaskId = lease.TaskId, FollowUpOfTaskId = lease.TaskId,
+            Status = AgentTaskStatus.Queued, CreatedAt = now,
+        });
+        await db.SaveChangesAsync(ct);
+        await CheckAsync(lease, false, false);
+        (await db.AgentTaskEvents.AnyAsync(e => e.AgentTaskId == lease.TaskId, ct)).ShouldBeFalse();
     }
 
     private sealed class HeldResumeProviderProbe : IProviderAuthProbe

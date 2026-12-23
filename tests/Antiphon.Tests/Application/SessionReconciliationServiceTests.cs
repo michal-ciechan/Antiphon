@@ -2447,7 +2447,8 @@ public class SessionReconciliationServiceTests
         ILogger<SessionReconciliationService>? logger = null,
         SessionGenerationCompatState? generationCompat = null,
         ISessionRunnerDirectory? directory = null,
-        DispatchBriefRecoveryAdmission? admission = null) =>
+        DispatchBriefRecoveryAdmission? admission = null,
+        WorkspaceUseAdmission? workspaceAdmission = null) =>
         new(
             new SessionReconciliationStore(db), new EfUnitOfWork(db), new EfRowLocks(db),
             HerdrLane.ForContext(new HerdrLaneStore(db), pendingAlerts),
@@ -2477,6 +2478,7 @@ public class SessionReconciliationServiceTests
             logger ?? NullLogger<SessionReconciliationService>.Instance,
             ownership,
             directory,
+            workspaceAdmission,
             admission: admission);
 
     /// <summary>A runner that reports one session Running, with a real process behind it.</summary>
@@ -2712,6 +2714,14 @@ public class SessionReconciliationServiceTests
         public List<Guid> Probed { get; } = [];
         public List<Guid> Killed { get; } = [];
         public List<(Guid SessionId, DateTime Expected)> KillGenerationCalls { get; } = [];
+        public List<(Guid Session, DateTime Generation, Guid Store)> Cancellations { get; } = [];
+        public Func<CancellationToken, Task<bool>>? OnCancelLaunch { get; set; }
+
+        public Task<bool> CancelLaunchGenerationAsync(Guid sessionId, DateTime generation, Guid runnerStoreId, CancellationToken ct)
+        {
+            Cancellations.Add((sessionId, generation, runnerStoreId));
+            return OnCancelLaunch?.Invoke(ct) ?? Task.FromResult(false);
+        }
 
         /// <summary>
         /// CARD-2144. Unset advertises <c>sessionGenerationV1</c>. Null is the interface default
