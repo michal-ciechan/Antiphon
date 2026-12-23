@@ -22,6 +22,19 @@ namespace Antiphon.Tests.Application;
 
 public partial class StandingResumeReceiptReadinessTests
 {
+    private static async Task AssertFirstPageReadyAsync(BridgeQueueHarness h, DateTime generation)
+    {
+        // Temporary load probe. Hold the first write lease beyond the observation deadline.
+        Task<ReceiptReadinessObservation> pending;
+        using (await h.Provider.GetRequiredService<SessionStateStore>().BeginWriteAsync(h.SessionId, default))
+        {
+            pending = h.Runtime.ObserveReceiptReadinessAsync(h.SessionId, generation, h.AgentId, default);
+            await Task.Delay(TimeSpan.FromSeconds(6));
+        }
+        var first = await pending;
+        first.Status.ShouldBe(ReceiptReadinessStatus.Ready, first.Reason);
+    }
+
     [Test]
     public async Task Failed_page_save_replays_past_committed_rows_before_becoming_ready()
     {
@@ -49,7 +62,7 @@ public partial class StandingResumeReceiptReadinessTests
         Task<ReceiptReadinessObservation> Observe() =>
             h.Runtime.ObserveReceiptReadinessAsync(h.SessionId, generation, h.AgentId, default);
 
-        (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Ready);
+        await AssertFirstPageReadyAsync(h, generation);
         visibleLength = 2;
         commit.Fail = true;
         (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Unknown);
@@ -207,7 +220,7 @@ public partial class StandingResumeReceiptReadinessTests
         Task<ReceiptReadinessObservation> Observe() =>
             h.Runtime.ObserveReceiptReadinessAsync(h.SessionId, generation, h.AgentId, default);
 
-        (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Ready);
+        await AssertFirstPageReadyAsync(h, generation);
         var pending = Observe();
         try
         {
@@ -310,7 +323,7 @@ public partial class StandingResumeReceiptReadinessTests
         Task<ReceiptReadinessObservation> Observe() =>
             h.Runtime.ObserveReceiptReadinessAsync(h.SessionId, peer.Generation, h.AgentId, default);
 
-        (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Ready);
+        await AssertFirstPageReadyAsync(h, peer.Generation);
         peer.Queries.Clear();
         peer.Bulk = true;
 
@@ -338,8 +351,7 @@ public partial class StandingResumeReceiptReadinessTests
         });
         peer.Session = h.SessionId;
         peer.Generation = await OwnAsync(h);
-        (await h.Runtime.ObserveReceiptReadinessAsync(h.SessionId, peer.Generation, h.AgentId, default))
-            .Status.ShouldBe(ReceiptReadinessStatus.Ready);
+        await AssertFirstPageReadyAsync(h, peer.Generation);
         var id = await EnqueueNoteAsync(h, peer.Generation);
         var attemptedAt = h.Now;
         await using (var db = h.CreateObserverContext())

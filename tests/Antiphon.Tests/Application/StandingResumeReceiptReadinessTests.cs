@@ -13,6 +13,7 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -28,9 +29,12 @@ public partial class StandingResumeReceiptReadinessTests
         var commit = new CommitControl();
         var fence = new FenceControl();
         var storeId = Guid.NewGuid();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
         {
             ConnectionString = schema.ConnectionString,
+            TimeProvider = clock,
+            QueueClockOptIn = QueueTestClock.WithoutQueueTimers("Only the runtime observation deadline is exercised."),
             ConfigureDbContext = options => options.AddInterceptors(commit, fence)
         });
         await using (var db = h.CreateObserverContext())
@@ -247,10 +251,25 @@ public partial class StandingResumeReceiptReadinessTests
                 .SetProperty(s => s.RunnerId, "remote-fixture").SetProperty(s => s.RunnerStoreId, Guid.NewGuid())
                 .SetProperty(s => s.RunnerCwd, "/fixture"));
         (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Ready, "stable remote ownership");
-        var timeoutEntered = Signal();
-        h.Runner.TranscriptPull = async (_, ct) => { timeoutEntered.TrySetResult(); await Task.Delay(Timeout.Infinite, ct); return snapshot; };
-        var timedOut = await Observe();
-        timeoutEntered.Task.IsCompleted.ShouldBeTrue();
+        var timeoutEntered = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releasePull = Signal();
+        h.Runner.TranscriptPull = async (_, ct) =>
+        {
+            timeoutEntered.TrySetResult(ct);
+            await releasePull.Task.WaitAsync(ct);
+            return snapshot;
+        };
+        var timingOut = Observe();
+        try
+        {
+            var token = await timeoutEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            clock.Advance(TimeSpan.FromMilliseconds(4999));
+            token.IsCancellationRequested.ShouldBeFalse();
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+            token.IsCancellationRequested.ShouldBeTrue("the five-second observation budget follows the injected clock");
+        }
+        finally { releasePull.TrySetResult(); await timingOut; }
+        var timedOut = await timingOut;
         timedOut.Status.ShouldBe(ReceiptReadinessStatus.Unknown);
         timedOut.Reason.ShouldBe("observation_timeout");
         using var canceled = new CancellationTokenSource();
