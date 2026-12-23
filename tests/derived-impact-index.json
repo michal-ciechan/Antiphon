@@ -1313,7 +1313,7 @@
         "C1081BlockedCeilingTests",
         "C1081BlockedProjectionTests",
         "C1514HostLoadApiTests",
-        "C1514HostLoadHistoryTests",
+        "C1514HostLoadRecommendationTests",
         "C1677DiskAlarmTests",
         "C1744G2HostLoadKeyTests",
         "C2440WorkspacePoolVisibilityTests",
@@ -2925,7 +2925,7 @@
         "AgentTaskStandingAgentDispatchTests",
         "AttentionServiceTests",
         "C1081BlockedCeilingTests",
-        "C1514HostLoadHistoryTests",
+        "C1514HostLoadRecommendationTests",
         "C1744G2HostLoadKeyTests",
         "C1744G2PlacementTests",
         "CallerWakeTests",
@@ -3745,7 +3745,7 @@
       "first": [
         "AgentTaskDispatchBaseGuardTests",
         "AgentTaskPipelineStatusTests",
-        "C1514HostLoadHistoryTests",
+        "C1514HostLoadRecommendationTests",
         "C1744G2PlacementTests",
         "TaskPlatformPlacementTests",
         "HostStatsPollCancellationTests",
@@ -3760,7 +3760,7 @@
         "BlockedTaskParkReclaimTests",
         "BlockedTaskParkReleaseTests",
         "C0824DesktopLegacyReleaseSwitchTests",
-        "C1514HostLoadHistoryTests",
+        "C1514HostLoadRecommendationTests",
         "C1744G2PlacementTests",
         "C2126HostStatsSampleTests",
         "C2440WorkspacePoolVisibilityTests",
@@ -9702,7 +9702,7 @@
         "C1081BlockedCeilingTests",
         "C1081BlockedProjectionTests",
         "C1514HostLoadApiTests",
-        "C1514HostLoadHistoryTests",
+        "C1514HostLoadRecommendationTests",
         "C1677DiskAlarmTests",
         "C1744G2HostLoadKeyTests",
         "C2440WorkspacePoolVisibilityTests",
@@ -11549,9 +11549,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 582,
+      "classes": 583,
       "reason": "cap",
-      "owed": 557,
+      "owed": 558,
       "first": [
         "DispatchHoldVisibilityTests",
         "DispatchSiblingInspectionTests",
@@ -11692,6 +11692,7 @@
         "C0824WindowsSlotCheckoutTests",
         "C0824WorkspaceSlotRoleGateTests",
         "C0824WorkspaceSlotServerTests",
+        "C1514HostLoadHistoryTests",
         "C1514TaskLoadWindowTests",
         "C1656RecordReleaseHardeningTests",
         "C1677RetentionServerTests",
@@ -12936,9 +12937,9 @@
     },
     {
       "path": "server/Domain/Entities/Project.cs",
-      "classes": 230,
+      "classes": 231,
       "reason": "cap",
-      "owed": 205,
+      "owed": 206,
       "first": [
         "AgentTaskProjectScopeTests",
         "AgentTaskServiceIntegrationTests",
@@ -12983,6 +12984,7 @@
         "BoardServiceIntegrationTests",
         "C0824PublishedBranchDeletionTests",
         "C0824RefOnlyLandingTests",
+        "C1514HostLoadHistoryTests",
         "C2441UnboundReviewAttentionTests",
         "C2526ReviewSubjectTests",
         "C2531HeldSyncDebtTests",
@@ -14244,9 +14246,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 960,
+      "classes": 961,
       "reason": "cap",
-      "owed": 935,
+      "owed": 936,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -14422,6 +14424,7 @@
         "C1081BlockedCeilingTests",
         "C1081BlockedProjectionTests",
         "C1514HostLoadApiTests",
+        "C1514HostLoadHistoryTests",
         "C1656RecordReleaseHardeningTests",
         "C1677DiskAlarmTests",
         "C1677RetentionServerTests",
@@ -15285,9 +15288,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 959,
+      "classes": 960,
       "reason": "cap",
-      "owed": 934,
+      "owed": 935,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -15463,6 +15466,7 @@
         "C1081BlockedCeilingTests",
         "C1081BlockedProjectionTests",
         "C1514HostLoadApiTests",
+        "C1514HostLoadHistoryTests",
         "C1656RecordReleaseHardeningTests",
         "C1677DiskAlarmTests",
         "C1677RetentionServerTests",
@@ -16263,9 +16267,9 @@
     },
     {
       "path": "server/Infrastructure/Data/EfTransactionPorts.cs",
-      "classes": 450,
+      "classes": 449,
       "reason": "cap",
-      "owed": 425,
+      "owed": 424,
       "first": [
         "ProjectSetupServiceTests",
         "ReviewEvidenceRebindingTests",
@@ -16364,7 +16368,6 @@
         "C1081BlockedCeilingTests",
         "C1081BlockedProjectionTests",
         "C1514HostLoadApiTests",
-        "C1514HostLoadHistoryTests",
         "C1656RecordReleaseHardeningTests",
         "C1744G2HostLoadKeyTests",
         "C2074IncidentCapIntentTests",
@@ -16726,9 +16729,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 959,
+      "classes": 960,
       "reason": "cap",
-      "owed": 934,
+      "owed": 935,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -16904,6 +16907,7 @@
         "C1081BlockedCeilingTests",
         "C1081BlockedProjectionTests",
         "C1514HostLoadApiTests",
+        "C1514HostLoadHistoryTests",
         "C1656RecordReleaseHardeningTests",
         "C1677DiskAlarmTests",
         "C1677RetentionServerTests",
@@ -17723,9 +17727,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 960,
+      "classes": 961,
       "reason": "cap",
-      "owed": 935,
+      "owed": 936,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -17901,6 +17905,7 @@
         "C1081BlockedCeilingTests",
         "C1081BlockedProjectionTests",
         "C1514HostLoadApiTests",
+        "C1514HostLoadHistoryTests",
         "C1656RecordReleaseHardeningTests",
         "C1677DiskAlarmTests",
         "C1677RetentionServerTests",
@@ -18676,9 +18681,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 959,
+      "classes": 960,
       "reason": "cap",
-      "owed": 934,
+      "owed": 935,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -18854,6 +18859,7 @@
         "C1081BlockedCeilingTests",
         "C1081BlockedProjectionTests",
         "C1514HostLoadApiTests",
+        "C1514HostLoadHistoryTests",
         "C1656RecordReleaseHardeningTests",
         "C1677DiskAlarmTests",
         "C1677RetentionServerTests",
@@ -19958,9 +19964,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 959,
+      "classes": 960,
       "reason": "cap",
-      "owed": 934,
+      "owed": 935,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -20136,6 +20142,7 @@
         "C1081BlockedCeilingTests",
         "C1081BlockedProjectionTests",
         "C1514HostLoadApiTests",
+        "C1514HostLoadHistoryTests",
         "C1656RecordReleaseHardeningTests",
         "C1677DiskAlarmTests",
         "C1677RetentionServerTests",
@@ -24092,9 +24099,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/Ports/InMemoryTransactions.cs",
-      "classes": 78,
+      "classes": 79,
       "reason": "cap",
-      "owed": 53,
+      "owed": 54,
       "first": [
         "RemoteWorkspaceReadinessUnitTests",
         "SessionReconciliationPolicyTests",
@@ -24116,6 +24123,7 @@
         "AppHostWatchdogStateAttentionServiceUnitTests",
         "AwayDigestNotifierUnitTests",
         "BoardServiceDefaultsTests",
+        "C1514HostLoadRecommendationTests",
         "CallerWakePolicyTests",
         "CardTaskFileServiceTests",
         "CardWorktreeCleanupServiceUnitTests",
@@ -25370,9 +25378,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 849,
+      "classes": 850,
       "reason": "cap",
-      "owed": 824,
+      "owed": 825,
       "first": [
         "ApiReviewAgentRunnerTests",
         "C2440WorkspacePoolVisibilityTests",
@@ -25507,6 +25515,7 @@
         "C1081BlockedProjectionTests",
         "C1514HostLoadApiTests",
         "C1514HostLoadHistoryTests",
+        "C1514HostLoadRecommendationTests",
         "C1514HostLoadSampleTests",
         "C1514HostLoadSpoolTests",
         "C1514SamplerTickCpuTests",
@@ -27314,18 +27323,18 @@
     },
     {
       "path": "tests/Shared/TestTiming.cs",
-      "classes": 33,
+      "classes": 34,
       "reason": "cap",
-      "owed": 8,
+      "owed": 9,
       "first": [
+        "RcProjectSelectionTests",
         "WorktreeNoFollowDeleteTests",
         "AgentTaskScopedListEndpointTests",
         "C0824DesktopLegacyReleasePolicyTests",
         "C1514HostLoadApiTests",
         "CheckpointScriptedBuildFidelityTests",
         "LandingRemovalPolicyControlTests",
-        "PlanCoverageBindingInvariantTests",
-        "VolumeRetirementReceiptTests"
+        "PlanCoverageBindingInvariantTests"
       ],
       "owedClasses": [
         "AgentTaskScopedListEndpointTests",
@@ -27334,6 +27343,7 @@
         "CheckpointScriptedBuildFidelityTests",
         "LandingRemovalPolicyControlTests",
         "PlanCoverageBindingInvariantTests",
+        "RcProjectSelectionTests",
         "VolumeRetirementReceiptTests",
         "WorktreeNoFollowDeleteTests"
       ]
@@ -32945,6 +32955,13 @@
       "classes": [
         "HostCleanupMaintenanceTests",
         "HostCleanupWorktreeInventoryTests"
+      ]
+    },
+    {
+      "path": "server/Application/Interfaces/IHostLoadCapacityStore.cs",
+      "classes": [
+        "C1514HostLoadHistoryTests",
+        "C1514HostLoadRecommendationTests"
       ]
     },
     {
@@ -40376,6 +40393,7 @@
       "path": "server/Application/Services/DispatchConcurrencySettingsService.cs",
       "classes": [
         "AgentTaskConcurrencyLimitTests",
+        "C1514HostLoadRecommendationTests",
         "CallerWakeTests",
         "CapacityAdmissionLifecycleTests",
         "DispatchConcurrencyMigrationTests",
@@ -40844,7 +40862,7 @@
       "classes": [
         "AgentTaskPipelineStatusTests",
         "C1514HostLoadApiTests",
-        "C1514HostLoadHistoryTests",
+        "C1514HostLoadRecommendationTests",
         "C1744G2HostLoadKeyTests",
         "DispatchConcurrencyPipelineTests",
         "DispatchHoldVisibilityTests",
@@ -40888,7 +40906,6 @@
     {
       "path": "server/Application/Services/HostLoadRecommendation.cs",
       "classes": [
-        "C1514HostLoadHistoryTests",
         "C1514HostLoadRecommendationTests"
       ]
     },
@@ -50379,7 +50396,6 @@
       "classes": [
         "AgentTaskPipelineStatusTests",
         "C1514HostLoadApiTests",
-        "C1514HostLoadHistoryTests",
         "C1744G2HostLoadKeyTests",
         "DispatchConcurrencyPipelineTests",
         "DispatchHoldVisibilityTests",
@@ -52858,7 +52874,7 @@
     {
       "path": "server/Infrastructure/HostLoad/HostLoadCapacityReader.cs",
       "classes": [
-        "C1514HostLoadHistoryTests"
+        "C1514HostLoadRecommendationTests"
       ]
     },
     {
@@ -65207,6 +65223,7 @@
     {
       "path": "tests/Antiphon.Tests/Invariants/CheckoutSnapshot.cs",
       "classes": [
+        "C1729LayeringGuardTests",
         "CodexRootExecContractInvariantTests",
         "DerivedImpactIndexInvariantTests",
         "GitRepositoryProbeBoundaryTests",
@@ -66638,6 +66655,7 @@
       "classes": [
         "C1514HostLoadApiTests",
         "C1514HostLoadHistoryTests",
+        "C1514HostLoadRecommendationTests",
         "C1514HostLoadScriptTests",
         "C1514TaskLoadWindowTests",
         "C2546WorkspaceSlotObservationTests",
@@ -67953,6 +67971,7 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryDispatchConcurrencyShop.cs",
       "classes": [
+        "C1514HostLoadRecommendationTests",
         "DispatchConcurrencySettingsDecisionTests"
       ]
     },
@@ -67983,6 +68002,7 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryHostBudgetStore.cs",
       "classes": [
+        "C1514HostLoadRecommendationTests",
         "HostBudgetServiceTests",
         "InMemoryTransactionsTests",
         "SeatOccupancySamplerTests"
@@ -69438,6 +69458,7 @@
       "classes": [
         "AgentTuiSecretMigratorTests",
         "AlertRoutingTests",
+        "C1514HostLoadHistoryTests",
         "C1708ReflogSalvageTests",
         "C2531CheckoutDebtEpisodeTests",
         "C2531HeldSyncDebtTests",
@@ -69453,7 +69474,6 @@
         "LinuxOwnedGitProcessTests",
         "NativeLinuxPolicyWitnessMutationTests",
         "ProjectReadinessCollationTests",
-        "RcProjectSelectionTests",
         "ReleaseImpactEnvelopeTests",
         "ReviewCallCapWorkflowTests",
         "ReviewEndToEndApiTests",
