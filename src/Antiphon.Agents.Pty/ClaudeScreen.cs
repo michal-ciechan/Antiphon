@@ -89,10 +89,12 @@ public static partial class ClaudeScreen
         for (var r = bottom + 1; r < rows.Length; r++)
         {
             var row = rows[r].Trim();
-            // In Claude 2.1.280 the Working footer replaces the entire hint bar.
-            if (row.Replace('\u00a0', ' ') == "⏸ manual mode on · esc to interrupt · ← for agents")
+            // The 2.1.280 Working footer replaces the entire hint bar. A mixed row can
+            // contain a legacy hint (e.g. "1. Yes, keep plan mode on") during a redraw.
+            if (row.Contains('⏸'))
             {
-                if (r != bottom + 1 || r != rows.Length - 1)
+                if (r != bottom + 1 || r != rows.Length - 1
+                    || row.Replace('\u00a0', ' ') != "⏸ manual mode on · esc to interrupt · ← for agents")
                     return false;
                 below++;
                 continue;
@@ -106,24 +108,39 @@ public static partial class ClaudeScreen
         if (below == 0 || below > MaxHintRowsBelowComposer)
             return false;
         var top = LastRuleRow(rows, bottom - 1);
-        if (top < 0 || bottom - top < 2 || rows[top].Trim().Length != rows[bottom].Trim().Length)
+        if (top < 0 || bottom - top < 2)
             return false;
 
-        // Only a border before the prompt can establish sides. A plain draft can itself be "││".
-        var hasSides = rows[top + 1].TrimStart().StartsWith('│');
-        string ComposerLine(string row)
+        var upper = rows[top].Trim();
+        var lower = rows[bottom].Trim();
+        var left = rows[top].IndexOf(upper[0]);
+        if (lower.Length != upper.Length || rows[bottom].IndexOf(lower[0]) != left)
+            return false;
+
+        var rounded = upper is ['╭', .., '╮'] && lower is ['╰', .., '╯'];
+        if (!rounded && (upper is not ['─', .., '─'] || lower is not ['─', .., '─']))
+            return false;
+
+        var lines = new List<string>(bottom - top - 1);
+        for (var r = top + 1; r < bottom; r++)
         {
-            var text = row.Trim();
-            return hasSides && text is ['│', .., '│'] ? text[1..^1].Trim() : text;
+            var text = rows[r].Trim();
+            if (rounded)
+            {
+                // TerminalScreen trims blank cells. A draft bar can be the last visible
+                // character when the right edge is missing, even on a continuation row.
+                if (text.Length != upper.Length || text is not ['│', .., '│'] || rows[r].IndexOf('│') != left)
+                    return false;
+                text = text[1..^1].Trim();
+            }
+            if (r == top + 1)
+            {
+                if (text.Length == 0 || text[0] is not ('❯' or '>'))
+                    return false;
+                text = text[1..].Trim();
+            }
+            lines.Add(text);
         }
-
-        var first = ComposerLine(rows[top + 1]);
-        if (first.Length == 0 || first[0] is not ('❯' or '>'))
-            return false;
-
-        var lines = new List<string> { first[1..].Trim() };
-        for (var r = top + 2; r < bottom; r++)
-            lines.Add(ComposerLine(rows[r]));
         content = string.Join('\n', lines).Trim();
         return true;
     }
@@ -152,6 +169,10 @@ public static partial class ClaudeScreen
     private static bool IsComposerHintRow(string row)
     {
         var compact = Compact(row);
+        // A partial redraw can also leave the Working text without its pause glyph.
+        if (compact.Contains("manualmode", StringComparison.Ordinal)
+            || compact.Contains("esctointerrupt", StringComparison.Ordinal))
+            return false;
         return compact.Contains("forshortcuts", StringComparison.Ordinal)
             || compact.Contains("bypasspermissionson", StringComparison.Ordinal)
             || compact.Contains("accepteditson", StringComparison.Ordinal)
