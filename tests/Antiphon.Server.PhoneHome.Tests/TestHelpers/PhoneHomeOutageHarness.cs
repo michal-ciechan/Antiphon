@@ -46,7 +46,8 @@ internal sealed class PhoneHomeOutageHarness : IAsyncDisposable
     public HttpClient Http => (_api ??= new OutageApiFactory(this)).CreateClient();
     public AppDbContext Db() => new(TestDbFixture.CreateDbContextOptions(Schema.ConnectionString));
 
-    public static async Task<PhoneHomeOutageHarness> CreateAsync(bool remote = true, bool warmEmpty = false)
+    public static async Task<PhoneHomeOutageHarness> CreateAsync(bool remote = true, bool warmEmpty = false,
+        double queueClockSpeed = 1)
     {
         var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var probe = new PendingInventoryProbe();
@@ -54,7 +55,7 @@ internal sealed class PhoneHomeOutageHarness : IAsyncDisposable
         var host = await PhoneHomeTestHost.StartAsync(clock, schema.ConnectionString,
             configureDbContext: o => o.AddInterceptors(probe));
         if (warmEmpty) host.Directory.UnknownRemoteSessionIds().ShouldBeEmpty();
-        var queueClock = QueueTestClock.Advancing();
+        var queueClock = QueueTestClock.Advancing(queueClockSpeed);
         var bridge = await CreateBridgeAsync(host, schema.ConnectionString, clock: queueClock);
         var h = new PhoneHomeOutageHarness { Schema = schema, Host = host, Bridge = bridge, Probe = probe, Clock = clock, QueueClock = queueClock };
         if (remote)

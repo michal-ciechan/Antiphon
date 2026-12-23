@@ -18,10 +18,16 @@ namespace Antiphon.Tests.Application;
 [NotInParallel("MessageQueue")]
 public class PhoneHomeOutageMentionTests
 {
+    // Every delivery here waits for the queue's settle time (0.5 s) and most mentions for one flush of it. The queue runs
+    // on the scaled clock at the speed SessionMessageQueueDeliveryVerificationTests uses; PostgreSQL, the socket and the
+    // scripted runner stay real.
+    private static Task<PhoneHomeOutageHarness> CreateAsync(bool remote = true) =>
+        PhoneHomeOutageHarness.CreateAsync(remote, queueClockSpeed: 5);
+
     [Test]
     public async Task C696Red_Mention_before_first_List_is_persisted()
     {
-        await using var h = await PhoneHomeOutageHarness.CreateAsync();
+        await using var h = await CreateAsync();
         await h.RouteAsync("@fake please retain this accepted mention\n");
         var row = (await h.RowsAsync()).ShouldHaveSingleItem("accepted mention must be durable before any runner List");
         row.Status.ShouldBe(QueuedMessageStatus.Pending);
@@ -36,7 +42,7 @@ public class PhoneHomeOutageMentionTests
     [Test]
     public async Task C696Red_Mention_in_reconnect_gap_survives_restart()
     {
-        await using var h = await PhoneHomeOutageHarness.CreateAsync();
+        await using var h = await CreateAsync();
         await using var a = await h.RecoverAsync(claudeDialogObservation: true);
         await h.DisconnectAsync(a);
         await h.RouteAsync("@fake please survive the desktop graph restart\n");
@@ -53,7 +59,7 @@ public class PhoneHomeOutageMentionTests
     {
         foreach (var remote in new[] { false, true })
         {
-            await using var h = await PhoneHomeOutageHarness.CreateAsync(remote);
+            await using var h = await CreateAsync(remote);
             await using var peer = remote ? await h.RecoverAsync(claudeDialogObservation: true) : null;
             await h.Bridge.MarkWorkingAsync();
             (await h.MentionAsync("fake", "wait for this turn to end")).ShouldBeTrue();
@@ -72,7 +78,7 @@ public class PhoneHomeOutageMentionTests
     [Test]
     public async Task Occurrence_replay_is_idempotent_but_identical_new_mentions_are_distinct()
     {
-        await using var h = await PhoneHomeOutageHarness.CreateAsync();
+        await using var h = await CreateAsync();
         var occurrence = Guid.NewGuid();
         const string body = "[channel from source] identical\r\nmessage";
         var otherQueue = new SessionMessageQueueService(h.Bridge.Provider.GetRequiredService<IServiceScopeFactory>(),
@@ -100,7 +106,7 @@ public class PhoneHomeOutageMentionTests
     [Test]
     public async Task Split_line_and_completed_newline_accept_one_occurrence()
     {
-        await using var h = await PhoneHomeOutageHarness.CreateAsync();
+        await using var h = await CreateAsync();
         h.Router.ObserveDelta(h.SourceId, "@fa");
         await h.RouteAsync("ke please retain the split mention");
         h.Router.ObserveDelta(h.SourceId, "\n");
@@ -115,7 +121,7 @@ public class PhoneHomeOutageMentionTests
     [Test]
     public async Task Accepted_mention_keeps_original_target_after_source_ends()
     {
-        await using var h = await PhoneHomeOutageHarness.CreateAsync();
+        await using var h = await CreateAsync();
         (await h.MentionAsync("missing", "nothing")).ShouldBeFalse();
         (await h.MentionAsync("c679-source", "self")).ShouldBeFalse();
         (await h.MentionAsync(h.SessionId.ToString("N")[..8], "frozen target")).ShouldBeTrue();
@@ -155,7 +161,7 @@ public class PhoneHomeOutageMentionTests
     [Test]
     public async Task In_flight_mention_Enter_late_confirms_without_retyping()
     {
-        await using var h = await PhoneHomeOutageHarness.CreateAsync();
+        await using var h = await CreateAsync();
         await using var a = await h.RecoverAsync(claudeDialogObservation: true);
         h.Runtime.Register(h.SessionId, h.Bridge.Adapter);
         var client = new RunnerScopedSessionRunnerClient(h.Host.Directory, h.Host.AllowedRunnerId);
@@ -166,7 +172,7 @@ public class PhoneHomeOutageMentionTests
             a.SilentFor(PhoneHomeOperation.Input);
             var send = client.SendInputAsync(h.SessionId, input, ct);
             await PhoneHomeOutageHarness.UntilAsync(() => a.RequestCount(PhoneHomeOperation.Input) == 2);
-            await h.Bridge.InsertTranscriptEntryAsync(TranscriptKinds.UserPrompt, body, timestamp: DateTime.UtcNow);
+            await h.Bridge.InsertTranscriptEntryAsync(TranscriptKinds.UserPrompt, body, timestamp: h.Bridge.Now);
             await h.Bridge.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
             await h.DisconnectAsync(a);
             await send;
@@ -192,7 +198,7 @@ public class PhoneHomeOutageMentionTests
     [Test]
     public async Task Queued_activity_failure_does_not_duplicate_or_block_recovery()
     {
-        await using var h = await PhoneHomeOutageHarness.CreateAsync();
+        await using var h = await CreateAsync();
         h.Bridge.EventBus.ThrowOnceOnEvent = "ChannelMessage";
         await h.RouteAsync("@fake first accepted activity fails\n");
         await h.RouteAsync("@fake second accepted activity works\n");

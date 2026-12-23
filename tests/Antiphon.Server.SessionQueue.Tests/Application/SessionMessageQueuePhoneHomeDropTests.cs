@@ -17,6 +17,8 @@ namespace Antiphon.Tests.Application;
 // attempt and its transcript floor must survive, so the next flush asks the transcript before it
 // types anything again. Both are driven through the real transport: every terminal write the fake
 // adapter sees is first carried over a real phone-home connection to a scripted runner.
+// The queue alone runs on the scaled clock (ClockSpeed, as in SessionMessageQueueDeliveryVerificationTests), so its settle
+// times pass at a multiple of real time; the socket, PostgreSQL and the scripted runner stay real.
 [Category("Integration")]
 [NotInParallel("MessageQueue")]
 public class SessionMessageQueuePhoneHomeDropTests
@@ -32,7 +34,7 @@ public class SessionMessageQueuePhoneHomeDropTests
         await using var peerA = await host.ConnectPeerAsync();
         var liveA = await host.WaitLiveAsync();
         host.Directory.MarkRecovered(liveA);
-        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { ConnectionString = schema.ConnectionString });
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { ConnectionString = schema.ConnectionString, ClockSpeed = 5 });
         await h.InsertTurnAsync("prior-observable-turn", "prior-answer");
         var client = new RunnerScopedSessionRunnerClient(host.Directory, host.AllowedRunnerId);
 
@@ -51,7 +53,7 @@ public class SessionMessageQueuePhoneHomeDropTests
             peerA.SilentFor(PhoneHomeOperation.Input);
             var enter = client.SendInputAsync(h.SessionId, input, ct);
             await WaitUntilAsync(() => peerA.RequestCount(PhoneHomeOperation.Input) == 2);
-            await h.InsertTranscriptEntryAsync(TranscriptKinds.UserPrompt, Body, timestamp: DateTime.UtcNow);
+            await h.InsertTranscriptEntryAsync(TranscriptKinds.UserPrompt, Body, timestamp: h.Now);
             await h.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
             h.Adapter.PrimeComposer("");
             peerA.Socket.Abort();
@@ -96,7 +98,7 @@ public class SessionMessageQueuePhoneHomeDropTests
         await using var peer = await host.ConnectPeerAsync();
         var live = await host.WaitLiveAsync();
         host.Directory.MarkRecovered(live);
-        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { ConnectionString = schema.ConnectionString });
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { ConnectionString = schema.ConnectionString, ClockSpeed = 5 });
         await h.InsertTurnAsync("prior-observable-turn", "prior-answer");
         // A client still holding the connection that has since closed: its next write never leaves.
         var stale = new PhoneHomeRunnerClient(live);
@@ -127,7 +129,7 @@ public class SessionMessageQueuePhoneHomeDropTests
         await using var peerA = await host.ConnectPeerAsync();
         var liveA = await host.WaitLiveAsync();
         host.Directory.MarkRecovered(liveA);
-        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { ConnectionString = schema.ConnectionString });
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { ConnectionString = schema.ConnectionString, ClockSpeed = 5 });
         await h.InsertTurnAsync("prior-observable-turn", "prior-answer");
         await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
         {
@@ -186,7 +188,7 @@ public class SessionMessageQueuePhoneHomeDropTests
         await using var peerA = await host.ConnectPeerAsync();
         var liveA = await host.WaitLiveAsync();
         host.Directory.MarkRecovered(liveA);
-        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { ConnectionString = schema.ConnectionString });
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { ConnectionString = schema.ConnectionString, ClockSpeed = 5 });
         await h.InsertTurnAsync("prior-observable-turn", "prior-answer");
         var client = new RunnerScopedSessionRunnerClient(host.Directory, host.AllowedRunnerId);
 
@@ -245,7 +247,7 @@ public class SessionMessageQueuePhoneHomeDropTests
         await using var peerA = await host.ConnectPeerAsync();
         var liveA = await host.WaitLiveAsync();
         host.Directory.MarkRecovered(liveA);
-        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { ConnectionString = schema.ConnectionString });
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { ConnectionString = schema.ConnectionString, ClockSpeed = 5 });
         await h.InsertTurnAsync("prior-observable-turn", "prior-answer");
         // The submit happens; its transcript record lags behind the confirm loop's first window.
         h.Adapter.OnSubmitted = _ => Task.CompletedTask;
@@ -274,7 +276,7 @@ public class SessionMessageQueuePhoneHomeDropTests
             afterDrop = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.AgentSessionId == h.SessionId);
 
         // The first Enter's prompt reaches the transcript; the runner is back on a new connection.
-        await h.InsertTranscriptEntryAsync(TranscriptKinds.UserPrompt, Body, timestamp: DateTime.UtcNow);
+        await h.InsertTranscriptEntryAsync(TranscriptKinds.UserPrompt, Body, timestamp: h.Now);
         await h.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
         await using var peerB = await host.ConnectPeerAsync();
         await WaitUntilAsync(() => host.Directory.SnapshotLive() is { } l && !ReferenceEquals(l, liveA));
