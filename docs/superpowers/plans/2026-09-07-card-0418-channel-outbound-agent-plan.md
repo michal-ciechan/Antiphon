@@ -564,7 +564,8 @@ $classes = @(
 )
 foreach ($class in $classes) {
   $trx = "c0418-$class-$([guid]::NewGuid().ToString('N')).trx"
-  dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c0418/ -- --treenode-filter "/*/*/$class/*" --report-trx --report-trx-filename $trx
+  $project = if ($class -in @('ChannelOutboundPolicyTests', 'ChannelOutboundEndpointTests', 'OutboundConversionTaskTests', 'OutboundConversionManifestTests', 'ChannelOutboundDeadlineTests')) { 'tests/Antiphon.Server.OutboundDelivery.Tests' } else { 'tests/Antiphon.Tests' }
+  dotnet run --project $project --property:OutputPath=bin-c0418/ -- --treenode-filter "/*/*/$class/*" --report-trx --report-trx-filename $trx
   if ($LASTEXITCODE -ne 0) { throw "Failed test execution: $class" }
 }
 
@@ -656,9 +657,12 @@ another.
 |---|---|---|---|---|---|---|---:|---:|---|---|
 | CP-1 | all | `tests/Antiphon.Tests -> bin-c0418-r7/` | unit | `/*/*/*/*[Category=Unit]` | V-2, V-5, V-12, V-13, V-19, V-21; R-1, R-2, R-8, R-12 | whole Unit lane, 0 failed | 3450 | 7 | true | TUNIT_MAX_PARALLEL_TESTS=2 |
 | CP-2 | all | CP-1 | source-settlement | `/*/*/(DeliverableBundleServiceTests*)\|(SourceBundleManifestTests*)\|(AgentTaskReplyIntegrationTests*)\|(ChannelFollowUpAttachmentTests*)/*` | V-1..V-4, V-8, V-16, V-21; R-1, R-2, R-5 | all four classes, 0 failed | 320 | 7 | true | n/a |
-| CP-3 | all | CP-1 | policy-schema | `/*/*/(ChannelOutboundPolicyTests*)\|(ChannelOutboundEndpointTests*)\|(ChannelOutboundMigrationTests*)\|(ChannelOutboundContractTests*)/*` | V-5, V-18, V-21; R-3, R-12 | all four classes, 0 failed | 8 | 3 | true | n/a |
-| CP-4 | all | CP-1 | file-boundary | `/*/*/(ChannelOutboundStorageTests*)\|(OutboundConversionManifestTests*)/*` | V-2, V-3, V-12, V-13, V-23; R-2, R-8, R-9 | both classes and every data row, 0 failed | 40 | 5 | true | n/a |
-| CP-5 | all | CP-1 | purpose-deadline | `/*/*/(ChannelOutboundDeliveryTests*)\|(OutboundConversionTaskTests*)\|(ChannelOutboundDeadlineTests*)\|(OutboundConversionPublicCreateTests*)\|(CardWorkTransitionServiceTests*)/*` | V-6..V-11, V-14, V-16..V-18, V-23; R-3..R-7, R-9..R-11 | all five classes, 0 failed | 3 | 7 | true | n/a |
+| CP-3 | all | CP-1 | policy-schema | `/*/*/(ChannelOutboundMigrationTests*)\|(ChannelOutboundContractTests*)/*` | V-5, V-18, V-21; R-3, R-12 | Combined with CP-3-outbounddelivery, all four classes, 0 failed | 3 | 3 | true | n/a |
+| CP-3-outbounddelivery | all | `tests/Antiphon.Server.OutboundDelivery.Tests -> bin-outbounddelivery-cp-3/` | policy-schema-outbounddelivery | `/*/*/(ChannelOutboundPolicyTests*)\|(ChannelOutboundEndpointTests*)/*` | V-5, V-18, V-21; R-3, R-12 | Run the selected outbound delivery cases. Apply the combined expectation in CP-3. | 5 | 3 | true | n/a |
+| CP-4 | all | CP-1 | file-boundary | `/*/*/ChannelOutboundStorageTests*/*` | V-2, V-3, V-12, V-13, V-23; R-2, R-8, R-9 | Combined with CP-4-outbounddelivery, both classes and every data row, 0 failed | 20 | 5 | true | n/a |
+| CP-4-outbounddelivery | all | `tests/Antiphon.Server.OutboundDelivery.Tests -> bin-outbounddelivery-cp-4/` | file-boundary-outbounddelivery | `/*/*/OutboundConversionManifestTests*/*` | V-2, V-3, V-12, V-13, V-23; R-2, R-8, R-9 | Run the selected outbound delivery cases. Apply the combined expectation in CP-4. | 20 | 5 | true | n/a |
+| CP-5 | all | CP-1 | purpose-deadline | `/*/*/(ChannelOutboundDeliveryTests*)\|(OutboundConversionPublicCreateTests*)\|(CardWorkTransitionServiceTests*)/*` | V-6..V-11, V-14, V-16..V-18, V-23; R-3..R-7, R-9..R-11 | Combined with CP-5-outbounddelivery, all five classes, 0 failed | 1 | 7 | true | n/a |
+| CP-5-outbounddelivery | all | `tests/Antiphon.Server.OutboundDelivery.Tests -> bin-outbounddelivery-cp-5/` | purpose-deadline-outbounddelivery | `/*/*/(OutboundConversionTaskTests*)\|(ChannelOutboundDeadlineTests*)/*` | V-6..V-11, V-14, V-16..V-18, V-23; R-3..R-7, R-9..R-11 | Run the selected outbound delivery cases. Apply the combined expectation in CP-5. | 2 | 7 | true | n/a |
 | CP-6 | all | CP-1 | crash-transport | `/*/*/(ChannelOutboundRecoveryTests*)\|(ChannelOutboundDispatchIntegrationTests*)\|(ChannelOutboundComposedTransportTests*)\|(TaskPlatformDispatchTests*)/*` | V-4, V-6, V-9, V-10, V-14..V-16, V-23; R-4..R-7, R-10, R-13 | all four classes, all C-1..C-8 cuts, 0 failed | 16 | 12 | true | n/a |
 | CP-7 | all | CP-1 | routing-attention | `/*/*/(ChannelReplyDurabilityTests*)\|(ChannelMachineTurnTextTests*)\|(ChannelBridgeTests*)\|(AttentionServiceTests*)\|(InstructionBundleTests*)/*` | V-6, V-7, V-14, V-17, V-21, V-22; R-4, R-10, R-11, R-13 | Combined with CP-7-channels, all eight classes, 0 failed | 237 | 9 | true | TUNIT_MAX_PARALLEL_TESTS=2 |
 | CP-7-channels | all | `tests/Antiphon.Server.Channels.Tests -> bin-c0418-channels-cp-7/` | routing-attention-channels | `/*/*/(ChannelMachineTurnMatchTests*)\|(ChatChannelServiceTests*)\|(ChannelConsumerIdentityEndpointTests*)/*` | V-6, V-7, V-14, V-17, V-21, V-22; R-4, R-10, R-11, R-13 | Run all selected channel cases. Apply the combined expectation in CP-7. | 13 | 9 | true | TUNIT_MAX_PARALLEL_TESTS=2 |

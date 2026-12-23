@@ -60373,6 +60373,18 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.OutboundDelivery.Tests/Antiphon.Server.OutboundDelivery.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.OutboundDelivery.Tests/Application/ChannelOutboundFailurePolicyTests.cs",
+      "classes": [
+        "ChannelOutboundFailureRecordingTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Persistence.Tests/Antiphon.Server.Persistence.Tests.csproj",
       "classes": [
         "TestSelectionCatalogTests"
@@ -61782,6 +61794,26 @@
         "CapacityWaitOrphanSweepTests",
         "StandingRestartEscalationTests",
         "WallRerouteDispatchTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/ChannelOutboundPumpTestFactory.cs",
+      "classes": [
+        "AgentTaskReplyIntegrationTests",
+        "ChannelBridgeTests",
+        "ChannelOutboundComposedTransportTests",
+        "ChannelOutboundDeadlineTests",
+        "ChannelOutboundDeliveryTests",
+        "ChannelOutboundDispatchIntegrationTests",
+        "ChannelOutboundFailureRecordingTests",
+        "ChannelOutboundMaterializationTests",
+        "ChannelOutboundMetadataRepairTests",
+        "ChannelOutboundPolicyTests",
+        "ChannelOutboundRecoveryTests",
+        "ChannelOutboundRetryPolicyTests",
+        "EfProductionClockQueryTests",
+        "HerdrAlwaysOnChannelParityTests",
+        "TaskPlatformDispatchTests"
       ]
     },
     {
@@ -63363,12 +63395,6 @@
       "path": "tests/Antiphon.Tests/Application/ChannelOutboundDispatchIntegrationTests.cs",
       "classes": [
         "ChannelOutboundUnifiedPathTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/ChannelOutboundFailurePolicyTests.cs",
-      "classes": [
-        "ChannelOutboundFailureRecordingTests"
       ]
     },
     {
@@ -66917,26 +66943,6 @@
       "path": "tests/Antiphon.Tests/TestHelpers/ChannelOutboundEvidenceAccounting.cs",
       "classes": [
         "ChannelOutboundEvidenceAccountingTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/ChannelOutboundPumpTestFactory.cs",
-      "classes": [
-        "AgentTaskReplyIntegrationTests",
-        "ChannelBridgeTests",
-        "ChannelOutboundComposedTransportTests",
-        "ChannelOutboundDeadlineTests",
-        "ChannelOutboundDeliveryTests",
-        "ChannelOutboundDispatchIntegrationTests",
-        "ChannelOutboundFailureRecordingTests",
-        "ChannelOutboundMaterializationTests",
-        "ChannelOutboundMetadataRepairTests",
-        "ChannelOutboundPolicyTests",
-        "ChannelOutboundRecoveryTests",
-        "ChannelOutboundRetryPolicyTests",
-        "EfProductionClockQueryTests",
-        "HerdrAlwaysOnChannelParityTests",
-        "TaskPlatformDispatchTests"
       ]
     },
     {

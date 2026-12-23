@@ -328,7 +328,7 @@ earlier slice that first needs them, with checkpoint `After` updated by TestDesi
 
 ### Checkpoint allocation for TestDesign
 
-Each build below is `tests/Antiphon.Tests` into its own `bin-c519-cpNN/`. Each row
+Unless the lane names another project, build `tests/Antiphon.Tests` into its own `bin-c519-cpNN/`. Each row
 is one exact filter and names its lane. Combined-class pipes shown here are the
 literal TUnit expression (escaped for Markdown). Native/process rows are serial;
 portable database rows use isolated schemas. TestDesign must expand the rosters,
@@ -339,22 +339,25 @@ row; never replace it with Unit/assembly/namespace execution.
 
 | CP | After | Lane | Exact proposed filter | Minutes, including build |
 |---|---|---|---|---:|
-| CP-1 | S1 | Portable PostgreSQL | `/*/*/ChannelOutboundDurabilitySchemaTests/*` | 4 |
-| CP-2 | S2 | Portable PostgreSQL | `/*/*/ChannelOutboundCaptureTests/*` | 4 |
-| CP-3 | S3 | Portable PostgreSQL/files | `/*/*/(ChannelOutboundMaterializationTests*)\|(ChannelOutboundStorageTests*)\|(ChannelOutboundSendShapeTests*)/*` | 6 |
+| CP-1 | S1 | Portable PostgreSQL in `tests/Antiphon.Server.OutboundDelivery.Tests` | `/*/*/ChannelOutboundDurabilitySchemaTests/*` | 4 |
+| CP-2 | S2 | Portable PostgreSQL in `tests/Antiphon.Server.OutboundDelivery.Tests` | `/*/*/ChannelOutboundCaptureTests/*` | 4 |
+| CP-3 | S3 | Portable PostgreSQL/files (Combined with CP-3-outbounddelivery) | `/*/*/(ChannelOutboundStorageTests*)\|(ChannelOutboundSendShapeTests*)/*` | 6 |
+| CP-3-outbounddelivery | S3 | Portable PostgreSQL/files in `tests/Antiphon.Server.OutboundDelivery.Tests` | `/*/*/ChannelOutboundMaterializationTests*/*` | 6 |
 | CP-4 | S4 | Portable PostgreSQL/runtime | `/*/*/(ChannelOutboundUnifiedPathTests*)\|(ChannelOutboundDispatchIntegrationTests*)/*` | 5 |
-| CP-5 | S5 | Portable PostgreSQL/clock | `/*/*/ChannelOutboundDiscoveryTests/*` | 5 |
-| CP-6 | S6 | Portable PostgreSQL | `/*/*/ChannelOutboundTrailingRecoveryTests/*` | 5 |
-| CP-7 | S7 | Portable PostgreSQL/clock | `/*/*/ChannelOutboundRetryPolicyTests/*` | 5 |
+| CP-5 | S5 | Portable PostgreSQL/clock in `tests/Antiphon.Server.OutboundDelivery.Tests` | `/*/*/ChannelOutboundDiscoveryTests/*` | 5 |
+| CP-6 | S6 | Portable PostgreSQL in `tests/Antiphon.Server.OutboundDelivery.Tests` | `/*/*/ChannelOutboundTrailingRecoveryTests/*` | 5 |
+| CP-7 | S7 | Portable PostgreSQL/clock in `tests/Antiphon.Server.OutboundDelivery.Tests` | `/*/*/ChannelOutboundRetryPolicyTests/*` | 5 |
 | CP-8 | S7 | Portable PostgreSQL | `/*/*/ChannelOutboundRecoveryTests/Expired_publishing_lease_is_uncertain_until_explicit_retry` | 4 |
-| CP-9 | S8 | Portable PostgreSQL | `/*/*/ChannelOutboundFailureRecordingTests/*` | 5 |
-| CP-10 | S9 | Portable PostgreSQL | `/*/*/(ChannelOutboundMetadataRepairTests*)\|(ChannelOutboundDeliveryTests*)/*` | 8 |
+| CP-9 | S8 | Portable PostgreSQL in `tests/Antiphon.Server.OutboundDelivery.Tests` | `/*/*/ChannelOutboundFailureRecordingTests/*` | 5 |
+| CP-10 | S9 | Portable PostgreSQL (Combined with CP-10-outbounddelivery) | `/*/*/ChannelOutboundDeliveryTests*/*` | 8 |
+| CP-10-outbounddelivery | S9 | Portable PostgreSQL in `tests/Antiphon.Server.OutboundDelivery.Tests` | `/*/*/ChannelOutboundMetadataRepairTests*/*` | 8 |
 | CP-11 | S10 | Portable PostgreSQL | `/*/*/ChannelOutboundRetentionTests/*` | 5 |
 | CP-12 | S10 | Portable PostgreSQL | `/*/*/DataRetentionServiceTests/Queue_keeps_Pending_and_unsettled_channel_rows_and_deletes_settled_old_ones` | 4 |
 | CP-13 | S11a | Portable PostgreSQL/runtime | `/*/*/(ChannelBridgeTests*)\|(ChannelReplyDurabilityTests*)/*` | 8 |
 | CP-14 | S11a | Portable PostgreSQL | `/*/*/(ChannelPromptCorrelationTests*)\|(ChannelPromptCorrelationUnitTests*)\|(ChannelMachineTurnMatchTests*)/*` | 7 |
 | CP-15 | S11b | Portable PostgreSQL | `/*/*/(ChannelMachineTurnTextTests*)\|(ChannelFollowUpAttachmentTests*)/*` | 7 |
-| CP-16 | S11b | Portable PostgreSQL | `/*/*/(ChannelOutboundGateTests*)\|(ChannelOutboundPolicyTests*)\|(ChannelOutboundContractTests*)/*` | 8 |
+| CP-16 | S11b | Portable PostgreSQL (Combined with CP-16-outbounddelivery) | `/*/*/(ChannelOutboundGateTests*)\|(ChannelOutboundContractTests*)/*` | 8 |
+| CP-16-outbounddelivery | S11b | Portable PostgreSQL in `tests/Antiphon.Server.OutboundDelivery.Tests` | `/*/*/ChannelOutboundPolicyTests*/*` | 8 |
 | CP-17 | S12a | Portable owned child; serial | `/*/*/ChannelOutboundUnifiedCrashTests/*` | 8 |
 | CP-18 | S12b | Portable isolated broker/adapter; serial | `/*/*/ChannelOutboundUnifiedTransportTests/*` | 8 |
 | CP-19 | S12b | Portable PostgreSQL | `/*/*/ChannelOutboundRecoveryTests/Held_head_blocks_later_reply_until_original_binding_is_repaired_and_resumed` | 4 |
@@ -938,17 +941,17 @@ select CP-29 in a Linux invocation. A missing Windows lane leaves R-12 outstandi
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial | Environment |
 |---|---|---|---|---|---|---|---:|---:|---|---|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c519-cp01/` | schema | `/*/*/ChannelOutboundDurabilitySchemaTests/*` | V-1 | all 4 listed results, 0 failed/skipped | 4 | 4 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c519-cp02/` | capture | `/*/*/ChannelOutboundCaptureTests/*` | V-2 | all 5 listed results, 0 failed/skipped | 5 | 4 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-1 | S1 | `tests/Antiphon.Server.OutboundDelivery.Tests -> bin-outbounddelivery-cp-1/` | schema | `/*/*/ChannelOutboundDurabilitySchemaTests/*` | V-1 | all 4 listed results, 0 failed/skipped | 4 | 4 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-2 | S2 | `tests/Antiphon.Server.OutboundDelivery.Tests -> bin-outbounddelivery-cp-2/` | capture | `/*/*/ChannelOutboundCaptureTests/*` | V-2 | all 5 listed results, 0 failed/skipped | 5 | 4 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-3 | S3 | `tests/Antiphon.Tests -> bin-c519-cp03/` | storage | `/*/*/ChannelOutboundStorageTests/*` | R-7, CARD-1059 | all 32 listed results, 0 failed/skipped | 32 | 5 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-4 | S4 | `tests/Antiphon.Tests -> bin-c519-cp04/` | dispatch | `/*/*/ChannelOutboundDispatchIntegrationTests/*` | R-1 | all 10 listed results, 0 failed/skipped | 10 | 5 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-5 | S4 | `tests/Antiphon.Tests -> bin-c519-cp05/` | runtime | `/*/*/AgentTaskReplyIntegrationTests/Deferred_is_durable_and_releases_runtime` | R-1 | all 1 listed results, 0 failed/skipped | 1 | 4 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-6 | S8 | `tests/Antiphon.Tests -> bin-c519-cp06/` | materialize | `/*/*/ChannelOutboundMaterializationTests/*` | V-3 | all 12 listed results, 0 failed/skipped | 12 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-7 | S8 | `tests/Antiphon.Tests -> bin-c519-cp07/` | loss | `/*/*/ChannelOutboundFailureRecordingTests/*` | V-8 | all 8 listed results, 0 failed/skipped | 8 | 5 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-8 | S9 | `tests/Antiphon.Tests -> bin-c519-cp08/` | discovery | `/*/*/ChannelOutboundDiscoveryTests/*` | V-5 | all 20 listed results, 0 failed/skipped | 20 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-9 | S9 | `tests/Antiphon.Tests -> bin-c519-cp09/` | tails | `/*/*/ChannelOutboundTrailingRecoveryTests/*` | V-6 | all 5 listed results, 0 failed/skipped | 5 | 5 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-10 | S9 | `tests/Antiphon.Tests -> bin-c519-cp10/` | retry | `/*/*/ChannelOutboundRetryPolicyTests/*` | V-7 | all 22 listed results, 0 failed/skipped | 22 | 7 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-11 | S9 | `tests/Antiphon.Tests -> bin-c519-cp11/` | projections | `/*/*/ChannelOutboundMetadataRepairTests/*` | V-9, V-5 repair fairness | all 6 listed results, 0 failed/skipped | 6 | 5 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-6 | S8 | `tests/Antiphon.Server.OutboundDelivery.Tests -> bin-outbounddelivery-cp-6/` | materialize | `/*/*/ChannelOutboundMaterializationTests/*` | V-3 | all 12 listed results, 0 failed/skipped | 12 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-7 | S8 | `tests/Antiphon.Server.OutboundDelivery.Tests -> bin-outbounddelivery-cp-7/` | loss | `/*/*/ChannelOutboundFailureRecordingTests/*` | V-8 | all 8 listed results, 0 failed/skipped | 8 | 5 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-8 | S9 | `tests/Antiphon.Server.OutboundDelivery.Tests -> bin-outbounddelivery-cp-8/` | discovery | `/*/*/ChannelOutboundDiscoveryTests/*` | V-5 | all 20 listed results, 0 failed/skipped | 20 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-9 | S9 | `tests/Antiphon.Server.OutboundDelivery.Tests -> bin-outbounddelivery-cp-9/` | tails | `/*/*/ChannelOutboundTrailingRecoveryTests/*` | V-6 | all 5 listed results, 0 failed/skipped | 5 | 5 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-10 | S9 | `tests/Antiphon.Server.OutboundDelivery.Tests -> bin-outbounddelivery-cp-10/` | retry | `/*/*/ChannelOutboundRetryPolicyTests/*` | V-7 | all 22 listed results, 0 failed/skipped | 22 | 7 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-11 | S9 | `tests/Antiphon.Server.OutboundDelivery.Tests -> bin-outbounddelivery-cp-11/` | projections | `/*/*/ChannelOutboundMetadataRepairTests/*` | V-9, V-5 repair fairness | all 6 listed results, 0 failed/skipped | 6 | 5 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-12 | S9 | `tests/Antiphon.Tests -> bin-c519-cp12/` | unified | `/*/*/ChannelOutboundUnifiedPathTests/*` | V-4 | all 8 listed results, 0 failed/skipped | 8 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-13 | S10 | `tests/Antiphon.Server.DataRetention.Tests -> bin-dataretention-cp-13/` | retention | `/*/*/ChannelOutboundRetentionTests/*` | V-10 | all 6 listed results, 0 failed/skipped | 6 | 5 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-14 | S10 | `tests/Antiphon.Server.DataRetention.Tests -> bin-dataretention-cp-14/` | old-queue-retention | `/*/*/DataRetentionServiceTests/Queue_keeps_Pending_and_unsettled_channel_rows_and_deletes_settled_old_ones*` | R-11 | all 1 listed results, 0 failed/skipped | 1 | 4 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
@@ -958,9 +961,10 @@ select CP-29 in a Linux invocation. A missing Windows lane leaves R-12 outstandi
 | CP-17-channels | S11a | `tests/Antiphon.Server.Channels.Tests -> bin-c0519-channels-cp-17/` | correlation-channels | `/*/*/ChannelMachineTurnMatchTests*/*` | R-3 | Run all selected channel cases. Apply the combined expectation in CP-17. | 10 | 7 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-18 | S11b | `tests/Antiphon.Tests -> bin-c519-cp18/` | machine-attachments | `/*/*/(ChannelMachineTurnTextTests*)\|(ChannelFollowUpAttachmentTests*)/*` | R-4 | all 45 listed results, 0 failed/skipped | 45 | 7 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-19 | S11b | `tests/Antiphon.Tests -> bin-c519-cp19/` | outbound-partials | `/*/*/ChannelOutboundDeliveryTests/*` | R-5 | all 38 listed results, 0 failed/skipped | 38 | 8 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-20 | S11b | `tests/Antiphon.Tests -> bin-c519-cp20/` | profile-contract | `/*/*/(ChannelOutboundPolicyTests*)\|(ChannelOutboundContractTests*)/*` | R-5 | all 31 listed results, 0 failed/skipped | 31 | 7 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-20 | S11b | `tests/Antiphon.Tests -> bin-c519-cp20/` | profile-contract | `/*/*/ChannelOutboundContractTests*/*` | R-5 | Combined with CP-20-outbounddelivery, all 31 listed results, 0 failed/skipped | 2 | 7 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-20-outbounddelivery | S11b | `tests/Antiphon.Server.OutboundDelivery.Tests -> bin-outbounddelivery-cp-20/` | profile-contract-outbounddelivery | `/*/*/ChannelOutboundPolicyTests*/*` | R-5 | Run the selected outbound delivery cases. Apply the combined expectation in CP-20. | 29 | 7 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-21 | S11b | `tests/Antiphon.Tests -> bin-c519-cp21/` | batching | `/*/*/ChannelBatchingTests/*` | R-10 | all 10 listed results, 0 failed/skipped | 10 | 5 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-22 | S11b | `tests/Antiphon.Tests -> bin-c519-cp22/` | deadlines | `/*/*/ChannelOutboundDeadlineTests/*` | R-6 | all 13 listed results, 0 failed/skipped | 13 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-22 | S11b | `tests/Antiphon.Server.OutboundDelivery.Tests -> bin-outbounddelivery-cp-22/` | deadlines | `/*/*/ChannelOutboundDeadlineTests/*` | R-6 | all 13 listed results, 0 failed/skipped | 13 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-23 | S12a | `tests/Antiphon.Tests -> bin-c519-cp23/` | crash-preparation | `/*/*/ChannelOutboundUnifiedCrashTests/(C519_Before_capture_death_is_discovered*)\|(C519_Captured_death_needs_no_wake_signal*)\|(C519_Partial_stage_death_retries_preparation*)\|(C519_Complete_stage_death_preserves_snapshot*)` | V-11 | all 12 listed results, 0 failed/skipped | 12 | 8 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-24 | S12a | `tests/Antiphon.Tests -> bin-c519-cp24/` | crash-publication | `/*/*/ChannelOutboundUnifiedCrashTests/(C519_Attempt_death_stays_uncertain*)\|(C519_Accepted_death_stays_uncertain*)\|(C519_Published_death_never_replays*)` | V-12 | all 9 listed results, 0 failed/skipped | 9 | 8 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-25 | S12b | `tests/Antiphon.Tests -> bin-c519-cp25/` | queue-recipient | `/*/*/ChannelOutboundUnifiedTransportTests/C519_Queue_to_adapter*` | V-13 | all 3 listed results, 0 failed/skipped | 3 | 8 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
@@ -968,33 +972,35 @@ select CP-29 in a Linux invocation. A missing Windows lane leaves R-12 outstandi
 | CP-27 | S12b | `tests/Antiphon.Tests -> bin-c519-cp27/` | composed-files | `/*/*/ChannelOutboundComposedTransportTests/*` | R-9 | all 1 listed results, 0 failed/skipped | 1 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-28 | S12b | `tests/Antiphon.Tests -> bin-c519-cp28/` | manual-recovery | `/*/*/ChannelOutboundRecoveryTests/(Expired_publishing_lease_is_uncertain_until_explicit_retry*)\|(Held_head_blocks_later_reply_until_original_binding_is_repaired_and_resumed*)\|(Restart_preserves_two_inbound_slack_routes_behind_an_uncertain_head*)\|(Broker_ack_before_process_death_remains_uncertain_without_replay*)` | R-8 | all 4 listed results, 0 failed/skipped | 4 | 8 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-29 | S13 | `tests/Antiphon.Tests -> bin-c519-cp29/` | windows-parity | `/*/*/HerdrAlwaysOnChannelParityTests/AlwaysOn_channel_bound_survives_child_death_and_replies*` | R-12 | all 2 listed results, 0 failed/skipped | 2 | 8 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-30 | S5 | `tests/Antiphon.Tests -> bin-c519-cp30/` | discovery-s5 | `/*/*/ChannelOutboundDiscoveryTests/*` | V-5 (S5 subset) | all 16 S5 results, 0 failed/skipped | 16 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-30 | S5 | `tests/Antiphon.Server.OutboundDelivery.Tests -> bin-outbounddelivery-cp-30/` | discovery-s5 | `/*/*/ChannelOutboundDiscoveryTests/*` | V-5 (S5 subset) | all 16 S5 results, 0 failed/skipped | 16 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-31 | S5 | `tests/Antiphon.Tests -> bin-c519-cp31/` | dispatch-s5 | `/*/*/ChannelOutboundDispatchIntegrationTests/*` | R-1 (dispatcher) | all 10 results, 0 failed/skipped | 10 | 5 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-32 | S5 | `tests/Antiphon.Tests -> bin-c519-cp32/` | correlation-s5 | `/*/*/(ChannelPromptCorrelationTests*)\|(ChannelPromptCorrelationUnitTests*)/*` | R-3 | Combined with CP-32-channels, all 42 results, 0 failed/skipped | 32 | 7 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-32-channels | S5 | `tests/Antiphon.Server.Channels.Tests -> bin-c0519-channels-cp-32/` | correlation-s5-channels | `/*/*/ChannelMachineTurnMatchTests*/*` | R-3 | Run all selected channel cases. Apply the combined expectation in CP-32. | 10 | 7 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-33 | S5 | `tests/Antiphon.Tests -> bin-c519-cp33/` | capture-s5 | `/*/*/ChannelOutboundCaptureTests/*` | V-2 (capture regression) | all 5 results, 0 failed/skipped | 5 | 4 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-34 | S6 | `tests/Antiphon.Tests -> bin-c519-cp34/` | tails-s6 | `/*/*/ChannelOutboundTrailingRecoveryTests/*` | V-6, V-5 root subset | all 8 S6 results, 0 failed/skipped | 8 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-33 | S5 | `tests/Antiphon.Server.OutboundDelivery.Tests -> bin-outbounddelivery-cp-33/` | capture-s5 | `/*/*/ChannelOutboundCaptureTests/*` | V-2 (capture regression) | all 5 results, 0 failed/skipped | 5 | 4 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-34 | S6 | `tests/Antiphon.Server.OutboundDelivery.Tests -> bin-outbounddelivery-cp-34/` | tails-s6 | `/*/*/ChannelOutboundTrailingRecoveryTests/*` | V-6, V-5 root subset | all 8 S6 results, 0 failed/skipped | 8 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-35 | S6 | `tests/Antiphon.Tests -> bin-c519-cp35/` | dispatch-s6 | `/*/*/ChannelOutboundDispatchIntegrationTests/*` | R-1 dispatcher | all 10 results, 0 failed/skipped | 10 | 5 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-36 | S6 | `tests/Antiphon.Tests -> bin-c519-cp36/` | discovery-s6 | `/*/*/ChannelOutboundDiscoveryTests/*` | V-5 source subset | all 16 S5 results, 0 failed/skipped | 16 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-37 | S6 | `tests/Antiphon.Tests -> bin-c519-cp37/` | capture-s6 | `/*/*/ChannelOutboundCaptureTests/*` | V-2 capture regression | all 5 results, 0 failed/skipped | 5 | 4 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-36 | S6 | `tests/Antiphon.Server.OutboundDelivery.Tests -> bin-outbounddelivery-cp-36/` | discovery-s6 | `/*/*/ChannelOutboundDiscoveryTests/*` | V-5 source subset | all 16 S5 results, 0 failed/skipped | 16 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-37 | S6 | `tests/Antiphon.Server.OutboundDelivery.Tests -> bin-outbounddelivery-cp-37/` | capture-s6 | `/*/*/ChannelOutboundCaptureTests/*` | V-2 capture regression | all 5 results, 0 failed/skipped | 5 | 4 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-38 | S6 | `tests/Antiphon.Tests -> bin-c519-cp38/` | outbound-s6 | `/*/*/ChannelOutboundDeliveryTests/*` | R-5 ordering/legacy regression | all 38 results, 0 failed/skipped | 38 | 8 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-39 | S6 | `tests/Antiphon.Tests -> bin-c519-cp39/` | policy-s6 | `/*/*/(ChannelOutboundPolicyTests*)\|(ChannelOutboundContractTests*)/*` | R-5 binding/conversion regression | all 31 results, 0 failed/skipped | 31 | 7 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-40 | S6 | `tests/Antiphon.Tests -> bin-c519-cp40/` | deadlines-s6 | `/*/*/ChannelOutboundDeadlineTests/*` | R-6 conversion deadlines | all 13 results, 0 failed/skipped | 13 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-41 | S7 | `tests/Antiphon.Tests -> bin-c519-cp41/` | retry-s7 | `/*/*/ChannelOutboundRetryPolicyTests/*` | V-7 S7 subset | all 22 results, 0 failed/skipped | 22 | 7 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-39 | S6 | `tests/Antiphon.Tests -> bin-c519-cp39/` | policy-s6 | `/*/*/ChannelOutboundContractTests*/*` | R-5 binding/conversion regression | Combined with CP-39-outbounddelivery, all 31 results, 0 failed/skipped | 2 | 7 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-39-outbounddelivery | S6 | `tests/Antiphon.Server.OutboundDelivery.Tests -> bin-outbounddelivery-cp-39/` | policy-s6-outbounddelivery | `/*/*/ChannelOutboundPolicyTests*/*` | R-5 binding/conversion regression | Run the selected outbound delivery cases. Apply the combined expectation in CP-39. | 29 | 7 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-40 | S6 | `tests/Antiphon.Server.OutboundDelivery.Tests -> bin-outbounddelivery-cp-40/` | deadlines-s6 | `/*/*/ChannelOutboundDeadlineTests/*` | R-6 conversion deadlines | all 13 results, 0 failed/skipped | 13 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-41 | S7 | `tests/Antiphon.Server.OutboundDelivery.Tests -> bin-outbounddelivery-cp-41/` | retry-s7 | `/*/*/ChannelOutboundRetryPolicyTests/*` | V-7 S7 subset | all 22 results, 0 failed/skipped | 22 | 7 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-42 | S7 | `tests/Antiphon.Tests -> bin-c519-cp42/` | recovery-s7 | `/*/*/ChannelOutboundRecoveryTests/(Expired_publishing_lease_is_uncertain_until_explicit_retry*)\|(Held_head_blocks_later_reply_until_original_binding_is_repaired_and_resumed*)\|(Resume_held_after_conversion_returns_to_ready*)` | R-8 S7 manual recovery | all 3 results, 0 failed/skipped | 3 | 5 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-43 | S7 | `tests/Antiphon.Tests -> bin-c519-cp43/` | outbound-s7 | `/*/*/ChannelOutboundDeliveryTests/*` | R-5 default-off publication/ordering | all 38 results, 0 failed/skipped | 38 | 8 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-44 | S7 | `tests/Antiphon.Tests -> bin-c519-cp44/` | policy-s7 | `/*/*/(ChannelOutboundPolicyTests*)\|(ChannelOutboundContractTests*)/*` | R-5 binding/conversion | all 31 results, 0 failed/skipped | 31 | 7 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-45 | S7 | `tests/Antiphon.Tests -> bin-c519-cp45/` | deadlines-s7 | `/*/*/ChannelOutboundDeadlineTests/*` | R-6 conversion deadlines | all 13 results, 0 failed/skipped | 13 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-44 | S7 | `tests/Antiphon.Tests -> bin-c519-cp44/` | policy-s7 | `/*/*/ChannelOutboundContractTests*/*` | R-5 binding/conversion | Combined with CP-44-outbounddelivery, all 31 results, 0 failed/skipped | 2 | 7 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-44-outbounddelivery | S7 | `tests/Antiphon.Server.OutboundDelivery.Tests -> bin-outbounddelivery-cp-44/` | policy-s7-outbounddelivery | `/*/*/ChannelOutboundPolicyTests*/*` | R-5 binding/conversion | Run the selected outbound delivery cases. Apply the combined expectation in CP-44. | 29 | 7 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-45 | S7 | `tests/Antiphon.Server.OutboundDelivery.Tests -> bin-outbounddelivery-cp-45/` | deadlines-s7 | `/*/*/ChannelOutboundDeadlineTests/*` | R-6 conversion deadlines | all 13 results, 0 failed/skipped | 13 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-46 | S7 | `tests/Antiphon.Tests -> bin-c519-cp46/` | dispatch-s7 | `/*/*/ChannelOutboundDispatchIntegrationTests/*` | R-1 dispatcher | all 10 results, 0 failed/skipped | 10 | 5 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-47 | S7 | `tests/Antiphon.Tests -> bin-c519-cp47/` | tails-s7 | `/*/*/ChannelOutboundTrailingRecoveryTests/*` | V-6 trailing retry regression | all 8 results, 0 failed/skipped | 8 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-48 | S7 | `tests/Antiphon.Tests -> bin-c519-cp48/` | materialization-s7 | `/*/*/ChannelOutboundMaterializationTests/*` | V-3 S3 preparation subset | all 12 results, 0 failed/skipped | 12 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-49 | S7 | `tests/Antiphon.Tests -> bin-c519-cp49/` | discovery-s7 | `/*/*/ChannelOutboundDiscoveryTests/*` | V-5 existing S5 subset | all 16 results, 0 failed/skipped | 16 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-47 | S7 | `tests/Antiphon.Server.OutboundDelivery.Tests -> bin-outbounddelivery-cp-47/` | tails-s7 | `/*/*/ChannelOutboundTrailingRecoveryTests/*` | V-6 trailing retry regression | all 8 results, 0 failed/skipped | 8 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-48 | S7 | `tests/Antiphon.Server.OutboundDelivery.Tests -> bin-outbounddelivery-cp-48/` | materialization-s7 | `/*/*/ChannelOutboundMaterializationTests/*` | V-3 S3 preparation subset | all 12 results, 0 failed/skipped | 12 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-49 | S7 | `tests/Antiphon.Server.OutboundDelivery.Tests -> bin-outbounddelivery-cp-49/` | discovery-s7 | `/*/*/ChannelOutboundDiscoveryTests/*` | V-5 existing S5 subset | all 16 results, 0 failed/skipped | 16 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-50 | S8 | `tests/Antiphon.Tests -> bin-c519-cp50/` | dispatch-s8 | `/*/*/ChannelOutboundDispatchIntegrationTests/*` | R-1 dispatcher | all 10 results, 0 failed/skipped | 10 | 5 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-51 | S8 | `tests/Antiphon.Tests -> bin-c519-cp51/` | bridge-s8 | `/*/*/ChannelBridgeTests/*` | R-2 bridge | all 40 results, 0 failed/skipped | 40 | 7 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-52 | S8 | `tests/Antiphon.Tests -> bin-c519-cp52/` | durability-s8 | `/*/*/ChannelReplyDurabilityTests/*` | R-2 durability | all 25 results, 0 failed/skipped | 25 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-53 | S9 | `tests/Antiphon.Tests -> bin-c519-cp53/` | storage-s9 | `/*/*/ChannelOutboundStorageTests/*` | R-7 | all 32 results, 0 failed/skipped | 32 | 5 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-54 | S9 | `tests/Antiphon.Tests -> bin-c519-cp54/` | publication-s9 | `/*/*/ChannelOutboundDeliveryTests/*` | R-5 delivery | all 38 results, 0 failed/skipped | 38 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-55 | S9 | `tests/Antiphon.Tests -> bin-c519-cp55/` | materialization-s9 | `/*/*/ChannelOutboundMaterializationTests/*` | V-3 | all 12 results, 0 failed/skipped | 12 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-55 | S9 | `tests/Antiphon.Server.OutboundDelivery.Tests -> bin-outbounddelivery-cp-55/` | materialization-s9 | `/*/*/ChannelOutboundMaterializationTests/*` | V-3 | all 12 results, 0 failed/skipped | 12 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-56 | S9 | `tests/Antiphon.Tests -> bin-c519-cp56/` | dispatch-s9 | `/*/*/ChannelOutboundDispatchIntegrationTests/*` | R-1 dispatcher | all 10 results, 0 failed/skipped | 10 | 5 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-57 | S9 | `tests/Antiphon.Tests -> bin-c519-cp57/` | runtime-s9 | `/*/*/AgentTaskReplyIntegrationTests/Deferred_is_durable_and_releases_runtime` | R-1 runtime | all 1 result, 0 failed/skipped | 1 | 4 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-58 | S10 | `tests/Antiphon.Server.DataRetention.Tests -> bin-dataretention-cp-58/` | retention-regression-s10 | `/*/*/DataRetentionServiceTests/*` | R-11 full affected class | all class results, 0 failed/skipped | 55 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |

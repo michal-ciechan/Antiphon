@@ -26,7 +26,7 @@ The initial width-2 run 20261031-021401-020d at 0948738178b347d15ace4fee0903d9ef
 | CP-116 | S2-S4 | CP-105 | server-migration-CardFilePrivacyMigrationTests | `/*/*/CardFilePrivacyMigrationTests/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |
 | CP-117 | S2-S4 | CP-105 | server-migration-CardVerificationPolicyTests | `/*/*/CardVerificationPolicyTests/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |
 | CP-118 | S2-S4 | CP-105 | server-migration-CardWorktreeMirrorBindingTests | `/*/*/CardWorktreeMirrorBindingTests/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |
-| CP-119 | S2-S4 | CP-105 | server-migration-ChannelOutboundDurabilitySchemaTests | `/*/*/ChannelOutboundDurabilitySchemaTests/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |
+| CP-119 | S2-S4 | `tests/Antiphon.Server.OutboundDelivery.Tests -> bin-outbounddelivery-cp-119/` | server-migration-ChannelOutboundDurabilitySchemaTests | `/*/*/ChannelOutboundDurabilitySchemaTests/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |
 | CP-120 | S2-S4 | CP-105 | server-migration-ChannelOutboundMigrationTests | `/*/*/ChannelOutboundMigrationTests/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |
 | CP-121 | S2-S4 | CP-105 | server-migration-CheckpointSourceApprovalTests | `/*/*/CheckpointSourceApprovalTests/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |
 | CP-122 | S2-S4 | CP-105 | server-migration-DispatchBaseNotificationTests | `/*/*/(DispatchBaseNotificationTests*)\|(DispatchBaseNotificationInvariantTests*)/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |

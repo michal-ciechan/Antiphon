@@ -320,6 +320,7 @@ namespace Antiphon.Nightly
             ("tests/Antiphon.Server.TrackerSync.Tests/Antiphon.Server.TrackerSync.Tests.csproj", "server-trackersync"),
             ("tests/Antiphon.Server.CapacityRecovery.Tests/Antiphon.Server.CapacityRecovery.Tests.csproj", "server-capacityrecovery"),
             ("tests/Antiphon.Server.DataRetention.Tests/Antiphon.Server.DataRetention.Tests.csproj", "server-dataretention"),
+            ("tests/Antiphon.Server.OutboundDelivery.Tests/Antiphon.Server.OutboundDelivery.Tests.csproj", "server-outbounddelivery"),
         };
 
         private static NightlyRefusal Refuse(string reason) => new NightlyRefusal(reason);

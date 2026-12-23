@@ -371,6 +371,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.OutboundDelivery\\.Tests/.*$",
+      "sets": [
+        "server.outbounddelivery"
+      ],
+      "full": false,
+      "id": "P-SERVER-OUTBOUNDDELIVERY"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
         "host.cleanup"
@@ -4441,6 +4450,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.OutboundDelivery.Tests/Antiphon.Server.OutboundDelivery.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5ad selects outbound delivery tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.outbounddelivery",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -5089,7 +5126,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "ddfd40894c0225f645b3f2f967f86bb40b6b20580c9f4ecfd78f5196fa10fa4a",
+  "catalogHash": "5d320804ecd982ddd9945ec5e865f683170cd24503e15775ca51124110f4dad6",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

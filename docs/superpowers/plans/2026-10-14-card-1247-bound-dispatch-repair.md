@@ -56,7 +56,7 @@ tool bootstrap is the only extra driver and runs through build-slot. Linux uses 
 | CP-6 | repaired | CP-2 | outbound | `/*/Antiphon.Tests.Application/(ChannelOutboundDeliveryTests*)/*` | R-3 | all listed, 0 failed | 38 | 5 |
 | CP-7 | repaired | CP-2 | runtime | `/*/Antiphon.Tests.Application/(AgentTaskReplyIntegrationTests*)/*` | R-4 | all listed, 0 failed | 334 | 5 |
 | CP-8 | repaired | CP-2 | outbound-dispatch | `/*/Antiphon.Tests.Application/(ChannelOutboundDispatchIntegrationTests*)/*` | R-5 | all listed, 0 failed | 10 | 3 |
-| CP-9 | repaired | CP-2 | capture | `/*/Antiphon.Tests.Application/(ChannelOutboundCaptureTests*)/*` | R-5 | all listed, 0 failed | 5 | 3 |
+| CP-9 | repaired | `tests/Antiphon.Server.OutboundDelivery.Tests -> bin-outbounddelivery-cp-9/` | capture | `/*/Antiphon.Tests.Application/ChannelOutboundCaptureTests*/*` | R-5 | all listed, 0 failed | 5 | 3 |
 
 Historical CP-1 is preserved at fcb155656c2ca07d3c146280fde8592147b2bd20 and its run
 20261014-102319-c349: 14 executed, 8 passed, 6 expected assertion failures (four wrong-turn,

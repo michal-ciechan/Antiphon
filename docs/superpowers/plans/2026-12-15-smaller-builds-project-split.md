@@ -592,3 +592,13 @@ After normalizing the generated task GUID in C672, the 21,429 retained cases and
 The discovery hook defaults to one concurrent test for the PostgreSQL and web fixtures. The assembly warms the bridge model. LandReceiptFixture and BridgeQueueHarness already compile through Support. LandNotificationTestServices moves to Support for both projects. LogRetentionTests reads DaemonSupervisorOptions through a project reference to Antiphon.Nightly. No direct process launches were found.
 
 The CARD-2082 roster keeps the historical keys for the eleven deferred LogRetentionTests methods. The checkout census stages the new assembly as their ordinary owner. The land notification selector expects the queue expiry and data retention classes in their own project.
+
+### Step 5ad — Outbound channel delivery and conversion
+
+Antiphon.Server.OutboundDelivery.Tests covers outbound capture, policy, discovery, deadlines, materialization, retries, failure recording, metadata repair and conversion manifests. The four-day history at origin/master abbcc76204 showed no edits to the 21 selected test files or ChannelOutboundPumpTestFactory. The 20 classes contain 116 test methods and yielded 178 cases (49 unit and 129 integration). Two full runs at default processor count took 101.38 and 97.07 seconds including build-slot overhead. Each passed 177 cases with zero failures. The linked_file case skipped on both revisions because Windows denied file symlink creation. The parent took 357.29 seconds across 20 separate class invocations including repeated startup.
+
+After normalizing the generated task GUID in C672, all 21,263 retained cases plus 178 OutboundDelivery cases matched the 21,441 parent entries at ba296189a7 by name and multiplicity.
+
+The discovery hook defaults to one concurrent test for PostgreSQL and web fixtures. The conversion manifest junction fallback invokes cmd.exe on Windows. It and the deadline tests use the assembly-local process limiter. ChannelOutboundDeadlineTests includes its matrix partial. ChannelOutboundGateTests.cs stays with ChannelOutboundDeliveryTests in the original project.
+
+ChannelOutboundPumpTestFactory moves to Support for both test assemblies. Antiphon.ChannelOutbound.Probe still compiles the same source by link. The probe built successfully against the relocated factory. Nine retained pump consumers passed 512 cases and two additional channel classes passed 46 cases. The new project links the fake runner client and Phase9DispatcherStore and carries the durability schema slow-test allowance.

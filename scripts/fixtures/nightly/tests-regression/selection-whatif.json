@@ -57,7 +57,8 @@
       "server-orchestrator",
       "server-trackersync",
       "server-capacityrecovery",
-      "server-dataretention"
+      "server-dataretention",
+      "server-outbounddelivery"
     ]
   },
   "trace": [

@@ -45,7 +45,7 @@ CARD-1120 review run's `failures.md` (path below); diffed the resolver at
 | Card assumption / question | Code or recorded execution at `eb1fe3407` | Consequence |
 |---|---|---|
 | Both reds are inherited, not CARD-1120/1122 induced. | `failures.md` of run `20261006-223628-f2d1` (CP-9, CP-15) at `4aef5c37`; the card records identical method-scoped reds at base `303dc7853`. `server/Migrations/` holds 198 migration classes; `ExtendChannelOutboundRecovery` is index 192, so at master the pin fails `should be 197 but was 192`. The script fake's command is still never issued (row below). | Inherited at every SHA since 2026-10-05 / 2026-10-01. No preliminary red replay is needed; the review receipts are the provenance. |
-| Item 1 is a stale "is last" pin. | `tests/Antiphon.Tests/Application/ChannelOutboundDurabilitySchemaTests.cs:27` `position.ShouldBe(migrations.Length - 1)`; line 28 `ShouldBeGreaterThan(0)`; line 29 pins the predecessor `20261004011911_CompletedCardWorktreeCleanup`. Successors in `server/Migrations/`: `20261005121558_AddRunnerSeatReleases`, `20261005222935_AddAgentTaskParks`, `20261006064548_AddHostOccupancySamples`, `20261006154102_AddBlockedTaskParkLegacyReclaim`, `20261006212209_AddAgentTaskSyncDebts`. | Delete line 27 only. Lines 28–29 already assert the migration's identity and its predecessor, which is the stable fact. Never reintroduce an is-last or computed-index pin. |
+| Item 1 is a stale "is last" pin. | `tests/Antiphon.Server.OutboundDelivery.Tests/Application/ChannelOutboundDurabilitySchemaTests.cs:27` `position.ShouldBe(migrations.Length - 1)`; line 28 `ShouldBeGreaterThan(0)`; line 29 pins the predecessor `20261004011911_CompletedCardWorktreeCleanup`. Successors in `server/Migrations/`: `20261005121558_AddRunnerSeatReleases`, `20261005222935_AddAgentTaskParks`, `20261006064548_AddHostOccupancySamples`, `20261006154102_AddBlockedTaskParkLegacyReclaim`, `20261006212209_AddAgentTaskSyncDebts`. | Delete line 27 only. Lines 28–29 already assert the migration's identity and its predecessor, which is the stable fact. Never reintroduce an is-last or computed-index pin. |
 | The down/up chain at line 76 still holds with newer migrations. | Line 76 `MigrateAsync(migrations[position - 1])` now reverts six migrations (the five successors plus the pinned one) and line 78 re-applies them over the seeded rows. The five successors' `Down()` bodies contain only `DropTable`/`DropColumn` calls and no `Sql(`; `ExtendChannelOutboundRecovery` has one `Sql(` in `Up()` (`...ExtendChannelOutboundRecovery.cs:92`) that this test already exercised when it last passed. Lines 33–34 run the empty-database chain `MigrateAsync("0")` then `MigrateAsync()`. | Keep both chains and every history assertion (lines 80–154). If a successor's `Down()`/`Up()` now fails over the seeded rows, that is a migration-reversibility defect: stop, file a card, do not edit a migration here (D-8). |
 | The other three schema methods pass. | Card evidence: `failed: 1 succeeded: 3` for the class at base. Roster at master: 4 methods, 4 results. | Whole-class row of exactly 4 results. |
 | Item 2: the script dropped or moved the preview line (card hypothesis). | `scripts/delegate.ps1:1206-1223`: `if ($created.worktreeBase)` prints one of three `base preview:` lines (Continue 1211, WaitForLand 1215, else 1218 `"{decision} at {fallbackRef}; landing target {2}; reason {3}"`), then `WARNING: {warning}` per preview warning (1221–1223). The failing arm's output satisfied line 74 (`ShouldContain("base preview:")`) and failed only line 93 (`ShouldContain("unknown")`, case-insensitive per the Shouldly message). | The script is not regressed and prints every decision. No script, header or docs change. |
@@ -133,7 +133,7 @@ to start Code.
 
 ### S1 — Drop the is-last pin (30–35 minutes)
 
-Files: `tests/Antiphon.Tests/Application/ChannelOutboundDurabilitySchemaTests.cs` only.
+Files: `tests/Antiphon.Server.OutboundDelivery.Tests/Application/ChannelOutboundDurabilitySchemaTests.cs` only.
 
 1. Delete line 27 `position.ShouldBe(migrations.Length - 1);`. Keep lines 28–29.
    Optionally add a one-line comment above line 28 stating that the migration is
@@ -219,8 +219,8 @@ through `scripts/build-slot.ps1` to `bin-c1127-driver/`, output deleted afterwar
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1127-cp1/` | schema-s1 | `/*/*/ChannelOutboundDurabilitySchemaTests/*` | V-1, V-2, R-1 | exact 4 results including `C519_Upgrade_preserves_ordinals_and_history`, 0 failed/skipped | 4 | 6 | true |
-| CP-2 | S1 | CP-1 | debt-s1 | `/*/*/SettlementSyncDebtSchemaTests/*` | R-2 | exact 1 result, 0 failed/skipped | 1 | 2 | true |
+| CP-1 | S1 | `tests/Antiphon.Server.OutboundDelivery.Tests -> bin-outbounddelivery-cp-1/` | schema-s1 | `/*/*/ChannelOutboundDurabilitySchemaTests/*` | V-1, V-2, R-1 | exact 4 results including `C519_Upgrade_preserves_ordinals_and_history`, 0 failed/skipped | 4 | 6 | true |
+| CP-2 | S1 | `tests/Antiphon.Tests -> bin-c1127-cp1/` | debt-s1 | `/*/*/SettlementSyncDebtSchemaTests/*` | R-2 | exact 1 result, 0 failed/skipped | 1 | 2 | true |
 | CP-3 | S2 | `tests/Antiphon.Tests -> bin-c1127-cp3/` | script-s2 | `/*/*/DelegateScriptWorktreeBaseTests/*` | V-3, V-4, R-3 | exact 4 results (`continue`, `wait`, `fresh`, `unknown_fallback`), 0 failed/skipped | 4 | 5 | true |
 | CP-4 | S2 | CP-3 | resolver-s2 | `/*/*/AgentTaskWorktreeBaseResolverTests/*` | R-4 | exact 67 results, 0 failed/skipped | 67 | 6 | true |
 
