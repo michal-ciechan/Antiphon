@@ -100,22 +100,207 @@ Target about twice measured p95. CP-1/2 use 26 min build/row (one coupled overri
 
 Retain ignored `.antiphon/checkpoints/<run-id>/` reports, fresh TRX or verbose client logs and available phase timing. Record SHA, platform, load, category, dependencies, exact roster, waits, build, wall, per-test durations and teardown. Separate DB, filesystem, stub HTTP, process and other spans within existing case and driver bounds. Mark unavailable splits unknown and report remainder. Any selection, row, batch or run expected or observed over 30 min goes to Debug with identity and timings before repetition.
 
-## Checkpoint outline for TestDesign
+## Verification design
 
-Use the portable **Any** lane for all rows. Runner defaults and catalogue checked. No host or OS pin. One matching C2440 class, one exact path per client file. Four existing Integration results plus two new ones. The panel has 12 cases plus one new case. Attention has 31 plain cases and six parameter rows. No suffix collisions. TestDesign should retain one table when appending its verification design.
+### Inspection
+
+| Bodies and nearest fixtures read | Boundary and evidence |
+|---|---|
+| All four `C2440WorkspacePoolVisibilityTests` bodies, `Check`, `ProbeAsync`, `Registration`, `Fleet`, `Link` and `AlarmDirectory`. C0824 `FakeDisk`, C2126 heartbeat fixture, C2541 admission, replay and replacement cases | V-1, V-2, R-1. Use a recording disk throughout, including every short-lived dispatcher. A real volume made the [Windows selection](../../investigations/2026-12-21-why-missed-heartbeat-disk-floor.md) host-dependent. |
+| Ledger seed, summary and replace, pool `LeaseAsync`, `RequirePoolAdmission`, `PickAsync`, `FreeFloorBytes`, `BranchCheckedOut` and `RecoverAsync`, service root, physical probe, dispatcher construction and lazy workspace | V-1, V-2, R-1. Distinguish fresh admission, committed facts and current worktree space. |
+| Capacity and pool contracts, framing options, registration, heartbeat construction, writer gate, `PhoneHomeTestWebSocket`, receive loop, directory descriptor, catalogue DTO and row, pipeline projection | V-1–V-3, R-1. Check both ends of real sends and inject independent old and contradictory inputs. |
+| `AttentionService.GetAsync`, `BuildWorkspaceSlotPoolItemsAsync`, `AttentionServiceFixture`, shared store warmup and `TestDbFixture` clone lifecycle | V-3, V-4, R-1. Use the existing C2440 directory injection and isolated stores. |
+| Both Vitest files in full, `runner`, `emptyDto`, `servePipeline`, test setup, `renderWithProviders`, `settleQueries`, `usePipeline`, panel and Attention visual | V-5, V-6, R-2. Observe a mounted row across refresh and the actual hint lookup. |
+| Cold-reset summary and C2503 true/unknown cases, HTTP guide and Incident B | D-3 review only. The CLI consumes the same boolean. The two guides need the new interpretation. |
+
+### Delivery inventory
+
+One changed delivery carries a replaceable observation. The runner persists directory facts in the ledger. Only a successful replace changes the published snapshot. Free space belongs to the send and has no durable history. `SendHeartbeatAsync` → production `PhoneHomeConnectionWriter` → framed socket FIFO → `PhoneHomeLiveConnection.ReceiveLoopCoreAsync` → current eligible descriptor → catalogue. The pipeline reads that catalogue. Attention reads the descriptor. The UI reads the pipeline response. There is no durable outbox, caller queue, replay obligation or session input here.
+
+- **Eligible** · V-1/V-2 and R-1 register east from the captured request, accept and mark recovered. Match runner ID, durable `RunnerStoreId` from the registration and `GetLiveStoreId`, and accepted epoch. Track each distinct frame by request ID and send order. Forward the actual frame via `AfterSend` to the peer. Await the FIFO health barrier, then require the matching serialized catalogue row for each state. A send, enqueue, health reply or ack alone proves no receipt. With a null store, assert capacity on the frame. V-3 checks occupied and capacity with a store.
+- **Busy or interrupted** · R-1 obstructs the temporary write during Retiring → Free. Read back Retiring and require the previous aggregate. Recover successfully, fail the next send with I/O and require the old recipient state. Hold an old frame in the writer, queue the real update, verify it waits with the old row still visible, release in `finally` and join both. Require the new aggregate and zero overlaps. Recreate the dispatcher from the committed file and check the new seed. V-2 separates a failed volume read on a **delivered** heartbeat from a lost send. V-1 proves recovery without a ledger write.
+- **Substitutes** · The 503 registration capture prevents real dialing. The channel-backed sockets replace TCP. The actual gate and receive loop run. The write obstruction, failed send and fresh dispatcher stand in for interruption, transport loss and restart. V-3/V-4 use raw peer frames to isolate server failures. MSW supplies HTTP in V-5. No crash daemon, external runner or transcript applies. The next delivered sample replaces the previous one. Omission leaves the condition unknown.
+
+### Proves it works now
+
+V-1–V-4 are single Integration methods in `C2440WorkspacePoolVisibilityTests` (CP-1/2). V-5/V-6 are single Vitest results (CP-3/4). On red use independent literals and raw JSON. Check presence and the decisive boolean **before** new keys. Keep the old three-key assertions for legacy samples until S1-green. Add the R-1 byte, probe and compatibility assertions in S1-green so both existing R-1 methods stay green on CP-1. Compare exact, unordered key sets and typed values at both boundaries, including absent keys versus null. Never derive expected bytes or flags with production helpers.
+
+**V-1 · `Disk_floor_heartbeat_recovers_without_a_ledger_write`** — runner through catalogue. Write seven open rows of 28,000,000,000 B and one of 30,172,184,504 B, including two generations of one slot, plus a closed 101 B row. Set limit 100, no host stats and total 968,012,517,376 B. Use one dispatcher, its pool, a rejecting process starter and the existing synthetic held HEAD. A fresh request at 89,638,514,688 B free must refuse with `WorkspaceSlotCodes.PoolDegraded`. Hold the seeded ledger with `FileShare.None` across both sends and both receipts.
+
+| Only change | Expected on the socket and on east in the catalogue |
+|---|---|
+| First send, still low | Exact eight fields from D-1, including 8/100, 226,172,184,504 B estimated, true, `disk_floor` and 7,162,737,049 B short. Reverting the dispatcher to the cached count alone gives **false** here. |
+| Set free to 96,801,251,737 B | Same count, limit, estimate and floor, **false**, free equals floor, no reason or shortfall. Check the positive sample even if the warning disappeared. Reusing the first enriched copy leaves the old free value. |
+
+No intervening lease, ledger write, dispatcher reset, reconnect or clock advance. Require one volume read per send, separately from admission. Release the file and repeat the request. Require `BranchCheckedOut` as the next refusal at equality. This proves passage through pool admission without starting Git. V-4 and V-5 use the same 8/100 pair to check warning removal independently of this real delivery.
+
+**V-2 · `Disk_probe_loss_preserves_the_heartbeat`** — idle runner through catalogue. Seed one open row at limit one. Supply a workspace with no pool. Use `RunConnectionAsync` for registration as in R-1, bypassing the hosted startup transition seed. Prime the receiver with `Link.ReportAsync(Pool(2, 1), ct)` and require that breach in the catalogue. Keep a valid, roomy host sample for a different mount throughout (C2126 pattern).
+
+1. Send with `Volume` throwing `IOException`. Require capacity 2 and the unchanged host sample on the frame. The pool must be absent on both frame and recipient. The old dispatcher sends a present, healthy pool.
+2. Restore just the probe on a 100 GiB volume. At 21,474,836,479 B free require floor 21,474,836,480, true, `disk_floor` and **1 B** short. At equality require the healthy sample with the same count. Check the path against the literal slash-normalized scratch root plus `/worktrees`, one call per send including the fault, zero `Measure` calls and no lazy pool.
+3. Inject `OperationCanceledException` from the probe with the writer token still live. Require propagation and no additional frame.
+
+**V-3 · `Catalogue_and_pipeline_follow_the_live_epoch`** — server services. On the live east link inject D-1 numeric inputs with false, `quarantine_count` and a 1 B shortfall. The first catalogue flag must be true. The old count getter returns false. Require D-1 exactly on both serialized rows. Send equality on that epoch with contradictory true, `disk_floor` and stale deficit. Require the six healthy fields on both. Keep `AssertRowsAsync` checks for availability, dispatch eligibility, accepting work, no drain or staleness, capacity 2 and occupied 0. No sample on desktop or west. Compare the pool subobjects, excluding independent row timestamps and load.
+
+**V-4 · `Attention_tracks_each_current_breach`** — server feed. Insert the disk episode after west's omission leaves zero warnings and before west reports again. Send east the incident then equality as in V-3. Read `GetAsync` at Warning after each barrier. Assert one pool item before selecting its key. The count-only getter yields zero. Check `workspace-slot-pool-degraded:east`, kind 68, Warning, runner, count 8 and limit 100, blocked leases, disk cause and 7,162,737,049 B deficit in the headline, evidence `workspace_slot_pool_degraded`, null start and no actions. Require zero pool items and no kind count at equality. Use a dedicated disk assertion so the old helper's west-first ordering cannot select the wrong runner.
+
+**V-5 · `PipelineStagesPanel` / `C2679 shows and clears the disk floor warning`** — DOM. Serve `emptyDto()` with one `pool-east` and D-1 in a variable with literal reason. Require the empty message and the same runner's row with “below disk floor”, blocked leases, 8 open, limit 100 and individually labelled free, floor, shortfall and estimated quarantine bytes with units. Normalize grouping separators only. The old generic warning lacks the cause. Replace the MSW response first with the same breach lacking the estimate (R-2), then a fresh healthy object at equality. On each change refetch `agentTaskKeys.pipeline()`, await `settleQueries` and read the DOM again without remounting. At equality require the runner and counts still visible and no degraded, blocked, below-floor or deficit text/value. Dropping the row cannot pass.
+
+**V-6 · `attentionVisuals` / `C2440 draws a workspace pool warning`** — Node. Extend the real `visualOf('WorkspaceSlotPoolDegraded')` lookup. Keep warning color, pool label and quarantine wording. Require a disk floor or low free-space explanation as an alternative cause. Restoring the count-only hint fails that assertion.
+
+### Guards the regression
+
+**R-1 · `Heartbeat_reports_committed_directories` and `Registration_hides_the_previous_pool_before_reconnect`**, plus the retained V-3/V-4 cases. In the first method use the dispatcher pool for all admissions.
+
+- Give the two open generations 11 and 17 B and the closed row 101 B. Disabled and unreadable seeds omit the pool. A missing file gives known 0/1 false with zero estimated bytes. At 2/1 require 28 B and `quarantine_count`, even with a failing probe. Both count breach and zero open must skip volume and omit free, floor and shortfall. Keep aggregate-only keys and the private-path exclusion.
+- Stage durable 1/1 while the cache still says 2/1. Require low-disk refusal, then held-branch refusal with ample space, then propagation of a probe I/O error on admission. Restore ample space before recovery. After the failed write still expect 2/1 and 28 B. Only after successful delivery expect 1/1 false, 17 B and both volume inputs. Keep generation-7 exact replay despite durable 2/1 and refusal of a fresh preparation.
+- In a separate scratch ledger call `ObservePool` with limit one, then write two open estimates of `long.MaxValue` and 1. Verify successful readback, a count breach and omission of the estimate on the published summary.
+
+Preserve V-3's wrong epoch, omission, replacement, ineligible, restored, expired (+61 s) and closed cases. A replacement registration hides the previous pool in both views and clears Attention even if the old socket reports again. Keep V-4's two-runner count breaches, repeated reads, Error floor with unchanged census, failing neighbour, no desktop reads, no extra RPC, omission and expiry.
+
+| Compatibility direction | Decisive control |
+|---|---|
+| Old server receiving a new runner | Decode the actual V-1 low and recovered payloads and R-1 count breach with a test-local copy of the prior reader. Use web defaults, capacity and nullable pool, the old two-count constructor and **getter** `OpenQuarantines > MaxQuarantinedDirectories`. Require capacity 2, 8/100 **false** twice despite the initial wire true, and 2/1 true. Keep the older capacity-only reader too. A reader with a writable flag would mask the downgrade. |
+| New server receiving an old runner | Use V-3's raw three-key `Pool` frames. Require 5/4 true with derived `quarantine_count`, 4/4 and 0/0 false without reason, and no byte fields in any of them on either view. A capacity-only frame removes a prior observation. No inferred disk recovery. V-4 retains count-only alerts. |
+| New runner and server | V-1/V-2 exercise the full changed path. V-3 independently challenges the computed properties. Protocol v1 and registration stay unchanged. The compatibility seam is JSON, so no historical binary pair or old/old run is needed. |
+
+**R-2 · `C2440 shows pool counts and warns only for the degraded runner` and `C2440 keeps the pool warning visible in an empty pipeline`**. Preserve count-only warning text, the healthy row, missing legacy row, empty state and 1-of-6 strip. Reject invented disk figures on count-only rows. In V-5 also refresh with just the estimate omitted on the breach and require the shortfall without an invented zero estimate. Keep this inside the same case. The previous panel reads only counts and the boolean, covered by the unchanged wire names and values.
+
+### Guard inventory
+
+| Guard | Safety or delivery invariant | Control |
+|---|---|---|
+| G-1 | D-2 Fresh ledger governs admission even when the published count differs | PC-1 |
+| G-2 | D-2 Exact replay precedes refusal | PC-2 |
+| G-3 | D-2 Low disk alone blocks a new preparation with the existing code | PC-3 |
+| G-4 | D-2 Admission propagates volume errors | PC-4 |
+| G-5 | D-1 Strict count boundary works without volume inputs from an old runner | PC-5 |
+| G-6 | D-2 Count breach wins without consulting disk | PC-6 |
+| G-7 | D-2 Zero open needs no disk observation | PC-7 |
+| G-8 | D-2 Sum open generations only | PC-8 |
+| G-9 | D-2 An unrepresentable estimate leaves the committed verdict usable | PC-9 |
+| G-10 | D-2 Failed writes cannot publish replacement facts | PC-10 |
+| G-11 | D-2 Successful replacement refreshes the estimated bytes with the count | PC-11 |
+| G-12 | D-2 The waiting heartbeat reaches the recipient after writer release | PC-12 |
+| G-13 | D-2 Transport failure remains visible to the sender | PC-13 |
+| G-14 | D-2 Probe loss omits only the observation | PC-14 |
+| G-15 | D-2 Cancellation escapes the observation fallback | PC-15 |
+| G-16 | D-2 An idle runner samples the worktree volume | PC-16 |
+| G-17 | D-2 The 20 GiB minimum applies on small volumes | PC-17 |
+| G-18 | D-2 The larger percentage floor uses integer bytes | PC-18 |
+| G-19 | D-2 The second send samples current space without another commit | PC-19 |
+| G-20 | D-1 Equality clears a disk breach | PC-20 |
+| G-21 | D-1 New frames retain the inputs used by the old count reader | PC-21 |
+| G-22 | D-1 The new reader derives the verdict from inputs | PC-22 |
+| G-23 | D-1 A delivered healthy sample supersedes the breach in the same epoch | PC-23 |
+| G-24 | D-1 A delivered omission clears stale evidence | PC-24 |
+| G-25 | D-1 The pipeline carries the catalogue's whole observation | PC-25 |
+| G-26 | D-3 A disk warning leaves dispatch eligibility unchanged | PC-26 |
+| G-27 | D-3 The keyed warning explains the actual deficit | PC-27 |
+| G-28 | D-3 The feed clears the warning at recovery even with open rows | PC-28 |
+| G-29 | D-3 The panel identifies the disk refusal in an empty pipeline | PC-29 |
+| G-30 | D-3 A healthy refresh clears the blocked indication | PC-30 |
+| G-31 | D-3 The hint covers both causes | PC-31 |
+| G-32 | D-3 An unknown estimate stays unknown | PC-32 |
+
+### Positive controls
+
+**guards=32, mapped=32, missing=0, duplicate PC maps=0.** One variant A per recipe, all `higher-tier-required` (`binding-missing`), **binding required after Code**. Code runs ordinary V/R. Review checks the diff, reachability and receipts before land. Post-land SourceLanding Mutation runs every PC and audits for gaps. Bind unique compiling edits against verified L, file and output identities, exact assertion sites, commands and restore bytes under the [mechanical contract](../../mechanical-pc-contract.md). Do not edit a test to induce red.
+
+| Case | Exact single result per phase |
+|---|---|
+| R-1a | `/*/*/C2440WorkspacePoolVisibilityTests/Heartbeat_reports_committed_directories` |
+| V-1 | `/*/*/C2440WorkspacePoolVisibilityTests/Disk_floor_heartbeat_recovers_without_a_ledger_write` |
+| V-2 | `/*/*/C2440WorkspacePoolVisibilityTests/Disk_probe_loss_preserves_the_heartbeat` |
+| V-3 | `/*/*/C2440WorkspacePoolVisibilityTests/Catalogue_and_pipeline_follow_the_live_epoch` |
+| V-4 | `/*/*/C2440WorkspacePoolVisibilityTests/Attention_tracks_each_current_breach` |
+| V-5 | `src/features/orchestrator/PipelineStagesPanel.test.tsx -t '^PipelineStagesPanel C2679 shows and clears the disk floor warning$' --reporter=verbose` |
+| V-6 | `src/features/attention/attentionVisuals.test.ts -t '^attentionVisuals C2440 draws a workspace pool warning$' --reporter=verbose` |
+
+Use the [method-only checkpoint driver](../../testing-and-build.md#mutation-stage-positive-control-execution-card-0451) for `tests/Antiphon.Tests`, Min 1. Use a gated `scripts/antiphon test-client` command with only the indicated file and title for Vitest. Retain higher-tier execution until a command oracle is bound. For V-3/V-4 bind a custody-compatible isolated PostgreSQL fixture. Ordinary server2 Docker access does not extend to SourceLanding. A missing prerequisite leaves the PC outstanding. Allow only local inherited children with snapshot access.
+
+For each variant force a fresh green baseline, break and rebuild for the named red, restore exact bytes even on failure, rebuild and require green. Expect exit 0/1/0, one selected result each, passed 1/0/1, failed 0/1/0, no selected skips or extra failures. Check fresh TRX or verbose Vitest and both gates. Discovery, build, fixture and timeout failures earn no credit. Keep per-attempt phase evidence, output provenance and restoration records outside the snapshot. Never commit there.
+
+| Recipe | Case | Production defect and how the case reaches it | First decisive red, expected → mutant |
+|---|---|---|---|
+| PC-1 | R-1a | Prefer `LastCommittedSummary` in admission. After staging 1/1 the cached 2/1 still refuses even when the disk becomes roomy. | Held branch → pool refusal. |
+| PC-2 | R-1a | Move entry admission before replay. The final matching IDs and existing directory coexist with durable 2/1. | Generation 7 → pool refusal. |
+| PC-3 | V-1 | Return on the disk-only branch of `RequirePoolAdmission`. The held HEAD is ready before the first lease. | Pool refusal → held branch. |
+| PC-4 | R-1a | Catch volume I/O in admission and allow passage. Arm only at 1/1 after the two controlled refusals. | Probe I/O exception → held branch. |
+| PC-5 | V-3 | Change the count comparison to ≥. The legacy 4/4 frame has neither byte input. | Catalogue degraded false → true. |
+| PC-6 | R-1a | Remove the count fast return from the volume helper. Arm an unreadable probe at 2/1 and check the call delta before shape. | First enabled send, 0 → 1 call. |
+| PC-7 | R-1a | Remove the zero-open return. The last `ProbeAsync` uses an enabled empty root with a working probe. | Empty send, 0 → 1 call. |
+| PC-8 | R-1a | Include closed bytes in the accumulator while retaining the open predicate for count. Both open generations still count. | First estimate 28 → 129. |
+| PC-9 | R-1a | Saturate a positive overflow at `long.MaxValue`. Only the separate observed write exceeds the range. | Published estimate key absent → present. |
+| PC-10 | R-1a | Publish before creating the temporary file. The obstructed write still throws and leaves Retiring durable. | First post-fault catalogue count 2 → 1. |
+| PC-11 | R-1a | On successful publication copy the old estimate into the new summary. The recovered count changes to one. | Delivered estimate 17 → 28. |
+| PC-12 | R-1a | In the writer remember a heartbeat arriving at a busy gate and discard it only after acquiring the gate. The old frame still sends. | Post-join catalogue count 1 → 2. |
+| PC-13 | R-1a | Swallow only heartbeat write I/O in the writer. Arm the single send failure after recovery. | Expected IOException → normal return. |
+| PC-14 | V-2 | Return cached counts in the heartbeat I/O catch. No count breach masks the injected failure. | First frame pool absent → present. |
+| PC-15 | V-2 | Include cancellation in that catch. Trigger it after the three ordinary sends with an uncancelled writer. | Expected cancellation → normal return. |
+| PC-16 | V-2 | Pass allowed root alone to the heartbeat probe. Record the path before the probe throws. | First path ends in `/worktrees` → parent only. |
+| PC-17 | V-2 | Use only total divided by ten. After the fault, 20 GiB minus one byte exceeds 10 GiB. | First restored frame degraded true → false. |
+| PC-18 | V-1 | Round the percentage up using `(total + 9) / 10`. The incident total has remainder six and both floors still refuse. | First floor 96,801,251,737 → 96,801,251,738 B. |
+| PC-19 | V-1 | Memoize the first enriched result in a dispatcher field. No further ledger write or replacement dispatcher can invalidate it. | Second frame free 96,801,251,737 → 89,638,514,688 B. |
+| PC-20 | V-1 | Use ≤ for the disk comparison. The first frame is unchanged and the second has fresh equal operands. | Second frame degraded false → true. |
+| PC-21 | R-1a | Rename the serialized maximum to `limit` on the shared record. Decode the first 2/1 payload with the old reader before checking its keys. | Legacy maximum 1 → 0. |
+| PC-22 | V-3 | Give the getter a nullable backing override populated by a JSON init setter. Only the raw incident frame supplies a false override for low disk. | First disk catalogue flag true → false. |
+| PC-23 | V-1 | Retain a previous degraded live sample on a non-null healthy update. Verify the fresh second wire frame first. | Second catalogue free 96,801,251,737 → 89,638,514,688 B. |
+| PC-24 | V-2 | Skip live assignment for an omitted pool. The primed breach was visible before the I/O fault and the new frame itself omits the field. | Catalogue pool absent → present. |
+| PC-25 | V-3 | In the pipeline row copy clear only a disk-breached pool. The independent catalogue still passes. | East pipeline pool present → absent. |
+| PC-26 | V-3 | In the catalogue row set dispatch eligibility false on disk breach. The link is current, recovered and undrained. | East dispatch eligible true → false. |
+| PC-27 | V-4 | Use the count-only headline for a disk warning. Keep its key and evidence. Both old count warnings already cleared. | Disk cause and 7,162,737,049 B in headline → missing. |
+| PC-28 | V-4 | Admit a warning also for a non-degraded sample with a floor reading. Legacy healthy frames lack that reading. | Pool items at equality 0 → 1. |
+| PC-29 | V-5 | Replace the disk cause text with a generic pool warning, keeping the numeric rendering. | Empty pipeline east row loses “below disk floor”. |
+| PC-30 | V-5 | Mark a row blocked whenever it has a floor reading. That field remains after recovery. | Refreshed blocked text absent → present. |
+| PC-31 | V-6 | Restore the old count-only hint for this kind. Label, color and quarantine check still pass. | Disk explanation present → absent. |
+| PC-32 | V-5 | Render `quarantinedBytes ?? 0` even when the estimate is absent. Refresh the breach without that member. | Estimated zero absent → shown. |
+
+For deterministic failure sites, check the named call deltas in R-1a before the shape, then old-reader values, then open count before the verdict. On V-1 compare floor before shortfall and second free before the healthy verdict or call delta. On V-2 verify the primed row, then frame omission, recipient omission and path.
+
+### Out of scope
+
+Keep the existing registration, eligibility fences, scheduler, cold-reset CLI and slot policy. Their unchanged controls stay in R-1 or rc. Review the two admission sites, reservation lock, logs and refusal code, and the absence of new locks, ledger reads, scans or Git in heartbeat preparation. A supported retry can open another quarantine before reservation. A later heartbeat can see different free space. Neither calls for repeating path checks. Rechecking owned paths for outside writers is unsupported complexity under CARD-2590. No direct-mode, live disk exhaustion, browser, rollout or release qualification claim.
+
+### Existing tests affected
+
+The [impact inventory](#existing-tests-affected) still applies. The additive public pool DTO and client API implicate `ContractSnapshotTests`. Planned paths also select `C0824WorkspaceSlotCustodyTests`, `C1729LayeringGuardTests`, `TestLaneCategoryGuardTests` and `TestFixtureCleanupGuardTests`. Retain the derived Windows obligation and the C2541/C2503 references above for rc. No migration, route change, operation label, remote script function or statement-budget change. Only C2440 and the two client files enter ordinary scope.
+
+### Cost
+
+**Code ordinary V/R floor = 74 min** (30 + 30 + 7 + 7). The [performance budget](#performance-budget) estimates **26 min typical** including two 8 min builds, two 2 min fixture/driver phases and two 3 min gated client runs. The table reserves twice comparable p95 rounded up. [91 Linux build/driver pairs](2026-12-21-card-2605-two-parent-merge-publication-plan.md#measurements-and-bounds) give 877.47 s → 30 min. Build and driver targets are 26 and 5 min from 774.51 and 148.49 s. The row flag couples their limits, with 30 min charged overall. [24 gated client runs](2026-12-18-card-2601-plan.md#performance-budget) give 193 s → 7 min. [C2440 red timings](2026-12-19-card-2440-plan.md#red-evidence) were 379/1,330/2,599 ms for the three partial server bodies and 516/118/20 ms for the three client failures. Preserve those as red observations only.
+
+**Mutation floor = 1,076 min.** Use the exact filters above, one result per invocation. [43 single-result Linux pairs](2026-12-21-card-2605-two-parent-merge-publication-plan.md#cost) had median 700.29 s and p95 936.44 s. Estimate 12 min per forced server phase including build, fixture and method. Keep 3 min per client phase since the gates still run. Allow 1 min per variant for restoration and identity checks.
+
+| Filters | Variants | Baseline | Mutant | Restore | Green | Minutes |
+|---|---:|---:|---:|---:|---:|---:|
+| R-1a and V-1–V-4, PC-1–28 | 28 | 336 | 336 | 28 | 336 | 1,036 |
+| V-5 and V-6, PC-29–32 | 4 | 12 | 12 | 4 | 12 | 40 |
+
+**Combined floor = 1,150 min.** Excludes authoring, launcher bootstrap, admission, binding, discovery outside drivers, reporting and retries. The 96 phase invocations are separate. Do not schedule a combined battery. Any forecast or actual selection, row, batch or run over 30 min goes to Debug with roster, SHA, run, host/load and phase evidence before repetition.
+
+**R10 and R11**
+
+- **1–4.** Every case starts 0/0/0 children in setup/product/teardown, including helper descendants. That adds 0 s on Linux and at 0.6 s/start on slow Windows. Allow the shared 6–12 launcher, build, host or Node starts per row (about 4–7 s on Windows) plus cold installation as needed. Three service methods each use a private clone from one assembly PostgreSQL template. The other three need only private scratch state. Construct the nine-row incident directly. One open row suffices for the small-volume branch. Two open generations, one closed row and one Retiring intent suffice for publication. No real data volume or history replay.
+- **5–8.** Use `FakeTimeProvider`, the writer hold, FIFO barrier, fixed `Date.now` and query completion. The rejecting starter, disk probe, stub HTTP and sockets exercise decisions without CLI contracts or elapsed-time assertions. Share one immutable ledger summary per successful publication. The count and sum are one linear pass. Each relevant send needs one fresh volume result. Doubling the ledger must not introduce a per-record directory walk or a scan per send. The existing catalogue and alert traversals stay linear in runners.
+- **9–12.** Methods may overlap with private fleets, clocks, paths and clones. Serialize transitions on each link and keep MSW handlers, DOM and query cache isolated per case. Use existing clone limits. No process limiter change. One potentially cold native build and one incremental build at different SHAs, no Unit shards. Combine the two client files behind each pair of gates. No further build or gate can be shared across red and green, so **0 additional minutes saved** against the four-row outline. Splitting by test would duplicate setup.
+
+No missing ordinary seam. Exact green method, forced rebuild and Windows timings remain provisional. Keep the existing 30 s Integration and 20 s Vitest hang guards and the bounded green plus three comparable rc observations per OS under CARD-2679/CARD-1404. Use the phase inventory above and record total, waits, wall, build, fixture, clones, body, cleanup, external-call timings and remainder by source, host and method. The registration timeout, linked cancellation, existing DB command bounds and driver deadlines remain in effect. Synchronous filesystem work has no separate call deadline. Mark missing spans unknown under CARD-1514. Do not widen budgets or add calibration runs.
 
 ### Checkpoints
 
-Select only the row for each committed slice. Run `scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-23-card-2679-pool-heartbeat-disk-floor-plan.md --rows CP-n --expected-source-sha "$(git rev-parse HEAD)" --max-wait 570s` with the following flags for that row. The runner otherwise derives 30/15 min row defaults and a 30 min single-row total. The unused whole-table derived total is 62 min.
+Portable **Any** lane. The closed roster is one exact Integration class (four existing methods plus two new), one panel file (12 + 1) and one visual file (31 + 6 parameter rows). Run only the row for each pushed, clean slice. Use `scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-23-card-2679-pool-heartbeat-disk-floor-plan.md --rows CP-n --expected-source-sha "$(git rev-parse HEAD)" --max-wait 570s` with the flags below. The importer derives 90/21 min row timeouts, including two server advisories. The total formula `max(30, 2 × sum + 10)` gives 158 min for the unused union and 70/30 min for one server/client row. The explicit override reasons limit charged execution to the measured budgets.
 
 - CP-1/2 use `--row-timeout 26m --total-timeout 30m --hard-wall-timeout 36m --total-timeout-override-reason "CARD-2679 one server row near twice paired p95"`.
 - CP-3/4 use `--row-timeout 7m --total-timeout 7m --hard-wall-timeout 20m --total-timeout-override-reason "CARD-2679 one client command near twice measured p95"`.
 
-The checkpoint runner acquires slots. Wait through exit 75 with `scripts/antiphon checkpoints wait <run-id> --max-wait 570s`. Freeze source until completion. Exit 4 is unrun. Keep original CHECKPOINT lines, counts, failure sites, source and build provenance for each SHA. Both client gates must pass before Vitest. No skips or unrelated failures.
+TestDesign validated this table with `scripts/antiphon checkpoints import --plan docs/superpowers/plans/2026-12-23-card-2679-pool-heartbeat-disk-floor-plan.md`. All four rows imported with two distinct build labels, Min 6 on each class row and two command rows. The only warnings were the 90 min defaults above. Import validates the manifest. Code must establish discovery and outcomes.
+
+The checkpoint runner acquires slots. Wait through exit 75 with `scripts/antiphon checkpoints wait <run-id> --max-wait 570s`. Freeze source until completion. Exit 4 is unrun. Keep original CHECKPOINT lines, counts, failure sites, source and build provenance for each SHA. Keep fresh `rows/CP-n/run.trx` per TUnit row and separate verbose logs per command row. Both client gates must pass before Vitest. No skips or unrelated failures. Only the listed assertions count as intended red. Verify actual discovery against this roster.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1-red | tests/Antiphon.Tests -> bin-c2679-pool-red/ | pool-red | `/*/Antiphon.Tests.Application/C2440WorkspacePoolVisibilityTests/*` | V-1, V-2, V-3, V-4, R-1 | 4 intended failures, 2 passed | 6 | 10 |
-| CP-2 | S1-green | tests/Antiphon.Tests -> bin-c2679-pool-green/ | pool-green | `/*/Antiphon.Tests.Application/C2440WorkspacePoolVisibilityTests/*` | V-1, V-2, V-3, V-4, R-1 | 6 passed, 0 failed | 6 | 10 |
-| CP-3 | S2-red | n/a | views-red | `scripts/antiphon test-client src/features/orchestrator/PipelineStagesPanel.test.tsx src/features/attention/attentionVisuals.test.ts --reporter=verbose` | V-5, V-6, R-2 | 48 passed, only V-5 and V-6 failed | n/a | 3 |
-| CP-4 | S2-green | n/a | views-green | `scripts/antiphon test-client src/features/orchestrator/PipelineStagesPanel.test.tsx src/features/attention/attentionVisuals.test.ts --reporter=verbose` | V-5, V-6, R-2 | 50 passed, 0 failed | n/a | 3 |
+| CP-1 | S1-red | tests/Antiphon.Tests -> bin-c2679-pool-red/ | pool-red | `/*/Antiphon.Tests.Application/C2440WorkspacePoolVisibilityTests/*` | V-1, V-2, V-3, V-4, R-1 | Only V-1 through V-4 fail, 2 passed, 0 skipped | 6 | 30 |
+| CP-2 | S1-green | tests/Antiphon.Tests -> bin-c2679-pool-green/ | pool-green | `/*/Antiphon.Tests.Application/C2440WorkspacePoolVisibilityTests/*` | V-1, V-2, V-3, V-4, R-1 | 6 passed, 0 failed or skipped | 6 | 30 |
+| CP-3 | S2-red | n/a | views-red | `scripts/antiphon test-client src/features/orchestrator/PipelineStagesPanel.test.tsx src/features/attention/attentionVisuals.test.ts --reporter=verbose` | V-5, V-6, R-2 | 48 passed, only V-5 and V-6 failed, 0 skipped | n/a | 7 |
+| CP-4 | S2-green | n/a | views-green | `scripts/antiphon test-client src/features/orchestrator/PipelineStagesPanel.test.tsx src/features/attention/attentionVisuals.test.ts --reporter=verbose` | V-5, V-6, R-2 | 50 passed, 0 failed or skipped | n/a | 7 |
