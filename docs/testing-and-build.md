@@ -919,6 +919,16 @@ A low or unreadable volume refuses before output or a slot request. No bytes are
 Existing unbound launches and admitted executors continue as before. Outside writers replacing
 owned paths after admission are unsupported and can invalidate the checks.
 
+Each bound start charges the current task's existing logical bytes plus the next configured pack
+(default 256 MiB) against 1 GiB. The starter uses the admitted owner. A single row uses the launch
+task ID for accounting only. The inventory includes all local checkpoint attempts and tool copies,
+reports and the task Markdown file, exact task leaves in the general, Review, Code, Merge, Test
+and Debug evidence roots, and every retained generation. A short-ID collision conservatively uses
+budget. Links, unreadable data or more than 100,000 walked entries refuse with `task_evidence_unknown`.
+Record `task_evidence_budget_exceeded` and its lower-bound category totals, requested and allowed
+bytes in the task report. Preserve previous evidence. Changing the results folder does not reset
+the budget. One admitted run can overshoot before the existing pack checks run.
+
 Run task checkpoints in your assigned worktree with `--expected-source-sha <full SHA>`
 set to committed HEAD. The default `head` source mode records HEAD and checks for
 tracked changes and hidden index entries from Git's worktree top level, even
