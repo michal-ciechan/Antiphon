@@ -102,15 +102,17 @@ internal static class RowCommand
         }
         else
         {
+            var windows = (runtime.Platform ?? new RuntimePlatform()).IsWindows;
             var slots = runtime.Slots ?? new BuildSlotClient(
                 runtime.SlotHandler ?? new HttpClientHandler(),
-                BuildSlotClient.DefaultEndpoint((runtime.Platform ?? new RuntimePlatform()).IsWindows),
+                BuildSlotClient.DefaultEndpoint(windows),
                 wait: TimeSpan.FromMinutes(input.SlotWaitMinutes),
                 clock: runtime.SlotClock,
                 delay: runtime.SlotDelay,
                 log: SlotLine(row.Console),
                 holders: runtime.SlotHolders ?? new ProcessLeaseHolderSource(runtime.SlotStartTimeReader),
-                sensitiveToken: runtime.EnvironmentLookup("ANTIPHON_TASK_TOKEN"));
+                sensitiveToken: runtime.EnvironmentLookup("ANTIPHON_TASK_TOKEN"),
+                guessedAddress: BuildSlotClient.IsGuessedAddress(windows));
             var session = input.SlotsOff ? new SlotSession("off", 4)
                 : await slots.ProbeAsync(runtime.CancellationToken).ConfigureAwait(false);
             lease = await slots.AcquireAsync(session, row.Name + "@" + project, runtime.CancellationToken).ConfigureAwait(false);

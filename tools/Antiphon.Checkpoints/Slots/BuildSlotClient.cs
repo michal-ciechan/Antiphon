@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 
@@ -46,6 +47,7 @@ public sealed class BuildSlotClient : IBuildSlotClient
     private readonly string? _sensitiveToken;
     private readonly TimeProvider _timeProvider;
     private readonly (string? TaskId, string? SessionId)? _owner;
+    private readonly bool _guessedAddress;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _held = new(StringComparer.Ordinal);
 
     public BuildSlotClient(HttpMessageHandler handler, string endpoint, TimeSpan? grace = null,
@@ -53,7 +55,7 @@ public sealed class BuildSlotClient : IBuildSlotClient
         Func<TimeSpan, CancellationToken, Task>? delay = null, Action<string>? log = null,
         int? pid = null, string? processStartUtc = null, ILeaseHolderSource? holders = null,
         string? sensitiveToken = null, Func<TimeSpan, CancellationToken, Task>? renewalDelay = null,
-        TimeProvider? timeProvider = null, (string? TaskId, string? SessionId)? owner = null)
+        TimeProvider? timeProvider = null, (string? TaskId, string? SessionId)? owner = null, bool guessedAddress = false)
     {
         _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10) };
         _endpoint = endpoint.TrimEnd('/');
@@ -70,6 +72,7 @@ public sealed class BuildSlotClient : IBuildSlotClient
         _holders = holders;
         _sensitiveToken = sensitiveToken;
         _owner = owner;
+        _guessedAddress = guessedAddress;
     }
 
     public static string DefaultEndpoint(bool isWindows)
@@ -80,9 +83,22 @@ public sealed class BuildSlotClient : IBuildSlotClient
         return isWindows ? "http://localhost:17204/build-slots" : "http://127.0.0.1:8080/build-slots";
     }
 
+    /// <summary>
+    /// The endpoint is only <see cref="DefaultEndpoint"/>'s guess on a host with no session runner of its own: nothing
+    /// configured an address and the host is not Windows (whose default is the desktop's runner).
+    /// </summary>
+    public static bool IsGuessedAddress(bool isWindows) => IsGuessedAddress(isWindows, Environment.GetEnvironmentVariable("ANTIPHON_BUILD_SLOTS_URL"));
+    internal static bool IsGuessedAddress(bool isWindows, string? configured) => !isWindows && string.IsNullOrWhiteSpace(configured);
+
+    // Only the operating system's own "nothing listens there" answer; a timeout, a name failure and a 5xx are not it.
+    private static bool IsRefused(Exception failure) =>
+        failure is HttpRequestException { InnerException: SocketException { SocketErrorCode: SocketError.ConnectionRefused } };
+
     public async Task<SlotSession> ProbeAsync(CancellationToken cancellationToken)
     {
         var started = _clock();
+        // The grace is for a broker that is restarting. A guessed address that refuses twice in a row has none.
+        var refusals = 0;
         SlotDiagnostic? answered = null;
         SlotDiagnostic? last = null;
         while (true)
@@ -112,6 +128,7 @@ public sealed class BuildSlotClient : IBuildSlotClient
                 if ((int)response.StatusCode < 500)
                     return RefusedSession(last);
                 answered = last;
+                refusals = -1;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -121,10 +138,15 @@ public sealed class BuildSlotClient : IBuildSlotClient
             {
                 last = SlotDiagnostic.Failure("probe", "runner_unreachable", ex, Seconds(started), _sensitiveToken);
                 Note(last);
+                // Any other failure puts the probe back on the full grace for good.
+                refusals = _guessedAddress && refusals >= 0 && IsRefused(ex) ? refusals + 1 : -1;
             }
-            if (SecondsSince(started) >= _grace)
+            if (refusals == 2 || SecondsSince(started) >= _grace)
                 break;
-            await DelayGrace(started, cancellationToken).ConfigureAwait(false);
+            if (refusals == 1)
+                await _delay(TimeSpan.FromSeconds(Math.Min(1, _grace.TotalSeconds)), cancellationToken).ConfigureAwait(false);
+            else
+                await DelayGrace(started, cancellationToken).ConfigureAwait(false);
         }
         if (answered is not null)
             return RefusedSession(answered with { ElapsedSeconds = Seconds(started) });

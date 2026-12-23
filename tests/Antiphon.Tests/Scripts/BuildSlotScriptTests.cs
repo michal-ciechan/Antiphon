@@ -76,6 +76,7 @@ public sealed class BuildSlotScriptTests
         public Func<BuildSlotTemp?>? LeaseTemp { get; set; }
         public Func<TimeSpan, CancellationToken, bool>? RenewWait { get; set; }
         public CancellationToken Cancellation { get; set; }
+        public bool Windows { get; set; } = OperatingSystem.IsWindows();
         public string Bin => Fixture.PathOf("bin");
 
         public void Log(string line)
@@ -99,7 +100,7 @@ public sealed class BuildSlotScriptTests
             Processes = Processes,
             Variables = name => Variables.TryGetValue(name, out var value) ? value : null,
             Files = new FileSystem(),
-            Windows = OperatingSystem.IsWindows(),
+            Windows = Windows,
             LeaseTemp = LeaseTemp,
             RenewWait = RenewWait ?? ((span, token) => !token.WaitHandle.WaitOne(TimeSpan.FromMilliseconds(5))),
             Cancellation = Cancellation,
@@ -155,6 +156,8 @@ public sealed class BuildSlotScriptTests
                     return new(409, "{\"type\":\"build_slot_memory_floor\",\"title\":\"build_slot_memory_floor\",\"status\":409,\"availableMb\":1000,\"floorMb\":6144,\"queuePosition\":1,\"retryAfterMs\":10}");
                 case "notfound":
                     return new(404, "");
+                case "refused":
+                    throw new HttpRequestException("connection refused (scripted)", new SocketException((int)SocketError.ConnectionRefused));
                 case "deadline_unreachable":
                     // The first answer arrives after the wait's deadline (1.1 s of a 1 s wait).
                     Clock.Advance(TimeSpan.FromSeconds(1.1));
@@ -308,6 +311,25 @@ public sealed class BuildSlotScriptTests
             var grace = (command - first) / (double)w.Clock.TimestampFrequency;
             (grace >= 0.4, System.Text.RegularExpressions.Regex.IsMatch(w.Order(), "^POST,(POST,)+CMD$"), w.Command())
                 .ShouldBe((true, true, "CMD dotnet build tests/X -maxcpucount:4"), "C589 WrapperUnreachableAtDeadline " + answer + " never runs unleased early");
+        }
+    }
+
+    [Test]
+    public void Wrapper_skips_the_grace_only_when_a_guessed_address_refuses_twice()
+    {
+        foreach (var (row, answers, configured, windows, seconds) in new[]
+                 {
+                     ("guessed", "refused", false, false, 1), ("configured", "refused", true, false, 60),
+                     ("windows", "refused", false, true, 60), ("no answer", "unreachable", false, false, 60),
+                     ("refused after an answer", "busy,refused", false, false, 60),
+                 })
+        {
+            using var w = new SlotWorld(answers.Split(',')) { Windows = windows };
+            if (!configured) w.Variables.Remove("ANTIPHON_BUILD_SLOTS_URL");
+            var before = w.Clock.GetUtcNow();
+            BuildSlotBroker.Enter("probe", new BuildSlotOptions { HolderPid = SlotWorld.Holder }, w.Host()).Outcome.ShouldBe(BuildSlotOutcome.Unleased, row);
+            w.LineCount("^BUILD SLOT unleased reason=runner_unreachable maxcpucount=4 last=no answer$").ShouldBe(1, row);
+            (w.Clock.GetUtcNow() - before).TotalSeconds.ShouldBeInRange(seconds, seconds + 1, row);
         }
     }
 

@@ -14,8 +14,8 @@
 // ANTIPHON_BUILD_SLOT_MAXCPUCOUNT and a BUILD SLOT warning line (CARD-1627). Exit 4 when no slot came within the wait
 // (nothing ran); 1 when the command cannot be resolved or started; 130 when interrupted (the child's tree is killed, then
 // the lease is released). An unreachable runner (no answer, or an old runner without /build-slots) is not a failure: after
-// the grace (60 s) the command runs unleased at -maxcpucount:4 and a BUILD SLOT unleased line says so. --no-slot is for an
-// operator shell only.
+// the grace (60 s; about 1 s when no address is configured off Windows and the default one refuses twice) the command runs
+// unleased at -maxcpucount:4 and a BUILD SLOT unleased line says so. --no-slot is for an operator shell only.
 //
 // The command starts with literal argv in the caller's directory (CARD-0800): a native executable directly, a .ps1 under
 // pwsh -NoProfile -NonInteractive -File (its named parameters bind by name, its process exit code returns; CARD-0845), a
@@ -638,13 +638,17 @@ namespace Antiphon.Nightly
 
             var started = host.Clock.GetTimestamp();
             double Elapsed() => host.Clock.GetElapsedTime(started).TotalSeconds;
+            // The grace is for a broker that is restarting. With no address configured off Windows the endpoint is only a
+            // guess: refused twice, one second apart, before any other answer, nothing listens there (-1: full grace).
+            var refusals = !host.Windows && string.IsNullOrWhiteSpace(host.Variables("ANTIPHON_BUILD_SLOTS_URL")) ? 0 : -1;
             var unreachableSince = -1.0;
             var position = 0;
             var lastState = "";
             var lastPrinted = -1000.0;
             while (true)
             {
-                var answer = Send(host, "POST", endpoint, body);
+                var answer = Send(host, "POST", endpoint, body, out var refused);
+                if (refusals >= 0) refusals = refused ? refusals + 1 : -1;
                 var json = Parse(answer.Body);
                 var type = Text(json, "type");
                 var elapsed = Elapsed();
@@ -707,7 +711,8 @@ namespace Antiphon.Nightly
                         throw new BuildSlotCleanupException("build slot grant could not be confirmed for " + label + " (" + last + ")");
                     if (unreachableSince < 0) unreachableSince = elapsed;
                     if (retryOverride > 0) sleepMs = retryOverride;
-                    if (elapsed - unreachableSince >= graceSeconds)
+                    else if (refusals == 1) sleepMs = 1000;
+                    if (refusals == 2 || elapsed - unreachableSince >= graceSeconds)
                     {
                         host.Out.WriteLine("BUILD SLOT unleased reason=runner_unreachable maxcpucount=" + Number(UnleasedMaxCpuCount) + " last=" + last);
                         return new BuildSlotLease { Outcome = BuildSlotOutcome.Unleased, MaxCpuCount = UnleasedMaxCpuCount, WaitedSeconds = Whole(elapsed), Endpoint = endpoint };
@@ -773,8 +778,13 @@ namespace Antiphon.Nightly
         }
 
         /// <summary>One request; a transport failure is status 0 with no body (Invoke-AntiphonBuildSlotHttp).</summary>
-        internal static NightlyReportHttpResponse Send(BuildSlotHost host, string method, string uri, string body)
+        internal static NightlyReportHttpResponse Send(BuildSlotHost host, string method, string uri, string body) =>
+            Send(host, method, uri, body, out _);
+
+        /// <summary><paramref name="refused"/>: the operating system refused the connection (not a timeout or a name failure).</summary>
+        private static NightlyReportHttpResponse Send(BuildSlotHost host, string method, string uri, string body, out bool refused)
         {
+            refused = false;
             try
             {
                 return host.Http(method, uri, new Dictionary<string, string>(), body) ?? new NightlyReportHttpResponse(0, "");
@@ -782,6 +792,7 @@ namespace Antiphon.Nightly
             catch (Exception e) when (e is HttpRequestException || e is OperationCanceledException || e is IOException || e is InvalidOperationException
                 || e is UriFormatException || e is ArgumentException || e is System.Net.Sockets.SocketException)
             {
+                refused = (e.InnerException ?? e) is System.Net.Sockets.SocketException { SocketErrorCode: System.Net.Sockets.SocketError.ConnectionRefused };
                 return new NightlyReportHttpResponse(0, "");
             }
         }

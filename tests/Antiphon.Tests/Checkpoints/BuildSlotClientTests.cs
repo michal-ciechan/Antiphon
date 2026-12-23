@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using System.Net.Sockets;
 using Antiphon.Checkpoints;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
@@ -34,6 +35,73 @@ public sealed class BuildSlotClientTests
         session.Mode.ShouldBe("unleased");
         session.MaxCpuCount.ShouldBe(4);
         handler.Calls.ShouldAllBe(call => call.Method == "GET");
+    }
+
+    // The grace is for a broker that restarts. Only a guessed address (none configured, not Windows) that refuses the
+    // connection twice skips it; every other unanswered probe keeps the whole 60 s.
+    [Test]
+    [Arguments("guessed refused refused", 1, 2)]
+    [Arguments("configured refused refused", 60, 13)]
+    [Arguments("guessed timeout refused refused", 60, 13)]
+    [Arguments("guessed refused timeout refused", 60, 14)]
+    [Arguments("guessed dns", 60, 13)]
+    [Arguments("guessed plain", 60, 13)]
+    public async Task only_a_guessed_address_that_refuses_twice_skips_the_grace(string scenario, int seconds, int probes)
+    {
+        var parts = scenario.Split(' ');
+        var script = parts.Skip(1).ToArray();
+        var asked = 0;
+        var waited = TimeSpan.Zero;
+        var handler = new FailingHandler(() => script[Math.Min(asked++, script.Length - 1)] switch
+        {
+            "refused" => new HttpRequestException("refused", new SocketException((int)SocketError.ConnectionRefused)),
+            "dns" => new HttpRequestException("no such host", new SocketException((int)SocketError.HostNotFound)),
+            "timeout" => new TaskCanceledException("timed out"),
+            _ => new HttpRequestException("no answer"),
+        });
+        var time = new ControlledTimeProvider(DateTimeOffset.UtcNow);
+        var client = new BuildSlotClient(handler, "http://127.0.0.1:8080/build-slots", timeProvider: time,
+            delay: (span, _) => { waited += span; time.Advance(span); return Task.CompletedTask; }, guessedAddress: parts[0] == "guessed");
+
+        var session = await client.ProbeAsync(CancellationToken.None);
+
+        (session.Mode, session.MaxCpuCount, session.SlotReason, session.ExitCode).ShouldBe(("unleased", 4, "runner_unreachable", 0), scenario);
+        waited.ShouldBe(TimeSpan.FromSeconds(seconds), scenario);
+        asked.ShouldBe(probes, scenario);
+    }
+
+    [Test]
+    public async Task a_guessed_address_that_refuses_then_answers_503_is_still_refused_after_the_grace()
+    {
+        var asked = 0;
+        var time = new ControlledTimeProvider(DateTimeOffset.UtcNow);
+        var started = time.GetUtcNow();
+        var client = new BuildSlotClient(new FailingHandler(() => asked++ == 0
+                ? new HttpRequestException("refused", new SocketException((int)SocketError.ConnectionRefused)) : null),
+            "http://127.0.0.1:8080/build-slots", timeProvider: time,
+            delay: (span, _) => { time.Advance(span); return Task.CompletedTask; }, guessedAddress: true);
+
+        var session = await client.ProbeAsync(CancellationToken.None);
+
+        (session.Mode, session.ExitCode).ShouldBe(("refused", ExitCodes.Invalid));
+        (time.GetUtcNow() - started).ShouldBe(TimeSpan.FromSeconds(60));
+    }
+
+    [Test]
+    public void an_address_is_guessed_only_off_windows_with_nothing_configured()
+    {
+        BuildSlotClient.IsGuessedAddress(isWindows: false, configured: null).ShouldBeTrue();
+        BuildSlotClient.IsGuessedAddress(isWindows: false, configured: " ").ShouldBeTrue();
+        BuildSlotClient.IsGuessedAddress(isWindows: false, configured: "http://build-slots:8080/build-slots").ShouldBeFalse();
+        BuildSlotClient.IsGuessedAddress(isWindows: true, configured: null).ShouldBeFalse();
+    }
+
+    // Throws what the script returns; null answers 503.
+    private sealed class FailingHandler(Func<Exception?> next) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            next() is { } failure ? Task.FromException<HttpResponseMessage>(failure)
+                : Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
     }
 
     [Test]

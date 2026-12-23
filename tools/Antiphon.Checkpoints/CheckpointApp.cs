@@ -185,7 +185,7 @@ public static class CheckpointApp
                 wait: TimeSpan.FromMinutes(manifest.Build.SlotWaitMinutes), clock: runtime.SlotClock, delay: runtime.SlotDelay, log: Note,
                 holders: new ProcessLeaseHolderSource(runtime.SlotStartTimeReader),
                 sensitiveToken: runtime.EnvironmentLookup("ANTIPHON_TASK_TOKEN"), timeProvider: runtime.TimeProvider,
-                owner: (owner.TaskId, owner.SessionId)));
+                owner: (owner.TaskId, owner.SessionId), guessedAddress: BuildSlotClient.IsGuessedAddress(OperatingSystem.IsWindows())));
         var platform = runtime.Platform ?? new RuntimePlatform();
         var width = request.Parallel is > 0 ? request.Parallel.Value : manifest.EffectiveMaxRows(platform.IsWindows);
         if (request.Serial)
