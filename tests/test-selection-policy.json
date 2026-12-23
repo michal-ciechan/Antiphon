@@ -362,6 +362,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.DataRetention\\.Tests/.*$",
+      "sets": [
+        "server.dataretention"
+      ],
+      "full": false,
+      "id": "P-SERVER-DATARETENTION"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
         "host.cleanup"
@@ -4404,6 +4413,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.DataRetention.Tests/Antiphon.Server.DataRetention.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5ac selects data retention tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.dataretention",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -5052,7 +5089,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "7ce1b5246cf79f61a817d81bf075fa52642f8766ab840beaa70b651dd354a141",
+  "catalogHash": "ddfd40894c0225f645b3f2f967f86bb40b6b20580c9f4ecfd78f5196fa10fa4a",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

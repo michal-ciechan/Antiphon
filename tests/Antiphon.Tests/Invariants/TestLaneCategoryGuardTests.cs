@@ -60,6 +60,7 @@ public sealed class TestLaneCategoryGuardTests
         var orchestratorRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.Orchestrator.Tests");
         var trackerSyncRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.TrackerSync.Tests");
         var capacityRecoveryRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.CapacityRecovery.Tests");
+        var dataRetentionRoot = Path.Combine(RepoRoot, "tests", "Antiphon.Server.DataRetention.Tests");
         Directory.Exists(byoaRoot).ShouldBeTrue("lane-guard-byoa-root-exists");
         Directory.Exists(teamHomeRoot).ShouldBeTrue("lane-guard-teamhome-root-exists");
         Directory.Exists(apiSettingsRoot).ShouldBeTrue("lane-guard-apisettings-root-exists");
@@ -84,7 +85,8 @@ public sealed class TestLaneCategoryGuardTests
         Directory.Exists(orchestratorRoot).ShouldBeTrue("lane-guard-orchestrator-root-exists");
         Directory.Exists(trackerSyncRoot).ShouldBeTrue("lane-guard-trackersync-root-exists");
         Directory.Exists(capacityRecoveryRoot).ShouldBeTrue("lane-guard-capacityrecovery-root-exists");
-        var sourceFiles = new[] { testsRoot, scriptsRoot, invariantsRoot, tuiRoot, gitRoot, reviewRoot, cleanupRoot, byoaRoot, teamHomeRoot, apiSettingsRoot, apiKeysRoot, agentTuiRoot, hostingRoot, phonehomeRoot, sessionqueueRoot, reviewwebRoot, routingRoot, channelsRoot, distillationRoot, quotasRoot, bootRoot, worktreeCleanupRoot, heldEventsRoot, workspacePathsRoot, receiptScanRoot, taskProgressRoot, specialistsRoot, settingsRoot, orchestratorRoot, trackerSyncRoot, capacityRecoveryRoot }
+        Directory.Exists(dataRetentionRoot).ShouldBeTrue("lane-guard-dataretention-root-exists");
+        var sourceFiles = new[] { testsRoot, scriptsRoot, invariantsRoot, tuiRoot, gitRoot, reviewRoot, cleanupRoot, byoaRoot, teamHomeRoot, apiSettingsRoot, apiKeysRoot, agentTuiRoot, hostingRoot, phonehomeRoot, sessionqueueRoot, reviewwebRoot, routingRoot, channelsRoot, distillationRoot, quotasRoot, bootRoot, worktreeCleanupRoot, heldEventsRoot, workspacePathsRoot, receiptScanRoot, taskProgressRoot, specialistsRoot, settingsRoot, orchestratorRoot, trackerSyncRoot, capacityRecoveryRoot, dataRetentionRoot }
             .SelectMany(root => CheckoutSnapshot.Files(Path.GetRelativePath(RepoRoot, root), IsBuildOutput))
             .Where(path => path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) && !IsBuildOutput(path)).ToArray();
         sourceFiles.ShouldNotBeEmpty("root-has-files");

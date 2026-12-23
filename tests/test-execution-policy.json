@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "9dcde7167514993d48d8bf1dbab7ef34caefa8bbcf785a42d779514c8029c595",
+  "policyHash": "2423d3e9e83c939f5b59a0f6f0d2c2f60f312205d70e56a84e122a0bc0aa2865",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -52,7 +52,8 @@
     "server-settings",
     "server-orchestrator",
     "server-trackersync",
-    "server-capacityrecovery"
+    "server-capacityrecovery",
+    "server-dataretention"
   ],
   "profiles": {
     "nightly": {
@@ -107,7 +108,8 @@
         "server-settings",
         "server-orchestrator",
         "server-trackersync",
-        "server-capacityrecovery"
+        "server-capacityrecovery",
+        "server-dataretention"
       ],
       "description": "The unattended suites, including the standalone CARD-1564 observability assembly. E2E stays out; OptIn/Explicit still excludes.",
       "exclusions": []
@@ -167,7 +169,8 @@
         "server-settings",
         "server-orchestrator",
         "server-trackersync",
-        "server-capacityrecovery"
+        "server-capacityrecovery",
+        "server-dataretention"
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
@@ -2237,7 +2240,8 @@
     "tests/Antiphon.Server.Settings.Tests/Antiphon.Server.Settings.Tests.csproj",
     "tests/Antiphon.Server.Orchestrator.Tests/Antiphon.Server.Orchestrator.Tests.csproj",
     "tests/Antiphon.Server.TrackerSync.Tests/Antiphon.Server.TrackerSync.Tests.csproj",
-    "tests/Antiphon.Server.CapacityRecovery.Tests/Antiphon.Server.CapacityRecovery.Tests.csproj"
+    "tests/Antiphon.Server.CapacityRecovery.Tests/Antiphon.Server.CapacityRecovery.Tests.csproj",
+    "tests/Antiphon.Server.DataRetention.Tests/Antiphon.Server.DataRetention.Tests.csproj"
   ],
   "suites": {
     "antiphon": {
@@ -2645,6 +2649,13 @@
       "name": "Antiphon.Server.CapacityRecovery.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.CapacityRecovery.Tests",
+      "mode": "unattended"
+    },
+    "server-dataretention": {
+      "project": "tests/Antiphon.Server.DataRetention.Tests/Antiphon.Server.DataRetention.Tests.csproj",
+      "name": "Antiphon.Server.DataRetention.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.DataRetention.Tests",
       "mode": "unattended"
     }
   },
@@ -3095,10 +3106,16 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.CapacityRecovery.Tests/Antiphon.Server.CapacityRecovery.Tests.csproj",
       "reason": "Smaller builds step 5ab gives capacity recovery tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.DataRetention.Tests/Antiphon.Server.DataRetention.Tests.csproj",
+      "reason": "Smaller builds step 5ac gives data retention tests their own nightly and rc suite."
     }
   ],
   "selectionCatalog": {
-    "hash": "7ce1b5246cf79f61a817d81bf075fa52642f8766ab840beaa70b651dd354a141",
+    "hash": "ddfd40894c0225f645b3f2f967f86bb40b6b20580c9f4ecfd78f5196fa10fa4a",
     "path": "tests/test-selection-policy.json"
   }
 }

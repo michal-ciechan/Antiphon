@@ -340,9 +340,11 @@
     <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Server.ApiKeys.Tests/Antiphon.Server.ApiKeys.Tests.csproj" Folder="ref-apikeys-census" Glob="**/*" />
     <ProjectReference Include="../Antiphon.Server.PhoneHome.Tests/Antiphon.Server.PhoneHome.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="../Antiphon.Server.ReceiptScan.Tests/Antiphon.Server.ReceiptScan.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="../Antiphon.Server.DataRetention.Tests/Antiphon.Server.DataRetention.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="../Antiphon.Server.Settings.Tests/Antiphon.Server.Settings.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
     <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Server.PhoneHome.Tests/Antiphon.Server.PhoneHome.Tests.csproj" Folder="ref-phonehome-census" Glob="**/*" />
     <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Server.ReceiptScan.Tests/Antiphon.Server.ReceiptScan.Tests.csproj" Folder="ref-receiptscan-census" Glob="*" />
+    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Server.DataRetention.Tests/Antiphon.Server.DataRetention.Tests.csproj" Folder="ref-dataretention-census" Glob="**/*" />
     <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Server.Settings.Tests/Antiphon.Server.Settings.Tests.csproj" Folder="ref-settings-census" Glob="**/*" />
   </ItemGroup>
   <ItemGroup>

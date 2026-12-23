@@ -660,7 +660,7 @@ TUnit's argument suffix matching, and do not select unrelated methods.
 | CP-13 | S2-S4 | CP-4 | original-ui-payload-guard | /*/Antiphon.Tests.Application/AgentSessionRuntimeTests/(C561_a_NUL_in_tool_result_text_persists_as_U_FFFD*)\|(C1259_deferred_UI_payload_preserves_original_fields_after_restart*) | R-6,D-8 | all 3 listed (C561=1, sanitized=1, safe-stub=1), 0 failed/skipped | 3 | 3 |
 | CP-24 | S2-S4 | CP-4 | finish-recovery-class | /*/Antiphon.Tests.Application/SessionRuntimeActionRecoveryTests/* | task fences, direct tail terminal suffix and starvation, retention lease, diagnostics | all 11 pass | 11 | 2 |
 | CP-25 | S2-S4 | CP-4 | finish-channel-classes | /*/Antiphon.Tests.Application/(ChannelReplyLateConfirmDispatchTests*)\|(ChannelReplyDurabilityTests*)/* | full affected direct-publication and late-confirm classes | all 45 pass | 45 | 3 |
-| CP-26 | S2-S4 | CP-4 | finish-retention-class | /*/Antiphon.Tests.Application/DataRetentionServiceTests/* | full affected retention class | all 73 pass | 73 | 3 |
+| CP-26 | S2-S4 | `tests/Antiphon.Server.DataRetention.Tests -> bin-dataretention-cp-26/` | finish-retention-class | `/*/Antiphon.Tests.Application/DataRetentionServiceTests/*` | full affected retention class | all 73 pass | 73 | 3 |
 | CP-27 | S2-S4 | CP-4 | finish-task-class | /*/Antiphon.Tests.Application/AgentTaskReplyIntegrationTests/* | full affected task settlement and parent delivery class | all 334 pass | 334 | 5 |
 
 Continuation 65a75ada appends CP-24..CP-27 to qualify the already implemented

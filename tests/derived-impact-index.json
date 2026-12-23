@@ -60278,6 +60278,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.DataRetention.Tests/Antiphon.Server.DataRetention.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Distillation.Tests/Antiphon.Server.Distillation.Tests.csproj",
       "classes": [
         "ReleaseImpactRuntimeTests",

@@ -582,3 +582,13 @@ After normalizing the generated task GUID in C672, the 21,579 retained cases and
 Ten classes use TestDbFixture. The discovery hook defaults to one concurrent test and the assembly warms the bridge model. The refusal tests use temporary directories and the Support worktree graph. No direct child process launches were found.
 
 CapacityRecoveryTestSupport moves to Antiphon.Tests.Support for both assemblies. Admission, lock ordering, task recovery, supervision, transcript, standing restart and rerouting tests remain in Antiphon.Tests. The split keeps the two slow-test allowances with their classes.
+
+### Step 5ac — Data retention and expiry
+
+Antiphon.Server.DataRetention.Tests covers retention policy and pruning, audit archiving, queued message and land note expiry, outbound delivery evidence and log retention. The four-day history at origin/master 88f6619bff showed no changes to the eight selected test files. Their 102 test methods yielded 151 cases (32 unit and 119 integration). Both full runs at default processor count passed all 151 without skips in 77.57 and 67.58 seconds including build-slot overhead. The same classes passed on the parent in 159.93 seconds across eight invocations including repeated startup.
+
+After normalizing the generated task GUID in C672, the 21,429 retained cases and 151 DataRetention cases matched all 21,580 parent entries at cda98a518a by name and multiplicity.
+
+The discovery hook defaults to one concurrent test for the PostgreSQL and web fixtures. The assembly warms the bridge model. LandReceiptFixture and BridgeQueueHarness already compile through Support. LandNotificationTestServices moves to Support for both projects. LogRetentionTests reads DaemonSupervisorOptions through a project reference to Antiphon.Nightly. No direct process launches were found.
+
+The CARD-2082 roster keeps the historical keys for the eleven deferred LogRetentionTests methods. The checkout census stages the new assembly as their ordinary owner. The land notification selector expects the queue expiry and data retention classes in their own project.
