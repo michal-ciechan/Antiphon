@@ -151,6 +151,7 @@ internal sealed class LandingProtocolHarness : IAsyncDisposable
             services.GetRequiredService<AgentTaskLandingProtocol>(),
             Services.GetRequiredService<IRepositoryMutationLease>(), git,
             gitSettings: Options.Create(new GitSettings()),
+            timing: services.GetService<TaskTimingObserver>(),
             workspaceUse: WorkspaceFence ? services.GetRequiredService<WorkspaceUseAdmission>() : null);
     }
 

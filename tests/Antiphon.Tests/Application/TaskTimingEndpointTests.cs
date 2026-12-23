@@ -1,4 +1,6 @@
 using System.Net;
+using Antiphon.SessionRunner.Tests;
+using Antiphon.Tests.TestHelpers;
 using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Api.Endpoints;
@@ -149,6 +151,8 @@ public sealed partial class TaskTimingEndpointTests(TimingApiFixture fixture)
             Type = AgentTaskEventType.Dispatched, LoadAttempt = 1, LoadSessionId = task.AgentSessionId, At = w.Now.UtcDateTime });
         await db.SaveChangesAsync();
         (await Post(client, task, bytes)).Body.ShouldContain("replay");
+        (await Post(client, task, Batch(w.Span(task)))).Code.ShouldBe(HttpStatusCode.Forbidden);
+        (await w.Read(task.Id))!.Payload.ShouldBe(before.Payload);
         var retry = phase with { Attempt = 2, AttemptId = session, DurationSeconds = 7 };
         (await Post(client, task, Batch(retry))).Code.ShouldBe(HttpStatusCode.OK);
         Events(await w.Get(task)).Where(e => e.Phase == "build").Select(e => e.DurationSeconds).ShouldBe(new double?[] { 5, 7 });
@@ -197,8 +201,12 @@ public sealed partial class TaskTimingEndpointTests(TimingApiFixture fixture)
         var replacement = new TaskTimingBatch("new", "server", [initial with { EventId = Guid.NewGuid() }]);
         await Should.ThrowAsync<ConflictException>(() => stuck.MergeAsync(owner, replacement, default));
         attempts.ShouldBe(3);
+        (await w.Get(task)).GetProperty("coverage").GetString().ShouldBe("truncated");
         var interrupted = new TaskTimingStore(w.Options, w.Clock) { BeforeCommit = _ => throw new IOException() };
+        await using (var reset = w.Db())
+            await reset.TaskTimingSummaries.Where(s => s.TaskId == task.Id).ExecuteUpdateAsync(set => set.SetProperty(s => s.Truncated, false));
         await Should.ThrowAsync<IOException>(() => interrupted.MergeAsync(owner, replacement, default));
+        (await w.Get(task)).GetProperty("coverage").GetString().ShouldBe("truncated");
         (await w.Read(task.Id))!.Payload.ShouldBe(before!.Payload);
         var evidence = new TaskTimingEvidence(Options.Create(new DelegationSettings { ReportStorageRoot = w.Root }), w.Clock);
         var observer = new TaskTimingObserver(interrupted, evidence, w.Clock);
@@ -209,26 +217,39 @@ public sealed partial class TaskTimingEndpointTests(TimingApiFixture fixture)
     }
 
     [Test]
-    public async Task ImportVerified()
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public async Task ImportVerified(CancellationToken ct)
     {
+        using var scratch = C0824SlotScratch.Create();
+        var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
         await using var w = await fixture.WorldAsync();
-        var task = await w.Seed();
+        var task = await w.Seed(id: C0824SlotScratch.TaskA);
         using var op = w.Client(privileged: true);
         using var client = w.Client(task);
-        var dir = Directory.CreateDirectory(Path.Combine(w.Root, "timing", task.Id.ToString())).FullName;
-        var repo = Directory.CreateTempSubdirectory("retained-");
-        var arm = new TaskPhaseFixture(repo.FullName, task.Id, task.AgentSessionId!.Value)
+        w.ImportRoot = Path.Combine(pool.RetainedRoot, task.Id.ToString("N"), lease.Generation.ToString());
+        var dir = Path.Combine(w.ImportRoot, "timing", task.Id.ToString());
+        var arm = new TaskPhaseFixture(lease.Path, task.Id, task.AgentSessionId!.Value)
         {
             Send = (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)),
         };
         (await arm.ExecuteAsync(true, TestContext.Current!.Execution.CancellationToken)).ShouldBe(0);
-        var bytes = arm.Posts.Single();
+        var digest = TaskPhase.Digest(arm.Posts.Single());
         arm.Console.ToString().ShouldContain("local-only");
-        repo.Delete(true);
-        var digest = TaskPhase.Digest(bytes);
+        var stage = new TaskPhaseFixture(lease.Path, task.Id, task.AgentSessionId.Value)
+            { Fault = Antiphon.Checkpoints.TimingFault.AfterSpoolBeforeAppend };
+        (await stage.ExecuteAsync(false, ct)).ShouldBe(0);
+        var interruptedId = stage.Journal.Read(ct).Events.Single(e => e.Phase == "build").EventId;
+        File.Delete(Path.Combine(lease.Path, "sample", "sample.csproj"));
+        (await C0824SlotScratch.Release(pool, lease, task.Id)).Outcome.ShouldBe("released");
+        Directory.Exists(arm.Run).ShouldBeFalse();
+        Console.WriteLine($"Slot Git calls including in-process reads={scratch.Argv.Count}");
         string PathOf(string hash) => Path.Combine(dir, hash);
         string Route(string hash) => PathFor(task) + "/import/" + hash;
-        await File.WriteAllBytesAsync(PathOf(digest), bytes);
+        File.Exists(PathOf(digest)).ShouldBeTrue("retained journal missing after release");
+        var bytes = await File.ReadAllBytesAsync(PathOf(digest), ct);
+        TaskPhase.Digest(bytes).ShouldBe(digest);
+        var partialDigest = Directory.EnumerateFiles(dir).Select(Path.GetFileName).Single(name => name != digest)!;
         (await client.PostAsync(Route(digest), null)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         async Task Reject(byte[] bad, string? hash = null)
         {
@@ -266,13 +287,18 @@ public sealed partial class TaskTimingEndpointTests(TimingApiFixture fixture)
         var args = new[] { "import", task.Id.ToString(), "--digest", digest };
         (await w.Success(op, args)).ShouldContain("stored");
         (await w.Success(op, args)).ShouldContain("replay");
+        (await w.Success(op, args)).ShouldContain("replay");
+        (await w.Success(op, "import", task.Id.ToString(), "--digest", partialDigest)).ShouldContain("stored");
+        var recovered = await w.Get(task);
+        recovered.GetProperty("coverage").GetString().ShouldBe("partial");
+        Events(recovered).Single(e => e.EventId == interruptedId).DurationSeconds.ShouldBe(5);
         var legacy = JsonSerializer.SerializeToUtf8Bytes(new { schemaVersion = 2, runId = "20251128-000000-1234",
             rows = Array.Empty<int>(), startedAt = w.Now.AddSeconds(-9), endedAt = w.Now, wallSeconds = 9 });
         var legacyDigest = TaskPhase.Digest(legacy);
         await File.WriteAllBytesAsync(PathOf(legacyDigest), legacy);
         (await op.PostAsync(Route(legacyDigest), null)).StatusCode.ShouldBe(HttpStatusCode.OK);
         var view = await w.Get(task);
-        view.GetProperty("provenance").EnumerateArray().Count(p => p.GetProperty("origin").GetString() == "import").ShouldBe(1);
+        view.GetProperty("provenance").EnumerateArray().Count(p => p.GetProperty("origin").GetString() == "import").ShouldBe(2);
         var old = Events(view).Single(e => e.Producer == "legacy");
         old.AttemptId.ShouldBeNull();
         old.Attempt.ShouldBeNull();
@@ -317,7 +343,9 @@ public sealed partial class TaskTimingEndpointTests(TimingApiFixture fixture)
         (one.Length + two.Length).ShouldBeGreaterThan(65536);
         (await Post(client, active, one)).Body.ShouldContain("stored");
         var before = await w.Read(active.Id);
-        (await Post(client, active, two)).Body.ShouldContain("truncated");
+        var overflow = await Post(client, active, two);
+        overflow.Body.ShouldContain("truncated");
+        overflow.Code.ShouldBe(HttpStatusCode.Conflict);
         var image = await w.Read(active.Id);
         image!.Payload.ShouldBe(before!.Payload);
         Encoding.UTF8.GetByteCount(image.Payload).ShouldBeLessThanOrEqualTo(65536);

@@ -152,9 +152,10 @@ public sealed partial class TaskTimingEndpointTests
     }
 
     private static async Task<(AgentTaskStatus Status, string Digest, int Notes, int Debts)> Settle(
-        TimingWorld w, AgentTask task, TaskTimingObserver observer, bool success)
+        TimingWorld w, AgentTask task, TaskTimingObserver observer, bool success, Guid? caller = null, ReportWorkspace? retained = null)
     {
-        await using var workspace = new ReportWorkspace();
+        await using var owned = retained == null ? new ReportWorkspace() : null;
+        var workspace = retained ?? owned!;
         var settings = new DelegationSettings { ReportStorageRoot = workspace.Main, DistillMinChars = 1 };
         var git = DispatchProxy.Create<IGitWorkspace, OutsideRepository>();
         var progress = new FakeTaskProgressGit();
@@ -174,7 +175,7 @@ public sealed partial class TaskTimingEndpointTests
                 collection.AddSingleton<IAgentReportStore>(store);
             });
         var session = task.AgentSessionId!.Value;
-        var parent = await AgentTaskReplyIntegrationTests.SeedSessionAsync(w.Root, w.Connection);
+        var parent = caller ?? await AgentTaskReplyIntegrationTests.SeedSessionAsync(w.Root, w.Connection);
         const string report = "Work complete. The retained result is available for inspection.";
         await using (var db = w.Db())
         {

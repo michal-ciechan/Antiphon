@@ -1,4 +1,6 @@
 using Antiphon.Server.Application.Services;
+using Antiphon.Server.Infrastructure.Orchestration;
+using Microsoft.Extensions.Logging.Abstractions;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
@@ -27,14 +29,16 @@ public sealed partial class TaskTimingEndpointTests
     }
 
     [Test]
-    public async Task ReportReceipt()
+    public async Task ReportReceipt(CancellationToken ct)
     {
         await using var w = await fixture.WorldAsync();
         var fault = new Fault();
+        var flushes = new CompletionNoteFlushQueue();
+        await using var workspace = new ReportWorkspace();
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
         {
             ConnectionString = w.Connection, AlwaysOn = false,
-            ConfigureServices = services => services.AddSingleton<LandDeliveryBoundary>(fault),
+            ConfigureServices = services => services.AddSingleton<LandDeliveryBoundary>(fault).AddSingleton(flushes),
         });
         var observer = Observer(w);
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow.AddMinutes(1));
@@ -42,16 +46,22 @@ public sealed partial class TaskTimingEndpointTests
         {
             await using var db = w.Db();
             await new AgentTaskLandNotificationService(new LandNotificationStore(db), new EfUnitOfWork(db),
-                h.Queue, new CompletionNoteFlushQueue(), h.Runtime, clock, fault, timing: observer).ReconcileAsync(id, default);
+                h.Queue, flushes, h.Runtime, clock, fault, timing: observer).ReconcileAsync(id, default);
             return await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == id);
         }
         async Task<AgentTaskLandNotification> Seed()
         {
+            var task = await w.Seed();
+            task.AgentSessionId = await AgentTaskReplyIntegrationTests.SeedSessionAsync(w.Root, w.Connection);
             await using var db = w.Db();
-            var note = await LandReceiptFixture.SeedAsync(db, h.SessionId,
-                detail: "Committed report for the caller\n" + Guid.NewGuid() + "\nDistinct final line of the complete report.");
-            note.Kind = LandNotificationKind.TaskCompletion;
-            await db.SaveChangesAsync();
+            await db.AgentTasks.Where(t => t.Id == task.Id).ExecuteUpdateAsync(s => s
+                .SetProperty(t => t.AgentSessionId, task.AgentSessionId)
+                .SetProperty(t => t.DispatchedAt, task.CreatedAt), ct);
+            await Settle(w, task, observer, true, h.SessionId, workspace);
+            var note = await db.AgentTaskLandNotifications.SingleAsync(n => n.TaskId == task.Id, ct);
+            var snapshot = TaskCompletionNotification.TryReadSnapshot(note.CompletionSnapshotJson).ShouldNotBeNull();
+            snapshot.SourceEventId.ShouldBe(note.SourceEventId);
+            (await db.AgentTaskEvents.SingleAsync(e => e.Id == note.SourceEventId, ct)).LoadAttempt.ShouldBe(1);
             return note;
         }
 
@@ -59,7 +69,7 @@ public sealed partial class TaskTimingEndpointTests
         var failed = await Reconcile(note.Id);
         failed.QueueMessageId.ShouldBeNull();
         failed.State.ShouldBe(LandNotificationState.RetryPending);
-        (await w.Read(note.TaskId)).ShouldBeNull();
+        failed.ConfirmedAt.ShouldBeNull();
         fault.Refuse = false;
         clock.Advance(TimeSpan.FromMinutes(1));
         foreach (var busy in new[] { true, false })
@@ -72,11 +82,24 @@ public sealed partial class TaskTimingEndpointTests
             var count = h.Adapter.SubmittedBodies.Count;
             if (busy)
             {
-                await h.Queue.FlushIfIdleAsync(h.SessionId, default);
+                await Reconcile(current.Id);
                 h.Adapter.SubmittedBodies.Count.ShouldBe(count);
                 await h.MarkIdleAsync();
             }
-            await h.Queue.FlushIfIdleAsync(h.SessionId, default);
+            var submitted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var insert = h.Adapter.OnSubmitted!;
+            h.Adapter.OnSubmitted = async text => { await insert(text); submitted.TrySetResult(); };
+            using var worker = new CompletionNoteWorkHostedService(h.Provider.GetRequiredService<IServiceScopeFactory>(),
+                flushes, new SpecialistFailureQueue(), clock, NullLogger<CompletionNoteWorkHostedService>.Instance);
+            await worker.StartAsync(ct);
+            try
+            {
+                await submitted.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+                var gate = h.Queue.GetLock(h.SessionId);
+                await gate.WaitAsync(ct);
+                gate.Release();
+            }
+            finally { await worker.StopAsync(ct); h.Adapter.OnSubmitted = insert; }
             h.Adapter.SubmittedBodies.Count.ShouldBe(count + 1);
             var confirmed = await Reconcile(current.Id);
             confirmed.State.ShouldBe(LandNotificationState.Confirmed, confirmed.LastErrorCode);
@@ -89,15 +112,23 @@ public sealed partial class TaskTimingEndpointTests
             var prompt = await db.TranscriptEntries.SingleAsync(t => t.AgentSessionId == h.SessionId
                 && t.Sequence == confirmed.ConfirmingPromptSequence);
             prompt.Kind.ShouldBe(TranscriptKinds.UserPrompt);
-            PromptSubmissionMatch.IsCompleteIn(current.Body, prompt.Text!).ShouldBeTrue();
+            var rendering = TaskCompletionNotification.TryReadDelivery(confirmed.CompletionDeliveryJson).ShouldNotBeNull();
+            rendering.MemberQueueIds.ShouldContain(queued.Id);
+            PromptSubmissionMatch.IsCompleteIn(rendering.WireText, prompt.Text!).ShouldBeTrue();
             await Reconcile(current.Id);
             var task = await db.AgentTasks.SingleAsync(t => t.Id == current.TaskId);
             Events(await w.Get(task)).Single(e => e.Phase == "caller-delivery").OperationId.ShouldBe(current.Id);
         }
 
-        var partial = await Reconcile((await Seed()).Id);
+        // A complete prompt can arrive after a later attempt has already taken over.
+        var delayed = await Seed();
+        var partial = await Reconcile(delayed.Id);
         await using var read = w.Db();
         var row = await read.SessionQueuedMessages.SingleAsync(m => m.Id == partial.QueueMessageId);
+        var stored = await read.AgentTaskLandNotifications.SingleAsync(n => n.Id == partial.Id, ct);
+        stored.CompletionDeliveryJson = System.Text.Json.JsonSerializer.Serialize(new TaskCompletionNotification.Delivery(
+            1, "raw", partial.Body, partial.Body, TaskCompletionNotification.Sha256(partial.Body), [row.Id],
+            null, null, DateTime.UtcNow), System.Text.Json.JsonSerializerOptions.Web);
         row.Status = QueuedMessageStatus.Sent;
         row.DeliveryAttempts = 1;
         row.LastDeliveryBaselineSequence = await h.CurrentTranscriptMaxSequenceAsync();
@@ -109,8 +140,13 @@ public sealed partial class TaskTimingEndpointTests
         var target = await read.AgentTasks.SingleAsync(t => t.Id == partial.TaskId);
         (await Reconcile(partial.Id)).ConfirmedAt.ShouldBeNull();
         (await w.Get(target)).GetProperty("delivery").GetString().ShouldBe("unknown");
+        target.Attempt = 2;
+        target.AgentSessionId = Guid.NewGuid();
+        await read.SaveChangesAsync(ct);
         var sequence = await h.InsertTranscriptEntryAsync(TranscriptKinds.UserPrompt, partial.Body);
         (await Reconcile(partial.Id)).ConfirmingPromptSequence.ShouldBe(sequence);
-        (await w.Get(target)).GetProperty("delivery").GetString().ShouldBe("confirmed");
+        var view = await w.Get(target);
+        Events(view).Single(e => e.Phase == "caller-delivery").Attempt.ShouldBe(1);
+        view.GetProperty("delivery").GetString().ShouldBe("unknown");
     }
 }

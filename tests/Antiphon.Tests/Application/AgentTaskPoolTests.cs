@@ -2294,7 +2294,7 @@ public class AgentTaskPoolTests
 
     // ---- helpers ---------------------------------------------------------------------------
 
-    private static (AgentTaskDispatcher Dispatcher, RecordingSessionStopper Stopper, ServiceProvider Provider)
+    internal static (AgentTaskDispatcher Dispatcher, RecordingSessionStopper Stopper, ServiceProvider Provider)
         CreateHarness(TimeProvider? timeProvider = null, string? connectionString = null,
             List<RecordingLogEntry>? logs = null, Action<IServiceCollection>? configureServices = null)
     {
@@ -2352,7 +2352,7 @@ public class AgentTaskPoolTests
         return (provider.CreateScope().ServiceProvider.GetRequiredService<AgentTaskDispatcher>(), stopper, provider);
     }
 
-    private static async Task<(Guid AgentId, Guid SessionId)> SeedWarmAgentAsync(
+    internal static async Task<(Guid AgentId, Guid SessionId)> SeedWarmAgentAsync(
         string directory, AgentModelLevel level, int idleMinutes, Guid? reservedForRoot = null,
         Guid? projectId = null, AgentKind kind = AgentKind.ClaudeCode,
         string? launchEnvJson = null, string? connectionString = null, string? effectiveModelId = null)
@@ -2417,7 +2417,7 @@ public class AgentTaskPoolTests
         return project.Id;
     }
 
-    private static async Task<AgentTask> SeedQueuedTaskAsync(
+    internal static async Task<AgentTask> SeedQueuedTaskAsync(
         string directory,
         AgentModelLevel level,
         string goal = "do the next piece of work",
@@ -2458,7 +2458,7 @@ public class AgentTaskPoolTests
     }
 
     /// <summary>A settled task this session already ran — the "previous work" a reuse compacts away.</summary>
-    private static async Task<AgentTask> SeedSettledTaskOnAsync(
+    internal static async Task<AgentTask> SeedSettledTaskOnAsync(
         Guid agentId, Guid sessionId, string directory, string? tokenHash, string? connectionString = null)
     {
         var id = Guid.NewGuid();

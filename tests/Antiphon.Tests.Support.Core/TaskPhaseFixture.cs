@@ -13,6 +13,8 @@ internal sealed class TaskPhaseFixture(string repo, Guid task, Guid session) : I
     internal readonly ControlledTimeProvider Clock = new(new DateTimeOffset(2026, 12, 23, 0, 0, 0, TimeSpan.Zero));
     internal readonly FakeDriver Driver = new();
     internal readonly StringWriter Console = new();
+    internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? Assignment { get; init; }
+    internal Guid? LaunchTask { get; init; }
     internal string? Token { get; init; } = "fixture";
     internal TimingFault Fault { get; init; }
     internal bool Observe { get; init; }
@@ -65,6 +67,7 @@ internal sealed class TaskPhaseFixture(string repo, Guid task, Guid session) : I
         });
         using var handler = new Handler(async (message, token) =>
         {
+            if (Assignment != null && message.Method == HttpMethod.Get) return await Assignment(message, token);
             if (message.RequestUri!.AbsolutePath.EndsWith("/current-assignment"))
                 return new HttpResponseMessage(HttpStatusCode.OK)
                 {
@@ -94,7 +97,7 @@ internal sealed class TaskPhaseFixture(string repo, Guid task, Guid session) : I
             RepoRoot = repo, Driver = driver ?? Driver, Slots = this, SourceCapture = _ => source,
             EnvironmentLookup = key => key switch
             {
-                "ANTIPHON_TASK_ID" when !Suppress => task.ToString(),
+                "ANTIPHON_TASK_ID" when !Suppress => (LaunchTask ?? task).ToString(),
                 "ANTIPHON_SESSION_ID" when !Suppress => session.ToString(),
                 "ANTIPHON_API" => "http://url-canary.test",
                 "ANTIPHON_TASK_TOKEN" => Token,
