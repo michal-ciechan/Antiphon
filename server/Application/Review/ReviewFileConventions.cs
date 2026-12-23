@@ -1,4 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text;
+using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review.Abf;
 using Antiphon.Server.Application.Review.Execution;
@@ -12,15 +14,15 @@ namespace Antiphon.Server.Application.Review;
 public sealed record ReviewConventionViolation(string Rule, int Line, string Title, string Message);
 
 /// <summary>
-/// GitHub #142: the deterministic file-conventions step (no model call). Each changed file at the head is compared with the
+/// GitHub #142: the deterministic file-conventions step (no model call). Each eligible changed file at the head is compared with the
 /// repo's declared text conventions (<c>.gitattributes</c>, <c>.editorconfig</c>, <c>.yamllint</c>, read at the base so a PR
 /// cannot relax its own standard) and with its own base version: line endings, final newline, trailing whitespace on added
 /// lines and indentation on added lines. A rule no config declares is inferred from the majority of sibling files in the same
 /// folder (a bounded number of reads). Resolved line-ending and final-newline rules report violations introduced since the
 /// base. Without a resolved rule, the step still reports line-ending flips and removed final newlines. Findings
-/// carry check ids <c>file-conventions/&lt;rule&gt;</c>, one per file and rule, anchored to the first line that breaks it, and
-/// join collate as one more group (like the SARIF step). Runs before <c>simple-change</c>, so it runs on every path: a change
-/// with a convention finding is not simple and takes the normal review, which posts the finding. GitHub #195: for an edited
+/// carry check ids <c>file-conventions/&lt;rule&gt;</c>, one per rule anchored in the first affected file. Multi-file findings
+/// show up to five examples and store every path in the check detail. They join collate as one more group (like the SARIF
+/// step). Runs before <c>simple-change</c>, so a convention finding takes the normal review. GitHub #195: for an edited
 /// file, its own dominant style at the base wins over a config value it disagrees with (<see cref="WithFileStyle"/>); each
 /// rule has its own switch and Exclude globs, and Exclude globs skip whole files.
 /// </summary>
@@ -488,7 +490,7 @@ public static class ReviewFileConventions
         var lineEndings = settings.LineEndingsSourceName();
         var classifier = walk.Services.GetService<ReviewFileClassifier>() ?? ReviewFileClassifier.Default;
         var reader = new ConventionReader(walk.Host, walk.Binding.Target, range.BaseSha, classifier, settings, lineEndings);
-        var findings = new List<AbfFinding>();
+        var groups = new OrderedDictionary<string, RuleHits>(StringComparer.Ordinal);
         var checkedFiles = 0;
         var skipped = 0;
         var excluded = new SortedSet<string>(StringComparer.Ordinal);
@@ -576,17 +578,26 @@ public static class ReviewFileConventions
                     continue;
                 if (AnchorLine(lines, violation.Line) is not { } line)
                     continue;
-                findings.Add(new AbfFinding($"C{findings.Count + 1}", CheckId(violation.Rule), settings.SeverityFor(violation.Rule), 1.0, file.Path,
-                    lines[line - 1].Text.Trim(), violation.Message, violation.Title, [Group], new AbfLineRange(line, line), null, line));
+                if (!groups.TryGetValue(violation.Rule, out var hits))
+                    groups[violation.Rule] = hits = new RuleHits(lines[line - 1].Text.Trim(), line);
+                hits.Add(file.Path, violation);
             }
         }
 
-        var checks = findings.GroupBy(f => f.Check, StringComparer.Ordinal)
-            .Select(g => new AbfCheckStatus(g.Key, "ran", null, g.Select(f => f.Id).ToList(), 0)).ToList();
+        var findings = new List<AbfFinding>();
+        var checks = new List<AbfCheckStatus>();
+        foreach (var hits in groups.Values)
+        {
+            var finding = hits.Finding($"C{findings.Count + 1}", settings.SeverityFor(hits.Rule));
+            findings.Add(finding);
+            var detail = hits.Paths.Count > 1 ? JsonSerializer.Serialize(hits.Paths) : null;
+            checks.Add(new AbfCheckStatus(finding.Check, "ran", detail, [finding.Id], 0));
+        }
+        var affectedFiles = groups.Values.SelectMany(g => g.Paths).Distinct(StringComparer.Ordinal).Count();
         // CARD-2308: a file whose base could not be read is never part of a clean "No file-convention findings" claim.
         var summary = findings.Count > 0
-            ? $"{findings.Count} file-convention findings in {findings.Select(f => f.File).Distinct(StringComparer.Ordinal).Count()} of {checkedFiles} files: "
-                + string.Join(", ", findings.GroupBy(f => f.Check[CheckPrefix.Length..], StringComparer.Ordinal).Select(g => $"{g.Count()} {g.Key}"))
+            ? $"{findings.Count} file-convention findings in {affectedFiles} of {checkedFiles} files: "
+                + string.Join(", ", groups.Values.Select(g => $"{g.Paths.Count} {g.Rule}"))
                 + (unverified.Count > 0 ? $"; {unverified.Count} unverified against their base (unreadable)" : "")
             : unverified.Count > 0
                 ? $"{unverified.Count} of {checkedFiles} files unverified against their base (unreadable); the checks that ran found nothing"
@@ -624,6 +635,70 @@ public static class ReviewFileConventions
     }
 
     private const int MaxFileOwnInSummary = 10;
+
+    private sealed class RuleHits(string anchor, int line)
+    {
+        private const int MaxExamples = 5;
+        private const int MaxFieldChars = 512;
+        private readonly List<ReviewConventionViolation> _examples = [];
+        public List<string> Paths { get; } = [];
+        public string Rule => _examples[0].Rule;
+
+        public void Add(string path, ReviewConventionViolation violation)
+        {
+            // The whole-range walk is ordinal, so a repeated path can only be the last one.
+            if (Paths.Count > 0 && Paths[^1] == path)
+                return;
+            Paths.Add(path);
+            if (_examples.Count < MaxExamples)
+                _examples.Add(violation);
+        }
+
+        public AbfFinding Finding(string id, string severity)
+        {
+            var first = _examples[0];
+            var title = Paths.Count == 1 ? first.Title : Rule switch
+            {
+                ReviewFileConventionsSettings.LineEndingsRule => "Line endings",
+                ReviewFileConventionsSettings.FinalNewlineRule => "Final newline",
+                ReviewFileConventionsSettings.TrailingWhitespaceRule => "Trailing whitespace",
+                ReviewFileConventionsSettings.IndentStyleRule => "Indentation style",
+                ReviewFileConventionsSettings.IndentSizeRule => "Indent width",
+                _ => Rule,
+            };
+            return new AbfFinding(id, CheckId(Rule), severity, 1.0, Paths[0], anchor,
+                Paths.Count == 1 ? first.Message : Body(), title, [Group], new AbfLineRange(line, line), null, line);
+        }
+
+        private string Body()
+        {
+            var clipped = false;
+            var body = new StringBuilder($"{Paths.Count} files affected.\n");
+            for (var i = 0; i < _examples.Count; i++)
+            {
+                var example = _examples[i];
+                body.Append($"\n- `{Display(Paths[i])}`:{example.Line} — `{Display(example.Message)}`");
+            }
+            var remaining = Paths.Count - _examples.Count;
+            if (remaining > 0)
+                body.Append(remaining == 1 ? "\n\n1 more file." : $"\n\n{remaining} more files.");
+            if (remaining > 0 || clipped)
+                body.Append("\n\nSee the conventions node's check detail for the full file list.");
+            return body.ToString();
+
+            string Display(string value)
+            {
+                var escaped = value.ReplaceLineEndings("\\n").Replace("`", "\\u0060");
+                if (escaped.Length <= MaxFieldChars)
+                    return escaped;
+                clipped = true;
+                var end = MaxFieldChars - 1;
+                if (char.IsHighSurrogate(escaped[end - 1]))
+                    end--;
+                return escaped[..end] + "…";
+            }
+        }
+    }
 
     private static bool IsReviewableText([NotNullWhen(true)] string? text, int maxFileChars) =>
         text is not null && text.Length <= maxFileChars && !text.Contains('\0');
