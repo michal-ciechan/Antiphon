@@ -209,6 +209,75 @@ public sealed class LinuxOnlyCensusLexerTests
             // */
             #endif
             """, ["fixture|ListedTests|"], problems: [Refusal(8)]);
+        // A different lexical state is enough to refuse, even if the apparent type is unchanged.
+        foreach (var (name, open, close) in new[]
+        {
+            ("block", "/*", "*/"),
+            ("verbatim", "string s = @\"", "\";"),
+            ("raw", "string s = \"\"\"", "\"\"\";"),
+        })
+        {
+            cases.Check("conditional-" + name, $$"""
+                class Owner {
+                #if DEBUG
+                {{open}}
+                #endif
+                #if DEBUG
+                {{close}}
+                    [NLO("x")] public void Run() {}
+                #endif
+                }
+                """, [], [], [Refusal(7)]);
+        }
+        cases.Check("active-hidden-directives", """
+            #if RELEASE
+            /*
+            #endif
+            #if RELEASE
+            */
+            class Owner {
+                [NLO("x")] public void Run() {}
+            }
+            #endif
+            """, [], [], [Refusal(7)]);
+        cases.Check("partial-alternatives", """
+            partial class ListedTests {}
+            #if DEBUG
+            partial class ListedTests {
+            #elif OTHER
+            partial class OtherTests {
+            #else
+            partial class UnlistedTests {
+            #endif
+            #if OUTER
+            #if INNER
+                [NLO("x")] public void Run() {}
+            #endif
+            #endif
+            }
+            """, [], [], [Refusal(11)]);
+        cases.Check("literal-directives-before-owner", """"
+            class Owner {
+                // #if DEBUG
+                /*
+                #else
+                */
+                string verbatim = @"
+                #elif OTHER
+                ";
+                string raw = """
+                    #endif
+                    """;
+            #if OUTER
+            #if INNER
+            #elif OTHER
+            #else
+                // #endif
+                [NLO("x")] public void Run() {}
+            #endif
+            #endif
+            }
+            """", ["fixture|Owner|Run"]);
         cases.Check("broken-view", "#if false\nclass Broken { string V = ; }\n" + M + "\n#endif",
             [], [], [$"lexer-failure:{P}:2:CS1525"]);
         const string split = "[NLO(\"x\")]\n#if WINDOWS\nclass A { }\n#else\nclass B { }\n#endif";
@@ -278,7 +347,7 @@ public sealed class LinuxOnlyCensusLexerTests
         arms[0] = "#if false\n// NLO\n[NLO(\"x\")] class C1 { }\n#endif";
         cases.Check("at-cap", string.Join("\n", arms.Take(256)), Enumerable.Range(1, 256).Select(i => $"fixture|C{i}|").ToArray());
         cases.Check("unrelated", "#if A || B || C || D || E || F || G || H || I\n#endif\n#if false\n" + M + "\n#endif");
-        cases.Rows.ShouldAllPass(13);
+        cases.Rows.ShouldAllPass(19);
     }
 }
 
