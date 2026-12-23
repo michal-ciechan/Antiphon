@@ -76,6 +76,7 @@ public sealed partial class ExternalTrackerSyncService
             return (0, null);
 
         HashSet<Guid>? deferred = null;
+        var candidateReads = 0;
         var cache = new TrackerCache();
         var changedBoardIds = new HashSet<Guid>();
         var syncedIssues = 0;
@@ -112,6 +113,7 @@ public sealed partial class ExternalTrackerSyncService
             }
 
             IReadOnlyList<TrackedIssue> issues;
+            candidateReads++;
             try
             {
                 issues = await cache.FetchCandidatesAsync(tracker, config, readToken);
@@ -119,6 +121,10 @@ public sealed partial class ExternalTrackerSyncService
             // A dependency deadline can cancel the read while the tick is still live.
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
+                // Give an interrupted board a fresh turn, but never let the first read
+                // consume the entire budget and put itself first again on the next tick.
+                if (candidateReads > 1 && readToken.IsCancellationRequested)
+                    (deferred ??= []).Add(board.Id);
                 _logger.LogWarning(ex, "Tracker sync failed for board {BoardId}", board.Id);
                 continue;
             }

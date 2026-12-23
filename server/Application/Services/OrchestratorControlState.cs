@@ -59,7 +59,7 @@ public sealed class OrchestratorControlState
         }
     }
 
-    // Resume only unstarted boards on the next tick, even inside the normal sync interval.
+    // Resume deferred boards on the next tick, even inside the normal sync interval.
     // Keeping IDs here lets a fresh scope reload the boards without relying on database order.
     internal IReadOnlySet<Guid>? DeferredTrackerBoards
     {
