@@ -24,8 +24,10 @@ bare Git repositories that are absent from a fixture's checkout registry. Fault 
 delete a loose Git object during assertions clear that object's attributes at the fault cut.
 The C578 fixture also uses its unique Fx.OutputPath for cancellation runs, so a prior completed
 case cannot supply their build output. The forced-Windows witness is `C487ReadOnlyCleanupWitnessTests`, in process
-over the C# twin of that cleanup (`NightlyFixture.ClearOwnedReadOnly`). The Windows C1050 audits require their native apphost and
-trusted checkpoint source stamp.
+over the C# twin of that cleanup (`NightlyFixture.ClearOwnedReadOnly`). The Windows C1050 and C1210 audits
+launch the declaring test DLL with `dotnet exec` and record the executable and argument list in
+`child.json`. They require no adjacent apphost. Checkpoint credit requires verified build provenance
+for that DLL and the matching source stamp.
 
 CARD-1022 release A: the five PTY assembly guards clear inherited `ANTIPHON_PTY_BACKEND`;
 the isolated default is ModernConPty on Windows (both staged files required) and UnixPty

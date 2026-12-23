@@ -250,9 +250,9 @@ public sealed class WindowsUnitPlatformAdmissionTests
                 new XAttribute("failed", 0), new XAttribute("notExecuted", notExecuted)))));
     }
 
-    private sealed record LaunchSpec(bool AppHostExists, bool SourceVerified, Dictionary<string, string?> Environment);
+    private sealed record LaunchSpec(bool DllExists, bool SourceVerified, Dictionary<string, string?> Environment);
 
-    private static LaunchSpec PrepareChildLaunch(bool appHostExists, bool sourceVerified, IDictionary<string, string?> inherited)
+    private static LaunchSpec PrepareChildLaunch(bool dllExists, bool sourceVerified, IDictionary<string, string?> inherited)
     {
         var environment = new Dictionary<string, string?>(inherited, StringComparer.OrdinalIgnoreCase);
         foreach (var key in environment.Keys.Where(key => key.StartsWith("ANTIPHON_C", StringComparison.OrdinalIgnoreCase)
@@ -262,12 +262,12 @@ public sealed class WindowsUnitPlatformAdmissionTests
             environment.Remove(key);
         environment[ProductionRunnerGuard.BaseUrlEnvVar] = ProductionRunnerGuard.DeadRunnerBaseUrl;
         environment[ProductionRunnerGuard.CheckInterpreterEnvVar] = "false";
-        return new LaunchSpec(appHostExists, sourceVerified, environment);
+        return new LaunchSpec(dllExists, sourceVerified, environment);
     }
 
     private static void ValidateLaunch(LaunchSpec launch)
     {
-        launch.AppHostExists.ShouldBeTrue("c1210-child-apphost");
+        launch.DllExists.ShouldBeTrue("c1210-child-dll");
         launch.SourceVerified.ShouldBeTrue("c1210-child-source-stamp");
         launch.Environment.Keys.Any(key => key.StartsWith("ANTIPHON_C", StringComparison.OrdinalIgnoreCase)
             && key.EndsWith("_WORKER", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse("c1210-child-worker");
@@ -295,8 +295,8 @@ public sealed class WindowsUnitPlatformAdmissionTests
         ValidateLaunch(safe);
         AssertSourceStampVectors();
         safe.Environment["C1210_KEEP"].ShouldBe("sentinel", "c1210-child-environment-preserved");
-        foreach (var (spec, label) in new[] { (safe with { AppHostExists = false }, "c1210-child-apphost"),
-                     (safe with { SourceVerified = false }, "c1210-child-source-stamp") })
+        foreach (var (spec, label) in new[] { (PrepareChildLaunch(false, true, inherited), "c1210-child-dll"),
+                     (PrepareChildLaunch(true, false, inherited), "c1210-child-source-stamp") })
             Should.Throw<ShouldAssertException>(() => ValidateLaunch(spec), "c1210-negative: " + label).Message.ShouldContain(label);
         foreach (var (key, value, label) in new[] { ("ANTIPHON_C1210_WORKER", "1", "c1210-child-worker"),
                      ("C885_REPEAT", "5", "c1210-child-repeat"), ("ANTIPHON_CHECKPOINT_NONCE", "inherited", "c1210-child-nonce"),
@@ -353,14 +353,14 @@ public sealed class WindowsUnitPlatformAdmissionTests
     {
         WindowsUnitSkipRoster.SkipOnLinux(nameof(WindowsUnitPlatformAdmissionTests), nameof(C1210_Windows_linux_only_outcomes_are_exact));
         var assembly = typeof(WindowsUnitPlatformAdmissionTests).Assembly;
-        var apphost = Path.Combine(Path.GetDirectoryName(assembly.Location)!, "Antiphon.Tests.exe");
-        var psi = new ProcessStartInfo(apphost)
+        var assemblyPath = assembly.Location;
+        var psi = new ProcessStartInfo("dotnet")
         {
             UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
             WorkingDirectory = DelegateScriptRunner.RepoRoot,
         };
         var root = Path.Combine(DelegateScriptRunner.RepoRoot, ".antiphon", "c1210-audit", Guid.NewGuid().ToString("N"));
-        foreach (var argument in new[] { "--treenode-filter", ChildFilter, "--report-trx", "--report-trx-filename", "raw.trx",
+        foreach (var argument in new[] { "exec", assemblyPath, "--treenode-filter", ChildFilter, "--report-trx", "--report-trx-filename", "raw.trx",
                      "--results-directory", root, "--output", "Detailed" }) psi.ArgumentList.Add(argument);
         string[] expected = ["exec", typeof(WindowsUnitPlatformAdmissionTests).Assembly.Location, "--treenode-filter",
             ChildFilter, "--report-trx", "--report-trx-filename", "raw.trx", "--results-directory", root, "--output", "Detailed"];
@@ -376,14 +376,15 @@ public sealed class WindowsUnitPlatformAdmissionTests
         source.DirtyFiles.ShouldBe(0, "c1210-child-source-stamp: clean source");
         source.CaptureStatus.ShouldBe("known", "c1210-child-source-stamp");
         var binding = OuterRowBuildStamp.EnsureForBuildOutput(DelegateScriptRunner.RepoRoot, source);
-        var launch = PrepareChildLaunch(File.Exists(apphost), binding.Check() == "verified", psi.Environment);
+        var launch = PrepareChildLaunch(Path.IsPathFullyQualified(assemblyPath) && File.Exists(assemblyPath),
+            binding.Check() == "verified", psi.Environment);
         ValidateLaunch(launch);
         psi.Environment.Clear();
         foreach (var pair in launch.Environment) psi.Environment[pair.Key] = pair.Value;
         Directory.CreateDirectory(root);
         var stamp = Path.Combine(root, "checkpoint-build-source.json");
         File.Copy(binding.PathName, stamp);
-        var assemblyHash = Hash(assembly.Location);
+        var assemblyHash = Hash(assemblyPath);
         var stampHash = Hash(stamp);
         var started = DateTimeOffset.UtcNow;
         using var process = Process.Start(psi)!;
@@ -402,13 +403,13 @@ public sealed class WindowsUnitPlatformAdmissionTests
             await File.WriteAllTextAsync(Path.Combine(root, "child.json"), JsonSerializer.Serialize(new
             {
                 executable, argv, pid = process.Id, started, ended = DateTimeOffset.UtcNow,
-                exit = process.ExitCode, assemblyPath = assembly.Location, assemblySha256 = assemblyHash,
+                exit = process.ExitCode, assemblyPath, assemblySha256 = assemblyHash,
                 mvid = assembly.ManifestModule.ModuleVersionId, stampSha256 = stampHash,
                 rawTrxSha256 = File.Exists(raw) ? Hash(raw) : null, source.Commit,
             }), CancellationToken.None);
             Console.WriteLine("C1210 audit artifacts=" + root);
         }
-        Hash(assembly.Location).ShouldBe(assemblyHash, "c1210-child-assembly");
+        Hash(assemblyPath).ShouldBe(assemblyHash, "c1210-child-assembly");
         Hash(binding.PathName).ShouldBe(stampHash, "c1210-child-source-stamp");
         File.Exists(Path.Combine(root, "raw.trx")).ShouldBeTrue("c1210-trx-root: child receipt");
         Audit(XDocument.Load(Path.Combine(root, "raw.trx")), WindowsUnitSkipRoster.Native,
