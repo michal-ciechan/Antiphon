@@ -1234,6 +1234,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                 invariantPrefix = Invariant ? new { complete = true, executedGroups = 1 } : null, preparationComplete = true, unresolved = Array.Empty<string>(), historyFallbackReason = first ? "history-not-requested" : "", historyDigest = first ? "" : NightlyPaths.FileSha256(Seed), entries });
             var summary = JsonSerializer.SerializeToNode(new { runId = run, attempt = "1", candidateId = Id(sha), sha, expectedSha = sha,
                 gitRef = "origin/" + Line, logDir = log, timingRoot = timing, profile = "rc", trigger = "rc", startedAt = Now,
+                completedAt = Now, outcome = old ? "TESTS" : "green",
                 coverageScope = scope, platform = "windows", policyHash = policy.PolicyHash, selectedSuites = policy.RequiredSuites,
                 requiredSuites = policy.RequiredSuites, selectionAttemptDigest = NightlyPaths.FileSha256(Path.Combine(attempt, "selection-attempt.json")),
                 impactDigest = selector["impactDigest"]?.ToString(), reasons = Array.Empty<string>(), coverageComplete = !old, testsPassed = !old,
