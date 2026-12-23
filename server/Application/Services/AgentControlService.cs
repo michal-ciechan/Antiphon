@@ -243,7 +243,13 @@ public sealed class AgentControlService : ICompactionContinuationResume
         if (!alreadyLive && herdrState.HerdrFailureHeldAt is not null)
             throw new ConflictException(_herdr.HeldMessage(agent.Name, herdrState), IHerdrLane.HeldCode);
         if (!alreadyLive && Guid.TryParse(agent.PersistentSessionId, out var pendingId) && _launchQueue.Owns(pendingId))
+        {
+            if (!string.IsNullOrWhiteSpace(request.Prompt))
+                throw new ConflictException(
+                    "The previous launch is still settling. No prompt was accepted. Retry Start after cleanup.",
+                    "standing_start_cleanup_pending");
             return await _agentService.GetByIdAsync(agent.Id, ct);
+        }
 
         if (request.CapacityRecovery)
         {
