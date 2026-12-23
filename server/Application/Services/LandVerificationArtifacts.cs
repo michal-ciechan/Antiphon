@@ -95,27 +95,33 @@ public sealed class LandVerificationArtifacts
     }
 
     /// <summary>
-    /// CARD-1994: keeps the newest <see cref="KeepSetAside"/> set-aside generations and deletes older ones.
+    /// Expire abandoned builds, then keep the newest <see cref="KeepSetAside"/> remaining set-asides.
     /// Callers hold the land execution lock, so no other land is building here. Only owned, unlinked,
     /// generation-named direct children of the root that no pointer names are candidates; a failure
     /// to prune is a diagnostic, never a cold land.
     /// </summary>
-    private static void Prune(string root, string owner, string active, Action<string> diagnostic)
+    private void Prune(string root, string owner, string active, Action<string> diagnostic)
     {
+        static bool IsGenerationId(string id) => id.Length == 32 && Guid.TryParseExact(id, "N", out _);
+
         try
         {
-            var referenced = new HashSet<string>(StringComparer.Ordinal) { Path.GetFileName(active) };
-            foreach (var pointer in Directory.EnumerateFiles(root, "current*"))
+            var cutoff = Clock.GetUtcNow().UtcDateTime.AddHours(-48);
+            var referenced = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Path.GetFileName(active) };
+            foreach (var pointer in Directory.EnumerateFileSystemEntries(root, "current*"))
             {
                 var name = Path.GetFileName(pointer);
-                if (name != "current" && !name.StartsWith("current-", StringComparison.Ordinal)) continue;
-                referenced.Add(ReadSmall(pointer));
+                if (!name.Equals("current", StringComparison.OrdinalIgnoreCase)
+                    && !name.StartsWith("current-", StringComparison.OrdinalIgnoreCase)) continue;
+                var id = ReadSmall(pointer);
+                if (!IsGenerationId(id)) throw new IOException("invalid-generation");
+                referenced.Add(id);
             }
-            var candidates = new List<(string Path, DateTime At)>();
+            var candidates = new List<(string Path, DateTime At, string State)>();
             foreach (var entry in Directory.EnumerateDirectories(root))
             {
                 var id = Path.GetFileName(entry);
-                if (!Guid.TryParseExact(id, "N", out _) || referenced.Contains(id)) continue;
+                if (!IsGenerationId(id) || referenced.Contains(id)) continue;
                 var path = Path.Combine(root, id);
                 if (!string.Equals(Path.GetDirectoryName(Path.GetFullPath(path)), root, StringComparison.Ordinal)) continue;
                 try
@@ -123,19 +129,27 @@ public sealed class LandVerificationArtifacts
                     LandArtifactPaths.RequireNoLinks(path);
                     RequireOwner(path, owner);
                     var stateFile = Path.Combine(path, "state");
-                    if (ReadSmall(stateFile) is not (Quarantined or "building")) continue;
-                    candidates.Add((path, File.GetLastWriteTimeUtc(stateFile)));
+                    var state = ReadSmall(stateFile);
+                    if (state is not (Quarantined or "building")) continue;
+                    candidates.Add((path, File.GetLastWriteTimeUtc(stateFile), state));
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
                     diagnostic($"land_artifacts retained {path} reason={ex.Message}");
                 }
             }
-            foreach (var (path, _) in candidates.OrderByDescending(c => c.At)
-                         .ThenByDescending(c => c.Path, StringComparer.Ordinal).Skip(KeepSetAside))
+            var kept = 0;
+            foreach (var (path, at, state) in candidates.OrderByDescending(c => c.At)
+                         .ThenByDescending(c => c.Path, StringComparer.Ordinal))
             {
+                var stale = state == "building" && at <= cutoff;
+                if (!stale && kept < KeepSetAside)
+                {
+                    kept++;
+                    continue;
+                }
                 Directory.Delete(path, recursive: true);
-                diagnostic("land_artifacts pruned " + path);
+                diagnostic($"land_artifacts pruned {path} reason={(stale ? "stale_building" : "count")}");
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

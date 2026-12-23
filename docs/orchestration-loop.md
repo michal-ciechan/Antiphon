@@ -2719,10 +2719,18 @@ any test run; a failed build or test run therefore leaves it reusable and the
 next land builds incrementally. A build that was killed or crashed (any other
 exit status, cancellation, or a server stop mid-build) leaves it building; the
 next attempt reads that mark before scanning any file, marks the generation
-`quarantined` and creates a new one. Each prepare then prunes the root: it
-keeps the two newest set-aside generations and deletes older ones by exact path,
-never a generation a pointer names, a linked or foreign-owned entry, or anything
-outside the root; it runs under the land execution lock. Foreign markers,
+`quarantined` and creates a new one.
+
+Each reuse-enabled prepare prunes only that toolchain root under the land execution lock
+(CARD-2401). Every lane pointer protects its generation, regardless of ID case. An unreadable
+or malformed pointer skips pruning for the entire root (`land_artifacts prune-skipped`).
+Only unreferenced, owned, unlinked generation directories directly under the root qualify.
+An unfinished `building` generation expires when the UTC write time of its `state` file
+is at least 48 hours old. The two newest remaining `building` or `quarantined` generations
+survive. Older ones can be pruned by count even within 48 hours. Quarantines have no age
+deadline and `ready` outputs stay outside this policy. Each successful deletion logs
+`land_artifacts pruned <path>` with `reason=stale_building` or `reason=count`.
+Inactive toolchains wait until their next prepare. Foreign markers,
 unmarked existing roots and linked paths are retained with a `land_artifacts
 cold` diagnostic and a fresh owned temporary fallback. Setting reuse to `false`
 selects owned cold outputs for diagnosis. `Landing:BuildSlotMemoryFloorFallbackMinutes` and
@@ -3029,7 +3037,7 @@ Publication lane's pacing. The daily job runs the abandoned-landing reconciler f
 holds it as `cooldown` until then; a `Refused` cleanup with `WorktreeResidue:MaxCleanupRetries`
 (default 3; 0 disables) earlier queued retries becomes `Cleanup=Abandoned` (one `LandingCleanup`
 event, worktree kept, candidate `Refused/cleanup_abandoned`) and leaves the lane; an explicit
-`land` on the task is its retry path. `MaxActionsPerRun` stays 25. A daily run writes a `Held` candidate row
+`land` on the task is its retry path. `MaxActionsPerRun` stays 25. A daily run writes a cursor-backed `Held` candidate row
 only when the candidate's `<Lane>|<Outcome>|<ReasonCode>` differs from the cursor's `LastOutcomeKey` (its last
 non-preview verdict); action rows and preview rows are always written, run counters count every evaluation, the
 run log says `candidates=M rows=N unchanged=M-N`, and `Retention:WorktreeResidueHeldRowRetentionDays` (default 30;
@@ -3038,6 +3046,15 @@ D-5). CARD-0452's ignored-content guard is
 unchanged. Failed-add
 rollback and stale-registration healing retain uncertain state for inspection. They no longer
 force-remove or recursively erase a directory. This increases residue intentionally.
+
+**Removal siblings (CARD-2401).** Each preview and daily scan records every matching
+`.card-task-<id8>.removing-<key>` directory under the worktree root as
+`Inventory` / `Held` / `set_aside_present`, even with execution off. The scan checks
+the name, path key and directory type without following links. A sighting has no task,
+branch, cursor or retry and grants no deletion authority. Only the original guarded
+removal can resume with its required evidence. A scan can precede that removal in the
+same run. [Compare paths across runs](ops-http.md) to identify persistent siblings.
+Directory timestamps can predate the rename.
 
 **Automatic desktop worktree release (CARD-0824 S4a, CARD-2672, on by default).** The single Hangfire job
 `antiphon:desktop-legacy-release` wakes at `15,45 * * * *` UTC with non-overlap and zero automatic retries.
@@ -3054,6 +3071,20 @@ After server activation verify one UTC registration and compare first-day remova
 trees, oldest waiting age, deferral reasons and free space. The run log includes mode, budget, checks,
 unseen and due counts, lease deferrals and elapsed milliseconds. Retained evidence and held trees can
 still fill the volume. Leave the separate daily residue executor off.
+
+For each desktop tick, join the summary's `RunId` to details by `ReleaseRunId`
+(CARD-2401). Each measured retirement logs `TaskId`, `RunnerId` and
+`RemovedPayloadBytes`. The summary sums those bytes and counts `MeasuredRetirements`,
+including measured empty checkouts. Subtract that count from `Retired` to find
+unmeasured completions such as journal replays. Compare `Retired` with the durable
+run's `removed` count. Dry runs, holds, refusals, deferrals and partial work add
+no measured retirements. The total is gross logical file length removed from the
+desktop checkout, including disposable outputs and evidence sources. It excludes
+Git administration, links, retained copies and remote mirrors. A resumed delete counts
+only surviving approved files. Partial deletion or a lost tick can leave bytes unreported.
+Sparse allocation, hard links and retained evidence can make free-space changes differ.
+These measurements exist only in logs. Outside writes to owned paths are unsupported
+and can invalidate measurements or cause data loss.
 
 `DesktopLegacyReleasePolicyService` files a SYSTEM release (`CallerIdentity = system:desktop-legacy-policy`)
 for a terminal desktop `card-task-<id8>` worktree and retires it through `TryRetireAsync` and guarded removal. Operator Q-3
