@@ -126,9 +126,29 @@ public static class PhoneHomeFraming
         return reader.BytesConsumed > TranscriptPage.MaxBytes;
     }
 
-    public static async Task WriteFrameAsync(WebSocket socket, PhoneHomeFrame frame, int maxUtf8Bytes, CancellationToken ct)
+    public static Task WriteFrameAsync(WebSocket socket, PhoneHomeFrame frame, int maxUtf8Bytes, CancellationToken ct) =>
+        WriteFrameAsync(socket, frame, maxUtf8Bytes, countOnlyPool: false, ct);
+
+    public static async Task WriteFrameAsync(WebSocket socket, PhoneHomeFrame frame, int maxUtf8Bytes,
+        bool countOnlyPool, CancellationToken ct)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(frame, Json);
+        // Only shrink before any socket write. A peer that budgeted for the original
+        // heartbeat still gets all its fields, including the count-only pool verdict.
+        if ((countOnlyPool || bytes.Length > maxUtf8Bytes) && frame.Kind == PhoneHomeFrameKind.Heartbeat
+            && frame.Payload is { ValueKind: JsonValueKind.Object } payload
+            && payload.TryGetProperty("workspaceSlotPool", out var sample)
+            && sample.Deserialize<WorkspaceSlotPoolSummary>(Json) is { } pool)
+        {
+            var fields = payload.Deserialize<Dictionary<string, JsonElement>>(Json)!;
+            fields["workspaceSlotPool"] = JsonSerializer.SerializeToElement(new
+            {
+                pool.OpenQuarantines, pool.MaxQuarantinedDirectories,
+                Degraded = pool.Reason == "quarantine_count",
+            }, Json);
+            frame = frame with { Payload = JsonSerializer.SerializeToElement(fields, Json) };
+            bytes = JsonSerializer.SerializeToUtf8Bytes(frame, Json);
+        }
         if (bytes.Length > maxUtf8Bytes)
             throw new PhoneHomeTransportException(PhoneHomeProblemTypes.MessageTooLarge,
                 $"UTF-8 message exceeded {maxUtf8Bytes} bytes.");

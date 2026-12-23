@@ -20,13 +20,14 @@ internal sealed class PhoneHomeConnectionWriter(WebSocket socket, int maxUtf8Byt
 
     public WebSocket Socket { get; } = socket;
     public int MaxUtf8Bytes { get; } = maxUtf8Bytes;
+    public bool CountOnlyPool { get; init; }
 
     public async Task SendAsync(PhoneHomeFrame frame, CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
         try
         {
-            await PhoneHomeFraming.WriteFrameAsync(Socket, frame, MaxUtf8Bytes, ct);
+            await PhoneHomeFraming.WriteFrameAsync(Socket, frame, MaxUtf8Bytes, CountOnlyPool, ct);
         }
         finally
         {

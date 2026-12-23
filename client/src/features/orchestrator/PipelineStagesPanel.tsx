@@ -18,6 +18,10 @@ import {
   type PipelineRowView,
 } from './pipelineStageModel'
 
+function poolBytes(label: string, value?: number) {
+  return value == null ? '' : ` · ${label} ${value.toLocaleString('en-US')} B`
+}
+
 /**
  * Fleet-wide stage glance: one compact line per card, grouped by role. The same component on
  * desktop and phone — a single column, 560 px max, centred. Tap a task row for the drawer; a
@@ -79,6 +83,15 @@ export function PipelineStagesPanel() {
             {runnerId} · {degraded ? 'Workspace pool degraded' : 'Workspace pool'} ·{' '}
             {openQuarantines} open {openQuarantines === 1 ? 'quarantine' : 'quarantines'}, limit {maxQuarantinedDirectories}
             {degraded && ' · new slot leases blocked'}
+            {degraded && pool.reason === 'disk_floor' && (
+              <>
+                {' · below disk floor'}
+                {poolBytes('free', pool.freeBytes)}
+                {poolBytes('floor', pool.floorBytes)}
+                {poolBytes('shortfall', pool.shortfallBytes)}
+                {poolBytes('estimated quarantine size', pool.quarantinedBytes)}
+              </>
+            )}
           </Text>
         )
       })}

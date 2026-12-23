@@ -460,22 +460,45 @@ Authorization failures are **403**, not conflicts: `handoff_principal_denied`,
 
 ### Runner workspace slots (CARD-0824 S1)
 
-`GET /api/session-runners` and the `runners` array in `GET /api/agent-tasks/pipeline` share an
-optional `workspaceSlotPool` observation from each eligible phone-home runner. The runner reports
-its configured limit (default 100). For example,
-`{"openQuarantines":101,"maxQuarantinedDirectories":100,"degraded":true}` means new slot leases are
-blocked even if the runner has spare seats. Count every open directory, including multiple
-generations of one slot. Equality with the configured limit still permits a new lease under this
-check. The runner checks the ledger again for each new lease. With open quarantines, low disk
-space can also cause `workspace_slot_pool_degraded` while `degraded` is false. The runner
-warning gives the free bytes and the required floor.
+`GET /api/session-runners` and the `runners` array in `GET /api/agent-tasks/pipeline` share the
+optional `workspaceSlotPool` observation from each eligible phone-home runner. When `degraded`
+is true, new slot leases are blocked even with spare seats. Read `reason` in this order.
 
-An omitted observation means unknown. Desktop, disabled slots, older peers, an unreadable initial
-ledger and stale connections can all give this result. A new connection starts without a sample.
-For each current breach, `GET /api/attention` shows one `WorkspaceSlotPoolDegraded` Warning with
-the key `workspace-slot-pool-degraded:{runnerId}` and code `workspace_slot_pool_degraded`. The
-warning clears on the next read after recovery or loss of the observation. Only a fresh count can
-confirm recovery. The warning changes neither seat capacity nor cleanup policy.
+- `quarantine_count` means `openQuarantines` exceeds `maxQuarantinedDirectories` (default 100).
+  Each open directory counts, including different generations of one slot. The runner skips the
+  volume read when over the limit or when no quarantines are open.
+- `disk_floor` means at least one quarantine is open, the count is within the limit and
+  `freeBytes` on the worktree volume is below `floorBytes`. The floor is the larger of 20 GiB
+  and one tenth of total bytes rounded down. `shortfallBytes` is the difference. With 8 open
+  out of 100, 89,638,514,688 B free and a 96,801,251,737 B floor, the pool is 7,162,737,049 B short.
+
+`quarantinedBytes` estimates the size of open directories from their recorded sizes. It can be
+absent and does not predict how much a release would free. A negative entry or overflowing
+sum makes the estimate unavailable. Each applicable heartbeat allows up to one second for a fresh
+reading of the worktree directory's volume. With a heartbeat deadline, the runner reserves
+the configured cadence and 500 ms for delivery, skipping the read if no time remains.
+While a read is stuck, heartbeats continue
+without the pool, even across reconnects. On Windows the observation follows directory
+mounts. Lease admission retains its previous drive-root check, so consult the refusal log
+if the two volumes differ. At or above the floor the new readings remain, `degraded` is false and
+`reason` and `shortfallBytes` disappear even if the count stays the same. A sample reserves
+no space. The runner checks current conditions again for each new lease.
+
+For each breach, `GET /api/attention` shows one `WorkspaceSlotPoolDegraded` Warning with key
+`workspace-slot-pool-degraded:{runnerId}` and code `workspace_slot_pool_degraded`. A disk warning
+includes the byte deficit. Recovery or loss of the sample clears the warning on the next read.
+An omitted pool means **unknown**. This includes a failed volume read, unreadable initial ledger,
+disabled slots, desktop, a new or stale connection, or a peer without pool reporting.
+
+Registration advertises the server's receive limit in `maxMessageUtf8Bytes`. If the extra
+fields exceed either peer's limit, the runner sends just the original pool counts and count
+verdict alongside the other heartbeat data. A frame that still exceeds the limit fails.
+With an older server that omits the limit the runner skips the volume read and sends counts
+alone. Older runners may also send counts alone. The receiver drops invalid or incomplete
+byte pairs. An older panel can show a generic warning. Check the
+runner log for free and floor bytes if the readings are missing with open quarantines. Confirm
+disk recovery from a fresh healthy reading or a fresh zero-open count. Capacity, dispatch
+eligibility and cleanup policy are unchanged.
 
 - Check `GET /api/session-runners/{runnerId}/status` for `workspaceSlotTransitions`.
   The latest live heartbeat lists Leasing, Releasing and Rehoming lasting at least 300 seconds.

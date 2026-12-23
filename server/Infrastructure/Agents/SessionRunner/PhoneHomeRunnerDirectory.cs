@@ -420,7 +420,7 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
             int? advertisedDeadline = _settings.HeartbeatDeadlineSeconds > 0 ? _settings.HeartbeatDeadlineSeconds : null;
             return new PhoneHomeRegistrationResponse(
                 ticket, now.AddSeconds(_settings.TicketTtlSeconds), request.RunnerStoreId, request.ProcessBootId, epoch, window,
-                advertisedDeadline);
+                advertisedDeadline) { MaxMessageUtf8Bytes = limits.MaxMessageUtf8Bytes };
         }
         finally
         {
