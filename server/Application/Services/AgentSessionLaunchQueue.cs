@@ -396,11 +396,15 @@ public sealed class AgentSessionLaunchQueue : ILaunchOwnership, ILaunchDrain
         catch (Exception ex)
         {
             var now = timeProvider.GetUtcNow().UtcDateTime;
-            if (behavior.ScheduleRetryOnFailure)
+            // Give back the preclaim so the next poll can try admission. Operator custody
+            // must neither spend a launch attempt nor replace a previous failure's schedule.
+            var held = behavior.ScheduleRetryOnFailure && ex is WorkspaceRecoveryHeldException;
+            if (behavior.ScheduleRetryOnFailure && !held)
                 await retryScheduler.ScheduleFailureAsync(store.RetrySchedules, request.CardId, ex.Message, now, CancellationToken.None);
             var notification = await CompleteClaimAsync(store, request.CardId, SessionStatus.Failed, ex.Message, now, CancellationToken.None);
             await work.SaveAsync(CancellationToken.None);
             await PublishCardChangedAsync(eventBus, notification, CancellationToken.None);
+            if (held) return;
             throw;
         }
     }

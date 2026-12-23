@@ -182,4 +182,7 @@ public sealed record WorkspaceReservationCommand(
     Guid? RetirementId = null,
     int? ExpectedGeneration = null);
 
-public sealed record WorkspaceReservationCommitResult(bool Accepted, WorkspaceReservationSnapshot? Snapshot, string? Reason);
+public sealed record WorkspaceReservationCommitResult(bool Accepted, WorkspaceReservationSnapshot? Snapshot, string? Reason)
+{
+    public bool HeldForRecovery { get; init; }
+}

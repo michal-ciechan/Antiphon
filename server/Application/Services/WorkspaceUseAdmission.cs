@@ -6,6 +6,8 @@ using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Application.Services;
 
+internal sealed class WorkspaceRecoveryHeldException() : ConflictException("workspace_reserved", "workspace_reserved");
+
 /// <summary>Shared workspace-use fence. Callers pass coordinates; this never holds a row lock across Git.</summary>
 public sealed class WorkspaceUseAdmission(
     IWorkspaceReservationJournal journal,
@@ -17,6 +19,8 @@ public sealed class WorkspaceUseAdmission(
         WorkspaceAdmissionWaitPolicy admissionWait = WorkspaceAdmissionWaitPolicy.Background)
     {
         var result = await journal.TryAdmitConsumerAsync(command, ct, admissionWait);
+        if (result.HeldForRecovery)
+            throw new WorkspaceRecoveryHeldException();
         if (!result.Accepted)
             throw new ConflictException(result.Reason ?? "Workspace is reserved for retirement.", "workspace_reserved");
         return result.Snapshot!;

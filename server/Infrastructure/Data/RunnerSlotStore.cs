@@ -160,6 +160,7 @@ public sealed class RunnerSlotStore(AppDbContext db) : IRunnerSlotStore
                 $"""SELECT * FROM "AgentSessions" WHERE "Id" = {sessionId} FOR UPDATE""")
             .Where(s => s.Status != SessionStatus.Stopping || s.FailureReason != DirectResumeCancellation.PendingReason)
             .Where(s => !pending.Any(i => i.SessionId == s.Id))
+            .AsTracking() // Override the untracked intent subquery for the session the audit updates.
             .SingleOrDefaultAsync(ct);
         // A tracking query does not refresh an existing entity. The audit needs
         // the runner, status and generation under this transaction's lock.

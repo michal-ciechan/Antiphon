@@ -6,8 +6,9 @@ and its required reason, but uses conditional discovery instead of force release
 adds `candidates`, `deferred` and per-seat `dispositions`; `released` counts confirmed
 removals only. The sweep processes at most 32 inventory seats per request. With
 `TerminalRunnerSeatRelease:AutomaticEnabled=false` (the shipping default), it is a no-op.
-Unsupported peers and uncertain evidence stay deferred. Explicit single-seat operator force
-release is unchanged. The existing slot job separately recovers legacy intents and attention,
+Unsupported peers and uncertain evidence stay deferred. For an explicit single-seat release
+during remote card launch, see [CARD-2144](#canceled-card-resume-card-2144).
+The existing slot job separately recovers legacy intents and attention,
 then performs bounded conditional discovery when enabled; no new scheduler is introduced.
 
 For CARD-0719 quota refusals, inspect the task's `SubscriptionQuotaExceeded` failure
@@ -852,6 +853,10 @@ so an intent created over 30 days ago becomes eligible for deletion on the next 
 
 #### Canceled card resume (CARD-2144)
 
+While a remote card session is Starting, ordinary release on its runner returns
+409 `card_launch_in_progress` and records the failed intent. Use session stop
+to fence that generation. An empty slot can mean the launch is in preflight.
+
 Use `GET /api/session-runners/slots/release-intents?sessionId=<id>` and check
 the original runner, store, generation ticks, card and reservation in the marker.
 The five-minute `SessionStopStuck` warning links to this page. During
@@ -869,7 +874,9 @@ and verification reference with your name in the close request. A replacement
 store, an empty inventory or elapsed time proves none of this. Keep the intent
 open if uncertain. The server records your attestation and cannot independently
 verify an offline host. Close releases only the incident's workspace fence.
-A stale request or missing fence returns 409.
+A stale request or missing fence returns 409. Dispatch attempts held by this
+fence leave the retry schedule intact. After close the next eligible poll can
+admit the workspace without a retry reset.
 
 Check the terminal task's current `workspaceSlot` revision. The minute reconciler
 and [CARD-2549 release-terminal procedure](#runner-workspace-slots-card-0824-s1)

@@ -61,10 +61,16 @@ public sealed class WorkspaceReservationJournal(
         var blocking = await db.WorkspaceUseReservations
             .Where(r => r.Active && (r.Kind == WorkspaceReservationKind.Retirement || r.Kind == WorkspaceReservationKind.HistoricalFence))
             .ToListAsync(ct);
-        if ((await OverlapAsync(db, blocking, command.Key, command.TaskId, ct)).Count != 0)
+        var overlap = await OverlapAsync(db, blocking, command.Key, command.TaskId, ct);
+        if (overlap.Count != 0)
         {
             await tx.RollbackAsync(ct);
-            return new(false, null, "workspace_reserved");
+            return new(false, null, "workspace_reserved")
+            {
+                // Only the canceled launch hands custody to a taskless historical fence.
+                HeldForRecovery = overlap.Any(r => r.Kind == WorkspaceReservationKind.HistoricalFence
+                    && r.TaskId == null && r.SessionId == null && r.RetirementId == null),
+            };
         }
 
         var now = clock.GetUtcNow().UtcDateTime;

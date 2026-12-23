@@ -1194,6 +1194,11 @@ isolates each item and reports errors after processing the remaining batch.
   capped by the remaining window. The original launch owner excludes competing
   sweeps. Matching proof commits Stopped and clears the matching card owner.
 
+  During remote card launch the operator's ordinary slot release records a
+  refusal under the session lock before any runner call. A lost release can
+  still settle its own audit against empty inventory. It cannot stop Starting
+  because the runner may still be checking the provider before admission.
+
   At ten minutes automatic retry ends, including for disconnected or retired
   runners. On the first eligible scan, before inventory, the server marks the
   launch Failed, preserves actual exit evidence and clears only its own card
@@ -1202,6 +1207,10 @@ isolates each item and reports errors after processing the remaining batch.
   refs. The original incident becomes `pending:resume-recovery:`. Ambiguous
   admissions or conflicting identities retain custody. A disabled reconciler,
   database outage or outstanding launch owner delays transfer.
+
+  A dispatch refused by that taskless recovery fence gives back its preclaim
+  without creating or changing the card's retry schedule. Eligible polls can
+  try admission again. A genuine launch failure after close still counts.
 
   Either open incident protects the session from retention, direct resume and
   terminal lease release. The workspace stays held until [operator verification

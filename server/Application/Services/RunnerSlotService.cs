@@ -408,8 +408,22 @@ public static partial class RunnerSlotService
         }
         else
         {
+            // An empty ReleaseSlot can succeed while Launch is still in provider preflight.
+            // Publish the refusal under the session lock so reconciliation never sees it as pending.
+            await using var transaction = await work.BeginAsync(ct);
+            var session = await store.FindSessionAsync(sessionId, ct);
+            var starting = session is not null && IsStartingRemoteCard(session)
+                && RunnerRequestIntent.CanonicalRunnerId(session.RunnerId) == RunnerRequestIntent.CanonicalRunnerId(runnerId);
+            const string refusal = "The remote card session is starting. Stop the session to fence its launch.";
+            if (starting) intent.FailureReason = FailedPrefix + refusal;
             store.AddIncident(intent);
             await work.SaveAsync(ct);
+            await transaction.CommitAsync(ct);
+            if (starting)
+            {
+                intents?.Add(intent.Id);
+                throw new ConflictException(refusal, "card_launch_in_progress");
+            }
             intentId = intent.Id;
         }
         intents?.Add(intentId);
@@ -489,14 +503,19 @@ public static partial class RunnerSlotService
         return text;
     }
 
+    private static bool IsStartingRemoteCard(AgentSession session) =>
+        session is { CardId: not null, Status: SessionStatus.Starting }
+        && !RunnerRequestIntent.IsDesktopBinding(session.RunnerId);
+
     private static async Task AuditAsync(
         IRunnerSlotStore store, string runnerId, Guid sessionId, DateTime requestedAt, string reason, CancellationToken ct)
     {
         var now = DateTime.UtcNow;
         var session = await store.FindSessionAsync(sessionId, ct);
-        // A lost response can predate a new card launch. Keep the audit, but only
-        // the current owner may end a session on this runner.
+        // A lost release can predate a new launch or have observed an empty runner
+        // during preflight. Its audit cannot fence a remote Starting generation.
         if (session is not null
+            && !IsStartingRemoteCard(session)
             && RunnerRequestIntent.CanonicalRunnerId(session.RunnerId) == RunnerRequestIntent.CanonicalRunnerId(runnerId)
             && (session.CardId is null || session.StartedAt <= requestedAt)
             && session.Status is SessionStatus.Created or SessionStatus.Starting
