@@ -324,6 +324,14 @@ public sealed class Card2269DiskCensusCommandTests
             .Concat(HistoricalKeeps).Append(CloneName));
         Listed(Run(incident, Clear, proof: [Clone]));
 
+        DiskCensusLimits.DefaultMaxRaw.ShouldBe(100000);
+        var raw = new DiskCensusLimits(10, 10, 16, maxRaw: 2);
+        var direct = EligibleTemp(49);
+        direct.Stream(Temp, [CloneName, "unrelated"]);
+        Listed(Run(direct, Clear, raw, [Clone]));
+        direct.Stream(Temp, [CloneName, "unrelated", "extra"]);
+        Veto(Run(direct, Clear, raw, [Clone]), $"population={Temp} cause=raw count=3 cap=2");
+
         var two = new DiskCensusLimits(2, 2, 16);
         var boundary = TempRoot(CloneName, "antiphon-waf");
         EligibleClone(boundary, Clone, 49);
@@ -334,6 +342,18 @@ public sealed class Card2269DiskCensusCommandTests
         var walk = EligibleTemp(49);
         walk.Dir(Clone, 1654, Now, "payload.txt", "second");
         walk.File(Clone + "/second", 1654, Age(49));
+        Veto(Run(walk, Clear, two, [Clone]), "walk count=3 cap=2");
+
+        static IEnumerable<string> GuardTail(params string[] names)
+        {
+            foreach (var name in names) yield return name;
+            throw new InvalidOperationException("enumerated beyond cap");
+        }
+        direct.Stream(Temp, GuardTail(CloneName, "other", "extra"));
+        Veto(Run(direct, Clear, raw, [Clone]), "raw count=3 cap=2");
+        boundary.Stream(Temp, GuardTail(CloneName, "antiphon-waf", "antiphon-pty-1"));
+        Veto(Run(boundary, Clear, two, [Clone]), "matching count=3 cap=2");
+        walk.Stream(Clone, GuardTail("payload.txt", "second"));
         Veto(Run(walk, Clear, two, [Clone]), "walk count=3 cap=2");
 
         foreach (var depth in new[] { 14, 16, 17 })
@@ -387,7 +407,7 @@ public sealed class Card2269DiskCensusCommandTests
             unproved.Stdout.ShouldBeEmpty();
         }
         Listed(Run(EligibleTemp(49), Clear, proof: [Clone, Clone]));
-        foreach (var mark in new[] { "foreign", "link", ".git", "credentials", "state", "checkout", "secrets", "pgdata" })
+        foreach (var mark in new[] { "foreign", "link", "mount", "bind", ".git", "credentials", "state", "checkout", "secrets", "pgdata", "quarantine", "recovery" })
         {
             var io = Pair();
             var path = Sibling + "/" + mark;
@@ -396,6 +416,7 @@ public sealed class Card2269DiskCensusCommandTests
             else if (mark == "link") io.Link(path, "/fixture/outside");
             else if (mark == ".git") io.File(path, 1654, Age(49));
             else EligibleClone(io, path, 49);
+            if (mark is "mount" or "bind") io.Mount(path, mark == "bind");
             var kept = Run(io, Clear, proof: [Clone, Sibling]);
             io.Calls.ShouldNotContain("list " + path);
             Listed(kept);
@@ -414,11 +435,39 @@ public sealed class Card2269DiskCensusCommandTests
             io.Dir(Path.GetDirectoryName(path)!.Replace('\\', '/'), 1654, Now, Path.GetFileName(path));
             EligibleClone(io, path, 49);
         }
+        io.Dir(debug, 1654, Now, "payload.txt", "nested");
+        io.File(debug + "/payload.txt", 1654, Age(49), 3);
+        io.Dir(debug + "/nested", 1654, Now, "x");
+        io.File(debug + "/nested/x", 1654, Age(49), 5);
+        io.File(retained + "/payload.txt", 1654, Age(49), 7);
+        io.File(Root + "/evidence/irregular/payload.txt", 1654, Age(49), 11);
+        const string master = Temp + "/antiphon-1f38be41-master", stage = Temp + "/antiphon-36404b5a-s1-MMedzmA0";
+        EligibleClone(io, master, 49);
+        EligibleClone(io, stage, 49);
+        io.File(master + "/payload.txt", 1654, Age(49), 13);
+        io.File(stage + "/payload.txt", 1654, Age(49), 17);
         var run = Run(io, Clear, proof: [debug, retained]);
         run.Stdout.ShouldBeEmpty();
         run.Report.ShouldContain("population=" + Root + "/debug-evidence");
         run.Report.ShouldContain("population=" + Root + "/retained");
+        run.Exit.ShouldBe(0);
+        run.Report.ShouldContain($"population={Root}/debug-evidence bytes=8 measured=1 skipped=0 incomplete=0");
+        run.Report.ShouldContain($"population={Root}/retained bytes=7");
+        run.Report.ShouldContain($"population={Root}/evidence bytes=11 measured=1 skipped=0 incomplete=0 unattributed=1 unattributedBytes=11");
+        run.Report.ShouldContain($"population={Temp} bytes=30");
+        run.Report.ShouldContain($"refused:owner_unproven {master} bytes=13");
+        run.Report.ShouldContain($"refused:owner_unproven {stage} bytes=17");
+        run.Report.ShouldContain("total bytes=56 ");
         io.Probes.ShouldBeEmpty();
+        var protectedTree = Pair();
+        protectedTree.Dir(Sibling, 1654, Now, ".git");
+        EligibleClone(protectedTree, Sibling + "/.git", 49);
+        var resultWithGit = Run(protectedTree, Clear, proof: [Clone, Sibling]);
+        Listed(resultWithGit);
+        protectedTree.Calls.ShouldNotContain("list " + Sibling + "/.git");
+        resultWithGit.Report.ShouldContain("measured=1 skipped=1 incomplete=0");
+        resultWithGit.Report.ShouldContain("skippedContent=unmeasured");
+        DiskCensusCommand.Run(["disk-census", "--bad-option"]).ShouldBe(2);
 
         Listed(Run(EligibleTemp(49), Clear, proof: [Clone]));
         foreach (var fault in new[] { "iterator", "stat", "link", "file", "probe", "control" })
@@ -438,6 +487,12 @@ public sealed class Card2269DiskCensusCommandTests
                 proof: [Clone, Sibling]);
             Veto(result, "incomplete");
             bad.Probes.ShouldContain(Clone);
+            if (fault == "control")
+            {
+                result.Report.ShouldContain("cause=unsafe_name");
+                result.Report.ShouldContain("measured=1 skipped=0 incomplete=1");
+                result.Report.ShouldNotContain(Sibling + "\nunsafe");
+            }
         }
 
         static IEnumerable<string> LateFailure()
@@ -532,8 +587,17 @@ public sealed class Card2269DiskCensusCommandTests
             _children[path] = childNames;
         }
 
-        public void File(string path, int uid, DateTime mtime) =>
-            _nodes[path] = new DiskCensusNode(DiskCensusKind.File, uid, mtime, null);
+        public CensusIo()
+        {
+            Dir("/fixture", 1654, Now);
+            Dir(Root, 1654, Now);
+        }
+
+        public void Mount(string path, bool bind) => _nodes[path] =
+            new(DiskCensusKind.Directory, 1654, Now, null, device: bind ? 0UL : 2UL) { MountPoint = bind };
+
+        public void File(string path, int uid, DateTime mtime, long size = 0) =>
+            _nodes[path] = new DiskCensusNode(DiskCensusKind.File, uid, mtime, null, size);
 
         public void Link(string path, string target) =>
             _nodes[path] = new DiskCensusNode(DiskCensusKind.Symlink, 0, default, target);
@@ -547,7 +611,7 @@ public sealed class Card2269DiskCensusCommandTests
             {
                 var node = _nodes[key];
                 builder.Append(key).Append('|').Append(node.Kind).Append('|').Append(node.Uid).Append('|')
-                    .Append(node.LastWriteTimeUtc.Ticks).Append('|').Append(node.SymlinkTarget).Append('\n');
+                    .Append(node.MountPoint).Append('|').Append(node.Device).Append('|').Append(node.Size).Append('|').Append(node.LastWriteTimeUtc.Ticks).Append('|').Append(node.SymlinkTarget).Append('\n');
             }
             foreach (var key in _children.Keys.OrderBy(item => item, StringComparer.Ordinal))
                 builder.Append(key).Append('>').Append(string.Join(",", _children[key])).Append('\n');
@@ -564,10 +628,10 @@ public sealed class Card2269DiskCensusCommandTests
                 : new DiskCensusNode(DiskCensusKind.Absent, 0, default, null);
         }
 
-        public IReadOnlyList<string> ListChildren(string path)
+        public IEnumerable<string> ListChildren(string path)
         {
             _calls.Add("list " + path);
-            if (_streams.TryGetValue(path, out var source)) return source.ToArray();
+            if (_streams.TryGetValue(path, out var source)) return source;
             return _children.TryGetValue(path, out var names) ? names : Array.Empty<string>();
         }
     }

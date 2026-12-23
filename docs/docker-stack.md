@@ -1501,7 +1501,27 @@ Links are skipped. Report truncation can hide additional held paths. Neither age
 live owner makes these paths reclaimable. They remain outside the registered families even
 with execution enabled.
 
-Unregistered historical `antiphon-*` trees and the five evidence roots are listed by `scripts/antiphon disk-census`, which does not call retention and prints no delete list unless `complete=true`.
+Run the read-only Linux census with `scripts/antiphon disk-census --root /work --temp /tmp`.
+Keep stdout separate from the report on stderr or in `--report <file>`. The first report line is
+`complete=true` or `complete=false`. Exit 1 always gives zero stdout bytes. Inspect the first
+incomplete population and cause. A new unclassified temp name, unsafe line, unreadable or linked
+population, failed walk, limit breach or unknown required holder check vetoes the entire list.
+A missing optional evidence directory is empty. Usage errors return 2.
+
+The cap per population is 100,000 raw direct entries and 10,000 matches after filtering temp names
+by the `antiphon-` prefix. Each tree has 100,000 entries and depth 16, counting its root at depth 0.
+Totals are logical file bytes observed once. Skipped and incomplete trees can have unmeasured content.
+Irregular evidence names are counted separately within their population. Debug and retained are
+report-only. The census keeps linked trees, mount crossings, checkouts, protected content,
+foreign owners and active holders. It skips known cache, fixture and PTY names.
+
+Every candidate in temp and the five ordinary evidence roots requires its exact absolute line in
+`--proof <file>`. Omit the line for any exemption, ambiguous owner, missing report, outstanding
+supervision, delivery, sync, publication, land, session or lease. Independently confirm terminal
+ownership first. Without proof an otherwise qualifying tree is held as `owner_unproven`.
+Listing also requires a clear holder probe and a newest regular file at least 48 hours old.
+The scheduled 168-hour receipt rule remains separate. An exit 0 list describes a snapshot.
+It grants no removal authority and must never feed a remover.
 
 Use `POST /api/agent-tasks/worktree-residue/runner-retention/server2/preview` for a one-shot dry run. Read its
 `runId` with `GET /api/agent-tasks/worktree-residue/runs/{runId}?page=n` and follow all pages. The
