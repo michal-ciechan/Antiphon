@@ -330,8 +330,14 @@ public sealed class RunnerTempSweep
 
         void Unregistered(string name, string path)
         {
-            var prefix = Normalize(name);
             var (bytes, complete) = MeasureUnregistered(path, ref unregisteredBudget);
+            if (TaskScratch.IsMatch(name))
+            {
+                Keep(new TempSweepCandidate(name, "task-scratch", TempSweepCodes.Kept,
+                    complete ? "unregistered_task_scratch" : "scratch_measurement_incomplete", bytes, Root: _tempRoot));
+                return;
+            }
+            var prefix = Normalize(name);
             var current = unregistered.TryGetValue(prefix, out var value) ? value : (0, 0L, true);
             unregistered[prefix] = (current.Item1 + 1, current.Item2 + bytes, current.Item3 && complete);
         }
@@ -796,31 +802,46 @@ public sealed class RunnerTempSweep
         return new WalkResult(null, bytes, newestFile ?? newestDirectory, root is FileInfo);
     }
 
-    private (long Bytes, bool Complete) MeasureUnregistered(string path, ref int budget)
+    internal static readonly Regex TaskScratch = new(@"^antiphon-[0-9a-f]{8}-(?:master|s1-[A-Za-z0-9]{8})\z",
+        RegexOptions.CultureInvariant);
+
+    internal static bool Descend(FileAttributes attributes) =>
+        (attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == FileAttributes.Directory;
+
+    internal static (long Bytes, bool Complete) MeasureUnregistered(string path, ref int budget,
+        Func<string, FileAttributes>? attributes = null)
     {
         long bytes = 0;
+        if (budget <= 0) return (0, false);
+        var directories = new Stack<string>();
+        void Count(string entry)
+        {
+            var kind = (attributes ?? File.GetAttributes)(entry);
+            if (Descend(kind))
+                directories.Push(entry);
+            else if (!kind.HasFlag(FileAttributes.ReparsePoint))
+            {
+                var file = new FileInfo(entry);
+                if (IsRegular(file)) bytes = checked(bytes + file.Length);
+            }
+        }
+
         try
         {
-            FileSystemInfo root = new FileInfo(path);
-            if (IsLink(root))
-                return (0, true);
-            if (!File.GetAttributes(path).HasFlag(FileAttributes.Directory))
-                return (root is FileInfo file && IsRegular(file) ? file.Length : 0, true);
-            if (budget <= 0)
-                return (0, false);
-            var options = new EnumerationOptions
+            budget--;
+            Count(path);
+            while (directories.TryPop(out var directory))
             {
-                RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint,
-            };
-            foreach (var file in new DirectoryInfo(path).EnumerateFiles("*", options))
-            {
-                if (--budget <= 0)
-                    return (bytes, false);
-                bytes += file.Length;
+                foreach (var entry in Directory.EnumerateFileSystemEntries(directory))
+                {
+                    if (budget == 0) return (bytes, false);
+                    budget--;
+                    Count(entry);
+                }
             }
             return (bytes, true);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OverflowException)
         {
             return (bytes, false);
         }

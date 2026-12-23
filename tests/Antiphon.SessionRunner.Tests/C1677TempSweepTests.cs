@@ -180,6 +180,19 @@ public sealed class C1677TempSweepTests
         Single(partial, master).Reason.ShouldBe("unregistered_task_scratch");
         Single(partial, stage).Reason.ShouldBe("scratch_measurement_incomplete");
         Single(partial, stage).Bytes.ShouldBe(0);
+
+        foreach (var miss in new[] { "x" + master, "nested/" + master, master + "\n", master.ToUpperInvariant(),
+            master.Replace('f', 'F'), stage[..^1], stage + "X", stage[..^1] + "é", stage + "\n" })
+            RunnerTempSweep.TaskScratch.IsMatch(miss).ShouldBeFalse(miss);
+
+        var target = small.Entry("sentinel", age, 1, 13);
+        var link = FileAttributes.Directory | FileAttributes.ReparsePoint;
+        RunnerTempSweep.Descend(link).ShouldBeFalse();
+        int budget = 10;
+        RunnerTempSweep.MeasureUnregistered(target, ref budget, p => p == target ? link : File.GetAttributes(p))
+            .ShouldBe((0L, true));
+        RunnerTempSweep.MeasureUnregistered(target, ref budget).ShouldBe((13L, true));
+        RunnerTempSweep.MeasureUnregistered(target + "/missing", ref budget).ShouldBe((0L, false));
     }
 
     [Test]
