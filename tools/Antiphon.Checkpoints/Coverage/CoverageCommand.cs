@@ -79,8 +79,8 @@ public sealed class CoverageCommand
                 var build = imported.Manifest.Builds.Single(b => b.Id == row.Build);
                 var project = SelectPath(build.Project, true);
                 var directory = Directory.Exists(project) ? project : Path.GetDirectoryName(project)!;
-                // Later census rows must see files that arrived after earlier rows enumerated the project.
-                var (localPaths, linkedPaths) = ReadProjectSourcePaths(root, directory, path => Read(path, ConfinedFileReader.SourceLimit));
+                // Local files and project links can change between rows. Refresh membership but reuse cached C# text.
+                var (localPaths, linkedPaths) = ReadProjectSourcePaths(root, directory, ReadProjectXml);
                 if (!projects.TryGetValue(directory, out var projectIndex))
                 {
                     projectIndex = new ProjectSourceIndex();
@@ -107,6 +107,11 @@ public sealed class CoverageCommand
             }
             if (selected.Count == 0) throw new InvalidDataException("empty source selection");
             report = new PlanCoverageAnalyzer().Analyze(report.Plan, planText, selected.Values.OrderBy(s => s.Path, StringComparer.Ordinal).ToArray(), checklistText, census);
+            string ReadProjectXml(string path)
+            {
+                inputPath = Relative(root, path);
+                return ConfinedFileReader.Read(root, path, ConfinedFileReader.SourceLimit);
+            }
             string Read(string path, int limit)
             {
                 inputPath = Relative(root, path);
