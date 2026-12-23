@@ -12,6 +12,8 @@ public sealed class TaskTimingEvidence(IOptions<DelegationSettings> settings, Ti
     private readonly PriorityQueue<(string Path, Guid Task, long Bytes), DateTime> _oldest = new();
     private readonly Dictionary<Guid, int> _counts = [];
     private long _bytes;
+    // At most one directory per shard. Keep startup enumeration below its bound.
+    internal int ShardLimit { get; init; } = 32000;
     private string? _root;
 
     private void Track(FileInfo file, Guid task)
@@ -42,6 +44,7 @@ public sealed class TaskTimingEvidence(IOptions<DelegationSettings> settings, Ti
             if (--remaining <= 0) throw new IOException();
             if (!Guid.TryParseExact(dir.Name, "D", out var task)) continue;
             if (dir.LinkTarget != null) throw new IOException();
+            if (!dir.EnumerateFileSystemInfos().Any()) { dir.Delete(); continue; }
             foreach (var file in dir.EnumerateFiles("server-*.jsonl"))
             {
                 if (--remaining <= 0) throw new IOException();
@@ -61,15 +64,20 @@ public sealed class TaskTimingEvidence(IOptions<DelegationSettings> settings, Ti
             var cutoff = clock.GetUtcNow().UtcDateTime.AddDays(-14);
             const long capacity = 512L * 1024 * 1024;
             for (var i = 0; i < 32 && _oldest.TryPeek(out var item, out var timestamp)
-                && (timestamp <= cutoff || _bytes + bytes.Length > capacity); i++)
+                && (timestamp <= cutoff || _bytes + bytes.Length > capacity || _oldest.Count >= ShardLimit); i++)
             {
                 ct.ThrowIfCancellationRequested();
                 File.Delete(item.Path);
                 _oldest.Dequeue();
                 _bytes -= item.Bytes;
-                if (--_counts[item.Task] == 0) _counts.Remove(item.Task);
+                if (--_counts[item.Task] == 0)
+                {
+                    _counts.Remove(item.Task);
+                    var parent = Path.GetDirectoryName(item.Path)!;
+                    if (!Directory.EnumerateFileSystemEntries(parent).Any()) Directory.Delete(parent);
+                }
             }
-            if (_bytes + bytes.Length > capacity || _counts.GetValueOrDefault(task) >= 16 || bytes.Length > TaskPhase.MaxBytes)
+            if (_oldest.Count >= ShardLimit || _bytes + bytes.Length > capacity || _counts.GetValueOrDefault(task) >= 16 || bytes.Length > TaskPhase.MaxBytes)
                 return;
             var dir = Directory.CreateDirectory(Path.Combine(root, task.ToString("D")));
             var path = Path.Combine(dir.FullName, $"server-{eventId:N}.jsonl");

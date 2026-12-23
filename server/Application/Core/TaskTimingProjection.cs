@@ -4,8 +4,24 @@ namespace Antiphon.Server.Application.Core;
 
 internal sealed record TaskTimingBatch(string Digest, string Origin, TaskPhase[] Events)
 {
+    // Two JSON lines share one 64 KiB transaction and retention policy. Top reads
+    // only the compact first line. Old single-line arrays still open in detail.
+    internal sealed record Price(string P, long T, double S);
+    internal sealed record Index(bool Truncated, bool Partial, Price[] Costs);
+
+    internal static string? Encode(TaskTimingBatch[] batches)
+    {
+        var events = batches.SelectMany(b => b.Events).ToArray();
+        var index = new Index(events.Any(e => e.Outcome == "truncated"),
+            batches.Any(b => b.Origin == "pending") || events.Any(e => e.Outcome == "partial" || e.EndedAt == null),
+            events.Where(e => e.Phase != "terminal" && e.DurationSeconds.HasValue)
+                .Select(e => new Price(e.Phase, e.StartedAt.UtcTicks, e.DurationSeconds!.Value)).ToArray());
+        var payload = JsonSerializer.Serialize(index, TaskPhase.Json) + "\n" + JsonSerializer.Serialize(batches, TaskPhase.Json);
+        return System.Text.Encoding.UTF8.GetByteCount(payload) <= TaskPhase.MaxBytes ? payload : null;
+    }
+
     public static TaskTimingBatch[] Decode(string json) =>
-        JsonSerializer.Deserialize<TaskTimingBatch[]>(json, TaskPhase.Json) ?? [];
+        JsonSerializer.Deserialize<TaskTimingBatch[]>(json.AsSpan(json.IndexOf('\n') + 1), TaskPhase.Json) ?? [];
 
     internal bool SameKey(TaskTimingBatch other)
     {

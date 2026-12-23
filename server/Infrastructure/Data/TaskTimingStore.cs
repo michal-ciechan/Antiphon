@@ -13,8 +13,25 @@ internal sealed record TimingOwner(Guid Id, Guid? ProjectId, Guid? Session, int 
 
 internal readonly record struct TimingScope(bool Operator, Guid? ProjectId);
 
-public sealed class TaskTimingStore(DbContextOptions<AppDbContext> options, TimeProvider clock)
+// The drain can lose a write even when the database itself is unavailable.
+// Keep a bounded process-local warning until a later merge can persist it.
+public sealed class TaskTimingLoss
 {
+    private readonly HashSet<Guid> _ids = [];
+    internal void Record(Guid task)
+    {
+        lock (_ids) if (_ids.Count < TaskTimingStore.Maximum) _ids.Add(task);
+    }
+    internal bool Missing(Guid task)
+    {
+        lock (_ids) return _ids.Count == TaskTimingStore.Maximum || _ids.Contains(task);
+    }
+}
+
+public sealed class TaskTimingStore(DbContextOptions<AppDbContext> options, TimeProvider clock, TaskTimingLoss? loss = null)
+{
+    internal TaskTimingLoss Loss { get; } = loss ?? new();
+    internal Action<int>? ImportRecordRead { get; init; }
     internal const int Attempts = 3;
     internal const int RetentionDays = 90;
     internal const int Maximum = 10000;
@@ -46,16 +63,28 @@ public sealed class TaskTimingStore(DbContextOptions<AppDbContext> options, Time
             ?? throw new NotFoundException("task", id);
     }
 
-    internal async Task<int> BindAsync(TimingOwner owner, TaskPhase input, CancellationToken ct)
+    internal async Task<TimingOwner> SettlementOwnerAsync(Guid task, Guid source, CancellationToken ct)
+    {
+        await using var db = new AppDbContext(options);
+        return await db.AgentTaskEvents.Where(e => e.Id == source && e.AgentTaskId == task && e.LoadAttempt != null)
+            .Select(e => new TimingOwner(task, e.AgentTask.ProjectId, e.LoadSessionId, e.LoadAttempt!.Value,
+                e.AgentTask.CreatedAt, e.AgentTask.CompletedAt)).SingleAsync(ct);
+    }
+
+    internal async Task<int?> BindAsync(TimingOwner owner, TaskPhase input, string digest, bool imported, CancellationToken ct)
     {
         if (owner.Id != input.TaskId) throw new ForbiddenException("Wrong timing task.");
-        if (input.AttemptId == owner.Session && (input.Attempt == null || input.Attempt == owner.Attempt))
+        if (input.AttemptId == owner.Session && input.Attempt == owner.Attempt) return owner.Attempt;
+        if (imported && input.Attempt == null && owner.Attempt == 1 && input.AttemptId == owner.Session)
             return owner.Attempt;
         if (input.Attempt is int attempt && attempt < owner.Attempt)
         {
             await using var db = new AppDbContext(options);
-            if (await db.AgentTaskEvents.AnyAsync(e => e.AgentTaskId == owner.Id && e.Type == AgentTaskEventType.Dispatched
-                && e.LoadAttempt == attempt && e.LoadSessionId == input.AttemptId, ct)) return attempt;
+            if (imported && await db.AgentTaskEvents.AnyAsync(e => e.AgentTaskId == owner.Id
+                && e.Type == AgentTaskEventType.Dispatched && e.LoadAttempt == attempt && e.LoadSessionId == input.AttemptId, ct))
+                return attempt;
+            var prior = await db.TaskTimingSummaries.Where(s => s.TaskId == owner.Id).Select(s => s.Payload).SingleOrDefaultAsync(ct);
+            if (prior != null && TaskTimingBatch.Decode(prior).Any(b => b.Digest == digest)) return null; // Already stored. Do not reopen a historical key.
         }
         throw new ForbiddenException("Unproved timing attempt.");
     }
@@ -63,6 +92,24 @@ public sealed class TaskTimingStore(DbContextOptions<AppDbContext> options, Time
     // Optimistic per-task writes. Only first insertion needs a population lock. A retry owns a
     // fresh context so the observer can never flush or discard the dispatcher's tracked entities.
     internal async Task<string> MergeAsync(TimingOwner owner, TaskTimingBatch input, CancellationToken ct)
+    {
+        try { return await WriteAsync(owner, input, ct); }
+        catch (ConflictException ex) when (ex.Code == "timing_conflict") { throw; }
+        catch
+        {
+            Loss.Record(owner.Id);
+            try
+            {
+                await using var db = new AppDbContext(options);
+                await db.TaskTimingSummaries.Where(s => s.TaskId == owner.Id)
+                    .ExecuteUpdateAsync(set => set.SetProperty(s => s.Truncated, true), ct);
+            }
+            catch (Exception) { /* Preserve the original error and the process-local warning. */ }
+            throw;
+        }
+    }
+
+    private async Task<string> WriteAsync(TimingOwner owner, TaskTimingBatch input, CancellationToken ct)
     {
         for (var attempt = 1; attempt <= Attempts; attempt++)
         {
@@ -87,18 +134,17 @@ public sealed class TaskTimingStore(DbContextOptions<AppDbContext> options, Time
                     if (prior.Digest == input.Digest) return "replay";
                     throw new ConflictException("A different timing batch already finished.", "timing_conflict");
                 }
-                var payload = JsonSerializer.SerializeToUtf8Bytes(batches.Append(input), TaskPhase.Json);
-                if (payload.Length > TaskPhase.MaxBytes)
-                    row.Truncated = true;
-                else
-                    row.Payload = System.Text.Encoding.UTF8.GetString(payload);
+                var payload = TaskTimingBatch.Encode([.. batches, input]);
+                if (payload == null || Loss.Missing(owner.Id)) row.Truncated = true;
+                if (payload != null) row.Payload = payload;
                 row.UpdatedAt = Now;
-                row.CompletedAt = owner.CompletedAt;
+                if (owner.CompletedAt is DateTime completed && (row.CompletedAt == null || completed > row.CompletedAt))
+                    row.CompletedAt = completed;
                 row.Revision++;
                 await db.SaveChangesAsync(ct);
                 if (BeforeCommit != null) await BeforeCommit(ct);
                 await transaction.CommitAsync(ct);
-                return payload.Length > TaskPhase.MaxBytes ? "truncated" : "stored";
+                return payload == null ? "truncated" : "stored";
             }
             catch (DbUpdateConcurrencyException) { }
         }
@@ -109,13 +155,18 @@ public sealed class TaskTimingStore(DbContextOptions<AppDbContext> options, Time
     {
         var count = await db.TaskTimingSummaries.CountAsync(ct);
         var cutoff = Now.AddDays(-RetentionDays);
-        var victims = await db.TaskTimingSummaries
-            .Where(s => s.CompletedAt != null && (s.CompletedAt <= cutoff || count >= Capacity)
-                && !db.AgentTasks.Any(t => t.Id == s.TaskId && (int)t.Status <= (int)AgentTaskStatus.Blocked))
-            .OrderBy(s => s.CompletedAt).Take(32).ToListAsync(ct);
+        var victims = await (from summary in db.TaskTimingSummaries
+            join task in db.AgentTasks on summary.TaskId equals task.Id into tasks
+            from task in tasks.DefaultIfEmpty()
+            where task == null || task.Status > AgentTaskStatus.Blocked
+            let terminal = task == null ? summary.CompletedAt : task.CompletedAt
+            let age = terminal ?? summary.UpdatedAt
+            where age <= cutoff || (count >= Capacity && terminal != null)
+            orderby age
+            select new { Summary = summary, Age = age }).Take(32).ToListAsync(ct);
         if (count >= Capacity && victims.Count == 0)
             throw new ServiceUnavailableException("Timing capacity reached.", "timing_full");
-        db.TaskTimingSummaries.RemoveRange(victims.Where((s, i) => s.CompletedAt <= cutoff || i < count - Capacity + 1));
+        db.TaskTimingSummaries.RemoveRange(victims.Where((s, i) => s.Age <= cutoff || i < count - Capacity + 1).Select(s => s.Summary));
     }
 
     private IQueryable<TaskTimingSummary> Scoped(AppDbContext db, TimingScope scope) =>
@@ -130,14 +181,17 @@ public sealed class TaskTimingStore(DbContextOptions<AppDbContext> options, Time
         {
             if (key.Length is < 8 or > 32 || !key.All(Uri.IsHexDigit))
                 throw new ValidationException("id", "Use a full or short task ID.");
-            var prefix = key.ToLowerInvariant();
-            var ids = await tasks.Select(t => t.Id).Union(summaries.Select(s => s.TaskId))
-                .Where(i => i.ToString().Replace("-", "").StartsWith(prefix)).Take(2).ToListAsync(ct);
+            var low = Guid.ParseExact(key.PadRight(32, '0'), "N");
+            var high = Guid.ParseExact(key.PadRight(32, 'f'), "N");
+            var ids = await tasks.Where(t => t.Id.CompareTo(low) >= 0 && t.Id.CompareTo(high) <= 0)
+                .Select(t => t.Id).Take(2)
+                .Union(summaries.Where(s => s.TaskId.CompareTo(low) >= 0 && s.TaskId.CompareTo(high) <= 0)
+                    .Select(s => s.TaskId).Take(2)).Take(2).ToListAsync(ct);
             if (ids.Count > 1) throw new ConflictException("Ambiguous task ID.");
             id = ids.SingleOrDefault();
         }
         var row = await summaries.SingleOrDefaultAsync(t => t.TaskId == id, ct);
-        var owner = await tasks.Where(t => t.Id == id).Select(t => new { t.CreatedAt, t.CompletedAt, t.ProjectId, t.Status }).SingleOrDefaultAsync(ct);
+        var owner = await tasks.Where(t => t.Id == id).Select(t => new { t.CreatedAt, t.CompletedAt, t.ProjectId, t.Status, t.Attempt, t.AgentSessionId }).SingleOrDefaultAsync(ct);
         if (owner == null && row == null) throw new NotFoundException("task", key);
         var start = owner?.CreatedAt ?? row!.StartedAt;
         var end = owner == null ? row!.CompletedAt : owner.Status > AgentTaskStatus.Blocked ? owner.CompletedAt : null;
@@ -148,23 +202,27 @@ public sealed class TaskTimingStore(DbContextOptions<AppDbContext> options, Time
         var aligned = facts.Select(e => (e.Producer == "server", e.RunId)).Distinct().Count() <= 1
             && facts.All(e => e.Producer == "server");
         var view = TaskTimingProjection.Reduce(facts, start, end, now, aligned);
-        var coverage = expired ? "expired" : row?.Truncated == true || facts.Any(e => e.Outcome == "truncated") ? "truncated"
+        var currentNote = owner == null || !facts.Any(e => e.Phase == "caller-delivery") ? null
+            : await db.AgentTaskLandNotifications.Where(n => n.TaskId == id && n.Kind == LandNotificationKind.TaskCompletion)
+                .OrderByDescending(n => n.CreatedAt).ThenByDescending(n => n.Id).Select(n => (Guid?)n.Id).FirstOrDefaultAsync(ct);
+        var coverage = expired ? "expired" : row?.Truncated == true || row != null && Loss.Missing(id) || facts.Any(e => e.Outcome == "truncated") ? "truncated"
             : !batches.Any() ? "missing"
-            : facts.Any(e => e.Outcome == "partial" || e.EndedAt == null) ? "partial" : "observed";
+            : batches.Any(b => b.Origin == "pending") || facts.Any(e => e.Outcome == "partial" || e.EndedAt == null) ? "partial" : "observed";
         return new
         {
             version = 1, taskId = id, projectId = owner?.ProjectId ?? row?.ProjectId, startedAt = start, endedAt = end,
             outcome = owner?.Status.ToString() ?? "unknown", coverage,
-            delivery = facts.Any(e => e.Phase == "caller-delivery") ? "confirmed" : "unknown",
-            checkpoint = batches.Any(b => b.Origin != "server") ? "observed" : "missing",
+            delivery = currentNote != null && facts.Any(e => e.Phase == "caller-delivery" && e.OperationId == currentNote
+                && e.Attempt == owner!.Attempt && e.AttemptId == owner.AgentSessionId) ? "confirmed" : "unknown",
+            checkpoint = batches.Any(b => b.Origin != "server") ? coverage : "missing",
             view.Wall, view.Phases, view.Events,
             ageSeconds = view.AgeSeconds ?? (end == null && now.UtcDateTime >= start ? (now.UtcDateTime - start).TotalSeconds : (double?)null),
             provenance = batches.Select(b => new { b.Digest, b.Origin }),
             runs = batches.Where(b => b.Events[0].RunId != null).Select(b =>
             {
                 var terminal = b.Events.Last();
-                return new { terminal.RunId, terminal.Attempt, terminal.AttemptId, terminal.Outcome,
-                    wall = TaskTimingProjection.Reduce(b.Events, terminal.StartedAt, terminal.EndedAt, now,
+                return new { terminal.RunId, terminal.Attempt, terminal.AttemptId, Outcome = b.Origin == "pending" ? "partial" : terminal.Outcome,
+                    wall = TaskTimingProjection.Reduce(b.Events, terminal.StartedAt, b.Origin == "pending" ? null : terminal.EndedAt, now,
                         terminal.Phase == "terminal", terminal.AdmissionOnlySeconds).Wall };
             }),
         };
@@ -199,20 +257,26 @@ public sealed class TaskTimingStore(DbContextOptions<AppDbContext> options, Time
         var inputs = Scoped(db, scope).Where(s => s.UpdatedAt >= floor && (s.CompletedAt == null || s.CompletedAt > cutoff)
             && (projectId == null || s.ProjectId == projectId)).OrderByDescending(s => s.UpdatedAt).ThenBy(s => s.TaskId);
         int count = 0;
-        bool partial = false;
-        await foreach (var row in inputs.Take(Maximum).AsAsyncEnumerable().WithCancellation(ct))
+        bool partial = false, truncated = false;
+        var indexes = inputs.Take(Maximum).Select(s => new
+        {
+            s.TaskId, s.Truncated, Header = s.Payload.Substring(0, s.Payload.IndexOf("\n") + 1),
+        });
+        await foreach (var row in indexes.AsAsyncEnumerable().WithCancellation(ct))
         {
             count++;
-            partial |= row.Truncated;
-            foreach (var phase in TaskTimingBatch.Decode(row.Payload).SelectMany(b => b.Events))
-            {
-                if (phase.StartedAt < since || phase.DurationSeconds is not double cost || phase.Phase == "terminal") continue;
-                totals[phase.Phase] = totals.GetValueOrDefault(phase.Phase) + cost;
-            }
+            truncated |= row.Truncated || Loss.Missing(row.TaskId);
+            if (row.Header.Length == 0) { partial = true; continue; }
+            var index = JsonSerializer.Deserialize<TaskTimingBatch.Index>(row.Header, TaskPhase.Json)!;
+            truncated |= index.Truncated;
+            partial |= index.Partial;
+            foreach (var price in index.Costs)
+                if (price.T >= since.UtcTicks)
+                    totals[price.P] = totals.GetValueOrDefault(price.P) + price.S;
         }
         var items = totals.OrderByDescending(p => p.Value).ThenBy(p => p.Key, StringComparer.Ordinal).Skip(offset).Take(limit)
             .Select(p => new { phase = p.Key, seconds = p.Value });
-        return new { version = 1, since, projectId, count, coverage = partial ? "truncated" : "observed", items,
+        return new { version = 1, since, projectId, count, coverage = truncated ? "truncated" : partial ? "partial" : "observed", items,
             next = (int?)(offset < totals.Count - limit ? offset + limit : null) };
     }
 }

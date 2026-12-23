@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Antiphon.Checkpoints.Coverage;
 
 namespace Antiphon.Checkpoints;
@@ -124,17 +123,8 @@ internal sealed class TaskPhaseJournal(string run, Guid task, TimeProvider time,
         if (!complete) path = Path.Combine(DirectoryPath, Stage);
         if (!File.Exists(path)) return ([], false);
         var bytes = ConfinedFileReader.ReadBytes(Root, path, TaskPhase.MaxBytes, cancellationToken: ct);
-        var records = new List<TaskPhase>();
-        ReadOnlySpan<byte> remaining = bytes;
-        while (remaining.IndexOf((byte)'\n') is >= 0 and var length)
-        {
-            if (records.Count == TaskPhase.MaxRecords) throw new TimingReadBoundException();
-            var item = JsonSerializer.Deserialize<TaskPhase>(remaining[..length], TaskPhase.Json);
-            if (item == null || item.TaskId != task || !item.ValidCheckpoint()) throw new TimingIntegrityException("invalid-stage");
-            records.Add(item);
-            remaining = remaining[(length + 1)..];
-        }
-        return (records.DistinctBy(p => p.EventId).ToArray(),
-            complete && remaining.IsEmpty && records.LastOrDefault()?.Phase == "terminal");
+        var records = TaskPhase.ReadJournal(bytes, !complete, ct);
+        if (records[0].TaskId != task) throw new TimingIntegrityException("invalid-stage");
+        return (records, complete);
     }
 }

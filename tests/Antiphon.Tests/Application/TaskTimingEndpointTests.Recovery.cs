@@ -83,10 +83,17 @@ public sealed partial class TaskTimingEndpointTests
         {
             AfterRead = (_, _, _, _) => { entered.TrySetResult(); return release.Task; },
         };
-        var timing = new TaskTimingObserver(store, new TaskTimingEvidence(Options.Create(new DelegationSettings
-            { ReportStorageRoot = h.Git.Root }), h.Clock), h.Clock);
+        await using var timing = new TaskTimingObserver(store, new TaskTimingEvidence(Options.Create(new DelegationSettings
+            { ReportStorageRoot = h.Git.Root }), h.Clock), h.Clock, capacity: 1);
         h.ConfigureServices = s => s.AddSingleton(timing);
         await h.RestartServicesAsync();
+        var flushes = new CompletionNoteFlushQueue();
+        await using var caller = await ClaudeDialogFixture.CreateBridgeAsync(new()
+            { ConnectionString = h.Schema.ConnectionString, AlwaysOn = false });
+        await using (var configure = h.CreateContext())
+            await configure.AgentTasks.Where(t => t.Id == h.Git.TaskId).ExecuteUpdateAsync(s => s
+                .SetProperty(t => t.ParentSessionId, caller.SessionId)
+                .SetProperty(t => t.ReplyTo, AgentTaskReplyTo.Session), ct);
         await h.RequestAsync();
         var bus = (MockEventBus)h.Events;
         int before = bus.PublishedEvents.Count;
@@ -96,13 +103,28 @@ public sealed partial class TaskTimingEndpointTests
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
             (await Task.WhenAny(running, Task.Delay(TimeSpan.FromSeconds(5), ct))).ShouldBe(running, "observer blocked land");
             (await running).ShouldBe(LandRunResult.Complete);
-            bus.PublishedEvents.Count.ShouldBeGreaterThan(before);
+            bus.PublishedEvents.Skip(before).ShouldContain(e => e.EventName == "AgentTaskChanged");
             await using var lease = await h.Services.GetRequiredService<IRepositoryMutationLease>().TryAcquireAsync(h.Git.Repository, ct);
             lease.ShouldNotBeNull();
             await using var db = h.CreateContext();
-            (await db.AgentTaskLandNotifications.AnyAsync(n => n.TaskId == h.Git.TaskId && n.Kind == LandNotificationKind.Outcome, ct)).ShouldBeTrue();
+            var note = await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n =>
+                n.TaskId == h.Git.TaskId && n.Kind == LandNotificationKind.Outcome, ct);
+            await new AgentTaskLandNotificationService(new LandNotificationStore(db), new EfUnitOfWork(db),
+                caller.Queue, flushes, caller.Runtime, h.Clock, timing: timing).ReconcileAsync(note.Id, ct);
+            await using var wake = flushes.ReadAllAsync(ct).GetAsyncEnumerator(ct);
+            (await wake.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5), ct)).ShouldBeTrue();
+            wake.Current.ShouldBe(caller.SessionId);
+            var task = await db.AgentTasks.SingleAsync(t => t.Id == h.Git.TaskId, ct);
+            timing.Finish(task, "sync", timing.Start(), "ok");
+            timing.Finish(task, "settlement", timing.Start(), "ok");
+            store.Loss.Missing(task.Id).ShouldBeTrue();
         }
         finally { release.TrySetResult(); await running; }
+        await timing.FlushAsync(ct);
+        var view = JsonSerializer.SerializeToElement(await store.TaskAsync(h.Git.TaskId.ToString(), new(true, null), ct));
+        view.GetProperty("coverage").GetString().ShouldBe("truncated");
+        Events(view).ShouldContain(e => e.Phase == "sync");
+        Events(view).ShouldNotContain(e => e.Phase == "settlement");
     }
 
     [Test]
@@ -112,7 +134,7 @@ public sealed partial class TaskTimingEndpointTests
         await using var h = new LandingProtocolHarness { Clock = clock };
         await h.InitializeAsync();
         var store = new TaskTimingStore(TestDbFixture.CreateDbContextOptions(h.Schema.ConnectionString), clock);
-        var timing = new TaskTimingObserver(store, new TaskTimingEvidence(Options.Create(new DelegationSettings
+        await using var timing = new TaskTimingObserver(store, new TaskTimingEvidence(Options.Create(new DelegationSettings
             { ReportStorageRoot = h.Git.Root }), clock), clock);
         h.ConfigureServices = s => s.AddSingleton(timing);
         await h.RestartServicesAsync();
@@ -121,8 +143,12 @@ public sealed partial class TaskTimingEndpointTests
         var sentinel = Path.Combine(h.Git.Source, ".antiphon", "report.md");
         Directory.CreateDirectory(Path.GetDirectoryName(sentinel)!);
         await File.WriteAllTextAsync(sentinel, "keep", ct);
-        async Task<TaskPhase[]> Read() => Events(JsonSerializer.SerializeToElement(
-            await store.TaskAsync(h.Git.TaskId.ToString(), new(true, null), ct), JsonSerializerOptions.Web));
+        async Task<TaskPhase[]> Read()
+        {
+            await timing.FlushAsync(ct);
+            return Events(JsonSerializer.SerializeToElement(
+                await store.TaskAsync(h.Git.TaskId.ToString(), new(true, null), ct), JsonSerializerOptions.Web));
+        }
         await h.RunAsync(ct);
         var first = (await h.OperationAsync()).ShouldNotBeNull();
         first.Cleanup.ShouldBe(LandCleanupStatus.Refused);
@@ -166,6 +192,9 @@ public sealed partial class TaskTimingEndpointTests
         w.Clock.Advance(TimeSpan.FromDays(15));
         await new TaskTimingEvidence(settings, w.Clock).WriteAsync(active.Id, Guid.NewGuid(), [2], ct);
         Directory.Exists(Path.Combine(w.Root, "timing", orphan.Id.ToString())).ShouldBeFalse();
+        foreach (var id in new[] { terminal.Id, extra.Id, orphan.Id })
+            await new TaskTimingEvidence(settings, w.Clock) { ShardLimit = 2 }.WriteAsync(id, Guid.NewGuid(), [1], ct);
+        Directory.GetDirectories(Path.Combine(w.Root, "timing")).Length.ShouldBe(2);
     }
 
     [Test]

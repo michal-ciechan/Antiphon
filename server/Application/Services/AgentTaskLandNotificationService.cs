@@ -204,7 +204,7 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
                 note.State = LandNotificationState.AwaitingReceipt;
                 note.LastErrorCode = null;
                 await uow.SaveAsync(ct);
-                if (enqueueStart.HasValue) await timing!.EnqueuedAsync(note, enqueueStart.Value, ct);
+                if (enqueueStart.HasValue) timing!.Enqueued(note, enqueueStart.Value);
                 var created = note.QueueMessageId is Guid createdId
                     ? await store.MessageByIdAsync(createdId, ct)
                     : throw new InvalidOperationException("Sequence contains no elements.");
@@ -458,7 +458,7 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
             }
             await uow.SaveAsync(ct);
             if (timing != null && note.Kind == LandNotificationKind.TaskCompletion)
-                await timing.ReceiptAsync(note, ct);
+                timing.Receipt(note);
             if (scanCache is null) return;
             if (note.State == LandNotificationState.Confirmed)
                 scanCache.Invalidate(note.Id);

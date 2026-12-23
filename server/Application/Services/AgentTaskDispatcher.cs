@@ -6522,7 +6522,7 @@ public sealed partial class AgentTaskDispatcher
             await _store.SaveAsync(ct);
         }
         if (timingStart.HasValue)
-            await _timing!.FinishAsync(claimed, "launch", timingStart.Value, accepted ? "accepted" : "refused", ct);
+            _timing!.Finish(claimed, "launch", timingStart.Value, accepted ? "accepted" : "refused");
         await MaybeWarnOrchestratorWorkspaceAsync(claimed, agent, session.Id, ct);
 
         // The brief goes through the message QUEUE, never straight to the pty: that is the only path

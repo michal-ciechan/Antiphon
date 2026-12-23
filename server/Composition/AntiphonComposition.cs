@@ -779,7 +779,8 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IAgentTaskStore, AgentTaskStore>();
         builder.Services.AddScoped<AgentTaskService>();
         builder.Services.AddScoped<TaskTimingStore>();
-        builder.Services.AddScoped<TaskTimingObserver>();
+        builder.Services.AddSingleton<TaskTimingLoss>();
+        builder.Services.AddSingleton<TaskTimingObserver>();
         builder.Services.AddSingleton<Antiphon.Server.Infrastructure.Files.TaskTimingEvidence>();
         builder.Services.Configure<TerminalRunnerSeatReleaseOptions>(
             builder.Configuration.GetSection(TerminalRunnerSeatReleaseOptions.SectionName));

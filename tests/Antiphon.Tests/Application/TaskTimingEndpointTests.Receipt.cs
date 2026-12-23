@@ -40,7 +40,7 @@ public sealed partial class TaskTimingEndpointTests
             ConnectionString = w.Connection, AlwaysOn = false,
             ConfigureServices = services => services.AddSingleton<LandDeliveryBoundary>(fault).AddSingleton(flushes),
         });
-        var observer = Observer(w);
+        await using var observer = Observer(w);
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow.AddMinutes(1));
         w.Clock.SetUtcNow(clock.GetUtcNow());
         async Task<AgentTaskLandNotification> Reconcile(Guid id)
@@ -48,6 +48,7 @@ public sealed partial class TaskTimingEndpointTests
             await using var db = w.Db();
             await new AgentTaskLandNotificationService(new LandNotificationStore(db), new EfUnitOfWork(db),
                 h.Queue, flushes, h.Runtime, clock, fault, timing: observer).ReconcileAsync(id, default);
+            await observer.FlushAsync(ct);
             return await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == id);
         }
         async Task<AgentTaskLandNotification> Seed()

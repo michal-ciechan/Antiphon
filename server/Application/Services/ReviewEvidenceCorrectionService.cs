@@ -28,7 +28,7 @@ public sealed class ReviewEvidenceCorrectionService(
         }
         finally
         {
-            if (started.HasValue) await timing!.FinishAsync(review, "validation", started.Value, outcome, ct);
+            if (started.HasValue) timing!.Finish(review, "validation", started.Value, outcome);
         }
     }
 

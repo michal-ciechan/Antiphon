@@ -209,8 +209,9 @@ public sealed partial class TaskTimingEndpointTests(TimingApiFixture fixture)
         (await w.Get(task)).GetProperty("coverage").GetString().ShouldBe("truncated");
         (await w.Read(task.Id))!.Payload.ShouldBe(before!.Payload);
         var evidence = new TaskTimingEvidence(Options.Create(new DelegationSettings { ReportStorageRoot = w.Root }), w.Clock);
-        var observer = new TaskTimingObserver(interrupted, evidence, w.Clock);
-        await observer.FinishAsync(task, "settlement", observer.Start(), "ok", default);
+        await using var observer = new TaskTimingObserver(interrupted, evidence, w.Clock);
+        observer.Finish(task, "settlement", observer.Start(), "ok");
+        await observer.FlushAsync(TestContext.Current!.Execution.CancellationToken);
         var shard = Directory.EnumerateFiles(Path.Combine(w.Root, "timing", task.Id.ToString())).Single();
         (await File.ReadAllTextAsync(shard)).ShouldContain("settlement");
         Events(await w.Get(task)).ShouldNotContain(e => e.Phase == "settlement");
@@ -221,7 +222,7 @@ public sealed partial class TaskTimingEndpointTests(TimingApiFixture fixture)
     public async Task ImportVerified(CancellationToken ct)
     {
         using var scratch = C0824SlotScratch.Create();
-        var pool = scratch.Pool();
+        Antiphon.SessionRunner.RunnerWorkspaceSlotPool pool = scratch.Pool();
         var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
         await using var w = await fixture.WorldAsync();
         var task = await w.Seed(id: C0824SlotScratch.TaskA);
@@ -249,7 +250,7 @@ public sealed partial class TaskTimingEndpointTests(TimingApiFixture fixture)
         File.Exists(PathOf(digest)).ShouldBeTrue("retained journal missing after release");
         var bytes = await File.ReadAllBytesAsync(PathOf(digest), ct);
         TaskPhase.Digest(bytes).ShouldBe(digest);
-        var partialDigest = Directory.EnumerateFiles(dir).Select(Path.GetFileName).Single(name => name != digest)!;
+        var partialDigest = Path.GetFileNameWithoutExtension(Directory.EnumerateFiles(dir, "*.pending").Single());
         (await client.PostAsync(Route(digest), null)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         async Task Reject(byte[] bad, string? hash = null)
         {
@@ -280,9 +281,15 @@ public sealed partial class TaskTimingEndpointTests(TimingApiFixture fixture)
         var directory = new string('a', 64);
         Directory.CreateDirectory(PathOf(directory));
         (await op.PostAsync(Route(directory), null)).StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-        using var deadline = TaskTimingEndpoints.Deadline(w.Clock, default, TaskTimingInput.ReadSeconds);
-        w.Clock.Advance(TimeSpan.FromSeconds(2.5));
-        Should.Throw<OperationCanceledException>(() => TaskTimingInput.Parse(bytes, deadline.Token));
+        int read = 0;
+        w.ImportRecordRead = n =>
+        {
+            read = n;
+            if (n == 1) w.Clock.Advance(TimeSpan.FromSeconds(2.5));
+        };
+        await Should.ThrowAsync<OperationCanceledException>(() => op.PostAsync(Route(digest), null, ct));
+        read.ShouldBe(1, "deadline before next record");
+        w.ImportRecordRead = null;
         (await w.Read(task.Id)).ShouldBeNull();
         var args = new[] { "import", task.Id.ToString(), "--digest", digest };
         (await w.Success(op, args)).ShouldContain("stored");
@@ -298,7 +305,9 @@ public sealed partial class TaskTimingEndpointTests(TimingApiFixture fixture)
         await File.WriteAllBytesAsync(PathOf(legacyDigest), legacy);
         (await op.PostAsync(Route(legacyDigest), null)).StatusCode.ShouldBe(HttpStatusCode.OK);
         var view = await w.Get(task);
-        view.GetProperty("provenance").EnumerateArray().Count(p => p.GetProperty("origin").GetString() == "import").ShouldBe(2);
+        var provenance = view.GetProperty("provenance").EnumerateArray().ToArray();
+        provenance.Count(p => p.GetProperty("origin").GetString() == "import").ShouldBe(1);
+        provenance.Count(p => p.GetProperty("origin").GetString() == "pending").ShouldBe(1);
         var old = Events(view).Single(e => e.Producer == "legacy");
         old.AttemptId.ShouldBeNull();
         old.Attempt.ShouldBeNull();

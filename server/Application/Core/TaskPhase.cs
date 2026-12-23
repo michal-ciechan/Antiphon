@@ -3,7 +3,9 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
-#if CHECKPOINT_TOOL
+#if RUNNER_TIMING
+namespace Antiphon.SessionRunner.Timing;
+#elif CHECKPOINT_TOOL
 namespace Antiphon.Checkpoints;
 #else
 namespace Antiphon.Server.Application.Core;
@@ -37,6 +39,36 @@ internal sealed record TaskPhase(
     internal static bool Run(string? value) => value is { Length: <= 64 }
         && Regex.IsMatch(value, @"\A(?:CP-[0-9]+(?:[a-z]|-[0-9]+)?-)?[0-9]{8}-[0-9]{6}-[0-9a-f]{4}\z");
     internal static bool Hash(string? value) => value is { Length: 64 } && value.All(Uri.IsHexDigit);
+
+    // All readers use the same typed record, sequence, identity and terminal rules.
+    // Only explicit staged recovery admits a prefix without its final marker.
+    internal static TaskPhase[] ReadJournal(ReadOnlySpan<byte> bytes, bool staged, CancellationToken ct, Action<int>? recordRead = null)
+    {
+        if (bytes.Length is 0 or > MaxBytes) throw new InvalidDataException();
+        var records = new List<TaskPhase>();
+        var ids = new HashSet<Guid>();
+        while (!bytes.IsEmpty)
+        {
+            ct.ThrowIfCancellationRequested();
+            int line = bytes.IndexOf((byte)'\n');
+            if (line <= 0 || records.Count >= MaxRecords) throw new InvalidDataException();
+            var item = JsonSerializer.Deserialize<TaskPhase>(bytes[..line], Json);
+            bytes = bytes[(line + 1)..];
+            if (item == null || !item.ValidCheckpoint() || item.Sequence != records.Count + 1
+                || !ids.Add(item.EventId) || (item.Phase == "terminal" && !bytes.IsEmpty))
+                throw new InvalidDataException();
+            if (records.Count != 0)
+            {
+                var first = records[0];
+                if ((first.TaskId, first.AttemptId, first.Attempt, first.Producer, first.RunId) !=
+                    (item.TaskId, item.AttemptId, item.Attempt, item.Producer, item.RunId)) throw new InvalidDataException();
+            }
+            records.Add(item);
+            recordRead?.Invoke(records.Count);
+        }
+        if (!staged && records[^1].Phase != "terminal") throw new InvalidDataException();
+        return records.ToArray();
+    }
 
     internal bool ValidCheckpoint() =>
         Schema == Version && Producer is "grouped" or "standalone" && Run(RunId)

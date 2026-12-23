@@ -1540,6 +1540,44 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
     // ---------------------------------------------------------------- evidence
 
+    // The verified slot is still exclusively owned. Timing has its own small budget
+    // and cannot fail settlement or displace an authoritative report.
+    private static void RetainTiming(string source, string destination, Guid task)
+    {
+        var checkpoints = Path.Combine(source, "checkpoints");
+        var timing = Path.Combine(checkpoints, "timing");
+        var owned = Path.Combine(timing, task.ToString("D"));
+        var target = Path.Combine(destination, "timing", task.ToString("D"));
+        if (!Directory.Exists(owned) || new[] { checkpoints, timing, owned, Path.GetDirectoryName(target)!, target }.Any(p => new DirectoryInfo(p).LinkTarget != null))
+            return;
+        foreach (var run in Directory.EnumerateDirectories(owned).Take(16))
+        {
+            try { RetainRun(run, target, task); }
+            catch (Exception) { /* One incomplete shard cannot displace another. */ }
+        }
+    }
+
+    private static void RetainRun(string run, string target, Guid task)
+    {
+        if (IsLink(run)) return;
+        var path = Path.Combine(run, "checkpoint-v1.jsonl");
+        bool staged = !File.Exists(path);
+        if (staged) path = Path.Combine(run, "checkpoint-v1.pending");
+        var info = new FileInfo(path);
+        if (!info.Exists || info.LinkTarget != null || info.Length is <= 0 or > Timing.TaskPhase.MaxBytes
+            || !IsRegularEvidence(path)) return;
+        var bytes = File.ReadAllBytes(path);
+        var batch = Timing.TaskPhase.ReadJournal(bytes, staged, CancellationToken.None);
+        if (batch[0].TaskId != task || batch[0].RunId != Path.GetFileName(run)) return;
+        Directory.CreateDirectory(target);
+        var file = Path.Combine(target, Timing.TaskPhase.Digest(bytes) + (staged ? ".pending" : ""));
+        using var stream = new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        stream.Write(bytes);
+    }
+
+    private static bool IsRegularEvidence(string file) =>
+        !OperatingSystem.IsLinux() || TempSweepNative.LstatKind(file) == 0x8000;
+
     private void RetainEvidence(WorkspaceSlotRecord slot, Guid task)
     {
         var source = slot.Path + "/.antiphon";
@@ -1552,7 +1590,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             if (Path.Exists(root) && IsLink(root))
                 throw new IOException("evidence_link: " + Path.GetFileName(root));
         var used = Directory.Exists(taskRoot)
-            ? Directory.EnumerateFiles(taskRoot, "*", enumeration).Sum(file => new FileInfo(file).Length)
+            ? Directory.EnumerateFiles(taskRoot, "*", enumeration)
+                .Where(file => Path.GetRelativePath(taskRoot, file).Split(Path.DirectorySeparatorChar).ElementAtOrDefault(1) != "timing")
+                .Sum(file => new FileInfo(file).Length)
             : 0;
         var truncated = false;
         var files = Directory.EnumerateFiles(source, "*", enumeration)
@@ -1564,7 +1604,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         foreach (var relative in files)
         {
             var sourceFile = slot.Path + "/" + relative;
-            if (OperatingSystem.IsLinux() && TempSweepNative.LstatKind(sourceFile) != 0x8000)
+            if (!IsRegularEvidence(sourceFile))
                 continue;
             var length = new FileInfo(sourceFile).Length;
             if (length > Settings.EvidenceFileCapBytes || used + length > Settings.EvidenceCapBytes)
@@ -1583,6 +1623,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             _fileSystem.CopyVerified(sourceFile, target);
             used += length;
         }
+
+        try { RetainTiming(source, destination, task); }
+        catch (Exception) { /* An incomplete timing copy must never quarantine a clean slot. */ }
 
         if (truncated)
             MutateSync(state => Attention(state, WorkspaceSlotCodes.EvidenceTruncated, slot.Id, destination,

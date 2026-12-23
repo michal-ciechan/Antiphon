@@ -1608,7 +1608,7 @@ public sealed class AgentTaskLandService
         await _unit.SaveAsync(ct);
         await scope.CommitAsync(ct);
         await ReleaseLandOwnerAsync(task.Id);
-        if (op != null && _timing != null) await _timing.LandingAsync(op, ct);
+        if (op != null) _timing?.Landing(task, op, terminal.Id);
         await _boundary.ReachedAsync("terminal-committed", task.Id, terminal.Id, ct);
         await PublishAsync(task, ct);
     }

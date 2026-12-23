@@ -12,7 +12,7 @@ internal static class TaskTimingInput
     internal static ValidationException Invalid() => new("timing", "Invalid or incomplete timing batch.");
 
     internal static async Task<string> AcceptAsync(TaskTimingStore store, TimingOwner owner, byte[] bytes,
-        string? digest, bool imported, CancellationToken ct)
+        string? digest, bool imported, CancellationToken ct, bool staged = false)
     {
         if (bytes.Length is 0 or > TaskPhase.MaxBytes || !TaskPhase.Hash(digest) || TaskPhase.Digest(bytes) != digest)
             throw Invalid();
@@ -24,39 +24,21 @@ internal static class TaskTimingInput
                 var legacy = Legacy(owner.Id, bytes);
                 return await store.MergeAsync(owner, new(digest!, "legacy", [legacy]), ct);
             }
-            records = Parse(bytes, ct);
+            records = Parse(bytes, ct, staged, imported ? store.ImportRecordRead : null);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or KeyNotFoundException)
         { throw Invalid(); }
-        var attempt = await store.BindAsync(owner, records[0], ct);
-        var batch = new TaskTimingBatch(digest!, imported ? "import" : "checkpoint",
+        var attempt = await store.BindAsync(owner, records[0], digest!, imported, ct);
+        if (attempt == null) return "replay";
+        var batch = new TaskTimingBatch(digest!, staged ? "pending" : imported ? "import" : "checkpoint",
             records.Select(e => e with { Attempt = attempt }).ToArray());
         return await store.MergeAsync(owner, batch, ct);
     }
 
-    internal static TaskPhase[] Parse(ReadOnlySpan<byte> bytes, CancellationToken ct)
+    internal static TaskPhase[] Parse(ReadOnlySpan<byte> bytes, CancellationToken ct, bool staged = false, Action<int>? recordRead = null)
     {
-        var records = new List<TaskPhase>();
-        var ids = new HashSet<Guid>();
-        while (!bytes.IsEmpty)
-        {
-            ct.ThrowIfCancellationRequested();
-            int line = bytes.IndexOf((byte)'\n');
-            if (line <= 0 || records.Count >= TaskPhase.MaxRecords) throw Invalid();
-            var item = JsonSerializer.Deserialize<TaskPhase>(bytes[..line], TaskPhase.Json);
-            bytes = bytes[(line + 1)..];
-            if (item == null || !item.ValidCheckpoint() || item.Sequence != records.Count + 1
-                || !ids.Add(item.EventId) || (item.Phase == "terminal") != bytes.IsEmpty) throw Invalid();
-            if (records.Count != 0)
-            {
-                var first = records[0];
-                if ((first.TaskId, first.AttemptId, first.Attempt, first.Producer, first.RunId) !=
-                    (item.TaskId, item.AttemptId, item.Attempt, item.Producer, item.RunId)) throw Invalid();
-            }
-            records.Add(item);
-        }
-        if (records.Count == 0) throw Invalid();
-        return records.ToArray();
+        try { return TaskPhase.ReadJournal(bytes, staged, ct, recordRead); }
+        catch (InvalidDataException) { throw Invalid(); }
     }
 
     private static bool IsLegacy(byte[] bytes)

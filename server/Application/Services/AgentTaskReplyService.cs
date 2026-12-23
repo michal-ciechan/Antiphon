@@ -2438,7 +2438,7 @@ public sealed partial class AgentTaskReplyService
         var started = timing?.Start();
         var prepared = await TaskCompletionProgressService.PrepareAsync(sync, task, ct, reportedTips, reviewEvidenceRepair);
         if (started.HasValue && sync != null && prepared != null)
-            await timing!.FinishAsync(task, "sync", started.Value, prepared.Confirmed ? "ok" : "failed", ct);
+            timing!.Finish(task, "sync", started.Value, prepared.Confirmed ? "ok" : "failed");
         if (prepared is null)
             return null;
         // CARD-1082 D-2. One state for progress, the block, the evidence JSON and the debt row.
@@ -2801,7 +2801,7 @@ public sealed partial class AgentTaskReplyService
         }
 
         if (saveStarted.HasValue)
-            await timing!.FinishAsync(task, "settlement", saveStarted.Value, task.Status.ToString(), ct);
+            timing!.Finish(task, "settlement", saveStarted.Value, task.Status.ToString());
         try
         {
             // CARD-0664 D-2/D-3: the settlement is committed; give back the task's Launch rows.
@@ -3139,7 +3139,7 @@ public sealed partial class AgentTaskReplyService
                 onCreated: id => queuedId = id, deliverIfIdle: false,
                 holdUntil: distill && mode == OutputDistillerMode.Apply ? deadlineAt.UtcDateTime : null);
             if (started.HasValue && queuedId != null)
-                await timing!.FinishAsync(task, "caller-enqueue", started.Value, "ok", ct);
+                timing!.Finish(task, "caller-enqueue", started.Value, "ok");
             if (distill && queuedId is not null)
             {
                 var request = new DistillRequest(task.Id, queuedId, requestedAt, deadlineAt, mode);
@@ -3743,7 +3743,7 @@ public sealed partial class AgentTaskReplyService
                     var started = timing?.Start();
                     var stored = await store.StoreAsync(task, ct);
                     if (started.HasValue)
-                        await timing!.FinishAsync(task, "report-store", started.Value, stored.Succeeded ? "ok" : "failed", ct);
+                        timing!.Finish(task, "report-store", started.Value, stored.Succeeded ? "ok" : "failed");
                     if (stored.Path is { Length: <= 1000 } path) return path;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)

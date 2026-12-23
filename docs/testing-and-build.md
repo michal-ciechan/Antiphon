@@ -1801,14 +1801,17 @@ instant or 1–90 days. Rankings show the first ten summed phase durations.
 Use `--offset` and `--limit` for more. Parent spans, waits, retries and child
 spans can overlap. Only use the wall fields for elapsed time and exclusive
 attribution. The task view leaves exclusive time unknown across unaligned
-clocks and shows a caller delivery only with a confirmed prompt receipt.
-A missing checkpoint on the server can still have a local journal.
+clocks. Delivery requires a confirmed prompt for the current attempt and
+its completion obligation. Standalone rows resolve the live assignment at
+entry. Without a verified attempt they keep a local journal only.
 
-Each owned results directory can contain
-`timing/<task-guid>/checkpoint-v1.jsonl`. A pending file is recovery evidence
-and can lack the terminal record. Preserve the exact finalized bytes and
-their SHA-256 when retaining a failed upload. For explicit operator recovery,
-place the verified regular file at
+The journal lives beside the validated packs under
+`<results-root>/timing/<task-guid>/<run>/checkpoint-v1.jsonl`.
+The slot runner retains verified journals from the default results root under
+`<retained-root>/<task-N>/<generation>/timing/<task-guid>/<lowercase-sha256>`.
+An interrupted stage keeps the suffix `.pending` and counts as partial even
+if the terminal record reached disk. For explicit operator recovery,
+preserve the exact bytes and any pending suffix when copying the file to
 `<CheckpointReceipts:StorageRoot>/timing/<task-guid>/<lowercase-sha256>` on
 the server and use an operator-only context to run
 `scripts/antiphon timing import <task-guid> --digest <lowercase-sha256>`.
@@ -1820,6 +1823,10 @@ checkpoint proof.
 Budgets are 64 KiB and 128 records per shard, 16 shards per task per root,
 14 days and 512 MiB per managed diagnostic root. Server diagnostics use the
 configured report storage root or the server's local application data.
+A single server worker drains up to 128 queued observations. Saturation
+or a failed merge leaves incomplete coverage. The warning is process-local
+until a summary records it. A batch that cannot fit returns HTTP 409
+with `timing_truncated` while retaining prior observations.
 The server keeps at most 10,000 task summaries, each up to 64 KiB, with
 90-day expiry after completion. Rotation runs during writes. Out-of-band
 writes within admitted timing directories are unsupported. An outside writer

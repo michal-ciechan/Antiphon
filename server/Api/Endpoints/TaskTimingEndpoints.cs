@@ -24,6 +24,7 @@ public static class TaskTimingEndpoints
             var body = new byte[http.Request.ContentLength.Value];
             await http.Request.Body.ReadExactlyAsync(body, token);
             var status = await TaskTimingInput.AcceptAsync(store, owner, body, http.Request.Headers["X-Timing-Digest"], false, token);
+            if (status == "truncated") throw new ConflictException("Timing summary capacity reached.", "timing_truncated");
             return Results.Ok(new { status });
         });
 
@@ -37,6 +38,8 @@ public static class TaskTimingEndpoints
             var root = settings.Value.StorageRoot;
             if (!TaskPhase.Hash(digest) || !Path.IsPathFullyQualified(root)) throw TaskTimingInput.Invalid();
             var path = Path.Combine(root, "timing", id.ToString("D"), digest);
+            var staged = !File.Exists(path) && File.Exists(path + ".pending");
+            if (staged) path += ".pending";
             var owner = await store.OwnerAsync(id, token);
             byte[] bytes;
             try
@@ -45,7 +48,8 @@ public static class TaskTimingEndpoints
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
             { throw TaskTimingInput.Invalid(); }
-            var status = await TaskTimingInput.AcceptAsync(store, owner, bytes, digest, true, token);
+            var status = await TaskTimingInput.AcceptAsync(store, owner, bytes, digest, true, token, staged);
+            if (status == "truncated") throw new ConflictException("Timing summary capacity reached.", "timing_truncated");
             return Results.Ok(new { status });
         });
 

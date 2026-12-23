@@ -99,6 +99,7 @@ public sealed partial class TaskTimingEndpointTests
         {
             await using var scope = h.Provider.CreateAsyncScope();
             await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().TickAsync(default);
+            await observer.FlushAsync(TestContext.Current!.Execution.CancellationToken);
         }
         await Tick();
         sink.Sessions.Count.ShouldBe(1);
@@ -231,12 +232,13 @@ public sealed partial class TaskTimingEndpointTests
     public async Task LifecycleWithoutRows()
     {
         await using var w = await fixture.WorldAsync();
-        var observer = Observer(w);
+        await using var observer = Observer(w);
         var task = await Dispatch(w, observer, retry: true);
         await Settle(w, task, observer, true);
         var op = new AgentTaskLanding { Id = Guid.NewGuid(), TaskId = task.Id, PushStartedAt = w.Now.UtcDateTime,
             RemoteConfirmedAt = w.Now.AddSeconds(6).UtcDateTime };
-        await observer.LandingAsync(op, default);
+        observer.Landing(task, op, Guid.NewGuid());
+        await observer.FlushAsync(TestContext.Current!.Execution.CancellationToken);
         var events = Events(await w.Get(task));
         var launches = events.Where(e => e.Phase == "launch").ToArray();
         launches.Select(e => e.Outcome).ShouldBe(new[] { "refused", "accepted" });
@@ -258,9 +260,10 @@ public sealed partial class TaskTimingEndpointTests
             async Task<(AgentTaskStatus, string, int, int)> Run(bool fail)
             {
                 await using var w = await fixture.WorldAsync();
-                var observer = Observer(w, fail);
+                await using var observer = Observer(w, fail);
                 var task = await Dispatch(w, observer, retry: false);
                 var outcome = await Settle(w, task, observer, success);
+                await observer.FlushAsync(TestContext.Current!.Execution.CancellationToken);
                 var view = await w.Get(task);
                 if (fail)
                 {
@@ -292,9 +295,11 @@ public sealed partial class TaskTimingEndpointTests
         (await TimingWorld.Post(client, task, TimingWorld.Batch(w.Span(task)))).Code.ShouldBe(System.Net.HttpStatusCode.OK);
         async Task<bool> Credit(AgentTask target, bool accept)
         {
+            await using var timing = accept ? null : Observer(w);
             var service = new ReviewEvidenceCorrectionService(null!, null!, null!, null!, new Validation(w, accept),
-                w.Clock, new LandDeliveryBoundary(), accept ? null : Observer(w));
+                w.Clock, new LandDeliveryBoundary(), timing);
             var result = await service.ValidateAsync(target, new(Guid.NewGuid(), "", task.Id, "", "", "", null!, "", "", ""), default);
+            if (timing != null) await timing.FlushAsync(TestContext.Current!.Execution.CancellationToken);
             return result.MissingRows.Length == 0;
         }
         (await Credit(task, false)).ShouldBeFalse();

@@ -13,6 +13,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Security;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -44,7 +45,11 @@ public sealed class TimingApiFixture : IAsyncDisposable
         app.Use(async (context, next) =>
         {
             try { await next(context); }
-            catch (HttpException ex) { context.Response.StatusCode = ex.StatusCode; }
+            catch (HttpException ex)
+            {
+                context.Response.StatusCode = ex.StatusCode;
+                await context.Response.WriteAsJsonAsync(new { ex.Code });
+            }
         });
         app.MapTaskTimingEndpoints();
         await app.StartAsync();
@@ -73,7 +78,8 @@ internal sealed class TimingWorld(IsolatedTestSchema schema, TestServer server) 
     internal string Connection => schema.ConnectionString;
     internal string Credential => Path.Combine(Root, "operator");
     internal DateTimeOffset Now => Clock.GetUtcNow();
-    internal TaskTimingStore Store => new(Options, Clock);
+    internal Action<int>? ImportRecordRead { get; set; }
+    internal TaskTimingStore Store => new(Options, Clock) { ImportRecordRead = ImportRecordRead };
     internal AppDbContext Db() => new(Options);
     internal HttpMessageInvoker Transport() => new(server.CreateHandler());
     internal HttpClient Client(AgentTask? task = null, bool privileged = false)
