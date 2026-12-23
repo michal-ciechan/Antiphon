@@ -243,11 +243,16 @@ internal static class LinuxOnlyCensus
         }
     }
 
-    private static Arm?[] IndexArms(SyntaxNode root, TextLineCollection lines)
+    // Entering an arm preserves an enclosing type. Rejoining after a conditional does not:
+    // an unselected branch could have closed that type and opened a different one.
+    private readonly record struct Region(Arm? Arm, int EarliestOwnerLine);
+
+    private static Region[] IndexArms(SyntaxNode root, TextLineCollection lines)
     {
-        var arms = new Arm?[lines.Count];
+        var arms = new Region[lines.Count];
         if (!root.ContainsDirectives) return arms;
         Arm? current = null;
+        var earliestOwnerLine = 0;
         var start = 0;
         foreach (var trivia in root.DescendantTrivia(node => node.ContainsDirectives))
         {
@@ -255,7 +260,7 @@ internal static class LinuxOnlyCensus
             var directive = trivia.GetStructure();
             if (directive is not (BranchingDirectiveTriviaSyntax or EndIfDirectiveTriviaSyntax)) continue;
             var line = lines.IndexOf(trivia.SpanStart);
-            Array.Fill(arms, current, start, line - start);
+            Array.Fill(arms, new Region(current, earliestOwnerLine), start, line - start);
             start = line;
             current = directive switch
             {
@@ -263,8 +268,11 @@ internal static class LinuxOnlyCensus
                 BranchingDirectiveTriviaSyntax next => new Arm(next, line, current?.Parent, current),
                 _ => current?.Parent,
             };
+            // Nested groups in an inactive sibling cannot affect the selected arm.
+            if (directive is EndIfDirectiveTriviaSyntax && (current == null || current.Header.BranchTaken))
+                earliestOwnerLine = line + 1;
         }
-        Array.Fill(arms, current, start, lines.Count - start);
+        Array.Fill(arms, new Region(current, earliestOwnerLine), start, lines.Count - start);
         return arms;
     }
 
@@ -310,7 +318,7 @@ internal static class LinuxOnlyCensus
             var start = source.Lines[line].Start;
             var candidate = new Candidate(line, words.Select(m => m.Index - start).ToArray());
             if (TryInspect(root, source, arms, candidate)) continue;
-            if (arms[line] is not { } arm)
+            if (arms[line].Arm is not { } arm)
             {
                 Refuse(line);
                 continue;
@@ -340,7 +348,7 @@ internal static class LinuxOnlyCensus
             var selected = IndexArms(projected, view.Lines);
             foreach (var candidate in candidates)
             {
-                if (!arm.ActiveIn(selected[candidate.Line]) || !TryInspect(projected, view, selected, candidate))
+                if (!arm.ActiveIn(selected[candidate.Line].Arm) || !TryInspect(projected, view, selected, candidate))
                     Refuse(candidate.Line);
             }
         }
@@ -348,7 +356,7 @@ internal static class LinuxOnlyCensus
         return hits.Values;
 
         // False means the line is still disabled. Every active use is a hit, an exemption or a problem.
-        bool TryInspect(SyntaxNode syntax, SourceText view, Arm?[] byLine, Candidate candidate)
+        bool TryInspect(SyntaxNode syntax, SourceText view, Region[] byLine, Candidate candidate)
         {
             var number = candidate.Line;
             var line = view.Lines[number];
@@ -384,7 +392,7 @@ internal static class LinuxOnlyCensus
                 }
                 var identifier = method?.Identifier ?? owner.Identifier;
                 if (!HasStableOwner(byLine, number, view.Lines.IndexOf(identifier.SpanStart),
-                    view.Lines.IndexOf(owner.Identifier.SpanStart)))
+                    view.Lines.IndexOf(owner.Keyword.SpanStart)))
                 {
                     Refuse(number);
                     continue;
@@ -395,15 +403,12 @@ internal static class LinuxOnlyCensus
         }
     }
 
-    private static bool HasStableOwner(Arm?[] arms, int marker, int identifier, int owner)
+    private static bool HasStableOwner(Region[] regions, int marker, int identifier, int owner)
     {
-        // Even a closed conditional between the list and identifier could introduce another declaration.
-        for (var i = marker + 1; i <= identifier; i++)
-            if (arms[i] != arms[marker]) return false;
-        // A method may be conditional within an unconditional type or one in an enclosing arm.
-        var arm = arms[marker];
-        while (arm != null && arm != arms[owner]) arm = arm.Parent;
-        return arm == arms[owner];
+        // The list and identifier must stay together. The type can start outside the
+        // method's arm only if no intervening conditional could have changed it.
+        var region = regions[marker];
+        return region == regions[identifier] && owner >= region.EarliestOwnerLine;
     }
 
     private static bool CommentLine(SourceText source, SyntaxTrivia trivia, string trimmed)
