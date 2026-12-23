@@ -442,6 +442,7 @@ After normalizing the C672 task GUID, the 23,540 remaining cases plus 151 channe
 | CP-10 | 5x | `tests/Antiphon.Server.Specialists.Tests -> bin-split-5x/` | specialists | `/*/*/*/*` | Full specialist assembly | All cases pass without skips | 168 | 5 |
 | CP-11 | 5y | `tests/Antiphon.Server.Settings.Tests -> bin-split-5y/` | settings | `/*/*/*/*` | Full settings assembly | No failures. The Codex shim check may skip outside Windows or without the shim. | 158 | 5 |
 | CP-12 | 5z | `tests/Antiphon.Server.Orchestrator.Tests -> bin-split-5z/` | orchestrator | `/*/*/*/*` | Full orchestrator assembly | All cases pass without skips | 152 | 5 |
+| CP-13 | 5aa | `tests/Antiphon.Server.TrackerSync.Tests -> bin-split-5aa/` | tracker-sync | `/*/*/*/*` | Full tracker and workflow assembly | All cases pass without skips | 155 | 5 |
 
 ### Step 5p — Output distillation
 
@@ -559,3 +560,15 @@ After normalizing the C672 task GUID, the 21,894 retained cases and 152 Orchestr
 The four-day history at origin/master daee0b8e4a showed no edits to the selected files. OrchestratorDispatchBudgetTests changed during that window and stays in Antiphon.Tests. The four CARD-2082 inventory entries are STAY and have no deferred owner obligations.
 
 The database fixtures share PostgreSQL and default to one concurrent test at discovery. The assembly warms the bridge model for OrchestratorInstructionsRefreshTests and links Phase9DispatcherStore like the routing suite. OrchestratorWorkspaceWarningTests runs git init and uses the assembly-local ProcessSpawnLimit.
+
+### Step 5aa — Issue tracker synchronization and workflow definitions
+
+Antiphon.Server.TrackerSync.Tests covers tracker adapters, token resolution, bidirectional imports and pushes, sync notifications, API endpoints, workflow parsing, loading and tracker activation. The four-day history at origin/master 1fc5958df9 showed no edits to the 20 selected test files. Their 154 test methods yielded 155 cases (69 unit and 86 integration). Both full runs at default processor count passed all 155 without skips. Wall times including build-slot were 46.98 and 35.88 seconds. The same 20 classes passed on the parent in 246.68 seconds across separate invocations, including repeated startup.
+
+After normalizing the C672 task GUID, the 21,751 retained cases and 155 TrackerSync cases matched all 21,906 parent entries at 5e57aac603 by name and multiplicity. Both revisions reported the same C1819 selector violations for C1233 and C2269. Nightly parity passed seven split runs and reproduced the parent's stopped-seed journal ordering difference on the eighth.
+
+ExternalTrackerSyncIdentifierTests calls WorktreeManager.ValidateCardId. Antiphon.Server.GitOperations grants the split assembly internal access for this validation.
+
+The database and web fixtures default to one concurrent test at discovery. CardServiceTrackerPushTests uses the bridge harness. CardTrackerPushApiTests and TrackerSyncEndpointTests use web application factories. The assembly warms the bridge model and runs the production runner guard before database initialization.
+
+Support owns TrackedBoardFixture for the tracker sync, card verification and worktree caller tests, FakeBidirectionalTracker for tracker and published-card completion tests, and ListLogger for tracker and retained logging assertions. The two in-memory tracker and board workflow store files move with their consumers. WorkflowDefinitionLoaderTests stays in the ordinary lane under CARD-2082.

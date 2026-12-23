@@ -20,7 +20,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
-using Land = Antiphon.Tests.Application.ExternalTrackerSyncLandingColumnTests;
+using Land = Antiphon.Tests.TestHelpers.TrackedBoardFixture;
 
 namespace Antiphon.Tests.Application;
 

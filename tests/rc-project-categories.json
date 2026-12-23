@@ -487,6 +487,9 @@
     ],
     "tests/Antiphon.Server.Orchestrator.Tests/Antiphon.Server.Orchestrator.Tests.csproj": [
       "server"
+    ],
+    "tests/Antiphon.Server.TrackerSync.Tests/Antiphon.Server.TrackerSync.Tests.csproj": [
+      "server"
     ]
   },
   "batches": [
@@ -536,6 +539,7 @@
     "tests/Antiphon.Server.Specialists.Tests/Antiphon.Server.Specialists.Tests.csproj",
     "tests/Antiphon.Server.Settings.Tests/Antiphon.Server.Settings.Tests.csproj",
     "tests/Antiphon.Server.Orchestrator.Tests/Antiphon.Server.Orchestrator.Tests.csproj",
+    "tests/Antiphon.Server.TrackerSync.Tests/Antiphon.Server.TrackerSync.Tests.csproj",
     "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj",
     "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj",
     "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",

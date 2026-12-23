@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "17cbd79ab39e1f0642ea81f6d362de40c05ff5303c67fe66dfdb91d85920a197",
+  "policyHash": "5976d8bf8135bb8095faff5424f99beef2d51440a8442a2e64e1b5c1ab32d1dc",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -50,7 +50,8 @@
     "server-task-progress",
     "server-specialists",
     "server-settings",
-    "server-orchestrator"
+    "server-orchestrator",
+    "server-trackersync"
   ],
   "profiles": {
     "nightly": {
@@ -103,7 +104,8 @@
         "server-task-progress",
         "server-specialists",
         "server-settings",
-        "server-orchestrator"
+        "server-orchestrator",
+        "server-trackersync"
       ],
       "description": "The unattended suites, including the standalone CARD-1564 observability assembly. E2E stays out; OptIn/Explicit still excludes.",
       "exclusions": []
@@ -161,7 +163,8 @@
         "server-task-progress",
         "server-specialists",
         "server-settings",
-        "server-orchestrator"
+        "server-orchestrator",
+        "server-trackersync"
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
@@ -2229,7 +2232,8 @@
     "tests/Antiphon.Server.TaskProgress.Tests/Antiphon.Server.TaskProgress.Tests.csproj",
     "tests/Antiphon.Server.Specialists.Tests/Antiphon.Server.Specialists.Tests.csproj",
     "tests/Antiphon.Server.Settings.Tests/Antiphon.Server.Settings.Tests.csproj",
-    "tests/Antiphon.Server.Orchestrator.Tests/Antiphon.Server.Orchestrator.Tests.csproj"
+    "tests/Antiphon.Server.Orchestrator.Tests/Antiphon.Server.Orchestrator.Tests.csproj",
+    "tests/Antiphon.Server.TrackerSync.Tests/Antiphon.Server.TrackerSync.Tests.csproj"
   ],
   "suites": {
     "antiphon": {
@@ -2623,6 +2627,13 @@
       "name": "Antiphon.Server.Orchestrator.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.Orchestrator.Tests",
+      "mode": "unattended"
+    },
+    "server-trackersync": {
+      "project": "tests/Antiphon.Server.TrackerSync.Tests/Antiphon.Server.TrackerSync.Tests.csproj",
+      "name": "Antiphon.Server.TrackerSync.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.TrackerSync.Tests",
       "mode": "unattended"
     }
   },
@@ -3061,10 +3072,16 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.Orchestrator.Tests/Antiphon.Server.Orchestrator.Tests.csproj",
       "reason": "Smaller builds step 5z gives orchestrator tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.TrackerSync.Tests/Antiphon.Server.TrackerSync.Tests.csproj",
+      "reason": "Smaller builds step 5aa gives tracker sync tests their own nightly and rc suite."
     }
   ],
   "selectionCatalog": {
-    "hash": "7766fcf4370895128e68fbd5ec6534eaac29246f8898144a3226b6f5fcddd525",
+    "hash": "7ba5e111590adcc769db9cb2e5d909151ee58bd7e14d6d063d2abcdbbb9625bb",
     "path": "tests/test-selection-policy.json"
   }
 }

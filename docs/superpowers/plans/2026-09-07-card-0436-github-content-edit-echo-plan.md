@@ -170,7 +170,7 @@ Use the current testing owner's scoped TUnit command, from the eventual Code
 worktree, with fresh TRX files for final and control runs:
 
 ```powershell
-dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c436/ -- --treenode-filter "/*/Antiphon.Tests.Application/TrackerBidirectionalSyncTests/*" --report-trx --report-trx-filename card-0436-bisync.trx
+dotnet run --project tests/Antiphon.Server.TrackerSync.Tests --property:OutputPath=bin-c436/ -- --treenode-filter "/*/Antiphon.Tests.Application/TrackerBidirectionalSyncTests/*" --report-trx --report-trx-filename card-0436-bisync.trx
 ```
 
 TestDesign should state the final method filters for each control and estimate
@@ -418,14 +418,14 @@ Command from the Code worktree root, with `<method>` expanded as above and
 `<n>` replaced by the control number. Change only `red` to `green` after revert:
 
 ```powershell
-dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c436/ -- --treenode-filter "/*/Antiphon.Tests.Application/TrackerBidirectionalSyncTests/<method>" --report-trx --report-trx-filename card-0436-PC-<n>-red.trx
+dotnet run --project tests/Antiphon.Server.TrackerSync.Tests --property:OutputPath=bin-c436/ -- --treenode-filter "/*/Antiphon.Tests.Application/TrackerBidirectionalSyncTests/<method>" --report-trx --report-trx-filename card-0436-PC-<n>-red.trx
 ```
 
 Run the class once green before controls with filename
 `card-0436-baseline.trx`, and after all controls with the final filename below:
 
 ```powershell
-dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c436/ -- --treenode-filter "/*/Antiphon.Tests.Application/TrackerBidirectionalSyncTests/*" --report-trx --report-trx-filename card-0436-bisync.trx
+dotnet run --project tests/Antiphon.Server.TrackerSync.Tests --property:OutputPath=bin-c436/ -- --treenode-filter "/*/Antiphon.Tests.Application/TrackerBidirectionalSyncTests/*" --report-trx --report-trx-filename card-0436-bisync.trx
 git diff --check
 ```
 

@@ -344,6 +344,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.TrackerSync\\.Tests/.*$",
+      "sets": [
+        "server.trackersync"
+      ],
+      "full": false,
+      "id": "P-SERVER-TRACKERSYNC"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
         "host.cleanup"
@@ -4330,6 +4339,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.TrackerSync.Tests/Antiphon.Server.TrackerSync.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5aa selects tracker sync tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.trackersync",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -4978,7 +5015,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "7766fcf4370895128e68fbd5ec6534eaac29246f8898144a3226b6f5fcddd525",
+  "catalogHash": "7ba5e111590adcc769db9cb2e5d909151ee58bd7e14d6d063d2abcdbbb9625bb",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

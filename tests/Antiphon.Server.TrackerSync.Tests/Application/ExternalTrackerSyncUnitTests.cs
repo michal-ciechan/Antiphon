@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using TUnit.Core;
-using static Antiphon.Tests.Application.ExternalTrackerSyncLandingColumnTests;
+using static Antiphon.Tests.TestHelpers.TrackedBoardFixture;
 
 namespace Antiphon.Tests.Application;
 

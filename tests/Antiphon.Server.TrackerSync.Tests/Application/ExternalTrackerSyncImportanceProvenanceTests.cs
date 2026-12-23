@@ -2,14 +2,14 @@ using Antiphon.Server.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Shouldly;
 using TUnit.Core;
-using Land = Antiphon.Tests.Application.ExternalTrackerSyncLandingColumnTests;
+using Land = Antiphon.Tests.TestHelpers.TrackedBoardFixture;
 
 namespace Antiphon.Tests.Application;
 
 /// <summary>
 /// CARD-0327 S1+S2: tracker sync must not clobber a Human importance; Auto follows the
 /// author-aware ranking; every content overwrite writes a ContentEdit revision.
-/// Reuses the <see cref="ExternalTrackerSyncLandingColumnTests"/> harness.
+/// Reuses the <see cref="Antiphon.Tests.TestHelpers.TrackedBoardFixture"/> harness.
 /// </summary>
 [Category("Integration")]
 [NotInParallel]

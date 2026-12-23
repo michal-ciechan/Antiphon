@@ -12336,14 +12336,14 @@
       "reason": "cap",
       "owed": 141,
       "first": [
-        "TrackerCardStatePushServiceUnitTests",
         "TrackerSyncNotifierTests",
         "AgentTaskCardBindingTests",
         "AgentTaskLandAdoptionTests",
         "AgentTaskProjectScopeTests",
         "ApiKeyEnvResolverTests",
         "ApiKeyLaunchPathTests",
-        "CardClosedAttentionTests"
+        "CardClosedAttentionTests",
+        "CardDiagnosisSweepTests"
       ],
       "owedClasses": [
         "AgentControlServiceIntegrationTests",
@@ -12416,6 +12416,7 @@
         "ExpectationLedgerTests",
         "ExpectationSnapshotTests",
         "ExpectationStatusTests",
+        "ExternalTrackerSyncLandingColumnTests",
         "FlowApiTests",
         "GhostSeatReleaseTests",
         "HerdrLaunchContextResolverTests",
@@ -12477,7 +12478,6 @@
         "TaskPlatformWireTests",
         "TaskSupervisionVisibilityTests",
         "TerminalRunnerSeatReleaseTests",
-        "TrackerCardStatePushServiceUnitTests",
         "TrackerSyncEndpointTests",
         "TrackerSyncNotifierTests",
         "TrackerTokenResolverUnitTests",
@@ -12491,9 +12491,9 @@
     },
     {
       "path": "server/Domain/Entities/BoardColumn.cs",
-      "classes": 123,
+      "classes": 122,
       "reason": "cap",
-      "owed": 98,
+      "owed": 97,
       "first": [
         "AgentTaskCardBindingTests",
         "AgentTaskCheckInterpreterTests",
@@ -12551,7 +12551,6 @@
         "DispatchConcurrencyPipelineTests",
         "ExpectationLedgerTests",
         "ExternalTrackerSyncIdentifierTests",
-        "ExternalTrackerSyncLandingColumnTests",
         "ExternalTrackerSyncUnitTests",
         "FlowApiTests",
         "GhostSeatReleaseTests",
@@ -12607,16 +12606,14 @@
     },
     {
       "path": "server/Domain/Entities/BoardWorkflowDefinition.cs",
-      "classes": 28,
+      "classes": 27,
       "reason": "cap",
-      "owed": 3,
+      "owed": 2,
       "first": [
-        "ExternalTrackerSyncLandingColumnTests",
         "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ],
       "owedClasses": [
-        "ExternalTrackerSyncLandingColumnTests",
         "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
@@ -12939,18 +12936,18 @@
     },
     {
       "path": "server/Domain/Entities/Project.cs",
-      "classes": 231,
+      "classes": 230,
       "reason": "cap",
-      "owed": 206,
+      "owed": 205,
       "first": [
-        "AgentTaskLandAdoptionTests",
         "AgentTaskProjectScopeTests",
         "AgentTaskServiceIntegrationTests",
         "ApiKeyEnvResolverTests",
         "ApiKeyLaunchPathTests",
         "ApiKeyStoreTests",
         "BoardProjectArchiveApiTests",
-        "BoardProjectArchiveTests"
+        "BoardProjectArchiveTests",
+        "BoardServiceIntegrationTests"
       ],
       "owedClasses": [
         "AfterMergeApiTests",
@@ -12960,7 +12957,6 @@
         "AgentTaskCheckInterpreterTests",
         "AgentTaskConcurrencyLimitTests",
         "AgentTaskDecisionQuestionIntegrationTests",
-        "AgentTaskLandAdoptionTests",
         "AgentTaskLandApprovalRequestTests",
         "AgentTaskLandStageOutcomeTests",
         "AgentTaskPipelineEndpointTests",
@@ -14248,9 +14244,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 961,
+      "classes": 960,
       "reason": "cap",
-      "owed": 936,
+      "owed": 935,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -14605,7 +14601,6 @@
         "ExpectationStatusTests",
         "ExpectationWatchdogJobTests",
         "ExternalTrackerSyncIdentifierTests",
-        "ExternalTrackerSyncLandingColumnTests",
         "FlowApiTests",
         "FlowSchemaTests",
         "GhostSeatReleaseTests",
@@ -15290,9 +15285,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 960,
+      "classes": 959,
       "reason": "cap",
-      "owed": 935,
+      "owed": 934,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -15647,7 +15642,6 @@
         "ExpectationStatusTests",
         "ExpectationWatchdogJobTests",
         "ExternalTrackerSyncIdentifierTests",
-        "ExternalTrackerSyncLandingColumnTests",
         "FlowApiTests",
         "FlowSchemaTests",
         "GhostSeatReleaseTests",
@@ -16269,9 +16263,9 @@
     },
     {
       "path": "server/Infrastructure/Data/EfTransactionPorts.cs",
-      "classes": 451,
+      "classes": 450,
       "reason": "cap",
-      "owed": 426,
+      "owed": 425,
       "first": [
         "ProjectSetupServiceTests",
         "ReviewEvidenceRebindingTests",
@@ -16472,7 +16466,6 @@
         "ExpectationWatchdogJobTests",
         "ExpectationWatchdogScenarioTests",
         "ExternalTrackerSyncIdentifierTests",
-        "ExternalTrackerSyncLandingColumnTests",
         "GhostSeatReleaseTests",
         "GrokCredentialProbeDispatcherTests",
         "GrokDelegateDispatchTests",
@@ -16733,9 +16726,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 960,
+      "classes": 959,
       "reason": "cap",
-      "owed": 935,
+      "owed": 934,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -17090,7 +17083,6 @@
         "ExpectationStatusTests",
         "ExpectationWatchdogJobTests",
         "ExternalTrackerSyncIdentifierTests",
-        "ExternalTrackerSyncLandingColumnTests",
         "FlowApiTests",
         "FlowSchemaTests",
         "GhostSeatReleaseTests",
@@ -17731,9 +17723,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 961,
+      "classes": 960,
       "reason": "cap",
-      "owed": 936,
+      "owed": 935,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -18088,7 +18080,6 @@
         "ExpectationStatusTests",
         "ExpectationWatchdogJobTests",
         "ExternalTrackerSyncIdentifierTests",
-        "ExternalTrackerSyncLandingColumnTests",
         "FlowApiTests",
         "FlowSchemaTests",
         "GhostSeatReleaseTests",
@@ -18685,9 +18676,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 960,
+      "classes": 959,
       "reason": "cap",
-      "owed": 935,
+      "owed": 934,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -19042,7 +19033,6 @@
         "ExpectationStatusTests",
         "ExpectationWatchdogJobTests",
         "ExternalTrackerSyncIdentifierTests",
-        "ExternalTrackerSyncLandingColumnTests",
         "FlowApiTests",
         "FlowSchemaTests",
         "GhostSeatReleaseTests",
@@ -19968,9 +19958,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 960,
+      "classes": 959,
       "reason": "cap",
-      "owed": 935,
+      "owed": 934,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -20325,7 +20315,6 @@
         "ExpectationStatusTests",
         "ExpectationWatchdogJobTests",
         "ExternalTrackerSyncIdentifierTests",
-        "ExternalTrackerSyncLandingColumnTests",
         "FlowApiTests",
         "FlowSchemaTests",
         "GhostSeatReleaseTests",
@@ -23765,9 +23754,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/MockEventBus.cs",
-      "classes": 274,
+      "classes": 273,
       "reason": "cap",
-      "owed": 249,
+      "owed": 248,
       "first": [
         "SessionGenerationExitTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
@@ -23912,7 +23901,6 @@
         "EfProductionClockQueryTests",
         "ExpectationLedgerPolicyTests",
         "ExternalTrackerSyncIdentifierTests",
-        "ExternalTrackerSyncLandingColumnTests",
         "GhostSeatReleaseTests",
         "GitHubMonitorServiceUnitTests",
         "GrokCredentialProbeDispatcherTests",
@@ -26444,9 +26432,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 839,
+      "classes": 838,
       "reason": "cap",
-      "owed": 814,
+      "owed": 813,
       "first": [
         "AgentTaskCardBindingTests",
         "AgentTaskLandApprovalRequestTests",
@@ -26740,7 +26728,6 @@
         "ExpectationWatchdogJobTests",
         "ExpectationWatchdogScenarioTests",
         "ExternalTrackerSyncIdentifierTests",
-        "ExternalTrackerSyncLandingColumnTests",
         "FlowSchemaTests",
         "GhostSeatReleaseTests",
         "GitHubReviewPickupAdmissionTests",
@@ -40570,7 +40557,6 @@
         "CardVerificationPolicyTests",
         "CardWorkTransitionServiceTests",
         "ExternalTrackerSyncIdentifierTests",
-        "ExternalTrackerSyncLandingColumnTests",
         "ExternalTrackerSyncUnitTests",
         "HerdrAlwaysOnChannelParityTests",
         "OrchestratorServiceIntegrationTests",
@@ -40597,7 +40583,6 @@
         "CardVerificationPolicyTests",
         "CardWorkTransitionServiceTests",
         "ExternalTrackerSyncIdentifierTests",
-        "ExternalTrackerSyncLandingColumnTests",
         "ExternalTrackerSyncUnitTests",
         "HerdrAlwaysOnChannelParityTests",
         "OrchestratorServiceIntegrationTests",
@@ -46318,7 +46303,6 @@
         "ContractSnapshotTests",
         "DelegationCapabilityTests",
         "ExternalTrackerSyncIdentifierTests",
-        "ExternalTrackerSyncLandingColumnTests",
         "ExternalTrackerSyncUnitTests",
         "OrchestratorServiceIntegrationTests",
         "PipelineResolutionUnitTests",
@@ -46326,6 +46310,7 @@
         "SeatDesktopJoinTests",
         "TrackerBidirectionalSyncTests",
         "TrackerCardStatePushServiceTests",
+        "TrackerCardStatePushServiceUnitTests",
         "WorkflowDefinitionLoaderTests",
         "WorkflowTrackerActivationTests"
       ]
@@ -47221,6 +47206,7 @@
         "AgentSessionServiceIntegrationTests",
         "AgentTaskCardBindingTests",
         "AgentTaskDispatchBaseGuardTests",
+        "AgentTaskLandAdoptionTests",
         "AgentTaskPipelineStatusTests",
         "AgentTaskReplyIntegrationTests",
         "AttentionServiceTests",
@@ -47232,7 +47218,6 @@
         "ChannelOutboundPolicyTests",
         "ChannelOutboundRecoveryTests",
         "ContractSnapshotTests",
-        "ExternalTrackerSyncLandingColumnTests",
         "LaunchEnvLayersIntegrationTests",
         "OrchestratorWorkspaceWarningUnitTests",
         "PipelineResolutionUnitTests",
@@ -50271,7 +50256,6 @@
         "CardVerificationPolicyTests",
         "CardWorkTransitionServiceTests",
         "ExternalTrackerSyncIdentifierTests",
-        "ExternalTrackerSyncLandingColumnTests",
         "HerdrAlwaysOnChannelParityTests",
         "OrchestratorServiceIntegrationTests",
         "OrchestratorStateProjectionTests",
@@ -60739,6 +60723,25 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.TrackerSync.Tests/Antiphon.Server.TrackerSync.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TrackerSync.Tests/TestHelpers/Ports/InMemoryBoardWorkflowStore.cs",
+      "classes": [
+        "TrackerSyncNotifierTests",
+        "WorkflowDefinitionLoaderTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.TrackerSync.Tests/TestHelpers/Ports/InMemoryTrackerCardStatePushStore.cs",
+      "classes": [
+        "TrackerCardStatePushServiceUnitTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.WorkspacePaths.Tests/Antiphon.Server.WorkspacePaths.Tests.csproj",
       "classes": [
         "TestSelectionCatalogTests"
@@ -61760,6 +61763,16 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/FakeBidirectionalTracker.cs",
+      "classes": [
+        "CardServiceTrackerPushTests",
+        "PublishedCardCompletionTests",
+        "TrackerBidirectionalSyncTests",
+        "TrackerCardStatePushServiceTests",
+        "TrackerCardStatePushServiceUnitTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/FakeTaskProgressGit.cs",
       "classes": [
         "AgentTaskLandAdmissionControlledTests",
@@ -62081,6 +62094,12 @@
         "SpecialistQualificationTests",
         "StandingBootQueueWitnessTests",
         "VerificationRoundDeliveryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/TrackedBoardFixture.cs",
+      "classes": [
+        "WorktreeDefaultCallerTests"
       ]
     },
     {
@@ -63760,12 +63779,6 @@
         "ExpectationWatchdogJobTests",
         "ExpectationWatchdogScenarioTests",
         "PermissionWaitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/ExternalTrackerSyncLandingColumnTests.cs",
-      "classes": [
-        "WorktreeDefaultCallerTests"
       ]
     },
     {
@@ -67222,16 +67235,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/TestHelpers/FakeBidirectionalTracker.cs",
-      "classes": [
-        "CardServiceTrackerPushTests",
-        "PublishedCardCompletionTests",
-        "TrackerBidirectionalSyncTests",
-        "TrackerCardStatePushServiceTests",
-        "TrackerCardStatePushServiceUnitTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/TestHelpers/FakeRepositoryLease.cs",
       "classes": [
         "DispatcherSiblingInspectionSchedulingTests",
@@ -67930,13 +67933,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryBoardWorkflowStore.cs",
-      "classes": [
-        "TrackerSyncNotifierTests",
-        "WorkflowDefinitionLoaderTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryCardTaskFileStore.cs",
       "classes": [
         "CardTaskFileServiceTests"
@@ -68091,12 +68087,6 @@
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryTerminalSeatReservationStore.cs",
       "classes": [
         "TerminalRunnerSeatReservationPolicyTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryTrackerCardStatePushStore.cs",
-      "classes": [
-        "TrackerCardStatePushServiceUnitTests"
       ]
     },
     {

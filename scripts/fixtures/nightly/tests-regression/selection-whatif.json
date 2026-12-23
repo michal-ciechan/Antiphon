@@ -54,7 +54,8 @@
       "server-task-progress",
       "server-specialists",
       "server-settings",
-      "server-orchestrator"
+      "server-orchestrator",
+      "server-trackersync"
     ]
   },
   "trace": [

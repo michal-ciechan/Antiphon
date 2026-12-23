@@ -102,7 +102,7 @@ The exact command for each row substitutes its V-method from the preceding table
 the TRX filename in its links below; the green command changes only that filename:
 
 ```powershell
-dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c436/ -- --treenode-filter "/*/Antiphon.Tests.Application/TrackerBidirectionalSyncTests/<method>" --report-trx --report-trx-filename <filename>
+dotnet run --project tests/Antiphon.Server.TrackerSync.Tests --property:OutputPath=bin-c436/ -- --treenode-filter "/*/Antiphon.Tests.Application/TrackerBidirectionalSyncTests/<method>" --report-trx --report-trx-filename <filename>
 ```
 
 | PC / filter method | Temporary edit; observed red assertion; restored fixed text | Red / green seconds | Absolute TRX paths |
@@ -123,7 +123,7 @@ dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c436/ -- --t
 Final regression command (use a fresh filename when rerunning):
 
 ```powershell
-dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c436/ -- --treenode-filter "/*/Antiphon.Tests.Application/TrackerBidirectionalSyncTests/*" --report-trx --report-trx-filename card-0436-review.trx
+dotnet run --project tests/Antiphon.Server.TrackerSync.Tests --property:OutputPath=bin-c436/ -- --treenode-filter "/*/Antiphon.Tests.Application/TrackerBidirectionalSyncTests/*" --report-trx --report-trx-filename card-0436-review.trx
 git diff --check
 ```
 

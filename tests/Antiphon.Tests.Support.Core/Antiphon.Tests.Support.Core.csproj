@@ -24,6 +24,7 @@
     <InternalsVisibleTo Include="Antiphon.Server.Specialists.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.Settings.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.Orchestrator.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.TrackerSync.Tests" />
     <InternalsVisibleTo Include="Antiphon.HostCleanup.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.Byoa.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.TeamHome.Tests" />

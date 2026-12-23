@@ -426,19 +426,19 @@ public sealed class WorktreeDefaultCallerTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
-        var tempRoot = ExternalTrackerSyncLandingColumnTests.NewTempRoot();
+        var tempRoot = TrackedBoardFixture.NewTempRoot();
         Directory.CreateDirectory(tempRoot);
         try
         {
             Guid boardId;
             await using (var db = new AppDbContext(options))
             {
-                var graph = await ExternalTrackerSyncLandingColumnTests.SeedTrackedBoardAsync(db, tempRoot);
+                var graph = await TrackedBoardFixture.SeedTrackedBoardAsync(db, tempRoot);
                 boardId = graph.Board.Id;
-                var tracker = new ExternalTrackerSyncLandingColumnTests.FakeIssueTracker(TrackerKind.GitHubIssues, [
-                    ExternalTrackerSyncLandingColumnTests.Issue("acme/app#3", "#3", "Imported", "body"),
+                var tracker = new TrackedBoardFixture.FakeIssueTracker(TrackerKind.GitHubIssues, [
+                    TrackedBoardFixture.Issue("acme/app#3", "#3", "Imported", "body"),
                 ]);
-                await ExternalTrackerSyncLandingColumnTests.NewSut(db, tracker)
+                await TrackedBoardFixture.NewSut(db, tracker)
                     .SyncAsync(DateTime.UtcNow, boardId, CancellationToken.None);
             }
 

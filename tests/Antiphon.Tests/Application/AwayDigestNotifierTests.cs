@@ -17,7 +17,7 @@ using TUnit.Core;
 namespace Antiphon.Tests.Application;
 
 /// <summary>
-/// CARD-0036 S2: due-time send, modelled on <see cref="TrackerSyncNotifierTests"/>. Shared-Postgres
+/// CARD-0036 S2: due-time send, modelled on <c>TrackerSyncNotifierTests</c>. Shared-Postgres
 /// rules: every assertion is scoped to rows this test created. SendDueAsync is called with an
 /// explicit channel id so a sibling suite's digest-enabled channel is never stamped.
 /// </summary>
