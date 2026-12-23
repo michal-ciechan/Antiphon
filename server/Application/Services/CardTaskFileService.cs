@@ -262,12 +262,24 @@ public sealed partial class CardTaskFileService
         if (!_syncSettings.Enabled || string.IsNullOrWhiteSpace(repositoryPath)) return;
         _boardLookup.RequestOptedOutReinspection(repositoryPath);
         var lookup = await _boardLookup.GetAsync(_store, _work, ct);
+        var unverified = new List<string>();
         foreach (var board in lookup.Boards)
         {
             ct.ThrowIfCancellationRequested();
             if (!BoardUsesRepository(board, repositoryPath) || !_boardLookup.NeedsInspection(board)) continue;
-            await SyncBoardAsync(board.Id, dryRun: false, ct);
+            var result = await SyncBoardAsync(board.Id, dryRun: false, ct);
+            if (result.Policy.GitRemovalPending is not null) continue;
+
+            var slug = board.CardFilesDirectorySlug ?? lookup.UniqueSlug(board.ToBoard());
+            if (slug.Length == 0 || slug != CardTaskFileRenderer.BoardSlug(slug))
+                throw new ConflictException("Card-file directory is unsafe.", "unsafe_card_file_path");
+            unverified.Add($":(glob,icase)docs/cards/{slug}/*.md");
         }
+
+        // A failed admission leaves staged exports intact. CommitAll also stages untracked
+        // files, so require a clean selection for just the affected boards before either commit.
+        if (unverified.Count > 0 && await _git.GetDirtyPathsAsync(repositoryPath, unverified, ct) is not { Count: 0 })
+            throw new ConflictException("Retry card-file cleanup before committing.", "card_file_cleanup_required");
     }
 
     private async Task<IReadOnlyList<Guid>> ProbeSkippedAsync(
