@@ -121,6 +121,10 @@ public interface IAgentTaskLandStore
 
     Task<CleanupAuthority> ReadCleanupAuthorityAsync(Guid requestId, CancellationToken ct);
 
+    /// <summary>One charged visit for the current pending request, under the owner's task lock.</summary>
+    Task<WorktreeResidueRunCandidate?> FindRecoveryVisitAsync(AgentTaskLandRequest request, Guid operationId,
+        Guid? endpointId, CancellationToken ct);
+
     /// <summary>The accepted visit and its publication cursor, tracked for the request commit.</summary>
     Task<PublicationVisit?> FindPublicationVisitAsync(Guid runId, Guid taskId, Guid operationId, Guid? endpointId,
         string cursorKey, CancellationToken ct);

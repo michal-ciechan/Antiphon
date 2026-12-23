@@ -557,16 +557,60 @@ public sealed class AgentTaskLandService
     private async Task<string?> CleanupRefusalAsync(AgentTaskLandRequest request, CancellationToken ct)
     {
         var authority = await _store.ReadCleanupAuthorityAsync(request.Id, ct);
-        if (request.SweepRunId.HasValue || request.Origin == LandRequestOrigin.ScheduledCleanup && authority.DoneAt is null)
+        var scheduled = request.SweepRunId.HasValue || request.Origin == LandRequestOrigin.ScheduledCleanup && authority.DoneAt is null;
+        if (scheduled)
         {
             if (authority.Preview) return "preview";
             if (!authority.ExecutingSweep) return "run_inactive";
-            if (!authority.Linked) return "admission_required";
         }
         // Standalone CardDone calls still require the cohort. Explicit land has neither binding.
         if (authority.DoneAt is DateTime done)
-            return CardWorktreeCleanupPolicy.DestructiveAdmissionRefusal(_residue, done, preview: false);
-        return request.SweepRunId.HasValue && !_residue.Execute ? "execute_disabled" : null;
+        {
+            if (CardWorktreeCleanupPolicy.DestructiveAdmissionRefusal(_residue, done, preview: false) is { } reason)
+                return reason;
+        }
+        else if (scheduled && !_residue.Execute) return "execute_disabled";
+        return scheduled && !authority.Linked && !await RecoverCleanupVisitAsync(request, ct) ? "admission_required" : null;
+    }
+
+    // Before S3 the charged publication row carried the request ID but no timestamp.
+    // Early S3 committed the debit first and could stop before writing the request ID.
+    private async Task<bool> RecoverCleanupVisitAsync(AgentTaskLandRequest request, CancellationToken ct)
+    {
+        if (request.SweepRunId is null || request.RequiredLandingOperationId is not Guid operationId) return false;
+        await using var transaction = await _unit.BeginAsync(ct, joinExisting: false);
+        await LockTaskAsync(request.TaskId, ct);
+        var op = await _store.FindLandingUntrackedAsync(operationId, ct);
+        if (op is null || op.TaskId != request.TaskId || !op.Active || !new AgentTaskLandingState().HasPublication(op))
+            return false;
+        var endpoint = await _store.FindCleanupEndpointTrackedAsync(request.Id, operationId, request.TaskId, ct);
+        var visit = await _store.FindRecoveryVisitAsync(request, operationId, endpoint?.Id, ct);
+        if (visit is null || visit.Path != op.WorktreePath || visit.Branch != op.SourceFullRef) return false;
+        if (visit.AcceptedAt is null)
+            return endpoint is null && visit.Lane == nameof(WorktreeResidueLane.Publication)
+                && visit.ActionKey is null && visit.LandRequestId == request.Id
+                && visit.Outcome == nameof(WorktreeResidueCandidateOutcome.Queued) && visit.ReasonCode == "retry_queued";
+
+        if (visit.LandRequestId is Guid linked) return linked == request.Id && visit.LandingOperationId == operationId;
+        if (visit.ReasonCode != "admitted") return false;
+        if (endpoint is null)
+        {
+            if (visit.Lane != nameof(WorktreeResidueLane.Publication)
+                || visit.ActionKey != PublicationLanePolicy.CursorKey(operationId)) return false;
+        }
+        else
+        {
+            if (visit.Lane != nameof(WorktreeResidueLane.CardDoneLocal) || visit.ActionKey != $"endpoint:{endpoint.Id:N}"
+                || visit.TargetId != endpoint.TargetId || visit.TaskAttempt != endpoint.Target.TaskAttempt
+                || visit.OperationId is Guid issued && issued != request.Id) return false;
+            visit.OperationId = request.Id;
+            visit.RequestDigest = endpoint.RequestDigest;
+        }
+        visit.LandRequestId = request.Id;
+        visit.LandingOperationId = operationId;
+        await _unit.SaveAsync(ct);
+        await transaction.CommitAsync(ct);
+        return true;
     }
 
     private async Task<LandRunResult> RunEnsuredRequestAsync(AgentTask task, AgentTaskLandRequest request, CancellationToken ct)

@@ -172,6 +172,25 @@ public sealed class AgentTaskLandStore : IAgentTaskLandStore
                  && c.LandingOperationId == request.RequiredLandingOperationId && c.LandRequestId == request.Id
                  && c.AcceptedAt != null))).SingleAsync(ct);
 
+    public async Task<WorktreeResidueRunCandidate?> FindRecoveryVisitAsync(AgentTaskLandRequest request, Guid operationId,
+        Guid? endpointId, CancellationToken ct)
+    {
+        var visits = await (from pending in db.AgentTaskLandRequests
+            join owner in db.AgentTasks on pending.TaskId equals owner.Id
+            from run in db.WorktreeResidueRuns.Where(r => r.Id == pending.SweepRunId)
+            join visit in db.WorktreeResidueRunCandidates on run.Id equals visit.RunId
+            where pending.Id == request.Id && pending.IsPending && pending.CleanupOnly
+                && pending.Origin == LandRequestOrigin.ScheduledCleanup && pending.SweepRunId == request.SweepRunId
+                && pending.RequiredLandingOperationId == operationId && owner.ActiveLandingId == operationId
+                && owner.Id == request.TaskId && owner.CurrentLandRequestId == pending.Id && owner.LandRequestedAt != null
+                && run.Execute && !run.Preview && run.ActionsAccepted > 0 && run.ActionsAccepted <= run.ActionBudget
+                && (visit.AcceptedAt != null || run.FinishedAt != null && run.Queued > 0)
+                && visit.TaskId == owner.Id && visit.EndpointId == endpointId
+                && (visit.LandingOperationId == operationId || endpointId != null && visit.LandingOperationId == null)
+            select visit).Take(2).ToListAsync(ct);
+        return visits.Count == 1 ? visits[0] : null;
+    }
+
     public Task<PublicationVisit?> FindPublicationVisitAsync(Guid runId, Guid taskId, Guid operationId, Guid? endpointId,
         string cursorKey, CancellationToken ct) =>
         (from candidate in db.WorktreeResidueRunCandidates
