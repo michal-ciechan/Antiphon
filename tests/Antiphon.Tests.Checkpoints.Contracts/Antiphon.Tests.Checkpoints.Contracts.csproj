@@ -24,6 +24,8 @@
     <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Checkpoints.RepeatHost/Antiphon.Checkpoints.RepeatHost.csproj" Folder="checkpoint-repeat-host" Glob="**/*" />
     <ProjectReference Include="../Antiphon.Checkpoints.GitFixture/Antiphon.Checkpoints.GitFixture.csproj" ReferenceOutputAssembly="false" Private="false" />
     <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.Checkpoints.GitFixture/Antiphon.Checkpoints.GitFixture.csproj" Folder="checkpoint-git-fixture" Glob="*" />
+    <ProjectReference Include="../Antiphon.ScriptHarnessHost/Antiphon.ScriptHarnessHost.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <StagedHelper Include="$(MSBuildThisFileDirectory)../Antiphon.ScriptHarnessHost/Antiphon.ScriptHarnessHost.csproj" Folder="script-harness-host" Glob="**/*" />
   </ItemGroup>
   <ItemGroup>
     <!-- Group-110 round 16: the shared Checkpoints fixtures and helpers compile in place from tests/Antiphon.Tests/Checkpoints;
