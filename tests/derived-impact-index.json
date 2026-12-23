@@ -21604,18 +21604,18 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/PromptSubmissionMatch.cs",
-      "classes": 70,
+      "classes": 71,
       "reason": "cap",
-      "owed": 45,
+      "owed": 46,
       "first": [
         "StandingBootQueueWitnessTests",
+        "StandingResumeReceiptReadinessTests",
         "AgentTaskDeliveryWatchdogTests",
         "AgentTaskLandPublicationTests",
         "AgentTaskLandQueueAgingTests",
         "AgentTaskWorktreeLockOutcomeTests",
         "C0824RefOnlyReceiptTests",
-        "CheckCompactionFactEquivalenceTests",
-        "CheckCompactionFactLoadTests"
+        "CheckCompactionFactEquivalenceTests"
       ],
       "owedClasses": [
         "AgentSessionInterruptedLaunchResumeTests",
@@ -21660,6 +21660,7 @@
         "SessionMessageQueueSpillTests",
         "SessionRuntimeActionRoutingTests",
         "StandingBootQueueWitnessTests",
+        "StandingResumeReceiptReadinessTests",
         "TranscriptPromptSpanUnitTests",
         "WorktreeLandingCleanupRetryTests",
         "WorktreeRetirementRaceTests"
@@ -26341,8 +26342,8 @@
         "CapacityLockOrderTests",
         "ComplexityDispatcherTests",
         "DefaultRunnerRerouteTests",
-        "AgentTaskConcurrencyLimitTests",
-        "AgentTaskLandMonitoringTests"
+        "StandingResumeReceiptReadinessTests",
+        "AgentTaskConcurrencyLimitTests"
       ],
       "owedClasses": [
         "AdmissionClass53RetryTests",
@@ -31979,7 +31980,8 @@
     {
       "path": "server/Application/Exceptions/InputDeliveryUncertainException.cs",
       "classes": [
-        "ImpactedClassesSelectorTests"
+        "ImpactedClassesSelectorTests",
+        "StandingResumeReceiptReadinessTests"
       ]
     },
     {
