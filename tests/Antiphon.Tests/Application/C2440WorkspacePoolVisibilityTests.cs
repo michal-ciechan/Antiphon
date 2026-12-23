@@ -94,12 +94,14 @@ public sealed class C2440WorkspacePoolVisibilityTests
         public long Total { get; set; } = 100L << 30;
         public long Free { get; set; }
         public Exception? Failure { get; set; }
+        public Action? OnVolume { get; set; }
         public List<string> Paths { get; } = [];
         public int Measures { get; private set; }
 
         public (long FreeBytes, long TotalBytes) Volume(string path)
         {
             Paths.Add(path);
+            OnVolume?.Invoke();
             if (Failure is not null) throw Failure;
             return (Free, Total);
         }
@@ -280,6 +282,186 @@ public sealed class C2440WorkspacePoolVisibilityTests
         disk.Failure = new OperationCanceledException();
         await Should.ThrowAsync<OperationCanceledException>(() => service.SendHeartbeatAsync(writer, link.Live.Epoch, ct));
         sender.Sent.Count.ShouldBe(3);
+    }
+
+    [Test]
+    public async Task Held_probe_allows_heartbeat_shutdown_and_reconnect(CancellationToken ct)
+    {
+        await using var runner = new Runner(1);
+        runner.Store.Write(new() { QuarantinedDirectories = [new() { DirId = "held" }] });
+        var entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Thread? starting = Thread.CurrentThread;
+        runner.Disk.OnVolume = () =>
+        {
+            // Diagnose an inline read without deadlocking the very call that must return.
+            var inline = Thread.CurrentThread == starting;
+            entered.TrySetResult(inline);
+            if (!inline) release.Task.GetAwaiter().GetResult();
+            exited.TrySetResult();
+        };
+        using var service = runner.Start(runner.Dispatcher());
+        await using var link = await runner.ConnectAsync(service, ct);
+        await link.ReportAsync(Pool(2, 1), ct);
+        await link.CheckCatalogueAsync(new(2, 1, true, Reason: "quarantine_count"), ct);
+        var sent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var socket = new PhoneHomeTestWebSocket
+        {
+            AfterSend = (_, frame, _) =>
+            {
+                link.Socket.Enqueue(frame);
+                sent.TrySetResult();
+                return Task.CompletedTask;
+            },
+        };
+        var connection = service.RunConnectedAsync(socket, link.Live.Epoch, ct);
+        starting = null;
+        try
+        {
+            (await entered.Task.WaitAsync(ct)).ShouldBeFalse("connection startup ran the blocking volume probe inline");
+            runner.Fleet.Clock.Advance(TimeSpan.FromSeconds(1));
+            await sent.Task.WaitAsync(ct);
+            var frame = socket.Sent.Single();
+            frame.Kind.ShouldBe(PhoneHomeFrameKind.Heartbeat);
+            frame.Payload!.Value.GetProperty("capacity").GetInt32().ShouldBe(2);
+            Check(frame.Payload.Value, null);
+            await link.ReceiptAsync(null, ct);
+            socket.CompleteIncoming();
+            await connection.WaitAsync(ct);
+            socket.State.ShouldBe(System.Net.WebSockets.WebSocketState.Closed);
+
+            using var next = new PhoneHomeTestWebSocket();
+            var reconnect = service.RunConnectedAsync(next, link.Live.Epoch + 1, ct);
+            next.CompleteIncoming();
+            await reconnect.WaitAsync(ct);
+            Check(next.Sent.Single().Payload!.Value, null);
+            runner.Disk.Paths.Count.ShouldBe(1);
+            exited.Task.IsCompleted.ShouldBeFalse();
+        }
+        finally
+        {
+            socket.CompleteIncoming();
+            release.TrySetResult();
+            await connection;
+            await exited.Task.WaitAsync(ct);
+        }
+    }
+
+    [Test]
+    public async Task Heartbeat_uses_the_mounted_volume_and_rejects_a_missing_directory(CancellationToken ct)
+    {
+        await using var runner = new Runner(1);
+        runner.Store.Write(new() { QuarantinedDirectories = [new() { DirId = "one" }] });
+        var dispatcher = new PhoneHomeCommandDispatcher(new C1514Runtime(), runner.Settings);
+        dispatcher.SlotDisk.ShouldBeOfType<PhysicalWorkspaceSlotDiskProbe>();
+        var disk = dispatcher.HeartbeatDisk;
+        var local = new DriveInfo(runner.Root.FullName);
+        disk.Volume(runner.Root.FullName).TotalBytes.ShouldBe(local.TotalSize);
+        var other = OperatingSystem.IsWindows()
+            ? DriveInfo.GetDrives().FirstOrDefault(d =>
+                d.DriveType == DriveType.Fixed && d.IsReady && d.TotalSize != local.TotalSize)
+                .ShouldNotBeNull("Needs a second fixed volume with distinct capacity")
+            : new DriveInfo("/dev/shm");
+        other.TotalSize.ShouldNotBe(local.TotalSize);
+        var path = runner.Workspace.WorktreeRoot;
+        using var service = runner.Start(dispatcher);
+        using var socket = new PhoneHomeTestWebSocket();
+        var writer = new PhoneHomeConnectionWriter(socket, PhoneHomeProtocol.DefaultMaxMessageUtf8Bytes);
+        using (var mount = DirectoryLink.TryCreate(path, other.RootDirectory.FullName).ShouldNotBeNull())
+        {
+            DirectoryLink.IsLink(path).ShouldBeTrue();
+            disk.Volume(path).TotalBytes.ShouldBe(other.TotalSize);
+            await service.SendHeartbeatAsync(writer, 1, ct);
+            socket.Sent.Single().Payload!.Value.GetProperty(Field).GetProperty("floorBytes").GetInt64()
+                .ShouldBe(Math.Max(21_474_836_480, other.TotalSize / 10));
+        }
+        Directory.Exists(path).ShouldBeFalse();
+        await service.SendHeartbeatAsync(writer, 1, ct);
+        Check(socket.Sent.Last().Payload!.Value, null);
+    }
+
+    [Test]
+    public async Task Invalid_volume_readings_leave_the_pool_unknown(CancellationToken ct)
+    {
+        await using var runner = new Runner(1);
+        runner.Store.Write(new() { QuarantinedDirectories = [new() { DirId = "one" }] });
+        using var service = runner.Start(runner.Dispatcher());
+        using var socket = new PhoneHomeTestWebSocket();
+        var writer = new PhoneHomeConnectionWriter(socket, PhoneHomeProtocol.DefaultMaxMessageUtf8Bytes);
+        foreach (var (free, total) in new[] { (2L, 1L), (0L, -1L), (long.MinValue, long.MaxValue), (0L, 0L) })
+        {
+            (runner.Disk.Free, runner.Disk.Total) = (free, total);
+            await service.SendHeartbeatAsync(writer, 1, ct);
+            Check(socket.Sent.Last().Payload!.Value, null);
+        }
+        socket.Sent.Count.ShouldBe(4);
+    }
+
+    [Test]
+    public async Task Invalid_wire_bytes_cannot_invent_a_deficit(CancellationToken ct)
+    {
+        await using var fleet = new Fleet();
+        await using var link = await fleet.ConnectAsync(Request("east"), ct);
+        async Task ReportAsync(int open, long? free, long? floor, Sample expected)
+        {
+            await link.ReportAsync(new
+            {
+                capacity = 2,
+                workspaceSlotPool = new
+                {
+                    openQuarantines = open, maxQuarantinedDirectories = 1, quarantinedBytes = -5L,
+                    freeBytes = free, floorBytes = floor, degraded = true, reason = "disk_floor", shortfallBytes = -1L,
+                },
+            }, ct);
+            await link.CheckCatalogueAsync(expected, ct);
+        }
+
+        await ReportAsync(1, long.MinValue, 21_474_836_480, new(1, 1, false));
+        await ReportAsync(1, 0, -1, new(1, 1, false));
+        await ReportAsync(1, null, 1, new(1, 1, false));
+        await ReportAsync(1, 0, null, new(1, 1, false));
+        await ReportAsync(2, -1, 1, new(2, 1, true, Reason: "quarantine_count"));
+        await ReportAsync(1, 0, long.MaxValue, new(1, 1, true, null, 0, long.MaxValue, "disk_floor", long.MaxValue));
+    }
+
+    [Test]
+    public void Negative_estimate_cannot_cancel_open_bytes()
+    {
+        var state = new WorkspaceSlotLedgerState
+        {
+            QuarantinedDirectories = [new() { Bytes = -1 }, new() { Bytes = 17 }],
+        };
+        Check(Wire(new { workspaceSlotPool = state.PoolSummary(1) }), new(2, 1, true, Reason: "quarantine_count"));
+    }
+
+    [Test]
+    public async Task Enrichment_yields_to_the_legacy_frame_budget(CancellationToken ct)
+    {
+        foreach (var maximum in new[] { 1, 0 })
+        {
+            await using var runner = new Runner(maximum);
+            runner.Store.Write(new() { QuarantinedDirectories = [new() { DirId = "one", Bytes = 17 }] });
+            var host = new Host(runner.Fleet.Clock.GetUtcNow());
+            using var service = runner.Start(runner.Dispatcher(host));
+            using var socket = new PhoneHomeTestWebSocket();
+            await service.SendHeartbeatAsync(new(socket, PhoneHomeProtocol.DefaultMaxMessageUtf8Bytes), 1, ct);
+            var enriched = socket.Sent.Single();
+            var payload = enriched.Payload!.Value.Deserialize<Dictionary<string, JsonElement>>()!;
+            payload[Field] = Wire(new CountPool(1, maximum));
+            var legacy = enriched with { Payload = Wire(payload) };
+            var limit = JsonSerializer.SerializeToUtf8Bytes(legacy, PhoneHomeFraming.Json).Length;
+            JsonSerializer.SerializeToUtf8Bytes(enriched, PhoneHomeFraming.Json).Length.ShouldBeGreaterThan(limit);
+            var writer = new PhoneHomeConnectionWriter(socket, limit);
+            await service.SendHeartbeatAsync(writer, 1, ct);
+            JsonElement.DeepEquals(socket.Sent.Last().Payload!.Value, legacy.Payload!.Value).ShouldBeTrue();
+            var error = await Should.ThrowAsync<PhoneHomeTransportException>(
+                () => service.SendHeartbeatAsync(new(socket, limit - 1), 1, ct));
+            error.Code.ShouldBe(PhoneHomeProblemTypes.MessageTooLarge);
+            socket.FailNextSend(new IOException("transport failure"));
+            await Should.ThrowAsync<IOException>(() => service.SendHeartbeatAsync(writer, 1, ct));
+            socket.Sent.Count.ShouldBe(2);
+        }
     }
 
     [Test]
