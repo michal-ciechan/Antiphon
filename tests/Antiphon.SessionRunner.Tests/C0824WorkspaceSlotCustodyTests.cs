@@ -734,6 +734,34 @@ public sealed class C0824WorkspaceSlotCustodyTests
     }
 
     [Test]
+    public async Task C2689_NonRegularPrimaryReflogHoldsRelease(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var service = scratch.Service();
+        using RunnerWorkspaceSlotPool pool = scratch.Pool(service: service);
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var log = Path.Combine(GitDir(lease.Path), "logs", "HEAD");
+        var original = Path.Combine(scratch.Root, "original");
+        File.Move(log, original);
+        if (OperatingSystem.IsLinux())
+        {
+            File.CreateSymbolicLink(log, original);
+            new FileInfo(log).LinkTarget.ShouldBe(original);
+        }
+        else
+        {
+            Directory.CreateDirectory(log);
+            Directory.Exists(log).ShouldBeTrue();
+        }
+
+        var result = await service.SlotPool!.ReleaseAsync(new(lease.SlotId, lease.Generation, TaskA, TaskSettled: true), ct);
+        result.Outcome.ShouldBe("deferred");
+        result.Detail.ShouldNotBeNull().ShouldContain("HEAD reflog");
+        pool.Ledger().Slot(lease.SlotId)!.State.ShouldBe(WorkspaceSlotStates.Leased);
+        File.ReadAllText(original).ShouldContain(scratch.ShaA);
+    }
+
+    [Test]
     public async Task C2689_MalformedPrimaryReflogCannotPassAsEmpty(CancellationToken ct)
     {
         using var scratch = Create();
