@@ -1,7 +1,6 @@
 using System.Globalization;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Domain.Entities;
-using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
 

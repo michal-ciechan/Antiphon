@@ -306,7 +306,9 @@ public sealed class C1081BlockedCeilingTests
         Settings(h).CheckInterpreterEnabled = false;
         Settings(h).PtySingleChunkBytes = 2000;
         var fault = new NoticeInsertFault { BodyFragment = "[check " };
-        await using var parent = await OpenAsync(h, h.ParentId, fault);
+        // The bridge owns the delivering queue. Use the same inline Check profile on both sides.
+        await using var parent = await OpenAsync(h, h.ParentId, fault,
+            services: services => services.AddSingleton(Options.Create(Settings(h))));
         async Task<AgentTaskCheckService.CheckOutcome> Run()
         {
             await using var scope = parent.Provider.CreateAsyncScope();
@@ -350,9 +352,9 @@ public sealed class C1081BlockedCeilingTests
             saved.Task.CheckNumber.ShouldBe(task.CheckCount);
             saved.Deadline!.Summary.ShouldBe(preview, mode);
             (await checks.CountAsync()).ShouldBe(count + 1);
-            var row = (await db.SessionQueuedMessages.AsNoTracking().Where(m => m.Origin == QueuedMessageOrigin.Check
-                && m.SourceTaskId == h.TaskId && m.AgentSessionId == h.ParentId).ToListAsync())
-                .Single(m => m.Body.Contains($" #{task.CheckCount}]"));
+            var row = await db.SessionQueuedMessages.AsNoTracking().Where(m => m.Origin == QueuedMessageOrigin.Check
+                && m.SourceTaskId == h.TaskId && m.AgentSessionId == h.ParentId).OrderByDescending(m => m.Sequence).FirstAsync();
+            row.Body.ShouldStartWith($"[check {DelegationReportFormatter.Short(h.TaskId)} #{task.CheckCount}]", mode);
             row.ConversationKey.ShouldBe(AgentTaskCheckService.ConversationKey(h.TaskId));
             var prompts = await PromptsAsync(h, h.ParentId, floor);
             prompts.Count(p => p.Text == row.Body && p.Text.Contains(preview)).ShouldBe(1, mode + " complete charged Check");
