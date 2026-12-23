@@ -66,7 +66,7 @@ public sealed class ResilienceAssemblyTests
             File.ReadAllText(file).ShouldContain(ns);
         }
 
-        CountTestAttributes(mirror).ShouldBe(59 + 12 + 2);
+        CountTestAttributes(mirror).ShouldBe(59 + 12 + 6 + 2);
     }
 
     [Test]

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using Antiphon.Resilience;
 using Antiphon.Server.Application.Settings;
@@ -217,6 +218,28 @@ internal sealed class ReadHttpHost : IDisposable
         Primary.Dispose();
         Named.Dispose();
     }
+}
+
+// Run the fault after the headers have arrived, on the actual body-copy token.
+internal sealed class ScriptedBody(Action onCopy, string body = "") : HttpContent
+{
+    public bool Started { get; private set; }
+
+    public static ScriptedBody Reset() => new(() =>
+        throw new IOException("body reset", new SocketException((int)SocketError.ConnectionReset)));
+
+    protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+        SerializeToStreamAsync(stream, context, CancellationToken.None);
+
+    protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken ct)
+    {
+        Started = true;
+        onCopy();
+        ct.ThrowIfCancellationRequested();
+        await stream.WriteAsync(Encoding.UTF8.GetBytes(body), ct);
+    }
+
+    protected override bool TryComputeLength(out long length) { length = 0; return false; }
 }
 
 // Hold either the buffer copy or the first read of the independently opened decode stream.

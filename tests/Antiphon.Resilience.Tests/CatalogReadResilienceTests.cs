@@ -21,6 +21,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using Shouldly;
@@ -36,6 +37,130 @@ public class CatalogReadResilienceTests
     private static readonly DateTime Stamp = new(2026, 12, 21, 12, 0, 0, DateTimeKind.Utc);
     private const string Scope = "runner:one";
     private const string Key = "Runner:Marker";
+
+    private static Board LinearBoard() => new()
+    {
+        Id = Guid.NewGuid(), Name = "External", TrackerKind = TrackerKind.Linear,
+        Project = new Project { Id = Guid.NewGuid(), Name = "Tracker", GitRepositoryUrl = "tracker" },
+        WorkflowDefinitions =
+        {
+            new BoardWorkflowDefinition
+            {
+                Id = Guid.NewGuid(), Name = "Linear", Version = 1, IsActive = true,
+                Content = """
+                    tracker:
+                      kind: linear
+                      base_url: https://linear.test/graphql
+                      project: example
+                      import_column: active
+                    """
+            }
+        }
+    };
+
+    private sealed class TickBus : IEventBus
+    {
+        public Task PublishToGroupAsync(string group, string eventName, object payload, CancellationToken ct = default) =>
+            throw new InvalidOperationException("Unexpected group publish");
+
+        public Task PublishToAllAsync(string eventName, object payload, CancellationToken ct = default) =>
+            Task.CompletedTask;
+    }
+
+    // The tick must commit the claim and enqueue it. Stop at the worker boundary before any launch.
+    private sealed class StopAtLaunch : IServiceScopeFactory
+    {
+        public int Starts;
+        public IServiceScope CreateScope()
+        {
+            Interlocked.Increment(ref Starts);
+            throw new OperationCanceledException("End of dispatch witness");
+        }
+    }
+
+    [Test]
+    public async Task LinearTimeoutAllowsUnrelatedDispatch()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var local = new Board { Id = Guid.NewGuid(), Name = "Local",
+            Project = new Project { Id = Guid.NewGuid(), Name = "Local", GitRepositoryUrl = "local" } };
+        var card = new Card { Id = Guid.NewGuid(), Identifier = "CARD-0001", Title = "Ready", Board = local,
+            BoardColumn = new BoardColumn { Id = Guid.NewGuid(), Name = "Ready", StateKey = "ready",
+                IsActive = true, Board = local, CardStatus = CardStatus.InProgress } };
+        db.AddRange(LinearBoard(), card);
+        await db.SaveChangesAsync(TestToken);
+        db.ChangeTracker.Clear();
+
+        using var host = new ReadHttpHost(ReadHttpHost.LinearName);
+        var bus = new TickBus();
+        var work = new EfUnitOfWork(db);
+        var sync = new ExternalTrackerSyncService(new ExternalTrackerSyncStore(db), work, [host.Linear], bus,
+            NullLogger<ExternalTrackerSyncService>.Instance);
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
+        host.Respond = _ => new(200) { Content = new ScriptedBody(caller.Cancel) };
+        var canceled = await ErrorAsync(sync.SyncAsync(Stamp, caller.Token));
+        caller.IsCancellationRequested.ShouldBeTrue();
+        (canceled is OperationCanceledException).ShouldBeTrue("sync-caller-cancellation");
+
+        var body = new ScriptedBody(() => host.Clock.Advance(TimeSpan.FromSeconds(100)));
+        host.Respond = _ => new(200) { Content = body };
+        var settings = Options.Create(new OrchestratorSettings());
+        using var services = new ServiceCollection().Configure<AgentRegistrySettings>(s =>
+        {
+            s.DefaultDefinition = "test";
+            s.Definitions["test"] = new AgentDefinition { Kind = "Raw", Exe = "unused" };
+        }).BuildServiceProvider();
+        var registry = new AgentRegistry(services.GetRequiredService<IOptionsMonitor<AgentRegistrySettings>>());
+        var worker = new StopAtLaunch();
+        var queue = new AgentSessionLaunchQueue(worker, NullLogger<AgentSessionLaunchQueue>.Instance);
+        var control = new OrchestratorControlState();
+        var orchestrator = new OrchestratorService(new OrchestratorStore(db, settings), work, registry,
+            null!, null!, queue, new RetryScheduler(settings), sync, control, bus, settings,
+            Options.Create(new DelegationSettings()), host.Clock, NullLogger<OrchestratorService>.Instance);
+        var tick = orchestrator.PollTickAsync(TestToken);
+        var error = await ErrorAsync(tick);
+        await queue.WaitForIdleAsync(TimeSpan.FromSeconds(5), TestToken);
+        body.Started.ShouldBeTrue();
+        host.Named.Sends.ShouldBe(2);
+        TestToken.IsCancellationRequested.ShouldBeFalse();
+        error.ShouldBeNull("linear-deadline-escaped-sync");
+        control.LastTrackerSyncAt.ShouldNotBeNull();
+        (await tick).Dispatched.ShouldBe(1);
+        worker.Starts.ShouldBe(1);
+        (await db.AgentSessions.AsNoTracking().SingleAsync(TestToken)).CardId.ShouldBe(card.Id);
+    }
+
+    [Test]
+    public async Task LinearTimeoutKeepsBlockedAndStaleIssuesWaiting()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var board = LinearBoard();
+        var waiting = new BoardColumn { Id = Guid.NewGuid(), Board = board, Name = "Waiting", StateKey = "waiting" };
+        var stale = new Card { Id = Guid.NewGuid(), Identifier = "CARD-0001", Title = "Old", Board = board,
+            BoardColumn = waiting, ExternalIssueRef = new ExternalIssueRef { Id = Guid.NewGuid(),
+                TrackerKind = TrackerKind.Linear, ExternalId = "old", ExternalKey = "P-2" } };
+        db.AddRange(stale,
+            new BoardColumn { Board = board, Name = "Ready", StateKey = "ready", ColumnOrder = 1,
+                CardStatus = CardStatus.InProgress, IsActive = true },
+            new BoardColumn { Board = board, Name = "Done", StateKey = "done", ColumnOrder = 2,
+                CardStatus = CardStatus.Done, IsTerminal = true });
+        await db.SaveChangesAsync(TestToken);
+        db.ChangeTracker.Clear();
+
+        using var host = new ReadHttpHost(ReadHttpHost.LinearName);
+        host.Respond = n => n == 1 ? new(200, LinearQueryResilienceTests.Success)
+            : new(200) { Content = new ScriptedBody(() => host.Clock.Advance(TimeSpan.FromSeconds(100))) };
+        var sync = new ExternalTrackerSyncService(new ExternalTrackerSyncStore(db), new EfUnitOfWork(db),
+            [host.Linear], new TickBus(), NullLogger<ExternalTrackerSyncService>.Instance);
+        var read = sync.SyncAsync(Stamp, TestToken);
+        (await ErrorAsync(read)).ShouldBeNull("linear-lookup-deadline");
+        (await read).ShouldBe(1);
+        host.Named.Sends.ShouldBe(3);
+        var columns = await db.Cards.AsNoTracking().Select(c => c.BoardColumnId).ToListAsync(TestToken);
+        columns.ShouldBe(new[] { waiting.Id, waiting.Id });
+    }
 
     [Test]
     public async Task BoardSummariesRetryOnFreshContext()
@@ -71,12 +196,11 @@ public class CatalogReadResilienceTests
         var boards = scope.ServiceProvider.GetRequiredService<BoardService>();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         trace.Start("boards");
-        var read = boards.GetAllAsync(TestToken);
-        var error = await trace.DriveAsync(read);
+        var (summaries, error) = await trace.DriveAsync(ct => boards.GetAllAsync(ct));
         trace.Commands.Count.ShouldBe(2, "board-selects");
         trace.CheckAttempts(db, "database.boards.list", 1);
         error.ShouldBeNull();
-        (await read).ToArray().ShouldBe(new[] { Summary(b), Summary(c) });
+        summaries!.ToArray().ShouldBe(new[] { Summary(b), Summary(c) });
         trace.Start();
         var all = await boards.GetAllAsync(true, TestToken);
         all.ToArray().ShouldBe(new[] { Summary(b), Summary(c), Summary(d), Summary(archivedProject) });
@@ -95,7 +219,7 @@ public class CatalogReadResilienceTests
             trace.CheckTransaction(db, tx, "board-tx");
             inside.Single(x => x.Id == b.Id).Name.ShouldBe("inside");
             trace.Start("boards");
-            var failed = await trace.DriveAsync(boards.GetAllAsync(TestToken));
+            var (_, failed) = await trace.DriveAsync(ct => boards.GetAllAsync(ct));
             trace.CheckTransaction(db, tx, "board-tx");
             trace.Commands.Count.ShouldBe(1);
             trace.CheckFault(failed);
@@ -145,9 +269,9 @@ public class CatalogReadResilienceTests
         await using var scope = app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var store = scope.ServiceProvider.GetRequiredService<ISettingOverrideStore>();
-        async Task<RevisionDto[]> GetAsync(string key)
+        async Task<RevisionDto[]> GetAsync(string key, CancellationToken ct)
         {
-            var http = new DefaultHttpContext { RequestServices = scope.ServiceProvider, RequestAborted = TestToken };
+            var http = new DefaultHttpContext { RequestServices = scope.ServiceProvider, RequestAborted = ct };
             http.Request.Method = "GET";
             http.Request.QueryString = new QueryString($"?scope={Scope}&key={key}");
             using var buffer = new MemoryStream();
@@ -161,12 +285,11 @@ public class CatalogReadResilienceTests
         }
 
         trace.Start("list");
-        var read = GetAsync(Key);
-        var error = await trace.DriveAsync(read);
+        var (revisions, error) = await trace.DriveAsync(ct => GetAsync(Key, ct));
         trace.Commands.Select(c => c.Kind).ToArray().ShouldBe(new[] { "lookup", "list", "lookup", "list" }, "history-trace");
         trace.CheckAttempts(db, "database.setting-overrides.revisions", 2);
         error.ShouldBeNull();
-        var revisions = await read;
+        revisions.ShouldNotBeNull();
         revisions.Select(r => r.Revision).ToArray().ShouldBe(new[] { 2, 1 }, "history-order");
         revisions.ShouldBe(new[]
         {
@@ -174,7 +297,7 @@ public class CatalogReadResilienceTests
             new RevisionDto(1, "value-marker", false, "one", Stamp, "set")
         });
         trace.Start();
-        (await GetAsync("missing")).ShouldBeEmpty();
+        (await GetAsync("missing", TestToken)).ShouldBeEmpty();
         trace.Commands.Single().Kind.ShouldBe("lookup");
         trace.Saves.Count.ShouldBe(0);
 
@@ -187,7 +310,7 @@ public class CatalogReadResilienceTests
             trace.CheckTransaction(db, tx, "history-tx");
             inside.First().Revision.ShouldBe(3);
             trace.Start("lookup");
-            var failed = await trace.DriveAsync(store.RevisionsAsync(Scope, Key, TestToken));
+            var (_, failed) = await trace.DriveAsync(ct => store.RevisionsAsync(Scope, Key, ct));
             trace.CheckTransaction(db, tx, "history-tx");
             trace.Commands.Count.ShouldBe(1);
             trace.CheckFault(failed);
@@ -221,12 +344,12 @@ public class CatalogReadResilienceTests
         await using var live = provider.CreateAsyncScope();
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
         trace.Start("providers");
-        var read = live.ServiceProvider.GetRequiredService<LlmProviderStore>().ListAsync(caller.Token);
-        var error = await trace.DriveAsync(read);
+        var (providers, error) = await trace.DriveAsync(
+            live.ServiceProvider.GetRequiredService<LlmProviderStore>().ListAsync, caller);
         trace.Commands.Count.ShouldBe(2, "live-retry");
         error.ShouldBeNull();
         caller.IsCancellationRequested.ShouldBeFalse();
-        (await read).Single().Id.ShouldBe(item.Id);
+        providers!.Single().Id.ShouldBe(item.Id);
         CheckRetry(trace.Logs, "database.llm-providers.list", "database");
     }
 
@@ -239,7 +362,7 @@ public class CatalogReadResilienceTests
         await WarmAsync(provider);
         await using var live = provider.CreateAsyncScope();
         trace.Start("providers");
-        var failed = await trace.DriveAsync(live.ServiceProvider.GetRequiredService<LlmProviderStore>().ListAsync(TestToken));
+        var (_, failed) = await trace.DriveAsync(live.ServiceProvider.GetRequiredService<LlmProviderStore>().ListAsync);
         var probe = await ErrorAsync(live.ServiceProvider.GetRequiredService<WorkflowTemplateStore>().ListAsync(TestToken));
         trace.Commands.Count(c => c.Kind == "templates").ShouldBe(0, "shared-open");
         probe.ShouldBeOfType<ResilienceAdmissionException>().Reason.ShouldBe("circuit-open");
@@ -253,7 +376,7 @@ public class CatalogReadResilienceTests
         var store = scope.ServiceProvider.GetRequiredService<LlmProviderStore>();
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
         late.Start("providers", cancel: caller);
-        var canceled = await late.DriveAsync(store.ListAsync(caller.Token));
+        var (_, canceled) = await late.DriveAsync(store.ListAsync, caller);
         late.Commands.Count.ShouldBe(1);
         caller.IsCancellationRequested.ShouldBeTrue();
         canceled.ShouldNotBeNull();
@@ -275,7 +398,7 @@ public class CatalogReadResilienceTests
         var boards = scope.ServiceProvider.GetRequiredService<BoardService>();
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
         trace.Start("boards");
-        var canceled = await trace.DriveAsync(boards.GetAllAsync(caller.Token), caller);
+        var (_, canceled) = await trace.DriveAsync(ct => boards.GetAllAsync(ct), caller, cancelInDelay: true);
         trace.DisposedBeforeDelay.HasValue.ShouldBeTrue("backoff-entered");
         trace.Commands.Count.ShouldBe(1, "cancel-commands");
         trace.Ended.Count.ShouldBe(1);
@@ -292,8 +415,8 @@ public class CatalogReadResilienceTests
             });
             await using var current = host.CreateAsyncScope();
             excluded.Start("boards", policy == "denied" ? "55P03" : "08006");
-            var failure = await excluded.DriveAsync(current.ServiceProvider.GetRequiredService<BoardService>()
-                .GetAllAsync(TestToken));
+            var (_, failure) = await excluded.DriveAsync(ct => current.ServiceProvider.GetRequiredService<BoardService>()
+                .GetAllAsync(ct));
             excluded.Commands.Count.ShouldBe(1, policy + "-sql");
             excluded.CheckFault(failure);
         }
@@ -303,13 +426,59 @@ public class CatalogReadResilienceTests
         await using var active = tight.CreateAsyncScope();
         var service = active.ServiceProvider.GetRequiredService<BoardService>();
         conflict.Start("boards", "40001");
-        (await conflict.DriveAsync(service.GetAllAsync(TestToken))).ShouldBeNull();
+        (await conflict.DriveAsync(ct => service.GetAllAsync(ct))).Error.ShouldBeNull();
         conflict.Commands.Count.ShouldBe(2);
         conflict.Retries.ShouldBe(1);
         conflict.Successes.ShouldBe(1);
         conflict.Start();
         await service.GetAllAsync(TestToken);
         conflict.Successes.ShouldBe(1);
+    }
+
+    [Test]
+    public async Task DriverJoinsReadWhenObservationFails()
+    {
+        var trace = new Trace();
+        // Trip the same no-early-command assertion used by the live SQL cases.
+        using var early = trace.Clock.CreateTimer(_ => trace.Commands.Add(("early", null!, null)),
+            null, TimeSpan.FromMilliseconds(100), Timeout.InfiniteTimeSpan);
+        trace.Start();
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
+        var cleaning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task<int> ReadAsync(CancellationToken ct)
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(200), trace.Clock, ct);
+                return 1;
+            }
+            finally
+            {
+                cleaning.SetResult();
+                await release.Task;
+            }
+        }
+
+        Task<int>? read = null;
+        var driver = trace.DriveAsync(ct => read = ReadAsync(ct), caller);
+        try
+        {
+            await Task.WhenAny(driver, cleaning.Task).WaitAsync(TimeSpan.FromSeconds(5), TestToken);
+            cleaning.Task.IsCompleted.ShouldBeTrue("driver-cancels-read");
+            caller.IsCancellationRequested.ShouldBeFalse();
+            driver.IsCompleted.ShouldBeFalse("driver-awaits-cleanup");
+            release.SetResult();
+            (await ErrorAsync(driver)).ShouldBeOfType<ShouldAssertException>();
+            read!.IsCanceled.ShouldBeTrue();
+        }
+        finally
+        {
+            release.TrySetResult();
+            await caller.CancelAsync();
+            await ErrorAsync(read!);
+            await ErrorAsync(driver);
+        }
     }
 
     private static void Tight(ResilienceSettings s)
@@ -407,19 +576,22 @@ public class CatalogReadResilienceTests
             DisposedBeforeDelay = null;
         }
 
-        public async Task<Exception?> DriveAsync(Task work, CancellationTokenSource? cancel = null)
+        public async Task<(T? Value, Exception? Error)> DriveAsync<T>(
+            Func<CancellationToken, Task<T>> invoke, CancellationTokenSource? caller = null, bool cancelInDelay = false)
         {
+            var work = invoke(caller?.Token ?? TestToken);
             var delay = await DelayAsync(Clock, _after, work, TimeSpan.FromMilliseconds(200));
             if (delay is not null)
             {
                 DisposedBeforeDelay = Ended.Count == 1 && Ended[0].Disposed;
                 var count = Commands.Count;
-                if (cancel is not null) await cancel.CancelAsync();
+                if (cancelInDelay) await caller!.CancelAsync();
                 Clock.AdvanceTo(delay.Deadline.AddTicks(-1));
                 Commands.Count.ShouldBe(count);
                 Clock.AdvanceTo(delay.Deadline);
             }
-            return await ErrorAsync(work);
+            try { return (await work, null); }
+            catch (Exception error) { return (default, error); }
         }
 
         public void CheckAttempts(AppDbContext caller, string operation, int perAttempt)

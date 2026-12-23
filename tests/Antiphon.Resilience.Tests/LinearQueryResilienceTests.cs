@@ -20,7 +20,7 @@ public class LinearQueryResilienceTests
     private const string States = "linear.issues-by-states";
     private const string Project = "project-marker";
     private const string Auth = "synthetic-marker";
-    private const string Success = """
+    internal const string Success = """
         {"data":{"issues":{"nodes":[{"id":"item","identifier":"P-1","title":"title","description":"text",
          "url":"https://issue.test/1","state":{"name":"Todo"},"priority":1,"labels":{"nodes":[{"name":" bug "}]},
          "inverseRelations":{"nodes":[{"issue":{"id":"parent"}}]}}]}}}
@@ -133,6 +133,41 @@ public class LinearQueryResilienceTests
     private static Reply Recovery(int n) => n == 1 ? new(503) : new(200, Success);
     private static void Status(Exception? error, int code) =>
         error.ShouldBeOfType<HttpRequestException>().StatusCode.ShouldBe((HttpStatusCode)code);
+
+    [Test]
+    public async Task SlowLinearReadWithinPrimaryDeadlineSucceeds()
+    {
+        using var host = new ReadHttpHost(LinearName);
+        var body = new ScriptedBody(() => host.Clock.Advance(TimeSpan.FromSeconds(11)), Success);
+        host.Respond = _ => new(200) { Content = body };
+        var read = host.Linear.FetchCandidatesAsync(Config(), ReadTestSupport.TestToken);
+        var error = await ReadTestSupport.ErrorAsync(read);
+        body.Started.ShouldBeTrue();
+        host.Named.Sends.ShouldBe(1);
+        error.ShouldBeNull("slow-linear-success");
+        (await read).Single().ExternalId.ShouldBe("item");
+    }
+
+    [Test]
+    [Arguments(429)]
+    [Arguments(401)]
+    [Arguments(200)]
+    public async Task LinearBodyResetRespectsReceivedStatus(int status)
+    {
+        var body = ScriptedBody.Reset();
+        using var host = new ReadHttpHost(LinearName)
+        {
+            Respond = n => n == 1 ? new(status, retryAfter: 6) { Content = body } : new(200, Success)
+        };
+        var error = await host.RunAsync(ct => host.Linear.FetchByIdsAsync(Config(), ["1"], ct));
+        body.Started.ShouldBeTrue();
+        host.Sends.ShouldBe(status == 200 ? 2 : 1, $"body-reset-{status}-posts");
+        host.Named.Sends.ShouldBe(host.Sends);
+        host.Wire.All(r => r.Method == HttpMethod.Post).ShouldBeTrue();
+        host.Replies.All(r => r.Disposed).ShouldBeTrue();
+        if (status == 200) error.ShouldBeNull();
+        else Status(error, status);
+    }
 
     [Test]
     public async Task AdmissionUsesSerializedBytes()

@@ -346,9 +346,11 @@ Use the command above on the pushed tests-only SHA and on the pushed completed g
 
 Handoff — guards=36, mapped=36, missing=0, duplicate PC maps=0. Mutation runs all 36 after land.
 
+**Round 1 repair (Review 16242d37).** Keep the same filters and original twelve witnesses. CP-1 now adds an 11 s Linear success and body resets on 401, over-cap 429, 200 and placement 409. Require one physical POST per refusal, with a spare success available, and two for successful-response recovery. CP-2 adds the live-caller Linear deadline with unrelated dispatch and caller cancellation, conservative blocker and stale lookups, and driver cancellation and join after an observation failure. Expect three new assertion failures per row before the repair and all 20 cases passing afterward. Two more isolated database clones use the existing shared template. No additional build, process per case or timeout change.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | EstimatedMinutesWindows | Serial | Environment |
 |---|---|---|---|---|---|---|---:|---:|---:|---|---|
-| CP-1 | S1-S3 | `tests/Antiphon.Resilience.Tests -> bin-card0717-r2/` | portable-http | `/*/*/(LinearQueryResilienceTests*)\|(HerdrPlacementReadResilienceTests*)/*` | V-4, V-5, V-6, R-4, R-5, R-6 | Both listed classes, 7 executed, 0 failed or skipped | 7 | 5 | 7 | true | n/a |
-| CP-2 | S1-S3 | CP-1 | portable-postgres | `/*/*/CatalogReadResilienceTests/*` | V-1, V-2, V-3, R-1, R-2, R-3 | Listed class, 5 executed, 0 failed or skipped | 5 | 2 | 2 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-1 | S1-S3 | `tests/Antiphon.Resilience.Tests -> bin-card0717-r2/` | portable-http | `/*/*/(LinearQueryResilienceTests*)\|(HerdrPlacementReadResilienceTests*)/*` | V-4, V-5, V-6, R-4, R-5, R-6 | Both listed classes, 12 executed, 0 failed or skipped | 12 | 5 | 7 | true | n/a |
+| CP-2 | S1-S3 | CP-1 | portable-postgres | `/*/*/CatalogReadResilienceTests/*` | V-1, V-2, V-3, R-1, R-2, R-3 | Listed class, 8 executed, 0 failed or skipped | 8 | 2 | 2 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |

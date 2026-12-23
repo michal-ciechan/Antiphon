@@ -43,6 +43,23 @@ public class HerdrPlacementReadResilienceTests
     }
 
     [Test]
+    public async Task PlacementRefusalSurvivesBodyReset()
+    {
+        var body = ScriptedBody.Reset();
+        using var host = new ReadHttpHost(RunnerName)
+        {
+            Respond = n => n == 1 ? new(409) { Content = body } : new(200, Success)
+        };
+        var error = await host.RunAsync(ct => host.Runner.CheckHerdrPlacementAsync(_check, ct));
+        body.Started.ShouldBeTrue();
+        host.Sends.ShouldBe(1, "body-reset-409-posts");
+        host.Named.Sends.ShouldBe(1);
+        host.Wire.Single().Method.ShouldBe(HttpMethod.Post);
+        host.Replies.Single().Disposed.ShouldBeTrue();
+        error.ShouldBeOfType<ConflictException>();
+    }
+
+    [Test]
     public async Task PlacementPreservesErrorsAndDeadline()
     {
         using (var host = new ReadHttpHost(RunnerName)
