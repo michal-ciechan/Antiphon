@@ -743,6 +743,10 @@ public class AgentTask
 /// </summary>
 public class AgentTaskEvent
 {
+    // Dispatch and settlement identity survives expiry of the host-load window.
+    public int? TimingAttempt { get; set; }
+    public Guid? TimingSessionId { get; set; }
+
     // CARD-1514. Nullable snapshots preserve historical rows. The telemetry observer never
     // guesses an old attempt or host from the task's mutable current state.
     public int? LoadAttempt { get; set; }

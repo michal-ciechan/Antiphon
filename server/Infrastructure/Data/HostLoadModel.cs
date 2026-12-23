@@ -62,13 +62,19 @@ public partial class AppDbContext
 
     // Snapshot existing tracked facts at the authoritative event insert. No query, extra save,
     // dispatcher ordering change or asynchronous notification is required for durability.
-    private void SnapshotHostLoadEvents()
+    private void SnapshotTaskEvents()
     {
         var tasks = ChangeTracker.Entries<AgentTask>().ToDictionary(e => e.Entity.Id, e => e.Entity);
         foreach (var entry in ChangeTracker.Entries<AgentTaskEvent>().Where(e => e.State == EntityState.Added))
         {
             var row = entry.Entity;
             if (!tasks.TryGetValue(row.AgentTaskId, out var task)) continue;
+            if (row.Type is AgentTaskEventType.Dispatched or AgentTaskEventType.Completed
+                or AgentTaskEventType.Blocked or AgentTaskEventType.Failed or AgentTaskEventType.Canceled)
+            {
+                row.TimingAttempt = task.Attempt;
+                row.TimingSessionId = row.AgentSessionId ?? task.AgentSessionId;
+            }
             row.LoadAttempt ??= task.Attempt;
             row.LoadRunnerId ??= string.IsNullOrWhiteSpace(task.RunnerId) || task.RunnerId == "local" ? "desktop" : task.RunnerId;
             row.LoadSessionId ??= row.AgentSessionId ?? task.AgentSessionId;

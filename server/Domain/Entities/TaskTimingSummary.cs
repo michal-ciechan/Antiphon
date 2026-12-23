@@ -11,4 +11,5 @@ public sealed class TaskTimingSummary
     public int Revision { get; set; }
     public string Payload { get; set; } = "[]";
     public bool Truncated { get; set; }
+    public long DroppedObservations { get; set; }
 }

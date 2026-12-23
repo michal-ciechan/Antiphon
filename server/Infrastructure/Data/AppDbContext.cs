@@ -171,7 +171,7 @@ public partial class AppDbContext : DbContext
         if (RuntimeActionTaskFence is not null)
             throw new InvalidOperationException("Deferred task writes require the asynchronous identity fence.");
         RequireImmutablePipelineEvidence();
-        SnapshotHostLoadEvents();
+        SnapshotTaskEvents();
         var bindingWrites = RunnerBindingWrites();
         var saved = base.SaveChanges(acceptAllChangesOnSuccess);
         NotifyBindingWrites(bindingWrites);
@@ -184,7 +184,7 @@ public partial class AppDbContext : DbContext
     public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         RequireImmutablePipelineEvidence();
-        SnapshotHostLoadEvents();
+        SnapshotTaskEvents();
         var bindingWrites = RunnerBindingWrites();
         if (RuntimeActionTaskFence is not { } fence)
         {
@@ -257,6 +257,7 @@ public partial class AppDbContext : DbContext
             entity.HasKey(t => t.TaskId);
             entity.Property(t => t.TaskId).ValueGeneratedNever();
             entity.Property(t => t.Revision).IsConcurrencyToken();
+            entity.Property(t => t.DroppedObservations).HasDefaultValue(0L);
             entity.HasIndex(t => new { t.ProjectId, t.UpdatedAt });
             entity.HasIndex(t => t.CompletedAt);
             entity.ToTable("TaskTimingSummaries", table =>
