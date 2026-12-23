@@ -56,7 +56,6 @@ import {
   useStopAgent,
 } from '../../api/agents'
 import { getApiErrorMessage } from '../../api/client'
-import { useSuggestion } from '../../shared/suggestions'
 import { useBoards } from '../../api/boards'
 import { useProjectReadinessList, type ProjectReadinessDto } from '../../api/projectSetup'
 import { ProjectReadinessPanel } from '../settings/ProjectReadinessPanel'
@@ -94,7 +93,7 @@ export function AgentsPage() {
   const [addWorkOpen, setAddWorkOpen] = useState(false)
   const [settingsAgent, setSettingsAgent] = useState<AgentSummaryDto | null>(null)
   const [terminalAgent, setTerminalAgent] = useState<AgentSummaryDto | null>(null)
-  const incidentsLink = useSuggestion('dead-links') && searchParams.get('incidents') === '1'
+  const incidentsLink = searchParams.get('incidents') === '1'
   const [incidentsOpen, setIncidentsOpen] = useState(incidentsLink)
   const [attachOpen, setAttachOpen] = useState(false)
   const [attachPaneId, setAttachPaneId] = useState('')
@@ -474,7 +473,6 @@ export const AgentCard = memo(function AgentCard({
   // the terminal. The swallow belongs to the press that set it: every new press and every menu
   // close clear it, so it can never eat a later, genuine left-click (Review 74b6b98b D-1).
   const swallowClick = useRef(false)
-  const nameOnTop = useSuggestion('agent-names')
   const iconAnchor = () => {
     const rect = terminalRef.current?.getBoundingClientRect()
     return { x: rect?.left ?? 0, y: rect?.bottom ?? 0 }
@@ -502,15 +500,14 @@ export const AgentCard = memo(function AgentCard({
         aria-label={`Agent ${agent.name}`}
         aria-pressed={isSelected}
         onClick={() => onSelect(agent.id)}
-        style={{ display: 'block', width: '100%', height: nameOnTop ? '100%' : undefined }}
+        style={{ display: 'block', width: '100%', height: '100%' }}
       >
         <Paper
           withBorder
-          p={nameOnTop ? 'sm' : 'md'}
-          h={nameOnTop ? '100%' : undefined}
+          p="sm"
+          h="100%"
           style={{ outline: isSelected ? '1px solid var(--mantine-color-active-5)' : undefined }}
         >
-          {nameOnTop ? (
           <Stack gap={6}>
             <Text fw={700} pr={56} style={{ overflowWrap: 'anywhere' }}>
               {agent.name}
@@ -537,34 +534,6 @@ export const AgentCard = memo(function AgentCard({
               <Text size="sm" style={{ whiteSpace: 'nowrap' }}>{agent.queueLength} queued</Text>
             </Group>
           </Stack>
-          ) : (
-          <Stack gap="xs">
-            <Group justify="space-between" align="flex-start" wrap="nowrap" pr={56}>
-              <Text fw={700} lineClamp={1} style={{ flex: 1, minWidth: 0 }}>
-                {agent.name}
-              </Text>
-              <Group gap={4} style={{ flexShrink: 0 }}>
-                <ReplyStyleBadge agent={agent} />
-                <BundleDriftBadge agent={agent} />
-                <SupervisionBadge agent={agent} compact />
-                <AgentReadinessChip projectId={projectId} readiness={readiness} agentId={agent.id} />
-                {agent.liveSession?.agentKind === 'ClaudeCode' && (
-                  <SessionContextBadge
-                    fullness={agent.liveSession.contextFullness}
-                    state={agent.liveSession.contextFullnessState}
-                    size="xs"
-                  />
-                )}
-                <AgentActivityBadge agent={agent} />
-                {agent.liveSession && <HerdrStatusBadge session={agent.liveSession} working={agent.working} size="xs" />}
-              </Group>
-            </Group>
-            <Text size="xs" c="dimmed" lineClamp={1}>
-              {agent.workingDirectory}
-            </Text>
-            <Text size="sm">{agent.queueLength} queued</Text>
-          </Stack>
-          )}
         </Paper>
       </UnstyledButton>
       <Tooltip

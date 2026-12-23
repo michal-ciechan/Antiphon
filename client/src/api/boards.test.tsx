@@ -10,7 +10,6 @@ import {
   useBoard,
   useCard,
   useCardRevisions,
-  useMoveCard,
   useReopenCard,
   useUnarchiveCard,
   useUpdateCardContent,
@@ -103,8 +102,7 @@ describe('useUpdateCardContent', () => {
       editedBy: 'operator',
     })
 
-    // The revision list is the one invalidation `useMoveCard` never needed — an edit adds a row
-    // to a history the modal may already be showing.
+    // An edit adds a row to a history the modal may already be showing.
     expect(queryClient.getQueryState(boardKeys.cardRevisions('card-1'))?.isInvalidated).toBe(true)
     expect(queryClient.getQueryState(boardKeys.detail('board-1'))?.isInvalidated).toBe(true)
   })
@@ -343,30 +341,5 @@ describe('summary and full-card cache boundary', () => {
     expect(getSpy).toHaveBeenCalledTimes(1)
     expect(queryClient.getQueryData(boardKeys.card('card-1'))).toEqual(cardStub)
     expect(queryClient.getQueryData(boardKeys.detail('board-1'))).toBeUndefined()
-  })
-
-  it('moves a summary card without replacing its preview description', async () => {
-    const summary: BoardDetailDto = {
-      ...boardStub,
-      columns: [
-        { id: 'backlog', stateKey: 'backlog', name: 'Backlog', columnOrder: 0, cardStatus: 'Backlog', isActive: false, isTerminal: false, maxConcurrentSessions: null, cards: [{ ...cardStub, description: 'preview…', hasMore: true }] },
-        { id: 'review', stateKey: 'review', name: 'Review', columnOrder: 1, cardStatus: 'Review', isActive: false, isTerminal: false, maxConcurrentSessions: null, cards: [] },
-      ],
-    }
-    server.use(http.patch('/api/cards/card-1', () => new Promise((resolve) => {
-      setTimeout(() => resolve(HttpResponse.json({ card: cardStub, spawnedSessionId: null, spawnSuppressed: false })), 100)
-    })))
-
-    const { result, queryClient } = renderHookWithProviders(() => useMoveCard('board-1'))
-    queryClient.setQueryData(boardKeys.detailSummary('board-1'), summary)
-    result.current.mutate({ cardId: 'card-1', request: { boardColumnId: 'review', concurrencyToken: 'token-1' } })
-
-    await waitFor(() => {
-      const optimistic = queryClient.getQueryData<BoardDetailDto>(boardKeys.detailSummary('board-1'))!
-      expect(optimistic.columns[1].cards[0]).toMatchObject({
-        description: 'preview…', hasMore: true, boardColumnId: 'review', status: 'Review',
-      })
-    })
-    expect(queryClient.getQueryData(boardKeys.card('card-1'))).toBeUndefined()
   })
 })

@@ -6,7 +6,7 @@ const PLACES = [
   { to: '/orchestrator', label: 'Orchestrator' },
 ]
 
-/** Suggestion `dead-links`: what an address the app does not have shows, inside the normal header. */
+/** What an address the app does not have shows, inside the normal header. */
 export function NotFoundPage() {
   const { pathname, search } = useLocation()
   const navigate = useNavigate()

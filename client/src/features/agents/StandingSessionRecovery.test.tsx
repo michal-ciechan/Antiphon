@@ -62,7 +62,7 @@ describe('standing conversation recovery', () => {
     renderWithProviders(<StandingSessionRecovery agent={agent} />)
     await userEvent.click(screen.getByRole('button', { name: 'Resume previous conversation' }))
     expect(await screen.findByRole('button', { name: 'Select busy-history' })).toBeDisabled()
-    expect(screen.getByRole('link', { name: 'Open busy-history' })).toHaveAttribute('href', '/sessions/busy-history')
+    expect(screen.getByRole('button', { name: 'Open busy-history' })).toBeEnabled()
     expect(requests).toEqual([])
   })
 

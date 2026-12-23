@@ -7,14 +7,12 @@ import {
   type BoardColumnDto,
   type CardDto,
   useArchiveCard,
-  useMoveCard,
   usePlaceCard,
   useReopenCard,
   useUnarchiveCard,
 } from '../../api/boards'
 import { getApiErrorMessage } from '../../api/client'
 import { displayIdentifier } from '../../shared/cardIdentifier'
-import { useSuggestion } from '../../shared/suggestions'
 import { canReopenFrom, hasLiveSession, legalMoveTargets } from './boardShapeModel'
 import { failedMove, forgetFailedMove, keepFailedMove, refreshCard, useMoveCardInPlace } from './moveInPlace'
 import { useEditorName } from './useEditorName'
@@ -44,18 +42,15 @@ interface MoveMenuProps {
  * overflow, on every row and in the modal header, so both are reachable everywhere a card is.
  */
 export function MoveMenu({ boardId, card, columns, variant = 'kebab', onArchived }: MoveMenuProps) {
-  const waitForAnswer = useSuggestion('lost-text')
   const editor = useEditorName()
   const queryClient = useQueryClient()
-  const [left] = useState(() => (waitForAnswer ? failedMove(card.id) : undefined))
+  const [left] = useState(() => failedMove(card.id))
   const [target, setTarget] = useState<BoardColumnDto | null>(() => columns.find((column) => column.id === left?.columnId) ?? null)
   const [archiveAction, setArchiveAction] = useState<'archive' | 'unarchive' | null>(null)
   const [reopening, setReopening] = useState(false)
   const [reason, setReason] = useState(left?.reason ?? '')
   const [failure, setFailure] = useState<string | null>(left?.message ?? null)
-  const moveAtOnce = useMoveCard(boardId)
-  const moveInPlace = useMoveCardInPlace(boardId)
-  const moveCard = waitForAnswer ? moveInPlace : moveAtOnce
+  const moveCard = useMoveCardInPlace(boardId)
   const placeCard = usePlaceCard(boardId)
   const archiveCard = useArchiveCard(boardId)
   const unarchiveCard = useUnarchiveCard(boardId)
@@ -99,10 +94,9 @@ export function MoveMenu({ boardId, card, columns, variant = 'kebab', onArchived
 
   const sending = moveCard.isPending || archiveCard.isPending || unarchiveCard.isPending || reopenCard.isPending
   const dismiss = () => {
-    if (!waitForAnswer || !sending) close()
+    if (!sending) close()
   }
   const stayOpen = (error: unknown, fallback: string) => {
-    if (!waitForAnswer) return
     setFailure(getApiErrorMessage(error, fallback))
     refreshCard(queryClient, boardId, card.id)
   }
@@ -138,24 +132,16 @@ export function MoveMenu({ boardId, card, columns, variant = 'kebab', onArchived
       },
       {
         onSuccess: () => {
-          if (waitForAnswer) close()
+          close()
           notifications.show({ color: 'green', message: `${card.identifier} moved to ${chosen.name}` })
         },
         onError: (error) => {
-          if (waitForAnswer) {
-            const message = getApiErrorMessage(error, 'The card did not move.')
-            keepFailedMove(card.id, { columnId: chosen.id, reason, message })
-            setFailure(message)
-            return
-          }
-          notifications.show({
-            color: 'red',
-            message: error instanceof Error ? error.message : 'Move failed',
-          })
+          const message = getApiErrorMessage(error, 'The card did not move.')
+          keepFailedMove(card.id, { columnId: chosen.id, reason, message })
+          setFailure(message)
         },
       },
     )
-    if (!waitForAnswer) close()
   }
 
   const submitArchive = () => {
@@ -164,22 +150,15 @@ export function MoveMenu({ boardId, card, columns, variant = 'kebab', onArchived
     const request = { cardId: card.id, request: { concurrencyToken: card.concurrencyToken, reason: reason.trim() } }
 
     setFailure(null)
-    const onError = (error: unknown) => {
-      if (waitForAnswer) return stayOpen(error, action === 'archive' ? 'The card was not archived.' : 'The card is still archived.')
-      // The server's refusals here are good sentences ("has a live owner session; stop it before
-      // archiving") — show them rather than a generic failure.
-      notifications.show({
-        color: 'red',
-        message: getApiErrorMessage(error, action === 'archive' ? 'Archive failed' : 'Unarchive failed'),
-      })
-    }
+    const onError = (error: unknown) =>
+      stayOpen(error, action === 'archive' ? 'The card was not archived.' : 'The card is still archived.')
 
     if (action === 'archive') {
       archiveCard.mutate(
         { ...request, request: { ...request.request, archivedBy: editor } },
         {
           onSuccess: () => {
-            if (waitForAnswer) close()
+            close()
             notifications.show({ color: 'green', message: `${card.identifier} archived` })
             onArchived?.()
           },
@@ -191,14 +170,13 @@ export function MoveMenu({ boardId, card, columns, variant = 'kebab', onArchived
         { ...request, request: { ...request.request, unarchivedBy: editor } },
         {
           onSuccess: () => {
-            if (waitForAnswer) close()
+            close()
             notifications.show({ color: 'green', message: `${card.identifier} unarchived` })
           },
           onError,
         },
       )
     }
-    if (!waitForAnswer) close()
   }
 
   const submitReopen = () => {
@@ -215,19 +193,12 @@ export function MoveMenu({ boardId, card, columns, variant = 'kebab', onArchived
       },
       {
         onSuccess: () => {
-          if (waitForAnswer) close()
+          close()
           notifications.show({ color: 'green', message: `${card.identifier} reopened` })
         },
-        onError: (error) => {
-          if (waitForAnswer) return stayOpen(error, 'The card was not reopened.')
-          notifications.show({
-            color: 'red',
-            message: getApiErrorMessage(error, 'Reopen failed'),
-          })
-        },
+        onError: (error) => stayOpen(error, 'The card was not reopened.'),
       },
     )
-    if (!waitForAnswer) close()
   }
 
   const copyIdentifier = () => {
@@ -405,7 +376,7 @@ export function MoveMenu({ boardId, card, columns, variant = 'kebab', onArchived
           </Text>
           {failureAlert}
           <Group justify="flex-end">
-            <Button variant="subtle" onClick={dismiss} disabled={waitForAnswer && sending}>Cancel</Button>
+            <Button variant="subtle" onClick={dismiss} disabled={sending}>Cancel</Button>
             <Button onClick={submit} loading={moveCard.isPending} disabled={requiresReason && !reason.trim()}>{deciding ? 'Decide' : 'Move'}</Button>
           </Group>
         </Stack>
@@ -447,7 +418,7 @@ export function MoveMenu({ boardId, card, columns, variant = 'kebab', onArchived
           </Text>
           {failureAlert}
           <Group justify="flex-end">
-            <Button variant="subtle" onClick={dismiss} disabled={waitForAnswer && sending}>Cancel</Button>
+            <Button variant="subtle" onClick={dismiss} disabled={sending}>Cancel</Button>
             <Button
               color={archiveAction === 'unarchive' ? undefined : 'red'}
               onClick={submitArchive}
@@ -482,7 +453,7 @@ export function MoveMenu({ boardId, card, columns, variant = 'kebab', onArchived
           </Text>
           {failureAlert}
           <Group justify="flex-end">
-            <Button variant="subtle" onClick={dismiss} disabled={waitForAnswer && sending}>Cancel</Button>
+            <Button variant="subtle" onClick={dismiss} disabled={sending}>Cancel</Button>
             <Button
               onClick={submitReopen}
               loading={reopenCard.isPending}

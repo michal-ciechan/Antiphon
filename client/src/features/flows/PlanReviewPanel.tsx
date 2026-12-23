@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react'
 import { TbGitCommit, TbMessagePlus, TbSend } from 'react-icons/tb'
 import { getApiErrorMessage } from '../../api/client'
 import { useAddPlanComment, usePlanComments, usePlanDiff, usePlanRevisions, useSendPlanComments } from '../../api/flows'
-import { usePhoneSuggestion } from '../../shared/usePhone'
+import { usePhone } from '../../shared/usePhone'
 import { formatRelativeAgo } from '../home/tasks/homeTasksModel'
 
 /**
@@ -29,7 +29,7 @@ export function PlanReviewPanel({
   onToggle: () => void
   now?: number
 }) {
-  const phone = usePhoneSuggestion('phone-wide')
+  const phone = usePhone()
   const [mountedAt] = useState(() => Date.now())
   const now = nowProp ?? mountedAt
   const comments = usePlanComments(path, file)

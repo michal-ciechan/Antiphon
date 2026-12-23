@@ -20,7 +20,7 @@ import { Fragment, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { TbAlertTriangle, TbChevronDown, TbChevronRight } from 'react-icons/tb'
 import { useAttention, type AttentionItemDto } from '../../api/attention'
-import { useMoveCard, type BoardColumnDto, type CardDto } from '../../api/boards'
+import { type BoardColumnDto, type CardDto } from '../../api/boards'
 import {
   useCancelAgentTask,
   useEscalateAgentTask,
@@ -33,7 +33,6 @@ import {
   type CardThreadTaskDto,
 } from '../../api/cardThread'
 import { getApiErrorMessage } from '../../api/client'
-import { useSuggestion } from '../../shared/suggestions'
 import { displayIdentifier } from '../../shared/cardIdentifier'
 import { BlockedReplyRow } from '../attention/BlockedReplyRow'
 import { visualOf } from '../attention/attentionVisuals'
@@ -336,10 +335,7 @@ function ApprovePlanButton({
   const defaultTarget = targets.find((column) => column.isActive) ?? targets[0] ?? null
   const [targetId, setTargetId] = useState<string | null>(null)
   const [reason, setReason] = useState<string | null>(null)
-  const waitForAnswer = useSuggestion('lost-text')
-  const moveAtOnce = useMoveCard(boardId)
-  const moveInPlace = useMoveCardInPlace(boardId)
-  const moveCard = waitForAnswer ? moveInPlace : moveAtOnce
+  const moveCard = useMoveCardInPlace(boardId)
   const [failure, setFailure] = useState<string | null>(null)
 
   if (targets.length === 0) return null
@@ -354,7 +350,7 @@ function ApprovePlanButton({
     setFailure(null)
   }
   const dismiss = () => {
-    if (!waitForAnswer || !moveCard.isPending) close()
+    if (!moveCard.isPending) close()
   }
 
   const submit = () => {
@@ -374,16 +370,12 @@ function ApprovePlanButton({
       },
       {
         onSuccess: () => {
-          if (waitForAnswer) close()
+          close()
           notifications.show({ color: 'green', message: `${card.identifier} moved to ${target.name}` })
         },
-        onError: (error) =>
-          waitForAnswer
-            ? setFailure(getApiErrorMessage(error, 'The card did not move.'))
-            : notifications.show({ color: 'red', message: getApiErrorMessage(error, 'Move failed') }),
+        onError: (error) => setFailure(getApiErrorMessage(error, 'The card did not move.')),
       },
     )
-    if (!waitForAnswer) close()
   }
 
   return (
@@ -438,7 +430,7 @@ function ApprovePlanButton({
             </Alert>
           )}
           <Group justify="flex-end">
-            <Button variant="subtle" onClick={dismiss} disabled={waitForAnswer && moveCard.isPending}>Cancel</Button>
+            <Button variant="subtle" onClick={dismiss} disabled={moveCard.isPending}>Cancel</Button>
             <Button onClick={submit} loading={moveCard.isPending} disabled={needsDecisionReason && !effectiveReason.trim()}>Move</Button>
           </Group>
         </Stack>

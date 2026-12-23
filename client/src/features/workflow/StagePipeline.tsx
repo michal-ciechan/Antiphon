@@ -1,6 +1,5 @@
 import { Group, Box, Text, Tooltip, UnstyledButton } from '@mantine/core'
 import type { StageDto, StageStatus } from '../../api/workflows'
-import { useSuggestion } from '../../shared/suggestions'
 
 interface StagePipelineProps {
   stages: StageDto[]
@@ -22,7 +21,6 @@ const STATUS_LABELS: Record<StageStatus, string> = {
 }
 
 export function StagePipeline({ stages, onStageClick }: StagePipelineProps) {
-  const wrap = useSuggestion('phone-approve')
   const sortedStages = [...stages].sort((a, b) => a.stageOrder - b.stageOrder)
   const completedCount = sortedStages.filter((s) => s.status === 'Completed').length
 
@@ -31,7 +29,7 @@ export function StagePipeline({ stages, onStageClick }: StagePipelineProps) {
       aria-label={`${completedCount} of ${sortedStages.length} stages complete`}
       role="navigation"
     >
-      <Group gap={wrap ? '6px 0' : 0} wrap={wrap ? 'wrap' : 'nowrap'} align="center">
+      <Group gap="6px 0" wrap="wrap" align="center">
         {sortedStages.map((stage, index) => {
           const isClickable = stage.status === 'Completed' && !!onStageClick
           const isActive = stage.status === 'Running'

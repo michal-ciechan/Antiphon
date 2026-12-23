@@ -44,7 +44,7 @@ export default [
     ],
     stories: [
       { id: states('sections-by-default'), name: 'The review list', height: 900 },
-      { id: states('sections-on-phone'), name: 'On a phone', phone: true, height: 900, with: 'phone-runs' },
+      { id: states('sections-on-phone'), name: 'On a phone', phone: true, height: 900 },
     ],
     parts: ['The strip of numbers', 'Models in use', 'One Filters button', 'Settings under More', 'The GitHub check as a dot',
       'Groups, List and Board in one switch'],
@@ -62,21 +62,5 @@ export default [
       + 'and shared like filters.',
     stories: [{ id: states('custom-sections'), name: 'Two custom sections', height: 1000 }, { id: states('one-saved-filter'),
       name: 'One of them chosen', height: 900 }],
-  },
-  {
-    id: 'initials', area: 'Bugs', title: 'Initials are readable when a bot opened the pull request',
-    asked: 'Fix it: “via @release-train” is drawn over the author’s initials.',
-    changed: ['The initials always have their own space.',
-      'A small robot stands for “opened by a bot”; its tooltip says which bot and how the author was found.',
-      'When nobody could be named, a question mark says so.'],
-    stories: [{ id: 'review-review-runs--table', name: 'The review list', height: 1000 }, { id: states('every-section'),
-      name: 'More kinds of author', height: 2200 }],
-  },
-  {
-    id: 'phone-runs', area: 'Bugs', title: 'The review list fits a phone', asked: 'Fix it: the runs list runs off a phone’s edge.',
-    changed: ['On a phone each row folds: the title first, then the pull request, author, state, team and button.',
-      'The page itself never scrolls sideways. The flat list stays a table, and scrolls inside its own box.',
-      'A desktop screen stays as it is.'],
-    stories: [{ id: states('sections-on-phone'), name: 'The review list', phone: true, height: 2400 }],
   },
 ] satisfies Suggestion[]

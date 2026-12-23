@@ -807,45 +807,10 @@ export function placeCardsOptimistically(board: BoardDetailDto, orderedIds: stri
   }
 }
 
-export function useMoveCard(boardId: string) {
-  const queryClient = useQueryClient()
-  // Keep the two board representations in sync, but do not prefix-match `['boards', id]` here:
-  // that prefix also owns the columns-only query, whose array has no `columns` member to move.
-  const detailKeys = [boardKeys.detail(boardId), boardKeys.detailSummary(boardId)] as const
-  return useMutation({
-    mutationFn: ({ cardId, request }: { cardId: string; request: MoveCardRequest }) =>
-      apiPatch<MoveCardResult>(`/cards/${cardId}`, request),
-    onMutate: async ({ cardId, request }) => {
-      await Promise.all(detailKeys.map((queryKey) => queryClient.cancelQueries({ queryKey, exact: true })))
-      const previous = detailKeys.map((queryKey) =>
-        [queryKey, queryClient.getQueryData<BoardDetailDto>(queryKey)] as const)
-      detailKeys.forEach((queryKey) => {
-        queryClient.setQueryData<BoardDetailDto>(queryKey, (board) =>
-          board ? moveCardOptimistically(board, cardId, request.boardColumnId) : board)
-      })
-      return { previous }
-    },
-    onError: (_error, _variables, context) => {
-      context?.previous.forEach(([key, board]) => queryClient.setQueryData(key, board))
-      queryClient.invalidateQueries({ queryKey: boardKeys.detail(boardId) })
-      queryClient.invalidateQueries({ queryKey: boardKeys.all })
-      queryClient.invalidateQueries({ queryKey: boardKeys.allDetails })
-      queryClient.invalidateQueries({ queryKey: boardKeys.cards })
-    },
-    onSuccess: (_result, { cardId }) => {
-      queryClient.invalidateQueries({ queryKey: boardKeys.detail(boardId) })
-      queryClient.invalidateQueries({ queryKey: boardKeys.all })
-      queryClient.invalidateQueries({ queryKey: boardKeys.allDetails })
-      queryClient.invalidateQueries({ queryKey: boardKeys.cards })
-      queryClient.invalidateQueries({ queryKey: boardKeys.card(cardId) })
-    },
-  })
-}
-
 /**
  * Every card write that produces a revision invalidates the same set: the board detail (whose
  * prefix also covers the archived-inclusive sibling), the board list, the all-boards aggregate and
- * — the one `useMoveCard` never needed — that card's revision list.
+ * that card's revision list.
  */
 function invalidateAfterCardWrite(queryClient: ReturnType<typeof useQueryClient>, boardId: string, cardId: string) {
   queryClient.invalidateQueries({ queryKey: ['private-notes', cardId] })
@@ -1065,43 +1030,6 @@ export function formatTrackerSyncSummary(result: TrackerSyncRunResultDto): strin
       return `${b.boardName}: ${parts.join(', ')}`
     })
     .join(' | ')
-}
-
-export function moveCardOptimistically(
-  board: BoardDetailDto,
-  cardId: string,
-  targetColumnId: string,
-): BoardDetailDto {
-  let movingCard: CardDto | undefined
-  const columnsWithoutCard = board.columns.map((column) => {
-    const cards = column.cards.filter((card) => {
-      if (card.id === cardId) {
-        movingCard = card
-        return false
-      }
-      return true
-    })
-    return { ...column, cards }
-  })
-
-  if (!movingCard) return board
-
-  const columns = columnsWithoutCard.map((column) => {
-    if (column.id !== targetColumnId || !movingCard) return column
-    return {
-      ...column,
-      cards: [
-        ...column.cards,
-        {
-          ...movingCard,
-          boardColumnId: column.id,
-          status: column.cardStatus,
-        },
-      ],
-    }
-  })
-
-  return { ...board, columns }
 }
 
 /** Diagnostic intent only; serialized provenance does not establish the sender. */

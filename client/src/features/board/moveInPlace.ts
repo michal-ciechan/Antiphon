@@ -3,8 +3,8 @@ import { boardKeys, type MoveCardRequest, type MoveCardResult } from '../../api/
 import { apiPatch } from '../../api/client'
 
 /**
- * Suggestion `lost-text`: a move that leaves the card where it is until the server has answered. `useMoveCard` puts the card in its
- * new column at once, which takes the row, its window and the typed reason off the screen before anyone knows if the move worked.
+ * A move that leaves the card where it is until the server has answered. Putting it in its
+ * new column at once takes the row, its window and the typed reason off the screen before anyone knows if the move worked.
  */
 export function useMoveCardInPlace(boardId: string) {
   const queryClient = useQueryClient()

@@ -46,7 +46,7 @@ import {
 } from '../../api/schedules'
 import { EMPTY_FORM, createBody, formFromRow, patchBody, targetText, type ScheduleForm, type Timing } from './scheduleForm'
 import { PhoneTable } from '../../shared/PhoneTable'
-import { usePhoneSuggestion } from '../../shared/usePhone'
+import { usePhone } from '../../shared/usePhone'
 
 const KINDS: ScheduleKind[] = ['Prompt', 'Card', 'Delegate', 'ReviewRun', 'Command']
 /** Misfires and refusals stand out in the history. */
@@ -75,7 +75,7 @@ function creatorText(row: ScheduleDto): string {
  * fire now and remove.
  */
 export function SchedulesPage() {
-  const phone = usePhoneSuggestion('phone-wide')
+  const phone = usePhone()
   const [filters, setFilters] = useState<ScheduleFilters>({})
   const list = useSchedules(filters)
   const agents = useAgentList()

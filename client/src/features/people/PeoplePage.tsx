@@ -13,7 +13,7 @@ import { useMe } from '../../api/teamHome'
 import { avatarIconUrl } from '../../shared/people/avatars'
 import { UserAvatar } from '../../shared/people/UserAvatar'
 import { PhoneTable } from '../../shared/PhoneTable'
-import { usePhoneSuggestion } from '../../shared/usePhone'
+import { usePhone } from '../../shared/usePhone'
 
 /** How an avatar was set, as people read it. */
 const SOURCES: Record<string, string> = {
@@ -29,7 +29,7 @@ const SOURCES: Record<string, string> = {
  * the random pick and the picker, for service accounts say) and reset a person's avatar.
  */
 export function PeoplePage() {
-  const phone = usePhoneSuggestion('phone-wide')
+  const phone = usePhone()
   const me = useMe()
   const isOperator = me.data?.isOperator ?? false
   const people = usePeople()

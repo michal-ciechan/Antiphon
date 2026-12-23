@@ -1,4 +1,4 @@
-/* Suggestion `phone-runs`: on a phone a row of the sections stacks, so it stays inside the screen. */
+/* On a phone a row of the sections stacks, so it stays inside the screen. */
 @media (max-width: 48em) {
   .stacked,
   .stacked tbody { display: block; width: 100%; }

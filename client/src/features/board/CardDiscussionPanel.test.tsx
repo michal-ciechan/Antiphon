@@ -52,7 +52,7 @@ describe('CardDiscussionPanel', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Post' }))
 
     await waitFor(() =>
-      expect(posted).toEqual([{ body: 'Local reply', author: 'operator' }]),
+      expect(posted).toEqual([{ body: 'Local reply', author: 'admin' }]),
     )
   })
 

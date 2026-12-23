@@ -90,8 +90,6 @@ export function Layout() {
 }
 
 function TopBarLayout() {
-  const oneLine = useSuggestion('menu-cut')
-  const phoneFits = useSuggestion('phone-menu')
   const reportBug = useRef<HTMLDivElement>(null)
   const navigate = useNavigate()
   const [drawerOpened, { toggle: toggleDrawer, close: closeDrawer }] = useDisclosure(false)
@@ -113,18 +111,12 @@ function TopBarLayout() {
           </UnstyledButton>
 
           {/* Nav links — center (desktop only) */}
-          {oneLine ? (
-            <Box visibleFrom="sm" px="md" style={{ flex: 1, minWidth: 0 }}>
-              <TopNav items={NAV_ITEMS} storybook={import.meta.env.DEV ? storybookUrl() : undefined} />
-            </Box>
-          ) : (
-            <Group gap="lg" visibleFrom="sm">
-              <NavLinks />
-            </Group>
-          )}
+          <Box visibleFrom="sm" px="md" style={{ flex: 1, minWidth: 0 }}>
+            <TopNav items={NAV_ITEMS} storybook={import.meta.env.DEV ? storybookUrl() : undefined} />
+          </Box>
 
           {/* Right — report-bug + connection status + user avatar + mobile burger */}
-          <Group gap="sm" wrap="nowrap" style={oneLine ? { flexShrink: 0 } : undefined}>
+          <Group gap="sm" wrap="nowrap" style={{ flexShrink: 0 }}>
             {/* GitHub #235: what needs the signed-in person, on every page and on phones */}
             <NeedsMeBadge />
             {/* GitHub #113: BYOA, on every page (Alt+Shift+B) */}
@@ -135,7 +127,7 @@ function TopBarLayout() {
                 <TbHelp size={20} />
               </ActionIcon>
             </Tooltip>
-            {phoneFits ? <Box ref={reportBug} visibleFrom="sm"><ReportBugButton /></Box> : <ReportBugButton />}
+            <Box ref={reportBug} visibleFrom="sm"><ReportBugButton /></Box>
             <ConnectionIndicator />
             <UserMenu
               fallback={
@@ -167,13 +159,11 @@ function TopBarLayout() {
         hiddenFrom="sm"
       >
         <Stack gap="lg">
-          <NavLinks onNavigate={closeDrawer} markCurrent={oneLine} />
-          {phoneFits && (
-            <Button variant="subtle" color="gray" justify="flex-start" px={0} leftSection={<TbBug size={16} />}
-              onClick={() => { closeDrawer(); reportBug.current?.querySelector('button')?.click() }}>
-              Report bug
-            </Button>
-          )}
+          <NavLinks onNavigate={closeDrawer} markCurrent />
+          <Button variant="subtle" color="gray" justify="flex-start" px={0} leftSection={<TbBug size={16} />}
+            onClick={() => { closeDrawer(); reportBug.current?.querySelector('button')?.click() }}>
+            Report bug
+          </Button>
         </Stack>
       </Drawer>
 

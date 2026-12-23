@@ -109,6 +109,7 @@ describe('Credentials page', () => {
     expect(within(result).getByText(/5 test call\(s\) left this hour/)).toBeInTheDocument()
 
     await user.click(screen.getByTestId('credential-revoke-11111111-1111-1111-1111-111111111111'))
+    await user.click(await screen.findByRole('button', { name: 'Revoke “alice-anthropic”' }))
     await waitFor(() => expect(screen.getByText('revoked')).toBeInTheDocument())
     expect(screen.queryByTestId('credential-revoke-11111111-1111-1111-1111-111111111111')).not.toBeInTheDocument()
   })

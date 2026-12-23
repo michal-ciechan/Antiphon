@@ -1,7 +1,7 @@
 import { Alert, Button, Group, Modal, Stack, Text } from '@mantine/core'
 import type { ReactNode } from 'react'
 
-/** Suggestion `revoke`: asks before a key is switched off for good, and says which key and who still uses it. */
+/** Asks before a key is switched off for good, and says which key and who still uses it. */
 export function RevokeKeyModal({ name, facts, effect, busy, error, onRevoke, onClose }: {
   /** The key being asked about; null while nothing is. */
   name: string | null

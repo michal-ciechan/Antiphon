@@ -29,7 +29,6 @@ import {
 } from '../../api/agentTasks'
 import { attentionKeys } from '../../api/attention'
 import { getApiErrorMessage } from '../../api/client'
-import { useSuggestion } from '../../shared/suggestions'
 import { RenderedMarkdown } from '../../shared/RenderedMarkdown'
 import { formatCost, isReportBlock, shortId } from './taskVisuals'
 
@@ -182,19 +181,14 @@ function ReplySection({
   const escalate = useEscalateAgentTask()
   const retry = useRetryAgentTask()
   const queryClient = useQueryClient()
-  const sayFailure = useSuggestion('silent')
   const [failure, setFailure] = useState<string | null>(null)
   const settle = (fallback: string) => ({
     onSuccess: onAnswered,
-    ...(sayFailure
-      ? {
-          onError: (error: unknown) => {
-            // The refusal is usually a task that moved on: show where it is now.
-            void queryClient.invalidateQueries({ queryKey: agentTaskKeys.detail(summary.id) })
-            setFailure(`${fallback}. ${getApiErrorMessage(error, 'The server did not answer')}`)
-          },
-        }
-      : {}),
+    onError: (error: unknown) => {
+      // The refusal is usually a task that moved on: show where it is now.
+      void queryClient.invalidateQueries({ queryKey: agentTaskKeys.detail(summary.id) })
+      setFailure(`${fallback}. ${getApiErrorMessage(error, 'The server did not answer')}`)
+    },
   })
   const failureText = failure && (
     <Text size="sm" c="red" mt="xs" role="alert">

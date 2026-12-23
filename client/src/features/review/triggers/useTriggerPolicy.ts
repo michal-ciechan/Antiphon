@@ -27,7 +27,7 @@ export const triggerDate = (date?: string | null) => date ? new Date(date).toLoc
 export const triggerValue = (value: unknown) =>
   Array.isArray(value) ? value.join(', ') || 'None' : value == null ? '—' : String(value)
 
-/** Suggestion `object`: the settings that are objects or percentages, in words. */
+/** The settings that are objects or percentages, in words. */
 export function triggerSettingText(key: keyof TriggerRuleSettings, settings: TriggerRuleSettings): string {
   const { notify, selector } = settings
   if (key === 'notify') return [notify?.channel, ...(notify?.users ?? []).map((user) => `@${user}`)].filter(Boolean).join(', ') || 'Nobody'

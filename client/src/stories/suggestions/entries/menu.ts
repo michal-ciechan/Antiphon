@@ -21,30 +21,4 @@ export default [
     parts: ['Groups', 'Highlighted page', 'Numbers', 'Fold to icons', 'Reviews sub-pages', 'Tools at the foot', 'Bottom bar on a phone',
       '“More” on a phone'],
   },
-  {
-    id: 'phone-menu', area: 'Bugs', title: 'The menu button fits on a phone',
-    asked: 'Fix it: on a phone the menu button and your account are off the right edge.',
-    changed: [
-      'The menu button and your account are back on the screen.',
-      '“Report bug” moved into the menu on a phone.',
-      'Not needed if the side menu is approved.',
-    ],
-    stories: [
-      { id: 'pages-home--busy-on-phone', name: 'The top bar', phone: true, height: 420 },
-      { id: 'shell-navigation--phone-menu-open', name: 'The menu, opened', phone: true },
-    ],
-  },
-  {
-    id: 'menu-cut', area: 'Bugs', title: 'The top menu stays on one line and highlights the page you are on',
-    asked: 'Fix it: the menu wraps to two rows, both cut off, and the current page is never highlighted.',
-    changed: [
-      'One line. Links that do not fit are under “More”.',
-      'The page you are on is highlighted. If it is under “More”, its name shows there.',
-      'Not needed if the side menu is approved.',
-    ],
-    stories: [
-      { id: 'pages-home--busy', name: 'On the cockpit', height: 420 },
-      { id: 'shell-navigation--laptop', name: 'On Reviews', height: 420 },
-    ],
-  },
 ] satisfies Suggestion[]

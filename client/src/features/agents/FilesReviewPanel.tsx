@@ -38,7 +38,7 @@ import {
 } from 'react-icons/tb'
 import { DelegateModal } from '../delegations/DelegateModal'
 import { IgnorePathModal } from './IgnorePathModal'
-import { usePhoneSuggestion } from '../../shared/usePhone'
+import { usePhone } from '../../shared/usePhone'
 import { RenderedMarkdownReview } from './RenderedMarkdownReview'
 import { SelectionComposer, SelectionDelegate } from './SelectionDelegate'
 import {
@@ -141,7 +141,7 @@ export function FilesReviewPanel({
    */
   selection?: FilesViewSelection
 }) {
-  const phone = usePhoneSuggestion('phone-wide')
+  const phone = usePhone()
   // Baseline defaults to the latest "work completed" checkpoint; the server degrades to HEAD
   // when none exists (the response's baseline.kind says which actually applied).
   const [since, setSince] = useState<string>('checkpoint')

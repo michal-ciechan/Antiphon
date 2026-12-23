@@ -1,6 +1,6 @@
 import { Box, Group, Button } from '@mantine/core'
 import { VscCheck, VscClose, VscArrowLeft } from 'react-icons/vsc'
-import { usePhoneSuggestion } from '../../shared/usePhone'
+import { usePhone } from '../../shared/usePhone'
 import { PromptBar } from './PromptBar'
 
 interface GateActionBarProps {
@@ -30,7 +30,7 @@ export function GateActionBar({
   onAddComment,
   disabled = false,
 }: GateActionBarProps) {
-  const phone = usePhoneSuggestion('phone-approve')
+  const phone = usePhone()
   return (
     <Box
       style={{

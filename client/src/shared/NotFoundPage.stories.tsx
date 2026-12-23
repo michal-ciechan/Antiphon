@@ -8,11 +8,9 @@ import { SessionTranscriptPanel } from '../features/agents/SessionTranscriptPane
 import { CHROME_ROUTES, storyClient } from './chromeSeed'
 import { Layout } from './Layout'
 import { NotFoundPage } from './NotFoundPage'
-import { useSuggestion } from './suggestions'
 
 /** The app's routes in small, with the same rule for an unknown address as App.tsx. */
 function SmallApp({ path }: { path: string }) {
-  const sayNotFound = useSuggestion('dead-links')
   return (
     <QueryClientProvider client={storyClient()}>
       <MemoryRouter initialEntries={[path]}>
@@ -21,7 +19,7 @@ function SmallApp({ path }: { path: string }) {
             <Route index element={<SessionTranscriptPanel sessionId={session(1).id} initialEntries={[]} liveStatus="Running"
               transcriptBinding="unbound" agentId={LEAD.id} />} />
             <Route path="agents" element={<AgentsPage />} />
-            {sayNotFound && <Route path="*" element={<NotFoundPage />} />}
+            <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Routes>
       </MemoryRouter>

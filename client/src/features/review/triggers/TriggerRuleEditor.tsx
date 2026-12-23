@@ -5,7 +5,6 @@ import { TriggerRepoFileDetails } from './TriggerRepoFileDetails'
 import { CapBanner } from './CapBanner'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
-import { useSuggestion } from '../../../shared/suggestions'
 import { reviewTriggerApi, type TriggerApplicability, type TriggerRule, type TriggerRuleScope, type TriggerRuleSettings } from '../../../api/reviewEngine'
 import {
   isLiveReview, ruleOrigin, triggerDate, triggerError, triggerQueries, triggerSettingText, triggerValue, useTriggerQuery, useTriggerRule,
@@ -81,7 +80,6 @@ function fieldText(key: keyof TriggerRuleSettings, settings: TriggerRuleSettings
 }
 
 function RuleRevisions({ revisions }: { revisions: TriggerRule[] }) {
-  const inWords = useSuggestion('object')
   return (
     <Stack gap="xs">
       <Title order={3}>Revisions</Title>
@@ -94,7 +92,7 @@ function RuleRevisions({ revisions }: { revisions: TriggerRule[] }) {
         return (
           <Paper key={rule.origin.revision} withBorder p="sm">
             <Text fw={600} size="sm">Revision {rule.origin.revision} · {rule.updatedBy} · {triggerDate(rule.updatedAt)}</Text>
-            {rule.deleted ? <Text size="sm">Deleted rule</Text> : changes.length ? changes.map((field) => inWords && field !== 'paths' ? (
+            {rule.deleted ? <Text size="sm">Deleted rule</Text> : changes.length ? changes.map((field) => field !== 'paths' ? (
               <Text key={field} size="sm">
                 {fieldName(field)} · {fieldText(field, previous)} → {fieldText(field, rule.settings)}
               </Text>

@@ -254,7 +254,7 @@ describe('archiving from the card actions menu', () => {
     await waitFor(() => expect(archiveSpy).toHaveBeenCalledWith({
       concurrencyToken: 'token-1',
       reason: 'duplicate of CARD-0042',
-      archivedBy: 'operator',
+      archivedBy: 'admin',
     }))
   })
 
@@ -273,7 +273,7 @@ describe('archiving from the card actions menu', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Archive' }))
 
     // The server's sentence says what to do about it; a generic "Archive failed" would not.
-    expect(await screen.findByText("Card 'CARD-0041' has a live owner session; stop it before archiving."))
+    expect(await screen.findByText(/Card 'CARD-0041' has a live owner session; stop it before archiving\./))
       .toBeInTheDocument()
   })
 
@@ -316,7 +316,7 @@ describe('archiving from the card actions menu', () => {
     await waitFor(() => expect(unarchiveSpy).toHaveBeenCalledWith({
       concurrencyToken: 'token-1',
       reason: 'archived by mistake',
-      unarchivedBy: 'operator',
+      unarchivedBy: 'admin',
     }))
   })
 })
@@ -372,7 +372,7 @@ describe('reopening a closed card', () => {
     await waitFor(() => expect(reopenSpy).toHaveBeenCalledWith({
       concurrencyToken: 'token-1',
       reason: 'The close was wrong.',
-      reopenedBy: 'operator',
+      reopenedBy: 'admin',
     }))
   })
 })

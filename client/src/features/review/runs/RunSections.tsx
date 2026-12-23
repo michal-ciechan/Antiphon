@@ -29,13 +29,11 @@ import { IgnoreBackBadge, IgnoreButton, IgnoredModeControl, IgnoresChip } from '
 import ignoreClasses from '../components/RunIgnore.module.css'
 import { RunPrRef } from '../components/RunPrRef'
 import { useAssignGate, useIgnoreKey, useIgnoreRun } from '../useReview'
-import { ResolvedAuthorTag } from '../components/ResolvedAuthor'
 import { claimedBy, evalGroups, unownedReason, type RunSections, type TeamSection } from './runSectionModel'
 import { RunHealthBadge } from '../components/RunHealthBadge'
 import { QueuePositionBadge } from '../components/QueuePositionBadge'
 import { byQueuePosition } from '../components/queuePosition'
 import { CostText } from '../components/CostText'
-import { useSuggestion } from '../../../shared/suggestions'
 import { RunAuthor } from './RunAuthor'
 import classes from './RunSections.module.css'
 
@@ -375,14 +373,7 @@ export function AddSectionButton({ view, suggestedQuery }: { view: SectionView; 
  * note shows how the author was resolved.
  */
 function RowAuthor({ run }: { run: ReviewRunSummaryDto }) {
-  const s = run.subject
-  if (useSuggestion('initials')) return <RunAuthor run={run} />
-  return (
-    <Group gap={4} wrap="nowrap" data-testid="review-run-section-author" style={{ minWidth: 0 }}>
-      <UserAvatar login={s.authorLogin} displayName={s.authorDisplayName} size="xs" room="medium" />
-      <ResolvedAuthorTag subject={{ ...s, openedByLogin: s.openedByLogin ?? s.authorLogin }} />
-    </Group>
-  )
+  return <RunAuthor run={run} />
 }
 
 /** GitHub #285: what a running run is doing: its live steps (node, and item for a fan-out), else its stage. */
@@ -429,7 +420,6 @@ function SectionRows({
   /** GitHub #285: one more cell, before the owners (the current step, the failure reason, the author or the eval case) */
   detail?: (run: ReviewRunSummaryDto) => ReactNode
 }) {
-  const stacked = useSuggestion('phone-runs')
   const assign = useAssignGate()
   const ignore = useIgnoreRun(login)
   const ignoreKey = useIgnoreKey(login)
@@ -473,7 +463,7 @@ function SectionRows({
           </Button>
         </Group>
       )}
-    <Table verticalSpacing={4} highlightOnHover className={stacked ? classes.stacked : undefined}>
+    <Table verticalSpacing={4} highlightOnHover className={classes.stacked}>
       <Table.Tbody>
         {runs.map((run, index) => {
           const claimer = claimedBy(run)
@@ -491,7 +481,7 @@ function SectionRows({
               <Table.Td w={140}>
                 <RunPrRef run={run} size="sm" dimmed={false} />
               </Table.Td>
-              <Table.Td className={stacked ? classes.titleCell : undefined}>
+              <Table.Td className={classes.titleCell}>
                 <Group gap={6} wrap="nowrap">
                   {run.ignoredByMe && (
                     <Tooltip label="You ignore this PR">

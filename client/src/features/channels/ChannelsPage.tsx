@@ -17,7 +17,6 @@ import { TbBrandTelegram, TbBrandWhatsapp, TbBrandDiscord, TbMessageCircle } fro
 import { useChannels, useOutboundProfiles, useUpdateChannel, type AlertSeverity, type ChatChannelDto } from '../../api/channels'
 import { useAgentList } from '../../api/agents'
 import { getApiErrorMessage } from '../../api/client'
-import { useSuggestion } from '../../shared/suggestions'
 import { PhoneTable } from '../../shared/PhoneTable'
 
 const PROVIDER_META: Record<string, { icon: typeof TbMessageCircle; color: string; label: string }> = {
@@ -213,7 +212,7 @@ function ChannelRow({ channel }: { channel: ChatChannelDto }) {
 
 export function ChannelsPage() {
   const { data: channels, isLoading, error, refetch, isFetching } = useChannels()
-  const sayFailure = useSuggestion('no-channels') && !!error
+  const sayFailure = !!error
 
   return (
     <Stack gap="md">

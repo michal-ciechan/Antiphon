@@ -417,7 +417,7 @@ describe('board search across boards', () => {
 })
 
 describe('moving a card', () => {
-  it('submits the move with its reason and concurrency token, optimistically', async () => {
+  it('submits the move with its reason and concurrency token, and leaves the card where it is until the answer', async () => {
     const patchSpy = vi.fn()
     server.use(
       ...boardHandlers(),
@@ -438,9 +438,8 @@ describe('moving a card', () => {
     await userEvent.type(await screen.findByLabelText('Reason'), 'fixed by CARD-0041')
     await userEvent.click(screen.getByRole('button', { name: 'Move' }))
 
-    const optimistic = queryClient.getQueryData<BoardDetailDto>(boardKeys.detailSummary('board-1'))
-    expect(optimistic?.columns[2].cards).toHaveLength(0)
-    expect(optimistic?.columns[3].cards.map((item) => item.id)).toContain('card-2')
+    const waiting = queryClient.getQueryData<BoardDetailDto>(boardKeys.detailSummary('board-1'))
+    expect(waiting?.columns[2].cards.map((item) => item.id)).toContain('card-2')
 
     // spawn: true is what keeps the human UX bit-identical now that the server no longer spawns
     // unasked - the dialog already warned that an active target starts an agent.
@@ -452,7 +451,7 @@ describe('moving a card', () => {
     }))
   })
 
-  it('rolls the optimistic move back when the API rejects it', async () => {
+  it('leaves the card in its column when the API rejects the move', async () => {
     server.use(
       ...boardHandlers(),
       http.patch('/api/cards/card-2', () => HttpResponse.json({ title: 'Conflict' }, { status: 409 })),

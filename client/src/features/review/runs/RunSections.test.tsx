@@ -218,9 +218,9 @@ describe('GH361 row author and unowned reasons', () => {
     renderWithProviders(<RunSectionsView builtIn={builtIn} custom={new Map()} view={view} login="lee" rest={null} />)
 
     const row = within(screen.getByTestId('review-run-section-other-team')).getByTestId('review-run-section-row')
-    const author = within(row).getByTestId('review-run-section-author')
+    const author = within(row).getByTestId('review-run-author')
     expect(within(author).getByTestId('user-avatar').dataset.login).toBe('ana')
-    expect(within(author).getByTestId('review-author-resolution').textContent).toBe('via @release-bot[bot] · requested-by')
+    expect(within(author).getByRole('img', { name: 'Opened by @release-bot[bot] for @ana' })).toBeInTheDocument()
   })
 
   it('GH361_an_unowned_row_says_which_is_missing_and_how_to_fix_it', () => {

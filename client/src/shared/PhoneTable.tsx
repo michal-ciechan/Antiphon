@@ -1,6 +1,6 @@
 import { Table, type TableProps } from '@mantine/core'
 import { useId } from 'react'
-import { usePhoneSuggestion } from './usePhone'
+import { usePhone } from './usePhone'
 
 /**
  * Where a column goes when a row is folded onto a few short lines: `fit` takes the room it needs, `grow` fills what is left of its line,
@@ -61,9 +61,9 @@ function rowCss(id: string, columns: (Fold | FoldedColumn)[]): string {
   ].join('\n')
 }
 
-/** A Mantine table that fits a phone. Anywhere wider, and while the suggestion `phone-wide` is off, it is the plain table. */
+/** A Mantine table that fits a phone. Anywhere wider it is the plain table. */
 export function PhoneTable({ phone, ...props }: TableProps & { phone: PhoneLayout }) {
-  const folded = usePhoneSuggestion('phone-wide')
+  const folded = usePhone()
   const id = useId()
   if (!folded) return <Table {...props} />
   if ('scroll' in phone)

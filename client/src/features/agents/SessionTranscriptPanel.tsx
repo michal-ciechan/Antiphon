@@ -204,7 +204,6 @@ export function SessionTranscriptPanel({
    */
   traceToggle?: boolean
 }) {
-  const realLink = useSuggestion('dead-links')
   const reader = useSuggestion('transcript-session')
   const downloads = useSuggestion('transcript-downloads')
   const [view, setView] = useState<'live' | 'trace'>('live')
@@ -443,7 +442,7 @@ export function SessionTranscriptPanel({
               This session has no transcript bound. Messages are typed into the terminal but nothing
               can be read back — the agent will look idle with 0 turns regardless of what it does.{' '}
               {agentId ? (
-                <Anchor component={Link} to={realLink ? `/agents?agent=${agentId}&incidents=1` : `/agents/${agentId}?tab=incidents`} size="sm">
+                <Anchor component={Link} to={`/agents?agent=${agentId}&incidents=1`} size="sm">
                   See incidents.
                 </Anchor>
               ) : (

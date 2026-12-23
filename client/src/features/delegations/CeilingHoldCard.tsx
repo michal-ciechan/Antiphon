@@ -11,7 +11,6 @@ import {
   type CeilingHoldDto,
 } from '../../api/agentTasks'
 import { ApiError, getApiErrorMessage } from '../../api/client'
-import { useSuggestion } from '../../shared/suggestions'
 
 const NO_PHASE = 'No phase deadline covers this tail; the ceiling is its only deadline.'
 
@@ -42,7 +41,6 @@ function HoldCard({ taskId, hold }: { taskId: string; hold: CeilingHoldDto }) {
   const minutes = extendMinutes(minutesText)
   const busy = decide.isPending || cancel.isPending
   const final = hold.capReached
-  const sayFailure = useSuggestion('silent')
 
   const send = (ceilingAction: CeilingAction) =>
     decide.mutate(
@@ -69,7 +67,6 @@ function HoldCard({ taskId, hold }: { taskId: string; hold: CeilingHoldDto }) {
     )
 
   const cancelTask = () => {
-    if (!sayFailure) return cancel.mutate(taskId)
     setError(null)
     cancel.mutate(taskId, {
       onError: (failure) => {

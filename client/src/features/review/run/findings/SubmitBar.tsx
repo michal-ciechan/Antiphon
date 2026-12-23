@@ -2,7 +2,6 @@ import { Badge, Button, Group, Paper, Text, Tooltip } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
 import { TbSend } from 'react-icons/tb'
 import type { ReviewFindingDto } from '../../../../api/reviewEngine'
-import { useSuggestion } from '../../../../shared/suggestions'
 import { ACTION_META, REASON_META } from '../../reviewMeta'
 import { draftProblem, type Draft, type Drafts } from './drafts'
 import { retryWords } from './retryWords'
@@ -32,9 +31,7 @@ export function SubmitBar({
   const keyOf = (id: string) => findings.find((f) => f.id === id)?.key ?? '?'
   const invalid = list.filter(([, d]) => draftProblem(d) !== null)
   const n = list.length
-  const plainRetry = useSuggestion('retry-words')
-  const fitPhone = useSuggestion('phone-post')
-  const phone = useMediaQuery('(max-width: 48em)', false) && fitPhone
+  const phone = useMediaQuery('(max-width: 48em)', false)
   const replies = `${n} ${n === 1 ? 'reply' : 'replies'}`
   // Sticky only while something is drafted: an empty sticky bar sat over the bottom of the findings list and the gate
   // panel's Decide button with nothing to post.
@@ -86,7 +83,7 @@ export function SubmitBar({
             <Tooltip
               multiline
               w={320}
-              label={`One ${hostLabel} review (one notification). Each reply is saved in Antiphon first, then posted to its thread; ${plainRetry ? retryWords(hostLabel) : 'a failed post stays pending and is retried.'} Signed with your name, not an @mention, so nobody is pinged.`}
+              label={`One ${hostLabel} review (one notification). Each reply is saved in Antiphon first, then posted to its thread; ${retryWords(hostLabel)} Signed with your name, not an @mention, so nobody is pinged.`}
             >
               <Text size="xs" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
                 signed "— {actorName} via Antiphon"

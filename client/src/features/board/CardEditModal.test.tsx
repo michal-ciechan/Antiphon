@@ -168,7 +168,7 @@ describe('CardEditModal', () => {
       dueAt: null,
       clearDueAt: false,
       labels: null,
-      editedBy: 'operator',
+      editedBy: 'admin',
     }))
     await waitFor(() => expect(onClose).toHaveBeenCalled())
   })

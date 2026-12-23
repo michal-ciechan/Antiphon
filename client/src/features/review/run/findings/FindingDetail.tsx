@@ -114,7 +114,6 @@ function WhyCheck({ f }: { f: ReviewFindingDto }) {
  */
 export function SyncIssueAlert({ finding: f }: { finding: ReviewFindingDto }) {
   const retry = useRetryFindingSync(f.runId)
-  const plainRetry = useSuggestion('retry-words')
   const issue = f.syncIssue ?? null
   const fix = issue && isPermissionIssue(issue) ? SYNC_PERMISSION_FIX : null
   const attempts = issue ? syncIssueAttempts(issue) : ''
@@ -154,9 +153,7 @@ export function SyncIssueAlert({ finding: f }: { finding: ReviewFindingDto }) {
         </Text>
       )}
       <Text size="xs" mt={2}>
-        {plainRetry
-          ? STOPPED_WORDS
-          : 'The finding is never resolved in Antiphon alone, and a failed sync is not retried on its own.'}
+        {STOPPED_WORDS}
       </Text>
       <Button
         mt={6}

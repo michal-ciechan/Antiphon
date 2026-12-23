@@ -8,7 +8,7 @@ import { useBranchDiff } from '../../api/projects'
 import { DeleteWorkflowModal } from './DeleteWorkflowModal'
 import { useApproveGate, useRejectGate, usePromptAgent, useAddComment } from '../../api/gates'
 import { useGoBack, useAffectedStages, useSubmitCascade, type AffectedStageDto, type CascadeDecision } from '../../api/cascade'
-import { usePhoneSuggestion } from '../../shared/usePhone'
+import { usePhone } from '../../shared/usePhone'
 import { StagePipeline } from './StagePipeline'
 import { ContextPanel, type ContextTab } from './ContextPanel'
 import { ConversationView } from './ConversationView'
@@ -99,7 +99,7 @@ export function WorkflowDetailPage() {
   // Layout mode: 'split' = default, 'panel' = right panel fills width, 'conversation' = left fills width
   const [chosenLayout, setLayoutMode] = useState<'split' | 'panel' | 'conversation'>('split')
   // A phone has no room for two panes: show what is being approved, and the side panel at a tap.
-  const phone = usePhoneSuggestion('phone-approve')
+  const phone = usePhone()
   const layoutMode = phone && chosenLayout === 'split' ? 'conversation' : chosenLayout
 
   // Artifact modal state — opened when user clicks an artifact in the Outputs tab

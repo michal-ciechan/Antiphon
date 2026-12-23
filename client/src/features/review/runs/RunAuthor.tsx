@@ -5,7 +5,7 @@ import { UserAvatar } from '../../../shared/people/UserAvatar'
 import { AUTHOR_UNKNOWN, isResolvedAuthor, resolvedAuthorDetails } from '../components/authorResolutionText'
 
 /**
- * Suggestion `initials`: the author, then one small icon when a bot opened the pull request for them (or when nobody could be named).
+ * The author, then one small icon when a bot opened the pull request for them (or when nobody could be named).
  * The words that used to be drawn over the initials are in the icon's tooltip.
  */
 export function RunAuthor({ run }: { run: ReviewRunSummaryDto }) {

@@ -6,7 +6,7 @@ interface PromptBarProps {
   onSendToAgent: (text: string) => void
   onAddComment: (text: string) => void
   disabled?: boolean
-  /** Suggestion `phone-approve`: short button labels, on a row of its own. */
+  /** Short button labels, on a row of its own. */
   phone?: boolean
 }
 

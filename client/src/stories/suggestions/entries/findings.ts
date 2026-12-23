@@ -18,7 +18,7 @@ export default [
       + 'count loads the whole list; the server should send the number.',
     stories: [
       { id: `${TAB}to-decide`, name: 'The Findings tab', height: 900 },
-      { id: `${TAB}to-decide-on-phone`, name: 'On a phone', phone: true, with: 'phone-post', height: 900 },
+      { id: `${TAB}to-decide-on-phone`, name: 'On a phone', phone: true, height: 900 },
     ],
     parts: ['Must fix, Your call, For information', 'What each group means, beside its name', 'Answered findings folded into one line',
       'Warning that a reply was not sent',
@@ -69,7 +69,7 @@ export default [
       { id: `${TAB}ready-to-send-back`, name: 'Ready to send back', height: 1000 },
       { id: `${TAB}sent-back`, name: 'Sent back, with undo', height: 1000 },
       { id: `${TAB}as-author`, name: 'What the author sees', height: 1000 },
-      { id: `${TAB}to-decide-on-phone`, name: 'On a phone', phone: true, with: 'phone-post', height: 900 },
+      { id: `${TAB}to-decide-on-phone`, name: 'On a phone', phone: true, height: 900 },
     ],
     parts: ['Fix and Let go on each row', 'One-click reasons for a blocker', 'Decided findings fold away', 'Decision box that adds it up',
       'To an agent', 'Undo', 'Will fix and Disagree for the author',
@@ -93,7 +93,7 @@ export default [
       { id: `${TAB}dispute-open`, name: 'A dispute, for the person who settles it', height: 1300 },
       { id: `${TAB}author-wins`, name: 'The author wins: suggest a rule', height: 1300 },
       { id: `${TAB}author-settles-minor`, name: 'A minor one, for the author', height: 1100 },
-      { id: `${TAB}dispute-on-phone`, name: 'On a phone', phone: true, with: 'phone-post', height: 1000 },
+      { id: `${TAB}dispute-on-phone`, name: 'On a phone', phone: true, height: 1000 },
     ],
     parts: ['Two columns', 'Says if it stops the merge', 'Two answers', 'Suggest a rule when the person wins', 'Author settles minor ones'],
   },
@@ -120,36 +120,5 @@ export default [
     ],
     parts: ['Suggested and merged apart', 'How far each change is', 'Dismissal counts', 'Tried on old reviews', 'Disputes that led to it',
       'Before and since the merge', 'The weekly chart'],
-  },
-  {
-    id: 'tick', area: 'Bugs', title: 'Only an approval gets the green tick',
-    asked: 'Fix it: “Another round” and “Close” show the same green tick as approving.',
-    changed: ['Approved keeps the green tick.', 'Another round is an orange arrow. Closed is a grey cross.',
-      'The line on top of the box has the same colour.'],
-    stories: [
-      { id: 'review-gate-panel--decided-another-round', name: 'Another round', height: 420 },
-      { id: 'review-gate-panel--decided-closed', name: 'Closed', height: 420 },
-      { id: 'review-gate-panel--decided-approved', name: 'Approved: the same as before', height: 420 },
-    ],
-  },
-  {
-    id: 'phone-post', area: 'Bugs', title: 'The button that posts replies fits on a phone',
-    asked: 'Fix it: the bar is 707 pixels wide on a phone 390 wide, so the button is off the screen.',
-    changed: ['The button is on its own line, as wide as the phone, and says “Post 3 replies”.',
-      'Your signature stays above it. On a computer nothing changes.'],
-    stories: [{ id: 'review-finding-parts--submit-bar-on-phone', name: 'Three replies', phone: true, height: 320 }],
-  },
-  {
-    id: 'retry-words', area: 'Bugs', title: 'One true answer to “is a failed reply sent again?”',
-    asked: 'Fix it: one place says a failed reply is retried, another says it is not. Say what is true in both.',
-    changed: [
-      'Both were half right. If GitHub is down or busy, Antiphon keeps trying.',
-      'If GitHub refuses a reply, Antiphon stops and you press “Retry now”. Any other error is tried three times.',
-      'Both places now say this.',
-    ],
-    stories: [
-      { id: 'review-finding-parts--submit-bar-how-it-sends', name: 'Before posting (point at the signature)', height: 420 },
-      { id: 'review-finding-detail--sync-failed', name: 'After GitHub refused', height: 700 },
-    ],
   },
 ] satisfies Suggestion[]
