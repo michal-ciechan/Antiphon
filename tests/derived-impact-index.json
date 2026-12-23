@@ -10795,9 +10795,9 @@
     },
     {
       "path": "server/Domain/Entities/Agent.cs",
-      "classes": 301,
+      "classes": 300,
       "reason": "cap",
-      "owed": 276,
+      "owed": 275,
       "first": [
         "TaskPlatformDispatchTests",
         "AgentReviewCheckpointServiceUnitTests",
@@ -11079,7 +11079,6 @@
         "TerminalRunnerSeatReleaseTests",
         "TestDbFixtureIsolationTests",
         "VerificationRoundDeliveryTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests",
         "WorktreeDefaultCallerTests",
         "WorktreeDefaultContinuationTests",
@@ -11089,9 +11088,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentIncident.cs",
-      "classes": 89,
+      "classes": 88,
       "reason": "cap",
-      "owed": 64,
+      "owed": 63,
       "first": [
         "Phase9RemoteControlRecoveryStoreTests",
         "Phase9RunnerRetireStoreTests",
@@ -11165,7 +11164,6 @@
         "TaskProgressStallSweepTests",
         "TranscriptBindingIncidentTests",
         "VerificationCleanupPostgresTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -11525,9 +11523,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentSupervisionState.cs",
-      "classes": 36,
+      "classes": 35,
       "reason": "cap",
-      "owed": 11,
+      "owed": 10,
       "first": [
         "Phase9CheckCompactionContinuationStoreTests",
         "Phase9PolicyRefreshStoreTests",
@@ -11548,15 +11546,14 @@
         "PolicyRefreshServiceUnitTests",
         "StandingContinuityStateUnitTests",
         "TaskCeilingHoldTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 583,
+      "classes": 582,
       "reason": "cap",
-      "owed": 558,
+      "owed": 557,
       "first": [
         "DispatchHoldVisibilityTests",
         "DispatchSiblingInspectionTests",
@@ -12109,7 +12106,6 @@
         "VerificationRoundSettlementTests",
         "WallRerouteDispatchTests",
         "WatchdogServiceTests",
-        "WholeMigrationHistoryTests",
         "WorkerWorkspaceDefaultStorageTests",
         "WorkspaceDiskAlertIntakeTests",
         "WorkspaceSlotReleaseEligibilityTests",
@@ -12130,9 +12126,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTaskLandNotification.cs",
-      "classes": 57,
+      "classes": 56,
       "reason": "cap",
-      "owed": 32,
+      "owed": 31,
       "first": [
         "SessionStatePinQueryTests",
         "SettlementSyncRecoveryTests",
@@ -12174,15 +12170,14 @@
         "TerminalRunnerSeatReleaseTests",
         "VerificationRoundDeliveryTests",
         "VerificationRoundSettlementTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
     {
       "path": "server/Domain/Entities/AgentTaskLandRequest.cs",
-      "classes": 72,
+      "classes": 71,
       "reason": "cap",
-      "owed": 47,
+      "owed": 46,
       "first": [
         "AgentTaskLandNotificationRescanTests",
         "AgentTaskLandQueueAgingTests",
@@ -12235,7 +12230,6 @@
         "ProjectCascadeForeignKeyTests",
         "RunnerSyncLeaseFairnessTests",
         "TaskWorktreeRetirementTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests",
         "WorktreeLandingCleanupRetryTests",
         "WorktreeResiduePublicationLaneTests",
@@ -12245,9 +12239,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTaskLanding.cs",
-      "classes": 74,
+      "classes": 73,
       "reason": "cap",
-      "owed": 49,
+      "owed": 48,
       "first": [
         "AttentionServiceTests",
         "BootWedgeRelaunchParityTests",
@@ -12300,7 +12294,6 @@
         "RepositoryMutationLeaseTests",
         "TaskSupervisionVisibilityTests",
         "TaskWorktreeRetirementTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests",
         "WorktreeBaseSelectionTests",
         "WorktreeGuardedCleanupTests",
@@ -12312,9 +12305,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTuiProfile.cs",
-      "classes": 33,
+      "classes": 32,
       "reason": "cap",
-      "owed": 8,
+      "owed": 7,
       "first": [
         "SpecialistExecutionIdentityTests",
         "AgentTuiPersistenceTests",
@@ -12322,7 +12315,6 @@
         "AgentTuiProfileImportValidationTests",
         "Phase9AgentSessionLaunchComposerStoreTests",
         "Phase9AgentTuiProfileImportStoreTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ],
       "owedClasses": [
@@ -12332,15 +12324,14 @@
         "Phase9AgentSessionLaunchComposerStoreTests",
         "Phase9AgentTuiProfileImportStoreTests",
         "SpecialistExecutionIdentityTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
     {
       "path": "server/Domain/Entities/Board.cs",
-      "classes": 166,
+      "classes": 165,
       "reason": "cap",
-      "owed": 141,
+      "owed": 140,
       "first": [
         "TrackerSyncNotifierTests",
         "AgentTaskCardBindingTests",
@@ -12488,7 +12479,6 @@
         "TrackerSyncNotifierTests",
         "TrackerTokenResolverUnitTests",
         "WatchdogServiceTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests",
         "WorktreeDefaultCallerTests",
         "WorktreeDefaultContinuationTests",
@@ -12497,9 +12487,9 @@
     },
     {
       "path": "server/Domain/Entities/BoardColumn.cs",
-      "classes": 122,
+      "classes": 121,
       "reason": "cap",
-      "owed": 97,
+      "owed": 96,
       "first": [
         "AgentTaskCardBindingTests",
         "AgentTaskCheckInterpreterTests",
@@ -12603,7 +12593,6 @@
         "TrackerCardStatePushServiceUnitTests",
         "TrackerSyncEndpointTests",
         "WatchdogServiceTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests",
         "WorktreeDefaultCallerTests",
         "WorktreeDefaultContinuationTests",
@@ -12612,23 +12601,21 @@
     },
     {
       "path": "server/Domain/Entities/BoardWorkflowDefinition.cs",
-      "classes": 27,
+      "classes": 26,
       "reason": "cap",
-      "owed": 2,
+      "owed": 1,
       "first": [
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ],
       "owedClasses": [
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
     {
       "path": "server/Domain/Entities/Card.cs",
-      "classes": 159,
+      "classes": 158,
       "reason": "cap",
-      "owed": 134,
+      "owed": 133,
       "first": [
         "CardTaskSettlementTests",
         "CardTaskSettlementUnitTests",
@@ -12768,7 +12755,6 @@
         "TrackerSyncEndpointTests",
         "VerificationRoundSettlementTests",
         "WatchdogServiceTests",
-        "WholeMigrationHistoryTests",
         "WorkflowDefinitionLoaderTests",
         "WorkspaceDiskAlertIntakeTests",
         "WorktreeDefaultCallerTests",
@@ -12778,23 +12764,21 @@
     },
     {
       "path": "server/Domain/Entities/CardRevision.cs",
-      "classes": 27,
+      "classes": 26,
       "reason": "cap",
-      "owed": 2,
+      "owed": 1,
       "first": [
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ],
       "owedClasses": [
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
     {
       "path": "server/Domain/Entities/ChannelOutboundDelivery.cs",
-      "classes": 34,
+      "classes": 33,
       "reason": "cap",
-      "owed": 9,
+      "owed": 8,
       "first": [
         "AttentionServiceStoreUnitTests",
         "ChannelOutboundCaptureTests",
@@ -12803,7 +12787,7 @@
         "Phase9ChannelOutboundDiscoveryStoreTests",
         "Phase9ChannelReplyStoreTests",
         "Phase9RepairStoreTests",
-        "WholeMigrationHistoryTests"
+        "WorkspaceDiskAlertIntakeTests"
       ],
       "owedClasses": [
         "AttentionServiceStoreUnitTests",
@@ -12813,15 +12797,14 @@
         "Phase9ChannelOutboundDiscoveryStoreTests",
         "Phase9ChannelReplyStoreTests",
         "Phase9RepairStoreTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
     {
       "path": "server/Domain/Entities/ChatChannel.cs",
-      "classes": 72,
+      "classes": 71,
       "reason": "cap",
-      "owed": 47,
+      "owed": 46,
       "first": [
         "TrackerSyncNotifierTests",
         "ApiErrorRecoveryServiceTests",
@@ -12878,27 +12861,14 @@
         "TaskPlatformDispatchTests",
         "TaskProgressStallSweepTests",
         "TrackerSyncEndpointTests",
-        "TrackerSyncNotifierTests",
-        "WholeMigrationHistoryTests"
-      ]
-    },
-    {
-      "path": "server/Domain/Entities/ExternalIssueRef.cs",
-      "classes": 26,
-      "reason": "cap",
-      "owed": 1,
-      "first": [
-        "WorkspaceDiskAlertIntakeTests"
-      ],
-      "owedClasses": [
-        "WorkspaceDiskAlertIntakeTests"
+        "TrackerSyncNotifierTests"
       ]
     },
     {
       "path": "server/Domain/Entities/ModelAvailabilityHold.cs",
-      "classes": 53,
+      "classes": 52,
       "reason": "cap",
-      "owed": 28,
+      "owed": 27,
       "first": [
         "ComplexityRoutingWalkTests",
         "DefaultRunnerPinTests",
@@ -12935,16 +12905,15 @@
         "StandingSessionSelectionTests",
         "StandingSpecialistHealthServiceUnitTests",
         "TerminalRunnerSeatReleaseTests",
-        "WholeMigrationHistoryTests",
         "WindowsGrokRoutingPolicyTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
     {
       "path": "server/Domain/Entities/Project.cs",
-      "classes": 231,
+      "classes": 230,
       "reason": "cap",
-      "owed": 206,
+      "owed": 205,
       "first": [
         "AgentTaskProjectScopeTests",
         "AgentTaskServiceIntegrationTests",
@@ -13153,7 +13122,6 @@
         "TrackerSyncNotifierTests",
         "TrackerTokenResolverTests",
         "WatchdogServiceTests",
-        "WholeMigrationHistoryTests",
         "WorkflowEngineTests",
         "WorkflowEngineUnitTests",
         "WorkflowTrackerActivationTests",
@@ -13166,9 +13134,9 @@
     },
     {
       "path": "server/Domain/Entities/ReviewEngine.cs",
-      "classes": 219,
+      "classes": 216,
       "reason": "cap",
-      "owed": 194,
+      "owed": 191,
       "first": [
         "ReviewEvalBudgetTests",
         "ReviewContextLookupSchemaTests",
@@ -13184,7 +13152,6 @@
         "AfterMergeApiTests",
         "AppDbContextModelTests",
         "AskSchemaTests",
-        "BaselineEquivalenceTests",
         "ByoaBearerAndHistoryTests",
         "ByoaKeyApiTests",
         "Card2180NodeVerdictProjectionTests",
@@ -13197,7 +13164,6 @@
         "GitHubCodeHostTests",
         "GuidesApiTests",
         "LegacyMigrationChainTests",
-        "MigrationWindowGuardTests",
         "NodeDecisionCallsTests",
         "OidcActivationModeTests",
         "Phase9ReviewDemoSeedStoreTests",
@@ -13372,15 +13338,14 @@
         "ReviewWorkflowOverlayReMergeTests",
         "ScreensApiTests",
         "ScreensSchemaTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
     {
       "path": "server/Domain/Entities/RoutingPin.cs",
-      "classes": 33,
+      "classes": 32,
       "reason": "cap",
-      "owed": 8,
+      "owed": 7,
       "first": [
         "StandingSpecialistRoutingHttpTests",
         "StandingSpecialistRoutingUnitTests",
@@ -13388,7 +13353,6 @@
         "ComplexityEffectiveComposeTests",
         "Phase9OrchestratorInstructionsSnapshotStoreTests",
         "Phase9RoutingPinStoreTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ],
       "owedClasses": [
@@ -13398,15 +13362,14 @@
         "Phase9RoutingPinStoreTests",
         "StandingSpecialistRoutingHttpTests",
         "StandingSpecialistRoutingUnitTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
     {
       "path": "server/Domain/Entities/SessionQueuedMessage.cs",
-      "classes": 212,
+      "classes": 211,
       "reason": "cap",
-      "owed": 187,
+      "owed": 186,
       "first": [
         "RemoteCompletionSpillTests",
         "RemoteControlRecoveryPtyIntegrationTests",
@@ -13602,16 +13565,15 @@
         "TranscriptPromptSpanTests",
         "TurnEndGapRestartDeliveryTests",
         "VerificationRoundDeliveryTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests",
         "WorktreeRetirementRaceTests"
       ]
     },
     {
       "path": "server/Domain/Entities/StageOutcome.cs",
-      "classes": 57,
+      "classes": 56,
       "reason": "cap",
-      "owed": 32,
+      "owed": 31,
       "first": [
         "LandEvidenceWarningDeliveryTests",
         "LandReplacementApprovalTests",
@@ -13653,15 +13615,14 @@
         "StartRefRepairAdoptionTests",
         "VerificationRoundDeliveryTests",
         "VerificationRoundSettlementTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
     {
       "path": "server/Domain/Entities/TranscriptEntry.cs",
-      "classes": 180,
+      "classes": 179,
       "reason": "cap",
-      "owed": 155,
+      "owed": 154,
       "first": [
         "GhostSeatReleaseTests",
         "ReviewLoopTests",
@@ -13823,7 +13784,6 @@
         "TranscriptWorkingStateQueryTests",
         "VerificationRoundDeliveryTests",
         "WatchdogServiceTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests",
         "WorktreeDefaultCallerTests",
         "WorktreeLandingCleanupRetryTests",
@@ -45733,7 +45693,6 @@
         "Phase9OrchestratorInvestigationSweepStoreTests",
         "Phase9OrchestratorWorkspaceWarningStoreTests",
         "Phase9PolicyRefreshStoreTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -45770,28 +45729,24 @@
     {
       "path": "server/Domain/Entities/AgentPinCleanupRecord.cs",
       "classes": [
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
     {
       "path": "server/Domain/Entities/AgentPinOperation.cs",
       "classes": [
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
     {
       "path": "server/Domain/Entities/AgentPinProjection.cs",
       "classes": [
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
     {
       "path": "server/Domain/Entities/AgentPinReconciliation.cs",
       "classes": [
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -45802,7 +45757,6 @@
         "AgentPinSnapshotLoaderUnitTests",
         "AgentPinnedInstructionCompositionTests",
         "Phase9AgentPinSnapshotLoaderStoreTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -45812,7 +45766,6 @@
         "AgentPinnedInstructionCompositionTests",
         "Phase9AgentPinSnapshotLoaderStoreTests",
         "Phase9ExpectationAndPinStoreTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -45823,7 +45776,6 @@
         "CardCorrectionIntegrationTests",
         "Phase9AgentReviewCheckpointStoreTests",
         "ReviewLoopTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -45920,7 +45872,6 @@
     {
       "path": "server/Domain/Entities/AgentTaskAdmissionAlert.cs",
       "classes": [
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -45928,7 +45879,6 @@
       "path": "server/Domain/Entities/AgentTaskAdmissionRetry.cs",
       "classes": [
         "AdmissionClass53RetryTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -45939,7 +45889,6 @@
         "AgentTaskReplyIntegrationTests",
         "Phase9DispatchAndDecisionStoreTests",
         "ProjectCascadeForeignKeyTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -45954,7 +45903,6 @@
         "Phase9DispatchWarningAndReviewRecoveryStoreTests",
         "ProjectCascadeForeignKeyTests",
         "SessionStatePinQueryTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46068,7 +46016,6 @@
         "SeatDesktopJoinTests",
         "SeatOccupancySamplerPostgresTests",
         "TaskParkPublicationTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46097,7 +46044,6 @@
         "SettlementSyncDebtSchemaTests",
         "SettlementSyncRecoveryTests",
         "SettlementSyncRecoveryUnitTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests",
         "WorkspaceSlotReleaseEligibilityTests"
       ]
@@ -46115,7 +46061,6 @@
         "PinnedCodexProfileDispatchLaunchTests",
         "PinnedProfileLaunchSpecTests",
         "StandingSessionSelectionTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46175,7 +46120,6 @@
         "ProjectReadinessTests",
         "SpecialistExecutionIdentityTests",
         "StandingSessionSelectionTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46190,7 +46134,6 @@
         "AgentTuiSecretMigratorTests",
         "OrchestratorInstructionsRefreshTests",
         "Phase9CleanupAndSecretMigrationStoreTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46200,7 +46143,6 @@
         "AgentTuiPersistenceTests",
         "AgentTuiProfilePolicyTests",
         "Phase9AgentTuiMetricsStoreTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46220,7 +46162,6 @@
         "SessionReconciliationServiceTests",
         "StandingContinuityAttentionTests",
         "StandingRestartEscalationTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46243,7 +46184,6 @@
         "Phase9CheckCompactionContinuationStoreTests",
         "ProviderQuotaRefusalAcceptanceTests",
         "SessionMessageQueueServiceTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46268,14 +46208,12 @@
         "PoolProviderProjectionStampTests",
         "TrackerTokenResolverTests",
         "TrackerTokenResolverUnitTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
     {
       "path": "server/Domain/Entities/ArtifactSectionReview.cs",
       "classes": [
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46315,7 +46253,6 @@
         "Phase9ApiKeyStoreTests",
         "Phase9AuditStoreTests",
         "Phase9BootPromptDeliveryHistoryStoreTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46324,7 +46261,6 @@
       "classes": [
         "BlockedTaskParkReclaimTests",
         "BlockedTaskParkingUnitTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46423,7 +46359,6 @@
       "classes": [
         "ByoaBearerAndHistoryTests",
         "Phase9ByoaKeyStoreTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46442,7 +46377,6 @@
         "CheckCompactionAutomaticRestartTests",
         "Phase9CapacityRecoveryStoreTests",
         "StandingRestartEscalationTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46464,7 +46398,6 @@
         "Phase9CapacityRecoveryStoreTests",
         "ReceiptFailureDeliveryTests",
         "WallRerouteDispatchTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46473,7 +46406,6 @@
       "classes": [
         "CapacityRecoveryPersistenceTests",
         "CapacityRecoveryServiceUnitTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46527,7 +46459,6 @@
         "Phase9WatchdogAndSpecialistHealthStoreTests",
         "ProjectCascadeForeignKeyTests",
         "TrackerBidirectionalSyncTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46541,7 +46472,6 @@
         "ProjectCascadeForeignKeyTests",
         "PublishedCardCompletionTests",
         "PublishedCardCompletionUnitTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46552,7 +46482,6 @@
         "CardCompletionAcceptanceUnitTests",
         "PipelineSpeedIntegrationTests",
         "ProjectCascadeForeignKeyTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46562,7 +46491,6 @@
         "Phase9PublishedCardCompletionStoreTests",
         "PublishedCardCompletionTests",
         "PublishedCardCompletionUnitTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46584,7 +46512,6 @@
         "KeepSixShortfallTests",
         "OrchestratorServiceIntegrationTests",
         "PipelineSpeedIntegrationTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46629,7 +46556,6 @@
         "PipelineSpeedIntegrationTests",
         "ProjectDeletionTests",
         "PublishedCardCompletionTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46639,7 +46565,6 @@
         "HomeTaskServiceIntegrationTests",
         "KanbanPersistenceTests",
         "ProjectDeletionTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46651,7 +46576,6 @@
         "Phase9RepairStoreTests",
         "ProjectCascadeForeignKeyTests",
         "ProjectDeletionTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46667,7 +46591,6 @@
         "Phase9RepairStoreTests",
         "ProjectCascadeForeignKeyTests",
         "ProjectDeletionTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46706,7 +46629,6 @@
         "DataRetentionServiceTests",
         "Phase9ChannelBridgeStoreTests",
         "Phase9ChannelReplyStoreTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46715,7 +46637,6 @@
       "classes": [
         "ChannelIngressIncidentStoreTests",
         "ChannelIngressIncidentTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46800,7 +46721,6 @@
         "Phase9CheckCompactionContinuationStoreTests",
         "Phase9PublicationAndDistillationStoreTests",
         "TaskCeilingHoldTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests",
         "WorktreeDefaultCallerTests"
       ]
@@ -46822,7 +46742,6 @@
         "RequiredSingleCandidateRefusalTests",
         "RoutingExhaustedPlacementTests",
         "RoutingPinCandidateCreateTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46831,7 +46750,6 @@
       "classes": [
         "CostTrackingServiceUnitTests",
         "Phase9CostTrackingStoreTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46848,7 +46766,6 @@
         "PipelineSpeedIntegrationTests",
         "RestrictCapabilityScopeDeleteMigrationTests",
         "ReviewEvidenceRecoveryEndpointTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46858,7 +46775,6 @@
         "DelegationCapabilityServiceUnitTests",
         "Phase9DelegationCapabilityStoreTests",
         "RestrictCapabilityScopeDeleteMigrationTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46872,7 +46788,6 @@
         "DiagnosisEndpointTests",
         "Phase9CardDiagnosisSweepStoreTests",
         "Phase9ChainAndDiagnoseStoreTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46881,7 +46796,6 @@
       "classes": [
         "DispatchConcurrencyMigrationTests",
         "Phase9DispatchAndDecisionStoreTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46898,7 +46812,6 @@
         "Phase9ExpectationWatchdogStatusStoreTests",
         "Phase9StandingSeatAndOperatorDeliveryStoreTests",
         "Phase9WatchdogAndSpecialistHealthStoreTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46921,7 +46834,6 @@
         "Phase9WatchdogAndSpecialistHealthStoreTests",
         "ProjectCascadeForeignKeyTests",
         "ProjectCascadeUnitTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46933,7 +46845,6 @@
         "ExpectationWatchdogStatusUnitTests",
         "Phase9ExpectationSnapshotStoreTests",
         "Phase9ExpectationWatchdogStatusStoreTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46963,8 +46874,8 @@
         "TrackerCardStatePushServiceTests",
         "TrackerCardStatePushServiceUnitTests",
         "TrackerSyncEndpointTests",
-        "WholeMigrationHistoryTests",
-        "WorkflowDefinitionLoaderTests"
+        "WorkflowDefinitionLoaderTests",
+        "WorkspaceDiskAlertIntakeTests"
       ]
     },
     {
@@ -46972,7 +46883,6 @@
       "classes": [
         "AgentFilesServiceUnitTests",
         "Phase9AgentFilesStoreTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46981,7 +46891,6 @@
       "classes": [
         "AgentFilesServiceUnitTests",
         "Phase9AgentFilesStoreTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -46990,7 +46899,6 @@
       "classes": [
         "CascadeServiceUnitTests",
         "Phase9CascadeStoreTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47011,7 +46919,6 @@
         "PipelineSpeedIntegrationTests",
         "SeatOccupancySamplerPostgresTests",
         "TransactionPortsTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47022,7 +46929,6 @@
         "HostCleanupReceiptTests",
         "Phase9CleanupAndSecretMigrationStoreTests",
         "Phase9HostCleanupAttentionStoreTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47032,7 +46938,6 @@
         "HostCleanupAttentionUnitTests",
         "HostCleanupReportTests",
         "Phase9HostCleanupAttentionStoreTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47044,7 +46949,6 @@
         "HostCleanupReceiptTests",
         "Phase9CleanupAndSecretMigrationStoreTests",
         "Phase9HostCleanupAttentionStoreTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47055,7 +46959,6 @@
         "HostLoadIngestUnitTests",
         "HostTopConsumerUpgradeReplayTests",
         "Phase9CleanupAndHostLoadStoreTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47063,7 +46966,6 @@
       "path": "server/Domain/Entities/HostMaintenanceActivity.cs",
       "classes": [
         "HostCleanupMaintenanceTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47074,7 +46976,6 @@
         "Phase9AlertAndSeatOccupancyStoreTests",
         "SeatOccupancySamplerPostgresTests",
         "SeatOccupancySamplerTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47097,7 +46998,6 @@
         "Phase9CallerWakeStoreTests",
         "Phase9KeepSixStoreTests",
         "ScheduleCardActionTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47113,7 +47013,6 @@
         "LegacyCheckNotePublicationTests",
         "LegacyCheckNotePublicationUnitTests",
         "Phase9PublicationAndDistillationStoreTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests",
         "WorktreeDefaultCallerTests"
       ]
@@ -47125,7 +47024,6 @@
         "LlmProviderServiceUnitTests",
         "OrchestratorInstructionsRefreshTests",
         "Phase9LlmProviderStoreTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47164,7 +47062,6 @@
       "classes": [
         "LlmProviderServiceUnitTests",
         "Phase9LlmProviderStoreTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47177,7 +47074,6 @@
         "OrchestratorInstructionsServiceUnitTests",
         "Phase9AgentSessionLaunchComposerStoreTests",
         "Phase9OrchestratorInstructionsStoreTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47189,7 +47085,6 @@
         "OutputDistillationDeliveryTests",
         "OutputDistillationQueueTests",
         "OutputDistillationRequestUnitTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47202,7 +47097,6 @@
         "PipelineResolutionUnitTests",
         "ProjectServiceTests",
         "PublishedCardCompletionTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47213,7 +47107,6 @@
         "Phase9PipelineStoreTests",
         "PipelineResolutionUnitTests",
         "PublishedCardCompletionTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47225,7 +47118,6 @@
         "PipelineHandoffPilotTests",
         "PipelineSpeedIntegrationTests",
         "ProjectCascadeForeignKeyTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47236,7 +47128,6 @@
         "PipelineHandoffObservationTests",
         "PipelineSpeedIntegrationTests",
         "ProjectCascadeForeignKeyTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47280,7 +47171,6 @@
         "PhoneHomeImmediateSendTests",
         "RemoteControlModalPersistenceTests",
         "RemoteControlRecoveryServiceUnitTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47294,7 +47184,6 @@
         "OrchestratorStateProjectionTests",
         "RetrySchedulerUnitTests",
         "SmokeTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47311,7 +47200,6 @@
       "classes": [
         "ReviewArtifactBlobSchemaTests",
         "ReviewModelCallPartSchemaTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47390,7 +47278,6 @@
         "Phase9ReviewEvidenceCorrectionStoreTests",
         "PipelineSpeedIntegrationTests",
         "ProjectCascadeForeignKeyTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47468,7 +47355,6 @@
         "ReviewReplyDispatcherTests",
         "ReviewThreadServiceUnitTests",
         "SessionRuntimeActionRoutingTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47550,7 +47436,6 @@
         "RunAttemptStallDetectorUnitTests",
         "RunAttemptStateMachineTests",
         "SmokeTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47558,7 +47443,6 @@
       "path": "server/Domain/Entities/RunnerRoutingSettings.cs",
       "classes": [
         "Phase9RunnerDefaultsAndLandMonitorStoreTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47572,14 +47456,12 @@
         "CapacityLockOrderTests",
         "Phase9TerminalRunnerSeatReleaseStoreTests",
         "RunnerSeatOrphanSweepTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
     {
       "path": "server/Domain/Entities/Schedule.cs",
       "classes": [
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47592,7 +47474,6 @@
         "SchedulePolicyTests",
         "ScheduleSweepTests",
         "ScheduleTriggersSchemaTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47659,7 +47540,6 @@
         "RunnerStateAlarmExclusionTests",
         "RunnerStateReaderTests",
         "RunnerStateServiceUnitTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47674,7 +47554,6 @@
         "SessionRuntimeActionRoutingTests",
         "SessionRuntimeActionTests",
         "StandingResumeReceiptReadinessTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47683,7 +47562,6 @@
       "classes": [
         "SessionTranscriptSummaryAppendTests",
         "SessionTranscriptSummaryMigrationInvariantTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47708,7 +47586,6 @@
         "SpecialistAttemptEvidenceTests",
         "StandingSpecialistHealthPolicyTests",
         "StandingSpecialistHealthServiceUnitTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47725,7 +47602,6 @@
         "PhoneHomeRunnerStartTests",
         "StandingBootWatchPolicyTests",
         "TaskDeadlinePolicyTests",
-        "WholeMigrationHistoryTests",
         "WorkflowEngineUnitTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
@@ -47738,7 +47614,6 @@
         "Phase9CascadeStoreTests",
         "Phase9GitHubMonitorStoreTests",
         "Phase9WorkflowEngineStoreTests",
-        "WholeMigrationHistoryTests",
         "WorkflowOutputTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
@@ -47784,7 +47659,6 @@
         "StandingSpecialistRoutingMigrationTests",
         "StandingSpecialistRoutingUnitTests",
         "StandingSpecialistSeatUnitTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47795,7 +47669,6 @@
         "StandingSpecialistHealthPolicyTests",
         "StandingSpecialistHealthServiceUnitTests",
         "StandingSpecialistRoutingUnitTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47810,7 +47683,6 @@
         "StandingSpecialistRoutingMigrationTests",
         "StandingSpecialistRoutingUnitTests",
         "StandingSpecialistSeatUnitTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47819,7 +47691,6 @@
       "classes": [
         "DataRetentionServiceTests",
         "SubscriptionUsageMonitorTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47845,7 +47716,6 @@
         "SubscriptionUsageMonitorTests",
         "SubscriptionUsageSampleReaderTests",
         "TerminalRunnerSeatReleaseTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47858,7 +47728,6 @@
         "C0824RefOnlySyncTests",
         "C2531CheckoutDebtEpisodeTests",
         "Phase9AlertRoutingAndRefOnlyStoreTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47875,7 +47744,6 @@
         "TaskSupervisionNoticeServiceUnitTests",
         "TaskSupervisionNoticeWriterUnitTests",
         "TaskSupervisionReceiptTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47892,7 +47760,6 @@
         "PhoneHomeMirrorJoinTests",
         "ProjectCascadeForeignKeyTests",
         "RemoteWorkspaceServiceUnitTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47912,7 +47779,6 @@
         "SettlementSyncRecoveryTests",
         "SettlementSyncRecoveryUnitTests",
         "TaskWorktreeRetirementPolicyTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests",
         "WorktreeResidueRegistrationTests",
         "WorktreeRetirementRaceTests"
@@ -47923,7 +47789,6 @@
       "classes": [
         "CardWorktreeCleanupExecutorUnitTests",
         "TaskWorktreeRetirementPolicyTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47946,7 +47811,6 @@
         "DatabaseSeederTests",
         "Phase9LlmProviderStoreTests",
         "Phase9WorkflowTemplateStoreTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -47957,7 +47821,6 @@
         "OrchestratorE2ETests",
         "OrchestratorStateProjectionTests",
         "SmokeTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -48002,7 +47865,6 @@
       "classes": [
         "AgentTuiDiscoveryTests",
         "AgentTuiProfileServiceTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -48024,7 +47886,6 @@
         "VerificationCleanupServiceTests",
         "VerificationExecutionUnitTests",
         "VerificationReceiptPolicyTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -48040,7 +47901,6 @@
         "Phase9WorkflowEngineStoreTests",
         "ProjectDeletionTests",
         "ReviewMergedBaseDeltaTests",
-        "WholeMigrationHistoryTests",
         "WorkflowEngineUnitTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
@@ -48063,7 +47923,6 @@
         "Phase9WorkflowTemplateStoreTests",
         "ProjectDeletionTests",
         "ProjectReadinessTests",
-        "WholeMigrationHistoryTests",
         "WorkflowEngineTests",
         "WorkflowEngineUnitTests",
         "WorkspaceDiskAlertIntakeTests"
@@ -48085,7 +47944,6 @@
         "CardWorktreeCleanupExecutorUnitTests",
         "CardWorktreeMirrorReceiptUnitTests",
         "TaskCeilingHoldTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests",
         "WorktreeRetirementRaceTests"
       ]
@@ -48093,7 +47951,6 @@
     {
       "path": "server/Domain/Entities/Worktree.cs",
       "classes": [
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -48102,7 +47959,6 @@
       "classes": [
         "AgentTaskWorktreeLockOutcomeTests",
         "ProjectCascadeForeignKeyTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests",
         "WorktreeCleanupJournalTests",
         "WorktreeGuardedCleanupTests"
@@ -48114,7 +47970,6 @@
         "AgentTaskConcurrencyLimitTests",
         "Phase9DelegationOpenGateStoreTests",
         "Phase9WorktreeHealthStoreTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests",
         "WorktreeHealthServiceUnitTests"
       ]
@@ -48134,7 +47989,6 @@
         "Phase9WorktreeResidueSweepStoreTests",
         "RunnerWorktreeRetentionServiceUnitTests",
         "TaskWorktreeRetirementPolicyTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests",
         "WorktreeResidueCandidateRowTests",
         "WorktreeResiduePublicationLaneTests",
@@ -51224,7 +51078,6 @@
       "classes": [
         "Phase9ReviewWorkflowExecutorStoreTests",
         "ReviewOutboxSchemaTests",
-        "WholeMigrationHistoryTests",
         "WorkspaceDiskAlertIntakeTests"
       ]
     },
@@ -60024,9 +59877,16 @@
         "BaselineEquivalenceTests",
         "ImpactedClassesSelectorTests",
         "LegacyMigrationChainTests",
+        "MigrationTargetModelTests",
         "MigrationWindowGuardTests",
         "RestrictCapabilityScopeDeleteMigrationTests",
         "WholeMigrationHistoryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Migrations.Tests/MigrationTargetModelTests.cs",
+      "classes": [
+        "MigrationWindowGuardTests"
       ]
     },
     {
