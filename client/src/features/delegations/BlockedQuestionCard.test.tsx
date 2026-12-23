@@ -4,6 +4,7 @@ import type { AgentTaskDetailDto, AgentTaskSummaryDto, BlockedContextDto } from 
 import { renderWithProviders, screen, userEvent, waitFor } from '../../test/utils'
 import { server } from '../../test/mocks/server'
 import { BlockedQuestionCard } from './BlockedQuestionCard'
+import { TaskDrawer } from './TaskDrawer'
 
 vi.mock('@mantine/notifications', () => ({ notifications: { show: vi.fn() } }))
 
@@ -86,7 +87,18 @@ function detail(blockedOverrides: Partial<BlockedContextDto> = {}): AgentTaskDet
 
 describe('BlockedQuestionCard', () => {
   it('C1081_drawer', async () => {
+    server.use(
+      http.get('/api/changes/links', () => HttpResponse.json([])),
+      http.get('/api/model-availability', () => HttpResponse.json({ available: [] })),
+    )
     for (const variant of ['full', 'compact'] as const) {
+      const renderBlock = async (task: AgentTaskDetailDto) => {
+        if (variant === 'compact') return renderWithProviders(<BlockedQuestionCard detail={task} variant="compact" />)
+        server.use(http.get(`/api/agent-tasks/${TASK_ID}`, () => HttpResponse.json(task)))
+        const drawer = renderWithProviders(<TaskDrawer taskId={TASK_ID} onClose={() => {}} />)
+        await screen.findByRole('button', { name: 'Escalate' })
+        return drawer
+      }
       for (const [kind, reason, canAnswer] of [
         ['ReportCompleted', 'settlement blocked', false],
         ['RunnerSync', 'runner_sync_lease_busy', false],
@@ -101,8 +113,8 @@ describe('BlockedQuestionCard', () => {
           canContinue: false,
         })
         task.result = 'Retained result 1081'
-        const view = renderWithProviders(<BlockedQuestionCard detail={task} variant={variant} />)
-        expect(screen.queryAllByRole('button', { name: 'Retry' }), kind + ' Retry').toHaveLength(0)
+        const view = await renderBlock(task)
+        expect.soft(screen.queryAllByRole('button', { name: 'Retry' }), reason + ' Retry').toHaveLength(0)
         expect(screen.queryByRole('button', { name: /Continue/ })).toBeNull()
         expect(screen.getByTestId('blocked-question')).toHaveTextContent(reason)
         if (variant === 'compact') await userEvent.click(screen.getByText('So far'))
@@ -117,7 +129,8 @@ describe('BlockedQuestionCard', () => {
         view.unmount()
       }
       const question = detail({ canContinue: true, authority: 'Choose the release' })
-      const view = renderWithProviders(<BlockedQuestionCard detail={question} variant={variant} />)
+      const view = await renderBlock(question)
+      if (variant === 'full') expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled()
       expect(screen.getByRole('textbox', { name: 'Answer the delegate' })).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Continue with authority' })).toBeInTheDocument()
       view.unmount()

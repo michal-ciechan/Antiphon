@@ -197,9 +197,20 @@ public sealed class C1081BlockedCeilingTests
         await using var busy = await OpenAsync(paid, paid.SessionId);
         await busy.Queue.FlushSessionAsync(paid.SessionId, default);
         (await PromptsAsync(paid, paid.SessionId, 3)).ShouldBeEmpty();
+        await using var saved = paid.Context();
+        var busyReply = await saved.AgentTaskEvents.SingleAsync(e => e.Type == AgentTaskEventType.Replied);
+        var busyWire = $"{DelegationReportFormatter.TaskMarker(paid.TaskId)}\n\n{Answer}\n\n"
+            + DelegationReportFormatter.BlockedReplyContract(paid.TaskId, null);
+        var pending = await saved.SessionQueuedMessages.AsNoTracking().SingleAsync();
+        pending.AgentSessionId.ShouldBe(paid.SessionId);
+        pending.ConversationKey.ShouldBe(AgentTaskInputService.ConversationKey(paid.TaskId, busyReply.Id));
+        pending.Status.ShouldBe(QueuedMessageStatus.Pending);
+        pending.Body.ShouldBe(busyWire);
+        busyReply.InputBody.ShouldBe(busyWire);
         await busy.MarkIdleAsync();
         await busy.Queue.OnTurnEndAsync(paid.SessionId, default);
-        (await PromptsAsync(paid, paid.SessionId, 3)).ShouldHaveSingleItem().Text!.ShouldContain(Answer);
+        (await PromptsAsync(paid, paid.SessionId, 3)).ShouldHaveSingleItem().Text.ShouldBe(busyWire);
+        (await saved.SessionQueuedMessages.SingleAsync(m => m.Id == pending.Id)).Status.ShouldBe(QueuedMessageStatus.Sent);
     }
 
     [Test]
@@ -299,6 +310,62 @@ public sealed class C1081BlockedCeilingTests
         await db.SaveChangesAsync();
         (await Evaluate(h, peer, d.AddMinutes(341)))!.Elapsed.ShouldBe(TimeSpan.FromMinutes(240), "new dispatch");
         await CheckDelivery(h, preview.Summary);
+        await ReplyBeforeInitialReload();
+    }
+
+    private static async Task ReplyBeforeInitialReload()
+    {
+        // Both rearmed tasks have a due tool phase. Whichever pulls first, the other
+        // finishes its turn and takes a 15-second pause before its initial reload.
+        await using var h = await TaskCeilingHarness.CreateAsync(ageMinutes: 480, lastAgeMinutes: 91);
+        await using var db = h.Context();
+        var original = await db.AgentTasks.SingleAsync();
+        original.ParentSessionId = null;
+        var peerId = Guid.NewGuid();
+        var peer = new AgentTask { Id = peerId, RootTaskId = peerId, Title = "peer", Goal = "work",
+            AgentSessionId = h.ParentId, WorkingDirectory = original.WorkingDirectory, Role = original.Role,
+            Status = AgentTaskStatus.Working, CreatedAt = original.CreatedAt, DispatchedAt = original.DispatchedAt };
+        db.AgentTasks.Add(peer);
+        db.TranscriptEntries.Add(new TranscriptEntry { AgentSessionId = h.ParentId, Sequence = 1,
+            Kind = TranscriptKinds.ToolCall, Text = "running", CreatedAt = Now(h).AddMinutes(-91) });
+        foreach (var task in new[] { original, peer })
+        {
+            Pair(db, task, 20, 1);
+            task.CeilingHoldEpisodeId = Guid.NewGuid();
+            task.CeilingHeldAt = task.CeilingAcknowledgedAt = task.DispatchedAt!.Value.AddMinutes(241);
+            task.CeilingHoldAttempt = task.Attempt;
+            task.CeilingHoldSessionId = task.AgentSessionId;
+            task.CeilingHoldDispatchedAt = task.DispatchedAt;
+            task.ResolvedCeilingMinutes = 240;
+            task.NextCeilingMinutes = 480;
+        }
+        await db.SaveChangesAsync();
+        h.Clock.Advance(TimeSpan.FromSeconds(50));
+        AgentTask? second = null;
+        h.Dispatcher.CatchUpOverride = async (session, ct) =>
+        {
+            if (second is not null) return;
+            second = session == h.SessionId ? peer : original;
+            h.Clock.Advance(TimeSpan.FromSeconds(1));
+            db.TranscriptEntries.Add(new TranscriptEntry { AgentSessionId = second.AgentSessionId!.Value,
+                Sequence = 4, Kind = TranscriptKinds.TurnEnd, StopReason = "end_turn", CreatedAt = Now(h) });
+            second.Status = AgentTaskStatus.Blocked;
+            second.ConcurrencyToken = Guid.NewGuid();
+            Add(db, second, Now(h), AgentTaskEventType.Blocked);
+            await db.SaveChangesAsync(ct);
+            h.Clock.Advance(TimeSpan.FromSeconds(15));
+            await h.Replies.AnswerAsync(second.Id, Answer, AnswerOrigin.Web, 2, ct);
+        };
+        var failures = await h.SweepAsync();
+        var target = second.ShouldNotBeNull();
+        var resumed = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == target.Id);
+        resumed.RepliedAt.ShouldBe(Now(h));
+        resumed.ConcurrencyToken.ShouldNotBe(target.ConcurrencyToken);
+        resumed.Status.ShouldBe(AgentTaskStatus.Working, "rearmed second task charged for a new pause before reload");
+        failures.ShouldBe(1, "only the first task's tool phase was due");
+        (await Evaluate(h, resumed, Now(h)))!.Elapsed.ShouldBe(TimeSpan.FromMinutes(480).Subtract(TimeSpan.FromSeconds(9)));
+        h.Clock.Advance(TimeSpan.FromSeconds(9));
+        (await h.SweepAsync()).ShouldBe(1, "the rearmed task really is due now");
     }
 
     private static async Task CheckDelivery(TaskCeilingHarness h, string preview)
@@ -352,10 +419,14 @@ public sealed class C1081BlockedCeilingTests
             saved.Task.CheckNumber.ShouldBe(task.CheckCount);
             saved.Deadline!.Summary.ShouldBe(preview, mode);
             (await checks.CountAsync()).ShouldBe(count + 1);
-            var row = await db.SessionQueuedMessages.AsNoTracking().Where(m => m.Origin == QueuedMessageOrigin.Check
-                && m.SourceTaskId == h.TaskId && m.AgentSessionId == h.ParentId).OrderByDescending(m => m.Sequence).FirstAsync();
-            row.Body.ShouldStartWith($"[check {DelegationReportFormatter.Short(h.TaskId)} #{task.CheckCount}]", Case.Sensitive, mode);
+            var header = $"[check {DelegationReportFormatter.Short(h.TaskId)} #{task.CheckCount}]";
+            var rows = db.SessionQueuedMessages.AsNoTracking().Where(m => m.Origin == QueuedMessageOrigin.Check);
+            var row = await rows.SingleAsync(m => m.SourceTaskId == h.TaskId && m.AgentSessionId == h.ParentId
+                && m.Body.StartsWith(header));
+            row.Body.ShouldStartWith(header, Case.Sensitive, mode);
             row.ConversationKey.ShouldBe(AgentTaskCheckService.ConversationKey(h.TaskId));
+            row.Status.ShouldBe(QueuedMessageStatus.Sent);
+            (await rows.AnyAsync(m => m.Status == QueuedMessageStatus.Pending)).ShouldBeFalse(mode);
             var prompts = await PromptsAsync(h, h.ParentId, floor);
             prompts.Count(p => p.Text == row.Body && p.Text.Contains(preview)).ShouldBe(1, mode + " complete charged Check");
             prompts.ShouldHaveSingleItem().Text!.ShouldContain("after reply");
@@ -365,7 +436,7 @@ public sealed class C1081BlockedCeilingTests
     [Test]
     public async Task HoldAndRearm()
     {
-        foreach (var mode in new[] { "idle", "busy", "fault" })
+        foreach (var mode in new[] { "idle", "busy", "fault", "clipped" })
         {
             await using var h = await TaskCeilingHarness.CreateAsync(ageMinutes: 840, kind: TranscriptKinds.CompactBoundary);
             await Pause(h, 600);
@@ -491,10 +562,32 @@ public sealed class C1081BlockedCeilingTests
             if (mode == "busy") await bridge.MarkWorkingAsync();
             else await bridge.MarkIdleAsync();
             var floor = await bridge.CurrentTranscriptMaxSequenceAsync();
+            var persist = bridge.Adapter.OnSubmitted!;
+            if (mode == "clipped") bridge.Adapter.OnSubmitted = body => persist(body[..240]);
             await RecoverAsync(bridge, h.Clock);
             await using var db = h.Context();
             var notices = db.TaskSupervisionNotices.AsNoTracking().Where(n => n.TaskId == h.TaskId && n.Purpose == purpose);
-            if (mode != "idle")
+            if (mode == "clipped")
+            {
+                var clipped = (await PromptsAsync(h, id, floor)).ShouldHaveSingleItem();
+                var debt = await notices.SingleAsync();
+                var attempt = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.SourceTaskSupervisionNoticeId == debt.Id);
+                clipped.Sequence.ShouldBeGreaterThan(Math.Max(debt.RecipientFloor, attempt.LastDeliveryBaselineSequence ?? 0));
+                clipped.CreatedAt.ShouldBeGreaterThanOrEqualTo(attempt.LastDeliveryStartedAt!.Value);
+                PromptSubmissionMatch.IsConfirmedBy(debt.Body, clipped.Text).ShouldBeTrue();
+                PromptSubmissionMatch.IsCompleteIn(debt.Body, clipped.Text).ShouldBeFalse();
+                h.Clock.Advance(TimeSpan.FromMinutes(2));
+                await RecoverAsync(bridge, h.Clock);
+                var unpaid = await notices.SingleAsync();
+                unpaid.State.ShouldBe(TaskSupervisionNoticeState.Pending, purpose + " truncated prompt");
+                unpaid.ConfirmingPromptSequence.ShouldBeNull();
+                unpaid.ToldAt.ShouldBeNull();
+                // A later complete transcript record can pay the debt without a second queue submission.
+                floor = clipped.Sequence;
+                await persist(bridge.Adapter.SubmittedBodies.ShouldHaveSingleItem());
+                h.Clock.Advance(TimeSpan.FromMinutes(2));
+            }
+            else if (mode != "idle")
             {
                 if (mode == "fault") fault.Fired.ShouldBeTrue("forced supervision insert");
                 (await notices.SingleAsync()).State.ShouldBe(TaskSupervisionNoticeState.Pending);
@@ -537,8 +630,11 @@ public sealed class C1081BlockedCeilingTests
             queued.Origin.ShouldBe(QueuedMessageOrigin.Supervision);
             queued.Body.ShouldBe(notice.Body);
             receipt.Sequence.ShouldBeGreaterThan(Math.Max(notice.RecipientFloor, queued.LastDeliveryBaselineSequence ?? 0));
+            h.Clock.Advance(TimeSpan.FromMinutes(2));
             await RecoverAsync(bridge, h.Clock);
             (await PromptsAsync(h, id, floor)).Count.ShouldBe(1);
+            (await notices.SingleAsync()).ConfirmingPromptSequence.ShouldBe(receipt.Sequence);
+            bridge.Adapter.SubmittedBodies.Count.ShouldBe(1);
         }
         finally { await bridge.DisposeAsync(); }
     }
@@ -546,7 +642,7 @@ public sealed class C1081BlockedCeilingTests
     [Test]
     public async Task IdleAfterPause()
     {
-        foreach (var mode in new[] { "idle", "busy", "fault" })
+        foreach (var mode in new[] { "idle", "busy", "fault", "clipped" })
         {
             await using var h = await TaskCeilingHarness.CreateAsync(ageMinutes: 300, kind: TranscriptKinds.TurnEnd);
             await Pause(h, 60);

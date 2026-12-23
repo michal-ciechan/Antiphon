@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Antiphon.Messaging.Client.Testing;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
@@ -9,6 +10,7 @@ using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -199,12 +201,13 @@ public sealed class C1081BlockedProjectionTests
             ("wrong task", Sample(now, seat with { TaskId = Guid.NewGuid() })),
             ("wrong class", Sample(now, seat with { Class = SeatClass.Active })),
             ("unavailable", Sample(now, seat, "unavailable")), ("absent", null), ("disabled", sample),
-            ("future", Sample(now.AddTicks(1), seat)), ("stale", Sample(At.AddTicks(-1), seat)),
+            ("future", Sample(now.AddTicks(1), seat)), ("stale", Sample(At.AddSeconds(1), seat)),
             ("pre-block", Sample(At.AddSeconds(-1), seat)), ("conflicting", Sample(now, seat, other: exited)),
             ("exited", Sample(now, exited)),
         })
         {
-            var row = Primary(await Feed(schema, label == "pre-block" ? At : now, snapshot, label != "disabled"), dirty);
+            var observed = label switch { "pre-block" => At, "stale" => now.AddSeconds(1).AddTicks(1), _ => now };
+            var row = Primary(await Feed(schema, observed, snapshot, label != "disabled"), dirty);
             row.Severity.ShouldBe(AlertSeverity.Info, label);
             row.Headline.ShouldContain(label == "exited" ? "seat not occupied" : "seat unknown", customMessage: label);
         }
@@ -220,6 +223,55 @@ public sealed class C1081BlockedProjectionTests
         await notifier.SweepAsync(default);
         messaging.SentReplies.ShouldHaveSingleItem().Text!.ShouldContain($"task {question.Id:N}"[..13]);
         (await db.AgentTaskEvents.SingleAsync(e => e.Type == AgentTaskEventType.HumanNotified)).AgentTaskId.ShouldBe(question.Id);
+        await ContinueRace(schema, clock, question);
+    }
+
+    // The reader has the question's snapshot. Commit the other answer and next block
+    // before Continue acquires the recipient gate and reloads the task.
+    private sealed class AfterTimelineRead(Func<Task> replace) : DbCommandInterceptor
+    {
+        public bool Fired { get; private set; }
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command,
+            CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            if (!Fired && command.CommandText.Contains("AgentTaskEvents", StringComparison.Ordinal))
+            {
+                Fired = true;
+                await replace();
+            }
+            return result;
+        }
+    }
+
+    private static async Task ContinueRace(IsolatedTestSchema schema, FakeTimeProvider clock, AgentTask question)
+    {
+        var id = question.Id;
+        var before = await Detail(schema.ConnectionString, id, clock);
+        before.Blocked!.CanContinue.ShouldBeTrue();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        await using var writer = OverdueSweepHarness.Create(clock: clock, connectionString: schema.ConnectionString).Provider;
+        var cut = new AfterTimelineRead(async () =>
+        {
+            await writer.GetRequiredService<AgentTaskReplyService>().AnswerAsync(id, "Use stable", AnswerOrigin.Web, 1, default);
+            var next = await db.AgentTasks.SingleAsync(t => t.Id == id);
+            next.Status.ShouldBe(AgentTaskStatus.Working);
+            next.Status = AgentTaskStatus.Blocked;
+            next.ConcurrencyToken = Guid.NewGuid();
+            next.Result = "Finished the release";
+            Event(db, next, Done, at: clock.GetUtcNow().UtcDateTime.AddSeconds(1));
+            await db.SaveChangesAsync();
+        });
+        await using var caller = OverdueSweepHarness.Create(clock: clock, connectionString: schema.ConnectionString, counter: cut).Provider;
+        string? refusal = null;
+        try { await caller.GetRequiredService<AgentTaskReplyService>().ContinueWithAuthorityAsync(id, AnswerOrigin.Web, default); }
+        catch (ConflictException ex) { refusal = ex.Code; }
+        cut.Fired.ShouldBeTrue();
+        refusal.ShouldBe("answer_revision_changed", "authority cannot answer the replacement block");
+        var after = await Detail(schema.ConnectionString, id, clock);
+        after.Blocked!.Kind.ShouldBe(BlockedKind.ReportCompleted);
+        after.Blocked.Round.ShouldBe(2);
+        after.Events.Count(e => e.Type == AgentTaskEventType.Replied).ShouldBe(1);
+        (await db.SessionQueuedMessages.SingleAsync()).Body.ShouldContain("Use stable");
     }
 
     [Test]
@@ -299,12 +351,26 @@ public sealed class C1081BlockedProjectionTests
             CaseOf("wrong class", "Question", detail: detail, change: e => e);
         }
 
-        foreach (var code in new[] { Lease, "the recovered evidence names no full commit SHA" })
+        AgentTask Bind(string label, string code, string origin = Tip)
         {
-            var bind = CaseOf("bind " + code, "RunnerSync", code == Lease ? code : "reason unknown", Tip, true,
+            var bind = CaseOf("bind " + label, "RunnerSync", code == Lease ? code : "reason unknown",
+                origin, true,
                 $"Blocked: bind refusal recovery cannot confirm the runner's pushed commit ({code}; work may be at origin); no correlated completion report settled it and the desktop checkout was not confirmed.",
                 e => e with { ReportSettlement = null });
             bind.RecoveredAt = At;
+            return bind;
+        }
+        foreach (var code in new[] { Lease, "the recovered evidence names no full commit SHA" })
+            Bind(code, code);
+        Bind("wrong observation time", Lease, Unknown).RecoveredAt = At.AddSeconds(-1);
+        var retries = new List<AgentTask>();
+        foreach (var flag in new[] { AgentTaskReportEvidence.QuestionHeuristic, AgentTaskReportEvidence.UnmarkedWaiting })
+        {
+            var retry = Bind("retry after " + flag, Lease);
+            retry.ReportEvidence = flag;
+            Event(db, retry, "Delegate asked: " + Ask, at: At.AddMinutes(-150));
+            Event(db, retry, "Retry", AgentTaskEventType.Retried, At.AddMinutes(-140));
+            retries.Add(retry);
         }
         foreach (var label in new[] { "lease", "repair", "mismatch", "other stage", "admission" })
         {
@@ -321,6 +387,8 @@ public sealed class C1081BlockedProjectionTests
         var now = At.AddMinutes(2);
         var clock = new FakeTimeProvider(now);
         var feed = await Feed(schema, now, Sample(now, Occupant(done)));
+        retries.Select(t => Primary(feed, t).Kind).ShouldBe(
+            new[] { AttentionKind.BlockedRunnerSync, AttentionKind.BlockedRunnerSync }, "retry after QuestionHeuristic and UnmarkedWaiting");
         foreach (var (task, kind, reason, origin, answer) in cases)
         {
             var detail = await Detail(schema.ConnectionString, task.Id, clock);
@@ -357,6 +425,12 @@ public sealed class C1081BlockedProjectionTests
             block.Reason.ShouldBeNull();
             if (!answer) block.CannotAnswerReason.ShouldNotBeNullOrWhiteSpace();
             else block.Context!.ShouldContain("fresh", Case.Insensitive);
+            if (retries.Contains(task))
+            {
+                block.Context!.ShouldContain("fresh full completion report");
+                block.Round.ShouldBe(2);
+                await DeniesContinue(schema, task);
+            }
             if (task.Title == "admission") block.Context!.ShouldContain("admission");
             if (task == done)
                 row.ConditionKey.ShouldBe($"blocked-report:{done.Id:N}:{db.AgentTaskEvents.Local.Single(e => e.AgentTaskId == done.Id).Id:N}");
