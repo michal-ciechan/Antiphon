@@ -457,14 +457,121 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
         return (exit, output.ToString());
     }
 
-    private async Task<(int Exit, string Output)> Child(string root, string run, string verb)
+    [Test]
+    [Arguments("LiveRoot")]
+    [Arguments("ExitedStderr")]
+    [Timeout(12_000)]
+    public async Task C1233_FailurePaths(string scenario, CancellationToken cancellationToken)
     {
-        using var process = new Process { StartInfo = new ProcessStartInfo("dotnet")
-        { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true } };
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsWindows())
+            Skip.Test("The staged pipe fixture requires Linux process groups or Windows jobs.");
+
+        static ProcessStartInfo Harness(string name, string directory)
+        {
+            var host = Path.Combine(AppContext.BaseDirectory, "script-harness-host", "Antiphon.ScriptHarnessHost.dll");
+            var start = new ProcessStartInfo("dotnet") { WorkingDirectory = directory };
+            var nonce = Path.GetFileName(directory);
+            File.WriteAllText(Path.Combine(directory, "nonce"), nonce);
+            foreach (var arg in new[] { host, "-Case", name, "-ResultsDirectory", directory,
+                         "-ObservationDirectory", directory, "-Nonce", nonce })
+                start.ArgumentList.Add(arg);
+            return start;
+        }
+
+        var control = await Child(Harness("Nonzero", TempDir())).WaitAsync(cancellationToken);
+        control.Exit.ShouldBe(37, control.Output);
+        control.Output.ShouldBe($"C806 stdout marker{Environment.NewLine}C806 stderr marker{Environment.NewLine}");
+
+        var root = TempDir();
+        var start = Harness(scenario, root);
+        var nonce = Path.GetFileName(root);
+        var probe = new ProcessIdentityProbe();
+        var owner = probe.Current();
+        ProcessIdentity Identity(string role)
+        {
+            var fields = File.ReadAllText(Path.Combine(root, role)).Split(' ');
+            if (OperatingSystem.IsWindows()) fields[0].ShouldBe(nonce);
+            return owner with { Pid = int.Parse(fields[^3]), StartUtcTicks = long.Parse(OperatingSystem.IsLinux() ? fields[^1] : fields[^2]) };
+        }
+
+        void Stop(ProcessIdentity id)
+        {
+            using var process = Process.GetProcessById(id.Pid);
+            if (OperatingSystem.IsWindows()) _ = process.SafeHandle;
+            probe.Observe(id).Verdict.ShouldBe(ProcessVerdict.AliveSame);
+            process.Kill();
+        }
+
+        async Task AssertDeadAsync(ProcessIdentity[] identities, CancellationToken token)
+        {
+            var reap = Stopwatch.StartNew();
+            foreach (var id in identities)
+            {
+                ProcessVerdict verdict;
+                while ((verdict = probe.Observe(id).Verdict) == ProcessVerdict.AliveSame && reap.ElapsedMilliseconds < 2_000)
+                    await Task.Delay(20, token);
+                verdict.ShouldBeOneOf(ProcessVerdict.Dead, ProcessVerdict.ReusedPid);
+            }
+        }
+
+        using var watchdog = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        watchdog.CancelAfter(8_000);
+        var clock = Stopwatch.StartNew();
+        var call = Child(start);
+        string[] roles = ["root", "child", "grandchild"];
+        ProcessIdentity[] tree = [];
+        try
+        {
+            var ready = Path.Combine(root, "ready");
+            while (!File.Exists(ready) && !call.IsCompleted) await Task.Delay(20, watchdog.Token);
+            File.ReadAllText(ready).ShouldBe(OperatingSystem.IsWindows() ? nonce + " " + scenario : scenario);
+            tree = roles.Select(Identity).ToArray();
+            File.Move(Path.Combine(root, "nonce"), Path.Combine(root, "observed"));
+            if (scenario == "LiveRoot")
+            {
+                // Orphan the pipe holder before the root times out so a tree walk misses it.
+                Stop(tree[1]);
+                await AssertDeadAsync([tree[1]], watchdog.Token);
+                probe.Observe(tree[0]).Verdict.ShouldBe(ProcessVerdict.AliveSame);
+            }
+            else await AssertDeadAsync([tree[0]], watchdog.Token);
+            probe.Observe(tree[2]).Verdict.ShouldBe(ProcessVerdict.AliveSame);
+
+            var finished = await Task.WhenAny(call, Task.Delay(Timeout.Infinite, watchdog.Token));
+            (finished == call).ShouldBeTrue(scenario + " waited for inherited EOF beyond the 8 s watchdog");
+            var result = await call;
+            clock.ElapsedMilliseconds.ShouldBeLessThan(6_000);
+            result.Exit.ShouldBe(-1, result.Output);
+            result.Output.ShouldStartWith("HUNG:");
+            await AssertDeadAsync(tree, cancellationToken);
+        }
+        catch
+        {
+            if (tree.Length == 0) tree = roles.Where(role => File.Exists(Path.Combine(root, role))).Select(Identity).ToArray();
+            foreach (var id in tree)
+                if (probe.Observe(id).Verdict == ProcessVerdict.AliveSame) Stop(id);
+            await call.WaitAsync(TimeSpan.FromSeconds(2));
+            await AssertDeadAsync(tree, CancellationToken.None);
+            throw;
+        }
+    }
+
+    private Task<(int Exit, string Output)> Child(string root, string run, string verb)
+    {
+        var start = new ProcessStartInfo("dotnet");
         var testAssembly = typeof(CheckpointReceiptSafetyTests).Assembly.Location;
         foreach (var arg in new[] { "exec", "--runtimeconfig", Path.ChangeExtension(testAssembly, ".runtimeconfig.json"),
             "--depsfile", Path.ChangeExtension(testAssembly, ".deps.json"), typeof(Antiphon.Checkpoints.Program).Assembly.Location }.Concat(Args(root, run, verb)))
-            process.StartInfo.ArgumentList.Add(arg);
+            start.ArgumentList.Add(arg);
+        return Child(start);
+    }
+
+    private async Task<(int Exit, string Output)> Child(ProcessStartInfo start)
+    {
+        start.UseShellExecute = false;
+        start.RedirectStandardOutput = true;
+        start.RedirectStandardError = true;
+        using var process = new Process { StartInfo = start };
         var launch = Stopwatch.StartNew();
         process.Start();
         RegisterCheckpointChild(process);
