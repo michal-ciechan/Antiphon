@@ -474,8 +474,10 @@ is true, new slot leases are blocked even with spare seats. Read `reason` in thi
 
 `quarantinedBytes` estimates the size of open directories from their recorded sizes. It can be
 absent and does not predict how much a release would free. A negative entry or overflowing
-sum makes the estimate unavailable. Each applicable heartbeat allows one second for a fresh
-reading of the worktree directory's volume. While a read is stuck, heartbeats continue
+sum makes the estimate unavailable. Each applicable heartbeat allows up to one second for a fresh
+reading of the worktree directory's volume. With a heartbeat deadline, the runner reserves
+the configured cadence and 500 ms for delivery, skipping the read if no time remains.
+While a read is stuck, heartbeats continue
 without the pool, even across reconnects. On Windows the observation follows directory
 mounts. Lease admission retains its previous drive-root check, so consult the refusal log
 if the two volumes differ. At or above the floor the new readings remain, `degraded` is false and
@@ -488,10 +490,12 @@ includes the byte deficit. Recovery or loss of the sample clears the warning on 
 An omitted pool means **unknown**. This includes a failed volume read, unreadable initial ledger,
 disabled slots, desktop, a new or stale connection, or a peer without pool reporting.
 
-If the extra fields exceed the configured message limit, the runner sends just the original
-pool counts and count verdict alongside the other heartbeat data. The receiver drops invalid
-or incomplete byte pairs. During rollout, an older runner may send counts alone and an older server derives `degraded`
-from counts alone even on a new frame. An older panel can show a generic warning. Check the
+Registration advertises the server's receive limit in `maxMessageUtf8Bytes`. If the extra
+fields exceed either peer's limit, the runner sends just the original pool counts and count
+verdict alongside the other heartbeat data. A frame that still exceeds the limit fails.
+With an older server that omits the limit the runner skips the volume read and sends counts
+alone. Older runners may also send counts alone. The receiver drops invalid or incomplete
+byte pairs. An older panel can show a generic warning. Check the
 runner log for free and floor bytes if the readings are missing with open quarantines. Confirm
 disk recovery from a fresh healthy reading or a fresh zero-open count. Capacity, dispatch
 eligibility and cleanup policy are unchanged.

@@ -1,6 +1,6 @@
 # CARD-2679 pool heartbeat mutation candidate
 
-Code owner `b48d0c53-3047-42e2-a13c-f889aa2bc05a`. All 40 guards have one
+Code owner `b48d0c53-3047-42e2-a13c-f889aa2bc05a`. All 46 guards have one
 variant A each, `higher-tier-required` with `binding-missing`. All phases
 are pending. The [plan](../../plans/2026-12-23-card-2679-pool-heartbeat-disk-floor-plan.md#positive-controls)
 owns the exact method filters, setup, defect and first failing assertion for each variant.
@@ -51,9 +51,15 @@ fixed volume of different capacity. A Linux pass cannot discharge those variants
 |---|---|---|
 | PC-33 | Held_probe_allows_heartbeat_shutdown_and_reconnect | Make the dispatcher run the volume read inline. Startup enters the probe on the caller thread. |
 | PC-34 | Held_probe_allows_heartbeat_shutdown_and_reconnect | On a busy probe return cached counts. The replacement frame includes a pool while the first read remains held. |
-| PC-35 | Heartbeat_uses_the_mounted_volume_and_rejects_a_missing_directory | Use the drive root in the Windows query. The junction reports the local total instead of the second volume's total. |
-| PC-36 | Heartbeat_uses_the_mounted_volume_and_rejects_a_missing_directory | On Windows directory query failure use the original drive probe. The frame after unlink includes a pool. |
+| PC-35 | Heartbeat_uses_the_mounted_volume_and_rejects_a_missing_directory | Substitute the drive root's total after a successful Windows query. The distinct-volume junction reports the local total. Preserve missing-directory errors. |
+| PC-36 | Heartbeat_uses_the_mounted_volume_and_rejects_a_missing_directory | On Windows directory query failure use the original drive probe. The frame while the junction target is missing already includes a pool, before the separate unlink check. |
 | PC-37 | Invalid_volume_readings_leave_the_pool_unknown | Drop the free-above-total check from `HeartbeatVolumeProbe`. The first impossible reading supplies a pool. |
 | PC-38 | Invalid_wire_bytes_cannot_invent_a_deficit | Accept a negative free value in the JSON constructor. The first catalogue verdict becomes degraded. |
 | PC-39 | Negative_estimate_cannot_cancel_open_bytes | Allow negative entries in the ledger sum. The published sample gains a spurious 16-byte estimate. |
 | PC-40 | Enrichment_yields_to_the_legacy_frame_budget | Bypass the pre-send size fallback in `PhoneHomeFraming`. The exact legacy limit throws instead of delivering the heartbeat. |
+| PC-41 | Held_second_probe_leaves_time_for_heartbeat_delivery | Drop the delivery margin in `HeartbeatLoopAsync`. The second probe's timer reaches the watchdog deadline. |
+| PC-42 | No_deadline_slack_skips_the_optional_volume_read | Replace a nonpositive wait with the full second. The disk records a read. |
+| PC-43 | Registration_limits_heartbeat_to_the_smaller_peer_budget | Ignore the smaller advertised limit when creating the writer. The first real receive fails at the legacy boundary. |
+| PC-44 | Registration_limits_heartbeat_to_the_smaller_peer_budget | Use the advertised limit alone. When only the local writer is smaller the second payload carries extra fields. |
+| PC-45 | Registration_limits_heartbeat_to_the_smaller_peer_budget | Omit the advertised limit from the directory response. At the exact enriched boundary the third payload still lacks the byte fields. |
+| PC-46 | Unadvertised_receive_limit_keeps_the_count_only_wire | Treat a missing peer limit as support for enrichment. The first disk-only verdict becomes true on the wire. |

@@ -389,7 +389,7 @@ public sealed class C2440WorkspacePoolVisibilityTests
             clock.Advance(TimeSpan.FromSeconds(1));
             await entered.Task.WaitAsync(ct);
             var probe = await clock.WaitForTimerAsync(e => e.Action == "create", beforeProbe, ct);
-            probe.Deadline.ShouldBeLessThan(start.AddSeconds(2), "the watchdog must leave time for delivery");
+            probe.Deadline.ShouldBeLessThan(start.AddSeconds(2), "the probe must leave time for delivery");
             clock.AdvanceTo(probe.Deadline);
             await second.Task.WaitAsync(ct);
             await link.ReceiptAsync(null, ct);
@@ -397,6 +397,7 @@ public sealed class C2440WorkspacePoolVisibilityTests
             link.Live.LastHeartbeatUtc.ShouldBe(clock.GetUtcNow());
             link.Socket.Sent.Count(f => f.Kind == PhoneHomeFrameKind.HeartbeatAck).ShouldBe(2);
             link.Live.SocketOpen.ShouldBeTrue();
+            sender.State.ShouldBe(System.Net.WebSockets.WebSocketState.Open);
             run.IsCompleted.ShouldBeFalse();
             exited.Task.IsCompleted.ShouldBeFalse();
         }
@@ -554,11 +555,7 @@ public sealed class C2440WorkspacePoolVisibilityTests
             using var socket = new PhoneHomeTestWebSocket();
             await service.SendHeartbeatAsync(new(socket, PhoneHomeProtocol.DefaultMaxMessageUtf8Bytes), 1, ct);
             var enriched = socket.Sent.Single();
-            var payload = enriched.Payload!.Value.Deserialize<Dictionary<string, JsonElement>>()!;
-            payload[Field] = Wire(new CountPool(1, maximum));
-            var legacy = enriched with { Payload = Wire(payload) };
-            var limit = JsonSerializer.SerializeToUtf8Bytes(legacy, PhoneHomeFraming.Json).Length;
-            JsonSerializer.SerializeToUtf8Bytes(enriched, PhoneHomeFraming.Json).Length.ShouldBeGreaterThan(limit);
+            var (legacy, limit, _) = FrameSizes(enriched, maximum);
             var writer = new PhoneHomeConnectionWriter(socket, limit);
             await Should.NotThrowAsync(() => service.SendHeartbeatAsync(writer, 1, ct));
             JsonElement.DeepEquals(socket.Sent.Last().Payload!.Value, legacy.Payload!.Value).ShouldBeTrue();
@@ -569,6 +566,17 @@ public sealed class C2440WorkspacePoolVisibilityTests
             await Should.ThrowAsync<IOException>(() => service.SendHeartbeatAsync(writer, 1, ct));
             socket.Sent.Count.ShouldBe(2);
         }
+    }
+
+    private static (PhoneHomeFrame Legacy, int Limit, int Full) FrameSizes(PhoneHomeFrame enriched, int maximum)
+    {
+        var payload = enriched.Payload!.Value.Deserialize<Dictionary<string, JsonElement>>()!;
+        payload[Field] = Wire(new CountPool(1, maximum));
+        var legacy = enriched with { Payload = Wire(payload) };
+        var limit = JsonSerializer.SerializeToUtf8Bytes(legacy, PhoneHomeFraming.Json).Length;
+        var full = JsonSerializer.SerializeToUtf8Bytes(enriched, PhoneHomeFraming.Json).Length;
+        full.ShouldBeGreaterThan(limit);
+        return (legacy, limit, full);
     }
 
     [Test]
@@ -582,12 +590,7 @@ public sealed class C2440WorkspacePoolVisibilityTests
             using var socket = new PhoneHomeTestWebSocket();
             await service.SendHeartbeatAsync(new(socket, PhoneHomeProtocol.DefaultMaxMessageUtf8Bytes), 1, ct);
             var enriched = socket.Sent.Single();
-            var payload = enriched.Payload!.Value.Deserialize<Dictionary<string, JsonElement>>()!;
-            payload[Field] = Wire(new CountPool(1, maximum));
-            var legacy = enriched with { Payload = Wire(payload) };
-            var limit = JsonSerializer.SerializeToUtf8Bytes(legacy, PhoneHomeFraming.Json).Length;
-            var full = JsonSerializer.SerializeToUtf8Bytes(enriched, PhoneHomeFraming.Json).Length;
-            full.ShouldBeGreaterThan(limit);
+            var (legacy, limit, full) = FrameSizes(enriched, maximum);
 
             async Task DeliverAsync(int localLimit, int peerLimit, PhoneHomeFrame expected)
             {
@@ -613,6 +616,17 @@ public sealed class C2440WorkspacePoolVisibilityTests
             var error = await Should.ThrowAsync<PhoneHomeTransportException>(
                 () => SendFirstAsync(service, tooSmall, tooSmall.Ticket, ct));
             error.Code.ShouldBe(PhoneHomeProblemTypes.MessageTooLarge);
+
+            // An old sender cannot preflight the peer limit. The receive loop still rejects
+            // this same legacy frame when even the original payload is one byte too large.
+            using var peer = new PhoneHomeTestWebSocket();
+            await using var receiver = new PhoneHomeLiveConnection("east", Guid.NewGuid(), Guid.NewGuid(),
+                legacy.Epoch, peer, runner.Fleet.Settings.Limits, runner.Fleet.Clock);
+            peer.Enqueue(legacy);
+            peer.CompleteIncoming();
+            var rejected = await Should.ThrowAsync<PhoneHomeTransportException>(() => receiver.ReceiveLoopAsync(ct));
+            rejected.Code.ShouldBe(PhoneHomeProblemTypes.MessageTooLarge);
+            receiver.WorkspaceSlotPool.ShouldBeNull();
         }
     }
 

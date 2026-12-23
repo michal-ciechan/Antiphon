@@ -791,7 +791,12 @@ public sealed record PhoneHomeRegistrationResponse(
     Guid ProcessBootId,
     long Epoch,
     PhoneHomeEventWindowOptions? EventWindow = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? HeartbeatDeadlineSeconds = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? HeartbeatDeadlineSeconds = null)
+{
+    // The server receives with the limits captured by this ticket. Older servers omit this.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? MaxMessageUtf8Bytes { get; init; }
+}
 
 public sealed record PhoneHomeFrame(
     PhoneHomeFrameKind Kind,
