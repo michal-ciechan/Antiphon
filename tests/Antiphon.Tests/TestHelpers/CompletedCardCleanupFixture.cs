@@ -310,7 +310,7 @@ internal sealed class CompletedCardCleanupFixture : IAsyncDisposable
         var service = scope.ServiceProvider.GetRequiredService<CardWorktreeCleanupService>();
         TargetId = (await service.DiscoverAsync(CardId, CancellationToken.None)).Single();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        EndpointId = await db.CardWorktreeCleanupEndpoints.Where(e => e.TargetId == TargetId).Select(e => e.Id).SingleOrDefaultAsync();
+        EndpointId = await db.CardWorktreeCleanupEndpoints.Where(e => e.TargetId == TargetId && e.EndpointIdentity == "local").Select(e => e.Id).SingleOrDefaultAsync();
     }
 
     public async Task<WorktreeRemoval> CleanupAsync(Action<CardWorktreeCleanupExecutor>? configure = null)

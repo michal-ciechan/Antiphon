@@ -380,7 +380,10 @@ internal sealed class CompletedCardMirrorFixture : IAsyncDisposable
         EndpointId = endpoints.Single(e => e.WorktreePath == Mirror && e.RunnerStoreId == Binding.RunnerStoreId).Id;
     }
 
-    public async Task<CompletedCardWorkspaceRemovalResponse> TryAsync(CancellationToken ct = default)
+    public async Task<CompletedCardWorkspaceRemovalResponse> TryAsync(CancellationToken ct = default) =>
+        await TryInRunAsync(null, ct);
+
+    internal async Task<CompletedCardWorkspaceRemovalResponse> TryInRunAsync(Guid? runId, CancellationToken ct)
     {
         if (EndpointId == Guid.Empty) await DiscoverAsync();
         await using var db = Card.Host.CreateContext();
@@ -390,13 +393,18 @@ internal sealed class CompletedCardMirrorFixture : IAsyncDisposable
                 throw new IOException("fixture receipt import failure");
         };
         await using var scope = Card.Host.Services.CreateAsyncScope();
+        return await Coordinator(db, scope.ServiceProvider).TryAsync(EndpointId, runId, ct);
+    }
+
+    internal CardWorktreeMirrorCleanupService Coordinator(AppDbContext db, IServiceProvider services)
+    {
         var store = new CardWorktreeMirrorCleanupStore(db,
-            scope.ServiceProvider.GetService<IOptions<Antiphon.Server.Application.Settings.WorkspaceAdmissionSettings>>(),
-            scope.ServiceProvider.GetService<Microsoft.Extensions.Logging.ILoggerFactory>());
-        var producer = new CardWorktreeMirrorCleanupService(store, new EfUnitOfWork(db),
+            services.GetService<IOptions<Antiphon.Server.Application.Settings.WorkspaceAdmissionSettings>>(),
+            services.GetService<Microsoft.Extensions.Logging.ILoggerFactory>());
+        return new CardWorktreeMirrorCleanupService(store, new EfUnitOfWork(db),
             new ClientDirectory(Wire.Directory, this), Card.Host.Fixture.Git,
             Card.Host.Services.GetRequiredService<CardDoneArtifactPreservation>(),
-            scope.ServiceProvider.GetRequiredService<WorkspaceUseAdmission>(), Card.Host.Clock,
+            services.GetRequiredService<WorkspaceUseAdmission>(), Card.Host.Clock,
             Options.Create(Card.Residue),
             new FaultClient(() => (ICompletedCardWorkspaceClient)Wire.Directory.Resolve(Binding.RunnerId), this),
             Options.Create(new Antiphon.Server.Application.Settings.PhoneHomeRunnerSettings
@@ -407,7 +415,6 @@ internal sealed class CompletedCardMirrorFixture : IAsyncDisposable
             BeforeIntentAsync = BeforeIntent,
             AfterIntentAsync = AfterIntent,
         };
-        return await producer.TryAsync(EndpointId, null, ct);
     }
 
     public async Task<AgentTask> TaskAsync()

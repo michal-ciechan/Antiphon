@@ -13,11 +13,11 @@ using TUnit.Core;
 
 namespace Antiphon.Tests.Application;
 
-/// <summary>CARD-1033 S1. Local Execute, cohort and settling gates. Mirror and scheduler vectors stay later slices.</summary>
+/// <summary>CARD-1033. Direct and scheduled cleanup admission.</summary>
 [Category("Integration")]
 [Category("Slow")]
-[ParallelLimiter<GitProcessSpawnLimit>]
-public sealed class CardWorktreeCleanupRecoveryTests
+[ParallelLimiter<ProcessSpawnLimit>]
+public sealed partial class CardWorktreeCleanupRecoveryTests
 {
     private static readonly string[] ExecuteVectors =
     [
