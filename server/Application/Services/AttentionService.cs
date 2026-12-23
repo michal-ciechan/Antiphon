@@ -427,12 +427,14 @@ public sealed partial class AttentionService
                     var sync = kind == BlockedKind.RunnerSync;
                     var key = sync ? "blocked-sync" : "blocked-report";
                     var facts = $"{summary} · {seat}";
+                    var observed = occupancy is { GeneratedAt: var stamp } && stamp != default
+                        ? $" · seat sample {stamp:O}" : "";
                     var title = task.Title.Length > 100 ? task.Title[..99] + "…" : task.Title;
                     items.Add(new AttentionItemDto(
                         sync ? AttentionKind.BlockedRunnerSync : AttentionKind.BlockedReportCompleted,
                         sync && occupied ? AlertSeverity.Warning : AlertSeverity.Info,
                         task.Id, task.AgentSessionId, task.AgentId, null, task.Title, $"{title} · {facts}",
-                        Evidence($"{facts} · blocked at {block.At:O} · sample {occupancy?.GeneratedAt:O}", null),
+                        Excerpt($"{facts} · blocked at {block.At:O}{observed}"),
                         at, costs.GetValueOrDefault(task.Id), [AttentionAction.OpenDrawer], CardId: task.CardId,
                         ConditionKey: $"{key}:{task.Id:N}:{block.EventId:N}"));
                     continue;
@@ -506,7 +508,7 @@ public sealed partial class AttentionService
     private AttentionItemDto? BlockedAge(AgentTask task, AgentTaskEventDto block, BlockedKind kind, DateTime now, decimal cost)
     {
         var age = now - block.At;
-        if (age < TimeSpan.FromMinutes(_delegation.BlockedWarningMinutes)) return null;
+        if (block.At == default || age < TimeSpan.FromMinutes(_delegation.BlockedWarningMinutes)) return null;
         var error = age >= TimeSpan.FromMinutes(_delegation.BlockedErrorMinutes);
         var threshold = error ? _delegation.BlockedErrorMinutes : _delegation.BlockedWarningMinutes;
         return new(AttentionKind.BlockedAged, error ? AlertSeverity.Error : AlertSeverity.Warning,

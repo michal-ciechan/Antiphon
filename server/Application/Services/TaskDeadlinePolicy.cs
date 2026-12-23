@@ -138,19 +138,17 @@ internal static class TaskDeadlinePolicy
         ITaskDeadlineStore store, IReadOnlyList<AgentTask> tasks, DateTime now, CancellationToken ct)
     {
         var resumed = tasks.Where(t => t.DispatchedAt != null && t.AgentSessionId != null
-            && (t.RepliedAtSequence != null || t.RepliedAt >= t.DispatchedAt)).ToDictionary(t => t.Id);
-        if (resumed.Count == 0) return [];
+            && (t.RepliedAtSequence != null || t.RepliedAt >= t.DispatchedAt)).Select(t => t.Id).ToArray();
+        if (resumed.Length == 0) return [];
 
-        var events = await store.ListBlockIntervalsAsync(resumed.Keys.ToArray(), now, ct);
+        var events = await store.ListBlockIntervalsAsync(resumed, now, ct);
         var pauses = new Dictionary<Guid, TimeSpan>();
         foreach (var group in events.GroupBy(e => e.TaskId))
         {
-            var dispatch = resumed[group.Key].DispatchedAt;
             DateTime? start = null;
             var total = TimeSpan.Zero;
             foreach (var e in group)
             {
-                if (e.At < dispatch) continue;
                 if (e.Type is AgentTaskEventType.Blocked or AgentTaskEventType.Conflicted)
                     start ??= e.At;
                 else if (start is { } from && e.Reply is { } reply)
@@ -175,7 +173,8 @@ internal static class TaskDeadlinePolicy
         NonNegative(now - dispatched - paused);
 
     internal static string PauseSummary(TimeSpan paused) =>
-        $"Role ceiling excludes time Blocked ({(long)paused.TotalMinutes} min paused).";
+        $"Role ceiling excludes time Blocked ({(long)paused.TotalMinutes} min"
+        + (paused.Seconds == 0 ? "" : $" {paused.Seconds} s") + " paused).";
 
     /// <summary>
     /// The tightest deadline this task is closest to breaching, or null when none is armed, none
