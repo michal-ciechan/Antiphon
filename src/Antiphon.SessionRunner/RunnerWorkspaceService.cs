@@ -77,13 +77,19 @@ public sealed partial class RunnerWorkspaceService
         _cloneSource = policy.PrimaryCloneSource;
         _startProcess = startProcess;
         _repository = policy.PrimaryPath;
-        // Admission compares slash-normalized paths on every host, including Windows.
-        var allowedRoot = allowedCwd.Replace('\\', '/').TrimEnd('/');
-        _worktreeRoot = allowedRoot + "/worktrees";
-        _verificationMetadataRoot = allowedRoot + "/verification-creations";
-        _bindingStateRoot = allowedRoot + "/workspace-bindings";
+        var roots = WorkspaceRoots(allowedCwd);
+        _worktreeRoot = roots.Worktrees;
+        _verificationMetadataRoot = roots.Allowed + "/verification-creations";
+        _bindingStateRoot = roots.Allowed + "/workspace-bindings";
         _timeout = timeout ?? TimeSpan.FromMinutes(10);
         _publishedBranch = publishedBranch;
+    }
+
+    // Admission compares slash-normalized paths on every host, including Windows.
+    internal static (string Allowed, string Worktrees) WorkspaceRoots(string allowedCwd)
+    {
+        var allowed = allowedCwd.Replace('\\', '/').TrimEnd('/');
+        return (allowed, allowed + "/worktrees");
     }
 
     public string WorktreeRoot => _worktreeRoot;

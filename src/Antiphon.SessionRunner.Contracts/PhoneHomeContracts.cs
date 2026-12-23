@@ -264,7 +264,23 @@ public sealed record PhoneHomeSetCapacityResponse(int Capacity, bool Persisted, 
 
 public sealed record WorkspaceSlotPoolSummary(int OpenQuarantines, int MaxQuarantinedDirectories)
 {
-    public bool Degraded => OpenQuarantines > MaxQuarantinedDirectories;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? QuarantinedBytes { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? FreeBytes { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? FloorBytes { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Reason => OpenQuarantines > MaxQuarantinedDirectories ? "quarantine_count"
+        : OpenQuarantines > 0 && FreeBytes < FloorBytes ? "disk_floor" : null;
+
+    public bool Degraded => Reason is not null;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? ShortfallBytes => Reason == "disk_floor" ? FloorBytes - FreeBytes : null;
 }
 
 public sealed record PhoneHomeCapacityHeartbeat(int Capacity, RunnerCodexCliVersionDto? CodexCli = null,

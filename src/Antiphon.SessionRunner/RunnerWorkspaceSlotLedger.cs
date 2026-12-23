@@ -147,8 +147,19 @@ public sealed class WorkspaceSlotLedgerState
 
     public WorkspaceSlotRecord? Slot(string id) => Slots.FirstOrDefault(slot => slot.Id == id);
 
-    internal WorkspaceSlotPoolSummary PoolSummary(int maximum) =>
-        new(QuarantinedDirectories.Count(entry => entry.IsOpen), maximum);
+    internal WorkspaceSlotPoolSummary PoolSummary(int maximum)
+    {
+        var open = 0;
+        // Even a list full of long.MaxValue estimates must not overflow after a ledger commit.
+        Int128 bytes = 0;
+        foreach (var entry in QuarantinedDirectories)
+        {
+            if (!entry.IsOpen) continue;
+            open++;
+            bytes += entry.Bytes;
+        }
+        return new(open, maximum) { QuarantinedBytes = bytes >= 0 && bytes <= long.MaxValue ? (long)bytes : null };
+    }
 }
 
 public sealed record DirectColdResetReceipt(

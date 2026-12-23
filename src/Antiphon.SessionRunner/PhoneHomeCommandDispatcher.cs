@@ -181,7 +181,21 @@ public sealed class PhoneHomeCommandDispatcher
         _slots = new RunnerWorkspaceSlotExecutor(Workspace, settings.RunnerId, null, _time);
     }
 
-    internal WorkspaceSlotPoolSummary? WorkspaceSlotPool => _slotLedger?.LastCommittedSummary;
+    internal WorkspaceSlotPoolSummary? WorkspaceSlotPool
+    {
+        get
+        {
+            if (_slotLedger?.LastCommittedSummary is not { } summary) return null;
+            // Free space can change between heartbeats without a ledger write or a lease attempt.
+            var root = RunnerWorkspaceService.WorkspaceRoots(_settings.AllowedCwd).Worktrees;
+            try { return RunnerWorkspaceSlotPool.WithVolume(summary, SlotDisk, root); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogDebug("Workspace slot volume observation unavailable ({Error})", ex.GetType().Name);
+                return null;
+            }
+        }
+    }
 
     /// <summary>
     /// CARD-0604: the same DTO the Capabilities operation answers with, exposed so registration

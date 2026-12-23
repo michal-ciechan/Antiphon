@@ -28,6 +28,24 @@ public sealed class C2440WorkspacePoolVisibilityTests
     private static JsonElement Wire(object value) => JsonSerializer.SerializeToElement(value, PhoneHomeFraming.Json);
     private sealed record LegacyHeartbeat(int Capacity);
 
+    // Previous server contract. Its getter ignores the transmitted flag, including disk-only refusals.
+    private sealed record CountHeartbeat(int Capacity, CountPool? WorkspaceSlotPool);
+    private sealed record CountPool(int OpenQuarantines, int MaxQuarantinedDirectories)
+    {
+        public bool Degraded => OpenQuarantines > MaxQuarantinedDirectories;
+    }
+
+    private static void CheckOldReader(JsonElement payload, int open, int maximum, bool degraded)
+    {
+        payload.Deserialize<LegacyHeartbeat>(PhoneHomeFraming.Json)!.Capacity.ShouldBe(2);
+        var prior = payload.Deserialize<CountHeartbeat>(PhoneHomeFraming.Json)!;
+        prior.Capacity.ShouldBe(2);
+        var sample = prior.WorkspaceSlotPool.ShouldNotBeNull();
+        sample.OpenQuarantines.ShouldBe(open);
+        sample.MaxQuarantinedDirectories.ShouldBe(maximum);
+        sample.Degraded.ShouldBe(degraded);
+    }
+
     private sealed record Sample(int Open, int Max, bool Degraded, long? Bytes = null,
         long? Free = null, long? Floor = null, string? Reason = null, long? Shortfall = null);
 
@@ -48,31 +66,25 @@ public sealed class C2440WorkspacePoolVisibilityTests
         present.ShouldBeTrue($"expected workspaceSlotPool for {pool.Open}/{pool.Max}");
         sample.GetProperty("openQuarantines").GetInt32().ShouldBe(pool.Open);
         sample.GetProperty("maxQuarantinedDirectories").GetInt32().ShouldBe(pool.Max);
-        if (!pool.Degraded && pool.Free.HasValue)
-            sample.GetProperty("freeBytes").GetInt64().ShouldBe(pool.Free.Value);
-        sample.GetProperty("degraded").GetBoolean().ShouldBe(pool.Degraded);
-
         var keys = new List<string> { "degraded", "maxQuarantinedDirectories", "openQuarantines" };
-        if (pool.Bytes is long bytes)
+        void CheckBytes(string key, long? value)
         {
-            keys.Add("quarantinedBytes");
-            sample.GetProperty("quarantinedBytes").GetInt64().ShouldBe(bytes);
+            if (value is null) return;
+            keys.Add(key);
+            sample.GetProperty(key).GetInt64().ShouldBe(value.Value);
         }
-        if (pool.Free is long free)
-        {
-            keys.AddRange(["freeBytes", "floorBytes"]);
-            if (pool.Degraded) sample.GetProperty("freeBytes").GetInt64().ShouldBe(free);
-            sample.GetProperty("floorBytes").GetInt64().ShouldBe(pool.Floor!.Value);
-        }
+
+        // At recovery, distinguish a stale reading from a wrong verdict at equality.
+        if (pool.Degraded) sample.GetProperty("degraded").GetBoolean().ShouldBeTrue();
+        CheckBytes("freeBytes", pool.Free);
+        if (!pool.Degraded) sample.GetProperty("degraded").GetBoolean().ShouldBeFalse();
+        CheckBytes("floorBytes", pool.Floor);
+        CheckBytes("quarantinedBytes", pool.Bytes);
+        CheckBytes("shortfallBytes", pool.Shortfall);
         if (pool.Reason is not null)
         {
             keys.Add("reason");
             sample.GetProperty("reason").GetString().ShouldBe(pool.Reason);
-        }
-        if (pool.Shortfall is long shortfall)
-        {
-            keys.Add("shortfallBytes");
-            sample.GetProperty("shortfallBytes").GetInt64().ShouldBe(shortfall);
         }
         sample.EnumerateObject().Select(p => p.Name).Order().ShouldBe(keys.Order());
     }
@@ -211,6 +223,7 @@ public sealed class C2440WorkspacePoolVisibilityTests
             await service.SendHeartbeatAsync(writer, link.Live.Epoch, ct);
             var payload = sender.Sent.Last().Payload!.Value;
             payload.TryGetProperty("hostStats", out _).ShouldBeFalse();
+            CheckOldReader(payload, 8, 100, false);
             Check(payload, expected);
             await link.ReceiptAsync(expected, ct);
             disk.Paths.Count.ShouldBe(before + 1);
@@ -237,7 +250,7 @@ public sealed class C2440WorkspacePoolVisibilityTests
         using var service = runner.Start(runner.Dispatcher(host));
         await using var link = await runner.ConnectAsync(service, ct);
         await link.ReportAsync(Pool(2, 1), ct);
-        await link.CheckCatalogueAsync(new(2, 1, true), ct);
+        await link.CheckCatalogueAsync(new(2, 1, true, Reason: "quarantine_count"), ct);
         using var sender = link.CreateSender();
         var writer = new PhoneHomeConnectionWriter(sender, PhoneHomeProtocol.DefaultMaxMessageUtf8Bytes);
         var disk = runner.Disk;
@@ -276,13 +289,18 @@ public sealed class C2440WorkspacePoolVisibilityTests
         var settings = runner.Settings;
         var now = runner.Fleet.Clock.GetUtcNow();
         var store = runner.Store;
+        var disk = runner.Disk;
+        var overLimit = new Sample(2, 1, true, 28, Reason: "quarantine_count");
+        var healthy = new Sample(1, 1, false, 17, 107_374_182_400, 21_474_836_480);
 
         async Task ProbeAsync(Sample? expected)
         {
+            var before = disk.Paths.Count;
             using var probe = runner.Start(runner.Dispatcher());
             await Should.ThrowAsync<HttpRequestException>(() => probe.RunConnectionAsync(ct));
             using var socket = new PhoneHomeTestWebSocket();
             await probe.SendHeartbeatAsync(new(socket, PhoneHomeProtocol.DefaultMaxMessageUtf8Bytes), 1, ct);
+            disk.Paths.Count.ShouldBe(before + (expected?.Free is null ? 0 : 1));
             var payload = socket.Sent.Single().Payload!.Value;
             payload.Deserialize<LegacyHeartbeat>(PhoneHomeFraming.Json)!.Capacity.ShouldBe(2);
             Check(payload, expected);
@@ -292,9 +310,9 @@ public sealed class C2440WorkspacePoolVisibilityTests
         {
             QuarantinedDirectories =
             [
-                new() { SlotId = "ws-01", DirId = "first", DirectoryGeneration = 1, Class = "filesystem", Reason = "cold-reset", Path = "private-path" },
-                new() { SlotId = "ws-01", DirId = "second", DirectoryGeneration = 2, Class = "custody", Reason = "lingering" },
-                new() { SlotId = "ws-02", DirId = "closed", DirectoryGeneration = 1, ClosedAt = now },
+                new() { SlotId = "ws-01", DirId = "first", Bytes = 11, DirectoryGeneration = 1, Class = "filesystem", Reason = "cold-reset", Path = "private-path" },
+                new() { SlotId = "ws-01", DirId = "second", Bytes = 17, DirectoryGeneration = 2, Class = "custody", Reason = "lingering" },
+                new() { SlotId = "ws-02", DirId = "closed", Bytes = 101, DirectoryGeneration = 1, ClosedAt = now },
             ],
         };
         store.Write(state);
@@ -311,14 +329,16 @@ public sealed class C2440WorkspacePoolVisibilityTests
         var writer = new PhoneHomeConnectionWriter(sender, PhoneHomeProtocol.DefaultMaxMessageUtf8Bytes);
         Task SendAsync() => service.SendHeartbeatAsync(writer, link.Live.Epoch, ct);
 
-        // The idle runner seeded before its first connection. No disk access during a heartbeat.
+        // A count breach is already decisive, even if the volume is unreadable.
+        disk.Failure = new IOException("volume unreadable");
         using (File.Open(store.LedgerPath, FileMode.Open, FileAccess.Read, FileShare.None))
             await SendAsync();
+        disk.Paths.Count.ShouldBe(0);
         var first = sender.Sent.Single().Payload!.Value;
-        first.Deserialize<LegacyHeartbeat>(PhoneHomeFraming.Json)!.Capacity.ShouldBe(2);
-        Check(first, new(2, 1, true));
+        CheckOldReader(first, 2, 1, true);
+        Check(first, overLimit);
         first.GetRawText().ShouldNotContain("private-path");
-        await link.ReceiptAsync(new(2, 1, true), ct);
+        await link.ReceiptAsync(overLimit, ct);
         runner.Workspace.SlotPool.ShouldBeNull();
 
         using var pool = dispatcher.WorkspaceForTest().SlotPool.ShouldNotBeNull();
@@ -332,25 +352,28 @@ public sealed class C2440WorkspacePoolVisibilityTests
         state.Slots.Add(new() { Id = "ws-03", State = WorkspaceSlotStates.Retiring });
         store.Write(state);
         // Admission must use the staged ledger even though the heartbeat still reports two.
-        var disk = runner.Disk;
+        disk.Failure = null;
         disk.Free = 0;
         (await Should.ThrowAsync<PhoneHomeAdmissionException>(() => pool.LeaseAsync(request, ct)))
             .Message.ShouldBe(WorkspaceSlotCodes.PoolDegraded);
         disk.Free = disk.Total;
         (await Should.ThrowAsync<PhoneHomeAdmissionException>(() => pool.LeaseAsync(request, ct)))
             .Message.ShouldStartWith(WorkspaceSlotCodes.BranchCheckedOut);
+        disk.Failure = new IOException("admission probe failed");
+        (await Should.ThrowAsync<IOException>(() => pool.LeaseAsync(request, ct))).Message.ShouldBe("admission probe failed");
+        disk.Failure = null;
         var obstruction = Directory.CreateDirectory(store.LedgerPath + ".tmp");
         await Should.ThrowAsync<UnauthorizedAccessException>(() => pool.RecoverAsync(null, ct));
         obstruction.Delete();
         store.Read().Slots.Single().State.ShouldBe(WorkspaceSlotStates.Retiring);
         await SendAsync();
-        await link.ReceiptAsync(new(2, 1, true), ct);
+        await link.ReceiptAsync(overLimit, ct);
 
         await pool.RecoverAsync(null, ct);
         store.Read().Slots.Single().State.ShouldBe(WorkspaceSlotStates.Free);
         sender.FailNextSend(new IOException("dropped heartbeat"));
         await Should.ThrowAsync<IOException>(SendAsync);
-        await link.ReceiptAsync(new(2, 1, true), ct);
+        await link.ReceiptAsync(overLimit, ct);
         var hold = sender.HoldNextSend();
         // Keep the old sample in flight so only the queued heartbeat can deliver recovery.
         var busy = writer.SendAsync(sender.Sent[0] with { RequestId = Guid.NewGuid() }, ct);
@@ -360,16 +383,16 @@ public sealed class C2440WorkspacePoolVisibilityTests
             await hold.Entered.Task.WaitAsync(ct);
             queued = SendAsync();
             queued.IsCompleted.ShouldBeFalse();
-            await link.ReceiptAsync(new(2, 1, true), ct);
+            await link.ReceiptAsync(overLimit, ct);
         }
         finally
         {
             hold.Release.TrySetResult();
             await Task.WhenAll(busy, queued ?? Task.CompletedTask);
         }
-        await link.ReceiptAsync(new(1, 1, false), ct);
+        await link.ReceiptAsync(healthy, ct);
         sender.Overlaps.ShouldBe(0);
-        await ProbeAsync(new(1, 1, false));
+        await ProbeAsync(healthy);
         state.QuarantinedDirectories[0].ClosedAt = null;
         state.Slots.Clear();
         state.Slots.Add(new()
@@ -383,7 +406,21 @@ public sealed class C2440WorkspacePoolVisibilityTests
         (await Should.ThrowAsync<PhoneHomeAdmissionException>(() => pool.LeaseAsync(fresh, ct)))
             .Message.ShouldBe(WorkspaceSlotCodes.PoolDegraded);
         settings.AllowedCwd = runner.Root.CreateSubdirectory("empty").FullName;
-        await ProbeAsync(new(0, 1, false));
+        await ProbeAsync(new(0, 1, false, 0));
+        disk.Measures.ShouldBe(0);
+
+        using var overflow = new RunnerWorkspaceSlotLedger(runner.Root.CreateSubdirectory("overflow").FullName);
+        overflow.ObservePool(1, NullLogger.Instance);
+        overflow.Write(new()
+        {
+            QuarantinedDirectories =
+            [
+                new() { DirId = "large", Bytes = long.MaxValue },
+                new() { DirId = "extra", Bytes = 1 },
+            ],
+        });
+        overflow.Read().QuarantinedDirectories.Select(d => d.Bytes).ShouldBe(new[] { long.MaxValue, 1L });
+        Check(Wire(new { workspaceSlotPool = overflow.LastCommittedSummary }), new(2, 1, true, Reason: "quarantine_count"));
     }
 
     [Test]
@@ -419,9 +456,9 @@ public sealed class C2440WorkspacePoolVisibilityTests
         var registration = Request("east");
         await using var east = await fleet.ConnectAsync(registration, ct);
         await east.ReportAsync(Pool(5, 4), ct);
-        await AssertRowsAsync(new(5, 4, true));
+        await AssertRowsAsync(new(5, 4, true, Reason: "quarantine_count"));
         await east.ReportAsync(Pool(0, 0), ct, east.Live.Epoch + 1);
-        await AssertRowsAsync(new(5, 4, true));
+        await AssertRowsAsync(new(5, 4, true, Reason: "quarantine_count"));
         await east.ReportAsync(Pool(4, 4), ct);
         await AssertRowsAsync(new(4, 4, false));
         await east.ReportAsync(Pool(0, 0), ct);
@@ -433,21 +470,21 @@ public sealed class C2440WorkspacePoolVisibilityTests
         await east.ReportAsync(new { capacity = 2 }, ct);
         await AssertRowsAsync(null);
         await east.ReportAsync(Pool(5, 4), ct);
-        await AssertRowsAsync(new(5, 4, true));
+        await AssertRowsAsync(new(5, 4, true, Reason: "quarantine_count"));
         await using var next = await fleet.ConnectAsync(registration, ct);
         await AssertRowsAsync(null);
         await next.ReportAsync(Pool(5, 4), ct);
-        await AssertRowsAsync(new(5, 4, true));
+        await AssertRowsAsync(new(5, 4, true, Reason: "quarantine_count"));
         next.Live.DispatchEligible = false;
         await AssertRowsAsync(null, eligible: false);
         fleet.Directory.MarkRecovered(next.Live);
         await next.ReportAsync(Pool(5, 4), ct);
-        await AssertRowsAsync(new(5, 4, true));
+        await AssertRowsAsync(new(5, 4, true, Reason: "quarantine_count"));
         fleet.Clock.Advance(TimeSpan.FromSeconds(61));
         await AssertRowsAsync(null, eligible: false);
         await using var connected = await fleet.ConnectAsync(registration, ct);
         await connected.ReportAsync(Pool(5, 4), ct);
-        await AssertRowsAsync(new(5, 4, true));
+        await AssertRowsAsync(new(5, 4, true, Reason: "quarantine_count"));
         await connected.Socket.CloseAsync(System.Net.WebSockets.WebSocketCloseStatus.NormalClosure, "closed", ct);
         await AssertRowsAsync(null, eligible: false);
     }
