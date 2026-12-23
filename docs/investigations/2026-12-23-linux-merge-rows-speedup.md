@@ -103,6 +103,28 @@ These are sums of recorded row times, not new measurements. No reason for `Seria
 that introduced it. In two overlapping runs of all 34 rows on the unchanged tool, every row had the same counts as in
 its own run.
 
+## Overhead of the runs and tooling (2026-12-23)
+
+Writing the reports is not the cost: finalization takes under 0.1 s. Waiting for build slots is. Over 114 retained
+runs it took 20% of the wall time, and 61 of those runs waited at all.
+
+| Fix on master | Before | After |
+|---|---|---|
+| A queued waiter asks again after 1 s per place in the queue, not every 15 s (checkpoint tool and `build-slot`) | Two runs sharing one slot on a private broker: 177 s | 127 and 115 s |
+| Child processes of the checkpoint tool send no .NET telemetry; the test platform waited up to 3 s for it on exit | Three-row Mac run: 14.4 and 18.4 s | 11.5 and 12.7 s |
+
+Still open, best first; each changes a rule that belongs to the owner:
+
+1. Keep the build's slot for that build's first row instead of queueing again. It changes fairness between tasks.
+2. Filter the invariant rows by namespace instead of category: the `Antiphon.Tests` row took 54.3 and then 37.7 s, one
+   sample each, with the same tests selected.
+3. Skip the 60 s probe when the connection is refused, no slot address is configured and the host is not Windows.
+4. Build with `--no-restore` when package inputs are unchanged: about 9 s over 20 builds, and it needs a check for that.
+5. Start the built test host directly instead of `dotnet run`: about 8 to 10 s over 34 rows.
+
+Not recommended: one test host for all rows of a project. It saves about 15 s and loses each row's own timeout and
+crash isolation. `build.slots` in a manifest is read but never used; only `--slots off` turns slots off.
+
 ## Decisions for the owner
 
 Nothing in this list is on master. Savings are Mac figures; "estimate" means no prototype was timed. Prototypes are
