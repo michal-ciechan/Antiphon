@@ -147,6 +147,10 @@ public sealed class BuildSlotScriptTests
                     return new(200, "{\"leaseId\":null,\"maxCpuCount\":5,\"occupied\":0,\"budget\":2,\"expiresAtUtc\":null,\"unlimited\":true}");
                 case "busy":
                     return new(409, "{\"type\":\"build_slot_busy\",\"title\":\"build_slot_busy\",\"status\":409,\"occupied\":2,\"budget\":2,\"queuePosition\":1,\"retryAfterMs\":10}");
+                case "busy_head":
+                    return new(409, "{\"type\":\"build_slot_busy\",\"title\":\"build_slot_busy\",\"status\":409,\"occupied\":2,\"budget\":2,\"queuePosition\":1,\"retryAfterMs\":15000}");
+                case "busy_deep":
+                    return new(409, "{\"type\":\"build_slot_busy\",\"title\":\"build_slot_busy\",\"status\":409,\"occupied\":2,\"budget\":2,\"queuePosition\":40,\"retryAfterMs\":15000}");
                 case "memory_floor":
                     return new(409, "{\"type\":\"build_slot_memory_floor\",\"title\":\"build_slot_memory_floor\",\"status\":409,\"availableMb\":1000,\"floorMb\":6144,\"queuePosition\":1,\"retryAfterMs\":10}");
                 case "notfound":
@@ -274,6 +278,17 @@ public sealed class BuildSlotScriptTests
         floor.LineCount("^BUILD SLOT timeout after 2s position=1$").ShouldBe(1);
         floor.Clock.GetUtcNow().ShouldBeGreaterThanOrEqualTo(NightlyFixture.DefaultNow.AddSeconds(2));
         floor.Clock.GetUtcNow().ShouldBeLessThan(NightlyFixture.DefaultNow.AddSeconds(3), "the 250 ms floor of the broker's retry hint");
+    }
+
+    [Test]
+    public void Wrapper_near_the_head_of_the_queue_asks_again_before_the_brokers_interval()
+    {
+        foreach (var (answer, seconds) in new[] { ("busy_head", 1), ("busy_deep", 15) })
+        {
+            using var w = new SlotWorld(answer, "granted");
+            w.Run("--label", "queued", "--", "dotnet", "build", "tests/X").ShouldBe(0);
+            w.LineCount("^BUILD SLOT granted lease=" + Lease + " waited=" + seconds + "s maxcpucount=3$").ShouldBe(1, answer);
+        }
     }
 
     [Test]

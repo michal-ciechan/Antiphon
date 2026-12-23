@@ -680,6 +680,10 @@ namespace Antiphon.Nightly
                         return new BuildSlotLease { Outcome = BuildSlotOutcome.Timeout, WaitedSeconds = Whole(elapsed), Endpoint = endpoint, Position = position };
                     }
                     sleepMs = retryOverride > 0 ? retryOverride : Math.Min(Math.Max(Int(json, "retryAfterMs"), 250), 60000);
+                    // The broker never calls back: a busy waiter asks after one second per place in its queue, never later
+                    // than the broker's interval (BuildSlotClient.QueuedDelay is the checkpoint tool's same rule).
+                    if (retryOverride <= 0 && type == "build_slot_busy" && position > 0)
+                        sleepMs = Math.Min(sleepMs, Math.Min(position, 60) * 1000);
                     // Once a minute (and whenever the reason changes) the wait is visible in the transcript.
                     if (type != lastState || elapsed - lastPrinted >= 60)
                     {
