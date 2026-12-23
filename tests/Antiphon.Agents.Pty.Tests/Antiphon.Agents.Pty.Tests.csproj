@@ -20,6 +20,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- S0 uses the production normalizer, which moved from SessionRunner to SessionRunner.Abstractions. -->
+    <Compile Include="../../src/Antiphon.SessionRunner*/TranscriptNormalizer.cs" Link="TestSupport/TranscriptNormalizer.cs" />
     <!-- Golden recordings of REAL Claude PTY bytes — replayed to pin our parsers/detectors/screen
          reconstruction against ground truth. Copied verbatim to the test output. -->
     <Content Include="golden\**\*" CopyToOutputDirectory="PreserveNewest" />
@@ -42,8 +44,6 @@
     <ProjectReference Include="..\..\src\Antiphon.FakeLlmApi\Antiphon.FakeLlmApi.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Native qualification must use the production normalizer, not a second interpretation. -->
-    <Compile Include="../../src/Antiphon.SessionRunner/TranscriptNormalizer.cs" Link="TestSupport/TranscriptNormalizer.cs" />
     <Compile Include="..\Shared\TestClassificationMetadata.cs" Link="TestSupport\TestClassificationMetadata.cs" />
     <Compile Include="..\Shared\TestClassificationGuardTests.cs" Link="TestSupport\TestClassificationGuardTests.cs" />
     <None Include="slow-tests-allowlist.txt" CopyToOutputDirectory="PreserveNewest" />
