@@ -26,13 +26,14 @@ public sealed partial class AgentTaskDispatcher
         }
     }
 
-    private Task<bool> TryHoldCeilingAsync(AgentTask task, DateTime generation, CancellationToken ct) =>
-        _replies is null ? HoldCeilingLockedAsync(task, generation, ct)
+    private Task<bool> TryHoldCeilingAsync(AgentTask task, DateTime generation, TimeSpan paused, CancellationToken ct) =>
+        _replies is null ? HoldCeilingLockedAsync(task, generation, paused, ct)
             : _replies.WithSessionSettlementAsync(task.AgentSessionId!.Value,
-                () => HoldCeilingLockedAsync(task, generation, ct), ct);
+                () => HoldCeilingLockedAsync(task, generation, paused, ct), ct);
 
-    private async Task<bool> HoldCeilingLockedAsync(AgentTask task, DateTime generation, CancellationToken ct)
+    private async Task<bool> HoldCeilingLockedAsync(AgentTask task, DateTime generation, TimeSpan paused, CancellationToken ct)
     {
+        var revision = task.ConcurrencyToken;
         var attempt = task.Attempt;
         var dispatch = task.DispatchedAt;
         var sessionId = task.AgentSessionId!.Value;
@@ -41,14 +42,15 @@ public sealed partial class AgentTaskDispatcher
         try
         {
             await _partials.ReloadAsync(task, ct);
-            if (task.Attempt != attempt || task.DispatchedAt != dispatch || task.AgentSessionId != sessionId
+            if (task.ConcurrencyToken != revision || task.Attempt != attempt || task.DispatchedAt != dispatch || task.AgentSessionId != sessionId
                 || task.Status is not (AgentTaskStatus.Dispatched or AgentTaskStatus.Working)) return false;
             var session = await _partials.CeilingSessionAsync(sessionId, ct);
             // An uncertain observation cannot establish either a new hold or an idle failure.
             if (session is null || generation == default || session.StartedAt != generation
                 || session.Status != SessionStatus.Running || session.EndedAt is not null
                 || _runtime?.RemoteInventoryPending(session.RunnerId) == true) return false;
-            var verdict = await TaskDeadlinePolicy.EvaluateAsync(_partials.Deadlines, task, UtcNow(), _settings, ct);
+            var now = UtcNow();
+            var verdict = await TaskDeadlinePolicy.EvaluateAsync(_partials.Deadlines, task, now, _settings, ct, paused: paused);
             if (verdict is not { Breached: true, Kind: TaskDeadlinePolicy.DeadlineKind.Ceiling, Boot: null, Working: true })
                 return false;
             if (!CeilingHoldFacts.CanHold(task.Status, generation, session.StartedAt,
@@ -56,7 +58,6 @@ public sealed partial class AgentTaskDispatcher
                 verdict.Working, verdict.Boot is not null, verdict.PhaseDeadline?.Breached == true)) return false;
             if (CeilingHoldFacts.Active(task)) return true;
             if (task.ResolvedCeilingMinutes is null) CeilingHoldFacts.Resolve(task, _settings);
-            var now = UtcNow();
             task.Status = AgentTaskStatus.Working;
             task.CeilingHoldEpisodeId = Guid.NewGuid();
             task.CeilingHeldAt = now;
@@ -69,9 +70,9 @@ public sealed partial class AgentTaskDispatcher
             var held = new AgentTaskEvent { Id = Guid.NewGuid(), AgentTaskId = task.Id,
                 Type = AgentTaskEventType.Held, At = now,
                 Detail = $"ceiling-hold episode={task.CeilingHoldEpisodeId:D}; attempt={attempt}; session={sessionId:D}; generation={generation:O}. "
-                    + "The delegate continues, stays Working and counted. next=decide" };
+                    + $"{TaskDeadlinePolicy.PauseSummary(paused)} The delegate continues, stays Working and counted. next=decide" };
             _partials.AddTaskEvent(held);
-            var facts = await CeilingHoldFacts.DescribeAsync(_partials.CeilingFacts, task, now, _settings, ct);
+            var facts = await CeilingHoldFacts.DescribeAsync(_partials.CeilingFacts, task, now, _settings, ct, paused, verdict);
             var parent = task.ParentSessionId is { } parentId ? await _partials.ParentSessionAsync(parentId, ct) : null;
             var id = Guid.NewGuid();
             var body = $"[task {DelegationReportFormatter.Short(task.Id)} held] task={task.Id:D} attempt={attempt} "

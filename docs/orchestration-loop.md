@@ -2063,7 +2063,7 @@ transcript, then keep waiting, reply through the session, or explicitly Stop and
 agent. Owner and test pins: [session runtime invariants](session-runtime-invariants.md) ("A taskless
 AlwaysOn boot stall is detection, never a stop").
 
-**A session past the general deadline is Failed, not recovered, when it has ingested rows.** The model-wait (20) and local-execution (90) clocks and the 240-minute ceiling fail the task without killing or retrying; the reason names the clock and the session. Bind-refusal recovery is not attempted on a session that has ingested rows — an overdue mid-turn worker is still working, not an unbound success (CARD-0551). The session was NOT killed; read it before you decide.
+**A Blocked task keeps its remaining role budget.** The default 240-minute ceiling pauses while Blocked and resumes on an accepted answer. At the ceiling a confirmed Working session stays counted pending a typed decision. A confirmed idle session with transcript evidence can fail. An uncertain observation defers action, and boot stalls remain detection only. The 20-minute model-wait and 90-minute tool deadlines still take precedence when breached. These deadlines neither kill nor retry the session. Read the session before deciding. Bind-refusal recovery still requires an empty transcript (CARD-0551). The independent Blocked age warning and error require no seat and grant no release authority (CARD-1081).
 
 **A Check-role task settles Succeeded when it has produced a reading (CARD-0302).** `LOOKS STUCK` /
 `BLOCKED` in that reading is evidence on the **checked** task (its Check event / parent `[check …]`

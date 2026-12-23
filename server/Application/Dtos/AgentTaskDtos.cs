@@ -571,6 +571,8 @@ public enum BlockedKind
     CostCeiling = 2,
     RoutingExhausted = 3,
     SubscriptionQuota = 4,
+    RunnerSync = 5,
+    ReportCompleted = 6,
 }
 
 /// <summary>Where an answer to a blocked delegate was typed (CARD-0033). Recorded on the Replied event.</summary>
@@ -635,7 +637,11 @@ public sealed record AgentTaskEventDto(
     Guid? LandingOperationId = null,
     LandPublicationOutcome? LandingPublication = null,
     LandCleanupStatus? LandingCleanup = null,
-    LandOperationMode? LandingMode = null);
+    LandOperationMode? LandingMode = null)
+{
+    // Internal correlation with ReportSettlementEvidence, never part of the timeline contract.
+    internal Guid EventId { get; init; }
+}
 
 /// <summary>
 /// What the delegate script gets back — enough to print, not enough to poll with. The warning is

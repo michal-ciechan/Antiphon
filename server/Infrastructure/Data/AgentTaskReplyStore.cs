@@ -264,9 +264,9 @@ public sealed class AgentTaskReplyStore(AppDbContext db) : IAgentTaskReplyStore
     public Task<List<AgentTaskEventDto>> ListEventDtosAsync(Guid taskId, CancellationToken ct) =>
         db.AgentTaskEvents.AsNoTracking()
             .Where(e => e.AgentTaskId == taskId)
-            .OrderBy(e => e.At)
+            .OrderBy(e => e.At).ThenBy(e => e.Id)
             .Select(e => new AgentTaskEventDto(e.Type, e.ModelLevel, e.Detail, e.At,
-                e.LandingOperationId, e.LandingPublication, e.LandingCleanup, e.LandingMode))
+                e.LandingOperationId, e.LandingPublication, e.LandingCleanup, e.LandingMode) { EventId = e.Id })
             .ToListAsync(ct);
 
     public async Task<ReplyLiveQuestion?> FindLiveQuestionAsync(Guid sessionId, CancellationToken ct)

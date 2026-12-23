@@ -235,6 +235,9 @@ export type AttentionKind =
   /** A runner reports a workspace slot transition delayed for at least five minutes. */
   | 'WorkspaceSlotTransitionStuck'
   | 'CardPublicationReview'
+  | 'BlockedRunnerSync'
+  | 'BlockedReportCompleted'
+  | 'BlockedAged'
 
 /** Verbs the server already serves. The row names them so the client never infers them from kind. */
 export type AttentionAction =

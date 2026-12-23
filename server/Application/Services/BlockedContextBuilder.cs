@@ -1,4 +1,6 @@
+using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Domain;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 
@@ -8,7 +10,7 @@ namespace Antiphon.Server.Application.Services;
 /// CARD-0033: project a Blocked task into the question, prior rounds and (bounded) git progress
 /// the drawer and attention rows share. Null when the task is not Blocked.
 /// </summary>
-internal static class BlockedContextBuilder
+internal static partial class BlockedContextBuilder
 {
     private static readonly TimeSpan ProgressBudget = TimeSpan.FromSeconds(2);
 
@@ -23,11 +25,14 @@ internal static class BlockedContextBuilder
         if (task.Status != AgentTaskStatus.Blocked)
             return null;
 
-        var kind = Classify(task, events);
+        var current = Describe(task, events);
+        var kind = current.Kind;
         var round = CurrentRound(events);
-        var blockedAt = LatestBlockAt(events) ?? task.CompletedAt ?? task.DispatchedAt ?? task.CreatedAt;
-        var retainedQuestion = BlockedNote.RetainedQuestion(task, LatestBlockDetail(events));
-        var (question, context) = QuestionAndContext(kind, task, retainedQuestion);
+        var blockedAt = current.Event?.At ?? task.CompletedAt ?? task.DispatchedAt ?? task.CreatedAt;
+        var retainedQuestion = BlockedNote.RetainedQuestion(task, current.Event?.Detail);
+        var (question, context) = current.Summary is { } summary
+            ? (summary, current.Guidance(task))
+            : QuestionAndContext(kind, task, retainedQuestion);
         if (confirmedPark && kind == BlockedKind.Question)
         {
             const string released =
@@ -37,14 +42,7 @@ internal static class BlockedContextBuilder
 
         var prior = PriorRounds(events);
         var progress = await ProgressAsync(task, events, probe, ct);
-        var (canAnswer, cannotAnswer) = Answerability(kind, task);
-        // A confirmed park can still be answered after the old session is gone. Cost, routing
-        // and quota refusals stay refusals.
-        if (confirmedPark && cannotAnswer == "The delegate's session is no longer available.")
-        {
-            canAnswer = true;
-            cannotAnswer = null;
-        }
+        var (canAnswer, cannotAnswer) = Answerability(current, task, confirmedPark);
 
         var mergeTaskId = kind == BlockedKind.MergeConflict
             ? family
@@ -70,24 +68,122 @@ internal static class BlockedContextBuilder
             reason, authority, canContinue, task.AutoContinuedAt);
     }
 
-    public static BlockedKind Classify(AgentTask task, IReadOnlyList<AgentTaskEventDto> events)
+    internal sealed record CurrentBlock(BlockedKind Kind, AgentTaskEventDto? Event, string? Summary = null,
+        string? Reason = null, bool MissingReport = false)
     {
+        internal bool NeedsReport(AgentTask task) => MissingReport
+            || Kind == BlockedKind.RunnerSync && Reason != RemoteSettlementSyncReasons.LeaseBusy
+                && task.NextStage == PipelineHandoffKind.Decide
+                && task.NextHandoff?.StartsWith($"Runner sync blocked ({Reason}):", StringComparison.Ordinal) == true;
+
+        internal string Guidance(AgentTask task) => MissingReport
+            ? "Request a fresh full completion report with its closing token to confirm the pushed commit."
+            : NeedsReport(task) ? task.NextHandoff!
+            : Reason == RemoteSettlementSyncReasons.LeaseBusy
+                ? "The report is retained. Wait for desktop sync. Lease contention alone needs no reply."
+                : "Inspect the task and its settlement. No new report has been requested.";
+    }
+
+    // All projections read one task's timeline ordered by At, then Id. History still counts
+    // every round, but a previous dispatch cannot establish the reason or age of this block.
+    internal static CurrentBlock Describe(AgentTask task, IEnumerable<AgentTaskEventDto> events)
+    {
+        var block = events.LastOrDefault(e =>
+            (task.DispatchedAt is null || e.At >= task.DispatchedAt)
+            && (e.Type is AgentTaskEventType.Blocked or AgentTaskEventType.Conflicted
+                || task.DispatchedAt is null && e.Type is AgentTaskEventType.Retried
+                    or AgentTaskEventType.Rerouted or AgentTaskEventType.Escalated));
+        if (block?.Type is not (AgentTaskEventType.Blocked or AgentTaskEventType.Conflicted))
+            block = null;
         if (task.FailureCode == AgentTaskFailureCode.SubscriptionQuotaExceeded)
-            return BlockedKind.SubscriptionQuota;
-        var latest = events.LastOrDefault(e =>
-            e.Type is AgentTaskEventType.Blocked or AgentTaskEventType.Conflicted);
-        if (latest?.Type == AgentTaskEventType.Conflicted)
-            return BlockedKind.MergeConflict;
-        if (task.FailureReason is { } reason)
+            return new(BlockedKind.SubscriptionQuota, block);
+        if (block?.Type == AgentTaskEventType.Conflicted)
+            return new(BlockedKind.MergeConflict, block);
+        if (task.FailureReason?.StartsWith(BlockedQuestion.CostCeilingPrefix, StringComparison.Ordinal) == true)
+            return new(BlockedKind.CostCeiling, block);
+        if (task.FailureReason?.StartsWith(ComplexityRoutingService.RoutingExhaustedPrefix, StringComparison.Ordinal) == true)
+            return new(BlockedKind.RoutingExhausted, block);
+
+        var question = new CurrentBlock(BlockedKind.Question, block);
+        if (block is null || task.ReportEvidence is AgentTaskReportEvidence.QuestionHeuristic or AgentTaskReportEvidence.UnmarkedWaiting)
+            return question;
+
+        const string bind = "Blocked: bind refusal recovery cannot confirm the runner's pushed commit (";
+        var missing = block.Detail.StartsWith(bind, StringComparison.Ordinal);
+        var done = false;
+        if (!missing)
         {
-            if (reason.StartsWith(BlockedQuestion.CostCeilingPrefix, StringComparison.Ordinal))
-                return BlockedKind.CostCeiling;
-            if (reason.StartsWith(ComplexityRoutingService.RoutingExhaustedPrefix, StringComparison.Ordinal))
-                return BlockedKind.RoutingExhausted;
+            var report = ReportEvent().Match(block.Detail);
+            if (!report.Success) return question;
+            done = report.Groups["done"].Success;
+            if (!done && task.ReportEvidence != (report.Groups["nudge"].Success
+                    ? AgentTaskReportEvidence.UnmarkedAfterNudge : AgentTaskReportEvidence.FinalMessageMissing))
+                return question;
         }
 
-        return BlockedKind.Question;
+        var evidence = TaskProgressJson.TryReadEvidence(task.CompletionProgressEvidenceJson);
+        var sync = evidence?.RemoteSync;
+        if (sync?.Attempt != task.Attempt
+            || evidence?.ReportSettlement is { } link && (link.Attempt != task.Attempt || link.EventId != block.EventId)
+            || missing && task.RecoveredAt != block.At)
+            sync = null;
+
+        string? reason;
+        if (missing)
+        {
+            var end = block.Detail.IndexOf(';', bind.Length);
+            var code = end > bind.Length ? block.Detail[bind.Length..end] : "";
+            reason = ReasonCode().IsMatch(code) ? code : "reason unknown";
+        }
+        else
+        {
+            reason = WarningReason(events, block.At);
+            if (reason is null && sync is not null)
+                reason = SettlementSyncDebtPolicy.BlockReason(task, new(sync.State, sync.Reason,
+                    DesktopAfterSha: sync.ConfirmedSha), evidence);
+        }
+        if (!done && reason is null) return question;
+
+        var origin = "pushed SHA unknown";
+        if (sync is { State: not RemoteSettlementSyncState.NoPushedProgress, ObservedSha: { } sha }
+            && GitObjectId.IsFull(sha) && RemoteWorkspaceService.OwnedBranch(task) is { } branch
+            && sync.FullRef == "refs/heads/" + branch
+            && sha != TaskProgressJson.TryReadBaseline(task.ProgressBaselineJson)?.Primary?.LocalSha)
+            origin = $"origin {sha}";
+
+        if (reason is null)
+            return new(BlockedKind.ReportCompleted, block, $"Report completed · settlement blocked · {origin}");
+        var state = missing ? "correlated report missing" : done ? "report completed" : "unmarked report retained";
+        return new(BlockedKind.RunnerSync, block, $"Runner sync blocked · {state} · {reason} · {origin}", reason, missing);
     }
+
+    private static string? WarningReason(IEnumerable<AgentTaskEventDto> events, DateTime at)
+    {
+        string? reason = null;
+        foreach (var e in events)
+        {
+            if (e.Type != AgentTaskEventType.Warning || e.At != at) continue;
+            var match = SyncWarning().Match(e.Detail);
+            if (!match.Success) continue;
+            var code = match.Groups[1].Value;
+            if (reason is not null && reason != code) return null;
+            reason = code;
+        }
+        return reason;
+    }
+
+    // AgentTaskReplyService.DescribeReported formats both counts with the writer's N0 culture.
+    private const string CountPattern = @"[0-9]+(?:[.,'’\p{Zs}٬][0-9]+)*";
+    [GeneratedRegex(@"\ADelegate reported " + CountPattern + @" characters(?: \(final message; "
+        + CountPattern + @" characters of mid-turn narration not included\))?"
+        + @"(?:(?<done> \(verdict: done\))|(?<nudge> \(no closing line; settled after one nudge\)))?\.\z")]
+    private static partial Regex ReportEvent();
+
+    [GeneratedRegex(@"\ARunner sync (?:unavailable|refused|synchronized|nopushedprogress): ([a-z][a-z0-9_]{0,127})\.")]
+    private static partial Regex SyncWarning();
+
+    [GeneratedRegex(@"\A[a-z][a-z0-9_]{0,127}\z")]
+    private static partial Regex ReasonCode();
 
     public static int CurrentRound(IReadOnlyList<AgentTaskEventDto> events)
     {
@@ -109,17 +205,6 @@ internal static class BlockedContextBuilder
             return question;
         return task.Result ?? "The delegate is blocked and gave no reason.";
     }
-
-    private static DateTime? LatestBlockAt(IReadOnlyList<AgentTaskEventDto> events) =>
-        events
-            .Where(e => e.Type is AgentTaskEventType.Blocked or AgentTaskEventType.Conflicted)
-            .Select(e => (DateTime?)e.At)
-            .LastOrDefault();
-
-    /// <summary>The latest Blocked event's detail when no Conflicted event came after it.</summary>
-    private static string? LatestBlockDetail(IReadOnlyList<AgentTaskEventDto> events) =>
-        events.LastOrDefault(e => e.Type is AgentTaskEventType.Blocked or AgentTaskEventType.Conflicted) is
-            { Type: AgentTaskEventType.Blocked } latest ? latest.Detail : null;
 
     private static (string Question, string? Context) QuestionAndContext(
         BlockedKind kind, AgentTask task, string? retainedQuestion)
@@ -183,11 +268,13 @@ internal static class BlockedContextBuilder
         return prior;
     }
 
-    private static (bool CanAnswer, string? Reason) Answerability(BlockedKind kind, AgentTask task)
+    private static (bool CanAnswer, string? Reason) Answerability(CurrentBlock current, AgentTask task, bool confirmedPark)
     {
-        if (kind is BlockedKind.CostCeiling or BlockedKind.RoutingExhausted or BlockedKind.SubscriptionQuota)
+        if (current.Kind is BlockedKind.CostCeiling or BlockedKind.RoutingExhausted or BlockedKind.SubscriptionQuota)
             return (false, task.FailureReason);
-        if (task.AgentSessionId is null)
+        if (current.Summary is not null && !current.NeedsReport(task))
+            return (false, "This block does not need an answer.");
+        if (!confirmedPark && task.AgentSessionId is null)
             return (false, "The delegate's session is no longer available.");
         return (true, null);
     }

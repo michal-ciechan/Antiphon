@@ -3938,8 +3938,8 @@ public sealed partial class AgentTaskDispatcher
     /// together by the shared <see cref="TaskDeadlinePolicy"/> and the tighter one wins:
     ///
     /// <list type="number">
-    /// <item><b>The hard ceiling</b> — <c>RolePolicyEntry.TimeoutMinutes</c> (240) wall-clock from
-    /// <c>DispatchedAt</c>, whatever the session is doing. This is the config the card is right
+    /// <item><b>The hard ceiling</b> — <c>RolePolicyEntry.TimeoutMinutes</c> (240) from
+    /// <c>DispatchedAt</c>, excluding completed Blocked waits. This is the config the card is right
     /// about: it was declared, defaulted to 60, and read NOWHERE, so a task that got its brief and
     /// then ran forever had no deadline at all. 240 rather than the shipped 60 because 5 of 247
     /// successful tasks (2.0%) ran past 60 minutes and the longest ran 2 732 — enabling the old
@@ -3989,6 +3989,8 @@ public sealed partial class AgentTaskDispatcher
         if (open.Count == 0)
             return 0;
 
+        var pauses = await TaskDeadlinePolicy.PausesAsync(_store.Deadlines, open, UtcNow(), ct);
+
         var failed = 0;
         foreach (var task in open)
         {
@@ -4001,7 +4003,7 @@ public sealed partial class AgentTaskDispatcher
             // tick. RunSweepAsync stays the outer net for anything outside the loop.
             try
             {
-                if (await TryFailOverdueAsync(task, ct))
+                if (await TryFailOverdueAsync(task, pauses.GetValueOrDefault(task.Id), ct))
                     failed++;
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -4040,7 +4042,7 @@ public sealed partial class AgentTaskDispatcher
     /// One task's pass through <see cref="FailOverdueTasksAsync"/>'s three gates. Returns true only
     /// when the task was actually failed.
     /// </summary>
-    private async Task<bool> TryFailOverdueAsync(AgentTask task, CancellationToken ct)
+    private async Task<bool> TryFailOverdueAsync(AgentTask task, TimeSpan paused, CancellationToken ct)
     {
         // Typed decisions are saved in another scope. A long-lived sweep context must
         // observe acknowledgement/rearm before using its outstanding-hold shortcut.
@@ -4053,7 +4055,8 @@ public sealed partial class AgentTaskDispatcher
 
         // First pass on the stored rows alone. TaskDeadlinePolicy returns null in one
         // comparison for anything not yet near a limit, so the ordinary tick costs nothing.
-        var suspected = await TaskDeadlinePolicy.EvaluateAsync(_store.Deadlines, task, UtcNow(), _settings, ct);
+        var revision = task.ConcurrencyToken;
+        var suspected = await TaskDeadlinePolicy.EvaluateAsync(_store.Deadlines, task, UtcNow(), _settings, ct, paused: paused);
         if (suspected is not { Breached: true })
             return false;
 
@@ -4114,9 +4117,11 @@ public sealed partial class AgentTaskDispatcher
         }
         var wait = _providerWait is null ? null : await _providerWait.ReadAsync(task.Id, true, ct);
         await _store.ReloadAsync(task, ct);
-        if (task.AgentSessionId != sessionId || task.Attempt != evaluatedAttempt || task.DispatchedAt != evaluatedDispatch
+        // A live answer can close a new pause without changing the attempt or session.
+        if (task.ConcurrencyToken != revision || task.AgentSessionId != sessionId
+            || task.Attempt != evaluatedAttempt || task.DispatchedAt != evaluatedDispatch
             || task.Status is not (AgentTaskStatus.Dispatched or AgentTaskStatus.Working)) return false;
-        var verdict = await TaskDeadlinePolicy.EvaluateAsync(_store.Deadlines, task, UtcNow(), _settings, ct, wait);
+        var verdict = await TaskDeadlinePolicy.EvaluateAsync(_store.Deadlines, task, UtcNow(), _settings, ct, wait, paused);
         if (verdict is not { Breached: true })
         {
             _logger.LogInformation(
@@ -4151,7 +4156,7 @@ public sealed partial class AgentTaskDispatcher
                 return false;
             if (verdict.Working)
             {
-                await TryHoldCeilingAsync(task, generation, ct);
+                await TryHoldCeilingAsync(task, generation, paused, ct);
                 return false;
             }
         }

@@ -244,14 +244,9 @@ public sealed partial class AttentionService
         var costs = await LoadSubtreeCostsAsync(subjects, ct);
         var checkDigests = await LoadLatestCheckDigestsAsync(subjects, ct);
 
-        var routingBlocked = blocked
-            .Where(t => ComplexityRoutingService.IsListGoverned(t)
-                && t.FailureReason is not null
-                && t.FailureReason.StartsWith(ComplexityRoutingService.RoutingExhaustedPrefix, StringComparison.Ordinal))
-            .ToList();
-        var questionBlocked = blocked.Except(routingBlocked).ToList();
-        items.AddRange(await BuildBlockedAsync(questionBlocked, costs, checkDigests, ct));
-        items.AddRange(await BuildRoutingExhaustedItemsAsync(routingBlocked, costs, ct));
+        var occupancy = _seats?.Current;
+        items.AddRange(await BuildBlockedAsync(blocked, costs, checkDigests, now,
+            _attention.SeatWatchEnabled ? occupancy : null, ct));
         items.AddRange(await BuildCardNeedsDecisionAsync(ct));
         items.AddRange((await CardPublicationsAsync(null, ct)).Select(PublicationWarning));
         items.AddRange(await BuildImportedIssueNeedsReviewAsync(ct));
@@ -313,12 +308,11 @@ public sealed partial class AttentionService
         items.AddRange(BuildHostIoWaitItems(_hostIoWaitAttention?.Snapshot() ?? []));
         if (_attention.SeatWatchEnabled)
         {
-            var occupancy = _seats?.Current;
             items.AddRange(BuildSeatIdleItems(occupancy, now));
             items.AddRange(BuildOccupancyDivergenceItems(occupancy, now));
             items.AddRange(BuildSlotOrphanItems(occupancy, now));
         }
-        var supervision = await BuildSupervisionVisibilityItemsAsync(now, ct);
+        var supervision = await BuildSupervisionVisibilityItemsAsync(now, occupancy, ct);
         // CARD-0691 already folds a Stopping session's Failed task into the one SessionStopStuck
         // feed row. A second FailedTaskSessionHeld row would split that contract.
         var stopStuckSessions = items
@@ -404,26 +398,15 @@ public sealed partial class AttentionService
         IReadOnlyList<AgentTask> blocked,
         IReadOnlyDictionary<Guid, decimal> costs,
         IReadOnlyDictionary<Guid, CheckExplanation> checkDigests,
-        CancellationToken ct)
+        DateTime now, SeatOccupancySnapshot? occupancy, CancellationToken ct)
     {
         var items = new List<AttentionItemDto>();
-        if (blocked.Count == 0)
-            return items;
+        if (blocked.Count == 0) return items;
 
-        // SinceUtc wants the moment the task BECAME blocked. Two paths write that event and they do
-        // not agree on its type: the dispatcher's BlockAsync and the settlement-path question
-        // detector both write Blocked, but a merge-back conflict sets Status = Blocked while
-        // writing a CONFLICTED event (AgentTaskReplyService). Reading only Blocked events would
-        // silently date every conflicted task to its dispatch instead.
         var ids = blocked.Select(t => t.Id).ToList();
-        var events = await _store.ListBlockEventsAsync(ids, ct);
-        var blockedAt = events
-            .GroupBy(e => e.AgentTaskId)
-            .ToDictionary(g => g.Key, g => g.Max(e => e.At));
-        var latestBlock = events
-            .GroupBy(e => e.AgentTaskId)
-            .ToDictionary(g => g.Key, g => g.OrderBy(e => e.At).Last());
-        var latestType = latestBlock.ToDictionary(p => p.Key, p => p.Value.Type);
+        var events = (await _store.ListBlockEventsAsync(ids, ct)).ToLookup(e => e.AgentTaskId, e => e.Event);
+        var seats = BlockedSeats(occupancy, now);
+        var routing = new List<AgentTask>();
         var mergeChildren = await _store.ListOpenMergeChildrenAsync(ids, ct);
         var mergeByParent = mergeChildren
             .GroupBy(t => t.ParentTaskId!.Value)
@@ -431,8 +414,35 @@ public sealed partial class AttentionService
 
         foreach (var task in blocked)
         {
-            var at = blockedAt.TryGetValue(task.Id, out var stamp) ? stamp : task.DispatchedAt;
-            var kind = ClassifyBlocked(task, latestType.GetValueOrDefault(task.Id));
+            var current = BlockedContextBuilder.Describe(task, events[task.Id]);
+            var at = current.Event?.At ?? task.DispatchedAt;
+            var kind = current.Kind;
+            if (current.Event is { } block)
+            {
+                if (BlockedAge(task, block, kind, now, costs.GetValueOrDefault(task.Id)) is { } age)
+                    items.Add(age);
+                if (current.Summary is { } summary)
+                {
+                    var (seat, occupied) = seats(task, block.At);
+                    var sync = kind == BlockedKind.RunnerSync;
+                    var key = sync ? "blocked-sync" : "blocked-report";
+                    var facts = $"{summary} · {seat}";
+                    var title = task.Title.Length > 100 ? task.Title[..99] + "…" : task.Title;
+                    items.Add(new AttentionItemDto(
+                        sync ? AttentionKind.BlockedRunnerSync : AttentionKind.BlockedReportCompleted,
+                        sync && occupied ? AlertSeverity.Warning : AlertSeverity.Info,
+                        task.Id, task.AgentSessionId, task.AgentId, null, task.Title, $"{title} · {facts}",
+                        Evidence($"{facts} · blocked at {block.At:O} · sample {occupancy?.GeneratedAt:O}", null),
+                        at, costs.GetValueOrDefault(task.Id), [AttentionAction.OpenDrawer], CardId: task.CardId,
+                        ConditionKey: $"{key}:{task.Id:N}:{block.EventId:N}"));
+                    continue;
+                }
+            }
+            if (kind == BlockedKind.RoutingExhausted && ComplexityRoutingService.IsListGoverned(task))
+            {
+                routing.Add(task);
+                continue;
+            }
             var quotaAlias = kind == BlockedKind.SubscriptionQuota
                 ? await _store.FindLatestQuotaAliasAsync(task.Id, ct)
                 : null;
@@ -442,9 +452,7 @@ public sealed partial class AttentionService
             // the reason keeps a conflict readable. For a question, extract the trailing question
             // so a long report does not bury it past the 400-char evidence head (CARD-0033).
             // CARD-1503: a question asked after a Reply is the latest Block's detail, not Result.
-            var primary = BlockedContextBuilder.AttentionPrimary(task,
-                latestBlock.TryGetValue(task.Id, out var block) && block.Type == AgentTaskEventType.Blocked
-                    ? block.Detail : null);
+            var primary = BlockedContextBuilder.AttentionPrimary(task, current.Event?.Detail);
             var inspectionReason = task.AgentSessionId is null && task.DispatchedAt is null
                 ? DispatchInspectionDiagnostics.InspectionReason(task.FailureReason) : null;
             var headline = kind switch
@@ -491,24 +499,22 @@ public sealed partial class AttentionService
                     ? $"quota-blocked:{task.Id:N}" : null));
         }
 
+        items.AddRange(await BuildRoutingExhaustedItemsAsync(routing, costs, ct));
         return items;
     }
 
-    private static BlockedKind ClassifyBlocked(AgentTask task, AgentTaskEventType latestBlockType)
+    private AttentionItemDto? BlockedAge(AgentTask task, AgentTaskEventDto block, BlockedKind kind, DateTime now, decimal cost)
     {
-        if (task.FailureCode == AgentTaskFailureCode.SubscriptionQuotaExceeded)
-            return BlockedKind.SubscriptionQuota;
-        if (latestBlockType == AgentTaskEventType.Conflicted)
-            return BlockedKind.MergeConflict;
-        if (task.FailureReason is { } reason)
-        {
-            if (reason.StartsWith(BlockedQuestion.CostCeilingPrefix, StringComparison.Ordinal))
-                return BlockedKind.CostCeiling;
-            if (reason.StartsWith(ComplexityRoutingService.RoutingExhaustedPrefix, StringComparison.Ordinal))
-                return BlockedKind.RoutingExhausted;
-        }
-
-        return BlockedKind.Question;
+        var age = now - block.At;
+        if (age < TimeSpan.FromMinutes(_delegation.BlockedWarningMinutes)) return null;
+        var error = age >= TimeSpan.FromMinutes(_delegation.BlockedErrorMinutes);
+        var threshold = error ? _delegation.BlockedErrorMinutes : _delegation.BlockedWarningMinutes;
+        return new(AttentionKind.BlockedAged, error ? AlertSeverity.Error : AlertSeverity.Warning,
+            task.Id, task.AgentSessionId, task.AgentId, null, task.Title,
+            $"{kind} blocked for {(long)age.TotalMinutes} min · role ceiling paused while Blocked",
+            $"Crossed the {threshold} min threshold. This warning does not release a seat.",
+            block.At, cost, [AttentionAction.OpenDrawer], CardId: task.CardId,
+            ConditionKey: $"blocked-aged:{task.Id:N}:{block.EventId:N}");
     }
 
     // ---- CARD-0090: a complexity chain has no available candidate --------------------------------
@@ -863,6 +869,7 @@ public sealed partial class AttentionService
         if (open.Count == 0)
             return items;
 
+        var pauses = await TaskDeadlinePolicy.PausesAsync(_store.TaskDeadlines, open, now, ct);
         var sessionIds = open
             .Where(t => t.AgentSessionId is not null)
             .Select(t => t.AgentSessionId!.Value)
@@ -1179,16 +1186,17 @@ public sealed partial class AttentionService
             // resolves it however many historical warnings remain. The generic Overdue arm below
             // reuses this verdict, so the policy is still evaluated at most once per task.
             var providerWait = _providerWait is null ? null : await _providerWait.CachedAsync(task.Id, ct);
-            var deadline = await TaskDeadlinePolicy.EvaluateAsync(_store.TaskDeadlines, task, now, _delegation, ct, providerWait);
+            var paused = pauses.GetValueOrDefault(task.Id);
+            var deadline = await TaskDeadlinePolicy.EvaluateAsync(_store.TaskDeadlines, task, now, _delegation, ct, providerWait, paused);
             if (_providerWait is not null && task.AgentKind == AgentKind.ClaudeCode && providerWait is null && deadline is not null)
                 deadline = deadline with { Summary = deadline.Summary + " " + TaskProviderWaitFacts.Unavailable };
             if (deadline?.Boot is { } boot)
             {
-                items.Add(BootStallItem(task, boot, now, digest, cost));
+                items.Add(BootStallItem(task, boot, deadline.CeilingDeadline, now, digest, cost));
                 continue;
             }
 
-            if (await CeilingHoldFacts.DescribeAsync(_store.CeilingHolds, task, now, _delegation, ct) is { } ceilingHold)
+            if (await CeilingHoldFacts.DescribeAsync(_store.CeilingHolds, task, now, _delegation, ct, paused, deadline) is { } ceilingHold)
             {
                 items.Add(new AttentionItemDto(AttentionKind.CeilingHold, AlertSeverity.Warning,
                     task.Id, task.AgentSessionId, task.AgentId, null, task.Title,
@@ -1203,7 +1211,7 @@ public sealed partial class AttentionService
             {
                 var last = await TaskDeadlinePolicy.LoadLastEntryAsync(_store.TaskDeadlines, task.AgentSessionId!.Value, ct);
                 var phase = last?.Kind == TranscriptKinds.ToolCall ? _delegation.LocalExecutionDeadlineMinutes : _delegation.ModelWaitDeadlineMinutes;
-                var ceiling = TaskDeadlinePolicy.CeilingMinutes(_delegation, task.Role);
+                var ceiling = CeilingHoldFacts.Bound(task, _delegation);
                 var limit = ceiling > 0 && (phase <= 0 || ceiling < phase) ? ceiling : phase;
                 items.Add(new AttentionItemDto(AttentionKind.ProviderInputWait, AlertSeverity.Warning,
                     task.Id, task.AgentSessionId, task.AgentId, null, task.Title,
@@ -3293,7 +3301,8 @@ public sealed partial class AttentionService
     /// operator sentence comes first and the due times and later breaches must all survive.
     /// </summary>
     private AttentionItemDto BootStallItem(
-        AgentTask task, BootStallFacts boot, DateTime now, CheckExplanation? digest, decimal? cost)
+        AgentTask task, BootStallFacts boot, TaskDeadlinePolicy.Verdict? ceiling,
+        DateTime now, CheckExplanation? digest, decimal? cost)
     {
         var stage = BootStallPolicy.DueStage(boot, now);
         var age = Duration(now - boot.PromptAt);
@@ -3324,11 +3333,10 @@ public sealed partial class AttentionService
                 + $"{boot.PromptAt.AddMinutes(modelWait):u}; it does not end a boot episode.");
         }
 
-        var ceiling = TaskDeadlinePolicy.CeilingMinutes(_delegation, task.Role);
-        if (ceiling > 0 && task.DispatchedAt is DateTime dispatched && now >= dispatched.AddMinutes(ceiling))
+        if (ceiling is { Breached: true })
         {
-            lines.Add($"The {ceiling}-minute ceiling for role {task.Role} passed "
-                + $"{dispatched.AddMinutes(ceiling):u}; it does not end a boot episode.");
+            lines.Add($"The {ceiling.Limit.TotalMinutes:0.##}-minute ceiling for role {task.Role} passed "
+                + $"{now - (ceiling.Elapsed - ceiling.Limit):u}. It does not end a boot episode.");
         }
 
         return new AttentionItemDto(

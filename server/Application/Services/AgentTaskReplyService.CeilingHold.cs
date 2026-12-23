@@ -49,8 +49,9 @@ public sealed partial class AgentTaskReplyService
                     throw StaleCeilingEpisode();
                 var now = UtcNow();
                 var previous = task.NextCeilingMinutes;
+                var paused = await TaskDeadlinePolicy.PauseAsync(store.Deadlines, task, now, ct);
                 var next = CeilingHoldFacts.Rearm(task, action, request.ExtendMinutes, request.OperatorExtend,
-                    authority is not null, request.CeilingReason, now);
+                    authority is not null, request.CeilingReason, now, paused);
                 task.NextCeilingMinutes = next;
                 task.CeilingAcknowledgedAt = now;
                 task.CeilingOperatorExtended = request.OperatorExtend;

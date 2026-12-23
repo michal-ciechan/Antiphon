@@ -159,6 +159,18 @@ export const ATTENTION_VISUALS: Record<AttentionKind, AttentionVisual> = {
     icon: TbClockPause,
     hint: 'Inspect and fix the failed launches, then Retry and resume on the agent.',
   },
+  BlockedRunnerSync: {
+    label: 'Runner sync blocked', color: 'warning', icon: TbGitCommit,
+    hint: 'Inspect the sync reason and the retained evidence before requesting a fresh report.',
+  },
+  BlockedReportCompleted: {
+    label: 'Report completed', color: 'warning', icon: TbMessage,
+    hint: 'The delegate reported completion. Inspect the task to resolve settlement.',
+  },
+  BlockedAged: {
+    label: 'Long wait', color: 'warning', icon: TbClockPause,
+    hint: 'The role ceiling pauses while Blocked. Age alone does not release a seat.',
+  },
   BlockedQuestion: {
     label: 'Blocked',
     color: 'warning',
