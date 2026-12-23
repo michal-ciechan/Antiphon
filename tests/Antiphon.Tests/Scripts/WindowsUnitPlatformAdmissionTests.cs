@@ -366,7 +366,7 @@ public sealed class WindowsUnitPlatformAdmissionTests
             ChildFilter, "--report-trx", "--report-trx-filename", "raw.trx", "--results-directory", root, "--output", "Detailed"];
         psi.FileName.ShouldBe("dotnet", "c1210-child-host");
         psi.UseShellExecute.ShouldBeFalse("c1210-child-shell");
-        psi.ArgumentList.ShouldBe(expected, "c1210-child-arguments");
+        psi.ArgumentList.ShouldBe(expected, Case.Sensitive, "c1210-child-arguments");
         var executable = psi.FileName;
         var argv = psi.ArgumentList.ToArray();
         executable.ShouldBe("dotnet", "c1210-receipt-host");
