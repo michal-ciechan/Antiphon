@@ -74,7 +74,8 @@ public sealed record AgentSummaryDto(
     // CARD-0384: optional herdr placement labels. Null = unpinned / project default.
     string? HerdrWorkspaceLabel = null,
     string? HerdrTabLabel = null,
-    Guid? StandingSpecialistOwnerId = null);
+    Guid? StandingSpecialistOwnerId = null,
+    string? StandingRecovery = null);
 
 public sealed record AgentDetailDto(
     Guid Id,

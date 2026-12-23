@@ -13,7 +13,8 @@ import { teamHomeKeys, useNeedsMe, useRunNeedsMeAction, type NeedsMeActionDto, t
   type NeedsMeLens } from '../../api/teamHome'
 import { UserAvatar } from '../../shared/people/UserAvatar'
 import { AttentionRowActions } from '../attention/AttentionPanel'
-import { targetOf, visualOf } from '../attention/attentionVisuals'
+import { StandingRecoveryList } from '../attention/StandingRecoveryList'
+import { partitionFleet, targetOf, visualOf } from '../attention/attentionVisuals'
 import classes from './NeedsYou.module.css'
 import { KIND_META, LENS_STORAGE_KEY } from './needsMeVisuals'
 import { isNeedCategory, NEED_CATEGORIES, needsOf, parseOptions, waited, type Need, type NeedCategory,
@@ -42,10 +43,10 @@ export function NeedsYouList({ now, start = null }: { now: number; start?: NeedC
   const [params, setParams] = useSearchParams()
   const needs = useNeedsMe(lens)
   const inbox = useInbox()
-  const byCategory = useMemo(
-    () => needsOf(needs.data?.items ?? [], needs.data?.fleet ?? [], inbox.data ?? [], lens),
-    [needs.data, inbox.data, lens],
-  )
+  const { recovery, byCategory } = useMemo(() => {
+    const { recovery, remaining } = partitionFleet(needs.data?.fleet)
+    return { recovery, byCategory: needsOf(needs.data?.items ?? [], remaining, inbox.data ?? [], lens) }
+  }, [needs.data, inbox.data, lens])
   const asked = params.get(CATEGORY_PARAM)
   const only = asked === 'all' ? null : isNeedCategory(asked) ? asked : start
   const show = (category: NeedCategory | null) =>
@@ -86,6 +87,7 @@ export function NeedsYouList({ now, start = null }: { now: number; start?: NeedC
       )}
       {needs.data && (
         <>
+          <StandingRecoveryList items={recovery} />
           {present.length > 1 && (
             <Group gap={4} role="group" aria-label="Show one kind">
               <Chip size="xs" variant="light" checked={only === null} onChange={() => show(null)}>All</Chip>

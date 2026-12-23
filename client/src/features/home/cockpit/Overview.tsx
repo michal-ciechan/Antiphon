@@ -6,7 +6,7 @@ import type { AgentSummaryDto } from '../../../api/agents'
 import { useAgentTask, usePipeline, type AgentTaskDetailDto } from '../../../api/agentTasks'
 import { useAttention, type AttentionItemDto } from '../../../api/attention'
 import { useHosts, useHostStats, type HostBudgetDto, type HostStats } from '../../../api/hosts'
-import { groupOf, keyOf, targetOf, visualOf } from '../../attention/attentionVisuals'
+import { groupOf, isStandingRecovery, keyOf, targetOf, visualOf } from '../../attention/attentionVisuals'
 import { BlockedQuestionCard } from '../../delegations/BlockedQuestionCard'
 import { displayRunner } from '../../delegations/placementModel'
 import { formatCost } from '../../delegations/taskVisuals'
@@ -245,7 +245,10 @@ export function Overview({ work, onJob, onAgent }: { work: CockpitWork; onJob: (
   )
   const running = useTaskDetails(jobs.Running.flatMap((job) => job.taskId ?? []).slice(0, 12), 60_000)
   const reports = useTaskDetails(finished.flatMap((job) => job.taskId ?? []).slice(0, 8), false)
-  const odd = (attention.data?.items ?? []).filter((item) => ['broken', 'suspect'].includes(groupOf(item)))
+  const pinned = new Set(work.allAgents.filter((a) => a.standingRecovery).map((a) => a.id))
+  const odd = (attention.data?.items ?? []).filter((item) =>
+    ['broken', 'suspect'].includes(groupOf(item)) && !(item.agentId && pinned.has(item.agentId) && isStandingRecovery(item)),
+  )
   const spent = [...jobs.Running, ...jobs.NeedsHuman, ...finished].reduce((sum, job) => sum + (job.cost ?? 0), 0)
   // Questions first: they can be answered right here.
   const asking = [...jobs.NeedsHuman].sort((a, b) => Number(b.item.humanReason === 'Question') - Number(a.item.humanReason === 'Question'))

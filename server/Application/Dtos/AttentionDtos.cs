@@ -436,6 +436,7 @@ public enum AttentionKind
     BlockedRunnerSync = 72,
     BlockedReportCompleted = 73,
     BlockedAged = 74,
+    StandingAgentUnavailable = 75,
 }
 
 public sealed record CardPublicationDto(Guid BoardId, Guid CardId, string Identifier, CardStatus Status,

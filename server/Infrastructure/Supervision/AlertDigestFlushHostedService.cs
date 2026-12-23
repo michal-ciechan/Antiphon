@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Infrastructure.Data;
@@ -70,7 +71,13 @@ public sealed class AlertDigestFlushHostedService : BackgroundService
         }
     }
 
-    internal static Task<int> PruneExpiredAsync(AppDbContext db, DateTime cutoff, CancellationToken ct) =>
-        db.Alerts.Where(alert => alert.CreatedAt < cutoff
+    internal static async Task<int> PruneExpiredAsync(AppDbContext db, DateTime cutoff, CancellationToken ct)
+    {
+        var candidates = await StandingRecoveryQuery.ListAsync(db, ct);
+        var active = candidates.Select(c => StandingRecovery.Current(c.Agent, c.State)?.AlertKey)
+            .OfType<string>().ToArray();
+        return await db.Alerts.Where(alert => alert.CreatedAt < cutoff
+            && !active.Contains(alert.DedupKey)
             && !db.WorkspaceDiskAlertStates.Any(state => state.PendingAlertId == alert.Id)).ExecuteDeleteAsync(ct);
+    }
 }

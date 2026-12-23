@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 
@@ -10,6 +11,9 @@ namespace Antiphon.Server.Application.Interfaces;
 /// </summary>
 public interface IAgentSupervisorStore
 {
+    Task<List<StandingRecoveryCandidate>> ListStandingRecoveryCandidatesAsync(CancellationToken ct);
+    Task<HashSet<string>> ExistingAlertKeysAsync(string[] keys, CancellationToken ct);
+
     /// <summary>Always-on agents, oldest first, tracked.</summary>
     Task<List<Agent>> ListAlwaysOnAsync(CancellationToken ct);
 

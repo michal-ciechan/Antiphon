@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -299,11 +300,7 @@ public interface IAttentionStore
     /// <summary>Distinct sessions among <paramref name="ownedIds"/> with a UI-origin queue row.</summary>
     Task<List<Guid>> ListSessionsWithUiQueueAsync(List<Guid> ownedIds, CancellationToken ct) => throw new NotSupportedException();
 
-    /// <summary>Supervision rows holding a continuity decision, with the agent.</summary>
-    Task<List<AgentSupervisionState>> ListContinuityHoldsAsync(CancellationToken ct) => throw new NotSupportedException();
-
-    /// <summary>Supervision rows holding a Herdr failure, with the agent.</summary>
-    Task<List<AgentSupervisionState>> ListHerdrFailureHoldsAsync(CancellationToken ct) => throw new NotSupportedException();
+    Task<List<StandingRecoveryCandidate>> ListStandingRecoveryCandidatesAsync(CancellationToken ct) => throw new NotSupportedException();
 
     /// <summary>The newest HerdrSupervisionHeld message for <paramref name="agentId"/> at or after <paramref name="heldAt"/>.</summary>
     Task<string?> FindHerdrHoldEvidenceAsync(Guid agentId, DateTime heldAt, CancellationToken ct) => throw new NotSupportedException();
