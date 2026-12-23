@@ -203,7 +203,7 @@ namespace Antiphon.Scripts
                     throw new IOException("unreadable stat time", ex);
                 }
                 return new DiskCensusNode(kind, unchecked((int)stat.Uid), DateTime.SpecifyKind(written, DateTimeKind.Utc), null,
-                    kind == DiskCensusKind.File ? stat.Size : 0, stat.Device) { MountPoint = _mounts.Contains(path) };
+                    kind == DiskCensusKind.File ? stat.Size : 0, stat.Device) { Inode = stat.Inode, MountPoint = _mounts.Contains(path) };
             }
 
             public IEnumerable<string> ListChildren(string path)
@@ -219,6 +219,7 @@ namespace Antiphon.Scripts
             private struct LinuxStat
             {
                 [FieldOffset(0)] public ulong Device;
+                [FieldOffset(8)] public ulong Inode;
                 [FieldOffset(24)] public uint Mode;
                 [FieldOffset(28)] public uint Uid;
                 [FieldOffset(48)] public long Size;

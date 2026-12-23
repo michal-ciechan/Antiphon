@@ -1509,7 +1509,11 @@ Keep stdout separate from the report on stderr or in `--report <file>`. The firs
 incomplete population and cause. A new unclassified temp name, unsafe line, unreadable or linked
 population, failed walk, limit breach or unknown required holder check vetoes the entire list.
 Keep the temp root disjoint from all evidence populations, including Debug and retained.
-Equal or nested roots give `overlapping_populations` before enumeration.
+Before enumeration, the census checks each present population's device and inode.
+Equal, nested or aliased roots give `overlapping_populations`. Separate mounts of the same
+device can conceal nesting, so the census also refuses populations under those mounts.
+A population root that is itself a mount point (including a mounted `/tmp`) gives `mount`.
+An unreadable identity also stops the census. Zero bytes on admission failure means no walk ran.
 A missing optional evidence directory is empty. Usage errors return 2.
 
 The cap per population is 100,000 raw direct entries and 10,000 matches after filtering temp names
