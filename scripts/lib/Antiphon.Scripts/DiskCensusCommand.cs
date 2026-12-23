@@ -62,7 +62,7 @@ namespace Antiphon.Scripts
             {
                 proof = proofFile is null ? Array.Empty<string>() : File.ReadAllLines(proofFile);
             }
-            catch (IOException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 return UsageError();
             }
@@ -156,7 +156,7 @@ namespace Antiphon.Scripts
                     Stdout = stdout.GetAwaiter().GetResult() ?? "",
                 };
             }
-            catch (IOException)
+            catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
             {
                 return new DiskCensusObservation { PathExisted = true, ExitCode = 1, Stdout = "" };
             }
@@ -169,12 +169,19 @@ namespace Antiphon.Scripts
             private const uint FormatFile = 0x8000;
             private const uint FormatLink = 0xA000;
 
+            // Bind mounts can have the same device as their parent. Capture mount paths once.
+            private readonly HashSet<string> _mounts = new(StringComparer.Ordinal);
+            public LinuxDiskCensusIo()
+            {
+                foreach (var drive in DriveInfo.GetDrives()) _mounts.Add(drive.Name);
+            }
+
             public DiskCensusNode Stat(string path)
             {
                 if (LStat(path, out var stat) != 0)
                 {
                     var error = Marshal.GetLastPInvokeError();
-                    if (error == 2 || error == 20)
+                    if (error == 2)
                         return new DiskCensusNode(DiskCensusKind.Absent, 0, default, null);
                     throw new IOException("unreadable stat " + error.ToString(CultureInfo.InvariantCulture));
                 }
@@ -189,28 +196,20 @@ namespace Antiphon.Scripts
                 DateTime written;
                 try
                 {
-                    written = DateTime.UnixEpoch.AddSeconds(stat.MtimeSeconds);
+                    written = DateTime.UnixEpoch.AddSeconds(stat.MtimeSeconds).AddTicks((stat.MtimeNanoseconds + 99) / 100);
                 }
                 catch (ArgumentOutOfRangeException ex)
                 {
                     throw new IOException("unreadable stat time", ex);
                 }
-                return new DiskCensusNode(kind, unchecked((int)stat.Uid), DateTime.SpecifyKind(written, DateTimeKind.Utc), null);
+                return new DiskCensusNode(kind, unchecked((int)stat.Uid), DateTime.SpecifyKind(written, DateTimeKind.Utc), null,
+                    kind == DiskCensusKind.File ? stat.Size : 0, stat.Device) { MountPoint = _mounts.Contains(path) };
             }
 
-            public IReadOnlyList<string> ListChildren(string path)
+            public IEnumerable<string> ListChildren(string path)
             {
-                try
-                {
-                    var names = new List<string>();
-                    foreach (var entry in Directory.EnumerateFileSystemEntries(path))
-                        names.Add(Path.GetFileName(entry));
-                    return names;
-                }
-                catch (UnauthorizedAccessException ex)
-                {
-                    throw new IOException("unreadable listing", ex);
-                }
+                foreach (var entry in Directory.EnumerateFileSystemEntries(path))
+                    yield return Path.GetFileName(entry);
             }
 
             [DllImport("libc", EntryPoint = "lstat", SetLastError = true)]
@@ -219,9 +218,12 @@ namespace Antiphon.Scripts
             [StructLayout(LayoutKind.Explicit, Size = 144)]
             private struct LinuxStat
             {
+                [FieldOffset(0)] public ulong Device;
                 [FieldOffset(24)] public uint Mode;
                 [FieldOffset(28)] public uint Uid;
+                [FieldOffset(48)] public long Size;
                 [FieldOffset(88)] public long MtimeSeconds;
+                [FieldOffset(96)] public long MtimeNanoseconds;
             }
         }
     }

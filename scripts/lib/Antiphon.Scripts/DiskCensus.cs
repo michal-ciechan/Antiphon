@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Text.RegularExpressions;
 
 namespace Antiphon.Scripts
 {
@@ -18,15 +19,20 @@ namespace Antiphon.Scripts
 
     internal sealed class DiskCensusNode
     {
-        public DiskCensusNode(DiskCensusKind kind, int uid, DateTime lastWriteTimeUtc, string? symlinkTarget)
+        public DiskCensusNode(DiskCensusKind kind, int uid, DateTime lastWriteTimeUtc, string? symlinkTarget, long size = 0, ulong device = 0)
         {
             Kind = kind;
             Uid = uid;
             LastWriteTimeUtc = lastWriteTimeUtc;
             SymlinkTarget = symlinkTarget;
+            Size = size;
+            Device = device;
         }
 
         public DiskCensusKind Kind { get; }
+        public long Size { get; }
+        public ulong Device { get; }
+        public bool MountPoint { get; init; }
         public int Uid { get; }
         public DateTime LastWriteTimeUtc { get; }
         public string? SymlinkTarget { get; }
@@ -35,7 +41,7 @@ namespace Antiphon.Scripts
     internal interface DiskCensusIo
     {
         DiskCensusNode Stat(string path);
-        IReadOnlyList<string> ListChildren(string path);
+        IEnumerable<string> ListChildren(string path);
     }
 
     internal sealed class DiskCensusObservation
@@ -58,20 +64,23 @@ namespace Antiphon.Scripts
     {
         internal const int DefaultMaxDirectChildren = 10000;
         internal const int DefaultMaxWalkedEntries = 100000;
-        internal const int DefaultMaxDepth = 8;
+        internal const int DefaultMaxDepth = 16;
+        internal const int DefaultMaxRaw = 100000;
 
         internal static DiskCensusLimits Production { get; } = new(DefaultMaxDirectChildren, DefaultMaxWalkedEntries, DefaultMaxDepth);
 
-        internal DiskCensusLimits(int maxDirectChildren, int maxWalkedEntries, int maxDepth)
+        internal DiskCensusLimits(int maxDirectChildren, int maxWalkedEntries, int maxDepth, int maxRaw = DefaultMaxRaw)
         {
             MaxDirectChildren = maxDirectChildren;
             MaxWalkedEntries = maxWalkedEntries;
             MaxDepth = maxDepth;
+            MaxRaw = maxRaw;
         }
 
         internal int MaxDirectChildren { get; }
         internal int MaxWalkedEntries { get; }
         internal int MaxDepth { get; }
+        internal int MaxRaw { get; }
     }
 
     internal sealed class DiskCensusResult
@@ -98,8 +107,36 @@ namespace Antiphon.Scripts
 
         private static readonly string[] EvidenceNames =
         {
-            "evidence", "review-evidence", "code-evidence", "merge-evidence", "test-evidence",
+            "evidence", "review-evidence", "code-evidence", "merge-evidence", "test-evidence", "debug-evidence", "retained",
         };
+
+        private static readonly HashSet<string> Protected = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ".git", ".gitmodules", ".gitconfig", "checkout", ".ssh", ".env", ".codex", ".claude", ".grok",
+            "pgdata", "postgres", "docker", "volumes", "secrets", "credentials", "keyring", "auth.json",
+            "state", "workspace-slots", "quarantine", "quarantines", "recovery", "recovery-records",
+        };
+
+        private static bool ProtectedName(string name) =>
+            Protected.Contains(name) || name.StartsWith(".env.", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("quarantine-", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("recovery-", StringComparison.OrdinalIgnoreCase);
+
+        private static readonly Regex TaskLeaf = new(
+            @"^(?:task-)?(?:[0-9a-f]{8}|[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\z",
+            RegexOptions.CultureInvariant);
+
+        private static readonly Regex HistoricalKeep = new(
+            @"^antiphon-(?:waf|checkpoints-baseline|(?:(?:c2571-)?[0-9a-f]{8}\.|tests-bin\.|c2554-(?:r1-)?[0-9a-f]{8}-|task-[0-9a-f]{8}-rescue-)[A-Za-z0-9]{8})\z",
+            RegexOptions.CultureInvariant);
+
+        private static bool SafeName(string name)
+        {
+            if (name is "" or "." or "..") return false;
+            foreach (var c in name)
+                if (c == '/' || char.IsControl(c)) return false;
+            return true;
+        }
 
         internal static DiskCensusResult Classify(
             DiskCensusIo io,
@@ -111,174 +148,193 @@ namespace Antiphon.Scripts
             string temp,
             IReadOnlyList<string> proofLines)
         {
-            var incomplete = false;
-            var unknown = false;
-            var unclassified = false;
+            var proofs = new HashSet<string>(proofLines, StringComparer.Ordinal);
+            var cutoff = clock.GetUtcNow().UtcDateTime.AddHours(-MinAgeHours);
             var verdicts = new List<string>();
             var eligible = new List<string>();
+            var complete = true;
+            long totalBytes = 0;
 
-            void MarkIncomplete() => incomplete = true;
-
-            ConsiderPopulation(temp, evidence: false);
-            foreach (var name in EvidenceNames)
-                ConsiderPopulation(Join(root, name), evidence: true);
-
-            var complete = !incomplete && !unknown && !unclassified;
-            return new DiskCensusResult(complete, verdicts, eligible);
-
-            void ConsiderPopulation(string population, bool evidence)
+            void Incomplete(string population, string cause)
             {
-                DiskCensusNode? rootNode = null;
-                if (evidence)
-                {
-                    try
-                    {
-                        rootNode = io.Stat(population);
-                    }
-                    catch (IOException)
-                    {
-                        MarkIncomplete();
-                        return;
-                    }
-                    if (rootNode.Kind != DiskCensusKind.Directory)
-                        return;
-                }
-
-                IReadOnlyList<string> children;
-                try
-                {
-                    children = io.ListChildren(population);
-                }
-                catch (IOException)
-                {
-                    MarkIncomplete();
-                    return;
-                }
-                if (children.Count > limits.MaxDirectChildren)
-                    MarkIncomplete();
-                foreach (var name in children)
-                {
-                    if (!evidence && !InTempPopulation(name))
-                        continue;
-                    var path = Join(population, name);
-                    if (!evidence && IsKeep(name))
-                    {
-                        verdicts.Add("keep " + path);
-                        continue;
-                    }
-                    if (!evidence && !IsCandidate(name))
-                    {
-                        verdicts.Add("unclassified " + path);
-                        unclassified = true;
-                        continue;
-                    }
-                    ClassifyCandidate(path, evidence);
-                }
+                complete = false;
+                verdicts.Add($"incomplete population={population} cause={cause}");
             }
 
-            void ClassifyCandidate(string path, bool evidence)
+            DiskCensusNode? DirectoryRoot(string path)
             {
+                if (!path.StartsWith('/') || path == "/") return null;
+                DiskCensusNode? node = null;
+                var current = "";
+                foreach (var part in path[1..].Split('/'))
+                {
+                    if (!SafeName(part)) return null;
+                    current = Join(current, part);
+                    node = io.Stat(current);
+                    if (node.Kind != DiskCensusKind.Directory) return null;
+                }
+                return node;
+            }
+
+            try
+            {
+                if (DirectoryRoot(temp) is { } tempNode) ConsiderPopulation(temp, tempNode, reportOnly: false);
+                else Incomplete("temp", "invalid_root");
+                if (DirectoryRoot(root) == null) Incomplete("work", "invalid_root");
+                else foreach (var name in EvidenceNames)
+                    ConsiderPopulation(Join(root, name), null, reportOnly: name is "debug-evidence" or "retained");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OverflowException)
+            {
+                Incomplete("roots", ex.GetType().Name);
+            }
+            verdicts.Add($"total bytes={totalBytes} rawCap={limits.MaxRaw} matchingCap={limits.MaxDirectChildren} "
+                + $"walkCap={limits.MaxWalkedEntries} depthCap={limits.MaxDepth}");
+            return new DiskCensusResult(complete, verdicts, eligible);
+
+            void ConsiderPopulation(string population, DiskCensusNode? tempNode, bool reportOnly)
+            {
+                var isTemp = tempNode != null;
+                int raw = 0, matching = 0, measured = 0, skipped = 0, incomplete = 0, unattributed = 0;
+                long bytes = 0, irregularBytes = 0;
                 try
                 {
-                    var walked = 0;
-                    DateTime? newest = null;
-                    var sawSymlink = false;
-
-                    void Visit(string current, int depth)
+                    var parent = tempNode ?? io.Stat(population);
+                    if (parent.Kind == DiskCensusKind.Absent) return;
+                    if (parent.Kind != DiskCensusKind.Directory)
                     {
-                        walked++;
-                        if (walked > limits.MaxWalkedEntries)
-                        {
-                            MarkIncomplete();
-                            return;
-                        }
-                        if (depth > limits.MaxDepth)
-                        {
-                            MarkIncomplete();
-                            return;
-                        }
-                        var node = io.Stat(current);
-                        if (node.Kind == DiskCensusKind.Symlink)
-                        {
-                            sawSymlink = true;
-                            return;
-                        }
-                        if (node.Kind == DiskCensusKind.File)
-                        {
-                            if (newest is null || node.LastWriteTimeUtc > newest.Value)
-                                newest = node.LastWriteTimeUtc;
-                            return;
-                        }
-                        if (node.Kind != DiskCensusKind.Directory)
-                            return;
-                        foreach (var child in io.ListChildren(current))
-                            Visit(Join(current, child), depth + 1);
+                        Incomplete(population, "invalid_root");
+                        return;
                     }
 
-                    walked++;
-                    if (walked > limits.MaxWalkedEntries)
+                    foreach (var name in io.ListChildren(population))
                     {
-                        MarkIncomplete();
-                        return;
-                    }
-                    var candidate = io.Stat(path);
-                    if (candidate.Kind == DiskCensusKind.Symlink)
-                    {
-                        verdicts.Add("refused:symlink " + path);
-                        return;
-                    }
-                    if (candidate.Kind != DiskCensusKind.Directory)
-                    {
-                        verdicts.Add("refused:not_directory " + path);
-                        return;
-                    }
-                    if (candidate.Uid != expectedUid)
-                    {
-                        verdicts.Add("refused:wrong_uid " + path);
-                        return;
-                    }
-                    foreach (var child in io.ListChildren(path))
-                        Visit(Join(path, child), 1);
+                        if (++raw > limits.MaxRaw)
+                        {
+                            Incomplete(population, $"raw count={raw} cap={limits.MaxRaw}");
+                            break;
+                        }
+                        if (isTemp && !InTempPopulation(name)) continue;
+                        if (++matching > limits.MaxDirectChildren)
+                        {
+                            Incomplete(population, $"matching count={matching} cap={limits.MaxDirectChildren}");
+                            break;
+                        }
+                        if (!SafeName(name))
+                        {
+                            Incomplete(population, "unsafe_name");
+                            incomplete++;
+                            continue;
+                        }
 
-                    if (sawSymlink)
-                    {
-                        verdicts.Add("refused:symlink " + path);
-                        return;
+                        var path = Join(population, name);
+                        if (isTemp && IsKeep(name) || ProtectedName(name))
+                        {
+                            skipped++;
+                            verdicts.Add("keep " + path);
+                            continue;
+                        }
+                        if (isTemp && !IsCandidate(name))
+                        {
+                            incomplete++;
+                            verdicts.Add("unclassified " + path);
+                            Incomplete(population, "unclassified");
+                            continue;
+                        }
+
+                        var tree = new Tree(parent.Device);
+                        try
+                        {
+                            tree.Visit(io, path, 0, expectedUid, limits);
+                            if (tree.Refusal != null) skipped++;
+                            else measured++;
+                            var reason = tree.Refusal ?? (reportOnly ? "report_only"
+                                : tree.Newest == null || tree.Newest > cutoff ? "too_young"
+                                : !proofs.Contains(path) ? "owner_unproven" : null);
+                            if (reason == null)
+                            {
+                                switch (ClassifyProbe(probe(path)))
+                                {
+                                    case DiskCensusProbeClass.Unknown:
+                                        Incomplete(population, "probe_unknown path=" + path);
+                                        reason = "probe_unknown";
+                                        break;
+                                    case DiskCensusProbeClass.Holder:
+                                        reason = "holder";
+                                        break;
+                                    default:
+                                        eligible.Add(path);
+                                        break;
+                                }
+                            }
+                            var verdict = reason == null ? "eligible" : "refused:" + reason;
+                            verdicts.Add($"{verdict} {path} bytes={tree.Bytes}");
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OverflowException)
+                        {
+                            incomplete++;
+                            var cause = ex is WalkFailure ? ex.Message : ex.GetType().Name;
+                            Incomplete(population, $"{cause} path={path}");
+                        }
+
+                        bytes = checked(bytes + tree.Bytes);
+                        if (!isTemp && !TaskLeaf.IsMatch(name))
+                        {
+                            unattributed++;
+                            irregularBytes = checked(irregularBytes + tree.Bytes);
+                        }
                     }
-                    var cutoff = clock.GetUtcNow() - TimeSpan.FromHours(MinAgeHours);
-                    if (newest is null)
-                    {
-                        verdicts.Add("refused:too_young " + path);
-                        return;
-                    }
-                    var newestOffset = new DateTimeOffset(DateTime.SpecifyKind(newest.Value, DateTimeKind.Utc));
-                    if (newestOffset > cutoff)
-                    {
-                        verdicts.Add("refused:too_young " + path);
-                        return;
-                    }
-                    if (evidence && !HasExactProof(path, proofLines))
-                    {
-                        verdicts.Add("refused:owner_unproven " + path);
-                        return;
-                    }
-                    switch (ClassifyProbe(probe(path)))
-                    {
-                        case DiskCensusProbeClass.Unknown:
-                            unknown = true;
-                            return;
-                        case DiskCensusProbeClass.Holder:
-                            verdicts.Add("refused:holder " + path);
-                            return;
-                        default:
-                            verdicts.Add("eligible " + path);
-                            eligible.Add(path);
-                            return;
-                    }
+                    totalBytes = checked(totalBytes + bytes);
                 }
-                catch (IOException)
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OverflowException)
                 {
-                    MarkIncomplete();
+                    Incomplete(population, ex.GetType().Name);
+                }
+                verdicts.Add($"population={population} bytes={bytes} measured={measured} skipped={skipped} incomplete={incomplete} "
+                    + $"unattributed={unattributed} unattributedBytes={irregularBytes} raw={raw} matching={matching} skippedContent=unmeasured");
+            }
+        }
+
+        private sealed class WalkFailure(string cause) : IOException(cause);
+
+        private sealed class Tree(ulong device)
+        {
+            private int _walked;
+            internal string? Refusal { get; private set; }
+            internal DateTime? Newest { get; private set; }
+            internal long Bytes { get; private set; }
+
+            internal void Visit(DiskCensusIo io, string path, int depth, int expectedUid, DiskCensusLimits limits, string? name = null)
+            {
+                if (++_walked > limits.MaxWalkedEntries)
+                    throw new WalkFailure($"walk count={_walked} cap={limits.MaxWalkedEntries}");
+                if (depth > limits.MaxDepth)
+                    throw new WalkFailure($"depth count={depth} cap={limits.MaxDepth}");
+                if (name != null && ProtectedName(name))
+                {
+                    Refusal ??= "protected";
+                    return;
+                }
+                var node = io.Stat(path);
+                if (node.Kind == DiskCensusKind.Absent) throw new WalkFailure("missing_entry");
+                if (node.Kind == DiskCensusKind.Symlink) Refusal ??= "symlink";
+                else if (node.Device != device || node.MountPoint) Refusal ??= "mount";
+                else if (node.Uid != expectedUid) Refusal ??= "wrong_uid";
+                else if (node.Kind == DiskCensusKind.File)
+                {
+                    if (node.Size < 0) throw new WalkFailure("invalid_length");
+                    Bytes = checked(Bytes + node.Size);
+                    if (Newest == null || node.LastWriteTimeUtc > Newest) Newest = node.LastWriteTimeUtc;
+                    if (depth == 0) Refusal = "not_directory";
+                }
+                else if (node.Kind != DiskCensusKind.Directory) Refusal ??= "not_directory";
+                else
+                {
+                    foreach (var child in io.ListChildren(path))
+                    {
+                        if (!SafeName(child)) throw new WalkFailure("unsafe_name");
+                        Visit(io, Join(path, child), depth + 1, expectedUid, limits, child);
+                    }
                 }
             }
         }
@@ -304,6 +360,7 @@ namespace Antiphon.Scripts
 
         private static bool IsKeep(string name)
         {
+            if (HistoricalKeep.IsMatch(name)) return true;
             if (name.StartsWith("antiphon-pwsh-cache-", StringComparison.Ordinal)) return true;
             if (name.StartsWith("antiphon-checkpoint-libgit2-noconfig-", StringComparison.Ordinal)) return true;
             if (string.Equals(name, "antiphon-git-config-probe", StringComparison.Ordinal)) return true;
@@ -324,18 +381,6 @@ namespace Antiphon.Scripts
                     return false;
             }
             return name[prefix.Length + 8] == '-';
-        }
-
-        private static bool HasExactProof(string path, IReadOnlyList<string> proofLines)
-        {
-            if (proofLines is null)
-                return false;
-            for (var index = 0; index < proofLines.Count; index++)
-            {
-                if (string.Equals(proofLines[index], path, StringComparison.Ordinal))
-                    return true;
-            }
-            return false;
         }
 
         private static IEnumerable<string> ProbeLines(string? stdout)
