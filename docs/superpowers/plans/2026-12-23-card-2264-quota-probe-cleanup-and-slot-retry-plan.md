@@ -306,7 +306,7 @@ Keep independent bounded rescue in `finally`, including on CP-1. After probe dis
 | R-1 argument | Change from that control and decisive assertion |
 |---|---|
 | wrong-id | Use numeric 40, then string "4" on a fresh reader. Both must be rejected. |
-| mixed | Add an object result, then separately add a method to the error reply. Reject both. |
+| mixed | Reject an error reply with a result or method. On two fresh readers send an ID-less `account/updated` with just one forbidden field (`error`, then `result`), each followed by the matching error at 4. Require rejection in both streams. |
 | malformed | Isolate nonintegral code, non-string message and non-object error. Reject each. Also check EOF after the update raises end-of-stream. |
 | second | Send two late updates before the error. Reject it. In a separate stream accept the interruption, send a second update during 5, then a valid 5. Require retry refused and identity still changed. |
 | login | Send login completion between the late update and the error. Reject the reply. |
@@ -373,10 +373,11 @@ One control per safety decision in D-1 through D-3, including the unchanged chec
 | G-37 | D-3 · Retry account reads must never request a token refresh. | PC-37 |
 | G-38 | D-3 · The verified reading belongs to the original quota request. | PC-38 |
 | G-39 | D-2 · A failed stop warns without disclosing the exception message. | PC-39 |
+| G-40 | D-3 · An ID-less notification carrying an error or result cannot authorize interruption. | PC-40 |
 
 ### Positive controls
 
-**39 guards, 39 mapped, 0 missing, 0 duplicate PC maps.** Each row is one recipe with one variant A, classified `higher-tier-required` (`binding-missing`), **binding required after Code**. The production edit is confined to the probe except PC-36 in the dispatcher. No witness edits. Each row names the only acceptable failures. The exact method is in the detecting filter. For parameterized methods append only the method suffix `*` at execution and check **every** argument against the bound roster. Do not select just the expected failures.
+**40 guards, 40 mapped, 0 missing, 0 duplicate PC maps.** PC-1 through PC-39 each have variant A. PC-40 has independent variants A and B. All 41 variants are `higher-tier-required` (`binding-missing`), **binding required after Code**. The production edit is confined to the probe except PC-36 in the dispatcher. No witness edits. Each row names the only acceptable failures. The exact method is in the detecting filter. For parameterized methods append only the method suffix `*` at execution and check **every** argument against the bound roster. Do not select just the expected failures.
 
 | PC | Compiling defect and reachability | Detecting filter | Only acceptable red |
 |---|---|---|---|
@@ -419,8 +420,9 @@ One control per safety decision in D-1 through D-3, including the unchanged chec
 | PC-37 | Request refresh on read 7. Only same reaches 7. The peer records the flag and still returns matching accounts. | `/*/*/CodexSubscriptionUsageProbeTests/C2264_Interrupted_quota_read` | same refreshToken at 7 false → true. |
 | PC-38 | Construct the Observed result with an empty inner request ID. Frame correlation and the local store are unchanged. Only same produces a sample. | `/*/*/CodexSubscriptionUsageProbeTests/C2264_Interrupted_quota_read` | same echoed RequestId original → empty GUID. |
 | PC-39 | Append the exception message to the StopAsync warning while keeping its type. The injected Win32Exception contains a unique synthetic marker. | `/*/*/CodexSubscriptionUsageProbeTests/C2264_Disposal_keeps_ownership` | First warning contains marker false → true. |
+| PC-40 | In `TryNotification` remove only the `error` property check (A) or only the `result` check (B). Keep the ID and method checks. Each affected frame becomes the first late update on its own reader, so the following matching error at 4 qualifies for interruption. | `/*/*/CodexSubscriptionUsageProbeTests/C2264_Error_frames` | Only `mixed` fails. At the ID-less notification with `error` (A) or `result` (B), `ReplyOrInterruptionAsync(4)` returns null instead of throwing `InvalidDataException`. |
 
-Code runs V/R. Review judges the diff, receipts and pending controls before land. Post-land **SourceLanding Mutation runs all 39** and audits for missing controls. Bind to confirmed O and landed L under the [mechanical contract](../../mechanical-pc-contract.md). Record reviewed C, original Code task, exact single-site payloads or explicit dependent hunks, hashes, schedules, full selectors, assertions and expected companions. Verify actual process identity and barriers before binding. Never treat a timer callback as a kill or a PID alone as a handle.
+Code runs V/R. Review judges the diff, receipts and pending controls before land. Post-land **SourceLanding Mutation runs all 41 variants** and audits for missing controls. Bind to confirmed O and landed L under the [mechanical contract](../../mechanical-pc-contract.md). Record reviewed C, original Code task, exact single-site payloads or explicit dependent hunks, hashes, schedules, full selectors, assertions and expected companions. Verify actual process identity and barriers before binding. Never treat a timer callback as a kill or a PID alone as a handle.
 
 Use the [method-scoped checkpoint driver](../../testing-and-build.md#mutation-stage-positive-control-execution-card-0451) with the CP-2 project, separately per variant. Baseline green, break and rebuild, assertion red, restore exact bytes and rebuild green. Exits 0/1/0. For each phase Min and executed equal the method roster in Cost, zero skips. All pass on both greens. Red has one failure except PC-11 (three) and PC-30 (two), with all other selected cases passing. A build, setup, watchdog, stale binary or off-roster failure invalidates the proof. Preserve separate fresh TRX, loaded build identities, traces and restoration records under the assigned external evidence root. Use only local inherited execution. No snapshot commits or pushes.
 
@@ -467,7 +469,7 @@ CP-1 must return test exit 1 with 5 executed, 0 passed, 5 failed at the named as
 
 ### Cost
 
-**Code floor 17 min Linux, 18 min Windows. Mutation floor 868 min Linux, 880 min Windows. Combined 885 or 898 min**, excluding slot waits, implementation and binding. These are summed allowances across separate invocations. Never schedule the battery as one batch.
+**Code floor 17 min Linux, 18 min Windows. Mutation floor 912 min Linux, 924 min Windows. Combined 929 or 942 min**, excluding slot waits, implementation and binding. These are summed allowances across separate invocations. Never schedule the battery as one batch.
 
 #### Timing basis and row budgets
 
@@ -500,7 +502,7 @@ Method suffixes below follow `/*/*/CodexSubscriptionUsageProbeTests/`. Charge on
 | `C2264_Rotation_preserves_capacity` | 1 | 2, 3, 4, 6 | 4 | 88 |
 | `C2264_Disposal_keeps_ownership` | 1 | 7, 8, 9, 10, 39 | 5 | 110 |
 | `C2264_Interrupted_quota_read*` | 3 | 11, 21, 22, 31, 37, 38 | 6 | 132 |
-| `C2264_Error_frames*` | 7 | 12, 13, 14, 15, 16, 17, 18, 23 | 8 | 176 |
+| `C2264_Error_frames*` | 7 | 12, 13, 14, 15, 16, 17, 18, 23, 40A, 40B | 10 | 220 |
 | `C2264_Retry_guards*` | 6 | 19, 20, 26, 27, 28, 29 | 6 | 132 |
 | `C2264_Retry_cancellation` | 1 | 33 | 1 | 22 |
 | `Overlapping_requests_for_one_home_start_only_one_child` | 1 | 1 | 1 | 22 |
@@ -509,7 +511,7 @@ Method suffixes below follow `/*/*/CodexSubscriptionUsageProbeTests/`. Charge on
 | `Pinned_stdio_replay_requires_the_same_verified_owner_and_reaps_the_child*` | 12 | 30, 32, 34, 35 | 4 | 88 / 100 |
 | `Dispatcher_refuses_a_foreign_runner_store_before_starting_a_child` | 1 | 36 | 1 | 22 |
 
-39 cycles, 117 method runs, 531 expected executions including companions. Allow 10 min shared for missing-control discovery and reporting. Linux floor 39 × 22 + 10. Windows adds 4 × 3 min. A rough projection at the 63.9 s median pair is **174 min** including the same 49 min overhead. No parallel savings credited since the recipes share source or the build tree. Debug any individual selection, batch or run expected or observed over 30 min with SHA, host/load, run, filter and phase evidence before repetition.
+41 cycles, 123 method runs, 573 expected executions including companions. Allow 10 min shared for missing-control discovery and reporting. Linux floor 41 × 22 + 10. Windows adds 4 × 3 min. A rough projection at the 63.9 s median pair is **182 min** including 51 min overhead. No parallel savings credited since the recipes share source or the build tree. Debug any individual selection, batch or run expected or observed over 30 min with SHA, host/load, run, filter and phase evidence before repetition.
 
 #### R10 and R11
 
