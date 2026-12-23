@@ -181,7 +181,9 @@ public sealed class CodexCliObservationGapTests
     [Arguments(true)]
     public async Task C2269_checkpoint_policy_reaches_the_recipient(bool busy)
     {
-        await using var w = await World.CreateAsync(busy: busy, checkpointHoldGiB: 23);
+        await using var w = await World.CreateAsync(busy: busy);
+        w.Disk.HoldFreeGiB = 23;
+        w.Disk.Runners[w.Host.AllowedRunnerId] = w.Root;
         var id = await w.CreateTaskAsync(Body, AgentTaskRole.Custom);
         if (busy) w.Launches.LoseAcknowledgement = true;
         else w.Fault.TaskId = id;

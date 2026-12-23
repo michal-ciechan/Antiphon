@@ -34,7 +34,6 @@ internal static partial class CodexCliRemoteDeliveryFixture
         public required Freeze Freeze { get; init; }
         public bool Remote { get; init; } = true;
         public bool Busy { get; set; }
-        private int? CheckpointHoldGiB { get; init; }
         public AgentKind Kind { get; init; } = AgentKind.Codex;
         public ScaledTimeProvider Clock { get; } = QueueTestClock.Advancing();
         public QueueFault Fault { get; } = new();
@@ -42,6 +41,7 @@ internal static partial class CodexCliRemoteDeliveryFixture
         public PhoneHomeScriptedPeer Peer { get; private set; } = null!;
         public BridgeQueueHarness Harness { get; private set; } = null!;
         public HeldLaunches Launches { get; private set; } = null!;
+        public WorkspaceDiskAlarmSettings Disk { get; } = new();
         private Guid _store = Guid.NewGuid();
         private Guid _boot = Guid.NewGuid();
         private Guid? _helperSession, _helperAgent;
@@ -50,7 +50,7 @@ internal static partial class CodexCliRemoteDeliveryFixture
         public AppDbContext Context() => new(TestDbFixture.CreateDbContextOptions(Schema.ConnectionString));
 
         public static async Task<World> CreateAsync(RunnerCodexCliVersionDto? sample = null, bool busy = false,
-            AgentKind kind = AgentKind.Codex, bool remote = true, int? checkpointHoldGiB = null)
+            AgentKind kind = AgentKind.Codex, bool remote = true)
         {
             var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
             // The seed commit pushed to a bare origin comes from a per-process template copy (no fixture git per world);
@@ -59,7 +59,7 @@ internal static partial class CodexCliRemoteDeliveryFixture
             try { git = await ScratchGitRepo.CreateSeededWithOriginAsync("c1029-world", "seed.txt", "C1029 retained recipient\n"); }
             catch { await schema.DisposeAsync(); throw; }
             var root = System.IO.Directory.CreateTempSubdirectory("c1029-recipient-").FullName;
-            var world = new World { Schema = schema, Git = git, Root = root, Busy = busy, Kind = kind, CheckpointHoldGiB = checkpointHoldGiB,
+            var world = new World { Schema = schema, Git = git, Root = root, Busy = busy, Kind = kind,
                 Remote = remote, Recipient = new(sample) { Kind = kind }, Freeze = new(schema.ConnectionString) };
             world.Recipient.Clock = world.Clock;
             try
@@ -131,12 +131,8 @@ internal static partial class CodexCliRemoteDeliveryFixture
                     services.AddSingleton<ISessionRunnerClient>(Remote ? new RoutingSessionRunnerClient(Host.Directory) : local);
                     services.AddSingleton(Host.App.Services.GetRequiredService<IOptions<PhoneHomeRunnerSettings>>());
                     services.AddSingleton<PhoneHomeLaunchPolicy>();
-                    if (CheckpointHoldGiB is int hold)
-                        services.AddSingleton(new WorkspaceDiskPressure(new HostStatsCache(new Server.Application.Settings.HostStatsSettings(), Clock),
-                            Options.Create(new WorkspaceDiskAlarmSettings
-                            {
-                                HoldFreeGiB = hold, Runners = { [Host.AllowedRunnerId] = Root },
-                            }), Clock));
+                    services.AddSingleton(new WorkspaceDiskPressure(
+                        new HostStatsCache(new Server.Application.Settings.HostStatsSettings(), Clock), Options.Create(Disk), Clock));
                     services.AddSingleton<IOptions<AgentRegistrySettings>>(Options.Create(registry));
                     services.AddSingleton<IOptionsMonitor<AgentRegistrySettings>>(new BridgeQueueHarness.OptionsMonitorStub<AgentRegistrySettings>(registry));
                     services.AddSingleton<IAgentProtocolAdapterFactory>(sp => new KindFactory(
