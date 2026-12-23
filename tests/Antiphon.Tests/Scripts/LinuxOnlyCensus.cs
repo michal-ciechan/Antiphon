@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Text;
 using System.Text.RegularExpressions;
 using Antiphon.Nightly;
 using Microsoft.CodeAnalysis;
@@ -243,16 +244,14 @@ internal static class LinuxOnlyCensus
         }
     }
 
-    // Entering an arm preserves an enclosing type. Rejoining after a conditional does not:
-    // an unselected branch could have closed that type and opened a different one.
-    private readonly record struct Region(Arm? Arm, int EarliestOwnerLine);
+    private readonly record struct Region(Arm? Arm, int LastJoin);
 
     private static Region[] IndexArms(SyntaxNode root, TextLineCollection lines)
     {
         var arms = new Region[lines.Count];
         if (!root.ContainsDirectives) return arms;
         Arm? current = null;
-        var earliestOwnerLine = 0;
+        var lastJoin = 0;
         var start = 0;
         foreach (var trivia in root.DescendantTrivia(node => node.ContainsDirectives))
         {
@@ -260,7 +259,7 @@ internal static class LinuxOnlyCensus
             var directive = trivia.GetStructure();
             if (directive is not (BranchingDirectiveTriviaSyntax or EndIfDirectiveTriviaSyntax)) continue;
             var line = lines.IndexOf(trivia.SpanStart);
-            Array.Fill(arms, new Region(current, earliestOwnerLine), start, line - start);
+            Array.Fill(arms, new Region(current, lastJoin), start, line - start);
             start = line;
             current = directive switch
             {
@@ -270,10 +269,40 @@ internal static class LinuxOnlyCensus
             };
             // Nested groups in an inactive sibling cannot affect the selected arm.
             if (directive is EndIfDirectiveTriviaSyntax && (current == null || current.Header.BranchTaken))
-                earliestOwnerLine = line + 1;
+                lastJoin = line + 1;
         }
-        Array.Fill(arms, new Region(current, earliestOwnerLine), start, lines.Count - start);
+        Array.Fill(arms, new Region(current, lastJoin), start, lines.Count - start);
         return arms;
+    }
+
+    // Disabled text recognizes directives even inside what would be a comment or string in
+    // active code. Lex every arm together, replacing every possible directive line (including
+    // ones hidden in Release) with a non-branching directive. If Roslyn sees each at its exact
+    // offset, every arm starts and ends in ordinary code. Skipping any arm then preserves
+    // the same boundaries. Otherwise no projection can establish ownership across this file.
+    private static bool HasStableBoundaries(SourceText source, Region[] regions, int first)
+    {
+        var flat = new StringBuilder();
+        var boundaries = new List<int>();
+        for (var i = first; i < regions.Length; i++)
+        {
+            // Include each outer #endif, but omit unconditional code between groups.
+            if (i > first && regions[i].Arm == null && regions[i - 1].Arm == null) continue;
+            var line = source.Lines[i];
+            var start = line.Start;
+            while (start < line.End && SyntaxFacts.IsWhitespace(source[start])) start++;
+            if (start < line.End && source[start] == '#')
+            {
+                boundaries.Add(flat.Length);
+                flat.AppendLine("#warning");
+            }
+            else flat.Append(source.ToString(line.SpanIncludingLineBreak));
+        }
+        var seen = SyntaxFactory.ParseTokens(flat.ToString(), options: Release)
+            .SelectMany(token => token.LeadingTrivia)
+            .Where(trivia => trivia.IsKind(SyntaxKind.WarningDirectiveTrivia))
+            .Select(trivia => trivia.SpanStart);
+        return boundaries.SequenceEqual(seen);
     }
 
     private static (int Line, string Id)? FirstError(SyntaxNode root, TextLineCollection lines)
@@ -311,7 +340,14 @@ internal static class LinuxOnlyCensus
         if (error is { } failure) Fail(failure);
 
         // Inventory once. A condition edit can move absolute offsets, but never a candidate's line or column.
-        foreach (var words in Word.Matches(text).GroupBy(m => source.Lines.IndexOf(m.Index)))
+        var inventory = Word.Matches(text).ToLookup(m => source.Lines.IndexOf(m.Index));
+        var first = Array.FindIndex(arms, region => region.Arm != null);
+        if (first >= 0 && first < cutoff && !HasStableBoundaries(source, arms, first))
+        {
+            Refuse(inventory.FirstOrDefault(words => words.Key >= first)?.Key ?? first);
+            cutoff = first; // Only independently complete declarations before any conditional can count.
+        }
+        foreach (var words in inventory)
         {
             var line = words.Key;
             if (line >= cutoff) break;
@@ -390,9 +426,13 @@ internal static class LinuxOnlyCensus
                     issues.Add((number, $"marker-unparsed:{path}:{number + 1}"));
                     continue;
                 }
-                var identifier = method?.Identifier ?? owner.Identifier;
-                if (!HasStableOwner(byLine, number, view.Lines.IndexOf(identifier.SpanStart),
-                    view.Lines.IndexOf(owner.Keyword.SpanStart)))
+                // A method needs a fixed prefix: every earlier choice must still enclose
+                // the marker, so every view reaching it has the same containing types.
+                // Keep the entire method in that region (a property can share its name).
+                // A type marker needs only its own name in the same region as the list.
+                var region = byLine[number];
+                var end = method?.Span.End ?? owner.Identifier.Span.End;
+                if ((method != null && region.LastJoin != 0) || region != byLine[view.Lines.IndexOf(end - 1)])
                 {
                     Refuse(number);
                     continue;
@@ -401,14 +441,6 @@ internal static class LinuxOnlyCensus
             }
             return true;
         }
-    }
-
-    private static bool HasStableOwner(Region[] regions, int marker, int identifier, int owner)
-    {
-        // The list and identifier must stay together. The type can start outside the
-        // method's arm only if no intervening conditional could have changed it.
-        var region = regions[marker];
-        return region == regions[identifier] && owner >= region.EarliestOwnerLine;
     }
 
     private static bool CommentLine(SourceText source, SyntaxTrivia trivia, string trimmed)

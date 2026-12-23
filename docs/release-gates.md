@@ -496,8 +496,15 @@ give `marker-noncanonical`. Exceptions cover comment-only lines beginning with
 `tests/Antiphon.Tests/Scripts/LinuxOnlyCensus.cs`. A block comment cannot supply a key.
 
 A genuine marker inside disabled text such as `#if false` still counts. The census
-parses a separate view for each enclosing sequence of conditional arms containing
-a disabled marker word. A broken view fails and cannot override the original parse.
+first lexes all conditional arms together with a non-branching directive at each
+possible directive line. If a comment or string hides one, the file fails and
+only complete declarations before the first conditional can count. The census
+then parses a separate view for each enclosing sequence of conditional arms
+containing a disabled marker word. A broken view fails and cannot override the
+original parse. A type marker must stay with its type name. A marked method can
+sit inside a conditional, but the whole method must stay in the marker's arm.
+Even an unrelated earlier `#endif` on the path to the method prevents attribution
+because an alternative arm could have changed its enclosing types.
 An unresolved arm, ambiguous declaration or 257th distinct requested path gives
 `unsupported-conditional-marker` with the file and physical line.
 The selection set `release-gate.platform` runs
