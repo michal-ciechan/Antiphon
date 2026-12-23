@@ -37,6 +37,9 @@ namespace Antiphon.Scripts
         public int Uid { get; }
         public DateTime LastWriteTimeUtc { get; }
         public string? SymlinkTarget { get; }
+
+        // Either inventory suffices to establish a boundary, even on the same device.
+        internal bool IsMount(string path, HashSet<string>? nested) => MountPoint || nested?.Contains(path) == true;
     }
 
     internal interface DiskCensusIo
@@ -170,6 +173,7 @@ namespace Antiphon.Scripts
             }
 
             var directories = new Dictionary<string, DiskCensusNode>(StringComparer.Ordinal);
+            HashSet<string>? nestedMounts = null;
             DiskCensusNode? DirectoryRoot(string path, out string mount)
             {
                 mount = "/";
@@ -217,13 +221,14 @@ namespace Antiphon.Scripts
                 string? projectedTemp = null, projectedWork = null;
                 if (tempMount == temp || compareBackingPaths)
                 {
-                    (projectedTemp, projectedWork) = DiskCensusMount.Project(io.ReadMountInfo(),
-                        new(temp, tempMount, tempNode.Device), compareBackingPaths ? new(root, workMount, work.Device) : null);
-                    if (tempMount == temp && projectedTemp == null)
+                    var inventory = DiskCensusMount.Project(io.ReadMountInfo(),
+                        new(temp, tempMount, tempNode.Device), new(root, workMount, work.Device));
+                    if (inventory is not { } mappings || (tempMount == temp && mappings.Temp == null))
                     {
                         Incomplete(temp, "mount");
                         return;
                     }
+                    (projectedTemp, projectedWork, nestedMounts) = mappings;
                 }
 
                 var identities = new HashSet<(ulong Device, ulong Inode)> { (tempNode.Device, tempNode.Inode) };
@@ -232,10 +237,11 @@ namespace Antiphon.Scripts
                 {
                     var path = Join(root, name);
                     var node = io.Stat(path);
-                    if (node.Kind == DiskCensusKind.Absent) continue;
+                    var mounted = node.IsMount(path, nestedMounts);
+                    if (node.Kind == DiskCensusKind.Absent && !mounted) continue;
                     if (node.Kind != DiskCensusKind.Directory || node.Inode == 0)
                         Incomplete(path, "invalid_root");
-                    else if (node.MountPoint || node.Device != work.Device)
+                    else if (mounted || node.Device != work.Device)
                         Incomplete(path, "mount");
                     else if (!identities.Add((node.Device, node.Inode))
                         || (compareBackingPaths && (projectedTemp == null || projectedWork == null
@@ -290,7 +296,7 @@ namespace Antiphon.Scripts
                             continue;
                         }
 
-                        var tree = new Tree(device);
+                        var tree = new Tree(device, nestedMounts);
                         try
                         {
                             tree.Visit(io, path, 0, expectedUid, limits);
@@ -345,7 +351,7 @@ namespace Antiphon.Scripts
 
         private sealed class WalkFailure(string cause) : IOException(cause);
 
-        private sealed class Tree(ulong device)
+        private sealed class Tree(ulong device, HashSet<string>? nestedMounts)
         {
             private int _walked;
             internal string? Refusal { get; private set; }
@@ -366,7 +372,7 @@ namespace Antiphon.Scripts
                 var node = io.Stat(path);
                 if (node.Kind == DiskCensusKind.Absent) throw new WalkFailure("missing_entry");
                 if (node.Kind == DiskCensusKind.Symlink) Refusal ??= "symlink";
-                else if (node.Device != device || node.MountPoint) Refusal ??= "mount";
+                else if (node.Device != device || node.IsMount(path, nestedMounts)) Refusal ??= "mount";
                 else if (node.Uid != expectedUid) Refusal ??= "wrong_uid";
                 else if (node.Kind == DiskCensusKind.File)
                 {
