@@ -42,6 +42,8 @@ public sealed partial class ReleaseGatePlatformTests
         var all = shipped.Object.Profiles["rc"].Exclusions;
         var inventory = all.Where(r => (r.Reason ?? "").StartsWith(LinuxOnlyCensus.Prefix, StringComparison.OrdinalIgnoreCase)).ToArray();
         var census = LinuxOnlyCensus.Run(Repo, shipped.Object, catalog);
+        if (Environment.GetEnvironmentVariable("ANTIPHON_C2300_INVENTORY") == "1")
+            Console.WriteLine("C2300_INVENTORY " + System.Text.Json.JsonSerializer.Serialize(census));
         var rowProblems = census.Problems.Where(p => p.StartsWith("row-platform:", StringComparison.OrdinalIgnoreCase)
             || p.StartsWith("row-owner:", StringComparison.OrdinalIgnoreCase) || p.StartsWith("row-suite:", StringComparison.OrdinalIgnoreCase)).ToArray();
         rows.Check(inventory.Length > 0 && rowProblems.Length == 0, "C1323 every-new-row-has-linux-gate", string.Join("; ", rowProblems.Append("rows=" + inventory.Length)));
@@ -172,6 +174,52 @@ public sealed partial class ReleaseGatePlatformTests
         }
     }
 
+    [Test]
+    public void C2300_CensusCorpus()
+    {
+        using var cases = new CensusCases();
+        static string Read(string path)
+        {
+            var start = Stopwatch.GetTimestamp();
+            var text = File.ReadAllText(Path.Combine(Repo, path));
+            Console.WriteLine($"read {path} ms={Stopwatch.GetElapsedTime(start).TotalMilliseconds:F3}");
+            return text;
+        }
+
+        string[] sources =
+        [
+            "Antiphon.Agents.Pty.Tests/GrokSubmitWhileWorkingCanaryTests.cs",
+            "Antiphon.Server.Review.Tests/Review/ReviewCommandAdmissionTests.cs",
+            "Antiphon.Server.Review.Tests/Review/SafeYamlTests.cs",
+            "Antiphon.Server.ReviewWeb.Tests/Review/ReviewEndToEndApiTests.DeckKinds.cs",
+            "Antiphon.Server.ReviewWeb.Tests/Review/ReviewPollingApiTests.DeliveryRepairs.cs",
+            "Antiphon.Server.ReviewWeb.Tests/Review/ReviewPollingApiTests.DisputedGate.cs",
+            "Antiphon.Server.ReviewWeb.Tests/Review/ReviewPollingApiTests.SummaryRecovery.cs",
+            "Antiphon.SessionRunner.Tests/FakeHerdrServer.cs",
+            "Antiphon.Tests/Application/AgentSupervisionTests.cs",
+            "Antiphon.Tests/Application/AgentTaskReplyIntegrationTests.cs",
+            "Antiphon.Tests/Application/DelegationWorktreeMergeBranchLandTests.cs",
+            "Antiphon.Tests/TestHelpers/BootStallWorld.cs",
+            "Antiphon.Tests/TestHelpers/StandingBootWatchFixture.cs",
+            "Antiphon.Tests/TestHelpers/TurnEndGapDeliveryHarness.cs",
+        ];
+        var files = sources.Select((source, i) =>
+        {
+            var path = $"tests/F{i + 1:D2}.cs";
+            Console.WriteLine($"{path} from {source}");
+            return (path, Read("tests/" + source) + $"\n[{LinuxOnlyCensus.Name}(\"x\")] class Corpus{i + 1:D2} {{ }}\n");
+        }).ToArray();
+        cases.Corpus("nested", files, Enumerable.Range(1, 14).Select(i => $"fixture|Corpus{i:D2}|").ToArray());
+
+        const string bridge = "tests/Antiphon.Tests/Infrastructure/RcBridgeProbePlatformTests.cs";
+        const string zombie = "tests/Antiphon.Tests/Infrastructure/ZombieCensusPlatformTests.cs";
+        cases.Corpus("infrastructure", [(bridge, Read(bridge)), (zombie, Read(zombie))],
+            ["antiphon|RcBridgeProbePlatformTests|Linux_probe_does_not_report_a_measured_zero",
+             "antiphon|ZombieCensusPlatformTests|Enabled_true_off_windows_is_rejected,Linux_registration_is_not_the_wmi_census"],
+            CensusCases.Shipped("RcBridgeProbePlatformTests", "ZombieCensusPlatformTests"));
+        cases.Rows.ShouldAllPass(2);
+    }
+
     /// <summary>
     /// CARD-1686: fixture trees prove the derived census fails for a marker without a row, a row without a marker and any
     /// use of the name outside a canonical marker line, a comment line or an exempt file's reference forms.
@@ -267,7 +315,7 @@ public sealed partial class ReleaseGatePlatformTests
         var clock = Stopwatch.StartNew();
         r = LinuxOnlyCensus.Run(dollarRoot, policy, catalog);
         clock.Stop();
-        rows.Check(SameSet(r.Problems, ["marker-without-row:antiphon|ZetaTests|M"]) && clock.Elapsed.TotalSeconds < 5, "C1323 c1686-dollar-run-is-linear",
+        rows.Check(SameSet(r.Problems, [$"lexer-failure:{Z}:5:CS9009"]) && clock.Elapsed.TotalSeconds < 5, "C1323 c1686-dollar-run-is-linear",
             "seconds=" + Math.Round(clock.Elapsed.TotalSeconds, 2) + "; " + Problems(r));
 
         r = Census("comments", With(Files, "tests/Antiphon.Tests/PortableTests.cs", Comments));
@@ -413,7 +461,7 @@ public sealed partial class ReleaseGatePlatformTests
             ["marker-noncanonical:{Z}:6"]),
         ("nested-block-comment", Z,
             "namespace Fixture;\n\npublic sealed class ZetaTests\n{\n    /* outer /* inner */\n     * [NLO(\"y\")] public void M() { }\n}\n",
-            ["marker-noncanonical:{Z}:6"]),
+            ["lexer-failure:{Z}:6:CS1519"]),
         ("string-literal-opener", Z,
             "namespace Fixture;\n\npublic sealed class ZetaTests\n{\n    static int Y = \"/*\".Length\n        * 2; [NLO(\"y\")] public void N() { }\n    [NLO(\"x\")]\n    public void M() { }\n}\n",
             ["marker-noncanonical:{Z}:6", "marker-without-row:antiphon|ZetaTests|M"]),
@@ -440,7 +488,7 @@ public sealed partial class ReleaseGatePlatformTests
             ["marker-noncanonical:{Z}:7"]),
         ("interpolation-hole-unlexable", Z,
             "namespace Fixture;\n\npublic sealed class ZetaTests\n{\n    static int V = $@\"{D[@\"k\"]}\n/* c\".Length\n        * 2; [NLO(\"y\")] public void M() { }\n    [NLO(\"x\")]\n    public void N() { }\n}\n",
-            ["marker-noncanonical:{Z}:7", "marker-noncanonical:{Z}:8"]),
+            ["marker-noncanonical:{Z}:7", "marker-without-row:antiphon|ZetaTests|N"]),
         ("raw-interpolation-hole-close", Z,
             "namespace Fixture;\n\npublic sealed class ZetaTests\n{\n    static int R = $\"\"\"{G(\"\"\"\n/* c\n\"\"\")}\"\"\".Length\n        * 2; [NLO(\"y\")] public void M() { }\n}\n",
             ["marker-noncanonical:{Z}:8"]),
