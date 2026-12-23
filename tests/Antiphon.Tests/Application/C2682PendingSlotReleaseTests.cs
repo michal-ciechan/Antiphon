@@ -12,6 +12,7 @@ using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -26,6 +27,20 @@ namespace Antiphon.Tests.Application;
 [Timeout(35_000)] // CARD-2682, C0824 loaded server rig p95 17.2s.
 public sealed class C2682PendingSlotReleaseTests
 {
+    [Test]
+    public async Task PendingReleaseDefaultsOff(CancellationToken ct)
+    {
+        await using var world = await World.CreateAsync();
+        var e = world.New();
+        await e.SeedAsync(ct);
+        (await e.ReleaseAsync(ct)).ShouldBe(0, "an upgrade alone must keep Pending custody");
+        e.Sent.ShouldBeEmpty();
+        await e.AssertStampAsync(false, ct);
+        await e.RecoverAsync(ct);
+        (await e.ReleaseAsync(ct)).ShouldBe(1, "ordinary release after Ready");
+        await e.AssertStampAsync(true, ct);
+    }
+
     [Test]
     public async Task PushedTip(CancellationToken ct)
     {
@@ -375,6 +390,32 @@ public sealed class C2682PendingSlotReleaseTests
     }
 
     [Test]
+    public async Task DrainRedirect(CancellationToken ct)
+    {
+        await using var world = await World.CreateAsync();
+        var e = world.New();
+        await e.RedirectAndSettleAsync(false, ct);
+        (await e.ReleaseAsync(ct)).ShouldBe(0);
+        e.Sent.ShouldBeEmpty("the old runner already released its slot");
+        await e.RecoverAsync(ct);
+        e.Git.Advances.ShouldBe(1);
+        (await e.ReadTaskAsync(ct)).RemoteWorktreePath.ShouldBe(e.Debt.RemoteWorktreePath);
+    }
+
+    [Test]
+    public async Task DrainRedirectConflict(CancellationToken ct)
+    {
+        await using var world = await World.CreateAsync();
+        var e = world.New();
+        await e.RedirectAndSettleAsync(true, ct);
+        (await e.SweepAsync(ct)).ShouldBe(0);
+        var held = await e.ReadDebtAsync(ct);
+        Unconfirmed(held, State.Held, "the old stamp cannot authorize a different live path");
+        held.ReasonCode.ShouldBe(RemoteSettlementSyncReasons.SettlementSyncEpisodeChanged);
+        e.Git.Reads.ShouldBe(0);
+    }
+
+    [Test]
     public async Task CheckoutReuse(CancellationToken ct)
     {
         await using var world = await World.CreateAsync();
@@ -718,6 +759,63 @@ public sealed class C2682PendingSlotReleaseTests
             CreationBaselineSha = Owner.WorktreeBaseSha!, SourceFullRef = "refs/heads/" + Owner.WorktreeBranch,
             RepositoryIdentity = "repo",
         };
+
+        public async Task RedirectAndSettleAsync(bool conflictingPath, CancellationToken ct)
+        {
+            const string target = "replacement";
+            var draining = new RunnerState(true, Clock.GetUtcNow(), "upgrade", target, false, null, null, null);
+            var client = Stub<IPhoneHomeRunnerClient>((name, args) =>
+            {
+                name.ShouldBe(nameof(IPhoneHomeRunnerClient.ReleaseWorkspaceSlotAsync));
+                args[0].ShouldBe(new PhoneHomeWorkspaceSlotReleaseRequest("ws-02", 5, Owner.Id));
+                return Task.FromResult(new PhoneHomeWorkspaceSlotReleaseResponse("released", "ws-02", 5));
+            });
+            var directory = Stub<ISessionRunnerDirectory>((name, args) => name switch
+            {
+                nameof(ISessionRunnerDirectory.DrainState) => (string?)args[0] == "remote" ? draining : null,
+                nameof(ISessionRunnerDirectory.Resolve) => client,
+                // Stop after the redirect so we can supply the replacement's mirror below.
+                nameof(ISessionRunnerDirectory.ResolveForNewWork) => throw new ServiceUnavailableException("offline", "offline"),
+                _ => throw new NotSupportedException(name),
+            });
+            await using var db = _world.Open();
+            await using var provider = DispatchBaseGuardFixture.CreateProvider(db.Database.GetConnectionString()!,
+                Owner.WorktreePath!, clock: Clock, runners: directory, git: new RemoteWorkspacePreparerFixture.PushOnlyGit(),
+                configure: services =>
+                {
+                    services.AddSingleton(Options.Create(new PhoneHomeRunnerSettings
+                        { Enabled = true, AllowedRunnerId = target, AllowDelegatedTasks = true }));
+                    services.AddSingleton<PhoneHomeLaunchPolicy>();
+                    services.AddScoped<RemoteWorkspaceService>();
+                });
+            Owner.Status = AgentTaskStatus.Queued;
+            Owner.AgentSessionId = null;
+            Owner.CompletedAt = null;
+            db.Add(Owner);
+            await db.SaveChangesAsync(ct);
+            using var scope = provider.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().DispatchQueuedAsync(ct);
+
+            var path = "/work/worktrees/" + RemoteWorkspaceService.MirrorName(Owner.Id);
+            var readiness = new RemoteWorkspaceReadiness(new RemoteWorkspaceReadinessStore(db), new EfUnitOfWork(db));
+            (await readiness.RecordPathAsync(Owner.Id, Owner.Attempt, target, path, ct)).ShouldBeTrue();
+            await db.Entry(Owner).ReloadAsync(ct);
+            Owner.RunnerId.ShouldBe(target);
+            Owner.RemoteWorktreePath.ShouldBe(path);
+            Owner.RemoteWorkspaceSlotReleasedAt.ShouldBe(Now);
+            Owner.RemoteWorkspaceSlotId.ShouldBe("ws-02");
+            Owner.Status = AgentTaskStatus.Succeeded;
+            Owner.CompletedAt = Now;
+            Owner.AgentSessionId = Seat.Id;
+            Debt.RunnerId = target;
+            Debt.RemoteWorktreePath = conflictingPath ? path + "-other" : path;
+            db.AddRange(Seat, Debt, new AgentTaskEvent
+            {
+                Id = Debt.SettlementEventId, AgentTaskId = Owner.Id, At = Now, Type = AgentTaskEventType.Completed,
+            });
+            await db.SaveChangesAsync(ct);
+            Git = new(Owner, Debt);
+        }
 
         public async Task SeedAsync(CancellationToken ct, Action<Episode>? edit = null, object? extra = null,
             bool missingLease = false, Guid? store = null, bool rollback = false)
