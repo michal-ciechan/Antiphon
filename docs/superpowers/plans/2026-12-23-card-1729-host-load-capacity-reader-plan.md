@@ -102,3 +102,142 @@ All rows use the portable Any lane and native outputs. Import with `scripts/anti
 ### Cost
 
 Ordinary green floor **12 min**, plus **9 min** for the first red CP-1, **21 min** combined excluding admission and authoring. Two source versions require two builds. Sharing the green build avoids two further builds (about 15 min at the observed cost). TestDesign owns the separate post-land Mutation cost.
+
+## Verification design
+
+### Inspection
+
+Read at `52adbc69fb619f26cd0da1697118eb5ef24d867f`. The new methods and port are S1 work. The observations in [Performance budget](#performance-budget) are the baseline.
+
+| Bodies read | Boundary and evidence |
+|---|---|
+| C1729LayeringGuardTests, C1729LayeringRepository.ReadCensus, CheckoutSnapshot.Tree/ParseAll, LayeringGuardEngine.MapFiles/Analyze and layers.txt | R-1 uses the real first-match map and cached syntax. The permitted Application → Persistence edge hides these references from both violation lists. |
+| HostLoadCapacityReader.ReadAsync, HostLoadRunnerKeys.Canonical, HostBudgetService.EffectiveAsync/Limit, RunnerSlotService.OccupiesCapacity, HostLoadRecommendation.Evaluate and HostLoadHistoryService.CurrentAsync | V-1 and R-2 separate inventory from task occupancy. Call the reader directly so the history fallback cannot hide an exception. |
+| C1514HostLoadHistoryTests, C1514HostLoadRecommendationTests, FullSeatDirectory, HostBudgetServiceTests.Create, InMemoryHostBudgetStore, InMemoryDispatchConcurrencyShop.Service, BoundSettings, ReadEffectiveAsync and CombinedParallel | CP-2 uses real limits and arithmetic with in-memory inputs. The shop's project limit is 9 and Code limit is 5. Supply the local budget of 8 separately. |
+| C1514HostLoadFixture.WorldAsync/ConfigureReaders, C1514HostLoadWorld.InitializeAsync/RecreateServices/Db/DisposeAsync, TestDbFixture warmup and clone, C1514HostLoadProgressExecutor, C1514HostLoadSqlProbe and AgentTask mapping | V-2 and R-3 use one committed seed, both providers and a fresh scoped read. BusyRecipient exercises a held sample insert, a different query. |
+| Core and Persistence compile globs, AntiphonComposition and HostLoadRegistration | Review the production scoped binding, layer assignments, constructor migration and single three-column read with cancellation. Neither manual provider boots production composition. |
+
+### Delivery inventory
+
+Zero changed deliveries. The reader awaits a materialized list from committed AgentTasks and returns capacity to its caller. There is no enqueue, durable handoff, recovery or session input. CP-2 substitutes task rows and directory inventory. CP-3 exercises actual PostgreSQL. Neither claims a delivery receipt.
+
+### Proves it works now
+
+V-1 · CP-2 Unit · `C1514HostLoadRecommendationTests.FullSeatsRecommendNothingWhenTaskRowsAreEmpty`
+
+Move the method and its nested FullSeatDirectory fake together. Use a fresh in-memory budget unit of work, store and locks, a recording capacity store returning no rows and C1514Clock at T0. Read grok-linux without project or role. Its three declared seats are occupied by Running, Starting and AwaitingInput. Assert RunnerSeatsRemaining **0** and HostRemaining **3** before evaluating advice. Use matching host keys, T0 for both observations and now, CPU 10/10/10, no launches and host-only scope. Require CpuHeadroom **6**, no capacity_unknown reason and RecommendedAdditionalTasks **0**. This makes stale inputs or unknown capacity distinguishable from full seats.
+
+V-2 · CP-3 Integration · `C1514HostLoadHistoryTests.CapacityStorePreservesOnlyOpenNonRetainedRows`
+
+Use one default world under `[C1514ProgressBudget(10_000)]`. Resolve IHostLoadCapacityReader in a scope from `world.ApiServices` (fixture.Host.App.Services). In `world.Db(false)` seed one Project as in DispatchConcurrencyShop.SeedProjectsAsync and the R-3 tasks using the AddTasksAsync field pattern with each RootTaskId equal to its unique Id. Await SaveChangesAsync with world.Token and dispose that context. In a new scope from world.Services resolve the reader, IHostLoadCapacityStore and AppDbContext. Await ListOpenTasksAsync once with world.Token. Compare the rows first, then require **zero** tracked AgentTask entries on that same scoped context. Dispose scopes and world. No tracker clearing or second context for the tracking assertion.
+
+### Guards the regression
+
+R-1 · CP-1 RepositoryInvariant/Unit · `C1729LayeringGuardTests.HostLoad_direct_database_users_are_confined_to_known_files`
+
+**Pre-fix red is mandatory.** Push only the D-3 test on top of this plan. With the original AppDbContext constructor, Data and EF imports and inline query intact, require the reader present and mapped to Application. Scan the entire tracked HostLoad prefix recursively (nine files here) once per cached tree. Match D-3 names including aliases and qualifications, excluding trivia and literals. Compare the exact distinct ordinal paths to the four D-3 exceptions and report both set differences. Require 13 executed, 12 passed, one failure at that comparison with **only** `server/Infrastructure/HostLoad/HostLoadCapacityReader.cs` unexpected and no stale paths. Preserve that TRX and SHA. A missing reader, wrong map, setup error or green baseline invalidates the proof. On the fix SHA the same assertion must report neither difference and all 13 must pass.
+
+R-2 · CP-2 Unit · `C1514HostLoadRecommendationTests.CapacityCountsHostProjectAndRoleIndependently`
+
+Use the same in-memory budget pattern and default runner keys. Let P and Q be the shop's ProjectP and ProjectQ. Inject the shop's Service() and call ReadAsync with a live non-default token. The fake returns exactly (null, P, Code), (local, Q, Code), (desktop, Q, Review), (grok-linux, P, Review). Read desktop for P/Code. Require the recorded token sequence to equal the singleton caller token, then HostRemaining **8 − 3 = 5**, ProjectRemaining **9 − 2 = 7**, StageRemaining **5 − 1 = 4**. The extra remote task belongs to P and the other Code task belongs to Q. Assert the individual fields before any recommendation clamp.
+
+R-3 · CP-3 Integration · `C1514HostLoadHistoryTests.CapacityStorePreservesOnlyOpenNonRetainedRows`
+
+Use one real project P and nine tasks. All rows have CapacityWaitRetained false except the retained pair. Compare a frequency map of complete (RunnerId, ProjectId, Role) records to the literal expected multiset below. Report missing and extra triples with multiplicity. No ordering assumption, set conversion or expected result generated by the product predicate.
+
+| Committed status | Triples seeded | Expected multiset |
+|---|---|---|
+| Dispatched | D = (grok-linux, P, Code) twice with different task IDs | D × 2 |
+| Working | W = (desktop, P, Review) and S = (null, null, Check) | W × 1 and S × 1 |
+| Retained Dispatched and retained Working | RD = (rd, P, Code) and RW = (rw, P, Review) respectively | Neither |
+| Queued, Blocked and Succeeded | (q, P, Code), (b, P, Code) and (s, P, Code) respectively | None |
+
+### Guard inventory
+
+The reader's presence and layer, valid seeding and service resolution are prerequisites. The following are the independent decisions under test. No dispatch, reservation or recovery guard changes.
+
+| Guard | Decision and invariant | Control |
+|---|---|---|
+| G-1 | D-3 / R-1 · The Application reader cannot name EF directly | PC-1 |
+| G-2 | D-3 / R-1 · The directory permits exactly the named paths, even at constant count | PC-2 |
+| G-3 | D-2 / V-1 · Occupied inventory consumes runner seats independently of task rows | PC-3 |
+| G-4 | D-2 / R-2 · One store call receives the caller token | PC-4 |
+| G-5 | D-2 / R-2 · Host occupancy folds null, local and desktop | PC-5 |
+| G-6 | D-2 / R-2 · Project occupancy spans runners | PC-6 |
+| G-7 | D-2 / R-2 · Stage occupancy intersects project and role | PC-7 |
+| G-8 | D-1 / R-3 · Dispatched tasks qualify | PC-8 |
+| G-9 | D-1 / R-3 · Working tasks qualify | PC-9 |
+| G-10 | D-1 / R-3 · Other statuses stay out | PC-10 |
+| G-11 | D-1 / R-3 · Retention disqualifies either open status | PC-11 |
+| G-12 | D-1 / R-3 · Specialists qualify on the same terms | PC-12 |
+| G-13 | D-1 / R-3 · Projection preserves the exact nullable triple | PC-13 |
+| G-14 | D-1 / R-3 · Equal triples retain task multiplicity | PC-14 |
+| G-15 | D-1 / V-2 · The read leaves no tracked tasks | PC-15 |
+
+### Positive controls
+
+**15 guards, 15 mapped, 0 missing, 0 duplicate PC maps.** Each PC has one variant A and one parameterless case. All are `higher-tier-required` (`binding-missing`), **binding required after Code**. At confirmed operation O and landed L, the [binder](../../mechanical-pc-contract.md) resolves the reviewed code to exact edits, allowed paths, hashes, phase commands, build identities and assertion sites. Keep the tests unchanged. PC-1–2 use fresh test hosts over tracked files. PC-3–7 change only ReadAsync. PC-8–15 change only ListOpenTasksAsync. All other conditions remain fixed.
+
+| PC | Compiling defect and reachability | Detecting filter | Decisive red |
+|---|---|---|---|
+| PC-1 | Add an internal static System.Type property returning typeof(global::Microsoft.EntityFrameworkCore.DbContext) inside the reader. No Data import or AppDbContext token can mask an EF-only miss. | `/*/*/C1729LayeringGuardTests/HostLoad_direct_database_users_are_confined_to_known_files` | Path equality finds only HostLoadCapacityReader.cs unexpected, none stale. |
+| PC-2 | Exchange the complete contents of HostLoadIngestPump.cs and HostLoadRegistration.cs. Both tracked files compile in the same namespace. The reader stays clean and four files still match. | `/*/*/C1729LayeringGuardTests/HostLoad_direct_database_users_are_confined_to_known_files` | Path equality reports HostLoadRegistration.cs unexpected and HostLoadIngestPump.cs stale. |
+| PC-3 | In the available-inventory branch subtract open.Count from seats. All three sessions exist with no task rows. | `/*/*/C1514HostLoadRecommendationTests/FullSeatsRecommendNothingWhenTaskRowsAreEmpty` | RunnerSeatsRemaining 0 → 3 with host still 3. |
+| PC-4 | Pass CancellationToken.None only to the port. The fake still returns all four rows. | `/*/*/C1514HostLoadRecommendationTests/CapacityCountsHostProjectAndRoleIndependently` | Recorded tokens [caller] → [None]. |
+| PC-5 | Exclude null runner IDs from hostOccupied. Both explicit aliases still fold. | `/*/*/C1514HostLoadRecommendationTests/CapacityCountsHostProjectAndRoleIndependently` | HostRemaining 5 → 6. |
+| PC-6 | Restrict the project count to the selected canonical host, retaining the null fallback. P loses only the remote Review. | `/*/*/C1514HostLoadRecommendationTests/CapacityCountsHostProjectAndRoleIndependently` | ProjectRemaining 7 → 8. |
+| PC-7 | Count the selected role without its project predicate in the stage subtraction. Q contributes another Code. | `/*/*/C1514HostLoadRecommendationTests/CapacityCountsHostProjectAndRoleIndependently` | StageRemaining 4 → 3. |
+| PC-8 | Keep only Working in the status test. Both D tasks pass retention. | `/*/*/C1514HostLoadHistoryTests/CapacityStorePreservesOnlyOpenNonRetainedRows` | Multiset loses D × 2. |
+| PC-9 | Keep only Dispatched. The ordinary W distinguishes this from excluding specialists. | `/*/*/C1514HostLoadHistoryTests/CapacityStorePreservesOnlyOpenNonRetainedRows` | Multiset loses W and S. |
+| PC-10 | Admit Queued alongside the two statuses inside the retention gate. The q row is unretained. | `/*/*/C1514HostLoadHistoryTests/CapacityStorePreservesOnlyOpenNonRetainedRows` | Multiset gains (q, P, Code) once. |
+| PC-11 | Remove the retention predicate alone. RD and RW satisfy the status test. | `/*/*/C1514HostLoadHistoryTests/CapacityStorePreservesOnlyOpenNonRetainedRows` | Multiset gains RD and RW once each. |
+| PC-12 | Add Where(AgentTaskRoles.NotSpecialist) before projection. Check is the only matching specialist. | `/*/*/C1514HostLoadHistoryTests/CapacityStorePreservesOnlyOpenNonRetainedRows` | Multiset loses only S. |
+| PC-13 | Coalesce the projected runner to desktop on null. Only S has no runner. | `/*/*/C1514HostLoadHistoryTests/CapacityStorePreservesOnlyOpenNonRetainedRows` | Multiset replaces S with (desktop, null, Check). |
+| PC-14 | Return Distinct().ToList() on the materialized records. D has two task IDs but equal record values. | `/*/*/C1514HostLoadHistoryTests/CapacityStorePreservesOnlyOpenNonRetainedRows` | D frequency 2 → 1. |
+| PC-15 | Materialize filtered entities with AsTracking().ToListAsync(ct) then project in memory. Removing AsNoTracking alone on scalar fields would be equivalent. | `/*/*/C1514HostLoadHistoryTests/CapacityStorePreservesOnlyOpenNonRetainedRows` | Multiset passes, scoped tracked AgentTask count 0 → 4. |
+
+Code runs ordinary V/R only. Review judges the diff, ordinary evidence and pending recipes. Post-land SourceLanding Mutation runs **all 15** separately under the [phase contract](../../testing-and-build.md#mutation-stage-positive-control-execution-card-0451). Use the CP-1 project with only the literal filter above, minimum 1, local inherited execution and one leased build per phase. Baseline green, break and rebuild for red, restore exact bytes even on failure, then rebuild for green. Demand exits 0/1/0, one executed each, failures 0/1/0 at the specified assertion, no companions or skips. A survivor, wrong failure, fixture error, timeout, stale output or missing case earns no credit. Keep fresh phase reports, CHECKPOINT lines, TRX, logs, loaded output identities and restoration evidence in the assigned external root. Never commit or push from the snapshot.
+
+### Out of scope
+
+**Preserve the intermittent red.** On the unchanged investigation build, `BusyRecipientEventuallyReadsSameSample` failed in `CP-capacity-base-20261223-084219-dfa4` at the SQL hold in `C1514HostLoadSqlProbe.cs:17` with cancellation, then passed alone in `CP-busy-base-20261223-084431-bf7c`. Both observations stand. Separate Debug owns it. Keep the test intact for rc, without retry, known-flaky exemption, timeout change or credit toward CP-3.
+
+Leave the four legacy exceptions, global graph, other reader branches and history transport outside S1. Review unchanged policy and the absence of a bridge, retry, write or second query by diff. A repeated Git census, hash or path check against unsupported outside edits adds complexity under CARD-2590.
+
+### Existing tests affected
+
+The three classes in [Checkpoints](#checkpoints) are the entire ordinary selection. The full-seat method must exist only in the Unit destination. Preserve the history class's other methods, shared fixture and limiters. The [CARD-1782 inventory](#existing-tests-affected) and derived index also reach fixture and composition consumers including C1514HostLoadApiTests, C1514HostLoadScriptTests, C1514TaskLoadWindowTests, HostTopConsumerUpgradeReplayTests and PostgresConnectionPolicyGuardTests. Reconcile the final range for rc. No migration, wire DTO, route, operation label (TestTimingOperationLabelTests is a path match), remote script function or statement budget changes.
+
+### Checkpoint execution
+
+Use the [single table above](#checkpoints). **Correction to the run example** — [ParseDuration and BoundedMinutes](../../../tools/Antiphon.Checkpoints/Program.cs#L721-L758) treat bare numbers as seconds and round up to minutes. Both bare values would give one minute. Use these suffixed flags. After import set only `build.slotWaitMinutes` to 7, `timeouts.rowMinutes` to 27 and CP-1/2/3 `timeoutMinutes` to 1/1/4 in the ignored YAML. Keep the native build and the exact filters. Run on each committed, pushed HEAD with `--rows CP-1` for red as shown, omitting that pair for green.
+
+```sh
+scripts/antiphon checkpoints run .antiphon/checkpoints/c1729-capacity.yaml \
+  --rows CP-1 --expected-source-sha "$(git rev-parse HEAD)" \
+  --total-timeout 29m --hard-wall-timeout 36m \
+  --total-timeout-override-reason "CARD-1729 single build and shared output, paired p95 859.8s"
+```
+
+Derived totals are 30 min red and 34 min green. The 29 min execution cap allows a separate 7 min admission margin within 36 min wall. Wait on the same run through exit 75. Exit 4 means unrun. Keep separate run IDs and unedited CHECKPOINT lines with verified build provenance and fresh TRX per row. Match the exact roster including both CP-2 suffix operands. Green requires **13 + 2 + 1 = 16 passes** with no missing, extra, duplicate or skipped cases.
+
+### Cost
+
+**Code floor 12 min** green (9 + 1 + 2), **21 min** including the required 9 min red. **Mutation floor 413.2 min**, **425.2 min combined** or **434.2 min including red**. These provisional sums exclude admission, authoring, binding and reporting. No invocation receives an aggregate deadline.
+
+The [focused samples](#performance-budget) project 503.84 s for CP-1 including the 457.09 s build, 17.34 s for CP-2 and 114.43 s for CP-3 including fixture overhead. Serial green is about 10.6 min, red plus green 19.0 min. Retain the mixed SQL sample including its failure as a planning proxy. Sharing the green build saves about **15.2 min**. The moved case and new SQL case cancel out in the full-suite world count. The TestDesign import built the checkpoint tool in 78 s on this mirror. Budget that separately on a cold launcher cache.
+
+| Exact filters above | Build + driver proxy per phase | Three phases + 1 min edit and restoration per PC, rounded up to 0.1 min | Subtotal |
+|---|---:|---:|---:|
+| PC-1–2 · guard | 503.84 s | 2 × 26.2 min | 52.4 min |
+| PC-3–7 · Unit | 474.43 s | 5 × 24.8 min | 124.0 min |
+| PC-8–15 · SQL | 571.52 s | 8 × 29.6 min | 236.8 min |
+
+Each of the 45 Mutation phases is a separate method build/run. No reuse savings assumed. Allow 29 min execution and 7 min admission per phase. The [narrower Linux cohort](2026-12-23-card-2269-evidence-and-scratch-retention-plan.md#cost) has 69 verified single-row pairs, median build 438.0 s and pair p95 901.8 s. Retain the larger 352-pair bound and the distinct driver budgets above. Neither cohort measures these methods, forced rebuilds or Windows. The table estimates are planning costs. Timeout targets use twice the cited p95 or provisional samples.
+
+**[R10 and R11](../../test-performance-standards.md#testdesign)**
+
+- **1–4.** CP-1 pays 1/0/0 Linux and about 3/0/0 Windows setup/product/teardown starts once per test host for real checkout membership (0.035 s Linux census, about 1.8 s Windows). The added scan starts none. Each CP-2 case and CP-3 use 0/0/0 local children on both systems. Count the launcher, dotnet build, dotnet run and test host separately from cases. CP-3 shares one Testcontainers startup and two in-process listeners per session. Container-side readiness and possible cache restore or dump are assembly costs. Clone once, seed directly, skip sample replay and worker launches. Empty and four-row fakes suffice for CP-2.
+- **5–8.** Use C1514Clock and the shop's fixed policy clock. Await calls, commit and disposal without new sleeps or deadlines. Only tracked membership needs the existing Git call. Assert decisions, never command text. Reuse mapped trees and one task list. Scan names once per file and use fixed count passes or a frequency map over rows. Doubling rows should double work. Avoid nested scans.
+- **9–12.** Independent Unit cases own clocks, rows, tokens and services. Keep ProcessSpawnLimit width 1 on CP-1 for checkout Git and CP-3 for the shared host class and its worker siblings. Keep C1514HostLoadServer serialization for the mutable current world. No new limiter. Two ordinary builds at distinct SHAs, at most one cold start in the same worktree, four drivers total. The guard class shares its census. Only the two changed Unit methods and one SQL method need the other drivers.
+- **Gaps.** D-1 supplies the needed seam. Keep phase targets and inherited limits provisional under CARD-1729/CARD-1404. Collect red, green and the next three routine observations per available OS as in Performance budget. Record run, SHA, roster, load, admission, build, discovery, setup, Git, filesystem, database, listener, body and teardown timings, missing spans as unknown and unexplained time as remainder. Send any expected or observed selection, batch or run over 30 min to Debug with evidence before repetition.
