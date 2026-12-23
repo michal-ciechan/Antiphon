@@ -150,15 +150,15 @@ public sealed class WorkspaceSlotLedgerState
     internal WorkspaceSlotPoolSummary PoolSummary(int maximum)
     {
         var open = 0;
-        // Even a list full of long.MaxValue estimates must not overflow after a ledger commit.
-        Int128 bytes = 0;
+        // An invalid or unrepresentable estimate stays unknown. Keep counting open rows.
+        long? bytes = 0;
         foreach (var entry in QuarantinedDirectories)
         {
             if (!entry.IsOpen) continue;
             open++;
-            bytes += entry.Bytes;
+            bytes = entry.Bytes >= 0 && entry.Bytes <= long.MaxValue - bytes ? bytes + entry.Bytes : null;
         }
-        return new(open, maximum) { QuarantinedBytes = bytes >= 0 && bytes <= long.MaxValue ? (long)bytes : null };
+        return new(open, maximum) { QuarantinedBytes = bytes };
     }
 }
 

@@ -356,7 +356,7 @@ public sealed class C2440WorkspacePoolVisibilityTests
         runner.Store.Write(new() { QuarantinedDirectories = [new() { DirId = "one" }] });
         var dispatcher = new PhoneHomeCommandDispatcher(new C1514Runtime(), runner.Settings);
         dispatcher.SlotDisk.ShouldBeOfType<PhysicalWorkspaceSlotDiskProbe>();
-        var disk = dispatcher.HeartbeatDisk;
+        var disk = dispatcher.HeartbeatDisk.ShouldBeOfType<HeartbeatVolumeProbe>();
         var local = new DriveInfo(runner.Root.FullName);
         disk.Volume(runner.Root.FullName).TotalBytes.ShouldBe(local.TotalSize);
         var other = OperatingSystem.IsWindows()

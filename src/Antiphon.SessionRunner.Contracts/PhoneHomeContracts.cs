@@ -264,6 +264,19 @@ public sealed record PhoneHomeSetCapacityResponse(int Capacity, bool Persisted, 
 
 public sealed record WorkspaceSlotPoolSummary(int OpenQuarantines, int MaxQuarantinedDirectories)
 {
+    // Validate wire inputs as a pair. The two-argument constructor and the fresh
+    // in-process admission comparison stay independent of heartbeat validation.
+    [JsonConstructor]
+    internal WorkspaceSlotPoolSummary(int openQuarantines, int maxQuarantinedDirectories,
+        long? quarantinedBytes, long? freeBytes, long? floorBytes)
+        : this(openQuarantines, maxQuarantinedDirectories)
+    {
+        QuarantinedBytes = quarantinedBytes is >= 0 ? quarantinedBytes : null;
+        if (openQuarantines > 0 && openQuarantines <= maxQuarantinedDirectories
+            && freeBytes is >= 0 && floorBytes is > 0)
+            (FreeBytes, FloorBytes) = (freeBytes, floorBytes);
+    }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? QuarantinedBytes { get; init; }
 
@@ -280,7 +293,7 @@ public sealed record WorkspaceSlotPoolSummary(int OpenQuarantines, int MaxQuaran
     public bool Degraded => Reason is not null;
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public long? ShortfallBytes => Reason == "disk_floor" ? FloorBytes - FreeBytes : null;
+    public long? ShortfallBytes => Reason == "disk_floor" && FreeBytes >= 0 ? FloorBytes - FreeBytes : null;
 }
 
 public sealed record PhoneHomeCapacityHeartbeat(int Capacity, RunnerCodexCliVersionDto? CodexCli = null,
