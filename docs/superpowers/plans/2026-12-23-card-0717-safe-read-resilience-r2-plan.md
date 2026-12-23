@@ -352,9 +352,11 @@ Handoff — guards=36, mapped=36, missing=0, duplicate PC maps=0. Mutation runs 
 
 **Round 2 repair (Review 5f6937de).** CP-2 now drives the tick with a hung Linear response for the default interval, interval zero and two distinct configurations. Require a durable unrelated claim and queue entry by 30 virtual seconds. A second tick checks cadence and gives the unstarted board a turn. Cancel a separate tick during the read and require propagation without a claim. For blocker and stale lookups, use 11 seconds of the same budget for a successful candidate response and require both cards to remain waiting after expiry. Keep the direct sync case with both primary deadlines. Expect three `dispatch-budget` and two `lookup-budget` failures before the repair. CP-1 stays unchanged. Four extra isolated clones share the template and use the existing row budget.
 
+**Round 3 repair (Review 1909ad43).** CP-2 adds two isolated cases for three distinct Linear boards with 11 s candidate reads, at the default interval and interval zero. Require the unrelated claim and queue entry by 30 virtual seconds, two saved links then and all three after the next tick retries only the interrupted board. Expect two `deferred-board-upsert` failures before repair. Retain the full-budget hang and cancellation witnesses.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | EstimatedMinutesWindows | Serial | Environment |
 |---|---|---|---|---|---|---|---:|---:|---:|---|---|
 | CP-1 | S1-S3 | `tests/Antiphon.Resilience.Tests -> bin-card0717-r2/` | portable-http | `/*/*/(LinearQueryResilienceTests*)\|(HerdrPlacementReadResilienceTests*)/*` | V-4, V-5, V-6, R-4, R-5, R-6 | Both listed classes, 12 executed, 0 failed or skipped | 12 | 5 | 7 | true | n/a |
-| CP-2 | S1-S3 | CP-1 | portable-postgres | `/*/*/CatalogReadResilienceTests/*` | V-1, V-2, V-3, R-1, R-2, R-3 | Listed class, 12 executed, 0 failed or skipped | 12 | 2 | 2 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-2 | S1-S3 | CP-1 | portable-postgres | `/*/*/CatalogReadResilienceTests/*` | V-1, V-2, V-3, R-1, R-2, R-3 | Listed class, 14 executed, 0 failed or skipped | 14 | 2 | 2 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |

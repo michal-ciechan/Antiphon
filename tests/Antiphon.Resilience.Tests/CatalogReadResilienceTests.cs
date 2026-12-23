@@ -117,6 +117,15 @@ public class CatalogReadResilienceTests
             host.Clock.Advance(TimeSpan.FromSeconds(100 - remainingSeconds));
     });
 
+    private static Card ReadyLocalCard()
+    {
+        var local = new Board { Id = Guid.NewGuid(), Name = "Local",
+            Project = new Project { Id = Guid.NewGuid(), Name = "Local", GitRepositoryUrl = "local" } };
+        return new Card { Id = Guid.NewGuid(), Identifier = "CARD-0001", Title = "Ready", Board = local,
+            BoardColumn = new BoardColumn { Id = Guid.NewGuid(), Name = "Ready", StateKey = "ready",
+                IsActive = true, Board = local, CardStatus = CardStatus.InProgress } };
+    }
+
     [Test]
     [Arguments(false, false)]
     [Arguments(true, false)]
@@ -125,11 +134,7 @@ public class CatalogReadResilienceTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        var local = new Board { Id = Guid.NewGuid(), Name = "Local",
-            Project = new Project { Id = Guid.NewGuid(), Name = "Local", GitRepositoryUrl = "local" } };
-        var card = new Card { Id = Guid.NewGuid(), Identifier = "CARD-0001", Title = "Ready", Board = local,
-            BoardColumn = new BoardColumn { Id = Guid.NewGuid(), Name = "Ready", StateKey = "ready",
-                IsActive = true, Board = local, CardStatus = CardStatus.InProgress } };
+        var card = ReadyLocalCard();
         db.AddRange(LinearBoard(), card);
         if (twoTrackers) db.Add(LinearBoard("second"));
         await db.SaveChangesAsync(TestToken);
@@ -168,6 +173,59 @@ public class CatalogReadResilienceTests
         (host.Clock.GetUtcNow() - start).ShouldBe(TimeSpan.FromSeconds(syncAgain ? 60 : 30));
         if (twoTrackers)
             host.Wire[2].RequestUri!.Host.ShouldNotBe(host.Wire[1].RequestUri!.Host, "deferred-board");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task InterruptedLinearBoardSyncsOnNextTick(bool everyTick)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var card = ReadyLocalCard();
+        var boards = new[] { LinearBoard("a"), LinearBoard("b"), LinearBoard("c") };
+        foreach (var board in boards)
+            board.Columns.Add(new BoardColumn { Name = "Backlog", StateKey = "backlog", CardStatus = CardStatus.Backlog });
+        db.AddRange(boards);
+        db.Add(card);
+        await db.SaveChangesAsync(TestToken);
+        db.ChangeTracker.Clear();
+
+        using var host = new ReadHttpHost(ReadHttpHost.LinearName);
+        using var harness = new TickHarness(db, host, everyTick);
+        host.Respond = _ =>
+        {
+            var id = host.Wire.Last().RequestUri!.Host;
+            var issue = new { id, identifier = id, title = id, state = new { name = "Todo" } };
+            var body = JsonSerializer.Serialize(new { data = new { issues = new { nodes = new[] { issue } } } });
+            return new(200) { Content = new ScriptedBody(ct =>
+            {
+                // Each query needs 11 s. The third has only 8 s before the shared deadline.
+                for (var second = 0; second < 11 && !ct.IsCancellationRequested; second++)
+                    host.Clock.Advance(TimeSpan.FromSeconds(1));
+            }, body) };
+        };
+
+        var start = host.Clock.GetUtcNow();
+        var tick = await harness.Orchestrator.PollTickAsync(TestToken);
+        await harness.Queue.WaitForIdleAsync(TimeSpan.FromSeconds(5), TestToken);
+        (host.Clock.GetUtcNow() - start).ShouldBe(TimeSpan.FromSeconds(30), "dispatch-budget");
+        tick.Dispatched.ShouldBe(1);
+        harness.Worker.Starts.ShouldBe(1);
+        (await db.AgentSessions.AsNoTracking().SingleAsync(TestToken)).CardId.ShouldBe(card.Id);
+        host.Wire.Select(r => r.RequestUri!.Host).Order().ToArray().ShouldBe(new[] { "a.test", "b.test", "c.test" });
+        (await db.ExternalIssueRefs.CountAsync(TestToken)).ShouldBe(2);
+
+        db.ChangeTracker.Clear();
+        await harness.Orchestrator.PollTickAsync(TestToken);
+        var synced = await db.ExternalIssueRefs.Select(r => new { r.Card.BoardId, r.ExternalId })
+            .ToDictionaryAsync(r => r.BoardId, r => r.ExternalId, TestToken);
+        synced.Count.ShouldBe(3, "deferred-board-upsert");
+        foreach (var board in boards)
+            synced[board.Id].ShouldBe($"{board.Project.Name}.test");
+        host.Sends.ShouldBe(4);
+        host.Wire[3].RequestUri!.Host.ShouldBe(host.Wire[2].RequestUri!.Host);
+        (host.Clock.GetUtcNow() - start).ShouldBe(TimeSpan.FromSeconds(41));
     }
 
     [Test]
