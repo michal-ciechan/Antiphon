@@ -152,7 +152,7 @@ public sealed partial class TaskTimingEndpointTests
     }
 
     private static async Task<(AgentTaskStatus Status, string Digest, int Notes, int Debts)> Settle(
-        TimingWorld w, AgentTask task, TaskTimingObserver observer, bool success, Guid? caller = null, ReportWorkspace? retained = null)
+        TimingWorld w, AgentTask task, TaskTimingObserver observer, bool success, Guid? caller = null, ReportWorkspace? retained = null, int expectedNotes = 1)
     {
         await using var owned = retained == null ? new ReportWorkspace() : null;
         var workspace = retained ?? owned!;
@@ -214,7 +214,7 @@ public sealed partial class TaskTimingEndpointTests
         saved.ResultFilePath.ShouldNotBeNull(string.Join(", ", storage.Entries.Select(e => e.Message)));
         (await store.IsUsableAsync(saved.ResultFilePath, saved.Result!, default)).ShouldBeTrue();
         var notes = await fresh.AgentTaskLandNotifications.CountAsync(n => n.TaskId == task.Id && n.Kind == LandNotificationKind.TaskCompletion);
-        notes.ShouldBe(1);
+        notes.ShouldBe(expectedNotes);
         sync.Calls.ShouldBe(success ? 1 : 0);
         var debts = await fresh.AgentTaskSyncDebts.Where(d => d.TaskId == task.Id && d.Attempt == task.Attempt).ToListAsync();
         debts.Count.ShouldBe(success ? 1 : 0);

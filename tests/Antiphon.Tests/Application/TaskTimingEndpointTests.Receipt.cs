@@ -118,7 +118,9 @@ public sealed partial class TaskTimingEndpointTests
             PromptSubmissionMatch.IsCompleteIn(rendering.WireText, prompt.Text!).ShouldBeTrue();
             await Reconcile(current.Id);
             var task = await db.AgentTasks.SingleAsync(t => t.Id == current.TaskId);
-            Events(await w.Get(task)).Single(e => e.Phase == "caller-delivery").OperationId.ShouldBe(current.Id);
+            var receipt = await w.Get(task);
+            Events(receipt).Single(e => e.Phase == "caller-delivery").OperationId.ShouldBe(current.Id);
+            receipt.GetProperty("delivery").GetString().ShouldBe("confirmed");
         }
 
         // A complete prompt can arrive after a later attempt has already taken over.
@@ -134,6 +136,7 @@ public sealed partial class TaskTimingEndpointTests
         row.DeliveryAttempts = 1;
         row.LastDeliveryBaselineSequence = await h.CurrentTranscriptMaxSequenceAsync();
         row.LastDeliveryStartedAt = DateTime.UtcNow;
+        row.LastDeliveryGeneration = (await read.AgentSessions.SingleAsync(s => s.Id == h.SessionId, ct)).StartedAt;
         await read.SaveChangesAsync();
         var sibling = await AgentTaskReplyIntegrationTests.SeedSessionAsync(w.Root, w.Connection);
         await h.InsertTranscriptEntryAsync(TranscriptKinds.UserPrompt, partial.Body[..^22]);
@@ -142,8 +145,17 @@ public sealed partial class TaskTimingEndpointTests
         (await Reconcile(partial.Id)).ConfirmedAt.ShouldBeNull();
         (await w.Get(target)).GetProperty("delivery").GetString().ShouldBe("unknown");
         target.Attempt = 2;
-        target.AgentSessionId = Guid.NewGuid();
+        target.AgentSessionId = await AgentTaskReplyIntegrationTests.SeedSessionAsync(w.Root, w.Connection);
+        target.Status = AgentTaskStatus.Working;
+        target.CompletedAt = null;
+        target.Result = null;
+        target.ResultFilePath = null;
+        target.DispatchedAt = w.Now.UtcDateTime;
         await read.SaveChangesAsync(ct);
+        await Settle(w, target, observer, true, h.SessionId, workspace, expectedNotes: 2);
+        var newer = await read.AgentTaskLandNotifications.SingleAsync(n => n.TaskId == target.Id && n.Id != partial.Id, ct);
+        newer.SourceEventId.ShouldNotBe(partial.SourceEventId);
+        newer.ConfirmedAt.ShouldBeNull();
         var sequence = await h.InsertTranscriptEntryAsync(TranscriptKinds.UserPrompt, partial.Body);
         (await Reconcile(partial.Id)).ConfirmingPromptSequence.ShouldBe(sequence);
         var view = await w.Get(target);
