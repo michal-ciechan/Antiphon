@@ -59,10 +59,11 @@ through `Enum.TryParse`; the launch-time lookup is by name, so both were silentl
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | R2 | `tests/Antiphon.Tests -> bin-c1481cp/` | role-effort-unit | `/*/*/ClaudeEffortByRoleSettingsTests/*` | V-1, V-2, V-10 | all listed, 0 failed | 18 | 9 |
-| CP-2 | R2 | CP-1 | role-effort-dispatch | `/*/*/ClaudeEffortByRoleDispatchTests/*` | V-3, V-4, V-5, V-6, V-7, V-8, V-9 | all listed, 0 failed | 10 | 3 |
-| CP-3 | R2 | CP-1 | claude-args-pins | `/*/*/(ClaudeLaunchArgsTests*)\|(TierReasoningEffortAgreementTests*)\|(RolePolicyConfigurationValidationTests*)/*` | R-1 | all listed, 0 failed | 28 | 2 |
-| CP-4 | R2 | CP-1 | delegate-dispatch-affected | `/*/*/(GrokDelegateDispatchTests*)\|(CodexDelegateDispatchTests*)\|(CardSpawnModelArgumentTests*)/*` | R-2 | all listed, 0 failed | 70 | 6 |
+| CP-1 | R2 | `tests/Antiphon.Server.Settings.Tests -> bin-claude-ef-settings-cp-1/` | role-effort-unit | `/*/*/ClaudeEffortByRoleSettingsTests/*` | V-1, V-2, V-10 | all listed, 0 failed | 18 | 9 |
+| CP-2 | R2 | `tests/Antiphon.Tests -> bin-effort-server/` | role-effort-dispatch | `/*/*/ClaudeEffortByRoleDispatchTests/*` | V-3, V-4, V-5, V-6, V-7, V-8, V-9 | all listed, 0 failed | 10 | 3 |
+| CP-3 | R2 | CP-2 | claude-args-pins | `/*/*/(ClaudeLaunchArgsTests*)\|(TierReasoningEffortAgreementTests*)/*` | R-1 | Combined with CP-3-settings, all listed, 0 failed | 6 | 2 |
+| CP-3-settings | R2 | tests/Antiphon.Server.Settings.Tests -> bin-claude-ef-settings-cp-3/ | claude-args-pins-settings | `/*/*/RolePolicyConfigurationValidationTests*/*` | R-1 | Run the selected settings cases. Apply the combined expectation in CP-3. | 22 | 2 |
+| CP-4 | R2 | CP-2 | delegate-dispatch-affected | `/*/*/(GrokDelegateDispatchTests*)\|(CodexDelegateDispatchTests*)\|(CardSpawnModelArgumentTests*)/*` | R-2 | all listed, 0 failed | 70 | 6 |
 
 ### Cost
 

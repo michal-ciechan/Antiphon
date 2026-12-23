@@ -706,7 +706,8 @@ executed floor (`-MinExecuted`).
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
 | CP-21 | S1c | tests/Antiphon.Tests -> bin-c0824-s1c/ | portable-slot-role-gate | /*/*/(C0824WorkspaceSlotRoleSettingsTests*)\|(C0824WorkspaceSlotRoleGateTests*)/* | V-1..V-18, R-3 | 2 classes, 0 failed/skipped | 50 | 12 | true |
-| CP-22 | S1c | CP-21 | portable-slot-role-regression | /*/*/(C0824WorkspaceSlotServerTests*)\|(RemoteWorkspacePreparerTests*)\|(DefaultRunnerPinTests*)\|(RolePolicyConfigurationValidationTests*)/* | R-1, R-2, R-4, R-5 | 4 existing classes, 0 failed/skipped | 61 | 6 | true |
+| CP-22 | S1c | CP-21 | portable-slot-role-regression | /*/*/(C0824WorkspaceSlotServerTests*)\|(RemoteWorkspacePreparerTests*)\|(DefaultRunnerPinTests*)/* | R-1, R-2, R-4, R-5 | Combined with CP-22-settings, 4 existing classes, 0 failed/skipped | 39 | 6 | true |
+| CP-22-settings | S1c | tests/Antiphon.Server.Settings.Tests -> bin-card-0824-settings-cp-22/ | portable-slot-role-regression-settings | /*/*/RolePolicyConfigurationValidationTests*/* | R-1, R-2, R-4, R-5 | Run the selected settings cases. Apply the combined expectation in CP-22. | 22 | 6 | true |
 
 **How Min is counted (executions).**
 - CP-21 = ST 31 + RG 19 = **50**.

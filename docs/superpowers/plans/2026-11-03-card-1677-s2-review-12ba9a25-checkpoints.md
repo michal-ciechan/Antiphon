@@ -30,7 +30,8 @@ All rows are server2 (Linux). One run at the repaired tip.
 | CP-8 | all | CP-7 | c1677-runner-temp-native-r2 | /*/*/C1677TempSweepNativeTests/* | V-49, V-49b, V-50, D-1, D-2(b), A-2 | class, 0 failed/skipped | 7 | 1 | true |
 | CP-13 | all | CP-7 | c1677-native-policy-regression-s2r2 | /*/Antiphon.TestSupport.Invariants/NativeLinuxPolicyWitnessTests/* | R-2 | existing class, 0 failed/skipped | 3 | 1 | true |
 | CP-9 | all | tests/Antiphon.Tests -> bin-c1677-s2s2/ | c1677-server-temp-r2 | /*/*/C1677TempSweepServerTests/* | V-51..V-51c, D-2(c) | class, 0 failed/skipped | 7 | 4 | true |
-| CP-5 | all | CP-9 | c1677-server-retention-r2 | /*/*/(C1677RetentionServerTests*)\|(C1677RetentionSettingsTests*)/* | V-30..V-39c, V-74..V-80 | 2 classes, 0 failed/skipped | 66 | 7 | true |
+| CP-5 | all | CP-9 | c1677-server-retention-r2 | /*/*/C1677RetentionServerTests*/* | V-30..V-39c, V-74..V-80 | Combined with CP-5-settings, 2 classes, 0 failed/skipped | 48 | 7 | true |
+| CP-5-settings | all | tests/Antiphon.Server.Settings.Tests -> bin-card-1677-settings-cp-5/ | c1677-server-retention-r2-settings | /*/*/C1677RetentionSettingsTests*/* | V-30..V-39c, V-74..V-80 | Run the selected settings cases. Apply the combined expectation in CP-5. | 18 | 7 | true |
 
 Min: CP-7 27 (unchanged count; V-48c gained cases inside one method). CP-14: 2 + 2 + 1 + 2 + 3 = 10. CP-8: 3 + 4 = 7.
 CP-9: 3 + 1 + 2 + 1 = 7. CP-5 keeps the test design's floor of 66. Every row is serial, so CP-5 runs alone.

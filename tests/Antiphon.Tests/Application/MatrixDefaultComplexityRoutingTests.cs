@@ -31,7 +31,7 @@ public sealed class MatrixDefaultComplexityRoutingTests
     public async Task The_default_setting_changes_routing_only_when_a_cell_resolves(bool present, string? value,
         bool withCell, AgentKind expectedKind, AgentModelLevel expectedLevel, TaskComplexity? expectedComplexity, string expectedDetail)
     {
-        using var services = MatrixDefaultComplexitySettingsTests.Bind(present, value);
+        using var services = Antiphon.Tests.TestHelpers.MatrixDefaultComplexityBinding.Bind(present, value);
         var settings = services.GetRequiredService<IOptions<DelegationSettings>>().Value;
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));

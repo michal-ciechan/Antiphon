@@ -108,7 +108,8 @@ public sealed class PlanCheckpointClassSelectionGuardTests
         var rosterFailures = RepositoryInvariantRosterAudit.Check(root, "Antiphon.Tests",
             [.. cases, .. CompiledCheckoutCases.Checkpoints, .. CompiledCheckoutCases.CheckpointContracts, .. CompiledCheckoutCases.Invariants,
              .. CompiledCheckoutCases.Persistence, .. CompiledCheckoutCases.HostCleanup, .. CompiledCheckoutCases.Core,
-             .. CompiledCheckoutCases.ReceiptScan]);
+             .. CompiledCheckoutCases.ReceiptScan,
+             .. CompiledCheckoutCases.Settings]);
         rosterFailures.ShouldBeEmpty(string.Join('\n', rosterFailures));
 
         var classAudit = CheckoutSnapshot.PlanClasses();

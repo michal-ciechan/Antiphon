@@ -69,7 +69,7 @@ public class AgentRegistrySettingsTests
     [Test]
     public void The_shipped_codex_definition_no_longer_names_the_phantom_wrapper()
     {
-        var codex = ShippedCodexDefinition(Path.Combine(ShippedSettingsRoot(), "server", "appsettings.json"));
+        var codex = ShippedCodexDefinition(Path.Combine(SettingsCheckout.Root(), "server", "appsettings.json"));
 
         codex.Kind.ShouldBe("Codex");
         codex.Exe.ShouldBe("codex.cmd", "the npm shim, resolved off PATH by AgentExecutableResolver");
@@ -91,7 +91,7 @@ public class AgentRegistrySettingsTests
         if (!OperatingSystem.IsWindows())
             throw new TUnit.Core.Exceptions.SkipTestException("The npm shim layout is Windows-specific");
 
-        var codex = ShippedCodexDefinition(Path.Combine(ShippedSettingsRoot(), "server", "appsettings.json"));
+        var codex = ShippedCodexDefinition(Path.Combine(SettingsCheckout.Root(), "server", "appsettings.json"));
         var resolved = AgentExecutableResolver.Default.TryResolve(codex.Exe);
         if (resolved is null)
             throw new TUnit.Core.Exceptions.SkipTestException(
@@ -105,7 +105,7 @@ public class AgentRegistrySettingsTests
     {
         // appsettings.json.example is what a new checkout copies; the two drifting is how a machine
         // gets configured with the definition that was just proven broken.
-        var root = ShippedSettingsRoot();
+        var root = SettingsCheckout.Root();
         var server = ShippedCodexDefinition(Path.Combine(root, "server", "appsettings.json"));
         var example = ShippedCodexDefinition(Path.Combine(root, "appsettings.json.example"));
 
@@ -117,16 +117,6 @@ public class AgentRegistrySettingsTests
     private static AgentDefinition ShippedCodexDefinition(string settingsPath) =>
         new ConfigurationBuilder().AddJsonFile(settingsPath).Build()
             .GetSection("Agents").Get<AgentRegistrySettings>()!.Definitions["codex"];
-
-    private static string ShippedSettingsRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Antiphon.sln")))
-            directory = directory.Parent;
-
-        return directory?.FullName
-            ?? throw new DirectoryNotFoundException("Could not locate the Antiphon repository root.");
-    }
 
     [Test]
     public void Validator_succeeds_for_well_formed_settings()

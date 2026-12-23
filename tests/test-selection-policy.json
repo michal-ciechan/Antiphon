@@ -326,6 +326,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.Settings\\.Tests/.*$",
+      "sets": [
+        "server.settings"
+      ],
+      "full": false,
+      "id": "P-SERVER-SETTINGS"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
         "host.cleanup"
@@ -4256,6 +4265,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.Settings.Tests/Antiphon.Server.Settings.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5y selects settings tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.settings",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": false,
+        "docker": false,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -4904,7 +4941,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "6577b32d0636525f2f50985a4ac6af3d4ac98dbab277faa9c149b96b23e4c8d7",
+  "catalogHash": "8d20320199179a4ed2744b603f035e5bf5d935da8abe597f77b914abdb03ac7f",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

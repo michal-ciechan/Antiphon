@@ -25,7 +25,7 @@ The [investigation](../../investigations/2026-12-02-card-0274-validate-windows-o
 
 | Slice | Files and implementation | Direct test class |
 | --- | --- | --- |
-| S1 | In `server/Composition/AntiphonComposition.cs`, route the existing Git options block through `server/Application/Settings/GitSettingsRegistration.cs`. Preserve `GitInspectionSettingsValidator`, the index-lock predicate and `ValidateOnStart`. Check the effective `Git:WorktreeBasePath` setting and the typed value using `server/Application/Settings/WindowsPathSettingsValidation.cs`. Pass `OperatingSystem.IsWindows()` from server registration. | `tests/Antiphon.Tests/Application/WindowsPathSettingsValidationTests.cs` |
+| S1 | In `server/Composition/AntiphonComposition.cs`, route the existing Git options block through `server/Application/Settings/GitSettingsRegistration.cs`. Preserve `GitInspectionSettingsValidator`, the index-lock predicate and `ValidateOnStart`. Check the effective `Git:WorktreeBasePath` setting and the typed value using `server/Application/Settings/WindowsPathSettingsValidation.cs`. Pass `OperatingSystem.IsWindows()` from server registration. | `tests/Antiphon.Server.Settings.Tests/Application/WindowsPathSettingsValidationTests.cs` |
 | S2 | Extend `server/Application/Settings/DelegationSettingsRegistration.cs` with typed checks for both specialist directories. Keep its public registration entry point and existing validators. In `server/Application/Settings/ZombieCensusSettingsValidator.cs`, apply the shared predicate in the existing platform-specific validation path. Put the existing census binding in `server/Application/Settings/ZombieCensusSettingsRegistration.cs` so `server/Composition/AntiphonComposition.cs` and tests can wire the real validator with the respective platform choice and keep `ValidateOnStart`. | Extend `WindowsPathSettingsValidationTests` in the same file. |
 
 Existing tests affected under [CARD-1782](../../testing-and-build.md#impacted-classes-card-1782) are `TestLaneCategoryGuardTests` and `TestFixtureCleanupGuardTests` for the new test file. `C0824WorkspaceSlotRoleSettingsTests` and `ZombieCensusPlatformTests` cover the existing Delegation and census rules. The scope adds no migrations, public DTOs or routes, operation labels, remote script functions or statement budgets. Wider coverage belongs to rc qualification.
@@ -51,8 +51,8 @@ CP-1 and CP-2 use the **portable Unit lane**. Both placement routes were read on
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 | --- | --- | --- | --- | --- | --- | --- | ---: | ---: |
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c0274-s1/` | git-path-options | `/*/Antiphon.Tests.Application/WindowsPathSettingsValidationTests/*` | V-1, V-2, R-1 | All five S1 methods, 0 failed/skipped | 5 | 10 |
-| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c0274-s2/` | server-path-options | `/*/Antiphon.Tests.Application/WindowsPathSettingsValidationTests/*` | V-1–V-4, R-1, R-2 | All 13 methods, 0 failed/skipped | 13 | 10 |
+| CP-1 | S1 | `tests/Antiphon.Server.Settings.Tests -> bin-card-0274-settings-cp-1/` | git-path-options | `/*/Antiphon.Tests.Application/WindowsPathSettingsValidationTests/*` | V-1, V-2, R-1 | All five S1 methods, 0 failed/skipped | 5 | 10 |
+| CP-2 | S2 | `tests/Antiphon.Server.Settings.Tests -> bin-card-0274-settings-cp-2/` | server-path-options | `/*/Antiphon.Tests.Application/WindowsPathSettingsValidationTests/*` | V-1–V-4, R-1, R-2 | All 13 methods, 0 failed/skipped | 13 | 10 |
 
 ## Performance budget
 

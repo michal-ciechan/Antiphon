@@ -80,10 +80,11 @@ Coverage to class:
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S3 | `tests/Antiphon.Tests -> bin-c8333cp/` | role-effort-unit | `/*/*/ClaudeEffortByRoleSettingsTests/*` | V-1, V-2 | all listed, 0 failed | 12 | 9 |
-| CP-2 | S3 | CP-1 | role-effort-dispatch | `/*/*/ClaudeEffortByRoleDispatchTests/*` | V-3, V-4, V-5, V-6 | all listed, 0 failed | 6 | 3 |
-| CP-3 | S3 | CP-1 | claude-args-pins | `/*/*/(ClaudeLaunchArgsTests*)\|(TierReasoningEffortAgreementTests*)\|(RolePolicyConfigurationValidationTests*)/*` | R-1 | all listed, 0 failed | 28 | 2 |
-| CP-4 | S3 | CP-1 | delegate-dispatch-affected | `/*/*/(GrokDelegateDispatchTests*)\|(CodexDelegateDispatchTests*)\|(CardSpawnModelArgumentTests*)/*` | R-2 | all listed, 0 failed | 70 | 6 |
+| CP-1 | S3 | `tests/Antiphon.Server.Settings.Tests -> bin-claude-ef-settings-cp-1/` | role-effort-unit | `/*/*/ClaudeEffortByRoleSettingsTests/*` | V-1, V-2 | all listed, 0 failed | 12 | 9 |
+| CP-2 | S3 | `tests/Antiphon.Tests -> bin-effort-server/` | role-effort-dispatch | `/*/*/ClaudeEffortByRoleDispatchTests/*` | V-3, V-4, V-5, V-6 | all listed, 0 failed | 6 | 3 |
+| CP-3 | S3 | CP-2 | claude-args-pins | `/*/*/(ClaudeLaunchArgsTests*)\|(TierReasoningEffortAgreementTests*)/*` | R-1 | Combined with CP-3-settings, all listed, 0 failed | 6 | 2 |
+| CP-3-settings | S3 | tests/Antiphon.Server.Settings.Tests -> bin-claude-ef-settings-cp-3/ | claude-args-pins-settings | `/*/*/RolePolicyConfigurationValidationTests*/*` | R-1 | Run the selected settings cases. Apply the combined expectation in CP-3. | 22 | 2 |
+| CP-4 | S3 | CP-2 | delegate-dispatch-affected | `/*/*/(GrokDelegateDispatchTests*)\|(CodexDelegateDispatchTests*)\|(CardSpawnModelArgumentTests*)/*` | R-2 | all listed, 0 failed | 70 | 6 |
 
 ### Cost
 

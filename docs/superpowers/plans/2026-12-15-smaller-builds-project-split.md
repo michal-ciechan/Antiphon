@@ -440,6 +440,7 @@ After normalizing the C672 task GUID, the 23,540 remaining cases plus 151 channe
 | CP-8 | 5v | `tests/Antiphon.Server.ReceiptScan.Tests -> bin-split-5v/` | receipt-scan | `/*/*/*/*` | Full receipt scan assembly | All cases pass without skips | 153 | 5 |
 | CP-9 | 5w | `tests/Antiphon.Server.TaskProgress.Tests -> bin-split-5w/` | task-progress | `/*/*/*/*` | Full task progress assembly | All cases pass without skips | 153 | 5 |
 | CP-10 | 5x | `tests/Antiphon.Server.Specialists.Tests -> bin-split-5x/` | specialists | `/*/*/*/*` | Full specialist assembly | All cases pass without skips | 168 | 5 |
+| CP-11 | 5y | `tests/Antiphon.Server.Settings.Tests -> bin-split-5y/` | settings | `/*/*/*/*` | Full settings assembly | No failures. The Codex shim check may skip outside Windows or without the shim. | 158 | 5 |
 
 ### Step 5p — Output distillation
 
@@ -537,3 +538,13 @@ The provisioners use InMemoryStandingSpecialistStore from Support and isolated t
 The CARD-2082 roster marks all 26 provisioner methods STAY because they check product behavior or test fixtures. They remain in the unit lane. RepositoryInvariantRosterAudit checks compiled owners only for MOVE and SPLIT. No moved class appears in the historical case selections or slow-test allowlist. The existing duration and nightly cost entries for DiagnoseProvisionerTests still match its unchanged namespace and class name.
 
 After normalizing the C672 task GUID, the 22,195 retained cases and 168 Specialists cases matched all 22,363 parent entries at 734496e6e4 by name and multiplicity. The plan and lane guards passed on both revisions. Nightly parity reported the same extra chunk-attempt files in eight scenarios on both revisions.
+
+### Step 5y — Server settings binding, defaults and validation
+
+Antiphon.Server.Settings.Tests groups 12 fixtures covering settings binding, validators, the settings catalog and overrides. The four-day history at origin/master c4ab7f1b99 showed no changes to their source files. The 94 test methods yielded 158 cases. Both full runs at default parallelism passed all 158 without skips. Wall times including build-slot were 5.53 and 2.71 seconds.
+
+After normalizing the C672 task GUID, the 22,046 retained cases and 158 Settings cases matched all 22,204 parent entries at d955441f9e by name and multiplicity. The plan, nightly and lane guards passed on both revisions. Both reported the same C1819 selector violation for CheckpointReceiptSafetyTests/C1233_FailurePaths.
+
+MatrixDefaultComplexityBinding lives in Support because the retained MatrixDefaultComplexityRoutingTests uses the same binder. SettingsCheckout locates the shipped configuration for both checkout readers. The CARD-2082 census stages the new assembly for four deferred methods in AgentRegistrySettingsTests and C1677RetentionSettingsTests.
+
+The fixtures build service providers without starting a host, opening a database or spawning a process. AgentRegistrySettingsTests resolves the Codex executable on PATH and can skip when the Windows shim is unavailable. Keep default parallelism.

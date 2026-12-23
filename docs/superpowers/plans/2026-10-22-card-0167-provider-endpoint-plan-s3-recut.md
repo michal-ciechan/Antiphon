@@ -30,6 +30,6 @@ the CARD-1481 rows on the same reuse method.
 | CP-4 | RECUT | CP-3 | resolver-layers | `/*/*/LaunchEnvLayersIntegrationTests/*` | D-4 on the legacy registry path through the dispatcher | all listed, 0 failed, 0 skipped | 25 | 10 |
 | CP-5 | RECUT | CP-3 | stamp-producers | `/*/*/(PoolProviderProjectionStampTests*)\|(AgentSessionBackendTests*)\|(AgentAttachHerdrTests*)/*` | R1 stamp producers | all listed, 0 failed, 0 skipped | 43 | 15 |
 | CP-7 | RECUT | CP-3 | role-effort-dispatch | `/*/*/ClaudeEffortByRoleDispatchTests/*` | CARD-1481 pool-only effort decline beside the resolved wrapper | all listed, 0 failed, 0 skipped | 10 | 5 |
-| CP-8 | RECUT | CP-3 | role-effort-unit | `/*/*/ClaudeEffortByRoleSettingsTests/*` | CARD-1481 effort settings and RoleOverrideDiffersFromTier | all listed, 0 failed, 0 skipped | 18 | 5 |
+| CP-8 | RECUT | tests/Antiphon.Server.Settings.Tests -> bin-card-0167-settings-cp-8/ | role-effort-unit | `/*/*/ClaudeEffortByRoleSettingsTests/*` | CARD-1481 effort settings and RoleOverrideDiffersFromTier | all listed, 0 failed, 0 skipped | 18 | 5 |
 
 No V-n/R-n IDs or PC rows are added; the repair 2 plan's PCs (none) and operator acceptance items are unchanged.

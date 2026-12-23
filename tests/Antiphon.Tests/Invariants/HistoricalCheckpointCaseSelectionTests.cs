@@ -53,6 +53,8 @@ internal static class CompiledCheckoutCases
         Discover(StagedPath("ref-apikeys-census", ApiKeysProject), isolate: true));
     private static readonly Lazy<IReadOnlyList<LiveLaneNode>> CurrentReceiptScan = new(() =>
         Discover(StagedPath("ref-receiptscan-census", "Antiphon.Server.ReceiptScan.Tests"), isolate: true));
+    private static readonly Lazy<IReadOnlyList<LiveLaneNode>> CurrentSettings = new(() =>
+        Discover(StagedPath("ref-settings-census", "Antiphon.Server.Settings.Tests"), isolate: true));
     private static readonly Lazy<IReadOnlyList<LiveLaneNode>> CurrentPhoneHome = new(() =>
         Discover(StagedPath("ref-phonehome-census", PhoneHomeProject), isolate: true));
 
@@ -66,6 +68,7 @@ internal static class CompiledCheckoutCases
     internal static IReadOnlyList<LiveLaneNode> ApiKeys => CurrentApiKeys.Value;
     internal static IReadOnlyList<LiveLaneNode> PhoneHome => CurrentPhoneHome.Value;
     internal static IReadOnlyList<LiveLaneNode> ReceiptScan => CurrentReceiptScan.Value;
+    internal static IReadOnlyList<LiveLaneNode> Settings => CurrentSettings.Value;
 
     private static string StagedPath(string folder, string project) => Path.Combine(AppContext.BaseDirectory, folder, project + ".dll");
 

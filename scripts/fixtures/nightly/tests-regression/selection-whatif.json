@@ -52,7 +52,8 @@
       "server-workspace-paths",
       "server-receipt-scan",
       "server-task-progress",
-      "server-specialists"
+      "server-specialists",
+      "server-settings"
     ]
   },
   "trace": [

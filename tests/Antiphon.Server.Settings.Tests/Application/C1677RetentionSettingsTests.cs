@@ -2,7 +2,6 @@ using System.Reflection;
 using System.Text.Json;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Infrastructure.Agents;
-using Antiphon.Tests.TestHelpers;
 using Hangfire;
 using Microsoft.Extensions.Configuration;
 using Shouldly;
@@ -42,7 +41,7 @@ public sealed class C1677RetentionSettingsTests
         defaults.TempSweep.Execute.ShouldBeFalse();
         defaults.TempSweep.Families["claude-scratch"].ShouldBeFalse();
 
-        var path = Path.Combine(C1514Support.RepoRoot(), "server", "appsettings.json");
+        var path = Path.Combine(SettingsCheckout.Root(), "server", "appsettings.json");
         using var json = JsonDocument.Parse(await File.ReadAllTextAsync(path), new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip });
         var section = json.RootElement.GetProperty(RunnerWorktreeRetentionSettings.SectionName);
         section.GetProperty("Enabled").GetBoolean().ShouldBeTrue();

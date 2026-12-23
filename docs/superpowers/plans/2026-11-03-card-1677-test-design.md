@@ -944,7 +944,8 @@ executed floor (`-MinExecuted`).
 | CP-3 | S1 | CP-1 | c1677-runner-workspace-regression | /*/*/RunnerWorkspaceServiceTests/* | R-1 | existing class, 0 failed/skipped | 35 | 1 | true |
 | CP-4 | S1 | CP-1 | c1677-native-policy-regression | /*/Antiphon.TestSupport.Invariants/NativeLinuxPolicyWitnessTests/* | R-2 | existing class, 0 failed/skipped | 3 | 1 | true |
 | CP-12 | S1 | CP-1 | c1677-slot-probe-regression | /*/*/C0824WorkspaceSlotProcessScanTests/* | R-6 | existing class, 0 failed/skipped | 3 | 1 | true |
-| CP-5 | S1 | tests/Antiphon.Tests -> bin-c1677-s1s/ | c1677-server-retention | /*/*/(C1677RetentionServerTests*)\|(C1677RetentionSettingsTests*)/* | V-30..V-39c, V-74..V-80 | 2 classes, 0 failed/skipped | 66 | 7 | true |
+| CP-5 | S1 | tests/Antiphon.Tests -> bin-c1677-s1s/ | c1677-server-retention | /*/*/C1677RetentionServerTests*/* | V-30..V-39c, V-74..V-80 | Combined with CP-5-settings, 2 classes, 0 failed/skipped | 48 | 7 | true |
+| CP-5-settings | S1 | tests/Antiphon.Server.Settings.Tests -> bin-card-1677-settings-cp-5/ | c1677-server-retention-settings | /*/*/C1677RetentionSettingsTests*/* | V-30..V-39c, V-74..V-80 | Run the selected settings cases. Apply the combined expectation in CP-5. | 18 | 7 | true |
 | CP-6 | S1 | CP-5 | c1677-phonehome-ops-regression | /*/*/PhoneHomeConnectionTests/Supported_operations_preserve_contracts | R-3 | method, 0 failed/skipped | 1 | 1 | true |
 | CP-7 | S2 | tests/Antiphon.SessionRunner.Tests -> bin-c1677-s2r/ | c1677-runner-temp | /*/*/(C1677TempSweepTests*)\|(C1677TempFamilyRegistryTests*)/* | V-40..V-48c | 2 classes, 0 failed/skipped | 27 | 4 | true |
 | CP-8 | S2 | CP-7 | c1677-runner-temp-native | /*/*/C1677TempSweepNativeTests/* | V-49, V-49b, V-50 | class, 0 failed/skipped | 3 | 1 | true |

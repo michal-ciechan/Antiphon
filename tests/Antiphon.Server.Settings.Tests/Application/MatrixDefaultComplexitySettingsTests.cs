@@ -1,6 +1,6 @@
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
-using Microsoft.Extensions.Configuration;
+using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -36,7 +36,7 @@ public sealed class MatrixDefaultComplexitySettingsTests
         defaults.DefaultComplexity.ShouldBe(TaskComplexity.Medium);
         new DelegationSettingsValidator().Validate(null, defaults).Succeeded.ShouldBeTrue();
 
-        using var services = Bind(present, value);
+        using var services = MatrixDefaultComplexityBinding.Bind(present, value);
         services.GetRequiredService<IStartupValidator>().Validate();
         services.GetRequiredService<IOptions<DelegationSettings>>().Value.DefaultComplexity.ShouldBe(expected);
     }
@@ -47,23 +47,11 @@ public sealed class MatrixDefaultComplexitySettingsTests
     [Arguments("3", "Delegation:DefaultComplexity is 3, which is not a task complexity. Use Hard, Medium or Easy.")]
     public void Startup_rejects_an_undefined_default_complexity(string value, string expected)
     {
-        using var services = Bind(true, value);
+        using var services = MatrixDefaultComplexityBinding.Bind(true, value);
 
         var ex = Should.Throw<OptionsValidationException>(() =>
             services.GetRequiredService<IStartupValidator>().Validate());
 
         ex.Failures.ShouldBe(new[] { expected });
-    }
-
-    internal static ServiceProvider Bind(bool present, string? value)
-    {
-        var values = new Dictionary<string, string?>();
-        if (present)
-            values["Delegation:DefaultComplexity"] = value;
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
-        var services = new ServiceCollection();
-        services.AddSingleton<IValidateOptions<DelegationSettings>, DelegationSettingsValidator>();
-        services.AddOptions<DelegationSettings>().Bind(configuration.GetSection("Delegation")).ValidateOnStart();
-        return services.BuildServiceProvider();
     }
 }

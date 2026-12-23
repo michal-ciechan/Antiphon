@@ -803,7 +803,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 436,
+      "classes": 437,
       "reason": "allowlist"
     },
     {
@@ -9547,14 +9547,14 @@
       "reason": "cap",
       "owed": 382,
       "first": [
-        "InstructionBundleTests",
         "PostLandMutationWorktreeTests",
         "ProjectReadinessTests",
         "ReviewShortModeTests",
         "RoutingPinCandidateDispatchTests",
         "RunnerTaskSettlementTests",
         "SpecialistExecutionIdentityTests",
-        "StandingSpecialistSeatTests"
+        "StandingSpecialistSeatTests",
+        "TaskDeadlinePolicyTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -9776,7 +9776,6 @@
         "HostEndpointTests",
         "HostOccupancySampleEndpointTests",
         "HostStatsPollServiceTests",
-        "InstructionBundleTests",
         "InstructionFragmentTests",
         "LandConflictResolverSpawnTests",
         "LandRequestWriteDiagnosticTests",
@@ -9786,6 +9785,7 @@
         "LegacyCheckNotePublicationTests",
         "MatrixDefaultComplexityCreateTests",
         "MatrixDefaultComplexityRoutingTests",
+        "MatrixDefaultComplexitySettingsTests",
         "ModelAvailabilityCreateTests",
         "ModelAvailabilityDispatcherTests",
         "ModelAvailabilityManualTests",
@@ -25024,11 +25024,10 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/C1514Support.cs",
-      "classes": 31,
+      "classes": 30,
       "reason": "cap",
-      "owed": 6,
+      "owed": 5,
       "first": [
-        "TestDurationTripwireTests",
         "C1677TempSweepNativeTests",
         "C1677TempSweepTests",
         "C2126CloneFamilySweepTests",
@@ -25040,8 +25039,7 @@
         "C1677TempSweepNativeTests",
         "C1677TempSweepTests",
         "C2126CloneFamilySweepTests",
-        "C2126EvidenceRetentionTests",
-        "TestDurationTripwireTests"
+        "C2126EvidenceRetentionTests"
       ]
     },
     {
@@ -44134,7 +44132,7 @@
         "DelegationReportFormatterTests",
         "DispatchHoldVisibilityTests",
         "GrokDeliveryShapeTests",
-        "MatrixDefaultComplexitySettingsTests",
+        "InstructionBundleTests",
         "PtyDeliveryCeilingsTests",
         "RolePolicyConfigurationValidationTests",
         "RolePolicyReadServiceTests",
@@ -60509,6 +60507,25 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.Settings.Tests/Antiphon.Server.Settings.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Settings.Tests/Infrastructure/C2497SettingsCatalogDefaultsTests.cs",
+      "classes": [
+        "C2499SettingsCatalogFollowUpTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Settings.Tests/SettingsCheckout.cs",
+      "classes": [
+        "AgentRegistrySettingsTests",
+        "C1677RetentionSettingsTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Specialists.Tests/Antiphon.Server.Specialists.Tests.csproj",
       "classes": [
         "TestSelectionCatalogTests"
@@ -61611,6 +61628,12 @@
       "classes": [
         "AgentTaskLandNotificationRecoveryTests",
         "LandNotificationDestinationUnitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/MatrixDefaultComplexityBinding.cs",
+      "classes": [
+        "MatrixDefaultComplexitySettingsTests"
       ]
     },
     {
@@ -63904,12 +63927,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Application/MatrixDefaultComplexitySettingsTests.cs",
-      "classes": [
-        "MatrixDefaultComplexityRoutingTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Application/ModelAvailabilityDispatcherTests.cs",
       "classes": [
         "AdmissionClass53RetryTests",
@@ -64833,12 +64850,6 @@
       "path": "tests/Antiphon.Tests/Infrastructure/C2368CheckpointSlotLayoutTests.cs",
       "classes": [
         "ReleaseImpactEnvelopeTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Infrastructure/C2497SettingsCatalogDefaultsTests.cs",
-      "classes": [
-        "C2499SettingsCatalogFollowUpTests"
       ]
     },
     {
@@ -66450,7 +66461,6 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/C1514Support.cs",
       "classes": [
-        "C1677RetentionSettingsTests",
         "C1677TempSweepServerTests",
         "C2622OutputWriterTests",
         "C2639DesktopDiskFloorTests",
@@ -66469,6 +66479,7 @@
         "RcManifestScaleTests",
         "ReleaseAuthorityTests",
         "ReviewExecutorApiTests",
+        "TestDurationTripwireTests",
         "TestPhaseSummaryTests",
         "TestPhaseSupervisorTests",
         "TestTimingChokePointTests",

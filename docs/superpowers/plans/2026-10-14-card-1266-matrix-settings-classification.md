@@ -48,7 +48,8 @@ neither lane, so it fails the XOR. The guard is right; the fixture is wrong.
 |---|---|---|---|---|---|---|---:|---:|---|
 | CP-1 | S0 | `tests/Antiphon.Tests -> bin-c1266-red/` | guard-red | `/*/*/(TestClassificationGuardTests*)\|(TestClassificationPolicyTests*)/(Registry_matches_compiled_metadata*)\|(C487_G068*)` | V-1, V-2 red | 2 executed, 2 failed (`lane-xor` for the class), 0 skipped; expected red at the base | 2 | 8 | false |
 | CP-2 | S1 | `tests/Antiphon.Tests -> bin-c1266-green/` | guard-green | `/*/*/(TestClassificationGuardTests*)\|(TestClassificationPolicyTests*)/(Registry_matches_compiled_metadata*)\|(C487_G068*)` | V-1, V-2, R-1 | 2 passed, 0 failed/skipped | 2 | 8 | false |
-| CP-3 | S1 | CP-2 | matrix-classes | `/*/*/(MatrixDefaultComplexitySettingsTests*)\|(MatrixDefaultComplexityRoutingTests*)/*` | V-3, V-4 | 17 passed (11 Unit + 6 Integration), 0 failed/skipped | 17 | 4 | false |
+| CP-3 | S1 | CP-2 | matrix-classes | `/*/*/MatrixDefaultComplexityRoutingTests*/*` | V-3, V-4 | Combined with CP-3-settings, 17 passed (11 Unit + 6 Integration), 0 failed/skipped | 6 | 4 | false |
+| CP-3-settings | S1 | tests/Antiphon.Server.Settings.Tests -> bin-card-1266-settings-cp-3/ | matrix-classes-settings | `/*/*/MatrixDefaultComplexitySettingsTests*/*` | V-3, V-4 | Run the selected settings cases. Apply the combined expectation in CP-3. | 11 | 4 | false |
 
 S0 is the committed plan with no source change, so CP-1 runs the base fixture.
 Run CP-1 alone at S0, then CP-2 and CP-3 together at S1. Use the checkpoint tool
