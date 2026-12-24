@@ -197,7 +197,7 @@ public sealed class DeployLocalTests
         var steps = new Steps();
         var host = Host(world, launcher, world.PathOf("appdata"));
 
-        var run = Deploy(world, host, steps.Bind(), "--pg-container", LocalContainer);
+        var run = Deploy(world, host, steps.Bind(), "--no-build", "--pg-container", LocalContainer);
 
         run.Exit.ShouldBe(DeployLocal.Refused, run.Output);
         var linked = AppHostWorktree.Classify(host, world.Files, world.Root);
