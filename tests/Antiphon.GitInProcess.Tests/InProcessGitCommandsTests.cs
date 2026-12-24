@@ -239,12 +239,14 @@ public sealed class InProcessGitCommandsTests
     }
 
     /// <summary>
-    /// CARD-2711 item 4: the delegate worktree scan lists the feat/card-* branches in process, not with a git child
-    /// (2 to 3 s and ~1.6 GB on a 51,000-ref repository). The branches are git's own (packed and loose together, one
-    /// checked out in a linked worktree), and a branch made or deleted between two scans shows at once: nothing is cached.
+    /// CARD-2711 item 4: the delegate worktree scan lists the feat/card-* branches with one for-each-ref of
+    /// refs/heads/feat/card-*, not git branch (2 to 3 s and ~1.6 GB on the desktop's 51,000-ref repository); the
+    /// rest of the scan starts no git process. libgit2 measured slower (0.7 to 1.3 s, 62 MB allocated per call on a
+    /// generated 51,000-ref repository). The branches are git branch's own (packed and loose together, one checked out
+    /// in a linked worktree), and a branch made or deleted between two scans shows at once: nothing is cached.
     /// </summary>
     [Test]
-    public async Task Delegate_branch_listing_starts_no_git_process()
+    public async Task Delegate_branch_listing_reads_only_the_card_branch_refs()
     {
         using var repo = new ScratchGitRepo("antiphon-inproc-branches");
         await repo.CommitFileAsync("a.txt", "a\n");
@@ -289,7 +291,7 @@ public sealed class InProcessGitCommandsTests
             .Where(b => b.Length > 0 && b != "feat/card-2711").Order(StringComparer.Ordinal).ToList();
 
         var first = await ScanAsync();
-        first.Spawned.ShouldBeEmpty("the branch listing starts no git process");
+        first.Spawned.ShouldBe(["git for-each-ref"], "one for-each-ref, no git branch");
         first.Branches.ShouldBe(["feat/card-2711-code-22222222", "feat/card-task-11111111", "feat/card-task-33333333",
             "feat/card-task-44444444"]);
         first.Branches.ShouldBe(await GitBranchesAsync(), "git's own branches");
@@ -297,7 +299,7 @@ public sealed class InProcessGitCommandsTests
         await repo.GitAsync("branch", "feat/card-task-55555555");
         await repo.GitAsync("branch", "-D", "feat/card-task-11111111");
         var second = await ScanAsync();
-        second.Spawned.ShouldBeEmpty();
+        second.Spawned.ShouldBe(["git for-each-ref"]);
         second.Branches.ShouldBe(["feat/card-2711-code-22222222", "feat/card-task-33333333", "feat/card-task-44444444",
             "feat/card-task-55555555"], "made and deleted between two scans, no stale cache");
         second.Branches.ShouldBe(await GitBranchesAsync());
