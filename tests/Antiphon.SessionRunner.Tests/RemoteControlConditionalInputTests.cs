@@ -153,12 +153,20 @@ public class RemoteControlConditionalInputTests
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         (int Pid, DateTime StartedAtUtc)? host = null;
 
-        await Should.ThrowAsync<ShouldAssertException>(() => WithHostsAsync(runtime, sessionId, cts.Token, async hosts =>
+        // Should.ThrowAsync rethrows a ShouldAssertException, so the expected failure is caught by hand.
+        var failed = false;
+        try
         {
-            host = await hosts.StartAsync(Launch(sessionId, SessionGeneration.Normalize(DateTime.UtcNow)));
-            host.ShouldNotBeNull("the session reported a live pty-host");
-            "assertion".ShouldBe("a failure before teardown");
-        }));
+            await WithHostsAsync(runtime, sessionId, cts.Token, async hosts =>
+            {
+                host = await hosts.StartAsync(Launch(sessionId, SessionGeneration.Normalize(DateTime.UtcNow)));
+                host.ShouldNotBeNull("the session reported a live pty-host");
+                "assertion".ShouldBe("a failure before teardown");
+            });
+        }
+        catch (ShouldAssertException) { failed = true; }
+
+        failed.ShouldBeTrue("the case body failed its assertion");
 
         await TestSessionTeardown.AssertHostGoneAsync(host, TimeSpan.FromSeconds(2));
     }
