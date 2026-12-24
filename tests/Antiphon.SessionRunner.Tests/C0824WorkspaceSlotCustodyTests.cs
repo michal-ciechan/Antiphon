@@ -974,6 +974,12 @@ public sealed class C0824WorkspaceSlotCustodyTests
         entry.Error.ShouldContain(name);
         File.ReadAllText(file).Trim().ShouldBe(autostash);
         Git(path, "stash", "list").ShouldBeEmpty();
+        entry.Error.ShouldContain(autostash);
+
+        // AcceptLoss keeps the put-aside work too.
+        var accepted = await pool.ReleaseQuarantineAsync(new(entry.DirId, "AcceptLoss", "operator checked"), ct);
+        accepted.Outcome.ShouldBe("removed", accepted.Detail);
+        File.ReadAllText(pool.RetainedRoot + "/quarantine/" + entry.DirId + "/autostash.patch").ShouldContain("uncommitted c2690");
     }
 
     // CARD-2690. A stash made in a slot lives in the shared repository's refs/stash, outside the slot:
