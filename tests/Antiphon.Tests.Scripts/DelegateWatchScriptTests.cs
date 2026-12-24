@@ -51,13 +51,13 @@ public sealed partial class DelegateWatchScriptTests
     {
         using var watch = new Watch();
         watch.Run(id => id == Prefix ? Detail(First, "Working") : Detail(Second, "Canceled"), Prefix, Second, "--until", "any-terminal")
-            .ShouldBe(0);
-        watch.Run(_ => Detail(First, "Succeeded"), First).ShouldBe(0);
+            .ShouldBe(0, watch.Error);
+        watch.Run(_ => Detail(First, "Succeeded"), First).ShouldBe(0, watch.Error);
 
         watch.Lines.ShouldHaveSingleItem().ShouldStartWith($"CHANGED-SINCE-LAST-WATCH {First} Working -> Succeeded Code ");
         watch.SavedStates()[First].ShouldBe("Succeeded");
         watch.SavedStates()[Second].ShouldBe("Canceled");
-        watch.Run(_ => Detail(First, "Succeeded"), Prefix).ShouldBe(0);
+        watch.Run(_ => Detail(First, "Succeeded"), Prefix).ShouldBe(0, watch.Error);
         watch.Lines.ShouldHaveSingleItem().ShouldStartWith($"FIRST {First} Succeeded Code ");
     }
 
