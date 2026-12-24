@@ -164,6 +164,16 @@ public sealed class Server2RollingDriverTests
             File.ReadAllBytes(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "lib", "Antiphon.Nightly", source)).ShouldAllBe(b => b <= 127, "T-6 ASCII " + source);
     }
 
+    // CARD-2722: tests of this class run in parallel, so one test's cleanup must leave another test's world alone.
+    // T01 read its evidence while another test's cleanup deleted the world under it (DirectoryNotFoundException).
+    [Test]
+    public void Another_tests_cleanup_leaves_this_tests_world()
+    {
+        var mine = RunC727("missing", "deploy-temp");
+        new Server2RollingDriverTests().Cleanup();
+        Directory.Exists(mine.World.Root).ShouldBeTrue("another test's cleanup disposed this test's world");
+    }
+
     [Test]
     [Arguments("missing", "TempRunnerStatusMissing")]
     [Arguments("ineligible", "TempRunnerNotEligible")]
