@@ -1516,11 +1516,11 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     /// <summary>
     /// CARD-2689. The one preservation check before anything destroys a slot's history. Every commit named by
     /// this worktree's own history must be reachable from origin: HEAD, ORIG_HEAD, every ref and reflog in its
-    /// registration (both sides of each reflog entry), the task branch and its reflog, and a quarantine's
-    /// recorded head. Other worktrees' branches never count. An unreadable, malformed or failed read keeps the
-    /// directory, including a Git that cannot start or times out; caller cancellation propagates. With
-    /// <paramref name="refreshOrigin"/> the origin heads are fetched once with pruning, so a branch deleted on
-    /// origin proves nothing. A caller that already refreshed in the same operation passes false, as do the
+    /// registration (both sides of each reflog entry), a stopped rebase or merge autostash (CARD-2690), the task
+    /// branch and its reflog, and a quarantine's recorded head. Other worktrees' branches never count. An
+    /// unreadable, malformed or failed read keeps the directory, including a Git that cannot start or times out;
+    /// caller cancellation propagates. With <paramref name="refreshOrigin"/> the origin heads are fetched once
+    /// with pruning, so a branch deleted on origin proves nothing. A caller that already refreshed in the same operation passes false, as do the
     /// Free-slot checks, whose task history the release already proved and deleted.
     /// </summary>
     private async Task<HistoryFailure?> PreservationRefusalAsync(Owned owned, string? branch, CancellationToken ct,
@@ -1572,6 +1572,17 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 return new(logs + " is unreadable");
             if (!MissingEntry(owned.AdminDir + "/ORIG_HEAD") && !ReadHistoryFile(owned.AdminDir + "/ORIG_HEAD", false, shas, out _))
                 return new("ORIG_HEAD is unreadable");
+            // CARD-2690: a stopped rebase or merge keeps uncommitted work only in its autostash. Windows reset aborts,
+            // re-applying it into the tree that checkout --force then discards; Linux quits it into the shared stash.
+            string? autostash = null;
+            foreach (var name in AutostashFiles)
+            {
+                if (MissingEntry(owned.AdminDir + "/" + name))
+                    continue;
+                if (!ReadHistoryFile(owned.AdminDir + "/" + name, false, shas, out _))
+                    return new(name + " is unreadable");
+                autostash ??= name;
+            }
             if (branchLog is not null && !MissingEntry(branchLog) && !ReadHistoryFile(branchLog, true, shas, out _))
                 return new("task branch reflog is unreadable");
             // Operator terminal intent needs the primary log itself, ending at the HEAD it verified.
@@ -1585,7 +1596,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             if (missing.ExitCode != 0)
                 return new("unpushed check failed: rev-list");
             var commit = missing.Stdout.Trim();
-            return commit.Length == 0 ? null : new("commit " + commit + " is not on origin", Unreadable: false);
+            return commit.Length == 0 ? null
+                : new("commit " + commit + " is not on origin" + (autostash is null ? "" : "; " + autostash + " holds put-aside work"),
+                    Unreadable: false);
         }
         catch (PhoneHomeAdmissionException ex)
         {
@@ -1600,6 +1613,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             return new("history files are unreadable: " + ex.GetType().Name);
         }
     }
+
+    private static readonly string[] AutostashFiles = ["rebase-merge/autostash", "rebase-apply/autostash", "MERGE_AUTOSTASH"];
 
     // Every file under the registration's refs/ and logs/ is this worktree's own ref or reflog. Returns the
     // first unreadable source by name (logs/HEAD is "HEAD reflog"). Directories are allowed only for ref names.
