@@ -49,19 +49,89 @@ public sealed class AgentTaskReplyStore(AppDbContext db) : IAgentTaskReplyStore
     public Task<ITransactionScope> BeginAsync(CancellationToken ct) =>
         new EfUnitOfWork(db).BeginAsync(ct, joinExisting: false);
 
-    public Task SaveAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
+    /// <summary>
+    /// CARD-2712: the land age monitor restamps every pending land request each <c>LandSweepSeconds</c> (5 s),
+    /// changing only these columns. A settlement that holds its owner's request across slow git reads lost every
+    /// save to it, so task 20568cc0 never settled. Such a conflict is merged; any other moved column is a real
+    /// writer, and the save gives way with the original exception.
+    /// </summary>
+    private static readonly HashSet<string> LandMonitorColumns =
+    [
+        nameof(AgentTaskLandRequest.LastEvaluatedAt), nameof(AgentTaskLandRequest.ReconciliationError),
+        nameof(AgentTaskLandRequest.WarningAt), nameof(AgentTaskLandRequest.ErrorAt),
+        nameof(AgentTaskLandRequest.ConcurrencyToken), nameof(AgentTaskLandRequest.LastWriterOperation),
+        nameof(AgentTaskLandRequest.LastWriterToken), nameof(AgentTaskLandRequest.LastWriterAt),
+    ];
+
+    public async Task SaveAsync(CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await db.SaveChangesAsync(ct);
+                return;
+            }
+            catch (DbUpdateConcurrencyException ex)
+            {
+                if (attempt >= 3 || !await MergeLandMonitorWritesAsync(ex, ct))
+                    throw;
+            }
+        }
+    }
 
     public async Task<Exception?> SaveCatchingConcurrencyAsync(CancellationToken ct)
     {
         try
         {
-            await db.SaveChangesAsync(ct);
+            await SaveAsync(ct);
             return null;
         }
         catch (DbUpdateConcurrencyException ex)
         {
             return ex;
         }
+    }
+
+    /// <summary>
+    /// True when every conflicting entry is a modified land request whose database row moved only in
+    /// <see cref="LandMonitorColumns"/>. Those rows then take the database values as their originals; this
+    /// save's own changes stay, and the monitor's heartbeat is kept where this save did not write.
+    /// </summary>
+    private static async Task<bool> MergeLandMonitorWritesAsync(DbUpdateConcurrencyException ex, CancellationToken ct)
+    {
+        if (ex.Entries.Count == 0
+            || ex.Entries.Any(e => e.Entity is not AgentTaskLandRequest || e.State != EntityState.Modified))
+            return false;
+        var observed = new List<(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry Entry,
+            Microsoft.EntityFrameworkCore.ChangeTracking.PropertyValues Database)>();
+        foreach (var entry in ex.Entries)
+        {
+            if (await entry.GetDatabaseValuesAsync(ct) is not { } database)
+                return false;
+            foreach (var property in entry.Properties)
+            {
+                if (!LandMonitorColumns.Contains(property.Metadata.Name)
+                    && !property.Metadata.GetValueComparer().Equals(property.OriginalValue, database[property.Metadata]))
+                    return false;
+            }
+            observed.Add((entry, database));
+        }
+
+        foreach (var (entry, database) in observed)
+        {
+            foreach (var property in entry.Properties)
+            {
+                var stored = database[property.Metadata];
+                var modified = property.IsModified;
+                property.OriginalValue = stored;
+                if (modified)
+                    continue;
+                property.CurrentValue = stored;
+                property.IsModified = false;
+            }
+        }
+        return true;
     }
 
     public void AddEvent(AgentTaskEvent taskEvent) => db.AgentTaskEvents.Add(taskEvent);

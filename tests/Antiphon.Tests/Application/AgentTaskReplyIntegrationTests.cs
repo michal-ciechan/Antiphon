@@ -6144,6 +6144,7 @@ public partial class AgentTaskReplyIntegrationTests
     internal sealed class TestScopeFactory : IServiceScopeFactory, IServiceScope, IServiceProvider
     {
         private readonly ServiceProvider _provider;
+        private readonly bool _freshScopes;
 
         /// <summary>Records what the settle path asked to stop — the ephemeral-cleanup assertion.</summary>
         /// <remarks>Its kills close the session row like the real stopper does (CARD-0691 D-3).</remarks>
@@ -6158,8 +6159,10 @@ public partial class AgentTaskReplyIntegrationTests
             Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor? saveInterceptor = null,
             LandDeliveryBoundary? boundary = null,
             Action<IServiceCollection>? configureServices = null,
-            string? connectionString = null)
+            string? connectionString = null,
+            bool freshScopes = false)
         {
+            _freshScopes = freshScopes;
             connectionString ??= TestDbFixture.ConnectionString;
             Stopper = new RecordingSessionStopper { StopsSessionsIn = connectionString };
             var services = new ServiceCollection();
@@ -6218,7 +6221,11 @@ public partial class AgentTaskReplyIntegrationTests
             _provider = services.BuildServiceProvider();
         }
 
-        public IServiceScope CreateScope() => this;
+        /// <summary>
+        /// One shared scope by default, so every pass sees one change tracker. <c>freshScopes</c> gives each pass its
+        /// own scope and context, as the singleton service has in production (CARD-2712 later-pass checks).
+        /// </summary>
+        public IServiceScope CreateScope() => _freshScopes ? _provider.CreateScope() : this;
         public IServiceProvider ServiceProvider => _provider;
         public object? GetService(Type serviceType) => _provider.GetService(serviceType);
         public void Dispose() { }
