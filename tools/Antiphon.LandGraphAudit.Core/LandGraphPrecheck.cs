@@ -398,7 +398,7 @@ internal sealed class PrecheckAudit : IDisposable
         foreach (var pathItem in new[]
         {
             "Compile", "EmbeddedResource", "Content", "None", "AdditionalFiles", "EditorConfigFiles",
-            "GlobalAnalyzerConfigFiles", "_StagedHelperFiles", "_StagedHelperTarget",
+            "GlobalAnalyzerConfigFiles", "_StagedHelperFiles", "_StagedHelperStale", "_StagedHelperTarget",
             "CustodyChildOutput", "FakeBrowserFile", "FakeClaudeOutput", "FakeGrokOutput", "LandFakeGrokOutput",
             "StagedHelper", "_CustodyChildTargetPath", "_FakeClaudeTargetPath", "_FakeGrokTargetPath",
             "_LandFakeGrokTarget",
