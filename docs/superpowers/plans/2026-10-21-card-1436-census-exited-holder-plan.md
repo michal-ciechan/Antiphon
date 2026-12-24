@@ -33,4 +33,4 @@ red of `AgentTaskLandIndexLockTests.C688_...(main-checkout)`).
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1436-1/` | census-witness | `/*/*/GitIndexLockTests/C1436*` | V-1, V-2 | all listed, 2 new tests, 0 failed/skipped | 2 | 5 |
 | CP-2 | S1 | `tests/Antiphon.Tests -> bin-c1436-1/` | census-classes | `/*/*/(GitIndexLockTests*)\|(GitIndexLockPathTests*)/*` | R-1 | all listed, 0 failed/skipped | 13 | 3 |
-| CP-3 | S1 | `tests/Antiphon.Tests -> bin-c1436-1/` | land-index-lock | `/*/*/AgentTaskLandIndexLockTests/*` | R-1 | all listed, 0 failed/skipped | 13 | 8 |
+| CP-3 | S1 | `tests/Antiphon.Server.LandProtocol.Tests -> bin-c1436-landprotocol-cp-3/` | land-index-lock | `/*/*/AgentTaskLandIndexLockTests/*` | R-1 | all listed, 0 failed/skipped | 19 | 8 |

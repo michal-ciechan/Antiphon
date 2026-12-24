@@ -135,14 +135,6 @@ Antiphon.Tests.TestHelpers.CheckCompactionWorkerLifetimeTests
 Antiphon.Tests.Infrastructure.WorkspaceHookRunnerTests
 # CARD-0487: historical allowance, gitignore preview real Git.
 Antiphon.Tests.Application.GitIgnorePreviewTests
-# CARD-0475: retained real Git ref/index/sequencer/recovery-pin capstones.
-Antiphon.Tests.Application.AgentTaskLandBoundaryTests
-# CARD-0475: real dispatch and repository-lease admission orderings.
-Antiphon.Tests.Application.AgentTaskLandAdmissionTests
-# CARD-0475: real settlement, child-merge and writer/lease races.
-Antiphon.Tests.Application.AgentTaskLandConcurrencyTests
-# CARD-0475: generated-project build/test/cancellation and private-output proofs.
-Antiphon.Tests.Application.AgentTaskLandVerifierTests
 # CARD-0475: retained real checkpoint recovery matrix.
 Antiphon.Tests.Application.AgentTaskLandCheckpointMatrixTests
 # CARD-1514 S3: real child-process death, isolated PostgreSQL and Git worktree-registration recovery.
@@ -234,8 +226,6 @@ Antiphon.Tests.Application.SessionStateCommitTests
 # CARD-0701: real PostgreSQL startup, retention and concurrent load contracts.
 Antiphon.Tests.Application.SessionStateWarmupTests
 
-# CARD-0452: real Git source containment and pinned publication acceptance.
-Antiphon.Tests.Application.AgentTaskLandLocalContainmentTests
 # CARD-0452: real Git and PostgreSQL source-claim/admission races across landing modes.
 Antiphon.Tests.Application.AgentTaskLandActiveSourceClaimTests
 # CARD-0452: V01-V08 real Git and PostgreSQL remote-source preservation refusals and recovery.

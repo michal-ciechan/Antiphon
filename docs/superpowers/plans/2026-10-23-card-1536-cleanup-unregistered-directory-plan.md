@@ -258,9 +258,10 @@ One exact filter per row; every method OR operand has a trailing wildcard (CARD-
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1536-red/` | plain-replacement-red | `/*/*/AgentTaskLandCleanupSafetyTests/C1536_PlainReplacementRecordsCleanupRefusal*` | V-1 | intentional RED: 4 admission/outcome assertion failures, 0 skipped | 4 | 9 |
-| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c1536-green/` | replacement-and-guards | `/*/*/(AgentTaskLandCleanupSafetyTests*)\|(AgentTaskLandIndexLockTests*)/C1536_*` | V-1..V-4 | all 21 passed, 0 failed/skipped | 21 | 9 |
+| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c1536-green/` | replacement-and-guards | `/*/*/AgentTaskLandCleanupSafetyTests*/C1536_*` | V-1..V-4 | Combined with CP-2-landprotocol, all 21 passed, 0 failed/skipped | 17 | 9 |
+| CP-2-landprotocol | S2 | `tests/Antiphon.Server.LandProtocol.Tests -> bin-c1536-landprotocol-cp-2/` | replacement-and-guards-landprotocol | `/*/*/AgentTaskLandIndexLockTests*/C1536_*` | V-1..V-4 | Run all selected cases. Apply the combined expectation in CP-2. | 6 | 9 |
 | CP-3 | S2 | CP-2 | changed-work | `/*/*/AgentTaskLandCleanupSafetyTests/C448_V18_CleanupRetryPreservesChangedWork*` | R-1 | all 12 passed, 0 failed/skipped | 12 | 2 |
-| CP-4 | S2 | CP-2 | lock-admission | `/*/*/AgentTaskLandIndexLockTests/(Existing_source_worktree_with_broken_git_holds_as_index_lock*)\|(Reland_after_removed_worktree_is_not_held_as_index_lock*)\|(Removing_the_lock_resumes_the_land*)\|(C688_AdmissionProbesLandWorktreeAndMainCheckoutWithoutListing*)` | R-2 | all 5 passed, 0 failed/skipped | 5 | 2 |
+| CP-4 | S2 | `tests/Antiphon.Server.LandProtocol.Tests -> bin-c1536-landprotocol-cp-2/` | lock-admission | `/*/*/AgentTaskLandIndexLockTests/(Existing_source_worktree_with_broken_git_holds_as_index_lock*)\|(Reland_after_removed_worktree_is_not_held_as_index_lock*)\|(Removing_the_lock_resumes_the_land*)\|(C688_AdmissionProbesLandWorktreeAndMainCheckoutWithoutListing*)` | R-2 | all 5 passed, 0 failed/skipped | 5 | 2 |
 | CP-5 | S2 | CP-2 | lock-classification | `/*/*/GitIndexLockTests/(Evaluate_path_error_is_held*)\|(C1436_census_drops_git_that_exits_mid_census*)\|(C1436_census_keeps_live_holders*)` | R-3 | all 3 passed, 0 failed/skipped | 3 | 1 |
 
 ## Rollout, activation and rc status

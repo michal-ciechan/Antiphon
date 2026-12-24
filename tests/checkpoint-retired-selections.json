@@ -10,7 +10,7 @@
     "docs/superpowers/plans/2026-09-23-card-0613-false-failed-settlement-plan.md": {"CP-4": ["WorktreeBaseSelectionInvariantTests*"]},
     "docs/superpowers/plans/2026-09-23-card-0615-checkpoint-tooling-plan.md": {"CP-1": ["RunCheckpointScriptTests"]},
     "docs/superpowers/plans/2026-09-24-card-0642-land-speed-plan.md": {"CP-6": ["LandVerificationInputsTests*"], "CP-7": ["AgentTaskLandVerificationSkipTests*"]},
-    "docs/superpowers/plans/2026-09-24-card-0657-runner-settlement-sync-plan.md": {"CP-5": ["RunnerSettlementWorkflowTests*"]},
+    "docs/superpowers/plans/2026-09-24-card-0657-runner-settlement-sync-plan.md": {"CP-5": ["RunnerSettlementWorkflowTests*"], "CP-6": ["RunnerSettlementWorkflowTests*"]},
     "docs/superpowers/plans/2026-09-24-card-0660-codex-on-server2-plan.md": {"CP-7": ["RunnerCodexCredentialProbeDispatcherTests*"], "CP-8": ["RunnerCodexCredentialProbeDispatcherTests*"], "CP-12": ["CodexDefaultRunnerTests*"], "CP-13": ["CodexDefaultRunnerTests*"]},
     "docs/superpowers/plans/2026-09-24-card-0665-land-cleanup-disposable-content-plan.md": {"CP-6": ["WorktreeEvidenceRetentionTests*", "AgentTaskLandEvidenceRetentionTests*"], "CP-7": ["WorktreeEvidenceRetentionTests*", "AgentTaskLandEvidenceRetentionTests*"]},
     "docs/superpowers/plans/2026-09-25-card-0589-build-fanout-cap-plan.md": {"CP-4": ["RunCheckpointScriptTests*"], "CP-10": ["BuildProcessWatchdogTests*", "BuildProcessCensusTests*"], "CP-11": ["PhoneHomeBuildSlotOperationTests*", "SessionRunnerBuildSlotEndpointTests*"]},

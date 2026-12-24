@@ -41,14 +41,12 @@ public class ProcessSpawnLimitTests
     private static readonly Type[] StrictClasses =
     [
         typeof(AgentTaskLandPublicationTests),
-        typeof(AgentTaskLandVerifierTests),
         typeof(CardReviewServiceIntegrationTests),
         // CARD-1729 phase 7: WorktreeManagerGitIntegrationTests moved to Antiphon.Server.Git.Tests (ServerGitProcessSpawnLimitTests).
         typeof(AgentTaskLandRecoveryTests),
         typeof(AgentTaskLandCheckpointWorkerTests),
-        // CARD-1439: LandingAdmissionControlTests and LandingSourceBoundaryControlTests only
-        // call the controlled harness, so they are not on this floor. LandingRemovalControlTests
-        // still calls the real-git cleanup and removal classes.
+        // CARD-1439: LandingSourceBoundaryControlTests only calls the controlled harness, so it
+        // is not on this floor. LandingRemovalControlTests still calls the real-git cleanup and removal classes.
         typeof(Antiphon.Tests.Infrastructure.LandingRemovalControlTests),
         typeof(AgentTaskLandStageOutcomeTests),
         typeof(DelegationWorktreeTests),
@@ -88,10 +86,8 @@ public class ProcessSpawnLimitTests
         // ProcessStartInfo working directory, including an assignment statement and a call that
         // reaches one (CARD-1810, CARD-1816). The walk follows the namespace, so a class file
         // outside the Checkpoints folder is still named.
-        // CARD-1421: git-only, but its stale-lock assertions read the host-wide git census. CARD-1436
-        // (master 76cd76fa) stopped counting a git that exits mid-census; a live git older than the lock
-        // still counts, so the class stays strict and is not moved (repair task 4721be7c).
-        typeof(AgentTaskLandIndexLockTests),
+        // AgentTaskLandIndexLockTests and AgentTaskLandVerifierTests moved to Antiphon.Server.LandProtocol.Tests, which checks
+        // their limiters in the assembly hook.
         // CARD-1421 repair (Review b529639c D-1): these three call DirectoryLink.TryCreate, which ran
         // Scripts/Fixtures/directory-link.ps1 through ScriptHarnessProcess on Windows and so started pwsh. Since
         // unit 35 of the 2026-11-22 plan the junction is made in process; they stay strict (a lane move is its own change).
@@ -107,16 +103,11 @@ public class ProcessSpawnLimitTests
     [
         typeof(C0824WorkspaceSlotRoleGateTests),
         typeof(AgentTaskDispatchBaseGuardTests),
-        typeof(AgentTaskLandAdmissionTests),
-        typeof(AgentTaskLandBoundaryTests),
+        // Six land classes moved to Antiphon.Server.LandProtocol.Tests, which checks their limiters in the assembly hook.
         typeof(AgentTaskLandCleanupSafetyTests),
         typeof(AgentTaskLandCheckpointMatrixTests),
-        typeof(AgentTaskLandConcurrencyTests),
-        typeof(AgentTaskLandIdentityMatrixTests),
         typeof(AgentTaskLandPersistenceFailureTests),
-        typeof(AgentTaskLandPreparationIdentityTests),
         typeof(AgentTaskLandRemovalMatrixTests),
-        typeof(AgentTaskLandTargetRaceTests),
         typeof(AgentTaskLocalMergeSafetyTests),
         typeof(DelegationScopeHoldTests),
         // CARD-1729 phase 7: GitDiffSpikeTests moved to Antiphon.Server.Git.Tests; ServerGitProcessSpawnLimitTests holds its row.
@@ -147,11 +138,10 @@ public class ProcessSpawnLimitTests
         }
     }
 
-    // CARD-1439: confirmed to start no child. The landing wrappers only call the controlled
-    // harness (ControlledLandingGit). The migration class uses the in-process EF migrator.
+    // CARD-1439: confirmed to start no child. The landing wrapper only calls the controlled
+    // harness (ControlledLandingGit); LandingAdmissionControlTests moved to Antiphon.Server.LandProtocol.Tests. The migration class uses the in-process EF migrator.
     private static readonly (string Relative, string Name)[] SpawnFreeClasses =
     [
-        ("Infrastructure/LandingAdmissionControlTests.cs", "LandingAdmissionControlTests"),
         ("Infrastructure/LandingSourceBoundaryControlTests.cs", "LandingSourceBoundaryControlTests"),
         // W2-nightly S11: the launch-budget cases plan in-process (NightlyTestsPlan); no pwsh harness child.
         ("Invariants/C1514LandingSplitBudgetTests.cs", "C1514LandingSplitBudgetTests"),

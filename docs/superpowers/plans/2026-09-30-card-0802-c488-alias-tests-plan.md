@@ -521,9 +521,9 @@ C488/C494 full battery is claimed before measurement.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-1 | S1a | `tests/Antiphon.Tests -> bin-c802-before/` | before-three-claims | `/*/*/AgentTaskLandSourceFreshnessTests/(C488_DetachedFollowUpPublishesReviewedFix*)\|(C488_BehindSelectsRemote*)\|(C488_DetachedFollowUpRequiresFetch*)` | V-1, V-6 | exactly 3 executed, each named method once, 0 failed/skipped; capture all 3 durations | 3 | 15 | true |
+| CP-1 | S1a | `tests/Antiphon.Server.LandProtocol.Tests -> bin-c0802-landprotocol-cp-1/` | before-three-claims | `/*/*/AgentTaskLandSourceFreshnessTests/(C488_DetachedFollowUpPublishesReviewedFix*)\|(C488_BehindSelectsRemote*)\|(C488_DetachedFollowUpRequiresFetch*)` | V-1, V-6 | exactly 3 executed, each named method once, 0 failed/skipped; capture all 3 durations | 3 | 15 | true |
 | CP-2 | S1b | n/a | before-full-census | `pwsh -NoProfile -File .antiphon/c802-census.ps1 -Phase before` | V-4, V-5 | exit 0; exactly 0 executed; diagnostic multiset N, 47/59 class methods/cases, all 3 identities once; export Unit population U | n/a | 2 | true |
-| CP-3 | S2-S3 | `tests/Antiphon.Tests -> bin-c802-after/` | after-source-class | `/*/*/AgentTaskLandSourceFreshnessTests/*` | V-2, V-3, V-6, R-1, R-2 | exactly 59 executed, 0 failed/skipped; all 3 identities once and their durations | 59 | 15 | true |
+| CP-3 | S2-S3 | `tests/Antiphon.Server.LandProtocol.Tests -> bin-c0802-landprotocol-cp-3/` | after-source-class | `/*/*/AgentTaskLandSourceFreshnessTests/*` | V-2, V-3, V-6, R-1, R-2 | exactly 59 executed, 0 failed/skipped; all 3 identities once and their durations | 59 | 15 | true |
 | CP-4 | S2-S3 | `tests/Antiphon.Tests -> bin-c802-unit/` | unit-regression | `/*/*/*/*[Category=Unit]` | V-4, R-3 | exactly E=U-S executed/passed, 0 failed, S documented skips; U selected identities from CP-2, numeric U/S/E frozen before execution; no missing or extra result identities | 1 | 5 | true |
 | CP-5 | S4 | n/a | after-full-census | `pwsh -NoProfile -File .antiphon/c802-census.ps1 -Phase after` | V-5, R-4 | exit 0; exactly 0 executed; full normalized identity multisets equal, delta 0; 47/59 class methods/cases and all 3 identities once | n/a | 2 | true |
 

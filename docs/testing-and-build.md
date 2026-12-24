@@ -448,7 +448,9 @@ Example (directory names are examples — use a fresh empty results directory pe
 ```powershell
 dotnet build tests/Antiphon.Tests -p:UseAppHost=false --nologo
 dotnet run --project tests/Antiphon.Tests --no-build -p:UseAppHost=false -- --treenode-filter '/*/*/(TouchedClassA*)|(TouchedClassB*)/*' --report-trx --report-trx-filename named.trx --results-directory .antiphon/c475-named
-dotnet run --project tests/Antiphon.Tests --no-build -p:UseAppHost=false -- --treenode-filter '/*/*/(AgentTaskLandBoundaryControlledTests*)|(AgentTaskLandAdmissionControlledTests*)|(AgentTaskLandConcurrencyControlledTests*)/*' --report-trx --report-trx-filename controlled.trx --results-directory .antiphon/c475-controlled
+dotnet run --project tests/Antiphon.Tests --no-build -p:UseAppHost=false -- --treenode-filter '/*/*/(AgentTaskLandBoundaryControlledTests*)/*' --report-trx --report-trx-filename controlled.trx --results-directory .antiphon/c475-controlled
+dotnet build tests/Antiphon.Server.LandProtocol.Tests -p:UseAppHost=false --nologo
+dotnet run --project tests/Antiphon.Server.LandProtocol.Tests --no-build -p:UseAppHost=false -- --treenode-filter '/*/*/(AgentTaskLandAdmissionControlledTests*)|(AgentTaskLandConcurrencyControlledTests*)/*' --report-trx --report-trx-filename controlled.trx --results-directory .antiphon/c475-controlled-protocol
 ```
 
 ### Impacted classes (CARD-1782)

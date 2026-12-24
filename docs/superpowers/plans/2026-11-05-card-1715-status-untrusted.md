@@ -27,7 +27,8 @@ Unbound candidates: docs/superpowers/mutations/2026-11-05-card-1715-controls.md.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---|---|---|---|
-| CP-1 | S2 | `tests/Antiphon.Tests -> bin-c1715-final/` | landing | `/*/*/(AgentTaskLandHalfResetTests*)\|(AgentTaskLandRegistrationSafetyTests*)\|(AgentTaskLandSourcePersistenceTests*)\|(LandSourceIdentityTests*)\|(SlowTestRegistryMergeTests*)/*` | V-1,V-2,V-4,R-1,R-2,R-4,R-5 | all listed, 0 failed | 1 | 12 | true |
+| CP-1 | S2 | `tests/Antiphon.Tests -> bin-c1715-final/` | landing | `/*/*/(AgentTaskLandHalfResetTests*)\|(AgentTaskLandRegistrationSafetyTests*)\|(LandSourceIdentityTests*)\|(SlowTestRegistryMergeTests*)/*` | V-1,V-2,V-4,R-1,R-2,R-4,R-5 | Combined with CP-1-landprotocol, all listed, 0 failed | 1 | 12 | true |
+| CP-1-landprotocol | S2 | `tests/Antiphon.Server.LandProtocol.Tests -> bin-c1715-landprotocol-cp-1/` | landing-landprotocol | `/*/*/AgentTaskLandSourcePersistenceTests*/*` | V-1,V-2,V-4,R-1,R-2,R-4,R-5 | Run all selected cases. Apply the combined expectation in CP-1. | 35 | 12 | true |
 | CP-2 | S2 | CP-1 | unit | `/*/*/*/*[Category=Unit]` | V-5,R-5 | >= 1 executed, 0 failed | 1 | 15 | true |
 | CP-3 | S2 | n/a | detail | `pwsh -NoProfile -File scripts/test-client.ps1 TaskDetailBody.test.tsx -JsonResultPath ../.antiphon/c1715-final-client.json` | V-3,R-3 | client file passes, 0 failed | n/a | 3 | true |
 

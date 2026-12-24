@@ -25,7 +25,7 @@ public sealed class LandingProtocolHarnessTests
         C475LegacyLandTuples.All.Select(r => (r.OriginalClass, r.OriginalMethod, r.Arguments)).Distinct().Count().ShouldBe(169);
         foreach (var group in expected.GroupBy(r => r.DestinationClass))
         {
-            var source = File.ReadAllText(Path.Combine(RepoRoot, "tests", "Antiphon.Tests", "Application", group.Key + ".cs"));
+            var source = File.ReadAllText(SourcePath(group.Key + ".cs"));
             var actualMethods = Regex.Matches(source, @"public async Task (C448_\w+)\(")
                 .Select(m => m.Groups[1].Value).ToList();
             actualMethods.Order().ShouldBe(group.Select(r => r.DestinationMethod).Distinct().Order());
@@ -280,8 +280,7 @@ public sealed class LandingProtocolHarnessTests
 
     private static List<string> AttributeTuples(string file, string method)
     {
-        var path = Path.Combine(RepoRoot, "tests", "Antiphon.Tests", "Application", file);
-        var lines = File.ReadAllLines(path);
+        var lines = File.ReadAllLines(SourcePath(file));
         var tuples = new List<string>();
         for (var i = 0; i < lines.Length; i++)
         {
@@ -301,6 +300,11 @@ public sealed class LandingProtocolHarnessTests
         }
         return tuples;
     }
+
+    // AgentTaskLandBoundaryControlledTests stays here; the other covered classes are in Antiphon.Server.LandProtocol.Tests.
+    private static string SourcePath(string file) =>
+        new[] { "Antiphon.Tests", "Antiphon.Server.LandProtocol.Tests" }
+            .Select(project => Path.Combine(RepoRoot, "tests", project, "Application", file)).Single(File.Exists);
 
     private static string Normalize(string raw) =>
         raw.Replace("\"", "").Replace(" ", "").Replace("false", "False").Replace("true", "True");

@@ -207,7 +207,7 @@ namespace Antiphon.LiveLane
         /// CARD-2682 S2 adds the C2682WarmRetentionTests Windows exclusion and reseals the policy hash and this pin.
         /// Absorbing origin/master 8df00f3555 (server-agentinstructions and server-workflows) resealed the policy hash and this pin.
         /// </summary>
-        public const string Pinned = "0ea1fc67d5a08b39fc056cc6f659759bc0b674a44238bce2863c6bfbbcf1f0ce";
+        public const string Pinned = "66480e905fa83bf364d3a4d30a3a29b34280d8bef96ee10d04aafd435aa3625e";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

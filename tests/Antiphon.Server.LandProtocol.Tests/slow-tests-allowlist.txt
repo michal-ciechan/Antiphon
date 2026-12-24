@@ -1,0 +1,10 @@
+# CARD-0475: retained real Git ref/index/sequencer/recovery-pin capstones.
+Antiphon.Tests.Application.AgentTaskLandBoundaryTests
+# CARD-0475: real dispatch and repository-lease admission orderings.
+Antiphon.Tests.Application.AgentTaskLandAdmissionTests
+# CARD-0475: real settlement, child-merge and writer/lease races.
+Antiphon.Tests.Application.AgentTaskLandConcurrencyTests
+# CARD-0475: generated-project build/test/cancellation and private-output proofs.
+Antiphon.Tests.Application.AgentTaskLandVerifierTests
+# CARD-0452: real Git source containment and pinned publication acceptance.
+Antiphon.Tests.Application.AgentTaskLandLocalContainmentTests

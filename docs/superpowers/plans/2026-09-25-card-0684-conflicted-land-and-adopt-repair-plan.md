@@ -470,11 +470,13 @@ a 10 % margin; a floor, not a census.
 | CP-3-landdelivery | S1-S4 | `tests/Antiphon.Server.LandDelivery.Tests -> bin-c0684-landdelivery-cp-3/` | land-regression-r1-landdelivery | `/*/*/AgentTaskLandMonitoringTests*/*` | R-1 | Run all selected cases. Apply the combined expectation in CP-3. | 26 | 8 |
 | CP-4 | S5 | n/a | docs-r1 | `git grep -n -e "NeedsResolution" -e "merge_helper_active" -e "force-with-lease" -- docs/orchestration-loop.md docs/ops-http.md` | S5 | ≥ 3 matching lines, exit 0 | n/a | 1 |
 | CP-5 | S6-S8 | `tests/Antiphon.Tests -> bin-c684b/` | adoption | `/*/*/(AgentTaskLandAdoptionTests*)\|(AgentTaskLandRequestTests*)\|(LandingSourceFreshnessTests*)/*` | V-10 … V-21, V-21b | all listed, 0 failed | 50 | 12 |
-| CP-6 | S6-S8 | CP-5 | land-regression-r2 | `/*/*/(LandingProtocolHarnessTests*)\|(AgentTaskLandSourcePersistenceTests*)\|(ControlledLandingGitTests*)\|(DelegationWorktreeTests*)/*` | R-2 | Combined with CP-6-landdelivery, all listed, 0 failed | 130 | 12 |
+| CP-6 | S6-S8 | CP-5 | land-regression-r2 | `/*/*/(LandingProtocolHarnessTests*)\|(ControlledLandingGitTests*)\|(DelegationWorktreeTests*)/*` | R-2 | Combined with CP-6-landprotocol, Combined with CP-6-landdelivery, all listed, 0 failed | 130 | 12 |
+| CP-6-landprotocol | S6-S8 | `tests/Antiphon.Server.LandProtocol.Tests -> bin-c0684-landprotocol-cp-6/` | land-regression-r2-landprotocol | `/*/*/AgentTaskLandSourcePersistenceTests*/*` | R-2 | Run all selected cases. Apply the combined expectation in CP-6. | 35 | 12 |
 | CP-6-landdelivery | S6-S8 | `tests/Antiphon.Server.LandDelivery.Tests -> bin-c0684-landdelivery-cp-6/` | land-regression-r2-landdelivery | `/*/*/AgentTaskLandHoldVisibilityTests*/*` | R-2 | Run all selected cases. Apply the combined expectation in CP-6. | 19 | 12 |
 | CP-7 | S9 | CP-5 | delegate-script | `/*/*/(DelegateScriptLandStatusTests*)\|(DelegateScriptAdoptTests*)/*` | V-23, R-2 | all listed, 0 failed | 22 | 5 |
 | CP-8 | S10 | n/a | docs-r2 | `git grep -n -e "adoptFromTaskId" -e "adopt_source_lineage" -e "Gotcha #81" -- docs/ops-http.md docs/orchestration-loop.md docs/session-runtime-invariants.md` | S10 | ≥ 3 matching lines across the three files, exit 0 | n/a | 1 |
-| CP-9 | S11 | `tests/Antiphon.Tests -> bin-c684c/` | placeholder | `/*/*/(LandingSourceFreshnessTests*)\|(AgentTaskLandSourcePersistenceTests*)/*` | V-22, R-2 | all listed, 0 failed | 55 | 8 |
+| CP-9 | S11 | `tests/Antiphon.Tests -> bin-c684c/` | placeholder | `/*/*/LandingSourceFreshnessTests*/*` | V-22, R-2 | Combined with CP-9-landprotocol, all listed, 0 failed | 23 | 8 |
+| CP-9-landprotocol | S11 | `tests/Antiphon.Server.LandProtocol.Tests -> bin-c0684-landprotocol-cp-9/` | placeholder-landprotocol | `/*/*/AgentTaskLandSourcePersistenceTests*/*` | V-22, R-2 | Run all selected cases. Apply the combined expectation in CP-9. | 35 | 8 |
 
 The pipe characters inside the `Filter` cells are escaped for the table; the command line uses a plain `|`, quoted as
 [docs/testing-and-build.md](../../testing-and-build.md#combined-class-filters-card-0403) shows. Run each row with

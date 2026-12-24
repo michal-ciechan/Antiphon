@@ -60802,6 +60802,30 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.LandProtocol.Tests/Antiphon.Server.LandProtocol.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.LandProtocol.Tests/Application/AgentTaskLandAdmissionControlledTests.cs",
+      "classes": [
+        "LandingAdmissionControlTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.LandProtocol.Tests/Application/AgentTaskLandConcurrencyControlledTests.cs",
+      "classes": [
+        "LandingAdmissionControlTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.LandProtocol.Tests/Application/AgentTaskLandSourceFreshnessTests.cs",
+      "classes": [
+        "TestFixtureCleanupGuardTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Notifications.Tests/Antiphon.Server.Notifications.Tests.csproj",
       "classes": [
         "TestSelectionCatalogTests"
@@ -63536,18 +63560,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskLandAdmissionControlledTests.cs",
-      "classes": [
-        "LandingAdmissionControlTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskLandAdmissionTests.cs",
-      "classes": [
-        "ProcessSpawnLimitTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Application/AgentTaskLandAdoptionTests.cs",
       "classes": [
         "AgentTaskLandBoundaryControlledTests"
@@ -63563,12 +63575,6 @@
       "path": "tests/Antiphon.Tests/Application/AgentTaskLandBoundaryControlledTests.cs",
       "classes": [
         "LandingSourceBoundaryControlTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskLandBoundaryTests.cs",
-      "classes": [
-        "ProcessSpawnLimitTests"
       ]
     },
     {
@@ -63591,43 +63597,13 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskLandConcurrencyControlledTests.cs",
-      "classes": [
-        "LandingAdmissionControlTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskLandConcurrencyTests.cs",
-      "classes": [
-        "ProcessSpawnLimitTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Application/AgentTaskLandHalfResetWindowsTests.cs",
       "classes": [
         "ProcessSpawnLimitTests"
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskLandIdentityMatrixTests.cs",
-      "classes": [
-        "ProcessSpawnLimitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskLandIndexLockTests.cs",
-      "classes": [
-        "ProcessSpawnLimitTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Application/AgentTaskLandPersistenceFailureTests.cs",
-      "classes": [
-        "ProcessSpawnLimitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskLandPreparationIdentityTests.cs",
       "classes": [
         "ProcessSpawnLimitTests"
       ]
@@ -63668,18 +63644,6 @@
       "path": "tests/Antiphon.Tests/Application/AgentTaskLandStageOutcomeTests.cs",
       "classes": [
         "AgentTaskWorktreeContinuityTests",
-        "ProcessSpawnLimitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskLandTargetRaceTests.cs",
-      "classes": [
-        "ProcessSpawnLimitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskLandVerifierTests.cs",
-      "classes": [
         "ProcessSpawnLimitTests"
       ]
     },

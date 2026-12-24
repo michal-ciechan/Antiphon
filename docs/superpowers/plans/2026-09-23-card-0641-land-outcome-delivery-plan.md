@@ -331,7 +331,7 @@ commit; zero tests or compile failure does not satisfy a row.
 | CP-8 | S4-tests | `tests/Antiphon.Tests -> bin-c641-r4/` | owner-red | `/*/*/RepositoryMutationLeaseOwnerTests/C641_Lease_exposes_task_owner_while_os_lock_is_held` | V-5, R-4 | 1 executed, fails absent owner attribution | 1 | 1.1 |
 | CP-9 | S4 | `tests/Antiphon.Tests -> bin-c641-r4/` | owner-green | `/*/*/RepositoryMutationLeaseOwnerTests/*` | V-5, R-4 | all 8, 0 failed/skipped | 8 | 1.9 |
 | CP-10 | S5-tests | `tests/Antiphon.Server.LandDelivery.Tests -> bin-c0641-landdelivery-cp-10/` | held-red | `/*/*/AgentTaskLandHeldNotificationTests/C641_Reason_flips_for_same_owner_emit_one_note_across_restart` | V-6, R-5 | 1 executed, fails duplicate caller-note count | 1 | 1.1 |
-| CP-11 | S5 | `tests/Antiphon.Tests -> bin-c641-r5/` | held-green | `/*/*/AgentTaskLandIndexLockTests*/(C641_*)\|(Fresh_lock_holds_as_held_then_ages_to_stale*)` | V-6, R-5 | Combined with CP-11-landdelivery, all 10 new + 1 existing, 0 failed/skipped | 1 | 1.9 |
+| CP-11 | S5 | `tests/Antiphon.Server.LandProtocol.Tests -> bin-c0641-landprotocol-cp-11/` | held-green | `/*/*/AgentTaskLandIndexLockTests*/(C641_*)\|(Fresh_lock_holds_as_held_then_ages_to_stale*)` | V-6, R-5 | Combined with CP-11-landdelivery, all 10 new + 1 existing, 0 failed/skipped | 1 | 1.9 |
 | CP-11-landdelivery | S5 | `tests/Antiphon.Server.LandDelivery.Tests -> bin-c0641-landdelivery-cp-11/` | held-green-landdelivery | `/*/*/AgentTaskLandHeldNotificationTests*/(C641_*)\|(Fresh_lock_holds_as_held_then_ages_to_stale*)` | V-6, R-5 | Run all selected cases. Apply the combined expectation in CP-11. | 11 | 1.9 |
 
 Backslashes before pipes in the table are Markdown escapes only. Pass the rendered `|` characters

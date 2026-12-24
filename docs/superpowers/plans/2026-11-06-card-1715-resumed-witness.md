@@ -71,6 +71,7 @@ deliberate mutants, so it cannot claim a red SHA or discharge their cycles.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---|---|---|---|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1715-followups/` | landing | `/*/*/(AgentTaskLandHalfResetTests*)\|(AgentTaskLandRegistrationSafetyTests*)\|(AgentTaskLandSourcePersistenceTests*)\|(LandSourceIdentityTests*)\|(SlowTestRegistryMergeTests*)/*` | V-1,V-2,V-3,R-1,R-2,R-3 | all listed, 0 failed | 130 | 6 | true |
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1715-followups/` | landing | `/*/*/(AgentTaskLandHalfResetTests*)\|(AgentTaskLandRegistrationSafetyTests*)\|(LandSourceIdentityTests*)\|(SlowTestRegistryMergeTests*)/*` | V-1,V-2,V-3,R-1,R-2,R-3 | Combined with CP-1-landprotocol, all listed, 0 failed | 95 | 6 | true |
+| CP-1-landprotocol | S1 | `tests/Antiphon.Server.LandProtocol.Tests -> bin-c1715-landprotocol-cp-1/` | landing-landprotocol | `/*/*/AgentTaskLandSourcePersistenceTests*/*` | V-1,V-2,V-3,R-1,R-2,R-3 | Run all selected cases. Apply the combined expectation in CP-1. | 35 | 6 | true |
 | CP-2 | S1 | CP-1 | guards | `/*/*/(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)/*` | V-4,R-4 | all listed, 0 failed | 1 | 4 | true |
 | CP-3 | S1 | CP-1 | unit | `/*/*/*/*[Category=Unit]` | V-4,R-4 | >= 1 executed, 0 failed | 1 | 15 | true |
