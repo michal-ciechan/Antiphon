@@ -24,6 +24,21 @@ public static class WindowsSlotCheckout
     public static bool IsDirectPending(AgentTask task) =>
         string.IsNullOrEmpty(task.RunnerId) && IsPending(task.WorktreePath);
 
+    /// <summary>
+    /// CARD-2140 S3a. The stored binding of a direct slot: a null runner with a recorded slot lease. Such a task's
+    /// <see cref="AgentTask.WorktreePath"/> is a runner-owned directory that a later task may reuse after release.
+    /// </summary>
+    public static bool IsDirectSlot(AgentTask task) =>
+        string.IsNullOrEmpty(task.RunnerId) && task.RemoteWorkspaceSlotId is not null;
+
+    /// <summary>CARD-2140 S3a. The non-path value a released direct slot task's <see cref="AgentTask.WorktreePath"/> is retired to.</summary>
+    public const string ReleasedPrefix = "windows-slot-released:";
+
+    public static string Released(Guid taskId) => ReleasedPrefix + taskId.ToString("N");
+
+    public static bool IsReleased(string? path) =>
+        path?.StartsWith(ReleasedPrefix, StringComparison.Ordinal) == true;
+
     public static bool IsWindows(RunnerDescriptor? runner)
     {
         if (runner is null)
