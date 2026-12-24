@@ -394,8 +394,9 @@ earlier class OR without those wildcards selected zero tests.
 |---|---|---|---|---|---|---|---:|---:|---|
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1196-s1/` | pg-refusal-eligible-busy | `/*/Antiphon.Tests.Application/LandRefusalDeliveryWitnessTests/(C1196_Eligible_recipient_receipt_resolves_older_refusal*)\|(C1196_Busy_recipient_waits_for_turn_end_before_resolution*)` | V-1, V-2, R-1 | all 3 listed results, 0 failed/skipped | 3 | 8 | true |
 | CP-2 | S1-S2 | `tests/Antiphon.Tests -> bin-c1196-witness/` | pg-refusal-recovery-guards | `/*/Antiphon.Tests.Application/LandRefusalDeliveryWitnessTests/*` | V-1 through V-11, R-1 | all 24 listed results, 0 failed/skipped | 24 | 12 | true |
-| CP-3 | S1-S2 | `tests/Antiphon.Tests -> bin-c1196-regression/` | pg-attention-enqueue | `/*/Antiphon.Tests.Application/(AttentionFeedNoiseTests*)\|(AgentTaskLandEnqueueTests*)/*` | R-2, R-3 | all 16 listed results, 0 failed/skipped | 16 | 5 | true |
-| CP-4 | S1-S2 | `tests/Antiphon.Tests -> bin-c1196-receipts/` | pg-receipt-compatibility | `/*/Antiphon.Tests.Application/AgentTaskLandReceiptTests/C467_V11_RejectFalseReceipts*` | R-4 | all 15 listed results, 0 failed/skipped | 15 | 5 | true |
+| CP-3 | S1-S2 | `tests/Antiphon.Tests -> bin-c1196-regression/` | pg-attention-enqueue | `/*/Antiphon.Tests.Application/AttentionFeedNoiseTests*/*` | R-2, R-3 | Combined with CP-3-landdelivery, all 16 listed results, 0 failed/skipped | 14 | 5 | true |
+| CP-3-landdelivery | S1-S2 | `tests/Antiphon.Server.LandDelivery.Tests -> bin-c1196-landdelivery-cp-3/` | pg-attention-enqueue-landdelivery | `/*/Antiphon.Tests.Application/AgentTaskLandEnqueueTests*/*` | R-2, R-3 | Run all selected cases. Apply the combined expectation in CP-3. | 6 | 5 | true |
+| CP-4 | S1-S2 | `tests/Antiphon.Server.LandDelivery.Tests -> bin-c1196-landdelivery-cp-3/` | pg-receipt-compatibility | `/*/Antiphon.Tests.Application/AgentTaskLandReceiptTests/C467_V11_RejectFalseReceipts*` | R-4 | all 15 listed results, 0 failed/skipped | 15 | 5 | true |
 
 Execution binding: commit/push S1, then checkpoint tool
 `run --plan docs/superpowers/plans/2026-10-12-card-1196-test-design.md --rows CP-1 --expected-source-sha <S1-SHA>`.

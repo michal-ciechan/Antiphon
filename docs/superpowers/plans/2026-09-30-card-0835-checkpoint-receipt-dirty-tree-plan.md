@@ -726,7 +726,7 @@ backslash. All expected failures/skips are zero on both platforms.
 | CP-7 | all | CP-1 | source-approval | `/*/*/CheckpointSourceApprovalTests/*` | V-19-V-22 | exactly 4 executed with all internal admission/recovery/migration variants, 0 failed/skipped | 4 | 12 | 20 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-8 | all | CP-1 | review-settlement | `/*/*/(AgentTaskReviewEvidenceTests*)\|(ReviewEvidenceSettlementTests*)/*` | R-3 | exactly 27 executed (16+11), 0 failed/skipped | 27 | 6 | 10 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-9 | all | CP-1 | land-admission | `/*/*/AgentTaskLandApprovalRequestTests/*` | R-4 | all 21 expanded executions, 0 failed/skipped | 21 | 3 | 4 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-10 | all | CP-1 | approval-persistence | `/*/*/AgentTaskLandApprovalPersistenceTests/*` | R-4 | all 10 executed, 0 failed/skipped | 10 | 9 | 14 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-10 | all | `tests/Antiphon.Server.LandDelivery.Tests -> bin-c0835-landdelivery-cp-10/` | approval-persistence | `/*/*/AgentTaskLandApprovalPersistenceTests/*` | R-4 | all 10 executed, 0 failed/skipped | 10 | 9 | 14 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-11 | all | CP-1 | cli-and-docs | `/*/*/(DelegateScriptLandApprovalTests*)\|(CheckpointManifestDocumentationTests*)/*` | V-23,R-5 | exactly 12 executed (5+7), 0 failed/skipped | 12 | 2 | 3 | true | n/a |
 | CP-12 | all | CP-1 | original-approval-recovery | `/*/*/AgentTaskLandApprovalRecoveryTests/(C488_OriginalApprovalNeverAdoptsHead*)\|(C488_ChangedSourceNeedsNewApproval*)` | R-4 | exactly 2 executed, 0 failed/skipped | 2 | 2 | 3 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 

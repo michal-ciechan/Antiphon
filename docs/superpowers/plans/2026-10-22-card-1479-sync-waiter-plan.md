@@ -69,7 +69,9 @@ and budgets are advanced, never slept. V-7 boots `AntiphonWebAppFactory` on its 
 |---|---|---|---|---|---|---|---|---|
 | CP-1 | S1-test | `tests/Antiphon.Tests -> bin-c1479-red/` | sync-waiter-red | `/*/Antiphon.Tests.Application/RunnerSyncLeaseFairnessTests/Busy_sync_makes_next_land_yield` | V-1 red witness | 1 executed, 1 expected assertion failure; build succeeds | 1 | 6 |
 | CP-2 | S1 | `tests/Antiphon.Tests -> bin-c1479-green/` | sync-waiter-green | `/*/Antiphon.Tests.Application/RunnerSyncLeaseFairnessTests/*` | V-1..V-7 | all 7 methods passed, 0 failed/skipped | 7 | 9 |
-| CP-3 | S1 | `tests/Antiphon.Tests -> bin-c1479-regression/` | sync-custody-regression | `/*/Antiphon.Tests.Application/(RunnerSettlementSyncTests*)\|(AgentTaskLandDispatchYieldTests*)\|(RepositoryLeaseWaitersTests*)/*` | R-1 | all selected passed, 0 failed/skipped | 43 | 12 |
+| CP-3 | S1 | `tests/Antiphon.Tests -> bin-c1479-regression/` | sync-custody-regression | `/*/Antiphon.Tests.Application/RunnerSettlementSyncTests*/*` | R-1 | Combined with CP-3-landdelivery, Combined with CP-3-core, all selected passed, 0 failed/skipped | 35 | 12 |
+| CP-3-landdelivery | S1 | `tests/Antiphon.Server.LandDelivery.Tests -> bin-c1479-landdelivery-cp-3/` | sync-custody-regression-landdelivery | `/*/Antiphon.Tests.Application/AgentTaskLandDispatchYieldTests*/*` | R-1 | Run all selected cases. Apply the combined expectation in CP-3. | 10 | 12 |
+| CP-3-core | S1 | `tests/Antiphon.Server.Core.Tests -> bin-c1479-core-cp-3/` | sync-custody-regression-core | `/*/Antiphon.Tests.Application/RepositoryLeaseWaitersTests*/*` | R-1 | Run all selected cases. Apply the combined expectation in CP-3. | 7 | 12 |
 
 CP-3 floor is 30+6+7 existing `[Test]` methods; `[Arguments]` expansion raises the executed count.
 CP-1 runs on the S1-test commit and is expected red (run exit 1); CP-2 and CP-3 run on the final tip.

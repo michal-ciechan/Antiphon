@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "0c5819dd88611411c4139b124a26ededf5b4984580d568619a299f60b48a8b81",
+  "policyHash": "b027f04388529f98650d346e54774f3eb6d000dae412511d8438dbda17ab4d0c",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -59,7 +59,8 @@
     "server-cards",
     "server-notifications",
     "server-agentinstructions",
-    "server-workflows"
+    "server-workflows",
+    "server-landdelivery"
   ],
   "profiles": {
     "nightly": {
@@ -121,7 +122,8 @@
         "server-cards",
         "server-notifications",
         "server-agentinstructions",
-        "server-workflows"
+        "server-workflows",
+        "server-landdelivery"
       ],
       "description": "The unattended suites, including the standalone CARD-1564 observability assembly. E2E stays out; OptIn/Explicit still excludes.",
       "exclusions": []
@@ -188,7 +190,8 @@
         "server-cards",
         "server-notifications",
         "server-agentinstructions",
-        "server-workflows"
+        "server-workflows",
+        "server-landdelivery"
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
@@ -2272,7 +2275,8 @@
     "tests/Antiphon.Server.Cards.Tests/Antiphon.Server.Cards.Tests.csproj",
     "tests/Antiphon.Server.Notifications.Tests/Antiphon.Server.Notifications.Tests.csproj",
     "tests/Antiphon.Server.AgentInstructions.Tests/Antiphon.Server.AgentInstructions.Tests.csproj",
-    "tests/Antiphon.Server.Workflows.Tests/Antiphon.Server.Workflows.Tests.csproj"
+    "tests/Antiphon.Server.Workflows.Tests/Antiphon.Server.Workflows.Tests.csproj",
+    "tests/Antiphon.Server.LandDelivery.Tests/Antiphon.Server.LandDelivery.Tests.csproj"
   ],
   "suites": {
     "antiphon": {
@@ -2729,6 +2733,13 @@
       "name": "Antiphon.Server.Workflows.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.Workflows.Tests",
+      "mode": "unattended"
+    },
+    "server-landdelivery": {
+      "project": "tests/Antiphon.Server.LandDelivery.Tests/Antiphon.Server.LandDelivery.Tests.csproj",
+      "name": "Antiphon.Server.LandDelivery.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.LandDelivery.Tests",
       "mode": "unattended"
     }
   },
@@ -3221,10 +3232,16 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.Workflows.Tests/Antiphon.Server.Workflows.Tests.csproj",
       "reason": "Smaller builds step 5ai gives workflow and pipeline tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.LandDelivery.Tests/Antiphon.Server.LandDelivery.Tests.csproj",
+      "reason": "Smaller builds step 5aj gives land notification, receipt and queue tests their own nightly and rc suite."
     }
   ],
   "selectionCatalog": {
-    "hash": "34bd9d71cd12dd9ee2f1253d0634bcea1a967fe119e9369606befbceafdf23b3",
+    "hash": "4a1095e93e9b6a29b0225c85d0f850fe89497a53035eb79e54f58fdaede51cf2",
     "path": "tests/test-selection-policy.json"
   }
 }

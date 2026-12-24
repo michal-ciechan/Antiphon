@@ -536,11 +536,11 @@ through CP-6 own a Testcontainers PostgreSQL and an isolated schema per test. Bu
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial | Environment |
 |---|---|---|---|---|---|---|---:|---:|---|---|
 | CP-1 | S1 | `tests/Antiphon.Server.ReceiptScan.Tests -> bin-c1121-policy/` | policy | `/*/*/LandReceiptScanCacheTests/*` | V-1, V-2, A-6 identity | 115 executed (A-5, A-6), 0 failed/skipped | 115 | 4 | true | n/a |
-| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c1121-behavior/` | pg-behavior | `/*/*/AgentTaskLandReceiptWatermarkTests/*` | V-3, V-4, V-5, V-6, V-10, V-11 | 36 executed, 0 failed/skipped | 36 | 8 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-3 | S3 | `tests/Antiphon.Tests -> bin-c1121-safety/` | pg-safety | `/*/*/AgentTaskLandReceiptWatermarkSafetyTests/*` | V-7, V-8, V-9, V-12 | 18 executed (A-7, A-8), 0 failed/skipped | 18 | 7 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-4 | S3 | `CP-3` | pg-receipts | `/*/Antiphon.Tests.Application/(AgentTaskLandReceiptTests*)\|(AgentTaskLandQueuedReceiptTests*)/*` | R-1 | 64 executed including all 12 C1073 results, 0 failed/skipped | 64 | 5 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-5 | S3 | `CP-3` | pg-ingest | `/*/*/SessionStateCommitTests/*` | R-2 | 8 executed, 0 failed/skipped | 8 | 2 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-6 | S3 | `CP-3` | pg-recovery | `/*/Antiphon.Tests.Application/(AgentTaskLandNotificationRecoveryTests*)\|(ExpectationNoteDebtTests*)/*` | R-3 | 50 executed, 0 failed/skipped | 50 | 5 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-2 | S2 | `tests/Antiphon.Server.LandDelivery.Tests -> bin-c1121-landdelivery-cp-2/` | pg-behavior | `/*/*/AgentTaskLandReceiptWatermarkTests/*` | V-3, V-4, V-5, V-6, V-10, V-11 | 36 executed, 0 failed/skipped | 36 | 8 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-3 | S3 | `tests/Antiphon.Server.LandDelivery.Tests -> bin-c1121-landdelivery-cp-3/` | pg-safety | `/*/*/AgentTaskLandReceiptWatermarkSafetyTests/*` | V-7, V-8, V-9, V-12 | 18 executed (A-7, A-8), 0 failed/skipped | 18 | 7 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-4 | S3 | `tests/Antiphon.Server.LandDelivery.Tests -> bin-c1121-landdelivery-cp-3/` | pg-receipts | `/*/Antiphon.Tests.Application/(AgentTaskLandReceiptTests*)\|(AgentTaskLandQueuedReceiptTests*)/*` | R-1 | 64 executed including all 12 C1073 results, 0 failed/skipped | 64 | 5 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-5 | S3 | `tests/Antiphon.Tests -> bin-c1121-safety/` | pg-ingest | `/*/*/SessionStateCommitTests/*` | R-2 | 8 executed, 0 failed/skipped | 8 | 2 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-6 | S3 | CP-5 | pg-recovery | `/*/Antiphon.Tests.Application/(AgentTaskLandNotificationRecoveryTests*)\|(ExpectationNoteDebtTests*)/*` | R-3 | 50 executed, 0 failed/skipped | 50 | 5 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 
 Run through the checkpoint tool, one run per committed slice group:
 `dotnet run --project tools/Antiphon.Checkpoints -- run --plan docs/superpowers/plans/2026-10-08-card-1121-receipt-scan-watermark-test-design.md --after S1 --expected-source-sha <S1 full sha>`,

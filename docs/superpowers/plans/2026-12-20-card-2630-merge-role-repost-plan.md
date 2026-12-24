@@ -116,7 +116,8 @@ Lane: server2 (Linux), `--platform` omitted, no `--runner` pin. One build serves
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2630-tests/` | land-repost | `/*/*/(AgentTaskLandRequestTests*)\|(AgentTaskLandSweepTests*)\|(DelegateScriptLandStatusTests*)/*` | V-1, V-2, V-3 (3), R-1, R-2, R-3, R-4 | all 65, 0 failed/skipped | 65 | 12 |
+| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c2630-tests/` | land-repost | `/*/*/(AgentTaskLandRequestTests*)\|(DelegateScriptLandStatusTests*)/*` | V-1, V-2, V-3 (3), R-1, R-2, R-3, R-4 | Combined with CP-1-landdelivery, all 65, 0 failed/skipped | 58 | 12 |
+| CP-1-landdelivery | S1 | `tests/Antiphon.Server.LandDelivery.Tests -> bin-c2630-landdelivery-cp-1/` | land-repost-landdelivery | `/*/*/AgentTaskLandSweepTests*/*` | V-1, V-2, V-3 (3), R-1, R-2, R-3, R-4 | Run all selected cases. Apply the combined expectation in CP-1. | 7 | 12 |
 | CP-2 | S1 | `tests/Antiphon.Tests -> bin-c2630-tests/` | land-repost | `/*/*/AgentTaskLandRefusedRetryTests/*` | V-4, R-5 | all 16, 0 failed/skipped | 16 | 8 |
 
 The three class names are unique, with no suffix collisions: `git grep` finds one declaration each.
