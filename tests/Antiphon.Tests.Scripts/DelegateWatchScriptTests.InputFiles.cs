@@ -72,7 +72,7 @@ public sealed partial class DelegateWatchScriptTests
         {
             var lease = DelegateWatch.OpenLockHandle(path, token);
             var fd = Directory.GetFiles("/proc/self/fd")
-                .Single(link => new FileInfo(link).LinkTarget == lockPath);
+                .Single(link => FdLinkTargetOrNull(link) == lockPath);
             copy = Dup(int.Parse(Path.GetFileName(fd)));
             copy.ShouldBeGreaterThanOrEqualTo(0, "dup must copy the lock descriptor");
             return lease;
@@ -87,6 +87,21 @@ public sealed partial class DelegateWatchScriptTests
         finally
         {
             if (copy >= 0) Close(copy);
+        }
+    }
+
+    // Another test running in parallel can close a descriptor between the directory listing and
+    // readlink; readlink then reports ENOENT for that entry only. Such a vanished entry cannot be
+    // the lock descriptor this test holds open, so it is skipped and the Single assertion stays.
+    private static string? FdLinkTargetOrNull(string link)
+    {
+        try
+        {
+            return new FileInfo(link).LinkTarget;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
         }
     }
 
