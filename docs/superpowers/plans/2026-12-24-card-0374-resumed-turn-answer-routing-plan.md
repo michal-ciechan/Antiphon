@@ -126,6 +126,7 @@ cannot disagree.
 
 - `ChannelReplyDispatcher.DispatchAsync`: the historical branch picks `withheld` with `MatchChannelRowsAsync` (D-8).
 - `HandleApiErrorWithholdAsync`: return after the adoption when the turn owed no row.
+- W-4's unowned case (the guard for that return).
 - Commit and push, then run CP-4 and CP-5 green.
 
 Nothing changes in SessionRunner, pty, the client, the queue, settings shape or migrations.
@@ -178,7 +179,7 @@ exists. A fixture change therefore cannot turn a witness green by accident.
 | W-1 | `C0374_An_api_error_resume_publishes_the_dead_turns_answer_once` with `[Arguments("transient")]`, `[Arguments("task-marker")]` and `[Arguments("wall")]` | Seed a correlation in chat X. Add a UserPrompt, the 529 stub and `OnTurnEndAsync` (withheld). Then `InsertTurnAsync(resume, "Dinner is at seven.")`, where resume is `TransientPrompt`, `"[antiphon-task:<8hex>] " + TransientPrompt`, or `WallPrompt` for the three cases. Then `OnTurnEndAsync`. | Exactly one reply to X, containing "Dinner is at seven.". The row is settled and `PendingCountAsync` is 0. A further `Restarted(h).OnTurnEndAsync` and drain still leaves exactly one reply. No `ChannelReplyLost` incident. |
 | W-2 | `C0374_A_second_resume_after_a_repeated_api_error_and_a_restart_still_publishes_once` | As W-1 up to the first resume. The resume prompt dies on its own 529 stub, and `Restarted(h).OnTurnEndAsync` runs. Then a second `InsertTurnAsync(TransientPrompt, answer)` and a fresh `Restarted(h).OnTurnEndAsync`. | After the second death: nothing is sent, the row is still owed, and there are two `ApiErrorRecoveries` rows for the session. After the second resume: exactly one reply to X with the answer, and the row is settled. |
 | W-3 | `C0374_A_resume_answers_only_the_chat_its_dead_turn_owed` | Bind chats X and Y. Seed an open Y correlation whose body appears in no prompt. Then run the W-1 flow for chat X. | Exactly one reply in total, and it goes to X. No reply to Y. The Y row is still unsettled. |
-| W-4 | `C0374_A_fired_resume_through_the_coordinator_settles_the_owed_chat_once` with `[Arguments("answer")]`, `[Arguments("transport")]` and `[Arguments("auth")]` | The production path throughout: `AgentSessionRuntime.PersistTranscriptAsync` then `SessionRuntimeActionCoordinator.DrainPageAsync` and the outbound drain. The X channel turn dies on a 529. Each resume is fired by `ApiErrorRecoveryService.SweepAsync` (`FireOneAsync`) through the real queue; the fake agent answers the typed text. The first resume dies on a 529 (answer), a transport error (transport) or `authentication_failed` (auth). answer: a second fired resume answers. transport: a second fired resume answers after the notice. | Precondition: the typed resume is `IsResumePrompt`, and the channel death sent nothing. answer: nothing after the second death, then exactly one reply to X with the answer, row settled, no `ChannelReplyLost`. transport and auth: exactly one message to X at the resume's death, not the answer; row settled; one `ChannelReplyLost` (`ProviderTransport` / `ProviderCapacity`). transport: still exactly one message after the later answer. |
+| W-4 | `C0374_A_fired_resume_through_the_coordinator_settles_the_owed_chat_once` with `[Arguments("answer")]`, `[Arguments("transport")]`, `[Arguments("auth")]` and `[Arguments("unowned")]` | Grok session (its `stop_reason: error` API-error TurnEnd is a coordinator turn boundary; a Claude `stop_sequence` stub is not, CARD-0281). The production path throughout: `AgentSessionRuntime.PersistTranscriptAsync` then `SessionRuntimeActionCoordinator.DrainPageAsync` and the outbound drain. The X channel turn dies on a 529. Each resume is fired by `ApiErrorRecoveryService.SweepAsync` (`FireOneAsync`) through the real queue; the fake agent answers the typed text. The first resume dies on a 529 (answer), a transport error (transport) or `authentication_failed` (auth). answer: a second fired resume answers. transport: a second fired resume answers after the notice. unowned: no resume; an operator turn dies on a transport error. | Precondition: the typed resume is `IsResumePrompt`, and the channel death sent nothing. answer: nothing after the second death, then exactly one reply to X with the answer, row settled, no `ChannelReplyLost`. transport and auth: exactly one message to X at the resume's death, not the answer; row settled; one `ChannelReplyLost` (`ProviderTransport` / `ProviderCapacity`). transport: still exactly one message after the later answer. unowned: nothing sent, X still owed, no runtime action retained as failed. |
 
 ### Guards (pass on S1 and S2)
 
@@ -187,7 +188,8 @@ exists. A fixture change therefore cannot turn a witness green by accident.
 | G-1 | `C0374_A_turn_that_is_not_the_linked_resume_answers_nothing` with `[Arguments("operator")]`, `[Arguments("supervision")]`, `[Arguments("not-adjacent")]` and `[Arguments("settled")]` | The X correlation dies as in W-1. Then one of: **operator**, a `InsertTurnAsync("what's the weather like", …)` turn. **supervision**, a non-resume supervision text turn (`"Status check: report your progress."`). **not-adjacent**, an operator turn answered normally and then a `TransientPrompt` turn. **settled**: the session is stamped Grok (`StampGrokAsync`), an unrelated chat Y correlation is seeded and stays open (so `open.Count > 0`), and X dies on the existing transport TurnEnd (`TransportPrompt` / `TransportText`, class `transport`). CARD-0360 sends the notice and settles X, and a recovery row is adopted. Then a `TransientPrompt` turn follows. The link resolves to X, which is settled, so the main open filter and gate 2 must both publish nothing. | operator, supervision and not-adjacent: no reply to X, and the row stays owed. settled: exactly one message to X in total (the transport notice), and nothing to Y; Y stays owed. |
 
 W-4 (Review round 1 repair): on S2 the transport and auth cases fail on the one-notice assertion (the action throws
-and no notice is sent); the answer case passes on S2 and S4. The class totals 37 after S3.
+and no notice is sent); the answer case passes on S2 and S4. The unowned case was added after the S4 fix as the
+guard for the empty-list return; its red is PC-6. The class totals 38.
 
 Results: W-1 has 3 cases, W-2 and W-3 one each, and G-1 has 4. That is 9 new results, and the class totals 34. On S1 the 5 W
 results fail on their reply assertion, not in setup, and the 4 G results pass. A W failure in setup, compile or the
@@ -201,6 +203,8 @@ precondition earns no red credit.
 | PC-2 | Drop the adjacency comparison | same | The not-adjacent case: reply expected none, got one. |
 | PC-3 | Recursion replaced by one hop (match the dead prompt with `ChannelPromptCorrelation` only for a non-resume dead prompt) | `/*/*/ChannelReplyDurabilityTests/C0374_A_second_resume_after_a_repeated_api_error_and_a_restart_still_publishes_once` | Reply expected 1, got 0. |
 | PC-4 | Strip no task marker in `IsResumePrompt` | `/*/*/ChannelReplyDurabilityTests/C0374_An_api_error_resume_publishes_the_dead_turns_answer_once` | The task-marker case: reply expected 1, got 0. |
+| PC-5 | The historical withhold branch picks rows with `ChannelPromptCorrelation.Matches` again (S2) | `/*/*/ChannelReplyDurabilityTests/C0374_A_fired_resume_through_the_coordinator_settles_the_owed_chat_once` | The transport and auth cases: single notice expected, got 0 (CP-3 is this red at the S3 commit). |
+| PC-6 | Remove the `open.Count == 0` return in `HandleApiErrorWithholdAsync` | same | The unowned case: failed runtime actions expected 0, got 1. |
 
 ### Checkpoints
 
@@ -217,7 +221,7 @@ totalTimeoutOverrideReason: CARD-0374 one Antiphon.Tests row per run, cold build
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-c0374-red/` | c0374-red | `/*/*/ChannelReplyDurabilityTests/C0374_*` | W-1, W-2, W-3, G-1 | red: 9 executed, 5 failed (W-1 ×3, W-2, W-3), 4 passed (G-1 ×4) | 9 | 18 |
 | CP-2 | S2 | `tests/Antiphon.Tests -> bin-c0374-green/` | c0374-green | `/*/*/ChannelReplyDurabilityTests/*` | W-1, W-2, W-3, G-1, existing 25 | 34 passed, 0 failed or skipped | 34 | 18 |
 | CP-3 | S3 | `tests/Antiphon.Tests -> bin-c0374-r1-red/` | c0374-r1-red | `/*/*/ChannelReplyDurabilityTests/C0374_A_fired_resume_through_the_coordinator_settles_the_owed_chat_once` | W-4 | red: 3 executed, 2 failed (transport, auth), 1 passed (answer) | 3 | 18 |
-| CP-4 | S4 | `tests/Antiphon.Tests -> bin-c0374-r1-green/` | c0374-r1-green | `/*/*/ChannelReplyDurabilityTests/*` | W-1..W-4, G-1, existing 25 | 37 passed, 0 failed or skipped | 37 | 18 |
+| CP-4 | S4 | `tests/Antiphon.Tests -> bin-c0374-r1-green/` | c0374-r1-green | `/*/*/ChannelReplyDurabilityTests/*` | W-1..W-4, G-1, existing 25 | 38 passed, 0 failed or skipped | 38 | 18 |
 | CP-5 | S4 | CP-4 | c0374-r1-unit | `/*/*/ChannelReplyDispatcherUnitTests/*` | dispatcher unit fake | 5 passed, 0 failed or skipped | 5 | 2 |
 
 ```sh

@@ -287,6 +287,7 @@ public partial class ChannelReplyDurabilityTests
     [Arguments("answer")]
     [Arguments("transport")]
     [Arguments("auth")]
+    [Arguments("unowned")]
     public async Task C0374_A_fired_resume_through_the_coordinator_settles_the_owed_chat_once(string next)
     {
         await using var h = await CreateHarnessAsync();
@@ -306,11 +307,27 @@ public partial class ChannelReplyDurabilityTests
                 .ShouldBe(1, "precondition: the coordinator's withhold adopted the death");
         }
 
+        var transport = new C0374Death(TranscriptKinds.ApiErrorClasses.Transport, null, TransportText);
+        if (next == "unowned")
+        {
+            // A turn that owns no row (an operator prompt) dies on a transport error: nothing to
+            // withhold or notify, and the action must not fail on the empty list.
+            await h.Runtime.PersistTranscriptAsync(h.SessionId,
+                await C0374TurnAsync(h, "what's the weather like", null, transport));
+            await C0374DrainAsync(h);
+            h.Messaging.SentReplies.ShouldBeEmpty();
+            (await RowAsync(xId)).ChannelReplySettledAt.ShouldBeNull("X is still owed");
+            await using var actions = CreateContext();
+            (await actions.SessionRuntimeActions.CountAsync(a => a.AgentSessionId == h.SessionId && a.FailureReason != null))
+                .ShouldBe(0, "no action is retained as failed");
+            return;
+        }
+
         // The first resume dies too: on another 529, on a transport error, or on an auth error.
         var death = next switch
         {
             "answer" => C0374Overloaded,
-            "transport" => new C0374Death(TranscriptKinds.ApiErrorClasses.Transport, null, TransportText),
+            "transport" => transport,
             "auth" => new C0374Death("authentication_failed", null,
                 "API Error: 401 {\"type\":\"authentication_error\",\"message\":\"OAuth token has expired.\"}"),
             _ => throw new ArgumentOutOfRangeException(nameof(next), next, null),
