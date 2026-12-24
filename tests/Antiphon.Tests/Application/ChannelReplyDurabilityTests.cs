@@ -38,7 +38,7 @@ namespace Antiphon.Tests.Application;
 /// </summary>
 [Category("Integration")]
 [NotInParallel("MessageQueue")]
-public class ChannelReplyDurabilityTests
+public partial class ChannelReplyDurabilityTests
 {
     private static AppDbContext CreateContext() => BridgeQueueHarness.CreateContext();
 

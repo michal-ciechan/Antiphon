@@ -20,6 +20,10 @@ public static class WindowsSlotCheckout
 
     public static string Pending(Guid taskId) => PendingPrefix + taskId.ToString("N");
 
+    /// <summary>CARD-2140 S2. A direct (null runner) task admitted to a desktop slot whose slot is not recorded yet.</summary>
+    public static bool IsDirectPending(AgentTask task) =>
+        string.IsNullOrEmpty(task.RunnerId) && IsPending(task.WorktreePath);
+
     public static bool IsWindows(RunnerDescriptor? runner)
     {
         if (runner is null)

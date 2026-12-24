@@ -244,11 +244,22 @@ internal sealed class PrecheckAudit : IDisposable
     private static readonly Dictionary<string, string> ItemRules = Rules();
 
     // SDK internals are not general item types. Only the four exact removals in the
-    // separately pinned fake-provider target are admitted; task outputs still refuse.
+    // separately pinned fake-provider target, and the exact native-asset removals in the root
+    // Directory.Build.targets (CARD-2707), are admitted; task outputs still refuse.
     private static readonly string[] SdkRemovalItems =
     [
         "_SourceItemsToCopyToOutputDirectory", "_SourceItemsToCopyToOutputDirectoryAlways",
         "_SourceItemsToCopyToOutputDirectoryIfDifferent", "AllItemsFullPathWithTargetPath",
+        NativeAssetItem,
+    ];
+
+    // CARD-2707: a RID-less, non-publish build keeps only the current platform's native package assets
+    // and only the TreeSitter grammars TreeSitterReviewUnitSplitter loads.
+    private const string NativeAssetItem = "RuntimeTargetsCopyLocalItems";
+    private static readonly string[] ReviewedNativeAssetConditions =
+    [
+        "'%(RuntimeTargetsCopyLocalItems.AssetType)' == 'native' and '%(RuntimeTargetsCopyLocalItems.RuntimeIdentifier)' != '$(NETCoreSdkPortableRuntimeIdentifier)' and $([System.String]::new('%(RuntimeTargetsCopyLocalItems.RuntimeIdentifier)').Contains('-'))",
+        "'%(RuntimeTargetsCopyLocalItems.NuGetPackageId)' == 'TreeSitter.DotNet' and $([System.Text.RegularExpressions.Regex]::IsMatch('%(RuntimeTargetsCopyLocalItems.Filename)', '^(lib)?tree-sitter-(?!(c|cpp|python)$)'))",
     ];
 
     // CARD-1409 repair 4 (Review 937bb1c9 F3): item metadata names, as attributes or child elements, per
@@ -1663,20 +1674,23 @@ internal sealed class PrecheckAudit : IDisposable
     // CARD-1409 (Review 31c77116 R3): every ItemGroup child, wherever the group sits, must be an allow-listed item type.
     private static bool TestReviewedSdkRemoval(object? node, string path, string name)
     {
-        if (!Ps.CEq(path, "tests/Shared/FakeProviderOutput.targets")) return false;
+        var native = Ps.CEq(name, NativeAssetItem);
+        if (!Ps.CEq(path, native ? "Directory.Build.targets" : "tests/Shared/FakeProviderOutput.targets")) return false;
         var target = Ps.Get(Ps.Get(node, "ParentNode"), "ParentNode");
         if (Ps.IsTrue(Ps.NeOp(Ps.Get(target, "LocalName"), "Target", ignoreCase: false)) ||
-            Ps.IsTrue(Ps.NeOp(Ps.GetAttribute(target, "Name"), "ExcludeRootFakeProviderAppHosts", ignoreCase: false)) ||
+            Ps.IsTrue(Ps.NeOp(Ps.GetAttribute(target, "Name"),
+                native ? "AntiphonKeepCurrentPlatformNativeAssets" : "ExcludeRootFakeProviderAppHosts", ignoreCase: false)) ||
             Ps.IsTrue(Ps.NeOp(Ps.Get(target, "ParentNode"), Ps.Get(Ps.Get(node, "OwnerDocument"), "DocumentElement"))))
         {
             return false;
         }
 
-        var condition = "'%(" + name + ".TargetPath)' == 'fakeclaude' or '%(" + name + ".TargetPath)' == 'fakegrok'";
-        return Ps.IsTrue(Ps.EqOp(Ps.Get(Ps.Get(node, "Attributes"), "Count"), 2)) &&
+        var condition = Ps.Str(Ps.GetAttribute(node, "Condition"));
+        var reviewed = native ? ReviewedNativeAssetConditions.Contains(condition, StringComparer.Ordinal)
+            : condition == "'%(" + name + ".TargetPath)' == 'fakeclaude' or '%(" + name + ".TargetPath)' == 'fakegrok'";
+        return reviewed && Ps.IsTrue(Ps.EqOp(Ps.Get(Ps.Get(node, "Attributes"), "Count"), 2)) &&
             !Ps.IsTrue(Ps.Get(node, "HasChildNodes")) &&
-            Ps.IsTrue(Ps.EqOp(Ps.GetAttribute(node, "Remove"), "@(" + name + ")", ignoreCase: false)) &&
-            Ps.IsTrue(Ps.EqOp(Ps.GetAttribute(node, "Condition"), condition, ignoreCase: false));
+            Ps.IsTrue(Ps.EqOp(Ps.GetAttribute(node, "Remove"), "@(" + name + ")", ignoreCase: false));
     }
 
     private void AssertAllowedItemTypes(XmlDocument doc, string path)

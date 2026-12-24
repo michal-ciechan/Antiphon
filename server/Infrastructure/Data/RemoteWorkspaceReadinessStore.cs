@@ -18,7 +18,7 @@ public sealed class RemoteWorkspaceReadinessStore(AppDbContext db) : IRemoteWork
             .Where(e => e.AgentTaskId == taskId && e.Type == AgentTaskEventType.WorkspaceSlotLeased)
             .OrderByDescending(e => e.At).FirstOrDefaultAsync(ct);
 
-    public Task RecordPathAsync(Guid taskId, int attempt, string runnerId, string path, bool replaceCheckout,
+    public Task RecordPathAsync(Guid taskId, int attempt, string? runnerId, string path, bool replaceCheckout,
         string? slotId, int? slotGeneration, CancellationToken ct)
     {
         // Invalidate an operator stamp in flight even if the new store returned identical coordinates.

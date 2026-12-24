@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -8,10 +10,12 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
+using Rig = Antiphon.Tests.Application.RemoteWorkspacePreparerFixture.Rig;
 
 namespace Antiphon.Tests.Application;
 
@@ -149,6 +153,129 @@ public sealed class C0824WindowsSlotAdmissionTests
         row.RemoteWorktreePath.ShouldBe(mirror);
         row.RemoteWorkspaceSlotId.ShouldBeNull();
         row.WorktreePath.ShouldBe(mirror, "the pending sentinel must not survive a legacy mirror");
+    }
+
+    /// <summary>
+    /// CARD-2140 S2 R-2. A direct (null runner) Investigate task holding the sentinel is handed to the preparer,
+    /// never launched. A slot path inside the repository is refused, a full pool holds it, and neither falls back to
+    /// a card-task checkout. The lease carries Slot=true, runner <c>desktop</c>, the direct store and the pinned SHA.
+    /// The recorded slot replaces the sentinel and the next tick launches there with a null session runner.
+    /// </summary>
+    [Test]
+    public async Task C2140_Direct_investigate_waits_for_a_slot_then_launches_in_it(CancellationToken ct)
+    {
+        var store = Guid.Parse("21400000-0000-4000-8000-0000000000bb");
+        var direct = new ScriptedDirectSlots(store);
+        await using var rig = await Rig.StartAsync(
+            tweak: d => d.DesktopWorkspaceSlotsEnabled = true,
+            configure: s => s.AddSingleton<IDirectWorkspaceSlotClient>(direct));
+        var pinned = new string('1', 40);
+        var taskId = await rig.SeedAsync(t =>
+        {
+            t.RunnerId = null;
+            t.Role = AgentTaskRole.Investigate;
+            t.WorktreePath = WindowsSlotCheckout.Pending(t.Id);
+            t.WorktreeBaseSha = pinned;
+            t.WorktreeBaseRef = "refs/heads/master";
+            t.WorktreeBaseSource = WorktreeBaseSource.DefaultBranch;
+        });
+        // Nothing reads the slot directory in this witness, so it is a path outside the repository, never created.
+        var slot = Path.Combine(Path.GetTempPath(), "c2140-direct-slots-" + taskId.ToString("N")[..8], "workspace-slots", "ws-01");
+        direct.Replies.Enqueue(_ => Path.Combine(rig.WorkspacePath, "ws-01"));
+        direct.Replies.Enqueue(_ => throw new ConflictException(
+            WorkspaceSlotCodes.UnavailableDetail(WorkspaceSlotCodes.OverflowCap), WorkspaceSlotCodes.Unavailable));
+        direct.Replies.Enqueue(_ => slot);
+
+        for (var attempt = 1; attempt <= 2; attempt++)
+        {
+            await rig.TickAsync().WaitAsync(TimeSpan.FromSeconds(30), ct);
+            await rig.Preparer.WhenIdleAsync(ct).WaitAsync(TimeSpan.FromSeconds(30), ct);
+            direct.Requests.Count.ShouldBe(attempt, "the pending direct task is handed to the preparer");
+            var waiting = await rig.ReadTaskAsync(taskId);
+            waiting.Status.ShouldBe(AgentTaskStatus.Queued, waiting.FailureReason);
+            waiting.WorktreePath.ShouldBe(WindowsSlotCheckout.Pending(taskId), "no card-task fallback");
+            waiting.RemoteWorktreePath.ShouldBeNull("a refused slot is never recorded");
+            rig.Sink.Specs.ShouldBeEmpty("a pending direct task never launches");
+            await rig.AdvanceAsync(TimeSpan.FromMinutes(16));
+        }
+        (await rig.EventsAsync(taskId, AgentTaskEventType.Held))
+            .ShouldContain(e => e.Detail.StartsWith(WorkspaceSlotCodes.Unavailable, StringComparison.Ordinal));
+
+        await rig.TickAsync().WaitAsync(TimeSpan.FromSeconds(30), ct);
+        await rig.Preparer.WhenIdleAsync(ct).WaitAsync(TimeSpan.FromSeconds(30), ct);
+        direct.Requests.Count.ShouldBe(3);
+        var sent = direct.Requests[^1];
+        sent.Slot.ShouldBe(true);
+        sent.Sha.ShouldBe(pinned, "the lease asks for the pinned SHA");
+        sent.Binding.ShouldNotBeNull();
+        sent.Binding.RunnerId.ShouldBe(RunnerPlatformWire.DesktopId);
+        sent.Binding.RunnerStoreId.ShouldBe(store.ToString("D"));
+        sent.Binding.SourceFullRef.ShouldBe("refs/heads/" + RemoteWorkspaceService.OwnedBranch(taskId));
+        var prepared = await rig.ReadTaskAsync(taskId);
+        prepared.WorktreePath.ShouldBe(slot);
+        prepared.RemoteWorktreePath.ShouldBe(slot);
+        prepared.RemoteWorkspaceSlotId.ShouldBe("ws-01");
+        prepared.RemoteWorkspaceSlotGeneration.ShouldBe(3);
+        prepared.RunnerId.ShouldBeNull();
+
+        await rig.TickAsync().WaitAsync(TimeSpan.FromSeconds(30), ct);
+        var launched = await rig.ReadTaskAsync(taskId);
+        launched.Status.ShouldBe(AgentTaskStatus.Dispatched, launched.FailureReason);
+        rig.Sink.Specs.ShouldHaveSingleItem().Cwd.ShouldBe(slot);
+        await using (var db = rig.NewDb())
+        {
+            var session = await db.AgentSessions.SingleAsync(s => s.Id == launched.AgentSessionId, ct);
+            session.RunnerId.ShouldBeNull();
+            session.Cwd.ShouldBe(slot);
+        }
+        direct.Requests.Count.ShouldBe(3);
+
+        // An ordinary direct task (no sentinel) never takes a direct slot binding.
+        var ordinary = await rig.SeedAsync(t => { t.RunnerId = null; t.Role = AgentTaskRole.Investigate; });
+        await using (var db = rig.NewDb())
+        {
+            (await new RemoteWorkspaceReadiness(new RemoteWorkspaceReadinessStore(db), new EfUnitOfWork(db))
+                .RecordPathAsync(ordinary, 1, RunnerPlatformWire.DesktopId, slot, ct, "ws-01", 4, Guid.NewGuid()))
+                .ShouldBeFalse();
+        }
+        (await rig.ReadTaskAsync(ordinary)).RemoteWorktreePath.ShouldBeNull();
+    }
+
+    /// <summary>The direct runner's slot route, scripted: each lease takes the next reply.</summary>
+    private sealed class ScriptedDirectSlots(Guid store) : IDirectWorkspaceSlotClient
+    {
+        public ConcurrentQueue<Func<PhoneHomeWorkspaceMirrorRequest, string>> Replies { get; } = new();
+        public List<PhoneHomeWorkspaceMirrorRequest> Requests { get; } = [];
+
+        public Task<RunnerCapabilitiesDto?> GetCapabilitiesAsync(CancellationToken ct) =>
+            Task.FromResult<RunnerCapabilitiesDto?>(new RunnerCapabilitiesDto("ModernConPty", "ModernConPty", "test", false,
+                Features: [RunnerCapabilityFeatures.WorkspaceSlotV1], Platform: RunnerPlatformWire.Windows, WorkspaceStoreId: store));
+
+        public Task<PhoneHomeWorkspaceMirrorResponse> LeaseWorkspaceSlotAsync(PhoneHomeWorkspaceMirrorRequest request, CancellationToken ct)
+        {
+            lock (Requests) Requests.Add(request);
+            if (!Replies.TryDequeue(out var reply))
+                throw new InvalidOperationException("unexpected lease");
+            var path = reply(request);
+            var generation = Requests.Count;
+            var binding = new CompletedCardWorkspaceBinding(request.Binding!.TaskId, request.Binding.Attempt, Guid.NewGuid(),
+                request.Binding.PreparationId, request.Binding.RunnerId, request.Binding.RunnerStoreId!, request.Repository!,
+                "/slots/repos/antiphon/.git", "/slots/repos/antiphon/.git/worktrees/ws-01", path,
+                request.Binding.SourceFullRef!, request.Sha);
+            return Task.FromResult(new PhoneHomeWorkspaceMirrorResponse(path, binding, "ws-01", generation));
+        }
+
+        public Task<PhoneHomeWorkspacePublishResponse> PublishWorkspaceSlotAsync(DirectWorkspaceSlotPublish request, CancellationToken ct) =>
+            throw new NotSupportedException();
+        public Task<PhoneHomeWorkspaceSlotReleaseResponse> ReleaseWorkspaceSlotAsync(
+            DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotReleaseRequest> request, CancellationToken ct) =>
+            throw new NotSupportedException("S2 sends no release");
+        public Task<PhoneHomeWorkspaceSlotColdResetResponse> ColdResetWorkspaceSlotsAsync(
+            DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotColdResetRequest> request, string? operatorToken, CancellationToken ct) =>
+            throw new NotSupportedException();
+        public Task<PhoneHomeWorkspaceSlotQuarantineReleaseResponse> ReleaseWorkspaceSlotQuarantineAsync(
+            DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotQuarantineReleaseRequest> request, string? operatorToken, CancellationToken ct) =>
+            throw new NotSupportedException();
     }
 
     private static AgentTask TaskRow(Guid taskId, string runnerId, DateTime at) => new()

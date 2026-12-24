@@ -24,7 +24,12 @@ public sealed class RemoteWorkspaceReadiness(IRemoteWorkspaceReadinessStore stor
         if (string.IsNullOrWhiteSpace(runnerId) || string.IsNullOrWhiteSpace(path)) return false;
         await using var transaction = await unitOfWork.BeginAsync(ct);
         var task = await store.ReadLockedTaskAsync(taskId, ct);
-        if (task is null || task.Attempt != attempt || task.RunnerId != runnerId
+        // CARD-2140 S2: a direct slot lease (runner "desktop") belongs to a null-runner task only while that task
+        // holds the slot sentinel, or replays the path it already recorded. An ordinary direct task never matches.
+        var direct = task is not null && string.IsNullOrEmpty(task.RunnerId) && slotId is not null
+            && runnerId == Antiphon.SessionRunner.Contracts.RunnerPlatformWire.DesktopId
+            && (WindowsSlotCheckout.IsPending(task.WorktreePath) || task.RemoteWorktreePath == path);
+        if (task is null || task.Attempt != attempt || task.RunnerId != runnerId && !direct
             || !string.IsNullOrWhiteSpace(task.RemoteWorktreePath) && task.RemoteWorktreePath != path)
             return false;
         if (task.Status is not (AgentTaskStatus.Queued or AgentTaskStatus.Canceled)) return false;
@@ -50,7 +55,7 @@ public sealed class RemoteWorkspaceReadiness(IRemoteWorkspaceReadinessStore stor
         // D-4: the reported path replaces the pending sentinel in this same update. That is the slot
         // path, or the legacy mirror when the preparation decided legacy after the checkout decided
         // slot (A-1: the allow-list changed in between). A real card-task checkout (server2) is left as it is.
-        await store.RecordPathAsync(taskId, attempt, runnerId, path, WindowsSlotCheckout.IsPending(task.WorktreePath),
+        await store.RecordPathAsync(taskId, attempt, direct ? null : runnerId, path, WindowsSlotCheckout.IsPending(task.WorktreePath),
             slotId, slotGeneration, ct);
         var latest = await store.ReadLatestDispatchEventAsync(taskId, ct);
         var ready = task.Status == AgentTaskStatus.Queued && latest?.Type == AgentTaskEventType.Held && IsInFlight(latest.Detail);

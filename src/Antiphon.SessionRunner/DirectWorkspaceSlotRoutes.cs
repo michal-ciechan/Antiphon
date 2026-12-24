@@ -9,7 +9,8 @@ internal sealed class DirectWorkspaceSlotSettings
     public string Root { get; set; } = "";
     public int TaskCapacity { get; set; } = 2;
     public PhoneHomeWorkspaceSlotSettings Pool { get; set; } =
-        new() { Headroom = 2, MaxOverflowSlots = 2, PoolDiskBudgetGiB = 32 };
+        // CARD-2140 D-5 (revised 2026-12-24): exactly TaskCapacity slots, no spare and no overflow.
+        new() { Headroom = 0, MaxOverflowSlots = 0, PoolDiskBudgetGiB = 32 };
 }
 
 internal sealed class DirectWorkspaceSlotHost : IDisposable

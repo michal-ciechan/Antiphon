@@ -520,13 +520,20 @@ public sealed class ChannelReplyDispatcher
         // publishing it would also CONSUME the correlation and cancel the genuine answer. The whole
         // turn is withheld, not just the stub line stripped: a multi-call turn can produce real text
         // before a later API call dies, and publishing the fragment would settle the correlation
-        // against half an answer. The correlations stay owed — a resumed turn's real answer routes
-        // by the same stored prompt match, and if nothing ever answers, the TTL sweep's Critical
-        // ChannelReplyLost incident is the designed backstop (no second timeout here).
+        // against half an answer. The correlations stay owed — the API-error resume that directly
+        // follows this turn owns them through MatchChannelRowsAsync's resume link (CARD-0374), and if
+        // nothing ever answers, the TTL sweep's Critical ChannelReplyLost incident is the designed
+        // backstop (no second timeout here).
         if (containsApiErrorStub)
         {
-            var withheld = historicalPrompt is null ? open
-                : open.Where(m => ChannelPromptCorrelation.Matches(m, userPrompt, _correlationTolerance, out _)).ToList();
+            // A historical turn withholds exactly the rows it owns, by the same decision as the
+            // main path below, so a dying API-error resume withholds its dead turn's rows (CARD-0374).
+            var withheld = open;
+            if (historicalPrompt is not null)
+            {
+                var owned = (await MatchChannelRowsAsync(store, userPrompt, ct)).Select(m => m.Id).ToHashSet();
+                withheld = open.Where(m => owned.Contains(m.Id)).ToList();
+            }
             await HandleApiErrorWithholdAsync(
                 store, sessionId, userPrompt.Sequence, withheld, ct);
             return new ChannelReplyDispatchResult(
@@ -708,7 +715,8 @@ public sealed class ChannelReplyDispatcher
 
     /// <summary>
     /// CARD-0281 / CARD-0071 / CARD-0360: a turn killed by the API is never published as a
-    /// chat reply. Retryable non-transport classes stay owed for a resumed turn. Terminal
+    /// chat reply. Retryable non-transport classes stay owed for the API-error resume, which
+    /// owns them through the resume link in <see cref="MatchChannelRowsAsync"/> (CARD-0374). Terminal
     /// classes — and a transport-class death, which is terminal for the <em>correlation</em>
     /// even while the session ladder stays Transient — send one class-appropriate notice,
     /// settle the rows, and raise ChannelReplyLost now so the TTL sweep cannot send the
@@ -736,6 +744,11 @@ public sealed class ChannelReplyDispatcher
                     stubText, ct, raiseIncident: true);
             }
         }
+
+        // CARD-0374: a turn that owned no row has nothing to withhold or notify; ReportLostAsync
+        // cannot take an empty list.
+        if (open.Count == 0)
+            return;
 
         var isTransport = string.Equals(
             stub?.ApiErrorClass, TranscriptKinds.ApiErrorClasses.Transport, StringComparison.Ordinal);
@@ -1001,6 +1014,11 @@ public sealed class ChannelReplyDispatcher
     private async Task<List<SessionQueuedMessage>> MatchChannelRowsAsync(
         IChannelReplyStore store, TranscriptEntry prompt, CancellationToken ct)
     {
+        // CARD-0374: an API-error resume owns what its dead turn's prompt owned. The dead prompt's
+        // sequence is strictly smaller, so repeated deaths chain and the recursion terminates.
+        if (await FindResumedDeadPromptAsync(store, prompt, ct) is { } dead)
+            return await MatchChannelRowsAsync(store, dead, ct);
+
         var latestStart = prompt.Timestamp?.Add(_correlationTolerance);
         var rows = await store.ListChannelMatchCandidatesAsync(prompt.AgentSessionId, prompt.Sequence, latestStart, ct);
         var matches = new List<SessionQueuedMessage>();
@@ -1030,6 +1048,32 @@ public sealed class ChannelReplyDispatcher
             matches.RemoveAll(m => legacy.Contains(m));
         }
         return matches;
+    }
+
+    /// <summary>
+    /// CARD-0374: the dead turn's prompt when <paramref name="prompt"/> is an API-error resume
+    /// (<see cref="ApiErrorRecoveryService.IsResumePrompt"/>) whose newest earlier recovery row names
+    /// a dead turn, and this prompt opened the very next turn; otherwise null. The text check runs
+    /// first, so an ordinary prompt costs no read.
+    /// </summary>
+    private async Task<TranscriptEntry?> FindResumedDeadPromptAsync(
+        IChannelReplyStore store, TranscriptEntry prompt, CancellationToken ct)
+    {
+        var settings = (_supervision?.Value ?? new Settings.SupervisionSettings()).ApiErrorRecovery;
+        if (!ApiErrorRecoveryService.IsResumePrompt(prompt.Text, settings))
+            return null;
+        var sessionId = prompt.AgentSessionId;
+        if (await store.FindLatestApiErrorRecoveryStubAsync(sessionId, prompt.Sequence, ct) is not long stub)
+            return null;
+        var dead = await store.FindOwningPromptAsync(sessionId, stub, ct);
+        if (dead?.Text is null
+            || await store.FindNextTurnOpeningPromptSeqAsync(sessionId, dead.Sequence, ct) != prompt.Sequence)
+            return null;
+        _logger.LogInformation(
+            "Prompt seq {PromptSeq} on session {SessionId} resumes the API-error turn of prompt seq {DeadPromptSeq}; "
+            + "it owns that turn's channel correlations",
+            prompt.Sequence, sessionId, dead.Sequence);
+        return dead;
     }
 
     /// <summary>

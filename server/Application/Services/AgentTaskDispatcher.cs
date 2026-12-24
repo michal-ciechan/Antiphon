@@ -1200,7 +1200,7 @@ public sealed partial class AgentTaskDispatcher
                 // The claim is committed and the preparer owns the network work; the task
                 // stays Queued and a later tick launches into the recorded mirror.
                 var since = _remotePrep!.IsInFlight(task.Id, out var began) ? began : UtcNow();
-                var prepDetail = DispatchHoldDetails.RemoteMirrorRequested(task.RunnerId!, since);
+                var prepDetail = DispatchHoldDetails.RemoteMirrorRequested(task.RunnerId ?? RunnerPlatformWire.DesktopId, since);
                 heldThisTick.Add((task.Id, HoldKind.RemotePrep));
                 if (await TraceHeldAsync(task, prepDetail, lastHeld, ct))
                 {
@@ -1545,6 +1545,10 @@ public sealed partial class AgentTaskDispatcher
     /// </summary>
     private async Task<(HoldKind Kind, string Detail)?> RemoteHoldForAsync(AgentTask task, CancellationToken ct)
     {
+        // CARD-2140 S2: a direct slot preparation in flight holds like a runner mirror does.
+        if (string.IsNullOrEmpty(task.RunnerId) && WindowsSlotCheckout.IsPending(task.WorktreePath)
+            && _remotePrep is not null && _remotePrep.IsInFlight(task.Id, out var directSince))
+            return (HoldKind.RemotePrep, DispatchHoldDetails.RemoteMirrorRequested(RunnerPlatformWire.DesktopId, directSince));
         if (_runners is null || task.RunnerId is not { Length: > 0 } runnerId)
             return null;
         // A mirror in flight belongs to the runner it was asked of. Rebinding first lets that
@@ -6301,6 +6305,24 @@ public sealed partial class AgentTaskDispatcher
             }
 
             remoteCwd = prepared;
+        }
+        else if (WindowsSlotCheckout.IsPending(claimed.WorktreePath))
+        {
+            // CARD-2140 S2: a direct task admitted to a desktop slot has no checkout until the direct runner
+            // leases one. Commit the claim Queued and hand the push and lease to the preparer; never launch
+            // in the sentinel. The recorded slot path replaces it and a later tick launches there.
+            if (_remotePrep is null || _remoteWorkspace is null)
+            {
+                await AbandonClaimAsync(claimed, ct);
+                return DispatchOneResult.NotClaimed;
+            }
+            claimed.ConcurrencyToken = Guid.NewGuid();
+            await _store.SaveAsync(ct);
+            await transaction.CommitAsync(ct);
+            _leaseWaiters?.Clear(claimed.Id);
+            if (repositoryLease is not null) await repositoryLease.DisposeAsync();
+            _remotePrep.TryBegin(claimed.Id, RunnerPlatformWire.DesktopId);
+            return DispatchOneResult.HeldForRemotePrep;
         }
 
         // A pool delegate's environment is fixed for the life of its process. Record the task

@@ -253,6 +253,31 @@ public sealed class ApiErrorRecoveryService
         return fired;
     }
 
+    /// <summary>
+    /// CARD-0374: whether <paramref name="text"/> is the resume <see cref="FireOneAsync"/> enqueues:
+    /// an optional leading <c>[antiphon-task:…]</c> marker, then <see cref="ApiErrorRecoverySettings.TransientPrompt"/>
+    /// or <see cref="ApiErrorRecoverySettings.WallPrompt"/>, compared normalised and ordinal.
+    /// </summary>
+    internal static bool IsResumePrompt(string? text, ApiErrorRecoverySettings settings)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+        var body = text.TrimStart();
+        if (body.StartsWith("[antiphon-task:", StringComparison.Ordinal))
+        {
+            var close = body.IndexOf(']');
+            if (close < 0)
+                return false;
+            body = body[(close + 1)..];
+        }
+
+        var normalized = PromptSubmissionMatch.Normalize(body);
+        return Same(settings.TransientPrompt) || Same(settings.WallPrompt);
+
+        bool Same(string? prompt) => !string.IsNullOrWhiteSpace(prompt)
+            && string.Equals(normalized, PromptSubmissionMatch.Normalize(prompt), StringComparison.Ordinal);
+    }
+
     private async Task<bool> FireOneAsync(Guid recoveryId, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();

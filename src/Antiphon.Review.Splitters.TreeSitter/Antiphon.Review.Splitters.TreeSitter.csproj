@@ -8,5 +8,6 @@
   <ItemGroup>
     <ProjectReference Include="../Antiphon.Server.Core/Antiphon.Server.Core.csproj" />
     <PackageReference Include="TreeSitter.DotNet" Version="1.3.0" />
+    <InternalsVisibleTo Include="Antiphon.Review.Splitters.TreeSitter.Tests" />
   </ItemGroup>
 </Project>

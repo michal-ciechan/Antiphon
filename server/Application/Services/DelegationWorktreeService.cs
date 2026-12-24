@@ -37,6 +37,7 @@ public sealed class DelegationWorktreeService
     private readonly ISessionRunnerDirectory? _runners;
     private readonly DelegationSettings? _delegation;
     private readonly IOptionsMonitor<DelegationSettings>? _delegationMonitor;
+    private readonly IDirectWorkspaceSlotClient? _directSlots;
 
     public DelegationWorktreeService(
         IWorktreeManager worktrees,
@@ -50,8 +51,10 @@ public sealed class DelegationWorktreeService
         GatedCommitService? gatedCommit = null,
         IVerificationWorkspaceDirectory? verificationWorkspaces = null,
         ISessionRunnerDirectory? runners = null, IOptions<DelegationSettings>? delegationSettings = null,
-        IOptionsMonitor<DelegationSettings>? delegationMonitor = null)
+        IOptionsMonitor<DelegationSettings>? delegationMonitor = null,
+        IDirectWorkspaceSlotClient? directSlots = null)
     {
+        _directSlots = directSlots;
         _verificationWorkspaces = verificationWorkspaces;
         _runners = runners;
         _delegation = delegationSettings?.Value;
@@ -527,8 +530,10 @@ public sealed class DelegationWorktreeService
 
     private async Task<bool> WindowsSlotCheckoutAdmittedAsync(AgentTask task, CancellationToken ct)
     {
+        if (string.IsNullOrEmpty(task.RunnerId))
+            return await DirectSlotAdmittedAsync(task, ct);
         // The slot flag is restart-only. The allow-list is live, so clearing it stops new sentinels.
-        if (_delegation?.WorkspaceSlotsEnabled != true || _runners is null || string.IsNullOrEmpty(task.RunnerId))
+        if (_delegation?.WorkspaceSlotsEnabled != true || _runners is null)
             return false;
         DelegationSettings settings;
         try
@@ -555,6 +560,33 @@ public sealed class DelegationWorktreeService
             || runner?.Capabilities?.Features?.Contains(RunnerCapabilityFeatures.WorkspaceSlotV1, StringComparer.Ordinal) != true)
             return false;
         return WindowsSlotCheckout.DecideListed(settings, task).Slot;
+    }
+
+    /// <summary>
+    /// CARD-2140 S2 (D-4). A new direct (null runner) Worker Investigate task leases a desktop slot from the
+    /// direct runner when <see cref="DelegationSettings.DesktopWorkspaceSlotsEnabled"/> is on and that runner
+    /// advertises <c>workspaceSlotV1</c> with a store. Read live, so turning it off stops new admissions.
+    /// </summary>
+    private async Task<bool> DirectSlotAdmittedAsync(AgentTask task, CancellationToken ct)
+    {
+        if (_directSlots is null || task.Role != AgentTaskRole.Investigate || task.Kind != AgentTaskKind.Worker
+            || task.Workspace != WorkspaceMode.Worktree || task.AgentId is not null || task.WorktreeBranch is not null
+            || task.RepairSourceTaskId is not null || task.VerificationRound == VerificationRound.Interim)
+            return false;
+        try
+        {
+            if ((_delegationMonitor?.CurrentValue ?? _delegation)?.DesktopWorkspaceSlotsEnabled != true)
+                return false;
+            var capabilities = await _directSlots.GetCapabilitiesAsync(ct);
+            return capabilities?.WorkspaceStoreId is { } store && store != Guid.Empty
+                && capabilities.Features?.Contains(RunnerCapabilityFeatures.WorkspaceSlotV1, StringComparer.Ordinal) == true;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
+        {
+            _logger.LogWarning("Direct runner slots unavailable for task {TaskId} ({Error}); keeping the desktop checkout",
+                task.Id, ex.GetType().Name);
+            return false;
+        }
     }
 
     private async Task<WorktreeBaseDecision> RecordWindowsSlotPendingAsync(

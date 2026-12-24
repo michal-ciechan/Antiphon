@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Antiphon.Review.Splitters.TreeSitter;
 using Antiphon.Server.Application.Interfaces;
 using Shouldly;
@@ -89,6 +90,45 @@ public sealed class TreeSitterReviewUnitSplitterTests
         _splitter.Supports("config.yaml").ShouldBeFalse();
         _splitter.Split("config.yaml", "key: val", 4_000, CancellationToken.None).ShouldBeEmpty();
         _splitter.Split("module.py", "def broken(:", 4_000, CancellationToken.None).ShouldBeEmpty();
+    }
+
+    // CARD-2707: TreeSitter.DotNet ships 27 grammars; the splitter names only Python, C and Cpp, and every other one
+    // (verilog alone is 18 MB a platform) was copied into every output. The parse tests above prove these four load.
+    [Test]
+    public void Output_carries_only_the_grammars_the_splitter_loads()
+    {
+        var native = Path.Combine(AppContext.BaseDirectory, "runtimes", RuntimeInformation.RuntimeIdentifier, "native");
+        var grammars = Directory.EnumerateFiles(native)
+            .Select(Path.GetFileNameWithoutExtension)
+            .Select(name => name!.StartsWith("lib", StringComparison.Ordinal) ? name[3..] : name)
+            .Where(name => name.StartsWith("tree-sitter", StringComparison.Ordinal))
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+
+        grammars.ShouldBe(["tree-sitter", "tree-sitter-c", "tree-sitter-cpp", "tree-sitter-python"]);
+    }
+
+    // CARD-2707: the splitter turns a missing library into empty spans, so a language added without its library in
+    // Directory.Build.targets would stop splitting silently. Load every language it names.
+    [Test]
+    public void Every_language_the_splitter_names_loads_from_the_output()
+    {
+        var missing = TreeSitterReviewUnitSplitter.GrammarByExtension.Values.Distinct().Where(grammar => !Loads(grammar)).ToArray();
+
+        missing.ShouldBeEmpty("add the library name to AntiphonKeepCurrentPlatformNativeAssets in Directory.Build.targets");
+    }
+
+    private static bool Loads(string grammar)
+    {
+        try
+        {
+            using var language = new global::TreeSitter.Language(grammar);
+            return true;
+        }
+        catch (DllNotFoundException)
+        {
+            return false;
+        }
     }
 
     private static void AssertOrdered(IReadOnlyList<ReviewUnitSpan> spans)

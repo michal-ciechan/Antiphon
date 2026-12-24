@@ -142,4 +142,39 @@ public sealed partial class LandGraphEvaluationTests
             if (variant != "exact") run.Text.ShouldContain(item);
         }
     }
+
+    // CARD-2707: Directory.Build.targets may remove native package assets only through the two reviewed conditions,
+    // inside AntiphonKeepCurrentPlatformNativeAssets. Any other condition, owner, target or form refuses.
+    [Test]
+    [Timeout(300_000)]
+    public async Task C2707_NativeAssetRemovalAdmitsOnlyReviewedConditions()
+    {
+        const string item = "RuntimeTargetsCopyLocalItems";
+        const string platform = "'%(RuntimeTargetsCopyLocalItems.AssetType)' == 'native' and '%(RuntimeTargetsCopyLocalItems.RuntimeIdentifier)' != '$(NETCoreSdkPortableRuntimeIdentifier)' and $([System.String]::new('%(RuntimeTargetsCopyLocalItems.RuntimeIdentifier)').Contains('-'))";
+        const string grammar = "'%(RuntimeTargetsCopyLocalItems.NuGetPackageId)' == 'TreeSitter.DotNet' and $([System.Text.RegularExpressions.Regex]::IsMatch('%(RuntimeTargetsCopyLocalItems.Filename)', '^(lib)?tree-sitter-(?!(c|cpp|python)$)'))";
+        string Removal(string condition) => $"<{item} Remove=\"@({item})\" Condition=\"{condition}\" />";
+        foreach (var variant in new[] { "exact", "condition", "remove", "metadata", "owner", "target", "evaluation" })
+        {
+            var elements = variant switch
+            {
+                "condition" => Removal(platform.Replace("'native'", "'runtime'")),
+                "remove" => Removal(grammar).Replace($"@({item})", "**/*"),
+                "metadata" => Removal(grammar).Replace(" />", " Visible=\"false\" />"),
+                _ => Removal(platform) + Removal(grammar),
+            };
+            var target = variant == "target" ? "Unreviewed" : "AntiphonKeepCurrentPlatformNativeAssets";
+            var body = variant == "evaluation" ? $"<ItemGroup>{elements}</ItemGroup>"
+                : $"<Target Name=\"{target}\" AfterTargets=\"ResolvePackageAssets\"><ItemGroup>{elements}</ItemGroup></Target>";
+            await using var repo = await ScriptRepoAsync(new()
+            {
+                ["App/App.csproj"] = SdkProject(""),
+                [variant == "owner" ? "tests/Shared/Native.targets" : "Directory.Build.targets"] = $"<Project>{body}</Project>",
+            });
+            var manifest = repo.Full("precheck-manifest.txt");
+            var run = await RunPrecheckAsync(repo.Root, "-Update", manifest);
+            run.ExitCode.ShouldBe(variant == "exact" ? 0 : 1, $"{variant}: {run.Text}");
+            File.Exists(manifest).ShouldBe(variant == "exact", run.Text);
+            if (variant != "exact") run.Text.ShouldContain(item, customMessage: variant);
+        }
+    }
 }

@@ -138,6 +138,8 @@ public sealed class ChannelReplyDispatcherUnitTests
             throw new NotSupportedException();
         public Task<long?> FindNextTurnOpeningPromptSeqAsync(Guid sessionId, long promptSequence, CancellationToken ct) =>
             throw new NotSupportedException();
+        public Task<long?> FindLatestApiErrorRecoveryStubAsync(Guid sessionId, long beforeSequence, CancellationToken ct) =>
+            throw new NotSupportedException();
         public Task<long?> FindLastSequenceAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
         public Task<long?> FindLastTurnEndSequenceAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
         public Task<List<TranscriptEntry>> ListPromptPageAsync(Guid sessionId, long after, long through, CancellationToken ct) =>
