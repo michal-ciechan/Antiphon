@@ -58,7 +58,7 @@ public static class ReviewCarriedFindings
     /// </summary>
     public static string? SummaryDetail(ReviewFinding finding, FixVerdict? verdict) =>
         finding.ExternalCommentId is null && verdict is { Detail: { } detail }
-            && verdict.Verdict is FixVerifyVerdicts.NotFixed or FixVerifyVerdicts.Partly or FixVerifyVerdicts.Unverified
+            && verdict.Verdict is FixVerifyVerdicts.NotFixed or FixVerifyVerdicts.Partly or FixVerifyVerdicts.Unverified or FixVerifyVerdicts.Exempted
             ? detail : null;
 
     /// <summary>
@@ -88,6 +88,7 @@ public static class ReviewCarriedFindings
     {
         FixVerifyVerdicts.NotFixed => "not fixed",
         FixVerifyVerdicts.Partly => "partly fixed",
+        FixVerifyVerdicts.Exempted => "exempted by configuration, not fixed",
         FixVerifyVerdicts.Unverified => "fix not verified",
         FixVerifyVerdicts.Untouched => "fix not verified (its files are unchanged)",
         FixVerifyVerdicts.Fixed => "reopened after a fixed verdict",

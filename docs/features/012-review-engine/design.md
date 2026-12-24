@@ -2146,6 +2146,14 @@ reviewer or another review bot, wrote each reply. A "fixed" from anybody else is
 accepted when it agrees, else as other, with the model's answer kept. Another review bot's status table, and every reply of an account in
 `ReplyIntent:IgnoreAccounts`, is `Other` with no model call: the next fix check looks at every open finding anyway.
 
+**An exemption is not a fix (GitHub #386, built).** A fix claim whose commit changes only rule configuration (`.editorconfig`,
+`.gitattributes`, a linter's settings or ignore file, an analyzer suppression, `.antiphon/review/`) and not the flagged file is recorded as
+`ByDesign`: the finding is disputed, and the adjudicator is told what the commit changed. An `.editorconfig` section that is known not to
+cover the file exempts nothing. The reply also carries a standing instruction with a path scope (the section's glob, else the file's
+folder), so the learn workflow can propose it; a person approves that as any other. The fix check answers such a finding `exempted`
+("exempted by `.editorconfig` in `abc1234`") by rule, before any model call; it never closes it, and it reopens a `Fixed` that rests on
+such a commit.
+
 **Outputs are proposal PRs at the narrowest scope first.** In the repo's `.antiphon/review/`, a
 proposal can be:
 - a **suppression** (a check off for a glob)

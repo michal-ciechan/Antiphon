@@ -4,6 +4,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Abf;
 using Antiphon.Server.Application.Review.Decisions;
+using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -1037,6 +1038,43 @@ public class ReviewFixVerifierTests
         (reply.Action, reply.SyncState).ShouldBe((ReviewFindingAction.Reply, ReviewSyncState.Pending));
         reply.Text!.ShouldStartWith("The fix requested from @agentbot is not in `2222222`");
         asked.Status.ShouldBe(ReviewFindingStatus.Open);
+    }
+
+    /// <summary>GitHub #386: the commit named as the fix only relaxes the rule: exempted, by rule, and never fixed.</summary>
+    [Test]
+    [Arguments(ReviewFindingAction.Dispute, ReviewFindingStatus.Disputed, ReviewFindingStatus.Disputed)]
+    [Arguments(ReviewFindingAction.Fixed, ReviewFindingStatus.Fixed, ReviewFindingStatus.Open)]
+    public async Task GH386_a_claimed_fix_that_only_changes_configuration_is_exempted(ReviewFindingAction action, ReviewFindingStatus before, ReviewFindingStatus after)
+    {
+        var (host, pr) = Host();
+        pr.Commits.AddRange([Commit(A), Commit(L, A), Commit(F, L)]);
+        pr.Ranges[(L, F)] = ([], Diff(".editorconfig", "+insert_final_newline = false"));
+        var said = new List<ReviewFindingEvent>();
+        ReviewFinding Claiming(string key, string text)
+        {
+            var finding = Quiet(key);
+            (finding.ExternalCommentId, finding.Status) = ("c" + key, before);
+            finding.Events.Add(new ReviewFindingEvent
+            {
+                Id = Guid.NewGuid(), FindingId = finding.Id, Action = action, ActorLogin = "dana", Text = text, CreatedAt = Now.AddMinutes(-5),
+            });
+            return finding;
+        }
+
+        var claimed = Claiming("F1", $"Fixed in {F[..7]}.");
+        var unrelated = Claiming("F2", "By design.");
+        var model = new ProviderDecisions();
+
+        var result = await Verifier(model).VerifyAsync(host, Target, Scope(), [claimed, unrelated], _ => Task.FromResult<string?>(AccrualHead),
+            (_, e) => said.Add(e), null, CancellationToken.None);
+
+        var verdict = result.Report.Verdicts.Single(v => v.Key == "F1");
+        (verdict.Verdict, verdict.Provider, verdict.Commit, verdict.Citation).ShouldBe((FixVerifyVerdicts.Exempted, ReviewFixVerifier.RuleProvider, F, ".editorconfig"));
+        verdict.Detail.ShouldBe($"exempted by `.editorconfig` in `{F[..7]}`, not fixed");
+        claimed.Status.ShouldBe(after);
+        said.Single(e => e.FindingId == claimed.Id).Text!.ShouldContain($"exempted by `.editorconfig` in `{F[..7]}`; `src/AccrualKind.cs` itself is unchanged.");
+        result.Report.Verdicts.Single(v => v.Key == "F2").Verdict.ShouldBe(FixVerifyVerdicts.Untouched, "nobody named the configuration commit for this one");
+        ReviewFixVerifySteps.SummarySection(result.Report)!.ShouldContain($"F1 exempted by `.editorconfig` in `{F[..7]}`, not fixed, still open");
     }
 
     private const string AccrualHead =

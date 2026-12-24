@@ -26,6 +26,7 @@ export function fixBucket(f: ReviewFindingDto): FixBucket {
     case 'partly':
       return 'partly'
     case 'not-fixed':
+    case 'exempted':
       return 'not-fixed'
     case 'unverified':
       return 'unconfirmed'
@@ -54,6 +55,7 @@ const VERDICT: Record<string, string> = {
   outdated: 'outdated',
   unverified: 'not verified',
   untouched: 'no change to its files',
+  exempted: 'exempted by configuration, not fixed',
 }
 
 /** "looks addressed, not confirmed (p=0.65, below the 0.80 bar)". */

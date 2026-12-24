@@ -7,7 +7,7 @@ import { server } from '../../../../test/mocks/server'
 import { createSeed } from '../../fake/seed'
 import { ReviewRunPage } from '../../ReviewRunPage'
 import { forceReviewApiMode } from '../../reviewApi'
-import { fixBucket } from './fixStatus'
+import { fixBucket, fixVerdictText } from './fixStatus'
 
 const now = Date.parse('2026-11-30T12:00:00Z')
 const seed = createSeed(now)
@@ -130,4 +130,10 @@ test('GH320_a_person_answer_wins_over_the_verdict_it_answered', () => {
   expect(fixBucket({ ...base, fixCheck: check({ verdict: 'outdated', leaning: null }) })).toBe('fixed')
   expect(fixBucket({ ...base, fixCheck: check({ verdict: 'untouched', leaning: null, confidence: null }) })).toBe('unchecked')
   expect(fixBucket({ ...base, status: 'Fixed', fixCheck: null })).toBe('fixed')
+})
+
+test('GH386_a_finding_exempted_by_configuration_is_not_counted_as_fixed', () => {
+  const exempted = check({ verdict: 'exempted', leaning: null, confidence: null, canDecide: false, citation: '.editorconfig' })
+  expect(fixBucket({ ...picked.items[0], status: 'Disputed', fixCheck: exempted })).toBe('not-fixed')
+  expect(fixVerdictText(exempted)).toBe('exempted by configuration, not fixed')
 })

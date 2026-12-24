@@ -237,6 +237,7 @@ public static class ReviewFixVerifySteps
                 FixVerifyVerdicts.Partly => $"Partly fixed (still {status}): ",
                 FixVerifyVerdicts.NotFixed => group.Key.RetainedStatus is null ? "Still present: " : $"Still present (still {status}): ",
                 FixVerifyVerdicts.Outdated => "Outdated: ",
+                FixVerifyVerdicts.Exempted => $"Exempted by a change to the rule's configuration, not fixed (still {status}): ",
                 _ => $"Not verified (still {status}): ",
             }).AppendLine(string.Join("; ", group.Select(Line)));
         }
@@ -293,6 +294,7 @@ public static class ReviewFixVerifySteps
             FixVerifyVerdicts.NotFixed => $"fix check said still present{At(v)}",
             FixVerifyVerdicts.Outdated => "fix check said outdated",
             FixVerifyVerdicts.Untouched => "fix check saw no change to it",
+            FixVerifyVerdicts.Exempted => $"fix check said {v.Note}",
             _ => v.Leaning is { } l && v.Confidence is { } p
                 ? $"fix check leaned {Leans(l)} at p={p.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)}"
                 : "fix check could not verify it",
@@ -304,6 +306,7 @@ public static class ReviewFixVerifySteps
             FixVerifyVerdicts.Partly => $"{v.Key} partly fixed{In(v)}, still {v.RetainedStatus ?? "open"}",
             FixVerifyVerdicts.NotFixed => $"{v.Key} still present{At(v)}",
             FixVerifyVerdicts.Outdated => $"{v.Key} outdated",
+            FixVerifyVerdicts.Exempted => $"{v.Key} {v.Note}, not fixed, still {v.RetainedStatus ?? "open"}",
             // GitHub #66: the way an unverified answer leaned, with its probability.
             _ => $"{v.Key} not verified{(v.Leaning is { } l && v.Confidence is { } p ? $" (leans {Leans(l)}, p={p.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)})" : "")}, still {v.RetainedStatus ?? "open"}",
         };

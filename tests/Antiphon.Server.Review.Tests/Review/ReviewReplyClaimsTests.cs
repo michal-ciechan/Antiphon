@@ -237,6 +237,40 @@ public sealed partial class ReviewReplyClaimsTests
         asked.ShouldHaveSingleItem().ShouldContain("### Reply 1 by hugo (a reviewer, not the author) on finding F1");
     }
 
+    /// <summary>GitHub #386: the issue's case: the commit relaxes the rule for these files, and the flagged file is as it was.</summary>
+    [Test]
+    [Arguments(".editorconfig", "@@ -1,2 +1,3 @@\n root = true\n [*.cs]\n+insert_final_newline = false\n", "**/*.cs")]
+    [Arguments("src/.editorconfig", "@@ -1,2 +1,3 @@\n [Lease.{cs,sql}]\n+insert_final_newline = unset\n", "src/**/Lease.{cs,sql}")]
+    [Arguments(".editorconfig", "@@ -7,1 +7,2 @@\n indent_size = 4\n+insert_final_newline = false\n", "src/**")]
+    [Arguments("eslint.config.mjs", "@@ -1,1 +1,2 @@\n rules\n+ignores: ['src/**']\n", "src/**")]
+    public async Task GH386_a_commit_that_only_changes_the_rules_configuration_is_an_exemption(string config, string hunk, string glob)
+    {
+        var (evt, finding, signal) = await ReplyAsync("Fixed in 07e3a11.", "fixed", 0.66, host: h => h.Pr(42).Ranges[(Base, OtherSha)] = ([], Section(config, hunk)));
+
+        (evt.Action, evt.Intent, evt.IntentPick, finding.Status)
+            .ShouldBe((ReviewFindingAction.Dispute, ReviewReplyIntent.ByDesign, (ReviewReplyIntent?)ReviewReplyIntent.Fixed, ReviewFindingStatus.Disputed));
+        evt.IntentNote.ShouldBe($"`07e3a11` changes only rule configuration (`{config}`), not `src/Lease.cs`: an exemption, not a fix.");
+        (signal.Outcome, signal.StandingInstruction, signal.Scope, signal.ScopePath)
+            .ShouldBe((ReviewReplyIntent.ByDesign, true, (ReviewInstructionScope?)ReviewInstructionScope.Path, glob));
+        signal.Instruction.ShouldBe($"Do not raise \"The lease is released before the flush\" on these files: they are exempted by `{config}` in `07e3a11`.");
+        ReviewFindingSync.Resolves(evt, trustAuthor: true).ShouldBeFalse();
+    }
+
+    [Test]
+    [Arguments("Fixed in 07e3a11.", ".editorconfig", "@@ -1,2 +1,3 @@\n [*.sql]\n+insert_final_newline = false\n", ReviewReplyIntent.FixClaimed, "the section does not cover the file")]
+    [Arguments("Fixed in 07e3a11.", "tests/.editorconfig", "@@ -1,2 +1,3 @@\n [*]\n+insert_final_newline = false\n", ReviewReplyIntent.FixClaimed, "another folder")]
+    [Arguments("Fixed in 07e3a11.", "src/biome.ts", "@@ -1,1 +1,2 @@\n a\n+b\n", ReviewReplyIntent.FixClaimed, "code, not configuration")]
+    [Arguments("Fixed in 07e3a11 and f1a5e11.", ".editorconfig", "@@ -1,2 +1,3 @@\n [*.cs]\n+insert_final_newline = false\n", ReviewReplyIntent.Fixed, "the other commit changes the file")]
+    public async Task GH386_other_commits_are_read_as_before(string reply, string path, string hunk, ReviewReplyIntent intent, string why)
+    {
+        var (evt, _, signal) = await ReplyAsync(reply, "fixed", 0.66, host: h => h.Pr(42).Ranges[(Base, OtherSha)] = ([], Section(path, hunk)));
+
+        evt.Intent.ShouldBe(intent, why);
+        signal.StandingInstruction.ShouldBeFalse();
+    }
+
+    private static string Section(string path, string hunk) => $"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n{hunk}";
+
     private static DecisionChain Asking(List<string> asked)
     {
         var settings = new ReviewDecisionSettings

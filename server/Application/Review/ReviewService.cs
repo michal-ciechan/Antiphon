@@ -2407,7 +2407,7 @@ public sealed partial class ReviewService(
         // GitHub #115: the fix check first, on the author's own change since each open finding was raised; the anchor rule below is
         // the backup for what it could not judge (no model answer, or a confidence under the threshold).
         var fixReport = (await FixCheckAsync(run, reviewedHead, finalHead, baseSha, findings, binding, ReadAsync, now, ct))?.Report;
-        var judged = (fixReport?.Verdicts ?? []).Where(v => v.Verdict is FixVerifyVerdicts.NotFixed or FixVerifyVerdicts.Partly)
+        var judged = (fixReport?.Verdicts ?? []).Where(v => v.Verdict is FixVerifyVerdicts.NotFixed or FixVerifyVerdicts.Partly or FixVerifyVerdicts.Exempted)
             .ToDictionary(v => v.Key, StringComparer.Ordinal);
 
         ReviewFinishReport report;

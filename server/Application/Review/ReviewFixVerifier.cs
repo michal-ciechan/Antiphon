@@ -55,7 +55,8 @@ public sealed record FixEvidence(IReadOnlyList<FixEvidenceCommit> Commits, IRead
 
 /// <summary>
 /// One finding's fix verdict (GitHub #115): <c>fixed</c>, <c>partly</c>, <c>not-fixed</c>, <c>outdated</c>, <c>unverified</c>
-/// (below the threshold after escalation, or no answer) or <c>untouched</c> (the author changed none of its files; no model call).
+/// (below the threshold after escalation, or no answer), <c>untouched</c> (the author changed none of its files; no model call) or
+/// <c>exempted</c> (GitHub #386: the commit claimed as the fix only changes the rule's configuration, <see cref="Citation"/>; no model call).
 /// <see cref="Commit"/> and <see cref="Citation"/> (<c>path:line</c>) back a fixed, partly or not-fixed verdict.
 /// </summary>
 public sealed record FixVerdict(string Key, string Verdict, double? Confidence, string? Provider, string? Model, bool Escalated, string? Commit,
@@ -140,7 +141,10 @@ public static class FixVerifyVerdicts
     public const string Unverified = "unverified";
     public const string Untouched = "untouched";
 
-    public static readonly string[] Order = [Fixed, Partly, NotFixed, Outdated, Unverified, Untouched];
+    /// <summary>GitHub #386: given by rule, never asked of a model.</summary>
+    public const string Exempted = "exempted";
+
+    public static readonly string[] Order = [Fixed, Partly, NotFixed, Exempted, Outdated, Unverified, Untouched];
 
     public static readonly IReadOnlyList<DecisionOption> Options =
     [
@@ -434,6 +438,14 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
             if (settledClaim is not null)
                 evidence = WithClaim(evidence, settledClaim);
             built[finding] = (commits, anchor, settledClaim);
+            // GitHub #386: before any reading of fixed: the claimed fix only changes the rule's configuration, and the file is as it was.
+            if (anchor.State != "file-deleted" && ReviewRuleExemptions.Claimed(finding, commits) is { } exemption)
+            {
+                verdicts[finding.Key] = new(finding.Key, FixVerifyVerdicts.Exempted, null, RuleProvider, null, false, exemption.Sha, exemption.Config,
+                    exemption.Describe(), evidence);
+                continue;
+            }
+
             if (isClaim && ClaimShortcut(finding, anchor, scope) is { } reason)
             {
                 // GitHub #146: deterministic, no model: the person said fixed and the flagged code is out of the PR or gone.
@@ -1342,6 +1354,21 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
                 detail = $"in {commit}{linkedAt}";
                 Event(ReviewFindingAction.Fixed, $"In {commit}{at} ({by}).{movedNote}", reply: true);
                 break;
+            case FixVerifyVerdicts.Exempted:
+            {
+                // GitHub #386: the exception is a person's decision, so the finding is not closed here, and a Fixed is taken back.
+                if (claim)
+                {
+                    finding.Status = ReviewFindingStatus.Open;
+                    finding.UpdatedAt = now();
+                }
+
+                var next = settled ? staysOpen : disputed ? "the dispute settles it" : "answer \"by design\" to record the exception";
+                detail = $"{verdict.Note}, not fixed";
+                Event(ReviewFindingAction.Reply, $"{(claim ? $"Reopened: {who} marked this fixed, but it is" : "Not fixed:")} {verdict.Note}; "
+                    + $"`{finding.FilePath}` itself is unchanged. {char.ToUpperInvariant(next[0])}{next[1..]}.", reply: true);
+                break;
+            }
             case FixVerifyVerdicts.NotFixed or FixVerifyVerdicts.Partly when settled:
                 detail = verdict.Verdict == FixVerifyVerdicts.Partly ? "only partly fixed" : "still present";
                 Event(ReviewFindingAction.Reply, $"Checked the claimed fix at {headShort}: {detail}. The finding stays {finding.Status}.", reply: true);

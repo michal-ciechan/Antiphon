@@ -1318,7 +1318,7 @@ export interface ReviewFindingDto {
 }
 
 /** GitHub #115/#320: a fix-check verdict. `unverified` was judged below the bar (or not answered); `untouched` had no change to judge. */
-export type FixVerdict = 'fixed' | 'partly' | 'not-fixed' | 'outdated' | 'unverified' | 'untouched'
+export type FixVerdict = 'fixed' | 'partly' | 'not-fixed' | 'outdated' | 'unverified' | 'untouched' | 'exempted'
 
 /**
  * GitHub #320: a finding's latest fix-check verdict. `leaning` is the way an unverified answer leaned and `confidence` its probability,

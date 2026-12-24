@@ -61,7 +61,8 @@ public sealed class ReviewPullRequestCommits(ICodeHost host, CodeHostTarget targ
 /// request that changes the finding's file. Any other is <see cref="ReviewReplyIntent.FixClaimed"/>, whatever its confidence: the finding
 /// is WillFix and the next fix check decides. The classifier's own answer stays on the event and the learn signal. GitHub #383: a reply
 /// that asks another account for the change, or an agent's note that it has not made it, is <see cref="ReviewReplyIntent.Requested"/>.
-/// GitHub #385: only the author's side claims a fix; the same words from a reviewer or another review bot are not one.
+/// GitHub #385: only the author's side claims a fix; the same words from a reviewer or another review bot are not one. GitHub #386: a
+/// commit that only changes the rule's configuration is a by-design answer (<see cref="ReviewRuleExemptions"/>).
 /// </summary>
 public static partial class ReviewReplyClaims
 {
@@ -246,7 +247,16 @@ public static partial class ReviewReplyClaims
             return reading.As(ReviewReplyIntent.Requested, request.Note) with { RequestedFrom = request.From };
         if (!await MayClaimAsync(reply, commits, ct))
             return NotTheirs(reply, reading);
-        var (backed, note) = await EvidenceAsync(reply, commits, ct);
+        var (backed, note, exemption) = await EvidenceAsync(reply, commits, ct);
+        if (exemption is not null)
+            return reading.As(ReviewReplyIntent.ByDesign, note) with
+            {
+                // Offered as a standing instruction (GitHub #190): a person approves it before any check changes.
+                StandingInstruction = true,
+                Scope = ReviewInstructionScope.Path,
+                ScopePath = exemption.Glob ?? ReviewReplyIntents.PathGlob(reply.Finding.FilePath),
+                Instruction = $"Do not raise \"{reply.Finding.Title}\" on these files: they are {exemption.Describe()}.",
+            };
         if (backed)
             return reading with { Note = note };
         if (reading.Classifier == ReviewReplyIntents.ModelClassifier && settings.FixedMinConfidence is { } bar && (reading.Confidence ?? 0) < bar)
@@ -255,23 +265,32 @@ public static partial class ReviewReplyClaims
         return reading.As(ReviewReplyIntent.FixClaimed, note);
     }
 
-    private static async Task<(bool Backed, string Note)> EvidenceAsync(ReviewPendingReply reply, ReviewPullRequestCommits? commits, CancellationToken ct)
+    private static async Task<(bool Backed, string Note, ReviewRuleExemption? Exemption)> EvidenceAsync(ReviewPendingReply reply, ReviewPullRequestCommits? commits, CancellationToken ct)
     {
         var cited = CitedCommits(reply.Comment.Body);
         if (cited.Count == 0)
-            return (false, "The reply names no commit; the next fix check decides.");
+            return (false, "The reply names no commit; the next fix check decides.", null);
         if (commits is null || await commits.CommitsAsync(ct) is not { } listed)
-            return (false, "The commit it names could not be checked; the next fix check decides.");
+            return (false, "The commit it names could not be checked; the next fix check decides.", null);
         var own = cited.Select(sha => listed.FirstOrDefault(c => c.Sha.StartsWith(sha, StringComparison.OrdinalIgnoreCase)))
             .OfType<CodeHostCommit>().DistinctBy(c => c.Sha).ToList();
         if (own.Count == 0)
-            return (false, $"`{ReviewIntake.Short(cited[0])}` is not a commit of this pull request; the next fix check decides.");
+            return (false, $"`{ReviewIntake.Short(cited[0])}` is not a commit of this pull request; the next fix check decides.", null);
         var file = reply.Finding.FilePath;
-        foreach (var commit in own)
-            if (file.Length > 0 && await commits.ChangeAsync(commit, ct) is { } change && change.Sections.ContainsKey(file))
-                return (true, $"`{ReviewIntake.Short(commit.Sha)}` is in this pull request and changes `{file}`.");
+        ReviewRuleExemption? exemption = null;
+        foreach (var commit in file.Length > 0 ? own : [])
+        {
+            if (await commits.ChangeAsync(commit, ct) is not { } change)
+                continue;
+            if (change.Sections.ContainsKey(file))
+                return (true, $"`{ReviewIntake.Short(commit.Sha)}` is in this pull request and changes `{file}`.", null);
+            exemption ??= ReviewRuleExemptions.Of(change, file);
+        }
+
+        if (exemption is not null)
+            return (false, $"`{ReviewIntake.Short(exemption.Sha)}` changes only rule configuration (`{exemption.Config}`), not `{file}`: an exemption, not a fix.", exemption);
         return (false, file.Length == 0 ? "The finding names no file to check the commit against; the next fix check decides."
-            : $"`{ReviewIntake.Short(own[0].Sha)}` does not change `{file}`; the next fix check decides.");
+            : $"`{ReviewIntake.Short(own[0].Sha)}` does not change `{file}`; the next fix check decides.", null);
     }
 
     /// <summary>What the reply's own text (quoted lines left out) names that could be a commit. Only a commit of the pull request counts.</summary>

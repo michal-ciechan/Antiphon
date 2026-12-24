@@ -606,7 +606,9 @@ public static partial class ReviewDisputes
                 var who = e.ActorLogin == ReviewWalk.BotLogin ? "Antiphon" : e.ActorLogin;
                 var tag = e.Action != ReviewFindingAction.Dispute ? ""
                     : e.CreatedAt == dispute?.CreatedAt ? " (the dispute)" : " (an earlier dispute)";
-                thread.Append($"- {who}{tag}: {Clip(StripMarkers(e.Text!), 1200)}\n");
+                // GitHub #386: "fixed in abc1234" alone does not say that the commit only exempts the file.
+                var note = e.Action == ReviewFindingAction.Dispute && e.IntentPick == ReviewReplyIntent.Fixed && e.IntentNote is { } n ? $" [checked: {n}]" : "";
+                thread.Append($"- {who}{tag}: {Clip(StripMarkers(e.Text!), 1200)}{note}\n");
             }
             text.Append(Clip(thread.ToString(), ThreadChars)).Append('\n');
         }
