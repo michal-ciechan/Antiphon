@@ -85,6 +85,7 @@ public sealed class StagedHelperBuildTests
             var output = Path.Combine(root, "Consumer", "bin", "Debug", "net9.0");
             var staged = Path.Combine(output, "helper");
             var expected = Inventory(staged);
+            var written = WriteTimes(staged);
             var stale = new[]
             {
                 Path.Combine(staged, "Stale.dll"),
@@ -103,6 +104,7 @@ public sealed class StagedHelperBuildTests
             foreach (var path in stale)
                 File.Exists(path).ShouldBeFalse(path);
             Inventory(staged).ShouldBe(expected);
+            WriteTimes(staged).ShouldBe(written, "a warm build deletes or copies no file it keeps");
             File.Exists(outside).ShouldBeTrue(outside);
         }
         finally
@@ -126,6 +128,9 @@ public sealed class StagedHelperBuildTests
             .Select(file => Path.GetRelativePath(dir, file).Replace('\\', '/'))
             .Order(StringComparer.Ordinal).ToList();
     }
+
+    private static List<string> WriteTimes(string dir) =>
+        Inventory(dir).Select(file => file + " " + File.GetLastWriteTimeUtc(Path.Combine(dir, file)).Ticks).ToList();
 
     private static string CreateFixture()
     {
