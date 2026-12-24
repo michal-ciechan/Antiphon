@@ -2582,7 +2582,7 @@ Do not run `scripts\antiphon.cmd restart-apphost` while the Linux server is a wr
 
 | Stage | What is true | Rollback |
 |---|---|---|
-| R-1 | Maintenance is entered, the desktop server is stopped, and the Linux server has not started | Re-add the AppHost user-secret `ConnectionStrings:DefaultConnection`, run `scripts\antiphon.cmd restart-apphost` from `C:\src\Antiphon`, run `scripts\antiphon.cmd set-apphost-maintenance --clear`, and enable the logon task `Antiphon AppHost`. |
+| R-1 | Maintenance is entered, the desktop server is stopped, and the Linux server has not started | Re-add the AppHost user-secret `ConnectionStrings:DefaultConnection`, **enable the logon task `Antiphon AppHost`** (the restart relaunches through it and refuses a disabled task, CARD-0427), run `scripts\antiphon.cmd restart-apphost` from `C:\src\Antiphon`, then run `scripts\antiphon.cmd set-apphost-maintenance --clear`. |
 | R-2 | The Linux server has started and the public origin has not switched | On the host, `docker compose -p antiphon-server2-server stop`, then R-1. Restore `Project.LocalRepositoryPath` from the window's before column. |
 | R-3 | The public origin points at server2 | Switch the vhost back to the desktop first, stop the Linux project, confirm `pg_stat_activity` has no production-compose client, then R-1. Sessions launched on Linux are orphaned seats. |
 
