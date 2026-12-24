@@ -251,10 +251,10 @@ public class LandGeneratedArtifactTests
     }
 
     // Unit 41 of docs/superpowers/plans/2026-11-22-remaining-ps1-to-csharp.md: the production regenerator probes only the
-    // checkout's dotnet, builds the driver once at the slot's CPU grant, then runs the built driver itself until it prints
-    // unchanged, every child in the land worktree. No pwsh child and no regenerate-derived-impact-index.ps1.
+    // checkout's dotnet, builds the driver once at the slot's CPU grant, then runs the built driver itself once (CARD-2706:
+    // no confirming second run), every child in the land worktree. No pwsh child and no regenerate-derived-impact-index.ps1.
     [Test]
-    public async Task Regenerator_runs_the_built_driver_until_it_prints_unchanged()
+    public async Task Regenerator_runs_the_built_driver_once()
     {
         using var land = new TemporaryDirectory("antiphon-ft5-argv");
         SeedDriverProject(land.Path);
@@ -271,14 +271,12 @@ public class LandGeneratedArtifactTests
             "dotnet --version",
             "dotnet build " + project + " -p:UseAppHost=false --nologo -maxcpucount:2",
             driver,
-            driver,
         ]);
         children.Directories.ShouldAllBe(directory => directory == land.Path);
         (slots.Acquires, slots.Releases).ShouldBe((1, 1));
     }
 
     [Test]
-    [Arguments("derived-impact-index changed\n", "still-changed", 2)]
     [Arguments("derived-impact windowsOnly count=1 linuxOnly count=0\n", "unexpected-output", 1)]
     public async Task Regenerator_refuses_a_driver_that_does_not_settle(string stdout, string reason, int runs)
     {
