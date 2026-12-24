@@ -46,7 +46,7 @@ const CLIENT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const VITE_BIN = join(CLIENT, 'node_modules', 'vite', 'bin', 'vite.js')
 const STEP_TIMEOUT_MS = 30_000
 // Longer than the watcher's poll interval, so each move lands after the watcher has its baseline.
-const SETTLE_MS = 2_500
+const SETTLE_MS = 4_000
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
