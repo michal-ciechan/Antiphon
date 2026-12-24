@@ -66,8 +66,10 @@ public sealed class PlanCheckpointClassSelectionGuardTests
         finally { OwnedTempRoot.Release(root); }
     }
 
+    // Its children are the CompiledCheckoutCases test listings (owned temp roots), shared with
+    // HistoricalCheckpointCaseSelectionTests through the same lazy values.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<RepositoryReaderSpawnLimit>]
     public void C2082_Repository_readers_belong_to_the_invariant_namespace()
     {
         var root = DockerStackDocuments.RepoRoot;
