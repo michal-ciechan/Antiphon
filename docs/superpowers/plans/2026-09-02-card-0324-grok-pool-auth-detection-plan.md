@@ -383,7 +383,7 @@ dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c324/ -- --t
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c324/ -- --treenode-filter "/*/*/AgentTaskLivenessTests/*"
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c324/ -- --treenode-filter "/*/*/AgentTaskDeadSessionReconciliationTests/*"
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c324/ -- --treenode-filter "/*/*/GrokCredentialStoreTests/*"
-dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-c324/ -- --treenode-filter "/*/*/ProviderContractCatalogTests/*"
+dotnet run --project tests/Antiphon.Server.AgentInstructions.Tests --property:OutputPath=bin-c324/ -- --treenode-filter "/*/*/ProviderContractCatalogTests/*"
 Get-ChildItem C:\src\Antiphon -Recurse -Depth 2 -Directory -Filter bin-c324 | Remove-Item -Recurse -Force
 ```
 

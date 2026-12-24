@@ -15,7 +15,8 @@ Review 68b276a9 F-1 repair (Code fcb08fbe, carried by e7cfb812) has the explicit
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S2 | `tests/Antiphon.Tests -> bin-c1281-a/` | advisory-unit | `/*/*/*/*[Category=Unit]` | R-1 | >=1 executed; full Unit roster, 0 failed/skipped | 1 | 7 |
-| CP-2 | S2 | CP-1 | advisory-acceptance | `/*/*/(AdvisoryChangePolicyTests*)\|(StageOutcomeSummaryTests*)/*` | V-1,V-2,V-3,V-4,V-5,V-6,V-7,R-1 | A 7 + summary 5 methods, all variants, 0 failed/skipped | 12 | 6 |
+| CP-2 | S2 | CP-1 | advisory-acceptance | `/*/*/AdvisoryChangePolicyTests*/*` | V-1,V-2,V-3,V-4,V-5,V-6,V-7,R-1 | Combined with CP-2-workflows, A 7 + summary 5 methods, all variants, 0 failed/skipped | 11 | 6 |
+| CP-2-workflows | S2 | `tests/Antiphon.Server.Workflows.Tests -> bin-workflows-cp-2/` | advisory-acceptance-workflows | `/*/*/(StageOutcomeSummaryTests*)\|(StageOutcomeSummaryUnitTests*)/*` | V-1,V-2,V-3,V-4,V-5,V-6,V-7,R-1 | Run the selected workflow and pipeline cases. Apply the combined expectation in CP-2. | 5 | 6 |
 | CP-3 | S3 | `tests/Antiphon.Tests -> bin-c1281-b/` | handoff-unit | `/*/*/*/*[Category=Unit]` | R-2 | >=1 executed; full Unit roster, 0 failed/skipped | 1 | 7 |
 | CP-4 | S3 | CP-3 | handoff-acceptance | `/*/*/PipelineHandoffPilotTests/*` | V-8,V-9,V-10,V-11,R-2 | 12 executions, every cut reached, 0 failed/skipped | 12 | 12 |
 | CP-5 | S4 | `tests/Antiphon.Tests -> bin-c1281-c/` | close-unit | `/*/*/*/*[Category=Unit]` | R-3 | >=1 executed; full Unit roster, 0 failed/skipped | 1 | 7 |
@@ -26,7 +27,8 @@ Review 68b276a9 F-1 repair (Code fcb08fbe, carried by e7cfb812) has the explicit
 | CP-10 | S5 | CP-7 | qualification-final | `/*/*/InterimVerificationLandGuardTests/C544_FinalFullRequired` | V-21,R-4 | 1 execution, all scope variants, 0 failed/skipped | 1 | 3 |
 | CP-11 | S5 | CP-7 | qualification-watchdog | `/*/*/NightlyWatchdogCoreTests/(C545_IntentBeforeNetwork*)\|(C545_ReceiptIdempotent*)\|(C545_ReaderHeldWithoutSession*)` | R-4 | 3 executions, all assertion rows, 0 failed/skipped | 3 | 2 |
 | CP-12 | S2-policy | `tests/Antiphon.Tests -> bin-c1281-a-policy/` | advisory-policy-unit | `/*/*/*/*[Category=Unit]` | R-1 | >=1 executed; full Unit roster, 0 failed/skipped | 1 | 7 |
-| CP-13 | S2-policy | CP-12 | advisory-policy-acceptance | `/*/*/(AdvisoryChangePolicyTests*)\|(StageOutcomeSummaryTests*)/*` | V-1,V-4,V-5,V-6,V-7,R-1 | A policy 5 + summary 5 methods, all variants, 0 failed/skipped | 10 | 6 |
+| CP-13 | S2-policy | CP-12 | advisory-policy-acceptance | `/*/*/AdvisoryChangePolicyTests*/*` | V-1,V-4,V-5,V-6,V-7,R-1 | Combined with CP-13-workflows, A policy 5 + summary 5 methods, all variants, 0 failed/skipped | 11 | 6 |
+| CP-13-workflows | S2-policy | `tests/Antiphon.Server.Workflows.Tests -> bin-workflows-cp-13/` | advisory-policy-acceptance-workflows | `/*/*/(StageOutcomeSummaryTests*)\|(StageOutcomeSummaryUnitTests*)/*` | V-1,V-4,V-5,V-6,V-7,R-1 | Run the selected workflow and pipeline cases. Apply the combined expectation in CP-13. | 5 | 6 |
 | CP-24 | S2-policy | CP-12 | review-instruction-repair | `/*/*/(TaskPlatformGuidanceTests*)\|(VerificationRoundInstructionTests*)\|(PostLandMutationContractTests*)\|(CheckpointManifestDocumentationTests*)\|(InstructionBundleTests*)/(Review_guidance_preserves_every_instruction*)\|(Review_guidance_keeps_scope_examples_landing_evidence_and_runner_routes*)\|(C544_FinalReviewContract*)\|(C478_V11_ComposedContractsKeepOrdinaryReviewBeforePublication*)\|(the_review_bundle_names_each_checkpoint_defect*)\|(C589_V6_BuildSlotGateIsAStandingRuleReviewEnforces*)` | R-1 (F-1 instruction guards) | exactly 6 methods, 1 execution each, 0 failed/skipped | 6 | 2 |
 
 ### Cost

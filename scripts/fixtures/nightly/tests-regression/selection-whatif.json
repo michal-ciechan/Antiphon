@@ -61,7 +61,9 @@
       "server-outbounddelivery",
       "server-contextcompaction",
       "server-cards",
-      "server-notifications"
+      "server-notifications",
+      "server-agentinstructions",
+      "server-workflows"
     ]
   },
   "trace": [

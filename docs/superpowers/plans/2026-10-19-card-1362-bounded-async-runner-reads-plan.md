@@ -306,7 +306,7 @@ Portable rows; the orchestrator reads `GET /api/runner-defaults` and
 | CP-5 | S2 | CP-3 | pin-s2 | `/*/*/RunnerReadSourcePinTests/S2_queue_service_awaits_runner_reads` | R-5 | 1 executed, 0 failed | 1 | 2 |
 | CP-6 | S3 | `tests/Antiphon.Tests -> bin-c1362-s3/` | sweeps | `/*/*/(BootReplyWatchdogTests)\|(RemoteControlRecoveryTests)/*` | R-3 | Combined with CP-6-quotas, Combined with CP-6-channels, 49 executed, 0 failed | 20 | 18 |
 | CP-6-quotas | S3 | `tests/Antiphon.Server.Quotas.Tests -> bin-quotas-cp-6/` | sweeps-quotas | `/*/*/SubscriptionUsageMonitorTests/*` | R-3 | Run all selected quota cases. Apply the combined expectation in CP-6. | 12 | 18 |
-| CP-7 | S3 | CP-6 | policy-refresh | `/*/*/PolicyRefreshServiceTests/*` | R-3 | all listed, 0 failed | 21 | 5 |
+| CP-7 | S3 | `tests/Antiphon.Server.AgentInstructions.Tests -> bin-agentinstructions-cp-7/` | policy-refresh | `/*/*/PolicyRefreshServiceTests/*` | R-3 | all listed, 0 failed | 21 | 5 |
 | CP-8 | S3 | CP-6 | pin-s3 | `/*/*/RunnerReadSourcePinTests/S3_sweeps_and_endpoints_await_runner_reads` | R-5 | 1 executed, 0 failed | 1 | 2 |
 | CP-9 | S4 | `tests/Antiphon.SessionRunner.Tests -> bin-c1362-runner/` | runner-timing | `/*/*/RunnerRequestTimingTests/*` | V-3 | 4 executed, 0 failed | 4 | 6 |
 | CP-10 | S4 | CP-9 | runner-routes | `/*/*/BuildSlotEndpointTests/*` | V-3 | 6 executed, 0 failed | 6 | 3 |
@@ -671,7 +671,8 @@ filters use the CARD-0403 form with the namespace segment; verify each class in 
 | CP-3 | S2 | `tests/Antiphon.Tests -> bin-c1362-s2/` | pin-s2 | `/*/*/RunnerReadSourcePinTests/S2_queue_service_awaits_runner_reads` | R-5 | 1 executed, 0 failed | 1 | 6 |
 | CP-4 | S2 | CP-3 | queue-flush | `/*/Antiphon.Tests.Application/(SessionMessageQueueWedgedHeadTests*)\|(ExpectationSchedulingTests*)/*` | R-2 | all listed (34 + 5 methods, 56 results), 0 failed | 56 | 15 |
 | CP-5 | S3 | `tests/Antiphon.Tests -> bin-c1362-s3/` | pin-s3 | `/*/*/RunnerReadSourcePinTests/S3_sweeps_and_endpoints_await_runner_reads` | R-5 | 1 executed, 0 failed | 1 | 6 |
-| CP-6 | S3 | CP-5 | sweeps-helpers | `/*/Antiphon.Tests.Application/(BootReplyWatchdogTests*)\|(RemoteControlRecoveryTests*)\|(PolicyRefreshServiceTests*)/*` | R-3 | all listed (12 + 17 + 21 methods, 53 results), 0 failed | 53 | 10 |
+| CP-6 | S3 | CP-5 | sweeps-helpers | `/*/Antiphon.Tests.Application/(BootReplyWatchdogTests*)\|(RemoteControlRecoveryTests*)/*` | R-3 | Combined with CP-6-agentinstructions, all listed (12 + 17 + 21 methods, 53 results), 0 failed | 31 | 10 |
+| CP-6-agentinstructions | S3 | `tests/Antiphon.Server.AgentInstructions.Tests -> bin-agentinstructions-cp-6/` | sweeps-helpers-agentinstructions | `/*/Antiphon.Tests.Application/PolicyRefreshServiceTests*/*` | R-3 | Run the selected agent instruction and role policy cases. Apply the combined expectation in CP-6. | 24 | 10 |
 | CP-7 | S4 | `tests/Antiphon.SessionRunner.Tests -> bin-c1362-s4/` | runner-timing | `/*/*/RunnerRequestTimingTests/*` | V-3a, V-3b, V-3c, V-3d, V-3e | all 5 methods, 0 failed/skipped | 5 | 5 |
 | CP-8 | S5 | `tests/Antiphon.Tests -> bin-c1362-s5/` | pin-all | `/*/*/RunnerReadSourcePinTests/*` | R-5 | all 3 methods, 0 failed/skipped | 3 | 6 |
 | CP-9 | S5 | CP-8 | runtime-and-watchdog | `/*/Antiphon.Tests.Application/(AgentSessionRuntimeTests*)\|(WatchdogServiceTests*)/*` | R-4, R-1 | all listed (23 + 10 methods, 39 results), 0 failed | 39 | 10 |

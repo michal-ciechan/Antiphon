@@ -261,7 +261,7 @@ dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-0533/ -- --t
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-0533/ -- --treenode-filter "/*/*/InstructionBundleTests/*"
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-0533/ -- --treenode-filter "/*/*/CommitOnSettleDocumentationTests/*"
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-0533/ -- --treenode-filter "/*/*/InstructionFileStampTests/*"
-dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-0533/ -- --treenode-filter "/*/*/PolicyRefreshDeltaTests/*"
+dotnet run --project tests/Antiphon.Server.AgentInstructions.Tests --property:OutputPath=bin-0533/ -- --treenode-filter "/*/*/PolicyRefreshDeltaTests/*"
 ```
 
 Report counts per class and any failure by name. Do not run the whole `Antiphon.Tests` assembly for this card.

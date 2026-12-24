@@ -59,6 +59,8 @@
     <InternalsVisibleTo Include="Antiphon.Server.ContextCompaction.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.Cards.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.Notifications.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.AgentInstructions.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Workflows.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.Review.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Tui" />
     <InternalsVisibleTo Include="Antiphon.Agents.Codex.Tests" />

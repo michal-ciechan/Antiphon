@@ -202,7 +202,7 @@ Entries (`server/Application/Services/ProviderContractCatalog.cs`):
 `ProviderContractCatalog.For` throws on an undefined kind and has no silent default
 (`ProviderContractCatalog.cs:23`), which is what makes "skip, do not guess" true *by construction*
 rather than by care. `ProviderContractCatalogTests` already asserts every axis is declared with a
-non-empty reason for every kind (`tests/Antiphon.Tests/Application/ProviderContractCatalogTests.cs:39`)
+non-empty reason for every kind (`tests/Antiphon.Server.AgentInstructions.Tests/Application/ProviderContractCatalogTests.cs:39`)
 — adding the axis to that loop makes a future provider addition fail the build until someone
 declares an honest state for it.
 

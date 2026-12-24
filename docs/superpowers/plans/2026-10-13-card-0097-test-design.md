@@ -201,7 +201,7 @@ fixture timestamps (`updatedAt`) are display data, not clocks.
   Code shows A → red. Case cleared pin → mutation: `ReadAsync` queries `_db.RoutingPins` directly instead of
   `ListAsync` (no `ClearedAt` filter) → Debug shows B → red.
 
-**S1 — `tests/Antiphon.Tests/Application/RolePolicyReadServiceTests.cs` (U; committed with the production code)**
+**S1 — `tests/Antiphon.Server.AgentInstructions.Tests/Application/RolePolicyReadServiceTests.cs` (U; committed with the production code)**
 
 - V-4 `Compose_resolves_alias_from_kind` | U | settings with `RolePolicy["Docs"].Kind = Grok`,
   `RolePolicy["Commit"].Kind = Codex`, `RolePolicy["Debug"].EscalateAfterMinutes = 7`, no pins → Docs `kind Grok,
@@ -476,7 +476,7 @@ to restore, which NU1605 prevents until CARD-1229 lands; run them after it, repo
 | CP-2 | S4 | n/a | client-delegate-modal | `pwsh -NoProfile -File scripts/test-client.ps1 src/features/delegations/DelegateModal.test.tsx src/api/agentTasks.test.tsx` | V-16, V-17, V-18, V-27, V-30, R-4 | 2 files, exactly 31 results (24 + 7), 0 failed/skipped, `CLIENT TESTS EXIT CODE: 0` | n/a | 5 | false |
 | CP-3 | S1 | `tests/Antiphon.Tests -> bin-c097-red/` | role-policy-red | `/*/*/RolePolicyEndpointTests/*` | V-1, V-2, V-3 red-first | 3 executed, 3 failed at the GET status assertion (404 ≠ 200), 0 skipped; intended red, test file committed before the endpoint | 3 | 8 | false |
 | CP-4 | S1 | `tests/Antiphon.Tests -> bin-c097-api/` | role-policy-api | `/*/*/RolePolicyEndpointTests/*` | V-1, V-2, V-3, V-29 | 4 executed, 0 failed/skipped | 4 | 8 | false |
-| CP-5 | S1 | `CP-4` | role-policy-compose | `/*/*/RolePolicyReadServiceTests/*` | V-4, V-19, V-20, V-21, V-22, V-23, V-28 | 21 executed (6 + 15 V-28 rows), 0 failed/skipped | 21 | 3 | false |
+| CP-5 | S1 | `tests/Antiphon.Server.AgentInstructions.Tests -> bin-agentinstructions-cp-5/` | role-policy-compose | `/*/*/RolePolicyReadServiceTests/*` | V-4, V-19, V-20, V-21, V-22, V-23, V-28 | 21 executed (6 + 15 V-28 rows), 0 failed/skipped | 21 | 3 | false |
 | CP-6 | S4 | n/a | client-full | `pwsh -NoProfile -File scripts/test-client.ps1` | R-1, V-5–V-10, V-16–V-18, V-24–V-27 | 118 files, exactly 1198 results, 0 failed; skipped 0 when `client/dist` exists, else exactly 1 (the App bundle `skipIf`, report which); lint case green; `CLIENT TESTS EXIT CODE: 0` | n/a | 10 | true |
 
 CP-6's `After` is S4 because S4 follows S2 by construction (S4 imports S2's files); S1 is not a prerequisite of
