@@ -470,10 +470,16 @@ public sealed class AppHostRestartTests
     [Test]
     public void An_apphost_that_died_with_nothing_on_17202_ends_the_wait_at_once()
     {
-        using var world = World(w => w.OnLaunch = x => File.WriteAllText(x.LogPath("apphost.pid"), "5555"));
+        // The fresh pid file is told from the stale one by its write time, which Linux keeps to a 4 ms kernel tick: a launch write
+        // in the setup write's tick read as stale (rc/2026-12-23 run 20261224-144043-e431). A real launch writes it long after.
+        using var world = World(w => w.OnLaunch = x =>
+        {
+            File.WriteAllText(x.LogPath("apphost.pid"), "5555");
+            File.SetLastWriteTimeUtc(x.LogPath("apphost.pid"), DateTime.UtcNow.AddMinutes(1));
+        });
         var r = Run(world, "--timeout-sec", "60");
         r.Exit.ShouldBe(1, r.Text);
-        r.Text.ShouldContain("AppHost process 5555 exited before health was confirmed and nothing listens on 17202; removing this restart's lock.");
+        r.Text.ShouldContain("AppHost process 5555 exited before health was confirmed and nothing listens on 17202; removing this restart's lock.", customMessage: r.Text);
         world.Count("task-end").ShouldBe(1);
         File.Exists(world.LogPath("apphost.restart.lock")).ShouldBeFalse();
     }
