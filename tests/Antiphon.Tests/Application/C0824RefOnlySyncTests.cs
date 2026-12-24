@@ -441,6 +441,43 @@ public sealed class C0824RefOnlySyncTests
         (await w.RevParseAsync(w.FullRef)).ShouldBe(diverged, "the canonical ref is kept");
     }
 
+    /// <summary>
+    /// CARD-2140 S3b-3 V-7c. A direct slot Code task's completion progress is what it pushed: the origin tip of its branch
+    /// against the minted baseline (no registered checkout), read in the canonical repository and never in the slot. Nothing
+    /// pushed is no movement; a pushed descendant is progress that never authorizes a merge-back; a claim the tip does not
+    /// contain is not pushed.
+    /// </summary>
+    [Test]
+    public async Task C2140_Direct_code_progress_is_its_pushed_tip()
+    {
+        await using var w = await RunnerSettlementSyncTests.SyncWorld.CreateAsync();
+        await w.EnsureRunnerAsync();
+        await w.RunAsync(w.Desktop, "worktree", "remove", w.Worktree);
+        var direct = w.TaskWithBaseline(s => s with { Primary = s.Primary with { RegisteredCheckout = null } });
+        direct.RunnerId = null;
+        direct.WorktreePath = w.Runner;
+        direct.RemoteWorktreePath = w.Runner;
+        direct.RemoteWorkspaceSlotId = "ws-01";
+        direct.RemoteWorkspaceSlotGeneration = 1;
+        var progress = new TaskCompletionProgressService(w.Git);
+        w.Git.Clear();
+
+        var unpushed = await progress.EvaluateAsync(direct, "", default);
+        unpushed.Assessment.ShouldBe(CompletionProgressAssessment.NoAttributedProgress, unpushed.Reason);
+        unpushed.Reason.ShouldBe("no_movement");
+
+        var source = await w.RunnerPushAsync("work.txt", "slot bytes");
+        var pushed = await progress.EvaluateAsync(direct, "", default);
+        pushed.Assessment.ShouldBe(CompletionProgressAssessment.ProgressObserved, pushed.Reason);
+        pushed.Evidence.Sources.ShouldNotBeNull().ShouldHaveSingleItem().RemoteObserved.ShouldBe(source);
+        pushed.AllowsAutomaticWorkspaceMutation.ShouldBeFalse("the slot is never merged back; land publishes the branch");
+
+        var unclaimed = await progress.EvaluateAsync(direct, $"[antiphon-progress:{w.TaskId:D} commit={new string('c', 40)}]", default);
+        unclaimed.Assessment.ShouldBe(CompletionProgressAssessment.NoAttributedProgress, unclaimed.Reason);
+        unclaimed.Reason.ShouldBe(RemoteSettlementSyncReasons.ReportedCommitNotPushed);
+        w.Git.WorkingDirectories.ShouldNotContain(w.Runner, "no git command in the slot");
+    }
+
     /// <summary>The direct runner's release route: records the moment it is asked, then answers released.</summary>
     private sealed class ReleasingDirectSlots(Guid store, Func<Task> asked) : IDirectWorkspaceSlotClient
     {

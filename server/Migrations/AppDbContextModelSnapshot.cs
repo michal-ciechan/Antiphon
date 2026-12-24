@@ -1281,6 +1281,9 @@ namespace Antiphon.Server.Migrations
                     b.Property<Guid?>("OutboundDeliveryId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("OwnWorktree")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("OwnerLogin")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");

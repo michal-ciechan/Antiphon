@@ -1722,6 +1722,7 @@ public sealed class AgentTaskService
             RequestedWorktreeBaseMode = explicitBaseTask ? RequestedWorktreeBaseMode.Task
                 : request.FreshWorktree ? RequestedWorktreeBaseMode.Target : RequestedWorktreeBaseMode.Auto,
             WorkspaceColdReset = request.WorkspaceColdReset,
+            OwnWorktree = request.OwnWorktree,
         };
 
         if (storedPolicy is not null)
