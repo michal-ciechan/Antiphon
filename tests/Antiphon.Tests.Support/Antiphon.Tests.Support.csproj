@@ -32,6 +32,8 @@
     <InternalsVisibleTo Include="Antiphon.Server.DataRetention.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.OutboundDelivery.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.ContextCompaction.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Cards.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.Notifications.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.AgentTui.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.ApiKeys.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.Hosting.Tests" />

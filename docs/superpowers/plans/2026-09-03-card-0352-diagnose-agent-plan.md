@@ -251,7 +251,7 @@ dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card0352/ --
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card0352/ -- --treenode-filter "/*/*/DiagnoseProvisionerTests/*"
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card0352/ -- --treenode-filter "/*/*/DiagnosisTests/*"
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card0352/ -- --treenode-filter "/*/*/AgentTaskAutoTitleTests/*"
-dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card0352/ -- --treenode-filter "/*/*/CardDiagnosis*Tests/*"
+dotnet run --project tests/Antiphon.Server.Cards.Tests --property:OutputPath=bin-card0352/ -- --treenode-filter "/*/*/CardDiagnosis*Tests/*"
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card0352/ -- --treenode-filter "/*/*/InstructionBundleTests/*"
 ```
 

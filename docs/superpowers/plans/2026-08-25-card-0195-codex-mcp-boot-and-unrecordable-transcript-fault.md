@@ -202,7 +202,7 @@ breaks the write next:
 
 ### 3.4 Tests
 
-`tests/Antiphon.Tests/Application/TranscriptBindingIncidentTests.cs`, two added:
+`tests/Antiphon.Server.Notifications.Tests/Application/TranscriptBindingIncidentTests.cs`, two added:
 
 - `Fault_for_a_task_whose_agent_row_is_gone_alerts_instead_of_swallowing_a_foreign_key_error` — the
   CARD-0194 shape exactly: a task row pointing at an agent id that was never inserted. Asserts no

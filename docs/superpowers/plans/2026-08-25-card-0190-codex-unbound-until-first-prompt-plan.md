@@ -436,7 +436,7 @@ CARD-0180 S2 carve-out in D1.
 **Runner — sidecar round-trip** (there is no `TranscriptSidecarTests`; `TranscriptAdoptionSafetyTests` is where sidecar restore is pinned — add it there): `FirstInputAtUtc`
 round-trips and a pre-CARD-0190 sidecar without it loads as null.
 
-**Server — `tests/Antiphon.Tests/Application/TranscriptBindingIncidentTests.cs`**: unchanged
+**Server — `tests/Antiphon.Server.Notifications.Tests/Application/TranscriptBindingIncidentTests.cs`**: unchanged
 behaviour; add one case that a `TranscriptMissing` fault with `UnboundSeconds ≥ StuckAfterMinutes`
 still escalates (kind-agnostic escalation stays).
 

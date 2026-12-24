@@ -3,6 +3,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -12,7 +13,9 @@ using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -21,6 +24,20 @@ namespace Antiphon.Tests.Application;
 [Category("Integration")]
 public partial class StandingResumeReceiptReadinessTests
 {
+    // Control the runtime deadline independently. Queue delivery and confirmation need advancing timers.
+    private static Action<IServiceCollection> ConfigureReceiptRuntime(
+        ISessionRunnerClient? client = null, FakeTimeProvider? clock = null) => services =>
+    {
+        if (client is not null)
+            services.AddSingleton(client);
+        services.AddSingleton(sp => ActivatorUtilities.CreateInstance<AgentSessionRuntime>(
+            sp, clock ?? new FakeTimeProvider(DateTimeOffset.UtcNow)));
+    };
+
+    private static void AssertReady(ReceiptReadinessObservation observation, string? context = null) =>
+        observation.Status.ShouldBe(ReceiptReadinessStatus.Ready,
+            context is null ? observation.Reason : $"{context} ({observation.Reason})");
+
     [Test]
     public async Task C1574_Transport_and_persistence_fence_readiness()
     {
@@ -28,9 +45,11 @@ public partial class StandingResumeReceiptReadinessTests
         var commit = new CommitControl();
         var fence = new FenceControl();
         var storeId = Guid.NewGuid();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
         {
             ConnectionString = schema.ConnectionString,
+            ConfigureServices = ConfigureReceiptRuntime(clock: clock),
             ConfigureDbContext = options => options.AddInterceptors(commit, fence)
         });
         await using (var db = h.CreateObserverContext())
@@ -77,7 +96,7 @@ public partial class StandingResumeReceiptReadinessTests
 
         // Empty committed history has an observable zero baseline, not a null/unknown floor.
         var first = await Observe();
-        first.Status.ShouldBe(ReceiptReadinessStatus.Ready, "a caught-up, same-launch empty snapshot is Ready");
+        AssertReady(first, "a caught-up, same-launch empty snapshot is Ready");
         first.BaselineSequence.ShouldBe(0);
         first.BindingId.ShouldBe(ready.BindingId);
         first.ParsedThrough.ShouldBe(100);
@@ -88,9 +107,9 @@ public partial class StandingResumeReceiptReadinessTests
             "complete restart obligation " + uuid, null, null, null, null, null);
         var receipt = Entry("stored-once");
         handler.Snapshot = snapshot = snapshot with { Entries = [receipt], LastSequence = 1 };
-        (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Ready);
+        AssertReady(await Observe());
         var repeated = await Observe();
-        repeated.Status.ShouldBe(ReceiptReadinessStatus.Ready, "all-duplicate successful persistence is Ready");
+        AssertReady(repeated, "all-duplicate successful persistence is Ready");
         repeated.BaselineSequence.ShouldBe(1);
         await using (var db = h.CreateObserverContext())
             (await db.TranscriptEntries.CountAsync(t => t.AgentSessionId == h.SessionId && t.Uuid == receipt.Uuid)).ShouldBe(1);
@@ -220,7 +239,7 @@ public partial class StandingResumeReceiptReadinessTests
             (await db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == h.SessionId && t.Uuid == "held-commit")).ShouldBeFalse();
         }
         finally { commit.Release.TrySetResult(); await pending; }
-        (await pending).Status.ShouldBe(ReceiptReadinessStatus.Ready);
+        AssertReady(await pending);
         commit.Hold = false;
         commit.Fail = true;
         handler.Snapshot = snapshot with { Entries = [Entry("faulted-commit", 4)], LastSequence = 4 };
@@ -231,11 +250,11 @@ public partial class StandingResumeReceiptReadinessTests
         handler.Snapshot = snapshot;
         (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Unknown, "retained persistence fault");
         handler.Snapshot = snapshot with { Entries = [Entry("repair", 5)], LastSequence = 5 };
-        (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Ready, "successful new commit clears the persistence fault");
+        AssertReady(await Observe(), "successful new commit clears the persistence fault");
 
         handler.Snapshot = snapshot with { Entries = [Entry("rebased", 1)], LastSequence = 1 };
         var rebased = await Observe();
-        rebased.Status.ShouldBe(ReceiptReadinessStatus.Ready);
+        AssertReady(rebased);
         rebased.BaselineSequence.ShouldBe(6, "the delivery floor is in stored, not runner, sequence space");
         await using (var db = h.CreateObserverContext())
             (await db.TranscriptEntries.SingleAsync(t => t.AgentSessionId == h.SessionId && t.Uuid == "rebased"))
@@ -246,11 +265,30 @@ public partial class StandingResumeReceiptReadinessTests
             await db.AgentSessions.Where(s => s.Id == h.SessionId).ExecuteUpdateAsync(u => u
                 .SetProperty(s => s.RunnerId, "remote-fixture").SetProperty(s => s.RunnerStoreId, Guid.NewGuid())
                 .SetProperty(s => s.RunnerCwd, "/fixture"));
-        (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Ready, "stable remote ownership");
-        var timeoutEntered = Signal();
-        h.Runner.TranscriptPull = async (_, ct) => { timeoutEntered.TrySetResult(); await Task.Delay(Timeout.Infinite, ct); return snapshot; };
-        var timedOut = await Observe();
-        timeoutEntered.Task.IsCompleted.ShouldBeTrue();
+        AssertReady(await Observe(), "stable remote ownership");
+        var timeoutEntered = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releasePull = Signal();
+        h.Runner.TranscriptPull = async (_, ct) =>
+        {
+            timeoutEntered.TrySetResult(ct);
+            await releasePull.Task.WaitAsync(ct);
+            return snapshot;
+        };
+        var timingOut = Observe();
+        ReceiptReadinessObservation timedOut;
+        try
+        {
+            var token = await timeoutEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            clock.Advance(TimeSpan.FromMilliseconds(4999));
+            token.IsCancellationRequested.ShouldBeFalse();
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+            token.IsCancellationRequested.ShouldBeTrue("the five-second observation budget follows the injected clock");
+        }
+        finally
+        {
+            releasePull.TrySetResult();
+            timedOut = await timingOut;
+        }
         timedOut.Status.ShouldBe(ReceiptReadinessStatus.Unknown);
         timedOut.Reason.ShouldBe("observation_timeout");
         using var canceled = new CancellationTokenSource();

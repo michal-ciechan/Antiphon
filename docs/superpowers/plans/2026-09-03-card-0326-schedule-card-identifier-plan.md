@@ -4,7 +4,7 @@
 **Card:** CARD-0326 "`schedule.ps1 -Card` requires a raw guid, unlike every other card-addressing surface" (InProgress, Normal/Normal, rank 10)
 **Repro (from the card, live 2026-09-02):** `schedule.ps1 new -Card CARD-0325 -To InProgress ...` dies at JSON binding (`The JSON value could not be converted to ...CreateScheduleRequest. Path: $.cardId`). The same call with guid `bcae3d3e-a0c5-42b8-9a3b-84f97b28afce` succeeds.
 
-**Sources (verified this pass):** CARD-0326, `scripts/{card,schedule,delegate}.ps1`, `server/Application/Dtos/{ScheduleDtos,AgentTaskDtos,RoutingPinDtos}.cs`, `server/Application/Services/{ScheduleService,CardService,CardIdentifierScope,StandingAgentResolver,AgentTaskCardBinder,RoutingPinService}.cs`, `server/Api/Endpoints/{ScheduleEndpoints,CardEndpoints}.cs`, `tests/Antiphon.Tests/Application/{ScheduleEndpointsTests,ScheduleCardActionTests,CardIdentifierResolutionTests}.cs`, `client/src/api/schedules.ts`, `docs/{antiphon-api,ops-http,orchestration-loop}.md`, `server/Bundles/board-api.md`.
+**Sources (verified this pass):** CARD-0326, `scripts/{card,schedule,delegate}.ps1`, `server/Application/Dtos/{ScheduleDtos,AgentTaskDtos,RoutingPinDtos}.cs`, `server/Application/Services/{ScheduleService,CardService,CardIdentifierScope,StandingAgentResolver,AgentTaskCardBinder,RoutingPinService}.cs`, `server/Api/Endpoints/{ScheduleEndpoints,CardEndpoints}.cs`, `tests/Antiphon.Server.Notifications.Tests/Application/ScheduleEndpointsTests.cs`, `tests/Antiphon.Tests/Application/ScheduleCardActionTests.cs`, `tests/Antiphon.Server.Cards.Tests/Application/CardIdentifierResolutionTests.cs`, `client/src/api/schedules.ts`, `docs/{antiphon-api,ops-http,orchestration-loop}.md`, `server/Bundles/board-api.md`.
 
 ---
 
@@ -151,7 +151,7 @@ Optional, same class as the HTTP tests: `GET /api/schedules?cardId=CARD-N` retur
 No new `ScheduleCliE2ETests` case required. The CLI already forwards the string; the failure was binding. The HTTP preview test is the lock.
 
 ```powershell
-dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card0326/ --treenode-filter "/*/*/ScheduleEndpointsTests/*"
+dotnet run --project tests/Antiphon.Server.Notifications.Tests --property:OutputPath=bin-card0326/ -- --treenode-filter "/*/*/ScheduleEndpointsTests/*"
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card0326/ --treenode-filter "/*/*/ScheduleCardActionTests/*"
 ```
 

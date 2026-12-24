@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -411,13 +412,8 @@ public sealed partial class AttentionStore
             .Distinct()
             .ToListAsync(ct);
 
-    public Task<List<AgentSupervisionState>> ListContinuityHoldsAsync(CancellationToken ct) =>
-        db.AgentSupervisionStates.AsNoTracking().Include(s => s.Agent)
-            .Where(s => s.ContinuityHeldAt != null).ToListAsync(ct);
-
-    public Task<List<AgentSupervisionState>> ListHerdrFailureHoldsAsync(CancellationToken ct) =>
-        db.AgentSupervisionStates.AsNoTracking().Include(s => s.Agent)
-            .Where(s => s.HerdrFailureHeldAt != null).ToListAsync(ct);
+    public Task<List<StandingRecoveryCandidate>> ListStandingRecoveryCandidatesAsync(CancellationToken ct) =>
+        StandingRecoveryQuery.ListAsync(db, ct);
 
     public Task<string?> FindHerdrHoldEvidenceAsync(Guid agentId, DateTime heldAt, CancellationToken ct) =>
         db.AgentIncidents.AsNoTracking()

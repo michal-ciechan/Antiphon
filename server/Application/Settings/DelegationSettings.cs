@@ -764,6 +764,12 @@ public sealed class DelegationSettings
     public bool WorkspaceSlotsEnabled { get; set; }
 
     /// <summary>
+    /// CARD-2682. Allow automatic release of a published Linux slot while desktop sync is Pending.
+    /// Keep off until all eligible runners preserve unpublished work on an unreadable HEAD reflog.
+    /// </summary>
+    public bool ReleaseWorkspaceSlotsWhileSyncPending { get; set; }
+
+    /// <summary>
     /// CARD-0824 S1c (T-D-1). Which task roles may lease a workspace slot while <see cref="WorkspaceSlotsEnabled"/> is on:
     /// <c>*</c> (default: every role except Mutation), <c>none</c> (the soft rollback: no new leases, releases continue)
     /// or a comma-separated list of exact role names (<c>Plan,Investigate,TestDesign,Docs</c>). A single string, never an

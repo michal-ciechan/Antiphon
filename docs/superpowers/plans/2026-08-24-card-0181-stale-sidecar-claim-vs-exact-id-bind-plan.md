@@ -375,7 +375,7 @@ still a bind without C4 and the plan's recommendation stands.
   `RestoreTranscriptClaims`.
 - `Sidecar_retail_keeps_the_original_how`.
 
-**Server (`tests/Antiphon.Tests/Application/TranscriptBindingIncidentTests.cs`, additions)**
+**Server (`tests/Antiphon.Server.Notifications.Tests/Application/TranscriptBindingIncidentTests.cs`, additions)**
 
 - `ClaimRevoked_fault_records_TranscriptClaimRevoked_warning`
 - `ClaimRevoked_fault_is_critical_when_the_displaced_agent_is_channel_bound`

@@ -36,6 +36,7 @@ const ALL_KINDS: AttentionKind[] = [
   'DispatchHeld',
   'HerdrSupervisionHeld',
   'StandingContinuityDecision',
+  'StandingAgentUnavailable',
   'BlockedQuestion',
   'BlockedRunnerSync',
   'BlockedReportCompleted',
@@ -492,4 +493,21 @@ describe('attentionVisuals', () => {
     expect(homeBucketOf(item({ kind: 'SlotOrphan' as AttentionKind, severity: 'Warning' }))).toBe('review')
     expect(homeBucketOf(item({ kind: 'OccupancyDivergence' as AttentionKind, severity: 'Error' }))).toBe('broken')
   })
+})
+
+it('C2683_visual', () => {
+  const kind = 'StandingAgentUnavailable' as AttentionKind
+  const visual = visualOf(kind)
+  expect(visual.label).toMatch(/agent|recovery/i)
+  expect(visual.icon).toBeTruthy()
+  expect(visual.hint).toMatch(/open.*agent/i)
+  expect(ATTENTION_VISUALS[kind]).toBe(visual)
+  expect(ALL_KINDS.filter((entry) => entry === kind)).toHaveLength(1)
+  const agentId = '0713b081-10b8-4ec2-8ebd-296e885b38f3'
+  const conditionKey = 'standing-recovery:' + agentId.replaceAll('-', '')
+  const row = item({ kind, severity: 'Error', agentId, conditionKey, actions: ['OpenAgent'] })
+  expect(groupOf(row)).toBe('broken')
+  expect(keyOf(row)).toBe(conditionKey)
+  expect(targetOf(row)).toBe('/agents?agent=' + agentId)
+  expect(visualOf('UnknownFutureKind' as AttentionKind).label).toBe('Unknown kind')
 })

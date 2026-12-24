@@ -249,7 +249,7 @@ New cases in `tests/Antiphon.SessionRunner.Tests/TranscriptAdoptionSafetyTests.c
   gates.
 
 Regression: the existing 14 `TranscriptAdoptionSafetyTests` and the 4
-`tests/Antiphon.Tests/Application/TranscriptBindingIncidentTests.cs` stay green unmodified — that is
+`tests/Antiphon.Server.Notifications.Tests/Application/TranscriptBindingIncidentTests.cs` stay green unmodified — that is
 the proof no rule was loosened.
 
 Run (the always-on runner locks `bin/`; note the **forward** slash):

@@ -75,19 +75,12 @@ public sealed class AgentStore : IAgentStore
                 i.Id, i.AgentId!.Value, i.SessionId, i.Kind, i.Severity, i.Message, i.ExitCode, i.FailureReason, i.CreatedAt, i.ExitSignal))
             .ToListAsync(ct);
 
-    public Task<Dictionary<Guid, AgentSupervisionDto>> LoadSupervisionAsync(
+    public Task<Dictionary<Guid, AgentSupervisionState>> LoadSupervisionAsync(
         IReadOnlyCollection<Guid> agentIds, CancellationToken ct) =>
         db.AgentSupervisionStates
             .AsNoTracking()
             .Where(s => agentIds.Contains(s.AgentId))
-            .ToDictionaryAsync(
-                s => s.AgentId,
-                s => new AgentSupervisionDto(
-                    s.Suspended, s.ConsecutiveFailures, s.NextRestartAt, s.LastEscalationTier,
-                    s.HerdrConsecutiveFailures, s.HerdrFailureHeldAt, s.LastHerdrFailureKind,
-                    s.RestartBackoffFailures, s.ContinuityHeldAt, s.ContinuitySessionId, s.ContinuityReason, s.ContinuityEvidence,
-                    s.ContinuityResumeFailures),
-                ct);
+            .ToDictionaryAsync(s => s.AgentId, ct);
 
     public Task<List<AgentLiveSessionRow>> LoadLiveSessionsAsync(
         IReadOnlyCollection<Guid> sessionIds, SessionStatus[] liveStatuses, CancellationToken ct) =>

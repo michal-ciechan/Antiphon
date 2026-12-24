@@ -57,64 +57,17 @@ public sealed class SpecialistTaskRunnerDecisionTests
     private static readonly SpecialistSpec Spec = new(AgentTaskRole.Distill, "distill", "", "", "", "", "",
         AgentIncidentKind.CheckInterpreterUnavailable, "Distill");
 
-    private static (SpecialistTaskRunner Runner, DecisionStore Store) CreateRunner(
+    private static (SpecialistTaskRunner Runner, InMemorySpecialistTaskStore Store) CreateRunner(
         TimeProvider clock, IModelAvailability availability)
     {
         var db = new InMemoryDatabase();
         var unitOfWork = db.OpenUnitOfWork();
-        var store = new DecisionStore(unitOfWork);
+        var store = new InMemorySpecialistTaskStore(unitOfWork, new Agent
+        {
+            Id = Guid.NewGuid(), Name = "Distill", Slug = Spec.Slug, Kind = AgentKind.ClaudeCode,
+            ModelLevel = AgentModelLevel.Low, WorkingDirectory = "",
+        });
         return (new SpecialistTaskRunner(store, unitOfWork, new InMemorySetBasedWriter(db), clock,
             NullLogger.Instance, modelAvailability: availability), store);
-    }
-
-    internal sealed class DecisionStore : ISpecialistTaskStore
-    {
-        private AgentTask? _pending;
-
-        public DecisionStore(InMemoryUnitOfWork unitOfWork, Agent? seat = null)
-        {
-            Seat = seat ?? new Agent
-            {
-                Id = Guid.NewGuid(), Name = "Distill", Slug = Spec.Slug, Kind = AgentKind.ClaudeCode,
-                ModelLevel = AgentModelLevel.Low, WorkingDirectory = "",
-            };
-            Tasks = unitOfWork.Database.Table(new InMemoryRows<AgentTask>(t => t.Id), t => t.Id);
-            unitOfWork.Participate(() =>
-            {
-                if (_pending is { } task) Tasks.Insert(task);
-                _pending = null;
-            }, () => _pending = null);
-        }
-
-        public Agent Seat { get; }
-
-        public InMemoryRows<AgentTask> Tasks { get; }
-
-        public Task<Agent?> FindAgentBySlugAsync(string slug, CancellationToken ct) =>
-            Task.FromResult<Agent?>(slug == Seat.Slug ? Seat : null);
-
-        public Task<Agent?> FindAgentAsync(Guid? id, CancellationToken ct) =>
-            Task.FromResult<Agent?>(id == Seat.Id ? Seat : null);
-
-        public Task<AgentTask?> FindTaskAsync(Guid id, CancellationToken ct) =>
-            Task.FromResult(Tasks.FirstOrDefault(t => t.Id == id));
-
-        public Task<int> CountPendingAsync(Guid agentId, AgentTaskRole role, CancellationToken ct) =>
-            Task.FromResult(Tasks.Snapshot().Count(t => t.AgentId == agentId && t.Role == role
-                && t.Status is AgentTaskStatus.Queued or AgentTaskStatus.Dispatched or AgentTaskStatus.Working));
-
-        public Task<AgentSession?> FindSessionAsync(Guid id, CancellationToken ct) =>
-            throw new NotSupportedException();
-
-        public Task<bool> ClosesSeatAsync(Guid agentId, CancellationToken ct) =>
-            throw new NotSupportedException();
-
-        public void AddRun(AgentTask task, AgentTaskEvent created) => _pending = task;
-        public void DetachRun(AgentTask task, AgentTaskEvent created) => _pending = null;
-
-        public Task<bool> HasIncidentSinceAsync(Guid agentId, AgentIncidentKind kind, DateTime since, CancellationToken ct) =>
-            throw new NotSupportedException();
-
-        public void AddIncident(AgentIncident incident) => throw new NotSupportedException();
     }
 }

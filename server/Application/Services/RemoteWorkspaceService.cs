@@ -605,18 +605,7 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
         AgentTask task, AgentTaskSyncDebt debt, CancellationToken ct,
         Func<CancellationToken, Task<bool>>? beginAttempt = null)
     {
-        var baseline = TaskProgressJson.TryReadBaseline(task.ProgressBaselineJson)?.Primary;
-        if (debt.TaskId != task.Id || debt.Attempt != task.Attempt
-            || !IsEligible(task)
-            || debt.WorktreePath != task.WorktreePath
-            || debt.RemoteWorktreePath != task.RemoteWorktreePath
-            || debt.RunnerId != task.RunnerId
-            || debt.RepositoryPath != task.RepoPath
-            || baseline is null
-            || debt.BaselineSha != baseline.LocalSha
-            || debt.FullRef != baseline.FullRef
-            || debt.EndpointFingerprint != baseline.Remote.EndpointFingerprint
-            || !GitObjectId.IsFull(debt.SourceSha))
+        if (!SettlementSyncWorkspaceSnapshot.MatchesSource(task, debt))
             return Task.FromResult(Outcome(RemoteSettlementSyncState.Refused,
                 RemoteSettlementSyncReasons.SettlementSyncSourceChanged));
         return SyncCoreAsync(task, [debt.SourceSha!], inspectMirror: false, ct, singleAttempt: true, beginAttempt);

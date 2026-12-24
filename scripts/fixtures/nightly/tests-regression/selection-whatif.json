@@ -59,7 +59,9 @@
       "server-capacityrecovery",
       "server-dataretention",
       "server-outbounddelivery",
-      "server-contextcompaction"
+      "server-contextcompaction",
+      "server-cards",
+      "server-notifications"
     ]
   },
   "trace": [

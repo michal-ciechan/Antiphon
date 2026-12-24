@@ -38,7 +38,7 @@ separately commissioned desktop lane; this task must not use that lane.
 | CP-2 | repair | `tests/Antiphon.Tests -> bin-3fa-final3/` | watermark | `/*/*/AgentTaskLandReceiptWatermarkTests/*` | V-1,V-2,V-3,R-1 | all listed, 0 failed | 36 | 5 | true |
 | CP-3 | repair | CP-2 | warmup | `/*/*/SessionStateWarmupTests/*` | V-1,R-2 | all listed, 0 failed | 16 | 2 | true |
 | CP-4 | repair | `tests/Antiphon.Server.Channels.Tests -> bin-c1548-channels-cp-4/` | inbound-recovery | `/*/*/ChannelInboundRecoveryTests/*` | V-1,R-2 | all listed, 0 failed | 27 | 5 | true |
-| CP-5 | repair | CP-2 | card-correction | `/*/*/CardCorrectionIntegrationTests/*` | V-4,R-3 | all listed, 0 failed | 43 | 3 | true |
+| CP-5 | repair | `tests/Antiphon.Server.Cards.Tests -> bin-cards-cp-5/` | card-correction | `/*/*/CardCorrectionIntegrationTests/*` | V-4,R-3 | all listed, 0 failed | 43 | 3 | true |
 
 ### Cost
 

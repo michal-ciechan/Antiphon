@@ -50,7 +50,8 @@ S1; S2 must rerun it green. Each group uses a fresh isolated output.
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-r14-red/` | regression-red | `/*/*/ProjectCascadeForeignKeyTests/Pipeline*` | V-1, V-2, R-1 | all 3 methods; V-1/V-2 expected red before fix | 6 | 5 |
 | CP-2 | S2 | `tests/Antiphon.Tests -> bin-r14-repair/` | cascade | `/*/*/ProjectCascadeForeignKeyTests/*` | V-1, V-2, R-1 | all listed, 0 failed | 47 | 5 |
-| CP-3 | S2 | CP-2 | adjacent | `/*/*/(ProjectDeletionTests*)\|(BoardProjectArchiveApiTests*)\|(ProjectServiceTests*)/*` | R-2 | all listed, 0 failed | 1 | 2 |
+| CP-3 | S2 | CP-2 | adjacent | `/*/*/(ProjectDeletionTests*)\|(ProjectServiceTests*)/*` | R-2 | Combined with CP-3-cards, all listed, 0 failed | 1 | 2 |
+| CP-3-cards | S2 | `tests/Antiphon.Server.Cards.Tests -> bin-cards-cp-3/` | adjacent-cards | `/*/*/BoardProjectArchiveApiTests*/*` | R-2 | Run the selected card and board cases. Apply the combined expectation in CP-3. | 1 | 2 |
 | CP-4 | S2 | CP-2 | unit | `/*/*/*/*[Category=Unit]` | R-3 | >= 1 executed, 0 failed | 1 | 10 |
 
 ### Execution correction
