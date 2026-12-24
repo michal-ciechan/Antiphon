@@ -640,6 +640,33 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
         }
     }
 
+    // CARD-2693 D-1: a cancellation the caller did not ask for is an ordinary failure of one step.
+    [Test]
+    public async Task StrayCancellationDoesNotAbortTheTick()
+    {
+        await using var f = await Scenario.CreateAsync(receiver);
+        var faulted = f.Add();
+        var peer = f.Add();
+        await f.Db.SaveChangesAsync(Ct);
+        f.SinkFault.CancelOn = "\"ContinuityHeldAt\"";
+        await f.TickAsync();
+        f.Probes.ShouldBe(1);
+        (await f.Db.Alerts.CountAsync(Ct)).ShouldBe(0);
+
+        f.SinkFault.CancelOn = null;
+        f.WriteFault.AgentId = faulted.Id;
+        f.WriteFault.Failure = () => new TaskCanceledException("fixture deadline elapsed");
+        await f.TickAsync();
+        f.Probes.ShouldBe(2);
+        (await f.ErrorsAsync(faulted)).ShouldBeEmpty();
+        (await f.ErrorsAsync(peer)).ShouldHaveSingleItem();
+
+        f.WriteFault.AgentId = null;
+        await f.TickAsync();
+        (await f.ErrorsAsync(faulted)).ShouldHaveSingleItem();
+        (await f.ErrorsAsync(peer)).ShouldHaveSingleItem();
+    }
+
     [Test]
     public async Task FreshHasOneOwner()
     {
@@ -812,6 +839,7 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
     private sealed class WriteFailure : SaveChangesInterceptor
     {
         public Guid? AgentId { get; set; }
+        public Func<Exception> Failure { get; set; } = () => new IOException("fixture alert save failed");
         public int Attempts { get; private set; }
         public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
             InterceptionResult<int> result, CancellationToken cancellationToken = default)
@@ -820,7 +848,7 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
                     .Any(e => e.State == EntityState.Added && e.Entity.AgentId == AgentId))
             {
                 Attempts++;
-                throw new IOException("fixture alert save failed");
+                throw Failure();
             }
             return ValueTask.FromResult(result);
         }
@@ -829,10 +857,13 @@ public class C2683StandingRecoveryTests(C2683StandingRecoveryTests.Receiver rece
     private sealed class SinkFailure : DbCommandInterceptor
     {
         public bool Enabled { get; set; }
+        public string? CancelOn { get; set; }
         public int Attempts { get; private set; }
         public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
             CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
         {
+            if (CancelOn is not null && command.CommandText.Contains(CancelOn))
+                throw new TaskCanceledException("fixture deadline elapsed");
             if (Enabled && command.CommandText.Contains("FROM \"ChatChannels\""))
             {
                 Attempts++;
