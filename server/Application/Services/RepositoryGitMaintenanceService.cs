@@ -8,8 +8,8 @@ using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
 
-/// <summary>One repository after a nightly pass: what the pass did, the counts it left, and the
-/// <c>*.lock</c> files under <c>.git</c> written during a step that was stopped by its limit or by cancellation.</summary>
+/// <summary>One repository after a nightly pass: what the pass did, the counts it left, and the locks a step
+/// stopped by its limit or by cancellation could have taken that were written while it ran.</summary>
 public sealed record RepositoryGitMaintenanceObservation(
     string Repository, string Outcome, string? Reason, int LooseObjects, int Packs, int LooseRefs, DateTimeOffset ObservedAt,
     IReadOnlyList<RepositoryGitLeftLock> LeftLocks);
@@ -28,8 +28,8 @@ public sealed record RepositoryGitLeftLock(string Path, DateTime WrittenUtc);
 /// or confirm phase or a release cut, nightly or Impact run holds the native-run lock on this machine,
 /// and it stops for a repository whose <c>objects/maintenance.lock</c> exists: git would skip the work
 /// and still exit 0. A step stopped by its limit or by cancellation stops that repository and records
-/// the <c>*.lock</c> files under <c>.git</c> written since the step started, which the attention item
-/// names at once. It never deletes a lock and never runs <c>git gc</c>.
+/// the locks that step could have taken that were written since it started, with their write times
+/// (<see cref="LocksWrittenSince"/>). It never deletes a lock and never runs <c>git gc</c>.
 /// <para>
 /// The gate is read before each step, not held during it. A land that starts while a step runs is
 /// not blocked. loose-objects and incremental-repack run safely beside it, but pack-refs holds
@@ -129,25 +129,49 @@ public sealed class RepositoryGitMaintenanceService(
             if (stopped is not null)
             {
                 failed.Add(stopped);
-                return ("failed", string.Join(",", failed), LocksWrittenSince(repository, started));
+                return ("failed", string.Join(",", failed), LocksWrittenSince(repository, task, started));
             }
         }
 
         return failed.Count == 0 ? ("ran", null, []) : ("failed", string.Join(",", failed), []);
     }
 
-    /// <summary>The <c>*.lock</c> files under <c>.git</c> written at or after <paramref name="startedUtc"/>.</summary>
-    internal static IReadOnlyList<RepositoryGitLeftLock> LocksWrittenSince(string repository, DateTime startedUtc)
+    /// <summary>The locks <paramref name="task"/> could have taken that were written at or after
+    /// <paramref name="startedUtc"/>: <c>objects/maintenance.lock</c>, and <c>packed-refs.lock</c> and <c>refs/**</c> for
+    /// pack-refs, <c>objects/info/**</c> for commit-graph, <c>objects/pack/multi-pack-index.lock</c> for
+    /// incremental-repack. Never <c>.git/worktrees/**</c> or <c>index.lock</c>: another worktree's git holds those.</summary>
+    internal static IReadOnlyList<RepositoryGitLeftLock> LocksWrittenSince(string repository, string task, DateTime startedUtc)
     {
+        var gitDir = Path.Combine(repository, ".git");
         var since = startedUtc - LockClockSlack;
+        string[] candidates = task switch
+        {
+            "pack-refs" => [Path.Combine(gitDir, "packed-refs.lock"), .. LocksUnder(Path.Combine(gitDir, "refs"))],
+            "commit-graph" => LocksUnder(Path.Combine(gitDir, "objects", "info")),
+            "incremental-repack" => [Path.Combine(gitDir, "objects", "pack", "multi-pack-index.lock")],
+            _ => [],
+        };
+        var found = new List<RepositoryGitLeftLock>();
+        foreach (var path in candidates.Append(MaintenanceLockPath(repository)))
+        {
+            try
+            {
+                if (File.Exists(path) && File.GetLastWriteTimeUtc(path) is var written && written >= since)
+                    found.Add(new RepositoryGitLeftLock(path, written));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        return found.OrderBy(l => l.Path, StringComparer.Ordinal).ToList();
+    }
+
+    private static string[] LocksUnder(string directory)
+    {
         try
         {
-            return Directory.EnumerateFiles(Path.Combine(repository, ".git"), "*.lock",
+            return Directory.Exists(directory)
+                ? Directory.GetFiles(directory, "*.lock",
                     new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 })
-                .Select(file => new RepositoryGitLeftLock(file, File.GetLastWriteTimeUtc(file)))
-                .Where(l => l.WrittenUtc >= since)
-                .OrderBy(l => l.Path, StringComparer.Ordinal)
-                .ToList();
+                : [];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -231,7 +255,7 @@ public sealed class RepositoryGitMaintenanceService(
 
 /// <summary>
 /// CARD-2711. The last pass's observations, and the attention they raise. Process-local: after a
-/// restart nothing is raised until the next pass. The lock is read live, so deleting it clears the item.
+/// restart nothing is raised until the next pass. The locks are read live, so deleting one clears the item.
 /// </summary>
 public sealed class RepositoryGitMaintenanceState(IOptions<RepositoryGitMaintenanceSettings> settings, TimeProvider clock)
 {
@@ -257,11 +281,11 @@ public sealed class RepositoryGitMaintenanceState(IOptions<RepositoryGitMaintena
             var actions = new List<string>();
             DateTime since = row.ObservedAt.UtcDateTime;
             var lockPath = RepositoryGitMaintenanceService.MaintenanceLockPath(row.Repository);
-            var left = row.LeftLocks.Select(l => l.Path).Where(File.Exists).ToList();
+            var left = row.LeftLocks.Where(l => StillLeft(l, now)).Select(l => l.Path).ToList();
             if (left.Count > 0)
             {
-                problems.Add("the stopped step (" + row.Reason + ") left " + string.Join(", ", left));
-                actions.Add("Check that no git process is running in this repository, then delete each lock it left by hand");
+                problems.Add("the stopped step (" + row.Reason + ") may have left " + string.Join(", ", left));
+                actions.Add("Check that no git process is running in this repository, then delete each such lock by hand");
             }
 
             DateTime? lockWritten = null;
@@ -299,6 +323,21 @@ public sealed class RepositoryGitMaintenanceState(IOptions<RepositoryGitMaintena
                 ConditionKey: "repository-git-maintenance:" + row.Repository));
         }
         return items;
+    }
+
+    /// <summary>The same file the step left (same write time), at least <see cref="LeftLockMinimumAge"/> old. A lock
+    /// deleted and re-created by a later git has a new write time; a live git's brief hold is younger.</summary>
+    private static bool StillLeft(RepositoryGitLeftLock left, DateTime now)
+    {
+        try
+        {
+            return File.Exists(left.Path) && File.GetLastWriteTimeUtc(left.Path) == left.WrittenUtc
+                && now - left.WrittenUtc >= LeftLockMinimumAge;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     private static string Count(string what, int value, int limit) =>
