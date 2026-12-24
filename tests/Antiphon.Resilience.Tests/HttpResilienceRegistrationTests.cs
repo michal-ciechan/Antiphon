@@ -21,6 +21,7 @@ using TUnit.Core;
 namespace Antiphon.Tests.Infrastructure.Resilience;
 
 [Category("Unit")]
+[NotInParallel("antiphon-resilience-meter")]
 public class HttpResilienceRegistrationTests
 {
     [Test]

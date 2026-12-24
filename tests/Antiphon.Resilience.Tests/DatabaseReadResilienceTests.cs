@@ -20,6 +20,7 @@ using TUnit.Core;
 namespace Antiphon.Tests.Infrastructure.Resilience;
 
 [Category("Integration")]
+[NotInParallel("antiphon-resilience-meter")]
 public class DatabaseReadResilienceTests
 {
     [Test]
