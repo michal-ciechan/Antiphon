@@ -4,32 +4,28 @@ const states = (id: string) => `review-review-runs-states--${id}`
 
 export default [
   {
-    id: 'runs-groups', area: 'Review list', title: 'The list grouped by whose move it is',
-    asked: 'Grouped by whose move. Keep the table density, separate taken from not taken and mine from the team, two or three lines '
-      + 'per pull request, '
-      + 'owner and wait in one cell, columns that line up.',
+    id: 'runs-rows', area: 'Review list', title: 'Two-line rows, in the cards you have today',
+    asked: 'Second round. You said: “I like the new data rows double height with more info, but I prefer the collapsible cards in the '
+      + 'previous design”.',
     changed: [
-      'One table with one set of columns. Yours comes first (to decide, to fix), then your pull requests, then your team, each split '
-        + 'into “nobody has taken” and “taken”.',
-      'Two lines per pull request: the whole title, and under it the findings, checks and why it waits.',
-      'Who has it, their team and how long it has waited are one cell. The longest wait is on top, and it turns red after 4 working hours.',
+      'The cards stay as they are: the same sections in the same order, folding, hiding, and your choices kept with your account.',
+      'Inside them each review has two lines: the whole title, and under it the findings, checks and why it waits.',
+      'Who has it, their team and how long it has waited are one cell. The time turns red after 4 working hours, and the card says how '
+        + 'many are late.',
+      'In your pull requests and in a team’s card, what nobody has taken comes first, apart from what somebody has. The longest wait is on top.',
       'The next step is a button on the row: Decide, Not me, See findings, Remind, Take, or let Antiphon pick somebody.',
-      'Work that is not waiting for you or your team starts folded. On a phone each row folds onto a few lines.',
+      'The columns line up from the first card to the last, also in “Everything else”, which had a table of its own.',
     ],
     needs: 'The 4 hours are set on this page only. Reminders and the server’s own “late” still use each team’s limit, so set those to '
-      + '4 hours too. '
-      + 'Working time is only known for reviews that wait for a decision; other rows show plain time and never turn red. '
-      + 'Which groups you folded or hid is kept in the browser, not with your account as today’s sections are. '
-      + 'Assigning work nobody took after some time needs rotas on the server.',
+      + '4 hours too. Working time is only known for reviews that wait for a decision; other rows show plain time and never turn red. '
+      + '“Everything else” no longer shows the models used; they are on the review itself.',
     stories: [
-      { id: states('every-section'), name: 'Every group', height: 1500 },
-      { id: states('sections-very-busy'), name: 'A very busy day', height: 1500 },
+      { id: states('every-section'), name: 'Every card open', height: 1500 },
+      { id: states('sections-by-default'), name: 'As it opens', height: 1100 },
       { id: states('very-busy-on-phone'), name: 'On a phone', phone: true, height: 1500 },
     ],
-    parts: [
-      'The order of the groups', 'Taken and not taken as separate groups', 'Two lines per pull request', 'Owner, team and wait in one cell',
-      'Red after 4 working hours', 'The buttons on the row', 'Which groups start folded', 'The phone layout',
-    ],
+    parts: ['Two lines per review', 'Owner, team and wait in one cell', 'Red after 4 working hours', 'Taken apart from not taken',
+      'The buttons on the row', 'The same rows in “Everything else”', 'The phone layout'],
   },
   {
     id: 'runs-top', area: 'Review list', title: 'A much shorter top',

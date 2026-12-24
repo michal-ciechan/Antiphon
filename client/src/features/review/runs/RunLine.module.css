@@ -1,22 +1,12 @@
-/* One grid for every group, so the columns line up from the first row to the last. */
+/* The same grid in every card, so the columns line up from the first card to the last. */
 .root {
   container-type: inline-size;
 }
 
-.row,
-.columns {
+.row {
   display: grid;
   grid-template-columns: 20px 148px minmax(0, 1fr) 150px 232px 138px;
   column-gap: 12px;
-  padding: 0 10px;
-}
-
-.columns {
-  height: 24px;
-  align-items: center;
-}
-
-.row {
   grid-template-areas: 'pick ref title state who action';
   align-items: center;
   min-height: 46px;
@@ -45,20 +35,6 @@
 .row:focus-within [data-testid='review-run-ignore'],
 .row [data-testid='review-run-ignore'][data-ignored='true'] { opacity: 1; }
 
-.band {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 30px;
-  padding: 0 10px;
-  background: var(--mantine-color-dark-6);
-  border-top: 1px solid var(--mantine-color-dark-4);
-}
-
-.band .hide { opacity: 0; }
-.band:hover .hide,
-.band .hide:focus-visible { opacity: 1; }
-
 .health { flex-shrink: 0; max-width: 100%; }
 .health:empty { display: none; }
 
@@ -75,30 +51,28 @@
 }
 
 @container (max-width: 1080px) {
-  .row,
-  .columns { grid-template-columns: 20px 140px minmax(0, 1fr) 112px 172px 138px; column-gap: 8px; }
+  .row { grid-template-columns: 20px 140px minmax(0, 1fr) 112px 172px 138px; column-gap: 8px; }
 }
 
 @container (max-width: 800px) {
-  .columns,
   .pick { display: none; }
 
   .row {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
       'title title'
-      'ref who'
-      'state action';
+      'ref state'
+      'who action';
     row-gap: 4px;
     padding-top: 8px;
     padding-bottom: 8px;
   }
 
-  .who { width: 172px; }
+  .who [aria-hidden] { display: none; }
   .title .line + .line { flex-wrap: wrap; }
   .row [data-testid='review-run-ignore'] { opacity: 0.6; }
   .why { flex-basis: 100%; }
-  .hint { display: none; }
-  .band .hide { opacity: 1; }
-  .state { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; }
+  .state { text-align: right; }
 }
+
+.split { padding: 6px 4px 2px; }

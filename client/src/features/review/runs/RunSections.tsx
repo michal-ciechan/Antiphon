@@ -17,7 +17,7 @@ import {
   Tooltip,
   UnstyledButton,
 } from '@mantine/core'
-import { useState, type ReactNode } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import { TbChevronDown, TbChevronRight, TbEyeOff, TbLayoutList, TbTrash } from 'react-icons/tb'
 import { Link } from 'react-router'
 import type { ReviewRunSummaryDto } from '../../../api/reviewEngine'
@@ -35,7 +35,10 @@ import { QueuePositionBadge } from '../components/QueuePositionBadge'
 import { byQueuePosition } from '../components/queuePosition'
 import { CostText } from '../components/CostText'
 import { RunAuthor } from './RunAuthor'
+import { RunLine } from './RunLine'
+import { byMine, byNeed, LATE_MINUTES, partInMine, useRunLines, waitOf, type RunPart } from './runLineModel'
 import classes from './RunSections.module.css'
+import lineClasses from './RunLine.module.css'
 
 /** One section on screen: its key (in the URL and the remembered choices), title, count and body. */
 export interface SectionBlock {
@@ -52,6 +55,8 @@ export interface SectionBlock {
   own?: QueueSectionDto
   /** GitHub #344: how many of the section's runs the viewer ignores (left out of `count` and the body while the section hides them) */
   ignored?: number
+  /** With the two-line rows: how many wait longer than 4 working hours. */
+  late?: number
 }
 
 /**
@@ -68,6 +73,7 @@ export function RunSectionsView({
   view,
   login,
   rest,
+  board = false,
 }: {
   builtIn: RunSections
   custom: Map<string, ReviewRunSummaryDto[]>
@@ -75,8 +81,13 @@ export function RunSectionsView({
   login: string
   /** The "Everything else" body: the runs grid (table or board) over `builtIn.rest` (GitHub #344: the runs the section shows). */
   rest: ReactNode | ((runs: ReviewRunSummaryDto[]) => ReactNode)
+  /** `rest` is the board, which the two-line rows do not replace. */
+  board?: boolean
 }) {
   // GitHub #344: each section hides the viewer's ignored PRs, shows them dimmed, or lists only them (remembered per section).
+  const lines = useRunLines()
+  const late = (runs: ReviewRunSummaryDto[]) => (lines
+    ? runs.filter((run) => waitOf(run, run.openGate ? lines.items.get(run.openGate.id) : undefined, lines.now).tone === 'late').length : 0)
   const part = (key: string, runs: ReviewRunSummaryDto[]) => splitIgnored(runs, (run) => run, view.ignoredMode(key))
   const teamBlocks = (teams: TeamSection[], prefix: string, color: string, testId: string, hint?: string) =>
     teams.map((team) => {
@@ -84,7 +95,7 @@ export function RunSectionsView({
       const { shown, ignored } = part(key, team.runs)
       return {
         key, title: `Waiting for ${team.team}`, count: shown.length, ignored, color, testId,
-        hint, body: <SectionRows runs={shown} login={login} pickUp empty="" />,
+        hint, body: <SectionRows runs={shown} login={login} pickUp split empty="" />, late: late(shown),
       }
     })
   const simple = (key: Exclude<keyof RunSections, 'teams' | 'otherTeams'>, color: string, body: (runs: ReviewRunSummaryDto[]) => ReactNode,
@@ -92,21 +103,21 @@ export function RunSectionsView({
     const { shown, ignored } = part(key, builtIn[key])
     return [
       { key, title: view.sections.find((s) => s.builtIn === key)?.name ?? key, count: shown.length, ignored, color,
-        testId: `review-run-section-${key}`, body: body(shown), hint },
+        testId: `review-run-section-${key}`, body: body(shown), hint, late: late(shown) },
     ]
   }
   const blocks: SectionBlock[] = view.sections.flatMap((section): SectionBlock[] => {
     switch (section.builtIn) {
       case 'me':
-        return simple('me', 'pink', (runs) => <SectionRows runs={runs} login={login} empty="Nothing waits on you." />)
+        return simple('me', 'pink', (runs) => <SectionRows runs={lines ? byMine(runs, login) : runs} login={login} partOf={(run) => partInMine(run, login)} empty="Nothing waits on you." />)
       case 'my-prs': {
         // GitHub #288: who each of the viewer's own PRs waits on.
         const { shown, ignored } = part('my-prs', builtIn.myPrs)
         return [
           {
-            key: 'my-prs', title: section.name, count: shown.length, ignored, color: 'grape', testId: 'review-run-section-my-prs',
+            key: 'my-prs', title: section.name, count: shown.length, ignored, color: 'grape', testId: 'review-run-section-my-prs', late: late(shown),
             body: (
-              <SectionRows runs={shown} login={login} empty="None of your PRs waits on anyone."
+              <SectionRows runs={shown} login={login} split empty="None of your PRs waits on anyone."
                 detail={(run) =>
                   run.openGate?.assigneeLogin ? (
                     <>
@@ -127,7 +138,8 @@ export function RunSectionsView({
       case 'anyone':
         // GitHub #361: each row says what is missing (the author, the owner team) and how to fix it.
         return simple('anyone', 'yellow', (runs) => (
-          <SectionRows runs={runs} login={login} pickUp empty="No run waits on a person without an owner or a resolved author." detail={unownedReason} />
+          <SectionRows runs={runs} login={login} pickUp empty="No run waits on a person without an owner or a resolved author." detail={unownedReason} split
+            partOf={() => 'unowned'} />
         ))
       case 'fixes':
         // GitHub #361: every row shows its author, so this section needs no detail of its own.
@@ -145,7 +157,8 @@ export function RunSectionsView({
       case 'finished':
         return simple('finished', 'gray', (runs) => <SectionRows runs={runs} login={login} empty="" />, 'Merged, closed or skipped')
       case 'rest':
-        return simple('rest', 'gray', (runs) => (typeof rest === 'function' ? rest(runs) : rest), 'Waiting on the bot, for checks, or approved')
+        return simple('rest', 'gray', (runs) => (lines && !board ? <SectionRows runs={runs} login={login} empty="" />
+          : typeof rest === 'function' ? rest(runs) : rest), 'Waiting on the bot, for checks, or approved')
       default: {
         const { shown, ignored } = part(section.key, custom.get(section.key) ?? [])
         return [
@@ -277,6 +290,11 @@ function SectionPaper({
                 (+{ignored} ignored)
               </Text>
             )}
+            {(block.late ?? 0) > 0 && (
+              <Tooltip label={`${block.late} waiting longer than ${LATE_MINUTES / 60} working hours`}>
+                <Text size="xs" c="danger.4" style={{ whiteSpace: 'nowrap' }} data-testid="review-run-section-late">{block.late} late</Text>
+              </Tooltip>
+            )}
             {block.own && (
               <Badge size="xs" variant="outline" color="gray" tt="none">
                 yours
@@ -407,11 +425,13 @@ function EvalRows({ runs, login }: { runs: ReviewRunSummaryDto[]; login: string 
 }
 
 function SectionRows({
-  runs,
+  runs: given,
   login,
   pickUp = false,
   empty,
   detail,
+  split = false,
+  partOf,
 }: {
   runs: ReviewRunSummaryDto[]
   login: string
@@ -419,7 +439,12 @@ function SectionRows({
   empty: string
   /** GitHub #285: one more cell, before the owners (the current step, the failure reason, the author or the eval case) */
   detail?: (run: ReviewRunSummaryDto) => ReactNode
+  /** With the two-line rows: what nobody has taken first, apart from what somebody has. */
+  split?: boolean
+  partOf?: (run: ReviewRunSummaryDto) => RunPart
 }) {
+  const lines = useRunLines()
+  const runs = lines && split ? byNeed(given) : given
   const assign = useAssignGate()
   const ignore = useIgnoreRun(login)
   const ignoreKey = useIgnoreKey(login)
@@ -427,6 +452,7 @@ function SectionRows({
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [anchor, setAnchor] = useState<number | null>(null)
   const picked = runs.filter((run) => selected.has(run.id))
+  const both = split && runs.some((run) => claimedBy(run)) && runs.some((run) => !claimedBy(run))
   if (runs.length === 0)
     return empty ? (
       <Text size="xs" c="dimmed">
@@ -463,6 +489,23 @@ function SectionRows({
           </Button>
         </Group>
       )}
+    {lines ? (
+      <Box className={lineClasses.root}>
+        {runs.map((run, index) => {
+          const taken = !!claimedBy(run)
+          const starts = index === 0 || taken !== !!claimedBy(runs[index - 1])
+          return (
+            <Fragment key={run.id}>
+              {both && starts && (
+                <Text size="xs" c="dimmed" className={lineClasses.split}>{taken ? 'Taken' : 'Nobody has taken these'}</Text>
+              )}
+              <RunLine run={run} part={partOf?.(run) ?? null} item={run.openGate ? lines.items.get(run.openGate.id) : undefined} login={login}
+                now={lines.now} picked={selected.has(run.id)} onPick={(shift) => pick(index, !selected.has(run.id), shift)} />
+            </Fragment>
+          )
+        })}
+      </Box>
+    ) : (
     <Table verticalSpacing={4} highlightOnHover className={classes.stacked}>
       <Table.Tbody>
         {runs.map((run, index) => {
@@ -541,6 +584,7 @@ function SectionRows({
         })}
       </Table.Tbody>
     </Table>
+    )}
     </>
   )
 }

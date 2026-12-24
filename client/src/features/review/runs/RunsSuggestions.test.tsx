@@ -20,26 +20,27 @@ afterEach(() => {
 const page = () => renderWithProviders(<SuggestionContext.Provider value="all"><ReviewRunsPage /></SuggestionContext.Provider>)
 
 describe('the review list with its suggestions on', () => {
-  it('groups by whose move it is, and remembers a folded group', async () => {
+  it('keeps the cards, with two-line rows in them', async () => {
     const user = userEvent.setup()
     page()
-    const group = await screen.findByRole('region', { name: 'Your team: nobody has taken these' })
-    expect(within(group).getAllByTestId('review-run-group-row').length).toBeGreaterThan(0)
-    await user.click(within(group).getByRole('button', { expanded: true }))
-    expect(within(group).queryAllByTestId('review-run-group-row')).toHaveLength(0)
-    expect(window.localStorage.getItem('antiphon.review.runs.groups')).toContain('"team-open":true')
+    const card = (await screen.findAllByTestId('review-run-section-team'))[0]
+    expect(within(card).getAllByTestId('review-run-section-row').length).toBeGreaterThan(0)
+    expect(within(card).getAllByTestId('review-run-line-wait').length).toBeGreaterThan(0)
+    const fold = within(card).getByRole('button', { expanded: true })
+    await user.click(fold)
+    expect(fold).toHaveAttribute('aria-expanded', 'false')
   })
 
   it('takes a review from the row, and it moves to yours', async () => {
     const user = userEvent.setup()
     page()
-    const team = await screen.findByRole('region', { name: 'Your team: nobody has taken these' })
-    const row = within(team).getAllByTestId('review-run-group-row')[0]
+    const team = (await screen.findAllByTestId('review-run-section-team'))[0]
+    const row = within(team).getAllByTestId('review-run-section-row')[0]
     const id = row.getAttribute('data-run')
     await user.click(within(row).getByTestId('review-run-pick-up'))
     await waitFor(() => {
-      const yours = screen.getByRole('region', { name: 'Yours: needs your decision' })
-      expect(within(yours).getAllByTestId('review-run-group-row').map((r) => r.getAttribute('data-run'))).toContain(id)
+      const yours = screen.getByTestId('review-run-section-me')
+      expect(within(yours).getAllByTestId('review-run-section-row').map((r) => r.getAttribute('data-run'))).toContain(id)
     })
   })
 

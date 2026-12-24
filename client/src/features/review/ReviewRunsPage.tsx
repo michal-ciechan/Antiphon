@@ -29,7 +29,7 @@ import { RunsKpiStrip } from './runs/RunsKpiStrip'
 import { RunsTable } from './runs/RunsTable'
 import { AddSectionButton, RunSectionsView } from './runs/RunSections'
 import { readSectionsPrefs, sectionRuns, storeSectionsPrefs, type RunSectionsPrefs } from './runs/runSectionModel'
-import { RunGroups } from './runs/RunGroups'
+import { RunLinesProvider } from './runs/RunLine'
 import { RunsTop, type RunsLayout } from './runs/RunsTop'
 import { SectionFilterChips } from './queue/SectionFilterChips'
 import { useSuggestion } from '../../shared/suggestions'
@@ -525,7 +525,7 @@ function RunsList({
   const statuses = showFinished ? STATUS_ORDER : STATUS_ORDER.filter((s) => !FINISHED_STATUSES.includes(s))
   const filters = useReviewUiStore((s) => s.runsFilters)
   const patch = useReviewUiStore((s) => s.patchRunsFilters)
-  const grouped = useSuggestion('runs-groups')
+  const twoLines = useSuggestion('runs-rows')
   const savedFilters = useSuggestion('runs-saved-filters')
   const sectionView = useSectionView()
   const [urlParams] = useSearchParams()
@@ -570,6 +570,10 @@ function RunsList({
     }
   }, [sections])
   const grid = (runs: ReviewRunSummaryDto[]) => (view === 'table' ? <RunsTable runs={runs} now={now} /> : <RunsBoard runs={runs} now={now} />)
+  const sectionCards = sections && (
+    <RunSectionsView builtIn={sections} custom={placement.sections} login={login} rest={grid} board={view === 'board'}
+      view={savedFilters ? { ...sectionView, sections: sectionView.sections.filter((x) => x.builtIn) } : sectionView} />
+  )
   return (
     <>
       {shortTop ? (
@@ -632,17 +636,7 @@ function RunsList({
         </>
       )}
 
-      {sectioned && grouped && me ? (
-        view === 'board' ? <RunsBoard runs={rows} now={now} /> : (
-          <RunGroups runs={placement.rest} viewer={{ login: me.login, teams: me.teams ?? [] }} now={now}
-            custom={custom.map((c) => ({ key: c.key, title: c.name, query: c.query ?? '', runs: placement.sections.get(c.key) ?? [] }))} />
-        )
-      ) : sectioned ? (
-        <RunSectionsView builtIn={sections} custom={placement.sections} login={login} rest={grid}
-          view={savedFilters ? { ...sectionView, sections: sectionView.sections.filter((x) => x.builtIn) } : sectionView} />
-      ) : (
-        grid(rows)
-      )}
+      {sectioned ? (twoLines ? <RunLinesProvider login={login} now={now}>{sectionCards}</RunLinesProvider> : sectionCards) : grid(rows)}
 
       <Group justify="space-between" px={4}>
         <Text size="xs" c="dimmed">

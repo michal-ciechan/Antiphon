@@ -3,8 +3,9 @@ import { act, renderWithProviders, screen, userEvent, waitFor, within } from '..
 import { forceReviewApiMode } from '../reviewApi'
 import { ReviewRunsPage } from '../ReviewRunsPage'
 import { EMPTY_RUNS_FILTERS, useReviewUiStore } from '../useReviewUiStore'
-import type { ReviewRunSummaryDto } from '../../../api/reviewEngine'
+import type { QueueItemDto, ReviewRunSummaryDto } from '../../../api/reviewEngine'
 import { BUILT_IN_SECTIONS, type SectionView } from '../queue/queueSections'
+import { RunLinesContext } from './runLineModel'
 import { RUN_SECTIONS_STORAGE_KEY, sectionRuns } from './runSectionModel'
 import { RunSectionsView } from './RunSections'
 
@@ -100,6 +101,46 @@ describe('GH285 built-in sections', () => {
     expect(within(group).getByText('golden · eval ab12 · candidate')).toBeInTheDocument()
     expect(within(group).getByText(/2 runs/)).toBeInTheDocument()
     expect(within(group).getAllByTestId('review-run-section-detail').map((d) => d.textContent)).toEqual(['one', 'two'])
+  })
+})
+
+// Suggestion `runs-rows`: the same cards with two lines per review.
+describe('two-line rows in the cards', () => {
+  const gated = (id: string, openedAt: string, o: { author?: string; assignee?: string } = {}) =>
+    ({
+      id, status: 'AtGate', stage: 'Approval', waitingOn: 'Humans', round: 1, botOnlyRounds: 0, costUsd: 0, updatedAt: openedAt,
+      subject: { repo: 'acme/api', prNumber: 1, title: `PR ${id}`, authorLogin: o.author ?? 'dana', owners: [{ kind: 'Team', name: '@org/platform' }] },
+      openGate: { id: `g-${id}`, kind: 'ApprovalGate', title: 'Approval gate', openedAt, assignee: o.assignee ?? null,
+        assigneeLogin: o.assignee ?? null, addressedTo: [], addressedPersonally: [], teamKey: '@org/platform' },
+    }) as unknown as ReviewRunSummaryDto
+  const view = {
+    sections: BUILT_IN_SECTIONS, custom: [], isCollapsed: () => false, isHidden: () => false, setCollapsed: () => {}, setHidden: () => {},
+    ignoredMode: () => 'hide', setIgnoredMode: () => {}, removeSection: async () => {},
+  } as unknown as SectionView
+  const runs = [
+    gated('taken', '2026-12-13T09:00:00Z', { assignee: 'kim' }), gated('new', '2026-12-15T09:00:00Z'), gated('old', '2026-12-14T09:00:00Z'),
+    gated('mine', '2026-12-15T09:00:00Z', { assignee: 'lee' }),
+  ]
+  const cards = () => (
+    <RunSectionsView builtIn={sectionRuns(runs, { login: 'lee', teams: ['@org/platform'] })} custom={new Map()} view={view} login="lee" rest={null} />
+  )
+  const order = (testId: string) => within(screen.getByTestId(testId)).getAllByTestId('review-run-section-row').map((r) => r.dataset.run)
+
+  it('lists what nobody has taken first, the longest wait on top, and names both parts', () => {
+    const items = new Map([['g-old', { ageWorkingMinutes: 300, gate: { reasons: [] } } as unknown as QueueItemDto]])
+    renderWithProviders(<RunLinesContext.Provider value={{ items, now: Date.parse('2026-12-15T12:00:00Z') }}>{cards()}</RunLinesContext.Provider>)
+    expect(order('review-run-section-team')).toEqual(['old', 'new', 'taken'])
+    const team = within(screen.getByTestId('review-run-section-team'))
+    expect(team.getAllByText(/^(Nobody has taken these|Taken)$/).map((e) => e.textContent)).toEqual(['Nobody has taken these', 'Taken'])
+    expect(team.getByTestId('review-run-section-late').textContent).toBe('1 late')
+    expect(within(screen.getByTestId('review-run-section-me')).getByRole('link', { name: 'Decide' })).toBeInTheDocument()
+  })
+
+  it('changes nothing without the switch', () => {
+    renderWithProviders(cards())
+    expect(screen.queryByText('Nobody has taken these')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('review-run-section-late')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Decide' })).not.toBeInTheDocument()
   })
 })
 
