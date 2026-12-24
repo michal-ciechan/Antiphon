@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Antiphon.Server.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261224170704_AgentTaskOwnWorktree")]
+    [Migration("20261224185416_AgentTaskOwnWorktree")]
     partial class AgentTaskOwnWorktree
     {
         /// <inheritdoc />
@@ -10613,6 +10613,98 @@ namespace Antiphon.Server.Migrations
                     b.ToTable("ReviewEvalImports", (string)null);
                 });
 
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.ReviewEvalReplyRun", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Case")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("CaseHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("CaseSnapshot")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("ClaimedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("CostUsd")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CredentialProfile")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("EvalId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("ModelCache")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<int>("Repeat")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("RequestedBy")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("ResultJson")
+                        .HasColumnType("jsonb");
+
+                    b.Property<decimal>("SavedUsd")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)");
+
+                    b.Property<string>("SettingsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("Suite")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Variant")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt")
+                        .HasDatabaseName("IX_ReviewEvalReplyRuns_Open")
+                        .HasFilter("\"Status\" IN ('Queued', 'Running')");
+
+                    b.HasIndex("EvalId");
+
+                    b.HasIndex("Suite", "Variant");
+
+                    b.ToTable("ReviewEvalReplyRuns", (string)null);
+                });
+
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.ReviewEvalVariant", b =>
                 {
                     b.Property<Guid>("Id")
@@ -10808,6 +10900,9 @@ namespace Antiphon.Server.Migrations
                         .IsRequired()
                         .HasColumnType("text[]");
 
+                    b.Property<string>("Harm")
+                        .HasColumnType("text");
+
                     b.Property<string>("HostAnchorJson")
                         .HasColumnType("jsonb");
 
@@ -10828,6 +10923,9 @@ namespace Antiphon.Server.Migrations
                     b.Property<string>("ObservedResolvedThreadId")
                         .HasColumnType("text");
 
+                    b.Property<bool>("PartlyFixed")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("PlacedBy")
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
@@ -10841,6 +10939,10 @@ namespace Antiphon.Server.Migrations
 
                     b.Property<string>("ReactionsJson")
                         .HasColumnType("jsonb");
+
+                    b.Property<string>("Remaining")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
 
                     b.Property<int>("RoundRaised")
                         .HasColumnType("integer");
@@ -10935,6 +11037,25 @@ namespace Antiphon.Server.Migrations
                     b.Property<double?>("IntentConfidence")
                         .HasColumnType("double precision");
 
+                    b.Property<string>("IntentJudgementJson")
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("IntentNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("IntentOption")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("IntentOptionSet")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("IntentPick")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<string>("IntentSource")
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
@@ -10942,6 +11063,10 @@ namespace Antiphon.Server.Migrations
                     b.Property<string>("ReasonCategory")
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
+
+                    b.Property<string>("RequestedFrom")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<string>("Scope")
                         .HasMaxLength(32)
@@ -11017,6 +11142,9 @@ namespace Antiphon.Server.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
+                    b.Property<string>("EarlierApprovalJson")
+                        .HasColumnType("jsonb");
+
                     b.Property<string>("HostApprovalJson")
                         .HasColumnType("jsonb");
 
@@ -11054,6 +11182,13 @@ namespace Antiphon.Server.Migrations
                         .HasColumnType("text");
 
                     b.Property<string>("TeamKey")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime?>("UndoneAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UndoneBy")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
@@ -11533,6 +11668,9 @@ namespace Antiphon.Server.Migrations
                         .HasMaxLength(4000)
                         .HasColumnType("character varying(4000)");
 
+                    b.Property<string>("JudgementJson")
+                        .HasColumnType("jsonb");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -11541,6 +11679,18 @@ namespace Antiphon.Server.Migrations
                     b.Property<string>("Model")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
+
+                    b.Property<string>("ModelOutcome")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("Option")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("OptionSet")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
 
                     b.Property<string>("Outcome")
                         .IsRequired()
