@@ -209,6 +209,16 @@ public sealed class MergeHighRadiusSubsetTests
 
     private const string E2EFilter = "/*/*/(ContractSnapshotTests*)/*";
 
+    // CARD-2691: the Linux half of every cut runs the four Antiphon.Tests CARD-2368 companion rows Impact admission
+    // requires (RcImpactCredit), one row each with the admission's exact filter, so a broken row is red before Windows.
+    private static readonly (string Id, string Filter)[] CutCompanionRows =
+    [
+        ("CP-cut-companion-C2368_CheckpointOutputReleasesAndReusesSlot", "/*/*/C2368CheckpointSlotLayoutTests/C2368_CheckpointOutputReleasesAndReusesSlot"),
+        ("CP-cut-companion-C2368_ReferenceFolderIsATrackedLinuxDefault", "/*/*/C2368CheckpointSlotLayoutTests/C2368_ReferenceFolderIsATrackedLinuxDefault"),
+        ("CP-cut-companion-C2368_TrackedReferenceFolderReachesSdk", "/*/*/C2368CheckpointSlotLayoutTests/C2368_TrackedReferenceFolderReachesSdk"),
+        ("CP-cut-companion-C495_VersionAdvertisesLandV2", "/*/*/HealthEndpointTests/C495_VersionAdvertisesLandV2"),
+    ];
+
     private const string MessagingFilter = "/*/*/(InboxConversationMigrationTests*)/*";
 
     // CARD-1795: the E2E fixture keeps the check-interpreter directory in its own workspace, so the
@@ -479,7 +489,7 @@ public sealed class MergeHighRadiusSubsetTests
         // pair. The classes whose migration code the squash removed left the migrations row, so no land-3 row follows.
         // AgentTuiSecretMigrationPolicyTests moved to Antiphon.Server.AgentTui.Tests (1d79767914, 2026-12-20), so the
         // range's AgentTui selection is its own project row instead of joining the tests row.
-        Ids(root, "filters").Count.ShouldBe(10);
+        Ids(root, "filters").Count.ShouldBe(14); // Plus the four CARD-2691 cut companion rows.
         filters.Count(row => row.GetProperty("project").GetString() == "tests/Antiphon.Tests.Tui").ShouldBe(0);
         filters.Count(row => row.GetProperty("project").GetString() == "tests/Antiphon.Server.AgentTui.Tests").ShouldBe(1);
         filters.Count(row => row.GetProperty("project").GetString() == "tests/Antiphon.Migrations.Tests").ShouldBe(1);
@@ -512,6 +522,7 @@ public sealed class MergeHighRadiusSubsetTests
         loop.ShouldContain("windowsFilters", Case.Sensitive);
         loop.ShouldContain("owed on the native Windows lane", Case.Sensitive);
         loop.ShouldContain(CensusPairFilter, Case.Sensitive);
+        loop.ShouldContain("CP-cut-companion-", Case.Sensitive);
 
         guide.ShouldContain("A Merge batch appends the union", Case.Sensitive);
         guide.ShouldContain("fixed high-radius subset", Case.Sensitive);
@@ -530,8 +541,10 @@ public sealed class MergeHighRadiusSubsetTests
             [
                 "CP-merge-subset-e2e", "CP-merge-subset-tests", "CP-merge-subset-tests-land-1",
                 "CP-merge-subset-tests-land-2", CheckpointsId, "CP-merge-subset-ReleaseGatePlatformTests",
+                .. CutCompanionRows.Select(row => row.Id),
             ],
             ignoreOrder: false);
+        AssertCutCompanions(root);
         Filter(root, "CP-merge-subset-tests").ShouldBe(TestsFilter);
         Project(root, CheckpointsId).ShouldBe("tests/Antiphon.Tests.Checkpoints");
         Filter(root, CheckpointsId).ShouldBe(CheckpointsFilter);
@@ -570,8 +583,10 @@ public sealed class MergeHighRadiusSubsetTests
             [
                 "CP-merge-subset-e2e", "CP-merge-subset-tests", "CP-merge-subset-tests-land-1",
                 "CP-merge-subset-tests-land-2", CheckpointsId, "CP-merge-subset-ReleaseGatePlatformTests",
+                .. CutCompanionRows.Select(row => row.Id),
             ],
             ignoreOrder: false);
+        AssertCutCompanions(root);
         Filter(root, "CP-merge-subset-tests").ShouldBe(QuietTestsFilter);
         Project(root, CheckpointsId).ShouldBe("tests/Antiphon.Tests.Checkpoints");
         Filter(root, CheckpointsId).ShouldBe(CheckpointsFilter);
@@ -604,6 +619,16 @@ public sealed class MergeHighRadiusSubsetTests
         Filter(root, "CP-merge-subset-tests-land-1").ShouldBe(LandFilter1);
         Filter(root, "CP-merge-subset-tests-land-2").ShouldBe(LandFilter2);
         AssertLandRowsSplit(root);
+        AssertCutCompanions(root);
+    }
+
+    private static void AssertCutCompanions(JsonElement root)
+    {
+        foreach (var (id, filter) in CutCompanionRows)
+        {
+            Filter(root, id).ShouldBe(filter, id);
+            Project(root, id).ShouldBe("tests/Antiphon.Tests", id);
+        }
     }
 
     // The importer counts a filter class name containing "Land"; more than four in one row warns.
