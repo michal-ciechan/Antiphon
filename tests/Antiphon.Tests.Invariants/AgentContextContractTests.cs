@@ -136,7 +136,8 @@ public class AgentContextContractTests
         guidance.ShouldContain("docs/testing-and-build.md");
         guidance.ShouldContain("server/Bundles/stage-code.md");
         guidance.ShouldContain("scripts/lib/Antiphon.Nightly/CheckpointTool.cs");
-        var violations = FindCheckpointGuidanceViolations(paths, path => File.ReadAllText(Path.Combine(root, path)));
+        _ = CheckoutText.ReadAll(guidance.Select(path => Path.Combine(root, path)));
+        var violations = FindCheckpointGuidanceViolations(paths, path => CheckoutText.Read(Path.Combine(root, path)));
 
         violations.ShouldBeEmpty("Run task checkpoints in the assigned worktree using head-mode receipts. "
             + "Reserve strict proof for Merge and rc.\n" + string.Join('\n', violations));

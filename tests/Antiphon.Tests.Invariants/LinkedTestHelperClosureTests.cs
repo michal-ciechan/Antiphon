@@ -31,6 +31,7 @@ public sealed class LinkedTestHelperClosureTests
     [Test]
     public void every_linked_antiphon_tests_file_has_its_helper_types_linked()
     {
+        _ = CheckoutText.ReadAll(SourceFiles(Path.Combine(RepoRoot, "tests") + Path.DirectorySeparatorChar, "*.cs"));
         var scan = Scan(RepoRoot);
         scan.IndexedTestDbFixtureLifecycle.ShouldBeTrue("type census found the helper files");
         scan.Linking.ShouldContain(
@@ -265,7 +266,13 @@ public sealed class LinkedTestHelperClosureTests
         }
     }
 
-    private static string Code(string file) => Strings.Replace(Comments.Replace(File.ReadAllText(file), " "), "\"\"");
+    private static string Code(string file) => Strings.Replace(Comments.Replace(Source(file), " "), "\"\"");
+
+    // The live census reads the checkout through CheckoutText (once per host, many at a time); a fixture root is read directly.
+    private static readonly Lazy<string> CheckoutPrefix = new(() => RepoRoot + Path.DirectorySeparatorChar);
+
+    private static string Source(string file) =>
+        file.StartsWith(CheckoutPrefix.Value, StringComparison.OrdinalIgnoreCase) ? CheckoutText.Read(file) : File.ReadAllText(file);
 
     private static IEnumerable<string> Declarations(string file) =>
         Declaration.Matches(Code(file)).Select(m => m.Groups[1].Value);

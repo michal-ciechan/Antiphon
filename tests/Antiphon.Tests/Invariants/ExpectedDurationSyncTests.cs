@@ -239,15 +239,19 @@ public sealed class ExpectedDurationSyncTests
         var tests = RepoPath("tests");
         var found = new List<ExpectedDurationApplication>();
         var scanned = 0;
-        foreach (var path in Directory.EnumerateFiles(tests, "*.cs", SearchOption.AllDirectories))
+        var paths = Directory.EnumerateFiles(tests, "*.cs", SearchOption.AllDirectories)
+            .Where(path => !Path.GetRelativePath(RepoRoot, path).Replace('\\', '/').Split('/').Any(segment =>
+                segment is "bin" or "obj" or "node_modules" or ".antiphon" or "TestOutput" || segment.StartsWith("bin-", StringComparison.Ordinal)))
+            .ToArray();
+        // One walk in a long-lived host: read many at a time and keep nothing (CheckoutText).
+        var texts = CheckoutText.ReadAll(paths, keep: false);
+        for (var index = 0; index < paths.Length; index++)
         {
             token.ThrowIfCancellationRequested();
+            var path = paths[index];
             var relative = Path.GetRelativePath(RepoRoot, path).Replace('\\', '/');
-            if (relative.Split('/').Any(segment => segment is "bin" or "obj" or "node_modules" or ".antiphon" or "TestOutput"
-                    || segment.StartsWith("bin-", StringComparison.Ordinal)))
-                continue;
             scanned++;
-            var text = File.ReadAllText(path);
+            var text = texts[index];
             if (text.Contains("ExpectedDuration", StringComparison.Ordinal))
                 found.AddRange(ExpectedDurationRoster.FindApplications(text, relative));
         }

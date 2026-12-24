@@ -5,6 +5,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Shouldly;
 using TUnit.Core;
 using Antiphon.Tests.Infrastructure;
+using Antiphon.Tests.TestHelpers;
 
 namespace Antiphon.Tests.Invariants;
 
@@ -228,12 +229,12 @@ public sealed class AdditiveMigrationRuleWitnessTests
         var root = Path.Combine(DockerStackDocuments.RepoRoot, "tests");
         var self = Path.Combine(root, "Antiphon.Tests.Invariants", nameof(AdditiveMigrationRuleWitnessTests) + ".cs");
         var separator = Path.DirectorySeparatorChar;
-        var files = Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories)
+        var paths = Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories)
             .Where(path => !path.Contains($"{separator}bin{separator}", StringComparison.Ordinal)
                 && !path.Contains($"{separator}obj{separator}", StringComparison.Ordinal)
                 && !string.Equals(Path.GetFullPath(path), Path.GetFullPath(self), StringComparison.Ordinal))
-            .Select(File.ReadAllText)
             .ToArray();
+        var files = CheckoutText.ReadAll(paths);
         files.Length.ShouldBeGreaterThan(100, "tests/ sources");
         return files;
     }

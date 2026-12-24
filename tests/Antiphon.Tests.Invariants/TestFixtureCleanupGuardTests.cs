@@ -1,4 +1,5 @@
 using Antiphon.Tests.Infrastructure;
+using Antiphon.Tests.TestHelpers;
 using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -117,12 +118,13 @@ public sealed class TestFixtureCleanupGuardTests
         var root = DockerStackDocuments.RepoRoot;
         var files = TestSources(Path.Combine(root, "tests")).Order(StringComparer.Ordinal).ToArray();
         files.ShouldNotBeEmpty();
+        _ = CheckoutText.ReadAll(files);
 
         var violations = new List<string>();
         var usedExceptions = new Dictionary<(string Path, string Target), int>();
         foreach (var file in files)
         {
-            var source = File.ReadAllText(file);
+            var source = CheckoutText.Read(file);
             if (!source.Contains("Delete", StringComparison.Ordinal) || !GitFixture.IsMatch(source))
                 continue;
 

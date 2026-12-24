@@ -356,10 +356,12 @@ internal static partial class PlanCheckpointClassAudit
             ? Directory.EnumerateFiles(plansDirectory, "*.md", SearchOption.AllDirectories)
                 .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/')).Order(StringComparer.Ordinal).ToList()
             : [];
-        foreach (var plan in planFiles)
+        // Thousands of plans, read once: many at a time and kept by nobody (CheckoutText).
+        var planTexts = CheckoutText.ReadAll(planFiles.Select(plan => Path.Combine(root, plan)), keep: false);
+        foreach (var (plan, planText) in planFiles.Zip(planTexts))
         {
             seenPlans.Add(plan);
-            var table = CheckpointRows(File.ReadAllText(Path.Combine(root, plan)));
+            var table = CheckpointRows(planText);
             if (table.Count == 0)
                 continue;
             plans++;
@@ -500,9 +502,8 @@ internal static partial class PlanCheckpointClassAudit
             }
             files.AddRange(Directory.EnumerateFiles(directory, "*.cs"));
         }
-        foreach (var (names, namespaces) in files.AsParallel().AsOrdered().Select(file =>
+        foreach (var (names, namespaces) in CheckoutText.ReadAll(files, keep: false).AsParallel().AsOrdered().Select(text =>
                  {
-                     var text = File.ReadAllText(file);
                      return (Names: Declaration.Matches(text).Select(match => match.Groups["name"].Value).ToArray(),
                          Namespaces: NamespaceDeclaration.Matches(text).Select(match => match.Groups["name"].Value).DefaultIfEmpty("").ToArray());
                  }).ToArray())

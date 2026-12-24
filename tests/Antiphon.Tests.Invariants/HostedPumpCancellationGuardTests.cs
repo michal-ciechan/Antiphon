@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
+using Antiphon.Tests.TestHelpers;
 using LibGit2Sharp;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -479,15 +480,11 @@ public sealed class HostedPumpCancellationGuardTests
         var paths = repository.Index.Select(entry => entry.Path.Replace('\\', '/')).Where(IsProductionSource).ToArray();
         index.Stop();
 
-        var read = new Stopwatch();
+        var read = Stopwatch.StartNew();
+        var sources = CheckoutText.ReadAll(paths.Select(path => Path.Combine(workingDirectory, path)));
+        read.Stop();
         var scan = Stopwatch.StartNew();
-        var result = Scan(paths.Select(path =>
-        {
-            read.Start();
-            var source = File.ReadAllText(Path.Combine(workingDirectory, path));
-            read.Stop();
-            return (source, path);
-        }));
+        var result = Scan(sources.Zip(paths));
         scan.Stop();
 
         var problems = new List<string>();
@@ -498,7 +495,7 @@ public sealed class HostedPumpCancellationGuardTests
 
         Console.WriteLine($"Hosted pump inventory files={paths.Length} methods={result.Entries.Count} "
             + $"allowed={KnownSafeCatches.Length - remaining.Count} indexMs={index.Elapsed.TotalMilliseconds:F0} "
-            + $"readMs={read.Elapsed.TotalMilliseconds:F0} scanMs={(scan.Elapsed - read.Elapsed).TotalMilliseconds:F0}");
+            + $"readMs={read.Elapsed.TotalMilliseconds:F0} scanMs={scan.Elapsed.TotalMilliseconds:F0}");
 
         result.Entries.ShouldContain(new EntryPoint("src/Antiphon.Messaging.Telegram/TelegramChannelAdapter.cs",
             "TelegramChannelAdapter", "ReceiveAsync"));

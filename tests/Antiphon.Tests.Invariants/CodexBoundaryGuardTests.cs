@@ -1,3 +1,4 @@
+using Antiphon.Tests.TestHelpers;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -418,12 +419,17 @@ public sealed class CodexBoundaryGuardTests
         return (rows, errors);
     }
 
-    private static IEnumerable<(string Path, string Source)> ReadServerSources(string root) =>
-        Directory.EnumerateFiles(Path.Combine(root, "server"), "*.cs", SearchOption.AllDirectories)
+    // Read through CheckoutText: the other server guards of the run read the same files, and a cold checkout makes each
+    // first open wait for a Defender scan.
+    private static IEnumerable<(string Path, string Source)> ReadServerSources(string root)
+    {
+        var files = Directory.EnumerateFiles(Path.Combine(root, "server"), "*.cs", SearchOption.AllDirectories)
             .Select(file => (Path: Path.GetRelativePath(root, file).Replace('\\', '/'), File: file))
             .Where(file => !file.Path.Split('/').Any(part =>
                 part is "bin" or "obj" || part.StartsWith("bin-", StringComparison.Ordinal) || part.StartsWith('.')))
-            .Select(file => (file.Path, File.ReadAllText(file.File)));
+            .ToArray();
+        return files.Zip(CheckoutText.ReadAll(files.Select(file => file.File)), (file, source) => (file.Path, source));
+    }
 
     private static string RepoRoot()
     {

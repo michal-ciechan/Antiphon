@@ -22,8 +22,9 @@ public sealed class GitRepositoryProbeBoundaryTests
         // The migrations are three quarters of the source, nearly all designer models. FindViolations parses the ones that
         // could name a protected symbol; the others are searched as text.
         var sources = ReadServerSources().ToLookup(path => path.StartsWith("server/Migrations/", StringComparison.Ordinal));
-        return (CompileServer(CheckoutSnapshot.ParseAll(sources[false])), sources[true]
-            .Select(path => (path, File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, path)))).ToList());
+        var migrations = sources[true].ToArray();
+        return (CompileServer(CheckoutSnapshot.ParseAll(sources[false])), migrations
+            .Zip(CheckoutText.ReadAll(migrations.Select(path => Path.Combine(DockerStackDocuments.RepoRoot, path)))).ToList());
     });
 
     [Test]
