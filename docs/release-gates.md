@@ -119,6 +119,14 @@ supply Impact credit. The Full ledger and card readback apply to Full only.
 1. Journal the live tip with `scripts\antiphon.cmd release-candidate --ref <rc-line> --release-root <root>`.
    Check the returned candidate ID and full SHA against the exact remote ref.
    Keep the checkout clean at that pin and use private rc state and log roots.
+   Then, before anything else, check the generated files on that pin (CARD-2706):
+   `scripts\antiphon.cmd qualification-invariant-preflight --merge --expected-source-sha <pin>`
+   from the candidate checkout root (`scripts/antiphon` on sh). It takes a few minutes and
+   includes `DerivedImpactIndexInvariantTests`. Any failure or missing proof refuses the pin at
+   once: no selection, no launch. Repair it on the rc line (for a stale
+   `tests/derived-impact-index.json`, run `scripts/antiphon regenerate-derived-impact-index`
+   and commit the index), then journal the new pin. Release attempt 11 failed 30 minutes into its
+   Linux half on a stale index that this check names in minutes.
 2. For the first cut save `impacted-classes --range <base>..<new> --release-uncapped --json`
    from the candidate checkout as UTF-8 JSON. Supply `-SelectionMode Impact -BaselineSha <base>
    -ImpactSelectionPath <file>`. The base must be a proper ancestor. No passes carry into this run.
@@ -1090,6 +1098,9 @@ promoted, resumed or `--what-if`; 1 a remote write (or the promotion's journal r
 print their `[publish-release]` or `[promote-release]` lines, then one JSON line.
 
 **Cut.** The release ref is `rc/YYYY-MM-DD`, with an optional `refs/heads/` prefix.
+The first step on a new pin is the generated-file check of the
+[Impact procedure](#impact-qualification-and-human-publication-card-2607), step 1; a red check
+refuses the pin before any test run.
 A legacy stamp `release/rc-YYYYMMDDTHHMMSSZ` remains valid. `release/current` and any
 other shape refuse. The full SHA is pinned **once** and written to the candidate journal
 before any remote update. There is no force push, and tags are never deleted or moved.

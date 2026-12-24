@@ -244,7 +244,11 @@ These directions override the cited standing rules in
 ### Supervisor launch set (CARD-1667)
 
 Before launch use `scripts\antiphon.cmd release-candidate --ref <rc-line> --release-root <root>`
-and verify the exact remote SHA. Follow the [Impact procedure](../../../docs/release-gates.md#impact-qualification-and-human-publication-card-2607).
+and verify the exact remote SHA. First, on that pin, run
+`scripts\antiphon.cmd qualification-invariant-preflight --merge --expected-source-sha <pin>` from the candidate
+checkout root; any failure or missing proof (a stale `tests/derived-impact-index.json` included) refuses the pin at
+once, before selection or launch (CARD-2706). Repair on the rc line and journal the new pin.
+Follow the [Impact procedure](../../../docs/release-gates.md#impact-qualification-and-human-publication-card-2607).
 For a first cut add `-SelectionMode Impact -BaselineSha <base> -ImpactSelectionPath <uncapped-json>`.
 After repairs use the printed `LAUNCH` arguments from `qualification-plan-restart`, including
 `-ImpactSelectionPath <out>\restart-selection.json -PriorFailuresPath <seed> -PriorFailuresDigest <sha256> -AcceptCrossCandidateSeed -SeedSourceCandidateId <source>`.
@@ -282,7 +286,7 @@ wrapper's console and wrote its log through a `1>` wrapper buffer; the run itsel
   `core.longpaths` is not `true`. It does not change the checkout.
 - Optionally run `scripts\antiphon.cmd qualification-invariant-preflight --expected-source-sha <full-HEAD>`
   from the candidate checkout root before launch (`scripts/antiphon` on sh). Omit `--merge` for the full
-  repository invariant selection. The command runs strict checkpoints serially with analyzers and
+  repository invariant selection; the required `--merge` check above stays first. The command runs strict checkpoints serially with analyzers and
   waits for completion. Windows includes native rows. Other hosts name outstanding Windows IDs
   and exit nonzero when any remain. Keep the generated plan, run ID, report path, SHA, counts,
   exit and all failed or unexecuted IDs. This optional diagnostic grants no cut or qualification
