@@ -314,9 +314,11 @@ For first start with no listener or launch in flight, use
 shell; read the runbook's current-checkout Job Object limitation first.
 Never launch a second bare `dev-aspire`.
 
-Port 17203 serves the built bundle by default (CARD-0216). Wait for
-`scripts\antiphon.cmd client-mode --status` to show the latest rebuild before
-checking the browser; use `--mode dev` when HMR is required.
+Port 17203 serves the built bundle by default (CARD-0216). The watcher rebuilds
+after a client change, but a watcher rebuild keeps the build SHA from its own
+start (CARD-0379). When the result matters, run
+`scripts\antiphon.cmd client-mode --rebuild` before checking the browser; use
+`--mode dev` when HMR is required.
 
 ### 8. Self-check
 
@@ -705,9 +707,11 @@ Start either without re-login: `Start-ScheduledTask -TaskName "Antiphon Session 
 - **`localhost:17203` and the remote domain serve the built bundle; a client change appears after
   the watcher's rebuild (seconds), not instantly** (CARD-0216) — `scripts/antiphon client-mode --status` shows
   `lastBuildAt`, and `--mode dev` gives HMR. A delegate that fires a browser check against 17203
-  inside the rebuild window after pushing a client change is testing the OLD code; check
-  `lastBuildAt` moved past the change's own commit time before trusting what the page shows, or
-  switch to `-Mode dev` for the check. ### Preserved Gotcha #5
+  inside the rebuild window after pushing a client change is testing the OLD code. A watcher
+  rebuild also keeps the build SHA from the watcher's start, so the "UI build" SHA and
+  `X-Antiphon-Client-Sha` stay old (CARD-0379). When the check matters, run
+  `scripts/antiphon client-mode --rebuild` (a fresh build with the current SHA) before trusting
+  what the page shows, or switch to `--mode dev` for the check. ### Preserved Gotcha #5
 
 - **Dev compose file**: Always use `docker compose -f docker-compose.dev.yml up -d` — the default `docker-compose.yml` is not the dev stack. ### Preserved Gotcha #6
 

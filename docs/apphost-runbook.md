@@ -224,8 +224,10 @@ out-of-band push to `origin/master`, update the main checkout with
 with feature/build evidence. A runner SHA can legitimately predate unrelated
 commits; `check-daemon-build` compares its project source closure.
 
-Port 17203 serves `vite preview` plus `vite build --watch`. Wait for `--status` to
-show a rebuild after the client change before checking the browser. Use
+Port 17203 serves `vite preview` plus `vite build --watch`. The watcher polls, so
+it rebuilds after Git-driven changes too, but a watcher rebuild keeps the build SHA
+from its own start (CARD-0379). When the check matters, run
+`scripts\antiphon.cmd client-mode --rebuild` before checking the browser. Use
 `scripts\antiphon.cmd client-mode --mode dev` when HMR is required.
 
 ## AppHost locks and exits
