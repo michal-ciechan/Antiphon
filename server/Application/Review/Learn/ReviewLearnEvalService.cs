@@ -16,7 +16,7 @@ namespace Antiphon.Server.Application.Review.Learn;
 /// GitHub #192: the learn cases on disk: one eval case per PR in <c>Review:EvalSuitesPath/&lt;Review:Learn:Eval:CaseSuite&gt;/</c>, created or
 /// updated from classified learn signals (<see cref="ReviewLearnCases"/>) at the base and head the finding was reviewed at.
 /// </summary>
-public sealed class ReviewLearnCaseStore(IReviewLearnCaseReadStore store, IOptions<ReviewSettings> settings)
+public sealed class ReviewLearnCaseStore(IReviewLearnCaseReadStore store, IOptions<ReviewSettings> settings, IOptions<ReviewPolicySettings>? policy = null)
 {
     /// <summary>
     /// Creates or updates the case of each signal's PR, in signal order (a later reading of a finding replaces an earlier one); returns
@@ -72,6 +72,57 @@ public sealed class ReviewLearnCaseStore(IReviewLearnCaseReadStore store, IOptio
         foreach (var (name, (c, header)) in written)
             await File.WriteAllTextAsync(Path.Combine(folder, name + ".yaml"), ReviewEvals.Write(c, header), ct);
         return (written.Keys.ToList(), problems);
+    }
+
+    /// <summary>
+    /// GitHub #387: creates or updates a <c>replyIntent</c> case for each reply whose reading a person corrected (the latest correction counts), in
+    /// <c>Review:Learn:Eval:ReplyIntentSuite</c>; returns why a correction gave none. A case that already says so is left alone, so
+    /// what a person edited in it stays.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> EnsureReplyCasesAsync(IReadOnlyList<ReviewLearnSignal> signals, CancellationToken ct)
+    {
+        var root = settings.Value.EvalSuitesPath;
+        var suite = (settings.Value.Learn?.Eval ?? new ReviewLearnEvalSettings()).ReplyIntentSuite?.Trim() ?? "";
+        var corrections = signals.Where(s => s is { Kind: ReviewReplyIntents.CorrectionKind, FindingEventId: not null })
+            .GroupBy(s => s.FindingEventId!.Value).Select(g => g.OrderByDescending(s => s.CreatedAt).First()).OrderBy(s => s.CreatedAt).ToList();
+        if (string.IsNullOrWhiteSpace(root) || suite.Length == 0 || corrections.Count == 0)
+            return [];
+        if (!ReviewEvals.IsSlug(suite))
+            return [$"Review:Learn:Eval:ReplyIntentSuite '{suite}' is not a folder name."];
+
+        var problems = new List<string>();
+        var findings = await store.FindingsByIdAsync(corrections.Select(s => s.FindingId).Distinct().ToList(), ct);
+        var runs = await store.RunsWithIterationsAsync(corrections.Select(s => s.RunId).Distinct().ToList(), ct);
+        var events = await store.EventsByIdAsync(corrections.Select(s => s.FindingEventId!.Value).ToList(), ct);
+        var folder = Path.Combine(root, suite);
+        foreach (var correction in corrections)
+        {
+            if (!findings.TryGetValue(correction.FindingId, out var finding) || !runs.TryGetValue(correction.RunId, out var run)
+                || !events.TryGetValue(correction.FindingEventId!.Value, out var evt) || string.IsNullOrWhiteSpace(evt.Text))
+            {
+                problems.Add($"Correction {correction.Id}: its reply, finding or run is gone; no reply-intent case.");
+                continue;
+            }
+
+            var intents = (ReviewPolicyLayering.LayeredPolicyOf(run.EffectivePolicy) ?? policy?.Value ?? new ReviewPolicySettings())
+                .ForRepo(run.Subject.Repo).Policy.ReplyIntent ?? new ReviewReplyIntentSettings();
+            var body = ReviewThreadSync.CommentIdOf(evt.Text) is { } comment ? ReviewThreadSync.ReplyBody(evt.Text, comment) : evt.Text;
+            var name = ReviewReplyIntentEvals.CaseName(correction.Repo, correction.PrNumber, evt.Id);
+            var path = Path.Combine(folder, name + ".yaml");
+            var text = File.Exists(path) ? await File.ReadAllTextAsync(path, ct) : null;
+            var before = text is null ? null : ReviewEvals.Parse(text);
+            var was = before is null ? null : ReviewEvals.Write(before, "");
+            var updated = ReviewReplyIntentEvals.FromCorrection(before, correction, run.Subject.Host, finding, body, evt.ActorLogin,
+                ReviewReplyClaims.RoleOf(evt.ActorLogin, intents, login => ReviewDisputes.IsAuthor(run, login)));
+            if (ReviewEvals.Write(updated, "") == was)
+                continue;
+            Directory.CreateDirectory(folder);
+            await File.WriteAllTextAsync(path, ReviewEvals.Write(updated,
+                $"# Reply-intent case (GitHub #387): what a reply on {correction.FindingKey} of {correction.Repo}{(correction.PrNumber is { } n ? $"#{n}" : "")} means, as a person corrected it.\n"
+                + "# A later correction of the same reply updates its expectations. Set textJudgeable: false when the text alone does not say it.\n"), ct);
+        }
+
+        return problems;
     }
 }
 
@@ -209,6 +260,9 @@ public sealed class ReviewLearnEvalService(
                 foreach (var file in Directory.GetFiles(golden)
                              .Where(f => f.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".yml", StringComparison.OrdinalIgnoreCase)))
                 {
+                    // GitHub #387: a proposal's file changes reviews, not the reply classifier, so its golden cases would only cost.
+                    if (IsReplyCase(await File.ReadAllTextAsync(file, ct)))
+                        continue;
                     var name = Path.GetFileNameWithoutExtension(file);
                     File.Copy(file, Path.Combine(folder, name + ".yaml"), overwrite: true);
                     goldenCases.Add(name);
@@ -278,6 +332,19 @@ public sealed class ReviewLearnEvalService(
         }
 
         (proposal.Status, proposal.EvalStartedAt, proposal.Problem) = (ReviewLearnStatuses.Evaluating, now, null);
+    }
+
+    private static bool IsReplyCase(string text)
+    {
+        try
+        {
+            return ReviewEvals.Parse(text).ReplyIntent is not null;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or YamlDotNet.Core.YamlException)
+        {
+            // The suite's load names a file that does not read.
+            return false;
+        }
     }
 
     /// <summary>Once both evals are scored: the decision, the table on the pull request, then the merge or the gate.</summary>

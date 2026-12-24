@@ -141,7 +141,7 @@ public sealed class C2272HistoricalLocalEvalTests
             var runPath = $"/api/review-runs/{item.RunId}";
             var evalPath = $"{EvalRoute}/runs/{eval.EvalId}";
             var run = await WaitForClosedAsync(client, runPath, ct);
-            var completion = AssertGraph(run, item.RunId, eval.EvalId, pilot);
+            var completion = AssertGraph(run, item.RunId.ShouldNotBeNull(), eval.EvalId, pilot);
             var reviewer = factory.Reviewer.Requests.ShouldHaveSingleItem();
             (reviewer.RunId, reviewer.Iteration, reviewer.Round, reviewer.Host, reviewer.Repo, reviewer.PrNumber, reviewer.HeadSha)
                 .ShouldBe((run.Id, 1, 1, ReviewHost.Local, Repo, null, PilotHead));

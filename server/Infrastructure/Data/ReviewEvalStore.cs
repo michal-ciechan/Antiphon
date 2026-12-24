@@ -42,22 +42,34 @@ public sealed class ReviewEvalStore(AppDbContext db) : IReviewEvalStore
         await db.ReviewEvalVariants.Where(v => v.Name == name).ExecuteDeleteAsync(ct) > 0;
 
     public async Task<IReadOnlyList<ReviewEvalRunRow>> EvalRunsAsync(string evalId, CancellationToken ct) =>
-        await Rows(db.ReviewRuns.AsNoTracking().Where(r => r.EvalId == evalId)).ToListAsync(ct);
+        await WithRepliesAsync(db.ReviewRuns.Where(r => r.EvalId == evalId), db.ReviewEvalReplyRuns.Where(r => r.EvalId == evalId), ct);
+
+    /// <summary>The review runs and the reply-intent case runs (GitHub #387), by eval, case and repeat.</summary>
+    private static async Task<IReadOnlyList<ReviewEvalRunRow>> WithRepliesAsync(IQueryable<ReviewRun> runs, IQueryable<ReviewEvalReplyRun> replies, CancellationToken ct)
+    {
+        var rows = await Rows(runs.AsNoTracking()).ToListAsync(ct);
+        var asked = await replies.AsNoTracking().OrderBy(r => r.Case).ThenBy(r => r.Repeat).ToListAsync(ct);
+        return asked.Count == 0 ? rows : rows.Concat(asked.Select(r => new ReviewEvalRunRow(r.EvalId, r.Suite, r.Case, r.Variant, r.Repeat, r.Id, r.Status, r.CostUsd,
+                r.CreatedAt, r.UpdatedAt, r.CaseSnapshot, r.CaseHash) { Reply = new ReviewEvalReplyRow(r.ResultJson, r.SavedUsd) }))
+            .OrderBy(r => r.Case, StringComparer.Ordinal).ThenBy(r => r.Repeat).ToList();
+    }
 
     public async Task<IReadOnlyList<ReviewEvalRunRow>> RecentEvalRunsAsync(string? suite, string? variant, int evals, CancellationToken ct)
     {
         var runs = db.ReviewRuns.AsNoTracking().Where(r => r.EvalId != null);
+        var replies = db.ReviewEvalReplyRuns.AsNoTracking();
         if (!string.IsNullOrWhiteSpace(suite))
-            runs = runs.Where(r => r.EvalSuite == suite);
+            (runs, replies) = (runs.Where(r => r.EvalSuite == suite), replies.Where(r => r.Suite == suite));
         if (!string.IsNullOrWhiteSpace(variant))
-            runs = runs.Where(r => r.EvalVariant == variant);
-        var ids = await runs.GroupBy(r => r.EvalId)
-            .Select(g => new { Id = g.Key!, Started = g.Min(r => r.StartedAt) })
-            .OrderByDescending(g => g.Started)
-            .Take(Math.Max(1, evals))
-            .Select(g => g.Id)
-            .ToListAsync(ct);
-        return await Rows(db.ReviewRuns.AsNoTracking().Where(r => r.EvalId != null && ids.Contains(r.EvalId))).ToListAsync(ct);
+            (runs, replies) = (runs.Where(r => r.EvalVariant == variant), replies.Where(r => r.Variant == variant));
+        var take = Math.Max(1, evals);
+        var reviewed = await runs.GroupBy(r => r.EvalId).Select(g => new { Id = g.Key!, Started = g.Min(r => r.StartedAt) })
+            .OrderByDescending(g => g.Started).Take(take).ToListAsync(ct);
+        var asked = await replies.GroupBy(r => r.EvalId).Select(g => new { Id = g.Key, Started = g.Min(r => r.CreatedAt) })
+            .OrderByDescending(g => g.Started).Take(take).ToListAsync(ct);
+        var ids = reviewed.Concat(asked).GroupBy(g => g.Id).OrderByDescending(g => g.Min(e => e.Started)).Take(take).Select(g => g.Key).ToList();
+        return await WithRepliesAsync(db.ReviewRuns.Where(r => r.EvalId != null && ids.Contains(r.EvalId)),
+            db.ReviewEvalReplyRuns.Where(r => ids.Contains(r.EvalId)), ct);
     }
 
     public async Task<IReadOnlyList<ReviewEvalCaseHistory>> LatestCaseRunsAsync(string suite, IReadOnlyCollection<string> cases, string? variant,

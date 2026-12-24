@@ -431,6 +431,21 @@ export interface ReviewEvalStatDto {
   n: number
 }
 
+/** GitHub #387: the reply classifier over a suite's `replyIntent` cases: figures per repeat, and what replies were read as over every repeat. */
+export interface ReviewReplyIntentStatsDto {
+  /** right answers / judged replies */
+  accuracy: ReviewEvalStatDto
+  /** replies read as closing their finding that must stay open */
+  wrongCloses: ReviewEvalStatDto
+  /** the chance that a right answer is surer than a wrong one: 1 best, 0.5 a coin */
+  calibration: ReviewEvalStatDto
+  costPerCallUsd: ReviewEvalStatDto
+  latencySeconds: ReviewEvalStatDto
+  judged: number
+  mustStayOpen: number
+  confusion: { expected: string; answered: string; count: number; right: boolean }[]
+}
+
 export interface ReviewEvalComparisonRunDto {
   runId: string | null
   repeat: number
@@ -478,6 +493,8 @@ export interface ReviewEvalComparisonCellDto {
   findings?: ReviewEvalStatDto
   missedMustFinds?: ReviewEvalStatDto
   latencySeconds?: ReviewEvalStatDto
+  /** GitHub #387: only with `replyIntent` cases */
+  replyIntent?: ReviewReplyIntentStatsDto
   /** GitHub #173 follow-up: the reviewer calls over the repeats of the case */
   reviewers?: ReviewEvalReviewerStatsDto | null
 }
@@ -520,6 +537,8 @@ export interface ReviewEvalComparisonColumnDto {
   findings?: ReviewEvalStatDto
   missedMustFinds?: ReviewEvalStatDto
   latencySeconds?: ReviewEvalStatDto
+  /** GitHub #387: only with `replyIntent` cases */
+  replyIntent?: ReviewReplyIntentStatsDto
   /** GitHub #173 follow-up: the reviewer calls per repeat: turns, tool-loop calls, the uncached / cache write / cache read / output split and cost */
   reviewers?: ReviewEvalReviewerStatsDto | null
 }

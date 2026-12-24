@@ -13,4 +13,7 @@ public class ReviewLearnCaseReadStore(AppDbContext db) : IReviewLearnCaseReadSto
     public Task<Dictionary<Guid, ReviewRun>> RunsWithIterationsAsync(List<Guid> runIds, CancellationToken ct) =>
         db.ReviewRuns.AsNoTracking().Include(r => r.Subject).Include(r => r.Iterations).Where(r => runIds.Contains(r.Id))
             .ToDictionaryAsync(r => r.Id, ct);
+
+    public Task<Dictionary<Guid, ReviewFindingEvent>> EventsByIdAsync(List<Guid> eventIds, CancellationToken ct) =>
+        db.ReviewFindingEvents.AsNoTracking().Where(e => eventIds.Contains(e.Id)).ToDictionaryAsync(e => e.Id, ct);
 }

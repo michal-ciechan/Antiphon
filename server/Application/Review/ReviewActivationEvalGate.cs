@@ -318,13 +318,16 @@ public sealed class ReviewActivationEvalGate(IServiceScopeFactory scopes, IOptio
             var skipped = rows.Count(run => run.Status == ReviewRunStatus.SkippedBudget);
             if (skipped > 0)
                 return new(null, Skipped: skipped, Reason: "The eval skipped cases at the suite spend ceiling.");
-            var baselineRuns = before.OrderBy(row => row.Case, StringComparer.Ordinal).Select(row => row.RunId).ToArray();
-            var candidateRuns = after.OrderBy(row => row.Case, StringComparer.Ordinal).Select(row => row.RunId).ToArray();
+            // GitHub #387: a reply-intent case has no run; it finished when the classifier answered.
+            if (rows.Any(row => row.Reply is not null && row.Status != ReviewRunStatus.Closed))
+                return new(null, Reason: "A reply-intent case failed: the classifier's chain gave no answer.");
+            var baselineRuns = before.Where(row => row.Reply is null).OrderBy(row => row.Case, StringComparer.Ordinal).Select(row => row.RunId).ToArray();
+            var candidateRuns = after.Where(row => row.Reply is null).OrderBy(row => row.Case, StringComparer.Ordinal).Select(row => row.RunId).ToArray();
             if (!await Store(sp).CasesFinishedAsync(baselineRuns, candidateRuns, ReviewService.CloseAuditNode, ct))
                 return new(null, Reason: "An eval case failed, was closed, did not finish, or reviewed a different revision.");
             var evals = sp.GetRequiredService<ReviewEvalService>();
             var result = await evals.LayerCandidateAsync(candidate, baseline, "Activation eval", ct);
-            if (result.Cases.Count == 0 || result.Cases.Count != baselineRuns.Length)
+            if (result.Cases.Count == 0 || result.Cases.Count != before.Count)
                 return new(null, Reason: "The activation comparison did not score every suite case.");
             if (result.Cases.Any(row => row.BaselineState != "scored" || row.CandidateState != "scored"))
                 return new(null, Reason: "An eval case was missing or could not be scored.");

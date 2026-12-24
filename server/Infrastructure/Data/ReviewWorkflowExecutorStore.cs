@@ -126,7 +126,9 @@ public sealed class ReviewWorkflowExecutorStore(AppDbContext db) : IReviewWorkfl
     public async Task<decimal> TerminalSpendAsync(string evalId, CancellationToken ct) =>
         (await db.ReviewRuns.AsNoTracking()
             .Where(r => r.EvalId == evalId && r.Status != ReviewRunStatus.Queued && r.Status != ReviewRunStatus.Running)
-            .SumAsync(r => (decimal?)r.CostUsd, ct)) ?? 0m;
+            .SumAsync(r => (decimal?)r.CostUsd, ct) ?? 0m)
+        // GitHub #387: the eval's reply-intent cases spend under the same ceiling.
+        + (await db.ReviewEvalReplyRuns.AsNoTracking().Where(r => r.EvalId == evalId).SumAsync(r => (decimal?)r.CostUsd, ct) ?? 0m);
 
     public Task<int> SkipQueuedAsync(Guid runId, DateTime now, CancellationToken ct) =>
         db.ReviewRuns.Where(r => r.Id == runId && r.Status == ReviewRunStatus.Queued)

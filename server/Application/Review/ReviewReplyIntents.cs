@@ -68,6 +68,25 @@ public sealed record ReviewReplyClassification(
         ? ReviewFindingAction.Dispute : ReviewReplyIntents.ActionOf(Outcome);
 }
 
+/// <summary>GitHub #387: the model calls one classification made, and which replies got no answer because the chain failed.</summary>
+public sealed class ReviewReplyIntentTrace
+{
+    public List<DecisionCall> Calls { get; } = [];
+
+    /// <summary>Why the chain gave no answer; null when it always did.</summary>
+    public string? Failure { get; private set; }
+
+    /// <summary>The comment ids the failed calls asked about; production reads them with the regexes.</summary>
+    public HashSet<string> Unanswered { get; } = new(StringComparer.Ordinal);
+
+    internal void Failed(DecisionChainException failure, IEnumerable<ReviewPendingReply> asked)
+    {
+        Calls.AddRange(failure.Calls);
+        Failure ??= failure.Message;
+        Unanswered.UnionWith(asked.Select(r => r.Comment.CommentId));
+    }
+}
+
 /// <summary>
 /// GitHub #190: classifies people's replies on Antiphon's finding threads with a decision model instead of three regexes. An
 /// unambiguous reply (the regexes read "fixed" or "by design" in one short sentence) is the fast path: no model call. The rest
@@ -113,6 +132,36 @@ public static class ReviewReplyIntents
 
     /// <summary>The outcome choice values.</summary>
     public static readonly IReadOnlyList<DecisionOption> Outcomes = OutcomeOptions.Select(o => o.Option).ToList();
+
+    private const string ReplyNumber = "{reply}";
+
+    private const string OutcomeQuestion = "What does reply {reply} say about its finding? Pick the main point. A reply that says the problem is real but the suggested "
+        + "fix is wrong is wrong_direction, even when it also sets a rule. Answer fixed only when the reply says the change is already "
+        + "made for this finding. A reviewer who agrees with the finding is accepted, or requested when they ask for the change. When it answers another finding or comment (a key it names, or the text it quotes), answer other.";
+
+    private const string StandingQuestion = "Does reply {reply} give an instruction that should apply to future reviews beyond this pull request (a rule to follow or "
+        + "check from now on)?";
+
+    /// <summary>GitHub #387: the outcomes offered, with the policy's own descriptions; one described as empty is left out.</summary>
+    internal static IReadOnlyList<DecisionOption> OutcomesOf(ReviewReplyIntentSettings settings) => settings.Options is not { Count: > 0 } own
+        ? Outcomes
+        : Outcomes.Select(o => own.FirstOrDefault(p => string.Equals(p.Key.Trim(), o.Value, StringComparison.OrdinalIgnoreCase)) is { Key: not null } said
+                ? new DecisionOption(o.Value, said.Value?.Trim() ?? "") : o)
+            .Where(o => !string.IsNullOrWhiteSpace(o.Description)).ToList();
+
+    /// <summary>GitHub #387: what is wrong with the policy's own options and questions, each starting with its key.</summary>
+    internal static IEnumerable<string> TextProblems(ReviewReplyIntentSettings settings)
+    {
+        foreach (var key in settings.Options?.Keys.Where(k => ParseOutcome(k) is null) ?? [])
+            yield return $"Options names '{key}', which is not one of {string.Join(", ", Outcomes.Select(o => o.Value))}.";
+        if (OutcomesOf(settings).Count < 2)
+            yield return "Options must leave at least two outcomes to choose from.";
+        foreach (var (name, text) in new[] { ("Question", settings.Question), ("StandingQuestion", settings.StandingQuestion) })
+        {
+            if (!string.IsNullOrWhiteSpace(text) && !text.Contains(ReplyNumber, StringComparison.Ordinal))
+                yield return $"{name} must contain {ReplyNumber}, the number of the reply it asks about.";
+        }
+    }
 
     /// <summary>The scope choice values, in <see cref="ReviewInstructionScope"/> order.</summary>
     public static readonly IReadOnlyList<DecisionOption> Scopes =
@@ -290,7 +339,8 @@ public static class ReviewReplyIntents
     /// or the regexes' when the model is off, unavailable or refused.
     /// </summary>
     public static async Task<IReadOnlyDictionary<string, ReviewReplyClassification>> ClassifyAsync(IReadOnlyList<ReviewPendingReply> replies,
-        ReviewReplyIntentSettings settings, DecisionChain? decisions, CompletionChain? completions, CancellationToken ct)
+        ReviewReplyIntentSettings settings, DecisionChain? decisions, CompletionChain? completions, CancellationToken ct,
+        ReviewReplyIntentTrace? trace = null)
     {
         var result = new Dictionary<string, ReviewReplyClassification>(StringComparer.Ordinal);
         var ask = new List<ReviewPendingReply>();
@@ -306,22 +356,24 @@ public static class ReviewReplyIntents
 
         // A first sync on a busy PR can bring many replies: at most RepliesPerCall per decision request.
         for (var start = 0; start < ask.Count; start += RepliesPerCall)
-            await ClassifyBatchAsync(ask.Skip(start).Take(RepliesPerCall).ToList(), settings, decisions!, completions, result, ct);
+            await ClassifyBatchAsync(ask.Skip(start).Take(RepliesPerCall).ToList(), settings, decisions!, completions, result, trace, ct);
         return result;
     }
 
     private const int RepliesPerCall = 10;
 
     private static async Task ClassifyBatchAsync(List<ReviewPendingReply> ask, ReviewReplyIntentSettings settings, DecisionChain decisions,
-        CompletionChain? completions, Dictionary<string, ReviewReplyClassification> result, CancellationToken ct)
+        CompletionChain? completions, Dictionary<string, ReviewReplyClassification> result, ReviewReplyIntentTrace? trace, CancellationToken ct)
     {
         DecisionChainResult? decided = null;
         try
         {
-            decided = await decisions.DecideAsync(settings.Chain, new DecisionRequest(State(ask), Questions(ask)), ct);
+            decided = await decisions.DecideAsync(settings.Chain, new DecisionRequest(State(ask), Questions(ask, settings)), ct);
+            trace?.Calls.AddRange(decided.Calls);
         }
-        catch (DecisionChainException)
+        catch (DecisionChainException ex)
         {
+            trace?.Failed(ex, ask);
             // The chain is down or not configured: today's regex behaviour.
         }
 
@@ -459,19 +511,17 @@ public static class ReviewReplyIntents
         }
     }
 
-    private static List<DecisionQuestion> Questions(IReadOnlyList<ReviewPendingReply> replies)
+    private static List<DecisionQuestion> Questions(IReadOnlyList<ReviewPendingReply> replies, ReviewReplyIntentSettings settings)
     {
+        static string About(string? own, string builtIn, int reply) => (string.IsNullOrWhiteSpace(own) ? builtIn : own.Trim())
+            .Replace(ReplyNumber, reply.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        var outcomes = OutcomesOf(settings);
         var questions = new List<DecisionQuestion>();
         for (var i = 0; i < replies.Count; i++)
         {
             var n = i + 1;
-            questions.Add(new DecisionQuestion(IntentName(i), DecisionQuestionKind.Choice,
-                $"What does reply {n} say about its finding? Pick the main point. A reply that says the problem is real but the suggested "
-                + "fix is wrong is wrong_direction, even when it also sets a rule. Answer fixed only when the reply says the change is already "
-                + "made for this finding. A reviewer who agrees with the finding is accepted, or requested when they ask for the change. When it answers another finding or comment (a key it names, or the text it quotes), answer other.", Outcomes));
-            questions.Add(DecisionQuestion.Noul(StandingName(i),
-                $"Does reply {n} give an instruction that should apply to future reviews beyond this pull request (a rule to follow or "
-                + "check from now on)?"));
+            questions.Add(new DecisionQuestion(IntentName(i), DecisionQuestionKind.Choice, About(settings.Question, OutcomeQuestion, n), outcomes));
+            questions.Add(DecisionQuestion.Noul(StandingName(i), About(settings.StandingQuestion, StandingQuestion, n)));
             questions.Add(new DecisionQuestion(ScopeName(i), DecisionQuestionKind.Choice,
                 $"If reply {n} gives an instruction, where should it apply?", Scopes));
         }

@@ -19,7 +19,11 @@ public sealed record ReviewEvalRunRow(
     DateTime StartedAt,
     DateTime UpdatedAt,
     string? CaseSnapshot = null,
-    string? CaseHash = null);
+    string? CaseHash = null)
+{
+    /// <summary>GitHub #387: set for a <c>replyIntent</c> case, which has no review run: <see cref="RunId"/> is then its own row's id.</summary>
+    public ReviewEvalReplyRow? Reply { get; init; }
+}
 
 /// <summary>
 /// GitHub #294: one model step of an earlier eval case run, for an eval start's cache preview: its node, the key of its first cached
@@ -69,7 +73,7 @@ public interface IReviewEvalStore
     /// <summary>Deletes the variant; false when there was none. Runs keep its name as their label.</summary>
     Task<bool> DeleteVariantAsync(string name, CancellationToken ct);
 
-    /// <summary>Every case run of one eval, by case then repeat.</summary>
+    /// <summary>Every case run of one eval, by case then repeat; GitHub #387: its <c>replyIntent</c> cases included.</summary>
     Task<IReadOnlyList<ReviewEvalRunRow>> EvalRunsAsync(string evalId, CancellationToken ct);
 
     /// <summary>The case runs of the <paramref name="evals"/> most recently started evals, optionally of one suite or variant.</summary>

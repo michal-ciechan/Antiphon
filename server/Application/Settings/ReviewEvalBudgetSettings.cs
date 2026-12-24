@@ -23,6 +23,12 @@ public sealed class ReviewEvalBudgetSettings
     /// <summary>Per-eval spend ceiling in USD. Null (the default) means no ceiling. Zero or negative is refused.</summary>
     public decimal? MaxSuiteUsd { get; set; }
 
+    /// <summary>
+    /// GitHub #387: the reply outcomes that close a finding, for a reply-intent eval's "closes a finding wrongly" count: a reply read as one
+    /// of these whose expected outcomes hold none of them. Null (the default) is <c>fixed</c> alone.
+    /// </summary>
+    public List<string>? ReplyIntentCloses { get; set; }
+
     /// <summary>Startup validation names <c>Review:Evals:MaxConcurrent</c>, <c>Review:Evals:MaxParallel</c> and <c>Review:Evals:MaxSuiteUsd</c>.</summary>
     public IReadOnlyList<string> Problems()
     {

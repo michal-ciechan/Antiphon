@@ -118,5 +118,11 @@ public sealed class ReviewLearnEvalServiceUnitTests
             Calls++;
             return Task.FromResult(new Dictionary<Guid, ReviewRun>());
         }
+
+        public Task<Dictionary<Guid, ReviewFindingEvent>> EventsByIdAsync(List<Guid> eventIds, CancellationToken ct)
+        {
+            Calls++;
+            return Task.FromResult(new Dictionary<Guid, ReviewFindingEvent>());
+        }
     }
 }

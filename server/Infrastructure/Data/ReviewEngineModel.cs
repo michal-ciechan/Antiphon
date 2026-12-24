@@ -82,6 +82,9 @@ public partial class AppDbContext
 
     public DbSet<ReviewEvalImport> ReviewEvalImports => Set<ReviewEvalImport>();
 
+    /// <summary>GitHub #387: the runs of <c>replyIntent</c> eval cases.</summary>
+    public DbSet<ReviewEvalReplyRun> ReviewEvalReplyRuns => Set<ReviewEvalReplyRun>();
+
     /// <summary>GitHub #190: learn signals (classified replies and their corrections), the input of the learn loop (#189).</summary>
     public DbSet<ReviewLearnSignal> ReviewLearnSignals => Set<ReviewLearnSignal>();
 
@@ -199,6 +202,27 @@ public partial class AppDbContext
             e.Property(i => i.ImportedBy).HasMaxLength(200);
             e.HasIndex(i => i.EvalId).IsUnique();
             e.HasIndex(i => new { i.Suite, i.Variant });
+        });
+        model.Entity<ReviewEvalReplyRun>(e =>
+        {
+            e.ToTable("ReviewEvalReplyRuns");
+            e.HasKey(r => r.Id);
+            e.Property(r => r.EvalId).HasMaxLength(32);
+            e.Property(r => r.Suite).HasMaxLength(64);
+            e.Property(r => r.Case).HasMaxLength(64);
+            e.Property(r => r.Variant).HasMaxLength(64);
+            e.Property(r => r.Status).HasConversion<string>().HasMaxLength(32);
+            e.Property(r => r.CaseHash).HasMaxLength(64);
+            e.Property(r => r.SettingsJson).HasColumnType("jsonb");
+            e.Property(r => r.ModelCache).HasMaxLength(16);
+            e.Property(r => r.CredentialProfile).HasMaxLength(64);
+            e.Property(r => r.ResultJson).HasColumnType("jsonb");
+            e.Property(r => r.CostUsd).HasPrecision(18, 6);
+            e.Property(r => r.SavedUsd).HasPrecision(18, 6);
+            e.Property(r => r.RequestedBy).HasMaxLength(200);
+            e.HasIndex(r => r.EvalId);
+            e.HasIndex(r => new { r.Suite, r.Variant });
+            e.HasIndex(r => r.CreatedAt).HasFilter("\"Status\" IN ('Queued', 'Running')").HasDatabaseName("IX_ReviewEvalReplyRuns_Open");
         });
         model.Entity<ReviewPolicyLayer>(e =>
         {

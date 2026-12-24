@@ -112,6 +112,7 @@ public sealed class ReviewLearnBackfillServiceUnitTests
         }
 
         public Task<Dictionary<Guid, ReviewRun>> RunsWithIterationsAsync(List<Guid> runIds, CancellationToken ct) => throw new NotSupportedException();
+        public Task<Dictionary<Guid, ReviewFindingEvent>> EventsByIdAsync(List<Guid> eventIds, CancellationToken ct) => throw new NotSupportedException();
         public void AddSignal(ReviewLearnSignal signal) => Signals.Add(signal);
     }
 

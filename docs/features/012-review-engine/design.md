@@ -2163,6 +2163,15 @@ is fixed) no longer applies to a finding marked partly fixed, or whose last judg
 the bar. Such a finding keeps its status and gets one last reply ("The PR was merged at `abc1234` with this partly fixed; still open:
 ..."). A person's own `Fixed` in that position stays theirs, unconfirmed. Splitting a finding in two is not built.
 
+**The classifier is tested like a check (GitHub #387, built).** A `replyIntent` eval case holds replies with what they mean. It runs the
+production classifier (`ReviewReplyIntents.ClassifyAsync`: rules, question builder, batches of ten) with no review run and no code host.
+Its result is a row of its own (`ReviewEvalReplyRuns`), because a review run needs a pull request, a workflow walk and a place in the review
+queue, and a reply case has none of them. The row keeps the case text and the resolved `ReplyIntent` settings of the eval's start, so a
+later policy change does not alter a queued case. The option descriptions and questions are policy (`Options`, `Question`,
+`StandingQuestion`; unset leaves the policy hash as it was), so another wording is a variant. The checks are guarded by the same A/B gates
+as a must-find. A chain that gives no answer fails the case instead of scoring the regex fallback. Corrections become cases in the learn
+pass. Learn proposals leave them out of their A/B: a proposal changes checks and prompts, which the classifier does not read.
+
 **Outputs are proposal PRs at the narrowest scope first.** In the repo's `.antiphon/review/`, a
 proposal can be:
 - a **suppression** (a check off for a glob)

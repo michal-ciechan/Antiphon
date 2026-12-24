@@ -13,4 +13,7 @@ public interface IReviewLearnCaseReadStore
 
     /// <summary>The runs whose id is one of <paramref name="runIds"/>, with their subject and iterations, by id.</summary>
     Task<Dictionary<Guid, ReviewRun>> RunsWithIterationsAsync(List<Guid> runIds, CancellationToken ct);
+
+    /// <summary>GitHub #387: the finding events whose id is one of <paramref name="eventIds"/>, by id.</summary>
+    Task<Dictionary<Guid, ReviewFindingEvent>> EventsByIdAsync(List<Guid> eventIds, CancellationToken ct);
 }

@@ -1,6 +1,7 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Checks;
+using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Review.Layers;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -187,6 +188,96 @@ public sealed class ReviewActivationEvalTests
             (persisted.Action, persisted.Note, live?.PolicyJson).ShouldBe(
                 (ReviewSourcePins.Rejected, "The activation comparison did not score every suite case.", (string?)null));
             persisted.Draft.ShouldBe(originalDraft);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    /// <summary>
+    /// GitHub #387: a held policy change of the classifier's option wording is applied when the reply cases read as before, and refused when it
+    /// makes one worse. The baseline runs with the live policy, the candidate with the held one; no review run and no code host is involved.
+    /// </summary>
+    [Test]
+    [Arguments("the change is in a commit already", true)]
+    [Arguments("the author agrees", false)]
+    public async Task GH387_An_option_wording_is_activated_only_when_no_reply_case_reads_worse(string wording, bool admitted, CancellationToken ct)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var root = Directory.CreateTempSubdirectory("activation-reply-eval-");
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(root.CreateSubdirectory("golden").FullName, "promise.yaml"), """
+                repo: acme/widgets
+                replyIntent:
+                  finding: { title: Released before the save }
+                  replies: [{ author: dana, body: "Sure, that will be in the next push.", outcomeIn: [will_fix] }]
+                """, ct);
+            var review = Options.Create(new ReviewSettings { EvalSuitesPath = root.FullName });
+            var decisions = Options.Create(new ReviewDecisionSettings
+            {
+                Providers = new() { ["fake"] = new() { Dialect = "fake", Model = "m" } },
+                Chains = new() { ["decisions-default"] = [new() { Provider = "fake" }] },
+            });
+            var policy = Options.Create(new ReviewPolicySettings());
+            var model = new ScriptedDecisions
+            {
+                Answering = (_, q) => q.Kind != DecisionQuestionKind.Choice ? null : new DecisionAnswer(q.Name, q.Kind,
+                    q.Options.Any(o => o.Description == "the author agrees") ? "fixed" : "will_fix", 0.9, null, false),
+            };
+            var dbOptions = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+            var services = new ServiceCollection();
+            services.AddScoped(_ => new AppDbContext(dbOptions));
+            services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+            services.AddScoped<IAdvisoryLocks, EfAdvisoryLocks>();
+            services.AddScoped<IReviewActivationEvalStore, ReviewActivationEvalStore>();
+            services.AddScoped<IReviewEvalStore, ReviewEvalStore>();
+            services.AddScoped<IReviewReplyIntentEvalStore, ReviewReplyIntentEvalStore>();
+            services.AddScoped<IReviewPolicyStore, ReviewPolicyStore>();
+            services.AddScoped<ReviewActivationEvalContext>();
+            services.AddScoped<ReviewSystemViewer>();
+            var workflows = new ReviewWorkflowService(decisions, Options.Create(new ReviewCompletionSettings()), policy, review, NullLogger<ReviewWorkflowService>.Instance);
+            services.AddSingleton(workflows);
+            services.AddScoped(sp =>
+            {
+                var db = sp.GetRequiredService<AppDbContext>();
+                var store = new ReviewStore(db);
+                var inputs = sp.GetRequiredService<ReviewActivationEvalContext>();
+                return new ReviewEvalService(new ReviewEvalScoreStore(db), null!, workflows,
+                    sp.GetRequiredService<ReviewSystemViewer>().Viewer!, new ReviewReadScope(store, review, null!), store, review,
+                    evalStore: sp.GetRequiredService<IReviewEvalStore>(), decisionSettings: decisions, policy: policy,
+                    replyStore: sp.GetRequiredService<IReviewReplyIntentEvalStore>(), activationInputs: inputs,
+                    policyResolver: new ReviewPolicyResolver(policy, new CodeHostRouter([], Options.Create(new ReviewCodeHostSettings())),
+                        sp.GetRequiredService<IReviewPolicyStore>(), activation: inputs));
+            });
+            await using var provider = services.BuildServiceProvider();
+            var scopes = provider.GetRequiredService<IServiceScopeFactory>();
+            var gate = new ReviewActivationEvalGate(scopes, Options.Create(new ReviewActivationEvalSettings { Enabled = true }), review,
+                TimeProvider.System, new ReviewExecutorSignal(), NullLogger<ReviewActivationEvalGate>.Instance);
+            var held = $$"""{ "replyIntent": { "options": { "fixed": "{{wording}}" } } }""";
+            var hold = (await gate.HoldPolicyAsync("org", "acme", held, null, "tester", ct)).ShouldNotBeNull();
+
+            await gate.AdvanceAsync(ct);
+            await gate.AdvanceAsync(ct);
+            await using (var scope = provider.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                (await db.ReviewSourcePinEvents.SingleAsync(row => row.Id == hold.Id, ct)).Action.ShouldBe("Pending", "the reply cases have not run yet");
+                var runner = new ReviewReplyIntentEvalRunner(scope.ServiceProvider.GetRequiredService<IReviewReplyIntentEvalStore>(),
+                    new ReviewWorkflowExecutorStore(db), new DecisionChain([model], decisions, TimeProvider.System, NullLogger<DecisionChain>.Instance),
+                    TimeProvider.System, NullLogger<ReviewReplyIntentEvalRunner>.Instance);
+                while (await runner.RunNextAsync(ct)) { }
+            }
+
+            model.Requests.Select(r => r.Questions[0].Options.Any(o => o.Description == wording)).ShouldBe([false, true], ignoreOrder: true);
+            await gate.AdvanceAsync(ct);
+
+            await using var verify = provider.CreateAsyncScope();
+            var persisted = await verify.ServiceProvider.GetRequiredService<AppDbContext>().ReviewSourcePinEvents.SingleAsync(row => row.Id == hold.Id, ct);
+            var live = await verify.ServiceProvider.GetRequiredService<IReviewPolicyStore>().FindAsync("org", "acme", ct);
+            persisted.Action.ShouldBe(admitted ? ReviewSourcePins.Accepted : ReviewSourcePins.Rejected, persisted.Note);
+            (live?.PolicyJson is not null).ShouldBe(admitted);
         }
         finally
         {

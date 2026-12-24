@@ -30,7 +30,7 @@ public sealed class ReviewLearnSignalSchemaTests
             "ActorLogin:character varying:NO", "Chain:character varying:YES", "CheckId:character varying:YES", "Classifier:character varying:NO",
             "Confidence:double precision:YES", "CorrectsSignalId:uuid:YES", "CreatedAt:timestamp with time zone:NO", "FindingEventId:uuid:YES",
             "FindingId:uuid:NO", "FindingKey:character varying:NO", "Id:uuid:NO", "Instruction:character varying:YES", "Kind:character varying:NO",
-            "Model:character varying:YES", "Outcome:character varying:NO", "PrNumber:integer:YES", "Provider:character varying:YES",
+            "Model:character varying:YES", "ModelOutcome:character varying:YES", "Outcome:character varying:NO", "PrNumber:integer:YES", "Provider:character varying:YES",
             "Repo:character varying:NO", "RunId:uuid:NO", "Scope:character varying:YES", "ScopePath:character varying:YES",
             "SourceCommentId:character varying:YES", "SourceUrl:character varying:YES", "StandingInstruction:boolean:NO",
         ]);

@@ -239,6 +239,8 @@ internal static class AntiphonComposition
         // GitHub #94: eval concurrency and the optional per-eval spend ceiling. Unset keys stay at one-at-a-time and no ceiling.
         builder.Services.AddOptions<ReviewEvalBudgetSettings>()
             .Bind(builder.Configuration.GetSection(ReviewEvalBudgetSettings.SectionName))
+            .Validate(o => (o.ReplyIntentCloses ?? []).All(outcome => ReviewReplyIntents.ParseOutcome(outcome) is not null),
+                $"{ReviewEvalBudgetSettings.SectionName}:ReplyIntentCloses must name reply outcomes: {string.Join(", ", ReviewReplyIntents.Outcomes.Select(o => o.Value))}.")
             .ValidateOnStart();
         builder.Services.AddSingleton<IValidateOptions<ReviewEvalBudgetSettings>, ReviewEvalBudgetSettingsValidator>();
         builder.Services.AddOptions<ReviewActivationEvalSettings>()
@@ -1821,6 +1823,10 @@ internal static class AntiphonComposition
             sp.GetRequiredService<IOptions<ReviewSettings>>(),
             activation: sp.GetRequiredService<ReviewActivationEvalGate>()));
         builder.Services.AddScoped<ReviewEvalService>();
+        // GitHub #387: eval cases that test the reply classifier, run without a review run.
+        builder.Services.AddScoped<IReviewReplyIntentEvalStore, ReviewReplyIntentEvalStore>();
+        builder.Services.AddScoped<ReviewReplyIntentEvalRunner>();
+        builder.Services.AddSingleton<ReviewReplyIntentEvalSignal>();
         builder.Services.AddSingleton<ReviewActivationEvalGate>();
         builder.Services.AddScoped<ReviewActivationEvalContext>();
         builder.Services.AddScoped<IReviewActivationEvalStore, ReviewActivationEvalStore>();
@@ -1994,6 +2000,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<ReviewFindingSync>();
         builder.Services.AddSingleton<ReviewExecutorSignal>();
         builder.Services.AddHostedService<ReviewWorkflowExecutor>();
+        builder.Services.AddHostedService<ReviewReplyIntentEvalWorker>();
         // Code host polling (design 8.5, Review:Polling): one singleton serves the timer and POST /api/review-polling/poll.
         builder.Services.AddSingleton<ReviewPollingState>();
         builder.Services.Configure<ReviewTriggerSettings>(builder.Configuration.GetSection(ReviewTriggerSettings.SectionName));

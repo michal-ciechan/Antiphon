@@ -27,7 +27,7 @@ public sealed class ReviewCredentialProfileSchemaTests
             WHERE table_schema = current_schema() AND column_name = 'CredentialProfile'
             ORDER BY table_name
             """).ToListAsync();
-        columns.ShouldBe(["ReviewNodeExecutions:character varying:64:YES", "ReviewRuns:character varying:64:YES"]);
+        columns.ShouldBe(["ReviewEvalReplyRuns:character varying:64:YES", "ReviewNodeExecutions:character varying:64:YES", "ReviewRuns:character varying:64:YES"]);
         var index = await db.Database.SqlQueryRaw<string>("""
             SELECT indexdef AS "Value" FROM pg_indexes
             WHERE schemaname = current_schema() AND indexname = 'IX_ReviewNodeExecutions_CredentialProfile_CompletedAt'

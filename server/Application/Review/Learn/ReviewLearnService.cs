@@ -260,6 +260,8 @@ public sealed partial class ReviewLearnService(
             try
             {
                 problems.AddRange((await cases.EnsureAsync(effective, ct)).Problems);
+                // GitHub #387: a corrected reading is also a case for the reply classifier itself, whatever it was corrected to.
+                problems.AddRange(await cases.EnsureReplyCasesAsync(signals, ct));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or YamlDotNet.Core.YamlException)
             {

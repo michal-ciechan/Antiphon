@@ -1512,6 +1512,19 @@ public sealed class ReviewReplyIntentSettings
     public List<string>? IgnoreAccounts { get; set; }
 
     /// <summary>
+    /// GitHub #387: other descriptions of the outcomes the classifier chooses from, by outcome (<c>fixed</c>, <c>will_fix</c>, ...); an empty
+    /// one is not offered. Null (the default), and an outcome not named, keep the built-in text. Compare a change with a reply-intent eval
+    /// before you set it.
+    /// </summary>
+    public Dictionary<string, string>? Options { get; set; }
+
+    /// <summary>GitHub #387: the question about a reply's outcome, with <c>{reply}</c> for its number; null asks the built-in one.</summary>
+    public string? Question { get; set; }
+
+    /// <summary>GitHub #387: the question whether a reply is a standing instruction, with <c>{reply}</c>; null asks the built-in one.</summary>
+    public string? StandingQuestion { get; set; }
+
+    /// <summary>
     /// A completion chain that rewrites the reply as the instruction text; null (the default) takes the reply itself, quoted
     /// lines left out. A failed rewrite also takes the reply.
     /// </summary>

@@ -7,7 +7,7 @@ import type {
   ReviewEvalComparisonDto,
   ReviewEvalContextUseDto,
   ReviewEvalScoreDto,
-  ReviewEvalStatDto,
+  ReviewEvalStatDto, ReviewReplyIntentStatsDto,
   ReviewEvalSummaryDto,
   ReviewEvalTraceDiffDto,
   ReviewEvalTraceMultiDiffDto,
@@ -230,6 +230,57 @@ export const COMPARISON: ReviewEvalComparisonDto = {
       { expectation: 'must not post: style remarks on generated code', outcomes: outcomes(i, [3, 3, 2], 'F7', true) },
     ],
   })),
+}
+
+const WORDED = 'c0de38700002'
+export const REPLY_EVALS = ['c0de38700001', WORDED]
+
+const replies = (accuracy: ReviewEvalStatDto, wrongCloses: ReviewEvalStatDto, calibration: number, judged: number, mustStayOpen: number,
+  mixed: [string, string, number][]): ReviewReplyIntentStatsDto => ({
+  accuracy, wrongCloses, calibration: stat(calibration, 0.02), costPerCallUsd: stat(0.0019), latencySeconds: stat(1.8, 0.2), judged, mustStayOpen,
+  confusion: [{ expected: 'will_fix', answered: 'will_fix', count: 24, right: true },
+    ...mixed.map(([expected, answered, count]) => ({ expected, answered, count, right: false }))],
+})
+const NONE: ReviewEvalStatDto = { mean: null, min: null, max: null, n: 0 }
+const replyRow = (name: string, sides: [number, ReviewReplyIntentStatsDto][], expectations: [string, [number, number], string][]): ReviewEvalComparisonCaseDto => ({
+  case: name,
+  cells: sides.map(([passed, replyIntent], e) => ({
+    evalId: REPLY_EVALS[e], passed, recall: NONE, mustNotPostFailures: stat(0), noise: stat(0), costUsd: stat(0.0019), latencySeconds: stat(1.8, 0.2), replyIntent,
+    runs: [1, 2, 3].map((repeat) => ({ runId: null, repeat, state: 'scored', passed: repeat <= passed, recall: null, mustNotPostFailures: 0, noise: 0,
+      costUsd: 0.0019, latencySeconds: 1.8 })),
+  })),
+  expectations: expectations.map(([expectation, passed, detail]) => ({
+    expectation,
+    outcomes: REPLY_EVALS.map((evalId, e) => ({
+      evalId, passed: passed[e], total: 3,
+      hits: [1, 2, 3].map((repeat) => ({ runId: null, repeat, passed: repeat <= passed[e], findingKey: null,
+        detail: repeat <= passed[e] ? `read as ${expectation.split(' means ')[1]} at p=0.91` : detail })),
+    })),
+  })),
+})
+
+/** GitHub #387: one suite of reply cases read with today's option wording and with another. */
+export const REPLY_COMPARISON: ReviewEvalComparisonDto = {
+  suite: 'reply-intent',
+  columns: [
+    { ...column(REPLY_EVALS[0], 'baseline', 1, 0, 0, 0.02, 2), runs: 6, scored: 6, recall: NONE, noise: stat(0), findings: NONE, missedMustFinds: NONE,
+      costUsd: stat(0.0038), latencySeconds: stat(1.8, 0.2),
+      replyIntent: replies(stat(0.71, 0.05), stat(2, 1), 0.64, 14, 11, [['will_fix', 'fixed', 5], ['requested', 'will_fix', 4], ['question', 'other', 3]]) },
+    { ...column(WORDED, 'fixed-needs-a-commit', 5, 0, 0, 0.02, 2), runs: 6, scored: 6, recall: NONE, mustNotPostFailures: stat(0), noise: stat(0), findings: NONE,
+      missedMustFinds: NONE, costUsd: stat(0.0041), latencySeconds: stat(1.9, 0.2),
+      replyIntent: replies(stat(0.93, 0.03), stat(0), 0.88, 14, 11, [['question', 'other', 3]]) },
+  ],
+  cases: [
+    replyRow('promises', [[0, replies(stat(0.57), stat(2, 1), 0.61, 7, 7, [['will_fix', 'fixed', 5], ['requested', 'will_fix', 4]])],
+      [3, replies(stat(1), stat(0), 0.9, 7, 7, [])]], [
+      ['reply 1 (dana) means will_fix', [0, 3], 'read as fixed at p=0.58'],
+      ['reply 2 (sam) means requested', [1, 3], 'read as will_fix at p=0.62'],
+    ]),
+    replyRow('widgets-4123-9f31c2aa', [[1, replies(stat(0.86), stat(0), 0.67, 7, 4, [['question', 'other', 3]])],
+      [2, replies(stat(0.86), stat(0), 0.86, 7, 4, [['question', 'other', 3]])]], [
+      ['reply 1 (erin) means question', [1, 2], 'read as other at p=0.51'],
+    ]),
+  ],
 }
 
 export const TRACE_DIFF_MANY: ReviewEvalTraceMultiDiffDto = {

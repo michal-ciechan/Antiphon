@@ -3,7 +3,7 @@ import { userEvent, within } from 'storybook/test'
 import { status, type StubCall } from '../../../stories/support/stubApi'
 import { apiPage, serveReviewApi } from '../apiPageSeed'
 import {
-  BASE, CHEAP, COMPARISON, EVAL_LIST, EVALS, ROUTING, SCORE, SCORE_AGAINST_BASE, TRACE_DIFF, TRACE_DIFF_MANY, VARIANTS,
+  BASE, CHEAP, COMPARISON, EVAL_LIST, EVALS, REPLY_COMPARISON, REPLY_EVALS, ROUTING, SCORE, SCORE_AGAINST_BASE, TRACE_DIFF, TRACE_DIFF_MANY, VARIANTS,
 } from './evalsSeed'
 import { ReviewEvalComparePage } from './ReviewEvalComparePage'
 import { ReviewEvalPage } from './ReviewEvalPage'
@@ -69,6 +69,15 @@ export const CompareOpened: Story = {
     await userEvent.click(await canvas.findByRole('button', { name: 'Expectations of refund-idempotency' }))
     await userEvent.click(canvas.getByRole('switch', { name: 'Trace diff' }))
     await canvas.findAllByTestId('comparison-expectation-row')
+  },
+}
+
+/** Two wordings of the reply classifier's options over the same reply cases, one case opened. */
+export const CompareReplyCases: Story = {
+  beforeEach: serveReviewApi({ 'GET /api/review-evals/compare': REPLY_COMPARISON }),
+  render: () => compare(REPLY_EVALS),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Expectations of promises' }))
   },
 }
 

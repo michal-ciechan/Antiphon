@@ -69,6 +69,8 @@ public sealed class ReviewPolicySettingsValidator : IValidateOptions<ReviewPolic
             problems.Add($"{root}:ReplyIntent:StandingThreshold must be between 0 and 1.");
         if (options.ReplyIntent?.FixedMinConfidence is { } fixedBar && (double.IsNaN(fixedBar) || fixedBar is < 0 or > 1))
             problems.Add($"{root}:ReplyIntent:FixedMinConfidence must be between 0 and 1.");
+        if (options.ReplyIntent is { } classifier)
+            problems.AddRange(ReviewReplyIntents.TextProblems(classifier).Select(p => $"{root}:ReplyIntent:{p}"));
         problems.AddRange(ReviewReactions.Problems($"{root}:Reactions", options.Reactions));
         CostDisplay(problems, root, options.ShowCost, options.CostCurrencySymbol, options.CostLayout, options.CostTurnsWarnAt);
         SummaryShape(problems, root, options.SummaryShape, options.SummaryLayout);

@@ -1,3 +1,5 @@
+using Antiphon.Server.Domain.Enums;
+
 namespace Antiphon.Server.Domain.Entities;
 
 /// <summary>
@@ -64,4 +66,55 @@ public sealed class ReviewEvalImport
     public string ImportedBy { get; set; } = "";
 
     public DateTime ImportedAt { get; set; }
+}
+
+/// <summary>
+/// GitHub #387: one run of a <c>replyIntent</c> eval case (a repeat of it). It has no review run: the row holds the case and the classifier's
+/// settings as the eval started, and then what the classifier read and what its calls cost.
+/// </summary>
+public sealed class ReviewEvalReplyRun
+{
+    public Guid Id { get; set; }
+
+    /// <summary>The eval it belongs to, with the review runs of the suite's other cases.</summary>
+    public string EvalId { get; set; } = "";
+
+    public string Suite { get; set; } = "";
+
+    public string Case { get; set; } = "";
+
+    public string? Variant { get; set; }
+
+    public int Repeat { get; set; } = 1;
+
+    /// <summary><c>Queued</c>, <c>Running</c>, <c>Closed</c> (done), <c>Failed</c> or <c>SkippedBudget</c>.</summary>
+    public ReviewRunStatus Status { get; set; }
+
+    /// <summary>The case file's text as the eval started, and its hash.</summary>
+    public string CaseSnapshot { get; set; } = "";
+
+    public string CaseHash { get; set; } = "";
+
+    /// <summary>The <c>Review:Policy:ReplyIntent</c> it runs with (jsonb): the case's policy, the variant's or the held change's included.</summary>
+    public string SettingsJson { get; set; } = "{}";
+
+    public string? ModelCache { get; set; }
+
+    public string? CredentialProfile { get; set; }
+
+    /// <summary>What each reply was read as, and the calls (jsonb); null until it ran.</summary>
+    public string? ResultJson { get; set; }
+
+    public decimal CostUsd { get; set; }
+
+    public decimal SavedUsd { get; set; }
+
+    public string RequestedBy { get; set; } = "";
+
+    public DateTime CreatedAt { get; set; }
+
+    /// <summary>When it was last claimed; a run claimed long ago and not finished is run again.</summary>
+    public DateTime? ClaimedAt { get; set; }
+
+    public DateTime UpdatedAt { get; set; }
 }

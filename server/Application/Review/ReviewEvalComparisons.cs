@@ -72,6 +72,10 @@ public sealed record ReviewEvalComparisonCell(string EvalId, IReadOnlyList<Revie
 
     /// <summary>GitHub #173 follow-up: the reviewer calls over repeats of the case; null when none was measured.</summary>
     public ReviewEvalReviewerStats? Reviewers { get; init; }
+
+    /// <summary>GitHub #387: the reply classifier's figures over repeats of a <c>replyIntent</c> case; null for a case that reviews.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewReplyIntentStats? ReplyIntent { get; init; }
 }
 
 public sealed record ReviewEvalComparisonCase(string Case, IReadOnlyList<ReviewEvalComparisonCell> Cells,
@@ -129,6 +133,10 @@ public sealed record ReviewEvalComparisonColumn(string EvalId, string Label, str
     /// uncached / cache write / cache read / output split and cost; null when no repeat measured them (imports).
     /// </summary>
     public ReviewEvalReviewerStats? Reviewers { get; init; }
+
+    /// <summary>GitHub #387: the reply classifier's figures over the suite's <c>replyIntent</c> cases, per repeat; null when it has none.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewReplyIntentStats? ReplyIntent { get; init; }
 }
 
 /// <summary>GitHub #165: N evals of one suite, variants by case.</summary>
@@ -209,6 +217,7 @@ public static class ReviewEvalComparisons
             MissedMustFinds = ReviewEvalStat.Of(scored.Select(r => (double?)r.MissedMustFinds)),
             LatencySeconds = ReviewEvalStat.Of(scored.Select(r => r.LatencySeconds)),
             Reviewers = ReviewEvalReviewerStats.Of(all.Where(r => r.State != "missing").Select(r => r.Reviewers).ToList()),
+            ReplyIntent = ReviewReplyIntentEvals.Stats(runs.Select(r => new[] { r.Score.ReplyIntent })),
         };
     }
 
@@ -251,6 +260,7 @@ public static class ReviewEvalComparisons
             MissedMustFinds = ReviewEvalStat.Of(repeats.Select(r => r.Missed)),
             LatencySeconds = ReviewEvalStat.Of(repeats.Select(r => r.Latency)),
             Reviewers = ReviewEvalReviewerStats.Of(repeats.Select(r => r.Reviewers).ToList()),
+            ReplyIntent = ReviewReplyIntentEvals.Stats(eval.Runs.GroupBy(r => r.Repeat).OrderBy(g => g.Key).Select(g => g.Select(r => r.Score.ReplyIntent))),
         };
     }
 }

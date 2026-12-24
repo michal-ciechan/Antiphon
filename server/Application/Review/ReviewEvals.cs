@@ -41,6 +41,12 @@ public sealed class ReviewEvalCase
     public ReviewEvalExpectations? SoftExpect { get; set; }
 
     /// <summary>
+    /// GitHub #387: set, the case tests the reply classifier instead of a review: its replies are classified with no run, pull request or code
+    /// host, and <see cref="Expect"/> is unused. <see cref="Repo"/> is optional then, and picks the repository's policy.
+    /// </summary>
+    public ReviewEvalReplyIntentCase? ReplyIntent { get; set; }
+
+    /// <summary>
     /// GitHub #206: the case file's text as it was read (null for a case built in code), which an eval start snapshots on each case run,
     /// and its <see cref="ReviewEvals.CaseHash"/>; never read from the YAML.
     /// </summary>
@@ -525,6 +531,10 @@ public sealed record ReviewEvalCaseScore(
     /// </summary>
     public bool? CaseChanged { get; init; }
 
+    /// <summary>GitHub #387: how a <c>replyIntent</c> case's replies were read; null for a case that reviews.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewReplyIntentCaseScore? ReplyIntent { get; init; }
+
     /// <summary>GitHub #212: the head SHA the case's run reviewed; null when not known.</summary>
     public string? ReviewedHeadSha { get; init; }
 
@@ -672,6 +682,10 @@ public sealed record ReviewEvalScore(
     /// </summary>
     public string? Expectations { get; init; }
 
+    /// <summary>GitHub #387: the reply classifier's figures over the suite's <c>replyIntent</c> cases; null when it has none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewReplyIntentFigures? ReplyIntent { get; init; }
+
     /// <summary>GitHub #206: cases whose file changed (or was removed) since the eval ran.</summary>
     public int CasesChanged { get; init; }
 
@@ -752,6 +766,15 @@ public static partial class ReviewEvals
     /// </summary>
     public static IEnumerable<ReviewEvalProblem> Problems(string suite, ReviewEvalCase c)
     {
+        if (c.ReplyIntent is { } replies)
+        {
+            foreach (var problem in ReviewReplyIntentEvals.Problems($"Case '{suite}/{c.Name}':", $"{c.Name}.replyIntent", replies))
+                yield return problem;
+            if (StatesReview(c))
+                yield return new($"{c.Name}.expect", $"Case '{suite}/{c.Name}': a replyIntent case runs no review, so expect and softExpect do not apply; put them in a case of their own.");
+            yield break;
+        }
+
         // GitHub #212: a GitHub case's baseSha/headSha pin the range its runs review in place of the pull request's current one, so each
         // is a commit SHA, and a pinned base needs a pinned head.
         if (c.Host == ReviewHost.GitHub)
@@ -903,7 +926,7 @@ public static partial class ReviewEvals
                 errors.AddRange(Problems(suite, parsed));
                 if (more is not null)
                     errors.AddRange(more(parsed));
-                if (Score(parsed, new ReviewEvalRunState(Guid.Empty, ReviewRunStatus.Closed, [], [], [], 0m)).Checks.Count == 0)
+                if (parsed.ReplyIntent is { } replies ? replies.Replies.All(r => !r.TextJudgeable) : !StatesReview(parsed))
                     warnings.Add(new($"{name}.expect", $"Case '{suite}/{name}' states no expectations, so it always passes."));
             }
 
@@ -912,6 +935,9 @@ public static partial class ReviewEvals
 
         return new(suite, results.All(r => r.Valid), results.Count, results.Count(r => !r.Valid), results.Sum(r => r.Warnings.Count), results);
     }
+
+    private static bool StatesReview(ReviewEvalCase c) =>
+        Score(c, new ReviewEvalRunState(Guid.Empty, ReviewRunStatus.Closed, [], [], [], 0m)).Checks.Count > 0;
 
     /// <summary>GitHub #207: the case's fields the format does not know (a misspelt <c>anyPhrase</c>), which a run ignores.</summary>
     private static void UnknownFields(string text, string name, List<ReviewEvalProblem> warnings)
@@ -1124,7 +1150,7 @@ public static partial class ReviewEvals
     public static string Write(ReviewEvalCase c, string? header = null) =>
         (header ?? "# Imported from a review run (GitHub #94). Review the expectations before relying on them.\n") + YamlOut.Serialize(new
         {
-            c.Host, c.Repo, c.PrNumber, c.BaseSha, c.HeadSha, c.WorkflowRevisionId, c.CliProfile, c.Expect, c.SoftExpect,
+            c.Host, c.Repo, c.PrNumber, c.BaseSha, c.HeadSha, c.WorkflowRevisionId, c.CliProfile, c.Expect, c.SoftExpect, c.ReplyIntent,
         });
 
     /// <summary>The window either side of a finding's line that an imported expectation accepts.</summary>
@@ -1424,6 +1450,7 @@ public static partial class ReviewEvals
             Pricing = SumPricing(cases.Select(c => c.Pricing)),
             CasesChanged = cases.Count(c => c.CaseChanged == true),
             HeadsMoved = cases.Count(c => c.HeadMoved == true),
+            ReplyIntent = ReviewReplyIntentEvals.Figures(cases.Select(c => c.ReplyIntent)),
             Skipped = cases.Count(c => c.State == "skipped-budget"),
         };
     }

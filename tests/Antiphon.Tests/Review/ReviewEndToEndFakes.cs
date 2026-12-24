@@ -1057,6 +1057,9 @@ public sealed class ScriptedDecisions : IDecisionModel
 
     public Action<DecisionOptions>? BeforeDecision { get; set; }
 
+    /// <summary>GitHub #387: answers that depend on what is asked (an option's wording, the state), before the fixed ones; null falls back to those.</summary>
+    public Func<DecisionRequest, DecisionQuestion, DecisionAnswer?>? Answering { get; set; }
+
     /// <summary>Serves no dialect, like an instance with no Jev key and no seats: every decision chain fails.</summary>
     public bool Offline { get; set; }
 
@@ -1084,6 +1087,7 @@ public sealed class ScriptedDecisions : IDecisionModel
         Offline = false;
         CategoriseOnly = false;
         BeforeDecision = null;
+        Answering = null;
     }
 
     public ScriptedDecisions Yes(string name, double probability)
@@ -1119,7 +1123,8 @@ public sealed class ScriptedDecisions : IDecisionModel
             throw new DecisionProviderException(DecisionFailureKind.NotConfigured, "No decision model serves this chain (scripted offline but categorise).");
         Requests.Enqueue(request);
         _localRequests.Value?.Enqueue(request);
-        var answers = request.Questions.Where(q => _answers.ContainsKey(q.Name)).ToDictionary(q => q.Name, q => _answers[q.Name]);
+        var answers = request.Questions.Select(q => (q.Name, Answer: Answering?.Invoke(request, q) ?? _answers.GetValueOrDefault(q.Name)))
+            .Where(a => a.Answer is not null).ToDictionary(a => a.Name, a => a.Answer!);
         return Task.FromResult(new DecisionResult(answers, new DecisionUsage(100 * request.Questions.Count, 0), 0.0001m * request.Questions.Count,
             "actual", new DecisionServedBy(options.ProviderId, "Http", Model)));
     }

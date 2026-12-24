@@ -4,6 +4,8 @@ import { renderWithProviders, screen, userEvent, within } from '../../../test/ut
 import { EvalComparisonTable } from './ReviewEvalComparePage'
 import { EvalTraceMultiDiffTable } from './EvalTraceMultiDiffTable'
 import { fmtStat } from './evalFormat'
+import { REPLY_COMPARISON } from './evalsSeed'
+import { SuggestionContext } from '../../../shared/suggestions'
 
 const stat = (mean: number | null, min: number | null = mean, max: number | null = mean, n = mean == null ? 0 : 1): ReviewEvalStatDto => ({ mean, min, max, n })
 
@@ -153,5 +155,27 @@ describe('EvalTraceMultiDiffTable (GitHub #165)', () => {
     renderWithProviders(<EvalTraceMultiDiffTable diff={diff} labels={['cheap', 'deep', 'import']} showSame={false} />)
     expect(screen.queryByText('categorise')).not.toBeInTheDocument()
     expect(screen.getByText('review security')).toBeInTheDocument()
+  })
+})
+
+describe('reply cases (GitHub #387)', () => {
+  const show = (on: string[]) => renderWithProviders(
+    <SuggestionContext.Provider value={new Set(on)}><EvalComparisonTable comparison={REPLY_COMPARISON} /></SuggestionContext.Provider>)
+
+  it('shows right answers, wrong closes, calibration and each mix-up per wording, without the measures of a review', () => {
+    show(['evals-reply-intent'])
+    const [baseline, worded] = within(screen.getByTestId('comparison-suite-row')).getAllByTestId('comparison-replies')
+    expect(baseline).toHaveTextContent('replies 71% (66%–76%) right of 14')
+    expect(baseline).toHaveTextContent('closes wrongly 2 (1–3) of 11')
+    expect(baseline).toHaveTextContent('will_fix read as fixed ×5')
+    expect(worded).toHaveTextContent('closes wrongly 0 of 11')
+    expect(worded).not.toHaveTextContent('read as fixed')
+    expect(screen.queryByText(/must-not-post/)).not.toBeInTheDocument()
+  })
+
+  it('stays as it was while the suggestion is off', () => {
+    show([])
+    expect(screen.queryByTestId('comparison-replies')).not.toBeInTheDocument()
+    expect(screen.getAllByText(/must-not-post/).length).toBeGreaterThan(0)
   })
 })

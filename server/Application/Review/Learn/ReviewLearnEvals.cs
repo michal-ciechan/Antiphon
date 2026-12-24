@@ -34,7 +34,8 @@ public static class ReviewLearnEvals
     public const string Gate = "gate";
 
     /// <summary>The expectations whose regression in an existing case blocks a merge without a person.</summary>
-    public static readonly IReadOnlyList<string> Guarded = [ReviewEvalComparisons.MustFindPrefix, ReviewEvalComparisons.MustNotPostPrefix, "must not suggest ", "direction of "];
+    public static readonly IReadOnlyList<string> Guarded = [ReviewEvalComparisons.MustFindPrefix, ReviewEvalComparisons.MustNotPostPrefix, "must not suggest ", "direction of ",
+        ReviewReplyIntentEvals.CheckPrefix];
 
     public static ReviewLearnEvalVariantRow Row(string label, ReviewEvalScore score) =>
         new(label, score.EvalId, score.Passed, score.Cases.Count, score.Recall, score.Cases.Sum(ReviewEvalComparisons.MustNotPostFailures),

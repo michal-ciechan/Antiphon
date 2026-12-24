@@ -12,7 +12,9 @@ import {
   type ReviewEvalComparisonColumnDto,
   type ReviewEvalComparisonDto,
   type ReviewEvalComparisonHitDto,
+  type ReviewReplyIntentStatsDto,
 } from '../../../api/reviewEvals'
+import { useSuggestion } from '../../../shared/suggestions'
 import { QueryErrorAlert } from '../components/ReviewProblem'
 import { fmtCost } from '../reviewFormat'
 import { EvalTraceMultiDiffTable } from './EvalTraceMultiDiffTable'
@@ -21,15 +23,61 @@ import { fmtStat } from './evalFormat'
 const pct = (v: number) => `${Math.round(v * 100)}%`
 const num = (v: number) => (Number.isInteger(v) ? `${v}` : v.toFixed(1))
 
+const share = (v: number) => v.toFixed(2)
+const replySecs = (v: number) => `${v.toFixed(1)}s`
+
 const secs = (v: number) => (v >= 60 ? `${(v / 60).toFixed(1)}m` : `${Math.round(v)}s`)
+
+/**
+ * GitHub #387: how the reply classifier read the suite's reply cases: right answers, replies that would close a finding wrongly, whether its
+ * confidence tells right from wrong, and which answers it mixed up.
+ */
+function ReplyMeasures({ s }: { s: ReviewReplyIntentStatsDto }) {
+  const mixed = s.confusion.filter((c) => !c.right)
+  return (
+    <Stack gap={0} data-testid="comparison-replies">
+      <Text size="xs" ff="monospace">
+        replies {fmtStat(s.accuracy, pct)} right of {s.judged}
+      </Text>
+      <Text size="xs" ff="monospace" c={s.wrongCloses.mean ? 'red' : 'dimmed'}>
+        closes wrongly {fmtStat(s.wrongCloses, num)} of {s.mustStayOpen}
+      </Text>
+      {(s.calibration.n > 0 || s.latencySeconds.n > 0 || s.costPerCallUsd.n > 0) && (
+        <Text size="xs" ff="monospace" c="dimmed">
+          {[
+            s.calibration.n > 0 && `calibration ${fmtStat(s.calibration, share)}`,
+            s.latencySeconds.n > 0 && `${fmtStat(s.latencySeconds, replySecs)} a call`,
+            s.costPerCallUsd.n > 0 && `${fmtStat(s.costPerCallUsd, (v) => `$${v.toFixed(4)}`)} a call`,
+          ].filter(Boolean).join(' · ')}
+        </Text>
+      )}
+      {mixed.map((c) => (
+        <Text key={`${c.expected}:${c.answered}`} size="xs" ff="monospace" c="orange">
+          {c.expected} read as {c.answered} ×{c.count}
+        </Text>
+      ))}
+    </Stack>
+  )
+}
 
 function Measures({
   s,
 }: {
-  s: Pick<ReviewEvalComparisonCellDto, 'recall' | 'mustNotPostFailures' | 'noise' | 'costUsd' | 'findings' | 'missedMustFinds' | 'latencySeconds'>
+  s: Pick<ReviewEvalComparisonCellDto, 'recall' | 'mustNotPostFailures' | 'noise' | 'costUsd' | 'findings' | 'missedMustFinds' | 'latencySeconds' | 'replyIntent'>
 }) {
   const hasFindings = (s.findings?.n ?? 0) > 0
   const hasLatency = (s.latencySeconds?.n ?? 0) > 0
+  const showReplies = useSuggestion('evals-reply-intent')
+  // A case that only tests the reply classifier runs no review, so it has none of the review's measures.
+  if (showReplies && s.replyIntent && s.recall.n === 0 && !hasFindings)
+    return (
+      <Stack gap={0}>
+        <ReplyMeasures s={s.replyIntent} />
+        <Text size="xs" ff="monospace" c="dimmed">
+          {fmtStat(s.costUsd, fmtCost)}
+        </Text>
+      </Stack>
+    )
   return (
     <Stack gap={0}>
       <Text size="xs" ff="monospace">
@@ -51,6 +99,7 @@ function Measures({
           {hasLatency && s.latencySeconds ? `latency ${fmtStat(s.latencySeconds, secs)}` : ''}
         </Text>
       )}
+      {showReplies && s.replyIntent && <ReplyMeasures s={s.replyIntent} />}
     </Stack>
   )
 }

@@ -271,6 +271,12 @@ public sealed class ReviewLearnEvalSettings
     public string CaseSuite { get; set; } = "learn";
 
     /// <summary>
+    /// GitHub #387: the suite folder a person's corrections of reply readings (#190) become <c>replyIntent</c> cases in, one per reply; empty
+    /// writes none. Written by the learn pass, like the cases of <see cref="CaseSuite"/>.
+    /// </summary>
+    public string ReplyIntentSuite { get; set; } = "reply-intent";
+
+    /// <summary>
     /// The suite folder of the golden set every A/B replays; on request a missing folder replays only the proposal's cases. GitHub #204: the
     /// scheduled pass needs it (without a golden set an A/B cannot show "no regression"), so it is skipped while the folder is missing.
     /// </summary>
