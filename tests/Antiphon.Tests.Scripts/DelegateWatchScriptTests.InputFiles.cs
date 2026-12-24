@@ -57,6 +57,46 @@ public sealed partial class DelegateWatchScriptTests
     }
 
     [Test]
+    public void Releases_the_state_lock_while_a_forked_child_still_holds_a_copy_of_its_descriptor()
+    {
+        if (!OperatingSystem.IsLinux())
+            Skip.Test("The inherited-descriptor witness reads Linux /proc/self/fd.");
+
+        // CARD-2726: a child forked by the hosting process during a watch keeps a copy of the lock
+        // descriptor until it execs. dup() makes the same copy of the same open file description.
+        using var watch = new Watch();
+        var lockPath = watch.StatePath + ".lock";
+        watch.Run(_ => Detail(First, "Succeeded"), First).ShouldBe(0, watch.Error);
+        var copy = -1;
+        IDisposable OpenAndCopy(string path, CancellationToken token)
+        {
+            var lease = DelegateWatch.OpenLockHandle(path, token);
+            var fd = Directory.GetFiles("/proc/self/fd")
+                .Single(link => new FileInfo(link).LinkTarget == lockPath);
+            copy = Dup(int.Parse(Path.GetFileName(fd)));
+            copy.ShouldBeGreaterThanOrEqualTo(0, "dup must copy the lock descriptor");
+            return lease;
+        }
+
+        try
+        {
+            watch.RunWithLockOpen(OpenAndCopy, _ => Detail(First, "Succeeded"), First).ShouldBe(0, watch.Error);
+            watch.Run(_ => Detail(First, "Succeeded"), First)
+                .ShouldBe(0, "the finished watch must not leave its lock to the copy: " + string.Join(" | ", watch.Lines));
+        }
+        finally
+        {
+            if (copy >= 0) Close(copy);
+        }
+    }
+
+    [DllImport("libc", EntryPoint = "dup")]
+    private static extern int Dup(int fd);
+
+    [DllImport("libc", EntryPoint = "close")]
+    private static extern int Close(int fd);
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public void Refuses_an_unlisted_lock_architecture_before_creating_files_or_polling(bool timed)
