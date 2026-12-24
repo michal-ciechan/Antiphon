@@ -110,6 +110,8 @@ public sealed class AppHostRestartTaskHandoffTests
         NothingStopped(world, r);
         r.Text.ShouldContain("'Antiphon AppHost'");
         r.Text.ShouldContain("a launch is already in flight");
+        r.Text.ShouldContain("Get-ScheduledTaskInfo -TaskName 'Antiphon AppHost'");
+        r.Text.ShouldContain("Stop-ScheduledTask -TaskName 'Antiphon AppHost'");
     }
 
     [Test]

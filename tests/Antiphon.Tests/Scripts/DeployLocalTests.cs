@@ -197,7 +197,7 @@ public sealed class DeployLocalTests
         var steps = new Steps();
         var host = Host(world, launcher, world.PathOf("appdata"));
 
-        var run = Deploy(world, host, steps.Bind(), "--no-build", "--pg-container", LocalContainer);
+        var run = Deploy(world, host, steps.Bind(), "--pg-container", LocalContainer);
 
         run.Exit.ShouldBe(DeployLocal.Refused, run.Output);
         var linked = AppHostWorktree.Classify(host, world.Files, world.Root);
@@ -256,32 +256,6 @@ public sealed class DeployLocalTests
         }
         DeployLocalOptions.Usage.ShouldNotContain("--no-build");
         DeployLocalOptions.Usage.ShouldNotContain("--allow-worktree");
-    }
-
-    [Test]
-    public void Allow_worktree_warns_then_restarts_verifies_and_compares_in_that_order()
-    {
-        using var world = new AppHostWorld { MainWorktree = Path.Combine(Path.GetTempPath(), "deploy-local-main-" + Guid.NewGuid().ToString("N")) };
-        WriteMigrations(world, Migration + ".cs");
-        var steps = new Steps();
-        var launcher = Docker(steps.Events);
-        var host = Host(world, launcher);
-
-        var run = Deploy(world, host, steps.Bind(), "--allow-worktree", "--no-build", "--timeout-sec", "9", "--pg-container", LocalContainer);
-
-        run.Exit.ShouldBe(DeployLocal.Ok, run.Output);
-        var warning = AppHostWorktree.Classify(host, world.Files, world.Root).GuardMessage(true);
-        run.Lines.ShouldBe([.. warning, "EF migrations verified: 1 source and database history entries.", "DEPLOY VERDICT: ok"]);
-        run.Output.ShouldContain("--allow-worktree explicitly permits this worktree to affect the shared stack.");
-        steps.Events.ShouldBe(["restart", "verify", "psql"]);
-
-        // restart-apphost.ps1 -TimeoutSec 9 -NoBuild -AllowWorktree, every other parameter its default.
-        var restart = steps.Restart.ShouldNotBeNull();
-        (restart.NoBuild, restart.TimeoutSec, restart.AllowWorktree, restart.MaxWaitSec, restart.ExpectedServerSha, restart.GracefulStopTimeoutSec, restart.SkipGracefulStop,
-            restart.StopOnly, restart.WhatIf, restart.LockMaxAgeMinutes, restart.RepoRoot).ShouldBe((true, 9, true, 600, "", 20, false, false, false, AppHost.LockMaxAgeMinutes, world.Root));
-        // verify-dev-stack.ps1 -SkipBrowser -TimeoutSec 30.
-        var verify = steps.Verify.ShouldNotBeNull();
-        (verify.SkipBrowser, verify.TimeoutSec, verify.SimpleMode, verify.ProbeListeningPorts, verify.RepoRoot).ShouldBe((true, 30, false, false, world.Root));
     }
 
     [Test]
@@ -483,7 +457,7 @@ public sealed class DeployLocalTests
             .ShouldBe((false, 150, false, false, "", "antiphon", "antiphon", "root"));
         var all = DeployLocalOptions.Parse(["--no-build", "--timeout-sec", "60", "--allow-worktree", "--report", "--pg-container", "db", "--pg-user", "u", "--pg-database", "d"], "root");
         (all.NoBuild, all.TimeoutSec, all.AllowWorktree, all.Report, all.PgContainer, all.PgUser, all.PgDatabase).ShouldBe((true, 60, true, true, "db", "u", "d"));
-        DeployLocal.RestartArguments(all).ShouldBe(["--no-build", "--timeout-sec", "60", "--allow-worktree"]);
+        DeployLocal.RestartArguments(all).ShouldBe(["--timeout-sec", "60"]);
         DeployLocal.VerifyArguments.ShouldBe(["--skip-browser", "--timeout-sec", "30"]);
         Should.Throw<NightlyUsageException>(() => DeployLocalOptions.Parse(["-NoBuild"], "root"));
         Should.Throw<NightlyUsageException>(() => DeployLocalOptions.Parse(["--timeout-sec", "soon"], "root"));

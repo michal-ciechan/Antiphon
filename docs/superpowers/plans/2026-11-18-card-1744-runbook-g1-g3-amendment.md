@@ -174,7 +174,7 @@ Run this before the parent R-2 AppHost restart, and before the parent R-3 when p
 
 Parent R-2 (`2026-11-08-card-1744-cutover-plan.md`, section 3.7), after step 4: on the host, `docker compose -p antiphon-server2-server stop`; confirm `pg_stat_activity` has no production-compose client; restore `Project.LocalRepositoryPath` from the before column; then R-1.
 
-Parent R-1: re-add the AppHost user-secret `ConnectionStrings:DefaultConnection`; `restart-apphost.ps1 -ExpectedServerSha <tip>` from `C:\src\Antiphon`; `set-apphost-maintenance.ps1 -Clear`; `Enable-ScheduledTask -TaskName 'Antiphon AppHost'`; clear keep-six holds.
+Parent R-1: re-add the AppHost user-secret `ConnectionStrings:DefaultConnection`; `restart-apphost.ps1 -ExpectedServerSha <tip>` from `C:\src\Antiphon`; `set-apphost-maintenance.ps1 -Clear`; `Enable-ScheduledTask -TaskName 'Antiphon AppHost'`; clear keep-six holds. **Superseded order (CARD-0427):** the restart relaunches through `Antiphon AppHost` and refuses a disabled task, so enable the task before the restart; follow [docker-stack.md R-1](../../docker-stack.md#production-server-on-the-server2-host-card-1744).
 
 Parent R-3, after the phase 2 rollback when phase 2 ran: switch the vhost back to the desktop first; if the bridge was enabled, set it false and recreate; `docker compose -p antiphon-server2-server stop`; confirm `pg_stat_activity` has no production-compose client; restore project paths and agent working directories; then R-1. The parent sentence "stop `desktop-win` if started" is this phase 2 rollback when the logon task is the runner, or Ctrl+C when the fallback starter is the runner. The `pg_stat_activity` confirmation is the same check parent R-2 and rehearsal RB already require between that stop and R-1.
 
