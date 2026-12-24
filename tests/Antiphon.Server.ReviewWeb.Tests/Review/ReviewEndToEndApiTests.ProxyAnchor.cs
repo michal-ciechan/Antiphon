@@ -24,6 +24,7 @@ public partial class ReviewEndToEndApiTests
     [Test]
     public async Task A_finding_outside_the_diff_is_posted_as_a_thread_on_a_proxy_line_with_a_note()
     {
+        using var restored = OutOfDiffMode("block");
         const int number = 113;
         const string anchor = "public Lease(IDbContext db)";
         var pr = factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
@@ -324,8 +325,9 @@ public partial class ReviewEndToEndApiTests
         }
     }
 
-    private async Task WithProxyAnchorAsync(string mode, Func<HttpClient, Task> body)
+    private async Task WithProxyAnchorAsync(string mode, Func<HttpClient, Task> body, string? outOfDiff = "block", string? outOfDiffAtLeast = null)
     {
+        using var restored = OutOfDiffMode(outOfDiff, outOfDiffAtLeast);
         var policy = factory.Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
         var capabilities = factory.Host.Capabilities;
         using var client = factory.CreateClient();

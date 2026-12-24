@@ -12,13 +12,13 @@ namespace Antiphon.Server.Application.Review;
 /// </summary>
 public static class ReviewOutOfDiff
 {
-    /// <summary>Listed in the summary, never blocking.</summary>
+    /// <summary>Shown as advice, never blocking (the default).</summary>
     public const string Advice = "advice";
 
     /// <summary>A finding at <see cref="ReviewPolicySettings.OutOfDiffBlockAtLeast"/> or above asks a person; the rest is advice.</summary>
     public const string BlockersGate = "blockersGate";
 
-    /// <summary>The normal round bar and approval rules (the default).</summary>
+    /// <summary>The normal round bar and approval rules.</summary>
     public const string Block = "block";
 
     /// <summary>Only the engine sets this: the finding waits for a person's decision at the human gate instead of a fix.</summary>
@@ -31,8 +31,14 @@ public static class ReviewOutOfDiff
 
     internal static string Mode(ReviewPolicySettings policy) => Modes[Rank(policy.OutOfDiffFindings)];
 
-    /// <summary>From least to most strict; unset, or anything startup would refuse, reads as <see cref="Block"/>.</summary>
-    internal static int Rank(string? mode) =>
+    /// <summary>What the comment on such a finding's thread opens with: that it does not block, or who decides; null for any other finding.</summary>
+    internal static string? ThreadNote(ReviewFinding finding) =>
+        WaitsForPerson(finding) ? "It is outside this PR's diff, so a person decides it. It needs no fix to continue."
+        : ReviewRoundsPolicy.IsOutOfDiffAdvice(finding) ? "Advice: it is outside this PR's diff and does not block approval."
+        : null;
+
+    /// <summary>From least to most strict; unset is <see cref="Advice"/>, and anything startup would refuse reads as <see cref="Block"/>.</summary>
+    internal static int Rank(string? mode) => string.IsNullOrWhiteSpace(mode) ? 0 :
         Array.FindIndex(Modes, m => m.Equals(mode?.Trim(), StringComparison.OrdinalIgnoreCase)) is >= 0 and var rank ? rank : Modes.Length - 1;
 
     internal static ReviewSeverity GateAtLeast(ReviewPolicySettings policy) =>

@@ -123,7 +123,7 @@ public class ReviewVerificationTests
 
     private static (string, string?) Verdict(double? facts, double? worth, bool bypass = false, bool inside = false,
         ReviewSeverity severity = ReviewSeverity.Major, ReviewPolicySettings? policy = null, string? reason = null) =>
-        ReviewReviewSteps.VerifyOutcome(severity, bypass, new(facts, worth, reason, reason), policy ?? new(), inside);
+        ReviewReviewSteps.VerifyOutcome(severity, bypass, new(facts, worth, reason, reason), policy ?? new() { OutOfDiffFindings = "block" }, inside);
 
     [Test]
     public void C2651_Verifier_scope()
@@ -143,7 +143,7 @@ public class ReviewVerificationTests
         foreach (var severity in new[] { ReviewSeverity.Nit, ReviewSeverity.Minor, ReviewSeverity.Blocker })
             Verdict(0.90, 0.08, severity: severity).ShouldBe(("advice", Scope));
 
-        var custom = new ReviewPolicySettings { BypassCategories = ["payments"] };
+        var custom = new ReviewPolicySettings { BypassCategories = ["payments"], OutOfDiffFindings = "block" };
         foreach (var flag in new[] { "payments", "security" })
         {
             var bypass = ReviewRoundsPolicy.IsBypass([flag], custom);
@@ -170,7 +170,7 @@ public class ReviewVerificationTests
             }
         }
 
-        var settings = new ReviewPolicySettings { VerifyDropBelow = 0.60 };
+        var settings = new ReviewPolicySettings { VerifyDropBelow = 0.60, OutOfDiffFindings = "block" };
         settings.Repos["acme/*"] = new() { FactsDropBelow = 0.40 };
         settings.Repos["acme/exact"] = new() { WorthSummaryBelow = 0.80 };
         foreach (var repo in new[] { "acme/exact", "acme/other", "other/repo" })
@@ -180,7 +180,7 @@ public class ReviewVerificationTests
             Verdict(0.90, 0.70, policy: resolved).ShouldBe(repo == "acme/exact" ? ("advice", Scope) : ("kept", null));
         }
 
-        var strict = new ReviewPolicySettings { WorthAdviceBelow = 0.70, WorthDemotedInline = true };
+        var strict = new ReviewPolicySettings { WorthAdviceBelow = 0.70, WorthDemotedInline = true, OutOfDiffFindings = "block" };
         Verdict(0.90, 0.50, policy: strict).ShouldBe(("advice", "worth-advice"));
         Verdict(0.90, 0.50, bypass: true, policy: strict).ShouldBe(("kept", null));
         Verdict(0.90, 0.50, severity: ReviewSeverity.Blocker, policy: strict).ShouldBe(("kept", null));

@@ -885,11 +885,12 @@ at the tag that hold the code identifiers the finding names, scored as `package-
     missing makes the finding nonblocking advice. Missing facts retain the unverified diagnostic.
     Only the engine can set `out-of-diff-advice`. The flag persists across rounds and takes
     precedence over D-21 and D-35. Severity and independent human approval rules stay intact.
-  - With facts above the floor and worth at or above its threshold, normal rules apply,
-    including any stricter `WorthAdviceBelow` for ordinary majors.
-    `OutOfDiffFindings` (GitHub #381, default `block`) can change that: `blockersGate` flags a finding at
-    `OutOfDiffBlockAtLeast` or above `out-of-diff-gate`, which opens the human gate instead of blocking,
-    and makes the rest advice. `advice` makes them all advice. Bypass categories follow the mode too.
+  - With facts above the floor and worth at or above its threshold, the finding is linked to the change
+    and `OutOfDiffFindings` (GitHub #381) decides. `advice` (default) flags it `out-of-diff-advice`: it
+    never blocks, but keeps its normal placement, a proxy thread included. `blockersGate` flags one at
+    `OutOfDiffBlockAtLeast` or above `out-of-diff-gate`, which opens the human gate instead of blocking;
+    the rest is advice. `block` applies the normal rules, including any stricter `WorthAdviceBelow` for
+    ordinary majors. Bypass categories follow the mode too.
 - Anchors are re-resolved at the reviewed SHA; a finding whose anchor can't be found is dropped.
 - **Optional pattern: gate disputed findings.** This pattern is not in the default workflow. A repo
   that would rather re-review a finding the verifier disputes than drop it adds a `disputed` output

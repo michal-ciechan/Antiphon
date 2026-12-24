@@ -15,6 +15,7 @@ public partial class ReviewEndToEndApiTests
     [Test]
     public async Task A_major_outside_the_diff_is_posted_in_full_in_the_summary()
     {
+        using var restored = OutOfDiffMode("block");
         const int number = 114;
         const string anchor = "public Lease(IDbContext db)";
         var pr = factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
@@ -54,6 +55,7 @@ public partial class ReviewEndToEndApiTests
     [Test]
     public async Task A_major_in_a_file_the_pr_does_not_touch_is_posted_in_full_in_the_summary()
     {
+        using var restored = OutOfDiffMode("block");
         const int number = 2360;
         const string anchor = "public static int Count;";
         var pr = factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);

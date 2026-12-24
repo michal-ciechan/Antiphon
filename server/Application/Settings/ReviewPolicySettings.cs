@@ -140,9 +140,9 @@ public sealed class ReviewPolicySettings
     public double? WorthAdviceBelow { get; set; }
 
     /// <summary>
-    /// GitHub #381: what a finding outside the PR's diff does when the verifier links it to the change: <c>block</c> (unset: the normal round
-    /// bar and approval rules), <c>blockersGate</c> (one at <see cref="OutOfDiffBlockAtLeast"/> or above opens the human gate instead of
-    /// blocking, the rest is advice) or <c>advice</c> (never blocks). Findings the verifier rates unrelated, or could not rate, are advice in
+    /// GitHub #381: what a finding outside the PR's diff does when the verifier links it to the change: <c>advice</c> (unset: never
+    /// blocks), <c>blockersGate</c> (one at <see cref="OutOfDiffBlockAtLeast"/> or above opens the human gate instead of blocking, the rest
+    /// is advice) or <c>block</c> (the normal round bar and approval rules). Findings the verifier rates unrelated, or could not rate, are advice in
     /// every mode (#348). Set per repo and in policy layers; a less strict mode is a gate change.
     /// </summary>
     public string? OutOfDiffFindings { get; set; }

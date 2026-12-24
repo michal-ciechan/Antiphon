@@ -35,7 +35,7 @@ public partial class ReviewEndToEndApiTests
     // Only the named iteration gets the injected findings. Preserve the reviewer's checks section, including passes.
     private async Task WithOutsideAsync(int number, int iteration, string picker, Report[] reports,
         Dictionary<string, string> files, Func<HttpClient, Task> test, ScriptedFinding? initial = null,
-        bool inlineAdvice = false, bool oneLine = false, double? worthAdviceBelow = null)
+        bool inlineAdvice = false, bool oneLine = false, double? worthAdviceBelow = null, string? outOfDiff = "block", string? outOfDiffAtLeast = null)
     {
         var policy = factory.Services.GetRequiredService<IOptions<ReviewPolicySettings>>().Value;
         var prior = (policy.ProxyAnchor, policy.ProxyAnchorPicker, policy.WorthDemotedInline, policy.SummaryOnlyDetails);
@@ -76,7 +76,7 @@ public partial class ReviewEndToEndApiTests
             };
             factory.Completions.Prompted = (request, options, _) =>
                 Task.FromResult(ScopeAnswer(request, options, reports, iteration));
-            await WithProxyAnchorAsync("any-file", test);
+            await WithProxyAnchorAsync("any-file", test, outOfDiff, outOfDiffAtLeast);
         }
         finally
         {
@@ -245,7 +245,6 @@ public partial class ReviewEndToEndApiTests
     public async Task C2651_Merged_endpoint(string picker, string? mode)
     {
         // GitHub #381: code a merge brought in stays advice in the mode that would ask a person about a linked major.
-        using var restored = OutOfDiffMode(mode, "major");
         var number = mode is not null ? 381005 : picker == "model" ? 265102 : 265101;
         var a = ScopeSha(number, 0);
         var b = ScopeSha(number, 3);
@@ -365,7 +364,7 @@ public partial class ReviewEndToEndApiTests
                         .ShouldContain("blast radius: external contract 5 >= 4 (HumanRequiredExternalContractAtLeast)");
                     pr.Read(p => p.Approvals.Count).ShouldBe(0);
                 }
-            }, initial: new("SEED-0001", "major", 0.95, TestPath, "void Saves() { Save(); }", "Missing assertion", "Assert release."));
+            }, initial: new("SEED-0001", "major", 0.95, TestPath, "void Saves() { Save(); }", "Missing assertion", "Assert release."), outOfDiff: mode, outOfDiffAtLeast: "major");
         }
         finally
         {

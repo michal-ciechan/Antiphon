@@ -24,13 +24,13 @@ public sealed class ReviewOutOfDiffTests
     {
         foreach (var bypass in new[] { false, true })
         {
-            Verdict(ReviewSeverity.Blocker, null, bypass: bypass).ShouldBe(("kept", null), "unset is block: as before");
+            Verdict(ReviewSeverity.Blocker, null, bypass: bypass).ShouldBe(("kept", AdviceFlag), "unset is advice");
             Verdict(ReviewSeverity.Blocker, "block", bypass: bypass).ShouldBe(("kept", null));
             Verdict(ReviewSeverity.Blocker, "blockersGate", bypass: bypass).ShouldBe(("kept", GateFlag));
-            Verdict(ReviewSeverity.Blocker, "advice", bypass: bypass).ShouldBe(("advice", AdviceFlag));
-            Verdict(ReviewSeverity.Major, "blockersGate", bypass: bypass).ShouldBe(("advice", AdviceFlag), "below the severity that asks a person");
+            Verdict(ReviewSeverity.Blocker, "advice", bypass: bypass).ShouldBe(("kept", AdviceFlag), "advice that may keep its thread");
+            Verdict(ReviewSeverity.Major, "blockersGate", bypass: bypass).ShouldBe(("kept", AdviceFlag), "below the severity that asks a person");
             Verdict(ReviewSeverity.Major, "blockersGate", bypass: bypass, atLeast: "major").ShouldBe(("kept", GateFlag));
-            Verdict(ReviewSeverity.Minor, "blockersGate", bypass: bypass, atLeast: "major").ShouldBe(("advice", AdviceFlag));
+            Verdict(ReviewSeverity.Minor, "blockersGate", bypass: bypass, atLeast: "major").ShouldBe(("kept", AdviceFlag));
             foreach (var mode in new[] { null, "advice", "blockersGate", "block" })
             {
                 Verdict(ReviewSeverity.Blocker, mode, worth: 0.08, bypass: bypass, atLeast: "major").ShouldBe(("advice", AdviceFlag), $"unrelated, {mode}");
@@ -38,6 +38,8 @@ public sealed class ReviewOutOfDiffTests
             }
         }
 
+        ReviewReviewSteps.VerifyOutcome(ReviewSeverity.Blocker, false, new(0.90, 0.90, null, null), new(), inDiff: false, noDiffText: true)
+            .ShouldBe(("kept", null), "a changed file the code host gave no diff for is not outside the PR");
         Verdict(ReviewSeverity.Major, "blockersGate", worth: 0.60, atLeast: "major", worthAdviceBelow: 0.70).ShouldBe(("advice", "worth-advice"),
             "a major too weak to block in the diff does not ask a person outside it");
     }
@@ -76,6 +78,10 @@ public sealed class ReviewOutOfDiffTests
         linked.Flags = [AdviceFlag];
         ReviewFindingPlacementView.Describe(linked, new() { OutOfDiffFindings = "advice" }).Reason
             .ShouldContain("such a finding does not block here (OutOfDiffFindings advice)");
+        (linked.Placement, linked.ExternalCommentId) = ("inline", "7");
+        ReviewFindingPlacementView.Describe(linked, new()).Reason.ShouldContain("Shown as advice, not blocking");
+        ReviewOutOfDiff.ThreadNote(linked).ShouldBe("Advice: it is outside this PR's diff and does not block approval.");
+        (linked.Placement, linked.ExternalCommentId) = ("summary", null);
         linked.VerifierWorth = 0.08;
         ReviewFindingPlacementView.Describe(linked, new() { OutOfDiffFindings = "advice" }).Reason.ShouldContain("low worth 0.08");
     }
@@ -96,6 +102,6 @@ public sealed class ReviewOutOfDiffTests
         ReviewPolicySettingsValidator.Problems(settings).ShouldBeEmpty();
         var repo = settings.ForRepo("acme/repo").Policy;
         (ReviewOutOfDiff.Mode(repo), ReviewOutOfDiff.GateAtLeast(repo)).ShouldBe(("blockersGate", ReviewSeverity.Major));
-        ReviewOutOfDiff.Mode(settings.ForRepo("acme/other").Policy).ShouldBe("block");
+        ReviewOutOfDiff.Mode(settings.ForRepo("acme/other").Policy).ShouldBe("advice");
     }
 }

@@ -80,6 +80,8 @@ public static class ReviewFindingPlacementView
             reason += $" Shown as advice, not blocking: {held}.";
         if (placement is Inline or Summary && ReviewRoundsPolicy.IsHumanGate(finding))
             reason += $" Not blocking: {HumanGateReason}.";
+        if (placement is Inline && ReviewRoundsPolicy.IsOutOfDiffAdvice(finding))
+            reason += " Shown as advice, not blocking: it is outside this PR's diff (OutOfDiffFindings).";
         if (placement is Inline or Summary && ReviewOutOfDiff.WaitsForPerson(finding))
             reason += $" Not blocking: {ReviewOutOfDiff.GateReason}.";
         return new(placement, reason, applied);

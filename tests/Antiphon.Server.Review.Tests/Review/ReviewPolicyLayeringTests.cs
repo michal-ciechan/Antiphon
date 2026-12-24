@@ -39,10 +39,10 @@ public sealed class ReviewPolicyLayeringTests
         Apply(raise, true).ShouldBe(0.7);
     }
 
-    // GitHub #381: block (also unset) > blockersGate > advice, and asking from major up is stricter than from blocker up (also unset).
+    // GitHub #381: block > blockersGate > advice (also unset), and asking from major up is stricter than from blocker up (also unset).
     [Test]
-    [Arguments("outOfDiffFindings", null, "blockersGate", true)]
-    [Arguments("outOfDiffFindings", null, "advice", true)]
+    [Arguments("outOfDiffFindings", null, "blockersGate", false)]
+    [Arguments("outOfDiffFindings", null, "advice", false)]
     [Arguments("outOfDiffFindings", null, "block", false)]
     [Arguments("outOfDiffFindings", "advice", "blockersGate", false)]
     [Arguments("outOfDiffFindings", "blockersGate", "block", false)]

@@ -1335,12 +1335,21 @@ public static class ReviewReviewSteps
     internal static async Task<IReadOnlySet<string>> NoDiffFindingsAsync(ReviewWalk walk, IReadOnlyList<ReviewFinding> outside, string? diff,
         CancellationToken ct)
     {
-        var keys = new HashSet<string>(StringComparer.Ordinal);
-        if (outside.Count == 0)
-            return keys;
+        var missing = await NoDiffFilesAsync(walk, outside.Select(f => f.FilePath).ToList(), diff, ifUnknown: false, ct);
+        return outside.Where(f => missing.Contains(f.FilePath)).Select(f => f.Key).ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// The files among <paramref name="paths"/> the PR changes but the diff has no text for. When the changed files cannot be read,
+    /// <paramref name="ifUnknown"/> says whether a path without a diff section counts.
+    /// </summary>
+    private static async Task<IReadOnlySet<string>> NoDiffFilesAsync(ReviewWalk walk, IReadOnlyList<string> paths, string? diff, bool ifUnknown,
+        CancellationToken ct)
+    {
         var sections = ReviewDiffAnchors.Sections(diff);
-        if (outside.All(f => sections.ContainsKey(f.FilePath)))
-            return keys;
+        var without = paths.Where(p => !sections.ContainsKey(p)).ToHashSet(StringComparer.Ordinal);
+        if (without.Count == 0)
+            return without;
         IReadOnlyList<CodeHostChangedFile> files;
         try
         {
@@ -1348,13 +1357,13 @@ public static class ReviewReviewSteps
         }
         catch (CodeHostException)
         {
-            return keys;
+            if (!ifUnknown)
+                without.Clear();
+            return without;
         }
 
-        var missing = ReviewDiffSources.WithoutText(files, sections).ToHashSet(StringComparer.Ordinal);
-        foreach (var finding in outside.Where(f => missing.Contains(f.FilePath)))
-            keys.Add(finding.Key);
-        return keys;
+        without.IntersectWith(ReviewDiffSources.WithoutText(files, sections));
+        return without;
     }
 
     /// <summary>CARD-2280: file-conventions and regex-checks are facts found by code. Verify and the semantic fold both use this.</summary>
@@ -1953,6 +1962,9 @@ public static class ReviewReviewSteps
         var verificationByFinding = new Dictionary<string, ReviewVerification>(StringComparer.Ordinal);
         var verifierSummaryOnly = new HashSet<string>(StringComparer.Ordinal);
         IReadOnlySet<string> noDiff = new HashSet<string>(StringComparer.Ordinal);
+        // GitHub #381: a changed file the code host gave no diff for is part of the PR, so OutOfDiffFindings does not apply to it.
+        var outsideFiles = ReviewOutOfDiff.Mode(policy) == ReviewOutOfDiff.Block ? [] : candidates.Where(c => !c.InDiff).Select(c => c.File).ToList();
+        var unplaced = outsideFiles.Count == 0 ? noDiff : await NoDiffFilesAsync(walk, outsideFiles, await WholeDiffAsync(), ifUnknown: true, ct);
         foreach (var candidate in candidates)
         {
             // A previous Verify may have kept a disproved bypass, or continued without an assessment.
@@ -1962,7 +1974,8 @@ public static class ReviewReviewSteps
             var assessment = verification?.Assessments?.GetValueOrDefault(candidate.Cid);
             var (outcome, scopeFlag) = deterministic
                 ? ("kept", null)
-                : VerifyOutcome(candidate.Severity, bypass, assessment ?? new(null, null, null, null), policy, candidate.InDiff);
+                : VerifyOutcome(candidate.Severity, bypass, assessment ?? new(null, null, null, null), policy, candidate.InDiff,
+                    unplaced.Contains(candidate.File));
             var print = Fingerprint(candidate.File, candidate.Anchor);
             var finding = findings.FirstOrDefault(f => f.RoundRaised == run.Round && f.Status != ReviewFindingStatus.Outdated
                 && Fingerprint(f.FilePath, f.Anchor) == print && string.Equals(f.CheckId ?? "none", candidate.Check, StringComparison.OrdinalIgnoreCase));
@@ -2023,7 +2036,7 @@ public static class ReviewReviewSteps
             finding.Flags = flags;
             finding.BypassesRoundBar = bypass;
             // Both proxy pickers share this exclusion. A deterministic result has no rating authorising a proxy.
-            if (outcome == "summary-only" || scopeFlag is not (null or ReviewOutOfDiff.GateFlag) || (deterministic && !candidate.InDiff))
+            if (outcome is "summary-only" or "advice" || outcome == "unverified" && scopeFlag is not null || (deterministic && !candidate.InDiff))
                 verifierSummaryOnly.Add(finding.Key);
         }
 
@@ -2175,7 +2188,7 @@ public static class ReviewReviewSteps
             var comments = inline.Select(i => proxyHosts.TryGetValue(i.Finding, out var host)
                 ? new CodeHostReviewComment(host.Path, host.Line,
                     ReviewProxyAnchor.Header(i.Finding.FilePath, i.Candidate.Line, blobRoot, headSha, ReviewProxyAnchor.Reason(host))
-                    + CommentBody(i.Finding, walk.PublicFindingLink(i.Finding.Key), checkLinks: checkLinks))
+                    + CommentBody(i.Finding, walk.PublicFindingLink(i.Finding.Key), ReviewOutOfDiff.ThreadNote(i.Finding), checkLinks))
                 : new CodeHostReviewComment(i.Finding.FilePath, i.Candidate.Line,
                     CommentBody(i.Finding, walk.PublicFindingLink(i.Finding.Key), advice.GetValueOrDefault(i.Finding), checkLinks))).ToList();
             // GitHub #135: never an empty-bodied review. An authored template can render nothing on a round whose only news is
@@ -2373,7 +2386,7 @@ public static class ReviewReviewSteps
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
     public static (string Outcome, string? ScopeFlag) VerifyOutcome(ReviewSeverity severity, bool bypass,
-        ReviewVerification assessment, ReviewPolicySettings policy, bool inDiff)
+        ReviewVerification assessment, ReviewPolicySettings policy, bool inDiff, bool noDiffText = false)
     {
         // GitHub #348: outside the whole diff even bypass findings need affirmative evidence to warrant a thread.
         const string scope = ReviewOpenFindingCounts.OutOfDiffAdviceFlag;
@@ -2385,10 +2398,10 @@ public static class ReviewReviewSteps
         if (!inDiff && (facts == factsFloor || assessment.Worth is null || assessment.Worth < policy.WorthSummaryBelow))
             return ("advice", scope);
         // GitHub #381: from here an outside finding is linked to the change, and the policy says what it does.
-        var mode = inDiff ? ReviewOutOfDiff.Block : ReviewOutOfDiff.Mode(policy);
-        if (mode == ReviewOutOfDiff.Advice || mode == ReviewOutOfDiff.BlockersGate && severity < ReviewOutOfDiff.GateAtLeast(policy))
-            return ("advice", scope);
-        var kept = mode == ReviewOutOfDiff.BlockersGate ? ReviewOutOfDiff.GateFlag : null;
+        var mode = inDiff || noDiffText ? ReviewOutOfDiff.Block : ReviewOutOfDiff.Mode(policy);
+        // Such advice is "kept", not "advice": it may still get a thread of its own.
+        var kept = mode == ReviewOutOfDiff.Block ? null
+            : mode == ReviewOutOfDiff.BlockersGate && severity >= ReviewOutOfDiff.GateAtLeast(policy) ? ReviewOutOfDiff.GateFlag : scope;
         if (bypass)
             return ("kept", kept);
         if (assessment.Worth < policy.WorthSummaryBelow && severity < ReviewSeverity.Major)

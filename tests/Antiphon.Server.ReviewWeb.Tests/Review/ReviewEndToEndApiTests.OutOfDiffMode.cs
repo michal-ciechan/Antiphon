@@ -25,7 +25,7 @@ public partial class ReviewEndToEndApiTests
     }
 
     [Test]
-    [Arguments(null, 0.90, "blocks", 381001)]
+    [Arguments(null, 0.90, "approves", 381001)]
     [Arguments("block", 0.90, "blocks", 381002)]
     [Arguments("blockersGate", 0.90, "asks", 381003)]
     [Arguments("advice", 0.90, "approves", 381004)]
@@ -34,7 +34,6 @@ public partial class ReviewEndToEndApiTests
     [Arguments("advice", 0.08, "approves", 381008)]
     public async Task A_blocker_outside_the_diff_blocks_asks_a_person_or_is_advice(string? mode, double worth, string expected, int number)
     {
-        using var restored = OutOfDiffMode(mode);
         var head = ScopeSha(number);
         var pr = factory.Host.Open(number, "Release the lease", "dana", BaseSha, head, Files, Diff);
         Report[] reports = [new(new("SEED-0001", "blocker", 0.95, Endpoint, "ReadPage();", "Page count overflows", "Check the size."), 0.90, worth)];
@@ -61,12 +60,20 @@ public partial class ReviewEndToEndApiTests
                     (await FindingsAsync(client, id))[blocker.Key].GetProperty("placementReason").GetString().ShouldContain("a person decides it at the human gate");
                     break;
                 default:
-                    AdviceOnly(blocker, round.Receipt, worth < 0.5 ? "low worth 0.08" : "OutOfDiffFindings advice");
+                    if (worth < 0.5)
+                        AdviceOnly(blocker, round.Receipt, "low worth 0.08");
+                    else
+                    {
+                        // Linked to the change: it keeps the thread ProxyAnchor gives it, which says it is advice.
+                        round.Receipt.Review.Comments.Single().Body.ShouldContain("_Advice: it is outside this PR's diff and does not block approval._");
+                        (await FindingsAsync(client, id))[blocker.Key].GetProperty("placementReason").GetString().ShouldContain("Shown as advice, not blocking");
+                        await ScopeCountsAsync(client, id, 1, 1, 0, 0);
+                    }
                     var run = await WaitForGateAsync(client, id, "MergeGate");
                     run.GetProperty("needsHumanApproval").GetBoolean().ShouldBeFalse();
                     pr.Read(p => p.Approvals.ToArray()).ShouldBe([head]);
                     break;
             }
-        });
+        }, outOfDiff: mode);
     }
 }
