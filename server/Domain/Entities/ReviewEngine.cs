@@ -755,6 +755,12 @@ public sealed class ReviewFinding
     public string? Hunk { get; set; }
 
     public ReviewFindingStatus Status { get; set; }
+
+    /// <summary>GitHub #384: a reply or the fix check says part of it is fixed. It keeps its open status and its severity until a check says fixed.</summary>
+    public bool PartlyFixed { get; set; }
+
+    /// <summary>GitHub #384: what the reply says is left of a partly fixed finding; null when nobody said.</summary>
+    public string? Remaining { get; set; }
     public int RoundRaised { get; set; } = 1;
     public bool Posted { get; set; }
 

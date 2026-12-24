@@ -1171,6 +1171,8 @@ export type ReplyIntentOutcome =
   | 'Fixed'
   /** GitHub #382: says it is fixed and nothing backs it yet; the next fix check decides. */
   | 'FixClaimed'
+  /** GitHub #384: part is fixed, part is not. */
+  | 'PartlyFixed'
   /** GitHub #382: a fix is promised, not done. */
   | 'WillFix'
   /** GitHub #382: asks someone to make the change. */
@@ -1286,6 +1288,9 @@ export interface ReviewFindingDto {
   fixCheck?: ReviewFindingFixCheckDto | null
   /** GitHub #383: a fix asked for on the thread that has not arrived; `from` is null when the reply names nobody */
   fixRequest?: { by: string; from: string | null; at: string } | null
+  /** GitHub #384: open, and part of it is fixed; `remaining` is what a reply says is left */
+  partlyFixed?: boolean
+  remaining?: string | null
   id: string
   runId: string
   /** F1 */

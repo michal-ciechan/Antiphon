@@ -18,6 +18,10 @@ public sealed record ReviewCarriedFinding(string Key, int RoundRaised, ReviewSev
     /// (<see cref="FixVerdict.Detail"/>, for example <c>still present at `abc1234` at `src/A.cs:42`</c>); null otherwise.
     /// </summary>
     public string? Detail { get; init; }
+
+    /// <summary>GitHub #384: for a partly fixed finding, what is left (the reply's words, else empty); null when it is not partly fixed.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Remaining { get; init; }
 }
 
 /// <summary>GitHub #200: the findings a round carries from earlier rounds, and the line that lists them.</summary>
@@ -47,6 +51,7 @@ public static class ReviewCarriedFindings
                     c.Blocking ? null : NotBlocking(c.Finding, round, policy), verdict?.Verdict, verdict?.Confidence)
                 {
                     Detail = SummaryDetail(c.Finding, verdict),
+                    Remaining = c.Finding.PartlyFixed ? c.Finding.Remaining ?? "" : null,
                 };
             })
             .ToList();
@@ -82,7 +87,10 @@ public static class ReviewCarriedFindings
         $"{c.Key} {c.Severity.ToString().ToLowerInvariant()}, {VerdictText(c.Verdict)}"
         + (c.Confidence is { } p ? $" (p={p.ToString("0.00", CultureInfo.InvariantCulture)})" : "")
         + (c.NotBlocking is { } why ? $", {why}" : "")
-        + (c.Detail is { } detail ? $": {detail}" : "");
+        // GitHub #384: the check's own detail already ends with what is left.
+        + (c.Detail is { } detail ? $": {detail}"
+            : c.Remaining is not { } left ? ""
+            : (c.Verdict == FixVerifyVerdicts.Partly ? "" : ", partly fixed") + (left.Length > 0 ? $": {left}" : ""));
 
     private static string VerdictText(string? verdict) => verdict switch
     {

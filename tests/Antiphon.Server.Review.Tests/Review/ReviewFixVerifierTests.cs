@@ -1077,6 +1077,35 @@ public class ReviewFixVerifierTests
         ReviewFixVerifySteps.SummarySection(result.Report)!.ShouldContain($"F1 exempted by `.editorconfig` in `{F[..7]}`, not fixed, still open");
     }
 
+    /// <summary>GitHub #384: "possibly partly fixed" is kept on the finding, with what the reply said is left; a later answer takes it back.</summary>
+    [Test]
+    [Arguments("partly", 0.49, true)]
+    [Arguments("partly", 0.92, true)]
+    [Arguments("not-fixed", 0.92, false)]
+    [Arguments("fixed", 0.92, false)]
+    public async Task GH384_a_partly_fixed_answer_marks_the_finding(string answer, double p, bool partly)
+    {
+        var (host, pr) = Host();
+        pr.Commits.AddRange([Commit(A), Commit(L, A), Commit(F, L)]);
+        pr.Ranges[(L, F)] = ([], Diff("src/AccrualKind.cs", "+return 2;"));
+        var finding = Quiet("F1");
+        finding.ExternalCommentId = "c1";
+        (finding.PartlyFixed, finding.Remaining) = (!partly, partly ? "the default is still read" : "old");
+        var model = new ProviderDecisions().Answer("cheap", "fix_f1", answer, p).Answer("strong", "fix_f1", answer, p);
+
+        var result = await Verifier(model).VerifyAsync(host, Target, Scope(), [finding], _ => Task.FromResult<string?>(AccrualHead), (_, _) => { }, null, CancellationToken.None);
+
+        finding.PartlyFixed.ShouldBe(partly);
+        finding.Remaining.ShouldBe(partly ? "the default is still read" : null);
+        finding.Status.ShouldBe(answer == "fixed" ? ReviewFindingStatus.Fixed : ReviewFindingStatus.Open);
+        if (!partly)
+            return;
+        finding.Events.Single().Text!.ShouldContain("still open: the default is still read");
+        ReviewFixVerifySteps.SummarySection(result.Report)!.ShouldContain("still open: the default is still read");
+        var line = ReviewCarriedFindings.Describe(ReviewCarriedFindings.Of([finding], 2, new ReviewPolicySettings(), null));
+        line.ShouldBe("carried from round 1: F1 major, no fix check this round, partly fixed: the default is still read");
+    }
+
     private const string AccrualHead =
         "namespace Demo;\npublic static class AccrualKind {\n    public static bool IsAccrual(this Kind kind) => kind is Kind.A;\n    public static int Other() { return 1; }\n}\n";
 

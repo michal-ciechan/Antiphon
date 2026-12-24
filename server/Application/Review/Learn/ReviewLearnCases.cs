@@ -105,7 +105,7 @@ public static class ReviewLearnCases
                 break;
             case ReviewReplyIntent.StandingInstruction:
             // Each says the finding was right, whether or not its fix is done (GitHub #382).
-            case ReviewReplyIntent.FixedOrWillFix or ReviewReplyIntent.Fixed or ReviewReplyIntent.FixClaimed or ReviewReplyIntent.WillFix
+            case ReviewReplyIntent.FixedOrWillFix or ReviewReplyIntent.Fixed or ReviewReplyIntent.FixClaimed or ReviewReplyIntent.PartlyFixed or ReviewReplyIntent.WillFix
                 or ReviewReplyIntent.Requested or ReviewReplyIntent.Accepted or ReviewReplyIntent.Deferred:
                 c.Expect.MustFind.Add(MustFind(input.Outcome == ReviewReplyIntent.StandingInstruction || input.Standing ? instruction : null));
                 break;

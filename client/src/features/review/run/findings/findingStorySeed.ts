@@ -267,3 +267,16 @@ export const FIX_REQUESTED: ReviewFindingDto = {
       note: '@agentbot[bot] says it is working on the change.' }) }),
   ],
 }
+
+/** The author fixed one half and said so; the finding stays open for the rest (GitHub #384). */
+export const PARTLY_FIXED: ReviewFindingDto = {
+  ...lockRace,
+  partlyFixed: true,
+  remaining: 'The nightly settlement job still saves after the lock is released.',
+  fixCheck: fixCheck({ verdict: 'unverified', leaning: 'partly', confidence: 0.49, canDecide: true }),
+  events: [
+    event('Reply', 'alice-s', 'Alice Smith', 40,
+      'Partly fixed: the API path now saves inside the lock. The nightly settlement job still saves after the lock is released.',
+      { intent: intent('PartlyFixed', { note: 'Left open: The nightly settlement job still saves after the lock is released.' }) }),
+  ],
+}

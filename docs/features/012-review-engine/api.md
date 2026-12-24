@@ -180,7 +180,7 @@ interface FindingEventDto {
 
 /* GitHub #190. classifier: 'model' | 'regex' (fast path) | 'regex-fallback' | 'user' (a correction) */
 interface ReplyIntentDto {
-  outcome: 'Fixed' | 'FixClaimed' /* says fixed, not verified */ | 'WillFix' | 'Requested' | 'FixedOrWillFix' /* rows from before GitHub #382 */ | 'Accepted' | 'Deferred' | 'FalsePositive' | 'ByDesign' | 'WrongDirection' | 'StandingInstruction' | 'Question' | 'Other'
+  outcome: 'Fixed' | 'FixClaimed' /* says fixed, not verified */ | 'PartlyFixed' /* GitHub #384 */ | 'WillFix' | 'Requested' | 'FixedOrWillFix' /* rows from before GitHub #382 */ | 'Accepted' | 'Deferred' | 'FalsePositive' | 'ByDesign' | 'WrongDirection' | 'StandingInstruction' | 'Question' | 'Other'
   standingInstruction: boolean; confidence: number | null /* the model's */; instruction: string | null
   scope: 'PullRequest' | 'Path' | 'Repo' | 'Team' | null; scopePath: string | null /* glob for 'Path' */; classifier: string
   classified?: ReplyIntentDto | null /* the classifier's reading, when corrected */
@@ -189,6 +189,7 @@ interface ReplyIntentDto {
 }
 
 interface ReviewFindingDto {
+  partlyFixed: boolean; remaining: string | null /* GitHub #384: open and partly fixed; what a reply says is left */
   // GitHub #386: fixCheck.verdict can be 'exempted': the commit claimed as the fix only changes the rule's configuration (citation names it)
   fixRequest?: { by: string; from: string | null; at: string } | null /* GitHub #383: a fix asked for on the thread that has not arrived */
   id: string; runId: string; key: string /* F1 */; checkId: string | null; checkWhy: string | null /* @humans text */

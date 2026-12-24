@@ -849,6 +849,12 @@ public sealed record ReviewFindingDto(
     /// <summary>GitHub #383: a fix asked for on the thread that has not arrived; null when none is pending.</summary>
     public ReviewFixRequestDto? FixRequest { get; init; }
 
+    /// <summary>GitHub #384: open, and a reply or the fix check says part of it is fixed.</summary>
+    public bool PartlyFixed { get; init; }
+
+    /// <summary>GitHub #384: what a reply says is left of a partly fixed finding; null when nobody said.</summary>
+    public string? Remaining { get; init; }
+
     /// <summary>GitHub #363: the latest response's sync failure or skipped resolve; null when there is none.</summary>
     public ReviewSyncIssueDto? SyncIssue { get; init; }
 }

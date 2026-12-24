@@ -73,6 +73,10 @@ public sealed record FixVerdict(string Key, string Verdict, double? Confidence, 
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? RetainedStatus { get; init; }
 
+    /// <summary>GitHub #384: what a person's reply says is left of a finding this verdict calls partly fixed; null when nobody said.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Remaining { get; init; }
+
     /// <summary>
     /// GitHub #66: what the check said on the PR, without the probability or attribution (for example <c>still present at `abc1234` at
     /// `src/A.cs:42`</c>): replied on the finding's thread, and listed in the round summary for a finding with no thread. Null when it
@@ -1338,6 +1342,19 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
             finding.Flags = [.. finding.Flags, ReviewRoundsPolicy.OutdatedLeanFlag];
         else if (!outdatedLeanAdvice && verdict.Confidence is not null && ReviewRoundsPolicy.IsOutdatedLean(finding))
             finding.Flags = [.. finding.Flags.Where(f => f != ReviewRoundsPolicy.OutdatedLeanFlag)];
+        // GitHub #384: partly fixed stays on the finding until a check says otherwise; an answer that leans another way leaves it.
+        var partly = verdict.Verdict == FixVerifyVerdicts.Partly || verdict.Leaning == FixVerifyVerdicts.Partly && verdict.Confidence >= settings.ReplyMinConfidence;
+        if (partly && !settled)
+        {
+            finding.PartlyFixed = true;
+            verdict = verdict with { Remaining = finding.Remaining };
+        }
+        else if (verdict.Verdict is FixVerifyVerdicts.Fixed or FixVerifyVerdicts.NotFixed or FixVerifyVerdicts.Outdated)
+        {
+            (finding.PartlyFixed, finding.Remaining) = (false, null);
+        }
+
+        var left = finding.Remaining ?? finding.Title;
         var staysOpen = settled ? $"the finding stays {finding.Status}"
             : outdatedLeanAdvice ? "the finding stays open as advice and no longer blocks" : "the finding stays open";
         switch (verdict.Verdict)
@@ -1376,13 +1393,13 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
             case FixVerifyVerdicts.Partly when claim:
                 finding.Status = ReviewFindingStatus.Open;
                 finding.UpdatedAt = now();
-                detail = $"only partly fixed in {commit}{linkedAt}; still open: {finding.Title}";
-                Event(ReviewFindingAction.Reply, $"Reopened: {who} marked this fixed, but it is only partly fixed in {commit}{at}; still open: {finding.Title} ({by}).{movedNote}",
+                detail = $"only partly fixed in {commit}{linkedAt}; still open: {left}";
+                Event(ReviewFindingAction.Reply, $"Reopened: {who} marked this fixed, but it is only partly fixed in {commit}{at}; still open: {left} ({by}).{movedNote}",
                     reply: true);
                 break;
             case FixVerifyVerdicts.Partly:
-                detail = $"partly fixed in {commit}{linkedAt}; still open: {finding.Title}";
-                Event(ReviewFindingAction.Reply, $"Partly fixed in {commit}{at}; still open: {finding.Title} ({by}).{movedNote}", reply: true);
+                detail = $"partly fixed in {commit}{linkedAt}; still open: {left}";
+                Event(ReviewFindingAction.Reply, $"Partly fixed in {commit}{at}; still open: {left} ({by}).{movedNote}", reply: true);
                 break;
             case FixVerifyVerdicts.NotFixed when claim:
                 finding.Status = ReviewFindingStatus.Open;
@@ -1433,7 +1450,7 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
                     FixVerifyVerdicts.NotFixed => ("Probably not fixed", "probably not fixed", $"still present at {headShort}"),
                     _ => ("Possibly outdated, not confirmed", "possibly outdated", $"the code it is about may be gone at {headShort}"),
                 };
-                var rest = leaning == FixVerifyVerdicts.Partly && !settled ? $"; still open: {finding.Title}" : "";
+                var rest = leaning == FixVerifyVerdicts.Partly && !settled ? $"; still open: {left}" : "";
                 var keep = claim ? $"{who}'s Fixed stays unconfirmed until a later check"
                     : settled ? staysOpen
                     : leaning == FixVerifyVerdicts.Fixed ? "the finding stays open, and a person may resolve this thread" : staysOpen;

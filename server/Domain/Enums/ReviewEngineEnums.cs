@@ -164,6 +164,9 @@ public enum ReviewReplyIntent
     /// </summary>
     FixClaimed,
 
+    /// <summary>GitHub #384: part of the finding is fixed and part is not; the finding stays open for the rest.</summary>
+    PartlyFixed,
+
     /// <summary>GitHub #382: a fix is promised or planned, in this pull request or another; nothing is fixed yet.</summary>
     WillFix,
 

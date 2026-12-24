@@ -101,6 +101,50 @@ public class ReviewThreadRulesTests
         report.Verdicts.ShouldHaveSingleItem().Verdict.ShouldBe("still-present");
     }
 
+    /// <summary>GitHub #384: the merge case: the flagged line is gone, but the last fix check did not call it fixed.</summary>
+    [Test]
+    [Arguments(true, "the comparison still treats the row as matched.", "with this partly fixed; still open: the comparison still treats the row as matched.")]
+    [Arguments(true, null, "with this partly fixed.")]
+    [Arguments(false, null, "with this still open: the last fix check did not confirm a fix.")]
+    public async Task GH384_a_merge_never_fixes_what_the_last_fix_check_left_open(bool partly, string? remaining, string said)
+    {
+        var run = Run();
+        var held = Finding(run, "F1", ReviewSeverity.Major, commentId: "c1");
+        (held.PartlyFixed, held.Remaining) = (partly, remaining);
+        var plain = Finding(run, "F2", ReviewSeverity.Major, commentId: "c2");
+        var claimed = Claimed(Finding(run, "F3", ReviewSeverity.Major, commentId: "c3"));
+        var events = new List<ReviewFindingEvent>();
+        const string file = "namespace Leasing;\n\nawait _flush;\n";
+
+        var report = await ReviewFinishCheck.CheckAsync("Merged", Head, Head, [held, plain, claimed], _ => Task.FromResult<string?>(file), Now, events.Add,
+            heldOpen: partly ? new HashSet<string> { "F3" } : new HashSet<string> { "F1", "F3" });
+
+        (held.Status, plain.Status, claimed.Status).ShouldBe((ReviewFindingStatus.Open, ReviewFindingStatus.Fixed, ReviewFindingStatus.Fixed), "only the finding no check doubted is fixed by the gone line");
+        var reply = events.Single(e => e.FindingId == held.Id);
+        (reply.Action, reply.SyncState, reply.Text).ShouldBe((ReviewFindingAction.Reply, ReviewSyncState.Pending, $"The PR was merged at `ccccccc` {said}"));
+        events.Single(e => e.FindingId == claimed.Id).Action.ShouldBe(ReviewFindingAction.Reply, "the person's Fixed is not confirmed for them");
+        report.Verdicts.Select(v => (v.Key, v.Verdict)).ShouldBe([("F1", "still-present"), ("F2", "fixed"), ("F3", "claimed")], ignoreOrder: true);
+    }
+
+    [Test]
+    public void GH384_the_last_judged_verdict_holds_a_finding_open()
+    {
+        static FixVerdict V(string key, string verdict, double? p = null) => new(key, verdict, p, null, null, false, null, null, null, null);
+        var at = Now;
+        ReviewNodeExecution Node(params FixVerdict[] verdicts) => new()
+        {
+            NodeId = "fix-verify", CompletedAt = at = at.AddMinutes(1), OutputJson = System.Text.Json.JsonSerializer.Serialize(new FixVerifyReport("interdiff", null, Head, Head, verdicts)),
+        };
+
+        var held = ReviewFixConfirmation.HeldOpen(
+        [
+            Node(V("F1", "unverified", 0.49), V("F2", "partly", 0.9), V("F3", "not-fixed", 0.9), V("F4", "partly", 0.9), V("F5", "unverified")),
+            Node(V("F1", "untouched"), V("F2", "unverified"), V("F3", "fixed", 0.95)),
+        ], new FixVerifyReport("interdiff", null, Head, Head, [V("F4", "outdated", 1)]));
+
+        held.ShouldBe(["F1", "F2"], ignoreOrder: true, "a check that saw nothing or gave no answer changes nothing; a later yes lets go");
+    }
+
     [Test]
     public async Task On_a_live_pull_request_an_anchor_gone_finding_is_left_open_for_the_next_round()
     {

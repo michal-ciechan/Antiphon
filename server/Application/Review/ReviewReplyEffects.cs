@@ -11,6 +11,7 @@ namespace Antiphon.Server.Application.Review;
 /// <list type="bullet">
 /// <item>fixed: an open finding is WillFix until a round verifies it (GitHub #64). GitHub #382: so is one whose fix nothing backs yet
 /// (a plain reply, <see cref="ReviewReplyIntent.FixClaimed"/>) or is only promised (a WillFix event); a request changes nothing;</item>
+/// <item>partly fixed (GitHub #384): the finding keeps its open status and is marked with what the reply says is left;</item>
 /// <item>false positive or by design: Disputed, then the PR author's own accepted-risk reply goes through
 /// <c>Disputes:AuthorAcceptsRisk</c> (GitHub #228);</item>
 /// <item>deferred: a trusted person (the PR author, or an OWNER, MEMBER or COLLABORATOR) defers a non-blocker, with
@@ -59,6 +60,9 @@ public static class ReviewReplyEffects
             case ReviewFindingAction.Fixed or ReviewFindingAction.WillFix when finding.Status == ReviewFindingStatus.Open:
             case ReviewFindingAction.Reply when evt.Intent == ReviewReplyIntent.FixClaimed && finding.Status == ReviewFindingStatus.Open:
                 (finding.Status, finding.UpdatedAt) = (ReviewFindingStatus.WillFix, now);
+                break;
+            case ReviewFindingAction.Reply when evt.Intent == ReviewReplyIntent.PartlyFixed && ReviewRoundsPolicy.OpenStatuses.Contains(finding.Status):
+                (finding.PartlyFixed, finding.Remaining, finding.UpdatedAt) = (true, ReviewReplyIntents.RemainingOf(evt.Text) ?? finding.Remaining, now);
                 break;
             case ReviewFindingAction.Dispute when finding.Status is ReviewFindingStatus.Open or ReviewFindingStatus.WillFix:
                 (finding.Status, finding.UpdatedAt) = (ReviewFindingStatus.Disputed, now);

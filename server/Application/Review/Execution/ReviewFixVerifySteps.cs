@@ -303,13 +303,15 @@ public static class ReviewFixVerifySteps
         static string Line(FixVerdict v) => v.Verdict switch
         {
             FixVerifyVerdicts.Fixed => $"{v.Key} fixed{In(v)}",
-            FixVerifyVerdicts.Partly => $"{v.Key} partly fixed{In(v)}, still {v.RetainedStatus ?? "open"}",
+            FixVerifyVerdicts.Partly => $"{v.Key} partly fixed{In(v)}, still {v.RetainedStatus ?? "open"}{Left(v)}",
             FixVerifyVerdicts.NotFixed => $"{v.Key} still present{At(v)}",
             FixVerifyVerdicts.Outdated => $"{v.Key} outdated",
             FixVerifyVerdicts.Exempted => $"{v.Key} {v.Note}, not fixed, still {v.RetainedStatus ?? "open"}",
             // GitHub #66: the way an unverified answer leaned, with its probability.
-            _ => $"{v.Key} not verified{(v.Leaning is { } l && v.Confidence is { } p ? $" (leans {Leans(l)}, p={p.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)})" : "")}, still {v.RetainedStatus ?? "open"}",
+            _ => $"{v.Key} not verified{(v.Leaning is { } l && v.Confidence is { } p ? $" (leans {Leans(l)}, p={p.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)})" : "")}, still {v.RetainedStatus ?? "open"}{Left(v)}",
         };
+
+        static string Left(FixVerdict v) => v.Remaining is { } left ? $": {left}" : "";
 
         static string Leans(string verdict) => verdict switch
         {

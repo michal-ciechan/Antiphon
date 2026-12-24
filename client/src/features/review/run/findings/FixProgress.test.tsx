@@ -21,3 +21,10 @@ test('GH383_nothing_shows_before_the_suggestion_is_approved_or_without_a_request
   expect(screen.queryByTestId('finding-F3-progress')).toBeNull()
   expect(screen.queryByTestId('review-finding-F3-progress')).toBeNull()
 })
+
+test('GH384_a_partly_fixed_finding_says_what_is_left', () => {
+  const partly = seededFinding(612, 'F3', { partlyFixed: true, remaining: 'The typed model was not added.' })
+  renderWithProviders(<SuggestionContext.Provider value="all">{both(partly)}</SuggestionContext.Provider>)
+  expect(screen.getByTestId('finding-F3-partly')).toHaveTextContent('Partly fixed. Left open: The typed model was not added.')
+  expect(screen.getByTestId('review-finding-F3-progress')).toHaveTextContent('partly fixed')
+})

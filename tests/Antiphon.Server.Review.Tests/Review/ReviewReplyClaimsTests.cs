@@ -269,6 +269,26 @@ public sealed partial class ReviewReplyClaimsTests
         signal.StandingInstruction.ShouldBeFalse();
     }
 
+    /// <summary>GitHub #384: a reply that fixes part of the finding keeps it open, with what it says is left.</summary>
+    [Test]
+    [Arguments("Partly fixed: a bad amount is now flagged; the comparison still treats the row as matched.", "partly_fixed", 0.9, "the comparison still treats the row as matched.")]
+    [Arguments("Partly fixed: a bad amount is now flagged; the comparison still treats the row as matched.", "fixed", 0.55, "the comparison still treats the row as matched.")]
+    [Arguments("Fixed for the two new files in f1a5e11. The typed model was not added.", "partly_fixed", 0.8, "The typed model was not added.")]
+    [Arguments("Partially addressed in f1a5e11.", "fixed", 0.9, null)]
+    public async Task GH384_a_partial_fix_stays_open_with_what_is_left(string reply, string answer, double confidence, string? left)
+    {
+        var (evt, finding, signal) = await ReplyAsync(reply, answer, confidence);
+
+        (evt.Action, evt.Intent, signal.Outcome).ShouldBe((ReviewFindingAction.Reply, ReviewReplyIntent.PartlyFixed, ReviewReplyIntent.PartlyFixed));
+        (finding.Status, finding.PartlyFixed, finding.Remaining).ShouldBe((ReviewFindingStatus.Open, true, left));
+        evt.IntentNote.ShouldBe(left is null ? "The reply does not say what is left; the finding stays open." : $"Left open: {left}");
+        ReviewFindingSync.Resolves(evt, trustAuthor: true).ShouldBeFalse();
+        var dto = ReviewService.ToDto(finding);
+        (dto.PartlyFixed, dto.Remaining).ShouldBe((true, left));
+        finding.Status = ReviewFindingStatus.Fixed;
+        ReviewService.ToDto(finding).PartlyFixed.ShouldBeFalse("nothing is left of a fixed finding");
+    }
+
     private static string Section(string path, string hunk) => $"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n{hunk}";
 
     private static DecisionChain Asking(List<string> asked)

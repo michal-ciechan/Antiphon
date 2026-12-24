@@ -228,8 +228,10 @@ public static partial class ReviewReplyClaims
                 continue;
             if (reading.Outcome == ReviewReplyIntent.Fixed)
                 settled[reply.Comment.CommentId] = await FixedAsync(reply, reading, settings, commits, ct);
-            else if (reading.Outcome == ReviewReplyIntent.WillFix && reply.Role == ReviewReplyRole.ReviewBot)
+            else if (reading.Outcome is ReviewReplyIntent.WillFix or ReviewReplyIntent.PartlyFixed && reply.Role == ReviewReplyRole.ReviewBot)
                 settled[reply.Comment.CommentId] = NotTheirs(reply, reading);
+            else if (reading.Outcome == ReviewReplyIntent.PartlyFixed)
+                settled[reply.Comment.CommentId] = Partly(reply, reading);
             else if (reading is { Outcome: ReviewReplyIntent.Requested, RequestedFrom: null })
                 settled[reply.Comment.CommentId] = reading with
                 {
@@ -247,6 +249,9 @@ public static partial class ReviewReplyClaims
             return reading.As(ReviewReplyIntent.Requested, request.Note) with { RequestedFrom = request.From };
         if (!await MayClaimAsync(reply, commits, ct))
             return NotTheirs(reply, reading);
+        // GitHub #384: a commit backs the part that is fixed, not the part the reply says is left.
+        if (ReviewReplyIntents.SaysPartly(reply.Comment.Body))
+            return Partly(reply, reading);
         var (backed, note, exemption) = await EvidenceAsync(reply, commits, ct);
         if (exemption is not null)
             return reading.As(ReviewReplyIntent.ByDesign, note) with
@@ -264,6 +269,10 @@ public static partial class ReviewReplyClaims
                 $"Read as fixed at p={reading.Confidence ?? 0:0.00}, below ReplyIntent:FixedMinConfidence ({bar:0.00}). {note}"));
         return reading.As(ReviewReplyIntent.FixClaimed, note);
     }
+
+    private static ReviewReplyClassification Partly(ReviewPendingReply reply, ReviewReplyClassification reading) =>
+        reading.As(ReviewReplyIntent.PartlyFixed, ReviewReplyIntents.RemainingOf(reply.Comment.Body) is { } left
+            ? $"Left open: {left}" : "The reply does not say what is left; the finding stays open.");
 
     private static async Task<(bool Backed, string Note, ReviewRuleExemption? Exemption)> EvidenceAsync(ReviewPendingReply reply, ReviewPullRequestCommits? commits, CancellationToken ct)
     {

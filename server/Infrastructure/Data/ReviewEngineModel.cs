@@ -710,6 +710,7 @@ public partial class AppDbContext
             e.Property(f => f.SyncState).HasConversion<string>().HasMaxLength(32);
             e.Property(f => f.FilePath).HasMaxLength(1000);
             e.Property(f => f.Title).HasMaxLength(1000);
+            e.Property(f => f.Remaining).HasMaxLength(1000);
             e.Property(f => f.ExternalThreadUrl).HasMaxLength(2000);
             e.Property(f => f.ExternalCommentId).HasMaxLength(100);
             e.Property(f => f.ExternalThreadId).HasMaxLength(200);

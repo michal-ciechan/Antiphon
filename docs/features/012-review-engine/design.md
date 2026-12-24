@@ -2154,6 +2154,15 @@ folder), so the learn workflow can propose it; a person approves that as any oth
 ("exempted by `.editorconfig` in `abc1234`") by rule, before any model call; it never closes it, and it reopens a `Fixed` that rests on
 such a commit.
 
+**Half a fix keeps the finding open (GitHub #384, built).** `partly_fixed` is an outcome of its own, and a reply that calls its fix partial
+is read so even when the model answers fixed. The finding keeps its status and severity and is marked `partlyFixed`, with the reply's
+sentences about what is left (`remaining`); the fix check sets the same mark when it answers or leans partly (at or above
+`ReplyMinConfidence`), and takes it off when it answers fixed, still present or outdated. The round summary and the thread replies name
+what is left. When a PR merges or closes, the fix check runs on the final head as before; the backup rule (the flagged line is gone, so it
+is fixed) no longer applies to a finding marked partly fixed, or whose last judged verdict was partly, still present, exempted or below
+the bar. Such a finding keeps its status and gets one last reply ("The PR was merged at `abc1234` with this partly fixed; still open:
+..."). A person's own `Fixed` in that position stays theirs, unconfirmed. Splitting a finding in two is not built.
+
 **Outputs are proposal PRs at the narrowest scope first.** In the repo's `.antiphon/review/`, a
 proposal can be:
 - a **suppression** (a check off for a glob)

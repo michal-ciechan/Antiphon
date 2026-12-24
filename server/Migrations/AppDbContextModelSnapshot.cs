@@ -10825,6 +10825,9 @@ namespace Antiphon.Server.Migrations
                     b.Property<string>("ObservedResolvedThreadId")
                         .HasColumnType("text");
 
+                    b.Property<bool>("PartlyFixed")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("PlacedBy")
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
@@ -10838,6 +10841,10 @@ namespace Antiphon.Server.Migrations
 
                     b.Property<string>("ReactionsJson")
                         .HasColumnType("jsonb");
+
+                    b.Property<string>("Remaining")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
 
                     b.Property<int>("RoundRaised")
                         .HasColumnType("integer");

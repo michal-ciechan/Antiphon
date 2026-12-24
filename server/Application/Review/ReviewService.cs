@@ -2410,12 +2410,16 @@ public sealed partial class ReviewService(
         var judged = (fixReport?.Verdicts ?? []).Where(v => v.Verdict is FixVerifyVerdicts.NotFixed or FixVerifyVerdicts.Partly or FixVerifyVerdicts.Exempted)
             .ToDictionary(v => v.Key, StringComparer.Ordinal);
 
+        // GitHub #384: the last verdict stands when nothing new was judged, so the anchor rule cannot turn a partial fix into a fixed one.
+        var heldOpen = findings.Count == 0 ? new HashSet<string>()
+            : ReviewFixConfirmation.HeldOpen(await FixCheckNodesAsync(run.Id, await workflows.LoadPinnedAsync(store, run.WorkflowRevisionId, ct), ct), fixReport);
+
         ReviewFinishReport report;
         try
         {
             report = await ReviewFinishCheck.CheckAsync(outcome, reviewedHead, finalHead, findings.Where(f => !judged.ContainsKey(f.Key)).ToList(), ReadAsync, now,
                 e => work.AddFindingEvent(e), replyStillPresent, livePullRequest,
-                trustAuthor: PolicyFor(run).ForRepo(run.Subject.Repo).Policy.FixVerify.TrustAuthorFixed);
+                trustAuthor: PolicyFor(run).ForRepo(run.Subject.Repo).Policy.FixVerify.TrustAuthorFixed, heldOpen: heldOpen);
         }
         catch (CodeHostException ex)
         {
@@ -2456,7 +2460,8 @@ public sealed partial class ReviewService(
         // the fix check judged (GitHub #115) are not asked again.
         var repoPolicy = PolicyFor(run).ForRepo(run.Subject.Repo).Policy;
         if (repoPolicy.FinishModelCheck && report.HeadMoved && decisions is not null && binding is not null)
-            report = await FinishModelCheckAsync(report, findings.Where(f => !judged.ContainsKey(f.Key)).ToList(), binding, repoPolicy, now, ct);
+            report = await FinishModelCheckAsync(report, findings.Where(f => !judged.ContainsKey(f.Key) && !f.PartlyFixed && !heldOpen.Contains(f.Key)).ToList(), binding,
+                repoPolicy, now, ct);
 
         if (disputed is not null)
             await ReviewDisputes.ReconcileCheckedAsync(run, disputed, () => work, ct);
@@ -3351,11 +3356,13 @@ public sealed partial class ReviewService(
     /// checks inside reconcile and finish reports.
     /// </summary>
     private async Task<IReadOnlyDictionary<string, ReviewLatestFixVerdict>> LatestFixVerdictsAsync(Guid runId, WorkflowDefinition workflow,
-        CancellationToken ct)
+        CancellationToken ct) => ReviewFixConfirmation.Latest(await FixCheckNodesAsync(runId, workflow, ct));
+
+    private Task<List<ReviewNodeExecution>> FixCheckNodesAsync(Guid runId, WorkflowDefinition workflow, CancellationToken ct)
     {
         var nodes = workflow.Nodes.Where(n => n.Run == ReviewFixVerifySteps.Step).Select(n => n.Id)
             .Append(ReviewNodeExecution.ManualFixCheck).Append(ReconcileNode).Append(FinishReportNode).Distinct().ToList();
-        return ReviewFixConfirmation.Latest(await work.PublishExecutionsAsync(runId, nodes, ct));
+        return work.PublishExecutionsAsync(runId, nodes, ct);
     }
 
     /// <summary>
@@ -4867,6 +4874,8 @@ public sealed partial class ReviewService(
             RoundBar = placement.RoundBar,
             Reactions = ReviewReactions.Read(f.ReactionsJson) is { } reactions ? ReviewFindingReactionsDto.From(reactions) : null,
             FixCheck = fixCheck,
+            PartlyFixed = f.PartlyFixed && ReviewRoundsPolicy.OpenStatuses.Contains(f.Status),
+            Remaining = f.PartlyFixed && ReviewRoundsPolicy.OpenStatuses.Contains(f.Status) ? f.Remaining : null,
             FixRequest = ReviewReplyClaims.PendingRequest(f) is { } request
                 ? new ReviewFixRequestDto(request.ActorDisplayName ?? request.ActorLogin, request.RequestedFrom, request.CreatedAt) : null,
         };

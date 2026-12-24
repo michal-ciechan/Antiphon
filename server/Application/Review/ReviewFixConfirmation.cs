@@ -54,9 +54,19 @@ public static class ReviewFixConfirmation
         }
 
         return latest;
-
-        static DateTime At(ReviewNodeExecution e) => e.CompletedAt ?? e.StartedAt ?? DateTime.MinValue;
     }
+
+    /// <summary>
+    /// GitHub #384: the keys whose last judged verdict was not a yes (partly fixed, still present, exempted, or below the bar). The flagged
+    /// line being gone does not make such a finding fixed; only a new check, or a person, does. A check with no answer judges nothing.
+    /// </summary>
+    public static IReadOnlySet<string> HeldOpen(IEnumerable<ReviewNodeExecution> executions, FixVerifyReport? now = null) =>
+        executions.OrderBy(At).ThenBy(e => e.Sequence).Select(ReportOf).Append(now).OfType<FixVerifyReport>()
+            .SelectMany(r => r.Verdicts).Where(v => v.Verdict != FixVerifyVerdicts.Untouched && (v.Verdict != FixVerifyVerdicts.Unverified || v.Confidence is not null))
+            .GroupBy(v => v.Key, StringComparer.Ordinal).Where(g => g.Last().Verdict is not (FixVerifyVerdicts.Fixed or FixVerifyVerdicts.Outdated))
+            .Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
+
+    private static DateTime At(ReviewNodeExecution e) => e.CompletedAt ?? e.StartedAt ?? DateTime.MinValue;
 
     private static FixVerifyReport? ReportOf(ReviewNodeExecution execution) =>
         execution.NodeId is ReviewService.ReconcileNode or ReviewService.FinishReportNode

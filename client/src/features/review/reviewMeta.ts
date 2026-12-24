@@ -126,6 +126,7 @@ export const INTENT_META: Record<ReplyIntentOutcome, { label: string; color: str
   FixedOrWillFix: { label: 'Fixed or will fix', color: 'success' },
   Fixed: { label: 'Fixed', color: 'success' },
   FixClaimed: { label: 'Says fixed, not verified', color: 'warning' },
+  PartlyFixed: { label: 'Partly fixed', color: 'warning' },
   WillFix: { label: 'Will fix', color: 'blue' },
   Requested: { label: 'Fix requested', color: 'cyan' },
   Accepted: { label: 'Accepted', color: 'success' },
@@ -139,7 +140,7 @@ export const INTENT_META: Record<ReplyIntentOutcome, { label: string; color: str
 }, plain)
 
 export const INTENT_OUTCOMES: ReplyIntentOutcome[] = [
-  'Fixed', 'WillFix', 'Requested', 'Accepted', 'Deferred', 'FalsePositive', 'ByDesign', 'WrongDirection', 'StandingInstruction', 'Question', 'Other',
+  'Fixed', 'PartlyFixed', 'WillFix', 'Requested', 'Accepted', 'Deferred', 'FalsePositive', 'ByDesign', 'WrongDirection', 'StandingInstruction', 'Question', 'Other',
 ]
 
 /** GitHub #190: where an instruction from a reply applies. */

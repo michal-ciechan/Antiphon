@@ -51,18 +51,20 @@ public sealed record ReviewFinishReport(string Outcome, string ReviewedHead, str
 /// removed: <c>Outdated</c>. Findings imported from other reviewers (#64) keep their thread's state and are counted.
 /// GitHub #146: a person's unconfirmed <c>Fixed</c> is checked first (<see cref="CheckClaimsAsync"/>), unless the instance trusts
 /// the author (<c>Review:Policy:FixVerify:TrustAuthorFixed</c>).
+/// GitHub #384: a finding the last fix check did not call fixed (<c>heldOpen</c>), or that is marked partly fixed, is never <c>Fixed</c>
+/// here: it keeps its status, and a merge or close says on its thread how it was left.
 /// </summary>
 public static class ReviewFinishCheck
 {
     public static async Task<ReviewFinishReport> CheckAsync(string outcome, string reviewedHead, string finalHead, IReadOnlyList<ReviewFinding> findings,
         Func<string, Task<string?>> readAtFinalHead, DateTime now, Action<ReviewFindingEvent> addEvent, bool replyStillPresent = false,
-        bool livePullRequest = false, bool trustAuthor = false)
+        bool livePullRequest = false, bool trustAuthor = false, IReadOnlySet<string>? heldOpen = null)
     {
         var moved = !string.Equals(reviewedHead, finalHead, StringComparison.OrdinalIgnoreCase);
         var files = new Dictionary<string, string?>(StringComparer.Ordinal);
         var verdicts = new List<ReviewFinishVerdict>();
         if (!trustAuthor)
-            await CheckClaimsAsync(outcome, finalHead, findings, readAtFinalHead, now, addEvent, livePullRequest, files, verdicts);
+            await CheckClaimsAsync(outcome, finalHead, findings, readAtFinalHead, now, addEvent, livePullRequest, files, verdicts, heldOpen);
         var open = findings.Where(f => ReviewRoundsPolicy.OpenStatuses.Contains(f.Status)).OrderBy(f => f.CreatedAt).ToList();
         foreach (var finding in open.Where(f => !f.Flags.Contains(ReviewThreadSync.ExternalFlag, StringComparer.OrdinalIgnoreCase)))
         {
@@ -112,7 +114,9 @@ public static class ReviewFinishCheck
                     });
                 }
 
-                verdicts.Add(new(finding.Key, "still-present", $"{finding.FilePath}:{at + 1}"));
+                if (finding.PartlyFixed && !livePullRequest)
+                    LeftOpen(finding, outcome, finalHead, now, addEvent);
+                verdicts.Add(new(finding.Key, "still-present", $"{finding.FilePath}:{at + 1}{PartlyNote(finding)}"));
                 continue;
             }
 
@@ -124,6 +128,14 @@ public static class ReviewFinishCheck
                     (finding.Status, finding.UpdatedAt) = (ReviewFindingStatus.WillFix, now);
                 verdicts.Add(new(finding.Key, "still-present",
                     $"{finding.FilePath}: the flagged line is gone at {ReviewIntake.Short(finalHead)}, not yet verified"));
+                continue;
+            }
+
+            if (Held(finding, heldOpen))
+            {
+                LeftOpen(finding, outcome, finalHead, now, addEvent);
+                verdicts.Add(new(finding.Key, "still-present",
+                    $"{finding.FilePath}: the flagged line is gone, but the last fix check did not call it fixed{PartlyNote(finding)}"));
                 continue;
             }
 
@@ -146,22 +158,41 @@ public static class ReviewFinishCheck
         return new ReviewFinishReport(outcome, reviewedHead, finalHead, moved, verdicts, externalOpen);
     }
 
+    private static bool Held(ReviewFinding finding, IReadOnlySet<string>? heldOpen) => finding.PartlyFixed || heldOpen?.Contains(finding.Key) == true;
+
+    private static string PartlyNote(ReviewFinding finding) =>
+        !finding.PartlyFixed ? "" : finding.Remaining is { } left ? $" (partly fixed: {left})" : " (partly fixed)";
+
+    /// <summary>GitHub #384: the last word on a finding that ends open. Nothing when the fix check has just answered it, or a dispute settles it.</summary>
+    private static void LeftOpen(ReviewFinding finding, string outcome, string finalHead, DateTime now, Action<ReviewFindingEvent> addEvent)
+    {
+        if (finding.Status == ReviewFindingStatus.Disputed
+            || finding.Events.Any(e => e.ActorLogin == ReviewWalk.BotLogin && e.CreatedAt == now && e.SyncState == ReviewSyncState.Pending))
+            return;
+        var left = !finding.PartlyFixed ? "still open: the last fix check did not confirm a fix"
+            : finding.Remaining is { } remaining ? $"partly fixed; still open: {remaining.TrimEnd('.')}" : "partly fixed";
+        ReviewFixVerifier.AddBotEvent(finding, ReviewFindingAction.Reply,
+            $"The PR was {outcome.ToLowerInvariant()} at `{ReviewIntake.Short(finalHead)}` with this {left}.", reply: true, now, (_, e) => addEvent(e));
+    }
+
     /// <summary>
     /// GitHub #146: a person's unconfirmed <c>Fixed</c> (<see cref="ReviewRoundsPolicy.IsClaimedFixed"/>) that the fix check left as
     /// it was. Its file gone, or its flagged line gone (ignoring spacing), at the final head confirms it with a bot <c>Fixed</c>
     /// event (finding sync resolves the thread), on a live PR too. Otherwise a merged PR resolves it as well, saying the fix was
     /// not rechecked; a closed PR gets one final reply and the thread stays open; a live PR (reconcile) leaves it for the next push.
-    /// A file the host cannot read counts as "not rechecked".
+    /// A file the host cannot read counts as "not rechecked". GitHub #384: when the last fix check did not call it fixed, only a file that is
+    /// gone confirms it; on a merge or close the claim stays as it is, with one final reply.
     /// </summary>
     private static async Task CheckClaimsAsync(string outcome, string finalHead, IReadOnlyList<ReviewFinding> findings,
         Func<string, Task<string?>> readAtFinalHead, DateTime now, Action<ReviewFindingEvent> addEvent, bool livePullRequest,
-        Dictionary<string, string?> files, List<ReviewFinishVerdict> verdicts)
+        Dictionary<string, string?> files, List<ReviewFinishVerdict> verdicts, IReadOnlySet<string>? heldOpen)
     {
         var head = ReviewIntake.Short(finalHead);
         foreach (var finding in findings.Where(ReviewRoundsPolicy.IsClaimedFixed).OrderBy(f => f.CreatedAt).ToList())
         {
             var who = ReviewRoundsPolicy.ClaimedBy(finding);
             string? gone = null;
+            var held = Held(finding, heldOpen);
             var where = "could not be checked";
             if (finding.FilePath.Length > 0)
             {
@@ -187,7 +218,9 @@ public static class ReviewFinishCheck
                     var lines = text!.ReplaceLineEndings("\n").Split('\n');
                     var squashed = Squash(anchor);
                     var at = Array.FindIndex(lines, l => l.Contains(anchor, StringComparison.Ordinal) || Squash(l).Contains(squashed, StringComparison.Ordinal));
-                    if (at < 0)
+                    if (at < 0 && held)
+                        where = "is gone, but the last fix check did not call it fixed";
+                    else if (at < 0)
                         gone = $"the flagged line is no longer in {finding.FilePath}";
                     else
                         where = $"is still at {finding.FilePath}:{at + 1}";
@@ -202,6 +235,11 @@ public static class ReviewFinishCheck
             else if (livePullRequest)
             {
                 verdicts.Add(new(finding.Key, "claimed", $"{who} marked it fixed; the next push rechecks it"));
+            }
+            else if (held)
+            {
+                Event(ReviewFindingAction.Reply, $"The PR was {outcome.ToLowerInvariant()} at `{head}`; {who} marked this fixed, and the last fix check did not confirm it (the flagged line {where}).");
+                verdicts.Add(new(finding.Key, "claimed", $"{who} marked it fixed; the last fix check did not confirm it"));
             }
             else if (string.Equals(outcome, "Merged", StringComparison.OrdinalIgnoreCase))
             {

@@ -272,4 +272,48 @@ public partial class ReviewEndToEndApiTests
             factory.Host.Capabilities = capabilities;
         }
     }
+
+    /// <summary>
+    /// GitHub #384: the flagged line is gone at the merged head, which used to be enough for Fixed, but the fix check said "possibly partly
+    /// fixed (p=0.49)". The finding stays open, marked partly fixed, and its thread is not resolved.
+    /// </summary>
+    [Test]
+    public async Task GH384_a_merge_does_not_fix_a_finding_last_rated_possibly_partly_fixed()
+    {
+        const int number = 38401;
+        var pr = factory.Host.Open(number, "Release the lease after the save", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Decisions.Categorise(externalContract: 0.1);
+        Applies(seed0001: 0.9, seed0002: 0.1, seed0004: 0.1, seed0006: 0.2);
+        factory.Reviewer.Script(number, 1, "correctness",
+            new ScriptedFinding("SEED-0001", "major", 0.9, "src/Lease.cs", LeaseAnchor, "Released before the save", "The lease is released early."));
+        var capabilities = factory.Host.Capabilities;
+        using var client = factory.CreateClient();
+        try
+        {
+            using var created = await client.PostAsJsonAsync("/api/review-runs", new { host = "GitHub", repo = "acme/widgets", prNumber = number });
+            var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+            await WaitForAsync(client, id, "AwaitingFixes");
+
+            factory.Host.Capabilities = capabilities with { CanReadFiles = true };
+            factory.Host.FileContents[(FixedHeadSha, "src/Lease.cs")] = "namespace Leasing;\n\nawait _flush;\n";
+            factory.Decisions.Pick(ReviewFixVerifier.VerdictName("F1"), "partly", DecisionQuestionKind.Choice, confidence: 0.49);
+            pr.Push(FixedHeadSha, [new("src/Lease.cs", CodeHostFileStatus.Modified, 1, 1)], FixDiff);
+            pr.Merge();
+            (await client.PostAsync($"/api/review-runs/{id}/refresh", null)).StatusCode.ShouldBe(HttpStatusCode.Accepted);
+
+            var run = await WaitForAsync(client, id, "Merged");
+            var f1 = await WaitForFindingAsync(client, id, "F1", f => f.GetProperty("syncState").GetString() == "Synced");
+            f1.GetProperty("status").GetString().ShouldBe("Open");
+            f1.GetProperty("partlyFixed").GetBoolean().ShouldBeTrue();
+            f1.GetProperty("events").EnumerateArray().ShouldNotContain(e => e.GetProperty("action").GetString() == "Fixed");
+            pr.Read(p => p.Resolved.ToList()).ShouldBeEmpty();
+            pr.Read(p => p.Replies.Count(r => r.CommentId == "c1")).ShouldBe(1, "the fix check's own reply is the last word; the merge adds no second one");
+            run.GetProperty("nodes").EnumerateArray().Single(n => n.GetProperty("nodeId").GetString() == "review-run-finish")
+                .GetProperty("summary").GetString()!.ShouldContain("0 fixed, 1 still open");
+        }
+        finally
+        {
+            factory.Host.Capabilities = capabilities;
+        }
+    }
 }

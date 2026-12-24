@@ -97,6 +97,7 @@ public static class ReviewReplyIntents
     private static readonly IReadOnlyList<(DecisionOption Option, ReviewReplyIntent Intent)> OutcomeOptions =
     [
         (new("fixed", "The reply says the finding is already fixed in this pull request. A plan, a promise or a request is not this."), ReviewReplyIntent.Fixed),
+        (new("partly_fixed", "The reply says part of the finding is fixed and part is not, or fixes it for some places only."), ReviewReplyIntent.PartlyFixed),
         (new("will_fix", "The reply promises or plans a fix that is not done yet, in this pull request or in another one."), ReviewReplyIntent.WillFix),
         (new("requested", "The reply asks someone (a person, or a bot by mention) to make the change, or a bot says it is working on it or has not "
             + "changed anything yet."), ReviewReplyIntent.Requested),
@@ -142,6 +143,30 @@ public static class ReviewReplyIntents
 
     /// <summary>GitHub #383: a clause of the text opens with a finished fix ("fixed", "good catch, addressed"), not a plan, a question or a request.</summary>
     internal static bool SaysDone(string text) => ClauseBreak.Split(text).Any(c => CompletedFix.IsMatch(c) && !UncertainFix.IsMatch(c));
+
+    private static readonly Regex PartlyFixedWords = new(
+        @"\b(?:partly|partially|half|mostly|only some(?: of (?:it|this|them))?)\s+(?:is\s+|are\s+|been\s+)?(?:now\s+)?(?:fixed|addressed|resolved|done)\b|\bpartial(?:ly)?\s+fix\b"
+        + @"|\b(?:fixed|addressed|resolved|done)\s+(?:only\s+)?(?:in part|partly|partially)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    private static readonly Regex LeftWords = new(
+        @"\b(?:still|remain(?:s|ing)?|left|except|missing|open|yet|todo|not|cannot|without)\b|n['\u2019]t\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>GitHub #384: the reply itself calls the fix partial.</summary>
+    internal static bool SaysPartly(string? text) => PartlyFixedWords.IsMatch(AnswerText(text));
+
+    /// <summary>
+    /// GitHub #384: what a reply says is left: its sentences that speak of something open, missing or not done; null when none does.
+    /// </summary>
+    internal static string? RemainingOf(string? text)
+    {
+        var left = SentenceBreak.Split(AnswerText(text)).Select(s => s.Trim().TrimEnd(';')).Where(s => s.Length > 0 && LeftWords.IsMatch(s)).ToList();
+        if (left.Count == 0)
+            return null;
+        var said = string.Join(" ", left);
+        return said.Length <= MaxRemainingChars ? said : said[..(MaxRemainingChars - 3)] + "...";
+    }
+
+    internal const int MaxRemainingChars = 500;
 
     private static readonly Regex CommitReference = new(
         @"\b(?:in|at|by|via|with|commit)\s+(?:commit\s+)?[`\[(]?[0-9a-f]{7,40}\b", ClaimOptions);
@@ -232,7 +257,7 @@ public static class ReviewReplyIntents
     /// <summary>The regexes' reading of <paramref name="body"/> (GitHub #64), as a classification by <paramref name="classifier"/>.</summary>
     public static ReviewReplyClassification FromRegex(string body, string classifier)
     {
-        var outcome = ReviewThreadSync.Classify(body) switch
+        var outcome = SaysPartly(body) ? ReviewReplyIntent.PartlyFixed : ReviewThreadSync.Classify(body) switch
         {
             ReviewFindingAction.Fixed => ReviewReplyIntent.Fixed,
             ReviewFindingAction.Dispute => FalsePositiveWords.IsMatch(body) ? ReviewReplyIntent.FalsePositive : ReviewReplyIntent.ByDesign,
