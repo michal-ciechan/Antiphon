@@ -214,7 +214,9 @@ export function MoveMenu({ boardId, card, columns, variant = 'kebab', onArchived
       {deciding ? (
         <Button size="xs" variant="light" onClick={openDecision}>Decide…</Button>
       ) : (
-      <Menu position="bottom-end" withinPortal>
+      // A closing menu takes the focus back to its button. When it opened a dialog, that would pull the focus out of the dialog: what is typed
+      // goes to the button, and a space opens the menu again. So the button gets it back when the dialog closes (GitHub #379).
+      <Menu position="bottom-end" withinPortal returnFocus={!target && !archiveAction && !reopening}>
         <Menu.Target>
           {/*
             No onClick here: `Menu.Target` clones its child with its own handler, so anything we
