@@ -6452,9 +6452,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskService.cs",
-      "classes": 228,
+      "classes": 229,
       "reason": "cap",
-      "owed": 203,
+      "owed": 204,
       "first": [
         "ChannelOutboundDeadlineTests",
         "DefaultRunnerRerouteTests",
@@ -6523,6 +6523,7 @@
         "C0824DesktopLegacyReleaseSwitchTests",
         "C0824RefOnlyConsumerTests",
         "C0824RefOnlyDebtTests",
+        "C0824WindowsSlotAdmissionTests",
         "C0824WorkspaceSlotServerTests",
         "C1081BlockedProjectionTests",
         "C1514TaskLoadWindowTests",
@@ -10136,14 +10137,14 @@
       "reason": "cap",
       "owed": 123,
       "first": [
+        "InProcessGitCommandsTests",
         "WorktreeDefaultCallerTests",
         "WorktreeResidueRecoveryTests",
         "WorktreeRetirementRaceTests",
         "AdvisoryChangePolicyTests",
         "AgentReportStoreBudgetTests",
         "AgentSessionServiceIntegrationTests",
-        "AgentTaskCheckInterpreterTests",
-        "AgentTaskCheckScheduleTests"
+        "AgentTaskCheckInterpreterTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -11702,9 +11703,9 @@
         "DispatchSiblingInspectionTests",
         "LaunchEnvLayersIntegrationTests",
         "RoutingPinCandidateDispatchTests",
+        "WorkspaceSlotReleaseEligibilityTests",
         "AgentTaskCheckServiceUnitTests",
-        "AgentTaskConcurrencyLimitTests",
-        "AgentTaskLandMonitoringTests"
+        "AgentTaskConcurrencyLimitTests"
       ],
       "owedClasses": [
         "AbandonedLandingReconcilerTests",
@@ -31548,6 +31549,7 @@
     {
       "path": "server/Application/Dtos/DelegateWorktreeScanEntry.cs",
       "classes": [
+        "InProcessGitCommandsTests",
         "WorktreeHealthServiceTests",
         "WorktreeHealthServiceUnitTests"
       ]
@@ -41712,6 +41714,7 @@
     {
       "path": "server/Application/Services/LandRequestWriteProvenance.cs",
       "classes": [
+        "AgentTaskReplyIntegrationTests",
         "LandReplacementApprovalTests"
       ]
     },
@@ -44219,6 +44222,7 @@
     {
       "path": "server/Application/Services/WindowsSlotCheckout.cs",
       "classes": [
+        "C0824RefOnlyLandingTests",
         "C0824WindowsSlotAdmissionTests",
         "C0824WindowsSlotCheckoutTests"
       ]
@@ -44320,6 +44324,7 @@
     {
       "path": "server/Application/Services/WorkspaceSlotReleaseService.cs",
       "classes": [
+        "C0824WindowsSlotAdmissionTests",
         "C0824WorkspaceSlotRoleGateTests",
         "C0824WorkspaceSlotServerTests",
         "C1656RecordReleaseHardeningTests",
@@ -63747,6 +63752,15 @@
     },
     {
       "path": "tests/Antiphon.Tests/Application/AgentTaskReplyIntegrationTests.C2583UnpublishedLandChild.cs",
+      "classes": [
+        "ChannelOutboundRecoveryTests",
+        "ChannelOutboundUnifiedPathTests",
+        "ChannelOutboundUnifiedTransportTests",
+        "SiblingToolReportBoundaryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Application/AgentTaskReplyIntegrationTests.C2712LandRequestHeartbeat.cs",
       "classes": [
         "ChannelOutboundRecoveryTests",
         "ChannelOutboundUnifiedPathTests",
