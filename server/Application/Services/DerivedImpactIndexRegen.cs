@@ -7,7 +7,7 @@ namespace Antiphon.Server.Application.Services;
 /// <summary>
 /// One land-worktree regeneration of <c>tests/derived-impact-index.json</c>.
 /// The production path builds the repo's own driver under one build-slot hold, then runs it
-/// (<c>dotnet run --project &lt;driver&gt; --no-build</c>) until it prints unchanged. No PowerShell.
+/// (<c>dotnet run --project &lt;driver&gt; --no-build</c>) once. No PowerShell.
 /// </summary>
 internal interface IDerivedImpactIndexRegenerator
 {
@@ -77,7 +77,8 @@ internal readonly record struct DerivedImpactRegenProcess(bool Ok, string StdOut
 
 /// <summary>
 /// Runs the checkout's generator in the land worktree. A missing slot refuses; this path never builds unleased.
-/// One hold covers the driver build and at most two <c>--no-build</c> driver runs. No second solution build.
+/// One hold covers the driver build and one <c>--no-build</c> driver run. No second solution build. CARD-2706: one run,
+/// because the builder never reads the index it writes; a confirming second run cost about 40 s on every regenerating land.
 /// <paramref name="run"/> starts one child (null: a real process); a test records the argv instead.
 /// </summary>
 internal sealed class DerivedImpactIndexRegenerator(IBuildSlotGate? slots, DerivedImpactIndexRegenerator.ChildRunner? run = null)
@@ -139,22 +140,16 @@ internal sealed class DerivedImpactIndexRegenerator(IBuildSlotGate? slots, Deriv
                 if (!build.Ok)
                     return new(false, false, "build-failed", Elapsed());
 
-                var changed = false;
-                var driverArgs = DerivedImpactIndexRegen.RunArguments(landWorktree);
-                for (var attempt = 1; attempt <= 2; attempt++)
-                {
-                    var result = await _run(landWorktree, "dotnet", driverArgs, budget.Token);
-                    if (budget.IsCancellationRequested && !ct.IsCancellationRequested)
-                        return new(false, false, "timeout", Elapsed());
-                    if (!result.Ok)
-                        return new(false, false, "nonzero", Elapsed());
-                    if (result.StdOut.Contains("derived-impact-index unchanged", StringComparison.Ordinal))
-                        return new(true, changed, null, Elapsed());
-                    if (!result.StdOut.Contains("derived-impact-index changed", StringComparison.Ordinal))
-                        return new(false, false, "unexpected-output", Elapsed());
-                    changed = true;
-                }
-                return new(false, false, "still-changed", Elapsed());
+                var result = await _run(landWorktree, "dotnet", DerivedImpactIndexRegen.RunArguments(landWorktree), budget.Token);
+                if (budget.IsCancellationRequested && !ct.IsCancellationRequested)
+                    return new(false, false, "timeout", Elapsed());
+                if (!result.Ok)
+                    return new(false, false, "nonzero", Elapsed());
+                if (result.StdOut.Contains("derived-impact-index unchanged", StringComparison.Ordinal))
+                    return new(true, false, null, Elapsed());
+                if (result.StdOut.Contains("derived-impact-index changed", StringComparison.Ordinal))
+                    return new(true, true, null, Elapsed());
+                return new(false, false, "unexpected-output", Elapsed());
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
