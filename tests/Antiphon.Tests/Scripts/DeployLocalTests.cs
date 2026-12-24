@@ -230,6 +230,34 @@ public sealed class DeployLocalTests
         steps.Events.ShouldBeEmpty();
     }
 
+    // CARD-0427 (Review 1452516d D-1): the restart's flags the task handoff cannot honour are deploy-local's own refusal.
+    [Test]
+    public void No_build_or_a_linked_allow_worktree_refuses_before_postgres_the_restart_or_the_verification()
+    {
+        using (var world = new AppHostWorld())
+        {
+            WriteMigrations(world, Migration + ".cs");
+            var steps = new Steps();
+            var launcher = Docker(steps.Events);
+            var run = Deploy(world, Host(world, launcher), steps.Bind(), "--no-build", "--pg-container", LocalContainer);
+            run.Exit.ShouldBe(DeployLocal.Refused, run.Output);
+            run.Lines.ShouldHaveSingleItem().ShouldStartWith("DEPLOY VERDICT: refused --no-build is not supported");
+            steps.Events.ShouldBeEmpty("no Docker call, restart or verification");
+        }
+        using (var world = new AppHostWorld { MainWorktree = Path.Combine(Path.GetTempPath(), "deploy-local-main-" + Guid.NewGuid().ToString("N")) })
+        {
+            WriteMigrations(world, Migration + ".cs");
+            var steps = new Steps();
+            var launcher = Docker(steps.Events);
+            var run = Deploy(world, Host(world, launcher), steps.Bind(), "--allow-worktree", "--pg-container", LocalContainer);
+            run.Exit.ShouldBe(DeployLocal.Refused, run.Output);
+            run.Lines.ShouldHaveSingleItem().ShouldStartWith("DEPLOY VERDICT: refused --allow-worktree is not supported from a linked worktree");
+            steps.Events.ShouldBeEmpty("no Docker call, restart or verification");
+        }
+        DeployLocalOptions.Usage.ShouldNotContain("--no-build");
+        DeployLocalOptions.Usage.ShouldNotContain("--allow-worktree");
+    }
+
     [Test]
     public void Allow_worktree_warns_then_restarts_verifies_and_compares_in_that_order()
     {

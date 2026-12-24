@@ -189,6 +189,23 @@ public sealed class AppHostRestartTaskHandoffTests
         r.Text.ShouldNotContain("ended with result");
     }
 
+    // Review 1452516d A-1: a read as the task starts can show State Ready, this run's time and result 0x41301
+    // (SCHED_S_TASK_RUNNING); that is not an end.
+    [Test]
+    public void A_still_running_result_is_not_an_end()
+    {
+        using var world = World();
+        world.OnLaunch = w =>
+        {
+            File.WriteAllText(w.LogPath("apphost-dashboard-url.txt"), "http://127.0.0.1:9/");
+            w.TaskRunAnswers.Enqueue(new AppHostTaskRun(false, w.LogonTaskLastRunUtc, 0x41301));
+        };
+        var r = Run(world, "--timeout-sec", "8");
+        r.Exit.ShouldBe(0, r.Text);
+        world.Count(TaskStart).ShouldBe(1);
+        r.Text.ShouldNotContain("ended with result");
+    }
+
     [Test]
     public void A_task_failure_with_a_live_fresh_apphost_keeps_waiting()
     {
