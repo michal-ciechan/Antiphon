@@ -273,6 +273,14 @@ public static class ReviewDecideSteps
             reasons.Add($"{conceded} disputes conceded (HumanRequiredConcededDisputesAtLeast)");
         Passed(mark, $"conceded disputes {conceded} < {policy.HumanRequiredConcededDisputesAtLeast}");
 
+        // GitHub #381: with OutOfDiffFindings blockersGate, a blocker outside the diff asks a person instead of blocking.
+        mark = reasons.Count;
+        var outside = (await walk.Store.TrackedFindingsAsync(run, ct)).Where(ReviewOutOfDiff.WaitsForPerson).ToList();
+        if (ReviewOutOfDiff.Reason(outside) is { } outsideReason)
+            reasons.Add(outsideReason);
+        if (outside.Count > 0)
+            Passed(mark, "no open finding outside the diff waits for a person");
+
         // GitHub #367: a reviewer group that failed left its checks unverified; the run is never bot-approved without them.
         var collated = ReviewWalk.Output<CollateOutput>(walk.LatestOf("CollateFindings"));
         mark = reasons.Count;
@@ -384,6 +392,9 @@ public static class ReviewDecideSteps
             return NodeResult.Fail($"Bot approval refused: blocker {blocker.Key} is open (D-21).");
         if (blocking.FirstOrDefault() is { } open)
             return NodeResult.Fail($"Bot approval refused: finding {open.Key} is open above the bar.");
+        // GitHub #381: the approval question sends such a finding to a person; this holds for any graph that does not ask it.
+        if (walk.LatestOf("NeedsHumanApproval") is null && ReviewOutOfDiff.Reason(findings) is { } outside)
+            return NodeResult.Fail($"Bot approval refused: {outside}.");
         // GitHub #291: the approval question already sends an unreviewed change to a person; this holds for any graph that skips it.
         if (await ReviewCoverage.UnreviewedAsync(walk, ct) is { } unreviewed)
             return NodeResult.Fail($"Bot approval refused: {unreviewed}.");

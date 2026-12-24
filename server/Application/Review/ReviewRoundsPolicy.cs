@@ -216,7 +216,8 @@ public static class ReviewRoundsPolicy
     /// </summary>
     public static bool IsBlocking(ReviewFinding finding, int round, ReviewPolicySettings policy)
     {
-        if (!OpenStatuses.Contains(finding.Status) || NoFindingBlocks(policy) || IsOutOfDiffAdvice(finding) || IsHumanGate(finding))
+        if (!OpenStatuses.Contains(finding.Status) || NoFindingBlocks(policy) || IsOutOfDiffAdvice(finding) || IsHumanGate(finding)
+            || ReviewOutOfDiff.WaitsForPerson(finding))
             return false;
         if (finding.Severity == ReviewSeverity.Blocker || finding.BypassesRoundBar)
             return true;

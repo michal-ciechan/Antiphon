@@ -39,6 +39,33 @@ public sealed class ReviewPolicyLayeringTests
         Apply(raise, true).ShouldBe(0.7);
     }
 
+    // GitHub #381: block (also unset) > blockersGate > advice, and asking from major up is stricter than from blocker up (also unset).
+    [Test]
+    [Arguments("outOfDiffFindings", null, "blockersGate", true)]
+    [Arguments("outOfDiffFindings", null, "advice", true)]
+    [Arguments("outOfDiffFindings", null, "block", false)]
+    [Arguments("outOfDiffFindings", "advice", "blockersGate", false)]
+    [Arguments("outOfDiffFindings", "blockersGate", "block", false)]
+    [Arguments("outOfDiffFindings", "blockersGate", "advice", true)]
+    [Arguments("outOfDiffBlockAtLeast", null, "major", false)]
+    [Arguments("outOfDiffBlockAtLeast", null, "blocker", false)]
+    [Arguments("outOfDiffBlockAtLeast", "major", "blocker", true)]
+    public void Out_of_diff_findings_may_be_made_stricter_by_anyone_and_looser_by_an_administrator(string key, string? instance, string layer, bool looser)
+    {
+        var settings = key == "outOfDiffFindings" ? new ReviewPolicySettings { OutOfDiffFindings = instance } : new() { OutOfDiffBlockAtLeast = instance };
+        string? Apply(bool admin)
+        {
+            var policy = ReviewPolicyLayering.ToSettings(Resolve(settings, Layer("run", $$"""{ "{{key}}": "{{layer}}" }""", strict: true, mayLowerGates: admin)).Policy);
+            return key == "outOfDiffFindings" ? policy.OutOfDiffFindings : policy.OutOfDiffBlockAtLeast;
+        }
+
+        Apply(admin: true).ShouldBe(layer);
+        if (looser)
+            Should.Throw<ForbiddenException>(() => Apply(admin: false)).Message.ShouldContain($"lowering the gate {key}");
+        else
+            Apply(admin: false).ShouldBe(layer);
+    }
+
     [Test]
     public void With_no_layer_above_the_instance_the_resolved_policy_is_the_instance_policy_for_the_repo()
     {

@@ -140,6 +140,17 @@ public sealed class ReviewPolicySettings
     public double? WorthAdviceBelow { get; set; }
 
     /// <summary>
+    /// GitHub #381: what a finding outside the PR's diff does when the verifier links it to the change: <c>block</c> (unset: the normal round
+    /// bar and approval rules), <c>blockersGate</c> (one at <see cref="OutOfDiffBlockAtLeast"/> or above opens the human gate instead of
+    /// blocking, the rest is advice) or <c>advice</c> (never blocks). Findings the verifier rates unrelated, or could not rate, are advice in
+    /// every mode (#348). Set per repo and in policy layers; a less strict mode is a gate change.
+    /// </summary>
+    public string? OutOfDiffFindings { get; set; }
+
+    /// <summary>GitHub #381: the lowest severity that asks a person under <c>OutOfDiffFindings: blockersGate</c>: <c>blocker</c> (unset) or <c>major</c>.</summary>
+    public string? OutOfDiffBlockAtLeast { get; set; }
+
+    /// <summary>
     /// GitHub #193: when true, a finding whose line is in the diff and that the worth rule (<see cref="WorthSummaryBelow"/>) would
     /// list in the summary only is posted inline instead, as advice: its comment opens with the verifier's worth score. Off (the
     /// default) keeps the summary-only placement. Out-of-diff findings the worth rule demoted still stay in the summary.
@@ -654,6 +665,8 @@ public sealed class ReviewPolicySettings
         policy.FactsDropBelow = entry.FactsDropBelow ?? FactsDropBelow;
         policy.WorthSummaryBelow = entry.WorthSummaryBelow ?? WorthSummaryBelow;
         policy.WorthAdviceBelow = entry.WorthAdviceBelow ?? WorthAdviceBelow;
+        policy.OutOfDiffFindings = entry.OutOfDiffFindings ?? OutOfDiffFindings;
+        policy.OutOfDiffBlockAtLeast = entry.OutOfDiffBlockAtLeast ?? OutOfDiffBlockAtLeast;
         policy.WorthDemotedInline = entry.WorthDemotedInline ?? WorthDemotedInline;
         policy.SimpleChange = entry.SimpleChange ?? SimpleChange;
         policy.ShippedSources = entry.ShippedSources ?? ShippedSources;
@@ -810,6 +823,12 @@ public sealed class ReviewRepoPolicySettings
 
     /// <summary>GitHub #267: this repo's <see cref="ReviewPolicySettings.WorthAdviceBelow"/>.</summary>
     public double? WorthAdviceBelow { get; set; }
+
+    /// <summary>GitHub #381: this repo's <see cref="ReviewPolicySettings.OutOfDiffFindings"/>.</summary>
+    public string? OutOfDiffFindings { get; set; }
+
+    /// <summary>GitHub #381: this repo's <see cref="ReviewPolicySettings.OutOfDiffBlockAtLeast"/>.</summary>
+    public string? OutOfDiffBlockAtLeast { get; set; }
 
     /// <summary>GitHub #193: this repo's <see cref="ReviewPolicySettings.WorthDemotedInline"/>.</summary>
     public bool? WorthDemotedInline { get; set; }

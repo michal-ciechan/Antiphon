@@ -1960,7 +1960,7 @@ public static class ReviewReviewSteps
             var bypass = ReviewRoundsPolicy.IsBypass(flags, policy);
             var deterministic = IsDeterministicGroup(candidate.Group);
             var assessment = verification?.Assessments?.GetValueOrDefault(candidate.Cid);
-            var (outcome, adviceFlag) = deterministic
+            var (outcome, scopeFlag) = deterministic
                 ? ("kept", null)
                 : VerifyOutcome(candidate.Severity, bypass, assessment ?? new(null, null, null, null), policy, candidate.InDiff);
             var print = Fingerprint(candidate.File, candidate.Anchor);
@@ -2018,12 +2018,12 @@ public static class ReviewReviewSteps
                 finding.VerifierFacts = assessment.Facts;
                 finding.VerifierWorth = assessment.Worth;
             }
-            if (adviceFlag is not null && !flags.Contains(adviceFlag))
-                flags.Add(adviceFlag);
+            if (scopeFlag is not null && !flags.Contains(scopeFlag))
+                flags.Add(scopeFlag);
             finding.Flags = flags;
             finding.BypassesRoundBar = bypass;
             // Both proxy pickers share this exclusion. A deterministic result has no rating authorising a proxy.
-            if (outcome == "summary-only" || adviceFlag is not null || (deterministic && !candidate.InDiff))
+            if (outcome == "summary-only" || scopeFlag is not (null or ReviewOutOfDiff.GateFlag) || (deterministic && !candidate.InDiff))
                 verifierSummaryOnly.Add(finding.Key);
         }
 
@@ -2368,10 +2368,11 @@ public static class ReviewReviewSteps
     private static List<string> EffectiveFlags(FindingCandidate candidate, IReadOnlyDictionary<string, ReviewCheck> checks) =>
         candidate.Flags.Concat((candidate.AlsoChecks ?? []).Prepend(candidate.Check)
                 .SelectMany(id => checks.GetValueOrDefault(id)?.Flags ?? []))
-            .Where(flag => !flag.Equals(ReviewOpenFindingCounts.OutOfDiffAdviceFlag, StringComparison.OrdinalIgnoreCase))
+            .Where(flag => !flag.Equals(ReviewOpenFindingCounts.OutOfDiffAdviceFlag, StringComparison.OrdinalIgnoreCase)
+                && !flag.Equals(ReviewOutOfDiff.GateFlag, StringComparison.OrdinalIgnoreCase))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
-    public static (string Outcome, string? AdviceFlag) VerifyOutcome(ReviewSeverity severity, bool bypass,
+    public static (string Outcome, string? ScopeFlag) VerifyOutcome(ReviewSeverity severity, bool bypass,
         ReviewVerification assessment, ReviewPolicySettings policy, bool inDiff)
     {
         // GitHub #348: outside the whole diff even bypass findings need affirmative evidence to warrant a thread.
@@ -2383,14 +2384,19 @@ public static class ReviewReviewSteps
             return ("dropped", null);
         if (!inDiff && (facts == factsFloor || assessment.Worth is null || assessment.Worth < policy.WorthSummaryBelow))
             return ("advice", scope);
+        // GitHub #381: from here an outside finding is linked to the change, and the policy says what it does.
+        var mode = inDiff ? ReviewOutOfDiff.Block : ReviewOutOfDiff.Mode(policy);
+        if (mode == ReviewOutOfDiff.Advice || mode == ReviewOutOfDiff.BlockersGate && severity < ReviewOutOfDiff.GateAtLeast(policy))
+            return ("advice", scope);
+        var kept = mode == ReviewOutOfDiff.BlockersGate ? ReviewOutOfDiff.GateFlag : null;
         if (bypass)
-            return ("kept", null);
+            return ("kept", kept);
         if (assessment.Worth < policy.WorthSummaryBelow && severity < ReviewSeverity.Major)
             return ("summary-only", null);
         // GitHub #267, opt-in: a major the verifier rates below WorthAdviceBelow is advice (placed like a demoted minor, never blocking).
         if (policy.WorthAdviceBelow is { } floor && assessment.Worth < floor && severity == ReviewSeverity.Major)
             return ("advice", ReviewRoundsPolicy.WorthAdviceFlag);
-        return ("kept", null);
+        return ("kept", kept);
     }
 
     /// <summary>

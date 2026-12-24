@@ -2470,6 +2470,8 @@ These are the `Review:Policy` keys and their defaults. They apply to every repo,
 | `FactsDropBelow` | Falls back to `VerifyDropBelow` (0.5 by default) | A facts score strictly below this threshold drops a finding, except for a bypass finding inside the diff |
 | `WorthSummaryBelow` | 0.5 | Lower worth demotes ordinary in-diff minors and nits to the summary. Outside the diff it makes every severity nonblocking advice (see below) |
 | `WorthAdviceBelow` | unset | GitHub #267, opt-in. A factually supported major (not a blocker, no bypass category) the verifier rates worth strictly below this is advice: placed as `WorthSummaryBelow` places a minor (the summary, or inline as advice with `WorthDemotedInline`), flagged `worth-advice`, never blocking bot approval or needing the human gate, and counted apart in the run's `openAdvice`. Use it when the verifier's worth reason is typically "the PR description states this as intended". Unset keeps GitHub #108's rule for majors inside the diff. The outside scope rule applies first. A repo can set its own value under `Repos`. |
+| `OutOfDiffFindings` | `block` | GitHub #381. What a finding outside the diff does when the verifier links it to the change: `block`, `blockersGate` or `advice`. See [below](#findings-outside-the-pr-diff-github-348). A repo can set its own value under `Repos`. |
+| `OutOfDiffBlockAtLeast` | `blocker` | GitHub #381. The lowest severity that asks a person under `OutOfDiffFindings: blockersGate`: `blocker` or `major`. |
 | `WorthDemotedInline` | false | GitHub #193. When true, a finding whose line is in the diff and that `WorthSummaryBelow` would list in the summary only is posted inline instead, as advice: its comment opens with "_Advice: the verifier rated it worth 0.40, below 0.50._" and the publish node summary counts these. Findings outside the diff that the worth rule demoted stay in the summary (no proxy thread). Blocking is unchanged: placement does not decide whether a finding blocks. A repo can set its own value under `Repos`. |
 | `ShadowChecks` | true | GitHub #210. Whether checks with `status: shadow` run. A shadow check is selected and reviewed by reviewers of its own; its findings are recorded on the run (the run page's "Shadow checks" panel, `shadowFindings` on `GET /api/review-runs/{id}`) and in the trace, and are never verified, posted, or counted toward approval, blocking or a gate. `false` skips them, as before #210. Set it per repo under `Repos` or in any policy layer (`shadowChecks: false`). See [Shadow checks](#shadow-checks-github-210). |
 | `GroupTokenBudget`, `PackDiffTokenBudget` | 6000, 24000 | The size of each reviewer's group of checks, and of the diff in its context. A diff over the pack budget is ranked by file class like `DiffWindowChars` (production, then tests, then config and docs; within a class by relevance to the selected checks' triggers), snapshots, fixtures and generated files become a count, and a file that does not fit is shown as its counts and every hunk header, which sit outside the budget (GitHub #161, #295). The packs node summary says what each class got, for example "Diff: 3 of 3 production files, 1 of 1 test file, 0 of 218 snapshot/fixture files (summarised)". GitHub #295: GitHub refuses a pull request's diff past 300 files; the run then reads `compare/{base}...{head}`, then the server's git mirror (`Review:Agents:MirrorRoot`, or the repo's `LocalPath`), and the packs summary names the source ("Diff source: from compare (GitHub refused the pull request diff as too large)"). GitHub #296: between compare and the mirror the run tries the changed files' patches (`pulls/{n}/files`); patches missing a very large file are used only when the mirror renders nothing. A refused diff, or one with no text for some changed files, adds a run warning naming them, and a finding on such a file is listed in the summary as "the code host gave no diff for" its file. Regex checks and file conventions read the same diff. GitHub #295: the files that do not fit are shared out among the groups (see `PackShardTokenBudget`), and collate reports the run's diff coverage (see `HumanRequiredWhenProductionUnseen`). |
@@ -2531,6 +2533,19 @@ rules apply to every severity, including security and data-loss findings.
 - At the defaults, facts 0.90 and worth 0.50 can still put a stale documentation finding on
   another file with `ProxyAnchor: any-file`. Facts 0.50 and worth 0.08 yield low-worth advice.
   Deterministic checks keep their normal blocking rules and get no proxy without a rating.
+
+A finding with facts above the floor and enough worth is linked to the change: a new caller can make
+untouched code wrong. `OutOfDiffFindings` (GitHub #381) says what it does:
+
+| Mode | A linked finding outside the diff |
+|---|---|
+| `block` (default) | Follows the round bar and the approval rules, like one in the diff. A blocker holds approval. |
+| `blockersGate` | At `OutOfDiffBlockAtLeast` or above it doesn't block. It opens the human gate with "a blocker outside the diff needs a person's decision", and the bot doesn't approve. Lower severities are advice. |
+| `advice` | Never blocks and opens no gate. It is listed in the summary, and the bot can approve over it. |
+
+Unrelated and unrated findings, such as code that a merge from the base brought in, are advice in every
+mode. The mode is applied when a finding is raised and stays with it. A layer or a run may choose a
+stricter mode. A less strict one needs a review policy administrator.
 
 Set thresholds per repo under `Review:Policy:Repos`. Raising `worthSummaryBelow` in a policy layer
 requires a review policy administrator because it can allow approval. Independent human gates still apply.

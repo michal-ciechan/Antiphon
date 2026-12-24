@@ -768,7 +768,7 @@ public static class ReviewPolicyLayering
         }
     }
 
-    private enum Loosen { Up, ListRemove, ListAdd, Severity, AnyChange, TurnOff, TurnOn, TurnOffDefaultOn, ChecksMode, DeletedWeight }
+    private enum Loosen { Up, ListRemove, ListAdd, Severity, AnyChange, TurnOff, TurnOn, TurnOffDefaultOn, ChecksMode, DeletedWeight, OutOfDiffMode, OutOfDiffSeverity }
 
     /// <summary>The approval and human gates, and which way a change lowers each.</summary>
     private static readonly (string Path, Loosen How)[] Gates =
@@ -791,6 +791,9 @@ public static class ReviewPolicyLayering
         ("worthSummaryBelow", Loosen.Up),
         // GitHub #267: a major the verifier rates below this is advice that does not block.
         ("worthAdviceBelow", Loosen.Up),
+        // GitHub #381: a less strict mode lets the bot approve over a finding outside the diff; raising the severity asks a person less often.
+        ("outOfDiffFindings", Loosen.OutOfDiffMode),
+        ("outOfDiffBlockAtLeast", Loosen.OutOfDiffSeverity),
         ("simpleChange", Loosen.AnyChange),
         ("gatesOff", Loosen.AnyChange),
         ("authorMayDecideRepos", Loosen.ListAdd),
@@ -828,6 +831,8 @@ public static class ReviewPolicyLayering
                 Loosen.TurnOn => Flag(was) != true && Flag(now) == true,
                 Loosen.TurnOffDefaultOn => (Flag(was) ?? true) && Flag(now) == false,
                 Loosen.ChecksMode => ChecksModeRank(now) < ChecksModeRank(was),
+                Loosen.OutOfDiffMode => ReviewOutOfDiff.Rank(Text(now)) < ReviewOutOfDiff.Rank(Text(was)),
+                Loosen.OutOfDiffSeverity => SeverityRank(now ?? "blocker") > SeverityRank(was ?? "blocker"),
                 Loosen.DeletedWeight => ReviewSize.DeletedWeightOf(Text(now)) < ReviewSize.DeletedWeightOf(Text(was)),
                 _ => true,
             };

@@ -69,6 +69,10 @@ public sealed class ReviewEarlierApprovalTests
             "blast radius: external contract 0.8 >= 0.7 (HumanRequiredExternalContractAtLeast)"]).ShouldBeNull();
         ReviewEarlierApproval.NewReason(approved, [approved[0], "risk category auth (HumanRequiredCategories)"])
             .ShouldBe("risk category auth (HumanRequiredCategories)");
+        const string outside = "a blocker outside the diff needs a person's decision (F12, OutOfDiffFindings)";
+        ReviewEarlierApproval.NewReason([outside], [outside]).ShouldBeNull("the person saw this one");
+        var another = outside.Replace("F12", "F13", StringComparison.Ordinal);
+        ReviewEarlierApproval.NewReason([outside], [another]).ShouldBe(another, "GitHub #381: nobody decided F13");
         const string failed = "reviewer g1 failed, so its checks (SEED-0001) were not run: timeout";
         ReviewEarlierApproval.NewReason([failed], [failed]).ShouldBe(failed, "nobody looked at that part of this push");
     }

@@ -33,7 +33,8 @@ public static partial class ReviewEarlierApproval
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    [GeneratedRegex(@"\d+(\.\d+)?")]
+    // A finding's key (F3) is not a score: another finding is another reason (GitHub #381).
+    [GeneratedRegex(@"(?<!\bF\d*)\d+(\.\d+)?")]
     private static partial Regex Number();
 
     /// <summary>The limit in force, or null when the rule is off.</summary>

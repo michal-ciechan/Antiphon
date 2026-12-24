@@ -105,6 +105,8 @@ public static class ReviewCarriedFindings
             return ReviewFindingPlacementView.OutsideAdviceReason(f, policy);
         if (ReviewRoundsPolicy.IsHumanGate(f))
             return ReviewFindingPlacementView.HumanGateReason;
+        if (ReviewOutOfDiff.WaitsForPerson(f))
+            return ReviewOutOfDiff.GateReason;
         var (bar, score, carried) = ReviewRoundsPolicy.HeldTo(f, round, policy);
         if (!ReviewRoundsPolicy.AboveBar(f.Severity, score, bypass: false, bar))
             return carried ? $"below round {f.RoundRaised.ToString(CultureInfo.InvariantCulture)}'s bar"

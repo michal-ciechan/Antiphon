@@ -239,11 +239,14 @@ public partial class ReviewEndToEndApiTests
     }
 
     [Test]
-    [Arguments("rules")]
-    [Arguments("model")]
-    public async Task C2651_Merged_endpoint(string picker)
+    [Arguments("rules", null)]
+    [Arguments("model", null)]
+    [Arguments("rules", "blockersGate")]
+    public async Task C2651_Merged_endpoint(string picker, string? mode)
     {
-        var number = picker == "model" ? 265102 : 265101;
+        // GitHub #381: code a merge brought in stays advice in the mode that would ask a person about a linked major.
+        using var restored = OutOfDiffMode(mode, "major");
+        var number = mode is not null ? 381005 : picker == "model" ? 265102 : 265101;
         var a = ScopeSha(number, 0);
         var b = ScopeSha(number, 3);
         var h1 = ScopeSha(number);

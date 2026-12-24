@@ -80,6 +80,8 @@ public static class ReviewFindingPlacementView
             reason += $" Shown as advice, not blocking: {held}.";
         if (placement is Inline or Summary && ReviewRoundsPolicy.IsHumanGate(finding))
             reason += $" Not blocking: {HumanGateReason}.";
+        if (placement is Inline or Summary && ReviewOutOfDiff.WaitsForPerson(finding))
+            reason += $" Not blocking: {ReviewOutOfDiff.GateReason}.";
         return new(placement, reason, applied);
     }
 
@@ -140,8 +142,13 @@ public static class ReviewFindingPlacementView
     {
         var location = noDiff ? "The code host gave no diff for this file" : "Outside this PR's diff";
         var worth = verification?.Worth ?? f.VerifierWorth;
-        var reason = worth is { } score && score < policy?.WorthSummaryBelow
-            ? $"low worth {Number(score)}" : "insufficient evidence for a thread";
+        var facts = verification?.Facts ?? f.VerifierFacts;
+        var reason = worth is { } score && score < policy?.WorthSummaryBelow ? $"low worth {Number(score)}"
+            // GitHub #381: the verifier did link it to the change; the policy makes it advice.
+            : worth is not null && policy is not null && facts > (policy.FactsDropBelow ?? policy.VerifyDropBelow)
+                && ReviewOutOfDiff.Mode(policy) is not ReviewOutOfDiff.Block and var mode
+                ? $"such a finding does not block here (OutOfDiffFindings {mode})"
+            : "insufficient evidence for a thread";
         return $"{location} — {reason}. Listed as advice only.";
     }
 
