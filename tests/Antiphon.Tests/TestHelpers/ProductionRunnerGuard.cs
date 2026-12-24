@@ -49,6 +49,7 @@ public class ProductionRunnerGuard
     public const string OutputDistillerEnvVar = "Delegation__OutputDistillerEnabled";
     public const string HangfireServerEnabledEnvVar = "Hangfire__ServerEnabled";
     public const string ZombieCensusEnabledEnvVar = "ZombieCensus__Enabled";
+    public const string RepositoryGitMaintenanceEnabledEnvVar = "RepositoryGitMaintenance__Enabled";
 
     /// <summary>What this process inherited, kept so the log can name it.</summary>
     public static string? InheritedBaseUrl { get; private set; }
@@ -62,6 +63,7 @@ public class ProductionRunnerGuard
         Environment.SetEnvironmentVariable(OutputDistillerEnvVar, "false");
         Environment.SetEnvironmentVariable(HangfireServerEnabledEnvVar, "false");
         Environment.SetEnvironmentVariable(ZombieCensusEnabledEnvVar, "false");
+        Environment.SetEnvironmentVariable(RepositoryGitMaintenanceEnabledEnvVar, "false");
         Console.WriteLine(
             $"[CARD-0204] {BaseUrlEnvVar}={DeadRunnerBaseUrl}, {CheckInterpreterEnvVar}=false, "
             + $"{DiagnoseEnvVar}=false and {OutputDistillerEnvVar}=false for every Program boot in "
@@ -73,6 +75,9 @@ public class ProductionRunnerGuard
         Console.WriteLine(
             $"[CARD-1222] {ZombieCensusEnabledEnvVar}=false for every Program boot in this assembly "
             + "- ZombieCensus:Enabled true off Windows fails startup validation.");
+        Console.WriteLine(
+            $"[CARD-2711] {RepositoryGitMaintenanceEnabledEnvVar}=false for every Program boot in this assembly "
+            + "- its repository list defaults to the operator's C:\\src\\Antiphon checkout on Windows.");
     }
 }
 

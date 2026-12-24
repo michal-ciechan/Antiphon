@@ -137,6 +137,8 @@ public class AntiphonWebAppFactory : WebApplicationFactory<ServerProgram>
                 ["Delegation:OutputDistillerEnabled"] = "false",
                 ["Delegation:OutputDistillerWorkingDirectory"] = Path.Combine(_workspacePath, "output-distiller"),
                 ["Hangfire:ServerEnabled"] = "false",
+                // CARD-2711: its repository list defaults in code to C:\src\Antiphon on Windows; never maintain the operator's checkout.
+                ["RepositoryGitMaintenance:Enabled"] = "false",
                 // GitHub #183: hosts share one database, so no host sweeps asks (opening asks for other tests' gates, handing their
                 // prompts to its own agents) unless its factory turns asks on.
                 ["Asks:Enabled"] = "false",

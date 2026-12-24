@@ -29,6 +29,9 @@ public class ProductionRunnerGuardTests
         Environment.GetEnvironmentVariable(ProductionRunnerGuard.ZombieCensusEnabledEnvVar)
             .ShouldBe("false",
                 "CARD-1222: ZombieCensus:Enabled true off Windows fails startup validation");
+        Environment.GetEnvironmentVariable(ProductionRunnerGuard.RepositoryGitMaintenanceEnabledEnvVar)
+            .ShouldBe("false",
+                "CARD-2711: a Program boot must not run git maintenance on the operator's C:\\src\\Antiphon checkout");
 
         var uri = new Uri(ProductionRunnerGuard.DeadRunnerBaseUrl);
         using var socket = new TcpClient();
