@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -57,6 +58,64 @@ public sealed class BuildOutputNestingTests
         var count = Directory.EnumerateFiles(AppContext.BaseDirectory, "*", SearchOption.AllDirectories).Count();
         count.ShouldBeLessThan(FileCeiling, $"{AppContext.BaseDirectory} holds {count} files");
     }
+
+    // CARD-2707: a RID-less build copied every platform's runtimes/<rid>/native libraries into every output,
+    // 0.75 GB in this folder and again in each staged copy. Only the running platform's RID and RIDs without
+    // an architecture (win, linux, unix) may hold native files.
+    [Test]
+    public void Own_output_carries_only_current_platform_native_libraries()
+    {
+        var found = ForeignNativeDirectories(AppContext.BaseDirectory, RuntimeInformation.RuntimeIdentifier);
+        found.ShouldBeEmpty(string.Join(Environment.NewLine, found.Take(20)));
+    }
+
+    // CARD-2707: each staged census or probe copy was 0.77 to 0.86 GB (measured on server2 at 9e1128a85), of
+    // which about 0.65 GB were other platforms' native libraries; with them gone a copy is about 0.16 GB.
+    internal const long StagedFolderCeilingBytes = 320L * 1024 * 1024;
+
+    [Test]
+    public void Own_output_folders_stay_under_size_ceiling()
+    {
+        var large = Directory.EnumerateDirectories(AppContext.BaseDirectory)
+            .Select(dir => (Name: Path.GetFileName(dir), Bytes: Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories)
+                .Sum(file => new FileInfo(file).Length)))
+            .Where(folder => folder.Bytes > StagedFolderCeilingBytes)
+            .Select(folder => $"{folder.Name}: {folder.Bytes / (1024 * 1024)} MB")
+            .ToArray();
+        large.ShouldBeEmpty(string.Join(Environment.NewLine, large));
+    }
+
+    [Test]
+    public void Finds_foreign_native_directory_beside_current_one()
+    {
+        var root = Directory.CreateTempSubdirectory("c2707-native-").FullName;
+        try
+        {
+            foreach (var rid in new[] { "linux-x64", "win-arm64", "win" })
+            {
+                var native = Directory.CreateDirectory(Path.Combine(root, "probe", "runtimes", rid, "native")).FullName;
+                File.WriteAllText(Path.Combine(native, "lib.so"), "x");
+            }
+            Directory.CreateDirectory(Path.Combine(root, "runtimes", "osx-x64", "native"));
+            var managed = Directory.CreateDirectory(Path.Combine(root, "runtimes", "osx-x64", "lib")).FullName;
+            File.WriteAllText(Path.Combine(managed, "a.dll"), "x");
+
+            ForeignNativeDirectories(root, "linux-x64").ShouldBe([Path.Combine("probe", "runtimes", "win-arm64", "native")]);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    // An empty runtimes/<rid>/native folder is what IncrementalClean leaves after the files go.
+    internal static IReadOnlyList<string> ForeignNativeDirectories(string root, string rid) =>
+        Directory.EnumerateDirectories(root, "native", SearchOption.AllDirectories)
+            .Where(native => Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(native))) == "runtimes")
+            .Where(native => Path.GetFileName(Path.GetDirectoryName(native)) is { } nativeRid
+                && nativeRid.Contains('-') && nativeRid != rid && Directory.EnumerateFiles(native).Any())
+            .Select(native => Path.GetRelativePath(root, native))
+            .ToArray();
 
     [Test]
     public void Finds_test_assembly_and_helper_copied_into_helper_folder()
