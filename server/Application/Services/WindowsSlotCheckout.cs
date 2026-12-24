@@ -39,6 +39,13 @@ public static class WindowsSlotCheckout
     public static bool IsReleased(string? path) =>
         path?.StartsWith(ReleasedPrefix, StringComparison.Ordinal) == true;
 
+    /// <summary>
+    /// CARD-2140 S3a. The path land uses for the task's source. A direct slot lands from its branch and the observed
+    /// origin tip, never from the slot, held or released, so its source path is always the released sentinel.
+    /// </summary>
+    public static string? LandSourcePath(AgentTask task) =>
+        IsDirectSlot(task) ? Released(task.Id) : task.WorktreePath;
+
     public static bool IsWindows(RunnerDescriptor? runner)
     {
         if (runner is null)

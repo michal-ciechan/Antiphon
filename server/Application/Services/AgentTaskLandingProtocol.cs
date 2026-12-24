@@ -90,7 +90,7 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
             catch (Application.Exceptions.ConflictException ex) { throw new LandingRefusal(ex.Code!); }
             if (context.Kind == DesktopWorkspaceKind.RefOnly && context.PreparationState != TaskRefWorkspacePreparationState.Published)
                 throw new LandingRefusal("ref_only_preparation_incomplete");
-            var coordinates = new LandSourceCoordinates(task.Id, task.RepoPath, task.WorktreePath,
+            var coordinates = new LandSourceCoordinates(task.Id, task.RepoPath, WindowsSlotCheckout.LandSourcePath(task)!,
                 FullRef(task.WorktreeBranch), FullRef(task.MergeTargetRef ?? "master"))
             { DesktopWorkspaceKind = context.Kind, TaskRefWorkspaceBindingId = context.BindingId };
             if (context.Kind == DesktopWorkspaceKind.RefOnly
@@ -482,9 +482,11 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
             op.Cleanup = LandCleanupStatus.Pending;
             await TransitionAsync(op, LandPhase.CleanupStarted, ct);
         }
-        if (op.SourceDesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly)
+        // CARD-2140 S3a: a direct slot is the runner's; land never removes or reads it.
+        if (op.SourceDesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly || WindowsSlotCheckout.IsReleased(op.WorktreePath))
         {
-            Require(op.SourceTaskRefWorkspaceBindingId is not null && op.GitDirectory is null, "ref_only_binding_required");
+            if (op.SourceDesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly)
+                Require(op.SourceTaskRefWorkspaceBindingId is not null && op.GitDirectory is null, "ref_only_binding_required");
             op.DesktopCleanupDisposition = DesktopCleanupDisposition.NotRequired;
             op.DirectoryRemoved = false;
             op.RegistrationRemoved = false;
@@ -772,7 +774,7 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
                 : currentTask.Role == AgentTaskRole.Code
                     && LandApproval.RecoveryStatusEligible(currentTask.Status))
             && currentTask.RepoPath is not null && SamePath(currentTask.RepoPath, op.RepositoryPath)
-            && currentTask.WorktreePath is not null && SamePath(currentTask.WorktreePath, op.WorktreePath)
+            && WindowsSlotCheckout.LandSourcePath(currentTask) is { } sourcePath && SamePath(sourcePath, op.WorktreePath)
             && currentTask.WorktreeBranch is not null && FullRef(currentTask.WorktreeBranch) == op.SourceFullRef
             && currentTask.DesktopWorkspaceKind == op.SourceDesktopWorkspaceKind
             && currentTask.TaskRefWorkspaceBindingId == op.SourceTaskRefWorkspaceBindingId
