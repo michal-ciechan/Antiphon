@@ -102,6 +102,51 @@ public sealed class RemotePoolFollowUpAdmissionTests
         events.PublishedEvents.ShouldBeEmpty();
     }
 
+    /// <summary>
+    /// CARD-2140 S3b-1 (a), review f3e137cb N-1. A live pool agent's working directory is its earlier task's desktop slot,
+    /// which the runner reuses once the slot is released. An <c>--on-agent</c> follow-up on it is refused before insert,
+    /// with the slot held and after release. With the agent retired, a Worktree continuation waits until the slot's
+    /// release, when the canonical branch has been moved to the pushed tip.
+    /// </summary>
+    [Test]
+    public async Task C2140_Direct_slot_follow_up_refuses_before_insert()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        foreach (var released in new[] { false, true })
+        {
+            await using var seed = await PoolPredecessor.CreateAsync(
+                schema.ConnectionString, AgentKind.ClaudeCode, null, null, taskDirectory: false);
+            await seed.BindDirectSlotAsync(released);
+            var row = released ? "released" : "held";
+            await using var db = seed.Kit.Context();
+            var events = new MockEventBus();
+            var before = await seed.CountsAsync();
+            var refused = await Should.ThrowAsync<ValidationException>(() => seed.Kit.Service(db, eventBus: events)
+                .CreateAsync(seed.Follow(), seed.Kit.Caller, CancellationToken.None), row);
+            refused.StatusCode.ShouldBe(422, row);
+            refused.Code.ShouldBe("follow_up_direct_slot_unsupported", row);
+            refused.Message.ShouldContain(DelegationReportFormatter.Short(seed.PriorId), Case.Sensitive, row);
+            refused.Message.ShouldContain("without --on-agent", Case.Sensitive, row);
+            (await seed.CountsAsync()).ShouldBe(before, row);
+            events.PublishedEvents.ShouldBeEmpty(row);
+        }
+
+        await using (var retired = await PoolPredecessor.CreateAsync(
+            schema.ConnectionString, AgentKind.ClaudeCode, null, null, taskDirectory: false))
+        {
+            await retired.BindDirectSlotAsync(released: false);
+            await using (var db = retired.Kit.Context())
+                await db.AgentTasks.Where(t => t.Id == retired.PriorId).ExecuteUpdateAsync(set => set.SetProperty(t => t.AgentId, (Guid?)null));
+            await using var create = retired.Kit.Context();
+            var before = await retired.CountsAsync();
+            var pending = await Should.ThrowAsync<ValidationException>(() => retired.Kit.Service(create)
+                .CreateAsync(retired.Follow(), retired.Kit.Caller, CancellationToken.None));
+            pending.StatusCode.ShouldBe(422);
+            pending.Code.ShouldBe("follow_up_source_pending");
+            (await retired.CountsAsync()).ShouldBe(before);
+        }
+    }
+
     private static async Task AssertRemoteRefusalAsync(
         PoolPredecessor seed, WorkspaceMode? workspace, string? requestedRunner, string expectedRunner, string row)
     {
@@ -138,6 +183,20 @@ public sealed class RemotePoolFollowUpAdmissionTests
 
         public CreateAgentTaskRequest Follow() => new("c1037 follow-up", Role: AgentTaskRole.Code,
             FollowUpOnTask: PriorId.ToString("D"));
+
+        /// <summary>The prior is a finished direct (null runner) task bound to desktop slot ws-01, held or released.</summary>
+        public async Task BindDirectSlotAsync(bool released)
+        {
+            await using var db = Kit.Context();
+            var prior = await db.AgentTasks.SingleAsync(t => t.Id == PriorId);
+            prior.RunnerId = null;
+            prior.RemoteWorkspaceSlotId = "ws-01";
+            prior.RemoteWorkspaceSlotGeneration = 1;
+            prior.RemoteWorktreePath = released ? null : DirectoryPath;
+            prior.RemoteWorkspaceSlotReleasedAt = released ? DateTime.UtcNow : null;
+            prior.WorktreePath = released ? WindowsSlotCheckout.Released(PriorId) : DirectoryPath;
+            await db.SaveChangesAsync();
+        }
 
         public async Task<(int Tasks, int Events, int Sessions)> CountsAsync()
         {

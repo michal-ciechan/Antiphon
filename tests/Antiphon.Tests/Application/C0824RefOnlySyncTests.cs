@@ -1,4 +1,5 @@
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Enums;
@@ -388,6 +389,80 @@ public sealed class C0824RefOnlySyncTests
             (await f.Service().SyncAsync(f.Task, default)).Confirmed.ShouldBeTrue("no-attachment-counterpart");
             f.AssertNoDesktopCommands();
         }
+    }
+
+    /// <summary>
+    /// CARD-2140 S3b-1 (b), V-3/R-3. A direct slot is a separate clone: its pushed work reaches the canonical repository only
+    /// through origin. Before the runner is asked to release the slot, the canonical task ref is compare-and-swapped to the
+    /// pushed origin tip, so follow-ups, <c>-BaseTask</c> and land read the pushed work; no Git command runs in the slot and
+    /// no other ref moves. A replay changes nothing. A canonical ref that no longer descends to the origin tip sends no
+    /// release and keeps the ref.
+    /// </summary>
+    [Test]
+    public async Task C2140_Direct_separate_clone_settles_owned_ref()
+    {
+        await using var w = await RunnerSettlementSyncTests.SyncWorld.CreateAsync();
+        await w.EnsureRunnerAsync();
+        await w.RunAsync(w.Desktop, "worktree", "remove", w.Worktree);
+        var master = await w.RevParseAsync("refs/heads/master");
+        var source = await w.RunnerPushAsync("work.txt", "slot bytes");
+        var store = Guid.Parse("21400000-0000-4000-8000-0000000000ee");
+        var atRelease = new List<string>();
+        var direct = new ReleasingDirectSlots(store, async () => atRelease.Add(await w.RevParseAsync(w.FullRef)));
+        var task = w.TaskWith(t =>
+        {
+            t.RunnerId = null;
+            t.Role = AgentTaskRole.Investigate;
+            t.WorktreePath = w.Runner;
+            t.RemoteWorktreePath = w.Runner;
+            t.RemoteWorkspaceSlotId = "ws-01";
+            t.RemoteWorkspaceSlotGeneration = 1;
+        });
+        var service = new RemoteWorkspaceService(new RunnerSettlementSyncTests.UnusedDirectory(), w.Git,
+            NullLogger<RemoteWorkspaceService>.Instance, w.Git, w.Leases, directSlots: direct);
+        w.Git.Clear();
+
+        (await service.ReleaseSlotAsync(task, store.ToString("D"), default, taskSettled: true)).Outcome.ShouldBe("released");
+        atRelease.ShouldBe([source], "the canonical ref names the pushed tip before the runner is asked");
+        (await w.RevParseAsync(w.FullRef)).ShouldBe(source);
+        (await w.RevParseAsync("refs/heads/master")).ShouldBe(master, "other refs untouched");
+        w.Git.WorkingDirectories.ShouldNotContain(w.Runner, "no git command in the slot");
+
+        (await service.ReleaseSlotAsync(task, store.ToString("D"), default, taskSettled: true)).Outcome.ShouldBe("released");
+        atRelease.ShouldBe([source, source], "a replay keeps the ref");
+
+        var tree = await w.RunAsync(w.Desktop, "rev-parse", "refs/heads/master^{tree}");
+        var diverged = await w.RunAsync(w.Desktop, "-c", "user.name=c2140", "-c", "user.email=c2140@example.invalid",
+            "commit-tree", tree, "-p", master, "-m", "diverged");
+        await w.RunAsync(w.Desktop, "update-ref", w.FullRef, diverged, source);
+        await Should.ThrowAsync<ConflictException>(() =>
+            service.ReleaseSlotAsync(task, store.ToString("D"), default, taskSettled: true));
+        atRelease.Count.ShouldBe(2, "a non-descending canonical ref sends no release");
+        (await w.RevParseAsync(w.FullRef)).ShouldBe(diverged, "the canonical ref is kept");
+    }
+
+    /// <summary>The direct runner's release route: records the moment it is asked, then answers released.</summary>
+    private sealed class ReleasingDirectSlots(Guid store, Func<Task> asked) : IDirectWorkspaceSlotClient
+    {
+        public Task<RunnerCapabilitiesDto?> GetCapabilitiesAsync(CancellationToken ct) =>
+            Task.FromResult<RunnerCapabilitiesDto?>(new RunnerCapabilitiesDto("ModernConPty", "ModernConPty", "test", false,
+                Features: [RunnerCapabilityFeatures.WorkspaceSlotV1], Platform: RunnerPlatformWire.Windows, WorkspaceStoreId: store));
+        public async Task<PhoneHomeWorkspaceSlotReleaseResponse> ReleaseWorkspaceSlotAsync(
+            DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotReleaseRequest> request, CancellationToken ct)
+        {
+            await asked();
+            return new PhoneHomeWorkspaceSlotReleaseResponse("released", request.Request.SlotId, request.Request.Generation);
+        }
+        public Task<PhoneHomeWorkspaceMirrorResponse> LeaseWorkspaceSlotAsync(PhoneHomeWorkspaceMirrorRequest request, CancellationToken ct) =>
+            throw new NotSupportedException();
+        public Task<PhoneHomeWorkspacePublishResponse> PublishWorkspaceSlotAsync(DirectWorkspaceSlotPublish request, CancellationToken ct) =>
+            throw new NotSupportedException();
+        public Task<PhoneHomeWorkspaceSlotColdResetResponse> ColdResetWorkspaceSlotsAsync(
+            DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotColdResetRequest> request, string? operatorToken, CancellationToken ct) =>
+            throw new NotSupportedException();
+        public Task<PhoneHomeWorkspaceSlotQuarantineReleaseResponse> ReleaseWorkspaceSlotQuarantineAsync(
+            DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotQuarantineReleaseRequest> request, string? operatorToken, CancellationToken ct) =>
+            throw new NotSupportedException();
     }
 
     [Test]

@@ -290,6 +290,38 @@ public class DelegationReportFormatterTests
         task.Workspace = WorkspaceMode.Shared;
         DelegationReportFormatter.BuildBrief(task, Settings).ShouldNotContain("--- runner branch contract ---");
     }
+
+    /// <summary>
+    /// CARD-2140 S3b-1 (c). A direct slot task works in a reusable desktop slot: its brief tells it to push the task branch
+    /// before it reports, because unpushed work is kept out of use by the runner and is invisible to follow-ups and land.
+    /// An ordinary desktop Worktree task's brief carries no such contract.
+    /// </summary>
+    [Test]
+    public void C2140_Direct_slot_brief_tells_the_task_to_push()
+    {
+        const string branch = "feat/card-2140-investigate-7f3a2b91";
+        var task = NewTask();
+        task.Workspace = WorkspaceMode.Worktree;
+        task.RunnerId = null;
+        task.WorktreePath = @"C:\Antiphon\slots\worktrees\ws-01";
+        task.RemoteWorktreePath = task.WorktreePath;
+        task.RemoteWorkspaceSlotId = "ws-01";
+        task.RemoteWorkspaceSlotGeneration = 3;
+        task.WorktreeBranch = branch;
+        var brief = DelegationReportFormatter.BuildBrief(task, Settings).Replace("\r\n", "\n");
+        brief.ShouldContain("--- desktop slot branch contract ---", Case.Sensitive);
+        var contract = brief.Split("--- desktop slot branch contract ---")[1].Split("\n\n")[0];
+        contract.ShouldContain(task.WorktreePath, Case.Sensitive, "names the slot");
+        contract.ShouldContain("git push origin HEAD:refs/heads/" + branch + "`", Case.Sensitive, "push refspec");
+        contract.ShouldContain("before you report", Case.Sensitive);
+        contract.All(c => c < 128).ShouldBeTrue("ascii");
+        brief.ShouldNotContain("--- runner branch contract ---");
+
+        task.RemoteWorkspaceSlotId = null;
+        task.RemoteWorktreePath = null;
+        task.WorktreePath = @"C:\Antiphon\worktrees\card-task-7f3a2b91";
+        DelegationReportFormatter.BuildBrief(task, Settings).ShouldNotContain("--- desktop slot branch contract ---");
+    }
     [Test]
     public void the_header_carries_the_session_bit_only_when_supplied()
     {
