@@ -612,6 +612,7 @@ public sealed class AgentTaskService
                 if (prior.Workspace == WorkspaceMode.Worktree
                     && request.Workspace is null or WorkspaceMode.Worktree)
                 {
+                    RefuseUnsettledDirectSlotContinuation(prior);
                     var tip = await RequireFrozenContinuationTipAsync(prior, caller, ct);
                     var shortId = DelegationReportFormatter.Short(prior.Id);
                     continuationSha = tip;
@@ -725,6 +726,7 @@ public sealed class AgentTaskService
                 // CARD-1037: remote pool continuations cannot reuse the retained process,
                 // and their Shared/ReadOnly fallback cannot launch on that runner either.
                 RefuseRemotePoolFollowUp(followAgent, retainedRunnerId, priorId);
+                RefuseDirectSlotFollowUp(prior);
 
                 request = request with
                 {
@@ -3953,6 +3955,41 @@ public sealed class AgentTaskService
 
     internal enum RemotePoolParkReply { None, Admitted, ReleaseMismatch }
 
+    /// <summary>
+    /// CARD-2140 S3b-1 (a), review f3e137cb N-1. A live agent whose earlier task ran in a desktop workspace slot has that
+    /// slot as its working directory, and the runner gives the slot to another task once it is released. A follow-up
+    /// would run there with no lease of its own, so it is refused, as a remote pool continuation is.
+    /// </summary>
+    private static void RefuseDirectSlotFollowUp(AgentTask prior)
+    {
+        if (!WindowsSlotCheckout.IsDirectSlot(prior) && !WindowsSlotCheckout.IsDirectPending(prior))
+            return;
+        var message =
+            $"Task {DelegationReportFormatter.Short(prior.Id)} ran in a desktop workspace slot, which the runner reuses "
+            + "once the task is released. A follow-up cannot reuse that agent or its directory. Publish the intended source, "
+            + "then create a fresh task with --worktree --start-ref <published-sha> without --on-agent.";
+        throw new ValidationException(
+            nameof(CreateAgentTaskRequest.FollowUpOnTask), message, "follow_up_direct_slot_unsupported", message);
+    }
+
+    /// <summary>
+    /// CARD-2140 S3b-1 (b). A desktop slot task's pushed work reaches its canonical branch when the release pass moves that
+    /// branch to the origin tip, just before the slot's release is recorded. Until then the branch names the minted base,
+    /// so a continuation would start from the wrong commit.
+    /// </summary>
+    private static void RefuseUnsettledDirectSlotContinuation(AgentTask prior)
+    {
+        if (!(WindowsSlotCheckout.IsDirectSlot(prior) && prior.RemoteWorkspaceSlotReleasedAt is null)
+            && !WindowsSlotCheckout.IsDirectPending(prior))
+            return;
+        var message =
+            $"Task {DelegationReportFormatter.Short(prior.Id)} ran in a desktop workspace slot whose release is not recorded "
+            + "yet; its pushed work reaches the canonical branch when it is. Retry once the slot is released, or pass "
+            + $"--worktree --start-ref {prior.WorktreeBranch ?? "<published-sha>"}.";
+        throw new ValidationException(
+            nameof(CreateAgentTaskRequest.FollowUpOnTask), message, "follow_up_source_pending", message);
+    }
+
     private static void RefuseRemotePoolFollowUp(
         Agent followAgent, string? retainedRunnerId, Guid priorId,
         RemotePoolParkReply parkReply = RemotePoolParkReply.None, Guid? blockedTaskId = null)
@@ -4120,6 +4157,9 @@ public sealed class AgentTaskService
         }
 
         if (!workspaceAdmitted) await AdmitWorkspaceAsync(task, ct, admissionWait);
+        // CARD-2140 S3b-1 (d): a released direct slot is gone; the new attempt leases a new one from its pushed branch.
+        if (WindowsSlotCheckout.IsDirectSlot(task) && task.RemoteWorkspaceSlotReleasedAt is not null)
+            WindowsSlotCheckout.RearmPending(task);
         var release = await _store.FindAttemptReleaseAsync(task, ct);
         if (!TerminalRunnerSeatReleaseService.IsConfirmed(release))
             await StopDelegateAsync(task, ct);

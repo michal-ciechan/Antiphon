@@ -32,11 +32,26 @@ public static class WindowsSlotCheckout
         string.IsNullOrEmpty(task.RunnerId) && task.RemoteWorkspaceSlotId is not null;
 
     /// <summary>
-    /// CARD-2140 S3a D-1. The start of the <c>WorkspaceSlotLeased</c> event detail that records the task's current
-    /// attempt as the holder of its current direct slot and generation (the format <see cref="RemoteWorkspaceReadiness"/> writes).
+    /// CARD-2140 S3b-1 (d). Whether a direct slot task may launch in its recorded slot: the slot is unreleased and no release
+    /// has been asked. The release pass claims a direct slot by clearing <see cref="AgentTask.RemoteWorktreePath"/> in a
+    /// conditional update before it sends the release, because after a release request the runner may free the slot by
+    /// itself. Until then the runner still holds the lease for this task, so any attempt of the task may run there.
     /// </summary>
-    public static string DirectLeasePrefix(AgentTask task) =>
-        $"slot {task.RemoteWorkspaceSlotId} generation {task.RemoteWorkspaceSlotGeneration ?? 0} task attempt {task.Attempt} on runner '{RunnerPlatformWire.DesktopId}' preparation ";
+    public static bool DirectSlotHeld(AgentTask task) =>
+        task.RemoteWorkspaceSlotReleasedAt is null && !string.IsNullOrEmpty(task.RemoteWorktreePath);
+
+    /// <summary>
+    /// CARD-2140 S3b-1 (d). Returns a requeued direct slot task whose slot is released to the pending sentinel, so the S2
+    /// hand-off leases a new slot from its pushed branch. The slot coordinates go; the events keep the history.
+    /// </summary>
+    public static void RearmPending(AgentTask task)
+    {
+        task.WorktreePath = Pending(task.Id);
+        task.RemoteWorktreePath = null;
+        task.RemoteWorkspaceSlotId = null;
+        task.RemoteWorkspaceSlotGeneration = null;
+        task.RemoteWorkspaceSlotReleasedAt = null;
+    }
 
     /// <summary>CARD-2140 S3a. The value a released direct slot task's <see cref="AgentTask.WorktreePath"/> is retired to.</summary>
     public static string Released(Guid taskId) => DirectSlotLandSource.For(taskId);

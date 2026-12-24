@@ -59,7 +59,11 @@ public sealed class WorkspaceSlotReleaseService(
             var direct = WindowsSlotCheckout.IsDirectSlot(task);
             if (directOnly && !direct)
                 continue;
-            var custody = await CustodyAsync(task, ct);
+            // CARD-2140 S3b-1 (d): a direct slot whose release was already asked (claimed) and whose task was requeued since
+            // has no session and is held by the dispatcher, so it is asked again and, once confirmed, re-armed below.
+            var claimed = direct && !WindowsSlotCheckout.DirectSlotHeld(task);
+            var custody = claimed && task.Status == AgentTaskStatus.Queued && task.AgentSessionId is null
+                ? Custody.Clear : await CustodyAsync(task, ct);
             if (custody == Custody.Held)
                 continue;
             var history = await store.ReadHistoryAsync(task, ct);
@@ -73,7 +77,10 @@ public sealed class WorkspaceSlotReleaseService(
             PhoneHomeWorkspaceSlotReleaseResponse response;
             try
             {
-                response = await remote.ReleaseSlotAsync(task, history.RunnerStoreId, ct, taskSettled: true);
+                // CARD-2140 S3b-1 (d): an unclaimed direct slot is claimed after the canonical branch is moved and before
+                // the release is sent; a task requeued since the read refuses the claim and keeps its slot.
+                response = await remote.ReleaseSlotAsync(task, history.RunnerStoreId, ct, taskSettled: true,
+                    claim: direct && !claimed ? token => store.ClaimDirectReleaseAsync(task, token) : null);
             }
             catch (ConflictException ex) when (UnconfirmedReason(ex) is { } reason)
             {
@@ -98,10 +105,14 @@ public sealed class WorkspaceSlotReleaseService(
             // CARD-2140 S3a: retire a direct slot's path in this same update, before the runner can reuse the slot, so
             // land, progress and every other reader of WorktreePath can never resolve this task to the next tenant.
             // D-1: the stamp is conditional on the task still being finished on the attempt read above (as the operator
-            // path is, CARD-1656 A-1). A Reply or retry that requeued it meanwhile keeps its record; the dispatcher holds
-            // that attempt, and the release is asked again once the task is finished.
+            // path is, CARD-1656 A-1). A Reply or retry that requeued it meanwhile keeps its record; for a direct slot the
+            // claim made the dispatcher hold that attempt, and the task is re-armed instead (S3b-1 (d)).
             await using var transaction = await unitOfWork.BeginAsync(ct);
-            if (!await store.StampReleasedAsync(task, now, direct ? WindowsSlotCheckout.Released(task.Id) : null, ct))
+            var stamped = await store.StampReleasedAsync(task, now, direct ? WindowsSlotCheckout.Released(task.Id) : null, ct);
+            // CARD-2140 S3b-1 (d): a direct slot task requeued after its release was claimed goes back to the pending
+            // sentinel in one conditional update, and its new attempt leases a new slot from the pushed branch.
+            var rearmed = !stamped && direct && await store.RearmReleasedAsync(task, WindowsSlotCheckout.Pending(task.Id), ct);
+            if (!stamped && !rearmed)
             {
                 logger.LogWarning("Workspace slot {Slot} generation {Generation} of task {Task} answered {Outcome} but the task changed "
                     + "(requeued or no longer finished on attempt {Attempt}); the release was not recorded",
@@ -116,6 +127,17 @@ public sealed class WorkspaceSlotReleaseService(
                     Type = AgentTaskEventType.Warning,
                     Detail = $"{WorkspaceSlotCodes.Quarantined}: runner '{task.RunnerId ?? RunnerPlatformWire.DesktopId}' kept slot {task.RemoteWorkspaceSlotId}'s directory"
                         + (direct ? $" {kept}" : "") + " in quarantine (unpushed work, dirt or a lingering process) and re-homed the slot.",
+                    At = now,
+                });
+            if (rearmed)
+                store.AddEvent(new AgentTaskEvent
+                {
+                    Id = Guid.NewGuid(),
+                    AgentTaskId = task.Id,
+                    Type = AgentTaskEventType.Warning,
+                    Detail = $"direct_slot_rearmed: desktop workspace slot {task.RemoteWorkspaceSlotId} generation "
+                        + $"{task.RemoteWorkspaceSlotGeneration ?? 0} was {response.Outcome} after the task was requeued; "
+                        + "the new attempt leases a new slot from the pushed branch.",
                     At = now,
                 });
             await unitOfWork.SaveAsync(ct);
@@ -264,7 +286,7 @@ public sealed class WorkspaceSlotReleaseService(
             Type = AgentTaskEventType.Warning,
             Detail = $"{WorkspaceSlotCodes.ReleaseStuck}: {history.Key}was refused after {UnknownSlotAttempts} attempts ({reason}). Automatic retries stopped. "
                 + "Find the runner that holds the lease and release it there, or record the release with "
-                + $"POST {RecordReleaseRoute(task.RunnerId!, task.RemoteWorkspaceSlotId!)}.",
+                + $"POST {RecordReleaseRoute(task.RunnerId ?? RunnerPlatformWire.DesktopId, task.RemoteWorkspaceSlotId!)}.",
             At = at,
         });
         return true;
@@ -301,7 +323,11 @@ public sealed class WorkspaceSlotReleaseService(
     {
         var task = await store.FindTaskAsync(taskId, ct)
             ?? throw new NotFoundException("AgentTask", taskId);
-        if (!string.Equals(task.RunnerId, runnerId, StringComparison.Ordinal)
+        // CARD-2140 S3b-1 (e): a direct slot (null runner) is recorded on runner "desktop", and only once its task is finished,
+        // because recording it also retires the task's path to the released sentinel.
+        var direct = WindowsSlotCheckout.IsDirectSlot(task);
+        var bound = task.RunnerId;
+        if (!string.Equals(direct ? RunnerPlatformWire.DesktopId : task.RunnerId, runnerId, StringComparison.Ordinal)
             || !string.Equals(task.RemoteWorkspaceSlotId, slotId, StringComparison.Ordinal)
             || (task.RemoteWorkspaceSlotGeneration ?? 0) != generation)
             throw new ConflictException(
@@ -313,6 +339,9 @@ public sealed class WorkspaceSlotReleaseService(
             throw new ConflictException(
                 $"Task {taskId} is {task.Status} on runner '{runnerId}' and holds {SlotText(task)}; its release is never recorded.",
                 TaskLiveCode);
+        if (direct && !Terminal.Contains(task.Status))
+            throw new ConflictException(
+                $"Task {taskId} is {task.Status} and holds desktop {SlotText(task)}; cancel it before recording the release.", TaskLiveCode);
         var history = await store.ReadHistoryAsync(task, ct);
         if (history is null || !history.Stuck)
         {
@@ -331,13 +360,18 @@ public sealed class WorkspaceSlotReleaseService(
         var attempt = task.Attempt;
         var revision = task.ConcurrencyToken;
         await using var transaction = await unitOfWork.BeginAsync(ct);
+        ColumnValue<AgentTask>[] columns = direct
+            ? [ColumnValue<AgentTask>.Of(t => t.RemoteWorkspaceSlotReleasedAt, (DateTime?)now),
+               ColumnValue<AgentTask>.Of(t => t.RemoteWorktreePath, (string?)null),
+               ColumnValue<AgentTask>.Of(t => t.WorktreePath, (string?)WindowsSlotCheckout.Released(taskId))]
+            : [ColumnValue<AgentTask>.Of(t => t.RemoteWorkspaceSlotReleasedAt, (DateTime?)now),
+               ColumnValue<AgentTask>.Of(t => t.RemoteWorktreePath, (string?)null)];
         var stamped = await writer.UpdateAsync<AgentTask>(
-            t => t.Id == taskId && t.Attempt == attempt && t.RunnerId == runnerId && t.RemoteWorkspaceSlotId == slotId
+            t => t.Id == taskId && t.Attempt == attempt && t.RunnerId == bound && t.RemoteWorkspaceSlotId == slotId
                 && t.ConcurrencyToken == revision
                 && (t.RemoteWorkspaceSlotGeneration ?? 0) == generation && t.RemoteWorkspaceSlotReleasedAt == null
-                && !HoldingLease.Contains(t.Status),
-            [ColumnValue<AgentTask>.Of(t => t.RemoteWorkspaceSlotReleasedAt, (DateTime?)now),
-             ColumnValue<AgentTask>.Of(t => t.RemoteWorktreePath, (string?)null)], ct);
+                && !HoldingLease.Contains(t.Status) && (!direct || Terminal.Contains(t.Status)),
+            columns, ct);
         if (stamped != 1)
         {
             // CARD-1670 (b). A task deleted since the checks has no row to re-read: the same changed refusal, not a 500.
