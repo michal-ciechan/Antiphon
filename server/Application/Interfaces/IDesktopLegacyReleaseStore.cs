@@ -43,7 +43,10 @@ public interface IDesktopLegacyReleaseStore
     /// <summary>The retirement, tracked; it must exist.</summary>
     Task<TaskWorktreeRetirement> GetRetirementAsync(Guid retirementId, CancellationToken ct);
 
-    /// <summary>The tasks with a pending land request (only <paramref name="taskId"/> when given).</summary>
+    /// <summary>
+    /// The tasks a pending land request lands or adopts its source from (only requests naming <paramref name="taskId"/>
+    /// when given).
+    /// </summary>
     Task<List<Guid>> ListPendingLandTaskIdsAsync(Guid? taskId, CancellationToken ct);
 
     /// <summary>The tasks with an unpaid sync debt (only <paramref name="taskId"/> when given).</summary>
@@ -74,6 +77,7 @@ public interface IDesktopLegacyReleaseStore
 public sealed record DesktopLegacyReleaseKey(Guid TaskId, int TaskAttempt);
 
 public sealed record DesktopLegacyOpenTaskRow(Guid Id, string? WorktreePath, Guid? ParentTaskId, string? WorktreeBaseRef,
-    string? WorktreeBaseRequestedRef, Guid? RequestedWorktreeBaseTaskId);
+    string? WorktreeBaseRequestedRef, Guid? RequestedWorktreeBaseTaskId,
+    Guid? ReviewSubjectTaskId = null, Guid? VerificationSubjectTaskId = null);
 
 public sealed record DesktopLegacyReleaseState(Guid TaskId, WorktreeRetirementState State, DateTime? RetirementCompletedAt);

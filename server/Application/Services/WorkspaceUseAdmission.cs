@@ -80,6 +80,12 @@ public sealed class WorkspaceUseAdmission(
         return owners.Any(p => !string.IsNullOrWhiteSpace(p) && Overlaps(p, path));
     }
 
+    /// <summary>Whether a reservation, an open task or a live session still uses this workspace.</summary>
+    public async Task<bool> HasLiveUseAsync(string path, string sourceFullRef, string? repositoryPath, Guid retiringTaskId, CancellationToken ct) =>
+        (await FindLiveConsumersAsync(WorkspaceReservationKey.For(path, sourceFullRef, repositoryPath), retiringTaskId, ct)).Count > 0
+        || await HasLiveTaskConsumerAsync(path, sourceFullRef, retiringTaskId, ct)
+        || await HasLiveSessionOwnerAsync(path, ct);
+
     public bool Overlaps(string? candidate, string path)
     {
         if (string.IsNullOrWhiteSpace(candidate) || string.IsNullOrWhiteSpace(path)) return false;

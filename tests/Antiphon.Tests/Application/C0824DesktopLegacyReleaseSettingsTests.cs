@@ -89,6 +89,33 @@ public sealed class C0824DesktopLegacyReleaseSettingsTests
         await Task.CompletedTask;
     }
 
+    /// <summary>CARD-2696 V-7: off in code, on in the shipped file, and never younger than 24 h.</summary>
+    [Test]
+    public async Task C2696_prune_settings_defaults_and_ranges()
+    {
+        var defaults = new WorktreeLegacyReleaseSettings();
+        defaults.PruneBuildOutput.ShouldBeFalse();
+        defaults.PruneMinTerminalHours.ShouldBe(24);
+
+        var validator = new WorktreeLegacyReleaseSettingsValidator();
+        foreach (var value in new[] { "23", "8761" })
+        {
+            var refused = validator.Validate(null, With("PruneMinTerminalHours", value));
+            refused.Failed.ShouldBeTrue($"PruneMinTerminalHours={value} must be refused");
+            refused.FailureMessage.ShouldContain("WorktreeLegacyRelease:PruneMinTerminalHours");
+        }
+        foreach (var value in new[] { "24", "8760" })
+            validator.Validate(null, With("PruneMinTerminalHours", value)).Succeeded.ShouldBeTrue(value);
+
+        var configuration = new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(RepositoryRoot(), "server", "appsettings.json"), optional: false, reloadOnChange: false).Build();
+        configuration["WorktreeLegacyRelease:PruneMinTerminalHours"].ShouldBe("24");
+        await using var provider = Provider(configuration);
+        var bound = provider.GetRequiredService<IOptions<WorktreeLegacyReleaseSettings>>().Value;
+        bound.PruneBuildOutput.ShouldBeTrue();
+        bound.PruneMinTerminalHours.ShouldBe(24);
+    }
+
     /// <summary>
     /// V-3/G-61/G-62: through the production registration, an array, object or null in a scalar (or the section as
     /// an array) is refused naming the key, because binding would otherwise keep the default true (S1c, measured).
