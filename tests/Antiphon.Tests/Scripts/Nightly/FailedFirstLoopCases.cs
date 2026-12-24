@@ -322,7 +322,10 @@ internal static class FailedFirstLoopCases
         var summaryPath = System.IO.Path.Combine(dir, "summary.json");
         var prepared = fx.Suites.Select(s =>
         {
-            var plan = ReadJson(System.IO.Path.Combine(timing, "groups-planned-" + H.Str(s, "id") + ".json"));
+            var planPath = System.IO.Path.Combine(timing, "groups-planned-" + H.Str(s, "id") + ".json");
+            if (!File.Exists(planPath))
+                throw new InvalidOperationException("the nightly tests run (" + name + ", exit " + result.ExitCode + ") planned no " + H.Str(s, "id") + ":\n" + output);
+            var plan = ReadJson(planPath);
             return (object)FailedFirstDispatchCases.Suite(H.Str(s, "id"), H.Items(s, "nodes"),
                 A(plan, "groups").Select(g => (object)new PlainObject(("id", S(g, "chunk")), ("classes", A(g, "classes").Select(c => (object)(c.GetString() ?? "")).ToArray()))).ToArray(), []);
         }).ToArray();

@@ -5,9 +5,9 @@
 // the desktop-win-phase1-secrets command tells the operator to; the deploy-local command runs it in process since unit 49). The
 // CLI runs it as
 //
-//   antiphon-scripts restart-apphost [--no-build] [--timeout-sec 150] [--max-wait-sec 600] [--lock-max-age-minutes 15]
-//     [--allow-worktree] [--expected-server-sha <sha>] [--graceful-stop-timeout-sec 20] [--skip-graceful-stop] [--stop-only]
-//     [--what-if]
+//   antiphon-scripts restart-apphost [--timeout-sec 150] [--max-wait-sec 600] [--lock-max-age-minutes 15]
+//     [--expected-server-sha <sha>] [--graceful-stop-timeout-sec 20] [--skip-graceful-stop]
+//     [--stop-only [--no-build] [--allow-worktree] [--what-if]]
 //
 // dev-aspire launches a new AppHost but does not stop an old one, so this command tears down first and then starts the
 // "Antiphon AppHost" scheduled task (schtasks /Run; CARD-0427), whose autostart-apphost action runs dev-aspire outside the
@@ -44,8 +44,8 @@ namespace Antiphon.Nightly
     public sealed class AppHostRestartOptions
     {
         /// <summary>The CLI's usage line.</summary>
-        public const string Usage = "restart-apphost [--no-build] [--timeout-sec 150] [--max-wait-sec 600] [--lock-max-age-minutes 15] [--allow-worktree] "
-            + "[--expected-server-sha <sha>] [--graceful-stop-timeout-sec 20] [--skip-graceful-stop] [--stop-only] [--what-if]";
+        public const string Usage = "restart-apphost [--timeout-sec 150] [--max-wait-sec 600] [--lock-max-age-minutes 15] [--expected-server-sha <sha>] "
+            + "[--graceful-stop-timeout-sec 20] [--skip-graceful-stop] [--stop-only [--no-build] [--allow-worktree] [--what-if]]";
 
         private static readonly string[] Valued = { "--timeout-sec", "--max-wait-sec", "--lock-max-age-minutes", "--expected-server-sha", "--graceful-stop-timeout-sec" };
         private static readonly string[] Switches = { "--no-build", "--allow-worktree", "--skip-graceful-stop", "--stop-only", "--what-if" };

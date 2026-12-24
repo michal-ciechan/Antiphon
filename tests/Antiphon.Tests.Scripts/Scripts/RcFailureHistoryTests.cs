@@ -44,9 +44,8 @@ public sealed class RcFailureHistoryTests
             && H.Items(history, "fallbackChunks").Length == 1, "FF EvidenceUnion.fallback");
         var replayNodes = (object[])replay["nodes"]!;
         var replayChunks = (object[])replay["chunks"]!;
-        // 151 chunks since 2026-11-25: the Codex CLI tests moved to Antiphon.Tests.Application.Codex, their own launch.
-        // 145 since 7202672e93 (2026-12-22): a partly excluded class's surviving methods share one method-group launch.
-        rows.Check(replayNodes.Length == 19012 && replayChunks.Length == 145, "FF EvidenceUnion.replay", $"nodes={replayNodes.Length} chunks={replayChunks.Length}");
+        var (replayOk, replayDetail) = FailedFirstDispatchCases.ReplayLaunchesKeptNodesOnce(replay);
+        rows.Check(replayOk, "FF EvidenceUnion.replay", replayDetail);
         var suites = new List<object> { replay };
         foreach (var suite in H.Suites4)
         {
