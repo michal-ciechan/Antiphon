@@ -148,8 +148,12 @@ public sealed class ReleaseCutTests
                 if (isInvariant && interruptGuard) throw new OperationCanceledException("fixture interrupted before the invariant produced a receipt");
                 if (isMessaging && interruptOrdinary) throw new OperationCanceledException("fixture interrupted before messaging produced a receipt");
                 string[] ids = isMessaging ? [owed] : isInvariant ? withholdGuard ? [guardA] : [guardA, guardB] : [ordinary];
-                NightlyFixture.WriteTrx(Path.Combine(Value("--results-directory"), trxName),
-                    ids.Select((_, index) => new NightlyTrxRow("adapter-id-" + index, type, "Check")));
+                var trxPath = Path.Combine(Value("--results-directory"), trxName);
+                NightlyFixture.WriteTrx(trxPath, ids.Select((_, index) => new NightlyTrxRow("adapter-id-" + index, type, "Check")));
+                // A test host closes its TRX with Times and a ResultSummary; the resume reuses only a closed, journaled result.
+                var stamp = NightlyFixture.DefaultNow.ToString("o", System.Globalization.CultureInfo.InvariantCulture);
+                File.WriteAllText(trxPath, File.ReadAllText(trxPath).Replace("</TestRun>", $"<Times start=\"{stamp}\" finish=\"{stamp}\" />"
+                    + $"<ResultSummary outcome=\"Completed\"><Counters total=\"{ids.Length}\" executed=\"{ids.Length}\" passed=\"{ids.Length}\" failed=\"0\" notExecuted=\"0\" /></ResultSummary></TestRun>"));
                 NightlyFixture.WriteExecution(Path.Combine(Value("--diagnostic-output-directory"), "run.diag"),
                     ids.Select(id => new NightlyTestNode(id, type, "Check")));
                 if (isInvariant && blockPrefixWrite)
@@ -163,6 +167,9 @@ public sealed class ReleaseCutTests
             }
             return RecordingLauncher.Passed();
         });
+        // The fake children die with the writer, as a production OwnedLauncher's do: the resume below retires the unsealed
+        // attempt the interrupted process left (CARD-2301 ChunkAttempt) only because that process is gone.
+        launcher.UsesPrivateJob = true;
         var processes = new FakeProcessTable();
         processes.Start(processes.CurrentPid, NightlyRunWorld.ProcessStart);
         var probe = new FakeHostProbe();
@@ -210,6 +217,10 @@ public sealed class ReleaseCutTests
         var attempt = testsHops.Last().LogRoot;
         File.ReadLines(Path.Combine(attempt, "incremental-launches.jsonl")).Count().ShouldBe(1);
 
+        // The interrupted cut's process is gone; the resume is a new process on the same host and boot.
+        processes.Exit(processes.CurrentPid);
+        processes.CurrentPid += 1;
+        processes.Start(processes.CurrentPid, NightlyRunWorld.ProcessStart.AddMinutes(1));
         interruptOrdinary = false;
         executed.Clear();
         var resumed = Cut("c2082-resume");
