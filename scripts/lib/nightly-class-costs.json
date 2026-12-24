@@ -101,10 +101,10 @@
       "source": "CARD-1584: unmeasured class; explicit provisional 300 s per expanded case for isolated app/browser/container setup until release-owned Windows timing replaces it. Not a measured duration or p95. Denominator: committed expanded source census at e5a867361937752b959c1451824ab9716fac83c0 (177 total, seven policy-excluded); no native run in this task."
     },
     "Antiphon.E2E.Fixtures.AntiphonAppFixtureHostPathTests": {
-      "nodes": 3,
-      "seconds": 900,
+      "nodes": 4,
+      "seconds": 1200,
       "basis": "conservative-bound",
-      "source": "CARD-1584: unmeasured class; explicit provisional 300 s per expanded case for isolated app/browser/container setup until release-owned Windows timing replaces it. Not a measured duration or p95. Denominator: expanded source census 194 total, seven Windows rc policy exclusions, 187 required. CARD-1795/1797 host-path cases use that same 300 s default; no native run in this task."
+      "source": "CARD-1584: unmeasured class; explicit provisional 300 s per expanded case for isolated app/browser/container setup until release-owned Windows timing replaces it. Not a measured duration or p95. Denominator: expanded source census 194 total, seven Windows rc policy exclusions, 187 required. CARD-1795/1797 host-path cases use that same 300 s default; no native run in this task. CARD-2639 adds Test_server_takes_no_disk_reading_from_a_reported_real_drive at the same provisional 300 s price. Denominator: committed expanded source census 207 total, 200 required, seven policy-excluded."
     },
     "Antiphon.E2E.Fixtures.IsolatedSessionRunnerTeardownTests": {
       "nodes": 2,

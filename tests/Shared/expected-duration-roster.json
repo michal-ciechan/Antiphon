@@ -117,7 +117,7 @@
       "measuredRunId": null
     },
     "Antiphon.E2E.Fixtures.AntiphonAppFixtureHostPathTests": {
-      "seconds": 900,
+      "seconds": 1200,
       "basis": "conservative-bound",
       "hostId": null,
       "os": null,

@@ -12,6 +12,7 @@
 # The C488 persisted-attempt probe adds one identity (203).
 # GitHub #240 adds the page-story contract snapshot (204).
 # CARD-2548 adds the shared-host isolation check (205). CARD-2547 adds the settings row round trip (206).
+# CARD-2639 adds the fixture disk-alarm drive-root witness (207).
 # Planner-only identities, not captured TUnit UIDs or native execution evidence.
 # class|original method|Arguments contents (empty for a non-data test)
 Antiphon.E2E.AgentE2ETests|Agents_page_creates_agent_and_assigns_card_to_queue|
@@ -128,6 +129,7 @@ Antiphon.E2E.DispatchConcurrencySettingsE2ETests|Project_override_clear_and_live
 Antiphon.E2E.Fixtures.AntiphonAppFixtureHostPathTests|Every_windows_path_setting_resolves_inside_the_fixture_workspace|
 Antiphon.E2E.Fixtures.AntiphonAppFixtureHostPathTests|Fixture_boot_creates_no_backslash_named_entry_and_teardown_removes_the_interpreter_directory|
 Antiphon.E2E.Fixtures.AntiphonAppFixtureHostPathTests|Fixture_boot_leaves_the_user_claude_config_byte_identical_and_seeds_its_own|
+Antiphon.E2E.Fixtures.AntiphonAppFixtureHostPathTests|Test_server_takes_no_disk_reading_from_a_reported_real_drive|
 Antiphon.E2E.Invariants.AntiphonAppFixtureHostPathInvariantTests|Tracked_windows_paths_include_the_fixture_custody_anchors|
 Antiphon.E2E.Fixtures.IsolatedSessionRunnerTeardownTests|Crashed_run_sweep_skips_concurrent_runner_and_reaps_only_dead_run_hosts|
 Antiphon.E2E.Fixtures.IsolatedSessionRunnerTeardownTests|Snapshot_then_kill_all_then_census_preserves_every_listed_host|
