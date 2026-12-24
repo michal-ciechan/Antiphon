@@ -9,6 +9,7 @@ using TUnit.Core;
 namespace Antiphon.Tests.Review;
 
 /// <summary>GitHub #381: <c>OutOfDiffFindings</c>, what a finding outside the diff does when the verifier links it to the change.</summary>
+[Category("Unit")]
 public sealed class ReviewOutOfDiffTests
 {
     private const string AdviceFlag = "out-of-diff-advice";
