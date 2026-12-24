@@ -475,6 +475,14 @@ public sealed class C0824RefOnlySyncTests
         var unclaimed = await progress.EvaluateAsync(direct, $"[antiphon-progress:{w.TaskId:D} commit={new string('c', 40)}]", default);
         unclaimed.Assessment.ShouldBe(CompletionProgressAssessment.NoAttributedProgress, unclaimed.Reason);
         unclaimed.Reason.ShouldBe(RemoteSettlementSyncReasons.ReportedCommitNotPushed);
+
+        // Review 90496e19 D-1. Origin unreachable after the push is unknown, never no movement: the Code no-progress
+        // check fails open on IsIndeterminate, so the task stays Succeeded.
+        Directory.Move(w.Origin, w.Origin + "-offline");
+        var offline = await progress.EvaluateAsync(direct, "", default);
+        offline.Assessment.ShouldBe(CompletionProgressAssessment.Indeterminate, offline.Reason);
+        offline.Reason.ShouldNotBe("no_movement");
+        offline.IsIndeterminate.ShouldBeTrue("the Code no-progress check fails open and the task stays Succeeded");
         w.Git.WorkingDirectories.ShouldNotContain(w.Runner, "no git command in the slot");
     }
 
