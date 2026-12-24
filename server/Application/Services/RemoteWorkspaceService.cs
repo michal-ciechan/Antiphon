@@ -41,6 +41,7 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
     private readonly IOptionsMonitor<DelegationSettings>? _delegationMonitor;
     private readonly WorkspaceSlotRoleGate _roleGate;
     private readonly RefOnlyDesktopWorkspaceService? _refWorkspaces;
+    private readonly IDirectWorkspaceSlotClient? _directSlots;
     internal Action? BeforeRemoveMirrorCommand { get; set; }
     internal Func<string, CancellationToken, Task>? SyncBoundaryAsync { get; set; }
 
@@ -56,8 +57,10 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
         RepositoryLeaseWaiters? leaseWaiters = null,
         IOptionsMonitor<DelegationSettings>? monitor = null,
         WorkspaceSlotRoleGate? roleGate = null,
-        TaskWorkspaceContextResolver? workspaceContexts = null)
+        TaskWorkspaceContextResolver? workspaceContexts = null,
+        IDirectWorkspaceSlotClient? directSlots = null)
     {
+        _directSlots = directSlots;
         _runners = runners;
         _git = git;
         _logger = logger;

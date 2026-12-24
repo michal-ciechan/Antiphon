@@ -791,6 +791,14 @@ public sealed class DelegationSettings
     /// </summary>
     public string WindowsSlotRoles { get; set; } = Settings.WorkspaceSlotRoles.None;
 
+    /// <summary>
+    /// CARD-2140 S2 (D-4). Lease a reusable desktop slot (<c>ws-NN</c>) from the direct runner on :17204 for a new
+    /// direct Worker <c>Investigate</c> Worktree task instead of cutting <c>card-task-*</c>. Default false: nothing
+    /// changes. Read live at admission; turning it off stops new admissions, and admitted tasks keep their slot path.
+    /// The direct runner must also advertise <c>workspaceSlotV1</c> (<c>DirectWorkspaceSlots:Enabled</c>).
+    /// </summary>
+    public bool DesktopWorkspaceSlotsEnabled { get; set; }
+
     /// <summary>CARD-0633 D-6: the remote-preparation backoff cap. Default 900; at least the base.</summary>
     public int RemotePrepBackoffMaxSeconds { get; set; } = 900;
 

@@ -37,6 +37,7 @@ public sealed class DelegationWorktreeService
     private readonly ISessionRunnerDirectory? _runners;
     private readonly DelegationSettings? _delegation;
     private readonly IOptionsMonitor<DelegationSettings>? _delegationMonitor;
+    private readonly IDirectWorkspaceSlotClient? _directSlots;
 
     public DelegationWorktreeService(
         IWorktreeManager worktrees,
@@ -50,8 +51,10 @@ public sealed class DelegationWorktreeService
         GatedCommitService? gatedCommit = null,
         IVerificationWorkspaceDirectory? verificationWorkspaces = null,
         ISessionRunnerDirectory? runners = null, IOptions<DelegationSettings>? delegationSettings = null,
-        IOptionsMonitor<DelegationSettings>? delegationMonitor = null)
+        IOptionsMonitor<DelegationSettings>? delegationMonitor = null,
+        IDirectWorkspaceSlotClient? directSlots = null)
     {
+        _directSlots = directSlots;
         _verificationWorkspaces = verificationWorkspaces;
         _runners = runners;
         _delegation = delegationSettings?.Value;
