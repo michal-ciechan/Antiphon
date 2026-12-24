@@ -966,6 +966,28 @@ public partial class AttentionServiceTests
     }
 
     [Test]
+    public async Task C2712_a_marked_report_unsettled_for_ten_minutes_is_an_error()
+    {
+        // Task 20568cc0 sat 17 minutes with its marked report in the transcript while every settlement
+        // attempt failed. Past ten minutes this is no longer a settle in progress.
+        await using var scenario = new Scenario();
+        var session = await scenario.AddSessionAsync();
+        var task = await scenario.AddTaskAsync(session, AgentTaskStatus.Dispatched, dispatchedMinutesAgo: 30);
+        await scenario.AddTranscriptAtAsync(session, DateTime.UtcNow.AddMinutes(-11),
+            (TranscriptKinds.UserPrompt, DelegationReportFormatter.TaskMarker(task) + "\nDo it", null),
+            (TranscriptKinds.AssistantText,
+                "Shipped.\n" + DelegationReportFormatter.ReportToken(task, "done"), null),
+            (TranscriptKinds.TurnEnd, null, null));
+
+        var item = (await ItemsForAsync(scenario)).Single(i => i.TaskId == task);
+
+        item.Kind.ShouldBe(AttentionKind.ReportUnsettled);
+        item.Severity.ShouldBe(AlertSeverity.Error);
+        item.Headline.ShouldBe("Finished report unsettled for 11m; the task is still Dispatched.");
+        item.Evidence.ShouldContain("settlement is not completing");
+    }
+
+    [Test]
     public async Task a_dead_session_with_a_marked_report_stays_dead_session_not_report_unsettled()
     {
         await using var scenario = new Scenario();
