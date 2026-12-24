@@ -28597,6 +28597,12 @@
       ]
     },
     {
+      "path": "docs/rc-cut-plan/linux-admission/README.md",
+      "classes": [
+        "AgentContextContractTests"
+      ]
+    },
+    {
       "path": "docs/release-gates.md",
       "classes": [
         "AgentContextContractTests",
