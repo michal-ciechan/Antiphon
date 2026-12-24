@@ -152,11 +152,22 @@ describe('CardHistory', () => {
     const archived = await screen.findByTestId('revision-4')
     expect(archived).toHaveTextContent('Archived')
     expect(archived).toHaveTextContent('duplicate of CARD-0042')
-    // Never presented as authenticated — the server has no principals.
+    // No word on how the name is known, so it is never presented as checked.
     expect(archived).toHaveTextContent('by operator (self-reported)')
 
     expect(screen.getByTestId('revision-5')).toHaveTextContent('Unarchived')
     expect(screen.getByTestId('revision-5')).toHaveTextContent('archived by mistake')
+  })
+
+  it('says how each name is known', async () => {
+    renderHistory([
+      revision({ id: 'a', revisionNumber: 3, kind: 'Move', editedBy: 'alice', editedByKind: 'SignedIn' }),
+      revision({ id: 'b', revisionNumber: 2, kind: 'Move', editedBy: 'tracker', editedByKind: 'System' }),
+      revision({ id: 'c', revisionNumber: 1, kind: 'Move', editedBy: 'codex-1', editedByKind: 'SelfReported' }),
+    ])
+    expect(await screen.findByText('by alice')).toBeInTheDocument()
+    expect(screen.getByText('by tracker (automatic)')).toBeInTheDocument()
+    expect(screen.getByText('by codex-1 (self-reported)')).toBeInTheDocument()
   })
 
   it('names a move by its columns, and falls back to statuses when a column is gone', async () => {

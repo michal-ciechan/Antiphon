@@ -36,7 +36,7 @@ internal static class CardLifecycleTransitions
             card.Status,
             reviewColumn,
             reason: "The card's latest run attempt succeeded.",
-            movedBy: CardService.SystemActor,
+            movedBy: CardActor.System(CardService.SystemActor),
             utcNow);
         card.BoardColumnId = reviewColumn.Id;
         card.BoardColumn = reviewColumn;

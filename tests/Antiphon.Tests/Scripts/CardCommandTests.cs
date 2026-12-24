@@ -194,7 +194,8 @@ public sealed class CardCommandTests
         var api = new CardApiFake();
         api.Answers["GET /api/cards/CARD-0051/revisions"] = """
             [{"revisionNumber":1,"kind":"Create","createdAt":"2026-11-01T10:00:00Z","reason":"filed"},
-             {"revisionNumber":12,"kind":"RelationshipAdded","relatedCardIdentifier":"CARD-0049","createdAt":"2026-11-02T10:00:00Z","reason":"schema first","editedBy":"operator"}]
+             {"revisionNumber":12,"kind":"RelationshipAdded","relatedCardIdentifier":"CARD-0049","createdAt":"2026-11-02T10:00:00Z","reason":"schema first","editedBy":"operator"},
+             {"revisionNumber":13,"kind":"Move","createdAt":"2026-11-03T10:00:00Z","reason":"done","editedBy":"alice","editedByKind":"SignedIn"}]
             """;
         var run = CardCommandRun.Run(api.Http.Transport, ["history", "CARD-0051"]);
         run.Exit.ShouldBe(0, run.All);
@@ -202,7 +203,9 @@ public sealed class CardCommandTests
         [
             "  1  Create       2026-11-01T10:00:00Z  filed",
             " 12  RelationshipAdded -> CARD-0049 2026-11-02T10:00:00Z  schema first",
-            "     by operator",
+            "     by operator (self-reported)",
+            " 13  Move         2026-11-03T10:00:00Z  done",
+            "     by alice (signed in)",
         ]);
 
         api.Answers["GET /api/cards/CARD-0051/revisions"] = "[]";

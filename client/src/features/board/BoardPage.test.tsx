@@ -447,6 +447,7 @@ describe('moving a card', () => {
       boardColumnId: 'column-done',
       concurrencyToken: 'token-1',
       reason: 'fixed by CARD-0041',
+      movedBy: 'admin',
       spawn: true,
     }))
   })

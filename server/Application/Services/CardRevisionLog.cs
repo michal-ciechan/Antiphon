@@ -31,7 +31,7 @@ internal static class CardRevisionLog
         CardStatus fromStatus,
         BoardColumn toColumn,
         string? reason,
-        string? movedBy,
+        CardActor movedBy,
         DateTime utcNow)
     {
         var revision = Append(card, new CardRevision
@@ -42,7 +42,8 @@ internal static class CardRevisionLog
             FromStatus = fromStatus,
             ToStatus = toColumn.CardStatus,
             Reason = Trimmed(reason),
-            EditedBy = Trimmed(movedBy),
+            EditedBy = Trimmed(movedBy.Name),
+            EditedByKind = movedBy.StoredKind,
             CreatedAt = utcNow
         });
         // The caller saves the revision and obligation together. Archive and same-status
@@ -61,7 +62,7 @@ internal static class CardRevisionLog
     /// duplication, and never-edited cards need no backfilled revision 0.
     /// </summary>
     public static CardRevision AppendContentEdit(
-        Card card, string reason, string? editedBy, DateTime utcNow)
+        Card card, string reason, CardActor editedBy, DateTime utcNow)
     {
         return Append(card, new CardRevision
         {
@@ -81,7 +82,8 @@ internal static class CardRevisionLog
             ReviewVerificationPolicy = card.ReviewVerificationPolicy,
             RequiredPlatform = card.RequiredPlatform,
             Reason = Trimmed(reason),
-            EditedBy = Trimmed(editedBy),
+            EditedBy = Trimmed(editedBy.Name),
+            EditedByKind = editedBy.StoredKind,
             CreatedAt = utcNow
         });
     }
@@ -92,7 +94,7 @@ internal static class CardRevisionLog
     /// <see cref="Card.CompletedAt"/>. Reason is required at the call site.
     /// </summary>
     public static CardRevision AppendReopen(
-        Card card, BoardColumn toColumn, string reason, string? reopenedBy, DateTime utcNow)
+        Card card, BoardColumn toColumn, string reason, CardActor reopenedBy, DateTime utcNow)
     {
         return Append(card, new CardRevision
         {
@@ -104,7 +106,8 @@ internal static class CardRevisionLog
             TerminalReason = card.TerminalReason,
             CompletedAt = card.CompletedAt,
             Reason = Trimmed(reason),
-            EditedBy = Trimmed(reopenedBy),
+            EditedBy = Trimmed(reopenedBy.Name),
+            EditedByKind = reopenedBy.StoredKind,
             CreatedAt = utcNow
         });
     }
@@ -116,7 +119,7 @@ internal static class CardRevisionLog
     public static CardRevision AppendReorder(
         Card card,
         string reason,
-        string? editedBy,
+        CardActor editedBy,
         DateTime utcNow,
         bool axesChanged)
     {
@@ -127,20 +130,22 @@ internal static class CardRevisionLog
             Importance = axesChanged ? card.Importance : null,
             Urgency = axesChanged ? card.Urgency : null,
             Reason = Trimmed(reason),
-            EditedBy = Trimmed(editedBy),
+            EditedBy = Trimmed(editedBy.Name),
+            EditedByKind = editedBy.StoredKind,
             CreatedAt = utcNow
         });
     }
 
     /// <summary>Records an archive or unarchive, so neither the act nor its reason is lost.</summary>
     public static CardRevision AppendArchiveChange(
-        Card card, CardRevisionKind kind, string reason, string? actedBy, DateTime utcNow)
+        Card card, CardRevisionKind kind, string reason, CardActor actedBy, DateTime utcNow)
     {
         return Append(card, new CardRevision
         {
             Kind = kind,
             Reason = Trimmed(reason),
-            EditedBy = Trimmed(actedBy),
+            EditedBy = Trimmed(actedBy.Name),
+            EditedByKind = actedBy.StoredKind,
             CreatedAt = utcNow
         });
     }
@@ -156,7 +161,7 @@ internal static class CardRevisionLog
         string relatedIdentifier,
         CardRelationshipKind relationshipKind,
         string? reason,
-        string? actor,
+        CardActor actor,
         DateTime utcNow)
     {
         return Append(card, new CardRevision
@@ -166,7 +171,8 @@ internal static class CardRevisionLog
             RelatedCardIdentifier = relatedIdentifier,
             RelationshipKind = relationshipKind,
             Reason = Trimmed(reason),
-            EditedBy = Trimmed(actor),
+            EditedBy = Trimmed(actor.Name),
+            EditedByKind = actor.StoredKind,
             CreatedAt = utcNow
         });
     }

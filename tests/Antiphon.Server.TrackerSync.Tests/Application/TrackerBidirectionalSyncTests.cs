@@ -1002,6 +1002,7 @@ public class TrackerBidirectionalSyncTests
             first.Changes.Single(c => c.Kind == TrackerSyncChangeKind.MovedFromGitHub).ExternalKey.ShouldBe("#1");
             var move = graph.Card.Revisions.Single(r => r.Kind == CardRevisionKind.Move);
             move.EditedBy.ShouldBe(TrackerCardStatePushService.TrackerActor);
+            move.EditedByKind.ShouldBe(CardActorKind.System);
             move.Reason.ShouldBe("#1 is labelled status:review on the tracker");
             fake.AddLabelCalls.ShouldBe(0);
             fake.RemoveLabelCalls.ShouldBe(0);

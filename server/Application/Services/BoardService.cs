@@ -471,7 +471,7 @@ public sealed class BoardService
             revision.CreatedAt,
             revision.TerminalReason,
             revision.CompletedAt,
-            revision.Alias) { CardFileVisibility = revision.Kind == CardRevisionKind.ContentEdit ? revision.CardFileVisibility : null,
+            revision.Alias) { EditedByKind = revision.EditedByKind, CardFileVisibility = revision.Kind == CardRevisionKind.ContentEdit ? revision.CardFileVisibility : null,
                 HasPrivateNotes = revision.Kind != CardRevisionKind.ContentEdit || revision.PrivateNotes is null ? null : revision.PrivateNotes.Length > 0,
                 CodeVerificationPolicy = revision.Kind == CardRevisionKind.ContentEdit ? revision.CodeVerificationPolicy : null,
                 ReviewVerificationPolicy = revision.Kind == CardRevisionKind.ContentEdit ? revision.ReviewVerificationPolicy : null,

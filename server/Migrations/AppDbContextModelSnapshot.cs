@@ -5429,6 +5429,10 @@ namespace Antiphon.Server.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<string>("EditedByKind")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<decimal?>("EstimateDays")
                         .HasPrecision(6, 2)
                         .HasColumnType("numeric(6,2)");

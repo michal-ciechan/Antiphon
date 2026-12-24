@@ -369,7 +369,7 @@ public sealed partial class ExternalTrackerSyncService
                 CardRevisionLog.AppendContentEdit(
                     card,
                     $"External tracker {issue.ExternalKey} changed: {string.Join(", ", fields)}.",
-                    TrackerActor,
+                    CardActor.System(TrackerActor),
                     utcNow);
 
                 if (titleChanged)
@@ -418,7 +418,7 @@ public sealed partial class ExternalTrackerSyncService
                 card.Status,
                 targetColumn,
                 reason: $"External tracker state '{issue.State.Trim()}' maps to this column.",
-                movedBy: TrackerActor,
+                movedBy: CardActor.System(TrackerActor),
                 utcNow);
             card.BoardColumnId = targetColumn.Id;
             card.BoardColumn = targetColumn;
@@ -689,7 +689,7 @@ public sealed partial class ExternalTrackerSyncService
             card.Status,
             terminalColumn,
             terminalReason,
-            TrackerActor,
+            CardActor.System(TrackerActor),
             utcNow);
         card.BoardColumnId = terminalColumn.Id;
         card.BoardColumn = terminalColumn;

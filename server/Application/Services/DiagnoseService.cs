@@ -470,7 +470,7 @@ public sealed class DiagnoseService
         }
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        CardRevisionLog.AppendContentEdit(tracked, reason, CardDiagnosisLabels.DiagnoseActor, now);
+        CardRevisionLog.AppendContentEdit(tracked, reason, CardActor.System(CardDiagnosisLabels.DiagnoseActor), now);
         tracked.LabelsJson = labelsJson;
         tracked.UpdatedAt = now;
         tracked.ConcurrencyToken = Guid.NewGuid();

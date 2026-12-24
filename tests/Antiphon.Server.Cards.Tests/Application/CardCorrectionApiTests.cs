@@ -225,7 +225,7 @@ public class CardCorrectionApiTests
 
         var closed = await client.PatchAsJsonAsync(
             $"/api/cards/{card.Id}",
-            new MoveCardRequest(doneColumn.Id, card.ConcurrencyToken, "Filed by mistake."));
+            new MoveCardRequest(doneColumn.Id, card.ConcurrencyToken, "Filed by mistake.", MovedBy: "codex-1"));
         closed.StatusCode.ShouldBe(HttpStatusCode.OK);
         var closedCard = (await closed.Content.ReadFromJsonAsync<MoveCardResult>(Json))!.Card;
         closedCard.Status.ShouldBe(CardStatus.Done);
@@ -251,8 +251,12 @@ public class CardCorrectionApiTests
         reopenRow.TerminalReason.ShouldBe("Filed by mistake.");
         reopenRow.CompletedAt.ShouldNotBeNull();
         reopenRow.Reason.ShouldBe("Still open.");
+        // Nobody is signed in here, so both names stay what the caller said, and say so.
         reopenRow.EditedBy.ShouldBe("operator");
-        history.Count(r => r.Kind == CardRevisionKind.Move).ShouldBe(1);
+        reopenRow.EditedByKind.ShouldBe(CardActorKind.SelfReported);
+        var move = history.Single(r => r.Kind == CardRevisionKind.Move);
+        move.EditedBy.ShouldBe("codex-1");
+        move.EditedByKind.ShouldBe(CardActorKind.SelfReported);
     }
 
     // A regression here comes back as a 422 "not a card identifier", because /{id} would have

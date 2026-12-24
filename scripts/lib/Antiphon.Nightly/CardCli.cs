@@ -41,8 +41,8 @@
 //             [--code-verification-policy FullOnly|AllowInterim] [--review-verification-policy FullOnly|AllowInterim]
 //             [--platform Any|Windows|Linux] [--card-file-visibility Inherit|Private|Public]
 //             [--private-notes-file p | --clear-private-notes] [--by name] [--token g] [--json]
-//   move      CARD-0051 --to <column name|state key|status|guid> [--reason r | --reason-file p] [--spawn] [--token g]
-//   close     CARD-0051 --reason r | --reason-file p [--token g]
+//   move      CARD-0051 --to <column name|state key|status|guid> [--reason r | --reason-file p] [--spawn] [--by name] [--token g]
+//   close     CARD-0051 --reason r | --reason-file p [--by name] [--token g]
 //   reopen    CARD-0051 --reason r | --reason-file p [--to column] [--by name] [--token g]
 //   archive   CARD-0051 --reason r | --reason-file p [--by name] [--token g]
 //   unarchive CARD-0051 --reason r | --reason-file p [--by name] [--token g]
@@ -162,8 +162,8 @@ namespace Antiphon.Nightly
                 "--due-at", "--clear-due-at", "--labels", "--code-verification-policy", "--review-verification-policy", "--platform", "--card-file-visibility",
                 "--private-notes-file", "--clear-private-notes", "--json",
             }.Concat(Reasons).Concat(Writer).ToArray(),
-            ["move"] = new[] { "--board", "--to", "--spawn", "--token" }.Concat(Reasons).ToArray(),
-            ["close"] = new[] { "--board", "--token" }.Concat(Reasons).ToArray(),
+            ["move"] = new[] { "--board", "--to", "--spawn" }.Concat(Reasons).Concat(Writer).ToArray(),
+            ["close"] = new[] { "--board" }.Concat(Reasons).Concat(Writer).ToArray(),
             ["reopen"] = new[] { "--board", "--to" }.Concat(Reasons).Concat(Writer).ToArray(),
             ["archive"] = new[] { "--board" }.Concat(Reasons).Concat(Writer).ToArray(),
             ["unarchive"] = new[] { "--board" }.Concat(Reasons).Concat(Writer).ToArray(),
@@ -807,7 +807,7 @@ namespace Antiphon.Nightly
                     var related = BoardCli.Truthy(BoardCli.Get(revision, "relatedCardIdentifier")) ? " -> " + T(revision, "relatedCardIdentifier") : "";
                     _host.Out.WriteLine(string.Format(CultureInfo.InvariantCulture, "{0,3}  {1,-12}{4} {2}  {3}",
                         T(revision, "revisionNumber"), T(revision, "kind"), T(revision, "createdAt"), T(revision, "reason"), related));
-                    if (BoardCli.Truthy(BoardCli.Get(revision, "editedBy"))) _host.Out.WriteLine("     by " + T(revision, "editedBy"));
+                    if (BoardCli.Truthy(BoardCli.Get(revision, "editedBy"))) _host.Out.WriteLine("     by " + T(revision, "editedBy") + (T(revision, "editedByKind") == "SignedIn" ? " (signed in)" : T(revision, "editedByKind") == "System" ? " (automatic)" : " (self-reported)"));
                 }
                 return 0;
             }
@@ -951,6 +951,7 @@ namespace Antiphon.Nightly
                 var body = new JsonObject { ["boardColumnId"] = BoardCli.Get(target, "id")?.DeepClone(), ["concurrencyToken"] = TokenFor(card) };
                 if (!string.IsNullOrWhiteSpace(reason)) body["reason"] = reason;
                 if (_o.Spawn) body["spawn"] = true;
+                if (!string.IsNullOrWhiteSpace(_o.By)) body["movedBy"] = _o.By;
 
                 var result = Request("PATCH", "/api/cards/" + T(card, "id"), body);
                 Out.Card(BoardCli.Get(result, "card"));

@@ -79,10 +79,11 @@ public static class BoardEndpoints
         boards.MapPost("/{id:guid}/card-order", async (
             Guid id,
             ReorderBoardCardsRequest request,
+            HttpContext http,
             CardService service,
             CancellationToken cancellationToken) =>
         {
-            return Results.Ok(await service.ReorderBoardCardsAsync(id, request, cancellationToken));
+            return Results.Ok(await service.ReorderBoardCardsAsync(id, request, cancellationToken, PersonRequest.SignedInAs(http)));
         });
 
         boards.MapGet("/{id:guid}/workflow", async (

@@ -123,7 +123,7 @@ public static class CardEndpoints
             CancellationToken cancellationToken) =>
         {
             var cardId = await ResolveAsync(http, id, service, tasks, cancellationToken);
-            return Results.Ok(await service.MoveAsync(cardId, request, cancellationToken));
+            return Results.Ok(await service.MoveAsync(cardId, request, cancellationToken, PersonRequest.SignedInAs(http)));
         });
 
         // Separate from PATCH /{id}, which is move-only: one verb that both moves and rewrites
@@ -137,7 +137,7 @@ public static class CardEndpoints
         {
             var request = await CardFileRequestReader.ReadAsync<UpdateCardContentRequest>(http, cancellationToken);
             var cardId = await ResolveAsync(http, id, service, tasks, cancellationToken);
-            return Results.Ok(await service.UpdateContentAsync(cardId, request, cancellationToken));
+            return Results.Ok(await service.UpdateContentAsync(cardId, request, cancellationToken, PersonRequest.SignedInAs(http)));
         });
 
         // Relative placement inside the column (CARD-0098). Separate from PATCH /{id} (move) and
@@ -151,7 +151,7 @@ public static class CardEndpoints
             CancellationToken cancellationToken) =>
         {
             var cardId = await ResolveAsync(http, id, service, tasks, cancellationToken);
-            return Results.Ok(await service.PlaceAsync(cardId, request, cancellationToken));
+            return Results.Ok(await service.PlaceAsync(cardId, request, cancellationToken, PersonRequest.SignedInAs(http)));
         });
 
         cards.MapGet("/{id}/private-notes", async (string id, HttpContext http, CardService service,
@@ -208,7 +208,7 @@ public static class CardEndpoints
             CancellationToken cancellationToken) =>
         {
             var cardId = await ResolveAsync(http, id, service, tasks, cancellationToken);
-            return Results.Ok(await service.ArchiveAsync(cardId, request, cancellationToken));
+            return Results.Ok(await service.ArchiveAsync(cardId, request, cancellationToken, PersonRequest.SignedInAs(http)));
         });
 
         cards.MapPost("/{id}/unarchive", async (
@@ -220,7 +220,7 @@ public static class CardEndpoints
             CancellationToken cancellationToken) =>
         {
             var cardId = await ResolveAsync(http, id, service, tasks, cancellationToken);
-            return Results.Ok(await service.UnarchiveAsync(cardId, request, cancellationToken));
+            return Results.Ok(await service.UnarchiveAsync(cardId, request, cancellationToken, PersonRequest.SignedInAs(http)));
         });
 
         // CARD-0100. Relationships of this card: blockedBy (rows it owns) and blocks (the inverse).
@@ -244,7 +244,7 @@ public static class CardEndpoints
             CancellationToken cancellationToken) =>
         {
             var cardId = await ResolveAsync(http, id, service, tasks, cancellationToken);
-            var created = await service.AddRelationshipAsync(cardId, request, cancellationToken);
+            var created = await service.AddRelationshipAsync(cardId, request, cancellationToken, PersonRequest.SignedInAs(http));
             return Results.Created($"/api/cards/{cardId}/relationships", created);
         });
 
@@ -259,7 +259,7 @@ public static class CardEndpoints
             CancellationToken cancellationToken) =>
         {
             var cardId = await ResolveAsync(http, id, service, tasks, cancellationToken);
-            return Results.Ok(await service.RemoveRelationshipAsync(cardId, relationshipId, request, cancellationToken));
+            return Results.Ok(await service.RemoveRelationshipAsync(cardId, relationshipId, request, cancellationToken, PersonRequest.SignedInAs(http)));
         });
 
         // Dedicated verb, not a move: Done/Canceled stay unreachable via PATCH /{id}.
@@ -273,7 +273,7 @@ public static class CardEndpoints
             CancellationToken cancellationToken) =>
         {
             var cardId = await ResolveAsync(http, id, service, tasks, cancellationToken);
-            return Results.Ok(await service.ReopenAsync(cardId, request, cancellationToken));
+            return Results.Ok(await service.ReopenAsync(cardId, request, cancellationToken, PersonRequest.SignedInAs(http)));
         });
 
         cards.MapGet("/{id}/diff", async (

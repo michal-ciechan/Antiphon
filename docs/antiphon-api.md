@@ -163,6 +163,11 @@ within 3 days or passed → Now), `quadrant` (`DoFirst | Schedule | Clear | Some
 (lower sorts first). There is no `priority` field. `CreateCardRequest` and `UpdateCardContentRequest`
 reject unknown JSON members, so a stale `priority` write is **400**, not a silent no-op.
 
+Every card change is recorded under a name. For a signed-in caller it is that person, and a name in the
+request (`movedBy`, `editedBy`, `reopenedBy`, `archivedBy` and so on) is ignored. An agent calling with its
+delegation token, or anyone when sign-in is off, keeps the name it sent. `editedByKind` on a revision says which:
+`SignedIn`, `SelfReported` or `System` (Antiphon did it); null on older rows, which were never checked.
+
 `PATCH /api/cards/{id}/content` takes optional `importance`, `urgency`, `dueAt`, and `clearDueAt`
 (the tri-state for the date; null `dueAt` means unchanged). `GET /api/cards/limits` includes
 `importanceValues` and `urgencyValues` from `Enum.GetNames`.
