@@ -277,9 +277,11 @@ totalTimeoutOverrideReason: CARD-0427 three rows at about twice their measured s
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S2 | `tests/Antiphon.Tests.Scripts -> bin-c0427-scripts/` | restart-handoff | `/*/Antiphon.Tests.Scripts/(AppHostRestartTaskHandoffTests*)\|(AppHostRestartTests*)\|(AppHostCommonTests*)/*` | V-1, R-1..R-11, existing restart | 63 executed, 0 failed | 63 | 3 |
+| CP-1 | S2 | `tests/Antiphon.Tests.Scripts -> bin-c0427-scripts/` | restart-handoff | `/*/Antiphon.Tests.Scripts/(AppHostRestartTaskHandoffTests*)\|(AppHostRestartTests*)\|(AppHostCommonTests*)/*` | V-1, R-1..R-11, existing restart, Review 1452516d A-1 | 64 executed, 0 failed | 64 | 3 |
 | CP-2 | S2 | `tests/Antiphon.Tests -> bin-c0427-tests/` | restart-callers | `/*/Antiphon.Tests.Scripts/(DeployLocalTests*)\|(AppHostWorktreeGuardTests*)/*` | deploy-local restart, linked-worktree ordering | 33 executed, 0 failed | 33 | 27 |
 | CP-3 | S3 | `tests/Antiphon.Tests.Invariants -> bin-c0427-inv/` | runbook-docs | `/*/Antiphon.Tests.Invariants/DockerStackDocumentationTests/*` | S3 docs keep the pins | 22 executed, 0 failed | 22 | 2 |
+
+Review round 1 repair (1452516d): CP-1 gains `A_still_running_result_is_not_an_end` (A-1, 64). CP-2 stays 33: `No_build_or_a_linked_allow_worktree_refuses_before_postgres_the_restart_or_the_verification` (D-1) replaces `Allow_worktree_warns_then_restarts_verifies_and_compares_in_that_order`, whose behaviour D-1 forbids.
 
 S1 red evidence: run CP-1's build and filter at the committed S1 SHA. The expected result is 64 executed (12 new plus 36 plus 16)
 and exactly the 12 new methods failed on their assertions. A build error or zero tests is not red. Then run the table at the

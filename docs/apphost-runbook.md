@@ -40,17 +40,20 @@ This is the canonical teardown: it stops the AppHost tree and its API, client,
 dashboard and other owned resources, then relaunches and waits for API health,
 a matching `GET /api/version` SHA (CARD-0495), and HTTP 200 from the client root.
 Default expected SHA is
-source-root HEAD, never the caller's cwd. `-NoBuild` does not skip the identity
-check. SHA equality is committed-build provenance, not dirty-file attestation.
+source-root HEAD, never the caller's cwd. SHA equality is committed-build provenance, not dirty-file attestation.
 Postgres, the runner on 17204, and live detached pty-host / herdr sessions survive.
-The PowerShell entry preserves the caller's full PATH. On Windows, Aspire
+The relaunch runs the `Antiphon AppHost` task (see the task handoff below), so the
+AppHost inherits the task's logon PATH, not the caller's. On Windows, Aspire
 resolves an absolute `node.exe` from that PATH and starts
 `client/scripts/serve.mjs` with it. AppHost logs the inherited PATH length and
 reports a missing Node executable during startup (CARD-2379).
 Never run a second bare `dev-aspire`: the old process can keep the ports and
 the new code never goes live. Linked worktrees refuse by default (exit 3);
-return to the main checkout. `--allow-worktree` deliberately overrides that guard
-and controls the shared stack.
+return to the main checkout. `--no-build` and `--allow-worktree` are accepted
+only with `--stop-only` (CARD-0427): the task's action is fixed and it launches
+the checkout it was registered from. `--allow-worktree --stop-only` lets a linked
+worktree stop the shared stack for an explicit test. `deploy-local` refuses
+`--no-build`, and `--allow-worktree` from a linked worktree, with exit 3.
 
 `--stop-only` uses that same graceful stop, the same AppHost port free, and the
 same locks (`logs/apphost.restart.lock` and `logs/apphost.launch.lock`). It then

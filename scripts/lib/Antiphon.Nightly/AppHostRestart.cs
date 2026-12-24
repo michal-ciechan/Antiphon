@@ -248,7 +248,10 @@ namespace Antiphon.Nightly
                 return "REFUSED: scheduled task " + task + " could not be read: " + info.Detail;
             before = platform.TaskRun(AppHost.LogonTaskName);
             if (before.Running == true)
-                return "REFUSED: scheduled task " + task + " is running: a launch is already in flight. Wait for it, then check http://localhost:17202/health.";
+                return "REFUSED: scheduled task " + task + " is running: a launch is already in flight. Wait for it, then check http://localhost:17202/health."
+                    + " If it stays running (its limit is 1 h), inspect it: Get-ScheduledTaskInfo -TaskName " + task + ", logs\\autostart-apphost.log and logs\\apphost.launch.lock."
+                    + " Stop it only when that log has stopped growing and no launch lock is held, because stopping it kills a launch still coming up (CARD-0075):"
+                    + " Stop-ScheduledTask -TaskName " + task + ", then re-run restart-apphost.";
             if (before.Running == null)
                 return "REFUSED: scheduled task " + task + " could not be read: its run state is unknown.";
             return null;
@@ -260,6 +263,7 @@ namespace Antiphon.Nightly
         // ExitCode is the result the last HasExited read saw. Stop ends the task.
         private sealed class TaskLaunch(IAppHostPlatform platform, AppHostTaskRun before, Func<bool> freshAlive) : IAppHostChild
         {
+            private const int StillRunning = 0x41301;
             private int? _result;
 
             public int Pid => 0;
@@ -269,7 +273,8 @@ namespace Antiphon.Nightly
                 get
                 {
                     var now = platform.TaskRun(AppHost.LogonTaskName);
-                    var ended = now.Running == false && now.LastRunUtc != before.LastRunUtc && now.LastResult.HasValue;
+                    // Review 1452516d A-1: a read as the task starts can show it Ready with result 0x41301 (SCHED_S_TASK_RUNNING).
+                    var ended = now.Running == false && now.LastRunUtc != before.LastRunUtc && now.LastResult.HasValue && now.LastResult != StillRunning;
                     _result = ended ? now.LastResult : null;
                     return ended && (now.LastResult == 0 || !freshAlive());
                 }

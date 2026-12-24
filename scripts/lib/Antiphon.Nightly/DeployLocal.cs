@@ -2,19 +2,21 @@
 // replaced scripts/deploy-local.ps1, which nothing started by path: the orchestrator's deploy step, docs/orchestration-loop.md,
 // runs scripts\antiphon.cmd deploy-local). The CLI runs it as
 //
-//   antiphon-scripts deploy-local [--no-build] [--timeout-sec 150] [--allow-worktree] [--report] [--pg-container <name>]
-//       [--pg-user antiphon] [--pg-database antiphon]
+//   antiphon-scripts deploy-local [--timeout-sec 150] [--report] [--pg-container <name>] [--pg-user antiphon]
+//       [--pg-database antiphon]
 //
 // It is the orchestrator-triggered machine-global canonical-stack deploy, never an isolated linked-worktree validation, and it
 // composes restart-apphost instead of reproducing its lock, teardown or health wait. In order, as the script:
 //
-// 1. Without --report, the worktree guard (AppHostWorktree, CARD-0273) before anything else: a linked or unverifiable worktree
-//    is "DEPLOY VERDICT: refused <the guard's lines on one line>" and exit 3 (no Docker call, restart, verification or query);
-//    --allow-worktree lets a linked worktree through after the guard's warning lines.
+// 1. Without --report, before anything else: --no-build, the worktree guard (AppHostWorktree, CARD-0273) on a linked or
+//    unverifiable worktree, and --allow-worktree from a linked worktree are "DEPLOY VERDICT: refused <detail>" and exit 3 (no
+//    Docker call, restart, verification or query). CARD-0427: restart-apphost relaunches through the "Antiphon AppHost" task,
+//    whose action is fixed and which launches the checkout it was registered from, so neither flag can be honoured; from the
+//    main worktree --allow-worktree changes nothing.
 // 2. The PostgreSQL target (DesktopPostgres): the AppHost user secret ConnectionStrings:DefaultConnection pinned to the running
 //    server2 container that publishes it, or --pg-container (a local or test container in the current Docker context, with
 //    --pg-user and --pg-database; the script's name check first).
-// 3. Without --report, the restart-apphost command (--no-build, --timeout-sec, --allow-worktree), then the verify-dev-stack
+// 3. Without --report, the restart-apphost command (--timeout-sec), then the verify-dev-stack
 //    command (--skip-browser --timeout-sec 30), each in this process (DeployLocalSteps); a non-zero exit stops the deploy.
 // 4. Every source migration (server/Migrations/*.cs except AppDbContextModelSnapshot.cs and *.Designer.cs, not hidden) must be
 //    in the database's __EFMigrationsHistory and every recorded one in the source (read-only query); then "EF migrations
@@ -38,19 +40,18 @@ namespace Antiphon.Nightly
     public sealed class DeployLocalOptions
     {
         /// <summary>The CLI's usage line.</summary>
-        public const string Usage = "deploy-local [--no-build] [--timeout-sec 150] [--allow-worktree] [--report] [--pg-container <name>] [--pg-user antiphon] "
-            + "[--pg-database antiphon]";
+        public const string Usage = "deploy-local [--timeout-sec 150] [--report] [--pg-container <name>] [--pg-user antiphon] [--pg-database antiphon]";
 
         private static readonly string[] Valued = { "--timeout-sec", "--pg-container", "--pg-user", "--pg-database" };
         private static readonly string[] Switches = { "--no-build", "--allow-worktree", "--report" };
 
-        /// <summary>Pass --no-build to restart-apphost.</summary>
+        /// <summary>Refused without --report (CARD-0427: the AppHost task's action is fixed); parsed so the refusal can say so.</summary>
         public bool NoBuild { get; init; }
 
         /// <summary>restart-apphost's health wait (its --timeout-sec).</summary>
         public int TimeoutSec { get; init; } = 150;
 
-        /// <summary>Intentionally allow a linked worktree to control the shared local stack.</summary>
+        /// <summary>Refused from a linked worktree without --report (CARD-0427); no effect from the main worktree.</summary>
         public bool AllowWorktree { get; init; }
 
         /// <summary>Compare the source migrations with the database without the guard, the restart or the verification.</summary>
@@ -105,7 +106,7 @@ namespace Antiphon.Nightly
         /// <summary>A step failed.</summary>
         public const int Failed = 1;
 
-        /// <summary>A linked or unverifiable worktree without --allow-worktree; nothing was touched.</summary>
+        /// <summary>--no-build, a linked or unverifiable worktree, or --allow-worktree from a linked worktree; nothing was touched.</summary>
         public const int Refused = 3;
 
         /// <summary>The prefix of the last line.</summary>
@@ -122,16 +123,11 @@ namespace Antiphon.Nightly
 
         private static readonly Regex Whitespace = new Regex(@"\s+", RegexOptions.CultureInvariant);
 
-        /// <summary>restart-apphost's flags, as deploy-local.ps1 passed them to restart-apphost.ps1 (-TimeoutSec always).</summary>
+        /// <summary>restart-apphost's flags: --timeout-sec only (CARD-0427: --no-build and --allow-worktree are refused or inert).</summary>
         public static IReadOnlyList<string> RestartArguments(DeployLocalOptions options)
         {
             if (options == null) throw new ArgumentNullException(nameof(options));
-            var arguments = new List<string>();
-            if (options.NoBuild) arguments.Add("--no-build");
-            arguments.Add("--timeout-sec");
-            arguments.Add(options.TimeoutSec.ToString(CultureInfo.InvariantCulture));
-            if (options.AllowWorktree) arguments.Add("--allow-worktree");
-            return arguments;
+            return new[] { "--timeout-sec", options.TimeoutSec.ToString(CultureInfo.InvariantCulture) };
         }
 
         /// <summary>The deploy; the exit code (see the file comment). Its last line is the verdict.</summary>
@@ -143,17 +139,28 @@ namespace Antiphon.Nightly
             if (steps == null) throw new ArgumentNullException(nameof(steps));
             var root = options.RepoRoot;
 
-            // CARD-0273: refuse before any side effect.
+            // CARD-0273 and CARD-0427: refuse before any side effect.
             if (!options.Report)
             {
+                const string task = "scheduled task '" + AppHost.LogonTaskName + "'";
+                if (options.NoBuild)
+                {
+                    host.Out.WriteLine(VerdictPrefix + "refused --no-build is not supported: restart-apphost relaunches through " + task
+                        + ", whose action is fixed (CARD-0427). Nothing was killed or started.");
+                    return Refused;
+                }
                 var worktree = AppHostWorktree.Classify(host, files, root);
-                if (!worktree.Verified || (!worktree.IsMainWorktree && !options.AllowWorktree))
+                if (worktree.Verified && !worktree.IsMainWorktree && options.AllowWorktree)
+                {
+                    host.Out.WriteLine(VerdictPrefix + "refused --allow-worktree is not supported from a linked worktree: " + task
+                        + " launches the checkout it was registered from (CARD-0427). Run deploy-local from the main checkout. Nothing was killed or started.");
+                    return Refused;
+                }
+                if (!worktree.Verified || !worktree.IsMainWorktree)
                 {
                     host.Out.WriteLine(VerdictPrefix + "refused " + string.Join(" ", worktree.GuardMessage(false)));
                     return Refused;
                 }
-                if (!worktree.IsMainWorktree)
-                    foreach (var line in worktree.GuardMessage(true)) host.Out.WriteLine(line);
             }
 
             string failure = null;
