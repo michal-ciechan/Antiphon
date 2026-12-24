@@ -23,17 +23,8 @@ public sealed class RcFailedFirstPlannerTests
         static string S(object e, string name) => PsValue.Str(PsValue.Prop(e, name));
         var priority = entries.Where(Prior).ToArray();
         var ordinary = entries.Where(e => !Prior(e)).ToArray();
-        var replayNodes = (object[])fx.Replay["nodes"]!;
-        var replayChunks = (object[])fx.Replay["chunks"]!;
-        // The rule, not the planner's launch count (it was pinned at 151 and went stale when 7202672e93 joined a partly
-        // excluded class's surviving methods; C1514LandingSplitBudgetTests owns the count): the frozen listing's 19,012 nodes,
-        // and every node the Windows rc exclusions keep is launched exactly once, and no excluded node at all.
-        var replayExclusions = PsValue.Prop(fx.Replay, "exclusions");
-        var required = replayNodes.Where(n => !NightlyPolicy.NodeExcluded(n, replayExclusions)).Select(n => S(n, "Uid")).ToHashSet(StringComparer.Ordinal);
-        var launched = Launched(replayChunks, replayNodes);
-        var once = launched.Count == required.Count && launched.Distinct(StringComparer.Ordinal).Count() == launched.Count && launched.All(required.Contains);
-        rows.Check(replayNodes.Length == 19012 && replayChunks.Length > 1 && required.Count > 0 && required.Count < replayNodes.Length && once, "FF GlobalReplayPriority.replay",
-            "nodes=" + replayNodes.Length + " chunks=" + replayChunks.Length + " required=" + required.Count + " launched=" + launched.Count + " distinct=" + launched.Distinct(StringComparer.Ordinal).Count());
+        var (replayOk, replayDetail) = FailedFirstDispatchCases.ReplayLaunchesKeptNodesOnce(fx.Replay);
+        rows.Check(replayOk, "FF GlobalReplayPriority.replay", replayDetail);
         rows.Check(priority.Length > 4 && ordinary.Length > 0 && priority.Max(e => Ordinal(e, "dispatchOrdinal")) < ordinary.Min(e => Ordinal(e, "dispatchOrdinal")),
             "FF GlobalReplayPriority.globalPriority", "priority=" + priority.Length + " ordinary=" + ordinary.Length);
         static bool Sorted(object[] band) => band.Select(e => Ordinal(e, "canonicalOrdinal")).SequenceEqual(band.Select(e => Ordinal(e, "canonicalOrdinal")).Order());
@@ -65,22 +56,6 @@ public sealed class RcFailedFirstPlannerTests
         var duplicate = NightlyPlanCases.Refusal(() => NightlyDispatch.Schedule([fx.Suites[0], fx.Suites[0]]));
         rows.Check(duplicate != null && duplicate.Contains("duplicate-canonical-chunk", StringComparison.Ordinal), "FF GlobalReplayPriority.duplicate", duplicate ?? "accepted");
         rows.ShouldAllPass(10);
-    }
-
-    // The uids a launch plan runs: a whole-class launch every node of its classes (bare identities, no fixture suffix), an exact or method-group launch its own nodes.
-    private static List<string> Launched(object[] plan, object[] nodes)
-    {
-        var launched = new List<string>();
-        foreach (var launch in plan)
-        {
-            if (string.IsNullOrWhiteSpace(NightlyPlanCases.Str(launch, "exactFilter")) && string.IsNullOrWhiteSpace(NightlyPlanCases.Str(launch, "methodFilter")))
-            {
-                var classes = NightlyPlanCases.Classes(launch);
-                launched.AddRange(nodes.Where(n => classes.Contains(NightlyCensus.BareClassIdentity(NightlyPlanCases.Str(n, "ClassName")), StringComparer.Ordinal)).Select(n => NightlyPlanCases.Str(n, "Uid")));
-            }
-            else launched.AddRange(PsValue.AsArray(PsValue.Prop(launch, "nodes")).Select(n => NightlyPlanCases.Str(n, "Uid")));
-        }
-        return launched;
     }
 
     // CARD-1514 D-17: lazy preparation without history, the preparation barrier with it, the E2E prerequisite suite and

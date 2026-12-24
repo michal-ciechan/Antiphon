@@ -64,6 +64,35 @@ internal static class FailedFirstDispatchCases
         return Suite("antiphon", nodes, chunks, exclusions);
     }
 
+    /// <summary>
+    /// The replay's rule, not the planner's launch count (pinned at 151 until 7202672e93 joined a partly excluded class's
+    /// surviving methods into one launch; C1514LandingSplitBudgetTests owns the count): the frozen listing's 19,012 nodes, every
+    /// node the Windows rc exclusions keep launched exactly once, and no excluded node launched. A whole-class launch runs every
+    /// node of its classes (bare identities, the listing keeps the fixture suffix); an exact or method-group launch its own nodes.
+    /// </summary>
+    public static (bool Ok, string Detail) ReplayLaunchesKeptNodesOnce(PlainObject replay)
+    {
+        var nodes = (object[])replay["nodes"]!;
+        var plan = (object[])replay["chunks"]!;
+        var exclusions = replay["exclusions"];
+        var required = nodes.Where(n => !NightlyPolicy.NodeExcluded(n, exclusions)).Select(n => NightlyPlanCases.Str(n, "Uid")).ToHashSet(StringComparer.Ordinal);
+        var launched = new List<string>();
+        foreach (var launch in plan)
+        {
+            if (string.IsNullOrWhiteSpace(NightlyPlanCases.Str(launch, "exactFilter")) && string.IsNullOrWhiteSpace(NightlyPlanCases.Str(launch, "methodFilter")))
+            {
+                var classes = NightlyPlanCases.Classes(launch);
+                launched.AddRange(nodes.Where(n => classes.Contains(NightlyCensus.BareClassIdentity(NightlyPlanCases.Str(n, "ClassName")), StringComparer.Ordinal))
+                    .Select(n => NightlyPlanCases.Str(n, "Uid")));
+            }
+            else launched.AddRange(PsValue.AsArray(PsValue.Prop(launch, "nodes")).Select(n => NightlyPlanCases.Str(n, "Uid")));
+        }
+        var distinct = launched.Distinct(StringComparer.Ordinal).Count();
+        var ok = nodes.Length == 19012 && plan.Length > 1 && required.Count > 0 && required.Count < nodes.Length
+            && launched.Count == required.Count && distinct == launched.Count && launched.All(required.Contains);
+        return (ok, "nodes=" + nodes.Length + " chunks=" + plan.Length + " required=" + required.Count + " launched=" + launched.Count + " distinct=" + distinct);
+    }
+
     /// <summary>New-FFGlobalFixture: the replay plus three companion suites, a history of four anchors and three companions, resolved and scheduled.</summary>
     public sealed record GlobalFixture(object[] Suites, PlainObject Replay, object Resolved, object Schedule, PlainObject History);
 
