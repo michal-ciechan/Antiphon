@@ -47,6 +47,51 @@ public sealed class AgentTaskWorktreeBaseResolverUnitTests
         store.Projects.Count.ShouldBe(1);
     }
 
+    /// <summary>
+    /// CARD-2140 S3b-1 (b). A direct slot task's canonical branch is moved to its pushed tip only when its slot is released,
+    /// so until then the minted base is all the canonical repository has. A card sibling holding an unreleased direct slot
+    /// makes a <c>-BaseTask</c> on it and automatic selection wait, before any Git read; a released sibling and a fresh
+    /// worktree from the target do not wait.
+    /// </summary>
+    [Test]
+    public async Task C2140_Direct_slot_sibling_waits_until_its_slot_is_released()
+    {
+        var cardId = Guid.NewGuid();
+        var sibling = new AgentTask
+        {
+            Id = Guid.NewGuid(), CardId = cardId, Workspace = WorkspaceMode.Worktree, Status = AgentTaskStatus.Succeeded,
+            RunnerId = null, RepoPath = "/repo", WorktreeBranch = "feat/card-task-21400001",
+            WorktreePath = "/slots/worktrees/ws-01", RemoteWorktreePath = "/slots/worktrees/ws-01",
+            RemoteWorkspaceSlotId = "ws-01", RemoteWorkspaceSlotGeneration = 1,
+        };
+        AgentTask Requesting(RequestedWorktreeBaseMode mode) => new()
+        {
+            Id = Guid.NewGuid(), CardId = cardId, Workspace = WorkspaceMode.Worktree, RepoPath = "/repo",
+            RequestedWorktreeBaseMode = mode,
+            RequestedWorktreeBaseTaskId = mode == RequestedWorktreeBaseMode.Task ? sibling.Id : null,
+        };
+        var store = new FakeStore("master") { SiblingRows = [sibling] };
+
+        foreach (var mode in new[] { RequestedWorktreeBaseMode.Task, RequestedWorktreeBaseMode.Auto })
+        {
+            var waiting = await Resolver(store).ResolveAsync(Requesting(mode), default);
+            waiting.Decision.ShouldBe(CardWorktreeBaseDecision.WaitForLand, mode.ToString());
+            waiting.Reason.ShouldBe("direct_slot_branch_unsettled", mode.ToString());
+        }
+
+        // Fresh from the target never uses a sibling's branch, and a released sibling's canonical branch names its pushed
+        // work: neither waits (both go on to Git, which this fake does not have).
+        async Task<CardWorktreeBaseDecision?> DecisionAsync(RequestedWorktreeBaseMode mode)
+        {
+            try { return (await Resolver(store).ResolveAsync(Requesting(mode), default)).Decision; }
+            catch (Exception ex) when (ex is not OperationCanceledException) { return null; }
+        }
+        (await DecisionAsync(RequestedWorktreeBaseMode.Target)).ShouldNotBe(CardWorktreeBaseDecision.WaitForLand);
+        sibling.RemoteWorkspaceSlotReleasedAt = DateTime.UtcNow;
+        sibling.WorktreePath = WindowsSlotCheckout.Released(sibling.Id);
+        (await DecisionAsync(RequestedWorktreeBaseMode.Task)).ShouldNotBe(CardWorktreeBaseDecision.WaitForLand);
+    }
+
     // Git is never reached: neither task is a card worktree.
     private static AgentTaskWorktreeBaseResolver Resolver(FakeStore store) =>
         new(store, git: null!, Options.Create(new GitSettings { DefaultBranch = "trunk" }));
@@ -55,7 +100,10 @@ public sealed class AgentTaskWorktreeBaseResolverUnitTests
     {
         public List<Guid> Projects { get; } = [];
 
-        public ICardSiblingInventoryStore Siblings => throw new InvalidOperationException("The inventory is not read.");
+        public List<AgentTask>? SiblingRows { get; init; }
+
+        public ICardSiblingInventoryStore Siblings => SiblingRows is { } rows
+            ? new FakeInventory(rows) : throw new InvalidOperationException("The inventory is not read.");
 
         public Task<string?> FindProjectBaseBranchAsync(Guid projectId, CancellationToken token)
         {
@@ -65,5 +113,21 @@ public sealed class AgentTaskWorktreeBaseResolverUnitTests
 
         public Task<bool> HasOpenWriterAsync(AgentTask task, AgentTask row, CancellationToken token) =>
             throw new InvalidOperationException("No source is inspected.");
+    }
+
+    /// <summary>CARD-2140: the card's sibling rows, with no pending land, landed event or sync debt.</summary>
+    private sealed class FakeInventory(List<AgentTask> rows) : ICardSiblingInventoryStore
+    {
+        public Task<List<CardSiblingPendingRow>> ListPendingAsync(Guid taskId, Guid? cardId, bool warningsOnly, int take,
+            CancellationToken ct) => Task.FromResult(new List<CardSiblingPendingRow>());
+        public Task<Dictionary<Guid, string>> MapOriginalSourceShasAsync(Guid[] operationIds, CancellationToken ct) =>
+            Task.FromResult(new Dictionary<Guid, string>());
+        public Task<List<AgentTask>> ListSiblingsAsync(Guid taskId, Guid? cardId, bool warningsOnly, int take, CancellationToken ct) =>
+            Task.FromResult(rows.Where(t => t.Id != taskId && t.CardId == cardId).ToList());
+        public Task<Dictionary<Guid, AgentTaskLandRequest>> MapRequestsAsync(Guid[] requestIds, CancellationToken ct) =>
+            Task.FromResult(new Dictionary<Guid, AgentTaskLandRequest>());
+        public Task<List<Guid>> ListLandedAsync(Guid[] taskIds, CancellationToken ct) => Task.FromResult(new List<Guid>());
+        public Task<List<AgentTaskSyncDebt>> ListUnpaidSyncDebtsAsync(Guid[] taskIds, CancellationToken ct) =>
+            Task.FromResult(new List<AgentTaskSyncDebt>());
     }
 }

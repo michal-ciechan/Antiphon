@@ -318,68 +318,170 @@ public sealed class C0824WindowsSlotAdmissionTests
     }
 
     /// <summary>
-    /// CARD-2140 S3a D-1 (review 705619e1). A Reply or retry between the deferral pass and the release gives the task a new
-    /// attempt that holds no slot lease. It is held with a reason and never launches in the slot; the release pass keeps the
-    /// slot while it is queued, and once it is canceled the slot is still released, never leaked.
+    /// CARD-2140 S3b-1 (d). A retry (or Reply, escalation, wall reroute) before the release pass claims the slot: the claim
+    /// is conditional on the task still being finished on the attempt the pass read, so it fails and nothing is sent. The
+    /// runner still holds the lease for the task, and the new attempt relaunches in the same slot with no new lease. After it
+    /// settles, the pass releases the slot (its lease still names the first attempt's binding) and retires the path.
     /// </summary>
     [Test]
-    public async Task C2140_Direct_slot_requeue_before_release_is_held_then_released_after_cancel(CancellationToken ct)
+    public async Task C2140_Direct_slot_requeue_before_the_claim_relaunches_in_the_same_slot(CancellationToken ct)
     {
         var (rig, direct, taskId, slot) = await SettledDirectSlotAsync(ct);
         await using var owned = rig;
-        direct.ReleaseReplies.Enqueue(new PhoneHomeWorkspaceSlotReleaseResponse("deferred", "ws-01", 1, "1"));
+        var git = (RemoteWorkspacePreparerFixture.PushOnlyGit)rig.Provider.GetRequiredService<ILandingGit>();
+        git.BeforeFetch = () => RetryAsync(rig, taskId, ct);
         (await ReleasePassAsync(rig, ct)).ShouldBe(0);
+        git.BeforeFetch = null;
+        direct.Releases.ShouldBeEmpty("the requeue came before the claim, so no release is sent");
+        var requeued = await rig.ReadTaskAsync(taskId);
+        requeued.Attempt.ShouldBe(2);
+        requeued.RemoteWorktreePath.ShouldBe(slot, "unclaimed");
 
-        await RetryAsync(rig, taskId, ct);
-        await TickHeldNotLaunchedAsync(rig, taskId, ct);
-        (await ReleasePassAsync(rig, ct)).ShouldBe(0);
-        direct.Releases.Count.ShouldBe(1, "a queued attempt keeps the slot");
-        (await rig.ReadTaskAsync(taskId)).WorktreePath.ShouldBe(slot);
+        var launches = rig.Sink.Specs.Count;
+        await rig.TickAsync().WaitAsync(TimeSpan.FromSeconds(30), ct);
+        var relaunched = await rig.ReadTaskAsync(taskId);
+        relaunched.Status.ShouldBe(AgentTaskStatus.Dispatched, relaunched.FailureReason);
+        rig.Sink.Specs.Count.ShouldBe(launches + 1);
+        rig.Sink.Specs[^1].Cwd.ShouldBe(slot, "the same slot");
+        direct.Requests.Count.ShouldBe(1, "no new lease");
 
-        await using (var db = rig.NewDb())
-            await db.AgentTasks.Where(t => t.Id == taskId).ExecuteUpdateAsync(set => set
-                .SetProperty(t => t.Status, AgentTaskStatus.Canceled).SetProperty(t => t.CompletedAt, rig.Now), ct);
+        await SettleAsync(rig, relaunched, ct);
         direct.ReleaseReplies.Enqueue(new PhoneHomeWorkspaceSlotReleaseResponse("released", "ws-01", 1));
-        (await ReleasePassAsync(rig, ct)).ShouldBe(1, "the canceled requeue still releases the earlier attempt's slot");
-        var released = await rig.ReadTaskAsync(taskId);
-        released.RemoteWorkspaceSlotReleasedAt.ShouldNotBeNull();
-        released.WorktreePath.ShouldBe(WindowsSlotCheckout.Released(taskId));
+        (await ReleasePassAsync(rig, ct)).ShouldBe(1, "the relaunched attempt's slot is released");
+        direct.Releases.ShouldHaveSingleItem().Request.ShouldBe(new PhoneHomeWorkspaceSlotReleaseRequest("ws-01", 1, taskId, TaskSettled: true));
+        (await rig.ReadTaskAsync(taskId)).WorktreePath.ShouldBe(WindowsSlotCheckout.Released(taskId));
     }
 
     /// <summary>
-    /// CARD-2140 S3a D-1. A requeue that lands while the runner is answering the release: the runner has freed the slot,
-    /// but the stamp is conditional on the task still being finished on the same attempt, so the live attempt is never
-    /// moved to the released marker, and the dispatcher holds it instead of launching it in the freed slot.
+    /// CARD-2140 S3b-1 (d). Once a release has been asked (the claim is committed before it is sent), the runner may free the
+    /// slot by itself after a deferral, so a requeued attempt is never launched there: it is held. The pass asks the runner
+    /// again for the claimed, queued task, and once the runner confirms, the task goes back to the pending sentinel and leases
+    /// a new slot at the canonical branch tip.
     /// </summary>
     [Test]
-    public async Task C2140_Direct_slot_requeue_during_release_keeps_the_record_and_is_held(CancellationToken ct)
+    public async Task C2140_Direct_slot_requeue_after_a_release_request_is_held_then_leases_again(CancellationToken ct)
     {
-        var (rig, direct, taskId, slot) = await SettledDirectSlotAsync(ct);
+        var (rig, direct, taskId, _) = await SettledDirectSlotAsync(ct);
+        await using var owned = rig;
+        direct.ReleaseReplies.Enqueue(new PhoneHomeWorkspaceSlotReleaseResponse("deferred", "ws-01", 1, "1"));
+        (await ReleasePassAsync(rig, ct)).ShouldBe(0);
+        (await rig.ReadTaskAsync(taskId)).RemoteWorktreePath.ShouldBeNull("the release is claimed before it is sent");
+
+        await RetryAsync(rig, taskId, ct);
+        await TickHeldNotLaunchedAsync(rig, taskId, ct);
+        direct.ReleaseReplies.Enqueue(new PhoneHomeWorkspaceSlotReleaseResponse("deferred", "ws-01", 1, "2"));
+        (await ReleasePassAsync(rig, ct)).ShouldBe(0);
+        direct.Releases.Count.ShouldBe(2, "a requeued task whose release was asked is asked again");
+        await TickHeldNotLaunchedAsync(rig, taskId, ct);
+
+        direct.ReleaseReplies.Enqueue(new PhoneHomeWorkspaceSlotReleaseResponse("released", "ws-01", 1));
+        (await ReleasePassAsync(rig, ct)).ShouldBe(1);
+        await LeasesAgainAsync(rig, direct, taskId, ct);
+    }
+
+    /// <summary>
+    /// CARD-2140 S3a D-1, S3b-1 (d). A requeue that lands while the runner answers the release: the stamp is conditional on the
+    /// task still being finished, so the live attempt is never stamped or moved to the released marker. In the same pass the
+    /// claimed, queued task goes back to the pending sentinel and then leases a new slot.
+    /// </summary>
+    [Test]
+    public async Task C2140_Direct_slot_requeue_during_release_leases_a_new_slot(CancellationToken ct)
+    {
+        var (rig, direct, taskId, _) = await SettledDirectSlotAsync(ct);
         await using var owned = rig;
         direct.BeforeReleaseReply = () => RetryAsync(rig, taskId, ct);
         direct.ReleaseReplies.Enqueue(new PhoneHomeWorkspaceSlotReleaseResponse("released", "ws-01", 1));
-        (await ReleasePassAsync(rig, ct)).ShouldBe(0, "the task changed before the answer was stored");
+        (await ReleasePassAsync(rig, ct)).ShouldBe(1, "the runner confirmed the release");
+        direct.BeforeReleaseReply = null;
         direct.Releases.Count.ShouldBe(1);
-
         var requeued = await rig.ReadTaskAsync(taskId);
         requeued.Status.ShouldBe(AgentTaskStatus.Queued);
-        requeued.RemoteWorkspaceSlotReleasedAt.ShouldBeNull("a live attempt never gets the release stamp");
-        requeued.WorktreePath.ShouldBe(slot, "a live attempt is never moved to the released marker");
-        await TickHeldNotLaunchedAsync(rig, taskId, ct);
+        requeued.WorktreePath.ShouldNotBe(WindowsSlotCheckout.Released(taskId), "a live attempt is never moved to the released marker");
+        await LeasesAgainAsync(rig, direct, taskId, ct);
     }
 
-    /// <summary>CARD-2140 S3a D-1. A retry after the release never launches in the released marker path.</summary>
+    /// <summary>CARD-2140 S3b-1 (d). A retry after the release goes back to the pending sentinel and leases a new slot.</summary>
     [Test]
-    public async Task C2140_Direct_slot_requeue_after_release_is_held(CancellationToken ct)
+    public async Task C2140_Direct_slot_requeue_after_release_leases_a_new_slot(CancellationToken ct)
     {
         var (rig, direct, taskId, _) = await SettledDirectSlotAsync(ct);
         await using var owned = rig;
         direct.ReleaseReplies.Enqueue(new PhoneHomeWorkspaceSlotReleaseResponse("released", "ws-01", 1));
         (await ReleasePassAsync(rig, ct)).ShouldBe(1);
+        (await rig.ReadTaskAsync(taskId)).WorktreePath.ShouldBe(WindowsSlotCheckout.Released(taskId));
 
         await RetryAsync(rig, taskId, ct);
-        await TickHeldNotLaunchedAsync(rig, taskId, ct);
-        (await rig.ReadTaskAsync(taskId)).WorktreePath.ShouldBe(WindowsSlotCheckout.Released(taskId));
+        await LeasesAgainAsync(rig, direct, taskId, ct);
+    }
+
+    /// <summary>
+    /// CARD-2140 S3b-1 (e), review 705619e1 N-1. A direct slot the runner keeps refusing as <c>generation_mismatch</c> (it was
+    /// re-leased after an unrecorded release) becomes <c>ReleaseStuck</c> after the bounded attempts, and the record names the
+    /// operator route on runner <c>desktop</c>. The operator's record-release stamps the release and retires the path.
+    /// </summary>
+    [Test]
+    public async Task C2140_Direct_slot_stuck_release_is_recorded_on_desktop(CancellationToken ct)
+    {
+        var (rig, direct, taskId, _) = await SettledDirectSlotAsync(ct);
+        await using var owned = rig;
+        for (var attempt = 1; attempt <= WorkspaceSlotReleaseService.UnknownSlotAttempts; attempt++)
+        {
+            direct.ReleaseFailures.Enqueue(new ConflictException(WorkspaceSlotCodes.GenerationMismatch + ": slot ws-01 is at generation 2."));
+            (await ReleasePassAsync(rig, ct)).ShouldBe(0);
+        }
+        direct.Releases.Count.ShouldBe(WorkspaceSlotReleaseService.UnknownSlotAttempts);
+        (await rig.EventsAsync(taskId, AgentTaskEventType.Warning)).ShouldContain(e =>
+            e.Detail.StartsWith(WorkspaceSlotCodes.ReleaseStuck + ": ", StringComparison.Ordinal)
+            && e.Detail.Contains("POST /api/session-runners/desktop/workspace-slots/ws-01/record-release", StringComparison.Ordinal));
+        (await ReleasePassAsync(rig, ct)).ShouldBe(0);
+        direct.Releases.Count.ShouldBe(WorkspaceSlotReleaseService.UnknownSlotAttempts, "a stuck release is not asked again");
+
+        await using (var db = rig.NewDb())
+            await WorkspaceSlotReleaseService.RecordOperatorReleaseAsync(new WorkspaceSlotReleaseStore(db), new EfUnitOfWork(db),
+                new EfSetBasedWriter(db), rig.Clock, RunnerPlatformWire.DesktopId, "ws-01", taskId, 1, "re-leased by the runner", "operator", ct);
+        var recorded = await rig.ReadTaskAsync(taskId);
+        recorded.RemoteWorkspaceSlotReleasedAt.ShouldNotBeNull();
+        recorded.WorktreePath.ShouldBe(WindowsSlotCheckout.Released(taskId), "the old task never resolves to the reused slot");
+    }
+
+    /// <summary>
+    /// The requeued task is pending again and its next lease is a new slot for its new attempt at the canonical branch tip
+    /// (the fixture's Git answers every rev-parse with 40 ones), then it launches there with a null session runner.
+    /// </summary>
+    private static async Task LeasesAgainAsync(Rig rig, ScriptedDirectSlots direct, Guid taskId, CancellationToken ct)
+    {
+        var pending = await rig.ReadTaskAsync(taskId);
+        pending.Status.ShouldBe(AgentTaskStatus.Queued);
+        pending.WorktreePath.ShouldBe(WindowsSlotCheckout.Pending(taskId), "back to the pending sentinel");
+        pending.RemoteWorktreePath.ShouldBeNull();
+        pending.RemoteWorkspaceSlotId.ShouldBeNull();
+        pending.RemoteWorkspaceSlotReleasedAt.ShouldBeNull();
+        var next = Path.Combine(Path.GetTempPath(), "c2140-rearm-" + taskId.ToString("N")[..8], "workspace-slots", "ws-02");
+        direct.Replies.Enqueue(_ => next);
+        var leases = direct.Requests.Count;
+        await rig.TickAsync().WaitAsync(TimeSpan.FromSeconds(30), ct);
+        await rig.Preparer.WhenIdleAsync(ct).WaitAsync(TimeSpan.FromSeconds(30), ct);
+        direct.Requests.Count.ShouldBe(leases + 1, "a new lease");
+        var lease = direct.Requests[^1];
+        lease.Binding.ShouldNotBeNull();
+        lease.Binding.Attempt.ShouldBe(pending.Attempt);
+        lease.Sha.ShouldBe(new string('1', 40), "the lease pins the canonical branch tip");
+        await rig.TickAsync().WaitAsync(TimeSpan.FromSeconds(30), ct);
+        var relaunched = await rig.ReadTaskAsync(taskId);
+        relaunched.Status.ShouldBe(AgentTaskStatus.Dispatched, relaunched.FailureReason);
+        relaunched.WorktreePath.ShouldBe(next);
+        relaunched.RunnerId.ShouldBeNull();
+        rig.Sink.Specs[^1].Cwd.ShouldBe(next);
+    }
+
+    /// <summary>The task settled: Succeeded, with its session stopped.</summary>
+    private static async Task SettleAsync(Rig rig, AgentTask task, CancellationToken ct)
+    {
+        await using var db = rig.NewDb();
+        await db.AgentTasks.Where(t => t.Id == task.Id).ExecuteUpdateAsync(set => set
+            .SetProperty(t => t.Status, AgentTaskStatus.Succeeded).SetProperty(t => t.CompletedAt, rig.Now), ct);
+        await db.AgentSessions.Where(s => s.Id == task.AgentSessionId).ExecuteUpdateAsync(set => set
+            .SetProperty(s => s.Status, SessionStatus.Stopped).SetProperty(s => s.EndedAt, rig.Now), ct);
     }
 
     /// <summary>A direct Investigate task leased ws-01, launched there, then settled with its session stopped.</summary>
@@ -406,13 +508,7 @@ public sealed class C0824WindowsSlotAdmissionTests
             var launched = await rig.ReadTaskAsync(taskId);
             launched.Status.ShouldBe(AgentTaskStatus.Dispatched);
             launched.WorktreePath.ShouldBe(slot);
-            await using (var db = rig.NewDb())
-            {
-                await db.AgentTasks.Where(t => t.Id == taskId).ExecuteUpdateAsync(set => set
-                    .SetProperty(t => t.Status, AgentTaskStatus.Succeeded).SetProperty(t => t.CompletedAt, rig.Now), ct);
-                await db.AgentSessions.Where(s => s.Id == launched.AgentSessionId).ExecuteUpdateAsync(set => set
-                    .SetProperty(s => s.Status, SessionStatus.Stopped).SetProperty(s => s.EndedAt, rig.Now), ct);
-            }
+            await SettleAsync(rig, launched, ct);
             return (rig, direct, taskId, slot);
         }
         catch
@@ -457,6 +553,8 @@ public sealed class C0824WindowsSlotAdmissionTests
         public List<PhoneHomeWorkspaceMirrorRequest> Requests { get; } = [];
         public Guid Store { get; set; } = store;
         public ConcurrentQueue<PhoneHomeWorkspaceSlotReleaseResponse> ReleaseReplies { get; } = new();
+        /// <summary>Refusals the runner answers before any reply in <see cref="ReleaseReplies"/>.</summary>
+        public ConcurrentQueue<Exception> ReleaseFailures { get; } = new();
         public List<DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotReleaseRequest>> Releases { get; } = [];
         /// <summary>Runs after the runner has acted on a release and before its answer reaches the server.</summary>
         public Func<Task>? BeforeReleaseReply { get; set; }
@@ -485,6 +583,8 @@ public sealed class C0824WindowsSlotAdmissionTests
             DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotReleaseRequest> request, CancellationToken ct)
         {
             lock (Releases) Releases.Add(request);
+            if (ReleaseFailures.TryDequeue(out var failure))
+                throw failure;
             var reply = ReleaseReplies.TryDequeue(out var next) ? next : throw new InvalidOperationException("unexpected release");
             if (BeforeReleaseReply is { } before)
                 await before();
