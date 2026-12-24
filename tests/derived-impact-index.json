@@ -26504,20 +26504,21 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs",
-      "classes": 161,
+      "classes": 162,
       "reason": "cap",
-      "owed": 136,
+      "owed": 137,
       "first": [
+        "AgentTaskLandRegistrationSafetyTests",
         "AgentTaskLandRemoteSourceRetentionATests",
         "AgentTaskLandRemoteSourceRetentionBTests",
         "AgentTaskLandRemoteSourceRetentionCTests",
         "AgentTaskLandRemovalMatrixTests",
         "AgentTaskLandTargetRaceTests",
         "AgentTaskLocalMergeSafetyTests",
-        "AgentTaskScopeOverlapCreateTests",
-        "AgentTaskWorktreeBaseCreateTests"
+        "AgentTaskScopeOverlapCreateTests"
       ],
       "owedClasses": [
+        "AgentTaskLandRegistrationSafetyTests",
         "AgentTaskLandRemoteSourceRetentionATests",
         "AgentTaskLandRemoteSourceRetentionBTests",
         "AgentTaskLandRemoteSourceRetentionCTests",
@@ -60969,6 +60970,30 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.Projects.Tests/Antiphon.Server.Projects.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Projects.Tests/Application/ProjectReadinessTests.PathIdentity.cs",
+      "classes": [
+        "ProjectReadinessCollationTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Projects.Tests/Application/ProjectReadinessTests.cs",
+      "classes": [
+        "ProjectReadinessCollationTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Projects.Tests/Application/ProjectSetupServiceTests.cs",
+      "classes": [
+        "ProjectSetupValidationTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Quotas.Tests/Antiphon.Server.Quotas.Tests.csproj",
       "classes": [
         "ReleaseImpactRuntimeTests",
@@ -62396,6 +62421,37 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/CardFilePrivacyWorld.cs",
+      "classes": [
+        "CardFileBoardLookupTests",
+        "CardFileIgnoreAcceptanceTests",
+        "CardFileIgnoreTests",
+        "CardFilePrivacyBoundaryAcceptanceTests",
+        "CardFilePrivacyConcurrencyTests",
+        "CardFilePrivacyGitTests",
+        "CardFilePrivacyHostedServiceTests",
+        "CardFilePrivacyOwnershipAcceptanceTests",
+        "CardFilePrivacyOwnershipTests",
+        "CardFilePrivacyPathTests",
+        "CardFilePrivacyPersistenceTests",
+        "CardFilePrivacyRecoveryTests",
+        "CardFilePrivacySyncAcceptanceTests",
+        "CardFilePrivacySyncTests",
+        "CardPrivateNotesBoundaryTests",
+        "ProjectSetupServiceTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/CardFileTestRepository.cs",
+      "classes": [
+        "CardFileBoardLookupTests",
+        "CardFileIgnoreAcceptanceTests",
+        "CardFilePrivacyConcurrencyTests",
+        "CardFilePrivacyHostedServiceTests",
+        "ProjectSetupServiceTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/ChannelOutboundPumpTestFactory.cs",
       "classes": [
         "AgentTaskReplyIntegrationTests",
@@ -62495,6 +62551,37 @@
         "CheckNoteDeliveryHandoffTests",
         "SessionMessageQueueDeliveredSpillRecoveryTests",
         "SessionMessageQueueDeliveredSpillTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/ExpectationDeliveryFixture.cs",
+      "classes": [
+        "ClaudeDialogDeliveryTests",
+        "ClaudeDialogWatchdogCanaryTests",
+        "ExpectationDirectDeliveryTests",
+        "ExpectationHoldReleaseEndpointTests",
+        "ExpectationReceiptTests",
+        "ExpectationResponsePostgresTests",
+        "ExpectationWatchdogJobTests",
+        "ExpectationWatchdogScenarioTests",
+        "ProjectCascadeForeignKeyTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/ExpectationTestWorld.cs",
+      "classes": [
+        "ExpectationDebtTests",
+        "ExpectationEpisodeTests",
+        "ExpectationEscalationTests",
+        "ExpectationLedgerTests",
+        "ExpectationNoteDebtTests",
+        "ExpectationObservationAdapterTests",
+        "ExpectationSchedulingTests",
+        "ExpectationSnapshotTests",
+        "ExpectationStatusTests",
+        "ExpectationWatchdogJobTests",
+        "ExpectationWatchdogScenarioTests",
+        "PermissionWaitTests"
       ]
     },
     {
@@ -64622,40 +64709,9 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Application/ExpectationDeliveryFixture.cs",
-      "classes": [
-        "ClaudeDialogDeliveryTests",
-        "ClaudeDialogWatchdogCanaryTests",
-        "ExpectationDirectDeliveryTests",
-        "ExpectationHoldReleaseEndpointTests",
-        "ExpectationReceiptTests",
-        "ExpectationResponsePostgresTests",
-        "ExpectationWatchdogJobTests",
-        "ExpectationWatchdogScenarioTests",
-        "ProjectCascadeForeignKeyTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Application/ExpectationEscalationTests.cs",
       "classes": [
         "ExpectationOperatorDeliveryUnitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/ExpectationTestWorld.cs",
-      "classes": [
-        "ExpectationDebtTests",
-        "ExpectationEpisodeTests",
-        "ExpectationEscalationTests",
-        "ExpectationLedgerTests",
-        "ExpectationNoteDebtTests",
-        "ExpectationObservationAdapterTests",
-        "ExpectationSchedulingTests",
-        "ExpectationSnapshotTests",
-        "ExpectationStatusTests",
-        "ExpectationWatchdogJobTests",
-        "ExpectationWatchdogScenarioTests",
-        "PermissionWaitTests"
       ]
     },
     {
@@ -65101,24 +65157,6 @@
       "path": "tests/Antiphon.Tests/Application/PostLandMutationWorktreeTests.cs",
       "classes": [
         "PostLandMutationDeliveryTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/ProjectReadinessTests.PathIdentity.cs",
-      "classes": [
-        "ProjectReadinessCollationTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/ProjectReadinessTests.cs",
-      "classes": [
-        "ProjectReadinessCollationTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/ProjectSetupServiceTests.cs",
-      "classes": [
-        "ProjectSetupValidationTests"
       ]
     },
     {
@@ -67651,37 +67689,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/TestHelpers/CardFilePrivacyWorld.cs",
-      "classes": [
-        "CardFileBoardLookupTests",
-        "CardFileIgnoreAcceptanceTests",
-        "CardFileIgnoreTests",
-        "CardFilePrivacyBoundaryAcceptanceTests",
-        "CardFilePrivacyConcurrencyTests",
-        "CardFilePrivacyGitTests",
-        "CardFilePrivacyHostedServiceTests",
-        "CardFilePrivacyOwnershipAcceptanceTests",
-        "CardFilePrivacyOwnershipTests",
-        "CardFilePrivacyPathTests",
-        "CardFilePrivacyPersistenceTests",
-        "CardFilePrivacyRecoveryTests",
-        "CardFilePrivacySyncAcceptanceTests",
-        "CardFilePrivacySyncTests",
-        "CardPrivateNotesBoundaryTests",
-        "ProjectSetupServiceTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/CardFileTestRepository.cs",
-      "classes": [
-        "CardFileBoardLookupTests",
-        "CardFileIgnoreAcceptanceTests",
-        "CardFilePrivacyConcurrencyTests",
-        "CardFilePrivacyHostedServiceTests",
-        "ProjectSetupServiceTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/TestHelpers/ChannelOutboundEvidenceAccounting.cs",
       "classes": [
         "ChannelOutboundEvidenceAccountingTests"
@@ -68160,9 +68167,9 @@
         "AgentTaskLandPersistenceFailureTests",
         "AgentTaskLandPreparationIdentityTests",
         "AgentTaskLandRefusedRetryTests",
-        "AgentTaskLandRegistrationSafetyTests",
         "CapacityAdmissionLifecycleTests",
-        "NightlyCoreGoldenTests"
+        "NightlyCoreGoldenTests",
+        "ProjectReadinessTests"
       ]
     },
     {

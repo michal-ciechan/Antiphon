@@ -523,6 +523,9 @@
     ],
     "tests/Antiphon.Server.LandCleanup.Tests/Antiphon.Server.LandCleanup.Tests.csproj": [
       "server"
+    ],
+    "tests/Antiphon.Server.Projects.Tests/Antiphon.Server.Projects.Tests.csproj": [
+      "server"
     ]
   },
   "batches": [
@@ -584,6 +587,7 @@
     "tests/Antiphon.Server.LandDelivery.Tests/Antiphon.Server.LandDelivery.Tests.csproj",
     "tests/Antiphon.Server.LandProtocol.Tests/Antiphon.Server.LandProtocol.Tests.csproj",
     "tests/Antiphon.Server.LandCleanup.Tests/Antiphon.Server.LandCleanup.Tests.csproj",
+    "tests/Antiphon.Server.Projects.Tests/Antiphon.Server.Projects.Tests.csproj",
     "tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj",
     "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj",
     "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",

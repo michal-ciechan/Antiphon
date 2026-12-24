@@ -51,7 +51,7 @@ external SQL maintenance must publish an event or restart the process.
 | CP-1 | red tests | tests/Antiphon.Tests -> bin-c700/ | red-first | `/*/*/CardFileBoardLookupTests/*` | V-1,V-3 | 3 expected baseline failures | 3 | 4 |
 | CP-2 | implementation | tests/Antiphon.Tests -> bin-c700/ | card-files | `/*/*/(CardFile*)\|(CardTaskFile*)/*` | V-1,V-2,V-3 | full roster, 0 failures | 100 | 5 |
 | CP-3 | implementation | CP-2 | unit | `/*/*/*/*[Category=Unit]` | R-1 | full lane, 0 failures | 1992 | 5 |
-| CP-4 | implementation | CP-2 | event-producers | `/*/*/(ProjectServiceTests*)\|(ProjectSetupServiceTests*)\|(ProjectDeletionTests*)/*` | V-2 | Combined with CP-4-cards, all five classes, 0 failures | 13 | 3 |
+| CP-4 | implementation | `tests/Antiphon.Server.Projects.Tests -> bin-c0700-projects-cp-4/` | event-producers | `/*/*/(ProjectServiceTests*)\|(ProjectSetupServiceTests*)\|(ProjectDeletionTests*)/*` | V-2 | Combined with CP-4-cards, all five classes, 0 failures | 33 | 3 |
 | CP-4-cards | implementation | `tests/Antiphon.Server.Cards.Tests -> bin-cards-cp-4/` | event-producers-cards | `/*/*/(BoardProjectArchiveTests*)\|(BoardServiceIntegrationTests*)/*` | V-2 | Run the selected card and board cases. Apply the combined expectation in CP-4. | 17 | 3 |
 
 CP-4 was added before execution because the implementation touched those mutation
@@ -161,7 +161,7 @@ on `feat/card-task-77bbad75` in `/work/worktrees/task-77bbad75`.
 | CP-R1 | red tests | tests/Antiphon.Tests -> bin-c700r/ | red-repair | `/*/*/CardFileBoardLookupTests/Repair2_*` | V-4 | sweep, tick, both commits, and land red | 9 | 8 |
 | CP-R2 | implementation | tests/Antiphon.Tests -> bin-c700r/ | repair | `/*/*/CardFileBoardLookupTests/Repair2_*` | V-4 | 23 passed, 0 failed | 23 | 6 |
 | CP-5 | implementation | CP-R2 rebuilt | card-files | `/*/*/(CardFile*)\|(CardTaskFile*)/*` | V-1,V-2,V-3,V-4 | roster; only the 20 CARD-0713 failures | 250 | 8 |
-| CP-6 | implementation | CP-5 | producers | `/*/*/(ProjectServiceTests*)\|(ProjectSetupServiceTests*)\|(ProjectDeletionTests*)/*` | V-2 | Combined with CP-6-cards, five classes; one CARD-0715 failure | 13 | 3 |
+| CP-6 | implementation | `tests/Antiphon.Server.Projects.Tests -> bin-c0700-projects-cp-6/` | producers | `/*/*/(ProjectServiceTests*)\|(ProjectSetupServiceTests*)\|(ProjectDeletionTests*)/*` | V-2 | Combined with CP-6-cards, five classes; one CARD-0715 failure | 33 | 3 |
 | CP-6-cards | implementation | `tests/Antiphon.Server.Cards.Tests -> bin-cards-cp-6/` | producers-cards | `/*/*/(BoardProjectArchiveTests*)\|(BoardServiceIntegrationTests*)/*` | V-2 | Run the selected card and board cases. Apply the combined expectation in CP-6. | 17 | 3 |
 | CP-7 | implementation | CP-5 | unit | `/*/*/*/*[Category=Unit]` | R-1 | full lane, 0 failures | 1992 | 5 |
 

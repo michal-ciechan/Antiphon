@@ -113,8 +113,6 @@ Antiphon.Tests.Application.AgentSessionServiceIntegrationTests
 Antiphon.Tests.Application.AgentSessionRuntimeTests
 # CARD-0487: historical allowance, headed slash-command reconciliation.
 Antiphon.Tests.Application.SlashCommandMenuReconciliationTests
-# CARD-0487: historical allowance, project readiness Git batch.
-Antiphon.Tests.Application.ProjectReadinessBatchTests
 # CARD-0487: historical allowance, smoke factory/container cost.
 Antiphon.Tests.SmokeTests
 # CARD-0487: historical allowance, AttentionService aggregate cost.

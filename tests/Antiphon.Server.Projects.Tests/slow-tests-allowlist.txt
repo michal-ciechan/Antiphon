@@ -1,0 +1,2 @@
+# CARD-0487: historical allowance, project readiness Git batch.
+Antiphon.Tests.Application.ProjectReadinessBatchTests

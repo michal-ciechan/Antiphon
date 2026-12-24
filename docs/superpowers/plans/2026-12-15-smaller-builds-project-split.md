@@ -799,3 +799,30 @@ Two attributes differ. LandingRemovalControlTests held the strict process limite
 The CARD-0448 ledger marks its rows as superseded and names the original rows. The CARD-0475 mutation rows name the originals too. CARD-1462 CP-21 already runs both original removal classes, so CP-20 only drops the operand. Completion wake CP-2 already runs the removal matrix, and its new CP-4-landcleanup row runs the cleanup retry cases. The cost and duration rosters lose three rows with 895 measured seconds. The CARD-1410 listing and the other discovery fixtures are frozen records and do not change.
 
 Verify discovery parity in the three projects: only the 106 cases above disappear, and every original case is still listed.
+
+### Step 5am — Project setup, readiness, settings and deletion
+
+Antiphon.Server.Projects.Tests covers project creation and its worker workspace default, project setup, the readiness checks and their path identity, and project and board deletion with its cascade. The ten classes have 203 cases: 8 unit and 195 integration. No case is limited to a platform.
+
+The four-day history at origin/master 6287169c43 shows one edit to the selected files. Step 5u changed ProjectReadinessTests.PathIdentity.cs, and the wait for that file is waived.
+
+These neighbours stay where they are:
+
+- AgentTaskProjectScopeTests tests task creation and changed during the window. CommitOnSettlePolicyTests tests tasks as well.
+- RemoteWorkspaceReadinessTests and its unit class test runner workspaces, and the unit class changed during the window.
+- The card file classes test card file publication. ProjectSetupServiceTests has two cases that use their helpers.
+- ProjectCommandTests and ProjectScriptWorkspaceTests test the command line.
+- GitRepositoryProbeBoundaryTests is a source guard and changed during the window.
+- Archive tests, store tests and WorkingDirectoryIdentityTests already have their projects: Cards, Persistence and WorkspacePaths.
+
+Four helpers move to Support because classes in Antiphon.Tests still use them: ExpectationDeliveryFixture, ExpectationTestWorld, CardFilePrivacyWorld and CardFileTestRepository. Antiphon.LiveClaude.Tests links the first two, and its links follow.
+
+The discovery hook defaults to four concurrent tests. Most classes share the default database of the assembly, so the Board key and the one case that runs alone are still necessary. The case that runs alone deletes every workflow template. The hook also warms the bridge model for ProjectCascadeForeignKeyTests.
+
+Git is the only child process. Three classes keep the git limiter. ProjectReadinessTests had no limiter, although 12 of its 83 cases start git: five run git init, and seven ask git about an existing plain directory. Those 12 methods now carry the git limiter, and the hook checks each one by name.
+
+In some of these cases git is only setup, and this step does not switch them. In ProjectReadinessTests, git init only prepares the repository, and only the plain directory case asserts the answer that git gives. Eight cases of ProjectSetupServiceTests start git only because setup asks about a plain directory. ProjectReadinessBatchTests needs real git in its batch case, because it counts the processes.
+
+ProjectSetupValidationTests has one case, and it runs the same body as ProjectSetupServiceTests.setup_rejects_a_subdirectory_of_a_git_repository. Only the category differs: the first is in the Unit lane and the second is Integration. The two prefilter cases of ProjectReadinessCollationTests call helpers of ProjectReadinessTests, but on a database with the C locale, so they are not repeats.
+
+The checkpoint tool redirects 26 plan rows that select these classes, and they do not change. Three more rows are in documents that the tool refuses to import, so no redirect can reach them: CARD-0590 CP-31 gets a companion, and CARD-0700 CP-4 and CP-6 build this project. No class of the Merge fixed subset and no impact table entry moves. The CARD-2082 entries for ProjectReadinessTests and ProjectSetupServiceTests are STAY and have no deferred owner obligations. Verify discovery parity, a build of Antiphon.LiveClaude.Tests, guard results and two full runs, one of them at the default of four.

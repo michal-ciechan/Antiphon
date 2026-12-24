@@ -32,8 +32,8 @@
   </ItemGroup>
   <ItemGroup>
     <!-- C680 (ClaudeDialogWatchdogCanaryTests): the real nudge delivery around a direct session runner. -->
-    <Compile Include="..\Antiphon.Tests\Application\ExpectationDeliveryFixture.cs" Link="Linked\Antiphon.Tests\ExpectationDeliveryFixture.cs" />
-    <Compile Include="..\Antiphon.Tests\Application\ExpectationTestWorld.cs" Link="Linked\Antiphon.Tests\ExpectationTestWorld.cs" />
+    <Compile Include="..\Antiphon.Tests.Support\TestHelpers\ExpectationDeliveryFixture.cs" Link="Linked\Antiphon.Tests\ExpectationDeliveryFixture.cs" />
+    <Compile Include="..\Antiphon.Tests.Support\TestHelpers\ExpectationTestWorld.cs" Link="Linked\Antiphon.Tests\ExpectationTestWorld.cs" />
     <Compile Include="..\Antiphon.Tests.Support\TestHelpers\BridgeQueueHarness.cs" Link="Linked\Antiphon.Tests\BridgeQueueHarness.cs" />
     <Compile Include="..\Antiphon.Tests.Support\TestHelpers\QueueTestClock.cs" Link="Linked\Antiphon.Tests\QueueTestClock.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\DirectSessionRunnerClient.cs" Link="Linked\Antiphon.Tests\DirectSessionRunnerClient.cs" />

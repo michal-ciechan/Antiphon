@@ -50,6 +50,7 @@ public partial class ProjectReadinessTests
     }
 
     [Test]
+    [ParallelLimiter<GitProcessSpawnLimit>]
     public async Task directory_ok_when_path_exists()
     {
         var temp = NewTemp();
@@ -77,6 +78,7 @@ public partial class ProjectReadinessTests
     }
 
     [Test]
+    [ParallelLimiter<GitProcessSpawnLimit>]
     public async Task git_repository_warning_when_plain_directory()
     {
         var temp = NewTemp();
@@ -95,6 +97,7 @@ public partial class ProjectReadinessTests
     }
 
     [Test]
+    [ParallelLimiter<GitProcessSpawnLimit>]
     public async Task git_repository_ok_when_toplevel()
     {
         var temp = NewTemp();
@@ -112,6 +115,7 @@ public partial class ProjectReadinessTests
     }
 
     [Test]
+    [ParallelLimiter<GitProcessSpawnLimit>]
     public async Task git_repository_warning_when_subdirectory()
     {
         var temp = NewTemp();
@@ -183,6 +187,7 @@ public partial class ProjectReadinessTests
     }
 
     [Test]
+    [ParallelLimiter<GitProcessSpawnLimit>]
     public async Task agent_counts_a_path_matched_agent_on_another_board()
     {
         var temp = NewTemp();
@@ -335,6 +340,7 @@ public partial class ProjectReadinessTests
     }
 
     [Test]
+    [ParallelLimiter<GitProcessSpawnLimit>]
     public async Task delegation_root_empty_list_is_warning()
     {
         var temp = NewTemp();
@@ -357,6 +363,7 @@ public partial class ProjectReadinessTests
     }
 
     [Test]
+    [ParallelLimiter<GitProcessSpawnLimit>]
     public async Task delegation_root_matching_root_is_ok()
     {
         var temp = NewTemp();
@@ -378,6 +385,7 @@ public partial class ProjectReadinessTests
     }
 
     [Test]
+    [ParallelLimiter<GitProcessSpawnLimit>]
     public async Task delegation_root_non_matching_root_is_warning()
     {
         var temp = NewTemp();
@@ -498,6 +506,7 @@ public partial class ProjectReadinessTests
     }
 
     [Test]
+    [ParallelLimiter<GitProcessSpawnLimit>]
     public async Task orchestrator_workspace_warns_when_declared_orchestrator_runs_in_the_checkout()
     {
         var temp = NewTemp();
@@ -529,6 +538,7 @@ public partial class ProjectReadinessTests
     }
 
     [Test]
+    [ParallelLimiter<GitProcessSpawnLimit>]
     public async Task orchestrator_workspace_ok_when_acknowledged()
     {
         var temp = NewTemp();
@@ -556,6 +566,7 @@ public partial class ProjectReadinessTests
     }
 
     [Test]
+    [ParallelLimiter<GitProcessSpawnLimit>]
     public async Task orchestrator_workspace_warns_dedicated_unapproved_when_cli_flag_is_absent()
     {
         var root = NewTemp();
@@ -625,6 +636,7 @@ public partial class ProjectReadinessTests
     }
 
     [Test]
+    [ParallelLimiter<GitProcessSpawnLimit>]
     public async Task can_dispatch_ignores_delegation_root_and_optional_rows()
     {
         var temp = NewTemp();
