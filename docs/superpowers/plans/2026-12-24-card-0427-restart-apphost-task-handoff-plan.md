@@ -283,6 +283,8 @@ totalTimeoutOverrideReason: CARD-0427 three rows at about twice their measured s
 
 Review round 1 repair (1452516d): CP-1 gains `A_still_running_result_is_not_an_end` (A-1, 64). CP-2 stays 33: `No_build_or_a_linked_allow_worktree_refuses_before_postgres_the_restart_or_the_verification` (D-1) replaces `Allow_worktree_warns_then_restarts_verifies_and_compares_in_that_order`, whose behaviour D-1 forbids.
 
+Review round 2 repair (3c93bc81 D-3): `Running_task_refuses_before_any_stop` (CP-1, still 64) now asserts the running-task stop guidance: LastRunTime more than 30 minutes old (at least twice the autostart waits, 300 + 120 + 180 s), both logs quiet, no launch lock and no `/health`.
+
 S1 red evidence: run CP-1's build and filter at the committed S1 SHA. The expected result is 64 executed (12 new plus 36 plus 16)
 and exactly the 12 new methods failed on their assertions. A build error or zero tests is not red. Then run the table at the
 committed S2 SHA, and CP-3 at S3. Validate the import once:
