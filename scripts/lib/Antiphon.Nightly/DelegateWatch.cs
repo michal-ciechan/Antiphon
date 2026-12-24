@@ -217,7 +217,7 @@ namespace Antiphon.Nightly
             return _openLock(path, token);
         }
 
-        internal static SafeFileHandle OpenLockHandle(string path, CancellationToken token)
+        internal static IDisposable OpenLockHandle(string path, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             if (OperatingSystem.IsWindows()) return OpenWindowsLock(path);
@@ -276,7 +276,7 @@ namespace Antiphon.Nightly
             return null;
         }
 
-        internal static SafeFileHandle OpenPosixLock(string path, OSPlatform platform, string architecture, CancellationToken token)
+        internal static IDisposable OpenPosixLock(string path, OSPlatform platform, string architecture, CancellationToken token)
         {
             const int readWrite = 2;
             const int alreadyExists = 17;
@@ -312,7 +312,7 @@ namespace Antiphon.Nightly
                     if (error == wouldBlock) throw new StateLockBusyException();
                     throw new IOException("cannot acquire lock file", error);
                 }
-                return handle;
+                return new PosixLockLease(handle);
             }
             catch
             {
@@ -438,6 +438,18 @@ namespace Antiphon.Nightly
                 : MacFstat(handle, out stat);
             if (result != 0) throw new IOException("cannot determine opened file type");
             if ((stat.Mode & UnixModeTypeMask) != UnixRegularFile) throw new NonRegularInputException();
+        }
+
+        private sealed class PosixLockLease(SafeFileHandle handle) : IDisposable
+        {
+            // flock belongs to the open file description, and a child the host forks during the watch keeps a
+            // copy of it until it execs. close() alone would leave the lock to that copy (CARD-2726).
+            public void Dispose()
+            {
+                if (handle.IsClosed) return;
+                Flock(handle, 8); // LOCK_UN
+                handle.Dispose();
+            }
         }
 
         private sealed class NonRegularInputException : IOException { }
