@@ -120,7 +120,7 @@ public sealed class C0824WindowsSlotCheckoutTests
         worktrees.Created.ShouldBeFalse("no card-task directory");
         git.Calls.All(call => call.Directory == task.RepoPath).ShouldBeTrue();
         git.Calls.ShouldContain(call => call.Arguments.Count > 2 && call.Arguments[0] == "branch"
-            && call.Arguments[^1] == "refs/heads/master");
+            && call.Arguments[call.Arguments.Count - 1] == "refs/heads/master");
     }
 
     private static DelegationSettings DirectOn() => new() { DesktopWorkspaceSlotsEnabled = true };
