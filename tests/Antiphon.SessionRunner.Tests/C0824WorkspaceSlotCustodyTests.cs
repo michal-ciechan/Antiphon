@@ -919,6 +919,7 @@ public sealed class C0824WorkspaceSlotCustodyTests
     [Arguments("rebase")]
     [Arguments("merge")]
     [Arguments("published rebase")]
+    [Arguments("apply rebase")]
     public async Task C2690_ReleaseKeepsUnpublishedAutostash(string shape, CancellationToken ct)
     {
         using var scratch = Create();
@@ -926,12 +927,32 @@ public sealed class C0824WorkspaceSlotCustodyTests
         var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
         var path = lease.Path;
         var work = Path.Combine(path, "a.txt");
+        string? onto = null;
+        if (shape == "apply rebase")
+        {
+            // Both sides add b.txt differently and are on origin, so only the autostash is unpublished.
+            File.WriteAllText(Path.Combine(path, "b.txt"), "theirs c2690");
+            onto = ScratchGit.CommitPath(path, "b.txt", "theirs", "c0824");
+            Git(path, "push", "origin", onto + ":refs/heads/c2690-onto");
+            Git(path, "reset", "--hard", "HEAD~1");
+            File.WriteAllText(Path.Combine(path, "b.txt"), "ours c2690");
+            var ours = ScratchGit.CommitPath(path, "b.txt", "ours", "c0824");
+            Git(path, "push", "origin", ours + ":refs/heads/c2690-ours");
+        }
         File.AppendAllText(work, "\nuncommitted c2690");
-        var rebase = shape != "merge";
-        var (exit, _, stderr) = rebase
-            ? GitExit(path, "rebase", "--autostash", "--exec", "exit 1", scratch.Base)
-            : GitExit(path, "merge", "--autostash", "-s", "ours", "--no-commit", scratch.ShaB);
-        var file = Path.Combine(GitDir(path), rebase ? "rebase-merge" : "", rebase ? "autostash" : "MERGE_AUTOSTASH");
+        var (exit, _, stderr) = shape switch
+        {
+            "merge" => GitExit(path, "merge", "--autostash", "-s", "ours", "--no-commit", scratch.ShaB),
+            "apply rebase" => GitExit(path, "rebase", "--apply", "--autostash", onto!),
+            _ => GitExit(path, "rebase", "--autostash", "--exec", "exit 1", scratch.Base),
+        };
+        var name = shape switch { "merge" => "MERGE_AUTOSTASH", "apply rebase" => "rebase-apply/autostash", _ => "rebase-merge/autostash" };
+        var file = Path.Combine(GitDir(path), name);
+        if (shape == "apply rebase")
+        {
+            exit.ShouldNotBe(0, "the b.txt conflict stops the rebase");
+            Git(path, "reset", "--hard");
+        }
         File.Exists(file).ShouldBeTrue(exit + ": " + stderr);
         var autostash = File.ReadAllText(file).Trim();
         File.ReadAllText(work).ShouldNotContain("c2690");
@@ -950,7 +971,7 @@ public sealed class C0824WorkspaceSlotCustodyTests
         var entry = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
         entry.Path.ShouldBe(path);
         entry.Reason.ShouldBe("unpushed");
-        entry.Error.ShouldContain(rebase ? "rebase-merge/autostash" : "MERGE_AUTOSTASH");
+        entry.Error.ShouldContain(name);
         File.ReadAllText(file).Trim().ShouldBe(autostash);
         Git(path, "stash", "list").ShouldBeEmpty();
     }

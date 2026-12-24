@@ -105,6 +105,8 @@ public sealed class C0824WorkspaceSlotTimeoutBudgetTests
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2690_ReleaseKeepsUnpublishedAutostash), "merge", 1.059, 2.021)]
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2690_ReleaseKeepsUnpublishedAutostash), "published rebase", 0.286, 0.382)]
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2690_SlotStashSurvivesRelease), "single", 0.235, 0.361)]
+    // CARD-2690 D-1, provisional until measured.
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2690_ReleaseKeepsUnpublishedAutostash), "apply rebase", 0.400, 0.400)]
     public void C0824_BudgetCoversMeasuredCase(string methodName, string caseName,
         double medianSeconds, double p95Seconds)
     {
