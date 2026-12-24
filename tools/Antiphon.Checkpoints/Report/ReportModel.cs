@@ -31,6 +31,11 @@ public sealed class ReportModel
     public List<ReportBuild> Builds { get; set; } = [];
     public List<ReportRow> Rows { get; set; } = [];
     public List<string> Unlisted { get; set; } = [];
+
+    // Rows that ran in the project that compiles their classes instead of the plan's. Omitted when there are none, so
+    // every other receipt keeps its bytes.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<RowRedirect>? Redirects { get; set; }
     public string? Evidence { get; set; }
     public bool CleanedOutputs { get; set; }
     public List<string> CleanupRefusals { get; set; } = [];

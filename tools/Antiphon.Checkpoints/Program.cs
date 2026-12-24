@@ -121,7 +121,7 @@ public static class Program
             case "coverage":
                 return new Coverage.CoverageCommand().Run(repo, options.Get("plan") ?? "", options.GetAll("tests").ToList(), options.Get("format") ?? "text", options.Get("checklist"), runtime?.Output ?? Console.Out);
             case "import":
-                return Import(options, repo);
+                return Import(options, repo, runtime.Output ?? Console.Out);
             case "run":
                 return await RunAndWait(options, repo, runtime).ConfigureAwait(false);
             case "start":
@@ -243,7 +243,7 @@ public static class Program
         return 0;
     }
 
-    private static int Import(ArgSet options, string repo)
+    private static int Import(ArgSet options, string repo, TextWriter output)
     {
         var plan = Required(options, "plan");
         var imported = PlanTableImporter.ImportFile(Path.IsPathRooted(plan) ? plan : Path.Combine(repo, plan));
@@ -263,6 +263,9 @@ public static class Program
             return ExitCodes.Invalid;
         }
         Console.WriteLine("imported " + imported.Manifest.Checkpoints.Count + " rows -> " + outPath);
+        // Report only: the written manifest keeps the plan's rows, and run and start resolve them against the tree they run in.
+        foreach (var line in Redirect(imported.Manifest, new RunRequest(), repo))
+            output.WriteLine(line);
         return ExitCodes.Green;
     }
 
@@ -271,6 +274,8 @@ public static class Program
         runtime ??= new CheckpointApp.Runtime();
         var context = runtime.CleanupContext;
         var (manifest, request) = LoadSelection(options, repo, context, runtime.CancellationToken);
+        foreach (var line in Redirect(manifest, request, repo))
+            (runtime.Output ?? Console.Out).WriteLine(line);
         return (await CheckpointApp.StartAsync(manifest, request, repo, (runtime.Output ?? Console.Out), runtime).ConfigureAwait(false)).ExitCode;
     }
 
@@ -279,6 +284,8 @@ public static class Program
         runtime ??= new CheckpointApp.Runtime();
         var context = runtime.CleanupContext;
         var (manifest, request) = LoadSelection(options, repo, context, runtime.CancellationToken);
+        foreach (var line in Redirect(manifest, request, repo))
+            (runtime.Output ?? Console.Out).WriteLine(line);
         var started = await CheckpointApp.StartAsync(manifest, request, repo, (runtime.Output ?? Console.Out), runtime).ConfigureAwait(false);
         if (started.ExitCode != 0)
             return started.ExitCode;
@@ -690,6 +697,26 @@ public static class Program
             ExpectedSourceSha = options.Get("expected-source-sha"),
             Source = new SourceEvidence { SourceMode = options.Has("strict-source") ? SourceEvidence.StrictMode : SourceEvidence.HeadMode },
         });
+    }
+
+    /// <summary>
+    /// Sends the selected rows to the projects that compile their classes (<see cref="RowRedirects"/>) and returns the
+    /// lines to print. A strict or baseline run proves its rows as the plan writes them, so nothing is redirected there.
+    /// </summary>
+    private static IReadOnlyList<string> Redirect(CheckpointManifest manifest, RunRequest request, string repo)
+    {
+        var proof = request.Source.SourceMode == SourceEvidence.StrictMode ? "a strict-source run"
+            : !string.IsNullOrWhiteSpace(request.Baseline) ? "a --baseline run" : null;
+        try
+        {
+            var lines = RowRedirects.Apply(manifest, request.Rows, repo, proof,
+                keepTotal: manifest.Timeouts.ExplicitTotalMinutes is not null || request.TotalTimeoutMinutes is not null);
+            if (manifest.Redirects is not null)
+                ManifestValidator.Validate(manifest, repo);
+            return lines;
+        }
+        catch (InvalidDataException ex)
+        { throw new ManifestValidationException("redirects", "refused: checkpoint-redirect: " + ex.Message); }
     }
 
     private static string ResolveRun(ArgSet options, string repo, CheckpointCleanupContext? context = null)

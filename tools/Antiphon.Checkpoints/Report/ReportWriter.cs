@@ -52,6 +52,8 @@ public static class ReportWriter
                 text.AppendLine($"SLOW CLASS {slow.ClassName} {(int)slow.Seconds}s tests={slow.Tests} ({row.Id})");
         }
 
+        foreach (var line in (model.Redirects ?? []).SelectMany(RowRedirects.Lines))
+            text.AppendLine(line);
         if (model.Budget is { } budget)
             text.AppendLine(FormattableString.Invariant($"BUDGET wall={budget.BudgetWallSeconds:F3}s execution={budget.ExecutionSeconds:F3}s admissionOnly={budget.AdmissionOnlySeconds:F3}s")
                 + (budget.TerminalReason is null ? "" : " reason=" + budget.TerminalReason));

@@ -78,6 +78,9 @@ public sealed class TestClassIndex
             new Site(file, NamespaceDeclaration.Matches(text).Select(match => match.Groups["name"].Value).DefaultIfEmpty("").ToArray()));
     }
 
+    /// <summary>Every declaring file, once per declared name.</summary>
+    public IEnumerable<Site> All => _sites.Values.SelectMany(sites => sites);
+
     /// <summary>The files that declare exactly this name.</summary>
     public IReadOnlyList<Site> Sites(string name) => _sites.TryGetValue(name, out var sites) ? sites : [];
 

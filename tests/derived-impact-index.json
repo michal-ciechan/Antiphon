@@ -25657,9 +25657,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestBase.Diagnostics.cs",
-      "classes": 94,
+      "classes": 95,
       "reason": "cap",
-      "owed": 69,
+      "owed": 70,
       "first": [
         "CheckpointProcessIdentityTests",
         "CheckpointReceiptSafetyTests",
@@ -25723,6 +25723,7 @@
         "ProcessDriverTests",
         "ProjectReportTests",
         "RerunPolicyTests",
+        "RowRedirectTests",
         "RowRunnerTests",
         "RowStreamingTests",
         "RowVerbTests",
@@ -25744,9 +25745,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestScope.cs",
-      "classes": 97,
+      "classes": 98,
       "reason": "cap",
-      "owed": 72,
+      "owed": 73,
       "first": [
         "CheckpointReceiptSafetyTests",
         "CheckpointReceiptStallBudgetTests",
@@ -25813,6 +25814,7 @@
         "ProjectReportTests",
         "RerunFilterHostTests",
         "RerunPolicyTests",
+        "RowRedirectTests",
         "RowRunnerTests",
         "RowStreamingTests",
         "RowVerbTests",
@@ -25834,18 +25836,18 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestSupport.cs",
-      "classes": 65,
+      "classes": 66,
       "reason": "cap",
-      "owed": 40,
+      "owed": 41,
       "first": [
+        "RowRedirectTests",
         "CheckpointCleanSourceTests",
         "PlanCoverageCommandTests",
         "RowStreamingTests",
         "RunCheckpointSourceScriptTests",
         "CheckpointLaunchCleanupTests",
         "PlanCoverageCensusTests",
-        "CheckpointToolCopyCleanupTests",
-        "WaitCommandTests"
+        "CheckpointToolCopyCleanupTests"
       ],
       "owedClasses": [
         "C2368CheckpointSlotLayoutTests",
@@ -25882,6 +25884,7 @@
         "PlanCoverageGoldenTests",
         "ProcessSpawnLimitTests",
         "RerunFilterHostTests",
+        "RowRedirectTests",
         "RowStreamingTests",
         "RunCheckpointSourceScriptTests",
         "ScriptModelSpawnLaneTests",
@@ -67744,7 +67747,8 @@
         "CheckpointCleanSourceTests",
         "MergeHighRadiusSubsetTests",
         "ProjectReportTests",
-        "ReportWriterTests"
+        "ReportWriterTests",
+        "RowRedirectTests"
       ]
     },
     {
