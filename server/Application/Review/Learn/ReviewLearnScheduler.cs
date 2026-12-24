@@ -6,8 +6,11 @@ using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Review.Learn;
 
-/// <summary>GitHub #205: what one scheduled tick did: the learn pass, and how many proposals the A/B gate moved on (0 with the gate off).</summary>
-public sealed record ReviewLearnTick(ReviewLearnRunDto Learned, int Advanced);
+/// <summary>
+/// GitHub #205: what one scheduled tick did: the learn pass, how many proposals the A/B gate moved on (0 with the gate off), and how many were
+/// found merged or closed on the code host.
+/// </summary>
+public sealed record ReviewLearnTick(ReviewLearnRunDto Learned, int Advanced, int Synced = 0);
 
 /// <summary>
 /// GitHub #191: the scheduled learn pass. Every <c>Review:Learn:IntervalMinutes</c> (GitHub #204, owner steer 2026-12-08: 60 by default; 0
@@ -92,6 +95,10 @@ public sealed class ReviewLearnScheduler(
     public async Task<ReviewLearnTick> TickAsync(CancellationToken ct)
     {
         await using var scope = ReviewSystemViewer.CreateScope(scopes, Actor);
+        // First, so that no A/B is started or decided for a proposal a person already merged or closed on the code host.
+        var synced = await scope.ServiceProvider.GetRequiredService<ReviewRuleChangeService>().SyncPullRequestsAsync(ct);
+        if (synced > 0)
+            logger.LogInformation("Review learn: {Synced} proposals were merged or closed on the code host", synced);
         var result = await scope.ServiceProvider.GetRequiredService<ReviewLearnService>().LearnAsync(ReviewLearnService.Scheduled, null, null, ct);
         if (result.Proposals.Count > 0)
             logger.LogInformation("Review learn pass {LearnRunId}: {Groups} signal groups, {Proposals} proposals, {PullRequests} pull requests",
@@ -103,6 +110,6 @@ public sealed class ReviewLearnScheduler(
             : 0;
         if (advanced > 0)
             logger.LogInformation("Review learn A/B gate: {Advanced} proposals changed state", advanced);
-        return new ReviewLearnTick(result, advanced);
+        return new ReviewLearnTick(result, advanced, synced);
     }
 }

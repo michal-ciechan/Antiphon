@@ -466,7 +466,7 @@ public static class ReviewLearnMerges
                 await binding.Host.MergeAsync(target, pr.HeadSha, string.IsNullOrWhiteSpace(eval.MergeMethod) ? "squash" : eval.MergeMethod.Trim(), commit, ct);
                 foreach (var p in all)
                 {
-                    (p.Status, p.Problem, p.UpdatedAt) = (ReviewLearnStatuses.Merged, null, now);
+                    (p.Status, p.Problem, p.UpdatedAt, p.MergedAt, p.MergedBy) = (ReviewLearnStatuses.Merged, null, now, now, decidedBy);
                     p.ProvenanceJson = WithProvenance(p.ProvenanceJson, "merge", decision.Length <= 2000 ? decision : decision[..2000]);
                 }
 
@@ -528,19 +528,28 @@ public static class ReviewLearnMerges
     public static async Task DecideAsync(IReviewLearnMergeStore store, CodeHostRouter router, ReviewSettings settings, ReviewGate gate, ReviewGateDecision decision,
         string decidedBy, DateTime now, CancellationToken ct)
     {
-        if (await store.TrackedProposalOfGateAsync(gate, ct) is not { } proposal)
-            return;
+        if (await store.TrackedProposalOfGateAsync(gate, ct) is { } proposal)
+            await DecideProposalAsync(store, router, settings, proposal, decision, decidedBy, now, ct);
+    }
+
+    /// <summary>
+    /// What <see cref="DecideAsync"/> does to the proposal itself; also the decision on the rule changes page, where a proposal may have no
+    /// gate. Returns why an approved proposal is not merged yet, or null.
+    /// </summary>
+    public static async Task<string?> DecideProposalAsync(IReviewLearnMergeStore store, CodeHostRouter router, ReviewSettings settings, ReviewLearnProposal proposal,
+        ReviewGateDecision decision, string decidedBy, DateTime now, CancellationToken ct)
+    {
         proposal.UpdatedAt = now;
         if (decision == ReviewGateDecision.Close)
         {
             (proposal.Status, proposal.Problem) = (ReviewLearnStatuses.Rejected, $"Rejected by {decidedBy} at its gate.");
-            return;
+            return null;
         }
 
         if (proposal.Status == ReviewLearnStatuses.Refused)
         {
             proposal.Problem = $"Approved by {decidedBy}, but a guard refuses this change ({proposal.Guard}); it is not merged: make it by hand.";
-            return;
+            return proposal.Problem;
         }
 
         proposal.Status = ReviewLearnStatuses.Approved;
@@ -549,16 +558,16 @@ public static class ReviewLearnMerges
             if (Switches(settings, proposal).OpenPullRequests is { Value: false } off)
             {
                 proposal.Problem = $"Approved by {decidedBy}; pull requests are {off.Describe()}, so no pull request is opened: make the change from its patch by hand.";
-                return;
+                return proposal.Problem;
             }
 
             var id8 = proposal.Id.ToString("N")[..8];
             await ReviewLearnPullRequests.OpenAsync(router, settings, [proposal], $"antiphon/learn-p{id8}", $"learn proposal {id8}, approved by {decidedBy}", null,
                 now, ct, decidedBy);
             if (proposal.PullRequestNumber is null)
-                return;
+                return proposal.Problem;
         }
 
-        await TryMergeAsync(store, router, settings, proposal, now, decidedBy, ct);
+        return await TryMergeAsync(store, router, settings, proposal, now, decidedBy, ct);
     }
 }

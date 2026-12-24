@@ -99,6 +99,9 @@ const MyReviewSettingsPage = lazy(() =>
 const ReviewContextMapPage = lazy(() =>
   import('./features/review/contextMap/ReviewContextMapPage').then((m) => ({ default: m.ReviewContextMapPage })),
 )
+const RuleChangesPage = lazy(() =>
+  import('./features/review/checks/RuleChangesPage').then((m) => ({ default: m.RuleChangesPage })),
+)
 const ReviewStatsPage = lazy(() =>
   import('./features/review/stats/ReviewStatsPage').then((m) => ({ default: m.ReviewStatsPage })),
 )
@@ -485,6 +488,16 @@ export default function App() {
                     <ErrorBoundary fallbackTitle="Review stats error">
                       <SuspenseBoundary variant="page">
                         <ReviewStatsPage />
+                      </SuspenseBoundary>
+                    </ErrorBoundary>
+                  }
+                />
+                <Route
+                  path="reviews/rule-changes"
+                  element={
+                    <ErrorBoundary fallbackTitle="Rule changes error">
+                      <SuspenseBoundary variant="page">
+                        <RuleChangesPage />
                       </SuspenseBoundary>
                     </ErrorBoundary>
                   }

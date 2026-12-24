@@ -132,6 +132,19 @@ public static class ReviewPolicyEndpoints
         learn.MapPost("/proposals/{id:guid}/eval", async (Guid id, ReviewLearnEvalService service, CancellationToken ct) =>
             Results.Ok(await service.EvalAsync(id, ct)));
 
+        // The rule changes page: the proposals with the disputes behind them and what happened to their checks since, and a person's actions.
+        learn.MapGet("/changes", async (string? repo, ReviewRuleChangeService service, CancellationToken ct) =>
+            Results.Ok(await service.ListAsync(repo, ct)));
+
+        learn.MapPost("/proposals/{id:guid}/decision", async (Guid id, ReviewRuleChangeDecisionRequest request, ReviewRuleChangeService service,
+            CancellationToken ct) => Results.Ok(await service.DecideAsync(id, request, ct)));
+
+        learn.MapPost("/proposals/{id:guid}/pull-request", async (Guid id, ReviewRuleChangeService service, CancellationToken ct) =>
+            Results.Ok(await service.OpenPullRequestAsync(id, ct)));
+
+        learn.MapPut("/proposals/{id:guid}/text", async (Guid id, ReviewRuleChangeEditRequest request, ReviewRuleChangeService service,
+            CancellationToken ct) => Results.Ok(await service.EditAsync(id, request, ct)));
+
         // GitHub #204: classify the replies on Antiphon's findings that have no learn signal yet (recorded before #190); idempotent, admin only.
         learn.MapPost("/backfill", async (ReviewLearnBackfillRequest? request, ReviewLearnBackfillService service, CancellationToken ct) =>
             Results.Ok(await service.BackfillAsync(request ?? new ReviewLearnBackfillRequest(), ct)));

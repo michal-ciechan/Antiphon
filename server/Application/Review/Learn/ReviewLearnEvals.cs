@@ -6,7 +6,7 @@ namespace Antiphon.Server.Application.Review.Learn;
 
 /// <summary>GitHub #192: one variant's row of the A/B table.</summary>
 public sealed record ReviewLearnEvalVariantRow(string Label, string EvalId, int Passed, int Cases, double? Recall, int MustNotPostFailures,
-    int MustNotPostTotal, int Noise, double? PlacementAccuracy, decimal CostUsd, decimal SavedUsd);
+    int MustNotPostTotal, int Noise, double? PlacementAccuracy, decimal CostUsd, decimal SavedUsd, int? MustFindTotal = null);
 
 /// <summary>GitHub #192: one case of the A/B: whether it passed without and with the patch, and which expectations changed.</summary>
 public sealed record ReviewLearnEvalCaseRow(string Case, bool New, string BaselineState, bool BaselinePassed, string CandidateState, bool CandidatePassed,
@@ -39,7 +39,8 @@ public static class ReviewLearnEvals
     public static ReviewLearnEvalVariantRow Row(string label, ReviewEvalScore score) =>
         new(label, score.EvalId, score.Passed, score.Cases.Count, score.Recall, score.Cases.Sum(ReviewEvalComparisons.MustNotPostFailures),
             score.Cases.Sum(c => c.Checks.Count(k => k.Expectation.StartsWith(ReviewEvalComparisons.MustNotPostPrefix, StringComparison.Ordinal))),
-            score.Noise, score.PlacementAccuracy, score.CostUsd, score.SavedUsd);
+            score.Noise, score.PlacementAccuracy, score.CostUsd, score.SavedUsd,
+            score.Cases.Sum(c => c.Checks.Count(k => k.Expectation.StartsWith(ReviewEvalComparisons.MustFindPrefix, StringComparison.Ordinal))));
 
     /// <summary>The signals read with a confidence below <paramref name="min"/> (a person's correction is sure; a regex reading has none and counts as low).</summary>
     public static IReadOnlyList<string> LowConfidence(IEnumerable<ReviewLearnSignal> signals, double min) => signals

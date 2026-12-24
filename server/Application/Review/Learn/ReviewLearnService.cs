@@ -460,6 +460,35 @@ public sealed class ReviewLearnService(
         provenance[ReviewLearnJustification.RepliesKey] = ReviewLearnJustification.Replies(signals, texts);
         proposal.ProvenanceJson = ReviewLearnProposals.ProvenanceJson(provenance);
 
+        var tried = await TryAsMergedAsync(context, bundle, change.Kind, check, change.Kind == ReviewLearnKinds.NewCheck ? change.NewCheckId : null, severity,
+            proposal.Target!, relative, text, ct);
+        if (tried.Guard is { } guard)
+        {
+            await RefuseAsync(proposal, context, guard, tried.Problem!, ct);
+            return;
+        }
+
+        if (tried.After is not { } after)
+        {
+            proposal.Problem = Cap(tried.Problem, 2000);
+            return;
+        }
+
+        // GitHub #204: a change that touches a locked or requiresHuman check, even indirectly, is never merged without a person.
+        proposal.AutoMergeBlock = AutoMergeBlock(context, after, proposal);
+        proposal.Status = ReviewLearnStatuses.Proposed;
+        proposal.Problem = null;
+    }
+
+    /// <summary>
+    /// The layers with <paramref name="text"/> in place of <paramref name="relative"/> on the proposal's layer: read (<c>After</c>), refused by a
+    /// guard (<c>Guard</c>, with <c>Problem</c> as why), or not applying (<c>Problem</c>). Changes nothing.
+    /// </summary>
+    private sealed record AsMerged(ReviewEffectiveConfigDto? After, string? Guard, string? Problem);
+
+    private async Task<AsMerged> TryAsMergedAsync(LearnContext context, ReviewBundle? bundle, string kind, ReviewCheck? check, string? newCheckId,
+        ReviewSeverity? severity, string target, string relative, string text, CancellationToken ct)
+    {
         // The layers as if the change were merged: the file in its layer's bundle (a repo bundle of its own when the repo has none yet).
         IReadOnlyList<ReviewBundle> Candidate(IReadOnlyList<ReviewBundle> bundles)
         {
@@ -469,7 +498,7 @@ public sealed class ReviewLearnService(
                 list[index] = list[index] with { Files = new Dictionary<string, string>(list[index].Files, StringComparer.Ordinal) { [relative] = text } };
             else
                 list.Add(new ReviewBundle(ReviewLayerKinds.Repo, context.Preview.Repo, context.Preview.Host, context.Preview.Repo, ReviewBundleLayout.RepoRoot,
-                    baseSha, true, null, new Dictionary<string, string>(StringComparer.Ordinal) { [relative] = text }, [])
+                    context.Preview.BaseSha ?? "", true, null, new Dictionary<string, string>(StringComparer.Ordinal) { [relative] = text }, [])
                     { Selected = "the repo's .antiphon/review at the base SHA" });
             return list;
         }
@@ -481,71 +510,104 @@ public sealed class ReviewLearnService(
         }
         catch (Exception ex) when (ex is HttpException or CodeHostException)
         {
-            proposal.Problem = Cap($"The layers could not be read with the change: {ex.Message}", 2000);
-            return;
+            return new(null, null, $"The layers could not be read with the change: {ex.Message}");
         }
 
-        switch (change.Kind)
+        switch (kind)
         {
             case ReviewLearnKinds.Severity:
                 if (after.Guards.Decisions.FirstOrDefault(d => d.Outcome == ReviewGuardDecision.Refused
                         && string.Equals(d.Target, check!.Id, StringComparison.OrdinalIgnoreCase)
                         && !context.View.Guards.Decisions.Any(b => b.Key == d.Key)) is { } refusedField)
                 {
-                    await RefuseAsync(proposal, context, refusedField.Guard + $" (set by {refusedField.GuardLayer})", refusedField.Describe(), ct);
-                    return;
+                    return new(null, refusedField.Guard + $" (set by {refusedField.GuardLayer})", refusedField.Describe());
                 }
 
                 if (after.Checks.FirstOrDefault(c => string.Equals(c.Id, check!.Id, StringComparison.OrdinalIgnoreCase)) is not { } changed
-                    || !string.Equals(changed.Severity, severity!.Value.ToString(), StringComparison.OrdinalIgnoreCase))
+                    || (severity is { } wanted
+                        ? !string.Equals(changed.Severity, wanted.ToString(), StringComparison.OrdinalIgnoreCase)
+                        : string.Equals(changed.Severity, check!.Severity.ToString(), StringComparison.OrdinalIgnoreCase)))
                 {
-                    proposal.Problem = $"The {ReviewBundleLayout.ChecksPatchFile} change does not set {check!.Id}'s severity once merged"
-                        + (after.Problems.Count > 0 ? $": {string.Join("; ", after.Problems.Take(3))}" : ".");
-                    return;
+                    return new(null, null, $"The {ReviewBundleLayout.ChecksPatchFile} change does not set {check!.Id}'s severity once merged"
+                        + (after.Problems.Count > 0 ? $": {string.Join("; ", after.Problems.Take(3))}" : "."));
                 }
 
                 break;
             case ReviewLearnKinds.NewCheck:
-                if (!after.Checks.Any(c => string.Equals(c.Id, change.NewCheckId, StringComparison.OrdinalIgnoreCase)))
+                if (!after.Checks.Any(c => string.Equals(c.Id, newCheckId, StringComparison.OrdinalIgnoreCase)))
                 {
-                    proposal.Problem = Cap($"The new check {change.NewCheckId} does not read once merged"
-                        + (after.Problems.Count > 0 ? $": {string.Join("; ", after.Problems.Take(3))}" : "."), 2000);
-                    return;
+                    return new(null, null, $"The new check {newCheckId} does not read once merged"
+                        + (after.Problems.Count > 0 ? $": {string.Join("; ", after.Problems.Take(3))}" : "."));
                 }
 
                 break;
             default:
-                var resolved = after.Prompts.FirstOrDefault(p => ReviewPromptTargets.Same(p.Target, proposal.Target!));
+                var resolved = after.Prompts.FirstOrDefault(p => ReviewPromptTargets.Same(p.Target, target));
                 var records = (resolved?.Patches ?? []).Where(r => r.File == relative).ToList();
                 if (records.FirstOrDefault(r => r.Outcome == ReviewPromptPatchRecord.Refused) is { } refused)
                 {
-                    await RefuseAsync(proposal, context, $"{refused.Guard ?? $"built-in lock {proposal.Target}#{refused.Anchor}"} (set by {refused.GuardLayer ?? ReviewPromptAnchors.BuiltIn})",
-                        $"@{refused.Op} {refused.Anchor} of {proposal.Target} is locked." + (refused.Problem is { } why ? $" {why}" : ""), ct);
-                    return;
+                    return new(null, $"{refused.Guard ?? $"built-in lock {target}#{refused.Anchor}"} (set by {refused.GuardLayer ?? ReviewPromptAnchors.BuiltIn})",
+                        $"@{refused.Op} {refused.Anchor} of {target} is locked." + (refused.Problem is { } why ? $" {why}" : ""));
                 }
 
                 if (records.FirstOrDefault(r => r.IsConflict) is { } conflict)
                 {
-                    proposal.Problem = Cap($"The patch does not apply: @{conflict.Op} {conflict.Anchor}: {conflict.Problem ?? conflict.Outcome}.", 2000);
-                    return;
+                    return new(null, null, $"The patch does not apply: @{conflict.Op} {conflict.Anchor}: {conflict.Problem ?? conflict.Outcome}.");
                 }
 
-                var before = context.View.Prompts.FirstOrDefault(p => ReviewPromptTargets.Same(p.Target, proposal.Target!));
+                var before = context.View.Prompts.FirstOrDefault(p => ReviewPromptTargets.Same(p.Target, target));
                 if (resolved is null || resolved.Text == before?.Text)
                 {
-                    proposal.Problem = $"The patch changed nothing in {proposal.Target} (the layers do not read it there).";
-                    return;
+                    return new(null, null, $"The patch changed nothing in {target} (the layers do not read it there).");
                 }
 
                 break;
         }
 
-        // GitHub #204: a change that touches a locked or requiresHuman check, even indirectly, is never merged without a person.
-        proposal.AutoMergeBlock = ReviewLearnProposals.AutoMergeBlock(context.Inputs.Guards, context.Inputs.Checks, after.PromptInputs?.Checks, proposal.CheckId,
-            proposal.Target) is { } block ? Cap($"Auto-merge never applies: {block}", 1000) : null;
-        proposal.Status = ReviewLearnStatuses.Proposed;
-        proposal.Problem = null;
+        return new(after, null, null);
     }
+
+    /// <summary>
+    /// A person's own text for a proposal that is in no pull request yet. It is checked against the layers as if merged, exactly as Antiphon's own
+    /// was, and refused (with the proposal left as it is) when a guard refuses it or it does not apply. It is then a new change: its A/B result is
+    /// gone and it waits for a new A/B. The caller saves.
+    /// </summary>
+    public async Task EditAsync(ReviewLearnProposal proposal, string text, CancellationToken ct)
+    {
+        if (proposal.PullRequestNumber is not null || proposal.FilePath is null || proposal.PatchText is null || proposal.Target is null
+            || proposal.Status is not (ReviewLearnStatuses.Proposed or ReviewLearnStatuses.Gated or ReviewLearnStatuses.Passed))
+            throw new ConflictException("Only a suggested change that is not being tested and is in no pull request can be edited here; edit it on its pull request.",
+                "review_rule_change_state");
+        text = text.ReplaceLineEndings("\n").TrimEnd() + "\n";
+        if (text.Trim().Length == 0 || text.Length > MaxEditChars)
+            throw new BadRequestException($"The change needs a text of at most {MaxEditChars} characters.", "review_rule_change_text");
+        var problems = new List<string>();
+        var context = proposal.RunId is { } runId ? await ContextAsync(runId, [], problems, ct) : null;
+        if (context is null)
+            throw new ConflictException(problems.FirstOrDefault() ?? "The run of this suggestion is gone, so the change cannot be checked.", "review_rule_change_state");
+        var written = ReviewLearnPullRequests.WrittenLayer(proposal);
+        var bundle = context.Inputs.Bundles.LastOrDefault(b => b.Kind == written);
+        var check = CheckOf(context, proposal.CheckId);
+        var newCheckId = proposal.Kind == ReviewLearnKinds.NewCheck ? proposal.Target[ReviewPromptTargets.CheckPrefix.Length..] : null;
+        if (proposal.Kind == ReviewLearnKinds.Severity && check is null)
+            throw new ConflictException($"The check {proposal.CheckId} is gone.", "review_rule_change_state");
+        var tried = await TryAsMergedAsync(context, bundle, proposal.Kind, check, newCheckId, null, proposal.Target,
+            ReviewLearnEvalService.BundleRelative(proposal.FilePath), text, ct);
+        if (tried.After is not { } after)
+            throw new BadRequestException(tried.Guard is null ? tried.Problem! : $"A guard refuses this change ({tried.Guard}): {tried.Problem}", "review_rule_change_text");
+        proposal.PatchText = text;
+        proposal.AutoMergeBlock = AutoMergeBlock(context, after, proposal);
+        (proposal.Status, proposal.Problem, proposal.UpdatedAt) = (ReviewLearnStatuses.Proposed, null, time.GetUtcNow().UtcDateTime);
+        (proposal.EvalJson, proposal.EvalResult, proposal.EvalCompletedAt) = (null, null, null);
+        proposal.ProvenanceJson = ReviewLearnMerges.WithProvenance(proposal.ProvenanceJson, "edited", $"by {viewer.Login} before its pull request was opened");
+    }
+
+    /// <summary>The longest text a person may give a suggested change.</summary>
+    public const int MaxEditChars = 20_000;
+
+    private static string? AutoMergeBlock(LearnContext context, ReviewEffectiveConfigDto after, ReviewLearnProposal proposal) =>
+        ReviewLearnProposals.AutoMergeBlock(context.Inputs.Guards, context.Inputs.Checks, after.PromptInputs?.Checks, proposal.CheckId, proposal.Target) is { } block
+            ? Cap($"Auto-merge never applies: {block}", 1000) : null;
 
     /// <summary>
     /// GitHub #179: a change a guard refuses is not proposed; its signals go to a <c>LearnProposal</c> gate on the run they came from,

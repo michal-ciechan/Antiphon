@@ -1888,6 +1888,9 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Learn.ReviewLearnCaseStore>();
         builder.Services.AddScoped<IReviewLearnEvalStore, ReviewLearnEvalStore>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Learn.ReviewLearnEvalService>();
+        // The rule changes page: the learn proposals with the disputes behind them, a person's actions, and pull requests merged on the code host.
+        builder.Services.AddScoped<IReviewRuleChangeStore, ReviewRuleChangeStore>();
+        builder.Services.AddScoped<Antiphon.Server.Application.Review.Learn.ReviewRuleChangeService>();
         // GitHub #204: the learn signal backfill of replies recorded before #190 (POST /api/review-learn/backfill).
         builder.Services.AddScoped<IReviewLearnBackfillStore, ReviewLearnBackfillStore>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Learn.ReviewLearnBackfillService>();

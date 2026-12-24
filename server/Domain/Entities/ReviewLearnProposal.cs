@@ -144,6 +144,12 @@ public sealed class ReviewLearnProposal
     public string? PullRequestUrl { get; set; }
     public string? Branch { get; set; }
 
+    /// <summary>When its pull request was merged (by the A/B gate, after a person approved, or on the code host itself); null until then.</summary>
+    public DateTime? MergedAt { get; set; }
+
+    /// <summary>The login of the person who approved or merged it; null when Antiphon merged it without a person.</summary>
+    public string? MergedBy { get; set; }
+
     /// <summary>Who started the learn pass (the viewer, or the instance's identity for a scheduled one).</summary>
     public string RequestedBy { get; set; } = "";
 

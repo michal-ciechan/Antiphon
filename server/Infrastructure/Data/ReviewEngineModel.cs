@@ -136,6 +136,7 @@ public partial class AppDbContext
             e.HasIndex(p => new { p.Status, p.EvalStartedAt });
             e.Property(p => p.PullRequestUrl).HasMaxLength(500);
             e.Property(p => p.Branch).HasMaxLength(200);
+            e.Property(p => p.MergedBy).HasMaxLength(200);
             e.Property(p => p.RequestedBy).HasMaxLength(200);
             e.HasIndex(p => new { p.Repo, p.CreatedAt });
             e.HasIndex(p => new { p.NormalizedKey, p.LayerKind });

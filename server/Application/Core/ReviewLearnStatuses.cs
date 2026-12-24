@@ -35,6 +35,9 @@ public static class ReviewLearnStatuses
     /// <summary>The states of a change that is on its way in or in (it counts for promotion on its layer); a gated one waits for a person.</summary>
     public static readonly IReadOnlyList<string> Open = [Proposed, AwaitingEval, Evaluating, Passed, Approved, Merged];
 
+    /// <summary>The states of a proposal whose pull request, when it has one, may still be merged or closed.</summary>
+    public static readonly IReadOnlyList<string> OnTheWay = [AwaitingEval, Evaluating, Passed, Approved, Gated];
+
     /// <summary>
     /// The states that keep the same change from being promoted to this layer again (a gated one waits for its person); <see cref="Open"/>
     /// ones also count for promotion from this layer.

@@ -4,12 +4,7 @@ import { useState } from 'react'
 import { TbArrowDownRight, TbArrowRight, TbArrowUpRight, TbChevronDown, TbChevronRight, TbClock } from 'react-icons/tb'
 import { PrRef } from '../../../shared/PrRef'
 import { RuleChangeDetail } from './RuleChangeDetail'
-import { effectOf, percent, scopeText, type Outcome, type RuleChange, type RuleChangeAction } from './ruleChange'
-
-/** One week of findings, over every check: how many were raised and how many people dismissed. */
-export interface DismissedWeek extends Outcome {
-  start: string
-}
+import { effectOf, percent, scopeText, type DismissedWeek, type Outcome, type RuleChange, type RuleChangeAction } from './ruleChange'
 
 const WEEK = 7 * 24 * 60 * 60_000
 /** Validated (dataviz validate_palette) in StatsTrend against the same card surfaces. */
@@ -27,7 +22,7 @@ const EFFECT = {
 function Effect({ c, fit }: { c: RuleChange; fit: boolean }) {
   const kind = effectOf(c)
   const { icon: Icon, color, says } = EFFECT[kind]
-  const n = (o?: Outcome) => (o ? `${o.dismissed} of ${o.raised}` : 'not known')
+  const n = (o?: Outcome | null) => (o ? `${o.dismissed} of ${o.raised}` : 'not known')
   return (
     <Tooltip label={`${says}. 30 days before: ${n(c.before)} dismissed. Since: ${n(c.since)}.`}>
       <Group gap={4} wrap="nowrap" w={fit ? undefined : 112}>
@@ -119,7 +114,7 @@ export function MergedRuleChanges({ items, weeks, now, onAct }: { items: RuleCha
   const n = (kind: string) => effects.filter((e) => e === kind).length
   return (
     <Stack gap="sm">
-      {weeks.length > 1 && (
+      {weeks.some((w) => w.raised > 0) && (
         <Paper withBorder radius="md" p="sm">
           <Group justify="space-between" wrap="nowrap" align="flex-start">
             <Text size="sm" fw={600}>Share of findings people dismissed</Text>

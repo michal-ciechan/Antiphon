@@ -205,7 +205,7 @@ public sealed class ScriptedCodeHost : ICodeHost
                 "main", pr.BaseSha, $"fix/pr-{pr.Number}", pr.HeadSha, $"https://github.example/acme/widgets/pull/{pr.Number}", pr.State, false,
                 RepositoryIdentity?.Invoke(target), pr.Labels.ToList())
             {
-                AuthorAssociation = pr.AuthorAssociation, MergeCommitSha = pr.MergeCommitSha, RequestedReviewers = pr.RequestedReviewers,
+                AuthorAssociation = pr.AuthorAssociation, MergeCommitSha = pr.MergeCommitSha, MergedByLogin = pr.MergedBy, RequestedReviewers = pr.RequestedReviewers,
             };
         }
     }
@@ -908,6 +908,9 @@ public sealed class ScriptedPr(int number, string title, string author, string b
 
     /// <summary>GitHub #239: the merge commit a merged PR reports.</summary>
     public string? MergeCommitSha { get; set; }
+
+    /// <summary>The login a merged PR reports as who merged it.</summary>
+    public string? MergedBy { get; set; }
     public IReadOnlyList<CodeHostChangedFile> Files { get; set; } = files;
     /// <summary>The PR's whole diff (base to head); a test sets it when a push changes it.</summary>
     public string Diff { get; set; } = diff;

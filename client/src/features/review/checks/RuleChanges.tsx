@@ -1,15 +1,17 @@
 import { Anchor, Box, Group, Paper, SegmentedControl, Stack, Text, UnstyledButton } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
 import { useState } from 'react'
-import { MergedRuleChanges, type DismissedWeek } from './MergedRuleChanges'
+import { Link } from 'react-router'
+import { MergedRuleChanges } from './MergedRuleChanges'
 import { DismissedBar, RuleChangeDetail } from './RuleChangeDetail'
-import { STAGE_TEXT, byDisputes, scopeText, stageOf, statusText, type RuleChange, type RuleChangeAction, type Stage } from './ruleChange'
+import { STAGE_TEXT, byDisputes, scopeText, stageOf, statusText, type DismissedWeek, type RuleChange, type RuleChangeAction,
+  type Stage } from './ruleChange'
 
 type Act = (c: RuleChange, action: RuleChangeAction, text?: string) => void
 
 function Row({ c, open, onOpen }: { c: RuleChange; open: boolean; onOpen: () => void }) {
   const status = statusText(c)
-  const n = c.disputes?.length ?? 0
+  const n = c.disputes.length
   return (
     <UnstyledButton w="100%" onClick={onOpen} px={6} py={5} mb={2} aria-current={open} data-testid={`rule-change-${c.id}`}
       style={{ borderRadius: 4, background: open ? 'var(--mantine-color-dark-5)' : undefined,
@@ -31,7 +33,8 @@ function Row({ c, open, onOpen }: { c: RuleChange; open: boolean; onOpen: () => 
 }
 
 /** A list on the left and the chosen change on the right; on a phone the change opens under its row. */
-function TwoPanes({ items, stages, now, onAct, none }: { items: RuleChange[]; stages: Stage[]; now: number; onAct: Act; none: string }) {
+function TwoPanes({ items, stages, now, busy, onAct, none }: { items: RuleChange[]; stages: Stage[]; now: number; busy?: string | null; onAct: Act
+  none: string }) {
   const phone = useMediaQuery('(max-width: 62em)', false)
   const [openId, setOpenId] = useState<string | null>(null)
   const groups = stages.map((stage) => ({ stage, list: items.filter((c) => stageOf(c) === stage).sort(byDisputes) }))
@@ -52,13 +55,14 @@ function TwoPanes({ items, stages, now, onAct, none }: { items: RuleChange[]; st
             {list.map((c) => (
               <Box key={c.id}>
                 <Row c={c} open={open?.id === c.id} onOpen={() => setOpenId(phone && openId === c.id ? null : c.id)} />
-                {phone && open?.id === c.id && <Box px={6} py={8}><RuleChangeDetail c={c} now={now} onAct={onAct} /></Box>}
+                {phone && open?.id === c.id && <Box px={6} py={8}><RuleChangeDetail c={c} now={now} busy={busy === c.id} onAct={onAct} /></Box>}
               </Box>
             ))}
           </Box>
         ))}
       </Paper>
-      {!phone && open && <Paper withBorder radius="md" p="sm"><RuleChangeDetail key={open.id} c={open} now={now} onAct={onAct} /></Paper>}
+      {!phone && open && <Paper withBorder radius="md" p="sm"><RuleChangeDetail key={open.id} c={open} now={now}
+        busy={busy === open.id} onAct={onAct} /></Paper>}
     </Box>
   )
 }
@@ -69,7 +73,8 @@ type Tab = 'suggested' | 'merged' | 'unused'
  * Changes to the checks that disputes suggest. Antiphon tests each one and opens its pull request by itself; a person can step in at any
  * point. Merged ones are kept apart, with what happened to the check since. The caller does the actions.
  */
-export function RuleChanges({ items, weeks, now, onAct }: { items: RuleChange[]; weeks: DismissedWeek[]; now: number; onAct: Act }) {
+export function RuleChanges({ items, total = items.length, weeks, now, busy, onAct }: { items: RuleChange[]; total?: number; weeks: DismissedWeek[]
+  now: number; busy?: string | null; onAct: Act }) {
   const [tab, setTab] = useState<Tab>('suggested')
   const count = (...stages: Stage[]) => items.filter((c) => stages.includes(stageOf(c))).length
   const needsYou = count('needs-you')
@@ -84,9 +89,10 @@ export function RuleChanges({ items, weeks, now, onAct }: { items: RuleChange[];
         {tab === 'suggested' && <Text size="xs" c="dimmed">
           {needsYou === 0 ? 'None needs you.' : `${needsYou} need${needsYou === 1 ? 's' : ''} you.`} Antiphon tests each one on old reviews
           and opens the pull request by itself.</Text>}
-        <Anchor size="xs" href="/reviews/policy" ml="auto">Review policy</Anchor>
+        {total > items.length && <Text size="xs" c="dimmed">Only the newest {items.length} of {total} are here.</Text>}
+        <Anchor component={Link} size="xs" to="/reviews/policy" ml="auto">Review policy</Anchor>
       </Group>
-      {tab === 'suggested' && <TwoPanes items={items} stages={['needs-you', 'antiphon']} now={now} onAct={onAct}
+      {tab === 'suggested' && <TwoPanes items={items} stages={['needs-you', 'antiphon']} now={now} busy={busy} onAct={onAct}
         none="No suggestions. They appear when a person wins a dispute, or asks for a rule in a reply." />}
       {tab === 'merged' && <MergedRuleChanges items={items.filter((c) => stageOf(c) === 'merged')} weeks={weeks} now={now} onAct={onAct} />}
       {tab === 'unused' && <TwoPanes items={items} stages={['unused']} now={now} onAct={onAct} none="None was dismissed or failed its test." />}

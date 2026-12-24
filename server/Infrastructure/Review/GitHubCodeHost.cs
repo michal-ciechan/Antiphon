@@ -2267,6 +2267,8 @@ public sealed class GitHubCodeHost(
             AuthorAssociation = Text(root, "author_association"),
             RequestedReviewers = RequestedReviewers(root),
             MergeCommitSha = state == CodeHostPullRequestState.Merged ? Text(root, "merge_commit_sha") : null,
+            MergedByLogin = root.TryGetProperty("merged_by", out var mergedBy) && mergedBy.ValueKind == JsonValueKind.Object
+                ? Text(mergedBy, "login") : null,
             ChangedFileCount = root.TryGetProperty("changed_files", out var changedFiles) &&
                 changedFiles.ValueKind == JsonValueKind.Number && changedFiles.TryGetInt32(out var count) ? count : null,
         };

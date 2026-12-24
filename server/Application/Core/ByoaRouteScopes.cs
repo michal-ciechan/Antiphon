@@ -105,6 +105,9 @@ public static class ByoaRouteScopes
         // GitHub #204: one proposal with its A/B table only reads; the backfill classifies replies (a decision call) and records learn signals,
         // so it is a write (and the handler needs a review policy administrator).
         new("GET", "/api/review-learn/proposals/{id}", ByoaScopes.ReviewsRead),
+        // The rule changes page only reads. Its actions (decision, pull-request, text) need a review policy administrator, which a key never is,
+        // so they are not listed: a key is refused.
+        new("GET", "/api/review-learn/changes", ByoaScopes.ReviewsRead),
         new("POST", "/api/review-learn/backfill", ByoaScopes.ReviewsWrite,
             Note: "Classifies replies without a learn signal and records signals; needs a review policy administrator."),
         // GitHub #192: the A/B eval gate starts eval runs and may merge the proposal's pull request or open a gate, so it is a write.

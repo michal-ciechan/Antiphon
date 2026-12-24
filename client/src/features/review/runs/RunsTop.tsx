@@ -90,6 +90,7 @@ export function RunsTop({
                   <Menu.Item component={Link} to="/reviews/repos">Repositories</Menu.Item>
                   <Menu.Item component={Link} to="/reviews/routing">Reviewer routing</Menu.Item>
                   <Menu.Item component={Link} to="/reviews/policy">Policy</Menu.Item>
+                  <Menu.Item component={Link} to="/reviews/rule-changes">Rule changes</Menu.Item>
                   <Menu.Label>Reports</Menu.Label>
                   <Menu.Item component={Link} to="/reviews/costs">Costs</Menu.Item>
                   <Menu.Item component={Link} to="/reviews/evals">Evals</Menu.Item>

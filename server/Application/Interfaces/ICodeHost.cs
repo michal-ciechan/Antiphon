@@ -486,6 +486,9 @@ public sealed record CodeHostPullRequest(
 
     /// <summary>GitHub #239: the commit the merge made on the base branch (merged PRs only): what environments are reached by.</summary>
     public string? MergeCommitSha { get; init; }
+
+    /// <summary>The login of who merged it (merged PRs only, and only where the code host says so).</summary>
+    public string? MergedByLogin { get; init; }
 }
 
 public enum CodeHostFileStatus

@@ -1,6 +1,6 @@
 import type { IconType } from 'react-icons'
 import {
-  TbAdjustments, TbBinaryTree, TbCalendarTime, TbChartBar, TbCoin, TbFlask, TbFolders, TbGavel, TbGitPullRequest, TbInbox,
+  TbAdjustments, TbBinaryTree, TbCalendarTime, TbChartBar, TbCoin, TbFlask, TbFolders, TbGavel, TbPencilCheck, TbGitPullRequest, TbInbox,
   TbLayoutDashboard, TbLayoutKanban, TbListCheck, TbMail, TbMap, TbMapSearch, TbMessages, TbRobot, TbRoute, TbServer, TbSettings,
   TbShieldCheck, TbSitemap, TbTestPipe,
 } from 'react-icons/tb'
@@ -52,6 +52,7 @@ export const MENU: MenuGroup[] = [
           { to: '/reviews/evals', label: 'Evals', icon: TbFlask },
           { to: '/reviews/repos', label: 'Repos', icon: TbFolders, owns: ['/reviews/teams', '/reviews/rules'] },
           { to: '/reviews/policy', label: 'Policy', icon: TbGavel },
+          { to: '/reviews/rule-changes', label: 'Rule changes', icon: TbPencilCheck },
           { to: '/reviews/routing', label: 'Model routing', icon: TbRoute },
           { to: '/reviews/coverage', label: 'Coverage', icon: TbShieldCheck },
           { to: '/reviews/context-map', label: 'Context map', icon: TbMapSearch },

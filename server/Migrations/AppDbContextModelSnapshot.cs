@@ -11356,6 +11356,13 @@ namespace Antiphon.Server.Migrations
                     b.Property<Guid>("LearnRunId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("MergedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("MergedBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<string>("Model")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");

@@ -8,20 +8,20 @@ import { PersonChip } from '../components/PersonChip'
 import { SectionLabel } from '../components/SectionLabel'
 import { fmtAgo } from '../reviewFormat'
 import { CheckLink } from './CheckLink'
-import { KIND_TEXT, reached, scopeText, stageOf, type RuleChange, type RuleChangeAction } from './ruleChange'
+import { KIND_TEXT, patchHunk, reached, scopeText, splitPatch, stageOf, type RuleChange, type RuleChangeAction, type RuleChangeReplay } from './ruleChange'
 
 export function DismissedBar({ c, w = 44 }: { c: RuleChange; w?: number }) {
   if (!c.raised) return null
-  const share = (c.dismissed ?? 0) / c.raised
+  const share = c.dismissed / c.raised
   return (
-    <Tooltip label={`In the last 90 days: raised ${c.raised} times, dismissed ${c.dismissed ?? 0} times`}>
+    <Tooltip label={`In the last 90 days: raised ${c.raised} times, dismissed ${c.dismissed} times`}>
       <Group gap={4} wrap="nowrap" style={{ flex: 'none' }}>
         <Box w={w} h={4} bg="dark.5" style={{ borderRadius: 2 }}>
           <Box h={4} w={`${share * 100}%`}
             style={{ borderRadius: 2, background: `var(--mantine-color-${share >= 0.5 ? 'danger'
               : share >= 0.25 ? 'warning' : 'gray'}-6)` }} />
         </Box>
-        <Text size="10px" c="dimmed" style={{ whiteSpace: 'nowrap' }}>{c.dismissed ?? 0} of {c.raised} dismissed</Text>
+        <Text size="10px" c="dimmed" style={{ whiteSpace: 'nowrap' }}>{c.dismissed} of {c.raised} dismissed</Text>
       </Group>
     </Tooltip>
   )
@@ -52,14 +52,32 @@ function Steps({ c, now }: { c: RuleChange; now: number }) {
   )
 }
 
+/** What the change does to the old reviews it was tried on. */
+function Replay({ r }: { r: RuleChangeReplay }) {
+  const lost = r.realLost > 0 ? `${r.realLost}${r.real ? ` of ${r.real}` : ''} real problem${(r.real ?? r.realLost) === 1 ? '' : 's'} missed`
+    : r.real ? `all ${r.real} real problems still found` : 'no real problem missed'
+  const parts = [
+    r.cases > 0 && { good: r.casesFixed === r.cases, says: r.cases === 1
+      ? `the review it came from goes ${r.casesFixed ? 'right' : 'wrong'} with it` : `${r.casesFixed === r.cases ? `all ${r.cases}` : `${r.casesFixed} of the ${r.cases}`} reviews it came from go right with it` },
+    r.falseAlarms > 0 && { good: true, says: `${r.falseAlarmsGone} of ${r.falseAlarms} false alarms gone` },
+    r.falseAlarmsNew > 0 && { good: false, says: `${r.falseAlarmsNew} new false alarm${r.falseAlarmsNew === 1 ? '' : 's'}` },
+    { good: r.realLost === 0, says: lost },
+  ].filter((p) => !!p)
+  return (
+    <Text size="xs">
+      {parts.map((p, i) => <span key={p.says}>{i > 0 && ' · '}<Text span inherit fw={600} c={p.good ? 'success.4' : 'danger.4'}>{p.says}</Text></span>)}
+    </Text>
+  )
+}
+
+const WON = { person: { says: 'dropped', color: 'success.4' }, antiphon: { says: 'stood', color: 'gray.5' } }
+
 /** One suggested change: how far it is, why, the change, its test on old reviews and the disputes behind it. */
-export function RuleChangeDetail({ c, now, onAct }: { c: RuleChange; now: number; onAct: (c: RuleChange, action: RuleChangeAction,
-  text?: string) => void }) {
+export function RuleChangeDetail({ c, now, busy = false, onAct }: { c: RuleChange; now: number; busy?: boolean
+  onAct: (c: RuleChange, action: RuleChangeAction, text?: string) => void }) {
   const [text, setText] = useState<string | null>(null)
-  const stage = stageOf(c)
-  const active = stage === 'needs-you' || stage === 'antiphon'
-  const disputes = c.disputes ?? []
-  const r = c.replay
+  const { head, body } = splitPatch(c)
+  const editing = text !== null
   return (
     <Stack gap="sm" data-testid="rule-change-detail">
       <Box>
@@ -70,22 +88,24 @@ export function RuleChangeDetail({ c, now, onAct }: { c: RuleChange; now: number
             <Badge size="xs" variant="light" color="cyan" tt="none">{KIND_TEXT[c.kind] ?? c.kind}</Badge>
             <DismissedBar c={c} w={70} />
           </Group>
-          {active && (
-            <Group gap={6}>
-              {stage === 'needs-you' && (
-                <Button size="compact-sm" fz="xs" leftSection={<TbCheck size={13} />} disabled={text !== null}
-                  onClick={() => onAct(c, 'approve')}>Approve and merge</Button>
-              )}
-              {!c.pullRequestNumber && (
-                <Button size="compact-sm" fz="xs" variant="default" leftSection={<TbGitPullRequest size={13} />} disabled={text !== null}
-                  onClick={() => onAct(c, 'pull-request')}>Open a pull request now</Button>
-              )}
-              <Button size="compact-sm" fz="xs" variant="default" leftSection={<TbPencil size={13} />}
-                onClick={() => setText(text === null ? (c.patchText ?? '') : null)}>{text === null ? 'Edit' : 'Cancel'}</Button>
-              <Button size="compact-sm" fz="xs" variant="subtle" color="gray" leftSection={<TbX size={13} />}
+          <Group gap={6}>
+            {c.mayApprove && (
+              <Button size="compact-sm" fz="xs" leftSection={<TbCheck size={13} />} disabled={editing} loading={busy}
+                onClick={() => onAct(c, 'approve')}>Approve and merge</Button>
+            )}
+            {c.mayOpenPullRequest && (
+              <Button size="compact-sm" fz="xs" variant="default" leftSection={<TbGitPullRequest size={13} />} disabled={editing || busy}
+                onClick={() => onAct(c, 'pull-request')}>Open a pull request now</Button>
+            )}
+            {c.mayEdit && (
+              <Button size="compact-sm" fz="xs" variant="default" leftSection={<TbPencil size={13} />} disabled={busy}
+                onClick={() => setText(editing ? null : body)}>{editing ? 'Cancel' : 'Edit'}</Button>
+            )}
+            {c.mayDismiss && (
+              <Button size="compact-sm" fz="xs" variant="subtle" color="gray" leftSection={<TbX size={13} />} disabled={busy}
                 onClick={() => onAct(c, 'dismiss')}>Dismiss</Button>
-            </Group>
-          )}
+            )}
+          </Group>
         </Group>
         <Text fw={700} size="md" mt={4} lh={1.3}>{c.summary}</Text>
         <Text size="xs" c="dimmed">For {scopeText(c)} · suggested {fmtAgo(c.createdAt, now)}</Text>
@@ -94,48 +114,43 @@ export function RuleChangeDetail({ c, now, onAct }: { c: RuleChange; now: number
       {c.problem && <Alert color="warning" variant="light" p={6}><Text size="xs">{c.problem}</Text></Alert>}
       <Box>
         <SectionLabel>Why</SectionLabel>
-        <Text size="sm" lh={1.45}>{c.why}</Text>
+        <Text size="sm" lh={1.45}>{c.why ?? 'Antiphon gave no reason.'}</Text>
       </Box>
       <Box>
         <SectionLabel right={c.filePath ? <Text size="10px" lh={1.5} ff="monospace" c="dimmed" truncate>{c.filePath}</Text>
           : undefined}>The change</SectionLabel>
-        {text === null ? c.patchText && <DiffHunk hunk={c.patchText} /> : (
+        {text === null ? (c.patchText ? <DiffHunk hunk={patchHunk(c)} />
+          : <Text size="xs" c="dimmed">Antiphon wrote no change.</Text>) : (
           <>
             <Textarea autosize minRows={4} aria-label="The change" value={text} onChange={(e) => setText(e.currentTarget.value)}
               styles={{ input: { fontFamily: 'monospace', fontSize: 11 } }} />
             <Button size="compact-xs" mt={6} disabled={!text.trim()}
-              onClick={() => { onAct(c, 'edit', text); setText(null) }}>Save the change</Button>
+              onClick={() => { onAct(c, 'edit', head + text); setText(null) }}>Save the change</Button>
           </>
         )}
       </Box>
       <Box>
         <SectionLabel>Tried on old reviews</SectionLabel>
-        {r ? (
-          <Text size="xs">
-            <Text span inherit fw={600} c="success.4">{r.falseAlarmsGone} of {r.falseAlarms} false alarms gone</Text>
-            {' · '}
-            <Text span inherit fw={600} c={r.realLost > 0 ? 'danger.4' : 'success.4'}>
-              {r.realLost === 0 ? `all ${r.real} real problems still found` : `${r.realLost} of ${r.real} real problems missed`}</Text>
-          </Text>
-        ) : <Text size="xs" c="dimmed">Not yet. Antiphon does this before it opens the pull request.</Text>}
+        {c.replay ? <Replay r={c.replay} />
+          : <Text size="xs" c="dimmed">{['refused', 'failed', 'rejected', 'merged'].includes(c.status) ? 'No.' : 'Not yet.'}</Text>}
       </Box>
       <Box>
-        <SectionLabel right={<Text size="xs" c="dimmed">{disputes.length}</Text>}>Disputes that led to it</SectionLabel>
-        {disputes.length === 0 && <Text size="xs" c="dimmed">None: a person asked for it in a reply.</Text>}
-        {disputes.map((d) => (
-          <Box key={`${d.repo}-${d.prNumber}-${d.findingKey}`} py={5} style={{ borderTop: '1px solid var(--mantine-color-dark-5)' }}>
+        <SectionLabel right={<Text size="xs" c="dimmed">{c.disputes.length}</Text>}>Disputes that led to it</SectionLabel>
+        {c.disputes.length === 0 && <Text size="xs" c="dimmed">None: a person asked for it in a reply.</Text>}
+        {c.disputes.map((d) => (
+          <Box key={`${d.repo}-${d.prNumber}-${d.findingKey}-${d.login}`} py={5} style={{ borderTop: '1px solid var(--mantine-color-dark-5)' }}>
             <Group gap={6} wrap="nowrap">
               <PersonChip login={d.login} displayName={d.name} size="xs" />
-              <PrRef repo={d.repo} number={d.prNumber} />
-              <Text size="xs" truncate flex={1} miw={0} title={d.title}>
+              {d.prNumber && <PrRef repo={d.repo} number={d.prNumber} />}
+              <Text size="xs" truncate flex={1} miw={0} title={d.title ?? undefined}>
                 <Text span inherit ff="monospace" c="dimmed">{d.findingKey}</Text> {d.title}
               </Text>
-              <Text size="10px" fw={600} c={d.won === 'person' ? 'success.4' : 'gray.5'} style={{ whiteSpace: 'nowrap' }}>
-                {d.won === 'person' ? 'dropped' : 'stood'}</Text>
+              <Text size="10px" fw={600} c={d.won ? WON[d.won].color : 'warning.4'} style={{ whiteSpace: 'nowrap' }}>
+                {d.won ? WON[d.won].says : 'not settled'}</Text>
               <Text size="10px" c="dimmed" style={{ whiteSpace: 'nowrap' }}>{fmtAgo(d.at, now)}</Text>
               <CodeHostThreadLink url={d.threadUrl} />
             </Group>
-            <Text size="xs" c="gray.4" fs="italic" pl={24}>“{d.said}”</Text>
+            {d.said && <Text size="xs" c="gray.4" fs="italic" pl={24}>“{d.said}”</Text>}
           </Box>
         ))}
       </Box>

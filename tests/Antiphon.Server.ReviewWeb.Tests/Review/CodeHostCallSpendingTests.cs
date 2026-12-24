@@ -330,6 +330,16 @@ public class CodeHostCallSpendingTests
     }
 
     [Test]
+    public void A_merged_pull_request_says_who_merged_it()
+    {
+        static CodeHostPullRequest Read(string more) => GitHubCodeHost.ParsePullRequest(JsonDocument.Parse(
+            $$"""{ "number": 7, "state": "closed", "head": { "sha": "a" }, "base": { "sha": "b" }, "merged_at": "2026-12-20T08:00:00Z"{{more}} }""").RootElement);
+        Read(""", "merged_by": { "login": "erin" }""").MergedByLogin.ShouldBe("erin");
+        Read(""", "merged_by": null""").MergedByLogin.ShouldBeNull();
+        Read("").MergedByLogin.ShouldBeNull("a list does not say it");
+    }
+
+    [Test]
     public void C324_settings_refuse_negative_values_and_a_zero_interval()
     {
         var validator = new ReviewCodeHostCallSettingsValidator();
