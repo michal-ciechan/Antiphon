@@ -65734,6 +65734,7 @@
       "classes": [
         "AlwaysOnRecoveryCommandTests",
         "AppHostCommonTests",
+        "AppHostRestartTaskHandoffTests",
         "AppHostRestartTests",
         "AppHostWatchdogStateObserverScriptTests",
         "AppHostWatchdogTests",
