@@ -93,8 +93,7 @@ public sealed class AgentTaskWorktreeBaseResolver(
             if (task.RequestedWorktreeBaseMode != RequestedWorktreeBaseMode.Target
                 && inspectable.FirstOrDefault(t => (task.RequestedWorktreeBaseMode != RequestedWorktreeBaseMode.Task
                         || t.Id == task.RequestedWorktreeBaseTaskId)
-                    && (WindowsSlotCheckout.IsDirectSlot(t) && t.RemoteWorkspaceSlotReleasedAt is null
-                        || WindowsSlotCheckout.IsDirectPending(t))) is { } unsettled)
+                    && WindowsSlotCheckout.DirectBranchUnsettled(t)) is { } unsettled)
                 return Result(CardWorktreeBaseDecision.WaitForLand, unsettled.Id, unsettled.WorktreeBranch,
                     reason: "direct_slot_branch_unsettled");
             // Nothing to inspect and no pending land: keep the excluded-source warnings on the result.

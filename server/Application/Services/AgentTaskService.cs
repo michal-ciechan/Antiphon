@@ -3980,8 +3980,7 @@ public sealed class AgentTaskService
     /// </summary>
     private static void RefuseUnsettledDirectSlotContinuation(AgentTask prior)
     {
-        if (!(WindowsSlotCheckout.IsDirectSlot(prior) && prior.RemoteWorkspaceSlotReleasedAt is null)
-            && !WindowsSlotCheckout.IsDirectPending(prior))
+        if (!WindowsSlotCheckout.DirectBranchUnsettled(prior))
             return;
         var message =
             $"Task {DelegationReportFormatter.Short(prior.Id)} ran in a desktop workspace slot whose release is not recorded "

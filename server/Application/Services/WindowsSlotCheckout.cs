@@ -1,6 +1,7 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.Server.Application.Services;
@@ -30,6 +31,15 @@ public static class WindowsSlotCheckout
     /// </summary>
     public static bool IsDirectSlot(AgentTask task) =>
         string.IsNullOrEmpty(task.RunnerId) && task.RemoteWorkspaceSlotId is not null;
+
+    /// <summary>
+    /// CARD-2140 S3b-1 (b). Whether a direct task's canonical branch may still be behind its pushed work: its slot is unreleased
+    /// (the release pass moves the branch first), or it is pending and can still lease. Review 84f428f4 D-3: a finished task on
+    /// the pending sentinel never leases again, so its canonical branch is already its source.
+    /// </summary>
+    public static bool DirectBranchUnsettled(AgentTask task) =>
+        IsDirectSlot(task) && task.RemoteWorkspaceSlotReleasedAt is null
+        || IsDirectPending(task) && task.Status is not (AgentTaskStatus.Succeeded or AgentTaskStatus.Failed or AgentTaskStatus.Canceled);
 
     /// <summary>
     /// CARD-2140 S3b-1 (d). Whether a direct slot task may launch in its recorded slot: the slot is unreleased and no release
