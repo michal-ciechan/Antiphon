@@ -1,8 +1,10 @@
+import { useMutation } from '@tanstack/react-query'
 import { Badge, Box, Button, Group, Paper, Stack, Text, Textarea, Tooltip } from '@mantine/core'
 import { useState } from 'react'
 import { TbBulb, TbLock, TbLockOpen, TbTool, TbX } from 'react-icons/tb'
 import type { FindingEventDto, ReasonCategory, ReviewFindingDto, ReviewSubjectDto } from '../../../../api/reviewEngine'
-import { useSuggestion } from '../../../../shared/suggestions'
+import { ruleChangesApi } from '../../../../api/ruleChanges'
+import { reviewProblem } from '../../reviewErrors'
 import { RenderedMarkdown } from '../../../../shared/RenderedMarkdown'
 import { CheckLink } from '../../checks/CheckLink'
 import { PersonChip } from '../../components/PersonChip'
@@ -48,7 +50,7 @@ function Side({ label, color, points, first, login, now }: {
 /** After a person wins: the rule that would have kept Antiphon quiet, ready to suggest. */
 function SuggestRule({ finding, because }: { finding: ReviewFindingDto; because: string }) {
   const [text, setText] = useState(`Do not raise this when: ${because}`)
-  const [sent, setSent] = useState(false)
+  const suggest = useMutation({ mutationFn: () => ruleChangesApi.suggest(finding.id, text.trim()) })
   return (
     <Paper p={8} radius="sm" bg="dark.6" data-testid="suggest-rule" style={{ borderLeft: '3px solid var(--mantine-color-cyan-6)' }}>
       <Group gap={6} mb={4} wrap="wrap">
@@ -56,7 +58,7 @@ function SuggestRule({ finding, because }: { finding: ReviewFindingDto; because:
         <Text size="xs" fw={600}>Stop Antiphon raising this again?</Text>
         {finding.checkId && <Text size="xs" ff="monospace"><CheckLink checkId={finding.checkId} runId={finding.runId} /></Text>}
       </Group>
-      {sent ? (
+      {suggest.isSuccess ? (
         <Text size="xs" c="cyan.3" role="status">Added to Suggested rule changes. Nothing changes until somebody accepts it.</Text>
       ) : (
         <>
@@ -64,7 +66,8 @@ function SuggestRule({ finding, because }: { finding: ReviewFindingDto; because:
             onChange={(e) => setText(e.currentTarget.value)} />
           <Group gap={8} mt={6}>
             <Button size="compact-xs" color="cyan" variant="light" disabled={!text.trim()}
-              onClick={() => setSent(true)}>Suggest this rule</Button>
+              loading={suggest.isPending} onClick={() => suggest.mutate()}>Suggest this rule</Button>
+            {suggest.error && <Text size="xs" c="danger.4" role="alert">Not added: {reviewProblem(suggest.error, 'the server refused it.').detail}</Text>}
             <Text size="10px" c="dimmed">You can edit it first. It goes on a list; it does not change the check by itself.</Text>
           </Group>
         </>
@@ -87,8 +90,6 @@ export function DisputeSides({ finding: f, claim, subject, draft, onDraft, rulin
   isAuthor: boolean
   now: number
 }) {
-  // Only the server can let an author settle, say which disputes stop a merge, and take a suggested rule. It does none of them yet.
-  const unbuilt = useSuggestion('waits-for-server')
   const sides = twoSides(f)
   if (!sides) return null
   const name = sides.person.name ?? sides.person.login
@@ -96,8 +97,7 @@ export function DisputeSides({ finding: f, claim, subject, draft, onDraft, rulin
   const last = sides.personSays.at(-1)
   const reason: ReasonCategory = sides.personSays.findLast((e) => e.reasonCategory)?.reasonCategory ?? 'FalsePositive'
   const team = subject.owners.find((o) => o.kind === 'Team')?.name ?? 'the owning team'
-  const minor = f.severity === 'Minor' || f.severity === 'Nit'
-  const mayRule = isAuthor ? minor && unbuilt : true
+  const mayRule = isAuthor ? f.authorMaySettle === true : true
   const drafted = draft?.action === 'Dismiss' || draft?.action === 'NotABlocker' ? 'drop' : draft?.action === 'Reply' ? 'fix' : undefined
   const verdict = ruling ? ruling.value?.verdict : drafted
   const rule = (next: Ruling['verdict']) => {
@@ -132,7 +132,7 @@ export function DisputeSides({ finding: f, claim, subject, draft, onDraft, rulin
                   <Text size="xs" c="dimmed">Waiting for somebody in {team} to settle this.</Text>
                 </Group>
               )}
-              {mayRule && isAuthor && <Text size="xs" c="dimmed">It is minor, so you can settle it yourself.</Text>}
+              {mayRule && isAuthor && <Text size="xs" c="dimmed">You can settle this one yourself.</Text>}
             </Group>
             {mayRule && (
               <Group gap={6} wrap="wrap">
@@ -149,7 +149,7 @@ export function DisputeSides({ finding: f, claim, subject, draft, onDraft, rulin
               </Group>
             )}
           </Group>
-          {unbuilt && verdict === 'drop' && <Box mt={8}><SuggestRule finding={f} because={last?.text ?? ''} /></Box>}
+          {verdict === 'drop' && <Box mt={8}><SuggestRule finding={f} because={last?.text ?? ''} /></Box>}
           {verdict && !ruling && <Text size="10px" c="dimmed" mt={6}>Goes out with your replies at the bottom of the page.</Text>}
         </Paper>
       )}

@@ -1224,6 +1224,8 @@ export interface ReviewFindingReactionsDto {
 }
 
 export interface ReviewFindingDto {
+  /** GitHub #372: whether the PR's author may settle this dispute themselves; absent when it is not disputed */
+  authorMaySettle?: boolean | null
   /** GitHub #375: what goes wrong for people; absent when the finding has one text, `body` */
   harm?: string | null
   /** GitHub #375: the rest of `body`, what is wrong in the code; only with `harm` */

@@ -17,6 +17,66 @@ namespace Antiphon.Tests.Review;
 public partial class ReviewEndToEndApiTests
 {
     /// <summary>
+    /// GitHub #372: a rule a person writes on a finding goes on the rule changes page with no model call, worded for its file, once, and waits for a
+    /// person even where Antiphon merges its own changes. The findings say which disputes the PR's author may settle.
+    /// </summary>
+    [Test]
+    public async Task A_person_suggests_a_rule_on_a_finding_and_it_waits_for_a_person()
+    {
+        const int number = 20601;
+        factory.Host.Open(number, "Release the lease", "dana", BaseSha, HeadSha, Files, Diff);
+        factory.Decisions.Categorise(externalContract: 0.1);
+        Applies(seed0001: 0.9, seed0002: 0.1, seed0004: 0.1, seed0006: 0.2);
+        factory.Reviewer.Answer = request => request.AssignedChecks.Contains("SEED-0001")
+            ? [new ScriptedFinding("SEED-0001", "minor", 0.95, "src/Lease.cs", LeaseAnchor, "Released before the save", "The lease is released early.")] : [];
+        var settings = EvalSettings;
+        var (capabilities, layers, learn) = (factory.Host.Capabilities, settings.Layers, settings.Learn);
+        using var client = factory.CreateClient();
+        try
+        {
+            factory.Host.Capabilities = capabilities with { CanReadFiles = true, CanOpenPullRequests = true };
+            settings.Learn = new ReviewLearnSettings { Chain = "completions-cheap", IntervalMinutes = 0, OpenPullRequests = false,
+                Eval = new ReviewLearnEvalSettings { Enabled = false, AutoMerge = true } };
+            settings.Layers = new ReviewLayerSettings();
+            var run = await LiveRunAsync(client, number);
+            var finding = Guid.Parse((await FindingsAsync(client, run))["F1"].GetProperty("id").GetString()!);
+            Field((await FindingsAsync(client, run))["F1"], "authorMaySettle").ShouldBeNull("nobody disputes it");
+            await InDbAsync(async db =>
+            {
+                await db.ReviewLearnProposals.ExecuteDeleteAsync();
+                await db.ReviewFindings.Where(f => f.Id == finding).ExecuteUpdateAsync(u => u.SetProperty(f => f.Status, ReviewFindingStatus.Disputed));
+            });
+            Flag((await FindingsAsync(client, run))["F1"], "authorMaySettle").ShouldBeTrue("a minor dispute the merge does not wait for");
+
+            Task<HttpResponseMessage> Suggest(string text) => client.PostAsJsonAsync("/api/review-learn/suggestions", new { findingId = finding, text });
+            using (var unset = await Suggest("Do not raise this when: the save cannot fail"))
+                (await unset.Content.ReadAsStringAsync()).ShouldContain("review_layers_not_configured");
+            settings.Layers = new ReviewLayerSettings { RepoBundle = true };
+            using (var empty = await Suggest("  "))
+                empty.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
+            using var response = await Suggest("Do not raise this when: the save cannot fail");
+            response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+            var made = await response.Content.ReadFromJsonAsync<JsonElement>();
+            (Field(made, "status"), Field(made, "trigger"), Field(made, "kind"), Field(made, "checkId")).ShouldBe(("proposed", "suggested", "do-not-flag", "SEED-0001"));
+            Field(made, "autoMergeBlock")!.ShouldContain("so a person accepts it");
+            var stored = await StoredAsync(Field(made, "id")!);
+            stored.PatchText!.ShouldContain("Do not flag: when the save cannot fail");
+            (stored.Model, stored.CostUsd).ShouldBe((null, 0m));
+            using (var again = await Suggest("Do not raise this when: the save cannot fail."))
+                Field(await again.Content.ReadFromJsonAsync<JsonElement>(), "id").ShouldBe(Field(made, "id"), "the same rule is suggested once");
+            var change = (await client.GetFromJsonAsync<JsonElement>("/api/review-learn/changes")).GetProperty("changes").EnumerateArray().ShouldHaveSingleItem();
+            (Flag(change, "needsPerson"), Flag(change, "mayApprove")).ShouldBe((true, true));
+        }
+        finally
+        {
+            factory.Host.Capabilities = capabilities;
+            (settings.Layers, settings.Learn) = (layers, learn);
+            factory.Reviewer.Answer = null;
+        }
+    }
+
+    /// <summary>
     /// The rule changes page, from a dispute to a merged rule: dana's reply on a dismissed finding becomes a suggested change that the page lists
     /// with that dispute and the check's counts. A person edits it (a text that would change nothing is refused and leaves it alone), opens its
     /// pull request early and dismisses another whose gate is settled with it; a third is approved, which opens and merges its pull request. A pull

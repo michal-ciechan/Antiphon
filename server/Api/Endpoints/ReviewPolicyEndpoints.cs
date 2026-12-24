@@ -121,6 +121,10 @@ public static class ReviewPolicyEndpoints
         learn.MapPost("/runs", async (ReviewLearnRunRequest? request, ReviewLearnService service, CancellationToken ct) =>
             Results.Ok(await service.RunAsync(request ?? new ReviewLearnRunRequest(), ct)));
 
+        // GitHub #372: a rule a person wrote on a finding goes on the rule changes page; no model call.
+        learn.MapPost("/suggestions", async (ReviewLearnSuggestionRequest request, ReviewLearnService service, CancellationToken ct) =>
+            Results.Ok(await service.SuggestAsync(request, ct)));
+
         learn.MapGet("/proposals", async (string? repo, string? status, Guid? learnRunId, ReviewLearnService service, CancellationToken ct) =>
             Results.Ok(await service.ListAsync(repo, status, learnRunId, ct)));
 

@@ -142,33 +142,36 @@ test('an agent is not offered while one is already fixing', async () => {
   expect(sent).toEqual([])
 })
 
-test('the page offers and promises nothing the server cannot do yet', async () => {
-  const user = userEvent.setup()
-  const { unmount } = show(HUGO, {}, 'F3')
-  const sides = screen.getByTestId('dispute-sides')
-  await user.click(within(sides).getByTestId('dispute-drop'))
-  expect(screen.queryByTestId('suggest-rule')).toBeNull()
+test('the page promises nothing the server cannot do yet', () => {
+  show(HUGO, {}, 'F3')
   expect(screen.queryByText(/covers small later pushes/)).toBeNull()
-  unmount()
-  show(ALICE, { viewerCanDecide: false }, 'F5')
-  expect(screen.queryByTestId('dispute-drop')).not.toBeInTheDocument()
 })
 
-const LATER = new Set(['waits-for-server'])
-test('later: a won dispute offers a rule', async () => {
+test('a won dispute suggests a rule, and says why when it is refused', async () => {
   const user = userEvent.setup()
-  show(HUGO, {}, 'F3', LATER)
+  const rules: unknown[] = []
+  server.use(http.post('/api/review-learn/suggestions', async ({ request }) => {
+    rules.push(await request.json())
+    return rules.length > 1 ? HttpResponse.json({ id: 'p1', status: 'proposed' })
+      : HttpResponse.json({ title: 'Bad request', detail: 'No layer to write to.', status: 400 }, { status: 400 })
+  }))
+  show(HUGO, {}, 'F3')
   const sides = screen.getByTestId('dispute-sides')
   await user.click(within(sides).getByTestId('dispute-drop'))
-  expect(within(sides).getByTestId('suggest-rule')).toBeInTheDocument()
+  const box = within(sides).getByTestId('suggest-rule')
+  await user.click(within(box).getByRole('button', { name: 'Suggest this rule' }))
+  expect(await within(box).findByRole('alert')).toHaveTextContent('Not added: No layer to write to.')
+  await user.click(within(box).getByRole('button', { name: 'Suggest this rule' }))
+  expect(await within(box).findByRole('status')).toHaveTextContent('Added to Suggested rule changes')
+  expect(rules[1]).toMatchObject({ findingId: REFUND_FINDINGS.find((f) => f.key === 'F3')!.id, text: expect.stringContaining('Do not raise this when:') })
 })
 
-test('later: an author settles a minor dispute, and waits on a bigger one', () => {
+test('an author settles a dispute the server lets them settle, and waits on the others', () => {
   const blocked = { viewerCanDecide: false }
-  const { unmount } = show(ALICE, blocked, 'F5', LATER)
+  const { unmount } = show(ALICE, blocked, 'F5')
   expect(screen.getByTestId('dispute-drop')).toHaveTextContent('I am right: drop it')
   unmount()
-  show(ALICE, blocked, 'F3', LATER)
+  show(ALICE, blocked, 'F3')
   expect(screen.queryByTestId('dispute-drop')).not.toBeInTheDocument()
   expect(screen.getByTestId('dispute-sides')).toHaveTextContent('Waiting for somebody in payments-core')
 })

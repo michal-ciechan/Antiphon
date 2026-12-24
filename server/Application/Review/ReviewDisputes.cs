@@ -138,6 +138,19 @@ public static partial class ReviewDisputes
         _ => LatestDispute(finding)?.Intent == ReviewReplyIntent.FalsePositive ? ReviewReasonCategory.FalsePositive : ReviewReasonCategory.ByDesign,
     };
 
+    /// <summary>
+    /// GitHub #372: whether the PR's author may settle the dispute on <paramref name="finding"/> on the review page; null when it is not disputed.
+    /// A Minor or Nit that the merge does not wait for, yes; with <c>AuthorAcceptsRisk: accept</c> any non-blocker, as their reply on the code host
+    /// does; with <c>hold</c> none.
+    /// </summary>
+    public static bool? AuthorMaySettle(ReviewFinding finding, ReviewDisputeSettings settings) => finding.Status != ReviewFindingStatus.Disputed ? null
+        : settings.AuthorMode() switch
+        {
+            ReviewDisputeSettings.Hold => false,
+            ReviewDisputeSettings.Accept => finding.Severity != ReviewSeverity.Blocker,
+            _ => finding.Severity is ReviewSeverity.Minor or ReviewSeverity.Nit && !finding.BypassesRoundBar,
+        };
+
     /// <summary>True when <paramref name="login"/> is the PR's author (or the account that opened it).</summary>
     public static bool IsAuthor(ReviewRun run, string? login) =>
         !string.IsNullOrWhiteSpace(login) && run.Subject is { } subject

@@ -4848,6 +4848,7 @@ public sealed partial class ReviewService(
             }).ToList())
         {
             SyncIssue = f.Events.OrderByDescending(e => e.CreatedAt).Select(SyncIssueOf).FirstOrDefault(i => i is not null && i.Operation is not null),
+            AuthorMaySettle = policy is null ? null : ReviewDisputes.AuthorMaySettle(f, policy.Disputes),
             Harm = fault.Length > 0 ? f.Harm : null,
             Fault = fault.Length > 0 ? fault : null,
             Verification = verification,

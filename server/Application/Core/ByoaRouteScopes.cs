@@ -102,6 +102,7 @@ public static class ByoaRouteScopes
         new("POST", "/api/review-prompt-changes/{id}/confirm", ByoaScopes.ReviewsWrite),
         // GitHub #191: a learn pass runs the learn agent, records proposals and opens pull requests, so it is a write; the list only reads.
         new("POST", "/api/review-learn/runs", ByoaScopes.ReviewsWrite),
+        new("POST", "/api/review-learn/suggestions", ByoaScopes.ReviewsWrite),
         new("GET", "/api/review-learn/proposals", ByoaScopes.ReviewsRead),
         // GitHub #204: one proposal with its A/B table only reads; the backfill classifies replies (a decision call) and records learn signals,
         // so it is a write (and the handler needs a review policy administrator).

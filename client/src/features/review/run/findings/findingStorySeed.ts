@@ -246,6 +246,7 @@ export const REFUND_FINDINGS: ReviewFindingDto[] = seededFindings(612).map((f) =
   explained(f.key === 'F3' ? DISPUTED : f.key === 'F5' ? {
     ...f,
     status: 'Disputed',
+    authorMaySettle: true,
     events: [
       event('Dispute', 'asmith', 'Alice Smith', 160,
         'Additive fields do not need a version bump in this repo. We bump once per release.', {

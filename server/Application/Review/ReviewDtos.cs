@@ -793,6 +793,9 @@ public sealed record ReviewFindingDto(
     string? ExternalThreadUrl,
     IReadOnlyList<FindingEventDto> Events)
 {
+    /// <summary>GitHub #372: whether the PR's author may settle this dispute themselves; null when it is not disputed or the policy was not read.</summary>
+    public bool? AuthorMaySettle { get; init; }
+
     /// <summary>GitHub #375: what goes wrong for people; null when the finding has one text, <c>Body</c>.</summary>
     public string? Harm { get; init; }
 
