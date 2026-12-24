@@ -786,7 +786,8 @@ public class DelegationReportFormatterTests
         {
             var instruction = brief.Split('\n').Single(line => line.Contains(command, StringComparison.Ordinal));
             foreach (var phrase in new[] { "Antiphon repository only", "TestLaneCategoryGuardTests",
-                "TestFixtureCleanupGuardTests", "DerivedImpactIndexInvariantTests", "--merge",
+                "TestFixtureCleanupGuardTests", "DerivedImpactIndexInvariantTests", "all seven cases",
+                "PlanCheckpointClassSelectionGuardTests", "Plan_checkpoint_rows_select_declared_test_classes_or_are_retired", "--merge",
                 "--expected-source-sha", "once", "final committed tree", "before publication", "Stop on a new failure" })
                 instruction.ShouldContain(phrase, Case.Sensitive);
             instruction.ShouldContain("or missing proof", Case.Sensitive, "proof-required " + scenario);
