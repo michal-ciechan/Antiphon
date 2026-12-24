@@ -67661,6 +67661,26 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/TestHelpers/CheckoutText.cs",
+      "classes": [
+        "AdditiveMigrationRuleWitnessTests",
+        "AgentContextContractTests",
+        "BuildSlotClientClockGuardTests",
+        "CheckoutTextTests",
+        "CheckpointToolProjectContractTests",
+        "CodexBoundaryGuardTests",
+        "CodexRootExecContractInvariantTests",
+        "DelegationHarnessCensusTests",
+        "ExpectedDurationSyncTests",
+        "GitRepositoryProbeBoundaryTests",
+        "HerdrBoundaryGuardTests",
+        "HostedPumpCancellationGuardTests",
+        "LinkedTestHelperClosureTests",
+        "PostgresConnectionPolicyGuardTests",
+        "TestFixtureCleanupGuardTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/TestHelpers/CheckpointCensusAssembly.cs",
       "classes": [
         "NativeLinuxPolicyWitnessTests",
@@ -68485,6 +68505,7 @@
         "C2126CloneFamilySweepTests",
         "C2126EvidenceRetentionTests",
         "C2622OutputWriterTests",
+        "CheckoutTextTests",
         "CheckpointEvidenceContentTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "LinuxOwnedGitProcessTests",

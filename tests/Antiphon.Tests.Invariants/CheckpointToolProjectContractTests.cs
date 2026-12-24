@@ -1,4 +1,5 @@
 using Antiphon.Tests.Infrastructure;
+using Antiphon.Tests.TestHelpers;
 using System.Xml.Linq;
 using Shouldly;
 using TUnit.Core;
@@ -26,15 +27,16 @@ public sealed class CheckpointToolProjectContractTests
         const string Definition = "src/Antiphon.HostCleanup/Checkpoints/CheckpointCleanupContext.cs";
         var root = DockerStackDocuments.RepoRoot;
         var naming = new List<string>();
-        foreach (var top in new[] { "src", "tools" })
-            foreach (var path in Directory.EnumerateFiles(Path.Combine(root, top), "*.cs", SearchOption.AllDirectories))
-            {
-                var relative = Path.GetRelativePath(root, path).Replace('\\', '/');
-                if (relative.Split('/').Any(part => part is "bin" or "obj" || part.StartsWith("bin-", StringComparison.Ordinal)))
-                    continue;
-                if (File.ReadAllText(path).Contains(Name, StringComparison.Ordinal))
-                    naming.Add(relative);
-            }
+        var files = new[] { "src", "tools" }
+            .SelectMany(top => Directory.EnumerateFiles(Path.Combine(root, top), "*.cs", SearchOption.AllDirectories))
+            .Select(path => (Full: path, Relative: Path.GetRelativePath(root, path).Replace('\\', '/')))
+            .Where(file => !file.Relative.Split('/').Any(part => part is "bin" or "obj" || part.StartsWith("bin-", StringComparison.Ordinal)))
+            .ToArray();
+        foreach (var (file, text) in files.Zip(CheckoutText.ReadAll(files.Select(file => file.Full))))
+        {
+            if (text.Contains(Name, StringComparison.Ordinal))
+                naming.Add(file.Relative);
+        }
         naming.ShouldBe([Definition], "only the definition may name " + Name + " under src/ and tools/");
         DockerStackDocuments.Read(Definition)
             .ShouldContain("internal static IDisposable " + Name + "(", Case.Sensitive, "the seam stays internal (tests reach it through InternalsVisibleTo)");

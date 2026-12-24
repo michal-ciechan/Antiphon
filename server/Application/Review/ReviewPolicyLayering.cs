@@ -129,6 +129,8 @@ public static class ReviewPolicyLayering
         // GitHub #280: queue filters merge by name.
         ["queueFilters"] = "name",
         ["queueSections"] = "name",
+        // GitHub #388: replyIntent.outcomes rows merge by outcome name.
+        ["outcomes"] = "name",
     };
 
     private static readonly string[] Severities = ["nit", "minor", "major", "blocker"];
@@ -839,7 +841,38 @@ public static class ReviewPolicyLayering
             if (lower)
                 lowered.Add($"lowering the gate {path} ({Show(was)} -> {Show(now)})");
         }
+        lowered.AddRange(LoosenedReplyBars(before, after));
         return lowered;
+    }
+
+    /// <summary>
+    /// GitHub #388: the reply bars <paramref name="after"/> lowers: the score any outcome needs, the classifier turned off, or the judge below
+    /// the bar taken away or swapped (a judge that never answers leaves every low answer standing).
+    /// </summary>
+    private static IEnumerable<string> LoosenedReplyBars(JsonObject before, JsonObject after)
+    {
+        const string root = "replyIntent";
+        const string byOutcome = $"{root}.minConfidenceByOutcome";
+        var (was, now) = (Bars(before), Bars(after));
+        if (was.All is null && was.Own.Count == 0)
+            yield break;
+        if (Flag(At(after, $"{root}.enabled")) == false && Flag(At(before, $"{root}.enabled")) != false)
+            yield return $"turning off the gate {root}.minConfidence ({root}.enabled false)";
+        if (Text(At(before, $"{root}.judge.chain")) is { } judge && Text(At(after, $"{root}.judge.chain")) is var other && other != judge)
+            yield return $"changing who decides below the gate {root}.minConfidence ({root}.judge.chain {judge} -> {other ?? "unset"})";
+        if (was.All is { } bar && (now.All is not { } left || left < bar))
+            yield return $"lowering the gate {root}.minConfidence ({Show(At(before, $"{root}.minConfidence"))} -> {Show(At(after, $"{root}.minConfidence"))})";
+        foreach (var name in was.Own.Keys.Union(now.Own.Keys, StringComparer.OrdinalIgnoreCase))
+        {
+            // An outcome with no bar of its own has the general one.
+            double? had = was.Own.TryGetValue(name, out var own) ? own : was.All, has = now.Own.TryGetValue(name, out var next) ? next : now.All;
+            if (had is { } needed && (has is not { } needs || needs < needed))
+                yield return FormattableString.Invariant($"lowering the gate {byOutcome}.{name} ({needed} -> {(has is { } n ? n.ToString(CultureInfo.InvariantCulture) : "unset")})");
+        }
+
+        static (double? All, Dictionary<string, double> Own) Bars(JsonObject tree) => (Number(At(tree, $"{root}.minConfidence")),
+            (At(tree, byOutcome) as JsonObject ?? []).Where(p => Number(p.Value) is not null).GroupBy(p => p.Key.Trim(), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => Number(g.First().Value)!.Value, StringComparer.OrdinalIgnoreCase));
     }
 
     /// <summary>

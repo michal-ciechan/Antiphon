@@ -129,15 +129,13 @@ public sealed class DelegationHarnessCensusTests
         var projects = new[] { "Antiphon.Tests", "Antiphon.Tests.Support" };
         var hits = new List<string>();
 
-        foreach (var path in projects.SelectMany(project =>
-                     Directory.EnumerateFiles(Path.Combine(RepoRoot, "tests", project), "*.cs", SearchOption.AllDirectories)))
+        var paths = projects.SelectMany(project =>
+                Directory.EnumerateFiles(Path.Combine(RepoRoot, "tests", project), "*.cs", SearchOption.AllDirectories))
+            .Where(path => !IsBuildOutput(path)
+                && !string.Equals(Path.GetFileName(path), "DelegationHarnessCensusTests.cs", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        foreach (var (path, source) in paths.Zip(CheckoutText.ReadAll(paths)))
         {
-            if (IsBuildOutput(path))
-                continue;
-            if (string.Equals(Path.GetFileName(path), "DelegationHarnessCensusTests.cs", StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            var source = File.ReadAllText(path);
             if (isHit(path, source))
                 hits.Add(Path.GetRelativePath(RepoRoot, path).Replace('\\', '/'));
         }

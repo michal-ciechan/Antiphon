@@ -1,4 +1,5 @@
 using Antiphon.Tests.Checkpoints;
+using Antiphon.Tests.TestHelpers;
 using Antiphon.Checkpoints;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -25,12 +26,12 @@ public sealed class BuildSlotClientClockGuardTests
     {
         var root = RepoRoot();
         var constructions = new List<BuildSlotClockGuard.Construction>();
-        foreach (var path in Directory.EnumerateFiles(Path.Combine(root, "tests"), "*.cs", SearchOption.AllDirectories))
+        var paths = Directory.EnumerateFiles(Path.Combine(root, "tests"), "*.cs", SearchOption.AllDirectories)
+            .Where(path => !BuildSlotClockGuard.IsGenerated(Path.GetRelativePath(root, path).Replace('\\', '/')))
+            .ToArray();
+        foreach (var (path, text) in paths.Zip(CheckoutText.ReadAll(paths)))
         {
             var relative = Path.GetRelativePath(root, path).Replace('\\', '/');
-            if (BuildSlotClockGuard.IsGenerated(relative))
-                continue;
-            var text = File.ReadAllText(path);
             if (text.Contains(nameof(BuildSlotClient), StringComparison.Ordinal))
                 constructions.AddRange(BuildSlotClockGuard.Scan(text, relative));
         }

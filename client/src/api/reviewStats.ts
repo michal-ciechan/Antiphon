@@ -135,6 +135,28 @@ export interface PrReconcileReport {
   items: PrReconcileItem[]
 }
 
+/** GitHub #388: how one first model did against the reply bar under one list of outcomes; `model` is absent for replies no model read first. */
+export interface ReplyReadingGroup {
+  /** hash of the policy's own outcomes; absent for the built-in list */
+  optionSet?: string | null
+  provider?: string | null
+  model?: string | null
+  replies: number
+  /** held against a bar */
+  checked: number
+  /** under the bar, so the judge was asked */
+  escalated: number
+  /** the judge answered */
+  judged: number
+  agreed: number
+  /** first read as fixed, and the judge read something else */
+  fixedFlipped: number
+  judgeFailed: number
+  escalationRate?: number | null
+  agreementRate?: number | null
+}
+export interface ReplyReadings { since: string; until: string; team?: string | null; repo?: string | null; groups: ReplyReadingGroup[]; truncated: boolean }
+
 function query(period: StatsPeriod) {
   const params = new URLSearchParams()
   if (period.since) params.set('since', period.since)
@@ -156,5 +178,10 @@ export const reviewStatsApi = {
   reconcile: () => apiGet<{ last: PrReconcileReport | null }>('/review-stats/reconcile'),
   team: (team: string, period: StatsPeriod) =>
     apiGet<ReviewStats>(`/review-stats/teams/${team.split('/').map(encodeURIComponent).join('/')}${query(period)}`),
+  /** GitHub #388: the replies on finding threads read twice, per list of outcomes and first model. */
+  replies: (team: string, period: StatsPeriod) => {
+    const range = query(period)
+    return apiGet<ReplyReadings>(`/review-stats/replies${range ? `${range}&` : '?'}team=${encodeURIComponent(team)}`)
+  },
   person: (login: string, period: StatsPeriod) => apiGet<ReviewStats>(`/review-stats/people/${encodeURIComponent(login)}${query(period)}`),
 }

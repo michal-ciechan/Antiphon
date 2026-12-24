@@ -185,8 +185,17 @@ interface ReplyIntentDto {
   scope: 'PullRequest' | 'Path' | 'Repo' | 'Team' | null; scopePath: string | null /* glob for 'Path' */; classifier: string
   classified?: ReplyIntentDto | null /* the classifier's reading, when corrected */
   pick?: string | null /* GitHub #382: the classifier's answer, when a rule recorded another outcome */; note?: string | null /* why, or the commit that backs a fix */
+  option?: string | null /* GitHub #388: the outcome's name in the policy's own list */; optionSet?: string | null /* that list's hash; absent for the built-in list */
+  judgement?: ReplyJudgementDto | null /* GitHub #388: when a bar applied */
   correctedBy?: string | null; correctedAt?: string | null
 }
+
+/* GitHub #388. The first reading against the bar, and the judge's when it was below. */
+interface ReplyJudgementDto {
+  bar?: number | null; first: ReplyReadingDto; escalated: boolean; judge?: ReplyReadingDto | null; decidedBy: 'first' | 'judge'
+  reason?: string | null /* why there was no score to compare, or no answer from the judge */
+}
+interface ReplyReadingDto { outcome: string /* as offered, e.g. will_fix */; intent: string /* as ReplyIntentDto.outcome */; confidence?: number | null; provider?: string | null; model?: string | null }
 
 interface ReviewFindingDto {
   partlyFixed: boolean; remaining: string | null /* GitHub #384: open and partly fixed; what a reply says is left */
@@ -592,6 +601,7 @@ on the `kind` field. See the
 | POST | `/api/review-stats/reconcile` | | GitHub #324. Review operators only. Runs a reconcile pass now (it waits for one already running) and returns its report. |
 | GET | `/api/review-stats/teams/{org}/{team}` | `?days=&since=&until=` | GitHub #298: a team's review stats over the period (default the 7 days to now) and the period before: `{ kind, target, current, previous, link, truncated }`; see [stats-digests.md](stats-digests.md) |
 | GET | `/api/review-stats/checks` | `?team=&repo=&days=&since=&until=` | GitHub #358: each check's selection, reviewer spend, findings, outcomes and value over the period, with the period before: `{ since, until, team, repo, runs, reviewerCostUsd, unattributedCostUsd, checks, groups, truncated }`; see [stats-digests.md](stats-digests.md#check-value-github-358) |
+| GET | `/api/review-stats/replies` | `?team=&repo=&days=&since=&until=` | GitHub #388: how the replies on finding threads were read, per list of outcomes and first model: `{ since, until, team, repo, groups: [{ optionSet, provider, model, replies, checked, escalated, judged, agreed, fixedFlipped, judgeFailed, escalationRate, agreementRate }], truncated }`; see [stats-digests.md](stats-digests.md#how-replies-were-read-github-388) |
 | GET | `/api/review-stats/people/{login}` | `?days=&since=&until=` (`me` is the viewer) | GitHub #298: a person's review stats, with the gates they handled and their team's medians |
 | POST | `/api/review-triggers/explain` | `{ repo, pr }` or `{ repo, facts }` | Runs the trigger resolver for a PR (or what-if facts) and returns the decision, per-field provenance, locks and opt-outs, and the per-file table (first 200 files) with the deciding file per field. For a PR with a resolved repository identity, `approvalEvents` contains up to 25 retained `ReviewTriggerDecisionSummary` rows visible to the viewer for that repository and PR across heads, ordered by `createdAt` then `id` descending. Includes ignored approvals and dismissals with their recorded result and reason. An empty history returns `[]`. Hypothetical facts and unresolved identities omit the field. |
 | GET | `/api/review-triggers/coverage` | `?since=&kind=` | Event coverage report: grouped counts of `unrecognised`, `fallback_poll`, `missed` and `late` notes with first/last seen, the share of fallback polls that found a change, and up to three samples. Instance-wide access. |

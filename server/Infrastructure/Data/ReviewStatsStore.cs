@@ -6,8 +6,37 @@ using Microsoft.EntityFrameworkCore;
 namespace Antiphon.Server.Infrastructure.Data;
 
 /// <summary>GitHub #298: the review stats' reads beyond the #276 cost report: findings, gates and run times.</summary>
-public sealed class ReviewStatsStore(AppDbContext db) : IReviewStatsStore
+public sealed class ReviewStatsStore(AppDbContext db) : IReviewStatsStore, IReviewReplyReadingStore
 {
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ReviewReplyReadingRow>> RepliesAsync(ReviewRunScope scope, string? repo, DateTime since, DateTime until, int max,
+        CancellationToken ct)
+    {
+        // A backfill gives an old reply its signal today, so a reply counts when it was written: its finding event's time.
+        var signals = db.ReviewLearnSignals.AsNoTracking().Where(s => s.Kind == ReplyIntentKind)
+            .Join(db.ReviewFindingEvents.AsNoTracking().Where(e => e.CreatedAt >= since && e.CreatedAt < until), s => s.FindingEventId, e => (Guid?)e.Id,
+                (s, e) => new { s, e.CreatedAt })
+            .Join(db.ReviewRuns.AsNoTracking().Where(run => !run.DryRun && run.EvalId == null), x => x.s.RunId, run => run.Id, (x, run) => new { x.s, x.CreatedAt, run });
+        if (scope.RepositoryKeys is { } grants)
+        {
+            var keys = grants.ToArray();
+            signals = signals.Where(x => x.run.Subject.Host == ReviewHost.GitHub && x.run.Subject.ProviderRepositoryKey != null
+                                         && keys.Contains(x.run.Subject.ProviderRepositoryKey));
+        }
+
+        if (repo is not null)
+            signals = signals.Where(x => x.run.Subject.Repo.ToLower() == repo.ToLower());
+        var rows = await signals.OrderByDescending(x => x.CreatedAt).ThenBy(x => x.s.Id).Take(max)
+            .Select(x => new { x.s.RunId, x.s.Classifier, x.s.OptionSet, x.s.Provider, x.s.Model, x.s.JudgementJson, x.run.Subject.OwnerTeams })
+            .ToListAsync(ct);
+        var layers = await LayerTeamsAsync(rows.Select(r => r.RunId), ct);
+        return rows.Select(r => new ReviewReplyReadingRow(r.Classifier, r.OptionSet, r.Provider, r.Model, r.JudgementJson, r.OwnerTeams,
+            layers.GetValueOrDefault(r.RunId))).ToList();
+    }
+
+    /// <summary>ReviewReplyIntents.SignalKind.</summary>
+    private const string ReplyIntentKind = "reply-intent";
+
     /// <summary>ReviewThreadSync.ExternalFlag: a finding imported from a thread on the code host.</summary>
     private const string ExternalFlag = "external";
 

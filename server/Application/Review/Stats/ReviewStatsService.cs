@@ -122,6 +122,29 @@ public sealed class ReviewStatsService(
         return ReviewCheckValue.Build(data, current, previous, flags, since, until, teamKey, repoName, window.Truncated);
     }
 
+    /// <summary>GitHub #388: at most this many replies are read for one report; more marks it truncated.</summary>
+    public const int MaxReplies = 5000;
+
+    /// <summary>
+    /// GitHub #388: the replies written over <paramref name="since"/> .. <paramref name="until"/>, per list of outcomes and first model: how many
+    /// were below the bar, and how often the judge agreed. <paramref name="team"/> is the team stats' membership of a run.
+    /// </summary>
+    public async Task<ReviewReplyReadingsDto> RepliesAsync(ReviewRunScope scope, string? team, string? repo, DateTime since, DateTime until,
+        IReviewReplyReadingStore replies, CancellationToken ct)
+    {
+        if (until <= since)
+            throw new BadRequestException("until must be after since.");
+        if (until - since > TimeSpan.FromDays(MaxDays))
+            throw new BadRequestException($"A period is at most {MaxDays} days.");
+        string? teamKey = null;
+        if (!string.IsNullOrWhiteSpace(team))
+            teamKey = ReviewTriggerSnapshot.NormalizeTeam(team) ?? throw new BadRequestException("team is org/team.");
+        var repoName = string.IsNullOrWhiteSpace(repo) ? null : repo.Trim();
+        var rows = await replies.RepliesAsync(scope, repoName, since, until, MaxReplies + 1, ct);
+        var kept = rows.Take(MaxReplies).Where(r => teamKey is null || ReviewStats.TeamsOf(r.OwnerTeams, r.LayerTeam).Contains(teamKey));
+        return new(since, until, teamKey, repoName, ReviewReplyReadingStats.Groups(kept), rows.Count > MaxReplies);
+    }
+
     private ReviewStatsDto Build(Window window, string kind, string target, double waitingHours, decimal? capUsd, IReadOnlyList<string> exclude,
         IReadOnlyDictionary<string, string>? members)
     {
@@ -418,6 +441,14 @@ public sealed class ReviewStatsQuery(ReviewReadScope reads, ReviewViewer viewer,
     {
         var (from, to) = Period(days, since, until);
         return service.ChecksAsync(reads.ScopeFor(viewer), team, repo, from, to, checks, flags, ct);
+    }
+
+    /// <summary>GitHub #388: the reply bar's figures.</summary>
+    public Task<ReviewReplyReadingsDto> RepliesAsync(string? team, string? repo, int? days, DateTime? since, DateTime? until,
+        IReviewReplyReadingStore replies, CancellationToken ct)
+    {
+        var (from, to) = Period(days, since, until);
+        return service.RepliesAsync(reads.ScopeFor(viewer), team, repo, from, to, replies, ct);
     }
 
     public Task<ReviewStatsDto> PersonalAsync(string login, int? days, DateTime? since, DateTime? until, CancellationToken ct)

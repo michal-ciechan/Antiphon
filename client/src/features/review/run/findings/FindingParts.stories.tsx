@@ -1,12 +1,13 @@
 import { Box, Stack, Text } from '@mantine/core'
 import type { Meta, StoryObj } from '@storybook/react'
 import { userEvent, within } from 'storybook/test'
-import type { ReviewFindingDto, ReviewFindingFixCheckDto } from '../../../../api/reviewEngine'
+import type { ReplyIntentDto, ReviewFindingDto, ReviewFindingFixCheckDto } from '../../../../api/reviewEngine'
 import { status } from '../../../../stories/support/stubApi'
 import { NOW, ago, httpApi, seededFinding, seededFindings, seededRun, storyFrame } from '../runStorySeed'
 import type { Draft, Drafts } from './drafts'
-import { DROPPED, SHADOW_CHECKS, SHADOW_FINDINGS, fixCheck } from './findingStorySeed'
+import { DROPPED, SHADOW_CHECKS, SHADOW_FINDINGS, event, fixCheck, intent } from './findingStorySeed'
 import { FixCheckPanel } from './FixCheckPanel'
+import { ReplyIntentLine } from './ReplyIntentLine'
 import { ShadowFindings } from './ShadowFindings'
 import { SubmitBar } from './SubmitBar'
 import { ThrownAway } from './ThrownAway'
@@ -27,6 +28,46 @@ const idOf = (key: string) => seededFinding(612, key).id
 const noop = () => {}
 
 const checked = (label: string, check: Partial<ReviewFindingFixCheckDto>) => ({ label, check: fixCheck(check) })
+
+const FIRST = { provider: 'cheap', model: 'jev-2' }
+const SECOND = { provider: 'strong', model: 'claude-sonnet-5-6' }
+const said = (label: string, text: string, read: ReplyIntentDto) => ({ label, reply: event('Reply', 'druiz', 'Dana Ruiz', 40, text, { intent: read }) })
+
+/** GitHub #388: replies the first model was not sure of, read again by a second one that sees the thread and the commits. */
+export const SecondReadings: Story = {
+  render: () =>
+    storyFrame(
+      <Stack maw={760} gap="md">
+        {[
+          said('The second one counts', 'Good catch, that is handled in the follow-up branch.', intent('WillFix', {
+            confidence: 0.93, option: 'fixed_elsewhere', optionSet: '3f9c2a71be04',
+            judgement: { bar: 0.8, first: { outcome: 'fixed', intent: 'Fixed', confidence: 0.6, ...FIRST }, escalated: true,
+              judge: { outcome: 'fixed_elsewhere', intent: 'WillFix', confidence: 0.93, ...SECOND }, decidedBy: 'judge' },
+          })),
+          said('Both agree', 'We hold it this long on purpose, see the runbook.', intent('ByDesign', {
+            confidence: 0.9,
+            judgement: { bar: 0.8, first: { outcome: 'by_design', intent: 'ByDesign', confidence: 0.71, ...FIRST }, escalated: true,
+              judge: { outcome: 'by_design', intent: 'ByDesign', confidence: 0.9, ...SECOND }, decidedBy: 'judge' },
+          })),
+          said('No second answer', 'Hm, not sure this one matters for us.', intent('Other', {
+            confidence: 0.52,
+            judgement: { bar: 0.8, first: { outcome: 'other', intent: 'Other', confidence: 0.52, ...FIRST }, escalated: true, judge: null,
+              decidedBy: 'first', reason: 'The judge chain gave no answer: the provider timed out.' },
+          })),
+          said('Sure the first time: nothing new', 'Will do in this PR.', intent('WillFix', {
+            confidence: 0.97,
+            judgement: { bar: 0.8, first: { outcome: 'will_fix', intent: 'WillFix', confidence: 0.97, ...FIRST }, escalated: false, decidedBy: 'first' },
+          })),
+        ].map(({ label, reply }) => (
+          <Box key={label}>
+            <Text size="xs" c="dimmed" mb={4}>{label}</Text>
+            <Text size="sm">{reply.text}</Text>
+            <ReplyIntentLine runId={run.id} findingId={idOf('F1')} event={reply} />
+          </Box>
+        ))}
+      </Stack>,
+    ),
+}
 
 /** Every fix-check verdict, from verified fixed to a person's ruling. */
 export const FixChecks: Story = {

@@ -64,6 +64,11 @@ public static class ReviewStatsEndpoints
             [FromServices] IReviewCheckValueStore checks, IOptions<ReviewStatsCheckSettings> flags, CancellationToken ct) =>
             Results.Ok(await query.ChecksAsync(team, repo, days, since, until, checks, flags.Value, ct)));
 
+        // GitHub #388: how often the reply classifier's first model was below the bar, and what the second judge made of those replies.
+        group.MapGet("/replies", async (string? team, string? repo, int? days, DateTime? since, DateTime? until, ReviewStatsQuery query,
+            [FromServices] IReviewReplyReadingStore replies, CancellationToken ct) =>
+            Results.Ok(await query.RepliesAsync(team, repo, days, since, until, replies, ct)));
+
         group.MapGet("/people/{login}", async (string login, int? days, DateTime? since, DateTime? until, ReviewStatsQuery query,
             CancellationToken ct) => Results.Ok(await query.PersonalAsync(login, days, since, until, ct)));
 

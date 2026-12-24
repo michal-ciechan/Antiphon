@@ -1,9 +1,10 @@
 import { http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Route, Routes } from 'react-router'
-import type { ReviewStats, StatsNumbers } from '../../../api/reviewStats'
+import type { ReplyReadingGroup, ReviewStats, StatsNumbers } from '../../../api/reviewStats'
+import { SuggestionContext } from '../../../shared/suggestions'
 import { server } from '../../../test/mocks/server'
-import { renderWithProviders, screen, userEvent, waitFor, within } from '../../../test/utils'
+import { renderWithProviders, screen, settleQueries, userEvent, waitFor, within } from '../../../test/utils'
 import { ReviewStatsPage } from './ReviewStatsPage'
 import { bucketLabel, bucketName, niceMax } from './trendBuckets'
 
@@ -179,6 +180,45 @@ describe('GH298 review stats page', () => {
     const rows = within(screen.getByTestId('stats-trend-table')).getAllByRole('row')
     expect(rows).toHaveLength(4)
     expect(rows[3]).toHaveTextContent('Wed 9 Dec341$3.70')
+  })
+
+  it('GH388_a_team_with_a_bar_shows_how_its_replies_were_read_and_one_without_shows_nothing', async () => {
+    const asked: string[] = []
+    let groups = [
+      { optionSet: '3f9c2a71be04', provider: 'cheap', model: 'cheap-1', replies: 41, checked: 41, escalated: 15, judged: 14, agreed: 9, fixedFlipped: 4,
+        judgeFailed: 1, escalationRate: 0.3659, agreementRate: 0.6429 },
+      { replies: 7, checked: 0, escalated: 0, judged: 0, agreed: 0, fixedFlipped: 0, judgeFailed: 0 },
+    ] as ReplyReadingGroup[]
+    server.use(
+      http.get('/api/review-stats/teams/:org/:team', () => HttpResponse.json(team)),
+      http.get('/api/review-stats/replies', ({ request }) => {
+        asked.push(new URL(request.url).search)
+        return HttpResponse.json({ since: '', until: '', groups, truncated: false })
+      }),
+    )
+    const page = () => {
+      window.history.pushState({}, '', '/reviews/stats/teams/acme/payments?days=30')
+      return renderWithProviders(
+        <SuggestionContext value={new Set(['stats-replies-read'])}>
+          <Routes><Route path="/reviews/stats/teams/:org/:team" element={<ReviewStatsPage />} /></Routes>
+        </SuggestionContext>,
+      )
+    }
+    const first = page()
+    const rows = within(await screen.findByRole('region', { name: 'Replies read' })).getAllByRole('row')
+    expect(rows.slice(1).map((r) => within(r).getAllByRole('cell').map((c) => c.textContent))).toEqual([
+      ['cheap-1', 'Our own 3f9c2a', '41', '15 (37%)', '9 (64%)', '4', '1'],
+      ['No answer from the first model', 'Built in', '7', '–', '–', '–', '–'],
+    ])
+    expect(asked[0]).toBe('?days=30&team=acme%2Fpayments')
+    first.unmount()
+
+    groups = groups.slice(1)
+    const second = page()
+    await waitFor(() => expect(asked).toHaveLength(2))
+    expect(await screen.findByRole('region', { name: 'Volume' })).toBeInTheDocument()
+    await settleQueries(second.queryClient)
+    expect(screen.queryByRole('region', { name: 'Replies read' })).toBeNull()
   })
 
   it('GH298_the_trend_helpers_name_the_bucket_and_round_the_axis', () => {

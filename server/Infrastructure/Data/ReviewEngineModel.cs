@@ -767,6 +767,10 @@ public partial class AppDbContext
             e.Property(ev => ev.IntentPick).HasConversion<string>().HasMaxLength(32);
             e.Property(ev => ev.IntentNote).HasMaxLength(1000);
             e.Property(ev => ev.RequestedFrom).HasMaxLength(200);
+            // GitHub #388: the option set, and both readings of a reply held against the bar.
+            e.Property(ev => ev.IntentOptionSet).HasMaxLength(16);
+            e.Property(ev => ev.IntentOption).HasMaxLength(64);
+            e.Property(ev => ev.IntentJudgementJson).HasColumnType("jsonb");
             e.Property(ev => ev.SyncFailedOperation).HasMaxLength(16);
             e.Property(ev => ev.SyncErrorKind).HasMaxLength(32);
             e.Property(ev => ev.SyncError).HasMaxLength(1000);
@@ -793,6 +797,9 @@ public partial class AppDbContext
             e.Property(s => s.Provider).HasMaxLength(100);
             e.Property(s => s.Model).HasMaxLength(200);
             e.Property(s => s.ModelOutcome).HasConversion<string>().HasMaxLength(32);
+            e.Property(s => s.OptionSet).HasMaxLength(16);
+            e.Property(s => s.Option).HasMaxLength(64);
+            e.Property(s => s.JudgementJson).HasColumnType("jsonb");
             e.HasOne<ReviewRun>().WithMany().HasForeignKey(s => s.RunId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(s => new { s.FindingId, s.CreatedAt });
             e.HasIndex(s => new { s.Repo, s.CreatedAt });

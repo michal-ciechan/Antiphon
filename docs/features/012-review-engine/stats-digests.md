@@ -87,6 +87,16 @@ cost and what it gave back. It covers the runs the viewer may read, the same run
 on the stats page, a "Check value" section in the weekly digest, the figures on the check page, and token-share attribution within a
 shared group.
 
+## How replies were read (GitHub #388)
+
+`GET /api/review-stats/replies?team=org/team&repo=owner/name&days=7` (or `since`/`until`) has one row per list of outcomes (`optionSet`, absent for
+the built-in list) and first model (absent when that model gave no answer). It is for setting `ReplyIntent:MinConfidence`:
+
+- `escalationRate`: `escalated` of `checked`, the replies below the bar of those a bar applied to.
+- `agreementRate`: `agreed` of `judged`. When it is high, the bar may be higher than needed.
+- `fixedFlipped`: first read as fixed, and the judge read something else. These are the mistakes the bar caught.
+- `judgeFailed`: the judge gave no answer, so the first reading stood.
+
 ## Turning them on
 
 Stats digests are off until `Review:Policy:StatsDigests` is set (an empty `StatsDigests: {}` turns on the defaults below), or an org or

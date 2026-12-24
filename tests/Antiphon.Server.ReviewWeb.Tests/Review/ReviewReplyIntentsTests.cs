@@ -127,6 +127,34 @@ public sealed class ReviewReplyIntentsTests
     }
 
     [Test]
+    public void GH388_both_readings_are_on_the_events_as_json()
+    {
+        using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql().Options);
+        var (run, finding, thread) = Scenario("I would call this sorted, more or less.");
+        db.Attach(finding);
+        var read = new ReviewReplyClassification(ReviewReplyIntent.WillFix, false, 0.9, null, null, null, "model")
+        {
+            OptionSet = "abc123", Option = "elsewhere",
+            Judgement = new(0.8, new("fixed", ReviewReplyIntent.Fixed, 0.6, "cheap", "cheap-1"), true, new("elsewhere", ReviewReplyIntent.WillFix, 0.9, "strong", "strong-1"), "judge"),
+        };
+
+        ReviewThreadSync.Apply(run, [finding], [thread], Now, f => db.ReviewFindings.Add(f), e => db.ReviewFindingEvents.Add(e),
+            classified: new Dictionary<string, ReviewReplyClassification> { ["801"] = read }, addSignal: s => db.ReviewLearnSignals.Add(s));
+        new ReviewOutboxCapture().Capture(db);
+
+        var events = db.ReviewOutboxEvents.Local.ToDictionary(row => row.Type);
+        foreach (var (type, prefix, judgement) in new[] { ("review.finding.reply_received", "intentO", "intentJudgement"), ("review.learn.signal_recorded", "o", "judgement") })
+        {
+            using var data = JsonDocument.Parse(events[type].Data);
+            data.RootElement.GetProperty($"{prefix}ptionSet").GetString().ShouldBe("abc123");
+            data.RootElement.GetProperty($"{prefix}ption").GetString().ShouldBe("elsewhere");
+            var both = data.RootElement.GetProperty(judgement);
+            (both.GetProperty("first").GetProperty("outcome").GetString(), both.GetProperty("judge").GetProperty("model").GetString(), both.GetProperty("decidedBy").GetString())
+                .ShouldBe(("fixed", "strong-1", "judge"));
+        }
+    }
+
+    [Test]
     public void Fast_path_takes_only_one_short_unambiguous_sentence()
     {
         ReviewReplyIntents.FastPath("Fixed in the last push")!.Outcome.ShouldBe(ReviewReplyIntent.Fixed);

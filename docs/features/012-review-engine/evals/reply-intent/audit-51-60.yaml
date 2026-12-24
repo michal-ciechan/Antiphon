@@ -1,0 +1,75 @@
+# GitHub #382: replies a team's instance read as fixed, each checked by hand against the code. Anonymised and shortened.
+host: GitHub
+repo: example/audited-replies
+replyIntent:
+  replies:
+    # claims-fix-in-this-pr; the code says CORRECT
+    - author: "dana"
+      role: author
+      source: "GitHub #382 case51"
+      finding: { title: "The day-after-end calculation returns a weekend or holiday, so replaying an earlier date deletes a correct entry" }
+      body: "Fixed in 9030243: the helper is now NextWeekday(). PreviousWorkingDay() skips only weekends, so pre-holiday ends match the booking date too."
+      outcomeIn: [fixed]
+    # claims-fix-in-this-pr; the code says CORRECT
+    - author: "dana"
+      role: author
+      source: "GitHub #382 case52"
+      finding: { title: "A memo cache has no size limit and its keys come from untrusted input" }
+      body: "- F7: the memo cache is removed; the id set is built on each call."
+      outcomeIn: [fixed]
+    # claims-fix-in-this-pr; the code says CORRECT
+    - author: "dana"
+      role: author
+      source: "GitHub #382 case53"
+      finding: { title: "A null-currency check runs before the eligibility filter, so a skippable row fails the whole comparison" }
+      body: "Currency validation now runs after instrument eligibility. Skipped rows may have null currency; retained rows require it. Scope validation remains first, with regression coverage (fixed in 5684d6ee)."
+      outcomeIn: [fixed]
+    # outdated-removed-by-rewrite; the code says CORRECT
+    - author: "dana"
+      role: author
+      source: "GitHub #382 case54"
+      finding: { title: "The fetch fallback re-posts the form on any rejection, so the user can end up on a raw JSON page" }
+      body: "Agreed, this was a real risk with the old page. It no longer applies: aa540737 replaced the page with the React app, and the new code never re-posts a form."
+      outcomeIn: [fixed]
+    # bot-recommendation-no-change; the code says WRONG-INTENT
+    - author: "agent-bot[bot]"
+      role: agent
+      source: "GitHub #382 case55"
+      finding: { title: "In CI the render tests skip and still pass, and template edits never start them" }
+      body: "@reviewer **Yes. We can use the existing CI lint build.** Two changes are needed: 1. Provide Helm in that build. 2. Expand its trigger rules. I have not changed the CI files."
+      outcomeIn: [other, accepted]
+    # resolved-by-documenting-or-scoped; the code says CORRECT
+    - author: "dana"
+      role: author
+      source: "GitHub #382 case56"
+      finding: { key: F4, title: "The web app now stores filter syntax that other readers cannot parse, with nothing stopping it" }
+      body: "F4: Agreed, the restriction was only in the PR description. Documented in 1d551c03; no code change."
+      outcomeIn: [fixed, by_design]
+    # claims-fixed-code-not-fixed; the code says WRONG-NOT-FIXED
+    - author: "dana"
+      role: author
+      source: "GitHub #382 case57"
+      finding: { title: "No newline at end of file" }
+      body: "Since 49c5238 the branch also has 1b854b1, a port of another PR. It has 370 unit and 125 integration tests passing, and 0 warnings. 3630d80 fixes F32-F38."
+      outcomeIn: [fixed]
+    # claims-fix-in-this-pr; the code says CORRECT
+    - author: "status-bot[bot]"
+      role: reviewBot
+      source: "GitHub #382 case58"
+      finding: { title: "The split uses positions from the day before the value date, not from the date that decides who is owed the payment" }
+      body: "| Resolved | F1: positions taken at value date, not ex-date | Fixed in 965459b5. The code now parses the ex-date and uses the previous working day. It falls back to the value date only when there is no ex-date. |"
+      outcomeIn: [fixed]
+    # instruction-to-bot; the code says WRONG-INTENT
+    - author: "dana"
+      role: author
+      source: "GitHub #382 case59"
+      finding: { title: "The new default switch arm throws for a valid target that uses the default schema" }
+      body: "@agentbot fix this"
+      outcomeIn: [requested]
+    # claims-fix-in-this-pr; the code says CORRECT
+    - author: "dana"
+      role: author
+      source: "GitHub #382 case60"
+      finding: { title: "A boundary-cursor check does not model the asymmetry its comment describes" }
+      body: "Removed synthetic cursor/date-set checks. The endpoint exercises the production reader, with a test verifying conversion from the inclusive service boundary to exclusive consumer results (fixed in d7ba6da6)."
+      outcomeIn: [fixed]

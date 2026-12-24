@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 using Antiphon.Tests.Infrastructure;
+using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
 using static Antiphon.Tests.Infrastructure.CodexRootExecContractTests;
@@ -51,11 +53,15 @@ public sealed class CodexRootExecContractInvariantTests
     [Test]
     public void Provider_exec_into_the_runner_names_uid_1654()
     {
-        var offenders = new List<string>();
-        foreach (var relative in OperationalFiles())
+        // About 8,000 files and 155 MB: read many at a time and keep none (CheckoutText.ForEach). Cold, read one at a
+        // time, this walk took 62 s on 2026-12-24.
+        var files = OperationalFiles().ToArray();
+        var offenders = new ConcurrentBag<(int File, int Line)>();
+        CheckoutText.ForEach(files.Select(relative => Path.Combine(DockerStackDocuments.RepoRoot, relative)).ToArray(), (file, text) =>
         {
             var lineNo = 0;
-            foreach (var line in File.ReadLines(Path.Combine(DockerStackDocuments.RepoRoot, relative)))
+            using var lines = new StringReader(text);
+            for (var line = lines.ReadLine(); line is not null; line = lines.ReadLine())
             {
                 lineNo++;
                 // SegmentRunsProviderAsRoot needs both words as tokens of one segment.
@@ -67,12 +73,12 @@ public sealed class CodexRootExecContractInvariantTests
                 foreach (var segment in line.Split(["&&", ";"], StringSplitOptions.None))
                 {
                     if (SegmentRunsProviderAsRoot(segment))
-                        offenders.Add(relative + ":" + lineNo);
+                        offenders.Add((file, lineNo));
                 }
             }
-        }
+        });
 
-        offenders.ShouldBeEmpty();
+        offenders.Order().Select(offender => files[offender.File] + ":" + offender.Line).ToList().ShouldBeEmpty();
 
         var docs = Read("docs/docker-stack.md");
         docs.ShouldContain(

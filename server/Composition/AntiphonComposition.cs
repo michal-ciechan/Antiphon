@@ -1881,6 +1881,8 @@ internal static class AntiphonComposition
         // GitHub #298: the review stats (team and personal pages) and their scheduled daily and weekly digests, on once
         // Review:Policy:StatsDigests (or a layer's statsDigests) is set; a pass every five minutes.
         builder.Services.AddScoped<IReviewStatsStore, ReviewStatsStore>();
+        // GitHub #388: the replies the reply bar and its judge read.
+        builder.Services.AddScoped<IReviewReplyReadingStore, ReviewStatsStore>();
         // GitHub #358: the per-check cost and value report's reads.
         builder.Services.AddScoped<IReviewCheckValueStore, ReviewCheckValueStore>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Stats.ReviewStatsService>();

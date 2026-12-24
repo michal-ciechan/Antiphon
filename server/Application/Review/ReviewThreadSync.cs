@@ -227,7 +227,7 @@ public static class ReviewThreadSync
         {
             if (!byComment.TryGetValue(thread.Comments[0].CommentId, out var finding) || IsExternal(finding))
                 continue;
-            pending.AddRange(NewReplies(finding, thread, external: false).Select(c => new ReviewPendingReply(finding, c)));
+            pending.AddRange(NewReplies(finding, thread, external: false).Select(c => new ReviewPendingReply(finding, c) { Thread = thread.Comments }));
             if (thread.IsResolved && finding.Severity != ReviewSeverity.Blocker && ReviewRoundsPolicy.OpenStatuses.Contains(finding.Status))
                 resolved?.Add(finding);
         }

@@ -68,6 +68,9 @@ public sealed record ReviewReplyIntentReading(string Outcome, bool Standing, str
 {
     /// <summary>The chain gave no answer; the outcome is what production's regexes read instead.</summary>
     public bool Unanswered { get; init; }
+
+    /// <summary>GitHub #388: the first reading against the bar and the judge's; null when no bar applied.</summary>
+    public ReviewReplyJudgement? Judgement { get; init; }
 }
 
 /// <summary>GitHub #387: one model call of a reply-intent case; a call the cache served has no latency of its own.</summary>
@@ -166,8 +169,8 @@ public static class ReviewReplyIntentEvals
     internal static string CommentId(int index) => (index + 1).ToString(CultureInfo.InvariantCulture);
 
     internal static ReviewReplyIntentReading Reading(ReviewReplyClassification c, bool unanswered) =>
-        new(ReviewReplyIntents.OutcomeName(c.Outcome), c.StandingInstruction, c.Scope is { } scope ? ReviewReplyIntents.Scopes[(int)scope].Value : null,
-            c.Confidence, c.Classifier, c.Provider, c.Model) { Unanswered = unanswered };
+        new(ReviewReplyIntents.OutcomeName(c.Outcome == ReviewReplyIntent.FixClaimed ? ReviewReplyIntent.Fixed : c.Outcome), c.StandingInstruction, c.Scope is { } scope ? ReviewReplyIntents.Scopes[(int)scope].Value : null,
+            c.Confidence, c.Classifier, c.Provider, c.Model) { Unanswered = unanswered, Judgement = c.Judgement };
 
     /// <summary>
     /// One run of the case scored: a check per judged reply for its outcome, and one each for <c>standing</c> and <c>scopeIn</c> when stated.

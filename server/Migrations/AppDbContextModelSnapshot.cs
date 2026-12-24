@@ -11031,9 +11031,20 @@ namespace Antiphon.Server.Migrations
                     b.Property<double?>("IntentConfidence")
                         .HasColumnType("double precision");
 
+                    b.Property<string>("IntentJudgementJson")
+                        .HasColumnType("jsonb");
+
                     b.Property<string>("IntentNote")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("IntentOption")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("IntentOptionSet")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
 
                     b.Property<string>("IntentPick")
                         .HasMaxLength(32)
@@ -11651,6 +11662,9 @@ namespace Antiphon.Server.Migrations
                         .HasMaxLength(4000)
                         .HasColumnType("character varying(4000)");
 
+                    b.Property<string>("JudgementJson")
+                        .HasColumnType("jsonb");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -11663,6 +11677,14 @@ namespace Antiphon.Server.Migrations
                     b.Property<string>("ModelOutcome")
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
+
+                    b.Property<string>("Option")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("OptionSet")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
 
                     b.Property<string>("Outcome")
                         .IsRequired()

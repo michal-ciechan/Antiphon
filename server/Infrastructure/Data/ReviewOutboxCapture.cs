@@ -219,6 +219,8 @@ internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChan
                             // GitHub #190: the reply's classification (additive; null for a response made in Antiphon).
                             intent = response.Intent?.ToString(), intentConfidence = response.IntentConfidence, intentSource = response.IntentSource,
                             intentPick = response.IntentPick?.ToString(), intentNote = response.IntentNote, response.RequestedFrom,
+                            // GitHub #388: null unless the policy sets its own outcomes or a confidence bar.
+                            response.IntentOptionSet, response.IntentOption, intentJudgement = StoredJson(response.IntentJudgementJson),
                             response.StandingInstruction,
                         });
                     break;
@@ -232,6 +234,7 @@ internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChan
                         instruction = includeBodies ? CapText(signal.Instruction) : null, scope = signal.Scope?.ToString(), signal.ScopePath, signal.SourceUrl,
                         signal.SourceCommentId, signal.ActorLogin, signal.Classifier, signal.Chain, signal.Provider, signal.Model,
                         modelOutcome = signal.ModelOutcome?.ToString(),
+                        signal.OptionSet, signal.Option, judgement = StoredJson(signal.JudgementJson),
                         signal.CorrectsSignalId, signal.CreatedAt,
                     }, repo: signal.Repo, prNumber: signal.PrNumber);
                     break;
@@ -373,6 +376,9 @@ internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChan
             CaptureNode(db, node);
         return updated;
     }
+
+    // A stored JSON column as JSON on the event, not as text in it.
+    private static System.Text.Json.Nodes.JsonNode? StoredJson(string? stored) => stored is null ? null : System.Text.Json.Nodes.JsonNode.Parse(stored);
 
     private static string? CapText(string? text, int maxLength = 4096)
     {

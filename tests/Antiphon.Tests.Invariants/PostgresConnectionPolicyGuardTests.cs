@@ -1,4 +1,5 @@
 using Antiphon.Tests.Infrastructure;
+using Antiphon.Tests.TestHelpers;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -22,11 +23,13 @@ public sealed class PostgresConnectionPolicyGuardTests
     {
         var root = DockerStackDocuments.RepoRoot;
         var faults = new List<string>();
-        foreach (var project in SourceFiles(root).GroupBy(file => file.Project))
+        var files = SourceFiles(root).ToArray();
+        _ = CheckoutText.ReadAll(files.Select(file => file.Path));
+        foreach (var project in files.GroupBy(file => file.Project))
         {
             var sources = project.ToDictionary(
                 file => Path.GetRelativePath(root, file.Path).Replace('\\', '/'),
-                file => File.ReadAllText(file.Path));
+                file => CheckoutText.Read(file.Path));
             if (!sources.Values.Any(MentionsProvider))
                 continue;
             faults.AddRange(FindProjectFaults(sources));

@@ -2163,6 +2163,16 @@ is fixed) no longer applies to a finding marked partly fixed, or whose last judg
 the bar. Such a finding keeps its status and gets one last reply ("The PR was merged at `abc1234` with this partly fixed; still open:
 ..."). A person's own `Fixed` in that position stays theirs, unconfirmed. Splitting a finding in two is not built.
 
+**A second reading below a bar (GitHub #388, built).** The outcomes are policy (`ReplyIntent:Outcomes`): each has a name, a description and
+the action it stands for, so an own outcome never needs code. A score below `MinConfidence` goes to the judge, a second decision chain, with
+the thread, the later commits, the cited commits' diffs and whether they are in this pull request. It is a chain and not an agent step,
+because the answer is one choice from a list and the server can collect the evidence itself; a chain entry can still be a CLI model. The
+judge is not told the first answer, so that agreement means something. The commit rule of GitHub #382 runs after either answer. With a bar the
+chain's own provider thresholds do not decide the outcome question: the bar does. A judge that fails leaves the first reading, and the rest
+of that sync does not ask it again. Both readings are on the event and the signal (`IntentJudgementJson`, `JudgementJson`), also when the first
+passed, because the rate needs both. The option set is stored as a hash, null for the built-in list, so old rows and unchanged
+instances stay equal.
+
 **The classifier is tested like a check (GitHub #387, built).** A `replyIntent` eval case holds replies with what they mean. It runs the
 production classifier (`ReviewReplyIntents.ClassifyAsync`: rules, question builder, batches of ten) with no review run and no code host.
 Its result is a row of its own (`ReviewEvalReplyRuns`), because a review run needs a pull request, a workflow walk and a place in the review

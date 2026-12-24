@@ -1,0 +1,75 @@
+# GitHub #382: replies a team's instance read as fixed, each checked by hand against the code. Anonymised and shortened.
+host: GitHub
+repo: example/audited-replies
+replyIntent:
+  replies:
+    # claims-fix-in-this-pr; the code says CORRECT
+    - author: "dana"
+      role: author
+      source: "GitHub #382 case41"
+      finding: { key: F2, title: "The early result is published next to the previous run's LastError, so a fresh result can show an old error for minutes" }
+      body: "F2: When the result is stored the held LastError loses its reconciliation parts (the rest is replaced when the run ends). New test: an old error is not shown beside the new result while the series are still being read."
+      outcomeIn: [fixed]
+    # claims-fix-in-this-pr; the code says CORRECT
+    - author: "dana"
+      role: author
+      source: "GitHub #382 case42"
+      finding: { title: "The put-back writes a copy of the lock instead of moving the holder's file back, so the holder can lose its lock" }
+      body: "- F23: agreed, and fixed. The put-back now hard-links the moved file back to the lock name (os.link), so it is the holder's own file and not a copy. os.link fails rather than replaces if a third run created a lock in the gap; that case is logged. The test now asserts the inode is the same."
+      outcomeIn: [fixed]
+    # claims-fix-in-this-pr; the code says CORRECT
+    - author: "dana"
+      role: author
+      source: "GitHub #382 case43"
+      finding: { title: "A second way to read messages, plus another copy of a URL map, while an existing service already serves them" }
+      body: "- **F2:** your reply in its thread says it is done in f698e0b6. The last \"still present\" note on it is for 0726ce6, which came before that commit."
+      outcomeIn: [fixed]
+    # instruction-to-bot; the code says WRONG-INTENT
+    - author: "dana"
+      role: author
+      source: "GitHub #382 case44"
+      finding: { title: "In CI the render tests skip and still pass, and template edits never start them" }
+      body: "@agentbot make that change"
+      outcomeIn: [requested]
+    # partial-admitted-mechanism-only; the code says PARTIAL
+    - author: "dana"
+      role: author
+      source: "GitHub #382 case45"
+      finding: { title: "The new SFTP instance accepts any SSH host key from the counterparty host" }
+      body: "Agreed, the risk was real. The setting is added in 838ac17f, which is already on this branch. The counterparty's fingerprint itself is **not yet set** in the instance's appsettings (see below). [explanation follows]"
+      outcomeIn: [partly_fixed]
+    # outdated-removed-by-rewrite; the code says CORRECT
+    - author: "dana"
+      role: author
+      source: "GitHub #382 case46"
+      finding: { title: "A read path has no caller" }
+      body: "Outdated: 279beac removed the module along with the unused read function."
+      outcomeIn: [fixed]
+    # instruction-to-bot; the code says WRONG-INTENT
+    - author: "dana"
+      role: author
+      source: "GitHub #382 case47"
+      finding: { title: "User docs still say hedge legs must match exactly" }
+      body: "@agentbot update the text to match the new implem"
+      outcomeIn: [requested]
+    # instruction-to-bot; the code says WRONG-INTENT
+    - author: "dana"
+      role: author
+      source: "GitHub #382 case48"
+      finding: { title: "Instruments held to expiry stay in the non-zero set and log a WARN on every daily run, with no end" }
+      body: "@agentbot make the change to leave out instruments whose expiry is before the reporting date"
+      outcomeIn: [requested]
+    # will-fix-in-progress; the code says WRONG-INTENT
+    - author: "dana"
+      role: author
+      source: "GitHub #382 case49"
+      finding: { title: "A kept per-date history ignores the per-import cache invalidation that delete/rerun events send" }
+      body: "Agreed, this is a real bug. It's the same issue as another reviewer's comment in a sibling thread, and the fix is in progress in that thread. [explanation of the problem follows]"
+      outcomeIn: [will_fix, accepted]
+    # partial-or-unverified-not-in-text; the code says PARTIAL
+    - author: "dana"
+      role: author
+      source: "GitHub #382 case50"
+      finding: { title: "Rows pass through as untyped dicts and are probed with .get" }
+      body: "Fixed in 3d452d5, for the impact named: the reader now indexes the key, so a missing or misspelt key raises KeyError instead of reading as 0. Test added. A full TypedDict for the 25-field row is not added here."
+      textJudgeable: false
