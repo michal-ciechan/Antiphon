@@ -1,8 +1,8 @@
 import { Box, Group, HoverCard, Stack, Table, Text, UnstyledButton } from '@mantine/core'
-import type { ReviewRunDetailDto } from '../../../../api/reviewEngine'
-import { ModelBadges } from '../../components/ReviewBadges'
-import { fmtCost, fmtTokens } from '../../reviewFormat'
-import { RunCostFooter } from '../RunHeader'
+import type { ReviewRunDetailDto } from '../../../api/reviewEngine'
+import { ModelBadges } from '../components/ReviewBadges'
+import { fmtCost, fmtTokens } from '../reviewFormat'
+import { RunCostFooter } from './RunHeaderFacts'
 import { costByModel, costByRound } from './runMove'
 
 /** To the cent, which is close enough to compare models. */

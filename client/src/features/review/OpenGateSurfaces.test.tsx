@@ -51,12 +51,14 @@ describe('GH90 open gate surfaces', () => {
     expect(screen.queryByText(/^At merge gate/)).not.toBeInTheDocument()
   })
 
-  it('GH90_run_header_names_the_gate_with_the_assignee_on_hover', async () => {
-    const run = { ...(await seededRun(612)), stage: 'HumanGate' as const, openGate: MERGE }
+  it('GH90_run_header_names_the_decision_and_who_it_waits_for', async () => {
+    const base = await seededRun(612)
+    const run = { ...base, stage: 'HumanGate' as const, openGate: MERGE, gates: base.gates.map((g) => ({ ...g, kind: 'MergeGate' as const,
+      status: 'Assigned' as const, assigneeLogin: 'hmartin', assigneeDisplayName: 'Hugo Martin' })) }
     renderWithProviders(<RunHeader run={run} now={now} onRefresh={() => {}} refreshing={false} />)
-    const header = screen.getByTestId('review-run-header')
-    await userEvent.setup().hover(within(header).getByText('At merge gate'))
-    expect(await screen.findByText('Merge gate · Hugo Martin')).toBeInTheDocument()
+    const moves = screen.getByTestId('run-moves')
+    expect(moves).toHaveTextContent('Hugo Martin')
+    expect(moves).toHaveTextContent('Someone has to confirm the merge.')
   })
 
   it('GH90_kpi_waiting_on_humans_names_the_open_gates', async () => {

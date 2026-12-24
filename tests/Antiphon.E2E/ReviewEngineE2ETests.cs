@@ -92,16 +92,17 @@ public class ReviewEngineE2ETests
 
             // 2. Round 1 publishes the scripted major and parks on the author.
             var header = author.GetByTestId("review-run-header");
-            await Expect(header).ToContainTextAsync("Awaiting fixes", new() { Timeout = StepTimeoutMs });
+            // The header says whose move it is; to the author that is "Your move".
+            await Expect(header).ToContainTextAsync("Fix or answer 1 finding.", new() { Timeout = StepTimeoutMs });
             diagnostics.Note($"[review-e2e] round 1 awaiting fixes at {clock.Elapsed.TotalSeconds:0.0}s");
-            await Expect(header).ToContainTextAsync("waiting on author");
+            await Expect(header).ToContainTextAsync("Your move");
             await Expect(header).ToContainTextAsync("Release the lease after the save");
             await Expect(header).ToContainTextAsync($"{LocalReviewRepo.HeadBranch} → {LocalReviewRepo.BaseBranch} @ {Short(firstHead)}");
             // Compact avatars expose the person's name on the profile link, even when the disc is an icon.
             var authorLabel = $"{ReviewEngineScenario.AuthorName} (@{ReviewEngineScenario.Author})";
             await Expect(header.GetByRole(AriaRole.Link, new() { Name = authorLabel, Exact = true }))
                 .ToHaveAttributeAsync("href", $"/people/{ReviewEngineScenario.Author}");
-            await Expect(author.GetByTestId("review-run-round").Locator("[aria-label='Round 1']")).ToBeVisibleAsync();
+            await Expect(header.Locator("[aria-label='Round 1']")).ToBeVisibleAsync();
 
             var f1 = author.GetByTestId("review-finding-F1");
             await Expect(f1).ToBeVisibleAsync(new() { Timeout = 15_000 });
@@ -132,8 +133,11 @@ public class ReviewEngineE2ETests
             await Expect(submit).ToContainTextAsync($"Save 1 reply in Antiphon as {ReviewEngineScenario.AuthorName}");
             await submit.ClickAsync();
             await Expect(author.GetByText("Saved 1 reply")).ToBeVisibleAsync(new() { Timeout = 15_000 });
+            // An answered finding folds under "Decided" in the list; the open one keeps showing, with its thread behind one line.
+            await author.GetByTestId("review-finding-thread-toggle").ClickAsync();
             await Expect(author.GetByTestId("review-finding-thread")).ToContainTextAsync(Reply, new() { Timeout = 15_000 });
-            await Expect(f1).ToContainTextAsync("will fix", new() { Timeout = 15_000 });
+            await author.GetByTestId("finding-group-done").ClickAsync();
+            await Expect(author.GetByTestId("answer-fix-F1")).ToHaveAttributeAsync("aria-pressed", "true", new() { Timeout = 15_000 });
 
             // A local host has no thread: the executor settles the reply as not applicable.
             var answered = await WaitForFindingAsync(runId, "F1", f => f.GetProperty("syncState").GetString() == "NotApplicable");
@@ -149,18 +153,17 @@ public class ReviewEngineE2ETests
             await author.GetByTestId("review-run-refresh").ClickAsync();
             await Expect(author.GetByText("requested: Antiphon re-reads the change from the code host."))
                 .ToBeVisibleAsync(new() { Timeout = 15_000 });
-            await Expect(header).ToContainTextAsync("At gate", new() { Timeout = StepTimeoutMs });
+            await Expect(header).ToContainTextAsync("this change needs a person to approve it", new() { Timeout = StepTimeoutMs });
             diagnostics.Note($"[review-e2e] round 2 at gate at {clock.Elapsed.TotalSeconds:0.0}s");
-            await Expect(header).ToContainTextAsync("waiting on humans");
+            await Expect(header).ToContainTextAsync("Nobody has taken this decision yet.");
             await Expect(header).ToContainTextAsync($"@ {Short(fixedHead)}");
-            await Expect(author.GetByTestId("review-run-round").Locator("[aria-label='Round 2']")).ToBeVisibleAsync();
+            await Expect(header.Locator("[aria-label='Round 2']")).ToBeVisibleAsync();
             await Expect(f1).ToContainTextAsync("fixed", new() { Timeout = 15_000 });
 
-            var authorGate = author.GetByTestId("review-gate-panel");
-            await Expect(authorGate).ToContainTextAsync("Approval gate");
-            await Expect(authorGate).ToContainTextAsync("blast radius: external contract 5 >= 4");
-            await Expect(authorGate.GetByTestId("review-gate-blocked")).ToHaveTextAsync("You are the author");
-            await Expect(authorGate.GetByRole(AriaRole.Button, new() { Name = "Decide gate" })).ToBeDisabledAsync();
+            await Expect(author.GetByTestId("why-strip")).ToContainTextAsync("blast radius: external contract 5 >= 4");
+            var authorGate = author.GetByTestId("decision-box");
+            await Expect(authorGate.GetByTestId("decision-blocked")).ToHaveTextAsync("You are the author");
+            await Expect(authorGate.GetByTestId("decision-approve")).ToHaveCountAsync(0);
             await PlaywrightFixture.CapturePageAsync(author, "round2_gate_author");
 
             var atGate = await RunAsync(runId);
@@ -182,7 +185,7 @@ public class ReviewEngineE2ETests
                 byAuthor.StatusCode.ShouldBe(HttpStatusCode.Forbidden, await byAuthor.Content.ReadAsStringAsync(cancellationToken));
 
             // 5. The timeline shows both iterations: the manual intake and the push.
-            await author.GetByRole(AriaRole.Tab, new() { Name = "Timeline" }).ClickAsync();
+            await author.GetByRole(AriaRole.Tab, new() { Name = "What happened" }).ClickAsync();
             var it1 = author.GetByTestId("review-iteration-1");
             await Expect(it1).ToContainTextAsync("it1 · R1");
             await Expect(it1).ToContainTextAsync("manual intake");
@@ -211,27 +214,25 @@ public class ReviewEngineE2ETests
             await row.GetByRole(AriaRole.Link, new() { Name = "Release the lease after the save" }).ClickAsync();
             await Expect(reviewer).ToHaveURLAsync(new Regex($"/reviews/{runId}$"));
 
-            var reviewerGate = reviewer.GetByTestId("review-gate-panel");
-            await Expect(reviewerGate).ToContainTextAsync("Approval gate", new() { Timeout = 15_000 });
-            await Expect(reviewerGate.GetByTestId("review-gate-blocked")).ToHaveCountAsync(0);
-            await reviewerGate.GetByRole(AriaRole.Radio, new() { Name = "Approve", Exact = true }).CheckAsync();
-            var decide = reviewerGate.GetByTestId("review-gate-decide");
-            await Expect(decide).ToHaveTextAsync($"Approve {Short(fixedHead)}");
-            await decide.ClickAsync();
-            await Expect(reviewer.GetByText("Approve: recorded")).ToBeVisibleAsync(new() { Timeout = 15_000 });
+            var reviewerGate = reviewer.GetByTestId("decision-box");
+            await Expect(reviewerGate).ToContainTextAsync("Needs your decision", new() { Timeout = 15_000 });
+            await Expect(reviewerGate.GetByTestId("decision-blocked")).ToHaveCountAsync(0);
+            await Expect(reviewer.GetByTestId("review-run-header")).ToContainTextAsync($"@ {Short(fixedHead)}");
+            await reviewerGate.GetByTestId("decision-approve").ClickAsync();
+            await Expect(reviewer.GetByText("Recorded as ")).ToBeVisibleAsync(new() { Timeout = 15_000 });
 
             // 7. The run walks on to await-merge; both viewers' pages follow.
             var reviewerHeader = reviewer.GetByTestId("review-run-header");
-            await Expect(reviewerHeader).ToContainTextAsync("Awaiting merge", new() { Timeout = StepTimeoutMs });
+            await Expect(reviewerHeader).ToContainTextAsync("Approved and ready to merge.", new() { Timeout = StepTimeoutMs });
             diagnostics.Note($"[review-e2e] approved, awaiting merge at {clock.Elapsed.TotalSeconds:0.0}s");
-            var decided = reviewer.GetByTestId("review-gate-decided");
-            await Expect(decided).ToContainTextAsync("Approve");
+            var decided = reviewer.GetByTestId("decision-made");
+            await Expect(decided).ToContainTextAsync("Approved");
             await Expect(decided.GetByRole(AriaRole.Link, new() { Name = $"@{ReviewEngineScenario.Reviewer}" }))
                 .ToHaveAttributeAsync("href", $"/people/{ReviewEngineScenario.Reviewer}");
             await PlaywrightFixture.CapturePageAsync(reviewer, "approved_reviewer");
             var followed = Stopwatch.StartNew();
-            await Expect(header).ToContainTextAsync("Awaiting merge", new() { Timeout = StepTimeoutMs });
-            diagnostics.Note($"[review-e2e] the author's page showed Awaiting merge {followed.Elapsed.TotalSeconds:0.0}s after the reviewer's");
+            await Expect(header).ToContainTextAsync("Approved and ready to merge.", new() { Timeout = StepTimeoutMs });
+            diagnostics.Note($"[review-e2e] the author's page showed ready to merge {followed.Elapsed.TotalSeconds:0.0}s after the reviewer's");
 
             var done = await RunAsync(runId);
             done.GetProperty("status").GetString().ShouldBe("AwaitingMerge");

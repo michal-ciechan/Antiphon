@@ -1,4 +1,4 @@
-import type { RunExtras } from '../run/next/runExtras'
+import type { RunExtras } from '../run/runExtras'
 
 const at = (repo: string, sha: string, path: string, line?: number) => ({
   label: `${path.split('/').at(-1)}${line ? `:${line}` : ''}`,

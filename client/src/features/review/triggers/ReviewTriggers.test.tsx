@@ -189,6 +189,7 @@ test('shows the start decision and behind head on the run page', async () => {
   )
   window.history.replaceState(null, '', `/reviews/${runId}`)
   renderWithProviders(<Routes><Route path="/reviews/:runId" element={<ReviewRunPage />} /></Routes>)
+  await userEvent.click(await screen.findByTestId('run-started'))
   expect(await screen.findByText('Why this review started')).toBeVisible()
   expect(screen.getByText(/Review requested by command.*Repo acme\/widget.*revision 2/)).toBeVisible()
   expect(screen.getByText(/Override by .*allowSkipLabel/)).toBeVisible()

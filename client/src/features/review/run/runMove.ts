@@ -1,8 +1,8 @@
-import type { NodeExecutionDto, ReviewGateDto, ReviewRunDetailDto, ReviewStage, ReviewViewerDto } from '../../../../api/reviewEngine'
-import { fmtDuration, personLabel, sameTeam } from '../../reviewFormat'
-import { BOT_ROUND_LIMIT, displayedRunStatus } from '../../reviewMeta'
-import { openGate } from '../gateRules'
-import { failedExecution, groupByItem } from '../workflow/overlay'
+import type { NodeExecutionDto, ReviewGateDto, ReviewRunDetailDto, ReviewStage, ReviewViewerDto } from '../../../api/reviewEngine'
+import { fmtDuration, personLabel, sameTeam } from '../reviewFormat'
+import { BOT_ROUND_LIMIT, displayedRunStatus } from '../reviewMeta'
+import { openGate } from './gateRules'
+import { failedExecution, groupByItem } from './workflow/overlay'
 
 /** Whose move it is on a review, in one sentence. A review can wait for a person while Antiphon still works, so there can be two. */
 export type MoveBy = 'you' | 'team' | 'person' | 'author' | 'antiphon' | 'checks' | 'stopped' | 'done'
@@ -150,7 +150,9 @@ export function checksText(run: ReviewRunDetailDto): string {
   const c = run.checks
   if (!c) return 'Waiting for the required checks.'
   const failed = c.checks.filter((x) => x.state === 'failed').map((x) => x.name)
-  const pending = c.checks.filter((x) => x.state === 'pending').map((x) => x.name)
+  // GitHub #337: a check that waits for approvals says how many are missing, so nobody has to open the code host to find out.
+  const pending = c.checks.filter((x) => x.state === 'pending')
+    .map((x) => (x.waitsForApprovals && x.description ? `${x.name} (${x.description})` : x.name))
   if (failed.length) return `${failed.join(', ')} failed${pending.length ? `, ${pending.join(', ')} still running` : ''}.`
   return pending.length ? `Waiting for ${pending.join(', ')}.` : `All ${c.total} required checks passed.`
 }

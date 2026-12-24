@@ -1,6 +1,5 @@
 import { Badge, Box, Group, Paper, ScrollArea, Stack, Text, Tooltip, UnstyledButton } from '@mantine/core'
 import { useMemo, useState } from 'react'
-import { useSuggestion } from '../../../shared/suggestions'
 import type { NodeExecutionDto, ReviewGateDto, ReviewIterationTrigger, ReviewOpenGateDto, ReviewRunDetailDto } from '../../../api/reviewEngine'
 import { ByoaRunActivity } from '../../byoa/ByoaRunActivity'
 import { CostText } from '../components/CostText'
@@ -107,8 +106,6 @@ function parkText(p: NodeExecutionDto, now: number, openGate: ReviewOpenGateDto 
 export function TimelineTab({ run, now }: { run: ReviewRunDetailDto; now: number }) {
   const tracks = useMemo(() => buildTracks(run, now), [run, now])
   const [selected, setSelected] = useState<string | null>(null)
-  // Waiting for approval (src/stories/suggestions): on a phone the ribbon scrolls on its own, not the whole page.
-  const ownScroll = useSuggestion('run-tabs')
   const maxMin = Math.max(1, ...tracks.map((t) => t.computeMin))
   const scale = Math.min(140, 820 / maxMin)
   const ticks = [1, 2, 5, 10, 15, 30, 60, 120].find((m) => m * scale >= 44) ?? 240
@@ -132,7 +129,7 @@ export function TimelineTab({ run, now }: { run: ReviewRunDetailDto; now: number
       {byoaActivity}
       <Paper withBorder radius="md" p="xs">
         <SectionLabel>Iterations ribbon</SectionLabel>
-        <Group gap={0} wrap="nowrap" align="stretch" style={ownScroll ? { overflowX: 'auto' } : undefined}>
+        <Group gap={0} wrap="nowrap" align="stretch" style={{ overflowX: 'auto' }}>
           {tracks.map((t, i) => {
             const last = i === tracks.length - 1
             return (

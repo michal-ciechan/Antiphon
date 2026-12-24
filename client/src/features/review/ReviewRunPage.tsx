@@ -1,36 +1,29 @@
-import { UserAvatar } from '../../shared/people/UserAvatar'
-import { Anchor, Badge, Button, Group, Paper, Skeleton, Stack, Tabs, Text, Tooltip } from '@mantine/core'
+import { Anchor, Group, Skeleton, Stack, Tabs } from '@mantine/core'
 import { notifications } from '@mantine/notifications'
 import { useState } from 'react'
-import { TbAdjustments, TbArrowLeft, TbFileSearch, TbFileText, TbGitPullRequest, TbHierarchy3, TbListTree, TbPresentation, TbSparkles,
-  TbTimeline } from 'react-icons/tb'
+import { TbArrowLeft } from 'react-icons/tb'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { ApiError, getApiErrorMessage } from '../../api/client'
 import { useSuggestion } from '../../shared/suggestions'
 import { useByoaPageContext } from '../byoa/byoaContext'
 import { reviewRunContribution } from '../byoa/pageContexts'
 import { FakeApiBanner } from './components/FakeApiBanner'
-import { GateKindBadge } from './components/ReviewBadges'
 import { QueryErrorAlert } from './components/ReviewProblem'
-import { nonBlockingText } from './runs/openCounts'
 import { useReviewLiveUpdates } from './reviewApi'
 import { FindingsTab } from './run/findings/FindingsTab'
 import { CloseRunModal } from './run/CloseRunModal'
-import { openGate, viewerBlockReason } from './run/gateRules'
 import { RequestRoundModal } from './run/RequestRoundModal'
 import { openHumanGate } from './run/runPause'
-import { RunTriggerDetails } from './triggers/RunTriggerDetails'
 import { RunHeader } from './run/RunHeader'
-import { RunActivity } from './components/RunActivity'
 import { RunChangePanel } from '../teamHome/RunChangePanel'
 import { ConfigTab } from './run/ConfigTab'
 import { LookupsTab } from './run/LookupsTab'
 import { SummaryLayoutTab } from './run/SummaryLayoutTab'
 import { DeckTab } from './deck/DeckTab'
 import { displayedRunStatus } from './reviewMeta'
-import { RunLivePanel } from './run/next/RunLivePanel'
-import { RunTabBar } from './run/next/RunTabBar'
-import { SinceTab } from './run/next/SinceTab'
+import { RunLivePanel } from './run/RunLivePanel'
+import { RunTabBar } from './run/RunTabBar'
+import { SinceTab } from './run/SinceTab'
 import { TimelineTab } from './run/TimelineTab'
 import { TraceTab } from './run/trace/TraceTab'
 import { WorkflowTab } from './run/workflow/WorkflowTab'
@@ -86,10 +79,6 @@ export function ReviewRunPage() {
   const [params, setParams] = useSearchParams()
   // GitHub #178: the Policy tab (GitHub #160) is now the Policy section of the Effective config tab.
   const legacyPolicy = params.get('tab') === 'policy'
-  // Waiting for approval (src/stories/suggestions); each is off in the app.
-  const nextHeader = useSuggestion('run-header')
-  const nextTabs = useSuggestion('run-tabs')
-  const nextLive = useSuggestion('run-live')
   const since = useSuggestion('run-since')
   // A link to one finding still opens it.
   const home: Tab = since && !params.get('finding') ? 'since' : 'findings'
@@ -148,17 +137,10 @@ export function ReviewRunPage() {
   }
 
   const r = run.data
-  const gate = openGate(r)
   const working = displayedRunStatus(r) === 'Running'
   const items = findings.data?.items ?? []
   const open = items.filter((f) => f.status === 'Open' || f.status === 'Disputed' || f.status === 'WillFix').length
   // GitHub #267: open findings that do not block (below the bar, or worth advice) are named apart, so "2" is not read as 2 problems.
-  const nonBlocking = nonBlockingText(r)
-  const openBadge = (
-    <Badge size="xs" variant="light" color={r.openBlockers > 0 ? 'danger' : 'gray'} data-testid="review-run-open-badge">
-      {open}
-    </Badge>
-  )
 
   return (
     <Stack gap="sm" p="md">
@@ -166,64 +148,12 @@ export function ReviewRunPage() {
       {run.error && <QueryErrorAlert title="Could not refresh the run; showing the last copy" error={run.error} onRetry={() => void run.refetch()} retrying={run.isFetching} />}
       <RunHeader run={r} now={now} onRefresh={requestRefresh} refreshing={refresh.isPending}
         onRequestRound={() => setRoundRequest({ runId: r.id, gateId: openHumanGate(r.gates)?.id })} onCloseRun={() => setCloseOpen(true)} />
-      {!nextHeader && <RunTriggerDetails run={r} />}
-      {working && nextLive ? <RunLivePanel run={r} onStop={() => setCloseOpen(true)} /> : !nextHeader && <RunActivity run={r} now={now} />}
+      {working && <RunLivePanel run={r} onStop={() => setCloseOpen(true)} />}
       <RunChangePanel runId={r.id} now={now} />
       <RequestRoundModal runId={r.id} opened={roundRequest?.runId === r.id} gateId={roundRequest?.gateId} onClose={() => setRoundRequest(null)} />
       <CloseRunModal runId={r.id} opened={closeOpen} onClose={() => setCloseOpen(false)} />
-      {gate && tab !== 'findings' && !nextHeader && (
-        <Paper withBorder p={6} radius="md" style={{ borderLeft: '3px solid var(--mantine-color-pink-6)' }}>
-          <Group justify="space-between" wrap="wrap" gap="xs">
-            <Group gap={6} wrap="wrap">
-              <GateKindBadge kind={gate.kind} />
-              <Text size="xs">
-                open ·{' '}
-                {gate.assigneeLogin ? (
-                  <>
-                    assigned to <UserAvatar login={gate.assigneeLogin} displayName={gate.assigneeDisplayName} size="xs" room="wide" />
-                  </>
-                ) : (
-                  `unassigned in ${gate.teamKey ?? 'the team queue'}`
-                )}
-              </Text>
-              <Text size="xs" c="dimmed">
-                {viewerBlockReason(gate) ?? 'You can decide it.'}
-              </Text>
-            </Group>
-            <Button size="compact-xs" variant="light" color="pink" onClick={() => setTab('findings')}>
-              Open the gate panel
-            </Button>
-          </Group>
-        </Paper>
-      )}
       <Tabs value={tab} onChange={setTab} keepMounted>
-        {nextTabs ? <RunTabBar view={tab} onChange={setTab} open={open} blockers={r.openBlockers > 0} withSince={since} /> : <Tabs.List>
-          {since && <Tabs.Tab value="since" leftSection={<TbSparkles size={14} />}>Since you were here</Tabs.Tab>}
-          <Tabs.Tab value="findings" leftSection={<TbGitPullRequest size={14} />} rightSection={nonBlocking ? <Tooltip label={`${open} open, of which ${nonBlocking}: these do not block`}>{openBadge}</Tooltip> : openBadge}>
-            Findings
-          </Tabs.Tab>
-          <Tabs.Tab value="workflow" leftSection={<TbHierarchy3 size={14} />}>
-            Workflow
-          </Tabs.Tab>
-          <Tabs.Tab value="timeline" leftSection={<TbTimeline size={14} />}>
-            Timeline
-          </Tabs.Tab>
-          <Tabs.Tab value="trace" leftSection={<TbListTree size={14} />}>
-            Trace
-          </Tabs.Tab>
-          <Tabs.Tab value="deck" leftSection={<TbPresentation size={14} />}>
-            Deck
-          </Tabs.Tab>
-          <Tabs.Tab value="lookups" leftSection={<TbFileSearch size={14} />}>
-            Lookups
-          </Tabs.Tab>
-          <Tabs.Tab value="summary" leftSection={<TbFileText size={14} />}>
-            Summary
-          </Tabs.Tab>
-          <Tabs.Tab value="config" leftSection={<TbAdjustments size={14} />}>
-            Effective config
-          </Tabs.Tab>
-        </Tabs.List>}
+        <RunTabBar view={tab} onChange={setTab} open={open} blockers={r.openBlockers > 0} withSince={since} />
         {since && (
           <Tabs.Panel value="since" pt="sm">
             {tab === 'since' && <SinceTab run={r} findings={items} now={now} viewerLogin={me.data?.login ?? null} />}

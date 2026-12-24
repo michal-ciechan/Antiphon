@@ -100,7 +100,7 @@ describe('GH145 publish a dry run', () => {
     const user = userEvent.setup()
     await settleQueries(queryClient)
 
-    await user.click(screen.getByTestId('review-run-publish-dry-run'))
+    await user.click(screen.getByRole('button', { name: 'Publish dry run' }))
     const review = await screen.findByTestId('publish-dry-run-review')
     expect(within(review).getByText(/one major finding/)).toBeInTheDocument()
     expect(within(review).getByText('src/Lease.cs:42')).toBeInTheDocument()
@@ -111,7 +111,7 @@ describe('GH145 publish a dry run', () => {
     await settleQueries(queryClient)
 
     expect(publishes).toEqual(['true'])
-    expect(screen.queryByTestId('review-run-publish-dry-run')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Publish dry run' })).not.toBeInTheDocument()
   })
 
   test('GH145_publish_review_sends_no_approve', async () => {
@@ -121,7 +121,7 @@ describe('GH145 publish a dry run', () => {
     const user = userEvent.setup()
     await settleQueries(queryClient)
 
-    await user.click(screen.getByTestId('review-run-publish-dry-run'))
+    await user.click(screen.getByRole('button', { name: 'Publish dry run' }))
     expect(await screen.findByTestId('publish-dry-run-approve')).toBeDisabled()
     await user.click(screen.getByTestId('publish-dry-run-submit'))
     await settleQueries(queryClient)
@@ -136,7 +136,7 @@ describe('GH145 publish a dry run', () => {
     const user = userEvent.setup()
     await settleQueries(queryClient)
 
-    await user.click(screen.getByTestId('review-run-publish-dry-run'))
+    await user.click(screen.getByRole('button', { name: 'Publish dry run' }))
     await user.click(await screen.findByTestId('publish-dry-run-submit'))
     await settleQueries(queryClient)
 

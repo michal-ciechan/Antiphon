@@ -161,7 +161,7 @@ GitHub #333 treats a read error such as a 404 on branch protection as unsettled.
 `checks:unknown` finds it and the list API marks the snapshot `unknown: true`.
 
 When new commits start no round, the run falls **behind** the PR head. If the API supplies `checks.latest`, the hover card,
-open gate panel and run header (when it shows checks) list **Reviewed** then **Latest**, each with its own short SHA, summary
+the Checks column on the Findings tab and the run header's CI checks list **Reviewed** then **Latest**, each with its own short SHA, summary
 and check links. Both stay visible after a successful reread. The reviewed result still drives the compact badge, `clean:`,
 `checks:` and the team digest. Only when that read is unknown do they use the latest result. The badge then shows both states,
 for example `❔ reviewed head: CI unknown · latest head: ✅ CI 3/3 passed`.

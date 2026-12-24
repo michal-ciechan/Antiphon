@@ -1,25 +1,27 @@
 import { Box } from '@mantine/core'
 import type { Meta, StoryObj } from '@storybook/react'
 import { userEvent, within } from 'storybook/test'
-import type { ReviewFindingDto, ReviewGateDto, ReviewRunDetailDto, ReviewViewerDto } from '../../../api/reviewEngine'
-import { GatePanel } from './GatePanel'
+import type { ReviewFindingDto, ReviewGateDto, ReviewRunDetailDto, ReviewViewerDto } from '../../../../api/reviewEngine'
 import {
   ALICE, DANA, HUGO, NOW, ago, disputeReason, httpApi, requiredChecks, seededFinding, seededFindings, seededGate, seededRun, storyFrame,
-} from './runStorySeed'
+} from '../runStorySeed'
+import { DecisionBox } from './DecisionBox'
+import type { Rulings } from './rulings'
 
-/** The approve / another round / close moment on the run page, in each state a person can meet it. */
+/** The overall decision above the findings list, in each state a person can meet it. */
 const meta: Meta = {
-  title: 'Review/Gate panel',
+  title: 'Review/Decision box',
   beforeEach: () => httpApi(),
 }
 export default meta
 
 type Story = StoryObj
 
-const panel = (run: ReviewRunDetailDto, gate: ReviewGateDto, findings: ReviewFindingDto[], viewer: ReviewViewerDto) =>
+const nothing = () => {}
+const panel = (run: ReviewRunDetailDto, gate: ReviewGateDto, findings: ReviewFindingDto[], viewer: ReviewViewerDto, rulings: Rulings = {}, phone = false) =>
   storyFrame(
     <Box maw={380}>
-      <GatePanel run={run} gate={gate} findings={findings} viewer={viewer} now={NOW} />
+      <DecisionBox run={run} gate={gate} findings={findings} viewer={viewer} now={NOW} rulings={rulings} onSent={nothing} phone={phone} />
     </Box>,
   )
 
@@ -30,9 +32,6 @@ const settlement = seededRun(609)
 const settlementWithChecks: ReviewRunDetailDto = { ...settlement, checks: requiredChecks(settlement.subject.headSha) }
 const settlementFindings = seededFindings(609)
 const hotfix = seededRun(617)
-
-const pick = async (canvasElement: HTMLElement, label: RegExp) =>
-  userEvent.click(await within(canvasElement).findByRole('radio', { name: label }))
 
 /** A clean round assigned to the viewer: nothing blocks, approve is one choice and one click away. */
 export const AssignedToMe: Story = {
@@ -45,21 +44,12 @@ export const AssignedToMe: Story = {
     ),
 }
 
-/** Approve is picked: the button names the commit being approved. */
-export const ApprovePicked: Story = {
-  ...AssignedToMe,
-  play: ({ canvasElement }) => pick(canvasElement, /^Approve/),
-}
-
-/** Another round is picked: the steer for the reviewers is typed before the round starts. */
-export const AnotherRoundWithSteer: Story = {
+/** Sent back with a note for the author and the next round. */
+export const SendBackWithNote: Story = {
   ...AssignedToMe,
   play: async ({ canvasElement }) => {
-    await pick(canvasElement, /^Another round/)
-    await userEvent.type(
-      await within(canvasElement).findByRole('textbox'),
-      'Recheck the settlement backfill against the nightly export window; skip style nits.',
-    )
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Add a note' }))
+    await userEvent.type(await within(canvasElement).findByRole('textbox'), 'Recheck the settlement backfill against the nightly export window.')
   },
 }
 
@@ -74,10 +64,9 @@ export const UnassignedChecksFailing: Story = {
     ),
 }
 
-/** The bot-round limit gate with a blocker still open: approving records it as accepted risk. */
+/** A blocker has no ruling yet, so approving says what to rule on first. */
 export const BlockersOpen: Story = {
   render: () => panel(refundsWithChecks, seededGate(refunds), refundFindings, HUGO),
-  play: ({ canvasElement }) => pick(canvasElement, /^Approve/),
 }
 
 /** The pull request's own author: every choice is disabled and the reason is spelled out. */
@@ -159,12 +148,8 @@ export const DisputesRuledOneByOne: Story = {
       },
       [{ ...ledgerF1, status: 'Dismissed' }, lockRace, openApi],
       HUGO,
+      { [lockRace.id]: { verdict: 'drop' }, [openApi.id]: { verdict: 'fix' } },
     ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement)
-    await userEvent.click(await canvas.findByTestId('dispute-choice-F3-Approve'))
-    await userEvent.click(await canvas.findByTestId('dispute-choice-F5-AnotherRound'))
-  },
 }
 
 /** Already approved by a colleague. */
@@ -254,11 +239,10 @@ export const MergeGate: Story = {
       HUGO,
     )
   },
-  play: ({ canvasElement }) => pick(canvasElement, /^Merge/),
 }
 
 /** The gate with a blocker, on a phone. */
 export const OnPhone: Story = {
   globals: { viewport: { value: 'iphone12' } },
-  render: () => panel(refundsWithChecks, seededGate(refunds), refundFindings, HUGO),
+  render: () => panel(refundsWithChecks, seededGate(refunds), refundFindings, HUGO, {}, true),
 }

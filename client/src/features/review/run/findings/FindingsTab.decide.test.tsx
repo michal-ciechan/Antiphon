@@ -27,9 +27,9 @@ beforeEach(() => {
 })
 afterEach(() => forceReviewApiMode(null))
 
-const show = (viewer = HUGO, patch: Partial<typeof gate> = {}, open?: string) =>
+const show = (viewer = HUGO, patch: Partial<typeof gate> = {}, open?: string, suggestions: 'all' | ReadonlySet<string> = new Set()) =>
   renderWithProviders(
-    <SuggestionContext.Provider value="all">
+    <SuggestionContext.Provider value={suggestions}>
       <FindingsTab run={{ ...run, gates: [{ ...gate, ...patch }] }} findings={REFUND_FINDINGS} viewer={viewer} now={NOW}
         initialFindingKey={open} />
     </SuggestionContext.Provider>,
@@ -68,22 +68,43 @@ test('the author answers in the same place and cannot decide', async () => {
   expect(screen.getByTestId('review-submit-replies')).toHaveTextContent('Post 1 reply')
 })
 
-test('settling a dispute for the person rules on the finding and offers a rule', async () => {
+test('settling a dispute for the person rules on the finding', async () => {
   const user = userEvent.setup()
   show(HUGO, {}, 'F3')
+  await user.click(within(screen.getByTestId('dispute-sides')).getByTestId('dispute-drop'))
+  expect(screen.getByTestId('decision-tally')).toHaveTextContent('1 let go')
+})
+
+test('the page offers and promises nothing the server cannot do yet', async () => {
+  const user = userEvent.setup()
+  const { unmount } = show(HUGO, {}, 'F3')
+  const sides = screen.getByTestId('dispute-sides')
+  expect(sides).not.toHaveTextContent('stop the merge')
+  await user.click(within(sides).getByTestId('dispute-drop'))
+  expect(screen.queryByTestId('suggest-rule')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Send back to an agent' })).toBeNull()
+  expect(screen.queryByText(/covers small later pushes/)).toBeNull()
+  unmount()
+  show(ALICE, { viewerCanDecide: false }, 'F5')
+  expect(screen.queryByTestId('dispute-drop')).not.toBeInTheDocument()
+})
+
+const LATER = new Set(['waits-for-server'])
+test('later: a won dispute offers a rule', async () => {
+  const user = userEvent.setup()
+  show(HUGO, {}, 'F3', LATER)
   const sides = screen.getByTestId('dispute-sides')
   expect(sides).toHaveTextContent('does not stop the merge')
   await user.click(within(sides).getByTestId('dispute-drop'))
   expect(within(sides).getByTestId('suggest-rule')).toBeInTheDocument()
-  expect(screen.getByTestId('decision-tally')).toHaveTextContent('1 let go')
 })
 
-test('an author settles a minor dispute, and waits on a bigger one', () => {
+test('later: an author settles a minor dispute, and waits on a bigger one', () => {
   const blocked = { viewerCanDecide: false }
-  const { unmount } = show(ALICE, blocked, 'F5')
+  const { unmount } = show(ALICE, blocked, 'F5', LATER)
   expect(screen.getByTestId('dispute-drop')).toHaveTextContent('I am right: drop it')
   unmount()
-  show(ALICE, blocked, 'F3')
+  show(ALICE, blocked, 'F3', LATER)
   expect(screen.queryByTestId('dispute-drop')).not.toBeInTheDocument()
   expect(screen.getByTestId('dispute-sides')).toHaveTextContent('Waiting for somebody in payments-core')
 })

@@ -3,6 +3,7 @@ import { notifications } from '@mantine/notifications'
 import { useState } from 'react'
 import { TbArrowBackUp, TbCheck, TbDots, TbInfoCircle, TbLock, TbPencil, TbRobot, TbX } from 'react-icons/tb'
 import type { GateDecision, ReviewFindingDto, ReviewGateDto, ReviewRunDetailDto, ReviewViewerDto } from '../../../../api/reviewEngine'
+import { useSuggestion } from '../../../../shared/suggestions'
 import { ViaByoaMark } from '../../../byoa/ViaByoaMark'
 import { GateAssignment } from '../../components/GateAssignment'
 import { GatePasses } from '../../components/GatePasses'
@@ -10,7 +11,7 @@ import { PersonChip } from '../../components/PersonChip'
 import { SectionLabel } from '../../components/SectionLabel'
 import { fmtAgo, personLabel, shortSha } from '../../reviewFormat'
 import { useGateDecision, useRespondToFindings } from '../../useReview'
-import { decidedGateLook, gateDecisions, viewerBlockReason } from '../gateRules'
+import { decidedGateLook, decidedLabel, gateDecisions, viewerBlockReason } from '../gateRules'
 import { HostApprovalNote } from '../HostApprovalNote'
 import { approveProblem, dropResponses, gateRequest, listedDisputes, summarise, type Rulings } from './rulings'
 
@@ -21,12 +22,11 @@ const DECIDED: Record<GateDecision, string> = { Approve: 'Approved', AnotherRoun
 
 function Decided({ gate, now }: { gate: DecidableGate; now: number }) {
   const { icon: Icon, color } = decidedGateLook(gate)
-  const label = gate.decision ? DECIDED[gate.decision] : 'Settled without a decision'
   return (
     <Box data-testid="decision-made">
       <Group gap={6} wrap="wrap">
-        <Icon size={14} color={`var(--mantine-color-${color}-5)`} />
-        <Text size="xs" fw={700}>{label}</Text>
+        <Icon size={14} color={`var(--mantine-color-${color}-5)`} data-testid="decision-made-icon" data-color={color} />
+        <Text size="xs" fw={700}>{decidedLabel(gate)}</Text>
         {gate.decidedBy && <PersonChip login={gate.decidedBy}
           displayName={gate.decidedBy === gate.assigneeLogin ? gate.assigneeDisplayName : null} size="xs" room="wide" />}
         <ViaByoaMark via={gate.decidedViaByoa} />
@@ -66,6 +66,7 @@ export function DecisionBox({ run, gate, findings, viewer, rulings, onSent, now,
   const done = gate.status === 'Done'
   const offered = gateDecisions(gate)
   const merge = gate.kind === 'MergeGate'
+  const unbuilt = useSuggestion('waits-for-server')
   const listed = listedDisputes(gate, findings)
   const disputes = gate.kind === 'DisputedFindings'
   const sum = summarise(findings.filter((f) => !disputes || listed.has(f.key)), rulings, disputes)
@@ -148,7 +149,7 @@ export function DecisionBox({ run, gate, findings, viewer, rulings, onSent, now,
                         {sum.fix.length > 0 ? `Send back ${sum.fix.length}` : 'Send back'}
                       </Button>
                     )}
-                    {offered.includes('AnotherRound') && (
+                    {unbuilt && offered.includes('AnotherRound') && (
                       <Tooltip label={mainBack ? 'Sends it back and starts an agent on the findings you marked Fix'
                         : 'Mark what must be fixed first'}>
                         <Button size="xs" color="grape" variant="light" px={8} leftSection={<TbRobot size={14} />}
@@ -185,7 +186,7 @@ export function DecisionBox({ run, gate, findings, viewer, rulings, onSent, now,
                   </Tooltip>
                 )}
               </Group>}
-              {!disputes && !merge && more && (
+              {unbuilt && !disputes && !merge && more && (
                 <Tooltip multiline w={300}
                   label="Bringing the branch up to date never asks again. A bigger push withdraws your approval and asks a person again.">
                   <Group gap={4} wrap="nowrap" style={{ cursor: 'help' }}>

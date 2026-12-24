@@ -1,28 +1,25 @@
-import { ActionIcon, Alert, Badge, Box, Button, Group, Modal, Paper, Popover, SegmentedControl, Skeleton, Stack, Text, Tooltip } from '@mantine/core'
+import { ActionIcon, Alert, Badge, Box, Button, Group, Modal, Paper, Skeleton, Stack, Text, Tooltip } from '@mantine/core'
 import { RunPrRef } from '../../components/RunPrRef'
 import { useMediaQuery } from '@mantine/hooks'
 import { Background, Controls, MarkerType, ReactFlow, type Edge, type EdgeTypes, type Node, type NodeTypes, type ReactFlowInstance } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { TbArrowsMaximize, TbArrowsMinimize, TbChevronDown, TbChevronRight, TbInfoCircle, TbMaximize, TbMinimize, TbShieldCheck } from 'react-icons/tb'
+import { TbArrowsMinimize, TbMaximize, TbMinimize } from 'react-icons/tb'
 import { useSearchParams } from 'react-router'
 import { getApiErrorMessage } from '../../../../api/client'
 import type { NodeExecutionDto, NodeKind, NodeStatus, ReviewRunDetailDto, WorkflowDiagnosticDto, WorkflowEdgeDto, WorkflowGraphDto, WorkflowNodeDto } from '../../../../api/reviewEngine'
-import { useSuggestion } from '../../../../shared/suggestions'
 import { useByoaSelection } from '../../../byoa/byoaContext'
 import { workflowNodeSelection } from '../../../byoa/pageContexts'
 import { QueryErrorAlert } from '../../components/ReviewProblem'
 import { SectionLabel } from '../../components/SectionLabel'
-import { shaRange, triggerLabel } from '../../reviewFormat'
 import { useReviewWorkflow, useReviewWorkflowPolicy, useValidateWorkflow } from '../../useReview'
 import { useReviewUiStore } from '../../useReviewUiStore'
 import { graphExecution } from './executionOutput'
 import { FloatingWindow } from './FloatingWindow'
 import { useDocumentFullscreen } from './useDocumentFullscreen'
 import { NodeSidePanel, ValidationPanel } from './NodeSidePanel'
-import { ReviewDownloadMenu } from '../download/ReviewDownloadMenu'
 import { backEdgeTaken, edgeTakenIn, execsIn, fanOutStatus, groupByItem, iterationInfo, iterationsOf, rollupStatus, workflowStatusMeta } from './overlay'
-import { NODE_H, NODE_W, layoutWorkflow, parseNodeId, sectionNodeId, type LaidEdge } from './workflowLayout'
+import { NODE_H, NODE_W, parseNodeId, sectionNodeId, type LaidEdge } from './workflowLayout'
 import { diagnosticCounts } from './workflowDiagnostics'
 import { WorkflowDraftComparison } from './WorkflowDraftComparison'
 import { WorkflowNodeDraftFields } from './WorkflowNodeDraftFields'
@@ -31,15 +28,15 @@ import { WorkflowRouteFields } from './WorkflowRouteFields'
 import { draftDirty, topologyKey, withBackEdges } from './workflowDraft'
 import { WorkflowTopologyControls } from './WorkflowTopologyControls'
 import { layoutWorkflowNext, type RoutedEdge } from './graphLayoutNext'
-import { GraphToolbarNext } from './GraphToolbarNext'
+import { GraphToolbar } from './GraphToolbar'
 import { RoutedEdgeView, type RoutedFlowEdge } from './RoutedEdge'
-import { LaneEdgeView, SectionNodeView, StepNodeView, type LaneEdge, type SectionNode, type StepNode } from './WorkflowNodes'
+import { SectionNodeView, StepNodeView, type SectionNode, type StepNode } from './WorkflowNodes'
 
 const nodeTypes: NodeTypes = { step: StepNodeView, section: SectionNodeView }
-const edgeTypes: EdgeTypes = { lane: LaneEdgeView, routed: RoutedEdgeView }
+const edgeTypes: EdgeTypes = { routed: RoutedEdgeView }
 
 const EDGE_GREY = '#4a4d53'
-/** Suggestion `run-graph`: lighter lines, and one colour for every way back. */
+/** Lighter lines, and one colour for every way back. */
 const LINE_COLOR = '#6b6e76'
 const LOOP_COLOR = '#d19a4a'
 /** the path the run took in the shown iteration */
@@ -100,8 +97,6 @@ const edgeKey = (edge: Pick<WorkflowEdgeDto, 'from' | 'to' | 'label'>) => `${edg
  * Fullscreen shows the same graph filling the window, with step details in a floating window.
  */
 function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto; graph: WorkflowGraphDto; now: number; draftKey: string }) {
-  // Waiting for approval (src/stories/suggestions): a closer layout, lines that go round the steps, and the whole width for the graph.
-  const closer = useSuggestion('run-graph')
   const phone = useMediaQuery('(max-width: 640px)', false)
   const iterations = useMemo(() => iterationsOf(run), [run])
   const latest = iterations[iterations.length - 1] ?? 1
@@ -300,9 +295,8 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
   const fanSteps = [...agentsByStep.keys()]
 
   const layout = useMemo(
-    () => (closer ? layoutWorkflowNext(shownGraph, collapsed, expandedItems, phone ? 2 : undefined) : layoutWorkflow(shownGraph, collapsed,
-      expandedItems)),
-    [closer, phone, shownGraph, collapsed, expandedItems],
+    () => layoutWorkflowNext(shownGraph, collapsed, expandedItems, phone ? 2 : undefined),
+    [phone, shownGraph, collapsed, expandedItems],
   )
 
   function focusDiagnostic(diagnostic: WorkflowDiagnosticDto, target: string) {
@@ -394,14 +388,14 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
           expanded: expandedSteps.has(n.stepId),
           agentCount: agents.length,
           onToggleExpand: agents.length > 0 ? () => toggleExpand(n.stepId) : undefined,
-          clear: closer,
+          clear: true,
         },
       }
       out.push(step)
     }
     return out
   }, [layout, execs, draftView, run.id, run.nodes, graph.name, setCollapsed, agentsByStep, expandedSteps, nodeDiagnostics,
-    shownGraph.nodes, now, closer])
+    shownGraph.nodes, now])
 
   const selectedNodes = useMemo(() => selectedId === null ? flowNodes : flowNodes.map((node) =>
     node.id === selectedId ? { ...node, data: { ...node.data, selected: true } } : node
@@ -423,57 +417,22 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
         ? `↺ ${draftView ? '' : `${e.members.reduce((s, m) => s + backEdgeTaken(run, m), 0)}/`}${e.maxIterations ?? '∞'}${e.label ? ` ${e.label}` : ''}`
         : null
       const label = [backLabel ?? e.label, diagnostics.label].filter(Boolean).join(' · ')
-      if (closer) {
-        const { points, labelAt } = e as RoutedEdge
-        const line = taken || diagnostics.label ? color : e.isBackEdge ? LOOP_COLOR : LINE_COLOR
-        const routed: RoutedFlowEdge = {
-          id: e.id, type: 'routed', source: e.source, target: e.target, sourceHandle: e.sourceHandle, targetHandle: e.targetHandle,
-          markerEnd: { ...marker, color: line },
-          animated: taken && !e.isBackEdge && targetRunning(e.target),
-          zIndex: taken ? 1 : 0,
-          style: { stroke: line, strokeWidth: diagnostics.label ? 2.6 : taken ? 2.2 : 1.3,
-            strokeDasharray: e.isBackEdge ? '5 4' : undefined },
-          data: { points, labelAt, label, color: taken || diagnostics.label ? color : e.isBackEdge ? LOOP_COLOR : '#a6a7ab',
-            strong: taken },
-        }
-        out.push(routed)
-        continue
-      }
-      if (e.lane) {
-        const lane: LaneEdge = {
-          id: e.id,
-          type: 'lane',
-          source: e.source,
-          target: e.target,
-          sourceHandle: e.sourceHandle,
-          targetHandle: e.targetHandle,
-          markerEnd: marker,
-          style: { stroke: color, strokeWidth: diagnostics.label ? 2.6 : taken ? 2 : 1.4, strokeDasharray: '5 4' },
-          data: { laneX: e.lane.x, dropY: e.lane.dropY, label, color },
-        }
-        out.push(lane)
-        continue
-      }
-      out.push({
-        id: e.id,
-        type: 'smoothstep',
-        source: e.source,
-        target: e.target,
-        sourceHandle: e.sourceHandle,
-        targetHandle: e.targetHandle,
-        markerEnd: marker,
+      const { points, labelAt } = e as RoutedEdge
+      const line = taken || diagnostics.label ? color : e.isBackEdge ? LOOP_COLOR : LINE_COLOR
+      const routed: RoutedFlowEdge = {
+        id: e.id, type: 'routed', source: e.source, target: e.target, sourceHandle: e.sourceHandle, targetHandle: e.targetHandle,
+        markerEnd: { ...marker, color: line },
         animated: taken && !e.isBackEdge && targetRunning(e.target),
-        style: { stroke: color, strokeWidth: diagnostics.label ? 2.6 : taken ? 2.2 : e.isBackEdge ? 1.4 : 1.1, strokeDasharray: e.isBackEdge ? '5 4' : undefined },
-        label: label || undefined,
-        labelStyle: { fill: diagnostics.label || e.isBackEdge || taken ? color : '#909296', fontSize: 10, fontWeight: taken ? 700 : 400 },
-        labelBgStyle: { fill: '#1a1b1e' },
-        labelBgPadding: [4, 2],
-        labelBgBorderRadius: 4,
-      })
+        zIndex: taken ? 1 : 0,
+        style: { stroke: line, strokeWidth: diagnostics.label ? 2.6 : taken ? 2.2 : 1.3,
+          strokeDasharray: e.isBackEdge ? '5 4' : undefined },
+        data: { points, labelAt, label, color: taken || diagnostics.label ? color : e.isBackEdge ? LOOP_COLOR : '#a6a7ab',
+          strong: taken },
+      }
+      out.push(routed)
     }
     return out
-  }, [layout, execs, draftView, shownGraph, run, edgeDiagnostics, closer])
-  const shown = iterationInfo(run, iteration)
+  }, [layout, execs, draftView, shownGraph, run, edgeDiagnostics])
 
   // a selected agent node shows its step's description with only that agent's executions
   const selection = selectedId ? parseNodeId(selectedId) : null
@@ -528,11 +487,11 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
   }
   const detailsOpen = !!selectedDef || !!validationResult || !!validationError
   useEffect(() => {
-    if (!closer || phone || !inlineFlow) return
+    if (phone || !inlineFlow) return
     // the canvas gives up or gets back the details' width
     const timer = window.setTimeout(() => void inlineFlow.fitView({ padding: 0.02 }), 150)
     return () => window.clearTimeout(timer)
-  }, [closer, phone, inlineFlow, detailsOpen])
+  }, [phone, inlineFlow, detailsOpen])
 
   // One canvas definition, rendered inline and (when open) in the fullscreen view.
   const canvas = (variant: 'inline' | 'fullscreen') => (
@@ -544,7 +503,7 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
       edgeTypes={edgeTypes}
       onInit={variant === 'inline' ? setInlineFlow : setFullscreenFlow}
       fitView
-      fitViewOptions={closer ? closeFit : { padding: variant === 'fullscreen' ? 0.04 : 0.06 }}
+      fitViewOptions={closeFit}
       minZoom={0.2}
       maxZoom={variant === 'fullscreen' ? 2.4 : 1.6}
       nodesDraggable={false}
@@ -568,7 +527,7 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
 
 
   const toolbar = (isFullscreen: boolean) => (
-    <GraphToolbarNext
+    <GraphToolbar
       runId={run.id}
       iterations={iterations.map((i) => ({ iteration: i, info: iterationInfo(run, i) }))}
       iteration={iteration}
@@ -595,119 +554,13 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
           onRevisions: () => setRevisionsOpen((open) => !open),
       }}
       name={`${graph.name} · ${graph.hash.replace(/^sha256:/, '').slice(0, 12)}`}
+      hash={graph.hash}
       legend={<WorkflowLegend
         hint={draft ? 'Select a step to edit it.' : 'Click a step to see what it did. Click a section title to fold or open it.'} />}
       onFullscreen={isFullscreen ? undefined : openFullscreen}
     />
   )
 
-  const controls = (
-    <>
-      <Group gap={6} wrap="wrap">
-          <Text size="xs" c="dimmed">
-            Sections
-          </Text>
-          {layout.sections.map((s) => (
-            <Button
-              key={s.id}
-              size="compact-xs"
-              variant={s.collapsed ? 'default' : 'light'}
-              leftSection={s.collapsed ? <TbChevronRight size={12} /> : <TbChevronDown size={12} />}
-              onClick={() => setCollapsed(graph.name, s.id, !s.collapsed)}
-            >
-              {s.title}
-            </Button>
-          ))}
-          <Button size="compact-xs" variant="subtle" color="gray" onClick={() => setAllCollapsed(graph.name, graph.sections.map((s) => s.id), false)}>
-            Expand all
-          </Button>
-          <Button size="compact-xs" variant="subtle" color="gray" onClick={() => setAllCollapsed(graph.name, graph.sections.map((s) => s.id), true)}>
-            Collapse all
-          </Button>
-          {fanSteps.length > 0 && (
-            <Tooltip label={`Show each agent of ${fanSteps.join(', ')} as its own node (or click "agents" on a step)`}>
-              <Button
-                size="compact-xs"
-                variant={expandedSteps.size > 0 ? 'light' : 'subtle'}
-                color="grape"
-                data-testid="review-graph-toggle-agents"
-                onClick={() => setExpandedSteps(expandedSteps.size > 0 ? new Set() : new Set(fanSteps))}
-              >
-                {expandedSteps.size > 0 ? 'Fold agents' : 'Show agents'}
-              </Button>
-            </Tooltip>
-          )}
-        </Group>
-        <Group gap={6} wrap="wrap">
-          {draft && (
-            <SegmentedControl
-              size="xs"
-              aria-label="Canvas view"
-              value={view}
-              onChange={(value) => setViewChoice(value === 'draft' ? 'draft' : 'pinned')}
-              data={[{ value: 'draft', label: 'Draft' }, { value: 'pinned', label: 'Pinned run' }]}
-            />
-          )}
-          {!draftView && iterations.length > 1 && (
-            <>
-              <Text size="xs" c="dimmed">
-                Iteration
-              </Text>
-              <SegmentedControl
-                size="xs"
-                value={String(iteration)}
-                onChange={(v) => setPicked(Number(v))}
-                data={iterations.map((i) => ({ value: String(i), label: `it${i}` }))}
-              />
-            </>
-          )}
-          {!draftView && shown && (
-            <Text size="xs" c="dimmed">
-              R{shown.round} · {triggerLabel(shown.trigger)} ·{' '}
-              <Text span size="xs" ff="monospace">
-                {shaRange(shown.baseSha, shown.headSha)}
-              </Text>
-            </Text>
-          )}
-          {!draftView && run.nodes.some((n) => n.iteration === iteration) && (
-            <ReviewDownloadMenu runId={run.id} target={{ iteration }} label={`iteration ${iteration}`} variant="button" buttonSize="compact-xs"
-              buttonText={`Download it${iteration}`} testId="review-workflow-download-iteration" />
-          )}
-          <Tooltip label="Check this workflow against the server’s registered steps and graph rules">
-            <Button size="compact-xs" variant="light" color="teal" leftSection={<TbShieldCheck size={12} />} loading={currentValidation && validate.isPending} onClick={validateNow}>
-              Validate
-            </Button>
-          </Tooltip>
-          {draft ? (
-            <>
-              <Button size="compact-xs" variant="default" aria-expanded={comparingDraft} onClick={() => {
-                setRevisionCompare(null)
-                setComparingDraft((open) => !open)
-              }}>
-                Compare with pinned workflow
-              </Button>
-              <Button size="compact-xs" variant="default" onClick={discardDraft}>Discard draft</Button>
-            </>
-          ) : (
-            <Button size="compact-xs" variant="default" onClick={() => {
-              validate.reset()
-              setDraft(draftKey, { base: graph, graph })
-            }}>Edit workflow</Button>
-          )}
-          <Button size="compact-xs" variant="default" aria-expanded={revisionsOpen} onClick={() => setRevisionsOpen((open) => !open)}>
-            Revisions
-          </Button>
-          <Text size="xs" ff="monospace" c="dimmed" title={graph.hash}>
-            {graph.name} · {graph.hash.replace(/^sha256:/, '').slice(0, 12)}
-          </Text>
-          {draft && (
-            <Text size="xs" c="dimmed">
-              {dirty ? 'Unsaved draft in this browser tab' : 'Local draft preview'} · {draftView ? 'Graph shows the draft' : 'Graph shows pinned execution'}
-            </Text>
-          )}
-        </Group>
-    </>
-  )
 
   const validationBody = (
     <>
@@ -738,12 +591,7 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
   return (
     <Stack gap="xs">
       <Group justify="space-between" wrap="wrap" gap="xs">
-        {closer ? toolbar(false) : <>{controls}
-        <Tooltip label="Open the graph full screen; click a step to see its details in a floating window">
-          <Button size="compact-xs" variant="default" leftSection={<TbArrowsMaximize size={12} />} onClick={openFullscreen} data-testid="review-workflow-fullscreen-open">
-            Fullscreen
-          </Button>
-        </Tooltip></>}
+        {toolbar(false)}
       </Group>
       {!fullscreen && revisionsPanel && (
         <Paper withBorder p="sm" mah={420} style={{ overflowY: 'auto' }} aria-label="Workflow revisions" component="section">
@@ -758,15 +606,15 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
           {comparison}
         </Paper>
       )}
-      <Box style={{ display: 'grid', gridTemplateColumns: wide && (!closer || detailsOpen) ? 'minmax(0, 1fr) 360px' : 'minmax(0, 1fr)',
+      <Box style={{ display: 'grid', gridTemplateColumns: wide && (detailsOpen) ? 'minmax(0, 1fr) 360px' : 'minmax(0, 1fr)',
         gap: 12, alignItems: 'start' }}>
-        <Paper withBorder radius="md" h={closer ? undefined : wide ? 680 : 520}
-          style={{ overflow: 'hidden', ...(closer ? { height: phone ? '70dvh' : 'min(56vw, 820px, 88dvh)', minHeight: 420 } : {}) }}>
+        <Paper withBorder radius="md" h={undefined}
+          style={{ overflow: 'hidden', ...({ height: phone ? '70dvh' : 'min(56vw, 820px, 88dvh)', minHeight: 420 }) }}>
           {canvas('inline')}
         </Paper>
-        {(!closer || detailsOpen) && <Stack gap="sm">
+        {(detailsOpen) && <Stack gap="sm">
           {validationBody}
-          {(!closer || selectedDef) && <Paper withBorder radius="md" p="sm">
+          {(selectedDef) && <Paper withBorder radius="md" p="sm">
             {selectedDef ? inspector(false) : (
               <WorkflowLegend hint={draft ? 'Select a step to edit its draft configuration.' : 'Click a step for its description, parameters and every execution. Click a collapsed section to expand it.'} />
             )}
@@ -790,20 +638,11 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
               <Text size="sm" fw={600}>
                 <RunPrRef run={run} full size="sm" dimmed={false} /> · workflow
               </Text>
-              {!closer && controls}
+              
             </Group>
-            {closer && toolbar(true)}
+            {toolbar(true)}
             <Group gap={6} wrap="nowrap" style={{ marginLeft: 'auto' }}>
-              {!closer && <Popover position="bottom-end" withArrow shadow="md" width={320}>
-                <Popover.Target>
-                  <Button size="compact-xs" variant="subtle" color="gray" leftSection={<TbInfoCircle size={12} />}>
-                    Legend
-                  </Button>
-                </Popover.Target>
-                <Popover.Dropdown>
-                  <WorkflowLegend hint="Click a step to open its details in a floating window; drag the window by its title bar." />
-                </Popover.Dropdown>
-              </Popover>}
+              
               <Tooltip label={browser.active ? 'Leave browser fullscreen (keeps this view)' : 'Browser fullscreen (hides the browser chrome)'}>
                 <ActionIcon variant="subtle" color="gray" onClick={browser.active ? browser.exit : browser.enter} aria-label="Toggle browser fullscreen">
                   {browser.active ? <TbArrowsMinimize size={16} /> : <TbMaximize size={16} />}
@@ -811,7 +650,7 @@ function WorkflowGraph({ run, graph, now, draftKey }: { run: ReviewRunDetailDto;
               </Tooltip>
               <Button size="compact-xs" variant="light" leftSection={<TbMinimize size={12} />} onClick={closeFullscreen}
                 data-testid="review-workflow-fullscreen-exit"
-                data-autofocus={closer || undefined}>
+                data-autofocus={true}>
                 Exit fullscreen
               </Button>
             </Group>

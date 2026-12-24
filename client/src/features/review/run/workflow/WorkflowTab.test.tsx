@@ -145,6 +145,19 @@ afterEach(() => {
   useReviewUiStore.setState({ sectionCollapse: {}, workflowDrafts: {} })
 })
 
+/** One entry of the toolbar's Change menu. */
+async function change(user: ReturnType<typeof userEvent.setup>, item: string) {
+  await user.click(screen.getByRole('button', { name: 'Change' }))
+  await user.click(await screen.findByRole('menuitem', { name: item }))
+}
+
+/** The Change menu names the pinned workflow, with its whole hash on hover. */
+async function showsHash(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: 'Change' }))
+  expect(await screen.findByTitle(graph.hash)).toHaveTextContent('pr-review · 9c41e2b07d3a')
+  await user.click(screen.getByRole('button', { name: 'Change' }))
+}
+
 test('shows working reviewers on a parked fan-out and distinguishes capacity, people and events', async () => {
   const iteration = Math.max(...first.iterations.map((row) => row.iteration))
   const base = first.nodes[0]
@@ -196,7 +209,7 @@ test('C2109_S1_diagnostic_focus', async () => {
   const user = userEvent.setup()
   await settleQueries(queryClient)
   expect(screen.queryByTestId('graph-node-base-drift')).not.toBeInTheDocument()
-  await user.click(screen.getByRole('button', { name: 'Validate' }))
+  await change(user, 'Check it for mistakes')
   await settleQueries(queryClient)
   expect(screen.getByText(/Graph-wide note/)).toBeInTheDocument()
 
@@ -209,7 +222,8 @@ test('C2109_S1_diagnostic_focus', async () => {
     nodes: expect.arrayContaining([{ id: 'await-merge' }, { id: 'base-drift' }]),
   })))
 
-  const toggle = screen.getByRole('button', { name: 'Intake' })
+  await user.click(screen.getByRole('button', { name: 'Sections' }))
+  const toggle = await screen.findByRole('menuitem', { name: 'Fold Intake' })
   expect(screen.getByTestId('graph-node-intake')).toBeVisible()
   toggle.focus()
   await user.keyboard('{Enter}')
@@ -218,6 +232,7 @@ test('C2109_S1_diagnostic_focus', async () => {
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
   })
   expect(toggle).toHaveFocus()
+  expect(toggle).toHaveAccessibleName('Open Intake')
 })
 
 test('C2109_S1_policy_identity', async () => {
@@ -252,7 +267,7 @@ test('C2109_S1_policy_identity', async () => {
     await secondStarted.promise
     await act(async () => secondPolicy.resolve(policy(second, false)))
     expect(await screen.findByText('Gate · on · Step default')).toBeVisible()
-    expect(screen.getByTitle(graph.hash)).toHaveTextContent('pr-review · 9c41e2b07d3a')
+    await showsHash(user)
   } finally {
     secondPolicy.resolve(policy(second, false))
     lateFirst.resolve(policy(first, true))
@@ -311,8 +326,8 @@ test('C2109_S2_validates_only_the_current_workflow_draft', async () => {
   const user = userEvent.setup()
   await settleQueries(queryClient)
   await user.click(screen.getByRole('button', { name: 'Select delta' }))
-  await user.click(screen.getByRole('button', { name: 'Edit workflow' }))
-  await user.click(screen.getByRole('button', { name: 'Validate' }))
+  await change(user, 'Edit this workflow')
+  await change(user, 'Check it for mistakes')
 
   try {
     expect(await initialRequest.promise).toEqual(graph)
@@ -335,19 +350,19 @@ test('C2109_S2_validates_only_the_current_workflow_draft', async () => {
     initialResponse.resolve({ valid: true, diagnostics: [] })
     await waitFor(() => expect(queryClient.isMutating()).toBe(0))
     expect(screen.getByText(/Choose a configured chain/)).toBeVisible()
-    expect(screen.getByTitle(graph.hash)).toHaveTextContent('pr-review · 9c41e2b07d3a')
+    await showsHash(user)
 
     await user.click(screen.getByRole('link', { name: 'Open other run' }))
-    expect(screen.getByRole('button', { name: 'Edit workflow' })).toBeVisible()
+    expect(screen.queryByRole('radiogroup', { name: 'Which graph' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('link', { name: 'Open other run' }))
     await user.click(screen.getByRole('button', { name: 'Select delta' }))
     expect(screen.getByRole('textbox', { name: 'Description' })).toHaveValue(description)
 
     const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
     try {
-      await user.click(screen.getByRole('button', { name: 'Discard draft' }))
+      await change(user, 'Discard your draft')
       expect(screen.getByRole('textbox', { name: 'Description' })).toHaveValue(description)
-      await user.click(screen.getByRole('button', { name: 'Discard draft' }))
+      await change(user, 'Discard your draft')
       expect(screen.queryByRole('textbox', { name: 'Description' })).not.toBeInTheDocument()
       expect(confirm).toHaveBeenCalledTimes(2)
     } finally {
@@ -368,7 +383,7 @@ test('C2109_S2_edits_typed_publish_inputs_and_restores_implicit_lookup', async (
   const user = userEvent.setup()
   await settleQueries(queryClient)
   await user.click(screen.getByRole('button', { name: 'Select publish' }))
-  await user.click(screen.getByRole('button', { name: 'Edit workflow' }))
+  await change(user, 'Edit this workflow')
 
   const declared = screen.queryByRole('switch', { name: 'Declare Publish inputs' })
   expect(declared).toBeInTheDocument()
@@ -379,7 +394,7 @@ test('C2109_S2_edits_typed_publish_inputs_and_restores_implicit_lookup', async (
   await user.selectOptions(collate, 'collate')
   await user.selectOptions(screen.getByRole('combobox', { name: 'Verify findings' }), 'verify')
   await user.selectOptions(screen.getByRole('combobox', { name: 'Select checks' }), 'select')
-  await user.click(screen.getByRole('button', { name: 'Validate' }))
+  await change(user, 'Check it for mistakes')
   await waitFor(() => expect(submitted.mock.lastCall?.[0].nodes.find((node) => node.id === 'publish')?.params.inputs)
     .toEqual(['collate', 'verify', 'select']))
 
@@ -399,12 +414,12 @@ test('C2109_S2_edits_numeric_work_timeout_and_preserves_legacy_wait_value', asyn
   const user = userEvent.setup()
   await settleQueries(queryClient)
   await user.click(screen.getByRole('button', { name: 'Select verify' }))
-  await user.click(screen.getByRole('button', { name: 'Edit workflow' }))
+  await change(user, 'Edit this workflow')
 
   const timeout = screen.queryByRole('textbox', { name: 'Timeout (seconds)' })
   expect(timeout).toBeInTheDocument()
   await user.type(timeout!, '45')
-  await user.click(screen.getByRole('button', { name: 'Validate' }))
+  await change(user, 'Check it for mistakes')
   await waitFor(() => expect(submitted.mock.lastCall?.[0].nodes.find((node) => node.id === 'verify')?.params.timeout)
     .toBe(45))
 
@@ -414,7 +429,7 @@ test('C2109_S2_edits_numeric_work_timeout_and_preserves_legacy_wait_value', asyn
   await user.click(screen.getByRole('button', { name: 'Select await-fixes' }))
   expect(screen.getByText(/Legacy wait timeout \(14d\) is informational/)).toBeVisible()
   expect(screen.queryByRole('textbox', { name: 'Timeout (seconds)' })).not.toBeInTheDocument()
-  await user.click(screen.getByRole('button', { name: 'Validate' }))
+  await change(user, 'Check it for mistakes')
   await waitFor(() => {
     const nodes = submitted.mock.lastCall?.[0].nodes
     expect(nodes?.find((node) => node.id === 'verify')?.params).not.toHaveProperty('timeout')
@@ -428,11 +443,9 @@ test('C2109_S2_compares_the_local_draft_with_the_pinned_workflow', async () => {
   const { queryClient } = renderWorkflow(first)
   const user = userEvent.setup()
   await settleQueries(queryClient)
-  await user.click(screen.getByRole('button', { name: 'Edit workflow' }))
+  await change(user, 'Edit this workflow')
 
-  const compare = screen.queryByRole('button', { name: 'Compare with pinned workflow' })
-  expect(compare).toBeInTheDocument()
-  await user.click(compare!)
+  await change(user, 'Compare with this review')
   const comparison = within(screen.getByRole('region', { name: 'Draft comparison' }))
   expect(comparison.getByText('No changes from the pinned workflow.')).toBeVisible()
   await user.click(comparison.getByText('Pinned workflow · pr-review · 9c41e2b07d3a'))
@@ -452,7 +465,7 @@ test('C2109_S2_compares_the_local_draft_with_the_pinned_workflow', async () => {
   expect(failureChange.getByText('Unset')).toBeVisible()
   expect(failureChange.getByText('"continue"')).toBeVisible()
 
-  await user.click(screen.getByRole('button', { name: 'Fullscreen' }))
+  await user.click(screen.getByRole('button', { name: 'Full screen' }))
   const fullscreen = within(await screen.findByTestId('review-workflow-fullscreen'))
   expect(within(fullscreen.getByRole('region', { name: 'Draft comparison' })).getByText('Draft-only description')).toBeVisible()
   expect(fullscreen.getByTestId('graph-node-delta')).toBeVisible()
@@ -466,8 +479,8 @@ function summary(id: string, name: string, createdAt: string) {
 }
 
 async function openSaveForm(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole('button', { name: 'Edit workflow' }))
-  await user.click(screen.getByRole('button', { name: 'Revisions' }))
+  await change(user, 'Edit this workflow')
+  await change(user, 'Saved versions')
   await user.type(screen.getByRole('textbox', { name: 'Revision name' }), 'Stricter drift')
   await user.type(screen.getByRole('textbox', { name: 'Revision note' }), 'Raise the drift limit')
 }
@@ -623,7 +636,7 @@ test('C2109_S2_revisions_list', async () => {
   const { queryClient } = renderWorkflow(repoRun)
   const user = userEvent.setup()
   await settleQueries(queryClient)
-  await user.click(screen.getByRole('button', { name: 'Revisions' }))
+  await change(user, 'Saved versions')
   await settleQueries(queryClient)
 
   const items = screen.getAllByRole('listitem').filter((item) => item.closest('[aria-label="Saved revisions"]'))
@@ -635,7 +648,7 @@ test('C2109_S2_revisions_list', async () => {
 
   await user.click(within(items[0]).getByRole('button', { name: 'Open as draft' }))
   await settleQueries(queryClient)
-  await user.click(screen.getByRole('button', { name: 'Compare with pinned workflow' }))
+  await change(user, 'Compare with this review')
   expect(within(screen.getByRole('region', { name: 'Draft comparison' })).getByRole('group', { name: 'base-drift · Description' })).toHaveTextContent('Saved drift check')
 
   await user.click(screen.getByRole('button', { name: 'Next' }))
@@ -672,8 +685,8 @@ test('GH62_S3_opens_and_compares_a_revision_with_different_steps', async () => {
   const { queryClient } = renderWorkflow(repoRun)
   const user = userEvent.setup()
   await settleQueries(queryClient)
-  await user.click(screen.getByRole('button', { name: 'Edit workflow' }))
-  await user.click(screen.getByRole('button', { name: 'Revisions' }))
+  await change(user, 'Edit this workflow')
+  await change(user, 'Saved versions')
   await settleQueries(queryClient)
   const item = within(screen.getByRole('list', { name: 'Saved revisions' })).getByRole('listitem')
 
@@ -688,8 +701,8 @@ test('GH62_S3_opens_and_compares_a_revision_with_different_steps', async () => {
   await user.click(within(item).getByRole('button', { name: 'Open as draft' }))
   await settleQueries(queryClient)
   expect(screen.queryByText(/different steps/)).not.toBeInTheDocument()
-  expect(screen.getByText(/Unsaved draft in this browser tab/)).toBeVisible()
-  await user.click(screen.getByRole('button', { name: 'Compare with pinned workflow' }))
+  expect(screen.getByText('not saved')).toBeVisible()
+  await change(user, 'Compare with this review')
   comparison = within(screen.getByRole('region', { name: 'Draft comparison' }))
   expect(within(comparison.getByRole('list', { name: 'Steps added' })).getByText(/^note-publish/)).toBeVisible()
   expect(within(comparison.getByRole('list', { name: 'Steps removed' })).getByText(/^record-drift/)).toBeVisible()
@@ -714,7 +727,7 @@ function validateWithMirror() {
 
 async function editStep(user: ReturnType<typeof userEvent.setup>, id: string) {
   await user.click(screen.getByRole('button', { name: 'Select ' + id }))
-  await user.click(screen.getByRole('button', { name: 'Edit workflow' }))
+  await change(user, 'Edit this workflow')
 }
 
 test('GH62_S3_adds_a_catalogue_step_and_the_draft_view_shows_it', async () => {
@@ -744,8 +757,8 @@ test('GH62_S3_adds_a_catalogue_step_and_the_draft_view_shows_it', async () => {
   await user.click(form.getByRole('button', { name: 'Add step' }))
 
   expect(screen.getByTestId('graph-node-second-approval')).toBeInTheDocument()
-  expect(screen.getByRole('radio', { name: 'Draft' })).toBeChecked()
-  expect(screen.getByText(/Unsaved draft in this browser tab/)).toBeVisible()
+  expect(screen.getByRole('radio', { name: 'Your draft' })).toBeChecked()
+  expect(screen.getByText('not saved')).toBeVisible()
   await waitFor(() => {
     const candidate = submitted.mock.lastCall?.[0]
     expect(candidate?.nodes.find((node) => node.id === 'second-approval')).toMatchObject({ kind: 'Code', run: 'NeedsHumanApproval' })
@@ -768,7 +781,7 @@ test('GH62_S3_deletes_a_step_after_confirm_and_its_routes_go', async () => {
     expect(confirm.mock.lastCall?.[0]).toContain('await-fixes → record-drift')
     expect(confirm.mock.lastCall?.[0]).toContain('record-drift → await-fixes')
     expect(screen.getByTestId('graph-node-record-drift')).toBeInTheDocument()
-    expect(screen.getByText(/Local draft preview/)).toBeVisible()
+    expect(screen.queryByText('not saved')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Delete step' }))
     expect(confirm).toHaveBeenCalledTimes(2)
@@ -776,7 +789,7 @@ test('GH62_S3_deletes_a_step_after_confirm_and_its_routes_go', async () => {
     confirm.mockRestore()
   }
   expect(screen.queryByTestId('graph-node-record-drift')).not.toBeInTheDocument()
-  expect(screen.getByRole('radio', { name: 'Draft' })).toBeChecked()
+  expect(screen.getByRole('radio', { name: 'Your draft' })).toBeChecked()
   await waitFor(() => {
     const candidate = submitted.mock.lastCall?.[0]
     expect(candidate?.nodes.some((node) => node.id === 'record-drift')).toBe(false)
@@ -805,18 +818,18 @@ test('GH62_S3_draft_view_hides_the_run_overlay_and_pinned_view_keeps_it', async 
   await settleQueries(queryClient)
   const intake = () => within(screen.getByTestId('graph-node-intake'))
   expect(intake().queryByText('not reached')).not.toBeInTheDocument()
-  await user.click(screen.getByRole('button', { name: 'Edit workflow' }))
+  await change(user, 'Edit this workflow')
 
   // a draft with the pinned topology opens on the run overlay
-  expect(screen.getByRole('radio', { name: 'Pinned run' })).toBeChecked()
+  expect(screen.getByRole('radio', { name: 'This review' })).toBeChecked()
   expect(intake().queryByText('not reached')).not.toBeInTheDocument()
-  await user.click(screen.getByRole('radio', { name: 'Draft' }))
+  await user.click(screen.getByRole('radio', { name: 'Your draft' }))
   expect(intake().getByText('not reached')).toBeVisible()
-  expect(screen.getByText(/Graph shows the draft/)).toBeVisible()
+  expect(screen.getByRole('radio', { name: 'Your draft' })).toBeChecked()
 
-  await user.click(screen.getByRole('radio', { name: 'Pinned run' }))
+  await user.click(screen.getByRole('radio', { name: 'This review' }))
   expect(intake().queryByText('not reached')).not.toBeInTheDocument()
-  expect(screen.getByText(/Graph shows pinned execution/)).toBeVisible()
+  expect(screen.getByRole('radio', { name: 'This review' })).toBeChecked()
 })
 
 test('GH62_S3_moves_a_step_to_another_section', async () => {
@@ -835,7 +848,7 @@ test('GH62_S3_moves_a_step_to_another_section', async () => {
   expect(move).toHaveValue('decide')
   await user.selectOptions(move, 'branch')
   expect(move).toHaveValue('branch')
-  expect(screen.getByRole('radio', { name: 'Draft' })).toBeChecked()
+  expect(screen.getByRole('radio', { name: 'Your draft' })).toBeChecked()
   await waitFor(() => {
     const sections = submitted.mock.lastCall?.[0].sections
     expect(sections?.find((section) => section.id === 'decide')?.nodeIds).not.toContain('bot-approve')
@@ -868,7 +881,7 @@ test('GH62_S3_adds_relabels_rewires_and_removes_a_route_from_the_inspector', asy
     { to: 'human-review', label: 'no', maxIterations: null, overflow: null },
     { to: 'human-approve', label: 'yes', maxIterations: null, overflow: null },
   ]))
-  expect(screen.getByRole('radio', { name: 'Draft' })).toBeChecked()
+  expect(screen.getByRole('radio', { name: 'Your draft' })).toBeChecked()
 
   await user.selectOptions(route(1).getByRole('combobox', { name: 'Label' }), '')
   const add = within(screen.getByRole('group', { name: 'Add route' }))
@@ -916,7 +929,8 @@ test('GH62_S3_removing_a_required_route_shows_missing_successor', async () => {
   const user = userEvent.setup()
   await settleQueries(queryClient)
   // base-drift is in the branch-maintenance section, folded by default
-  await user.click(screen.getByRole('button', { name: 'Expand all' }))
+  await user.click(screen.getByRole('button', { name: 'Sections' }))
+  await user.click(await screen.findByRole('menuitem', { name: 'Open all' }))
   await editStep(user, 'base-drift')
   await settleQueries(queryClient)
 
@@ -948,12 +962,12 @@ test('C2110 S3 adds a Prompt step and saves its fields and the Publish template 
   await user.type(screen.getByRole('textbox', { name: 'Timeout (seconds)' }), '45')
   await user.click(screen.getByRole('textbox', { name: 'Prompt' }))
   await user.paste('Summarise {{input.verify}} and {{context.findings}}.')
-  await user.click(screen.getByRole('button', { name: 'Validate' }))
+  await change(user, 'Check it for mistakes')
   // the mirror's token check names the prompt field, so the error sits on that control
   await waitFor(() => expect(screen.getByRole('textbox', { name: 'Prompt' })).toHaveAttribute('aria-invalid', 'true'))
 
   await user.click(screen.getByRole('checkbox', { name: 'Findings above the bar' }))
-  await user.click(screen.getByRole('button', { name: 'Validate' }))
+  await change(user, 'Check it for mistakes')
   await waitFor(() => expect(submitted.mock.lastCall?.[0].nodes.find((node) => node.id === 'compose-summary')).toMatchObject({
     kind: 'Prompt',
     run: null,
@@ -973,7 +987,7 @@ test('C2110 S3 adds a Prompt step and saves its fields and the Publish template 
   await user.selectOptions(screen.getByRole('combobox', { name: 'Model-written overview' }), 'compose-summary')
   await user.click(screen.getByRole('textbox', { name: 'Summary template' }))
   await user.paste('{{defaultBody}}\n\n{{composedText}}')
-  await user.click(screen.getByRole('button', { name: 'Validate' }))
+  await change(user, 'Check it for mistakes')
   await waitFor(() => expect(submitted.mock.lastCall?.[0].nodes.find((node) => node.id === 'publish')?.params).toMatchObject({
     inputs: ['compose-summary'],
     summaryTemplate: '{{defaultBody}}\n\n{{composedText}}',

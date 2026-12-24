@@ -1,5 +1,5 @@
 import { TbArrowsSplit2, TbCircleCheck, TbCircleMinus, TbCircleX, TbRefresh } from 'react-icons/tb'
-import type { GateDecision, GateKind, ReviewGateDto, ReviewRunDetailDto } from '../../../api/reviewEngine'
+import type { GateDecision, ReviewGateDto, ReviewRunDetailDto } from '../../../api/reviewEngine'
 
 /**
  * Why the viewer cannot decide this gate, or null when they can. The server computes it for the
@@ -31,41 +31,6 @@ export function openGate(run: ReviewRunDetailDto): ReviewGateDto | undefined {
   return open.find((g) => g.kind === 'ReviewGate' || g.kind === 'ApprovalGate' || g.kind === 'MergeGate') ?? open[0]
 }
 
-export const DECISION_COPY: Record<'default' | 'DisputedFindings' | 'MergeGate', Record<GateDecision, { label: string; description: string }>> = {
-  default: {
-    Approve: { label: 'Approve', description: 'antiphon/approval → success at the reviewed head. Merge is left to the author.' },
-    AnotherRound: { label: 'Another round', description: 'Resets the bot-only counter. The optional steer goes into every reviewer pack.' },
-    Close: { label: 'Close run', description: 'Stops reviewing this PR. Open findings stay on the PR.' },
-  },
-  // GitHub #336: says which side each choice agrees with, and that closing the gate leaves the finding disputed.
-  DisputedFindings: {
-    Approve: {
-      label: 'Agree with the author: dismiss the finding',
-      description: "The finding is dismissed with the author's reason (a blocker is cleared), and the reason is recorded for the learn loop.",
-    },
-    AnotherRound: {
-      label: 'Agree with the review: keep the finding open',
-      description: 'The finding stays open and is re-checked next round.',
-    },
-    Close: {
-      label: 'Leave undecided: close this gate',
-      description: 'The finding stays disputed; Antiphon does not ask about this dispute again.',
-    },
-  },
-  MergeGate: {
-    Approve: { label: 'Merge', description: 'Antiphon brings the branch up to date with the base, then merges it by rebase at the approved head.' },
-    AnotherRound: { label: 'Another round', description: 'Resets the bot-only counter. The optional steer goes into every reviewer pack.' },
-    Close: { label: "Don't merge", description: 'Closes the review. The PR stays open and approved; anyone can still merge it on GitHub.' },
-  },
-}
-
-/** GitHub #336: the short choices on each finding of a disputed findings gate. */
-export const DISPUTE_CHOICE: Record<GateDecision, string> = {
-  Approve: 'Dismiss',
-  AnotherRound: 'Keep open',
-  Close: 'Undecided',
-}
-
 /**
  * GitHub #336: how a listed finding was settled, as a phrase: a status it moved to elsewhere ("dismissed"), or the decision taken on
  * it on the gate ("dismissed on this gate"). Null while it waits for a decision.
@@ -89,10 +54,6 @@ export function settledPhrase(settled: string | null | undefined): string | null
   }
 }
 
-export function decisionCopy(kind: GateKind) {
-  return kind === 'DisputedFindings' ? DECISION_COPY.DisputedFindings : kind === 'MergeGate' ? DECISION_COPY.MergeGate : DECISION_COPY.default
-}
-
 /** What a decision looks like once taken: only an approval gets the green tick. */
 export function decidedLook(outcome: GateDecision | 'mixed' | 'superseded' | null | undefined) {
   switch (outcome) {
@@ -106,12 +67,31 @@ export function decidedLook(outcome: GateDecision | 'mixed' | 'superseded' | nul
 
 const SETTLED_AS: Record<string, GateDecision> = { upheld: 'Approve', kept: 'AnotherRound', closed: 'Close' }
 
-/** How a decided gate looks: by its decision, or by what was ruled on each disputed finding it lists. */
-export function decidedGateLook(gate: ReviewGateDto) {
+/**
+ * What a decided gate came to: its decision, or for disputes what was ruled on each finding it lists ('mixed' when they differ), or
+ * 'superseded' when it closed because there was nothing left to decide. The rulings win over a stored decision that disagrees.
+ */
+export function decidedAs(gate: ReviewGateDto): GateDecision | 'mixed' | 'superseded' {
   const ruled = new Set(
     gate.kind === 'DisputedFindings'
       ? (gate.reasonDetails ?? []).flatMap((r) => (r.kind === 'disputed-finding' && r.settled && SETTLED_AS[r.settled] ? [SETTLED_AS[r.settled]] : []))
       : [],
   )
-  return decidedLook(ruled.size > 1 ? 'mixed' : ([...ruled][0] ?? gate.decision ?? 'superseded'))
+  return ruled.size > 1 ? 'mixed' : ([...ruled][0] ?? gate.decision ?? 'superseded')
+}
+
+export const decidedGateLook = (gate: ReviewGateDto) => decidedLook(decidedAs(gate))
+
+/** The same in words. A push also supersedes a gate, which is not the same as every finding on it being settled. */
+export function decidedLabel(gate: ReviewGateDto): string {
+  const outcome = decidedAs(gate)
+  if (outcome === 'mixed') return 'Settled finding by finding'
+  if (outcome === 'superseded') {
+    return gate.reasons.includes('superseded: every disputed finding on it was settled') ? 'Every finding was settled elsewhere'
+      : gate.reasons.some((r) => r.startsWith('superseded:')) ? 'Superseded' : 'Settled without a decision'
+  }
+  const words: Record<GateDecision, string> = gate.kind === 'DisputedFindings'
+    ? { Approve: 'The author was right', AnotherRound: 'Antiphon was right', Close: 'Left undecided' }
+    : { Approve: gate.kind === 'MergeGate' ? 'Merge approved' : 'Approved', AnotherRound: 'Sent back', Close: gate.kind === 'MergeGate' ? 'Not merged' : 'Closed' }
+  return words[outcome]
 }

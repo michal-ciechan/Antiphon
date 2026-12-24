@@ -49,7 +49,8 @@ test('GH56_close_action_sends_the_reason_and_the_run_renders_closed', async () =
   const user = userEvent.setup()
   await settleQueries(queryClient)
 
-  await user.click(screen.getByTestId('review-run-close'))
+  await user.click(screen.getByTestId('run-more-actions'))
+  await user.click(await screen.findByTestId('review-run-close'))
   await pasteInto(screen.getByTestId('review-close-reason'), 'Superseded by #613.')
   expect(screen.getByText(/19\/2000/)).toBeInTheDocument()
   await user.click(screen.getByTestId('review-close-submit'))
@@ -58,6 +59,8 @@ test('GH56_close_action_sends_the_reason_and_the_run_renders_closed', async () =
   expect(closes).toEqual([{ reason: 'Superseded by #613.' }])
   const header = screen.getByTestId('review-run-header')
   expect(within(header).getByText('Closed')).toBeInTheDocument()
+  await user.click(screen.getByTestId('run-more-actions'))
+  expect(await screen.findByText('This review')).toBeInTheDocument()
   expect(screen.queryByTestId('review-run-close')).not.toBeInTheDocument()
 })
 
@@ -68,10 +71,11 @@ test('GH56_close_action_is_not_offered_on_a_merged_run', async () => {
   const { queryClient } = renderRun(merged)
   await settleQueries(queryClient)
 
-  const header = screen.getByTestId('review-run-header')
-  await userEvent.click(within(header).getByRole('button', { name: 'Download the whole run' }))
-  expect(await screen.findByRole('link', { name: 'Download zip' })).toHaveAttribute('href', `/api/review-runs/${merged.id}/artifacts.zip`)
+  await userEvent.click(screen.getByTestId('run-more-actions'))
+  const download = await screen.findByRole('menuitem', { name: 'Download everything' })
   expect(screen.queryByTestId('review-run-close')).not.toBeInTheDocument()
+  await userEvent.click(download)
+  expect(await screen.findByRole('link', { name: 'Download zip' })).toHaveAttribute('href', `/api/review-runs/${merged.id}/artifacts.zip`)
 })
 
 test('GH56_close_refused_as_merged_shows_already_merged', async () => {
@@ -89,7 +93,8 @@ test('GH56_close_refused_as_merged_shows_already_merged', async () => {
   const user = userEvent.setup()
   await settleQueries(queryClient)
 
-  await user.click(screen.getByTestId('review-run-close'))
+  await user.click(screen.getByTestId('run-more-actions'))
+  await user.click(await screen.findByTestId('review-run-close'))
   await user.click(screen.getByTestId('review-close-submit'))
   await settleQueries(queryClient)
 

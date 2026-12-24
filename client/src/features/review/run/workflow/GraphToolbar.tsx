@@ -11,10 +11,10 @@ interface SectionChoice {
   collapsed: boolean
 }
 
-/** Suggestion `run-graph`: the graph's controls on one line: which round, what is unfolded, editing, the legend and full screen. */
-export function GraphToolbarNext({ runId, iterations, iteration, onIteration, hasSteps, draft, sections, onSection, onAllSections, agents,
+/** The graph's controls on one line: which round, what is unfolded, editing, the legend and full screen. */
+export function GraphToolbar({ runId, iterations, iteration, onIteration, hasSteps, draft, sections, onSection, onAllSections, agents,
   onAgents, edit, name, legend,
-  onFullscreen }: {
+  hash, onFullscreen }: {
   runId: string
   iterations: { iteration: number; info?: ReviewIterationDto }[]
   iteration: number
@@ -31,6 +31,8 @@ export function GraphToolbarNext({ runId, iterations, iteration, onIteration, ha
   onAgents: () => void
   edit: { onEdit: () => void; onValidate: () => void; validating: boolean; revisionsOpen: boolean; onRevisions: () => void }
   name: string
+  /** The whole hash of the pinned graph, on hover. */
+  hash: string
   legend: ReactNode
   onFullscreen?: () => void
 }) {
@@ -49,7 +51,11 @@ export function GraphToolbarNext({ runId, iterations, iteration, onIteration, ha
           <SegmentedControl size="xs" aria-label="Which graph" value={draft.view}
             onChange={(v) => draft.onView(v === 'draft' ? 'draft' : 'pinned')}
             data={[{ value: 'draft', label: 'Your draft' }, { value: 'pinned', label: 'This review' }]} />
-          {draft.dirty && <Badge size="sm" variant="light" color="yellow" tt="none">not saved</Badge>}
+          {draft.dirty && (
+            <Tooltip label="Kept in this browser tab until you save it as a version">
+              <Badge size="sm" variant="light" color="yellow" tt="none">not saved</Badge>
+            </Tooltip>
+          )}
         </>
       )}
       {showsRun && iterations.length > 1 && (
@@ -85,7 +91,7 @@ export function GraphToolbarNext({ runId, iterations, iteration, onIteration, ha
           </Menu.Target>
           <Menu.Dropdown>
             {sections.map((s) => (
-              <Menu.Item key={s.id} onClick={() => onSection(s.id, !s.collapsed)} role="menuitemcheckbox" aria-checked={!s.collapsed}
+              <Menu.Item key={s.id} onClick={() => onSection(s.id, !s.collapsed)} aria-label={`${s.collapsed ? 'Open' : 'Fold'} ${s.title}`}
                 leftSection={<TbCheck size={13} style={{ visibility: s.collapsed ? 'hidden' : 'visible' }} />}>
                 {s.title}
               </Menu.Item>
@@ -109,7 +115,7 @@ export function GraphToolbarNext({ runId, iterations, iteration, onIteration, ha
             ) : <Menu.Item onClick={edit.onEdit}>Edit this workflow</Menu.Item>}
             <Menu.Item onClick={edit.onValidate}>Check it for mistakes</Menu.Item>
             <Menu.Item onClick={edit.onRevisions}>{edit.revisionsOpen ? 'Hide saved versions' : 'Saved versions'}</Menu.Item>
-            <Menu.Label ff="monospace">{name}</Menu.Label>
+            <Menu.Label ff="monospace" title={hash}>{name}</Menu.Label>
           </Menu.Dropdown>
         </Menu>
         <Popover position="bottom-end" withArrow shadow="md" width={320}>

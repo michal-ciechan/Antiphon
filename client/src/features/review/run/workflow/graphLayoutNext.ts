@@ -6,7 +6,7 @@ import {
 } from './workflowLayout'
 
 /**
- * Suggestion `run-graph`: the same sections and steps, packed closer. Sections run in turn left to right and right to left, share a row
+ * The same sections and steps, packed closer. Sections run in turn left to right and right to left, share a row
  * where they
  * fit, and spread over its width. A fan-out's worker sits between it and what follows. Lines are drawn by `routeEdges`, so none runs
  * through a step.

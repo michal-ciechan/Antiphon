@@ -45,6 +45,8 @@ describe('GH287 gate assignment and working time', () => {
     }
     renderWithProviders(<RunHeader run={run} now={Date.parse('2026-11-30T12:00:00Z')} onRefresh={() => {}} refreshing={false} />)
     expect(screen.getByTestId('owner-chip-gate-team')).toHaveTextContent('Payments-Core')
-    expect(screen.queryByText(/^payments-core$/)).not.toBeInTheDocument()
+    // Whose move it is names the team too; among the owners it is there once.
+    const moves = screen.getByTestId('run-moves')
+    expect(screen.queryAllByText(/^payments-core$/).filter((e) => !moves.contains(e))).toEqual([])
   })
 })

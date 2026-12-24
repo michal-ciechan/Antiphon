@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ReviewRunChecksDto, ReviewRunDetailDto } from '../../../api/reviewEngine'
-import { renderWithProviders, screen, within } from '../../../test/utils'
+import { renderWithProviders, screen, userEvent, within } from '../../../test/utils'
 import { createFakeReviewApi } from '../fake/fakeReviewApi'
 import { runIdFor } from '../fake/seed'
 import { RunHeader } from './RunHeader'
@@ -37,25 +37,18 @@ describe('GH337 run page checks', () => {
   it('GH337_a_run_awaiting_checks_shows_each_pending_checks_description', async () => {
     renderWithProviders(<RunHeader run={await runWith('AwaitingChecks', pending)} now={now} onRefresh={() => {}} refreshing={false} />)
 
-    const panel = screen.getByTestId('review-run-checks-panel')
+    expect(screen.getByTestId('run-moves')).toHaveTextContent('requires 2 approvals (1 so far)')
+    await userEvent.click(screen.getByTestId('run-ci-checks'))
+    const panel = await screen.findByRole('dialog')
     expect(within(panel).getByText('Required checks: Waiting on CI: approval-bot/bot-review')).toBeInTheDocument()
     expect(within(panel).getByTestId('review-run-health-check-description')).toHaveTextContent('requires 2 approvals (1 so far)')
     expect(within(panel).getByTestId('review-run-health-check-approvals')).toBeInTheDocument()
   })
 
-  it('GH337_a_watched_run_shows_its_unsettled_checks_and_a_settled_or_unwatched_one_does_not', async () => {
-    const watched = { ...pending, watching: true }
-    const { unmount } = renderWithProviders(<RunHeader run={await runWith('AtGate', watched)} now={now} onRefresh={() => {}} refreshing={false} />)
-    expect(within(screen.getByTestId('review-run-checks-panel')).getByTestId('review-run-health-watching')).toBeInTheDocument()
-    unmount()
-
-    const passed: ReviewRunChecksDto = { ...watched, state: 'passed', passed: 2, summary: 'CI: 2/2 passed' }
-    const second = renderWithProviders(<RunHeader run={await runWith('AtGate', passed)} now={now} onRefresh={() => {}} refreshing={false} />)
-    expect(screen.queryByTestId('review-run-checks-panel')).toBeNull()
-    second.unmount()
-
-    renderWithProviders(<RunHeader run={await runWith('AtGate', pending)} now={now} onRefresh={() => {}} refreshing={false} />)
-    expect(screen.queryByTestId('review-run-checks-panel')).toBeNull()
+  it('GH337_a_watched_run_says_its_checks_are_still_read', async () => {
+    renderWithProviders(<RunHeader run={await runWith('AtGate', { ...pending, watching: true })} now={now} onRefresh={() => {}} refreshing={false} />)
+    await userEvent.click(screen.getByTestId('run-ci-checks'))
+    expect(await screen.findByTestId('review-run-health-watching')).toBeInTheDocument()
   })
 })
 

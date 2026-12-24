@@ -5,8 +5,4 @@ export default { title: 'Suggestions/Findings and decisions' } satisfies Meta
 
 const page = (id: string, name: string): StoryObj => ({ name, render: () => <SuggestionPage id={id} /> })
 
-export const Groups = page('findings-groups', 'Findings grouped by what they mean')
-export const Detail = page('finding-detail', 'A finding you can follow')
-export const DecideInList = page('decide-in-list', 'Rule on each finding in the list')
-export const DisputeSides = page('dispute-sides', 'A dispute: both sides')
 export const RuleChanges = page('rule-changes', 'Suggested rule changes')

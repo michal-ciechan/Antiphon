@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ALICE, DANA, HUGO, NOW, requiredChecks, seededFindings, seededRun } from '../runStorySeed'
+import { ALICE, DANA, HUGO, NOW, requiredChecks, seededFindings, seededRun } from './runStorySeed'
 import { costByModel, costByRound, currentReviewers, journeyOf, movesOf, roundStepsOf, timeLeft } from './runMove'
 import { newsOf, roundAt, stillOpen } from './sinceModel'
 

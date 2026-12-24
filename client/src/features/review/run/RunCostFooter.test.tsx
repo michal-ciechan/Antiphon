@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { renderWithProviders, screen, within } from '../../../test/utils'
 import { createSeed } from '../fake/seed'
-import { RunCostFooter } from './RunHeader'
+import { RunCostFooter } from './RunHeaderFacts'
 
 /** GitHub #233: the run page shows the cost footer as the PR bodies lay it out: a headline, then a collapsed bullet per round. */
 

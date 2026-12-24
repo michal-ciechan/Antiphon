@@ -1,7 +1,7 @@
 import { Box, Group, Text, Tooltip } from '@mantine/core'
 import { TbAlertTriangleFilled, TbCheck, TbMinus } from 'react-icons/tb'
 import type { Step, StepState } from './runMove'
-import classes from './runNext.module.css'
+import classes from './run.module.css'
 
 const COLOR: Record<StepState, string> = {
   done: 'var(--mantine-color-success-5)',

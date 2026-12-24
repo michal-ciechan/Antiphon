@@ -1,306 +1,168 @@
-import { Alert, Anchor, Box, Button, Code, Collapse, Divider, Group, Paper, Stack, Text, Tooltip, UnstyledButton } from '@mantine/core'
+import { Anchor, Box, Code, Collapse, Divider, Group, HoverCard, Stack, Text, UnstyledButton } from '@mantine/core'
 import { useState } from 'react'
-import { TbChevronDown, TbChevronRight, TbCloudOff, TbFileCode, TbInfoCircle, TbPresentation, TbRefresh } from 'react-icons/tb'
-import { PlacementScores, VerificationDetails } from './VerificationDetails'
-import type { FindingEventDto, ReviewFindingDto, ReviewSubjectDto } from '../../../../api/reviewEngine'
-import { useSuggestion } from '../../../../shared/suggestions'
+import { TbChevronDown, TbChevronRight, TbFileCode, TbPresentation, TbShieldOff } from 'react-icons/tb'
+import type { ReviewSubjectDto } from '../../../../api/reviewEngine'
 import { RenderedMarkdown } from '../../../../shared/RenderedMarkdown'
 import { checkedPrUrl, linkifyPrRefs } from '../../../../shared/prLinks'
 import { CheckLink } from '../../checks/CheckLink'
-import { findingDeckUrl } from '../../deck/deckApi'
 import { CodeHostThreadLink } from '../../components/CodeHostThreadLink'
 import { DiffHunk } from '../../components/DiffHunk'
-import { PersonChip } from '../../components/PersonChip'
 import { FindingStatusBadge, FlagBadges, SeverityBadge, SyncBadge } from '../../components/ReviewBadges'
-import { isNoAccessNote, isPermissionIssue, SYNC_PERMISSION_FIX, syncIssueAttempts, syncIssueSummary } from '../../components/syncIssueText'
-import { ACTION_META, REASON_META, SCOPE_META } from '../../reviewMeta'
+import { SectionLabel } from '../../components/SectionLabel'
+import { findingDeckUrl } from '../../deck/deckApi'
 import { fmtAgo } from '../../reviewFormat'
-import { useRetryFindingSync } from '../../useReview'
 import type { Draft } from './drafts'
-import { FindingReactions } from './FindingReactions'
-import { ReplyIntentLine } from './ReplyIntentLine'
-import { ResponseComposer } from './ResponseComposer'
-import { STOPPED_WORDS } from './retryWords'
-import { ViaByoaMark } from '../../../byoa/ViaByoaMark'
-import { FixCheckPanel } from './FixCheckPanel'
-import { isDisputed, type ExplainedFinding } from './dispute'
+import { twoSides, type ExplainedFinding } from './dispute'
 import { DisputeSides } from './DisputeSides'
-import { FindingDetailNext } from './FindingDetailNext'
+import { EventRow, SyncIssueAlert } from './FindingThread'
+import { FindingReactions } from './FindingReactions'
+import classes from './Findings.module.css'
+import { FixCheckPanel } from './FixCheckPanel'
+import { PlainCode } from './PlainCode'
+import { ResponseComposer } from './ResponseComposer'
 import type { RowRuling } from './rulings'
+import { PlacementScores, VerificationDetails } from './VerificationDetails'
 
-function lines(f: ReviewFindingDto): string {
-  if (f.lineStart === null) return ''
-  return f.lineEnd !== null && f.lineEnd !== f.lineStart ? `:${f.lineStart}-${f.lineEnd}` : `:${f.lineStart}`
-}
-
-export function EventRow({ e, now, finding }: { e: FindingEventDto; now: number; finding: ReviewFindingDto }) {
-  const m = ACTION_META[e.action]
-  const detail = [
-    e.reasonCategory ? REASON_META[e.reasonCategory].label.toLowerCase() : null,
-    e.scope && e.scope !== 'Instance' ? `scope: ${SCOPE_META[e.scope].label.toLowerCase()}` : null,
-  ].filter(Boolean)
+function Sure({ f }: { f: ExplainedFinding }) {
   return (
-    <Box py={4} style={{ borderBottom: '1px solid var(--mantine-color-dark-5)' }}>
-      <Group gap={6} wrap="nowrap" justify="space-between">
-        <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
-          <PersonChip login={e.actorLogin} displayName={e.actorDisplayName} size="xs" room="wide" />
-          <ViaByoaMark via={e.viaByoa} />
-          {e.action !== 'Reply' && (
-            <Text size="xs" c={`${m.color}.4`} fw={600} style={{ whiteSpace: 'nowrap' }}>
-              {m.label}
-              {detail.length > 0 && ` (${detail.join(', ')})`}
-            </Text>
+    <HoverCard width={340} shadow="md" position="bottom-start" openDelay={200}>
+      <HoverCard.Target>
+        <Text size="xs" c="gray.4" tabIndex={0}
+          style={{ cursor: 'help', whiteSpace: 'nowrap', textDecoration: 'underline dotted', textUnderlineOffset: 3 }}>
+          {Math.round(f.confidence * 100)}% sure
+        </Text>
+      </HoverCard.Target>
+      <HoverCard.Dropdown>
+        <Stack gap={6}>
+          <PlacementScores finding={f} />
+          <VerificationDetails verification={f.verification} />
+          <Text size="xs" c="dimmed">First raised in round {f.roundRaised}.</Text>
+          {f.placementReason && <Text size="xs" c="dimmed">{f.placementReason}</Text>}
+          {f.bypassesRoundBar && (
+            <Group gap={4} wrap="nowrap"><TbShieldOff size={12} />
+              <Text size="xs" c="dimmed">Bypasses the round bar: {f.flags.join(', ')} is always posted.</Text></Group>
           )}
-        </Group>
-        <Group gap={6} wrap="nowrap">
-          <SyncBadge state={e.syncState} issue={e.syncIssue} />
-          <Text size="xs" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
-            {fmtAgo(e.createdAt, now)}
-          </Text>
-        </Group>
-      </Group>
-      {e.text && (
-        <Box fz="xs" pl={24} style={{ overflowWrap: 'anywhere' }}>
-          <RenderedMarkdown>{e.text}</RenderedMarkdown>
-        </Box>
-      )}
-      {e.intent && <ReplyIntentLine runId={finding.runId} findingId={finding.id} event={e} />}
-    </Box>
+        </Stack>
+      </HoverCard.Dropdown>
+    </HoverCard>
   )
 }
 
-function WhyCheck({ f }: { f: ReviewFindingDto }) {
-  const [open, setOpen] = useState(true)
-  // GitHub #202: the check id links to its page, with a hover card naming what it is and why it fired on this run.
-  if (!f.checkWhy)
-    return f.checkId ? (
-      <Text size="xs" c="dimmed">
-        Check{' '}
-        <Text span size="xs" ff="monospace">
-          <CheckLink checkId={f.checkId} runId={f.runId} />
-        </Text>
-      </Text>
-    ) : null
-  return (
-    <Paper p={6} radius="sm" bg="dark.6">
-      <Group gap={4} wrap="nowrap">
-        <UnstyledButton onClick={() => setOpen((o) => !o)}>
-          <Group gap={4}>
-            {open ? <TbChevronDown size={12} /> : <TbChevronRight size={12} />}
-            <Text size="xs" fw={600}>
-              Why this check exists
-            </Text>
-          </Group>
-        </UnstyledButton>
-        {f.checkId && (
-          <Text size="xs" ff="monospace">
-            <CheckLink checkId={f.checkId} runId={f.runId} />
-          </Text>
-        )}
-      </Group>
-      <Collapse in={open}>
-        <Text size="xs" mt={4} c="gray.4">
-          {f.checkWhy}
-        </Text>
-      </Collapse>
-    </Paper>
-  )
-}
+const lineText = (f: ExplainedFinding) =>
+  f.lineStart === null ? '' : f.lineEnd !== null && f.lineEnd !== f.lineStart ? `:${f.lineStart}-${f.lineEnd}` : `:${f.lineStart}`
 
-/**
- * GitHub #363: a failed sync names the operation (reply not posted, or reply posted and the thread not
- * resolved), the reason, the kind and the last attempt, and what fixes a permission problem. "Retry now"
- * calls the finding's sync retry route; Refresh does not retry. A NoAccess skip on a synced finding is a quiet note.
- */
-export function SyncIssueAlert({ finding: f }: { finding: ReviewFindingDto }) {
-  const retry = useRetryFindingSync(f.runId)
-  const issue = f.syncIssue ?? null
-  const fix = issue && isPermissionIssue(issue) ? SYNC_PERMISSION_FIX : null
-  const attempts = issue ? syncIssueAttempts(issue) : ''
-  if (f.syncState !== 'Failed') {
-    if (!issue || !isNoAccessNote(issue)) return null
-    return (
-      <Alert color="gray" variant="light" p={8} icon={<TbInfoCircle size={16} />} data-testid="review-finding-sync-note">
-        <Text size="xs">{issue.message?.trim() || 'Reply posted; the thread was not resolved because the reviewer account has read access.'}</Text>
-        <Text size="xs" mt={2}>
-          {SYNC_PERMISSION_FIX}
-        </Text>
-      </Alert>
-    )
-  }
-  return (
-    <Alert
-      color="warning"
-      variant="light"
-      p={8}
-      icon={<TbCloudOff size={16} />}
-      data-testid="review-finding-sync-failed"
-      title={<Text size="xs" fw={700}>{issue?.operation === 'resolve' ? 'On the code host, but the thread is not resolved' : 'Saved in Antiphon, not yet on the code host'}</Text>}
-    >
-      <Text size="xs">
-        {issue && issue.operation !== null
-          ? syncIssueSummary(issue, 'The reply was not posted')
-          : 'The last sync to the code host failed and no reason was recorded.'}
-      </Text>
-      {attempts && (
-        <Text size="xs" c="dimmed" mt={2} data-testid="review-finding-sync-attempts">
-          {attempts}
-        </Text>
-      )}
-      {fix && (
-        <Text size="xs" mt={2} fw={600}>
-          {fix}
-        </Text>
-      )}
-      <Text size="xs" mt={2}>
-        {STOPPED_WORDS}
-      </Text>
-      <Button
-        mt={6}
-        size="compact-xs"
-        variant="light"
-        color="warning"
-        leftSection={<TbRefresh size={12} />}
-        loading={retry.isPending}
-        onClick={() => retry.mutate(f.id)}
-        data-testid="review-finding-sync-retry"
-      >
-        Retry now
-      </Button>
-    </Alert>
-  )
-}
-
-type FindingDetailProps = Parameters<typeof FindingDetailToday>[0]
-
-/** The selected finding. The two waiting layouts are in FindingDetailNext.tsx and DisputeSides.tsx. */
-export function FindingDetail({ ruling, ...props }: FindingDetailProps & { ruling?: RowRuling }) {
-  const next = useSuggestion('finding-detail')
-  return next ? <FindingDetailNext {...props} ruling={ruling} /> : <FindingDetailToday {...props} ruling={ruling} />
-}
-
-/**
- * The middle pane: the finding, its diff hunk at the reviewed head (or the bare anchor when the
- * anchor is in unchanged code), the suggestion, the check's @humans text, the thread and the composer.
- */
-function FindingDetailToday({
-  finding: f,
-  subject,
-  draft,
-  onDraft,
-  actorName,
-  isAuthor,
-  now,
-  ruling,
-}: {
-  ruling?: RowRuling
-  finding: ReviewFindingDto
+/** What Antiphon found, why it matters, the code and the change. A disagreement shows as two sides; the whole thread is folded. */
+export function FindingDetail({ finding: f, subject, draft, onDraft, actorName, isAuthor, now, ruling }: {
+  finding: ExplainedFinding
   subject: ReviewSubjectDto
   draft: Draft | undefined
   onDraft: (draft: Draft | undefined) => void
   actorName: string
   isAuthor: boolean
   now: number
+  ruling?: RowRuling
 }) {
-  const sides = useSuggestion('dispute-sides') && isDisputed(f)
+  const [thread, setThread] = useState(false)
+  const md = (text: string) => (
+    <Box className={classes.prose}>
+      <RenderedMarkdown>{linkifyPrRefs(text, checkedPrUrl(subject.repo, subject.prNumber, subject.url))}</RenderedMarkdown></Box>
+  )
+  const last = f.events.at(-1)
+  const kept = subject.host === 'Local' ? 'kept in Antiphon (no PR)' : f.posted ? null : 'not posted inline'
+  const sides = twoSides(f)
   return (
-    <Stack gap="sm" data-testid="review-finding-detail">
+    <Stack gap="sm" data-testid="review-finding-detail" className={classes.detail}>
       <Box>
-        <Group gap={6} wrap="wrap">
-          <SeverityBadge severity={f.severity} />
-          <FlagBadges flags={f.flags} bypassesRoundBar={f.bypassesRoundBar} />
-          <PlacementScores finding={f} />
-          <Text size="xs" c="dimmed">
-            · raised in R{f.roundRaised}
-          </Text>
-          <FindingStatusBadge status={f.status} />
-          <SyncBadge state={f.syncState} issue={f.syncIssue} />
-          {subject.host === 'Local' ? (
-            <Tooltip label="A local review has no pull request: findings and replies are kept in Antiphon">
-              <Text size="xs" c="dimmed" fs="italic">
-                kept in Antiphon (no PR)
-              </Text>
-            </Tooltip>
-          ) : (
-            !f.posted && (
-              <Tooltip label="Below the round's bar or summary-only: stored in Antiphon, not posted inline">
-                <Text size="xs" c="dimmed" fs="italic">
-                  not posted inline
-                </Text>
-              </Tooltip>
-            )
-          )}
+        <Group justify="space-between" gap={6} wrap="wrap">
+          <Group gap={6} wrap="wrap">
+            <SeverityBadge severity={f.severity} />
+            <FlagBadges flags={f.flags} />
+            <Sure f={f} />
+            {f.status !== 'Open' && <FindingStatusBadge status={f.status} />}
+            <SyncBadge state={f.syncState} issue={f.syncIssue} />
+            {kept && <Text size="xs" c="dimmed" fs="italic">{kept}</Text>}
+          </Group>
+          <Group gap={8} wrap="nowrap">
+            <FindingReactions reactions={f.reactions} testId={`finding-${f.key}-reactions`} />
+            <Anchor href={findingDeckUrl(f.runId, f.key)} target="_blank" rel="noreferrer" size="xs" data-testid={`finding-${f.key}-deck`}>
+              <Group gap={2} wrap="nowrap"><TbPresentation size={11} /> Explain in a deck</Group>
+            </Anchor>
+            <CodeHostThreadLink url={f.externalThreadUrl} host={subject.host} testId={`finding-${f.key}-thread`} />
+          </Group>
         </Group>
-        <Text fw={700} size="md" mt={4}>
-          {f.key} · {f.title}
-        </Text>
-        <Group gap={6} mt={2} wrap="nowrap">
-          <TbFileCode size={12} />
-          <Text size="xs" ff="monospace" c="dimmed" truncate>
-            {f.filePath}
-            {lines(f)}
-          </Text>
-          {/* GitHub #364: the same code-host icon link as the findings list's rows. */}
-          <CodeHostThreadLink url={f.externalThreadUrl} host={subject.host} testId={`finding-${f.key}-thread`} />
-          {/* GitHub #317: the deck for this one finding (opened, or written on first open), in its own tab. */}
-          <Anchor href={findingDeckUrl(f.runId, f.key)} target="_blank" rel="noreferrer" size="xs" data-testid={`finding-${f.key}-deck`}>
-            <Group gap={2} wrap="nowrap">
-              <TbPresentation size={11} /> Explain in a deck
-            </Group>
-          </Anchor>
-          <FindingReactions reactions={f.reactions} testId={`finding-${f.key}-reactions`} />
-        </Group>
+        <Text fw={700} size="md" mt={4} lh={1.3}>{f.key} · <PlainCode>{f.title}</PlainCode></Text>
       </Box>
 
       <SyncIssueAlert finding={f} />
-      {sides && (
-        <DisputeSides finding={f} claim={(f as ExplainedFinding).fault ?? f.body} subject={subject} draft={draft} onDraft={onDraft} ruling={ruling}
-          isAuthor={isAuthor} now={now} />
-      )}
 
-      {f.hunk ? (
-        <DiffHunk hunk={f.hunk} highlight={{ start: f.lineStart, end: f.lineEnd }} />
-      ) : (
-        f.anchor && (
-          <Code block fz={12}>
-            {f.lineStart !== null ? `${f.lineStart}  ` : ''}
-            {f.anchor}
-          </Code>
-        )
-      )}
-      <Box fz="sm">
-        {/* GitHub #286: repo#12 and #12 in the body link to the pull requests, on this one's host (CARD-2537: its checked URL). */}
-        <RenderedMarkdown>{linkifyPrRefs(f.body, checkedPrUrl(subject.repo, subject.prNumber, subject.url))}</RenderedMarkdown>
-        <VerificationDetails verification={f.verification} />
-      </Box>
-      {f.suggestion && (
+      <Box className={classes.pair}>
         <Box>
-          <Text size="xs" c="dimmed" mb={2}>
-            Suggested change
-          </Text>
-          <Code block fz={12} style={{ borderLeft: '3px solid var(--mantine-color-success-7)' }}>
-            {f.suggestion}
-          </Code>
+          <SectionLabel>What goes wrong</SectionLabel>
+          {md(f.harm ?? f.body)}
+        </Box>
+        {(f.checkWhy || f.checkId) && (
+          <Box>
+            <SectionLabel right={f.checkId ? <Text size="xs" ff="monospace"><CheckLink checkId={f.checkId} runId={f.runId} /></Text>
+              : undefined}>
+              Why Antiphon looks for this
+            </SectionLabel>
+            <Text size="xs" c="gray.4">{f.checkWhy ?? 'The check gives no reason.'}</Text>
+          </Box>
+        )}
+      </Box>
+
+      {sides && <DisputeSides finding={f} claim={f.fault} subject={subject} draft={draft} onDraft={onDraft} ruling={ruling}
+        isAuthor={isAuthor} now={now} />}
+
+      <Box className={classes.pair}>
+        <Box>
+          <SectionLabel>What is wrong in the code</SectionLabel>
+          {f.fault && !sides && <Box mb={6}>{md(f.fault)}</Box>}
+          <Group gap={6} mb={4} wrap="nowrap">
+            <TbFileCode size={12} style={{ flex: 'none' }} />
+            <Text size="xs" ff="monospace" c="dimmed" truncate title={f.filePath}>{f.filePath}{lineText(f)}</Text>
+          </Group>
+          {f.hunk ? <DiffHunk hunk={f.hunk} highlight={{ start: f.lineStart, end: f.lineEnd }} /> : f.anchor && (
+            <Code block fz={11}>{f.lineStart !== null ? `${f.lineStart}  ` : ''}{f.anchor}</Code>
+          )}
+        </Box>
+        <Stack gap="sm">
+          {f.suggestion && (
+            <Box>
+              <SectionLabel>Suggested change</SectionLabel>
+              <Code block fz={11} style={{ borderLeft: '3px solid var(--mantine-color-success-7)', whiteSpace: 'pre-wrap',
+                overflowWrap: 'anywhere' }}>{f.suggestion}</Code>
+            </Box>
+          )}
+          <FixCheckPanel finding={f} now={now} />
+        </Stack>
+      </Box>
+
+      {f.events.length > 0 && (
+        <Box>
+          <UnstyledButton onClick={() => setThread((o) => !o)} aria-expanded={thread} w="100%" data-testid="review-finding-thread-toggle">
+            <Group gap={6} wrap="nowrap">
+              {thread ? <TbChevronDown size={12} /> : <TbChevronRight size={12} />}
+              <Text size="xs" fw={600} style={{ whiteSpace: 'nowrap' }}>Full thread · {f.events.length}</Text>
+              {!thread && last && (
+                <Text size="xs" c="dimmed" truncate>
+                  last: {last.actorDisplayName ?? last.actorLogin}, {fmtAgo(last.createdAt, now)}{last.text
+                    ? ` · ${last.text.replace(/`/g, '')}` : ''}
+                </Text>
+              )}
+            </Group>
+          </UnstyledButton>
+          <Collapse in={thread}>
+            <Box data-testid="review-finding-thread" mt={4}>
+              {f.events.map((e) => <EventRow key={e.id} e={e} now={now} finding={f} />)}
+            </Box>
+          </Collapse>
         </Box>
       )}
-      <FixCheckPanel finding={f} now={now} />
-      <WhyCheck f={f} />
 
-      <Divider label={<Text size="xs">Thread</Text>} labelPosition="left" />
-      {f.events.length === 0 ? (
-        <Text size="xs" c="dimmed">
-          No replies yet.
-        </Text>
-      ) : (
-        <Box data-testid="review-finding-thread">
-          {f.events.map((e) => (
-            <EventRow key={e.id} e={e} now={now} finding={f} />
-          ))}
-        </Box>
-      )}
-
-      <Divider label={<Text size="xs">Your response</Text>} labelPosition="left" />
-      <ResponseComposer key={f.id} finding={f} subject={subject} draft={draft} onChange={onDraft} actorName={actorName} isAuthor={isAuthor} />
+      <Divider label={<Text size="xs">Your reply</Text>} labelPosition="left" />
+      <ResponseComposer key={f.id} finding={f} subject={subject} draft={draft} onChange={onDraft} actorName={actorName}
+        isAuthor={isAuthor} />
     </Stack>
   )
 }

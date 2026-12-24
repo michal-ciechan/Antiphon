@@ -1,4 +1,4 @@
-import type { ReviewRunDetailDto } from '../../../../api/reviewEngine'
+import type { ReviewRunDetailDto } from '../../../api/reviewEngine'
 
 /** One line of "What it does", written by a model. A line without a source is not shown. */
 export interface AboutLine {

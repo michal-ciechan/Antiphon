@@ -83,18 +83,21 @@ test('C2540_pause_with_a_reason_shows_who_and_why_and_resume_clears_it', async (
   await settleQueries(queryClient)
   expect(screen.queryByTestId('review-run-paused')).not.toBeInTheDocument()
 
-  await user.click(screen.getByTestId('review-run-pause'))
+  await user.click(screen.getByTestId('run-more-actions'))
+  await user.click(await screen.findByTestId('review-run-pause'))
   await pasteIntoDialog('review-pause-reason', 'pairing on it')
   await user.click(screen.getByTestId('review-pause-submit'))
   await settleQueries(queryClient)
 
   expect(calls).toEqual([{ path: 'pause', body: { reason: 'pairing on it' } }])
   const banner = screen.getByTestId('review-run-paused')
-  expect(banner).toHaveTextContent('Auto re-review paused by')
   expect(banner).toHaveTextContent('asmith')
   expect(banner).toHaveTextContent('pairing on it')
-  expect(banner).toHaveTextContent('New commits start no round')
+  expect(banner).toHaveTextContent('New commits start no review')
+  await user.click(screen.getByTestId('run-more-actions'))
+  expect(await screen.findByRole('menuitem', { name: 'Resume automatic rounds' })).toBeInTheDocument()
   expect(screen.queryByTestId('review-run-pause')).not.toBeInTheDocument()
+  await user.keyboard('{Escape}')
 
   await user.click(within(banner).getByTestId('review-run-resume'))
   expect(screen.getByTestId('review-resume-reason')).toHaveAttribute('maxlength', '500')
@@ -105,7 +108,8 @@ test('C2540_pause_with_a_reason_shows_who_and_why_and_resume_clears_it', async (
   expect(calls.map((c) => c.path)).toEqual(['pause', 'resume'])
   expect(calls[1].body).toEqual({ reason: 'ready for @team' })
   expect(screen.queryByTestId('review-run-paused')).not.toBeInTheDocument()
-  expect(screen.getByTestId('review-run-pause')).toBeInTheDocument()
+  await user.click(screen.getByTestId('run-more-actions'))
+  expect(await screen.findByTestId('review-run-pause')).toBeInTheDocument()
 })
 
 test('C2555_resume_waits_for_confirmation_and_the_reason_is_optional', async () => {
@@ -141,7 +145,7 @@ test('C2540_review_latest_changes_starts_a_round_on_the_head_and_sync_is_its_own
   const header = screen.getByTestId('review-run-header')
   expect(within(header).queryByRole('button', { name: 'Refresh' })).not.toBeInTheDocument()
   const sync = within(header).getByRole('button', { name: 'Sync from code host' })
-  expect(screen.getByTestId('review-run-paused')).toHaveTextContent('New commits since the last review (ef50a8c)')
+  expect(header).toHaveTextContent('New commits since the last review (ef50a8c)')
 
   await user.click(within(header).getByRole('button', { name: 'Review latest changes' }))
   await settleQueries(queryClient)
@@ -166,8 +170,9 @@ test('C2540_review_latest_changes_shows_when_the_head_moved_whatever_the_pause',
 
   // A live update while typing must not redirect a steered request to a different gate.
   const user = userEvent.setup()
-  await user.click(within(header).getByTestId('review-run-request-round'))
-  await pasteInto(screen.getByTestId('review-round-steer'), 'Check the latest push')
+  await user.click(screen.getByTestId('run-more-actions'))
+  await user.click(await screen.findByTestId('review-run-request-round'))
+  await pasteIntoDialog('review-round-steer', 'Check the latest push')
   queryClient.setQueryData(reviewEngineKeys.run(behind.id), {
     ...behind, behindHeadSha: null, gates: [gate({ id: 'later-gate', runId: behind.id })],
   })
@@ -194,7 +199,8 @@ test('C297_pause_with_an_auto_resume_time_sends_until_and_the_banner_says_until_
   const user = userEvent.setup()
   await settleQueries(queryClient)
 
-  await user.click(screen.getByTestId('review-run-pause'))
+  await user.click(screen.getByTestId('run-more-actions'))
+  await user.click(await screen.findByTestId('review-run-pause'))
   await user.click(screen.getByTestId('review-pause-until'))
   await user.click(await screen.findByRole('option', { name: /In 4 hours/ }))
   await user.click(screen.getByTestId('review-pause-submit'))
@@ -216,8 +222,7 @@ test('C297_the_banner_shows_until_when_and_how_many_commits_are_new', async () =
   await settleQueries(queryClient)
   const banner = screen.getByTestId('review-run-paused')
   expect(banner).toHaveTextContent(`until ${fmtUntil(until)}`)
-  expect(banner).toHaveTextContent(`by itself at ${fmtUntil(until)}`)
-  expect(banner).toHaveTextContent('3 new commits since the last review (ef50a8c)')
+  expect(screen.getByTestId('review-run-header')).toHaveTextContent('3 new commits since the last review (ef50a8c)')
   expect(newCommitsText({ behindCommits: 1 })).toBe('1 new commit since the last review')
   expect(newCommitsText({ behindCommits: null })).toBe('New commits since the last review')
 })

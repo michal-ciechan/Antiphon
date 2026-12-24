@@ -5,11 +5,11 @@ import type { ReviewFindingDto, ReviewFindingFixCheckDto } from '../../../../api
 import { status } from '../../../../stories/support/stubApi'
 import { NOW, ago, httpApi, seededFinding, seededFindings, seededRun, storyFrame } from '../runStorySeed'
 import type { Draft, Drafts } from './drafts'
-import { DroppedFindings } from './DroppedFindings'
 import { DROPPED, SHADOW_CHECKS, SHADOW_FINDINGS, fixCheck } from './findingStorySeed'
 import { FixCheckPanel } from './FixCheckPanel'
 import { ShadowFindings } from './ShadowFindings'
 import { SubmitBar } from './SubmitBar'
+import { ThrownAway } from './ThrownAway'
 import { WideScopeModal } from './WideScopeModal'
 
 /** The parts around a finding: the fix check, the bar that posts replies, the wider-scope step, and what was not posted. */
@@ -128,28 +128,26 @@ export const WideScopeTeam: Story = {
   render: () => wide(seededFinding(612, 'F5'), 'Team', 'AcceptedRisk', 'Additive fields ship without a version bump until 4.0.'),
 }
 
-const openDropped: Story['play'] = async ({ canvasElement }) =>
-  userEvent.click(await within(canvasElement).findByRole('button', { name: /Dropped before posting/ }))
+const openThrownAway: Story['play'] = async ({ canvasElement }) =>
+  userEvent.click(await within(canvasElement).findByText('see why'))
 
 /** What the reviewers raised and Antiphon did not post, with the reason for each. */
 export const Dropped: Story = {
   beforeEach: () => httpApi({ 'GET /api/review-runs/:id/findings/dropped': { items: DROPPED } }),
-  render: () => storyFrame(<Box maw={820}><DroppedFindings runId={run.id} /></Box>),
-  play: openDropped,
+  render: () => storyFrame(<Box maw={820}><ThrownAway runId={run.id} /></Box>),
+  play: openThrownAway,
 }
 
 /** Nothing was dropped. */
 export const DroppedNone: Story = {
   beforeEach: () => httpApi({ 'GET /api/review-runs/:id/findings/dropped': { items: [] } }),
-  render: () => storyFrame(<Box maw={820}><DroppedFindings runId={run.id} /></Box>),
-  play: openDropped,
+  render: () => storyFrame(<Box maw={820}><ThrownAway runId={run.id} /></Box>),
 }
 
 /** The dropped list could not be loaded. */
 export const DroppedError: Story = {
   beforeEach: () => httpApi({ 'GET /api/review-runs/:id/findings/dropped': status(500) }),
-  render: () => storyFrame(<Box maw={820}><DroppedFindings runId={run.id} /></Box>),
-  play: openDropped,
+  render: () => storyFrame(<Box maw={820}><ThrownAway runId={run.id} /></Box>),
 }
 
 /** Checks on trial: what they would have raised, never posted and never counted. */

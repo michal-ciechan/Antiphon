@@ -1,5 +1,5 @@
 import { Badge, Box, Group, Text, Tooltip, UnstyledButton } from '@mantine/core'
-import { BaseEdge, EdgeLabelRenderer, Handle, Position, type Edge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react'
+import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
 import { memo, type ReactNode } from 'react'
 import {
   TbArrowMerge,
@@ -94,7 +94,7 @@ export type StepData = {
   /** how many agents the step expands into */
   agentCount: number
   onToggleExpand?: () => void
-  /** Suggestion `run-graph`: steps not reached yet stay readable. */
+  /** Steps not reached yet stay readable. */
   clear?: boolean
 }
 export type StepNode = Node<StepData, 'step'>
@@ -374,38 +374,5 @@ export function SectionNodeView({ data }: NodeProps<SectionNode>) {
         click to expand
       </Text>
     </Box>
-  )
-}
-
-export type LaneEdgeData = { laneX: number; dropY: number; label: string; color: string }
-export type LaneEdge = Edge<LaneEdgeData, 'lane'>
-
-/** A back edge into an earlier band: down out of the source, along the left lane, into the target. */
-export function LaneEdgeView({ id, sourceX, sourceY, targetX, targetY, data, markerEnd, style }: EdgeProps<LaneEdge>) {
-  if (!data) return null
-  const path = `M ${sourceX},${sourceY} V ${data.dropY} H ${data.laneX} V ${targetY} H ${targetX}`
-  return (
-    <>
-      <BaseEdge id={id} path={path} markerEnd={markerEnd} style={style} />
-      <EdgeLabelRenderer>
-        <div
-          className="nodrag nopan"
-          style={{
-            position: 'absolute',
-            transform: `translate(-50%, -50%) translate(${(data.laneX + sourceX) / 2}px, ${data.dropY}px)`,
-            fontSize: 10,
-            padding: '0 5px',
-            borderRadius: 8,
-            background: 'var(--mantine-color-dark-7)',
-            border: `1px solid ${data.color}`,
-            color: data.color,
-            whiteSpace: 'nowrap',
-            pointerEvents: 'all',
-          }}
-        >
-          {data.label}
-        </div>
-      </EdgeLabelRenderer>
-    </>
   )
 }

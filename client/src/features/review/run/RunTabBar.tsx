@@ -26,7 +26,7 @@ const SECTIONS: Section[] = [
 ]
 
 /**
- * Suggestion `run-tabs`: eight tabs as four or five. The second choice sits on the same row, so it costs no height; on a phone one selector
+ * Eight tabs as four or five. The second choice sits on the same row, so it costs no height; on a phone one selector
  * holds them all. Every `?tab=` address still opens the same view.
  */
 export function RunTabBar({ view, onChange, open, blockers, withSince }: {

@@ -6,7 +6,7 @@ import { renderWithProviders, screen, userEvent, within } from '../../../test/ut
 import { createSeed, runIdFor } from '../fake/seed'
 import { forceReviewApiMode } from '../reviewApi'
 import { ConfigTab } from './ConfigTab'
-import { ConfigHashes } from './RunHeader'
+import { ConfigHashes } from './RunHeaderFacts'
 
 /**
  * GitHub #178: the Effective config tab: every kind with the layer that set each row (with its commit), the brief's text coloured by

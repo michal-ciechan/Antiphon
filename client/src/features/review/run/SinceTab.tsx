@@ -7,11 +7,11 @@ import {
   TbSearch, TbUserQuestion,
 } from 'react-icons/tb'
 import { Link } from 'react-router'
-import type { ReviewFindingDto, ReviewRunDetailDto } from '../../../../api/reviewEngine'
-import { UserAvatar } from '../../../../shared/people/UserAvatar'
-import { SectionLabel } from '../../components/SectionLabel'
-import { fmtAgo } from '../../reviewFormat'
-import { FINDING_STATUS_META, SEVERITY_META } from '../../reviewMeta'
+import type { ReviewFindingDto, ReviewRunDetailDto } from '../../../api/reviewEngine'
+import { UserAvatar } from '../../../shared/people/UserAvatar'
+import { SectionLabel } from '../components/SectionLabel'
+import { fmtAgo } from '../reviewFormat'
+import { FINDING_STATUS_META, SEVERITY_META } from '../reviewMeta'
 import { extrasOf } from './runExtras'
 import { newsOf, roundAt, stillOpen, type News, type NewsKind } from './sinceModel'
 

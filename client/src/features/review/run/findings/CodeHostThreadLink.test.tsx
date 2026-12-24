@@ -6,7 +6,7 @@ import { createSeed } from '../../fake/seed'
 import { CodeHostThreadLink } from '../../components/CodeHostThreadLink'
 import { FindingDetail } from './FindingDetail'
 import { FindingList } from './FindingList'
-import { groupFindings } from './findingGroups'
+import { groupByMeaning } from './meaningGroups'
 
 // GitHub #364: a small code-host icon on every finding (list row and detail) linking to its PR thread.
 const now = Date.parse('2026-12-21T12:00:00Z')
@@ -24,9 +24,13 @@ function SelectableList({ findings, onSelect }: { findings: ReviewFindingDto[]; 
   const [selected, setSelected] = useState<string | null>(findings[0].id)
   return (
     <FindingList
-      groups={groupFindings(findings)}
+      {...groupByMeaning(findings)}
       selectedId={selected}
       drafts={{}}
+      rulings={{}}
+      role="reader"
+      onRule={() => {}}
+      onDraft={() => {}}
       host="GitHub"
       onSelect={(id) => {
         onSelect(id)
@@ -58,7 +62,7 @@ function expectThreadLink(link: HTMLElement, href: string) {
 }
 
 describe('CodeHostThreadLink (GitHub #364)', () => {
-  it('links every list row with a thread, in every group, and none without one', () => {
+  it('links every list row with a thread, in every group, and none without one', async () => {
     const findings = [
       finding('F1', 'Open', inline),
       finding('F2', 'Fixed', inline),
@@ -67,6 +71,7 @@ describe('CodeHostThreadLink (GitHub #364)', () => {
       finding('F5', 'Open', null, false),
     ]
     renderWithProviders(<SelectableList findings={findings} onSelect={() => {}} />)
+    await userEvent.click(screen.getByTestId('finding-group-done'))
 
     expectThreadLink(screen.getByTestId('review-finding-F1-thread'), inline)
     expectThreadLink(screen.getByTestId('review-finding-F2-thread'), inline)

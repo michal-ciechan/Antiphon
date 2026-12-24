@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { renderWithProviders, screen, within } from '../../../test/utils'
 import { createSeed } from '../fake/seed'
-import { ReviewerActivity } from './RunHeader'
+import { ReviewerActivity } from './RunHeaderFacts'
 
 /** GitHub #201: the run header's reviewer turns and tool calls, with each called-out call linked to its transcript page. */
 

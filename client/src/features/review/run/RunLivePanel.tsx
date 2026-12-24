@@ -3,16 +3,16 @@ import { useMediaQuery } from '@mantine/hooks'
 import { useState } from 'react'
 import { TbAlertTriangle, TbCheck, TbClock, TbEye, TbHierarchy3, TbPlayerPause, TbPlayerPlay, TbPlayerStop } from 'react-icons/tb'
 import { Link } from 'react-router'
-import type { ReviewRunDetailDto } from '../../../../api/reviewEngine'
-import { ModelBadges } from '../../components/ReviewBadges'
-import { fmtCost, fmtDuration, fmtTokens } from '../../reviewFormat'
-import { transcriptPagePath } from '../../transcriptLink'
-import { useNow } from '../../useNow'
-import { PauseDialog } from '../RunPauseControls'
-import { canPause } from '../runPause'
+import type { ReviewRunDetailDto } from '../../../api/reviewEngine'
+import { ModelBadges } from '../components/ReviewBadges'
+import { fmtCost, fmtDuration, fmtTokens } from '../reviewFormat'
+import { transcriptPagePath } from '../transcriptLink'
+import { useNow } from '../useNow'
+import { PauseDialog } from './RunPauseControls'
+import { canPause } from './runPause'
 import { extrasOf } from './runExtras'
 import { currentReviewers, roundStepsOf, secondsText, timeLeft, type LiveReviewer, type Step } from './runMove'
-import classes from './runNext.module.css'
+import classes from './run.module.css'
 
 const BAR: Record<Step['state'], string> = {
   done: 'var(--mantine-color-success-6)', now: 'var(--mantine-color-active-5)', bad: 'var(--mantine-color-danger-5)',
@@ -121,7 +121,7 @@ function leftText(run: ReviewRunDetailDto, now: number): { text: string; why: st
   return { text: 'no guess yet for the time left', why: 'There is no earlier round to compare with' }
 }
 
-/** Suggestion `run-live`: the round in five plain steps, each reviewer as it works, and pause and stop at hand. */
+/** The round in five plain steps, each reviewer as it works, and pause and stop at hand. */
 export function RunLivePanel({ run, onStop }: { run: ReviewRunDetailDto; onStop: () => void }) {
   const now = useNow(10_000)
   const narrow = useMediaQuery('(max-width: 640px)', false)

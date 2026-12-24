@@ -1,6 +1,6 @@
-import type { FindingAction, ReviewFindingDto, ReviewRunDetailDto } from '../../../../api/reviewEngine'
-import { isServiceLogin, shortSha } from '../../reviewFormat'
-import { SEVERITY_META } from '../../reviewMeta'
+import type { FindingAction, ReviewFindingDto, ReviewRunDetailDto } from '../../../api/reviewEngine'
+import { isServiceLogin, shortSha } from '../reviewFormat'
+import { SEVERITY_META } from '../reviewMeta'
 import { failureText } from './runMove'
 
 export type NewsKind = 'opened' | 'push' | 'round' | 'answer' | 'handover' | 'decision' | 'failed' | 'paused' | 'merged'

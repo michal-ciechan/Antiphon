@@ -6,7 +6,7 @@ import { server } from '../../../../test/mocks/server'
 import { createSeed } from '../../fake/seed'
 import { ReviewRunPage } from '../../ReviewRunPage'
 import { forceReviewApiMode } from '../../reviewApi'
-import { groupFindings } from './findingGroups'
+import { groupByMeaning } from './meaningGroups'
 
 const now = Date.parse('2026-11-30T12:00:00Z')
 const seed = createSeed(now)
@@ -23,7 +23,7 @@ afterEach(() => {
 
 test('GH59_finding_query_selects_that_finding', async () => {
   expect(run.items.length).toBeGreaterThan(1)
-  const defaultKey = groupFindings(run.items, run.r.subject.host === 'Local')[0].items[0].key
+  const defaultKey = groupByMeaning(run.items, run.r.subject.host === 'Local').groups[0].items[0].key
   const linked = run.items.find((f) => f.key !== defaultKey)!
   server.use(
     http.get('/api/review-me', () => HttpResponse.json({ login: 'asmith', displayName: 'A Smith', teams: [] })),
@@ -46,7 +46,7 @@ test('GH59_finding_query_selects_that_finding', async () => {
 })
 
 test('GH265_selecting_a_finding_writes_it_to_the_url', async () => {
-  const defaultKey = groupFindings(run.items, run.r.subject.host === 'Local')[0].items[0].key
+  const defaultKey = groupByMeaning(run.items, run.r.subject.host === 'Local').groups[0].items[0].key
   const others = run.items.filter((f) => f.key !== defaultKey)
   expect(others.length).toBeGreaterThan(0)
   const [linked, picked] = [others[0], others[1] ?? run.items.find((f) => f.key === defaultKey)!]

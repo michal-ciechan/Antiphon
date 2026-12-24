@@ -85,7 +85,8 @@ describe('GH145 promote a dry run', () => {
     const user = userEvent.setup()
     await settleQueries(queryClient)
 
-    await user.click(screen.getByTestId('review-run-promote-dry-run'))
+    await user.click(screen.getByTestId('run-more-actions'))
+    await user.click(await screen.findByTestId('review-run-promote-dry-run'))
     const posts = await screen.findByTestId('promote-dry-run-posts')
     expect(within(posts).getByText('the recorded review (1 inline comments)')).toBeInTheDocument()
     expect(within(posts).getByText('the recorded approval')).toBeInTheDocument()
@@ -105,7 +106,8 @@ describe('GH145 promote a dry run', () => {
     const user = userEvent.setup()
     await settleQueries(queryClient)
 
-    await user.click(screen.getByTestId('review-run-promote-dry-run'))
+    await user.click(screen.getByTestId('run-more-actions'))
+    await user.click(await screen.findByTestId('review-run-promote-dry-run'))
     expect(await screen.findByTestId('promote-dry-run-submit')).toHaveTextContent('Promote to live')
     await user.click(screen.getByTestId('promote-dry-run-submit'))
     await settleQueries(queryClient)

@@ -2,8 +2,8 @@ import { Badge, Box, Button, Group, Paper, Stack, Text, Textarea, Tooltip } from
 import { useState } from 'react'
 import { TbBulb, TbLock, TbLockOpen, TbTool, TbX } from 'react-icons/tb'
 import type { FindingEventDto, ReasonCategory, ReviewSubjectDto } from '../../../../api/reviewEngine'
-import { RenderedMarkdown } from '../../../../shared/RenderedMarkdown'
 import { useSuggestion } from '../../../../shared/suggestions'
+import { RenderedMarkdown } from '../../../../shared/RenderedMarkdown'
 import { CheckLink } from '../../checks/CheckLink'
 import { PersonChip } from '../../components/PersonChip'
 import { SectionLabel } from '../../components/SectionLabel'
@@ -74,8 +74,7 @@ function SuggestRule({ finding, because }: { finding: ExplainedFinding; because:
 }
 
 /**
- * A disagreement as two columns, what Antiphon says and what the person says, and (with `dispute-sides` on) who may settle it and the
- * two rulings. `ruling` feeds the decision on the left; without it a ruling is drafted as a reply.
+ * A disagreement as two columns, what Antiphon says and what the person says, and who may settle it and the two rulings. `ruling` feeds the decision on the left; without it a ruling is drafted as a reply.
  */
 export function DisputeSides({ finding: f, claim, subject, draft, onDraft, ruling, isAuthor, now }: {
   finding: ExplainedFinding
@@ -88,7 +87,8 @@ export function DisputeSides({ finding: f, claim, subject, draft, onDraft, rulin
   isAuthor: boolean
   now: number
 }) {
-  const settle = useSuggestion('dispute-sides')
+  // Only the server can let an author settle, say which disputes stop a merge, and take a suggested rule. It does none of them yet.
+  const unbuilt = useSuggestion('waits-for-server')
   const sides = twoSides(f)
   if (!sides) return null
   const name = sides.person.name ?? sides.person.login
@@ -97,7 +97,7 @@ export function DisputeSides({ finding: f, claim, subject, draft, onDraft, rulin
   const reason: ReasonCategory = sides.personSays.findLast((e) => e.reasonCategory)?.reasonCategory ?? 'FalsePositive'
   const team = subject.owners.find((o) => o.kind === 'Team')?.name ?? 'the owning team'
   const minor = f.severity === 'Minor' || f.severity === 'Nit'
-  const mayRule = isAuthor ? minor : true
+  const mayRule = isAuthor ? minor && unbuilt : true
   const drafted = draft?.action === 'Dismiss' || draft?.action === 'NotABlocker' ? 'drop' : draft?.action === 'Reply' ? 'fix' : undefined
   const verdict = ruling ? ruling.value?.verdict : drafted
   const rule = (next: Ruling['verdict']) => {
@@ -115,17 +115,17 @@ export function DisputeSides({ finding: f, claim, subject, draft, onDraft, rulin
         <Side label="Antiphon says" color="active" first={claim} points={sides.botSays} now={now} />
         <Side label={`${name} says`} color="pink" points={sides.personSays} login={sides.person.login} now={now} />
       </Box>
-      {settle && f.status === 'Disputed' && (
+      {f.status === 'Disputed' && (
         <Paper withBorder p={8} mt={8} radius="sm">
           <Group justify="space-between" gap={8} wrap="wrap">
             <Group gap={6} wrap="wrap">
-              <Tooltip multiline w={260} label={blocks ? 'The finding blocks, so its dispute does too.'
+              {unbuilt && <Tooltip multiline w={260} label={blocks ? 'The finding blocks, so its dispute does too.'
                 : 'Only a dispute about a finding that blocks stops the merge.'}>
                 <Badge size="sm" variant="light" tt="none" color={blocks ? 'danger' : 'gray'}
                   leftSection={blocks ? <TbLock size={11} /> : <TbLockOpen size={11} />}>
                   {blocks ? 'stops the merge' : 'does not stop the merge'}
                 </Badge>
-              </Tooltip>
+              </Tooltip>}
               {!mayRule && (
                 <Group gap={4} wrap="nowrap">
                   <PersonChip login={sides.person.login} displayName={sides.person.name} size="xs" />
@@ -149,7 +149,7 @@ export function DisputeSides({ finding: f, claim, subject, draft, onDraft, rulin
               </Group>
             )}
           </Group>
-          {verdict === 'drop' && <Box mt={8}><SuggestRule finding={f} because={last?.text ?? ''} /></Box>}
+          {unbuilt && verdict === 'drop' && <Box mt={8}><SuggestRule finding={f} because={last?.text ?? ''} /></Box>}
           {verdict && !ruling && <Text size="10px" c="dimmed" mt={6}>Goes out with your replies at the bottom of the page.</Text>}
         </Paper>
       )}

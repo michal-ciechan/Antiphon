@@ -1,9 +1,9 @@
-import { Badge, Box, Collapse, Group, HoverCard, Paper, Text, Tooltip, UnstyledButton } from '@mantine/core'
+import { Box, Collapse, Group, HoverCard, Paper, Text, Tooltip, UnstyledButton } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
 import { Fragment, useState } from 'react'
 import { TbChevronDown, TbChevronRight } from 'react-icons/tb'
 import type { BlastRadiusDto, GateReasonDto, ReviewGateDto, ReviewRunDetailDto } from '../../../../api/reviewEngine'
-import { useSuggestion } from '../../../../shared/suggestions'
+import { ExplainBadge } from '../../components/ExplainBadge'
 import { GateReason } from '../../checks/GateReasons'
 import { gateReasonsOf } from '../../checks/gateReasonsOf'
 import { BlastMini } from '../../components/Blast'
@@ -61,13 +61,11 @@ function CheckLine({ run }: { run: ReviewRunDetailDto }) {
 export function WhyStrip({ run, gate }: { run: ReviewRunDetailDto; gate?: ReviewGateDto }) {
   const phone = useMediaQuery('(max-width: 48em)', false)
   const [open, setOpen] = useState(false)
-  // The waiting page header already names the areas.
-  const kinds = useSuggestion('run-header') ? [] : run.categories
   const reasons = gate ? gateReasonsOf(gate.reasons, gate.reasonDetails) : []
   const cell = { borderLeft: phone ? undefined : '1px solid var(--mantine-color-dark-4)', paddingLeft: phone ? 0 : 12,
     marginTop: phone ? 8 : 0 }
   const body = (
-    <Box style={{ display: phone ? 'block' : 'grid', gridTemplateColumns: 'minmax(220px, 1fr) auto minmax(460px, 560px) auto', gap: 12,
+    <Box style={{ display: phone ? 'block' : 'grid', gridTemplateColumns: 'minmax(220px, 1fr) auto minmax(460px, 560px)', gap: 12,
       alignItems: 'start' }}>
       <Box>
         <SectionLabel>{gate?.status === 'Done' ? 'Why a person was asked' : 'Why a person is asked'}</SectionLabel>
@@ -77,6 +75,35 @@ export function WhyStrip({ run, gate }: { run: ReviewRunDetailDto; gate?: Review
               <GateReason reason={plain(r)} runId={run.id} /></Fragment>
           ))}
         </Text>
+        {run.needsHumanApproval && gate && gate.kind !== 'DisputedFindings' && gate.kind !== 'MergeGate' && (
+          <ExplainBadge
+            mt={6}
+            size="xs"
+            variant="outline"
+            color="pink"
+            tt="none"
+            label="human approval is sticky for the rest of this PR"
+            hint="A round on this PR needed a human, so every later round needs one too. The bot won't approve this PR on its own."
+            title="Human approval is sticky"
+            testId="review-sticky-approval"
+          >
+            <Text size="xs">
+              A round on this PR needed a human to approve it (the reasons are listed here). From now on, every clean round on this PR waits for a
+              human as well, even if those reasons no longer apply. The bot won't approve this PR on its own.
+            </Text>
+            <Text size="xs">
+              <b>Comes back to you:</b> after a new push by the author (the push withdraws the approval and starts a new round), or when the base
+              branch moves in a way the drift check says could affect this PR.
+            </Text>
+            <Text size="xs">
+              <b>Doesn't need you again:</b> bringing the branch up to date with the base when the drift check says the base changes can't affect
+              it. The approval carries forward to the new head.
+            </Text>
+            <Text size="xs" c="dimmed">
+              Why: so the bot can't quietly approve a later version of a change that once needed a person.
+            </Text>
+          </ExplainBadge>
+        )}
       </Box>
       <Box style={cell}><SectionLabel>Checks</SectionLabel><CheckLine run={run} /></Box>
       <Box style={cell}>
@@ -84,13 +111,6 @@ export function WhyStrip({ run, gate }: { run: ReviewRunDetailDto; gate?: Review
         {run.blastRadius ? (phone ? <BlastRows blast={run.blastRadius} /> : <BlastCells blast={run.blastRadius} />)
           : <Text size="xs" c="dimmed">Not categorised yet.</Text>}
       </Box>
-      {kinds.length > 0 && (
-        <Box style={cell}>
-          <SectionLabel>Kind</SectionLabel>
-          <Group gap={4} maw={phone ? undefined : 150}>
-            {kinds.map((c) => <Badge key={c} size="xs" variant="light" color="gray" tt="none">{c}</Badge>)}</Group>
-        </Box>
-      )}
     </Box>
   )
   return (

@@ -68,9 +68,9 @@ export function dropResponses(findings: ReviewFindingDto[], rulings: Rulings, li
 /** The disputes a disputed-findings decision settles, by key. */
 export function listedDisputes(gate: ReviewGateDto, findings: ReviewFindingDto[]): Set<string> {
   if (gate.kind !== 'DisputedFindings') return new Set()
-  const listed = new Set((gate.reasonDetails ?? []).flatMap((r) => (r.kind === 'disputed-finding' && !r.settled && r.findingKey
-    ? [r.findingKey] : [])))
-  return new Set(findings.filter((f) => f.status === 'Disputed' && (listed.size === 0 || listed.has(f.key))).map((f) => f.key))
+  const named = (gate.reasonDetails ?? []).filter((r) => r.kind === 'disputed-finding' && r.findingKey)
+  const listed = new Set(named.filter((r) => !r.settled).map((r) => r.findingKey))
+  return new Set(findings.filter((f) => f.status === 'Disputed' && (named.length === 0 || listed.has(f.key))).map((f) => f.key))
 }
 
 export function gateRequest(decision: GateDecision, note: string, findings: ReviewFindingDto[], rulings: Rulings,

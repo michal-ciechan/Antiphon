@@ -8,9 +8,6 @@ import { DECISIONS, VERDICTS, decisionsText, type Decision, type Verdict } from 
 
 const COLOR: Record<Verdict, string> = { use: 'green', change: 'yellow', keep: 'gray' }
 
-/** The order agreed with the owner. */
-const GOES_LIVE: Record<string, string> = { Bugs: 'Goes live first', 'Review page': 'Goes live second' }
-
 /** One suggestion: what was asked, what changed, before and after, and the final say. */
 export function SuggestionPage({ id }: { id: string }) {
   const s = suggestion(id)
@@ -89,7 +86,6 @@ function AllSuggestions({ onOpen }: { onOpen: (id: string) => void }) {
         <Paper key={area} withBorder p="sm">
           <Group gap="sm" mb={4}>
             <Text fw={600}>{area}</Text>
-            {GOES_LIVE[area] && <Badge variant="light" tt="none">{GOES_LIVE[area]}</Badge>}
             {unanswered(area).length > 0 && <Button size="compact-xs" variant="default" ml="auto" onClick={() => acceptRest(area)}>
               Use {unanswered(area).length === of(area).length ? 'all' : 'the other'} {unanswered(area).length}</Button>}
           </Group>

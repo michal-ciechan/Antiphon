@@ -1,9 +1,9 @@
 import { Badge, Box, Group, Popover, Text, UnstyledButton } from '@mantine/core'
-import { gateReasonsOf } from '../../checks/gateReasonsOf'
-import { GateReasonList } from '../../checks/GateReasons'
-import { fmtAgo } from '../../reviewFormat'
+import { gateReasonsOf } from '../checks/gateReasonsOf'
+import { GateReasonList } from '../checks/GateReasons'
+import { fmtAgo } from '../reviewFormat'
 import type { Move, MoveBy } from './runMove'
-import classes from './runNext.module.css'
+import classes from './run.module.css'
 
 const COLOR: Record<MoveBy, string> = {
   you: 'pink', team: 'grape', person: 'gray', author: 'warning', antiphon: 'active', checks: 'cyan', stopped: 'danger', done: 'gray',
