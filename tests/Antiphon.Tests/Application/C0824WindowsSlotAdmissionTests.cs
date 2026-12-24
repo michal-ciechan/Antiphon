@@ -241,15 +241,94 @@ public sealed class C0824WindowsSlotAdmissionTests
         (await rig.ReadTaskAsync(ordinary)).RemoteWorktreePath.ShouldBeNull();
     }
 
+    /// <summary>
+    /// CARD-2140 S3a V-3a (and A-3). With the setting already off, an admitted sentinel task still leases and launches.
+    /// After it settles, the release goes to the direct runner's recorded store. A <c>deferred</c> reply keeps the slot;
+    /// a changed direct store sends nothing; <c>released</c> stamps the release and retires <c>WorktreePath</c>, so the
+    /// old task can never be resolved to the slot once it is reused.
+    /// </summary>
+    [Test]
+    public async Task C2140_Direct_slot_release_holds_on_deferral_then_retires_the_path(CancellationToken ct)
+    {
+        var store = Guid.Parse("21400000-0000-4000-8000-0000000000cc");
+        var direct = new ScriptedDirectSlots(store);
+        await using var rig = await Rig.StartAsync(
+            tweak: d => d.DesktopWorkspaceSlotsEnabled = false,
+            configure: s => s.AddSingleton<IDirectWorkspaceSlotClient>(direct).AddScoped<WorkspaceSlotReleaseService>());
+        var taskId = await rig.SeedAsync(t =>
+        {
+            t.RunnerId = null;
+            t.Role = AgentTaskRole.Investigate;
+            t.WorktreePath = WindowsSlotCheckout.Pending(t.Id);
+            t.WorktreeBaseSha = new string('2', 40);
+        });
+        var slot = Path.Combine(Path.GetTempPath(), "c2140-release-" + taskId.ToString("N")[..8], "workspace-slots", "ws-01");
+        direct.Replies.Enqueue(_ => slot);
+
+        await rig.TickAsync().WaitAsync(TimeSpan.FromSeconds(30), ct);
+        await rig.Preparer.WhenIdleAsync(ct).WaitAsync(TimeSpan.FromSeconds(30), ct);
+        await rig.TickAsync().WaitAsync(TimeSpan.FromSeconds(30), ct);
+        var launched = await rig.ReadTaskAsync(taskId);
+        launched.Status.ShouldBe(AgentTaskStatus.Dispatched, "A-3: an admitted task still leases after the setting is off");
+        launched.WorktreePath.ShouldBe(slot);
+
+        await using (var db = rig.NewDb())
+        {
+            await db.AgentTasks.Where(t => t.Id == taskId).ExecuteUpdateAsync(set => set
+                .SetProperty(t => t.Status, AgentTaskStatus.Succeeded).SetProperty(t => t.CompletedAt, rig.Now), ct);
+            await db.AgentSessions.Where(s => s.Id == launched.AgentSessionId).ExecuteUpdateAsync(set => set
+                .SetProperty(s => s.Status, SessionStatus.Stopped).SetProperty(s => s.EndedAt, rig.Now), ct);
+        }
+
+        async Task<int> PassAsync()
+        {
+            using var scope = rig.Provider.CreateScope();
+            return await scope.ServiceProvider.GetRequiredService<WorkspaceSlotReleaseService>().ReconcileAsync(ct)
+                .WaitAsync(TimeSpan.FromSeconds(30), ct);
+        }
+
+        direct.ReleaseReplies.Enqueue(new PhoneHomeWorkspaceSlotReleaseResponse("deferred", "ws-01", 1, "1"));
+        (await PassAsync()).ShouldBe(0);
+        var sent = direct.Releases.ShouldHaveSingleItem("the settled direct slot is released through the direct runner");
+        sent.StoreId.ShouldBe(store);
+        sent.Request.ShouldBe(new PhoneHomeWorkspaceSlotReleaseRequest("ws-01", 1, taskId, TaskSettled: true));
+        var held = await rig.ReadTaskAsync(taskId);
+        held.WorktreePath.ShouldBe(slot, "deferred: the task keeps its slot");
+        held.RemoteWorktreePath.ShouldBe(slot);
+        held.RemoteWorkspaceSlotReleasedAt.ShouldBeNull();
+
+        direct.Store = Guid.NewGuid();
+        (await PassAsync()).ShouldBe(0);
+        direct.Releases.Count.ShouldBe(1, "a changed direct store is never sent the old lease");
+        (await rig.ReadTaskAsync(taskId)).WorktreePath.ShouldBe(slot);
+
+        direct.Store = store;
+        direct.ReleaseReplies.Enqueue(new PhoneHomeWorkspaceSlotReleaseResponse("released", "ws-01", 1));
+        (await PassAsync()).ShouldBe(1);
+        direct.Releases.Count.ShouldBe(2);
+        var released = await rig.ReadTaskAsync(taskId);
+        released.RemoteWorkspaceSlotReleasedAt.ShouldNotBeNull();
+        released.RemoteWorktreePath.ShouldBeNull();
+        released.WorktreePath.ShouldBe(WindowsSlotCheckout.Released(taskId), "the old task never resolves to a reusable slot");
+        released.RemoteWorkspaceSlotId.ShouldBe("ws-01", "slot history kept");
+        released.RemoteWorkspaceSlotGeneration.ShouldBe(1);
+        released.RunnerId.ShouldBeNull();
+        (await PassAsync()).ShouldBe(0);
+        direct.Releases.Count.ShouldBe(2, "a recorded release is not sent again");
+    }
+
     /// <summary>The direct runner's slot route, scripted: each lease takes the next reply.</summary>
     private sealed class ScriptedDirectSlots(Guid store) : IDirectWorkspaceSlotClient
     {
         public ConcurrentQueue<Func<PhoneHomeWorkspaceMirrorRequest, string>> Replies { get; } = new();
         public List<PhoneHomeWorkspaceMirrorRequest> Requests { get; } = [];
+        public Guid Store { get; set; } = store;
+        public ConcurrentQueue<PhoneHomeWorkspaceSlotReleaseResponse> ReleaseReplies { get; } = new();
+        public List<DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotReleaseRequest>> Releases { get; } = [];
 
         public Task<RunnerCapabilitiesDto?> GetCapabilitiesAsync(CancellationToken ct) =>
             Task.FromResult<RunnerCapabilitiesDto?>(new RunnerCapabilitiesDto("ModernConPty", "ModernConPty", "test", false,
-                Features: [RunnerCapabilityFeatures.WorkspaceSlotV1], Platform: RunnerPlatformWire.Windows, WorkspaceStoreId: store));
+                Features: [RunnerCapabilityFeatures.WorkspaceSlotV1], Platform: RunnerPlatformWire.Windows, WorkspaceStoreId: Store));
 
         public Task<PhoneHomeWorkspaceMirrorResponse> LeaseWorkspaceSlotAsync(PhoneHomeWorkspaceMirrorRequest request, CancellationToken ct)
         {
@@ -268,8 +347,12 @@ public sealed class C0824WindowsSlotAdmissionTests
         public Task<PhoneHomeWorkspacePublishResponse> PublishWorkspaceSlotAsync(DirectWorkspaceSlotPublish request, CancellationToken ct) =>
             throw new NotSupportedException();
         public Task<PhoneHomeWorkspaceSlotReleaseResponse> ReleaseWorkspaceSlotAsync(
-            DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotReleaseRequest> request, CancellationToken ct) =>
-            throw new NotSupportedException("S2 sends no release");
+            DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotReleaseRequest> request, CancellationToken ct)
+        {
+            lock (Releases) Releases.Add(request);
+            return ReleaseReplies.TryDequeue(out var reply) ? Task.FromResult(reply)
+                : throw new InvalidOperationException("unexpected release");
+        }
         public Task<PhoneHomeWorkspaceSlotColdResetResponse> ColdResetWorkspaceSlotsAsync(
             DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotColdResetRequest> request, string? operatorToken, CancellationToken ct) =>
             throw new NotSupportedException();

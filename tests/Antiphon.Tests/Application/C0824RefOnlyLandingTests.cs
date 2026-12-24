@@ -89,6 +89,63 @@ public sealed partial class C0824RefOnlyLandingTests
         }
     }
 
+    /// <summary>
+    /// CARD-2140 S3a R-3a. A direct slot task (null runner, slot binding) lands from its branch and the observed origin
+    /// tip, never from the slot: its path is a runner-owned directory another task may hold (variant <c>held</c>) or is
+    /// already retired (<c>released</c>). No git command runs in the slot, its index lock is never probed, no source
+    /// git directory is recorded, cleanup is not required and the foreign files and lock survive.
+    /// </summary>
+    [Test]
+    [Arguments("held")]
+    [Arguments("released")]
+    public async Task C2140_Direct_slot_land_uses_the_branch_never_the_slot(string variant)
+    {
+        await using var h = new LandingSafetyHarness();
+        await h.InitializeAsync();
+        var f = h.Fixture;
+        var source = await h.AddSourceAsync();
+        await f.RequiredAsync(f.Repository, "push", "origin", f.SourceRef);
+        await f.RequiredAsync(f.Repository, "worktree", "remove", f.Source);
+        var slot = Path.Combine(f.Root, "slots", "ws-01");
+        Directory.CreateDirectory(Path.GetDirectoryName(slot)!);
+        await f.RequiredAsync(f.Root, "clone", "--no-hardlinks", "--", f.Remote, slot);
+        await File.WriteAllTextAsync(Path.Combine(slot, "keep.txt"), "successor bytes\n");
+        var slotAdmin = (await f.RequiredAsync(slot, "rev-parse", "--absolute-git-dir")).Trim();
+        await File.WriteAllTextAsync(Path.Combine(slotAdmin, "index.lock"), "successor lock\n");
+        await using (var db = h.CreateContext())
+        {
+            var task = await db.AgentTasks.SingleAsync(t => t.Id == f.TaskId);
+            task.RunnerId = null;
+            task.RemoteWorkspaceSlotId = "ws-01";
+            task.RemoteWorkspaceSlotGeneration = 1;
+            task.WorktreePath = variant == "held" ? slot : WindowsSlotCheckout.Released(task.Id);
+            task.RemoteWorktreePath = variant == "held" ? slot : null;
+            task.RemoteWorkspaceSlotReleasedAt = variant == "held" ? null : DateTime.UtcNow;
+            await db.SaveChangesAsync();
+        }
+        var target = await f.PushIndependentAsync("direct-target-" + variant);
+
+        f.Git.Commands.Clear(); f.Git.Trace.Clear(); f.Git.IndexLockProbes.Clear();
+        await h.RequestAsync(Filter, source);
+        (await h.RunQueuedAsync()).ShouldBe(LandRunResult.Complete, variant);
+        var op = (await h.OperationAsync()).ShouldNotBeNull(variant);
+        op.RemoteConfirmedAt.ShouldNotBeNull("publication-has-S");
+        op.OriginalSourceSha.ShouldBe(source);
+        op.WorktreePath.ShouldBe(WindowsSlotCheckout.Released(f.TaskId), "the land source is the branch, not the slot");
+        op.GitDirectory.ShouldBeNull("source-admin=null");
+        op.DesktopCleanupDisposition.ShouldBe(DesktopCleanupDisposition.NotRequired);
+        f.Git.Commands.ShouldNotContain(c => Same(c.Directory, slot), "no-source-cwd");
+        f.Git.IndexLockProbes.ShouldNotContain(p => Same(p, slot), "no-source-probe");
+        await f.RequiredAsync(f.Observer, "fetch", "origin", "refs/heads/master");
+        var observed = (await f.RequiredAsync(f.Observer, "rev-parse", "FETCH_HEAD")).Trim();
+        observed.ShouldBe(op.VerifiedSourceSha);
+        (await f.Git.RunAsync(f.Observer, ["merge-base", "--is-ancestor", target, observed], CancellationToken.None))
+            .Succeeded.ShouldBeTrue("publication-preserves-target-ancestry");
+        (await f.RequiredAsync(f.Observer, "show", observed + ":feature.txt")).ShouldBe("valuable feature\n");
+        (await File.ReadAllTextAsync(Path.Combine(slot, "keep.txt"))).ShouldBe("successor bytes\n");
+        (await File.ReadAllTextAsync(Path.Combine(slotAdmin, "index.lock"))).ShouldBe("successor lock\n");
+    }
+
     [Test]
     public async Task Verification_resume_binds_mode_and_binding()
     {
