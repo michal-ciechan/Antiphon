@@ -44,12 +44,17 @@
        linux, unix) and drops the rest. Managed runtimes/<rid>/lib assets are kept. RuntimeTargetsCopyLocalItems also
        feeds the build deps.json, so the copied files and the manifest agree. A publish (_IsPublishing, also set by
        pack) and any RID-specific build (the Docker images publish -r linux-x64) are untouched. Guard:
-       Antiphon.Tests BuildOutputNestingTests.Own_output_carries_only_current_platform_native_libraries. -->
+       Antiphon.Tests BuildOutputNestingTests.Own_output_carries_only_current_platform_native_libraries.
+       The same builds also drop the TreeSitter.DotNet grammars nothing loads: TreeSitterReviewUnitSplitter, the package's
+       only consumer, names Python, C and Cpp (tree-sitter-python, -c, -cpp beside the tree-sitter core); a new grammar
+       there needs its name here. Guard: TreeSitterReviewUnitSplitterTests.Output_carries_only_the_grammars_the_splitter_loads. -->
   <Target Name="AntiphonKeepCurrentPlatformNativeAssets" AfterTargets="ResolvePackageAssets"
           Condition="'$(RuntimeIdentifier)' == '' and '$(_IsPublishing)' != 'true'">
     <ItemGroup>
       <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)"
           Condition="'%(RuntimeTargetsCopyLocalItems.AssetType)' == 'native' and '%(RuntimeTargetsCopyLocalItems.RuntimeIdentifier)' != '$(NETCoreSdkPortableRuntimeIdentifier)' and $([System.String]::new('%(RuntimeTargetsCopyLocalItems.RuntimeIdentifier)').Contains('-'))" />
+      <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)"
+          Condition="'%(RuntimeTargetsCopyLocalItems.NuGetPackageId)' == 'TreeSitter.DotNet' and $([System.Text.RegularExpressions.Regex]::IsMatch('%(RuntimeTargetsCopyLocalItems.Filename)', '^(lib)?tree-sitter-(?!(c|cpp|python)$)'))" />
     </ItemGroup>
   </Target>
   <Import Project="$(MSBuildThisFileDirectory)tests/Shared/CheckpointRepeat.targets"

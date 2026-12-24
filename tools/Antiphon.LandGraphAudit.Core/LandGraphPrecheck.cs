@@ -253,11 +253,13 @@ internal sealed class PrecheckAudit : IDisposable
         NativeAssetItem,
     ];
 
-    // CARD-2707: a RID-less, non-publish build keeps only the current platform's native package assets.
+    // CARD-2707: a RID-less, non-publish build keeps only the current platform's native package assets
+    // and only the TreeSitter grammars TreeSitterReviewUnitSplitter loads.
     private const string NativeAssetItem = "RuntimeTargetsCopyLocalItems";
     private static readonly string[] ReviewedNativeAssetConditions =
     [
         "'%(RuntimeTargetsCopyLocalItems.AssetType)' == 'native' and '%(RuntimeTargetsCopyLocalItems.RuntimeIdentifier)' != '$(NETCoreSdkPortableRuntimeIdentifier)' and $([System.String]::new('%(RuntimeTargetsCopyLocalItems.RuntimeIdentifier)').Contains('-'))",
+        "'%(RuntimeTargetsCopyLocalItems.NuGetPackageId)' == 'TreeSitter.DotNet' and $([System.Text.RegularExpressions.Regex]::IsMatch('%(RuntimeTargetsCopyLocalItems.Filename)', '^(lib)?tree-sitter-(?!(c|cpp|python)$)'))",
     ];
 
     // CARD-1409 repair 4 (Review 937bb1c9 F3): item metadata names, as attributes or child elements, per
