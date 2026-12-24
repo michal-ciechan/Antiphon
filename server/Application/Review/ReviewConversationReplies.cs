@@ -362,7 +362,7 @@ public static class ReviewConversationReplies
                 Role = ReviewReplyClaims.RoleOf(p.Source.Author, settings, login => p.Source.IsLiveAuthor || ReviewDisputes.IsAuthor(run, login)),
             }).ToList();
         var classified = await ReviewReplyClaims.SettleAsync(replies,
-            await ReviewReplyIntents.ClassifyAsync(replies, settings, decisions, completions, ct), settings, commits, ct);
+            await ReviewReplyIntents.ClassifyAsync(replies, settings, decisions, completions, ct, commits: commits), settings, commits, ct);
         var recorded = new List<(ReviewFinding Finding, ReviewFindingEvent Reply, bool IsLiveAuthor)>(pending.Count);
         for (var i = 0; i < pending.Count; i++)
         {

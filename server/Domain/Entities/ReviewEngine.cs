@@ -854,6 +854,15 @@ public sealed class ReviewFindingEvent
     /// <summary>GitHub #383: for a reply that asks for a fix, the account it asks; null when it names nobody.</summary>
     public string? RequestedFrom { get; set; }
 
+    /// <summary>GitHub #388: the hash of the outcomes the classifier was offered; null for the built-in list.</summary>
+    public string? IntentOptionSet { get; set; }
+
+    /// <summary>GitHub #388: the outcome's name in <see cref="IntentOptionSet"/>; null for the built-in list.</summary>
+    public string? IntentOption { get; set; }
+
+    /// <summary>GitHub #388: the first reading against the bar, and the judge's (<c>ReviewReplyJudgement</c>); null when no bar applied.</summary>
+    public string? IntentJudgementJson { get; set; }
+
     /// <summary>
     /// GitHub #363: the code-host operation the last sync attempt could not do: <c>reply</c> (nothing posted) or <c>resolve</c> (the
     /// reply posted, the thread was not resolved). Null when no attempt failed.
@@ -940,6 +949,15 @@ public sealed class ReviewLearnSignal
 
     /// <summary>GitHub #382: what the classifier answered, when a rule recorded something else as <see cref="Outcome"/>.</summary>
     public ReviewReplyIntent? ModelOutcome { get; set; }
+
+    /// <summary>GitHub #388: the hash of the outcomes the classifier was offered; null for the built-in list.</summary>
+    public string? OptionSet { get; set; }
+
+    /// <summary>GitHub #388: the outcome's name in <see cref="OptionSet"/>; null for the built-in list.</summary>
+    public string? Option { get; set; }
+
+    /// <summary>GitHub #388: the first reading against the bar, and the judge's (<c>ReviewReplyJudgement</c>); null when no bar applied.</summary>
+    public string? JudgementJson { get; set; }
 
     /// <summary>For a correction: the signal it corrects.</summary>
     public Guid? CorrectsSignalId { get; set; }

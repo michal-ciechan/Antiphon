@@ -1190,6 +1190,29 @@ export type ReplyIntentOutcome =
 /** GitHub #190: where an instruction taken from a reply applies. */
 export type InstructionScope = 'PullRequest' | 'Path' | 'Repo' | 'Team'
 
+/** GitHub #388: one model's reading of a reply: the outcome's name as it was offered (`will_fix`, or one the policy named) and its score. */
+export interface ReplyReadingDto {
+  outcome: string
+  intent: ReplyIntentOutcome
+  confidence?: number | null
+  provider?: string | null
+  model?: string | null
+}
+
+/** GitHub #388: the first reading held against the bar, and the judge's when the first was under it. */
+export interface ReplyJudgementDto {
+  /** the score the first reading needed */
+  bar?: number | null
+  first: ReplyReadingDto
+  /** under the bar, so the judge was asked */
+  escalated: boolean
+  /** null when it was not asked or gave no answer */
+  judge?: ReplyReadingDto | null
+  decidedBy: 'first' | 'judge'
+  /** why the first reading had no score to compare, or the judge gave no answer */
+  reason?: string | null
+}
+
 /** GitHub #190: a reply's classification; `classifier` is `model`, `regex`, `regex-fallback` or `user` (a correction). */
 export interface ReplyIntentDto {
   outcome: ReplyIntentOutcome
@@ -1207,6 +1230,12 @@ export interface ReplyIntentDto {
   pick?: ReplyIntentOutcome | null
   /** GitHub #382: why the rule changed the reading, or the commit that backs a fix */
   note?: string | null
+  /** GitHub #388: the outcome's name in the policy's own list; absent for the built-in list */
+  option?: string | null
+  /** GitHub #388: the hash of that list */
+  optionSet?: string | null
+  /** GitHub #388: both readings, when a bar applied */
+  judgement?: ReplyJudgementDto | null
   correctedBy?: string | null
   correctedAt?: string | null
 }

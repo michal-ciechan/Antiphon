@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test } from 'vitest'
 import type { FindingEventDto } from '../../../../api/reviewEngine'
 import { renderWithProviders, screen, settleQueries, userEvent, waitFor } from '../../../../test/utils'
 import { server } from '../../../../test/mocks/server'
+import { SuggestionContext } from '../../../../shared/suggestions'
 import { forceReviewApiMode } from '../../reviewApi'
 import { ReplyIntentLine } from './ReplyIntentLine'
 
@@ -35,6 +36,39 @@ test('GH190_reply_shows_its_classification_instruction_and_scope', () => {
   expect(screen.getByTestId('review-reply-intent-label')).toHaveTextContent('Read as: Wrong direction · standing instruction · scope: repo')
   expect(screen.getByTestId('review-reply-intent')).toHaveTextContent('(model p 0.86)')
   expect(screen.getByTestId('review-reply-intent')).toHaveTextContent('Instruction: Only add this label when there is a reason')
+})
+
+test('GH388_both_readings_show_only_with_the_suggestion_on_and_a_second_reading', () => {
+  const first = { outcome: 'fixed', intent: 'Fixed' as const, confidence: 0.6, model: 'cheap-1' }
+  const judged: FindingEventDto = {
+    ...event,
+    intent: {
+      ...event.intent!, outcome: 'WillFix', standingInstruction: false, scope: null, instruction: null, option: 'fixed_elsewhere',
+      judgement: { bar: 0.8, first, escalated: true, judge: { outcome: 'fixed_elsewhere', intent: 'WillFix', confidence: 0.93, model: 'strong-1' }, decidedBy: 'judge' },
+    },
+  }
+  const line = (e: FindingEventDto, on = true) => (
+    <SuggestionContext value={new Set(on ? ['reply-second-reading'] : [])}>
+      <ReplyIntentLine runId="r1" findingId="f1" event={e} />
+    </SuggestionContext>
+  )
+  const off = renderWithProviders(line(judged, false))
+  expect(screen.queryByTestId('review-reply-second-reading')).toBeNull()
+  off.unmount()
+
+  const on = renderWithProviders(line(judged))
+  expect(screen.getByTestId('review-reply-intent-label')).toHaveTextContent('Read as: Will fix (fixed elsewhere)')
+  expect(screen.getByTestId('review-reply-second-reading')).toHaveTextContent(
+    'First read as fixed at 0.60 by cheap-1, under the 0.80 bar. Second reading: fixed elsewhere at 0.93 by strong-1. The second one counts.')
+  on.unmount()
+
+  const judgement = judged.intent!.judgement!
+  const failed = renderWithProviders(line({ ...judged, intent: { ...judged.intent!, judgement: { ...judgement, judge: null, decidedBy: 'first', reason: 'It timed out.' } } }))
+  expect(screen.getByTestId('review-reply-second-reading')).toHaveTextContent('No second reading, so the first one stands. It timed out.')
+  failed.unmount()
+
+  renderWithProviders(line({ ...judged, intent: { ...judged.intent!, judgement: { ...judgement, judge: null, escalated: false, decidedBy: 'first' } } }))
+  expect(screen.queryByTestId('review-reply-second-reading')).toBeNull()
 })
 
 test('GH190_a_correction_posts_the_new_reading_and_shows_the_classifiers', async () => {

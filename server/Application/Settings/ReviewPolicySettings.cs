@@ -552,7 +552,7 @@ public sealed class ReviewPolicySettings
 
     /// <summary>
     /// GitHub #190: how a person's reply on Antiphon's own finding thread is classified (fixed, false positive, wrong direction,
-    /// standing instruction, ...). Instance-wide (<c>Review:Policy:ReplyIntent</c>).
+    /// standing instruction, ...). <c>Review:Policy:ReplyIntent</c>; the team and repo layers can change it too (GitHub #388).
     /// </summary>
     public ReviewReplyIntentSettings ReplyIntent { get; set; } = new();
 
@@ -1518,6 +1518,26 @@ public sealed class ReviewReplyIntentSettings
     /// </summary>
     public Dictionary<string, string>? Options { get; set; }
 
+    /// <summary>
+    /// GitHub #388: the whole list of outcomes the classifier chooses from, in place of the built-in one: names, descriptions, and the
+    /// finding action each is recorded as. It must keep <c>other</c>. Layers merge it by name. Null (the default) offers the built-in list.
+    /// Not together with <see cref="Options"/>.
+    /// </summary>
+    public List<ReviewReplyOutcomeSettings>? Outcomes { get; set; }
+
+    /// <summary>
+    /// GitHub #388: the score (0 to 1) the first model's answer needs to stand; a lower one is decided by <see cref="Judge"/>. It belongs to
+    /// reply intents alone: while a bar is set, the providers' own thresholds do not escalate the outcome question. Null (the default) has no
+    /// bar. A layer or run without review policy administration may raise it, not lower it.
+    /// </summary>
+    public double? MinConfidence { get; set; }
+
+    /// <summary>GitHub #388: the bar of single outcomes, by name (<c>fixed: 0.85</c>); an outcome not named, or null, has <see cref="MinConfidence"/>.</summary>
+    public Dictionary<string, double?>? MinConfidenceByOutcome { get; set; }
+
+    /// <summary>GitHub #388: who decides a reply below the bar, with more to read than the first model. Null (the default) asks nobody.</summary>
+    public ReviewReplyJudgeSettings? Judge { get; set; }
+
     /// <summary>GitHub #387: the question about a reply's outcome, with <c>{reply}</c> for its number; null asks the built-in one.</summary>
     public string? Question { get; set; }
 
@@ -1529,6 +1549,39 @@ public sealed class ReviewReplyIntentSettings
     /// lines left out. A failed rewrite also takes the reply.
     /// </summary>
     public string? InstructionChain { get; set; }
+}
+
+/// <summary>GitHub #388: one outcome of <see cref="ReviewReplyIntentSettings.Outcomes"/>.</summary>
+public sealed class ReviewReplyOutcomeSettings
+{
+    /// <summary>The name the classifier answers: lower-case letters, digits and <c>_</c>.</summary>
+    public string Name { get; set; } = "";
+
+    /// <summary>What it means, as the classifier is told; a built-in name may leave it out and keeps its own text.</summary>
+    public string? Description { get; set; }
+
+    /// <summary>
+    /// What a reply with this outcome is recorded as: <c>Fixed</c> (backed by a commit of the pull request, else a claim the next fix check
+    /// decides), <c>FixClaim</c> (always such a claim), <c>WillFix</c>, <c>Accepted</c>, <c>Defer</c>, <c>Dispute</c>, <c>Question</c> or
+    /// <c>Reply</c>. A built-in name may leave it out and keeps its own.
+    /// </summary>
+    public string? Action { get; set; }
+}
+
+/// <summary>GitHub #388: <c>Review:Policy:ReplyIntent:Judge</c>, the second reader of a reply the first model was not sure of.</summary>
+public sealed class ReviewReplyJudgeSettings
+{
+    public const int MinEvidenceChars = 2000;
+    public const int MaxEvidenceChars = 200000;
+
+    /// <summary>The decision chain asked (<c>Review:Decisions:Chains</c>), one call per reply.</summary>
+    public string Chain { get; set; } = "";
+
+    /// <summary>
+    /// How much of the thread, the pull request's later commits, the commits the reply cites and the pull requests it names the judge is
+    /// shown, in characters. The finding and the reply come on top.
+    /// </summary>
+    public int EvidenceChars { get; set; } = 24000;
 }
 
 /// <summary>

@@ -1,5 +1,5 @@
 /** In the order they are listed. Add an area with its first suggestion. */
-const AREAS = ['Transcripts', 'Evals'] as const
+const AREAS = ['Replies', 'Transcripts', 'Evals'] as const
 export type Area = (typeof AREAS)[number]
 
 export interface Suggestion {

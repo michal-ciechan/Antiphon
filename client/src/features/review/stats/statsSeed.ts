@@ -1,5 +1,5 @@
 import type {
-  CodeHostCall, CodeHostCallGroup, CodeHostCallReport, PrReconcileReport, ReviewStats, StatsNumbers, StatsPoint,
+  CodeHostCall, CodeHostCallGroup, CodeHostCallReport, PrReconcileReport, ReviewStats, StatsNumbers, StatsPoint, ReplyReadings,
 } from '../../../api/reviewStats'
 import { daysAgo, minutesAgo, STORY_NOW } from '../apiPageSeed'
 import { runIdFor } from '../fake/seed'
@@ -224,5 +224,17 @@ export const RECONCILE: PrReconcileReport = {
     { repo: 'lumen/payments-api', pr: 604, runId: runIdFor(604), drift: ['title', 'labels'], action: 'refreshed', error: null },
     { repo: 'lumen/web-portal', pr: 2284, runId: runIdFor(2284), drift: ['head', 'run head'], action: 'refreshed', error: null },
     { repo: 'lumen/antiphon', pr: 1839, runId: runIdFor(1839), drift: [], action: 'failed', error: 'GitHub answered 502 Bad Gateway' },
+  ],
+}
+
+/** GitHub #388: two weeks into a bar of 0.80, with the outcomes changed halfway. */
+export const REPLY_READINGS: ReplyReadings = {
+  since: daysAgo(7), until: daysAgo(0), team: 'lumen/payments-core', repo: null, truncated: false,
+  groups: [
+    { optionSet: '3f9c2a71be04', provider: 'cheap', model: 'jev-2', replies: 41, checked: 41, escalated: 15, judged: 14, agreed: 9, fixedFlipped: 4,
+      judgeFailed: 1, escalationRate: 0.3659, agreementRate: 0.6429 },
+    { provider: 'cheap', model: 'jev-2', replies: 25, checked: 18, escalated: 8, judged: 8, agreed: 4, fixedFlipped: 3, judgeFailed: 0, escalationRate: 0.4444,
+      agreementRate: 0.5 },
+    { provider: null, model: null, replies: 2, checked: 2, escalated: 2, judged: 2, agreed: 1, fixedFlipped: 0, judgeFailed: 0, escalationRate: 1, agreementRate: 0.5 },
   ],
 }

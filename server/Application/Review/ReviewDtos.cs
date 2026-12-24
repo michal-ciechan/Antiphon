@@ -762,6 +762,15 @@ public sealed record ReplyIntentDto(
     /// <summary>GitHub #382: why the rule changed the reading, or the commit that backs a fix.</summary>
     public string? Note { get; init; }
 
+    /// <summary>GitHub #388: the outcome's name in the policy's own list (<c>ReplyIntent:Outcomes</c>); null for the built-in list.</summary>
+    public string? Option { get; init; }
+
+    /// <summary>GitHub #388: the hash of that list; null for the built-in one.</summary>
+    public string? OptionSet { get; init; }
+
+    /// <summary>GitHub #388: the first reading against the bar, the judge's reading, and which one won; null when no bar applied.</summary>
+    public ReviewReplyJudgement? Judgement { get; init; }
+
     public string? CorrectedBy { get; init; }
     public DateTime? CorrectedAt { get; init; }
 }

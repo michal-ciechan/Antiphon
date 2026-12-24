@@ -240,6 +240,9 @@ public interface IReviewServiceStore : IReviewCredentialSpendReader
     /// <summary>Drops the event from its tracked finding's events and detaches it, so the save does not insert it.</summary>
     void DetachFindingEvent(ReviewFindingEvent evt);
 
+    /// <summary>The run's iterations, read only.</summary>
+    Task<List<ReviewIteration>> IterationsAsync(Guid runId, CancellationToken ct);
+
     /// <summary>The run's findings with their events, tracked.</summary>
     Task<List<ReviewFinding>> FindingsWithEventsTrackedAsync(Guid runId, CancellationToken ct);
 

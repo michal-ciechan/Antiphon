@@ -3,7 +3,7 @@ import { NEVER, status } from '../../../stories/support/stubApi'
 import { apiPage, serveReviewApi } from '../apiPageSeed'
 import { CodeHostStats } from './CodeHostStats'
 import { ReviewStatsPage } from './ReviewStatsPage'
-import { CODE_HOST, PERSON_STATS, QUIET_STATS, RECONCILE, TEAM_MONTH, TEAM_STATS } from './statsSeed'
+import { CODE_HOST, PERSON_STATS, QUIET_STATS, RECONCILE, REPLY_READINGS, TEAM_MONTH, TEAM_STATS } from './statsSeed'
 
 const team = (name = 'payments-core', query = '') =>
   apiPage(`/reviews/stats/teams/lumen/${name}${query}`, '/reviews/stats/teams/:org/:team', <ReviewStatsPage />)
@@ -27,6 +27,12 @@ type Story = StoryObj
 
 /** A team's week against the week before: two gates past their SLA, 42% of the cost cap. */
 export const Team: Story = { render: () => team() }
+
+/** GitHub #388: a team whose policy asks a second model about replies the first was not sure of. */
+export const TeamWithSecondReadings: Story = {
+  beforeEach: serveReviewApi({ 'GET /api/review-stats/teams/:org/:team': TEAM_STATS, 'GET /api/review-stats/replies': REPLY_READINGS }),
+  render: () => team(),
+}
 
 /** Thirty days: a daily trend with quiet weekends and one expensive day. */
 export const TeamMonth: Story = {

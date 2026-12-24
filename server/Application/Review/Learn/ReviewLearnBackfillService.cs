@@ -92,9 +92,8 @@ public sealed class ReviewLearnBackfillService(
             foreach (var (evt, reply) in pending)
             {
                 ReviewReplyClassification classification;
-                if (evt.Intent is { } outcome)
-                    classification = new ReviewReplyClassification(outcome, evt.StandingInstruction, evt.IntentConfidence, evt.Instruction, evt.InstructionScope,
-                        evt.InstructionPath, evt.IntentSource ?? ReviewReplyIntents.RegexClassifier) { Pick = evt.IntentPick, Note = evt.IntentNote };
+                if (ReviewReplyIntents.FromEvent(evt) is { } stamped)
+                    classification = stamped;
                 else
                 {
                     classification = classified.GetValueOrDefault(reply.Comment.CommentId)

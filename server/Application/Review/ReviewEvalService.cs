@@ -333,6 +333,8 @@ public sealed class ReviewEvalService(
             classifier.Chain = chain;
         if (classifier.Enabled && decisionSettings?.Value.Chains is { } chains && !(chains.TryGetValue(classifier.Chain, out var entries) && entries.Count > 0))
             throw new ValidationException("chain", $"Case '{c.Name}': decision chain '{classifier.Chain}' (Review:Policy:ReplyIntent:Chain) is not configured (Review:Decisions:Chains).");
+        if (ReviewReplyJudge.Applies(classifier) && decisionSettings?.Value.Chains is { } judges && !(judges.TryGetValue(classifier.Judge!.Chain, out var judging) && judging.Count > 0))
+            throw new ValidationException("chain", $"Case '{c.Name}': decision chain '{classifier.Judge.Chain}' (Review:Policy:ReplyIntent:Judge:Chain) is not configured (Review:Decisions:Chains).");
         return classifier;
     }
 

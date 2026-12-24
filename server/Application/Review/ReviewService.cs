@@ -2595,7 +2595,7 @@ public sealed partial class ReviewService(
         var repoPolicy = PolicyFor(run).ForRepo(run.Subject.Repo).Policy;
         var scope = new ReviewDisputeScope(binding, run.Subject);
         ReviewThreadSyncResult? threadResult = null;
-        var commits = new ReviewPullRequestCommits(binding.Host, binding.Target);
+        var commits = new ReviewPullRequestCommits(binding.Host, binding.Target, token => work.IterationsAsync(run.Id, token));
         if (threadsListed)
         {
             // GitHub #190: the new replies on Antiphon's own threads are classified first (the fast path, else one batched decision
@@ -2606,7 +2606,7 @@ public sealed partial class ReviewService(
             var pending = ReviewThreadSync.PendingReplies(findings, threads, resolved)
                 .Select(p => p with { Role = ReviewReplyClaims.RoleOf(p.Comment.AuthorLogin, intents, login => ReviewDisputes.IsAuthor(run, login)) }).ToList();
             var classified = await ReviewReplyClaims.SettleAsync(pending,
-                await ReviewReplyIntents.ClassifyAsync(pending, intents, decisions, completions, ct), intents, commits, ct);
+                await ReviewReplyIntents.ClassifyAsync(pending, intents, decisions, completions, ct, commits: commits), intents, commits, ct);
             var outside = new HashSet<Guid>();
             foreach (var finding in resolved)
                 if (await scope.InDiffAsync(finding, ct) is false)
@@ -4887,7 +4887,11 @@ public sealed partial class ReviewService(
         if (e.Intent is not { } outcome)
             return null;
         var classified = new ReplyIntentDto(outcome, e.StandingInstruction, e.IntentConfidence, e.Instruction, e.InstructionScope, e.InstructionPath,
-            e.IntentSource ?? ReviewReplyIntents.RegexClassifier) { Pick = e.IntentPick, Note = e.IntentNote };
+            e.IntentSource ?? ReviewReplyIntents.RegexClassifier)
+        {
+            Pick = e.IntentPick, Note = e.IntentNote, Option = e.IntentOption, OptionSet = e.IntentOptionSet,
+            Judgement = ReviewReplyJudgement.Parse(e.IntentJudgementJson),
+        };
         return correction is null ? classified
             : new ReplyIntentDto(correction.Outcome, correction.StandingInstruction, correction.Confidence, correction.Instruction, correction.Scope,
                 correction.ScopePath, correction.Classifier)

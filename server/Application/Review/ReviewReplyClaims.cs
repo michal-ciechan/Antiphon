@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -9,10 +10,13 @@ namespace Antiphon.Server.Application.Review;
 
 /// <summary>
 /// GitHub #382: the pull request's own commits, read from the code host at most once per sync and only when a reply needs them. A
-/// host that cannot list them, or fails, backs nothing (<see cref="CommitsAsync"/> is null).
+/// host that cannot list them, or fails, backs nothing (<see cref="CommitsAsync"/> is null). GitHub #388: the second judge also reads
+/// commits and pull requests a reply names outside this one.
 /// </summary>
-public sealed class ReviewPullRequestCommits(ICodeHost host, CodeHostTarget target)
+/// <param name="iterations">Reads the run's iterations, once and only for <see cref="CommitsAfterAsync"/>: they say which head a finding was raised on.</param>
+public sealed class ReviewPullRequestCommits(ICodeHost host, CodeHostTarget target, Func<CancellationToken, Task<List<ReviewIteration>>>? iterations = null)
 {
+    private List<ReviewIteration>? _iterations;
     private CodeHostPullRequest? _pr;
     private IReadOnlyList<CodeHostCommit>? _commits;
     private bool _read;
@@ -53,6 +57,68 @@ public sealed class ReviewPullRequestCommits(ICodeHost host, CodeHostTarget targ
             return _changes[commit.Sha] = null;
         }
     }
+
+    /// <summary>GitHub #388: the pull request's commits made after <paramref name="finding"/> was raised; every one when that is not known.</summary>
+    public async Task<IReadOnlyList<CodeHostCommit>?> CommitsAfterAsync(ReviewFinding finding, CancellationToken ct)
+    {
+        if (await CommitsAsync(ct) is not { } listed || iterations is null)
+            return _commits;
+        _iterations ??= await iterations(ct);
+        if (ReviewFixVerifySteps.RaisedAt(_iterations, finding, int.MaxValue)?.Head is not { } sha)
+            return listed;
+        // The reviewed head and its ancestors are what the finding was raised on; a rewritten head is in no list and leaves every commit.
+        var parents = listed.GroupBy(c => c.Sha, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Parents, StringComparer.OrdinalIgnoreCase);
+        var before = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var stack = new Stack<string>([sha]);
+        while (stack.TryPop(out var at))
+        {
+            if (before.Add(at) && parents.TryGetValue(at, out var up))
+                foreach (var parent in up)
+                    stack.Push(parent);
+        }
+
+        return listed.Where(c => !before.Contains(c.Sha)).ToList();
+    }
+
+    /// <summary>GitHub #388: a commit of the repository that is not in this pull request, and its change; null when the host does not have it.</summary>
+    public async Task<AuthorCommitChange?> OutsideChangeAsync(string sha, CancellationToken ct)
+    {
+        if (_changes.TryGetValue(sha, out var known))
+            return known;
+        try
+        {
+            var repository = target with { PrNumber = null, BaseRef = null, HeadRef = null };
+            var commit = (await host.ListCommitsAsync(repository, $"{sha}^", sha, ct))?.LastOrDefault(c => c.Sha.StartsWith(sha, StringComparison.OrdinalIgnoreCase));
+            return _changes[sha] = commit is null ? null
+                : (await ReviewAuthorChange.ReadAsync(host, repository, commit.Parents.FirstOrDefault() ?? commit.Sha, [commit], ct)).FirstOrDefault();
+        }
+        catch (CodeHostException)
+        {
+            return _changes[sha] = null;
+        }
+    }
+
+    /// <summary>GitHub #388: the state of another pull request, of this repository or (<paramref name="repo"/>) another; null when it could not be read.</summary>
+    public async Task<CodeHostPullRequestState?> StateOfAsync(string? repo, int number, CancellationToken ct)
+    {
+        try
+        {
+            var other = target with { PrNumber = number, BaseRef = null, HeadRef = null };
+            if (repo is not null && !string.Equals(repo, target.Repo, StringComparison.OrdinalIgnoreCase))
+                other = other with { Repo = repo, Repository = null, LocalPath = null };
+            return (await host.GetPullRequestAsync(other, ct)).State;
+        }
+        catch (CodeHostException)
+        {
+            return null;
+        }
+    }
+
+    public string Repo => target.Repo;
+    public int? PrNumber => target.PrNumber;
+
+    /// <summary>The pull request's web address, once <see cref="CommitsAsync"/> has read it.</summary>
+    public string? Url => _pr?.Url;
 }
 
 /// <summary>
@@ -226,7 +292,8 @@ public static partial class ReviewReplyClaims
         {
             if (!settled.TryGetValue(reply.Comment.CommentId, out var reading))
                 continue;
-            if (reading.Outcome == ReviewReplyIntent.Fixed)
+            // GitHub #388: an option recorded as FixClaim is held to the same rules, and stays a claim whatever backs it.
+            if (reading.Outcome is ReviewReplyIntent.Fixed or ReviewReplyIntent.FixClaimed)
                 settled[reply.Comment.CommentId] = await FixedAsync(reply, reading, settings, commits, ct);
             else if (reading.Outcome is ReviewReplyIntent.WillFix or ReviewReplyIntent.PartlyFixed && reply.Role == ReviewReplyRole.ReviewBot)
                 settled[reply.Comment.CommentId] = NotTheirs(reply, reading);

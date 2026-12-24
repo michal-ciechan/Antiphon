@@ -288,6 +288,9 @@ public sealed class ReviewServiceStore(AppDbContext db) : IReviewServiceStore
         db.Entry(evt).State = EntityState.Detached;
     }
 
+    public Task<List<ReviewIteration>> IterationsAsync(Guid runId, CancellationToken ct) =>
+        db.ReviewIterations.AsNoTracking().Where(i => i.RunId == runId).ToListAsync(ct);
+
     public Task<List<ReviewFinding>> FindingsWithEventsTrackedAsync(Guid runId, CancellationToken ct) =>
         db.ReviewFindings.Include(f => f.Events).Where(f => f.RunId == runId).ToListAsync(ct);
 

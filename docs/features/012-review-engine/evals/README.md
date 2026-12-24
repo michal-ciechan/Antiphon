@@ -33,6 +33,21 @@ fails the case too. The end-to-end regression test for the same rule is
 `ReviewEndToEndApiTests.C2649_Merged_base_endpoint`. It builds the history in a
 scratch repository and drives both rounds.
 
+## Reply intent
+
+`reply-intent` holds 66 replies from GitHub #382, in seven cases. A team's instance had read every one as fixed, and each was then checked by
+hand against the code. They are anonymised and shortened. `source` names the audit's case, and the comment above each reply gives its
+kind and what the code said.
+
+- `outcomeIn` is what the reply's text means, not whether the code was fixed. A reply that says "fixed" and was wrong about it is still
+  `fixed` here: the commit rule and the next fix check catch that, not the classifier.
+- Four replies are `textJudgeable: false`: nobody could tell from the text.
+- With no model the built-in rules read some of them. One is a known misread, case 30 ("Have addressed F9 in PR B").
+  `ReviewReplyJudgeTests` pins that.
+
+Run it with `POST /api/review-evals/runs { "suite": "reply-intent" }`, and compare a setting as a variant. The judge sees no commits in an eval, so
+it can do better live than here. No scores of a real model on this suite are recorded yet.
+
 ## Run the pilot
 
 Use the [first-slice checkpoint](../../../superpowers/plans/2026-12-05-card-2272-local-eval-first-slice-plan.md#checkpoints)

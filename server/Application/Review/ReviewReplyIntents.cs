@@ -14,6 +14,9 @@ public sealed record ReviewPendingReply(ReviewFinding Finding, CodeHostThreadCom
 {
     /// <summary>GitHub #385: who wrote it, for this pull request; null when the caller does not know, which holds no claim against it.</summary>
     public ReviewReplyRole? Role { get; init; }
+
+    /// <summary>GitHub #388: the whole thread the reply is on, for the second judge; null shows it the finding's own events.</summary>
+    public IReadOnlyList<CodeHostThreadComment>? Thread { get; init; }
 }
 
 /// <summary>GitHub #385: who a reply's author is to the pull request. Only the author's side can say a finding is fixed.</summary>
@@ -59,6 +62,15 @@ public sealed record ReviewReplyClassification(
 
     /// <summary>GitHub #383: who the reply asks to make the change; null when it names nobody.</summary>
     public string? RequestedFrom { get; init; }
+
+    /// <summary>GitHub #388: the hash of the outcomes offered; null for the built-in list.</summary>
+    public string? OptionSet { get; init; }
+
+    /// <summary>GitHub #388: the outcome's name in <see cref="OptionSet"/>; null for the built-in list.</summary>
+    public string? Option { get; init; }
+
+    /// <summary>GitHub #388: the first reading against the bar, and the judge's; null when no bar applied.</summary>
+    public ReviewReplyJudgement? Judgement { get; init; }
 
     /// <summary>This reading recorded as <paramref name="outcome"/> for <paramref name="note"/>, with the classifier's answer kept.</summary>
     internal ReviewReplyClassification As(ReviewReplyIntent outcome, string note) =>
@@ -113,7 +125,7 @@ public static class ReviewReplyIntents
     /// The outcomes the classifier chooses from, with what each is recorded as. GitHub #382: a fix that is done, a fix that is promised
     /// and a request for one are separate answers.
     /// </summary>
-    private static readonly IReadOnlyList<(DecisionOption Option, ReviewReplyIntent Intent)> OutcomeOptions =
+    internal static readonly IReadOnlyList<(DecisionOption Option, ReviewReplyIntent Intent)> OutcomeOptions =
     [
         (new("fixed", "The reply says the finding is already fixed in this pull request. A plan, a promise or a request is not this."), ReviewReplyIntent.Fixed),
         (new("partly_fixed", "The reply says part of the finding is fixed and part is not, or fixes it for some places only."), ReviewReplyIntent.PartlyFixed),
@@ -143,19 +155,18 @@ public static class ReviewReplyIntents
         + "check from now on)?";
 
     /// <summary>GitHub #387: the outcomes offered, with the policy's own descriptions; one described as empty is left out.</summary>
-    internal static IReadOnlyList<DecisionOption> OutcomesOf(ReviewReplyIntentSettings settings) => settings.Options is not { Count: > 0 } own
-        ? Outcomes
-        : Outcomes.Select(o => own.FirstOrDefault(p => string.Equals(p.Key.Trim(), o.Value, StringComparison.OrdinalIgnoreCase)) is { Key: not null } said
-                ? new DecisionOption(o.Value, said.Value?.Trim() ?? "") : o)
-            .Where(o => !string.IsNullOrWhiteSpace(o.Description)).ToList();
+    internal static IReadOnlyList<DecisionOption> OutcomesOf(ReviewReplyIntentSettings settings) =>
+        ReviewReplyOptionSet.Of(settings).Options.Select(o => o.Option).ToList();
 
     /// <summary>GitHub #387: what is wrong with the policy's own options and questions, each starting with its key.</summary>
     internal static IEnumerable<string> TextProblems(ReviewReplyIntentSettings settings)
     {
         foreach (var key in settings.Options?.Keys.Where(k => ParseOutcome(k) is null) ?? [])
             yield return $"Options names '{key}', which is not one of {string.Join(", ", Outcomes.Select(o => o.Value))}.";
-        if (OutcomesOf(settings).Count < 2)
+        if (settings.Outcomes is null && OutcomesOf(settings).Count < 2)
             yield return "Options must leave at least two outcomes to choose from.";
+        foreach (var problem in ReviewReplyOptionSet.Problems(settings))
+            yield return problem;
         foreach (var (name, text) in new[] { ("Question", settings.Question), ("StandingQuestion", settings.StandingQuestion) })
         {
             if (!string.IsNullOrWhiteSpace(text) && !text.Contains(ReplyNumber, StringComparison.Ordinal))
@@ -336,11 +347,13 @@ public static class ReviewReplyIntents
 
     /// <summary>
     /// Classifies <paramref name="replies"/>, keyed by comment id. Each reply gets a classification: the fast path, the model's,
-    /// or the regexes' when the model is off, unavailable or refused.
+    /// or the regexes' when the model is off, unavailable or refused. GitHub #388: with a bar and a judge, a model's answer below the bar
+    /// is then decided by the judge (<see cref="ReviewReplyJudge"/>).
     /// </summary>
+    /// <param name="commits">The pull request, for the judge's evidence; null when there is no code host to ask.</param>
     public static async Task<IReadOnlyDictionary<string, ReviewReplyClassification>> ClassifyAsync(IReadOnlyList<ReviewPendingReply> replies,
         ReviewReplyIntentSettings settings, DecisionChain? decisions, CompletionChain? completions, CancellationToken ct,
-        ReviewReplyIntentTrace? trace = null)
+        ReviewReplyIntentTrace? trace = null, ReviewPullRequestCommits? commits = null)
     {
         var result = new Dictionary<string, ReviewReplyClassification>(StringComparer.Ordinal);
         var ask = new List<ReviewPendingReply>();
@@ -357,6 +370,8 @@ public static class ReviewReplyIntents
         // A first sync on a busy PR can bring many replies: at most RepliesPerCall per decision request.
         for (var start = 0; start < ask.Count; start += RepliesPerCall)
             await ClassifyBatchAsync(ask.Skip(start).Take(RepliesPerCall).ToList(), settings, decisions!, completions, result, trace, ct);
+        if (ask.Count > 0 && ReviewReplyJudge.Applies(settings))
+            await ReviewReplyJudge.DecideAsync(ask, result, settings, decisions!, completions, commits, trace, ct);
         return result;
     }
 
@@ -368,7 +383,11 @@ public static class ReviewReplyIntents
         DecisionChainResult? decided = null;
         try
         {
-            decided = await decisions.DecideAsync(settings.Chain, new DecisionRequest(State(ask), Questions(ask, settings)), ct);
+            var request = new DecisionRequest(State(ask), Questions(ask, settings));
+            // GitHub #388: the bar is held against the first model's own score, so no provider threshold moves the outcome on.
+            decided = ReviewReplyJudge.Applies(settings)
+                ? await decisions.DecideAsync(settings.Chain, request, firstAnswerStands: Enumerable.Range(0, ask.Count).Select(IntentName).ToList(), ct)
+                : await decisions.DecideAsync(settings.Chain, request, ct);
             trace?.Calls.AddRange(decided.Calls);
         }
         catch (DecisionChainException ex)
@@ -378,37 +397,42 @@ public static class ReviewReplyIntents
         }
 
         for (var i = 0; i < ask.Count; i++)
+            result[ask[i].Comment.CommentId] = (decided is null ? null : await ReadAsync(decided, i, ask[i], settings, settings.Chain, completions, ct))
+                ?? FromRegex(ask[i].Comment.Body, FallbackClassifier);
+    }
+
+    /// <summary>The chain's answers about reply <paramref name="i"/> of a request; null when it gave no usable outcome.</summary>
+    internal static async Task<ReviewReplyClassification?> ReadAsync(DecisionChainResult decided, int i, ReviewPendingReply reply, ReviewReplyIntentSettings settings,
+        string chain, CompletionChain? completions, CancellationToken ct)
+    {
+        var set = ReviewReplyOptionSet.Of(settings);
+        if (!decided.Answers.TryGetValue(IntentName(i), out var intent) || intent.Refused || set.Find(intent.Value) is not { } picked)
+            return null;
+
+        var outcome = picked.Intent;
+        var standingYes = decided.Answers.TryGetValue(StandingName(i), out var standingAnswer) && !standingAnswer.Refused
+            ? ReviewIntakeSteps.YesProbability(standingAnswer) : 0;
+        var standing = outcome == ReviewReplyIntent.StandingInstruction || standingYes >= settings.StandingThreshold;
+        ReviewInstructionScope? scope = null;
+        string? path = null, instruction = null;
+        if (standing || outcome == ReviewReplyIntent.WrongDirection)
         {
-            var reply = ask[i];
-            if (decided is null || !decided.Answers.TryGetValue(IntentName(i), out var intent) || intent.Refused
-                || ParseOutcome(intent.Value) is not { } outcome)
-            {
-                result[reply.Comment.CommentId] = FromRegex(reply.Comment.Body, FallbackClassifier);
-                continue;
-            }
-
-            var standingYes = decided.Answers.TryGetValue(StandingName(i), out var standingAnswer) && !standingAnswer.Refused
-                ? ReviewIntakeSteps.YesProbability(standingAnswer) : 0;
-            var standing = outcome == ReviewReplyIntent.StandingInstruction || standingYes >= settings.StandingThreshold;
-            ReviewInstructionScope? scope = null;
-            string? path = null, instruction = null;
-            if (standing || outcome == ReviewReplyIntent.WrongDirection)
-            {
-                scope = decided.Answers.TryGetValue(ScopeName(i), out var scopeAnswer) && !scopeAnswer.Refused
-                    && ParseScope(scopeAnswer.Value) is { } answered
-                        ? answered
-                        : standing ? ReviewInstructionScope.Repo : ReviewInstructionScope.PullRequest;
-                path = scope == ReviewInstructionScope.Path ? PathGlob(reply.Finding.FilePath) : null;
-                instruction = await InstructionAsync(reply, settings, completions, ct);
-            }
-
-            result[reply.Comment.CommentId] = new ReviewReplyClassification(outcome, standing, intent.Confidence, instruction, scope, path, ModelClassifier)
-            {
-                Chain = settings.Chain,
-                Provider = intent.ServedBy?.Provider,
-                Model = intent.ServedBy?.ResolvedModel,
-            };
+            scope = decided.Answers.TryGetValue(ScopeName(i), out var scopeAnswer) && !scopeAnswer.Refused
+                && ParseScope(scopeAnswer.Value) is { } answered
+                    ? answered
+                    : standing ? ReviewInstructionScope.Repo : ReviewInstructionScope.PullRequest;
+            path = scope == ReviewInstructionScope.Path ? PathGlob(reply.Finding.FilePath) : null;
+            instruction = await InstructionAsync(reply, settings, completions, ct);
         }
+
+        return new ReviewReplyClassification(outcome, standing, intent.Confidence, instruction, scope, path, ModelClassifier)
+        {
+            Chain = chain,
+            Provider = intent.ServedBy?.Provider,
+            Model = intent.ServedBy?.ResolvedModel,
+            OptionSet = set.Hash,
+            Option = set.Hash is null ? null : picked.Option.Value,
+        };
     }
 
     /// <summary>The learn signal for a classified reply recorded as <paramref name="evt"/>.</summary>
@@ -438,6 +462,9 @@ public static class ReviewReplyIntents
         Provider = classification.Provider,
         Model = classification.Model,
         ModelOutcome = classification.Pick,
+        OptionSet = classification.OptionSet,
+        Option = classification.Option,
+        JudgementJson = classification.Judgement?.ToJson(),
         CreatedAt = now,
     };
 
@@ -454,7 +481,18 @@ public static class ReviewReplyIntents
         evt.IntentPick = classification.Pick;
         evt.IntentNote = classification.Note;
         evt.RequestedFrom = classification.RequestedFrom;
+        evt.IntentOptionSet = classification.OptionSet;
+        evt.IntentOption = classification.Option;
+        evt.IntentJudgementJson = classification.Judgement?.ToJson();
     }
+
+    /// <summary>The classification <see cref="Stamp"/> recorded on <paramref name="evt"/>; null when the reply was never classified.</summary>
+    public static ReviewReplyClassification? FromEvent(ReviewFindingEvent evt) => evt.Intent is not { } outcome ? null
+        : new(outcome, evt.StandingInstruction, evt.IntentConfidence, evt.Instruction, evt.InstructionScope, evt.InstructionPath, evt.IntentSource ?? RegexClassifier)
+        {
+            Pick = evt.IntentPick, Note = evt.IntentNote, OptionSet = evt.IntentOptionSet, Option = evt.IntentOption,
+            Judgement = ReviewReplyJudgement.Parse(evt.IntentJudgementJson),
+        };
 
     public static ReviewReplyIntent? ParseOutcome(string? value)
     {
@@ -511,7 +549,7 @@ public static class ReviewReplyIntents
         }
     }
 
-    private static List<DecisionQuestion> Questions(IReadOnlyList<ReviewPendingReply> replies, ReviewReplyIntentSettings settings)
+    internal static List<DecisionQuestion> Questions(IReadOnlyList<ReviewPendingReply> replies, ReviewReplyIntentSettings settings)
     {
         static string About(string? own, string builtIn, int reply) => (string.IsNullOrWhiteSpace(own) ? builtIn : own.Trim())
             .Replace(ReplyNumber, reply.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
@@ -549,7 +587,7 @@ public static class ReviewReplyIntents
         return state.ToString();
     }
 
-    private static string RoleText(ReviewReplyRole? role) => role switch
+    internal static string RoleText(ReviewReplyRole? role) => role switch
     {
         ReviewReplyRole.Author => " (the pull request's author)",
         ReviewReplyRole.Agent => " (a coding agent working for the author)",
