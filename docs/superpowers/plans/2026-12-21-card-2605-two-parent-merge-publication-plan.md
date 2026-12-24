@@ -63,7 +63,7 @@ Run the helper proof once before the first owner mutation, including the interru
 
 ## Implementation slices
 
-**S1 — Commit and push failing witnesses first.** Extend the four classes below in `tests/Antiphon.Tests/Application/`. Use one reported case per ID, with a unique `C2605_` method prefix. Put small control matrices inside the named case and identify each input in assertion messages. In `tests/Antiphon.Tests/TestHelpers/ControlledLandingGit.cs` model the exact single-tip parent read in both command validation and dispatch, before the existing range scan. Return the actual ordered parents from the fixture object graph and fail on unknown objects. Add only the minimal graph seed needed. Leave the range scan, strict command admission and rebase behavior intact. No test-only product switches.
+**S1 — Commit and push failing witnesses first.** Extend the four classes below in `tests/Antiphon.Tests/Application/`. Use one reported case per ID, with a unique `C2605_` method prefix. Put small control matrices inside the named case and identify each input in assertion messages. In `tests/Antiphon.Tests.Support/TestHelpers/ControlledLandingGit.cs` model the exact single-tip parent read in both command validation and dispatch, before the existing range scan. Return the actual ordered parents from the fixture object graph and fail on unknown objects. Add only the minimal graph seed needed. Leave the range scan, strict command admission and rebase behavior intact. No test-only product switches.
 
 | ID | Class | Fixture and decisive observation |
 |---|---|---|

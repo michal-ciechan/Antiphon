@@ -89,7 +89,7 @@ public sealed class DelegationHarnessCensusTests
     {
         foreach (var file in new[] { "LandingSafetyHarness.cs", "LandingProtocolHarness.cs" })
         {
-            var path = Path.Combine(RepoRoot, "tests", "Antiphon.Tests", "TestHelpers", file);
+            var path = Path.Combine(RepoRoot, "tests", "Antiphon.Tests.Support", "TestHelpers", file);
             File.Exists(path).ShouldBeTrue(file + " must exist as a recognized graph owner");
             var source = File.ReadAllText(path);
             var code = DelegationHarnessOwnership.StripCommentsAndStrings(source);

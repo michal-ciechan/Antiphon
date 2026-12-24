@@ -23943,6 +23943,61 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/LandingSafetyHarness.cs",
+      "classes": 62,
+      "reason": "cap",
+      "owed": 37,
+      "first": [
+        "AgentTaskLandCheckpointMatrixTests",
+        "AgentTaskLandConcurrencyTests",
+        "PostLandMutationDeliveryTests",
+        "AgentTaskLandDispatchYieldTests",
+        "AgentTaskLandHoldVisibilityTests",
+        "AgentTaskLandRemovalMatrixTests",
+        "C0824RefOnlyBoundaryTests",
+        "CheckpointSourceApprovalTests"
+      ],
+      "owedClasses": [
+        "AgentTaskLandAdmissionTests",
+        "AgentTaskLandApprovalRecoveryTests",
+        "AgentTaskLandBareRepositoryCleanupTests",
+        "AgentTaskLandCheckpointMatrixTests",
+        "AgentTaskLandCheckpointWorkerTests",
+        "AgentTaskLandConcurrencyTests",
+        "AgentTaskLandDispatchYieldTests",
+        "AgentTaskLandHalfResetTests",
+        "AgentTaskLandHoldVisibilityTests",
+        "AgentTaskLandLocalContainmentTests",
+        "AgentTaskLandRefusedRetryTests",
+        "AgentTaskLandRegistrationSafetyTests",
+        "AgentTaskLandRemoteSourceRetentionATests",
+        "AgentTaskLandRemoteSourceRetentionBTests",
+        "AgentTaskLandRemovalMatrixTests",
+        "AgentTaskLandVerifierTests",
+        "AgentTaskLocalMergeSafetyTests",
+        "AgentTaskWorktreeLockOutcomeTests",
+        "C0824PublishedBranchDeletionTests",
+        "C0824RefOnlyBoundaryTests",
+        "C0824RefOnlyIdentityTests",
+        "CheckpointSourceApprovalTests",
+        "LandEvidenceWarningDeliveryTests",
+        "LandRestartReplayTests",
+        "LandingFixtureGitInProcessTests",
+        "LandingGitBatchingTests",
+        "PipelineSpeedIntegrationTests",
+        "PostLandMutationDeliveryTests",
+        "PublishedCardCompletionTests",
+        "RepositoryMutationLeaseTests",
+        "ReviewEvidenceSettlementTests",
+        "RunnerSyncLeaseFairnessTests",
+        "SettlementSyncDebtLandingTests",
+        "StartRefRepairAdoptionTests",
+        "WorktreeRemovalAuthorityTests",
+        "WorktreeResiduePublicationLaneTests",
+        "WorktreeResidueRecoveryTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/MockEventBus.cs",
       "classes": 275,
       "reason": "cap",
@@ -26510,61 +26565,6 @@
         "SlowTestRegistryMergeTests",
         "TestTimingChokePointTests",
         "WorktreeGuardedCleanupTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/LandingSafetyHarness.cs",
-      "classes": 62,
-      "reason": "cap",
-      "owed": 37,
-      "first": [
-        "AgentTaskLandCheckpointMatrixTests",
-        "AgentTaskLandConcurrencyTests",
-        "PostLandMutationDeliveryTests",
-        "AgentTaskLandDispatchYieldTests",
-        "AgentTaskLandHoldVisibilityTests",
-        "AgentTaskLandRemovalMatrixTests",
-        "C0824RefOnlyBoundaryTests",
-        "CheckpointSourceApprovalTests"
-      ],
-      "owedClasses": [
-        "AgentTaskLandAdmissionTests",
-        "AgentTaskLandApprovalRecoveryTests",
-        "AgentTaskLandBareRepositoryCleanupTests",
-        "AgentTaskLandCheckpointMatrixTests",
-        "AgentTaskLandCheckpointWorkerTests",
-        "AgentTaskLandConcurrencyTests",
-        "AgentTaskLandDispatchYieldTests",
-        "AgentTaskLandHalfResetTests",
-        "AgentTaskLandHoldVisibilityTests",
-        "AgentTaskLandLocalContainmentTests",
-        "AgentTaskLandRefusedRetryTests",
-        "AgentTaskLandRegistrationSafetyTests",
-        "AgentTaskLandRemoteSourceRetentionATests",
-        "AgentTaskLandRemoteSourceRetentionBTests",
-        "AgentTaskLandRemovalMatrixTests",
-        "AgentTaskLandVerifierTests",
-        "AgentTaskLocalMergeSafetyTests",
-        "AgentTaskWorktreeLockOutcomeTests",
-        "C0824PublishedBranchDeletionTests",
-        "C0824RefOnlyBoundaryTests",
-        "C0824RefOnlyIdentityTests",
-        "CheckpointSourceApprovalTests",
-        "LandEvidenceWarningDeliveryTests",
-        "LandRestartReplayTests",
-        "LandingFixtureGitInProcessTests",
-        "LandingGitBatchingTests",
-        "PipelineSpeedIntegrationTests",
-        "PostLandMutationDeliveryTests",
-        "PublishedCardCompletionTests",
-        "RepositoryMutationLeaseTests",
-        "ReviewEvidenceSettlementTests",
-        "RunnerSyncLeaseFairnessTests",
-        "SettlementSyncDebtLandingTests",
-        "StartRefRepairAdoptionTests",
-        "WorktreeRemovalAuthorityTests",
-        "WorktreeResiduePublicationLaneTests",
-        "WorktreeResidueRecoveryTests"
       ]
     },
     {
@@ -62103,6 +62103,23 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/ControlledLandingGit.cs",
+      "classes": [
+        "AgentTaskLandAdoptionTests",
+        "AgentTaskLandBoundaryControlledTests",
+        "C2531HeldSyncDebtTests",
+        "Card2687HotfixCheckTests",
+        "ControlledLandingGitTests",
+        "ControlledLandingRemovalReadTests",
+        "ExpectationObservationAdapterTests",
+        "InterimVerificationReadinessTests",
+        "LandingProtocolGuardUnitTests",
+        "RcProjectSelectionTests",
+        "ReleaseImpactEnvelopeTests",
+        "StaleWorkingTranscriptWatchdogTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/DelegationTestServices.cs",
       "classes": [
         "AgentTaskDeadSessionReconciliationTests",
@@ -62189,6 +62206,59 @@
       "classes": [
         "AgentTaskLandNotificationRecoveryTests",
         "LandNotificationDestinationUnitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/LandingProtocolHarness.cs",
+      "classes": [
+        "AgentTaskLandAdmissionControlledTests",
+        "AgentTaskLandApprovalRecoveryTests",
+        "AgentTaskLandBoundaryControlledTests",
+        "AgentTaskLandConcurrencyControlledTests",
+        "AgentTaskLandFailureDiagnosticTests",
+        "AgentTaskLandPublicationTests",
+        "AgentTaskLandRecoveryTests",
+        "AgentTaskLandSourceFreshnessTests",
+        "AgentTaskLandSourcePersistenceTests",
+        "AgentTaskLandTargetRaceFakeTests",
+        "CheckpointSourceApprovalTests",
+        "ControlledLandingGitTests",
+        "InterimVerificationLandGuardTests",
+        "LandRefRetentionTests",
+        "LandingProtocolGuardTests",
+        "LandingProtocolHarnessTests",
+        "LandingSourceFreshnessTests",
+        "VerificationRoundDeliveryTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/LandingSafetyHarness.cs",
+      "classes": [
+        "AgentTaskLandActiveSourceClaimTests",
+        "AgentTaskLandAdoptionTests",
+        "AgentTaskLandBoundaryTests",
+        "AgentTaskLandCleanupSafetyTests",
+        "AgentTaskLandHeldNotificationTests",
+        "AgentTaskLandIdentityMatrixTests",
+        "AgentTaskLandIndexLockTests",
+        "AgentTaskLandNotificationPersistenceTests",
+        "AgentTaskLandPersistenceFailureTests",
+        "AgentTaskLandPreparationIdentityTests",
+        "AgentTaskLandPublicationTests",
+        "AgentTaskLandRecoveryTests",
+        "AgentTaskLandRemoteSourceRetentionCTests",
+        "AgentTaskLandRemoteSourceRetentionDTests",
+        "AgentTaskLandSourceFreshnessTests",
+        "AgentTaskLandTargetRaceTests",
+        "C0824RefOnlyCleanupTests",
+        "C0824RefOnlyLandingTests",
+        "InterimVerificationLandGitTests",
+        "LandNonCodeSkipTests",
+        "LandReplacementApprovalTests",
+        "LandRequestWriteDiagnosticTests",
+        "LandWarmArtifactsTests",
+        "WorktreeGuardedCleanupTests",
+        "WorktreeLandingCleanupRetryTests"
       ]
     },
     {
@@ -67385,23 +67455,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/TestHelpers/ControlledLandingGit.cs",
-      "classes": [
-        "AgentTaskLandAdoptionTests",
-        "AgentTaskLandBoundaryControlledTests",
-        "C2531HeldSyncDebtTests",
-        "Card2687HotfixCheckTests",
-        "ControlledLandingGitTests",
-        "ControlledLandingRemovalReadTests",
-        "ExpectationObservationAdapterTests",
-        "InterimVerificationReadinessTests",
-        "LandingProtocolGuardUnitTests",
-        "RcProjectSelectionTests",
-        "ReleaseImpactEnvelopeTests",
-        "StaleWorkingTranscriptWatchdogTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/TestHelpers/ControlledTaskProgressGit.cs",
       "classes": [
         "TaskProgressGitTests"
@@ -68037,62 +68090,9 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/TestHelpers/LandingProtocolHarness.cs",
-      "classes": [
-        "AgentTaskLandAdmissionControlledTests",
-        "AgentTaskLandApprovalRecoveryTests",
-        "AgentTaskLandBoundaryControlledTests",
-        "AgentTaskLandConcurrencyControlledTests",
-        "AgentTaskLandFailureDiagnosticTests",
-        "AgentTaskLandPublicationTests",
-        "AgentTaskLandRecoveryTests",
-        "AgentTaskLandSourceFreshnessTests",
-        "AgentTaskLandSourcePersistenceTests",
-        "AgentTaskLandTargetRaceFakeTests",
-        "CheckpointSourceApprovalTests",
-        "ControlledLandingGitTests",
-        "InterimVerificationLandGuardTests",
-        "LandRefRetentionTests",
-        "LandingProtocolGuardTests",
-        "LandingProtocolHarnessTests",
-        "LandingSourceFreshnessTests",
-        "VerificationRoundDeliveryTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/TestHelpers/LandingRemovalCrashWorker.cs",
       "classes": [
         "AgentTaskLandCheckpointWorkerTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/LandingSafetyHarness.cs",
-      "classes": [
-        "AgentTaskLandActiveSourceClaimTests",
-        "AgentTaskLandAdoptionTests",
-        "AgentTaskLandBoundaryTests",
-        "AgentTaskLandCleanupSafetyTests",
-        "AgentTaskLandHeldNotificationTests",
-        "AgentTaskLandIdentityMatrixTests",
-        "AgentTaskLandIndexLockTests",
-        "AgentTaskLandNotificationPersistenceTests",
-        "AgentTaskLandPersistenceFailureTests",
-        "AgentTaskLandPreparationIdentityTests",
-        "AgentTaskLandPublicationTests",
-        "AgentTaskLandRecoveryTests",
-        "AgentTaskLandRemoteSourceRetentionCTests",
-        "AgentTaskLandRemoteSourceRetentionDTests",
-        "AgentTaskLandSourceFreshnessTests",
-        "AgentTaskLandTargetRaceTests",
-        "C0824RefOnlyCleanupTests",
-        "C0824RefOnlyLandingTests",
-        "InterimVerificationLandGitTests",
-        "LandNonCodeSkipTests",
-        "LandReplacementApprovalTests",
-        "LandRequestWriteDiagnosticTests",
-        "LandWarmArtifactsTests",
-        "WorktreeGuardedCleanupTests",
-        "WorktreeLandingCleanupRetryTests"
       ]
     },
     {
