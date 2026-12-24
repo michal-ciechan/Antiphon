@@ -292,8 +292,8 @@ public class RemoteControlRecoveryTests
 
         (await DismissAsync(h, episode)).ShouldBe(RemoteControlDismissalResult.ObservedClear);
 
-        await AssertResolvedAndReleasedAsync(h, episode, work);
         h.Adapter.ConditionalInputs.ShouldBe(["\u001b"]);
+        await AssertResolvedAndReleasedAsync(h, episode, work);
     }
 
     [Test]
@@ -311,8 +311,8 @@ public class RemoteControlRecoveryTests
 
         (await DismissAsync(h, episode)).ShouldBe(RemoteControlDismissalResult.ObservedClear);
 
-        await AssertResolvedAndReleasedAsync(h, episode, work);
         h.Adapter.ConditionalInputs.ShouldBeEmpty();
+        await AssertResolvedAndReleasedAsync(h, episode, work);
     }
 
     private static async Task AssertResolvedAndReleasedAsync(
