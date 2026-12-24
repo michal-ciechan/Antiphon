@@ -1,5 +1,6 @@
 import { HttpResponse, http } from 'msw'
-import { afterEach, beforeEach, expect, test } from 'vitest'
+import { notifications } from '@mantine/notifications'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { SuggestionContext } from '../../../../shared/suggestions'
 import { server } from '../../../../test/mocks/server'
 import { renderWithProviders, screen, userEvent, waitFor, within } from '../../../../test/utils'
@@ -75,6 +76,62 @@ test('settling a dispute for the person rules on the finding', async () => {
   expect(screen.getByTestId('decision-tally')).toHaveTextContent('1 let go')
 })
 
+const canFix = (patch: object = {}) => server.use(
+  http.get('/api/review-runs/:id/change', () => HttpResponse.json({ runId: run.id, repo: 'acme/widgets', prNumber: 612, headRef: 'x',
+    builtBy: null, fixes: [], openFindings: 3, canFix: true, ...patch })))
+const agentButton = () => screen.getByRole('button', { name: 'Send back to an agent' })
+const ready = () => waitFor(() => expect(agentButton()).toHaveAttribute('aria-disabled', 'false'))
+
+test('sending to an agent sends it back first, then starts the agent on what was marked Fix, disputed or not', async () => {
+  const user = userEvent.setup()
+  const shown = vi.spyOn(notifications, 'show')
+  canFix()
+  server.use(http.post('/api/review-runs/:id/fix', async ({ request }) => {
+    sent.push({ path: 'fix', body: await request.json() })
+    return HttpResponse.json({ fix: { mode: 'resumed' }, alreadyRunning: false }, { status: 201 })
+  }))
+  show()
+  expect(agentButton()).toHaveAttribute('aria-disabled', 'true')
+  await user.click(screen.getByTestId('rule-fix-F1'))
+  await user.click(screen.getByTestId('rule-fix-F3'))
+  await user.click(screen.getByRole('button', { name: 'Add a note' }))
+  await user.type(screen.getByRole('textbox', { name: 'Note' }), 'Keep the retry')
+  await ready()
+  await user.click(agentButton())
+  await waitFor(() => expect(sent).toHaveLength(2))
+  expect(sent[0]).toMatchObject({ path: 'decision', body: { decision: 'AnotherRound' } })
+  const ids = ['F1', 'F3'].map((key) => REFUND_FINDINGS.find((f) => f.key === key)!.id)
+  expect(sent[1]).toEqual({ path: 'fix', body: { findingIds: ids, note: 'Keep the retry' } })
+  await waitFor(() => expect(shown).toHaveBeenCalledWith(expect.objectContaining({ title: 'Sent back, and an agent is on it' })))
+  shown.mockRestore()
+})
+
+test('when the agent cannot start the page says it was still sent back', async () => {
+  const user = userEvent.setup()
+  const shown = vi.spyOn(notifications, 'show')
+  canFix()
+  server.use(http.post('/api/review-runs/:id/fix', () =>
+    HttpResponse.json({ title: 'Conflict', detail: 'No project has a local checkout.', status: 409 }, { status: 409 })))
+  show()
+  await user.click(screen.getByTestId('rule-fix-F1'))
+  await ready()
+  await user.click(agentButton())
+  await waitFor(() => expect(shown).toHaveBeenCalledWith(expect.objectContaining({ title: 'Sent back, but no agent started',
+    message: expect.stringContaining('No project has a local checkout.') })))
+  shown.mockRestore()
+})
+
+test('an agent is not offered while one is already fixing', async () => {
+  const user = userEvent.setup()
+  canFix({ canFix: false, cannotFixReason: 'A fix is already running.' })
+  show()
+  await user.click(screen.getByTestId('rule-fix-F1'))
+  await user.hover(agentButton())
+  expect(await screen.findByText('A fix is already running.')).toBeInTheDocument()
+  await user.click(agentButton())
+  expect(sent).toEqual([])
+})
+
 test('the page offers and promises nothing the server cannot do yet', async () => {
   const user = userEvent.setup()
   const { unmount } = show(HUGO, {}, 'F3')
@@ -82,7 +139,6 @@ test('the page offers and promises nothing the server cannot do yet', async () =
   expect(sides).not.toHaveTextContent('stop the merge')
   await user.click(within(sides).getByTestId('dispute-drop'))
   expect(screen.queryByTestId('suggest-rule')).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Send back to an agent' })).toBeNull()
   expect(screen.queryByText(/covers small later pushes/)).toBeNull()
   unmount()
   show(ALICE, { viewerCanDecide: false }, 'F5')

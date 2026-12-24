@@ -137,6 +137,28 @@ public sealed class ChangeApiTests(ChangeApiTests.Factory factory)
     }
 
     [Test]
+    public async Task A_disputed_finding_is_sent_to_the_agent_only_when_a_person_names_it()
+    {
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+        var repo = $"acme/th236d-{suffix}";
+        var branch = $"antiphon/th236d-{suffix}";
+        await SeedBuildingTaskAsync(branch, "th236.alice");
+        var run = await SeedRunAsync(repo, 240, branch, "th236.alice", ReviewRunStatus.AwaitingFixes, ReviewSeverity.Major);
+        var disputed = run.Findings.Single().Id;
+        await using (var scope = factory.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<AppDbContext>().ReviewFindings.Where(f => f.Id == disputed)
+                .ExecuteUpdateAsync(s => s.SetProperty(f => f.Status, ReviewFindingStatus.Disputed));
+        using var alice = As("th236.alice");
+
+        using var unnamed = await alice.PostAsJsonAsync($"/api/review-runs/{run.Id}/fix", new SendToFixRequest(IncludeChecks: false), Json);
+        unnamed.StatusCode.ShouldBe(HttpStatusCode.Conflict, await unnamed.Content.ReadAsStringAsync());
+
+        using var named = await alice.PostAsJsonAsync($"/api/review-runs/{run.Id}/fix", new SendToFixRequest(FindingIds: [disputed]), Json);
+        named.StatusCode.ShouldBe(HttpStatusCode.Created, await named.Content.ReadAsStringAsync());
+        (await named.Content.ReadFromJsonAsync<SendToFixResultDto>(Json))!.Fix.FindingIds.ShouldBe([disputed]);
+    }
+
+    [Test]
     public async Task Send_agent_to_fix_is_refused_with_the_reason_when_it_cannot_start()
     {
         var suffix = Guid.NewGuid().ToString("N")[..8];

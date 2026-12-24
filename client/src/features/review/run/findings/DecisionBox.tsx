@@ -3,6 +3,8 @@ import { notifications } from '@mantine/notifications'
 import { useState } from 'react'
 import { TbArrowBackUp, TbCheck, TbDots, TbInfoCircle, TbLock, TbPencil, TbRobot, TbX } from 'react-icons/tb'
 import type { GateDecision, ReviewFindingDto, ReviewGateDto, ReviewRunDetailDto, ReviewViewerDto } from '../../../../api/reviewEngine'
+import { useRunChange, useSendToFix } from '../../../../api/changes'
+import { getApiErrorMessage } from '../../../../api/client'
 import { useSuggestion } from '../../../../shared/suggestions'
 import { ViaByoaMark } from '../../../byoa/ViaByoaMark'
 import { GateAssignment } from '../../components/GateAssignment'
@@ -62,6 +64,8 @@ export function DecisionBox({ run, gate, findings, viewer, rulings, onSent, now,
   const [more, setMore] = useState(!phone)
   const respond = useRespondToFindings(run.id)
   const decide = useGateDecision(run.id)
+  const fix = useSendToFix()
+  const change = useRunChange(run.id).data
   const blocked = viewerBlockReason(gate)
   const done = gate.status === 'Done'
   const offered = gateDecisions(gate)
@@ -71,10 +75,25 @@ export function DecisionBox({ run, gate, findings, viewer, rulings, onSent, now,
   const disputes = gate.kind === 'DisputedFindings'
   const sum = summarise(findings.filter((f) => !disputes || listed.has(f.key)), rulings, disputes)
   const problem = approveProblem(sum)
-  const busy = respond.isPending || decide.isPending
+  const busy = respond.isPending || decide.isPending || fix.isPending
   const failed = run.checks?.checks.filter((c) => c.state === 'failed').map((c) => c.name) ?? []
 
-  const send = async (decision: GateDecision) => {
+  /** The review is already sent back when this runs, so a refusal says that and where to try again. */
+  const startAgent = async (findingIds: string[], text: string) => {
+    try {
+      const result = await fix.mutateAsync({ runId: run.id, request: { findingIds, ...(text ? { note: text } : {}) } })
+      notifications.show(result.alreadyRunning
+        ? { color: 'warning', title: 'Sent back. An agent was already working on it',
+          message: 'It did not get these findings. Send them when it is done.' }
+        : { color: 'success', title: 'Sent back, and an agent is on it', message: result.fix.mode === 'resumed'
+          ? 'The agent that built this change got the findings you marked Fix.' : 'A new agent got the findings you marked Fix.' })
+    } catch (error) {
+      notifications.show({ color: 'danger', title: 'Sent back, but no agent started',
+        message: `${getApiErrorMessage(error, 'The agent could not start.')} You can try again with “Send agent to fix” at the top of the page.` })
+    }
+  }
+
+  const send = async (decision: GateDecision, toAgent = false) => {
     try {
       const replies = dropResponses(findings, rulings, listed)
       if (decision !== 'Close' && replies.length > 0) await respond.mutateAsync(replies)
@@ -82,7 +101,8 @@ export function DecisionBox({ run, gate, findings, viewer, rulings, onSent, now,
     } catch {
       return // each step shows its own error; the rulings stay so nothing has to be done twice
     }
-    notifications.show({ color: 'success', title: disputes ? 'Your rulings are recorded' : DECIDED[decision],
+    if (toAgent) await startAgent(sum.fix.map((f) => f.id), note?.trim() ?? '')
+    else notifications.show({ color: 'success', title: disputes ? 'Your rulings are recorded' : DECIDED[decision],
       message: `Recorded as ${personLabel(viewer.login, viewer.displayName)}.` })
     setNote(null)
     onSent()
@@ -96,6 +116,8 @@ export function DecisionBox({ run, gate, findings, viewer, rulings, onSent, now,
     sum.left.length > 0 && <Text key="left" span inherit c="dimmed">{sum.left.length} left as comments</Text>,
   ].filter(Boolean)
   const mainBack = sum.fix.length > 0
+  const noAgent = !mainBack ? 'Mark what must be fixed first'
+    : !change ? 'Checking whether an agent can start' : change.canFix ? null : (change.cannotFixReason ?? 'An agent cannot start on this one.')
   const ruledAll = sum.missing.length === 0 && sum.fix.length + sum.drop.length > 0
 
   return (
@@ -149,13 +171,12 @@ export function DecisionBox({ run, gate, findings, viewer, rulings, onSent, now,
                         {sum.fix.length > 0 ? `Send back ${sum.fix.length}` : 'Send back'}
                       </Button>
                     )}
-                    {unbuilt && offered.includes('AnotherRound') && (
-                      <Tooltip label={mainBack ? 'Sends it back and starts an agent on the findings you marked Fix'
-                        : 'Mark what must be fixed first'}>
+                    {offered.includes('AnotherRound') && (
+                      <Tooltip multiline maw={280} label={noAgent ?? 'Sends it back and starts an agent on the findings you marked Fix'}>
                         <Button size="xs" color="grape" variant="light" px={8} leftSection={<TbRobot size={14} />}
-                          styles={phone ? { section: { marginInlineEnd: 0 } } : undefined} aria-disabled={!mainBack}
-                            data-disabled={!mainBack || undefined}
-                          aria-label="Send back to an agent" onClick={() => { if (mainBack) notYet('Send back to an agent') }}>
+                          styles={phone ? { section: { marginInlineEnd: 0 } } : undefined} aria-disabled={!!noAgent}
+                          data-disabled={!!noAgent || undefined} loading={busy} aria-label="Send back to an agent"
+                          onClick={() => { if (!noAgent) void send('AnotherRound', true) }} data-testid="decision-agent">
                           {phone ? null : 'To an agent'}
                         </Button>
                       </Tooltip>

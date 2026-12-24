@@ -224,7 +224,7 @@ public sealed class ChangeService(
 
     /// <summary>
     /// Start "Send agent to fix" on a run's change. Refused (409) when a fix is already running, the run is finished, it is not a PR, or
-    /// there is nothing to fix. <paramref name="startedBy"/> is the person (or <c>auto-fix</c>), <paramref name="automatic"/> marks a
+    /// there is nothing to fix. A disputed finding is sent only when it is named. <paramref name="startedBy"/> is the person (or <c>auto-fix</c>), <paramref name="automatic"/> marks a
     /// repo rule's start and <paramref name="reason"/> says why (shown on the change).
     /// </summary>
     public async Task<SendToFixResultDto> SendToFixAsync(Guid runId, SendToFixRequest request, string startedBy, bool automatic, string? reason,
@@ -243,7 +243,7 @@ public sealed class ChangeService(
 
         var wanted = request.FindingIds is { Count: > 0 } ids ? ids.ToHashSet() : null;
         var findings = (await reviews.ListFindingsAsync(runId, null, ct)).Items
-            .Where(f => ToFix.Contains(f.Status) && (wanted is null || wanted.Contains(f.Id)))
+            .Where(f => wanted is null ? ToFix.Contains(f.Status) : wanted.Contains(f.Id) && (ToFix.Contains(f.Status) || f.Status == ReviewFindingStatus.Disputed))
             .OrderByDescending(f => f.Severity).ThenBy(f => f.FilePath).ThenBy(f => f.LineStart)
             .ToList();
         var failed = request.IncludeChecks ?? findings.Count == 0

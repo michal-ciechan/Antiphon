@@ -19,6 +19,9 @@ const meta: Meta = {
     'GET /api/review-runs/:id/findings/dropped': { items: DROPPED },
     'POST /api/review-runs/:id/responses': { items: [] },
     'POST /api/review-gates/:id/decision': run,
+    'GET /api/review-runs/:id/change': { runId: run.id, repo: run.subject.repo, prNumber: 612, headRef: run.subject.headRef, builtBy: null,
+      fixes: [], openFindings: 3, canFix: true },
+    'POST /api/review-runs/:id/fix': { fix: { mode: 'resumed' }, alreadyRunning: false },
   }),
 }
 export default meta
