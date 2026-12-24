@@ -238,6 +238,73 @@ public sealed class InProcessGitCommandsTests
             .ShouldContain(info.Path);
     }
 
+    /// <summary>
+    /// CARD-2711 item 4: the delegate worktree scan lists the feat/card-* branches with one for-each-ref of
+    /// refs/heads/feat/card-*, not git branch (2 to 3 s and ~1.6 GB on the desktop's 51,000-ref repository); the
+    /// rest of the scan starts no git process. libgit2 measured slower (0.7 to 1.3 s, 62 MB allocated per call on a
+    /// generated 51,000-ref repository). The branches are git branch's own (packed and loose together, one checked out
+    /// in a linked worktree), and a branch made or deleted between two scans shows at once: nothing is cached.
+    /// </summary>
+    [Test]
+    public async Task Delegate_branch_listing_reads_only_the_card_branch_refs()
+    {
+        using var repo = new ScratchGitRepo("antiphon-inproc-branches");
+        await repo.CommitFileAsync("a.txt", "a\n");
+        await repo.GitAsync("branch", "feat/card-task-11111111");
+        await repo.GitAsync("branch", "feat/card-2711-code-22222222");
+        await repo.GitAsync("branch", "feat/other");
+        await repo.GitAsync("branch", "feat/card-2711");
+        await repo.GitAsync("pack-refs", "--all");
+        await repo.GitAsync("branch", "feat/card-task-33333333");
+        await repo.GitAsync("worktree", "add", "-b", "feat/card-task-44444444", Path.Combine(repo.WorktreeRoot, "card-task-44444444"));
+        var manager = new WorktreeManager(Options.Create(new GitSettings { WorktreeBasePath = repo.WorktreeRoot }),
+            TimeProvider.System, NullLogger<WorktreeManager>.Instance);
+
+        async Task<(List<string> Spawned, List<string> Branches)> ScanAsync()
+        {
+            var spans = new List<Activity>();
+            using var listener = new ActivityListener
+            {
+                ShouldListenTo = source => source.Name is "Antiphon.Server" or "Antiphon.Tests.InProcessRunners",
+                Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+                ActivityStopped = span => { lock (spans) spans.Add(span); },
+            };
+            ActivitySource.AddActivityListener(listener);
+            ActivityTraceId trace;
+            IReadOnlyList<DelegateWorktreeScanEntry> scan;
+            using (var traced = new ActivitySource("Antiphon.Tests.InProcessRunners").StartActivity("branch-scan"))
+            {
+                traced.ShouldNotBeNull();
+                trace = traced.TraceId;
+                scan = await manager.ScanDelegateWorktreesAsync(repo.Path, CancellationToken.None);
+            }
+            List<string> spawned;
+            lock (spans)
+                spawned = spans.Where(s => s.TraceId == trace && s.Source.Name == "Antiphon.Server"
+                        && s.GetTagItem("git.runner") as string == "worktree" && s.GetTagItem("git.spawned") is true)
+                    .Select(s => s.DisplayName).ToList();
+            return (spawned, scan.Select(e => e.Branch).Order(StringComparer.Ordinal).ToList());
+        }
+
+        async Task<List<string>> GitBranchesAsync() => (await repo.GitReadAsync("branch", "--list", "feat/card-*"))
+            .Split('\n').Select(l => l.Trim().TrimStart('*', '+').Trim())
+            .Where(b => b.Length > 0 && b != "feat/card-2711").Order(StringComparer.Ordinal).ToList();
+
+        var first = await ScanAsync();
+        first.Spawned.ShouldBe(["git for-each-ref"], "one for-each-ref, no git branch");
+        first.Branches.ShouldBe(["feat/card-2711-code-22222222", "feat/card-task-11111111", "feat/card-task-33333333",
+            "feat/card-task-44444444"]);
+        first.Branches.ShouldBe(await GitBranchesAsync(), "git's own branches");
+
+        await repo.GitAsync("branch", "feat/card-task-55555555");
+        await repo.GitAsync("branch", "-D", "feat/card-task-11111111");
+        var second = await ScanAsync();
+        second.Spawned.ShouldBe(["git for-each-ref"]);
+        second.Branches.ShouldBe(["feat/card-2711-code-22222222", "feat/card-task-33333333", "feat/card-task-44444444",
+            "feat/card-task-55555555"], "made and deleted between two scans, no stale cache");
+        second.Branches.ShouldBe(await GitBranchesAsync());
+    }
+
     private static string[] DiffTree(string from, string to) =>
         ["diff-tree", "--no-commit-id", "--raw", "-r", "-z", "--no-abbrev", "--no-ext-diff", "--no-textconv", "--find-renames", from, to, "--"];
 

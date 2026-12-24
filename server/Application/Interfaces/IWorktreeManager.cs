@@ -42,7 +42,7 @@ public interface IWorktreeManager
     Task<int> PruneStaleAsync(CancellationToken ct);
 
     /// <summary>
-    /// CARD-0147 S3: porcelain plus <c>git branch --list feat/card-*</c>, filtered by the shared delegate parser for one repo.
+    /// CARD-0147 S3: porcelain plus <c>git for-each-ref refs/heads/feat/card-*</c> (CARD-2711 item 4), filtered by the shared delegate parser for one repo.
     /// Default empty so existing test fakes compile unchanged. Detection only — never prune.
     /// </summary>
     Task<IReadOnlyList<DelegateWorktreeScanEntry>> ScanDelegateWorktreesAsync(

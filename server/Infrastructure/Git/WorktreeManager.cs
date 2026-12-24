@@ -280,15 +280,20 @@ public sealed partial class WorktreeManager : IWorktreeManager
                 GitFileExists: File.Exists(gitMarker) || Directory.Exists(gitMarker)));
         }
 
+        // CARD-2711 item 4: for-each-ref reads only refs/heads/feat/card-*, where git branch took 2 to 3 s and ~1.6 GB
+        // on a 51,000-ref repository. git, not libgit2: libgit2 read all refs to answer it (0.7 to 1.3 s and 62 MB
+        // allocated per call on a generated 51,000-ref repository), and its for-each-ref answer declines a glob anyway.
         var branches = await RunGitAsync(
-            repoFullPath, ["branch", "--list", "feat/card-*"], ct, throwOnError: false);
+            repoFullPath, ["for-each-ref", "--format=%(refname)", "refs/heads/feat/card-*"], ct, throwOnError: false,
+            useInProcess: false);
         if (branches.ExitCode == 0)
         {
             foreach (var raw in branches.Stdout.Replace("\r\n", "\n", StringComparison.Ordinal)
                          .Replace('\r', '\n')
                          .Split('\n'))
             {
-                var name = raw.Trim().TrimStart('*').Trim();
+                var name = raw.Trim();
+                name = name.StartsWith("refs/heads/", StringComparison.Ordinal) ? name["refs/heads/".Length..] : name;
                 if (!TryParseDelegateTaskBranch(name, out var shortId))
                     continue;
                 if (registeredBranches.Contains(name))
