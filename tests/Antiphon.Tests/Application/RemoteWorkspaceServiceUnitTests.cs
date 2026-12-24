@@ -147,7 +147,7 @@ public sealed class RemoteWorkspaceServiceUnitTests
         public Task<AgentTask?> ReadLockedTaskAsync(Guid taskId, CancellationToken ct) =>
             System.Threading.Tasks.Task.FromResult<AgentTask?>(null);
         public Task<AgentTaskEvent?> ReadLatestSlotLeaseAsync(Guid taskId, CancellationToken ct) => throw new NotSupportedException();
-        public Task RecordPathAsync(Guid taskId, int attempt, string runnerId, string path, bool replaceCheckout,
+        public Task RecordPathAsync(Guid taskId, int attempt, string? runnerId, string path, bool replaceCheckout,
             string? slotId, int? slotGeneration, CancellationToken ct) => throw new NotSupportedException();
         public Task<AgentTaskEvent?> ReadLatestDispatchEventAsync(Guid taskId, CancellationToken ct) => throw new NotSupportedException();
         public void AddEvent(AgentTaskEvent entry) => throw new NotSupportedException();

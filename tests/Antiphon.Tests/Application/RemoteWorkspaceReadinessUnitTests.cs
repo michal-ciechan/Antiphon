@@ -71,7 +71,7 @@ public sealed class RemoteWorkspaceReadinessUnitTests
             Task.FromResult(_events.Snapshot().Where(e => e.AgentTaskId == taskId && e.Type == AgentTaskEventType.WorkspaceSlotLeased)
                 .OrderByDescending(e => e.At).FirstOrDefault());
 
-        public Task RecordPathAsync(Guid taskId, int attempt, string runnerId, string path, bool replaceCheckout,
+        public Task RecordPathAsync(Guid taskId, int attempt, string? runnerId, string path, bool replaceCheckout,
             string? slotId, int? slotGeneration, CancellationToken ct)
         {
             _tasks.UpdateWhere(t => t.Id == taskId && t.Attempt == attempt && t.RunnerId == runnerId, t =>

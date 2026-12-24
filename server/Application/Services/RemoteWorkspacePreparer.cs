@@ -335,7 +335,7 @@ public sealed class RemoteWorkspacePreparer : IAsyncDisposable
                     ? $"{transport.Code}: {ex.Message}"
                     : ex.Message;
                 failure = $"The runner could not mirror the task branch ({reason}); the task stays Queued.";
-                if (!await remote.SupportsRepositoryMirrorsAsync(task.RunnerId, ct))
+                if (!string.IsNullOrEmpty(task.RunnerId) && !await remote.SupportsRepositoryMirrorsAsync(task.RunnerId, ct))
                     failure += $" Runner '{task.RunnerId}' does not advertise workspaceRepositoryV1 and mirrors only its primary repository; upgrade it (CARD-0727) or pin another runner.";
             }
 
@@ -357,7 +357,7 @@ public sealed class RemoteWorkspacePreparer : IAsyncDisposable
                 AgentTaskId = taskId,
                 Type = slotHold ? AgentTaskEventType.Held : AgentTaskEventType.Warning,
                 Detail = slotHold
-                    ? $"{WorkspaceSlotCodes.Unavailable}: {bound}. Runner '{task.RunnerId}' has no workspace slot within its bound; the task stays Queued and is retried, never given a per-task mirror."
+                    ? $"{WorkspaceSlotCodes.Unavailable}: {bound}. Runner '{task.RunnerId ?? RunnerPlatformWire.DesktopId}' has no workspace slot within its bound; the task stays Queued and is retried, never given a per-task mirror."
                     : failure,
                 At = now,
             });

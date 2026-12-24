@@ -222,14 +222,17 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
     public async Task<MirrorBindingExpectation?> BeginMirrorPreparationAsync(
         IRemoteWorkspaceStore persistence, IUnitOfWork work, AgentTask task, string sha, string repository, CancellationToken ct)
     {
-        if (task.Attempt < 1 || string.IsNullOrWhiteSpace(task.RunnerId) || string.IsNullOrWhiteSpace(task.WorktreeBranch))
+        // CARD-2140 S2: a direct slot preparation is keyed to runner "desktop" and the direct runner's store.
+        var direct = WindowsSlotCheckout.IsDirectPending(task);
+        if (task.Attempt < 1 || !direct && string.IsNullOrWhiteSpace(task.RunnerId) || string.IsNullOrWhiteSpace(task.WorktreeBranch))
             return null;
-        var store = _runners.GetLiveStoreId(task.RunnerId);
+        var runnerId = direct ? RunnerPlatformWire.DesktopId : task.RunnerId!;
+        var store = direct ? await DirectStoreAsync(ct) : _runners.GetLiveStoreId(task.RunnerId);
         if (store is null)
             return null;
         var storeId = store.Value.ToString("D");
 
-        var existing = await persistence.FindPreparationAsync(task.Id, task.Attempt, task.RunnerId!, storeId, ct);
+        var existing = await persistence.FindPreparationAsync(task.Id, task.Attempt, runnerId, storeId, ct);
         if (existing is not null)
             return ExpectationFrom(existing);
 
@@ -239,7 +242,7 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
             TaskId = task.Id,
             Attempt = task.Attempt,
             PreparationId = Guid.NewGuid(),
-            RunnerId = task.RunnerId,
+            RunnerId = runnerId,
             RunnerStoreId = storeId,
             BindingId = Guid.Empty,
             RepositoryIdentity = repository,
@@ -317,8 +320,10 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
     public async Task<WorkspaceSlotDecision> ResolveSlotDecisionAsync(
         IRemoteWorkspaceStore persistence, IUnitOfWork work, AgentTask task, MirrorBindingExpectation? expectation, DateTime at, CancellationToken ct)
     {
-        var runner = await _runners.DescribeAsync(task.RunnerId, ct);
-        if (!_workspaceSlots || expectation is null || !AdvertisesSlots(runner))
+        // CARD-2140 S2 (D-3): the direct transport offers slot leases only, so its decision is always a slot.
+        var direct = WindowsSlotCheckout.IsDirectPending(task);
+        var runner = direct ? null : await _runners.DescribeAsync(task.RunnerId, ct);
+        if (expectation is null || !direct && (!_workspaceSlots || !AdvertisesSlots(runner)))
             return new WorkspaceSlotDecision(false, "ineligible");
 
         var preparation = "preparation=" + expectation.PreparationId.ToString("D");
@@ -334,7 +339,7 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
             return new WorkspaceSlotDecision(slot, reason, true, last.At);
         }
 
-        var decision = DecideSlot(task, runner) with { Recorded = true, At = at };
+        var decision = (direct ? new WorkspaceSlotDecision(true, "direct") : DecideSlot(task, runner)) with { Recorded = true, At = at };
         persistence.AddEvent(new AgentTaskEvent
         {
             Id = Guid.NewGuid(),
@@ -367,8 +372,10 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
         });
     }
 
-    private static bool AdvertisesSlots(RunnerDescriptor? runner) =>
-        runner?.Capabilities?.Features?.Contains(RunnerCapabilityFeatures.WorkspaceSlotV1, StringComparer.Ordinal) == true;
+    private static bool AdvertisesSlots(RunnerDescriptor? runner) => AdvertisesSlots(runner?.Capabilities);
+
+    private static bool AdvertisesSlots(RunnerCapabilitiesDto? capabilities) =>
+        capabilities?.Features?.Contains(RunnerCapabilityFeatures.WorkspaceSlotV1, StringComparer.Ordinal) == true;
 
     /// <summary>
     /// Asks the runner for a mirror of the pushed branch. When <paramref name="expectation"/> is
@@ -400,6 +407,8 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
 
         if (!DelegateBranchName.TryParse(branch, out var selected) || selected.ShortId != task.Id.ToString("N")[..8])
             throw new ConflictException("delegate_branch_identity_mismatch");
+        if (WindowsSlotCheckout.IsDirectPending(task))
+            return await LeaseDirectSlotAsync(task, new(branch, sentSha, MirrorName(task.Id), sentRepository, binding), expectation, ct);
         var client = Remote(task.RunnerId);
         if (selected.CardNumber is not null)
         {
@@ -415,6 +424,29 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
             request = request with { Slot = true, Cold = task.WorkspaceColdReset };
         var response = await client.MirrorWorkspaceAsync(request, ct);
         return new RemoteWorkspaceMirrorResult(response.Path, response.Binding, expectation, response.SlotId, response.Generation);
+    }
+
+    /// <summary>
+    /// CARD-2140 S2. Leases a desktop slot from the direct runner for a committed preparation. The direct engine
+    /// parses both branch forms, so no card-branch capability is asked. A slot inside the task's repository or
+    /// working directory (the production checkout) is refused before it can be recorded or launched in.
+    /// </summary>
+    private async Task<RemoteWorkspaceMirrorResult> LeaseDirectSlotAsync(AgentTask task, PhoneHomeWorkspaceMirrorRequest request,
+        MirrorBindingExpectation? expectation, CancellationToken ct)
+    {
+        if (_directSlots is null || expectation is null || request.Binding is null)
+            throw new ConflictException("The direct runner has no slot store for this preparation.", "direct_slot_store_unavailable");
+        var response = await _directSlots.LeaseWorkspaceSlotAsync(request with { Slot = true, Cold = task.WorkspaceColdReset }, ct);
+        if (WorkspacePath.IsWithinRoot(response.Path, task.RepoPath ?? "")
+            || WorkspacePath.IsWithinRoot(response.Path, task.WorkingDirectory ?? ""))
+            throw new ConflictException("The direct runner returned a slot inside the task's checkout.", "direct_slot_path_in_checkout");
+        return new RemoteWorkspaceMirrorResult(response.Path, response.Binding, expectation, response.SlotId, response.Generation);
+    }
+
+    private async Task<Guid?> DirectStoreAsync(CancellationToken ct)
+    {
+        var capabilities = _directSlots is null ? null : await _directSlots.GetCapabilitiesAsync(ct);
+        return capabilities?.WorkspaceStoreId is { } store && store != Guid.Empty && AdvertisesSlots(capabilities) ? store : null;
     }
 
     /// <summary>Capture the client before checking the store so reconnect cannot redirect this command to a new store.</summary>
