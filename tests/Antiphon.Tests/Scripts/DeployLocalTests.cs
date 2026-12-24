@@ -494,18 +494,20 @@ public sealed class DeployLocalTests
             VerifyDevStack = (options, host) => DevStackVerify.Run(options, host, world),
         };
 
-        var run = Deploy(world, Host(world, launcher, appData), steps, "--no-build");
+        var run = Deploy(world, Host(world, launcher, appData), steps);
 
         run.Exit.ShouldBe(DeployLocal.Ok, run.Output);
         run.Output.ShouldContain("AppHost restarted - dashboard http://127.0.0.1:9/, backend healthy, server " + AppHostWorld.Head + ".");
         run.Output.ShouldContain("Antiphon dev stack verified - all checks passed.");
         run.Lines[^2..].ShouldBe(["EF migrations verified: 1 source and database history entries.", "DEPLOY VERDICT: ok"]);
         var lookup = world.IndexOf("docker inspect");
-        var launch = world.IndexOf("launch");
+        var launch = world.IndexOf("run schtasks.exe /Run /TN Antiphon AppHost");
         var verify = world.IndexOf("run docker version");
         var query = world.IndexOf("docker psql");
         (lookup >= 0 && launch > lookup && verify > launch && query > verify).ShouldBeTrue($"lookup={lookup} launch={launch} verify={verify} query={query}");
-        world.CliStarts.ShouldHaveSingleItem().ShouldBe(["dev-aspire", "--no-build"]);
+        // CARD-0427: the in-process restart relaunches through the logon task, never a CLI child.
+        world.Count("run schtasks.exe /Run /TN Antiphon AppHost").ShouldBe(1);
+        world.CliStarts.ShouldBeEmpty();
         world.Trace.ShouldNotContain(row => row.Contains("playwright", StringComparison.OrdinalIgnoreCase), "the deploy verifies without a browser smoke");
         File.Exists(world.LogPath("apphost.restart.lock")).ShouldBeFalse("a healthy restart removes its lock");
     }

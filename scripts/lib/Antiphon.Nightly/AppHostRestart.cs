@@ -10,17 +10,21 @@
 //     [--what-if]
 //
 // dev-aspire launches a new AppHost but does not stop an old one, so this command tears down first and then starts the
-// dev-aspire command detached (this CLI's run copy; unit 37 ported dev-aspire.ps1). The session runner on 17204 is preserved
+// "Antiphon AppHost" scheduled task (schtasks /Run; CARD-0427), whose autostart-apphost action runs dev-aspire outside the
+// caller's process tree: a relaunch started by this process would die with an agent session's kill-on-close Job. Before any
+// lock or stop it refuses (exit 3) a task that is missing, disabled (CARD-1744 maintenance), unreadable or already running,
+// and --no-build or --allow-worktree without --stop-only (the task's action is fixed). The session runner on 17204 is preserved
 // (it survives AppHost restarts; the new AppHost adopts it). It is the only actor that kills: it takes
 // logs/apphost.restart.lock for the whole run and refuses (exit 3, nothing killed) while that lock or logs/apphost.launch.lock
 // is held (CARD-0075). A no-progress timeout (exit 1) or a DCP timeout (exit 4)
-// leaves the restart lock on disk for LockMaxAgeMinutes, because the spawned launch may still be coming up (CARD-0310);
-// exit 0, a failed build and a dead launch remove it.
+// leaves the restart lock on disk for LockMaxAgeMinutes, because the task's launch may still be coming up (CARD-0310);
+// exit 0, a failed task start, a failed build, a task that ended non-zero and a dead launch remove it.
 //
 // Exit codes: 0 restarted, dashboard up, /health 200 and /api/version naming the intended HEAD (also --stop-only finished);
-// 1 failed (build failed, launcher or AppHost exited, no progress for --timeout-sec, or --max-wait-sec reached); 3 refused (a
-// linked or unverifiable worktree, a phone-home configuration, SHA admission, a launch or restart in flight, --what-if
-// without --stop-only; nothing was killed); 4 Aspire's DCP dependency check timed out; 5 server build unverified (health
+// 1 failed (schtasks /Run failed, build failed, the task ended non-zero or the AppHost exited, no progress for --timeout-sec,
+// or --max-wait-sec reached); 3 refused (a linked or unverifiable worktree, a phone-home configuration, the task admission,
+// --no-build or --allow-worktree or --what-if without --stop-only, SHA admission, a launch or restart in flight; nothing was
+// killed); 4 Aspire's DCP dependency check timed out; 5 server build unverified (health
 // succeeded but /api/version did not name the intended SHA; the lock is kept and the child left running). Usage 2.
 //
 // Every observation of the machine is IAppHostPlatform's; the clock, the sleep and git are the host's. Plain C#: no
@@ -46,7 +50,7 @@ namespace Antiphon.Nightly
         private static readonly string[] Valued = { "--timeout-sec", "--max-wait-sec", "--lock-max-age-minutes", "--expected-server-sha", "--graceful-stop-timeout-sec" };
         private static readonly string[] Switches = { "--no-build", "--allow-worktree", "--skip-graceful-stop", "--stop-only", "--what-if" };
 
-        /// <summary>Pass --no-build to dev-aspire (skip restore and npm).</summary>
+        /// <summary>Accepted only with StopOnly (CARD-0427: the task's action is fixed); without it the restart refuses.</summary>
         public bool NoBuild { get; init; }
 
         /// <summary>The no-progress window of the health wait, in seconds (CARD-1680).</summary>
@@ -58,7 +62,7 @@ namespace Antiphon.Nightly
         /// <summary>A lock older than this is ignored.</summary>
         public int LockMaxAgeMinutes { get; init; } = AppHost.LockMaxAgeMinutes;
 
-        /// <summary>Allow a linked worktree to control the shared local stack.</summary>
+        /// <summary>Allow a linked worktree to stop the shared local stack (StopOnly only; CARD-0427: without it the restart refuses).</summary>
         public bool AllowWorktree { get; init; }
 
         /// <summary>The full SHA that must equal the checkout's HEAD; empty: that HEAD.</summary>
@@ -115,6 +119,7 @@ namespace Antiphon.Nightly
             var files = platform.Files;
             var root = options.RepoRoot;
             var restartBegan = host.UtcNow;
+            AppHostTaskRun taskBefore = null;
             void Say(string line) => host.Out.WriteLine(line);
 
             var worktree = AppHostWorktree.Classify(host, files, root);
@@ -131,6 +136,13 @@ namespace Antiphon.Nightly
                 if (refusal != null)
                 {
                     Say(refusal);
+                    return 3;
+                }
+                var admission = TaskAdmission(options, platform, out taskBefore);
+                if (admission != null)
+                {
+                    Say(admission);
+                    Say("  Nothing was killed.");
                     return 3;
                 }
             }
@@ -203,7 +215,7 @@ namespace Antiphon.Nightly
             var state = new RestartState { Output = host.Out };
             try
             {
-                return Restart(options, host, platform, state, new RestartPaths(root, logDir, pidFile, urlFile, logFile, launchLock, restartLock, watchdogLog), restartBegan);
+                return Restart(options, host, platform, state, new RestartPaths(root, logDir, pidFile, urlFile, logFile, launchLock, restartLock, watchdogLog), restartBegan, taskBefore);
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is InvalidOperationException || e is System.ComponentModel.Win32Exception
                 || e is PlatformNotSupportedException || e is ArgumentException)
@@ -216,6 +228,56 @@ namespace Antiphon.Nightly
             {
                 held.Release(state.KeepLock);
             }
+        }
+
+        // CARD-0427 D-2..D-4: one read of the logon task, before any lock or stop; the refusal line, or null to go ahead.
+        private static string TaskAdmission(AppHostRestartOptions options, IAppHostPlatform platform, out AppHostTaskRun before)
+        {
+            before = null;
+            const string task = "'" + AppHost.LogonTaskName + "'";
+            if (options.NoBuild)
+                return "REFUSED: --no-build is only valid with --stop-only: the relaunch runs scheduled task " + task + ", whose action is fixed (CARD-0427).";
+            if (options.AllowWorktree)
+                return "REFUSED: --allow-worktree is only valid with --stop-only: scheduled task " + task + " launches the checkout it was registered from (CARD-0427).";
+            var info = platform.Task(AppHost.LogonTaskName);
+            if (info.State == "Missing")
+                return "REFUSED: scheduled task " + task + " is not registered; the relaunch needs it. Register it with scripts\\antiphon.cmd install-autostart --apphost-only.";
+            if (info.State == "Disabled")
+                return "REFUSED: scheduled task " + task + " is disabled (AppHost maintenance, CARD-1744); restart-apphost never bypasses it. Enable the task first if the AppHost should run.";
+            if (info.State != "Enabled")
+                return "REFUSED: scheduled task " + task + " could not be read: " + info.Detail;
+            before = platform.TaskRun(AppHost.LogonTaskName);
+            if (before.Running == true)
+                return "REFUSED: scheduled task " + task + " is running: a launch is already in flight. Wait for it, then check http://localhost:17202/health.";
+            if (before.Running == null)
+                return "REFUSED: scheduled task " + task + " could not be read: its run state is unknown.";
+            return null;
+        }
+
+        // CARD-0427 D-5/D-7: the started task as the wait's child. It has ended when a fresh read shows it not running, a last
+        // run other than the admission read's, and a result; a non-zero end counts only while no fresh AppHost (this launch's
+        // pid file) is alive, since autostart-apphost gives up on health after 180 s while a slow launch may still come up.
+        // ExitCode is the result the last HasExited read saw. Stop ends the task.
+        private sealed class TaskLaunch(IAppHostPlatform platform, AppHostTaskRun before, Func<bool> freshAlive) : IAppHostChild
+        {
+            private int? _result;
+
+            public int Pid => 0;
+
+            public bool HasExited
+            {
+                get
+                {
+                    var now = platform.TaskRun(AppHost.LogonTaskName);
+                    var ended = now.Running == false && now.LastRunUtc != before.LastRunUtc && now.LastResult.HasValue;
+                    _result = ended ? now.LastResult : null;
+                    return ended && (now.LastResult == 0 || !freshAlive());
+                }
+            }
+
+            public int? ExitCode => _result;
+
+            public void Stop() => platform.Run("schtasks.exe", new[] { "/End", "/TN", AppHost.LogonTaskName }, 30);
         }
 
         private sealed class RestartState
@@ -244,7 +306,8 @@ namespace Antiphon.Nightly
         private sealed record RestartPaths(string Root, string LogDir, string PidFile, string UrlFile, string LogFile, string LaunchLock,
             string RestartLock, string WatchdogLog);
 
-        private static int Restart(AppHostRestartOptions options, NightlyHost host, IAppHostPlatform platform, RestartState state, RestartPaths paths, DateTime restartBegan)
+        private static int Restart(AppHostRestartOptions options, NightlyHost host, IAppHostPlatform platform, RestartState state, RestartPaths paths, DateTime restartBegan,
+            AppHostTaskRun taskBefore)
         {
             var files = platform.Files;
             void Say(string line) => state.Output.WriteLine(line);
@@ -363,27 +426,35 @@ namespace Antiphon.Nightly
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
             AppHostLaunchLog.Rotate(files, paths.LogFile);
 
-            // 5) Relaunch detached; dev-aspire backgrounds the AppHost.
-            Say("  launching dev-aspire" + (options.NoBuild ? " --no-build" : "") + "...");
-            var devArguments = new List<string> { "dev-aspire" };
-            if (options.NoBuild) devArguments.Add("--no-build");
-            if (options.AllowWorktree) devArguments.Add("--allow-worktree");
-            var tag = Guid.NewGuid().ToString("N");
-            var launcherOut = files.Path.Combine(paths.LogDir, "apphost-launcher-" + tag + ".out");
-            var launcherErr = files.Path.Combine(paths.LogDir, "apphost-launcher-" + tag + ".err");
+            // 5) Relaunch through the logon task (CARD-0427): Task Scheduler owns the launch, outside this process's Job.
+            Say("  starting scheduled task '" + AppHost.LogonTaskName + "'...");
+            var taskLog = files.Path.Combine(paths.LogDir, "autostart-apphost.log");
             DateTime? stalePidStamp = files.File.Exists(paths.PidFile) ? files.File.GetLastWriteTimeUtc(paths.PidFile) : null;
-            var child = platform.StartCli(devArguments, launcherOut, launcherErr);
+            var started = platform.Run("schtasks.exe", new[] { "/Run", "/TN", AppHost.LogonTaskName }, 30);
+            if (started.TimedOut || started.ExitCode != 0)
+            {
+                var first = (started.Output ?? "").Split('\n').Select(line => line.Trim()).FirstOrDefault(line => line.Length > 0) ?? "";
+                Say("AppHost task '" + AppHost.LogonTaskName + "' did not start (schtasks " + (started.TimedOut ? "timed out" : "exit " + started.ExitCode.ToString(CultureInfo.InvariantCulture))
+                    + "): " + first);
+                Say("  The AppHost is stopped. Fix the cause, then run: Start-ScheduledTask -TaskName '" + AppHost.LogonTaskName + "'");
+                return 1;
+            }
             state.KeepLock = true;
+            var child = new TaskLaunch(platform, taskBefore, () =>
+            {
+                var fresh = LaunchedPid(files, paths.PidFile, stalePidStamp);
+                return fresh.HasValue && platform.Holder(fresh.Value) == AppHostHolder.Alive;
+            });
 
-            return Wait(options, host, platform, state, paths, child, expectedSha, launcherOut, launcherErr, stalePidStamp);
+            return Wait(options, host, platform, state, paths, child, expectedSha, taskLog, stalePidStamp);
         }
 
         // 6) The dashboard URL, backend health and the intended loaded SHA. CARD-1680: TimeoutSec is a no-progress window; log or
-        // launcher output growth, the URL file, the server port opening, the dashboard's first answer (CARD-1806) or a non-200
+        // task log growth, the URL file, the server port opening, the dashboard's first answer (CARD-1806) or a non-200
         // /health answer restart it, up to MaxWaitSec from the launch. Progress is not credited once /health answers 200: the SHA
         // check then has the rest of the current window.
         private static int Wait(AppHostRestartOptions options, NightlyHost host, IAppHostPlatform platform, RestartState state, RestartPaths paths,
-            IAppHostChild child, string expectedSha, string launcherOut, string launcherErr, DateTime? stalePidStamp)
+            IAppHostChild child, string expectedSha, string taskLog, DateTime? stalePidStamp)
         {
             var files = platform.Files;
             void Say(string line) => state.Output.WriteLine(line);
@@ -393,7 +464,7 @@ namespace Antiphon.Nightly
             var deadline = waitStarted.AddSeconds(options.TimeoutSec);
             var lastProgressAt = waitStarted;
             var lastProgress = "launch started";
-            var progressFiles = new[] { paths.LogFile, launcherOut, launcherErr, paths.UrlFile };
+            var progressFiles = new[] { paths.LogFile, taskLog, paths.UrlFile };
             var snapshot = AppHostLaunchLog.Snapshot(platform, progressFiles);
             var waitEnd = "no-progress";
             string dashUrl = null;
@@ -461,7 +532,7 @@ namespace Antiphon.Nightly
                             child.Stop();
                             Say("AppHost process " + launched.Value.ToString(CultureInfo.InvariantCulture)
                                 + " exited before health was confirmed and nothing listens on 17202; removing this restart's lock.");
-                            Say("  check: Get-Content '" + paths.LogFile + "' -Tail 40; launcher output: " + launcherOut + "; stderr: " + launcherErr);
+                            Say("  check: Get-Content '" + paths.LogFile + "' -Tail 40; task output: " + taskLog);
                             return 1;
                         }
                     }
@@ -535,8 +606,9 @@ namespace Antiphon.Nightly
             if (!backendEverHealthy && launcherFailure.HasValue)
             {
                 state.KeepLock = false;
-                Say("AppHost launcher exited " + launcherFailure.Value.ToString(CultureInfo.InvariantCulture) + " before health was confirmed; removing this restart's lock.");
-                Say("  launcher output: " + launcherOut + "; stderr: " + launcherErr);
+                Say("AppHost task '" + AppHost.LogonTaskName + "' ended with result " + launcherFailure.Value.ToString(CultureInfo.InvariantCulture)
+                    + " before health was confirmed; removing this restart's lock.");
+                Say("  task output: " + taskLog);
                 return 1;
             }
             if (dashUrl != null && backendHealthy && verified)
@@ -579,7 +651,7 @@ namespace Antiphon.Nightly
             }
             Say("AppHost did not come up within " + waited.ToString(CultureInfo.InvariantCulture) + "s - check '" + paths.LogFile + "'.");
             Say(summary);
-            Say("  NOTE: the dev-aspire this command spawned may STILL be launching (its own");
+            Say("  NOTE: the dev-aspire the AppHost task started may STILL be launching (its own");
             Say("  budget is longer than " + waited.ToString(CultureInfo.InvariantCulture) + "s). Do not re-run blind - re-running kills a");
             Say("  DCP that is still coming up (CARD-0075). Check " + paths.LaunchLock + " first.");
             Say("  Leaving " + paths.RestartLock + " for LockMaxAgeMinutes. Do not delete it to force a retry.");
