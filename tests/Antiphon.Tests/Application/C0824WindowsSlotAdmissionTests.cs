@@ -445,7 +445,8 @@ public sealed class C0824WindowsSlotAdmissionTests
         task.Attempt.ShouldBe(2);
         task.Status.ShouldBe(AgentTaskStatus.Queued, "a direct slot attempt without its own lease never launches");
         rig.Sink.Specs.Count.ShouldBe(launches);
-        var held = (await rig.EventsAsync(taskId, AgentTaskEventType.Held)).ShouldNotBeEmpty();
+        var held = await rig.EventsAsync(taskId, AgentTaskEventType.Held);
+        held.ShouldNotBeEmpty();
         held[^1].Detail.ShouldStartWith("Held: direct_slot_rearm_held: ");
     }
 
