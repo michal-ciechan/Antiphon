@@ -29257,7 +29257,8 @@
     {
       "path": "scripts/lib/Antiphon.Nightly/AppHostAutostart.cs",
       "classes": [
-        "LinuxServerRestartGateTests"
+        "LinuxServerRestartGateTests",
+        "SourceRevisionStampContractTests"
       ]
     },
     {
