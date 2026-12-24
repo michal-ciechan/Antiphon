@@ -24,9 +24,9 @@ describe('a session in the transcript viewer', () => {
     expect(doc.totals.tokens).toMatchObject({ input: 9_800, output: 3_050 })
     expect(doc.groups[0].steps.filter((s) => s.tokens)).toHaveLength(2)
   })
-  it('says its text is not masked, in the files too', () => {
-    expect(doc.masked).toBe(false)
-    expect(JSON.parse(callsFile(doc).text)).toMatchObject({ keysMasked: false })
+  it('says its text is masked by the server, in the files too', () => {
+    expect(doc.masked).toBe(true)
+    expect(JSON.parse(callsFile(doc).text)).toMatchObject({ keysMasked: true })
   })
   it('lists what mattered', () => {
     expect(keyMoments(doc).map((m) => m.text)).toEqual([

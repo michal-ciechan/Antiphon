@@ -24,7 +24,7 @@ export function readerFromEntries(entries: TranscriptEntryDto[], name: string): 
   const missing = steps.filter((s) => s.kind === 'tool' && s.output === null && !s.running).length
   const cut = steps.filter((s) => cutOff(s.input) || cutOff(s.output)).length
   return {
-    masked: false, name, state: working ? 'running' : last?.state ?? 'done', reason: last?.reason ?? null, groups, steps,
+    masked: true, name, state: working ? 'running' : last?.state ?? 'done', reason: last?.reason ?? null, groups, steps,
     source: entries, startMs: ts(entries.find((e) => e.timestamp)), prompt: turns.find((t) => t.prompt)?.prompt?.text ?? null, answer,
     promptCut: false, answerCut: false,
     totals: { model: null, tokens: sumTokens(groups.map((g) => g.head.tokens)), costUsd: null, durationMs: null, exitCode: null },

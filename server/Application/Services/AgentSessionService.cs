@@ -2800,7 +2800,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         var entries = await _store.TranscriptSinceAsync(sessionId, since, ct);
 
         var last = entries.Count > 0 ? entries[^1].Sequence : since;
-        return new SessionTranscriptDto(sessionId, entries, last);
+        return new SessionTranscriptDto(sessionId, entries.Select(SessionTranscriptRedaction.Mask).ToList(), last);
     }
 
     private async Task<Card> LoadCardAsync(Guid cardId, CancellationToken ct)

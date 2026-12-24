@@ -112,7 +112,7 @@ public sealed partial class DiagnosticsRedactor
     [GeneratedRegex(@"\d{8,}:[A-Za-z0-9_-]{35}", RegexOptions.CultureInvariant)]
     private static partial Regex TelegramBotTokenRegex();
 
-    [GeneratedRegex(@"Password=[^;]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"Password=[^;\r\n]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ConnectionStringPasswordRegex();
 
     [GeneratedRegex(@"[A-Za-z]:\\Users\\[^\\/\s]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]

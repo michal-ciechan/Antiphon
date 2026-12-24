@@ -259,6 +259,11 @@ public partial class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         {
             AgentSessionId = sessionId, Sequence = 1, Kind = TranscriptKinds.UserPrompt, Text = brief.Goal, CreatedAt = now,
         });
+        var pat = "ghp_" + new string('a', 36);
+        db.TranscriptEntries.Add(new TranscriptEntry
+        {
+            AgentSessionId = sessionId, Sequence = 2, Kind = TranscriptKinds.AssistantText, Text = $"used {pat}", CreatedAt = now,
+        });
         db.SessionQueuedMessages.Add(new SessionQueuedMessage
         {
             Id = Guid.NewGuid(), AgentSessionId = sessionId, ExecutionTaskId = taskId, Body = brief.Goal,
@@ -269,7 +274,10 @@ public partial class ReviewSignInApiTests(ReviewSignInApiTests.Factory factory)
         var detail = await boss.GetFromJsonAsync<JsonElement>($"/api/agent-tasks/{taskId}");
         detail.GetProperty("goal").GetString()!.ShouldContain(pack);
         detail.GetProperty("result").GetString().ShouldBe(report);
-        (await boss.GetStringAsync($"/api/sessions/{sessionId}/transcript")).ShouldContain(pack);
+        var transcript = await boss.GetStringAsync($"/api/sessions/{sessionId}/transcript");
+        transcript.ShouldContain(pack);
+        transcript.ShouldContain("used ghp_***");
+        transcript.ShouldNotContain(pat);
         (await boss.GetStringAsync($"/api/sessions/{sessionId}/messages")).ShouldContain(pack);
         var legacy = await boss.GetFromJsonAsync<JsonElement>($"/api/agent-tasks/{legacyTask}");
         legacy.GetProperty("goal").GetString().ShouldBe("Legacy review fixture");

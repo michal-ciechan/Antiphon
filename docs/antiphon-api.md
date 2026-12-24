@@ -490,7 +490,7 @@ POST   /api/agents/{id}/queue   PATCH /api/agents/{id}/queue   DELETE /api/agent
 
 POST   /api/sessions                         launch an interactive session
 GET    /api/sessions/{id}/buffer             the screen mirror
-GET    /api/sessions/{id}/transcript         normalized transcript entries
+GET    /api/sessions/{id}/transcript         normalized transcript entries; keys and passwords of a known shape are hidden here and in the live push (best effort)
 GET    /api/sessions/{id}/transcript/trace?format=otlp|jsonl&content=true  the same stored entries as one OTLP/JSON (default) or JSONL trace (GitHub #147): trace id = session id, root invoke_agent {definition}, chat / execute_tool spans and compaction, prompt, thinking and turn-end events; text only with content=true (redacted, capped); no-store; 404 unknown session, 422 other format. Span model: features/012-review-engine/api.md "Transcript traces"
 POST   /api/sessions/{id}/input              type into the session
 GET    /api/sessions/{id}/commands           the slash-command catalogue for this session
