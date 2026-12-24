@@ -35,7 +35,7 @@
   <ItemGroup>
     <!-- Helpers Antiphon.Tests still uses: they stay there and are compiled here by link (CARD-1729 phase 4 pattern). -->
     <Compile Include="..\Antiphon.Tests\TestHelpers\GitProcessSpawnLimit.cs" Link="TestHelpers\GitProcessSpawnLimit.cs" />
-    <Compile Include="..\Antiphon.Tests\TestHelpers\GitSubcommand.cs" Link="TestHelpers\GitSubcommand.cs" />
+    <Compile Include="..\Antiphon.Tests.Support\TestHelpers\GitSubcommand.cs" Link="TestHelpers\GitSubcommand.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\InterruptedWorktreeCreation.cs" Link="TestHelpers\InterruptedWorktreeCreation.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\LandingEvidence.cs" Link="TestHelpers\LandingEvidence.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\LandingFixtureGitInProcess.cs" Link="TestHelpers\LandingFixtureGitInProcess.cs" />
@@ -43,6 +43,5 @@
     <Compile Include="..\Antiphon.Tests\TestHelpers\LibGit2ConfigIsolation.cs" Link="TestHelpers\LibGit2ConfigIsolation.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\LibGit2ConfigIsolationAssemblyHook.cs" Link="TestHelpers\LibGit2ConfigIsolationAssemblyHook.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\ProcessSpawnLimit.cs" Link="TestHelpers\ProcessSpawnLimit.cs" />
-    <Compile Include="..\Antiphon.Tests\TestHelpers\RecordingLogger.cs" Link="TestHelpers\RecordingLogger.cs" />
   </ItemGroup>
 </Project>

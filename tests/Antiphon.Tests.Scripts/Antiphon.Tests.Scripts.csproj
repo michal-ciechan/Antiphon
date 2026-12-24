@@ -103,7 +103,6 @@
     <Compile Include="../Antiphon.Tests/Scripts/Server2ServerDeployWorld.cs" Link="Scripts/Server2ServerDeployWorld.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/C1514Support.cs" Link="TestHelpers/C1514Support.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/C545World.cs" Link="TestHelpers/C545World.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/GitIndexModes.cs" Link="TestHelpers/GitIndexModes.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs" Link="TestHelpers/GitProcessSpawnLimit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolation.cs" Link="TestHelpers/LibGit2ConfigIsolation.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" Link="TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" />

@@ -686,3 +686,11 @@ LandingSafetyHarness, LandingProtocolHarness and ControlledLandingGit move to An
 The cached git template of LandingGitFixture is keyed by the build of the assembly that holds the fixture. LandNonCodeSkipTests adds its own assembly to the key of its graph template, because its seeding code no longer shares that assembly.
 
 By the text trace 27 of the 65 AgentTaskLand classes, about 507 of 1,449 cases, need nothing more from Antiphon.Tests, against 12 classes and 199 cases before. The rest mostly wait for small helpers: LandMonitorTestServices, GitSubcommand, LandHalfResetFixture, RecordingLogger, Card0452LandingCases, LandObservation, LandOutcomeDeliveryHarness and TwoOwnerLandingWorld. AgentTaskLandRecoveryTests, AgentTaskLandCheckpointWorkerTests and AgentTaskLandNotificationRecoveryTests start crash workers and stay with the registry. The harness starts git, so a class that moves keeps its process limiter.
+
+### Seam step 3 — The small landing helpers
+
+After step 2 most landing classes waited for a few small helpers. LandMonitorTestServices, GitSubcommand, LandHalfResetFixture, Card0452LandingCases, LandObservation, LandOutcomeDeliveryHarness, LandReceiptScanHarness and TwoOwnerLandingWorld move to Antiphon.Tests.Support. ReceiptScanRecognizer moves with LandReceiptScanHarness, the only extra file. RecordingLogger and GitIndexModes need no server type, so they move to Antiphon.Tests.Support.Core. Nothing in the files changes.
+
+Six links go away because those projects already reference a support library: RecordingLogger in the AgentTui, PhoneHome, ReviewWeb, Server.Git and Tui test projects and GitIndexModes in Antiphon.Tests.Scripts. Antiphon.Server.Git.Tests keeps one link, to GitSubcommand at its new path, because that helper reads a server type and the project does not reference Antiphon.Tests.Support.
+
+No moved file or caller finds a child process or a cached template through the assembly of a moved type. By the text trace 49 of the 65 AgentTaskLand classes, about 1,041 of 1,449 cases, need nothing more from Antiphon.Tests. A later split must also follow the reverse direction. AgentTaskWorktreeContinuityTests calls helpers of AgentTaskLandStageOutcomeTests, and LandingAdmissionControlTests and LandingRemovalControlTests run cases of the admission and removal classes.
