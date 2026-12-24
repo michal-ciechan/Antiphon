@@ -2418,15 +2418,23 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         var diff = await SlotGitAsync(entry.Path, ct, "diff", "HEAD", "--binary");
         var untracked = await SlotGitAsync(entry.Path, ct, "ls-files", "--others", "--exclude-standard");
         var commits = await SlotGitAsync(entry.Path, ct, "log", "-p", "--binary", "HEAD", "--not", "--remotes=origin");
-        if (diff.ExitCode != 0 || untracked.ExitCode != 0)
+        if (diff.ExitCode != 0 || untracked.ExitCode != 0 || commits.ExitCode != 0)
             throw Refuse("The quarantined directory's diff could not be read; nothing was removed.");
         // CARD-2690: a stopped rebase or merge autostash, shown against the HEAD it was taken from.
+        // Only a missing entry is skipped: one that cannot be read or shown refuses like the diff.
         var autostash = "";
         var gitDir = await SlotGitAsync(entry.Path, ct, "rev-parse", "--absolute-git-dir");
         foreach (var name in AutostashFiles)
-            if (gitDir.ExitCode == 0 && ReadHistoryFile(gitDir.Stdout.Trim() + "/" + name, false, [], out var sha))
-                autostash += (await SlotGitAsync(entry.Path, ct, "show", "--binary", "--diff-merges=first-parent", sha!)).Stdout;
-        return (diff.Stdout, untracked.Stdout, commits.ExitCode == 0 ? commits.Stdout : "", autostash);
+        {
+            var file = gitDir.Stdout.Trim() + "/" + name;
+            if (gitDir.ExitCode == 0 && MissingEntry(file))
+                continue;
+            if (gitDir.ExitCode != 0 || !ReadHistoryFile(file, false, [], out var sha)
+                || await SlotGitAsync(entry.Path, ct, "show", "--binary", "--diff-merges=first-parent", sha!) is not { ExitCode: 0 } show)
+                throw Refuse("The quarantined directory's autostash " + name + " could not be read; nothing was removed.");
+            autostash += show.Stdout;
+        }
+        return (diff.Stdout, untracked.Stdout, commits.Stdout, autostash);
     }
 
     private void RetainLoss(QuarantinedDirectoryRecord entry, (string Diff, string Untracked, string Commits, string Autostash) loss)
