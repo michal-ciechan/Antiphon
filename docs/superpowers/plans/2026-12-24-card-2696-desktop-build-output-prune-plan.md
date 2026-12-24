@@ -127,17 +127,15 @@ N-1 and N-2 are green-only in CP-3: their hold assertions cannot fail while noth
 
 ### Checkpoints
 
-totalTimeoutMinutes: 25
-
 Lanes:
 - CP-1 and CP-2 run on the default Linux lane (server2 through the global default; no `--runner` or `--platform`), one row per committed revision in the Code worktree.
 - CP-3 needs Windows. Run it on the desktop lane (`--platform Windows`) against the Code tip: either a Windows Custom checkpoint task, or the Code task itself if it was placed there. A Linux run of CP-3 would skip every method (`row_failed`), so never import it into a Linux run.
 
 ```sh
-scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-24-card-2696-desktop-build-output-prune-plan.md --rows CP-1 --expected-source-sha "$(git rev-parse HEAD)" --row-timeout 20m --total-timeout 25m
+scripts/antiphon checkpoints run --plan docs/superpowers/plans/2026-12-24-card-2696-desktop-build-output-prune-plan.md --rows CP-1 --expected-source-sha "$(git rev-parse HEAD)"
 ```
 
-Use CP-2 on the S1–S3 tip. Use CP-3 on the desktop with `--row-timeout 30m --total-timeout 35m`. On exit 75, repeat `checkpoints wait --run <id>`. Slot exit 4 means the row did not run. Inspect each fresh `run.trx`. Require exactly the named methods and counts, no other prefix matches and no skips.
+Use CP-2 on the S1–S3 tip. Use CP-3 on the desktop. The importer derives the row and total timeouts from the estimates (Code 37d150a6: an explicit total of 25 minutes was refused as `checkpoint-total-below-derived`). On exit 75, repeat `checkpoints wait --run <id>`. Slot exit 4 means the row did not run. Inspect each fresh `run.trx`. Require exactly the named methods and counts, no other prefix matches and no skips.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | EstimatedMinutesWindows |
 |---|---|---|---|---|---|---|---:|---:|---:|

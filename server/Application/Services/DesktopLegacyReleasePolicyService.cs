@@ -43,6 +43,9 @@ public sealed class DesktopLegacyReleasePolicyService
 {
     public const string Scope = "desktop-legacy-release";
     public const string Lane = "DesktopLegacyPolicy";
+    /// <summary>CARD-2696: the build-output prune phase writes its own run and rows.</summary>
+    public const string PruneScope = "desktop-legacy-prune";
+    public const string PruneLane = "DesktopLegacyPrune";
     public const string ReleaseReason = "CARD-0824 S4a terminal>=48h";
     public const string MirrorOwnedReason = "runner_mirror_owned_by_retention";
     /// <summary>CARD-1714: the guarded removal refused before the move: a path the no-follow delete cannot open.</summary>
@@ -126,6 +129,8 @@ public sealed class DesktopLegacyReleasePolicyService
     internal static string RowCursorKey(Guid taskId) => "desktop-legacy:" + taskId.ToString("N");
 
     internal static string CheckCursorKey(Guid taskId) => "desktop-legacy-check:" + taskId.ToString("N");
+
+    internal static string PruneCursorKey(Guid taskId) => "desktop-legacy-prune:" + taskId.ToString("N");
 
     public Task<TickResult> RunTickAsync(CancellationToken ct, bool preview = false) =>
         RunTickCoreAsync(preview, scheduled: false, ct);

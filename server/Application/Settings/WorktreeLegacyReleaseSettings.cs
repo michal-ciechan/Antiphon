@@ -44,6 +44,15 @@ public sealed class WorktreeLegacyReleaseSettings
     /// </summary>
     public int SalvageRefRetentionDays { get; set; } = 30;
 
+    /// <summary>
+    /// CARD-2696: the tick also deletes old git-ignored bin, obj, bin-* and node_modules folders of finished trees it
+    /// does not release yet. Off by code default, on in server/appsettings.json. Re-read before every folder.
+    /// </summary>
+    public bool PruneBuildOutput { get; set; }
+
+    /// <summary>CARD-2696: both the task's CompletedAt and a folder's newest write must be at least this old.</summary>
+    public int PruneMinTerminalHours { get; set; } = 24;
+
     public string RecurringJobId { get; set; } = "antiphon:desktop-legacy-release";
 
     /// <summary>Five-field cron (UTC).</summary>
