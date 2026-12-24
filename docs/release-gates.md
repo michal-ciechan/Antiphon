@@ -797,8 +797,9 @@ admitted names.
    candidate's own checkout and scripts. Only the human may stop an active
    qualification; wait for its lock. For a fresh line use
    `impacted-classes --range <R>..<H> --release-uncapped --json` with first-cut
-   Impact and no carry, only if R is an admissible baseline; otherwise use the
-   approved earlier ancestor covering all owed work, or refuse. For an eligible
+   Impact and no carry, only if R is an admissible baseline per the ordinary Impact
+   rules; otherwise use the approved earlier ancestor covering all owed work, or
+   refuse. For an eligible
    same-line repair use the restart planner, prior failures first and only validated
    carry. Never import a later or divergent run.
 4. Require the matching journal, run ID, full pin, completed Windows execution,
@@ -807,32 +808,78 @@ admitted names.
    `publish-release --candidate-id <id> --impact-run <run> --release-root <root> --checkout-root <checkout> --what-if`
    and confirms admission and current rc designation at H. No write-mode publisher
    here. Red, missing proof, a moved pin or pending native work leaves R serving.
+   Preserve the run and route failures to Debug; only a new qualified pin can
+   replace this one.
 
 ### 3. Snapshot, build and activate
 
-1. **Operator** opens a window from an independent native Windows PowerShell session
-   outside agent Job Objects, with a rollback owner holding an independent shell, the
-   old source, receipts and a way to recover even if the API cannot dispatch; if
-   recovery depends solely on this server staying up, refuse the window. Follow
-   [restart ownership](orchestration-loop.md#orchestrator-operational-autonomy-restart-rollout).
-   No queued or active land, half-reset tree, conflicting maintenance, active
-   restart or launch lock. At handoff the remote selected tip is still H and the
-   healthy canonical build still R. A linked worktree or unowned change stops it.
-2. **Database operator** runs `scripts\antiphon.cmd deploy-local --report` at R and
-   requires exit 0 and `DEPLOY VERDICT: ok`. Use an unused owner-private destination
-   under an approved backup parent, outside sync and source. Preview with
-   `--what-if`, then run each command alone and inspect its result:
+1. **Operator** opens the window. Any failed check refuses the window:
+   1. Open an independent native Windows PowerShell session outside agent Job
+      Objects, then `Set-Location C:\src\Antiphon` (the canonical main checkout,
+      never a linked worktree).
+   2. Confirm the rollback owner has an independent shell, the old source, the
+      receipts and an authorized way to recover even if the API cannot dispatch. If
+      recovery depends solely on this server staying up, refuse the window.
+   3. Follow [restart ownership](orchestration-loop.md#orchestrator-operational-autonomy-restart-rollout).
+      Confirm no queued or active land and no conflicting maintenance.
+   4. Exclude concurrent deployments and database maintenance: the deployment and
+      database owners confirm none is running or due in the window. Record their names.
+   5. `Test-Path logs\apphost.restart.lock` and `Test-Path logs\apphost.launch.lock`
+      both print `False`.
+   6. `Test-Path C:\Antiphon\runner\phone-home.json` prints `False` (no phase-2
+      phone-home config).
+   7. `git status --porcelain` prints nothing (no half-reset tree or unowned change).
+   8. `git rev-parse HEAD` and `(Invoke-RestMethod 'http://localhost:17202/api/version').version`
+      both print R.
+   9. `git ls-remote origin refs/heads/<rc-line>` prints H.
+   10. Record runner identity and eligibility, the baseline for step 3.5:
+       `Invoke-RestMethod 'http://localhost:17202/api/session-runners' | ConvertTo-Json -Depth 8`,
+       then `scripts\antiphon.cmd runner-drain status --runner-id <runnerId>` for each
+       phone-home runner (`runnerStoreId`, `buildVersion`, `dispatchEligible`,
+       `acceptingNewWork`), then `(Invoke-RestMethod 'http://localhost:17204/capabilities').build.commitSha`
+       for the desktop runner.
+2. **Database operator** proves the snapshot source is the database the AppHost
+   uses, then snapshots it. Run each command alone at R and inspect its result. Any
+   discrepancy stops before the checkout changes:
+   1. `$null -eq [Environment]::GetEnvironmentVariable('ConnectionStrings__DefaultConnection','User')`
+      and the same with `'Machine'` both print `True` (nothing overrides the
+      AppHost user secret).
+   2. `scripts\antiphon.cmd deploy-local --report`, with no `--pg-container`
+      override. Require exit 0 and `DEPLOY VERDICT: ok`. This proves the AppHost
+      user secret's endpoint is published by `antiphon-server2-postgres-postgres-1`
+      on the verified `antiphon-server2` SSH Docker context. The admitted delta
+      leaves the migration tree identical at H.
+   3. Read the AppHost database name, never the password, and record it as `<verified-db>`:
 
-   ```powershell
-   scripts\antiphon.cmd postgres-snapshot --target server2 --plain --database <verified-db> --destination <window-dir> --execute
-   scripts\antiphon.cmd postgres-snapshot --target server2 --plain --database <verified-db> --destination <window-dir> --restore-drill --execute
-   ```
+      ```powershell
+      $b = [System.Data.Common.DbConnectionStringBuilder]::new(); $b.ConnectionString = (Get-Content "$env:APPDATA\Microsoft\UserSecrets\aspire-antiphon-apphost\secrets.json" -Raw | ConvertFrom-Json).'ConnectionStrings:DefaultConnection'; $b['Database']
+      ```
+
+   4. Pick `<window-dir>`: unused, owner-private, under an existing approved backup
+      parent, outside sync and source.
+   5. Preview, and require `step source: target=server2 container=antiphon-server2-postgres-postgres-1 context=antiphon-server2`
+      and `-d <verified-db>` in the `step dump` line:
+
+      ```powershell
+      scripts\antiphon.cmd postgres-snapshot --target server2 --plain --database <verified-db> --destination <window-dir> --what-if
+      ```
+
+   6. Snapshot. Require exit 0, one fresh `antiphon-<utc>.dump` and a matching
+      `snapshot-status.json`:
+
+      ```powershell
+      scripts\antiphon.cmd postgres-snapshot --target server2 --plain --database <verified-db> --destination <window-dir> --execute
+      ```
+
+   7. Drill. Require exit 0 and a scratch-only restore of that dump with matching
+      bytes and a plausible table count:
+
+      ```powershell
+      scripts\antiphon.cmd postgres-snapshot --target server2 --plain --database <verified-db> --destination <window-dir> --restore-drill --execute
+      ```
 
    `server2` is the snapshot tool's database target. Never default to desktop,
-   supply `--container` or copy a plain dump to a sync service. Require exit 0, one
-   fresh `antiphon-<utc>.dump` and a matching `snapshot-status.json`, and a
-   scratch-only drill that restores that dump with matching bytes and a plausible
-   table count. No live restore. Any discrepancy stops before the checkout changes.
+   supply `--container` or copy a plain dump to a sync service. No live restore.
 3. **Build owner** proves AppHost builds on native Windows at H while R still
    serves: reuse an equivalent exact-pin qualification build receipt, or in a clean
    isolated build checkout at H run
@@ -848,9 +895,9 @@ admitted names.
    binaries, second launcher, nested slot or `--no-build`.
 5. **Deployment owner** requires exit 0, dashboard and client, fresh health 200,
    canonical HEAD and production `/api/version.version` both exactly H, `land-v2`,
-   `verify-dev-stack --skip-browser`, authenticated service access, intact runner
-   eligibility and the agreed feature result, then `deploy-local --report` again
-   with unchanged history. A healthy predecessor, a descendant or an accepted
+   `verify-dev-stack --skip-browser`, authenticated service access, runner identity
+   and eligibility unchanged from the step 3.1 baseline, and the agreed feature
+   result, then `deploy-local --report` again with unchanged history. A healthy predecessor, a descendant or an accepted
    request alone cannot pass. Use only an approved canary for live evidence; never
    start or replace a person's conversation as a test.
 
@@ -861,6 +908,30 @@ admitted names.
   restart** record the actual service identity and handle exits as in
   [AppHost locks and exits](apphost-runbook.md#apphost-locks-and-exits). No blind
   retry, lock deletion or automatic revert on an infrastructure timeout.
+- **Checkout already at H, restart refused before shutdown.** Step 3.4 moved
+  canonical HEAD to H but R still serves, so any relaunch would start H without the
+  step 3.5 gates. The operator, in the canonical checkout, under the
+  [maintenance procedure](apphost-runbook.md#scheduled-tasks-and-deliberate-downtime):
+  1. Record the mismatch in the incident: `git rev-parse HEAD` (H) and
+     `(Invoke-RestMethod 'http://localhost:17202/api/version').version` (R).
+  2. `scripts\antiphon.cmd set-apphost-maintenance` (stops watchdog relaunch).
+  3. `Disable-ScheduledTask -TaskName 'Antiphon AppHost'` (stops logon relaunch).
+  4. Record a restart hold in the incident and tell every orchestrator: no
+     `restart-apphost` until the release owner lifts it.
+  5. When the window resumes at step 3.4 or recovery ends, run
+     `Enable-ScheduledTask -TaskName 'Antiphon AppHost'`, then
+     `scripts\antiphon.cmd set-apphost-maintenance --clear`, and lift the hold.
+- **H does not start and the server is down.** Nothing that needs this server can
+  run (dispatch, recovery tasks, receipts):
+  1. The independent recovery owner from step 3.1 takes over from their own shell.
+  2. Record the restart exit code, `Invoke-WebRequest 'http://localhost:17202/health'`
+     and the recorded last healthy pin R with its release receipt.
+  3. Apply steps 2 to 4 of the case above so nothing relaunches H.
+  4. Follow the attributable-regression recovery below from that shell; K's
+     tree must equal R's.
+  5. Missing authority, inability to qualify or unavailable server-dependent checks
+     require operator incident recovery. Record what is missing. Never invent a
+     receipt for a check that did not run.
 - **Attributable regression.** Follow [forward recovery](apphost-runbook.md#failed-startup-path-pick):
   a separate recovery task at the unchanged tip H runs `git revert --no-edit <H>`,
   gets independent review and requires the result **K** to have sole parent H and
