@@ -9,6 +9,16 @@ public sealed class TreeSitterReviewUnitSplitter : IReviewUnitSplitter
     private const int MaxSourceChars = 1_000_000;
     private const int MaxContainerDepth = 64;
 
+    // A new grammar also needs its library name in AntiphonKeepCurrentPlatformNativeAssets (Directory.Build.targets).
+    internal static readonly IReadOnlyDictionary<string, string> GrammarByExtension =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            [".py"] = "Python", [".pyi"] = "Python",
+            [".c"] = "C",
+            [".h"] = "Cpp", [".cc"] = "Cpp", [".cpp"] = "Cpp", [".cxx"] = "Cpp",
+            [".hh"] = "Cpp", [".hpp"] = "Cpp", [".hxx"] = "Cpp", [".ipp"] = "Cpp",
+        };
+
     public bool Supports(string path) => Grammar(path) is not null;
 
     public IReadOnlyList<ReviewUnitSpan> Split(string path, string text, int preferredMaxChars, CancellationToken ct)
@@ -72,13 +82,7 @@ public sealed class TreeSitterReviewUnitSplitter : IReviewUnitSplitter
                 yield return import;
     }
 
-    private static string? Grammar(string path) => Path.GetExtension(path).ToLowerInvariant() switch
-    {
-        ".py" or ".pyi" => "Python",
-        ".c" => "C",
-        ".h" or ".cc" or ".cpp" or ".cxx" or ".hh" or ".hpp" or ".hxx" or ".ipp" => "Cpp",
-        _ => null,
-    };
+    private static string? Grammar(string path) => GrammarByExtension.GetValueOrDefault(Path.GetExtension(path));
 
     private static void Visit(Node extent, string owner, bool inType, int depth, string text,
         List<ReviewUnitSpan> spans, CancellationToken ct)
