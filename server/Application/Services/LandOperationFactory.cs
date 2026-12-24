@@ -76,6 +76,12 @@ internal static class LandOperationFactory
             worktreePath = coordinates.WorktreePath;
             gitDirectory = null;
         }
+        else if (WindowsSlotCheckout.IsReleased(coordinates.WorktreePath))
+        {
+            // CARD-2140 S3a: a direct slot task lands from its branch; it has no source checkout to read.
+            worktreePath = coordinates.WorktreePath;
+            gitDirectory = null;
+        }
         else if (Directory.Exists(coordinates.WorktreePath))
         {
             worktreePath = await git.CanonicalDirectoryAsync(coordinates.WorktreePath, ct);

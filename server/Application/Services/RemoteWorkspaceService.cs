@@ -443,6 +443,19 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
         return new RemoteWorkspaceMirrorResult(response.Path, response.Binding, expectation, response.SlotId, response.Generation);
     }
 
+    /// <summary>
+    /// CARD-2140 S3a. A direct slot is released only to the store its binding recorded; a changed direct store is sent
+    /// nothing. The runner's CARD-2689 preservation check decides whether the slot is reset, deferred or quarantined.
+    /// </summary>
+    private async Task<PhoneHomeWorkspaceSlotReleaseResponse> ReleaseDirectSlotAsync(
+        AgentTask task, string? expectedRunnerStoreId, bool taskSettled, CancellationToken ct)
+    {
+        if (!Guid.TryParse(expectedRunnerStoreId, out var store) || store == Guid.Empty || await DirectStoreAsync(ct) != store)
+            throw new ConflictException("The workspace slot's runner store changed.", "workspace_slot_release_store_changed");
+        return await _directSlots!.ReleaseWorkspaceSlotAsync(new(store, new(task.RemoteWorkspaceSlotId!,
+            task.RemoteWorkspaceSlotGeneration ?? 0, task.Id, taskSettled)), ct);
+    }
+
     private async Task<Guid?> DirectStoreAsync(CancellationToken ct)
     {
         var capabilities = _directSlots is null ? null : await _directSlots.GetCapabilitiesAsync(ct);
@@ -453,6 +466,8 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
     public Task<PhoneHomeWorkspaceSlotReleaseResponse> ReleaseSlotAsync(
         AgentTask task, string? expectedRunnerStoreId, CancellationToken ct, bool taskSettled = false)
     {
+        if (WindowsSlotCheckout.IsDirectSlot(task))
+            return ReleaseDirectSlotAsync(task, expectedRunnerStoreId, taskSettled, ct);
         var client = Remote(task.RunnerId);
         if (expectedRunnerStoreId is not null && (!Guid.TryParse(expectedRunnerStoreId, out var store)
             || store == Guid.Empty || _runners.GetLiveStoreId(task.RunnerId) != store))

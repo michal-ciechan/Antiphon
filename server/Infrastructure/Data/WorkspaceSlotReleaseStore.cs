@@ -12,23 +12,25 @@ public sealed class WorkspaceSlotReleaseStore(AppDbContext db) : IWorkspaceSlotR
     // A preparation can be retried long after a replacement store's preparation was created.
     // Read only committed lease successes. For pre-upgrade leases, keep both historical warning
     // formats when the runner has at most one candidate. Never pick a store by preparation age.
+    // CARD-2140 S3a: a direct slot (null runner) is keyed as runner "desktop", as its lease and binding were.
     private IQueryable<Release> Owed =>
         from t in db.AgentTasks
-        where t.RemoteWorkspaceSlotId != null && t.RemoteWorkspaceSlotReleasedAt == null && t.RunnerId != null
+        where t.RemoteWorkspaceSlotId != null && t.RemoteWorkspaceSlotReleasedAt == null
+        let runnerId = t.RunnerId ?? RunnerPlatformWire.DesktopId
         from lease in db.AgentTaskEvents
             .Where(e => e.AgentTaskId == t.Id && e.Type == AgentTaskEventType.WorkspaceSlotLeased)
             .OrderByDescending(e => e.At).Take(1).DefaultIfEmpty()
         let attempt = "slot " + t.RemoteWorkspaceSlotId + " generation " + (t.RemoteWorkspaceSlotGeneration ?? 0).ToString()
             + " task attempt " + t.Attempt.ToString()
-        let runner = "runner '" + t.RunnerId + "' "
+        let runner = "runner '" + runnerId + "' "
         let prefix = attempt + " on " + runner + "preparation "
         from binding in db.TaskWorktreeMirrorBindings
-            .Where(b => b.TaskId == t.Id && b.Attempt == t.Attempt && b.RunnerId == t.RunnerId
+            .Where(b => b.TaskId == t.Id && b.Attempt == t.Attempt && b.RunnerId == runnerId
                 && (lease == null || lease.Detail == prefix + b.PreparationId.ToString()))
             .DefaultIfEmpty()
         let ambiguous = lease != null ? binding == null :
             db.TaskWorktreeMirrorBindings.Any(b => b.TaskId == t.Id && b.Attempt == t.Attempt
-                && b.RunnerId == t.RunnerId && b.Id != binding.Id)
+                && b.RunnerId == runnerId && b.Id != binding.Id)
             || t.Events.Any(e => e.Type == AgentTaskEventType.Warning
                 && e.Detail.StartsWith(WorkspaceSlotCodes.ReleaseRecorded + ": " + attempt + " on " + runner))
         let key = lease == null ? prefix + (binding == null ? "legacy" : binding.PreparationId.ToString()) + " "
@@ -74,7 +76,7 @@ public sealed class WorkspaceSlotReleaseStore(AppDbContext db) : IWorkspaceSlotR
 
     internal Task<List<AmbiguousSlotRelease>> ListAmbiguousAsync(CancellationToken ct) =>
         Owed.Where(r => r.Ambiguous)
-            .Select(r => new AmbiguousSlotRelease(r.Task.Id, r.Task.RunnerId!, r.Task.RemoteWorkspaceSlotId!,
+            .Select(r => new AmbiguousSlotRelease(r.Task.Id, r.Task.RunnerId ?? RunnerPlatformWire.DesktopId, r.Task.RemoteWorkspaceSlotId!,
                 r.Task.RemoteWorkspaceSlotGeneration, r.Task.Attempt)).Distinct().ToListAsync(ct);
 
     public Task<AgentTask?> FindTaskAsync(Guid taskId, CancellationToken ct) =>

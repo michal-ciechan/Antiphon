@@ -47,7 +47,7 @@ public sealed class AgentTaskLandSourceResolver(
         try { context = await new TaskWorkspaceContextResolver(store.WorkspaceContexts, work, locks).ResolveAsync(task, ct); }
         catch (Antiphon.Server.Application.Exceptions.ConflictException ex)
         { return await RefuseAsync(task, request, baseline, ex.Code!, null, null, null, ct); }
-        var coordinates = new LandSourceCoordinates(task.Id, task.RepoPath, task.WorktreePath,
+        var coordinates = new LandSourceCoordinates(task.Id, task.RepoPath, WindowsSlotCheckout.LandSourcePath(task)!,
             FullRef(task.WorktreeBranch), FullRef(task.MergeTargetRef ?? "master"))
         { DesktopWorkspaceKind = context.Kind, TaskRefWorkspaceBindingId = context.BindingId };
         if (context.Kind == DesktopWorkspaceKind.RefOnly && RefOnlyLandRecovery.IsUnsupported(request))
@@ -185,7 +185,7 @@ public sealed class AgentTaskLandSourceResolver(
         request.SourceRelationship = relationship;
         request.SourceCommonDirectory = common;
         request.SourceWorktreePath = coordinates.WorktreePath;
-        request.SourceGitDirectory = context.Kind == DesktopWorkspaceKind.RefOnly ? null
+        request.SourceGitDirectory = context.Kind == DesktopWorkspaceKind.RefOnly || WindowsSlotCheckout.IsReleased(coordinates.WorktreePath) ? null
             : Path.Combine(common, "worktrees", Path.GetFileName(
                 Path.TrimEndingDirectorySeparator(Path.GetFullPath(coordinates.WorktreePath))));
         request.SourceResolutionState = LandSourceResolutionState.Observed;
