@@ -105,7 +105,7 @@ public sealed class C2440WorkspacePoolVisibilityTests
             return (Free, Total);
         }
 
-        public long Measure(string path)
+        public WorkspaceSlotMeasurement Measure(string path, WorkspaceSlotWalk budget, bool collectOutput = false)
         {
             Measures++;
             throw new InvalidOperationException("Observation must never walk directories");

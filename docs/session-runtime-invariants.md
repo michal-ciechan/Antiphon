@@ -481,6 +481,33 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   untracked tree. Only native build output (`**/bin/`, `**/obj/`, `**/node_modules/`, `client/dist/`)
   survives a warm reset; an untracked file planted inside a kept `bin/` survives too (Q-3, accepted).
   The slot's previous state is never a base: the server resolves the SHA as before.
+- CARD-2682. On ordinary settled Linux phone-home release the runner can select a
+  `trim` reset after custody and evidence retention. It adds only real, outermost
+  `bin/` and `obj/` directories that Git reports as exactly ignored. It preserves
+  `node_modules`, `client/dist`, output containing dependencies or multiply linked
+  files, and the ordinary warm keep-list on a held or unreadable qualification fence.
+  Explicit and enabled scheduled cold resets take precedence. Terminal-inventory
+  release, direct slots and lease checkout never select a trim.
+- Each slot gets an equal share of the budget left after reserving one slot estimate
+  and open quarantines, divided by the larger of the active population and the
+  configured target plus maximum overflow. Equality stays warm. Unknown quarantine
+  hints defer to fresh maintenance measurements. All regular names count at logical
+  length, even when hard-linked. Incomplete measurements cannot authorize a trim
+  or overflow. A release walk has 8 seconds and a whole census has 60 seconds,
+  cooperative at filesystem boundaries.
+- At startup and on activity after 15 minutes, maintenance can trim the largest
+  eligible oversized Free slot, breaking ties by lowest number. It reserves the same
+  directory and lease generations as ColdResetting, takes workspace-use admission,
+  runs the Free custody checks and persists Free before waking waiters. A denied
+  admission returns the reservation. After an interrupted pass the next slot
+  command runs startup recovery under the mutation lock, including after reconnect.
+  Before unlinking any files in a selected directory, trim atomically renames it
+  to a unique sibling under the ignored `bin-*/` pattern. A cut leaves either the
+  intact directory or ordinary reset residue outside the warm keep-list. Ambiguous
+  Linux file names make the entire size unknown. A trim creates no cold receipt and
+  preserves idle age and release history. Cold and trimmed roots stay out until reuse.
+  Writes by outside processes after admission are unsupported and can invalidate
+  the selection.
 - A release requires a terminal task, no occupied seat or pending generation kill and no live follow-up.
   A Blocked task keeps its slot with no deadline while parking is off. Held sync debt never needs the
   runner directory (CARD-2451). Pending debt normally holds the slot, including for `release-terminal`

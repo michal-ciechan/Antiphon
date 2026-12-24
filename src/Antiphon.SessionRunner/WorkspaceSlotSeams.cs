@@ -58,7 +58,24 @@ public interface IWorkspaceSlotDiskProbe
 {
     (long FreeBytes, long TotalBytes) Volume(string path);
 
-    long Measure(string path);
+    WorkspaceSlotMeasurement Measure(string path, WorkspaceSlotWalk budget, bool collectOutput = false);
+}
+
+public sealed record WorkspaceSlotMeasurement(long? Bytes, IReadOnlySet<string>? Output = null, string? Unknown = null);
+
+/// <summary>One monotonic deadline for the entire decision, including all roots.</summary>
+public sealed class WorkspaceSlotWalk(TimeProvider clock, TimeSpan limit, CancellationToken cancellation)
+{
+    private readonly long _start = clock.GetTimestamp();
+
+    public bool Expired
+    {
+        get
+        {
+            cancellation.ThrowIfCancellationRequested();
+            return clock.GetElapsedTime(_start) >= limit;
+        }
+    }
 }
 
 public sealed class PhysicalWorkspaceSlotFileSystem : IWorkspaceSlotFileSystem
@@ -354,7 +371,8 @@ internal sealed class HeartbeatVolumeProbe(IWorkspaceSlotDiskProbe disk) : IWork
         return (free, total);
     }
 
-    public long Measure(string path) => throw new NotSupportedException();
+    public WorkspaceSlotMeasurement Measure(string path, WorkspaceSlotWalk budget, bool collectOutput = false)
+        => throw new NotSupportedException();
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
     private static extern bool GetDiskFreeSpaceExW(string directory, out long available, out long total, out long free);
@@ -362,7 +380,9 @@ internal sealed class HeartbeatVolumeProbe(IWorkspaceSlotDiskProbe disk) : IWork
 
 public sealed class PhysicalWorkspaceSlotDiskProbe : IWorkspaceSlotDiskProbe
 {
-    private static readonly TimeSpan MeasureBudget = TimeSpan.FromSeconds(60);
+    private static readonly EnumerationOptions Options = new() { IgnoreInaccessible = false, AttributesToSkip = 0 };
+    internal Func<string, IEnumerable<string>> Enumerate { get; init; } =
+        directory => Directory.EnumerateFileSystemEntries(directory, "*", Options);
 
     public (long FreeBytes, long TotalBytes) Volume(string path)
     {
@@ -371,21 +391,73 @@ public sealed class PhysicalWorkspaceSlotDiskProbe : IWorkspaceSlotDiskProbe
         return (drive.AvailableFreeSpace, drive.TotalSize);
     }
 
-    /// <summary>Bounded <c>du</c>: stops at the 60 s budget and returns what it counted so far.</summary>
-    public long Measure(string path)
+    public WorkspaceSlotMeasurement Measure(string path, WorkspaceSlotWalk budget, bool collectOutput = false)
     {
-        if (!Directory.Exists(path))
-            return 0;
-        var deadline = DateTime.UtcNow + MeasureBudget;
-        long total = 0;
-        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
-        foreach (var file in new DirectoryInfo(path).EnumerateFiles("*", options))
+        try
         {
-            try { total += file.Length; } catch (IOException) { }
-            if (DateTime.UtcNow > deadline)
-                break;
-        }
+            if (budget.Expired) return new(null, Unknown: "timeout");
+            var root = Entry(path);
+            if (root.Kind != 0x4000) return new(null, Unknown: "not_directory");
 
-        return total;
+            long total = 0;
+            HashSet<string>? output = collectOutput && OperatingSystem.IsLinux() ? new(StringComparer.Ordinal) : null;
+            var pending = new Stack<(string Directory, string? Candidate, bool Protected)>();
+            pending.Push((path, null, output is null));
+            while (pending.TryPop(out var parent))
+            {
+                if (budget.Expired) return new(null, Unknown: "timeout");
+                foreach (var child in Enumerate(parent.Directory))
+                {
+                    if (budget.Expired) return new(null, Unknown: "timeout");
+                    // Unix enumeration can decode distinct byte names to the same string.
+                    if (OperatingSystem.IsLinux() && Path.GetFileName(child.AsSpan()).Contains('\uFFFD'))
+                        return new(null, Unknown: "ambiguous_filename");
+                    var entry = Entry(child);
+                    if (entry.Mount.HasValue && entry.Mount != root.Mount) return new(null, Unknown: "mount");
+                    var candidate = parent.Candidate;
+                    if (entry.Kind == 0x8000)
+                        total = checked(total + entry.Size);
+                    if (entry.Kind != 0x4000)
+                    {
+                        if (candidate is not null && (entry.Links > 1 || child.EndsWith("/node_modules", StringComparison.Ordinal)))
+                            output!.Remove(candidate);
+                        continue;
+                    }
+
+                    // Keep the enclosing candidate even when excluded. Its children cannot become
+                    // separate deletion targets. Names are relative Git directory paths, including '/'.
+                    var protect = parent.Protected;
+                    if (!protect)
+                    {
+                        var name = Path.GetFileName(child);
+                        if (name == "node_modules" || child.AsSpan(path.Length + 1).SequenceEqual("client/dist"))
+                        {
+                            protect = true;
+                            if (candidate is not null) output!.Remove(candidate);
+                        }
+                        else if (candidate is null && name is "bin" or "obj")
+                        {
+                            candidate = child[(path.Length + 1)..] + "/";
+                            output!.Add(candidate);
+                        }
+                    }
+                    pending.Push((child, candidate, protect));
+                }
+            }
+            return budget.Expired ? new(null, Unknown: "timeout") : new(total, output);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OverflowException)
+        {
+            return new(null, Unknown: budget.Expired ? "timeout" : ex.GetType().Name);
+        }
+    }
+
+    private static (int Kind, uint Links, long Size, ulong? Mount) Entry(string path)
+    {
+        if (OperatingSystem.IsLinux()) return TempSweepNative.SlotEntry(path);
+        var attributes = File.GetAttributes(path);
+        if ((attributes & FileAttributes.ReparsePoint) != 0) return (0xa000, 1, 0, 0);
+        if ((attributes & FileAttributes.Directory) != 0) return (0x4000, 1, 0, 0);
+        return (0x8000, 1, new FileInfo(path).Length, 0);
     }
 }

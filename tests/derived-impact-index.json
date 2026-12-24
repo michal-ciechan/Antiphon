@@ -357,9 +357,9 @@
     },
     {
       "path": ".gitignore",
-      "classes": 193,
+      "classes": 194,
       "reason": "cap",
-      "owed": 168,
+      "owed": 169,
       "first": [
         "LibGit2VsGitInspectionTests",
         "NightlyRunTests",
@@ -419,6 +419,7 @@
         "C2546WorkspaceSlotRecoveryTests",
         "C2616SettledSlotHolderTests",
         "C2627AbandonedSlotScanTests",
+        "C2682WarmRetentionTests",
         "Card2060PlacementHandshakeTests",
         "CardFileBootstrapCheckTests",
         "CardFileGitFailureAcceptanceTests",
@@ -1067,9 +1068,9 @@
     },
     {
       "path": "README.md",
-      "classes": 168,
+      "classes": 169,
       "reason": "cap",
-      "owed": 143,
+      "owed": 144,
       "first": [
         "ReviewEvidenceSettlementTests",
         "ReviewPollingApiTests",
@@ -1107,6 +1108,7 @@
         "C2546WorkspaceSlotRecoveryTests",
         "C2616SettledSlotHolderTests",
         "C2627AbandonedSlotScanTests",
+        "C2682WarmRetentionTests",
         "CapacityLockOrderTests",
         "CardGrillUpstreamWatchTests",
         "CardVerificationPolicyTests",
@@ -24399,15 +24401,17 @@
     },
     {
       "path": "tests/Antiphon.Tests/Application/CardFileSyncAdmissionTests.cs",
-      "classes": 28,
+      "classes": 29,
       "reason": "cap",
-      "owed": 3,
+      "owed": 4,
       "first": [
+        "ReviewLayerReviewerCountTests",
         "ReviewPackDispatchApiTests",
         "TaskParkPublicationTests",
         "WorkspaceParkPublicationTests"
       ],
       "owedClasses": [
+        "ReviewLayerReviewerCountTests",
         "ReviewPackDispatchApiTests",
         "TaskParkPublicationTests",
         "WorkspaceParkPublicationTests"
@@ -28833,6 +28837,7 @@
       "classes": [
         "AntiphonCliLauncherTests",
         "C1744G3PhoneHomeSupervisionTests",
+        "C2682WarmRetentionTests",
         "CardFileSyncAdmissionTests",
         "HerdrPaneDisposalGuardedLiveTests",
         "HerdrRunnerObservationTests",
@@ -29536,6 +29541,7 @@
       "path": "scripts/lib/Antiphon.Nightly/SessionRunnerAutostart.cs",
       "classes": [
         "C1744G3PhoneHomeSupervisionTests",
+        "C2682WarmRetentionTests",
         "CardFileSyncAdmissionTests",
         "HerdrPaneDisposalGuardedLiveTests",
         "HerdrRunnerObservationTests",
@@ -29676,6 +29682,7 @@
       "path": "scripts/lib/Antiphon.Nightly/WindowsPhoneHome.cs",
       "classes": [
         "C1744G3PhoneHomeSupervisionTests",
+        "C2682WarmRetentionTests",
         "CardFileSyncAdmissionTests",
         "HerdrPaneDisposalGuardedLiveTests",
         "HerdrRunnerObservationTests",
@@ -29862,6 +29869,7 @@
       "classes": [
         "AntiphonCliLauncherTests",
         "C1744G3PhoneHomeSupervisionTests",
+        "C2682WarmRetentionTests",
         "CardFileSyncAdmissionTests",
         "HerdrPaneDisposalGuardedLiveTests",
         "HerdrRunnerObservationTests",
@@ -56199,6 +56207,7 @@
         "C2541QuarantineAutoReleaseTests",
         "C2546WorkspaceSlotRecoveryTests",
         "C2616SettledSlotHolderTests",
+        "C2682WarmRetentionTests",
         "ClaudeAuthProbeTests",
         "CodexAuthProbeTests",
         "CodexProviderAuthRoutingTests",
@@ -57237,6 +57246,7 @@
         "C2549TerminalLeaseReleaseTests",
         "C2616SettledSlotHolderTests",
         "C2682PendingSlotReleaseTests",
+        "C2682WarmRetentionTests",
         "PhoneHomeLaunchTransportTests",
         "PhoneHomeRollingRunnerTests",
         "RunnerWorktreeRetentionServiceUnitTests"
@@ -58242,6 +58252,7 @@
         "C1441RunnerGitMaintenanceTests",
         "C1817RunnerRepositoryMaintenanceTests",
         "C2440WorkspacePoolVisibilityTests",
+        "C2682WarmRetentionTests",
         "CompletedCardWorkspaceRemovalTests",
         "DelegateBranchDeliveryTests",
         "DurableRunnerSpillReceiptTests",
@@ -58305,6 +58316,7 @@
         "C1441RunnerGitMaintenanceTests",
         "C1817RunnerRepositoryMaintenanceTests",
         "C2440WorkspacePoolVisibilityTests",
+        "C2682WarmRetentionTests",
         "CompletedCardWorkspaceRemovalTests",
         "DelegateBranchDeliveryTests",
         "DurableRunnerSpillReceiptTests",
@@ -58362,6 +58374,7 @@
         "C1441RunnerGitMaintenanceTests",
         "C1817RunnerRepositoryMaintenanceTests",
         "C2440WorkspacePoolVisibilityTests",
+        "C2682WarmRetentionTests",
         "CompletedCardWorkspaceRemovalTests",
         "DelegateBranchDeliveryTests",
         "DurableRunnerSpillReceiptTests",
@@ -58390,6 +58403,7 @@
         "C1441RunnerGitMaintenanceTests",
         "C1817RunnerRepositoryMaintenanceTests",
         "C2440WorkspacePoolVisibilityTests",
+        "C2682WarmRetentionTests",
         "CompletedCardWorkspaceRemovalTests",
         "DelegateBranchDeliveryTests",
         "DurableRunnerSpillReceiptTests",
@@ -58418,6 +58432,7 @@
         "C1441RunnerGitMaintenanceTests",
         "C1817RunnerRepositoryMaintenanceTests",
         "C2440WorkspacePoolVisibilityTests",
+        "C2682WarmRetentionTests",
         "CompletedCardWorkspaceRemovalTests",
         "DelegateBranchDeliveryTests",
         "DurableRunnerSpillReceiptTests",
@@ -58446,6 +58461,7 @@
         "C1441RunnerGitMaintenanceTests",
         "C1817RunnerRepositoryMaintenanceTests",
         "C2440WorkspacePoolVisibilityTests",
+        "C2682WarmRetentionTests",
         "CompletedCardWorkspaceRemovalTests",
         "DelegateBranchDeliveryTests",
         "DindRunnerContractTests",
@@ -58465,7 +58481,8 @@
       "path": "src/Antiphon.SessionRunner/RunnerWorkspaceSlotExecutor.cs",
       "classes": [
         "C0824WorkspaceSlotColdResetTests",
-        "C0824WorkspaceSlotCustodyTests"
+        "C0824WorkspaceSlotCustodyTests",
+        "C2682WarmRetentionTests"
       ]
     },
     {
@@ -58489,7 +58506,8 @@
         "C2549TerminalLeaseReleaseTests",
         "C2616SettledSlotHolderTests",
         "C2627AbandonedSlotScanTests",
-        "C2682PendingSlotReleaseTests"
+        "C2682PendingSlotReleaseTests",
+        "C2682WarmRetentionTests"
       ]
     },
     {
@@ -58508,7 +58526,8 @@
         "C2549TerminalLeaseReleaseTests",
         "C2616SettledSlotHolderTests",
         "C2627AbandonedSlotScanTests",
-        "C2682PendingSlotReleaseTests"
+        "C2682PendingSlotReleaseTests",
+        "C2682WarmRetentionTests"
       ]
     },
     {
@@ -58516,6 +58535,7 @@
       "classes": [
         "C0824WorkspaceSlotServerTests",
         "C1677RetentionEngineTests",
+        "C2682WarmRetentionTests",
         "CompletedCardWorkspaceRemovalTests",
         "HerdrAttachWorkspaceGuardTests",
         "LegacyWorkspaceRemovalGateTests",
@@ -58760,7 +58780,8 @@
     {
       "path": "src/Antiphon.SessionRunner/WorkspaceSlotFence.cs",
       "classes": [
-        "C0824WorkspaceSlotColdResetTests"
+        "C0824WorkspaceSlotColdResetTests",
+        "C2682WarmRetentionTests"
       ]
     },
     {
@@ -58804,7 +58825,8 @@
         "C2549TerminalLeaseReleaseTests",
         "C2616SettledSlotHolderTests",
         "C2627AbandonedSlotScanTests",
-        "C2682PendingSlotReleaseTests"
+        "C2682PendingSlotReleaseTests",
+        "C2682WarmRetentionTests"
       ]
     },
     {
@@ -61125,6 +61147,7 @@
         "C2546WorkspaceSlotRecoveryTests",
         "C2616SettledSlotHolderTests",
         "C2627AbandonedSlotScanTests",
+        "C2682WarmRetentionTests",
         "RunnerInProcessGitTests"
       ]
     },
@@ -61595,6 +61618,7 @@
         "C1677TempSweepNativeTests",
         "C2541QuarantineAutoReleaseTests",
         "C2546WorkspaceSlotRecoveryTests",
+        "C2682WarmRetentionTests",
         "CompletedCardWorkspaceRemovalTests",
         "RunnerWorkspaceBindingTests",
         "RunnerWorkspaceServiceTests",
@@ -63546,6 +63570,7 @@
     {
       "path": "tests/Antiphon.Tests/Application/C2440WorkspacePoolVisibilityTests.cs",
       "classes": [
+        "C2682WarmRetentionTests",
         "PtyHostReaperTests",
         "ReviewEngineScriptsTests",
         "WatchedTestRunTests"
@@ -63622,6 +63647,7 @@
         "C0824RefOnlyDeliverableTests",
         "C2541QuarantineAutoReleaseTests",
         "C2546WorkspaceSlotRecoveryTests",
+        "C2682WarmRetentionTests",
         "Card2687HotfixCheckTests",
         "CardFileBoardLookupTests",
         "DelegateBranchDeliveryTests",
@@ -63639,7 +63665,6 @@
         "ReleaseImpactEnvelopeTests",
         "ReleaseImpactEvaluationTests",
         "RepoCommandExecutorTests",
-        "ReviewLayerReviewerCountTests",
         "RunnerSettlementSyncTests"
       ]
     },
@@ -65811,6 +65836,7 @@
     {
       "path": "tests/Antiphon.Tests/Scripts/C1744G3PhoneHomeSupervisionTests.cs",
       "classes": [
+        "C2682WarmRetentionTests",
         "CardFileSyncAdmissionTests",
         "HerdrPaneDisposalGuardedLiveTests",
         "HerdrRunnerObservationTests",
@@ -66696,6 +66722,7 @@
       "classes": [
         "C1964RecoveryPumpStallTests",
         "C2549TerminalLeaseReleaseTests",
+        "C2682WarmRetentionTests",
         "Card2060PlacementHandshakeTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "HostIoWaitAttentionTests",
@@ -68140,6 +68167,7 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/NativeHardLink.cs",
       "classes": [
+        "C2682WarmRetentionTests",
         "C599SnapshotTests",
         "ChannelReplyAttachmentReaderTests",
         "CheckpointCleanSourceBuildContractTests",

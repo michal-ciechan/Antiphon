@@ -389,7 +389,7 @@ internal static class RunnerWorkspaceNoFollowDelete
         bool metadataOnly = false, Func<CancellationToken, Task>? beforeDisposition = null,
         LinuxLeaf? expectedLeaf = null, Func<int, string, ulong?>? readMount = null, Func<string, bool>? refuseEntry = null,
         Func<CancellationToken, Task>? authorizeUnlink = null, Action? confirmBeforeUnlink = null,
-        string? protectRepositoriesUnder = null, bool registration = false)
+        string? protectRepositoriesUnder = null, bool registration = false, bool detachBuildOutput = false)
     {
         if (Identity(root) != identity) Changed(root);
         await ValidateRemainingAsync(root, entries, ct, allowLinks, metadataOnly, readMount, refuseEntry,
@@ -415,6 +415,15 @@ internal static class RunnerWorkspaceNoFollowDelete
             {
                 using var leaf = OpenLinuxEntry(fd, name, pathOnly: true);
                 if (ReadLinuxLeaf(fd, name, leaf, mountReader) != expectedLeaf) Changed(root);
+            }
+            if (detachBuildOutput)
+            {
+                // Rename the validated tree within its parent before the first unlink. The
+                // bin-* sibling is ordinary reset residue, never a warm bin/ or obj/.
+                name = "bin-trim-" + Guid.NewGuid().ToString("N");
+                full = Path.Combine(Path.GetDirectoryName(full)!, name);
+                Directory.Move(root, full);
+                root = full;
             }
             void CheckRootParent()
             {

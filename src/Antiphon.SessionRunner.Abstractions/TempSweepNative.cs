@@ -33,6 +33,21 @@ internal static class TempSweepNative
         return stat.Mode & 0xF000;
     }
 
+    // Stat each name once. Linux 4.15 needs the descriptor fallback only for directory descent.
+    internal static (int Kind, uint Links, long Size, ulong? Mount) SlotEntry(string path)
+    {
+        const uint fields = 0x1 | 0x4 | 0x200;
+        const uint mountId = 0x1000;
+        if (Statx(AtFdCwd, path, AtSymlinkNoFollow, fields | mountId, out var stat) != 0
+            || (stat.Mask & fields) != fields || stat.Links == 0)
+            throw new IOException("Slot entry metadata unavailable.");
+        var kind = stat.Mode & 0xF000;
+        ulong? mount = (stat.Mask & mountId) != 0 ? stat.MountId : null;
+        if (kind == 0x4000 && mount is null)
+            mount = DescriptorMountId(AtFdCwd, path) ?? throw new IOException("Slot directory mount unavailable.");
+        return (kind, stat.Links, checked((long)stat.Size), mount);
+    }
+
     internal static int EffectiveUid() => OperatingSystem.IsLinux() ? (int)GetEuid() : -1;
 
     internal static ulong? MountId(int fd, string name)
@@ -48,6 +63,11 @@ internal static class TempSweepNative
             Volatile.Write(ref _useDescriptorMountId, 1);
         }
 
+        return DescriptorMountId(fd, name);
+    }
+
+    private static ulong? DescriptorMountId(int fd, string name)
+    {
         // Linux 4.15 has statx without STATX_MNT_ID. O_PATH pins any kind
         // of entry without reading it or following a symlink or opening a FIFO for I/O.
         if (name.Length == 0)
@@ -73,8 +93,10 @@ internal static class TempSweepNative
     private struct LinuxStatx
     {
         [FieldOffset(0)] public uint Mask;
+        [FieldOffset(16)] public uint Links;
         [FieldOffset(20)] public uint Uid;
         [FieldOffset(28)] public ushort Mode;
+        [FieldOffset(40)] public ulong Size;
         [FieldOffset(144)] public ulong MountId;
     }
 

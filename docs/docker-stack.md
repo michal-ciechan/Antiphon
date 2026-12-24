@@ -1227,6 +1227,24 @@ The runner also requires free space of at least 20 GiB or 10% of the filesystem,
 whichever is larger, plus twice the slot size estimate. The new budget takes effect
 when the named phase recreates the runner.
 
+CARD-2682 uses that same budget to limit retained build output on Linux phone-home
+slots. With 200 GiB and a 3 GiB estimate, compare active roots plus open quarantine
+against **197 GiB**. For example, with 18 potential slots and 36.96 GiB quarantined,
+each whole root can keep about 8.89 GiB. An oversized settled root may shed Git-ignored
+`bin/` and `obj/` output, keeping dependencies and `client/dist`. The next build may
+be cold. Maintenance catches up at most one eligible Free root at startup and per
+active 15-minute interval, independently of `ScheduledExecute`. An idle runner
+has no catch-up timer.
+
+Roll the runner image on the qualified cut using the staged phases above. Check
+the logged bytes, allowance, reset mode and number selected, the ledger's
+`lastResetKind`, unchanged path and directory generation, dependency link counts,
+reset duration and subsequent build times. Compare a complete quiescent measurement
+after eligible slots cycle. Account separately for active builds, quarantines,
+fences, unreadable paths and protected output that still exceeds its share. A
+trim can select zero directories. Keep the volume floor and quarantine holds.
+Reverting the runner image stops elective trimming. Build output regenerates on demand.
+
 With `PhoneHome:WorkspaceSlots:Enabled=true` (default false) a runner keeps reusable task directories
 `/work/worktrees/ws-NN` beside the legacy `task-<8hex>` mirrors. A re-homed slot lives at
 `ws-NN-dK`. The ledger is `/work/workspace-slots/ledger.json`; evidence retained before a wipe
