@@ -1110,19 +1110,18 @@ public sealed class C0824WorkspaceSlotCustodyTests
         }
     }
 
-    // CARD-2689 D-1 (review 394cfc2a). Producer to recipient through the direct executor. An unreadable
-    // history defers the settled release, the reply is lost and the runner restarts, the reconciler's retry
-    // meets a reset whose git cannot start after release intent, and the next retry still ends with the
-    // original task's settlement receipt and a clean slot that the next task leases.
+    // CARD-2689 D-1 (review 394cfc2a). A direct release whose reset git cannot start after release intent
+    // throws an admission refusal with the slot in Releasing. The executor must recover that intent on the
+    // next mutation, so the reconciler's retry settles the slot and the next task leases it clean. Direct
+    // leases carry no recipient, so the receipt witness is C2546 ReleaseHistoryDeferralSurvivesLostReplyAndRestart.
     [Test]
-    public async Task C2689_DeferredReleaseSettlesAfterRestartAndThrownReset(CancellationToken ct)
+    public async Task C2689_DirectRetryRecoversThrownReset(CancellationToken ct)
     {
         using var scratch = Create();
-        var settings = Settings(options => options.ColdResetSchedule = "Off");
         var service = scratch.Service();
         var store = Guid.NewGuid();
         service.BindRecipient("desktop", store);
-        var pool = scratch.Pool(settings, service: service);
+        using var pool = scratch.Pool(Settings(options => options.ColdResetSchedule = "Off"), service: service);
         pool.OpenDirect(() => store);
         var executor = new RunnerWorkspaceSlotExecutor(() => service, "desktop", () => store, scratch.Clock);
         PhoneHomeWorkspaceMirrorRequest Mirror(string branch, string sha, Guid task) => new(branch, sha,
@@ -1131,34 +1130,19 @@ public sealed class C0824WorkspaceSlotCustodyTests
         var lease = await executor.LeaseAsync(Mirror(BranchA, scratch.ShaA, TaskA), ct);
         var path = lease.Path;
         var request = new PhoneHomeWorkspaceSlotReleaseRequest(lease.SlotId!, lease.Generation!.Value, TaskA, TaskSettled: true);
-        var history = new GitFault((dir, args) => dir == path && args.Contains("rev-list"), "fatal: injected read failure", exitCode: 128);
-        scratch.Faults.Add(history);
-
-        var lost = await executor.ReleaseAsync(request, ct, store);
-        history.Hits.ShouldBe(1);
-        lost.Outcome.ShouldBe("deferred");
-        pool.Ledger().Slot(request.SlotId)!.State.ShouldBe(WorkspaceSlotStates.Leased);
-        pool.Dispose();
-
-        using var restarted = scratch.Pool(settings, service: service);
-        restarted.OpenDirect(() => store);
-        executor = new RunnerWorkspaceSlotExecutor(() => service, "desktop", () => store, scratch.Clock);
-        (await executor.ReleaseAsync(request, ct, store)).Outcome.ShouldBe("deferred", "the backoff survives the restart");
-        scratch.Clock.Advance(TimeSpan.FromMinutes(1));
         var reset = new GitFault((dir, args) => dir == path && args.Contains("checkout"), "", exitCode: GitFault.NoProcess);
         scratch.Faults.Add(reset);
+
         await Should.ThrowAsync<PhoneHomeAdmissionException>(() => executor.ReleaseAsync(request, ct, store));
         reset.Hits.ShouldBe(1);
-        restarted.Ledger().Slot(request.SlotId)!.State.ShouldBe(WorkspaceSlotStates.Releasing);
+        pool.Ledger().Slot(request.SlotId)!.State.ShouldBe(WorkspaceSlotStates.Releasing);
 
-        var settled = await executor.ReleaseAsync(request, ct, store);
-        var receipt = settled.Settlement.ShouldNotBeNull(settled.Outcome + " " + settled.Detail);
-        receipt.TaskId.ShouldBe(TaskA);
-        receipt.SlotId.ShouldBe(request.SlotId);
-        receipt.Generation.ShouldBe(request.Generation);
-        receipt.Outcome.ShouldBe("released");
-        restarted.Ledger().QuarantinedDirectories.ShouldBeEmpty();
-        restarted.Ledger().Slot(request.SlotId)!.State.ShouldBe(WorkspaceSlotStates.Free);
+        var retry = await executor.ReleaseAsync(request, ct, store);
+        retry.Outcome.ShouldBeOneOf(["released", "already_free"], retry.Detail);
+        retry.SlotId.ShouldBe(request.SlotId);
+        retry.Generation.ShouldBe(request.Generation);
+        pool.Ledger().QuarantinedDirectories.ShouldBeEmpty();
+        pool.Ledger().Slot(request.SlotId)!.State.ShouldBe(WorkspaceSlotStates.Free);
 
         var next = await executor.LeaseAsync(Mirror(BranchB, scratch.ShaB, TaskB), ct);
         next.SlotId.ShouldBe(request.SlotId);
