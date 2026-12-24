@@ -74,6 +74,94 @@ public sealed class C0824WindowsSlotCheckoutTests
         git.Calls.Any(call => call.Arguments.Count > 0 && call.Arguments[0] == "push").ShouldBeTrue();
     }
 
+    /// <summary>
+    /// CARD-2140 S2 V-2. A direct (null runner) Investigate task takes the sentinel checkout only with
+    /// <c>Delegation:DesktopWorkspaceSlotsEnabled</c> on and the direct runner advertising
+    /// <c>workspaceSlotV1</c> with a store. Its branch is minted in the repository at the selected SHA and
+    /// no directory is created. Otherwise the ordinary checkout path runs (ThrowingWorktrees refuses it).
+    /// </summary>
+    [Test]
+    public async Task C2140_Direct_investigate_baseline_is_pinned_before_prepare()
+    {
+        var master = new ResolvedBase("refs/heads/master", WorktreeBaseSource.DefaultBranch, null);
+        var store = Guid.Parse("21400000-0000-4000-8000-0000000000aa");
+        var advertised = new DirectSlots(store, [RunnerCapabilityFeatures.WorkspaceSlotV1]);
+
+        // Setting off (the default): the ordinary checkout path, no sentinel, no git in the repository.
+        foreach (var (settings, slots, role, why) in new (DelegationSettings, DirectSlots, AgentTaskRole, string)[]
+        {
+            (new DelegationSettings(), advertised, AgentTaskRole.Investigate, "setting off"),
+            (DirectOn(), advertised, AgentTaskRole.Code, "Code is not admitted in S2"),
+            (DirectOn(), new DirectSlots(store, []), AgentTaskRole.Investigate, "runner lacks workspaceSlotV1"),
+            (DirectOn(), new DirectSlots(null, [RunnerCapabilityFeatures.WorkspaceSlotV1]), AgentTaskRole.Investigate, "no store"),
+        })
+        {
+            var refusedGit = new RecordingGit();
+            var refusedWorktrees = new ThrowingWorktrees();
+            var refused = DirectTask(role);
+            await Should.ThrowAsync<NotSupportedException>(() => DirectService(refusedWorktrees, refusedGit, settings, slots)
+                .CreateForTaskAsync(refused, CancellationToken.None, cardBase: master), why);
+            refused.WorktreePath.ShouldBeNull(why);
+            refusedGit.Calls.ShouldNotContain(call => call.Arguments.Count > 0 && call.Arguments[0] == "branch", why);
+        }
+
+        var git = new RecordingGit();
+        var worktrees = new ThrowingWorktrees();
+        var task = DirectTask(AgentTaskRole.Investigate);
+        var decision = await DirectService(worktrees, git, DirectOn(), advertised)
+            .CreateForTaskAsync(task, CancellationToken.None, cardBase: master);
+
+        decision.ShouldNotBeNull();
+        task.RunnerId.ShouldBeNull("the direct session keeps a null runner");
+        task.WorktreePath.ShouldBe(WindowsSlotCheckout.Pending(TaskId));
+        task.WorktreeBranch.ShouldNotBeNullOrWhiteSpace();
+        task.WorktreeBaseSha.ShouldBe(new string('b', 40), "the selected SHA is pinned before any lease");
+        Directory.Exists(task.WorktreePath).ShouldBeFalse();
+        worktrees.Created.ShouldBeFalse("no card-task directory");
+        git.Calls.All(call => call.Directory == task.RepoPath).ShouldBeTrue();
+        git.Calls.ShouldContain(call => call.Arguments.Count > 2 && call.Arguments[0] == "branch"
+            && call.Arguments[call.Arguments.Count - 1] == "refs/heads/master");
+    }
+
+    private static DelegationSettings DirectOn() => new() { DesktopWorkspaceSlotsEnabled = true };
+
+    private static DelegationWorktreeService DirectService(
+        ThrowingWorktrees worktrees, RecordingGit git, DelegationSettings settings, DirectSlots slots) =>
+        new(worktrees, new MockGitService(), NullLogger<DelegationWorktreeService>.Instance,
+            new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
+            leases: new OpenLease(), landingGit: git, runners: new WindowsRunner("desktop-win"),
+            delegationSettings: Options.Create(settings), directSlots: slots);
+
+    private static AgentTask DirectTask(AgentTaskRole role)
+    {
+        var task = TaskRow();
+        task.RunnerId = null;
+        task.Role = role;
+        task.Workspace = WorkspaceMode.Worktree;
+        return task;
+    }
+
+    /// <summary>The direct runner as the server sees it: only capabilities matter to admission.</summary>
+    private sealed class DirectSlots(Guid? store, string[] features) : IDirectWorkspaceSlotClient
+    {
+        public Task<RunnerCapabilitiesDto?> GetCapabilitiesAsync(CancellationToken ct) =>
+            Task.FromResult<RunnerCapabilitiesDto?>(new RunnerCapabilitiesDto("ModernConPty", "ModernConPty", "test", false,
+                Features: features, Platform: RunnerPlatformWire.Windows) { WorkspaceStoreId = store });
+        public Task<PhoneHomeWorkspaceMirrorResponse> LeaseWorkspaceSlotAsync(PhoneHomeWorkspaceMirrorRequest request, CancellationToken ct) =>
+            throw new NotSupportedException("admission never leases");
+        public Task<PhoneHomeWorkspacePublishResponse> PublishWorkspaceSlotAsync(DirectWorkspaceSlotPublish request, CancellationToken ct) =>
+            throw new NotSupportedException();
+        public Task<PhoneHomeWorkspaceSlotReleaseResponse> ReleaseWorkspaceSlotAsync(
+            DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotReleaseRequest> request, CancellationToken ct) =>
+            throw new NotSupportedException();
+        public Task<PhoneHomeWorkspaceSlotColdResetResponse> ColdResetWorkspaceSlotsAsync(
+            DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotColdResetRequest> request, string? operatorToken, CancellationToken ct) =>
+            throw new NotSupportedException();
+        public Task<PhoneHomeWorkspaceSlotQuarantineReleaseResponse> ReleaseWorkspaceSlotQuarantineAsync(
+            DirectWorkspaceSlotRequest<PhoneHomeWorkspaceSlotQuarantineReleaseRequest> request, string? operatorToken, CancellationToken ct) =>
+            throw new NotSupportedException();
+    }
+
     private static DelegationWorktreeService Service(ThrowingWorktrees worktrees, RecordingGit git, DelegationSettings settings) =>
         new(worktrees, new MockGitService(), NullLogger<DelegationWorktreeService>.Instance,
             new GitWorkspaceService(NullLogger<GitWorkspaceService>.Instance),
