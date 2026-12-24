@@ -406,18 +406,13 @@ before and after, and records the receipts before accepting, tagging, promoting 
 tip. The rows, each from fresh TRX with strict source proof, zero failed, skipped or missing cases
 and the image-installed holder observer at `/usr/local/lib/antiphon-workspace-holder-probe`:
 
-- One Antiphon.Tests checkpoint build: `/*/*/C2368CheckpointSlotLayoutTests/C2368_CheckpointOutputReleasesAndReusesSlot`,
-  `/*/*/C2368CheckpointSlotLayoutTests/C2368_FallbackProjectPathReleasesAndReusesSlot`, one TRX each for
-  `C2368_ReferenceFolderIsOnLinuxCommandLine`, `C2368_GlobalReferenceFolderReachesSdk` and
-  `C2368_WarmProjectPathIsSafe`, and the guarded MVC smoke `/*/*/HealthEndpointTests/C495_VersionAdvertisesLandV2`
-  on the same build (`--no-build`).
-- The leased fallback evaluation on the candidate Git project: `scripts/antiphon build-slot --label c2368-rc-layout --
-  dotnet msbuild src/Antiphon.Server.GitOperations/Antiphon.Server.GitOperations.csproj -nologo
-  -p:UseArtifactsOutput=true -p:ArtifactsPath=<fresh owned output>/artifacts
-  -getProperty:BaseIntermediateOutputPath,ArtifactsProjectName,AssemblyName,RootNamespace,PackageId`, expecting
-  `artifacts/obj/Antiphon.Server.GitOperations/` and `Antiphon.Server.Git` for the other three.
+- One Antiphon.Tests checkpoint build, one TRX each for `/*/*/C2368CheckpointSlotLayoutTests/C2368_CheckpointOutputReleasesAndReusesSlot`,
+  `/*/*/C2368CheckpointSlotLayoutTests/C2368_ReferenceFolderIsATrackedLinuxDefault`,
+  `/*/*/C2368CheckpointSlotLayoutTests/C2368_TrackedReferenceFolderReachesSdk` and the guarded MVC smoke
+  `/*/*/HealthEndpointTests/C495_VersionAdvertisesLandV2` on the same build (`--no-build`). Since 2026-12-21 the
+  fallback projection, command-line folder and warm cache-path witnesses and the leased fallback evaluation are retired.
 - One SessionRunner.Tests build: `/*/*/(C0824WorkspaceSlotResetTests*)|(C0824WorkspaceSlotRehomeTests*)/*`
-  (54 results on the first candidate: 22 Reset, 32 Rehome), then one TRX each for
+  (84 results at 2568fee814: 48 Reset, 36 Rehome; the gate expands the roster from source), then one TRX each for
   `C0824WorkspaceSlotCustodyTests/C0824_UnpushedTipQuarantines`,
   `C0824WorkspaceSlotCustodyTests/C0824_UnpushedReflogOnlyCommitQuarantines` and
   `C0824WorkspaceSlotProcessScanTests/C0824_CwdHolderDefersThenQuarantines`.
