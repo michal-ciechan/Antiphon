@@ -91,7 +91,6 @@ public sealed class C0824WindowsSlotCheckoutTests
         foreach (var (settings, slots, role, why) in new (DelegationSettings, DirectSlots, AgentTaskRole, string)[]
         {
             (new DelegationSettings(), advertised, AgentTaskRole.Investigate, "setting off"),
-            (DirectOn(), advertised, AgentTaskRole.Code, "Code is not admitted in S2"),
             (DirectOn(), new DirectSlots(store, []), AgentTaskRole.Investigate, "runner lacks workspaceSlotV1"),
             (DirectOn(), new DirectSlots(null, [RunnerCapabilityFeatures.WorkspaceSlotV1]), AgentTaskRole.Investigate, "no store"),
         })
@@ -121,6 +120,60 @@ public sealed class C0824WindowsSlotCheckoutTests
         git.Calls.All(call => call.Directory == task.RepoPath).ShouldBeTrue();
         git.Calls.ShouldContain(call => call.Arguments.Count > 2 && call.Arguments[0] == "branch"
             && call.Arguments[call.Arguments.Count - 1] == "refs/heads/master");
+    }
+
+    /// <summary>
+    /// CARD-2140 S3b-3 V-7a. Every Worker role a person delegates takes a desktop slot when the setting is on and the direct
+    /// runner advertises one. A task keeps its own checkout (the ordinary path, which ThrowingWorktrees refuses) when it asked
+    /// for one, is a SourceLanding verification snapshot, runs on a pinned agent, continues an existing or repaired branch,
+    /// is an Interim round, is Shared or ReadOnly, or has a role a slot never serves.
+    /// </summary>
+    [Test]
+    public async Task C2140_Direct_slot_admits_every_worker_role_unless_it_keeps_its_own_checkout()
+    {
+        var master = new ResolvedBase("refs/heads/master", WorktreeBaseSource.DefaultBranch, null);
+        var advertised = new DirectSlots(Guid.Parse("21400000-0000-4000-8000-0000000000ab"), [RunnerCapabilityFeatures.WorkspaceSlotV1]);
+        foreach (var role in new[]
+        {
+            AgentTaskRole.Plan, AgentTaskRole.TestDesign, AgentTaskRole.Code, AgentTaskRole.Review, AgentTaskRole.Debug,
+            AgentTaskRole.Merge, AgentTaskRole.Docs, AgentTaskRole.Commit, AgentTaskRole.Custom, AgentTaskRole.Test,
+            AgentTaskRole.Coverage, AgentTaskRole.Mutation, AgentTaskRole.Investigate,
+        })
+        {
+            var task = DirectTask(role);
+            await DirectService(new ThrowingWorktrees(), new RecordingGit(), DirectOn(), advertised)
+                .CreateForTaskAsync(task, CancellationToken.None, cardBase: master);
+            task.WorktreePath.ShouldBe(WindowsSlotCheckout.Pending(TaskId), role.ToString());
+        }
+
+        foreach (var (shape, why) in new (Action<AgentTask>, string)[]
+        {
+            (t => t.OwnWorktree = true, "--own-worktree"),
+            (t => { t.Role = AgentTaskRole.Mutation; t.SourceLandingOperationId = Guid.NewGuid(); }, "SourceLanding Mutation"),
+            (t => t.AgentId = Guid.NewGuid(), "pinned or --on-agent agent"),
+            (t => t.RepairSourceTaskId = Guid.NewGuid(), "repair source"),
+            (t => t.VerificationRound = VerificationRound.Interim, "Interim round"),
+            (t => t.WorktreeBranch = "feat/card-task-08240000", "existing branch"),
+            (t => t.Role = AgentTaskRole.Deploy, "Deploy"),
+            (t => t.Workspace = WorkspaceMode.Shared, "Shared"),
+            (t => t.Workspace = WorkspaceMode.ReadOnly, "ReadOnly"),
+        })
+        {
+            var git = new RecordingGit();
+            var kept = DirectTask(AgentTaskRole.Code);
+            shape(kept);
+            // The ordinary path (or the SourceLanding admission, unwired here) refuses; a slot admission would not.
+            Exception? refused = null;
+            try
+            {
+                await DirectService(new ThrowingWorktrees(), git, DirectOn(), advertised)
+                    .CreateForTaskAsync(kept, CancellationToken.None, cardBase: master);
+            }
+            catch (Exception ex) { refused = ex; }
+            refused.ShouldNotBeNull(why);
+            WindowsSlotCheckout.IsPending(kept.WorktreePath).ShouldBeFalse(why);
+            git.Calls.ShouldNotContain(call => call.Arguments.Count > 0 && call.Arguments[0] == "branch", why);
+        }
     }
 
     private static DelegationSettings DirectOn() => new() { DesktopWorkspaceSlotsEnabled = true };

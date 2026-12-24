@@ -7,6 +7,7 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.Git;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
@@ -239,6 +240,51 @@ public sealed class C0824WindowsSlotAdmissionTests
                 .ShouldBeFalse();
         }
         (await rig.ReadTaskAsync(ordinary)).RemoteWorktreePath.ShouldBeNull();
+    }
+
+    /// <summary>
+    /// CARD-2140 S3b-3 V-7b. A direct Code task admitted to a desktop slot has no checkout before its lease, so its progress
+    /// baseline is the branch tip the admission minted in the repository, with no registered checkout. The dispatch captures
+    /// it and hands the task to the preparer; it is never failed for reading the pending sentinel.
+    /// </summary>
+    [Test]
+    public async Task C2140_Direct_code_takes_its_baseline_from_the_canonical_ref(CancellationToken ct)
+    {
+        var direct = new ScriptedDirectSlots(Guid.Parse("21400000-0000-4000-8000-0000000000cc"));
+        await using var rig = await Rig.StartAsync(
+            tweak: d => d.DesktopWorkspaceSlotsEnabled = true,
+            configure: s => s.AddSingleton<IDirectWorkspaceSlotClient>(direct).AddSingleton<ITaskProgressGit>(new TaskProgressGit()));
+        var taskId = await rig.SeedAsync(t =>
+        {
+            t.RunnerId = null;
+            t.Role = AgentTaskRole.Code;
+            t.WorktreePath = WindowsSlotCheckout.Pending(t.Id);
+            t.WorktreeBaseRef = "refs/heads/master";
+            t.WorktreeBaseSource = WorktreeBaseSource.DefaultBranch;
+        });
+        string minted;
+        using (var repo = new LibGit2Sharp.Repository(LibGit2Sharp.Repository.Init(rig.WorkspacePath)))
+        {
+            File.WriteAllText(Path.Combine(rig.WorkspacePath, "seed.txt"), "seed");
+            LibGit2Sharp.Commands.Stage(repo, "seed.txt");
+            var who = new LibGit2Sharp.Signature("c2140", "c2140@example.invalid", DateTimeOffset.Now);
+            var commit = repo.Commit("seed", who, who, new LibGit2Sharp.CommitOptions());
+            repo.CreateBranch(RemoteWorkspaceService.OwnedBranch(taskId), commit);
+            minted = commit.Sha;
+        }
+        direct.Replies.Enqueue(_ => Path.Combine(Path.GetTempPath(), "c2140-code-" + taskId.ToString("N")[..8], "workspace-slots", "ws-01"));
+
+        await rig.TickAsync().WaitAsync(TimeSpan.FromSeconds(30), ct);
+        await rig.Preparer.WhenIdleAsync(ct).WaitAsync(TimeSpan.FromSeconds(30), ct);
+
+        var task = await rig.ReadTaskAsync(taskId);
+        task.Status.ShouldBe(AgentTaskStatus.Queued, task.FailureReason);
+        direct.Requests.Count.ShouldBe(1, "the pending direct Code task is handed to the preparer");
+        var baseline = TaskProgressJson.TryReadBaseline(task.ProgressBaselineJson).ShouldNotBeNull().Primary;
+        baseline.LocalSha.ShouldBe(minted, "the baseline is the minted branch tip in the repository");
+        baseline.FullRef.ShouldBe("refs/heads/" + RemoteWorkspaceService.OwnedBranch(taskId));
+        baseline.RegisteredCheckout.ShouldBeNull("a direct slot task has no registered checkout");
+        rig.Sink.Specs.ShouldBeEmpty();
     }
 
     /// <summary>
