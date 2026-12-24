@@ -641,15 +641,17 @@ internal sealed class RcImpactCredit
         return cls.Split('.').Last() + "." + method + Regex.Replace(suffix, "[\\s\u0022]", "").Replace("True", "true").Replace("False", "false");
     }
 
+    /// <summary>The Antiphon.Tests companion cases, one row each; the cut's Linux lane runs the same rows (CARD-2691).</summary>
+    // 2026-12-21: checkpoint builds use the standard bin/obj, so the artifacts-fallback and intermediate-cache witnesses retired.
+    internal static readonly IReadOnlyList<string> AntiphonTestsCompanion = new[] { "CheckpointOutputReleasesAndReusesSlot",
+            "ReferenceFolderIsATrackedLinuxDefault", "TrackedReferenceFolderReachesSdk" }
+        .Select(name => "C2368CheckpointSlotLayoutTests.C2368_" + name).Append("HealthEndpointTests.C495_VersionAdvertisesLandV2").ToArray();
+
     private IEnumerable<string> Companion(string project)
     {
         if (project == "Antiphon.Tests")
         {
-            // 2026-12-21: checkpoint builds use the standard bin/obj, so the artifacts-fallback and intermediate-cache witnesses retired.
-            foreach (var name in new[] { "CheckpointOutputReleasesAndReusesSlot", "ReferenceFolderIsATrackedLinuxDefault",
-                "TrackedReferenceFolderReachesSdk" })
-                yield return "C2368CheckpointSlotLayoutTests.C2368_" + name;
-            yield return "HealthEndpointTests.C495_VersionAdvertisesLandV2";
+            foreach (var name in AntiphonTestsCompanion) yield return name;
             yield break;
         }
         yield return "C0824WorkspaceSlotCustodyTests.C0824_UnpushedTipQuarantines";
@@ -674,7 +676,7 @@ internal sealed class RcImpactCredit
 
     private const string WorkspaceFilter = "/*/*/(C0824WorkspaceSlotResetTests*)|(C0824WorkspaceSlotRehomeTests*)/*";
 
-    private static string CompanionFilter(string name) =>
+    internal static string CompanionFilter(string name) =>
         name.StartsWith("C0824WorkspaceSlotResetTests.", StringComparison.Ordinal) ||
         name.StartsWith("C0824WorkspaceSlotRehomeTests.", StringComparison.Ordinal)
             ? WorkspaceFilter : "/*/*/" + name.Replace('.', '/');
