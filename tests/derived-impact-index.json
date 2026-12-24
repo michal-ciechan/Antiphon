@@ -2072,20 +2072,21 @@
     },
     {
       "path": "docs/orchestration-loop.md",
-      "classes": 232,
+      "classes": 233,
       "reason": "cap",
-      "owed": 207,
+      "owed": 208,
       "first": [
+        "AgentSessionCancelledTurnTests",
         "AgentSessionLaunchFailureTests",
         "AgentSessionServiceIntegrationTests",
         "AgentSupervisionTests",
         "AgentSystemPromptLaunchTests",
         "AgentTaskCheckInterpreterTests",
         "AgentTaskCheckScheduleTests",
-        "AgentTaskCheckSweepTests",
-        "AgentTaskDeadSessionReconciliationTests"
+        "AgentTaskCheckSweepTests"
       ],
       "owedClasses": [
+        "AgentSessionCancelledTurnTests",
         "AgentSessionLaunchFailureTests",
         "AgentSessionServiceIntegrationTests",
         "AgentSupervisionTests",
@@ -28698,7 +28699,6 @@
         "AgentAttachHerdrTests",
         "AgentBundleAttachmentTests",
         "AgentContextContractTests",
-        "AgentSessionCancelledTurnTests",
         "BlockedTaskParkProjectionTests",
         "BootStallDocumentationTests",
         "CheckpointManifestDocumentationTests",
@@ -28707,6 +28707,7 @@
         "InstructionBundleTests",
         "InstructionFileStampInvariantTests",
         "InstructionFileStampTests",
+        "LandGeneratedArtifactTests",
         "MechanicalPcContractTests",
         "MergeHighRadiusSubsetTests",
         "OrchestratorInstructionsGuidanceTests",
