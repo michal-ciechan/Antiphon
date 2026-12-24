@@ -526,8 +526,14 @@ public sealed class ChannelReplyDispatcher
         // backstop (no second timeout here).
         if (containsApiErrorStub)
         {
-            var withheld = historicalPrompt is null ? open
-                : open.Where(m => ChannelPromptCorrelation.Matches(m, userPrompt, _correlationTolerance, out _)).ToList();
+            // A historical turn withholds exactly the rows it owns, by the same decision as the
+            // main path below, so a dying API-error resume withholds its dead turn's rows (CARD-0374).
+            var withheld = open;
+            if (historicalPrompt is not null)
+            {
+                var owned = (await MatchChannelRowsAsync(store, userPrompt, ct)).Select(m => m.Id).ToHashSet();
+                withheld = open.Where(m => owned.Contains(m.Id)).ToList();
+            }
             await HandleApiErrorWithholdAsync(
                 store, sessionId, userPrompt.Sequence, withheld, ct);
             return new ChannelReplyDispatchResult(
@@ -738,6 +744,11 @@ public sealed class ChannelReplyDispatcher
                     stubText, ct, raiseIncident: true);
             }
         }
+
+        // CARD-0374: a turn that owned no row has nothing to withhold or notify; ReportLostAsync
+        // cannot take an empty list.
+        if (open.Count == 0)
+            return;
 
         var isTransport = string.Equals(
             stub?.ApiErrorClass, TranscriptKinds.ApiErrorClasses.Transport, StringComparison.Ordinal);
