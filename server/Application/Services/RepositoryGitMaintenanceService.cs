@@ -70,10 +70,49 @@ public sealed class RepositoryGitMaintenanceService(
         return rows;
     }
 
-    // RED STUB (CARD-2711): no steps, no gate.
-    private Task<(string Outcome, string? Reason)> MaintainAsync(
-        string repository, RepositoryGitMaintenanceSettings options, CancellationToken ct) =>
-        Task.FromResult<(string Outcome, string? Reason)>(("ran", null));
+    private async Task<(string Outcome, string? Reason)> MaintainAsync(
+        string repository, RepositoryGitMaintenanceSettings options, CancellationToken ct)
+    {
+        var lockPath = MaintenanceLockPath(repository);
+        var limit = TimeSpan.FromMinutes(options.StepTimeoutMinutes);
+        var threads = "pack.threads=" + options.PackThreads.ToString(CultureInfo.InvariantCulture);
+        var configured = false;
+        var failed = new List<string>();
+        foreach (var task in Tasks)
+        {
+            if (await BusyAsync(options, ct) is { } busy)
+                return ("deferred", busy + " before=" + task);
+            if (File.Exists(lockPath))
+                return ("skipped", "maintenance_lock before=" + task);
+            if (!configured)
+            {
+                foreach (var (key, value) in new[] { ("maintenance.auto", "false"), ("gc.auto", "0") })
+                    if (!(await git.RunAsync(repository, ["config", "--local", key, value], ConfigLimit, ct)).Succeeded)
+                        return ("failed", "config " + key);
+                configured = true;
+            }
+
+            var step = await git.RunAsync(repository, ["-c", threads, "maintenance", "run", "--task=" + task], limit, ct);
+            if (!step.Succeeded)
+                failed.Add(task + (step.TimedOut ? ":timeout" : ":exit=" + step.ExitCode.ToString(CultureInfo.InvariantCulture)));
+        }
+
+        return failed.Count == 0 ? ("ran", null) : ("failed", string.Join(",", failed));
+    }
+
+    /// <summary>Why no step may start now, or null.</summary>
+    private async Task<string?> BusyAsync(RepositoryGitMaintenanceSettings options, CancellationToken ct)
+    {
+        if (!string.IsNullOrWhiteSpace(options.ReleaseLaneLockPath) && File.Exists(options.ReleaseLaneLockPath))
+            return "release_lane_active";
+        foreach (var (request, landing) in await store.ListRunningLandsAsync(ct))
+        {
+            var (phase, _) = LandRequestStatusDto.CurrentPhase(request, landing);
+            if (phase is "git" or "push" or "confirm")
+                return "landing_" + phase + " task=" + request.TaskId.ToString("D");
+        }
+        return null;
+    }
 
     /// <summary>Distinct paths whose <c>.git</c> is a real directory: main repositories, not worktrees or subfolders.</summary>
     internal static IReadOnlyList<string> MainRepositories(IEnumerable<string> paths)
@@ -149,8 +188,53 @@ public sealed class RepositoryGitMaintenanceState(IOptions<RepositoryGitMaintena
 
     public void Record(IReadOnlyList<RepositoryGitMaintenanceObservation> rows) => Volatile.Write(ref _last, rows);
 
-    // RED STUB (CARD-2711): no attention.
-    public IReadOnlyList<AttentionItemDto> Attention() => [];
+    public IReadOnlyList<AttentionItemDto> Attention()
+    {
+        var options = settings.Value;
+        var now = clock.GetUtcNow().UtcDateTime;
+        var items = new List<AttentionItemDto>();
+        foreach (var row in Last)
+        {
+            var problems = new List<string>();
+            var actions = new List<string>();
+            DateTime since = row.ObservedAt.UtcDateTime;
+            var lockPath = RepositoryGitMaintenanceService.MaintenanceLockPath(row.Repository);
+            DateTime? lockWritten = null;
+            try { if (File.Exists(lockPath)) lockWritten = File.GetLastWriteTimeUtc(lockPath); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            if (lockWritten is { } written && now - written > LockAttentionAge)
+            {
+                since = written;
+                problems.Add(FormattableString.Invariant($"maintenance.lock is {(now - written).TotalHours:0} h old"));
+                actions.Add("git maintenance skips this repository and still exits 0. Check that no git maintenance or git gc"
+                    + " process is running on this machine, then delete " + lockPath + " by hand");
+            }
+
+            var over = new List<string>();
+            if (row.LooseObjects > options.LooseObjectLimit) over.Add(Count("loose objects", row.LooseObjects, options.LooseObjectLimit));
+            if (row.Packs > options.PackLimit) over.Add(Count("packs", row.Packs, options.PackLimit));
+            if (row.LooseRefs > options.LooseRefLimit) over.Add(Count("loose refs", row.LooseRefs, options.LooseRefLimit));
+            if (over.Count > 0)
+            {
+                problems.AddRange(over);
+                actions.Add("Read the last \"Repository git maintenance\" log line for why the pass did not keep up (outcome="
+                    + row.Outcome + "), then run git maintenance run --task=<pack-refs|commit-graph|loose-objects|incremental-repack>"
+                    + " by hand in a quiet hour");
+            }
+            if (problems.Count == 0) continue;
+
+            items.Add(new AttentionItemDto(
+                AttentionKind.RepositoryMaintenanceNeeded, AlertSeverity.Warning,
+                null, null, null, null,
+                "Git maintenance needed: " + row.Repository,
+                string.Join("; ", problems) + ". " + string.Join(". ", actions) + ".",
+                FormattableString.Invariant(
+                    $"repo={row.Repository}; outcome={row.Outcome}; reason={row.Reason ?? ""}; looseObjects={row.LooseObjects}; packs={row.Packs}; looseRefs={row.LooseRefs}; observedAt={row.ObservedAt:O}"),
+                since, null, [],
+                ConditionKey: "repository-git-maintenance:" + row.Repository));
+        }
+        return items;
+    }
 
     private static string Count(string what, int value, int limit) =>
         FormattableString.Invariant($"{value:N0} {what} (limit {limit:N0})");
