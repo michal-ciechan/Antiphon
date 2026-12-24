@@ -748,3 +748,54 @@ The project joins the friend list of Antiphon.Server.GitOperations as well, beca
 One whole run at the default of four took 23 minutes on the development laptop. Eleven classes had 6,374 recorded seconds, most of them from October. They measured 3,091 test seconds in that run, and their cost rows now hold the measured values. AgentTaskLandCheckpointMatrixTests and AgentTaskLandPersistenceFailureTests keep their rows because C1404_Group10MeasuredBudget pins them as its evidence, and LandingRemovalControlTests keeps its October row. With the new rows C1410_MeasuredCostGroups packs its frozen listing into 147 launches instead of 149, and the core-golden plan is recorded again.
 
 No class of the Merge fixed subset and no impact table entry moves. The checkpoint tool redirects the ordinary plan rows, so only the CARD-0883 rows are retargeted: that plan asks for strict source evidence, which refuses a redirect. The CARD-2082 entries for these classes are STAY and have no deferred owner obligations. Verify discovery parity, guard results and two full runs, one of them at the default of four.
+
+### After step 5al — Delete the repeated land control classes
+
+LandingRemovalControlTests, LandingAdmissionControlTests and LandingSourceBoundaryControlTests only called cases of other classes. CARD-0448 added them so that a mutation control could select one case. [Testing and build](../../testing-and-build.md) now selects a parameterized method by its prefix and reads the single rows in the TRX, so the classes have no use of their own. Each of their 106 cases runs the body of one original case with the same arguments and the same harness. The original classes have no setup or teardown hooks that a direct call would skip. LandingAdmissionControlTests also repeated six of its own cases, so its 42 cases map to 36 originals.
+
+| Class | Deleted cases | Project | Cases before | Cases after |
+|---|---:|---|---:|---:|
+| LandingRemovalControlTests | 34 | Antiphon.Server.LandCleanup.Tests | 338 | 304 |
+| LandingAdmissionControlTests | 42 | Antiphon.Server.LandProtocol.Tests | 433 | 391 |
+| LandingSourceBoundaryControlTests | 30 | Antiphon.Tests | — | 30 fewer |
+
+Braces mean every combination of the listed arguments.
+
+| Deleted method | Cases | Original method | Original arguments |
+|---|---:|---|---|
+| LandingRemovalControlTests.C448_V27_RemoteChangedBeforeRetry | 3 | AgentTaskLandCleanupSafetyTests.C448_V18_CleanupRetryPreservesChangedWork | `{"remote-rewrite", "remote-delete", "remote-error"}` |
+| LandingRemovalControlTests.C448_V20_RemoveError | 1 | AgentTaskLandRemovalMatrixTests.C448_V20_LastRemovalBoundaryPreservesEveryRemainingComponent | `"remove-error"` |
+| LandingRemovalControlTests.C448_V20_RemoveTimeout | 1 | AgentTaskLandRemovalMatrixTests.C448_V20_LastRemovalBoundaryPreservesEveryRemainingComponent | `"remove-timeout"` |
+| LandingRemovalControlTests.C448_V20_WindowsFileHandle | 1 | AgentTaskLandRemovalMatrixTests.C448_V20_LastRemovalBoundaryPreservesEveryRemainingComponent | `"windows-file-handle"` |
+| LandingRemovalControlTests.C448_V20_BranchMoved | 1 | AgentTaskLandRemovalMatrixTests.C448_V20_LastRemovalBoundaryPreservesEveryRemainingComponent | `"branch-moved"` |
+| LandingRemovalControlTests.C448_V20_NewCheckout | 1 | AgentTaskLandRemovalMatrixTests.C448_V20_LastRemovalBoundaryPreservesEveryRemainingComponent | `"new-checkout"` |
+| LandingRemovalControlTests.C448_V20_RegistrationError | 1 | AgentTaskLandRemovalMatrixTests.C448_V20_LastRemovalBoundaryPreservesEveryRemainingComponent | `"registration-error"` |
+| LandingRemovalControlTests.C448_V18_UnregisteredResidue | 1 | AgentTaskLandCleanupSafetyTests.C448_V18_CleanupRetryPreservesChangedWork | `"unregistered"` |
+| LandingRemovalControlTests.C448_V18_FirstIgnoredContentGuard | 3 | AgentTaskLandRemovalMatrixTests.C448_V18_LowLevelRemovalRechecksAtBothContentBoundaries | `1, {".antiphon/report.md", ".claude/settings.json", "bin-private/settings.local.json"}` |
+| LandingRemovalControlTests.C448_V18_FinalIgnoredContentGuard | 3 | AgentTaskLandRemovalMatrixTests.C448_V18_LowLevelRemovalRechecksAtBothContentBoundaries | `2, {".antiphon/report.md", ".claude/settings.json", "bin-private/settings.local.json"}` |
+| LandingRemovalControlTests.C448_V36_Authority_* | 18 | AgentTaskLandRemovalMatrixTests.C448_V36_DirectRemovalRequiresEveryAuthorityCoordinate | `{"valid", "task", "repository", "path", "git-directory", "source-ref", "source-sha", "target-sha", "target-ref", "forged-lease", "missing-lease", "disposed-lease", "cleanup-intent", "schema", "destination", "operation-namespace", "inactive", "unconfirmed"}` |
+| LandingAdmissionControlTests.C448_V14_AdmittedModes | 4 | AgentTaskLandConcurrencyControlledTests.C448_V14_EveryModeHonoursWriterAndLeaseHolds | `"lease", {"Fresh", "AlreadyPresent", "ResumePublication", "CleanupRetry"}` |
+| LandingAdmissionControlTests.C448_V14_AlreadyPresentAttempt | 3 | AgentTaskLandConcurrencyControlledTests.C448_V14_EveryModeHonoursWriterAndLeaseHolds | `{"lease", "shared", "follow-up"}, "AlreadyPresent"` |
+| LandingAdmissionControlTests.C448_V14_CleanupRetryAttempt | 3 | AgentTaskLandConcurrencyControlledTests.C448_V14_EveryModeHonoursWriterAndLeaseHolds | `{"lease", "shared", "follow-up"}, "CleanupRetry"` |
+| LandingAdmissionControlTests.C448_V14_ClaimHoldAttempts | 8 | AgentTaskLandConcurrencyControlledTests.C448_V14_EveryModeHonoursWriterAndLeaseHolds | `{"shared", "follow-up"}, {"Fresh", "AlreadyPresent", "ResumePublication", "CleanupRetry"}` |
+| LandingAdmissionControlTests.C448_V14_shared_land_first | 4 | AgentTaskLandAdmissionControlledTests.C448_V14_DispatchAdmissionAndEveryLandModeExcludeEachOther | `"shared", {"Fresh", "AlreadyPresent", "ResumePublication", "CleanupRetry"}, "land-first"` |
+| LandingAdmissionControlTests.C448_V14_shared_dispatch_first | 4 | AgentTaskLandAdmissionControlledTests.C448_V14_DispatchAdmissionAndEveryLandModeExcludeEachOther | `"shared", {"Fresh", "AlreadyPresent", "ResumePublication", "CleanupRetry"}, "dispatch-first"` |
+| LandingAdmissionControlTests.C448_V14_shared_dispatch_before_acquire | 4 | AgentTaskLandAdmissionControlledTests.C448_V14_DispatchAdmissionAndEveryLandModeExcludeEachOther | `"shared", {"Fresh", "AlreadyPresent", "ResumePublication", "CleanupRetry"}, "dispatch-before-acquire"` |
+| LandingAdmissionControlTests.C448_V14_follow_up_land_first | 4 | AgentTaskLandAdmissionControlledTests.C448_V14_DispatchAdmissionAndEveryLandModeExcludeEachOther | `"follow-up", {"Fresh", "AlreadyPresent", "ResumePublication", "CleanupRetry"}, "land-first"` |
+| LandingAdmissionControlTests.C448_V14_follow_up_dispatch_first | 4 | AgentTaskLandAdmissionControlledTests.C448_V14_DispatchAdmissionAndEveryLandModeExcludeEachOther | `"follow-up", {"Fresh", "AlreadyPresent", "ResumePublication", "CleanupRetry"}, "dispatch-first"` |
+| LandingAdmissionControlTests.C448_V14_follow_up_dispatch_before_acquire | 4 | AgentTaskLandAdmissionControlledTests.C448_V14_DispatchAdmissionAndEveryLandModeExcludeEachOther | `"follow-up", {"Fresh", "AlreadyPresent", "ResumePublication", "CleanupRetry"}, "dispatch-before-acquire"` |
+| LandingSourceBoundaryControlTests.C448_V10_after_fetch | 6 | AgentTaskLandBoundaryControlledTests.C448_V10_EachAcknowledgedBoundaryRechecksSource | `"remote", {"advance", "dirty", "metadata"}, {false, true}` |
+| LandingSourceBoundaryControlTests.C448_V10_before_rebase_intent | 3 | AgentTaskLandBoundaryControlledTests.C448_V10_EachAcknowledgedBoundaryRechecksSource | `"BeforeRebaseIntent", {"advance", "dirty", "metadata"}, false` |
+| LandingSourceBoundaryControlTests.C448_V10_before_rebase_child | 3 | AgentTaskLandBoundaryControlledTests.C448_V10_EachAcknowledgedBoundaryRechecksSource | `"RebaseStarted", {"advance", "dirty", "metadata"}, false` |
+| LandingSourceBoundaryControlTests.C448_V10_before_verification | 3 | AgentTaskLandBoundaryControlledTests.C448_V10_EachAcknowledgedBoundaryRechecksSource | `"Prepared", {"advance", "dirty", "metadata"}, false` |
+| LandingSourceBoundaryControlTests.C448_V10_before_target_intent | 3 | AgentTaskLandBoundaryControlledTests.C448_V10_EachAcknowledgedBoundaryRechecksSource | `"Verified", {"advance", "dirty", "metadata"}, false` |
+| LandingSourceBoundaryControlTests.C448_V10_before_target_mutation | 3 | AgentTaskLandBoundaryControlledTests.C448_V10_EachAcknowledgedBoundaryRechecksSource | `"TargetAdvanceStarted", {"advance", "dirty", "metadata"}, false` |
+| LandingSourceBoundaryControlTests.C448_V10_before_publication_observation | 3 | AgentTaskLandBoundaryControlledTests.C448_V10_EachAcknowledgedBoundaryRechecksSource | `"LocalTargetAdvanced", {"advance", "dirty", "metadata"}, false` |
+| LandingSourceBoundaryControlTests.C448_V10_before_push_intent | 3 | AgentTaskLandBoundaryControlledTests.C448_V10_EachAcknowledgedBoundaryRechecksSource | `"BeforePushIntent", {"advance", "dirty", "metadata"}, false` |
+| LandingSourceBoundaryControlTests.C448_V10_before_push | 3 | AgentTaskLandBoundaryControlledTests.C448_V10_EachAcknowledgedBoundaryRechecksSource | `"PushStarted", {"advance", "dirty", "metadata"}, false` |
+
+Two attributes differ. LandingRemovalControlTests held the strict process limiter, and its originals hold the git limiter. The originals also carry the Slow category, which only prices the classes in the launch plan; no lane leaves Slow cases out. The bodies start only git, so the originals already have the limiter that they need. The hooks now check that the originals of LandingAdmissionControlTests have no limiter, and ProcessSpawnLimitTests checks the same for AgentTaskLandBoundaryControlledTests. Nine Windows-only cases stay in Antiphon.Server.LandCleanup.Tests.
+
+The CARD-0448 ledger marks its rows as superseded and names the original rows. The CARD-0475 mutation rows name the originals too. CARD-1462 CP-21 already runs both original removal classes, so CP-20 only drops the operand. Completion wake CP-2 already runs the removal matrix, and its new CP-4-landcleanup row runs the cleanup retry cases. The cost and duration rosters lose three rows with 895 measured seconds. The CARD-1410 listing and the other discovery fixtures are frozen records and do not change.
+
+Verify discovery parity in the three projects: only the 106 cases above disappear, and every original case is still listed.

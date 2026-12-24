@@ -27741,7 +27741,6 @@
         "CheckSpecialistLaunchPolicyTests",
         "CompletedCardWorktreeRemovalTests",
         "DockerStackContractTests",
-        "LandingRemovalControlTests",
         "LandingRemovalPolicyControlTests",
         "LiveClaudeIsolationWiringTests",
         "LiveLaneAttestationTests",
@@ -60795,21 +60794,9 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Server.LandCleanup.Tests/Application/AgentTaskLandCleanupSafetyTests.cs",
-      "classes": [
-        "LandingRemovalControlTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Server.LandCleanup.Tests/Application/AgentTaskLandRegistrationSafetyTests.cs",
       "classes": [
         "AgentTaskLandRegistrationSafetyWindowsTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Server.LandCleanup.Tests/Application/AgentTaskLandRemovalMatrixTests.cs",
-      "classes": [
-        "LandingRemovalControlTests"
       ]
     },
     {
@@ -60834,18 +60821,6 @@
       "path": "tests/Antiphon.Server.LandProtocol.Tests/Antiphon.Server.LandProtocol.Tests.csproj",
       "classes": [
         "TestSelectionCatalogTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Server.LandProtocol.Tests/Application/AgentTaskLandAdmissionControlledTests.cs",
-      "classes": [
-        "LandingAdmissionControlTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Server.LandProtocol.Tests/Application/AgentTaskLandConcurrencyControlledTests.cs",
-      "classes": [
-        "LandingAdmissionControlTests"
       ]
     },
     {
@@ -63600,12 +63575,6 @@
       "path": "tests/Antiphon.Tests/Application/AgentTaskLandApprovalRequestTests.cs",
       "classes": [
         "AgentTaskLandAdoptionTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskLandBoundaryControlledTests.cs",
-      "classes": [
-        "LandingSourceBoundaryControlTests"
       ]
     },
     {

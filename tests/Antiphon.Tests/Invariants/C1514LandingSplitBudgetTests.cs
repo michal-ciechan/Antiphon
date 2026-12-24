@@ -552,7 +552,9 @@ public sealed class C1514LandingSplitBudgetTests
             // Antiphon.Tests.Application.Codex, so the planner (which packs by namespace) gives them their own launch.
             // 2026-12-22: -6 (149). A partly excluded class's surviving methods share one launch.
             // 2026-12-25: -2 (147). Eleven land cleanup classes got a newer cost measurement, about half of the October one.
-            if (launches != 147) reasons.Add("launch-count");
+            // 2026-12-25: -1 (146). Three deleted repeat classes have no cost row any more, so the frozen listing prices them
+            // by the node model.
+            if (launches != 146) reasons.Add("launch-count");
             if (maxSeconds >= watchdogSeconds) reasons.Add("watchdog-budget");
             if (overTarget.Count != 0) reasons.Add("target");
             if (missing != 0 || doubled != 0 || extra != 0) reasons.Add("census");
@@ -595,11 +597,11 @@ public sealed class C1514LandingSplitBudgetTests
                 ("BlockedTaskParkReclaimTests", 38, true, 28, 978), ("ChannelBridgeTests", 40, true, 28, 0), ("ChannelInboundRecoveryTests", 41, true, 28, 0),
                 ("CodexStartupDeliveryTests", 62, false, 28, 0), ("LandEvidenceWarningDeliveryTests", 7, true, 28, 0), ("ApiErrorRecoveryServiceTests", 40, true, 28, 0),
                 ("CompletedCardWorktreeRemovalTests", 37, true, 65, 942), ("LandRecoveryCheckoutTests", 34, false, 65, 0), ("LandingGitTests", 58, false, 65, 0),
-                ("LandRecoveryIgnoredNestedRepositoryTests", 15, false, 65, 0), ("LandingRemovalControlTests", 34, false, 65, 761),
-                ("LandingSourceFreshnessTests", 21, false, 65, 0), ("LandingSourceBoundaryControlTests", 30, false, 65, 0),
+                ("LandRecoveryIgnoredNestedRepositoryTests", 15, false, 65, 0),
+                ("LandingSourceFreshnessTests", 21, false, 65, 0),
                 ("RepositoryChildRecoveryTests", 15, true, 65, 0), ("SettledWorktreeRemovalTests", 78, false, 65, 668),
                 ("WorktreeGuardedCleanupTests", 49, true, 65, 1593), ("WorktreeManagerGitIntegrationTests", 30, true, 65, 0),
-                ("LandingAdmissionControlTests", 42, false, 65, 96), ("GitServiceTests", 12, true, 65, 0), ("DockerDeliveryBarrierTests", 24, false, 65, 0),
+                ("GitServiceTests", 12, true, 65, 0), ("DockerDeliveryBarrierTests", 24, false, 65, 0),
                 ("DockerDeliveryDatabaseTests", 16, false, 65, 0), ("DockerDeliveryObservationTests", 31, false, 65, 0), ("DockerStackContractTests", 115, false, 65, 0),
                 ("HostCleanupCheckpointAuthorityTests", 16, false, 65, 0), ("HostCleanupCheckpointCompatibilityTests", 54, false, 65, 0),
                 ("HostCleanupCheckpointCustodyTests", 13, false, 65, 0), ("HostCleanupPolicyTests", 22, false, 65, 0), ("LandingGitProfileTests", 23, false, 65, 0),
@@ -620,7 +622,7 @@ public sealed class C1514LandingSplitBudgetTests
                 for (var i = 0; i < row.Count; i++)
                     nodes.Add(row.Slow ? Node(bare, row.Type, "Case", bare + "." + i, "Slow") : Node(bare, row.Type, "Case", bare + "." + i));
             }
-            if (classes.Length != 45 || groupOf.Values.Count(g => g == 28) != 17 || groupOf.Values.Count(g => g == 65) != 28)
+            if (classes.Length != 42 || groupOf.Values.Count(g => g == 28) != 17 || groupOf.Values.Count(g => g == 65) != 25)
                 throw new InvalidOperationException("group census");
             // The seven rows replaced by the slower 79b742de sample cite that run. The five 9a16e2cb rows the new table
             // did not replace still cite 8f055f87.
@@ -687,7 +689,8 @@ public sealed class C1514LandingSplitBudgetTests
                 if (seen.GetValueOrDefault(type) < 1) reasons.Add("unplaced:" + type);
             }
             if (groupChunks[28].Count != 5) reasons.Add("g28-chunks:" + groupChunks[28].Count);
-            if (groupChunks[65].Count != 6) reasons.Add("g65-chunks:" + groupChunks[65].Count);
+            // 2026-12-24: 5, not 6. Three classes that repeated original cases (106 cases, 857 measured seconds) are deleted.
+            if (groupChunks[65].Count != 5) reasons.Add("g65-chunks:" + groupChunks[65].Count);
             if (seen.Count != classes.Length) reasons.Add("census");
             detail = "g28chunks=" + groupChunks[28].Count + " g65chunks=" + groupChunks[65].Count + " launches=" + chunks.Length + " watchdog=" + watchdog
                 + " groups=" + string.Join(",", shapes) + " reasons=" + string.Join(",", reasons);

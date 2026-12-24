@@ -3984,12 +3984,6 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-66; 8 nodes; 43 serial test-seconds; completed 8 of 8 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-406644-363ed2afe1074c19bb640a9ad7aef9f5.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
-    "Antiphon.Tests.Infrastructure.LandingAdmissionControlTests": {
-      "nodes": 42,
-      "seconds": 96,
-      "basis": "measured",
-      "source": "run 8f055f87 group 65 journal timing/cases-269272-6d44809b271d4f07935b60d58442bb4f.jsonl at rc-2026-10-25-105792f7d22f; class total 96 serial test-seconds (with GitService 13 s and the remaining classes 34 s this is the reported 143 s). The report does not print the test count. Denominator 42 is the committed c1410 listing and this checkout's expanded-case count, which agree. Investigation 3d4bd26f60b2c9ad41ba610caaabd2ef8ee1d0ea. Single Windows run, not a p95."
-    },
     "Antiphon.Tests.Infrastructure.LandingGitBatchingTests": {
       "nodes": 6,
       "seconds": 76,
@@ -4007,18 +4001,6 @@
       "seconds": 54,
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-66; 8 nodes; 54 serial test-seconds; completed 8 of 8 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-406644-363ed2afe1074c19bb640a9ad7aef9f5.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
-    },
-    "Antiphon.Tests.Infrastructure.LandingRemovalControlTests": {
-      "nodes": 34,
-      "seconds": 761,
-      "basis": "measured",
-      "source": "run 8f055f87 group 65 journal timing/cases-269272-6d44809b271d4f07935b60d58442bb4f.jsonl at rc-2026-10-25-105792f7d22f; 34 completed tests, 761 serial test-seconds. Investigation 3d4bd26f60b2c9ad41ba610caaabd2ef8ee1d0ea. Single Windows run, not a p95. Denominator is the journal completed-test count."
-    },
-    "Antiphon.Tests.Infrastructure.LandingSourceBoundaryControlTests": {
-      "nodes": 30,
-      "seconds": 38,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-65; 30 nodes; 38 serial test-seconds; completed 30 of 30 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-269272-6d44809b271d4f07935b60d58442bb4f.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
     "Antiphon.Tests.Infrastructure.LandingSourceFreshnessTests": {
       "nodes": 21,

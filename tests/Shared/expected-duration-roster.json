@@ -4596,13 +4596,6 @@
       "os": null,
       "measuredRunId": null
     },
-    "Antiphon.Tests.Infrastructure.LandingAdmissionControlTests": {
-      "seconds": 96,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
-    },
     "Antiphon.Tests.Infrastructure.LandingGitBatchingTests": {
       "seconds": 76,
       "basis": "measured",
@@ -4619,20 +4612,6 @@
     },
     "Antiphon.Tests.Infrastructure.LandingRegistrationFreshnessTests": {
       "seconds": 54,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
-    },
-    "Antiphon.Tests.Infrastructure.LandingRemovalControlTests": {
-      "seconds": 761,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
-    },
-    "Antiphon.Tests.Infrastructure.LandingSourceBoundaryControlTests": {
-      "seconds": 38,
       "basis": "measured",
       "hostId": null,
       "os": null,

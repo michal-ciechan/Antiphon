@@ -41,9 +41,7 @@ public class ProcessSpawnLimitTests
         // CARD-1729 phase 7: WorktreeManagerGitIntegrationTests moved to Antiphon.Server.Git.Tests (ServerGitProcessSpawnLimitTests).
         typeof(AgentTaskLandRecoveryTests),
         typeof(AgentTaskLandCheckpointWorkerTests),
-        // CARD-1439: LandingSourceBoundaryControlTests only calls the controlled harness, so it is not on this floor.
-        // LandingRemovalControlTests and AgentTaskLandHalfResetWindowsTests moved to Antiphon.Server.LandCleanup.Tests, which checks
-        // their limiters in the assembly hook.
+        // AgentTaskLandHalfResetWindowsTests moved to Antiphon.Server.LandCleanup.Tests, which checks its limiter in the assembly hook.
         typeof(AgentTaskLandStageOutcomeTests),
         typeof(DelegationWorktreeTests),
         typeof(Antiphon.Tests.Infrastructure.WorktreeRemovalAuthorityTests),
@@ -130,11 +128,11 @@ public class ProcessSpawnLimitTests
         }
     }
 
-    // CARD-1439: confirmed to start no child. The landing wrapper only calls the controlled
-    // harness (ControlledLandingGit); LandingAdmissionControlTests moved to Antiphon.Server.LandProtocol.Tests. The migration class uses the in-process EF migrator.
+    // CARD-1439: confirmed to start no child. The landing class only uses the controlled harness (ControlledLandingGit);
+    // Antiphon.Server.LandProtocol.Tests checks its own controlled classes. The migration class uses the in-process EF migrator.
     private static readonly (string Relative, string Name)[] SpawnFreeClasses =
     [
-        ("Infrastructure/LandingSourceBoundaryControlTests.cs", "LandingSourceBoundaryControlTests"),
+        ("Application/AgentTaskLandBoundaryControlledTests.cs", "AgentTaskLandBoundaryControlledTests"),
         // W2-nightly S11: the launch-budget cases plan in-process (NightlyTestsPlan); no pwsh harness child.
         ("Invariants/C1514LandingSplitBudgetTests.cs", "C1514LandingSplitBudgetTests"),
         // W2 slice S21: the live lane's run and outcome cases run in process (Antiphon.LiveLane); no pwsh harness child.

@@ -26,7 +26,7 @@ Only `tests/Antiphon.Tests/Application/AgentTaskLandBoundaryControlledTests.cs` 
 1. **S1 red (V-1)** — Extract the existing observe, release and join sequence unchanged. Add `C2129_TimeoutReleasesHolderAndJoinsWorker` against the same private helper. Supply an immediately faulted observation, a counted release and a worker held by a completion source. Capture whether release happened once and the helper stayed incomplete until the worker finished. Always open the gate, then check the original timeout propagates. Expect the missing release assertion to fail without a real timeout.
 2. **S2 green (V-1, R-1)** — Apply D-1 through D-3 to `ContendedMergeHelperKeepsTheSameLandRequestPending` and the helper. While blocked, the same request must remain pending with no child and no NeedsResolution state. After release and join, require that request in NeedsResolution, exactly one Merge child and no LandRefused event. Keep both C448 matrices unchanged to reproduce the original parallel load.
 
-[CARD-1782 lookup](../../testing-and-build.md#impacted-classes-card-1782) for this file also names `LandingSourceBoundaryControlTests`, `TestFixtureCleanupGuardTests` and `TestLaneCategoryGuardTests`. Leave those to rc. No migration, public DTO, route, operation label, remote script or statement budget changes.
+[CARD-1782 lookup](../../testing-and-build.md#impacted-classes-card-1782) for this file also names `TestFixtureCleanupGuardTests` and `TestLaneCategoryGuardTests`. Leave those to rc. No migration, public DTO, route, operation label, remote script or statement budget changes.
 
 ## Known issues
 
@@ -135,7 +135,7 @@ The already landed lease and direct-resume repairs, wider historical CPs, Window
 
 ### Existing tests affected
 
-Only `AgentTaskLandBoundaryControlledTests` changes. CARD-1782 on its path also returned `LandingSourceBoundaryControlTests` (delegates to unchanged C448), `TestFixtureCleanupGuardTests` and `TestLaneCategoryGuardTests`. These remain with rc. No affected migration, public DTO/route, operation label, remote script function or statement budget classes.
+Only `AgentTaskLandBoundaryControlledTests` changes. CARD-1782 on its path also returned `TestFixtureCleanupGuardTests` and `TestLaneCategoryGuardTests`. These remain with rc. No affected migration, public DTO/route, operation label, remote script function or statement budget classes.
 
 ### Checkpoint execution
 
