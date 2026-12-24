@@ -432,8 +432,18 @@ public sealed class RemoteControlRecoveryService
         var episode = await db.Store.FindEpisodeAsync(episodeId, ct);
         if (episode is null || episode.ResolvedAt is not null)
             return RemoteControlDismissalResult.ObservedClear;
-        if (episode.DismissalIntentAt is not null)
-            return episode.DismissalResult ?? RemoteControlDismissalResult.EscSentUnverified;
+        // An Esc may already have been sent in this episode (CARD-0528). It is never repeated, and
+        // its stored result is kept, but a screen now seen to be clear still resolves the episode.
+        var escRecorded = episode.DismissalIntentAt is not null;
+        var storedResult = episode.DismissalResult ?? RemoteControlDismissalResult.EscSentUnverified;
+
+        async Task<RemoteControlDismissalResult> WithholdAsync(RemoteControlDismissalResult withheld)
+        {
+            if (!escRecorded)
+                episode.DismissalResult = withheld;
+            await db.Work.SaveAsync(ct);
+            return escRecorded ? storedResult : withheld;
+        }
 
         await _runtime.CatchUpTranscriptAsync(sessionId, ct);
         var working = await db.Store.IsWorkingAsync(sessionId, WorkingReadCaller(), ct);
@@ -441,31 +451,23 @@ public sealed class RemoteControlRecoveryService
         var bound = _runtime.TryGetLiveMetadata(sessionId, out var meta) && meta.TranscriptBound == true;
         if (!bound)
         {
-            episode.DismissalResult = RemoteControlDismissalResult.WithheldUnboundTranscript;
-            await db.Work.SaveAsync(ct);
-            return RemoteControlDismissalResult.WithheldUnboundTranscript;
+            return await WithholdAsync(RemoteControlDismissalResult.WithheldUnboundTranscript);
         }
 
         if (working)
         {
-            episode.DismissalResult = RemoteControlDismissalResult.WithheldWorking;
-            await db.Work.SaveAsync(ct);
-            return RemoteControlDismissalResult.WithheldWorking;
+            return await WithholdAsync(RemoteControlDismissalResult.WithheldWorking);
         }
 
         var observation = await ObserveAsync(sessionId, episode.AcceptedStartedAt, ct);
         if (!observation.GenerationProven)
         {
-            episode.DismissalResult = RemoteControlDismissalResult.WithheldUnprovenGeneration;
-            await db.Work.SaveAsync(ct);
-            return RemoteControlDismissalResult.WithheldUnprovenGeneration;
+            return await WithholdAsync(RemoteControlDismissalResult.WithheldUnprovenGeneration);
         }
 
         if (observation.Menu.HasRemnant && !observation.Menu.IsPresent)
         {
-            episode.DismissalResult = RemoteControlDismissalResult.WithheldPartialScreen;
-            await db.Work.SaveAsync(ct);
-            return RemoteControlDismissalResult.WithheldPartialScreen;
+            return await WithholdAsync(RemoteControlDismissalResult.WithheldPartialScreen);
         }
 
         if (!observation.Menu.IsPresent)
@@ -477,6 +479,9 @@ public sealed class RemoteControlRecoveryService
             await db.Work.SaveAsync(ct);
             return RemoteControlDismissalResult.ObservedClear;
         }
+
+        if (escRecorded)
+            return storedResult;
 
         if (!await HasConditionalInputCapabilityAsync(ct))
         {

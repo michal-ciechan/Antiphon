@@ -279,6 +279,94 @@ public class RemoteControlRecoveryTests
         h.Adapter.SubmittedBodies.ShouldBeEmpty();
     }
 
+    [Test]
+    public async Task C528_Operator_cleared_menu_after_swallowed_Esc_resolves_episode()
+    {
+        await using var h = await ReadyIdleMenuAsync();
+        var episode = await DetectAsync(h);
+        h.Adapter.SwallowEsc = 1;
+        (await DismissAsync(h, episode)).ShouldBe(RemoteControlDismissalResult.EscSentUnverified);
+        var work = "held work prompt body c528";
+        await h.Queue.EnqueueAsync(h.SessionId, work, MessageSendMode.WhenIdle, CancellationToken.None);
+        h.Adapter.RemoteControlMenuOpen = false;
+
+        (await DismissAsync(h, episode)).ShouldBe(RemoteControlDismissalResult.ObservedClear);
+
+        h.Adapter.ConditionalInputs.ShouldBe(["\u001b"]);
+        await AssertResolvedAndReleasedAsync(h, episode, work);
+    }
+
+    [Test]
+    public async Task C528_Crash_between_Esc_intent_and_write_recovers_once_screen_is_clear()
+    {
+        await using var h = await ReadyIdleMenuAsync();
+        var episode = await DetectAsync(h);
+        h.Recovery.HoldDuringIo = () => throw new InvalidOperationException("crash after intent");
+        await Should.ThrowAsync<InvalidOperationException>(() => DismissAsync(h, episode));
+        h.Recovery.HoldDuringIo = null;
+        (await DismissAsync(h, episode)).ShouldBe(RemoteControlDismissalResult.EscSentUnverified);
+        var work = "held work prompt body c528 crash";
+        await h.Queue.EnqueueAsync(h.SessionId, work, MessageSendMode.WhenIdle, CancellationToken.None);
+        h.Adapter.RemoteControlMenuOpen = false;
+
+        (await DismissAsync(h, episode)).ShouldBe(RemoteControlDismissalResult.ObservedClear);
+
+        h.Adapter.ConditionalInputs.ShouldBeEmpty();
+        await AssertResolvedAndReleasedAsync(h, episode, work);
+    }
+
+    [Test]
+    public async Task C528_Remnant_after_recorded_Esc_holds_work_until_screen_is_clear()
+    {
+        await using var h = await ReadyIdleMenuAsync();
+        var episode = await DetectAsync(h);
+        h.Adapter.SwallowEsc = 1;
+        (await DismissAsync(h, episode)).ShouldBe(RemoteControlDismissalResult.EscSentUnverified);
+        var work = "held work prompt body c528 remnant";
+        await h.Queue.EnqueueAsync(h.SessionId, work, MessageSendMode.WhenIdle, CancellationToken.None);
+        const string remnant = "Disconnect this session\nEsc to continue";
+        h.Runner.SnapshotOverride = _ => Task.FromResult(
+            new Antiphon.Server.Application.Dtos.SessionRunnerSnapshotDto(
+                h.SessionId, remnant, remnant, h.Adapter.SnapshotSequence, h.Generation, h.Generation));
+
+        (await DismissAsync(h, episode)).ShouldBe(RemoteControlDismissalResult.EscSentUnverified);
+
+        await using (var db = h.CreateDb())
+        {
+            var held = await db.RemoteControlModalEpisodes.SingleAsync(e => e.Id == episode);
+            held.ResolvedAt.ShouldBeNull();
+            held.DismissalResult.ShouldBe(RemoteControlDismissalResult.EscSentUnverified);
+        }
+
+        (await h.Queue.IsModalBlockedAsync(h.SessionId, CancellationToken.None)).ShouldBeTrue();
+        await h.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
+        h.Adapter.SubmittedBodies.ShouldBeEmpty();
+        h.Adapter.ConditionalInputs.ShouldBe(["\u001b"]);
+
+        h.Runner.SnapshotOverride = null;
+        h.Adapter.RemoteControlMenuOpen = false;
+        (await DismissAsync(h, episode)).ShouldBe(RemoteControlDismissalResult.ObservedClear);
+
+        h.Adapter.ConditionalInputs.ShouldBe(["\u001b"]);
+        await AssertResolvedAndReleasedAsync(h, episode, work);
+        h.Adapter.SubmittedBodies.ShouldBe([work]);
+    }
+
+    private static async Task AssertResolvedAndReleasedAsync(
+        RemoteControlRecoveryHarness h, Guid episodeId, string work)
+    {
+        await using (var db = h.CreateDb())
+        {
+            var reloaded = await db.RemoteControlModalEpisodes.SingleAsync(e => e.Id == episodeId);
+            reloaded.ResolvedAt.ShouldNotBeNull();
+            reloaded.Resolution.ShouldBe(RemoteControlEpisodeResolution.ObservedClear);
+        }
+
+        (await h.Queue.IsModalBlockedAsync(h.SessionId, CancellationToken.None)).ShouldBeFalse();
+        await h.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
+        h.Adapter.SubmittedBodies.ShouldContain(work);
+    }
+
     private static async Task<RemoteControlRecoveryHarness> ReadyIdleMenuAsync()
     {
         var h = await RemoteControlRecoveryHarness.CreateAsync();
