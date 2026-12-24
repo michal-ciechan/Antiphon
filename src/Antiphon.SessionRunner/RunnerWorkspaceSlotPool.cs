@@ -1274,7 +1274,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         {
             foreach (var item in StatusEntries(status.Stdout))
             {
-                if (item.Code != "??" && (item.Code != "!!" || !cold && WorkspaceSlotResetPolicy.IsKeepListPath(item.Path)))
+                if (item.Code != "??" && (item.Code != "!!" || WorkspaceSlotResetPolicy.IsKeepListPath(item.Path)))
                     continue;
                 var relative = item.Path.TrimEnd('/');
                 if (relative.Length == 0 || Path.IsPathRooted(relative) || relative.Split('/').Any(segment =>
