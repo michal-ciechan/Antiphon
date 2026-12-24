@@ -425,6 +425,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.LandDelivery\\.Tests/.*$",
+      "sets": [
+        "server.landdelivery"
+      ],
+      "full": false,
+      "id": "P-SERVER-LANDDELIVERY"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
         "host.cleanup"
@@ -4663,6 +4672,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.LandDelivery.Tests/Antiphon.Server.LandDelivery.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5aj selects land notification, receipt and queue tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.landdelivery",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -5311,7 +5348,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "34bd9d71cd12dd9ee2f1253d0634bcea1a967fe119e9369606befbceafdf23b3",
+  "catalogHash": "4a1095e93e9b6a29b0225c85d0f850fe89497a53035eb79e54f58fdaede51cf2",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

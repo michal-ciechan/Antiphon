@@ -193,6 +193,8 @@ public static class CheckpointApp
         var totalMinutes = TotalMinutes(request, manifest, selected);
         state.TotalTimeoutAt = state.StartedAt.AddMinutes(totalMinutes);
         Note($"execute rows={selected.Count} width={width} total={totalMinutes}m");
+        foreach (var line in (manifest.Redirects ?? []).SelectMany(RowRedirects.Lines))
+            Note(line);
         var driver = runtime.Driver ?? new ProcessDriver();
         var executionLimit = TimeSpan.FromMinutes(totalMinutes);
         var wallLimit = request.HardWallTimeoutMinutes ?? manifest.Timeouts.HardWallMinutes;
@@ -307,6 +309,13 @@ public static class CheckpointApp
         {
             state.Reason = sourceGuard.Reason;
             result = new SchedulerResult { ExitCode = ExitCodes.Invalid, Rows = result.Rows, State = state };
+        }
+        // A split row's Min is judged on its parts' total, which no single row can see.
+        if (result.ExitCode == ExitCodes.Green
+            && RowRedirects.Shortfall(manifest.Redirects, id => result.Rows.FirstOrDefault(row => row.Id == id)?.Trx?.Executed) is string shortfall)
+        {
+            state.Reason = shortfall;
+            result = new SchedulerResult { ExitCode = ExitCodes.RosterOrMin, Rows = result.Rows, State = state };
         }
         // The report heading describes the build binding shared by its rows. Command rows
         // have no build; test rows must all carry a verified binding to certify this run.
@@ -822,6 +831,7 @@ public static class CheckpointApp
             }).ToList(),
             Rows = rows,
             Unlisted = [],
+            Redirects = RowRedirects.WithTotals(manifest.Redirects, id => rows.FirstOrDefault(row => row.Id == id)?.Executed),
             MaxConcurrentRows = state.MaxConcurrentRows,
             MaxConcurrentBuilds = state.MaxConcurrentBuilds,
         };

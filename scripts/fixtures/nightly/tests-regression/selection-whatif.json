@@ -63,7 +63,8 @@
       "server-cards",
       "server-notifications",
       "server-agentinstructions",
-      "server-workflows"
+      "server-workflows",
+      "server-landdelivery"
     ]
   },
   "trace": [

@@ -96,8 +96,8 @@ public class ProcessSpawnLimitTests
         // Scripts/Fixtures/directory-link.ps1 through ScriptHarnessProcess on Windows and so started pwsh. Since
         // unit 35 of the 2026-11-22 plan the junction is made in process; they stay strict (a lane move is its own change).
         typeof(Antiphon.Tests.Infrastructure.WorktreeGuardedCleanupTests),
+        // AgentTaskLandHoldVisibilityTests moved to Antiphon.Server.LandDelivery.Tests, which checks its limiter in the assembly hook.
         typeof(AgentTaskLandHalfResetWindowsTests),
-        typeof(AgentTaskLandHoldVisibilityTests),
         // Unit 28 (2026-11-22 plan): TaskCeilingScriptTests runs the delegate command in process (no pwsh child) and left this floor.
         // Unit 64 (2026-11-22 plan): LinuxServerRestartGateTests runs the restart-linux-server command in process (no pwsh child) and left this floor.
     ];

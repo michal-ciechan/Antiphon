@@ -70,6 +70,8 @@ public static class ReceiptQualification
             if (report.Refusal is not null) return report.Refusal;
             if (requireWindowsHost && !WindowsHost.IsMatch(report.Model.Host?.Os ?? ""))
                 return "receipt_host_not_windows";
+            if (RowRedirects.Admit(report.Model, rows, out rows) is string redirectRefusal)
+                return redirectRefusal;
             return ReportValidator.Validate(report.Model, expectedSha, rows, expectedRepeat,
                 row => PlacementSkips(report.Model, row, expectedSha, expectedRepeat, repository, cancellationToken, packRoot, git))
                 ?? MergeInvariantCases.Validate(report.Model, expectedSha, rows, expectedRepeat, requiredInvariantCases);

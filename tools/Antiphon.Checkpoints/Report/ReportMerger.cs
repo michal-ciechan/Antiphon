@@ -44,6 +44,11 @@ public static class ReportMerger
         var ownerOutcomes = ordered.Where(run => ExitCodes.IsOwnerOutcome(run.ExitCode)).ToList();
         var exit = ExitCodes.FromRowStates(byId.Values.Select(item => item.Row.ExitCode)
             .Concat(ownerOutcomes.Select(run => run.ExitCode)));
+        var redirects = RowRedirects.Merge(ordered, byId.Values.Select(item => item.Row).ToList());
+        var shortfall = exit != ExitCodes.Green ? null
+            : RowRedirects.Shortfall(redirects, id => byId.TryGetValue(id, out var item) ? item.Row.Executed : null);
+        if (shortfall is not null)
+            exit = ExitCodes.RosterOrMin;
         var merged = new ReportModel
         {
             SchemaVersion = byId.Values.Any(item => item.Row.Repeat is not null) ? 3 : 2,
@@ -63,7 +68,8 @@ public static class ReportMerger
             MaxConcurrentRows = ordered.Max(run => run.MaxConcurrentRows),
             MaxConcurrentBuilds = ordered.Max(run => run.MaxConcurrentBuilds),
             ExitCode = exit,
-            Reason = ownerOutcomes.FindLast(run => run.ExitCode == exit)?.Reason,
+            Reason = shortfall ?? ownerOutcomes.FindLast(run => run.ExitCode == exit)?.Reason,
+            Redirects = redirects,
             Unlisted = latest.Unlisted,
             Evidence = latest.Evidence,
             Builds = latest.Builds,

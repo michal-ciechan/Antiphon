@@ -14,6 +14,9 @@ public sealed class CheckpointManifest
     public List<BuildSpec> Builds { get; set; } = [];
     public List<CheckpointSpec> Checkpoints { get; set; } = [];
 
+    // Rows sent to the project that compiles their classes; null (and absent from the YAML) when there are none.
+    public List<RowRedirect>? Redirects { get; set; }
+
     public int EffectiveMaxRows(bool isWindows) =>
         Parallel.MaxRows is > 0 ? Parallel.MaxRows.Value : isWindows ? 1 : 2;
 }

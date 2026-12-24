@@ -25658,9 +25658,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestBase.Diagnostics.cs",
-      "classes": 94,
+      "classes": 95,
       "reason": "cap",
-      "owed": 69,
+      "owed": 70,
       "first": [
         "CheckpointProcessIdentityTests",
         "CheckpointReceiptSafetyTests",
@@ -25724,6 +25724,7 @@
         "ProcessDriverTests",
         "ProjectReportTests",
         "RerunPolicyTests",
+        "RowRedirectTests",
         "RowRunnerTests",
         "RowStreamingTests",
         "RowVerbTests",
@@ -25745,9 +25746,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestScope.cs",
-      "classes": 97,
+      "classes": 98,
       "reason": "cap",
-      "owed": 72,
+      "owed": 73,
       "first": [
         "CheckpointReceiptSafetyTests",
         "CheckpointReceiptStallBudgetTests",
@@ -25814,6 +25815,7 @@
         "ProjectReportTests",
         "RerunFilterHostTests",
         "RerunPolicyTests",
+        "RowRedirectTests",
         "RowRunnerTests",
         "RowStreamingTests",
         "RowVerbTests",
@@ -25835,18 +25837,18 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestSupport.cs",
-      "classes": 65,
+      "classes": 66,
       "reason": "cap",
-      "owed": 40,
+      "owed": 41,
       "first": [
+        "RowRedirectTests",
         "CheckpointCleanSourceTests",
         "PlanCoverageCommandTests",
         "RowStreamingTests",
         "RunCheckpointSourceScriptTests",
         "CheckpointLaunchCleanupTests",
         "PlanCoverageCensusTests",
-        "CheckpointToolCopyCleanupTests",
-        "WaitCommandTests"
+        "CheckpointToolCopyCleanupTests"
       ],
       "owedClasses": [
         "C2368CheckpointSlotLayoutTests",
@@ -25883,6 +25885,7 @@
         "PlanCoverageGoldenTests",
         "ProcessSpawnLimitTests",
         "RerunFilterHostTests",
+        "RowRedirectTests",
         "RowStreamingTests",
         "RunCheckpointSourceScriptTests",
         "ScriptModelSpawnLaneTests",
@@ -60711,6 +60714,24 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.LandDelivery.Tests/Antiphon.Server.LandDelivery.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.LandDelivery.Tests/Application/AgentTaskLandMonitoringTests.cs",
+      "classes": [
+        "AgentTaskLandMonitoringUnitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.LandDelivery.Tests/TestHelpers/Ports/InMemoryAgentTaskLandMonitorStore.cs",
+      "classes": [
+        "AgentTaskLandMonitoringTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Notifications.Tests/Antiphon.Server.Notifications.Tests.csproj",
       "classes": [
         "TestSelectionCatalogTests"
@@ -63518,12 +63539,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskLandHoldVisibilityTests.cs",
-      "classes": [
-        "ProcessSpawnLimitTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests/Application/AgentTaskLandIdentityMatrixTests.cs",
       "classes": [
         "ProcessSpawnLimitTests"
@@ -63533,12 +63548,6 @@
       "path": "tests/Antiphon.Tests/Application/AgentTaskLandIndexLockTests.cs",
       "classes": [
         "ProcessSpawnLimitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/AgentTaskLandMonitoringTests.cs",
-      "classes": [
-        "AgentTaskLandMonitoringUnitTests"
       ]
     },
     {
@@ -67740,7 +67749,8 @@
         "CheckpointCleanSourceTests",
         "MergeHighRadiusSubsetTests",
         "ProjectReportTests",
-        "ReportWriterTests"
+        "ReportWriterTests",
+        "RowRedirectTests"
       ]
     },
     {
@@ -68580,12 +68590,6 @@
       "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryAbandonedLandingStore.cs",
       "classes": [
         "AbandonedLandingReconcilerTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/Ports/InMemoryAgentTaskLandMonitorStore.cs",
-      "classes": [
-        "AgentTaskLandMonitoringTests"
       ]
     },
     {

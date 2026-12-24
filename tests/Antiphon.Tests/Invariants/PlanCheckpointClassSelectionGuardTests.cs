@@ -1,5 +1,4 @@
 using Antiphon.Tests.Infrastructure;
-using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
@@ -324,15 +323,8 @@ public sealed class PlanCheckpointClassSelectionGuardTests
 internal static partial class PlanCheckpointClassAudit
 {
     internal const string PlansPath = "docs/superpowers/plans";
+    // A literal, not RetiredSelections.LedgerPath: the derived impact index reads it, so a ledger edit still selects this guard.
     internal const string LedgerPath = "tests/checkpoint-retired-selections.json";
-
-    private static readonly Regex Declaration = new(
-        @"^[ \t]*(?:(?:public|internal|private|protected|sealed|static|abstract|partial|file|readonly|unsafe|new|ref)\s+)*"
-        + @"(?:class|struct|record(?:\s+(?:class|struct))?)\s+(?<name>[A-Za-z_][A-Za-z0-9_]*)",
-        RegexOptions.Multiline | RegexOptions.CultureInvariant);
-
-    private static readonly Regex NamespaceDeclaration = new(
-        @"^[ \t]*namespace\s+(?<name>[A-Za-z_][A-Za-z0-9_.]*)", RegexOptions.Multiline | RegexOptions.CultureInvariant);
 
     private static readonly Regex Operand = new(@"^[A-Za-z0-9_*?]*[A-Za-z_][A-Za-z0-9_*?]*$", RegexOptions.CultureInvariant);
 
@@ -344,9 +336,9 @@ internal static partial class PlanCheckpointClassAudit
 
     public static Result Run(string root)
     {
-        var classes = DeclaredClasses(root);
+        var classes = TestClassIndex.Read(root);
         var resolved = new Dictionary<(string Operand, string Namespace), bool>();
-        var ledger = ReadLedger(root);
+        var ledger = RetiredSelections.Read(root);
         var used = new HashSet<(string Plan, string Row, string Operand)>();
         var unresolved = new List<string>();
         int plans = 0, rows = 0, checkedOperands = 0, retired = 0, skipped = 0;
@@ -383,7 +375,7 @@ internal static partial class PlanCheckpointClassAudit
                     }
                     checkedOperands++;
                     if (!resolved.TryGetValue((operand, segments[2]), out var hit))
-                        resolved[(operand, segments[2])] = hit = Resolves(classes, operand, segments[2]);
+                        resolved[(operand, segments[2])] = hit = classes.Selects(operand, segments[2]);
                     if (hit)
                         continue;
                     if (ledger.TryGetValue(plan, out var planRows) && planRows.TryGetValue(row, out var operands) && operands.Contains(operand))
@@ -458,96 +450,5 @@ internal static partial class PlanCheckpointClassAudit
         if (trimmed.Length >= 2 && trimmed[0] == '`' && trimmed[^1] == '`')
             trimmed = trimmed[1..^1].Trim();
         return trimmed;
-    }
-
-    private static bool Resolves(Dictionary<string, HashSet<string>> classes, string operand, string namespaceSegment)
-    {
-        var space = namespaceSegment == "*" ? null : Glob(namespaceSegment);
-        if (operand.IndexOfAny(['*', '?']) < 0)
-            return classes.TryGetValue(operand, out var exact) && (space is null || exact.Any(space.IsMatch));
-        var prefix = operand.IndexOfAny(['*', '?']) == operand.Length - 1 && operand[^1] == '*' ? operand[..^1] : null;
-        var name = prefix is null ? Glob(operand) : null;
-        foreach (var (simple, namespaces) in classes)
-        {
-            if (prefix is not null ? !simple.StartsWith(prefix, StringComparison.Ordinal) : !name!.IsMatch(simple))
-                continue;
-            if (space is null || namespaces.Any(space.IsMatch))
-                return true;
-        }
-        return false;
-    }
-
-    private static Regex Glob(string pattern) =>
-        new("^" + Regex.Escape(pattern).Replace(@"\*", ".*").Replace(@"\?", ".") + "$", RegexOptions.CultureInvariant);
-
-    private static Dictionary<string, HashSet<string>> DeclaredClasses(string root)
-    {
-        var classes = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-        var tests = Path.Combine(root, "tests");
-        if (!Directory.Exists(tests))
-            return classes;
-        var pending = new Stack<string>([tests]);
-        var files = new List<string>();
-        while (pending.Count > 0)
-        {
-            var directory = pending.Pop();
-            foreach (var child in Directory.EnumerateDirectories(directory))
-            {
-                var leaf = Path.GetFileName(child);
-                if (leaf.StartsWith('.') || leaf is "bin" or "obj" or "node_modules" or "TestOutput"
-                    || leaf.StartsWith("bin-", StringComparison.Ordinal) || leaf.StartsWith("obj-", StringComparison.Ordinal)
-                    || new FileInfo(child).LinkTarget is not null)
-                    continue;
-                pending.Push(child);
-            }
-            files.AddRange(Directory.EnumerateFiles(directory, "*.cs"));
-        }
-        foreach (var (names, namespaces) in CheckoutText.ReadAll(files, keep: false).AsParallel().AsOrdered().Select(text =>
-                 {
-                     return (Names: Declaration.Matches(text).Select(match => match.Groups["name"].Value).ToArray(),
-                         Namespaces: NamespaceDeclaration.Matches(text).Select(match => match.Groups["name"].Value).DefaultIfEmpty("").ToArray());
-                 }).ToArray())
-        foreach (var name in names)
-        {
-            if (!classes.TryGetValue(name, out var set))
-                classes.Add(name, set = new HashSet<string>(StringComparer.Ordinal));
-            set.UnionWith(namespaces);
-        }
-        return classes;
-    }
-
-    private static Dictionary<string, Dictionary<string, HashSet<string>>> ReadLedger(string root)
-    {
-        var result = new Dictionary<string, Dictionary<string, HashSet<string>>>(StringComparer.Ordinal);
-        var path = Path.Combine(root, LedgerPath);
-        if (!File.Exists(path))
-            return result;
-        using var document = JsonDocument.Parse(File.ReadAllText(path, Encoding.UTF8));
-        var top = document.RootElement;
-        if (top.ValueKind != JsonValueKind.Object)
-            throw new InvalidDataException(LedgerPath + ": the root must be an object");
-        foreach (var property in top.EnumerateObject())
-        {
-            if (property.Name is not ("schema" or "card" or "note" or "plans"))
-                throw new InvalidDataException(LedgerPath + ": unknown property " + property.Name);
-        }
-        if (!top.TryGetProperty("schema", out var schema) || schema.ValueKind != JsonValueKind.Number || schema.GetInt32() != 1)
-            throw new InvalidDataException(LedgerPath + ": schema must be 1");
-        if (!top.TryGetProperty("plans", out var plans) || plans.ValueKind != JsonValueKind.Object)
-            throw new InvalidDataException(LedgerPath + ": plans must be an object");
-        foreach (var plan in plans.EnumerateObject())
-        {
-            if (plan.Value.ValueKind != JsonValueKind.Object)
-                throw new InvalidDataException(LedgerPath + ": " + plan.Name + " must map CP ids to operand arrays");
-            var rows = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-            foreach (var row in plan.Value.EnumerateObject())
-            {
-                if (row.Value.ValueKind != JsonValueKind.Array || row.Value.EnumerateArray().Any(item => item.ValueKind != JsonValueKind.String))
-                    throw new InvalidDataException(LedgerPath + ": " + plan.Name + " " + row.Name + " must be an array of operands");
-                rows[row.Name] = row.Value.EnumerateArray().Select(item => item.GetString()!).ToHashSet(StringComparer.Ordinal);
-            }
-            result[plan.Name] = rows;
-        }
-        return result;
     }
 }

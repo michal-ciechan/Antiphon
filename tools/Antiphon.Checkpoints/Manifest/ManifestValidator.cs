@@ -95,6 +95,12 @@ public static class ManifestValidator
             ValidateEnvironment(row);
         }
 
+        foreach (var part in (manifest.Redirects ?? []).SelectMany(redirect => redirect.Parts))
+        {
+            if (!cpIds.Contains(part.RunRow))
+                throw new ManifestValidationException("redirects", $"redirect names unknown checkpoint '{part.RunRow}'");
+        }
+
         if (manifest.Timeouts.ExplicitTotalMinutes is int explicitTotal)
         {
             if (explicitTotal <= 0)

@@ -6,7 +6,7 @@
       "server/Application/Services/AgentTaskLandNotificationService.cs": "",
       "server/Application/Services/LandNotificationReconcileQueries.cs": "",
       "server/Infrastructure/Orchestration/AgentTaskLandNotificationHostedService.cs": "",
-      "tests/Antiphon.Tests/Application/AgentTaskLandNotificationReconcileLoadTests.cs": ""
+      "tests/Antiphon.Server.LandDelivery.Tests/Application/AgentTaskLandNotificationReconcileLoadTests.cs": ""
     }
   },
   {
@@ -61,8 +61,8 @@
       "server/Migrations/20261108121426_Card1773TranscriptPromptStampIndex.Designer.cs": "",
       "server/Migrations/20261108121426_Card1773TranscriptPromptStampIndex.cs": "",
       "server/Migrations/AppDbContextModelSnapshot.cs": "",
-      "tests/Antiphon.Tests/Application/AgentTaskLandNotificationParkFollowUpTests.cs": "",
-      "tests/Antiphon.Tests/Application/AgentTaskLandNotificationRescanTests.cs": "",
+      "tests/Antiphon.Server.LandDelivery.Tests/Application/AgentTaskLandNotificationParkFollowUpTests.cs": "",
+      "tests/Antiphon.Server.LandDelivery.Tests/Application/AgentTaskLandNotificationRescanTests.cs": "",
       "tests/Antiphon.Tests/Application/C0824RefOnlySnapshotMigrationTests.cs": "",
       "tests/Antiphon.Tests/Application/C1514HostLoadMigrationTests.cs": "",
       "tests/Antiphon.Tests/TestHelpers/MigrationTestDatabase.cs": ""
@@ -126,7 +126,7 @@
     "Id": "11",
     "ClassName": "AgentTaskLandNotificationReconcileLoadTests",
     "Changes": {
-      "tests/Antiphon.Tests/Application/AgentTaskLandNotificationReconcileLoadTests.cs": "ParallelLimiter<"
+      "tests/Antiphon.Server.LandDelivery.Tests/Application/AgentTaskLandNotificationReconcileLoadTests.cs": "ParallelLimiter<"
     }
   },
   {

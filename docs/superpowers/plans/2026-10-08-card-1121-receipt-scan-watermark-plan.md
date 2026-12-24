@@ -404,9 +404,9 @@ All rows are serial to keep the shared worktree's source/output provenance clear
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial | Environment |
 |---|---|---|---|---|---|---|---:|---:|---|---|
 | CP-1 | S1 | `tests/Antiphon.Server.ReceiptScan.Tests -> bin-c1121-policy/` | managed-policy | `/*/*/LandReceiptScanCacheTests/*` | V-1, V-2 | all 2 methods, 0 failed/skipped | 2 | 4 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c1121-behavior/` | managed-pg-behavior | `/*/*/AgentTaskLandReceiptWatermarkTests/*` | V-3, V-4, V-5, V-6 | all 4 methods, 0 failed/skipped | 4 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-3 | S3 | `tests/Antiphon.Tests -> bin-c1121-safety/` | managed-pg-safety | `/*/*/AgentTaskLandReceiptWatermarkSafetyTests/*` | V-7, V-8, V-9 | all 3 methods, 0 failed/skipped | 3 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-4 | S3 | `tests/Antiphon.Tests -> bin-c1121-receipts/` | managed-pg-receipts | `/*/*/(AgentTaskLandReceiptTests*)\|(AgentTaskLandQueuedReceiptTests*)/*` | R-1 | all selected including all 12 C1073 results, 0 failed/skipped | 12 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-2 | S2 | `tests/Antiphon.Server.LandDelivery.Tests -> bin-c1121-landdelivery-cp-2/` | managed-pg-behavior | `/*/*/AgentTaskLandReceiptWatermarkTests/*` | V-3, V-4, V-5, V-6 | all 4 methods, 0 failed/skipped | 36 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-3 | S3 | `tests/Antiphon.Server.LandDelivery.Tests -> bin-c1121-landdelivery-cp-3/` | managed-pg-safety | `/*/*/AgentTaskLandReceiptWatermarkSafetyTests/*` | V-7, V-8, V-9 | all 3 methods, 0 failed/skipped | 18 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-4 | S3 | `tests/Antiphon.Server.LandDelivery.Tests -> bin-c1121-landdelivery-cp-3/` | managed-pg-receipts | `/*/*/(AgentTaskLandReceiptTests*)\|(AgentTaskLandQueuedReceiptTests*)/*` | R-1 | all selected including all 12 C1073 results, 0 failed/skipped | 64 | 6 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-5 | S3 | `tests/Antiphon.Tests -> bin-c1121-ingest/` | managed-pg-ingest | `/*/*/SessionStateCommitTests/*` | R-2 | all 8 methods, 0 failed/skipped | 8 | 5 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-6 | S3 | `tests/Antiphon.Tests -> bin-c1121-recovery/` | managed-pg-recovery | `/*/*/(AgentTaskLandNotificationRecoveryTests*)\|(ExpectationNoteDebtTests*)/*` | R-3 | all selected, 0 failed/skipped | 7 | 7 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 

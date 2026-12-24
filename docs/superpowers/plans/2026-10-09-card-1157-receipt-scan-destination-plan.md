@@ -298,7 +298,7 @@ No production runner and no real provider.
 |---|---|---|---|---|---|---|---:|---:|---|---|
 | CP-1 | S1 | `tests/Antiphon.Server.ReceiptScan.Tests -> bin-c1157-policy/` | policy | `/*/*/ReceiptScanDestinationTests/C1157_FollowsQueueDestinationOnlyWhenEveryPositiveHolds*` | V-1 | 27 executed, 0 failed/skipped | 27 | 5 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-2 | S2 | `tests/Antiphon.Tests -> bin-c1157-follow/` | pg-follow | `/*/*/ReceiptScanDestinationIntegrationTests/*` | V-2 | 8 executed, 0 failed/skipped | 8 | 12 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
-| CP-3 | S2 | CP-2 | pg-v10 | `/*/*/AgentTaskLandReceiptWatermarkTests/(C1121_ForeignDestination*)\|(C1121_UnchangedTranscript*)` | V-3 | 9 executed, 0 failed/skipped | 9 | 8 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
+| CP-3 | S2 | `tests/Antiphon.Server.LandDelivery.Tests -> bin-c1157-landdelivery-cp-3/` | pg-v10 | `/*/*/AgentTaskLandReceiptWatermarkTests/(C1121_ForeignDestination*)\|(C1121_UnchangedTranscript*)` | V-3 | 9 executed, 0 failed/skipped | 9 | 8 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 | CP-4 | S2 | `tests/Antiphon.Server.ReceiptScan.Tests -> bin-c1157-receiptscan-cp-4/` | doc-pin | `/*/*/ReceiptScanDestinationTests/C1157_RuntimeInvariantNamesTheScannedSession*` | V-4 | 1 executed, 0 failed/skipped | 1 | 2 | true | `TUNIT_MAX_PARALLEL_TESTS=1` |
 
 ### Cost

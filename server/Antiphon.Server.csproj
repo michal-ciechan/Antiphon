@@ -35,6 +35,7 @@
     <InternalsVisibleTo Include="Antiphon.Server.Notifications.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.AgentInstructions.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.Workflows.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.LandDelivery.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.Review.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.TeamHome.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.ApiSettings.Tests" />

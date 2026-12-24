@@ -326,6 +326,7 @@ namespace Antiphon.Nightly
             ("tests/Antiphon.Server.Notifications.Tests/Antiphon.Server.Notifications.Tests.csproj", "server-notifications"),
             ("tests/Antiphon.Server.AgentInstructions.Tests/Antiphon.Server.AgentInstructions.Tests.csproj", "server-agentinstructions"),
             ("tests/Antiphon.Server.Workflows.Tests/Antiphon.Server.Workflows.Tests.csproj", "server-workflows"),
+            ("tests/Antiphon.Server.LandDelivery.Tests/Antiphon.Server.LandDelivery.Tests.csproj", "server-landdelivery"),
         };
 
         private static NightlyRefusal Refuse(string reason) => new NightlyRefusal(reason);
