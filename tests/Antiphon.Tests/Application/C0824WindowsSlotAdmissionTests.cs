@@ -294,7 +294,7 @@ public sealed class C0824WindowsSlotAdmissionTests
         sent.Request.ShouldBe(new PhoneHomeWorkspaceSlotReleaseRequest("ws-01", 1, taskId, TaskSettled: true));
         var held = await rig.ReadTaskAsync(taskId);
         held.WorktreePath.ShouldBe(slot, "deferred: the task keeps its slot");
-        held.RemoteWorktreePath.ShouldBe(slot);
+        held.RemoteWorktreePath.ShouldBeNull("S3b-1 (d): the release request was claimed before it was sent");
         held.RemoteWorkspaceSlotReleasedAt.ShouldBeNull();
 
         direct.Store = Guid.NewGuid();

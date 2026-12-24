@@ -382,7 +382,7 @@ public sealed partial class AgentTaskDispatcher
         // CARD-1478: queued, pre-claim. The task still waits for a fresh sample at or above the floor.
         DesktopMemory,
         WorkspaceAdmission,
-        // CARD-2140 S3a D-1: a direct slot task whose current attempt holds no unreleased lease.
+        // CARD-2140 S3a D-1, S3b-1: a direct slot task whose slot is released or whose release has been asked.
         DirectSlotRearm,
     }
 
@@ -1547,11 +1547,11 @@ public sealed partial class AgentTaskDispatcher
     /// </summary>
     private async Task<(HoldKind Kind, string Detail)?> RemoteHoldForAsync(AgentTask task, CancellationToken ct)
     {
-        // CARD-2140 S3a D-1: the launch boundary for a direct slot. Only the attempt that leased the slot launches in
-        // it, and only while that lease is unreleased. A retry or Reply after settlement (a new attempt) is held: the
-        // release pass may have freed the slot for the next lease, or retired the path to the released marker.
-        if (WindowsSlotCheckout.IsDirectSlot(task) && (task.RemoteWorkspaceSlotReleasedAt is not null
-                || !await _store.HasWorkspaceSlotLeaseAsync(task.Id, WindowsSlotCheckout.DirectLeasePrefix(task), ct)))
+        // CARD-2140 S3a D-1, S3b-1 (d): the launch boundary for a direct slot. Any attempt of the task launches in its slot
+        // while the slot is unreleased and unclaimed (the runner still holds the lease for the task). Once the release pass
+        // has claimed it the runner may free it at any time, so a requeued attempt waits for the pass to return it to the
+        // pending sentinel, which then leases a new slot.
+        if (WindowsSlotCheckout.IsDirectSlot(task) && !WindowsSlotCheckout.DirectSlotHeld(task))
             return (HoldKind.DirectSlotRearm, DispatchHoldDetails.DirectSlotRearm(
                 task.RemoteWorkspaceSlotId!, task.RemoteWorkspaceSlotGeneration ?? 0, task.RemoteWorkspaceSlotReleasedAt is not null));
         // CARD-2140 S2: a direct slot preparation in flight holds like a runner mirror does.

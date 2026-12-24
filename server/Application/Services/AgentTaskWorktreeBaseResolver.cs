@@ -88,6 +88,15 @@ public sealed class AgentTaskWorktreeBaseResolver(
             foreach (var row in kept.Except(inspectable))
                 warnings.Add($"Task {Short(row.Id)} branch {row.WorktreeBranch} is {row.Status}; it is not an automatic source.");
             totalCandidates = inspectable.Length;
+            // CARD-2140 S3b-1 (b): a desktop slot sibling's canonical branch names its pushed work only once its slot's
+            // release is recorded (the release pass moves the branch to the origin tip first); until then wait, as for a land.
+            if (task.RequestedWorktreeBaseMode != RequestedWorktreeBaseMode.Target
+                && inspectable.FirstOrDefault(t => (task.RequestedWorktreeBaseMode != RequestedWorktreeBaseMode.Task
+                        || t.Id == task.RequestedWorktreeBaseTaskId)
+                    && (WindowsSlotCheckout.IsDirectSlot(t) && t.RemoteWorkspaceSlotReleasedAt is null
+                        || WindowsSlotCheckout.IsDirectPending(t))) is { } unsettled)
+                return Result(CardWorktreeBaseDecision.WaitForLand, unsettled.Id, unsettled.WorktreeBranch,
+                    reason: "direct_slot_branch_unsettled");
             // Nothing to inspect and no pending land: keep the excluded-source warnings on the result.
             if (inspectable.Length == 0 && !HasPending()) return Result(CardWorktreeBaseDecision.Target);
             var common = await inspection.CommonAsync(task.RepoPath);
