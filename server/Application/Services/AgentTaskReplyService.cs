@@ -40,6 +40,9 @@ public sealed partial class AgentTaskReplyService
     // observer was still inside SettleAsync; ConcurrencyToken is not an EF token, so both saves
     // succeeded and both delivered.
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _settleLocks = new();
+    // CARD-2712: which entry point holds a session's settle lock, and since when. Set after the lock is taken and
+    // removed before it is released, so "settlement already in flight" names a live holder and never outlives it.
+    private readonly ConcurrentDictionary<Guid, (string Entry, DateTime Since)> _settleHolders = new();
 
     /// <summary>
     /// Test hook: runs after the open task is loaded, while the per-session settle lock is held
@@ -79,6 +82,26 @@ public sealed partial class AgentTaskReplyService
     internal bool IsSettleInFlight(Guid sessionId) =>
         _settleLocks.TryGetValue(sessionId, out var gate) && gate.CurrentCount == 0;
 
+    /// <summary>CARD-2712: the live holder of this session's settle lock, for the skip log; null when none.</summary>
+    internal string? DescribeSettleHolder(Guid sessionId) =>
+        _settleHolders.TryGetValue(sessionId, out var holder)
+            ? $"{holder.Entry} since {holder.Since:HH:mm:ss}Z ({(int)(UtcNow() - holder.Since).TotalSeconds}s)"
+            : null;
+
+    private async Task<SemaphoreSlim> EnterSettleAsync(Guid sessionId, string entry, CancellationToken ct)
+    {
+        var gate = _settleLocks.GetOrAdd(sessionId, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        _settleHolders[sessionId] = (entry, UtcNow());
+        return gate;
+    }
+
+    private void ExitSettle(Guid sessionId, SemaphoreSlim gate)
+    {
+        _settleHolders.TryRemove(sessionId, out _);
+        gate.Release();
+    }
+
     /// <summary>
     /// A session finished a turn. If that session is running a delegated task and the turn was the
     /// one we asked for, settle the task and deliver its report.
@@ -89,15 +112,14 @@ public sealed partial class AgentTaskReplyService
     /// <summary>Returns true when workspace admission deferred settlement.</summary>
     internal async Task<bool> SettleTurnEndAndCheckAdmissionAsync(Guid sessionId, CancellationToken ct)
     {
-        var gate = _settleLocks.GetOrAdd(sessionId, static _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(ct);
+        var gate = await EnterSettleAsync(sessionId, "turn-end", ct);
         try
         {
             return await OnTurnEndLockedAsync(sessionId, ct);
         }
         finally
         {
-            gate.Release();
+            ExitSettle(sessionId, gate);
         }
     }
 
@@ -106,8 +128,7 @@ public sealed partial class AgentTaskReplyService
         if (action.AcceptedTaskId is not { } taskId || action.AcceptedTaskAttempt is not { } attempt
             || action.AcceptedGeneration is not { } generation) return;
         var sessionId = action.AgentSessionId;
-        var gate = _settleLocks.GetOrAdd(sessionId, static _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(ct);
+        var gate = await EnterSettleAsync(sessionId, "transcript-action", ct);
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
@@ -123,7 +144,7 @@ public sealed partial class AgentTaskReplyService
             // Unlike the sweep entry point, failure must reach the durable phase owner.
             await JudgeOpenTaskAsync(scope.ServiceProvider, db, task, sessionId, null, ct, boundary);
         }
-        finally { gate.Release(); }
+        finally { ExitSettle(sessionId, gate); }
     }
 
     private async Task<bool> OnTurnEndLockedAsync(Guid sessionId, CancellationToken ct)
@@ -164,8 +185,7 @@ public sealed partial class AgentTaskReplyService
         Func<CancellationToken, Task>? onStillUncorrelated,
         CancellationToken ct)
     {
-        var gate = _settleLocks.GetOrAdd(sessionId, static _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(ct);
+        var gate = await EnterSettleAsync(sessionId, "watchdog-recheck", ct);
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
@@ -195,7 +215,7 @@ public sealed partial class AgentTaskReplyService
         }
         finally
         {
-            gate.Release();
+            ExitSettle(sessionId, gate);
         }
     }
 
