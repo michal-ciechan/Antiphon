@@ -39,7 +39,20 @@ public class AntiphonAppFixtureHostPathTests
             .Select(pair => $"{pair.Key}={pair.Value}")
             .ToList();
         inherited.ShouldBeEmpty($"settings outside the fixture workspace {boot.Workspace}");
+
+        // A host path that is a default in code is not in appsettings.json, so the scan above cannot see it.
+        var on = CodeDefaultHostPathSwitches
+            .Where(key => !bool.TryParse(configuration[key], out var value) || value)
+            .Select(key => $"{key}={configuration[key] ?? "<unset>"}")
+            .ToList();
+        on.ShouldBeEmpty("jobs whose default in code acts on a real host path are on in the test server");
     }
+
+    /// <summary>
+    /// CARD-2711: <c>RepositoryGitMaintenanceSettings.Repositories</c> defaults in code to <c>C:\src\Antiphon</c> on
+    /// Windows; on, a test server would run git maintenance on the operator's checkout and rewrite its git config.
+    /// </summary>
+    private static readonly string[] CodeDefaultHostPathSwitches = ["RepositoryGitMaintenance:Enabled"];
 
     /// <summary>
     /// The one exception, and only while its switch reads false. <c>WorkspaceDiskAlarm:Runners:*</c> is a label the
