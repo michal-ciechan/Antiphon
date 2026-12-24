@@ -8,8 +8,8 @@
 // It is the orchestrator-triggered machine-global canonical-stack deploy, never an isolated linked-worktree validation, and it
 // composes restart-apphost instead of reproducing its lock, teardown or health wait. In order, as the script:
 //
-// 1. Without --report, before anything else: --no-build, the worktree guard (AppHostWorktree, CARD-0273) on a linked or
-//    unverifiable worktree, and --allow-worktree from a linked worktree are "DEPLOY VERDICT: refused <detail>" and exit 3 (no
+// 1. Without --report, before anything else: the worktree guard (AppHostWorktree, CARD-0273) on a linked or unverifiable
+//    worktree, then --allow-worktree from a linked worktree, then --no-build are "DEPLOY VERDICT: refused <detail>" and exit 3 (no
 //    Docker call, restart, verification or query). CARD-0427: restart-apphost relaunches through the "Antiphon AppHost" task,
 //    whose action is fixed and which launches the checkout it was registered from, so neither flag can be honoured; from the
 //    main worktree --allow-worktree changes nothing.
@@ -143,22 +143,22 @@ namespace Antiphon.Nightly
             if (!options.Report)
             {
                 const string task = "scheduled task '" + AppHost.LogonTaskName + "'";
-                if (options.NoBuild)
+                var worktree = AppHostWorktree.Classify(host, files, root);
+                if (!worktree.Verified || (!worktree.IsMainWorktree && !options.AllowWorktree))
                 {
-                    host.Out.WriteLine(VerdictPrefix + "refused --no-build is not supported: restart-apphost relaunches through " + task
-                        + ", whose action is fixed (CARD-0427). Nothing was killed or started.");
+                    host.Out.WriteLine(VerdictPrefix + "refused " + string.Join(" ", worktree.GuardMessage(false)));
                     return Refused;
                 }
-                var worktree = AppHostWorktree.Classify(host, files, root);
-                if (worktree.Verified && !worktree.IsMainWorktree && options.AllowWorktree)
+                if (!worktree.IsMainWorktree)
                 {
                     host.Out.WriteLine(VerdictPrefix + "refused --allow-worktree is not supported from a linked worktree: " + task
                         + " launches the checkout it was registered from (CARD-0427). Run deploy-local from the main checkout. Nothing was killed or started.");
                     return Refused;
                 }
-                if (!worktree.Verified || !worktree.IsMainWorktree)
+                if (options.NoBuild)
                 {
-                    host.Out.WriteLine(VerdictPrefix + "refused " + string.Join(" ", worktree.GuardMessage(false)));
+                    host.Out.WriteLine(VerdictPrefix + "refused --no-build is not supported: restart-apphost relaunches through " + task
+                        + ", whose action is fixed (CARD-0427). Nothing was killed or started.");
                     return Refused;
                 }
             }
