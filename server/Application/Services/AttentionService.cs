@@ -55,6 +55,9 @@ public sealed partial class AttentionService
     /// <summary>CARD-0547 D-5: an obligation younger than this is an ordinary settlement in flight.</summary>
     private static readonly TimeSpan CommitRecoveryVisibleAfter = TimeSpan.FromMinutes(2);
 
+    /// <summary>CARD-2712: a marked report still unsettled after this is an Error, not a settle in progress.</summary>
+    internal static readonly TimeSpan ReportUnsettledErrorAfter = TimeSpan.FromMinutes(10);
+
     /// <summary>
     /// Boot and the <c>WhenIdle</c> launch queue need a moment to persist the UI-origin prompt
     /// row. Fixed, not a setting: CARD-0287 is a read-time Warning, not a tunable watchdog.
@@ -1091,18 +1094,28 @@ public sealed partial class AttentionService
 
                 if (verdict is not null)
                 {
+                    // CARD-2712: past ten minutes this is not a settle in progress; every attempt is failing.
+                    var unsettledFor = now - newestEnd.CreatedAt;
+                    var stuck = unsettledFor >= ReportUnsettledErrorAfter;
                     items.Add(new AttentionItemDto(
                         AttentionKind.ReportUnsettled,
-                        AlertSeverity.Warning,
+                        stuck ? AlertSeverity.Error : AlertSeverity.Warning,
                         task.Id,
                         task.AgentSessionId,
                         task.AgentId,
                         null,
                         task.Title,
-                        $"Finished report is in the transcript; the task is still {task.Status}.",
+                        stuck
+                            ? $"Finished report unsettled for {Duration(unsettledFor)}; the task is still {task.Status}."
+                            : $"Finished report is in the transcript; the task is still {task.Status}.",
                         Evidence(
                             $"Marked {verdict} at TurnEnd #{newestEnd.Sequence}. Nothing here settles it — "
-                            + "the dispatcher re-hands on the next tick.",
+                            + "the dispatcher re-hands on the next tick."
+                            + (stuck
+                                ? $" After {(int)ReportUnsettledErrorAfter.TotalMinutes} minutes settlement is not "
+                                    + "completing: read the server log for this task's settlement failures "
+                                    + "before cancelling it, which frees its slot."
+                                : ""),
                             digest),
                         newestEnd.CreatedAt,
                         cost,
