@@ -8205,13 +8205,18 @@ public sealed partial class AgentTaskDispatcher
         var repo = await _progressGit.CanonicalDirectoryAsync(task.RepoPath, ct);
         var common = await _progressGit.CommonDirectoryAsync(repo, ct);
         var primaryRef = TaskCompletionProgressService.FullRef(task.WorktreeBranch);
-        var primarySha = await _progressGit.RevParseCommitAsync(task.WorktreePath, "HEAD", ct);
+        // CARD-2140 S3b-3: a direct slot task has no checkout before its slot is leased. Its baseline is the branch the
+        // admission minted in the repository, with no registered checkout; completion reads its pushed tip.
+        var directSlot = WindowsSlotCheckout.IsDirectPending(task);
+        var primarySha = directSlot
+            ? await _progressGit.RevParseCommitAsync(repo, primaryRef, ct)
+            : await _progressGit.RevParseCommitAsync(task.WorktreePath, "HEAD", ct);
         if (!primarySha.Succeeded || primarySha.Sha is null)
             return new(null, null, "repair_source_identity_unavailable");
 
         var primaryRemote = await ObserveRemoteForBaselineAsync(repo, primaryRef, task.Id, ct);
         var primary = new ProgressSourceBaseline(
-            repo, common, task.Id, task.WorktreePath, primaryRef, primarySha.Sha, primaryRemote);
+            repo, common, task.Id, directSlot ? null : task.WorktreePath, primaryRef, primarySha.Sha, primaryRemote);
 
         ProgressSourceBaseline? repair = null;
         string? warning = null;
