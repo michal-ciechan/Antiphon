@@ -64,7 +64,7 @@ import {
   type ModelKey,
   type RunMeta,
 } from './seed'
-import { LAST_OPENED } from './runExtras'
+import { ABOUT, LAST_OPENED } from './runExtras'
 import { DEFAULT_WORKFLOW } from './workflowSeed'
 import { FAKE_STEP_CATALOGUE, fakeWorkflowNodePolicy, validateWorkflowGraph } from './validateWorkflow'
 
@@ -939,6 +939,11 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
         emit(runId)
         return viewRun(run)
       }),
+
+    runAbout: (runId) => respond(() => {
+      const { prNumber, headSha } = requireRun(runId).subject
+      return { headSha, current: true, lines: ABOUT[prNumber ?? 0] ?? [] }
+    }),
 
     recordVisit: (runId) => respond(() => ({ lastOpenedAt: LAST_OPENED[requireRun(runId).subject.prNumber ?? 0]?.(now()) ?? null })),
 

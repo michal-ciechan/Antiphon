@@ -390,6 +390,16 @@ export function useCloseReviewRun(runId: string) {
   })
 }
 
+/** GitHub #374: "What it does". The key's third part is what a new deck invalidates. */
+export function useRunAbout(runId: string, headSha: string) {
+  return useQuery({
+    queryKey: ['reviewAbout', runId, 'reviewDecks', headSha],
+    queryFn: () => reviewApi().runAbout(runId),
+    staleTime: 5 * 60_000,
+    retry: false,
+  })
+}
+
 /** GitHub #373: stops the round being reviewed; the dialog shows a refusal where it was asked. */
 export function useStopReviewRound(runId: string) {
   const queryClient = useQueryClient()

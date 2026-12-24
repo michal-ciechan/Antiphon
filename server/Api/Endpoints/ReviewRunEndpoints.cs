@@ -523,6 +523,9 @@ public static class ReviewRunEndpoints
 
         // GitHub #217: PR explainer decks. The run's decks and every readable deck of its PR; one deck's story and hunks JSON; the
         // single-file HTML download; on-demand generation; and the published story schema. A viewer who cannot read the run gets 403.
+        // GitHub #374: what the change does, from a deck the run already has.
+        runs.MapGet("/{id:guid}/about", async (Guid id, ReviewDeckService decks, CancellationToken ct) => Results.Ok(await decks.AboutAsync(id, ct)));
+
         runs.MapGet("/{id:guid}/decks", async (Guid id, HttpContext http, ReviewDeckService decks, CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl = "no-store";

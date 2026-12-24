@@ -31,7 +31,8 @@ public partial class ReviewEndToEndApiTests
 
     private const string SummaryCardAnswer = """
         {"summary":{"headline":"The lease lock is released after every save","why":"A finally owns the release","whyLabel":"inferred",
-          "points":[{"text":"One method","label":"inferred"}],"risk":{"level":"low","reason":"small"}}}
+          "points":[{"text":"One method","label":"inferred"},{"text":"`_lock.Release` runs even when the save throws","label":"verified"}],
+          "risk":{"level":"low","reason":"small"}}}
         """;
 
     private const string GatewayDiff = """
@@ -130,6 +131,10 @@ public partial class ReviewEndToEndApiTests
                 ["The change", "Rollout", "Configuration", "Rollback", "Watch after release", "Post-release tests"]);
             kinds["summary"].GetProperty("openPath").GetString().ShouldBe($"/reviews/{id:D}/decks/current?kind=summary");
 
+            // GitHub #374: "What it does" waits for a deck and never makes one.
+            (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}/about")).GetProperty("lines").GetArrayLength().ShouldBe(0);
+            DeckModelCalls().ShouldBe(calls);
+
             // Each kind's first open makes one call and stores its own deck with its own URL.
             var reviewer = (await OpenKindAsync(client, id, null)).GetProperty("deck");
             var release = await OpenKindAsync(client, id, "release");
@@ -155,6 +160,13 @@ public partial class ReviewEndToEndApiTests
             card.GetProperty("story").GetProperty("slides").EnumerateArray().ShouldHaveSingleItem().GetProperty("kicker").GetString().ShouldBe("Summary card");
             ReviewDeckSchema.Validate(card.GetProperty("story")).ShouldBeEmpty();
 
+            var about = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}/about");
+            about.GetProperty("current").GetBoolean().ShouldBeTrue();
+            var line = about.GetProperty("lines").EnumerateArray().ShouldHaveSingleItem("the point without a source is left out");
+            line.GetProperty("text").GetString().ShouldBe("`_lock.Release` runs even when the save throws");
+            line.GetProperty("source").GetProperty("url").GetString().ShouldNotBeNull().ShouldContain($"/blob/{HeadSha}/src/Lease.cs#L");
+            DeckModelCalls().ShouldBe(calls + 3);
+
             var listed = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}/decks");
             listed.GetProperty("decks").GetArrayLength().ShouldBe(3);
             listed.GetProperty("state").GetString().ShouldBe("ready");
@@ -171,6 +183,7 @@ public partial class ReviewEndToEndApiTests
             var stale = await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}/decks");
             stale.GetProperty("kinds").EnumerateArray().Single(k => k.GetProperty("kind").GetString() == "release").GetProperty("state").GetString()
                 .ShouldBe("stale");
+            (await client.GetFromJsonAsync<JsonElement>($"/api/review-runs/{id}/about")).GetProperty("current").GetBoolean().ShouldBeFalse();
             var updated = (await OpenKindAsync(client, id, "release")).GetProperty("deck");
             (updated.GetProperty("kind").GetString(), updated.GetProperty("headSha").GetString(), updated.GetProperty("updateMode").GetString())
                 .ShouldBe(("release", pushed, "incremental"));

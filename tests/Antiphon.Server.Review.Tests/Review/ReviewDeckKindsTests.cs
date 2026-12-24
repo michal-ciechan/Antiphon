@@ -4,6 +4,7 @@ using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Review.Deck;
 using Antiphon.Server.Application.Review.Execution;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Shouldly;
 using TUnit.Core;
@@ -74,6 +75,30 @@ public sealed class ReviewDeckKindsTests
             """, (_, _) => Task.FromResult<string?>(null), CancellationToken.None);
         card.Story.Slides.ShouldHaveSingleItem().Kicker.ShouldBe("Summary card");
         ReviewDeckSteps.PreviewOf(JsonSerializer.Serialize(card.Story, ReviewWalk.Json)).ShouldBe("Retry limit is configurable (low risk)");
+    }
+
+    /// <summary>GitHub #374: "What it does" keeps only the points a reader can check, and says where each was read from.</summary>
+    [Test]
+    public async Task What_a_change_does_is_read_from_its_deck_and_every_line_links_to_its_source()
+    {
+        var draft = ReviewDeckBuilder.Prepare(Inputs(), ReviewFileClassifier.Default, ReviewDeckKinds.Summary);
+        var deck = await ReviewDeckBuilder.AssembleAsync(draft, """
+            {"summary":{"headline":"Retry limit is configurable","why":"Ops asked","points":[
+               {"text":"Retries are nicer now","label":"inferred"},
+               {"text":"`MaxAttempts` can be overridden per call","label":"verified"},
+               {"text":"`retryLimit` sets the default","label":"verified"},
+               {"text":"Ops asked for this","label":"documented"},
+               {"text":"`replicas` stays at 2","label":"verified"}],
+             "risk":{"level":"low","reason":"r"}}}
+            """, (_, _) => Task.FromResult<string?>(null), CancellationToken.None);
+        var subject = new ReviewSubject { Host = ReviewHost.GitHub, Repo = "acme/widgets", Url = "https://github.com/acme/widgets/pull/7" };
+
+        ReviewDeckAbout.Lines(deck.Story, deck.Hunks, subject).ShouldBe(
+        [
+            new("`MaxAttempts` can be overridden per call", new("Retry.cs:11", $"https://github.com/acme/widgets/blob/{Head}/src/Retry.cs#L11")),
+            new("`retryLimit` sets the default", new("values.yaml:2", $"https://github.com/acme/widgets/blob/{Head}/deploy/values.yaml#L2")),
+            new("Ops asked for this", new("the pull request", "https://github.com/acme/widgets/pull/7")),
+        ], "a point nobody can check is left out, and three lines are enough");
     }
 
     [Test]

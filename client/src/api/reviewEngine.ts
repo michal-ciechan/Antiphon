@@ -885,6 +885,16 @@ export interface ReviewIterationDto {
   headSha: string | null
 }
 
+/** GitHub #374: a line of "What it does", written by a model, and what it was read from. */
+export interface ReviewRunAboutLineDto { text: string; source: { label: string; url: string } }
+
+export interface ReviewRunAboutDto {
+  headSha: string | null
+  /** The deck is of the head the run reviews now */
+  current: boolean
+  lines: ReviewRunAboutLineDto[]
+}
+
 export interface ReviewRunDetailDto extends ReviewRunSummaryDto {
   /** GitHub #373: the median time of the repository's last rounds; only while a round runs */
   usualRoundSeconds?: number | null
@@ -1943,6 +1953,8 @@ export interface ReviewApi {
   setIgnored(runId: string, ignore: boolean): Promise<ReviewRunSummaryDto>
   /** The viewer has this review open now; answers when they last did before this visit (absent the first time). */
   recordVisit(runId: string): Promise<{ lastOpenedAt?: string | null }>
+  /** GitHub #374: what the change does, from a deck the run already has; empty without one. */
+  runAbout(runId: string): Promise<ReviewRunAboutDto>
   /**
    * Closes the run (GH-56): outstanding work ends, the history stays. 404 out of scope, 409
    * `review_run_finished` for a merged run, 422 for a reason over 2,000 characters; an already
@@ -2073,6 +2085,7 @@ export const httpReviewApi: ReviewApi = {
   checkFixes: (runId, request) => apiPost(`/review-runs/${enc(runId)}/fix-check`, request),
   pauseRun: (runId, request) => apiPost(`/review-runs/${enc(runId)}/pause`, request),
   resumeRun: (runId, request) => apiPost(`/review-runs/${enc(runId)}/resume`, request ?? {}),
+  runAbout: (runId) => apiGet(`/review-runs/${enc(runId)}/about`),
   recordVisit: (runId) => apiPost(`/review-runs/${enc(runId)}/visit`, {}),
   setIgnored: (runId, ignore) =>
     ignore ? apiPut(`/review-runs/${enc(runId)}/ignore`, {}) : apiDelete(`/review-runs/${enc(runId)}/ignore`),
