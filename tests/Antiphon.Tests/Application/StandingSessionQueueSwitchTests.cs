@@ -167,7 +167,8 @@ public class StandingSessionQueueSwitchTests
         {
             var adapter = new FakeAgentProtocolAdapter();
             await using var f = new StandingRecoveryFixture(adapter);
-            await f.SeedAsync(held: true);
+            // CARD-2685: Fresh on a native-missing hold lifts the veto, so Fresh proves it with no hold.
+            await f.SeedAsync(held: !fresh);
             var row = new SessionQueuedMessage { Id = Guid.NewGuid(), AgentSessionId = f.B.Id,
                 Body = "Ambiguous input", Sequence = 1, CreatedAt = DateTime.UtcNow };
             stamp(row);
@@ -193,7 +194,8 @@ public class StandingSessionQueueSwitchTests
             stored.DeliveryVerdict.ShouldBe(row.DeliveryVerdict);
             (await verify.SessionQueuedMessages.FindAsync(safe.Id))!.AgentSessionId.ShouldBe(f.B.Id);
             (await verify.Agents.FindAsync(f.Agent.Id))!.PersistentSessionId.ShouldBe(f.B.Id.ToString("D"));
-            (await verify.AgentSupervisionStates.FindAsync(f.Agent.Id))!.ContinuityHeldAt.ShouldNotBeNull();
+            var hold = (await verify.AgentSupervisionStates.FindAsync(f.Agent.Id))?.ContinuityHeldAt;
+            if (fresh) hold.ShouldBeNull(); else hold.ShouldNotBeNull();
             (await verify.AgentSessions.CountAsync(s => s.StandingAgentId == f.Agent.Id)).ShouldBe(2);
         }
     }
