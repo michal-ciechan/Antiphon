@@ -15,6 +15,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -232,20 +233,96 @@ public sealed class RepositoryGitMaintenanceTests
     }
 
     /// <summary>A step stopped by its limit or by cancellation (a server shutdown) stops the repository and records
-    /// the locks under .git written since it started; the attention item names each at once. A lock older than the
-    /// step is not named, and no lock is deleted. Deleting the named lock clears the item.</summary>
+    /// the locks it could have taken that were written since it started. The attention item names one only once it is
+    /// a minute old, says the step may have left it, and asks for a check that no git process runs. A lock older than
+    /// the step is not named, and no lock is deleted. Deleting the named lock clears the item.</summary>
     [Test]
     [Timeout(30_000)]
     [Arguments(false)]
     [Arguments(true)]
-    public async Task C2711_stopped_step_stops_the_repository_and_names_the_locks_it_left_at_once(bool cancelled)
+    public async Task C2711_stopped_step_stops_the_repository_and_names_a_lock_it_may_have_left_once_a_minute_old(bool cancelled)
     {
         using var root = new TempRoot();
         var repo = root.Repository("main");
-        var oldLock = Path.Combine(repo, ".git", "index.lock");
-        root.File(oldLock);
-        File.SetLastWriteTimeUtc(oldLock, DateTime.UtcNow.AddHours(-1));
+        var leftLock = Path.Combine(repo, ".git", "packed-refs.lock");
+        var oldRefLock = Path.Combine(repo, ".git", "refs", "heads", "feat", "x.lock");
+        root.File(oldRefLock);
+        File.SetLastWriteTimeUtc(oldRefLock, DateTime.UtcNow.AddHours(-1));
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var (state, process) = await StoppedPackRefsAsync(root, repo, cancelled, clock, leftLock);
+
+        var row = state.Last.ShouldHaveSingleItem();
+        row.Outcome.ShouldBe("failed");
+        row.Reason.ShouldBe(cancelled ? "pack-refs:cancelled" : "pack-refs:timeout");
+        row.LeftLocks.Select(l => l.Path).ShouldBe([leftLock]);
+        process.Calls.Select(c => c.Arguments[^1]).ShouldBe(["false", "0", "--task=pack-refs"], "no later step starts");
+        state.Attention().ShouldBeEmpty("a lock younger than a minute may be a live git's brief hold");
+
+        clock.Advance(RepositoryGitMaintenanceState.LeftLockMinimumAge + TimeSpan.FromSeconds(30));
+        File.Exists(leftLock).ShouldBeTrue("a lock is never deleted automatically");
+        File.Exists(oldRefLock).ShouldBeTrue();
+        var item = state.Attention().ShouldHaveSingleItem();
+        item.Kind.ShouldBe(AttentionKind.RepositoryMaintenanceNeeded);
+        item.Headline.ShouldContain("the stopped step (" + row.Reason + ") may have left " + leftLock);
+        item.Headline.ShouldContain("Check that no git process is running in this repository");
+        item.Headline.ShouldNotContain(oldRefLock);
+
+        File.Delete(leftLock);
+        state.Attention().ShouldBeEmpty("the left locks are read live");
+    }
+
+    /// <summary>A lock another worktree's git holds while the step is stopped (.git/worktrees/**, index.lock) is not
+    /// one the step could have taken: it is not recorded and not named.</summary>
+    [Test]
+    [Timeout(30_000)]
+    public async Task C2711_a_lock_another_worktree_holds_while_the_step_is_stopped_is_not_named()
+    {
+        using var root = new TempRoot();
+        var repo = root.Repository("main");
         var packedRefsLock = Path.Combine(repo, ".git", "packed-refs.lock");
+        var worktreeIndexLock = Path.Combine(repo, ".git", "worktrees", "card-task-x", "index.lock");
+        var worktreeHeadLock = Path.Combine(repo, ".git", "worktrees", "card-task-x", "HEAD.lock");
+        var indexLock = Path.Combine(repo, ".git", "index.lock");
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var (state, _) = await StoppedPackRefsAsync(root, repo, cancelled: false, clock,
+            packedRefsLock, worktreeIndexLock, worktreeHeadLock, indexLock);
+        clock.Advance(RepositoryGitMaintenanceState.LeftLockMinimumAge + TimeSpan.FromSeconds(30));
+
+        state.Last.ShouldHaveSingleItem().LeftLocks.Select(l => l.Path).ShouldBe([packedRefsLock]);
+        var item = state.Attention().ShouldHaveSingleItem();
+        item.Headline.ShouldContain(packedRefsLock);
+        item.Headline.ShouldNotContain(worktreeIndexLock);
+        item.Headline.ShouldNotContain(worktreeHeadLock);
+        item.Headline.ShouldNotContain(indexLock);
+    }
+
+    /// <summary>A left lock the operator deleted and a later git re-created (a land's branch delete takes
+    /// packed-refs.lock) has a new write time: it is not the lock the step left and is not named.</summary>
+    [Test]
+    [Timeout(30_000)]
+    public async Task C2711_a_recreated_left_lock_is_not_named()
+    {
+        using var root = new TempRoot();
+        var repo = root.Repository("main");
+        var packedRefsLock = Path.Combine(repo, ".git", "packed-refs.lock");
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var (state, _) = await StoppedPackRefsAsync(root, repo, cancelled: false, clock, packedRefsLock);
+        clock.Advance(RepositoryGitMaintenanceState.LeftLockMinimumAge + TimeSpan.FromSeconds(30));
+        var recorded = state.Last.ShouldHaveSingleItem().LeftLocks.ShouldHaveSingleItem();
+        state.Attention().ShouldHaveSingleItem().Headline.ShouldContain(packedRefsLock);
+
+        File.Delete(packedRefsLock);
+        root.File(packedRefsLock);
+        File.SetLastWriteTimeUtc(packedRefsLock, recorded.WrittenUtc.AddSeconds(5));
+
+        state.Attention().ShouldBeEmpty("the same path with another write time is another git's lock");
+    }
+
+    /// <summary>Runs one pass whose pack-refs step writes <paramref name="writtenDuringStep"/> and is then stopped by its
+    /// limit or by cancellation. The state reads time from <paramref name="clock"/>.</summary>
+    private static async Task<(RepositoryGitMaintenanceState State, RecordingProcess Process)> StoppedPackRefsAsync(
+        TempRoot root, string repo, bool cancelled, TimeProvider clock, params string[] writtenDuringStep)
+    {
         using var cts = new CancellationTokenSource();
         var process = new RecordingProcess
         {
@@ -253,32 +330,19 @@ public sealed class RepositoryGitMaintenanceTests
             {
                 if (args[^1] != "--task=pack-refs")
                     return new GitMaintenanceProcessResult(0, false);
-                root.File(packedRefsLock);
+                foreach (var path in writtenDuringStep)
+                    root.File(path);
                 if (!cancelled)
                     return new GitMaintenanceProcessResult(-1, true);
                 cts.Cancel();
                 throw new OperationCanceledException(cts.Token);
             },
         };
-        var state = new RepositoryGitMaintenanceState(Options.Create(new RepositoryGitMaintenanceSettings()), TimeProvider.System);
+        var state = new RepositoryGitMaintenanceState(Options.Create(new RepositoryGitMaintenanceSettings()), clock);
 
         try { await Service(new FakeStore([repo]), process, state: state).RunAsync(cts.Token); }
         catch (OperationCanceledException) when (cancelled) { }
-
-        var row = state.Last.ShouldHaveSingleItem();
-        row.Outcome.ShouldBe("failed");
-        row.Reason.ShouldBe(cancelled ? "pack-refs:cancelled" : "pack-refs:timeout");
-        row.LeftLocks.ShouldBe([packedRefsLock]);
-        process.Calls.Select(c => c.Arguments[^1]).ShouldBe(["false", "0", "--task=pack-refs"], "no later step starts");
-        File.Exists(packedRefsLock).ShouldBeTrue("a lock is never deleted automatically");
-        File.Exists(oldLock).ShouldBeTrue();
-        var item = state.Attention().ShouldHaveSingleItem();
-        item.Kind.ShouldBe(AttentionKind.RepositoryMaintenanceNeeded);
-        item.Headline.ShouldContain(packedRefsLock);
-        item.Headline.ShouldNotContain(oldLock);
-
-        File.Delete(packedRefsLock);
-        state.Attention().ShouldBeEmpty("the left locks are read live");
+        return (state, process);
     }
 
     /// <summary>Only the repositories in RepositoryGitMaintenance:Repositories are maintained: another project's

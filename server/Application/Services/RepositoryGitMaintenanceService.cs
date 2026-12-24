@@ -12,7 +12,10 @@ namespace Antiphon.Server.Application.Services;
 /// <c>*.lock</c> files under <c>.git</c> written during a step that was stopped by its limit or by cancellation.</summary>
 public sealed record RepositoryGitMaintenanceObservation(
     string Repository, string Outcome, string? Reason, int LooseObjects, int Packs, int LooseRefs, DateTimeOffset ObservedAt,
-    IReadOnlyList<string> LeftLocks);
+    IReadOnlyList<RepositoryGitLeftLock> LeftLocks);
+
+/// <summary>A lock a stopped step may have left, with the write time it had when the step stopped.</summary>
+public sealed record RepositoryGitLeftLock(string Path, DateTime WrittenUtc);
 
 /// <summary>
 /// CARD-2711. Nightly git maintenance of each main repository listed in
@@ -58,7 +61,7 @@ public sealed class RepositoryGitMaintenanceService(
             foreach (var repository in repositories)
             {
                 ct.ThrowIfCancellationRequested();
-                (string Outcome, string? Reason, IReadOnlyList<string> LeftLocks) result;
+                (string Outcome, string? Reason, IReadOnlyList<RepositoryGitLeftLock> LeftLocks) result;
                 try { result = await MaintainAsync(repository, options, ct); }
                 catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
                 {
@@ -71,7 +74,7 @@ public sealed class RepositoryGitMaintenanceService(
                     CountLooseObjects(gitDir), CountPacks(gitDir), CountLooseRefs(gitDir), clock.GetUtcNow(), result.LeftLocks);
                 logger.LogInformation(
                     "Repository git maintenance repo={Repository} outcome={Outcome} reason={Reason} looseObjects={LooseObjects} packs={Packs} looseRefs={LooseRefs} leftLocks={LeftLocks}",
-                    row.Repository, row.Outcome, row.Reason ?? "", row.LooseObjects, row.Packs, row.LooseRefs, string.Join(";", row.LeftLocks));
+                    row.Repository, row.Outcome, row.Reason ?? "", row.LooseObjects, row.Packs, row.LooseRefs, string.Join(";", row.LeftLocks.Select(l => l.Path)));
                 rows.Add(row);
             }
 
@@ -86,7 +89,7 @@ public sealed class RepositoryGitMaintenanceService(
         return rows;
     }
 
-    private async Task<(string Outcome, string? Reason, IReadOnlyList<string> LeftLocks)> MaintainAsync(
+    private async Task<(string Outcome, string? Reason, IReadOnlyList<RepositoryGitLeftLock> LeftLocks)> MaintainAsync(
         string repository, RepositoryGitMaintenanceSettings options, CancellationToken ct)
     {
         var lockPath = MaintenanceLockPath(repository);
@@ -134,15 +137,16 @@ public sealed class RepositoryGitMaintenanceService(
     }
 
     /// <summary>The <c>*.lock</c> files under <c>.git</c> written at or after <paramref name="startedUtc"/>.</summary>
-    internal static IReadOnlyList<string> LocksWrittenSince(string repository, DateTime startedUtc)
+    internal static IReadOnlyList<RepositoryGitLeftLock> LocksWrittenSince(string repository, DateTime startedUtc)
     {
         var since = startedUtc - LockClockSlack;
         try
         {
             return Directory.EnumerateFiles(Path.Combine(repository, ".git"), "*.lock",
                     new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 })
-                .Where(file => File.GetLastWriteTimeUtc(file) >= since)
-                .Order(StringComparer.Ordinal)
+                .Select(file => new RepositoryGitLeftLock(file, File.GetLastWriteTimeUtc(file)))
+                .Where(l => l.WrittenUtc >= since)
+                .OrderBy(l => l.Path, StringComparer.Ordinal)
                 .ToList();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -233,6 +237,9 @@ public sealed class RepositoryGitMaintenanceState(IOptions<RepositoryGitMaintena
 {
     internal static readonly TimeSpan LockAttentionAge = TimeSpan.FromDays(1);
 
+    /// <summary>A left lock is named only once it is at least this old, so a live git's brief hold is skipped.</summary>
+    internal static readonly TimeSpan LeftLockMinimumAge = TimeSpan.FromMinutes(1);
+
     private IReadOnlyList<RepositoryGitMaintenanceObservation> _last = [];
 
     public IReadOnlyList<RepositoryGitMaintenanceObservation> Last => Volatile.Read(ref _last);
@@ -250,7 +257,7 @@ public sealed class RepositoryGitMaintenanceState(IOptions<RepositoryGitMaintena
             var actions = new List<string>();
             DateTime since = row.ObservedAt.UtcDateTime;
             var lockPath = RepositoryGitMaintenanceService.MaintenanceLockPath(row.Repository);
-            var left = row.LeftLocks.Where(File.Exists).ToList();
+            var left = row.LeftLocks.Select(l => l.Path).Where(File.Exists).ToList();
             if (left.Count > 0)
             {
                 problems.Add("the stopped step (" + row.Reason + ") left " + string.Join(", ", left));
