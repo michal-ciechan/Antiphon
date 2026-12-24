@@ -452,18 +452,11 @@ public sealed class TaskWorktreeRetirementService
         var claim = await ClaimAsync(retirement, attempt, ct);
         if (!claim) return new(false, false, false, "retirement_claim_refused");
 
-        if (_admission is not null)
+        if (_admission is not null && await _admission.HasLiveUseAsync(retirement.WorktreePath, retirement.SourceFullRef,
+                retirement.RepositoryPath, retirement.TaskId, ct))
         {
-            var consumers = await _admission.FindLiveConsumersAsync(
-                WorkspaceReservationKey.For(retirement.WorktreePath, retirement.SourceFullRef, retirement.RepositoryPath),
-                retirement.TaskId, ct);
-            if (consumers.Count > 0
-                || await _admission.HasLiveTaskConsumerAsync(retirement.WorktreePath, retirement.SourceFullRef, retirement.TaskId, ct)
-                || await _admission.HasLiveSessionOwnerAsync(retirement.WorktreePath, ct))
-            {
-                await ReleaseClaimBeforeIntentAsync(retirement, ct);
-                return new(false, false, false, "live_owner");
-            }
+            await ReleaseClaimBeforeIntentAsync(retirement, ct);
+            return new(false, false, false, "live_owner");
         }
 
         // Captured after the lease reload. The delegate re-reads at each later destructive step.

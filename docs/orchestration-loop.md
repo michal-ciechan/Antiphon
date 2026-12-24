@@ -3108,6 +3108,24 @@ Sparse allocation, hard links and retained evidence can make free-space changes 
 These measurements exist only in logs. Outside writes to owned paths are unsupported
 and can invalidate measurements or cause data loss.
 
+**Build-output prune (CARD-2696).** After its releases, the same tick deletes old build output from finished
+`card-task-*` trees that it has not released, including trees it holds as dirty or unpushed. It removes only
+git-ignored `bin`, `obj`, `bin-*` and `node_modules` folders that hold no tracked file. Source, `.git` and
+everything under `.antiphon` stay. The task must have finished at least
+`WorktreeLegacyRelease:PruneMinTerminalHours` (24, minimum 24) ago, and the newest write inside the folder must be
+that old too. The release's owner holds apply (live, land pending, sync debt, shared path, live session, open
+dependent, leased slot), plus any active release and any live workspace reservation. For both phases a pending
+land also holds the task it adopts its source from, and an open Review or verification holds its subject.
+A folder is kept whole when it contains a link (`folder_link`), a nested repository (`nested_repository`), a
+protected or unknown name (`folder_protected`) or a recent write (`folder_young`). Each folder is renamed aside
+before it is deleted. Windows refuses that rename while a process has a file open or its working directory below
+the folder, so the folder stays intact (`folder_held`). Linux has no such refusal, and the job is off there.
+The prune writes its own run (Scope `desktop-legacy-prune`, Lane `DesktopLegacyPrune`), only when a tree is ready.
+Rows are `pruned`, `would_prune`, `nothing_to_prune` or the first reason a folder was kept. A tree an owner holds
+writes no prune row. The log line `Desktop build-output prune run` gives folders, bytes, skips by reason and
+elapsed time. Kill switch `WorktreeLegacyRelease:PruneBuildOutput=false`, re-read before every tree and folder.
+It is off by code default and on in `server/appsettings.json`.
+
 `DesktopLegacyReleasePolicyService` files a SYSTEM release (`CallerIdentity = system:desktop-legacy-policy`)
 for a terminal desktop `card-task-<id8>` worktree and retires it through `TryRetireAsync` and guarded removal. Operator Q-3
 (2026-11-03) ships it on: `Enabled=true`, `Execute=true`. Kill switch `WorktreeLegacyRelease:Enabled=false`
@@ -3152,7 +3170,7 @@ everything), only the salvage refs of a task whose every release is Complete and
 `WorktreeLegacyRelease:SalvageRefRetentionDays` (30, 1..3650) ago and whose own reflog is that old, never a symbolic
 one; an unfinished or retried release keeps its refs. The switch is re-read before each delete and as it starts, and a
 refusal stops the tick (Review 9222cb00 B-1..B-4). Dry runs and previews prune nothing.
-Ignored files go through the CARD-0665 gate. Never pre-purge output directories. Protected or unknown
+Ignored files go through the CARD-0665 gate. Never pre-purge output directories by hand. Protected or unknown
 files can hold the entire tree even under build output, and retained evidence must be copied first.
 Outside modification of an owned checkout is unsupported and risks data loss.
 A refused system release whose command removed nothing reopens a

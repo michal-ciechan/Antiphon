@@ -75,6 +75,8 @@ public sealed class WorktreeLegacyReleaseSettingsValidator : IValidateOptions<Wo
             failures.Add(p + " could not be bound: " + options.BindError);
         if (options.MinTerminalHours is < 48 or > 8760)
             failures.Add(p + "MinTerminalHours must be between 48 and 8760.");
+        if (options.PruneMinTerminalHours is < 24 or > 8760)
+            failures.Add(p + "PruneMinTerminalHours must be between 24 and 8760.");
         if (options.MaxReleasesPerTick is < 1 or > 100)
             failures.Add(p + "MaxReleasesPerTick must be between 1 and 100.");
         if (options.PauseBetweenSeconds is < 0 or > 300)

@@ -67,13 +67,15 @@ public sealed class DesktopLegacyReleasePolicyService
     private readonly TimeProvider _clock;
     private readonly ILogger<DesktopLegacyReleasePolicyService> _logger;
     private readonly WorkspaceDiskPressure? _pressure;
+    private readonly WorktreeBuildOutputPrune? _prune;
+    private readonly WorkspaceUseAdmission? _admission;
 
     public DesktopLegacyReleasePolicyService(IDesktopLegacyReleaseStore store, IUnitOfWork work,
         TaskWorktreeRetirementService retirement, ILandingGit git,
         IRepositoryMutationLease leases, IOptionsMonitor<WorktreeLegacyReleaseSettings> settings,
         IOptionsMonitor<RunnerWorktreeRetentionSettings> retention,
         IOptions<GitSettings> gitSettings, TimeProvider clock, ILogger<DesktopLegacyReleasePolicyService> logger,
-        WorkspaceDiskPressure? pressure = null)
+        WorkspaceDiskPressure? pressure = null, WorktreeBuildOutputPrune? prune = null, WorkspaceUseAdmission? admission = null)
     {
         _store = store;
         _work = work;
@@ -86,6 +88,8 @@ public sealed class DesktopLegacyReleasePolicyService
         _clock = clock;
         _logger = logger;
         _pressure = pressure;
+        _prune = prune;
+        _admission = admission;
     }
 
     /// <summary>Test-only (S-4): invoked with the row's task id (or empty) after each candidate row is recorded.</summary>
@@ -176,7 +180,7 @@ public sealed class DesktopLegacyReleasePolicyService
         foreach (var task in candidates)
         {
             if (DesktopBoundaryAsync is not null) await DesktopBoundaryAsync("before:legacy-candidate", task.Id, ct);
-            var reason = Classify(task, facts, settings, root, Now());
+            var reason = Classify(task, facts, settings.MinTerminalHours, root, Now());
             if (reason is null && DesktopBoundaryAsync is not null) await DesktopBoundaryAsync("unsafe:legacy-candidate", task.Id, ct);
             if (reason is null) eligible.Add(task);
             else await CursorRowAsync(run, rowCursors, task, WorktreeResidueCandidateOutcome.Held, reason, preview, ct);
@@ -266,6 +270,9 @@ public sealed class DesktopLegacyReleasePolicyService
             }
         }
 
+        if (stopped is null && settings.PruneBuildOutput && (execute || preview))
+            await PruneBuildOutputAsync(candidates, facts, settings, root, execute, preview, tickStarted, ct);
+
         // CARD-1708: an executing tick the switch did not stop prunes salvage refs past their retention; Review
         // 9222cb00 B-3: the switch is re-read before each delete, and a refusal stops the tick.
         if (execute && stopped is null && StopReason(preview, execute, tickStarted) is null)
@@ -281,6 +288,131 @@ public sealed class DesktopLegacyReleasePolicyService
             candidates.Count, eligible.Count, backedOff, filed, retired, measuredRetirements, removedPayloadBytes,
             stopped is null ? "" : " stopped=" + stopped);
         return new TickResult(run.Id, candidates.Count, eligible.Count, filed, retired, backedOff, stopped);
+    }
+
+    /// <summary>
+    /// CARD-2696. The second phase: finished trees keep their source, <c>.git</c> and <c>.antiphon</c> and lose their old
+    /// build output (<see cref="WorktreeBuildOutputPrune"/>) before the whole-tree release is due, or while it holds
+    /// them. Its run (<see cref="PruneScope"/>) exists only when a tree is ready; a tree an owner holds writes no row,
+    /// because the release phase already records that hold. A settled tree is not listed again until its facts change.
+    /// </summary>
+    private async Task PruneBuildOutputAsync(List<AgentTask> candidates, Facts facts, WorktreeLegacyReleaseSettings settings,
+        string root, bool execute, bool preview, DateTime tickStarted, CancellationToken ct)
+    {
+        if (_prune is null)
+        {
+            _logger.LogWarning("Desktop build-output prune is on but not registered; nothing is pruned");
+            return;
+        }
+        var started = Now();
+        var eligible = candidates.Where(t => Classify(t, facts, settings.PruneMinTerminalHours, root, started) is null
+            && !DirectoryMissing(t.WorktreePath!)).ToList();
+        var cursors = await LoadCursorsAsync(eligible.Select(t => PruneCursorKey(t.Id)).ToList(), ct);
+        var ready = eligible
+            .Select(t => (Task: t, Check: CheckState.Parse(cursors.GetValueOrDefault(PruneCursorKey(t.Id)), Fingerprint(t))))
+            .Where(c => c.Check is null || (c.Check.Kind == CheckState.Held && !(c.Check.NotBefore > started)))
+            .OrderBy(c => c.Check?.Last ?? DateTime.MinValue).ThenBy(c => c.Task.CompletedAt).Select(c => c.Task).ToList();
+        if (ready.Count == 0) return;
+
+        var run = new WorktreeResidueRun
+        {
+            Id = Guid.NewGuid(), StartedAt = started, Execute = execute, Preview = preview, ActionBudget = ready.Count, Scope = PruneScope,
+        };
+        _store.AddRun(run);
+        await _work.SaveAsync(ct);
+
+        // Re-read before every tree and folder.
+        string? Stop() => StopReason(preview, execute, tickStarted)
+            ?? (ReadSettings(_settings, _logger).Settings?.PruneBuildOutput == true ? null : "tick_stopped_prune_off");
+        void Remember(AgentTask task, string reason, bool settled)
+        {
+            if (!preview) RecordCheck(cursors, task, reason, settled, settings, PruneCursorKey(task.Id));
+        }
+
+        int worktrees = 0, pruned = 0, folders = 0;
+        long bytes = 0;
+        var skipped = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        string? stopped = null;
+        foreach (var task in ready)
+        {
+            stopped = Stop();
+            if (stopped is null)
+            {
+                try
+                {
+                    if (await PruneHoldAsync(task, settings, root, ct) is { } hold)
+                    {
+                        _logger.LogInformation("Desktop build-output prune held task {TaskId}: {Reason}", task.Id, hold);
+                        if (hold is "live_use" or "live_use_unverified" or "task_changed") Remember(task, hold, settled: false);
+                        continue;
+                    }
+                    worktrees++;
+                    var result = await _prune.RunAsync(task.WorktreePath!, run.Id, TimeSpan.FromHours(settings.PruneMinTerminalHours),
+                        execute, Stop, ct);
+                    stopped = result.Stopped;
+                    var taken = result.Folders.Where(f => f.Taken).ToList();
+                    var kept = result.Folders.Where(f => !f.Taken).ToList();
+                    var takenBytes = taken.Sum(f => f.Bytes);
+                    folders += taken.Count;
+                    bytes += takenBytes;
+                    if (taken.Count > 0) pruned++;
+                    foreach (var folder in kept)
+                        skipped[folder.Reason] = skipped.GetValueOrDefault(folder.Reason) + 1;
+                    var reason = taken.Count > 0 ? taken[0].Reason : kept.Count > 0 ? kept[0].Reason : "nothing_to_prune";
+                    _logger.LogInformation(
+                        "Desktop build-output prune {PruneRunId} task={TaskId} reason={Reason} prunedFolders={PrunedFolders} prunedBytes={PrunedBytes} kept={Kept}",
+                        run.Id, task.Id, reason, taken.Count, takenBytes, string.Join(", ", kept.Select(f => f.Path + "=" + f.Reason)));
+                    if (stopped is null)
+                    {
+                        var retry = kept.FirstOrDefault(f => !f.Permanent);
+                        Remember(task, (retry ?? kept.FirstOrDefault())?.Reason ?? reason, settled: retry is null);
+                    }
+                    if (stopped is null || taken.Count > 0)
+                        await RowAsync(run, taken.Count == 0 ? WorktreeResidueCandidateOutcome.Held
+                            : execute ? WorktreeResidueCandidateOutcome.Removed : WorktreeResidueCandidateOutcome.Preview,
+                            reason, task, null, ct, lane: PruneLane);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+                {
+                    // One failing tree never ends the phase.
+                    _logger.LogWarning(ex, "Desktop build-output prune of task {TaskId} failed", task.Id);
+                    _store.DetachFailedWork();
+                    skipped["inspection_error"] = skipped.GetValueOrDefault("inspection_error") + 1;
+                    Remember(task, "inspection_error", settled: false);
+                    await RowAsync(run, WorktreeResidueCandidateOutcome.Held, "inspection_error", task, null, ct, lane: PruneLane);
+                }
+            }
+            if (stopped is not null)
+            {
+                await RowAsync(run, WorktreeResidueCandidateOutcome.Deferred, stopped, null, null, ct, lane: PruneLane);
+                break;
+            }
+        }
+        run.FinishedAt = Now();
+        await _work.SaveAsync(ct);
+        _logger.LogInformation(
+            "Desktop build-output prune run {RunId} preview={Preview} worktrees={Worktrees} pruned={Pruned} folders={Folders} bytes={Bytes} skipped={Skipped} elapsedMs={ElapsedMs}{Stopped}",
+            run.Id, preview, worktrees, pruned, folders, bytes,
+            skipped.Count == 0 ? "none" : string.Join(",", skipped.Select(s => s.Key + "=" + s.Value)),
+            (run.FinishedAt.Value - started).TotalMilliseconds, stopped is null ? "" : " stopped=" + stopped);
+    }
+
+    /// <summary>The one owner check, on fresh facts, before the tree's first rename. Null means nobody uses it.</summary>
+    private async Task<string?> PruneHoldAsync(AgentTask candidate, WorktreeLegacyReleaseSettings settings, string root, CancellationToken ct)
+    {
+        var fresh = await _store.FindTaskAsync(candidate.Id, ct);
+        if (fresh is null) return "task_absent";
+        if (Classify(fresh, await Facts.LoadAsync(_store, fresh.Id, ct), settings.PruneMinTerminalHours, root, Now()) is { } reason)
+            return reason;
+        if (fresh.ConcurrencyToken != candidate.ConcurrencyToken
+            || !string.Equals(fresh.WorktreePath, candidate.WorktreePath, StringComparison.Ordinal))
+            return "task_changed";
+        if (await _store.FindActiveReleaseAsync(fresh.Id, fresh.Attempt, ct) is not null)
+            return "release_active";
+        if (_admission is null)
+            return "live_use_unverified";
+        return await _admission.HasLiveUseAsync(fresh.WorktreePath!, FullRef(fresh.WorktreeBranch), fresh.RepoPath, fresh.Id, ct)
+            ? "live_use" : null;
     }
 
     /// <summary><c>Wrote</c>: the candidate filed a release or ran the guarded removal (the pause follows it).
@@ -299,7 +431,7 @@ public sealed class DesktopLegacyReleasePolicyService
             // I-8 (the CARD-1677 rule): re-read the row and every server fact right before acting.
             var fresh = await _store.FindTaskAsync(candidate.Id, ct);
             var recheck = fresh is null ? "task_absent"
-                : Classify(fresh, await Facts.LoadAsync(_store, fresh.Id, ct), settings, root, Now());
+                : Classify(fresh, await Facts.LoadAsync(_store, fresh.Id, ct), settings.MinTerminalHours, root, Now());
             if (recheck is not null || !string.Equals(fresh!.WorktreePath, candidate.WorktreePath, StringComparison.Ordinal))
             {
                 await CursorRowAsync(run, rowCursors, fresh ?? candidate, WorktreeResidueCandidateOutcome.Held,
@@ -565,14 +697,14 @@ public sealed class DesktopLegacyReleasePolicyService
     }
 
     /// <summary>The server facts, in reason order. Null means the task may be pre-checked.</summary>
-    private static string? Classify(AgentTask task, Facts facts, WorktreeLegacyReleaseSettings settings, string root, DateTime now)
+    private static string? Classify(AgentTask task, Facts facts, int minTerminalHours, string root, DateTime now)
     {
         if (DesktopWorkspaceCleanup.Reason(task) is { } desktopReason) return desktopReason;
         // G-13: Blocked is not terminal (§8).
         if (!Terminal.Contains(task.Status))
             return "live_owner";
-        // G-11/G-12: >= MinTerminalHours, and a null CompletedAt is the age floor's refusal.
-        if (task.CompletedAt is not { } completed || now - completed < TimeSpan.FromHours(settings.MinTerminalHours))
+        // G-11/G-12: >= the phase's hours (MinTerminalHours, or PruneMinTerminalHours for the prune), and a null CompletedAt is the age floor's refusal.
+        if (task.CompletedAt is not { } completed || now - completed < TimeSpan.FromHours(minTerminalHours))
             return "settling";
         var path = task.WorktreePath ?? "";
         // G-37: control characters are refused before any pattern sees the name.
@@ -607,9 +739,11 @@ public sealed class DesktopLegacyReleasePolicyService
         // a queued task names its base only in WorktreeBaseRequestedRef (delegate --start-ref) or
         // RequestedWorktreeBaseTaskId until it is provisioned.
         // Review 4ed13efe A-3: both base fields go through the one normaliser, which holds on every reading git could give.
+        // CARD-2696: an open Review or verification of this task still reads its tree.
         var branch = BranchName(task.WorktreeBranch);
         if (facts.OpenTasks.Any(t => t.Id != task.Id
                 && (t.ParentTaskId == task.Id || t.RequestedWorktreeBaseTaskId == task.Id
+                    || t.ReviewSubjectTaskId == task.Id || t.VerificationSubjectTaskId == task.Id
                     || (branch.Length > 0 && (NamesBranch(t.WorktreeBaseRef, branch) || NamesBranch(t.WorktreeBaseRequestedRef, branch))))))
             return "dependent_open";
         return null;
@@ -674,9 +808,9 @@ public sealed class DesktopLegacyReleasePolicyService
     /// The fingerprint voids the state when the task's facts change.
     /// </summary>
     private void RecordCheck(Dictionary<string, WorktreeResidueCandidateCursor> cursors, AgentTask task, string reason,
-        bool settled, WorktreeLegacyReleaseSettings settings)
+        bool settled, WorktreeLegacyReleaseSettings settings, string? cursorKey = null)
     {
-        var key = CheckCursorKey(task.Id);
+        var key = cursorKey ?? CheckCursorKey(task.Id);
         if (!cursors.TryGetValue(key, out var cursor))
         {
             cursor = new WorktreeResidueCandidateCursor { Id = Guid.NewGuid(), CandidateKey = key, LastEvaluatedAt = Now() };
@@ -744,11 +878,11 @@ public sealed class DesktopLegacyReleasePolicyService
     private static DateTime Max(DateTime left, DateTime right) => left > right ? left : right;
 
     private async Task<WorktreeResidueRunCandidate> RowAsync(WorktreeResidueRun run, WorktreeResidueCandidateOutcome outcome,
-        string reason, AgentTask? task, Guid? retirementId, CancellationToken ct, bool save = true)
+        string reason, AgentTask? task, Guid? retirementId, CancellationToken ct, bool save = true, string lane = Lane)
     {
         var row = new WorktreeResidueRunCandidate
         {
-            Id = Guid.NewGuid(), RunId = run.Id, Lane = Lane, Outcome = outcome.ToString(), ReasonCode = reason,
+            Id = Guid.NewGuid(), RunId = run.Id, Lane = lane, Outcome = outcome.ToString(), ReasonCode = reason,
             TaskId = task?.Id, RetirementId = retirementId, Path = task?.WorktreePath, Branch = task?.WorktreeBranch,
             TaskAttempt = task?.Attempt, EvaluatedAt = Now(),
         };

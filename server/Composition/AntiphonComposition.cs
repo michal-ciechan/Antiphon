@@ -1176,6 +1176,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<PublishedBranchDeletionService>();
         builder.Services.AddScoped<PublishedBranchDeletionJob>();
         builder.Services.AddScoped<IDesktopLegacyReleaseStore, DesktopLegacyReleaseStore>();
+        builder.Services.AddScoped<WorktreeBuildOutputPrune>();
         builder.Services.AddScoped<DesktopLegacyReleasePolicyService>();
         builder.Services.AddScoped<DesktopLegacyReleasePolicyJob>();
         builder.Services.AddScoped<RunnerSlotReconcileJob>();
