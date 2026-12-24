@@ -249,7 +249,7 @@ All named tests are new unless marked *(exists)*. Run with the alternate output 
 the `bin-card0218` directories afterwards:
 
 ```
-dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card0218/ --treenode-filter "/*/*/CardIdentifierResolutionTests/*"
+dotnet run --project tests/Antiphon.Server.Cards.Tests --property:OutputPath=bin-card0218/ -- --treenode-filter "/*/*/CardIdentifierResolutionTests/*"
 dotnet run --project tests/Antiphon.Tests --property:OutputPath=bin-card0218/ --treenode-filter "/*/*/AgentTaskCardBindingTests/*"
 dotnet run --project tests/Antiphon.E2E   --property:OutputPath=bin-card0218/ --treenode-filter "/*/*/CardCliE2ETests/*"
 ```

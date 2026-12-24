@@ -26,6 +26,7 @@ namespace Antiphon.Tests.Application;
 /// now" — which is exactly the ambiguity the 409 arm exists for, arriving as a random failure.
 /// </remarks>
 [NotInParallel]
+[ParallelLimiter<ProcessSpawnLimit>]
 [ClassDataSource<AntiphonWebAppFactory>(Shared = SharedType.PerTestSession)]
 [Category("Integration")]
 public class CardIdentifierResolutionTests

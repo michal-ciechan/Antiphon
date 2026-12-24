@@ -345,9 +345,10 @@ Filters were checked against the census above; a zero-test run is a wrong filter
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
 | CP-1 | S1-S2 | `tests/Antiphon.Tests -> bin-c0100-s12/` | relationship-schema | `/*/*/CardRelationshipSchemaTests/*` | V-1 | all 3 methods, 0 failed/skipped | 3 | 6 | true |
-| CP-2 | S1-S2 | CP-1 | correction-regression | `/*/*/CardCorrectionApiTests/*` | R-1 | all 12 methods, 0 failed/skipped | 12 | 3 | true |
-| CP-3 | S1-S2 | CP-1 | relationship-api | `/*/*/CardRelationshipApiTests/*` | V-2, V-3, V-4, V-5 | 21 executions over 12 methods (T-6 2 rows, T-7 3 rows, T-9 6 rows, T-30 2 rows), 0 failed/skipped | 21 | 5 | true |
-| CP-4 | S1-S2 | CP-1 | identifier-and-renderer-regression | `/*/Antiphon.Tests.Application/(CardIdentifierResolutionTests*)\|(CardTaskFileRendererTests*)/*` | R-1b, R-2 | 18 + 12 = 30 executions, both classes present in the TRX, 0 failed/skipped | 30 | 3 | true |
+| CP-2 | S1-S2 | `tests/Antiphon.Server.Cards.Tests -> bin-cards-cp-2/` | correction-regression | `/*/*/CardCorrectionApiTests/*` | R-1 | all 12 methods, 0 failed/skipped | 12 | 3 | true |
+| CP-3 | S1-S2 | CP-2 | relationship-api | `/*/*/CardRelationshipApiTests/*` | V-2, V-3, V-4, V-5 | 21 executions over 12 methods (T-6 2 rows, T-7 3 rows, T-9 6 rows, T-30 2 rows), 0 failed/skipped | 21 | 5 | true |
+| CP-4 | S1-S2 | `tests/Antiphon.Server.Core.Tests -> bin-card-0100-core-cp-4/` | identifier-and-renderer-regression | `/*/Antiphon.Tests.Application/CardTaskFileRendererTests*/*` | R-1b, R-2 | Combined with CP-4-cards, 18 + 12 = 30 executions, both classes present in the TRX, 0 failed/skipped | 12 | 3 | true |
+| CP-4-cards | S1-S2 | CP-2 | identifier-and-renderer-regression-cards | `/*/Antiphon.Tests.Application/CardIdentifierResolutionTests*/*` | R-1b, R-2 | Run the selected card and board cases. Apply the combined expectation in CP-4. | 18 | 3 | true |
 | CP-5 | S3 | `tests/Antiphon.Server.Orchestrator.Tests -> bin-card-0100-orchestrator-cp-5/` | orchestrator-eligibility | `/*/*/OrchestratorServiceIntegrationTests/*` | V-6, R-3 | all 28 methods, 0 failed/skipped | 28 | 12 | true |
 | CP-6 | S3 | `tests/Antiphon.Tests -> bin-c100-backlog/` | pipeline-backlog | `/*/*/AgentTaskPipelineStatusTests/*` | V-6, R-3 | 68 executions across the five partial files (A-13), 0 failed/skipped | 68 | 5 | false |
 | CP-7 | S3 | CP-6 | snapshot-backlog | `/*/*/ExpectationSnapshotTests/*` | V-6, R-3 | all 7 methods, 0 failed/skipped | 7 | 2 | false |

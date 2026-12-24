@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
@@ -13,6 +14,12 @@ namespace Antiphon.Server.Infrastructure.Data;
 /// </summary>
 public sealed class AgentSupervisorStore(AppDbContext db) : IAgentSupervisorStore
 {
+    public Task<List<StandingRecoveryCandidate>> ListStandingRecoveryCandidatesAsync(CancellationToken ct) =>
+        StandingRecoveryQuery.ListAsync(db, ct);
+
+    public Task<HashSet<string>> ExistingAlertKeysAsync(string[] keys, CancellationToken ct) =>
+        db.Alerts.Where(a => keys.Contains(a.DedupKey)).Select(a => a.DedupKey).ToHashSetAsync(ct);
+
     public Task<List<Agent>> ListAlwaysOnAsync(CancellationToken ct) =>
         db.Agents.Where(a => a.AlwaysOn)
             .OrderBy(a => a.CreatedAt).ThenBy(a => a.Id).ToListAsync(ct);

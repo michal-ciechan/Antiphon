@@ -481,12 +481,26 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   untracked tree. Only native build output (`**/bin/`, `**/obj/`, `**/node_modules/`, `client/dist/`)
   survives a warm reset; an untracked file planted inside a kept `bin/` survives too (Q-3, accepted).
   The slot's previous state is never a base: the server resolves the SHA as before.
-- A release runs only when the task is terminal, its session holds no seat, no sync debt is Pending and
-  no live task follows up on it (`WorkspaceSlotReleaseService`). A Held debt does not hold the slot: no
-  Held recovery reads the runner slot, and the release still quarantines unpushed work (CARD-2451). The
-  debt row, its attention warning and ref protection stay. A Blocked task keeps its slot
-  with no deadline while parking is off. The path is cleared only after the runner's reply; the slot id
-  and generation stay on the task.
+- A release requires a terminal task, no occupied seat or pending generation kill and no live follow-up.
+  A Blocked task keeps its slot with no deadline while parking is off. Held sync debt never needs the
+  runner directory (CARD-2451). Pending debt normally holds the slot, including for `release-terminal`
+  and its authority callback.
+- CARD-2682. **Keep `Delegation:ReleaseWorkspaceSlotsWhileSyncPending` off (default) until every eligible
+  runner has the B1 fix from Review `a5341b1b` live.** An older runner can reset a mirror containing
+  unpublished work if it cannot read the HEAD reflog. Verify running builds and quarantine capacity
+  before enabling this restart-only server option. It gates only early release. Existing debt can
+  still recover with it off.
+  When enabled, automatic reconciliation can return a separate Linux mirror of a Succeeded or Failed Worktree
+  task while desktop sync is Pending. Every Pending row must match the attempt, original slot path,
+  runner, desktop identity, baseline, endpoint and observed full SHA on the task's own ref. RefOnly also
+  requires the captured workspace and task revision. A missing lease event, ambiguous preparation,
+  changed store or conflicting platform keeps the slot. Runner custody checks still defer for holders
+  and quarantine unpushed work or dirt. A confirmed release clears only the task's remote path and
+  records the time. The slot ID, generation, task revision, sync debt, warning and ref protection stay.
+  Recovery uses [the stored source](orchestration-loop.md#runner-sync-outcomes-card-0779) after reuse.
+  A drain redirect can retain the old release time and slot identity beside a new per-task path.
+  A live path must match the debt exactly. Only a cleared path requires stamped release evidence.
+  A stamped slot is never owed again unless a new lease clears its stamp.
 - CARD-2546. The phone-home dispatcher holds its mutation lock across checkout and
   settlement. After an interruption a matching release can resume Releasing or Rehoming
   for that exact slot, generation and task. A slot mirror first checks all three interrupted

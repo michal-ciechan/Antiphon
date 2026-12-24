@@ -20,8 +20,8 @@ CardUrgency,CardRevisionKind}.cs`, `server/Application/Dtos/{BoardDtos,AgentDtos
 BoardPage,CardEditModal}.tsx`, `client/src/features/orchestrator/backlogModel.ts`,
 `client/src/api/boards.ts`, `client/src/hooks/useSignalRInvalidation.ts`, `client/package.json`,
 `scripts/card.ps1`, `docs/{orchestration-loop,agent-card-lifecycle,antiphon-api,testing-and-build}.md`,
-`tests/Antiphon.Tests/Application/{CardRankingOrderTests,OrchestratorServiceIntegrationTests,
-CardCorrectionIntegrationTests}.cs`; live `GET /api/cards?boardId=` (Antiphon, 328 cards) and
+`tests/Antiphon.Server.Cards.Tests/Application/{CardRankingOrderTests,CardCorrectionIntegrationTests}.cs`,
+`tests/Antiphon.Server.Orchestrator.Tests/Application/OrchestratorServiceIntegrationTests.cs`; live `GET /api/cards?boardId=` (Antiphon, 328 cards) and
 `GET /api/cards?status=Backlog` (55 cards on 2 boards).
 
 ---

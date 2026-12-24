@@ -1094,6 +1094,8 @@ dotnet build tests/Antiphon.Tests --property:OutputPath=bin-c459/ --nologo
 if ($LASTEXITCODE -ne 0) { throw 'Antiphon.Tests build failed' }
 npm --prefix client run build
 if ($LASTEXITCODE -ne 0) { throw 'client build failed' }
+dotnet build tests/Antiphon.Server.Cards.Tests --property:OutputPath=bin-c459/ --nologo
+if ($LASTEXITCODE -ne 0) { throw 'Antiphon.Server.Cards.Tests build failed' }
 dotnet build tests/Antiphon.E2E --property:OutputPath=bin-c459/ --nologo
 if ($LASTEXITCODE -ne 0) { throw 'Antiphon.E2E build failed' }
 
@@ -1121,7 +1123,7 @@ Invoke-C459Tests 'tests/Antiphon.Tests' 'legacy-authority' '/*/*/WorktreeRemoval
 Invoke-C459Tests 'tests/Antiphon.Tests' 'interface-defaults' '/*/*/WorktreeRemovalDefaultTests/*'
 Invoke-C459Tests 'tests/Antiphon.Tests' 'retention' '/*/*/DataRetentionServiceTests/(C459_*)|(A_fully_terminal_stale_tree_loses_every_row_and_its_events*)|(A_tree_with_one_live_member_survives_entirely*)|(A_tree_whose_newest_row_is_within_the_window_survives_entirely*)|(A_zero_task_window_skips_tasks*)|(C508_IntentTaskTreeRetention*)|(C508_NotificationTaskTreeRetention*)'
 Invoke-C459Tests 'tests/Antiphon.Tests' 'launch-ownership' '/*/*/AgentSessionLaunchQueueOwnershipTests/(Owns_is_true_from_enqueue_until_the_launch_settles*)|(ResumeInterrupted_registers_before_running_and_a_second_call_is_a_noop*)|(A_faulted_resume_still_releases_ownership*)|(Queued_launch_carries_the_explicit_accepted_generation_and_never_re_reads_a_replaced_row*)'
-Invoke-C459Tests 'tests/Antiphon.Tests' 'reopen' '/*/*/CardCorrectionIntegrationTests/(Reopen_writes_one_revision_with_the_superseded_terminal_facts_and_clears_them*)|(Reopen_defaults_to_the_backlog_column_and_never_spawns*)'
+Invoke-C459Tests 'tests/Antiphon.Server.Cards.Tests' 'reopen' '/*/*/CardCorrectionIntegrationTests/(Reopen_writes_one_revision_with_the_superseded_terminal_facts_and_clears_them*)|(Reopen_defaults_to_the_backlog_column_and_never_spawns*)'
 Invoke-C459Tests 'tests/Antiphon.Tests' 'hangfire' '/*/*/HangfireStartupSafetyTests/*'
 pwsh -NoProfile -File scripts/test-worktree-residue.ps1
 if ($LASTEXITCODE -ne 0) { throw 'Worktree residue script harness failed' }

@@ -43,7 +43,7 @@ public interface IAgentStore
     Task<List<AgentIncidentDto>> ListIncidentsAsync(Guid agentId, int take, CancellationToken ct);
 
     /// <summary>Supervision rows for the agents, untracked.</summary>
-    Task<Dictionary<Guid, AgentSupervisionDto>> LoadSupervisionAsync(IReadOnlyCollection<Guid> agentIds, CancellationToken ct);
+    Task<Dictionary<Guid, AgentSupervisionState>> LoadSupervisionAsync(IReadOnlyCollection<Guid> agentIds, CancellationToken ct);
 
     /// <summary>
     /// Live sessions among <paramref name="sessionIds"/> whose status is in <paramref name="liveStatuses"/>, untracked.

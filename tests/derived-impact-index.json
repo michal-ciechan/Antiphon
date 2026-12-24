@@ -10809,14 +10809,14 @@
       "reason": "cap",
       "owed": 275,
       "first": [
-        "TaskPlatformDispatchTests",
         "AgentReviewCheckpointServiceUnitTests",
         "AgentSessionLaunchComposerUnitTests",
         "BlockedTaskParkReclaimTests",
         "ChannelInboundRecoveryTests",
         "CodexDelegateDispatchTests",
         "CodexPhoneHomeProjectionTests",
-        "PhoneHomeTaskRoutingTests"
+        "PhoneHomeTaskRoutingTests",
+        "SessionHealthServiceUnitTests"
       ],
       "owedClasses": [
         "AgentAttachHerdrTests",
@@ -11068,6 +11068,7 @@
         "SessionRunnerEventPumpTests",
         "SpecialistQualificationTests",
         "SpecialistTaskRunnerDeadlineTests",
+        "SpecialistTaskRunnerDecisionTests",
         "StandingBootAttentionProjectionUnitTests",
         "StandingBootStatementBudgetTests",
         "StandingSessionOwnershipUnitTests",
@@ -11082,7 +11083,6 @@
         "SubscriptionQuotaGateTests",
         "TaskCeilingHoldTests",
         "TaskLaunchTokenBoundaryTests",
-        "TaskPlatformDispatchTests",
         "TaskPlatformPlacementTests",
         "TaskProgressStallSweepTests",
         "TaskSupervisionVisibilityTests",
@@ -11098,9 +11098,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentIncident.cs",
-      "classes": 88,
+      "classes": 87,
       "reason": "cap",
-      "owed": 63,
+      "owed": 62,
       "first": [
         "Phase9RemoteControlRecoveryStoreTests",
         "Phase9RunnerRetireStoreTests",
@@ -11164,7 +11164,6 @@
         "SessionMessageQueueInterruptedAttemptTests",
         "SessionReconciliationPolicyTests",
         "SessionReconciliationServiceTests",
-        "SpecialistTaskRunnerDecisionTests",
         "StandingBootAttentionProjectionUnitTests",
         "StandingBootWatchdogTests",
         "StandingRestartEscalationTests",
@@ -11179,9 +11178,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentSession.cs",
-      "classes": 361,
+      "classes": 360,
       "reason": "cap",
-      "owed": 336,
+      "owed": 335,
       "first": [
         "SessionRuntimeActionRoutingTests",
         "SpecialistExecutionIdentityTests",
@@ -11491,7 +11490,6 @@
         "SmokeTests",
         "SpecialistExecutionIdentityTests",
         "SpecialistQualificationTests",
-        "SpecialistTaskRunnerDecisionTests",
         "StaleWorkingTranscriptWatchdogTests",
         "StandingBootAttentionProjectionUnitTests",
         "StandingBootAttentionTests",
@@ -11561,9 +11559,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 582,
+      "classes": 581,
       "reason": "cap",
-      "owed": 557,
+      "owed": 556,
       "first": [
         "DispatchHoldVisibilityTests",
         "DispatchSiblingInspectionTests",
@@ -12062,7 +12060,6 @@
         "SpecialistExecutionIdentityTests",
         "SpecialistInputTransportTests",
         "SpecialistQualificationTests",
-        "SpecialistTaskRunnerDecisionTests",
         "SpecialistToolPolicyTests",
         "StageOutcomeFindingEndpointTests",
         "StageOutcomeSummaryTests",
@@ -24092,11 +24089,11 @@
         "RemoteWorkspaceReadinessUnitTests",
         "SessionReconciliationPolicyTests",
         "SettlementSyncRecoveryUnitTests",
-        "SpecialistTaskRunnerDecisionTests",
         "StandingSpecialistHealthServiceUnitTests",
         "TaskWorktreeRetirementPolicyTests",
         "TranscriptBindingIncidentServiceUnitTests",
-        "VerificationExecutionUnitTests"
+        "VerificationExecutionUnitTests",
+        "WorkspaceSlotReleaseEligibilityTests"
       ],
       "owedClasses": [
         "AbandonedLandingReconcilerTests",
@@ -45740,10 +45737,10 @@
         "ServerOutageRecoveryUnitTests",
         "SessionReconciliationPolicyTests",
         "SpecialistExecutionIdentityTests",
-        "SpecialistTaskRunnerDecisionTests",
         "StandingSpecialistHealthServiceUnitTests",
         "StandingSpecialistRoutingUnitTests",
-        "StandingSpecialistSeatUnitTests"
+        "StandingSpecialistSeatUnitTests",
+        "TaskPlatformDispatchTests"
       ]
     },
     {
@@ -60206,6 +60203,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.Cards.Tests/Antiphon.Server.Cards.Tests.csproj",
+      "classes": [
+        "TestSelectionCatalogTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Channels.Tests/Antiphon.Server.Channels.Tests.csproj",
       "classes": [
         "ReleaseImpactRuntimeTests",
@@ -61626,6 +61629,14 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests.Support.Web/TestHelpers/CardReadApiFixture.cs",
+      "classes": [
+        "C2667ReviewPublicationTests",
+        "CardListPaginationApiTests",
+        "CardSearchApiTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests.Support/AgentTui/AgentTuiConversionEvidence.cs",
       "classes": [
         "AgentTuiSecretMigrationPolicyTests",
@@ -62003,6 +62014,13 @@
       "classes": [
         "ComplexityChainServiceTests",
         "ModelAvailabilityTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/Ports/InMemorySpecialistTaskStore.cs",
+      "classes": [
+        "CardDiagnosisDecisionTests",
+        "SpecialistTaskRunnerDecisionTests"
       ]
     },
     {
@@ -66921,14 +66939,6 @@
         "CardFilePrivacyConcurrencyTests",
         "CardFilePrivacyHostedServiceTests",
         "ProjectSetupServiceTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/TestHelpers/CardReadApiFixture.cs",
-      "classes": [
-        "C2667ReviewPublicationTests",
-        "CardListPaginationApiTests",
-        "CardSearchApiTests"
       ]
     },
     {

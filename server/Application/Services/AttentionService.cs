@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
@@ -278,8 +279,7 @@ public sealed partial class AttentionService
         items.AddRange(await BuildOrchestratorWorkspaceItemsAsync(since, ct));
         items.AddRange(await BuildRemoteControlModalItemsAsync(ct));
         items.AddRange(await BuildQueuedInputStuckItemsAsync(since, ct));
-        items.AddRange(await BuildHerdrSupervisionHeldItemsAsync(ct));
-        items.AddRange(await BuildStandingContinuityItemsAsync(ct));
+        items.AddRange(await BuildStandingRecoveryItemsAsync(ct));
         items.AddRange(await BuildChannelOutboundDeliveryItemsAsync(ct));
         items.AddRange(await BuildAgentOutlivedTaskItemsAsync(now, ct));
         items.AddRange(await BuildRunnerSeatReleaseItemsAsync(since, ct));
@@ -358,10 +358,11 @@ public sealed partial class AttentionService
             items.AddRange(await BuildSessionDisagreementItemsAsync(runnerSessions, deadSessions, ct));
         }
 
-        // Severity first — a row's rank IS its severity — then oldest-stuck first inside a band, so
-        // the thing that has been waiting longest is the thing at the top of its group.
+        // Keep Critical first. Surface current recovery decisions ahead of older Error history.
         var ordered = items
             .OrderByDescending(i => i.Severity)
+            .ThenByDescending(i => i.Severity == AlertSeverity.Error
+                && i.ConditionKey?.StartsWith(StandingRecovery.MarkerPrefix, StringComparison.Ordinal) == true)
             .ThenBy(i => i.SinceUtc ?? DateTime.MaxValue)
             .ToList();
 
@@ -2018,30 +2019,34 @@ public sealed partial class AttentionService
 
     // ---- condition 9: recent Error-or-worse incidents, grouped ----------------------------------
 
-    private async Task<List<AttentionItemDto>> BuildStandingContinuityItemsAsync(CancellationToken ct)
+    private async Task<List<AttentionItemDto>> BuildStandingRecoveryItemsAsync(CancellationToken ct)
     {
-        var holds = await _store.ListContinuityHoldsAsync(ct);
-        return holds.Select(s => new AttentionItemDto(AttentionKind.StandingContinuityDecision, AlertSeverity.Error,
-            null, s.ContinuitySessionId, s.AgentId, null, s.Agent?.Name ?? s.AgentId.ToString("D"),
-            Antiphon.Server.Application.Core.StandingContinuityText.Headline(s.ContinuityReason), s.ContinuityEvidence ?? "Inspect the selected conversation.",
-            s.ContinuityHeldAt!.Value, null, s.ContinuitySessionId is null ? [AttentionAction.OpenAgent]
-                : [AttentionAction.OpenAgent, AttentionAction.OpenDrawer])).ToList();
-    }
-
-    private async Task<List<AttentionItemDto>> BuildHerdrSupervisionHeldItemsAsync(CancellationToken ct)
-    {
-        var holds = await _store.ListHerdrFailureHoldsAsync(ct);
         var items = new List<AttentionItemDto>();
-        foreach (var state in holds)
+        foreach (var (agent, state) in await _store.ListStandingRecoveryCandidatesAsync(ct))
         {
-            var name = state.Agent?.Name ?? state.AgentId.ToString("D");
-            var headline = _herdr.HeldHeadline(name, state, _supervision.HerdrFailureLimit);
-            var evidence = await _store.FindHerdrHoldEvidenceAsync(state.AgentId, state.HerdrFailureHeldAt!.Value, ct);
-            items.Add(new AttentionItemDto(AttentionKind.HerdrSupervisionHeld, AlertSeverity.Error,
-                null, state.LastHerdrObservedSessionId, state.AgentId, null, name, headline,
-                evidence ?? headline, state.HerdrFailureHeldAt!.Value, null,
-                state.LastHerdrObservedSessionId is null ? [AttentionAction.OpenAgent]
-                    : [AttentionAction.OpenAgent, AttentionAction.OpenDrawer]));
+            var primary = StandingRecovery.Current(agent, state, _supervision);
+            if (state?.HerdrFailureHeldAt is { } herdr)
+            {
+                var headline = _herdr.HeldHeadline(agent.Name, state, _supervision.HerdrFailureLimit);
+                var evidence = await _store.FindHerdrHoldEvidenceAsync(agent.Id, herdr, ct);
+                Add(AttentionKind.HerdrSupervisionHeld, state.LastHerdrObservedSessionId, herdr, headline, evidence);
+            }
+            if (state?.ContinuityHeldAt is { } held)
+                Add(AttentionKind.StandingContinuityDecision, state.ContinuitySessionId, held,
+                    StandingContinuityText.Headline(state.ContinuityReason),
+                    state.ContinuityEvidence ?? "Inspect the selected conversation.");
+            if (primary?.Kind == AttentionKind.StandingAgentUnavailable)
+                Add(primary.Kind, primary.SessionId, primary.Since, primary.Guidance, null);
+
+            void Add(AttentionKind kind, Guid? session, DateTime since, string headline, string? evidence)
+            {
+                var selected = primary?.Kind == kind;
+                if (selected) headline = primary!.Guidance;
+                items.Add(new AttentionItemDto(kind, AlertSeverity.Error, null, session, agent.Id, null, agent.Name,
+                    headline, evidence ?? headline, since, null, session is null ? [AttentionAction.OpenAgent]
+                        : [AttentionAction.OpenAgent, AttentionAction.OpenDrawer],
+                    ConditionKey: selected ? $"{StandingRecovery.MarkerPrefix}{agent.Id:N}" : null));
+            }
         }
         return items;
     }

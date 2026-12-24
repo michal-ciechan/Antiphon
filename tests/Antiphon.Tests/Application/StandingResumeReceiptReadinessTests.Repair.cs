@@ -59,6 +59,7 @@ public partial class StandingResumeReceiptReadinessTests
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
         {
             ConnectionString = schema.ConnectionString,
+            ConfigureServices = ConfigureReceiptRuntime(),
             ConfigureDbContext = options => options.AddInterceptors(commit),
             ConfigureDeliveryVerification = v =>
             {
@@ -100,8 +101,7 @@ public partial class StandingResumeReceiptReadinessTests
             (await db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == h.SessionId)).ShouldBeFalse();
 
         stream = "reader-b";
-        (await h.Runtime.ObserveReceiptReadinessAsync(h.SessionId, generation, h.AgentId, default))
-            .Status.ShouldBe(ReceiptReadinessStatus.Ready);
+        AssertReady(await h.Runtime.ObserveReceiptReadinessAsync(h.SessionId, generation, h.AgentId, default));
         await h.Queue.FlushSessionAsync(h.SessionId, default);
         await h.Queue.FlushSessionAsync(h.SessionId, default);
 
@@ -124,6 +124,7 @@ public partial class StandingResumeReceiptReadinessTests
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
         {
             ConnectionString = schema.ConnectionString,
+            ConfigureServices = ConfigureReceiptRuntime(),
             ConfigureDbContext = options => options.AddInterceptors(commit)
         });
         var generation = await OwnAsync(h);
@@ -146,13 +147,13 @@ public partial class StandingResumeReceiptReadinessTests
         Task<ReceiptReadinessObservation> Observe() =>
             h.Runtime.ObserveReceiptReadinessAsync(h.SessionId, generation, h.AgentId, default);
 
-        (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Ready);
+        AssertReady(await Observe());
         visible = extended;
         commit.LoseAcknowledgement = true;
         (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Unknown);
         commit.LoseAcknowledgement = false;
 
-        (await Observe()).Status.ShouldBe(ReceiptReadinessStatus.Ready,
+        AssertReady(await Observe(),
             "the full catch-up covers the rows committed before the lost acknowledgment");
         await h.Runtime.ObserveTranscriptAsync(extended[2], default);
         await using var db = h.CreateObserverContext();

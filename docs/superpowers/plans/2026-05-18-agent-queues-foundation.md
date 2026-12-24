@@ -1052,7 +1052,7 @@ git commit -m "feat(agents): expose persistent agent API"
 - Modify: `server/Application/Services/BoardService.cs`
 - Modify: `client/src/api/boards.ts`
 - Modify: `client/src/hooks/useSignalRInvalidation.ts`
-- Modify: `tests/Antiphon.Tests/Application/BoardServiceIntegrationTests.cs`
+- Modify: `tests/Antiphon.Server.Cards.Tests/Application/BoardServiceIntegrationTests.cs`
 
 - [ ] **Step 1: Write BoardService assertion**
 
@@ -1074,7 +1074,7 @@ dto.WorkflowRunStatus.ShouldBe(CardWorkflowRunStatus.Queued);
 Run:
 
 ```powershell
-dotnet test tests/Antiphon.Tests/Antiphon.Tests.csproj --filter "FullyQualifiedName~BoardServiceIntegrationTests"
+dotnet test tests/Antiphon.Server.Cards.Tests/Antiphon.Server.Cards.Tests.csproj --filter "FullyQualifiedName~BoardServiceIntegrationTests"
 ```
 
 Expected: compile fails because `CardDto` lacks the new fields.
@@ -1152,7 +1152,7 @@ Extend `EventPayload` with `agentId?: string`.
 Run:
 
 ```powershell
-dotnet test tests/Antiphon.Tests/Antiphon.Tests.csproj --filter "FullyQualifiedName~BoardServiceIntegrationTests"
+dotnet test tests/Antiphon.Server.Cards.Tests/Antiphon.Server.Cards.Tests.csproj --filter "FullyQualifiedName~BoardServiceIntegrationTests"
 npm test -- BoardPage CardModal
 ```
 
@@ -1161,7 +1161,7 @@ Expected: all focused backend and frontend tests pass.
 - [ ] **Step 8: Commit**
 
 ```powershell
-git add server/Application/Dtos/BoardDtos.cs server/Application/Services/BoardService.cs client/src/api/boards.ts client/src/hooks/useSignalRInvalidation.ts tests/Antiphon.Tests/Application/BoardServiceIntegrationTests.cs
+git add server/Application/Dtos/BoardDtos.cs server/Application/Services/BoardService.cs client/src/api/boards.ts client/src/hooks/useSignalRInvalidation.ts tests/Antiphon.Server.Cards.Tests/Application/BoardServiceIntegrationTests.cs
 git commit -m "feat(agents): expose card queue assignment"
 ```
 
@@ -1568,7 +1568,8 @@ git commit -m "test(agents): cover queue assignment e2e"
 Run:
 
 ```powershell
-dotnet test tests/Antiphon.Tests/Antiphon.Tests.csproj --filter "FullyQualifiedName~AgentServiceIntegrationTests|FullyQualifiedName~KanbanPersistenceTests|FullyQualifiedName~BoardServiceIntegrationTests"
+dotnet test tests/Antiphon.Tests/Antiphon.Tests.csproj --filter "FullyQualifiedName~AgentServiceIntegrationTests|FullyQualifiedName~KanbanPersistenceTests"
+dotnet test tests/Antiphon.Server.Cards.Tests/Antiphon.Server.Cards.Tests.csproj --filter "FullyQualifiedName~BoardServiceIntegrationTests"
 ```
 
 Expected: all selected tests pass.
