@@ -5,7 +5,6 @@ import { TbArrowBackUp, TbCheck, TbDots, TbInfoCircle, TbLock, TbPencil, TbRobot
 import type { GateDecision, ReviewFindingDto, ReviewGateDto, ReviewRunDetailDto, ReviewViewerDto } from '../../../../api/reviewEngine'
 import { useRunChange, useSendToFix } from '../../../../api/changes'
 import { getApiErrorMessage } from '../../../../api/client'
-import { useSuggestion } from '../../../../shared/suggestions'
 import { ViaByoaMark } from '../../../byoa/ViaByoaMark'
 import { GateAssignment } from '../../components/GateAssignment'
 import { GatePasses } from '../../components/GatePasses'
@@ -31,6 +30,11 @@ function Decided({ gate, now }: { gate: ReviewGateDto; now: number }) {
           displayName={gate.decidedBy === gate.assigneeLogin ? gate.assigneeDisplayName : null} size="xs" room="wide" />}
         <ViaByoaMark via={gate.decidedViaByoa} />
         {gate.decidedAt && <Text size="xs" c="dimmed">{fmtAgo(gate.decidedAt, now)}</Text>}
+        {gate.earlierApproval?.action === 'kept' && (
+          <Tooltip label={gate.earlierApproval.why} multiline maw={300}>
+            <Text size="xs" c="dimmed">kept from {gate.earlierApproval.approvedHead.slice(0, 7)} after a small push</Text>
+          </Tooltip>
+        )}
         {gate.undoneAt && <Text size="xs" c="warning.4">undone by {gate.undoneBy}</Text>}
         {gate.canUndo && (
           <Tooltip label="Works until it is merged">
@@ -66,7 +70,6 @@ export function DecisionBox({ run, gate, findings, viewer, rulings, onSent, now,
   const offered = gateDecisions(gate)
   const merge = gate.kind === 'MergeGate'
   const undoable = done ? undefined : run.gates.find((g) => g.canUndo)
-  const unbuilt = useSuggestion('waits-for-server')
   const listed = listedDisputes(gate, findings)
   const disputes = gate.kind === 'DisputedFindings'
   const sum = summarise(findings.filter((f) => !disputes || listed.has(f.key)), rulings, disputes)
@@ -204,9 +207,10 @@ export function DecisionBox({ run, gate, findings, viewer, rulings, onSent, now,
                   </Tooltip>
                 )}
               </Group>}
-              {unbuilt && !disputes && !merge && more && (
+              {run.smallPushLines != null && !disputes && !merge && more && (
                 <Tooltip multiline w={300}
-                  label="Bringing the branch up to date never asks again. A bigger push withdraws your approval and asks a person again.">
+                  label={`Small is up to ${run.smallPushLines} changed lines since you approved, all pushes together. Every push is still reviewed. `
+                    + 'Bringing the branch up to date never asks again. A bigger push withdraws your approval and asks a person again.'}>
                   <Group gap={4} wrap="nowrap" style={{ cursor: 'help' }}>
                     <TbInfoCircle size={11} color="var(--mantine-color-dimmed)" style={{ flex: 'none' }} />
                     <Text size="10px" c="dimmed">Approving also covers small later pushes. A big push asks you again.</Text>

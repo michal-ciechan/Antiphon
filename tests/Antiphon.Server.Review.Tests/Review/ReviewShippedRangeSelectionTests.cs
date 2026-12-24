@@ -319,6 +319,7 @@ public class ReviewShippedRangeSelectionTests
             throw new NotSupportedException();
         public Task<List<ReviewFinding>> EarlierRoundFindingsAsync(ReviewWalkKey walk, CancellationToken ct) => throw new NotSupportedException();
         public Task<ReviewGate?> TrackedOpenGateAsync(ReviewWalkKey walk, ReviewWalkNodeKey node, CancellationToken ct) => throw new NotSupportedException();
+        public Task<ReviewGate?> LastDecidedGateAsync(ReviewWalkKey walk, CancellationToken ct) => throw new NotSupportedException();
         public Task<ReviewGate?> ApprovingGateAsync(ReviewWalkKey walk, ReviewNodeExecution execution, CancellationToken ct) => throw new NotSupportedException();
         public Task<Dictionary<string, ReviewContextPack>> ContextPacksAsync(ReviewWalkKey walk, CancellationToken ct) => throw new NotSupportedException();
         public Task<List<ReviewContextPack>> TrackedContextPacksAsync(ReviewWalkKey walk, int iteration, CancellationToken ct) => throw new NotSupportedException();

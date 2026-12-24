@@ -229,6 +229,8 @@ interface ReviewGateDto {
   passes: { login: string; reason: string; at: string }[]
   decidedViaByoa: boolean /* GitHub #133: decidedBy decided through a BYOA key */
   hostApproval: HostApprovalNote | null /* GitHub #334: an approval on the code host the gate saw */
+  /* GitHub #371 (Review:Policy:SmallPushLines): a person's approval of an earlier head, kept after a small push or withdrawn, and why. */
+  earlierApproval: { login: string; approvedHead: string; action: 'kept' | 'withdrawn'; lines: number | null; limit: number; why: string } | null
 }
 
 /* GitHub #334: action approved | carried decided the gate; flagged | older are shown only (Review:Policy:AcceptHostApproval). */

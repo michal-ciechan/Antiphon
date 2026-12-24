@@ -27,7 +27,10 @@ export const ABOUT: Record<number, ReviewRunAboutLineDto[]> = {
     source: at(PAY, '77c0d5e', 'db/migrations/20261110_drop_settlement_v1.sql', 3) }],
 }
 
-export const RUN_EXTRAS: Record<number, Pick<ReviewRunDetailDto, 'usualRoundSeconds'>> = { 1842: { usualRoundSeconds: 17 * 60 } }
+export const RUN_EXTRAS: Record<number, Pick<ReviewRunDetailDto, 'usualRoundSeconds' | 'smallPushLines'>> = {
+  1842: { usualRoundSeconds: 17 * 60 },
+  612: { smallPushLines: 20 },
+}
 
 const HOUR = 60 * 60_000
 

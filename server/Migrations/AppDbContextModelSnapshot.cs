@@ -11014,6 +11014,9 @@ namespace Antiphon.Server.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
+                    b.Property<string>("EarlierApprovalJson")
+                        .HasColumnType("jsonb");
+
                     b.Property<string>("HostApprovalJson")
                         .HasColumnType("jsonb");
 

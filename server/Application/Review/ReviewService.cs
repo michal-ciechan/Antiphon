@@ -4702,6 +4702,8 @@ public sealed partial class ReviewService(
             FoundByOthers = foundByOthers,
             UsualRoundSeconds = usualRoundSeconds,
             StoppedRound = StoppedRound(run),
+            SmallPushLines = run.Subject.PrNumber is null ? null
+                : ReviewEarlierApproval.Limit(PolicyFor(run).ForRepo(run.Subject.Repo).Policy.SmallPushLines),
             Existing = existing,
             Categories = run.Categories,
             WorkflowRevisionId = run.WorkflowRevisionId,
@@ -4820,6 +4822,7 @@ public sealed partial class ReviewService(
         {
             ReasonDetails = ReviewGateReasons.Read(g.ReasonDetailsJson, g.Reasons),
             HostApproval = ReviewHostApproval.Read(g.HostApprovalJson),
+            EarlierApproval = ReviewEarlierApproval.Read(g.EarlierApprovalJson),
             UndoneAt = g.UndoneAt,
             UndoneBy = g.UndoneBy,
         };

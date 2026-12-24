@@ -38,6 +38,13 @@ test('an approval can be undone where the server says so, also while its merge w
   expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
 })
 
+// GitHub #371
+test('an approval kept after a small push names the commit it was given for', () => {
+  const earlierApproval = { login: 'hmartin', approvedHead: '3b81f0d9c2', action: 'kept' as const, lines: 4, limit: 20, why: '4 lines changed since' }
+  show(seededGate(run, { status: 'Done', decision: 'Approve', decidedBy: 'hmartin', earlierApproval }))
+  expect(screen.getByTestId('decision-made')).toHaveTextContent('kept from 3b81f0d after a small push')
+})
+
 test('a disputes decision looks like its rulings', () => {
   const reason = (key: string, settled: string) => disputeReason(seededFinding(612, key), 'asmith', 'x', { settled })
   const gate = (...settled: string[]) =>

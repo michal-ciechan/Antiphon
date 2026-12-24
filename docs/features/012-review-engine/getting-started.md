@@ -2168,6 +2168,20 @@ owners must approve) before it will merge (PR link)". Merge stays offered. A mer
 The merge gate passes by itself when there is nothing for Antiphon to merge: no PR, or a code host
 that cannot merge. A person can also merge on GitHub at any time, and that ends the run.
 
+**A small push after an approval (GitHub #371).** By default any push after a person's approval asks a person again.
+`Review:Policy:SmallPushLines` (also per repo, and in a layer or a run's policy overrides; 0 or unset is off, at most 500) keeps the
+approval when the author's change since it is at most that many lines, added and removed together:
+
+- The push still gets its own round. Findings that block go back to the author, as always. Only the question to the person is saved.
+- The count starts at the head the person approved, so several small pushes add up. Commits brought in from the base do not count.
+- It asks again, whatever the size, when there is a reason to ask a person that was not there at the approval, when part of the review failed,
+  when someone asked for the review again, when the approver may no longer approve, and when the change cannot be counted in lines (a file
+  mode, a rename, a binary file, a submodule, a commit that cannot be read).
+- A kept approval is recorded on the new round's gate, posted on the PR, and set at the new head ("Approved by X (kept from abc1234)"), with the
+  approving review when `GateApprovePostsReview` is `review`. It can be undone like any other. A withdrawn one is one of the gate's reasons.
+- The run page says so beside **Approve** when the rule is on (`smallPushLines` on the run).
+- Approvals by the bot, and approvals given on GitHub (below), follow their own rules.
+
 **An approval on GitHub (GitHub #334).** A person who may decide the gate can approve the PR on GitHub instead of in
 Antiphon. `Review:Policy:AcceptHostApproval` (also per repo, and in a run's policy overrides) says what happens:
 

@@ -142,9 +142,16 @@ test('an agent is not offered while one is already fixing', async () => {
   expect(sent).toEqual([])
 })
 
-test('the page promises nothing the server cannot do yet', () => {
-  show(HUGO, {}, 'F3')
-  expect(screen.queryByText(/covers small later pushes/)).toBeNull()
+// GitHub #371
+test('it says that an approval covers small later pushes only where that rule is on', () => {
+  const words = 'Approving also covers small later pushes. A big push asks you again.'
+  const box = (smallPushLines: number | null) => renderWithProviders(
+    <FindingsTab run={{ ...run, gates: [gate], smallPushLines }} findings={REFUND_FINDINGS} viewer={HUGO} now={NOW} />)
+  const { unmount } = box(null)
+  expect(screen.queryByText(words)).toBeNull()
+  unmount()
+  box(20)
+  expect(screen.getByText(words)).toBeInTheDocument()
 })
 
 test('a won dispute suggests a rule, and says why when it is refused', async () => {

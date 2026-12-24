@@ -409,6 +409,9 @@ public sealed class ReviewRunDetailDto : ReviewRunSummaryDto
     /// <summary>GitHub #373: the median time of the repository's last rounds; only while a round runs, null when it has none.</summary>
     public int? UsualRoundSeconds { get; init; }
 
+    /// <summary>GitHub #371: an approval here also covers later pushes that change at most this many lines; null when the rule is off.</summary>
+    public int? SmallPushLines { get; init; }
+
     /// <summary>GitHub #373: a person stopped the last round and the run waits for a push or a requested round; else null.</summary>
     public ReviewStoppedRoundDto? StoppedRound { get; init; }
 
@@ -951,6 +954,9 @@ public sealed record ReviewGateDto(
 
     /// <summary>GitHub #334: a person's approval on the code host the gate saw, and what it did (decided it, or only shown); null when none.</summary>
     public ReviewHostApprovalNote? HostApproval { get; init; }
+
+    /// <summary>GitHub #371: whether a person's approval of an earlier head still counts here, and why; null when that was not in question.</summary>
+    public ReviewEarlierApprovalNote? EarlierApproval { get; init; }
 
     /// <summary>GitHub #370: the viewer may take this approval back now. Sent on a run's own page; false elsewhere.</summary>
     public bool CanUndo { get; init; }

@@ -853,10 +853,23 @@ export interface ReviewGateDto {
   decidedViaByoa?: boolean
   /** GitHub #334: a person's approval on the code host the gate saw, and what it did; null when none */
   hostApproval?: ReviewHostApprovalNote | null
+  /** GitHub #371: whether a person's approval of an earlier head still counts here, and why; null when that was not in question */
+  earlierApproval?: ReviewEarlierApprovalNote | null
   /** GitHub #370: the viewer may take this approval back now; only on a run's own page */
   canUndo?: boolean
   undoneAt?: string | null
   undoneBy?: string | null
+}
+
+/** GitHub #371: what became of a person's approval after a push. A kept one goes on naming the head the person looked at. */
+export interface ReviewEarlierApprovalNote {
+  login: string
+  approvedHead: string
+  action: 'kept' | 'withdrawn'
+  /** Changed lines since that head; null when they could not be counted */
+  lines: number | null
+  limit: number
+  why: string
 }
 
 /** GitHub #334: an approval on the code host seen at a gate. */
@@ -898,6 +911,8 @@ export interface ReviewRunAboutDto {
 export interface ReviewRunDetailDto extends ReviewRunSummaryDto {
   /** GitHub #373: the median time of the repository's last rounds; only while a round runs */
   usualRoundSeconds?: number | null
+  /** GitHub #371: an approval also covers later pushes that change at most this many lines; null when the rule is off */
+  smallPushLines?: number | null
   /** GitHub #373: a person stopped the last round; the run waits for a push or a requested round */
   stoppedRound?: { round: number; by: string; at: string; reason: string | null } | null
   categories: string[]

@@ -66,6 +66,9 @@ public sealed record GateOutput(Guid GateId, IReadOnlyList<string> Reasons)
 
     /// <summary>GitHub #334: a person's approval on the code host the gate saw when it opened, and what it did.</summary>
     public ReviewHostApprovalNote? HostApproval { get; init; }
+
+    /// <summary>GitHub #371: what became of a person's approval of an earlier head.</summary>
+    public ReviewEarlierApprovalNote? EarlierApproval { get; init; }
 }
 
 /// <summary>An optional gate passed without a person: <c>Review:Policy:GatesOff</c> lists <see cref="Repo"/> for it.</summary>
@@ -185,7 +188,7 @@ public static class ReviewDecideSteps
             Passed(0, $"{policy.ApprovalExtensionCalls.Count} approval extension calls asked for no person");
         var mark = reasons.Count;
         if (run.NeedsHumanApproval == true)
-            reasons.Add("an earlier round needed a human approval (sticky)");
+            reasons.Add($"{ReviewEarlierApproval.StickyReason} (sticky)");
         Passed(mark, "no earlier round needed a person");
         // GitHub #355: categorise failed (and the walk continued), so categories and blast radius are unknown: a person decides, and
         // the category, contract and reversal rules are not recorded as passed.
@@ -703,6 +706,16 @@ public static class ReviewDecideSteps
             || await ReviewGatePermission.RefusalAsync(walk.Run.Subject.Host, walk.Run.Subject.Repo, hostApproval!.Login,
                 walk.Services.GetRequiredService<IOptions<ReviewSettings>>().Value, walk.Services.GetService<IReviewRepoAccess>(), ct) is not null))
             hostApproval = hostApproval! with { Action = ReviewHostApproval.Flagged };
+        // GitHub #371: a small push keeps the approval a person gave this run; a bigger one asks again and says why.
+        var earlier = opened && kind == ReviewGateKind.ApprovalGate && approveRule is not null && !ReviewHostApproval.Decides(hostApproval)
+            && walk.Before(execution) is { } asked && walk.Workflow.Node(asked.NodeId)?.Run == "NeedsHumanApproval"
+            ? await ReviewEarlierApproval.EvaluateAsync(walk, reasons, ct) : null;
+        if (earlier is { Action: ReviewEarlierApproval.Withdrawn })
+        {
+            reasons = [.. reasons, ReviewEarlierApproval.WithdrawnReason(earlier)];
+            details = [.. details, .. ReviewGateReasons.Structure([reasons[^1]])];
+        }
+
         if (gate is null)
         {
             gate = new ReviewGate
@@ -718,12 +731,15 @@ public static class ReviewDecideSteps
                 Reasons = reasons.ToList(),
                 ReasonDetailsJson = ReviewGateReasons.Serialize(details),
                 HostApprovalJson = hostApproval is null ? null : ReviewHostApproval.Serialize(hostApproval),
+                EarlierApprovalJson = earlier is null ? null : ReviewEarlierApproval.Serialize(earlier),
             };
             walk.Store.AddGate(gate);
         }
 
         if (ReviewHostApproval.Decides(hostApproval))
             return await PassOnHostApprovalAsync(walk, node, gate, kind, reasons, details, hostApproval!, approveRule!, ct);
+        if (earlier is { Action: ReviewEarlierApproval.Kept })
+            return await PassOnEarlierApprovalAsync(walk, node, gate, kind, reasons, details, earlier, approveRule!, ct);
 
         var team = gate.TeamKey is { } t ? $" ({t})" : "";
         // A merge gate opens after the approval, so antiphon/approval stays the success it is.
@@ -747,7 +763,7 @@ public static class ReviewDecideSteps
                 gateChecks, walk.Now(), ct);
         return NodeResult.Wait($"Waiting on a human decision{team}: {string.Join("; ", reasons)}",
             new ParkState(ReviewRunStatus.AtGate, ReviewStage.HumanGate, ReviewWaitingOn.Humans),
-            new GateOutput(gate.Id, reasons) { SummaryPosted = posted, ReasonDetails = details, HostApproval = hostApproval });
+            new GateOutput(gate.Id, reasons) { SummaryPosted = posted, ReasonDetails = details, HostApproval = hostApproval, EarlierApproval = earlier });
     }
 
     /// <summary>GitHub #334: the approval on the code host that applies to the gate opening now, under the run's AcceptHostApproval.</summary>
@@ -786,6 +802,26 @@ public static class ReviewDecideSteps
         var posted = await ReviewGateSummary.PostAsync(walk, body, $"decision for {node.Id}", ct);
         return NodeResult.Ok(rule.Outcome, $"Approved by {approval.Login}{ReviewHostApproval.Via(approval, host)}: {string.Join("; ", reasons)}",
             new GateOutput(gate.Id, reasons) { SummaryPosted = posted, ReasonDetails = details, HostApproval = approval });
+    }
+
+    /// <summary>
+    /// GitHub #371: the approval a person gave an earlier head stands, because the change since is small. Nobody decided anything now, so the
+    /// bot-only counter goes on.
+    /// </summary>
+    private static async Task<NodeResult> PassOnEarlierApprovalAsync(ReviewWalk walk, WorkflowNode node, ReviewGate gate, ReviewGateKind kind,
+        IReadOnlyList<string> reasons, IReadOnlyList<ReviewGateReason> details, ReviewEarlierApprovalNote approval, ReviewGateRule rule, CancellationToken ct)
+    {
+        gate.Status = ReviewQueueItemStatus.Done;
+        gate.Decision = ReviewGateDecision.Approve;
+        gate.DecidedAt = walk.Now();
+        gate.DecidedBy = approval.Login;
+        var via = ReviewEarlierApproval.Via(approval);
+        var url = ReviewRunUrl.Create(walk.Services.GetRequiredService<IOptions<ReviewSettings>>().Value.PublicBaseUrl, walk.Run.Id);
+        var body = ReviewGateSummary.DecisionBody(kind, ReviewGateDecision.Approve, approval.Login, via, null, walk.Run.Round, url,
+            note: $"The approval was not asked for again: {approval.Why}. The push itself was reviewed.");
+        var posted = await ReviewGateSummary.PostAsync(walk, body, $"decision for {node.Id}", ct);
+        return NodeResult.Ok(rule.Outcome, $"Approved by {approval.Login}{via}: {approval.Why}",
+            new GateOutput(gate.Id, reasons) { SummaryPosted = posted, ReasonDetails = details, EarlierApproval = approval });
     }
 
     /// <summary>
@@ -875,9 +911,13 @@ public static class ReviewDecideSteps
         var hostApproval = gate is null ? output?.HostApproval : ReviewHostApproval.Read(gate.HostApprovalJson);
         if (!ReviewHostApproval.DecidedGate(hostApproval))
             hostApproval = null;
-        var by = hostApproval?.Login ?? gate?.DecidedBy ?? "a human";
+        // GitHub #371: an approval kept from an earlier head names that head.
+        var kept = (gate is null ? output?.EarlierApproval : ReviewEarlierApproval.Read(gate.EarlierApprovalJson)) is { Action: ReviewEarlierApproval.Kept } note
+            ? note : null;
+        var by = hostApproval?.Login ?? gate?.DecidedBy ?? kept?.Login ?? "a human";
         // GitHub #133: an approval made through a BYOA key says so on the code host too.
-        var via = hostApproval is not null ? ReviewHostApproval.Via(hostApproval, walk.Run.Subject.Host.ToString()) : ReviewViewer.Via(gate?.DecidedViaByoaKeyId);
+        var via = hostApproval is not null ? ReviewHostApproval.Via(hostApproval, walk.Run.Subject.Host.ToString())
+            : kept is not null ? ReviewEarlierApproval.Via(kept) : ReviewViewer.Via(gate?.DecidedViaByoaKeyId);
         await walk.SetStatusAsync(ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Success, $"Approved by {by}{via}", ct);
         walk.Run.Status = ReviewRunStatus.Approved;
         // Local decision permissions are broader than permission to cast a vote on the PR.
@@ -886,6 +926,8 @@ public static class ReviewDecideSteps
             && !string.IsNullOrWhiteSpace(gate.DecidedBy) && !ReviewDisputes.IsAuthor(walk.Run, gate.DecidedBy)
             && (string.IsNullOrWhiteSpace(gate.AssigneeLogin) || string.Equals(gate.AssigneeLogin, gate.DecidedBy, StringComparison.OrdinalIgnoreCase)))
             review = await ReviewGateApprovalReview.PostAsync(walk, gate.Kind, gate.DecidedBy, via, gate.Reasons, ct);
+        else if (hostApproval is null && gate is null && kept is not null)
+            review = await ReviewGateApprovalReview.PostAsync(walk, ReviewGateKind.ApprovalGate, kept.Login, via, output!.Reasons, ct);
 
         execution.OutputJson = ReviewWalk.ToJson(new ApprovalRecord(walk.HeadSha, walk.Iteration.BaseSha, by, []) { GateReview = review });
     }

@@ -969,6 +969,12 @@ public sealed class ReviewGate
     /// </summary>
     public string? HostApprovalJson { get; set; }
 
+    /// <summary>
+    /// GitHub #371: what became of a person's approval of an earlier head when this gate opened (JSON: login, that head, kept or withdrawn,
+    /// and why); null when the rule is off or there was none.
+    /// </summary>
+    public string? EarlierApprovalJson { get; set; }
+
     /// <summary>GitHub #370: when <see cref="Decision"/>, an approval, was taken back; a new gate row then waits for a decision.</summary>
     public DateTime? UndoneAt { get; set; }
 
