@@ -183,12 +183,28 @@ public class RemoteControlConditionalInputTests
         }
     }
 
+    /// <summary>CARD-0531: runs a case on real pty-hosts. A bare tail KillAsync was skipped when an
+    /// assertion failed, and dispose detaches, so the host and its shell kept running and held the
+    /// test cwd. Every host started here is killed and awaited in a finally, then checked gone.</summary>
     private static async Task WithHostsAsync(
         SessionRunnerRuntime runtime, Guid sessionId, CancellationToken ct, Func<Hosts, Task> body)
     {
         var hosts = new Hosts(runtime, ct);
-        await body(hosts);
-        await runtime.KillAsync(sessionId, TimeSpan.FromSeconds(5), ct);
+        (int Pid, DateTime StartedAtUtc)?[] started;
+        try
+        {
+            await body(hosts);
+        }
+        finally
+        {
+            lock (hosts.Started) started = [.. hosts.Started];
+            var current = started.LastOrDefault();
+            await TestSessionTeardown.KillAndAwaitHostExitAsync(runtime, sessionId, current?.Pid, current?.StartedAtUtc);
+            foreach (var host in started)
+                TestSessionTeardown.KillHost(host);
+        }
+        foreach (var host in started)
+            await TestSessionTeardown.AssertHostGoneAsync(host, TimeSpan.FromSeconds(5));
     }
 
     private static SessionRunnerRuntime Runtime(string logRoot) =>
