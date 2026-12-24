@@ -357,7 +357,10 @@ public static class ReviewConversationReplies
 
         // GitHub #254: the classifier reads the answer; a quoted finding header is the finding, which it is shown anyway.
         var replies = pending.Select(p => new ReviewPendingReply(p.Finding,
-            new CodeHostThreadComment(p.SyntheticId, p.Source.Author, AnswerOf(p.Source.Statement), p.Source.At, null))).ToList();
+            new CodeHostThreadComment(p.SyntheticId, p.Source.Author, AnswerOf(p.Source.Statement), p.Source.At, null))
+            {
+                Role = ReviewReplyClaims.RoleOf(p.Source.Author, settings, login => p.Source.IsLiveAuthor || ReviewDisputes.IsAuthor(run, login)),
+            }).ToList();
         var classified = await ReviewReplyClaims.SettleAsync(replies,
             await ReviewReplyIntents.ClassifyAsync(replies, settings, decisions, completions, ct), settings, commits, ct);
         var recorded = new List<(ReviewFinding Finding, ReviewFindingEvent Reply, bool IsLiveAuthor)>(pending.Count);

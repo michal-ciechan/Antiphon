@@ -2140,6 +2140,12 @@ that speaks to another account without saying the change is made, or where an ag
 (`RequestedFrom`) and the finding carries the pending request (`fixRequest`) until a later reply or a fix settles it. The next push's
 fix check judges the finding like any open one; when the push touches none of its files it says once that the requested fix is not there.
 
+**Only the author's side claims a fix (GitHub #385, built).** That is the PR author (resolved, 11.5, or who opened it), an account in
+`ReplyIntent:AgentAccounts`, or a trusted person or app with a commit in the pull request. The classifier is told which of these, or a
+reviewer or another review bot, wrote each reply. A "fixed" from anybody else is recorded as requested when it asks for the change, as
+accepted when it agrees, else as other, with the model's answer kept. Another review bot's status table, and every reply of an account in
+`ReplyIntent:IgnoreAccounts`, is `Other` with no model call: the next fix check looks at every open finding anyway.
+
 **Outputs are proposal PRs at the narrowest scope first.** In the repo's `.antiphon/review/`, a
 proposal can be:
 - a **suppression** (a check off for a glob)

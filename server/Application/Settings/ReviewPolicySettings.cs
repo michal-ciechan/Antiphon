@@ -1506,6 +1506,12 @@ public sealed class ReviewReplyIntentSettings
     public List<string>? AgentAccounts { get; set; }
 
     /// <summary>
+    /// GitHub #385: accounts whose replies are never read (logins; <c>*</c> matches any run of characters), such as another review bot that
+    /// posts status tables. They are recorded as other and change nothing.
+    /// </summary>
+    public List<string>? IgnoreAccounts { get; set; }
+
+    /// <summary>
     /// A completion chain that rewrites the reply as the instruction text; null (the default) takes the reply itself, quoted
     /// lines left out. A failed rewrite also takes the reply.
     /// </summary>

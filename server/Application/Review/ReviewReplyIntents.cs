@@ -10,7 +10,27 @@ using Antiphon.Server.Domain.Enums;
 namespace Antiphon.Server.Application.Review;
 
 /// <summary>GitHub #190: a new reply on Antiphon's own finding thread, waiting to be classified.</summary>
-public sealed record ReviewPendingReply(ReviewFinding Finding, CodeHostThreadComment Comment);
+public sealed record ReviewPendingReply(ReviewFinding Finding, CodeHostThreadComment Comment)
+{
+    /// <summary>GitHub #385: who wrote it, for this pull request; null when the caller does not know, which holds no claim against it.</summary>
+    public ReviewReplyRole? Role { get; init; }
+}
+
+/// <summary>GitHub #385: who a reply's author is to the pull request. Only the author's side can say a finding is fixed.</summary>
+public enum ReviewReplyRole
+{
+    /// <summary>The pull request's author: who opened it, or the person it was opened for.</summary>
+    Author,
+
+    /// <summary>A coding agent acting for the author (<c>ReplyIntent:AgentAccounts</c>).</summary>
+    Agent,
+
+    /// <summary>Another review bot: a GitHub app that is not one of the agents, or an account in <c>ReplyIntent:IgnoreAccounts</c>.</summary>
+    ReviewBot,
+
+    /// <summary>Anybody else: a reviewer, a teammate, a passer-by.</summary>
+    Reviewer,
+}
 
 /// <summary>
 /// GitHub #190: what a reply means. <see cref="Action"/> is the finding event's action, which keeps the status effects of
@@ -251,7 +271,7 @@ public static class ReviewReplyIntents
         var ask = new List<ReviewPendingReply>();
         foreach (var reply in replies)
         {
-            if ((ReviewReplyClaims.RequestPath(reply.Comment, settings) ?? FastPath(reply.Comment.Body, reply.Finding.Key)) is { } fast)
+            if ((ReviewReplyClaims.PointerPath(reply, settings) ?? ReviewReplyClaims.RequestPath(reply.Comment, settings) ?? FastPath(reply.Comment.Body, reply.Finding.Key)) is { } fast)
                 result[reply.Comment.CommentId] = fast;
             else if (!settings.Enabled || decisions is null)
                 result[reply.Comment.CommentId] = FromRegex(reply.Comment.Body, FallbackClassifier);
@@ -423,7 +443,7 @@ public static class ReviewReplyIntents
             questions.Add(new DecisionQuestion(IntentName(i), DecisionQuestionKind.Choice,
                 $"What does reply {n} say about its finding? Pick the main point. A reply that says the problem is real but the suggested "
                 + "fix is wrong is wrong_direction, even when it also sets a rule. Answer fixed only when the reply says the change is already "
-                + "made for this finding; when it answers another finding or comment (a key it names, or the text it quotes), answer other.", Outcomes));
+                + "made for this finding. A reviewer who agrees with the finding is accepted, or requested when they ask for the change. When it answers another finding or comment (a key it names, or the text it quotes), answer other.", Outcomes));
             questions.Add(DecisionQuestion.Noul(StandingName(i),
                 $"Does reply {n} give an instruction that should apply to future reviews beyond this pull request (a rule to follow or "
                 + "check from now on)?"));
@@ -441,6 +461,7 @@ public static class ReviewReplyIntents
         {
             var (finding, comment) = (replies[i].Finding, replies[i].Comment);
             state.AppendLine().Append("### Reply ").Append(i + 1).Append(" by ").Append(comment.AuthorLogin)
+                .Append(RoleText(replies[i].Role))
                 .Append(" on finding ").Append(finding.Key).Append(" (").Append(finding.CheckId ?? "no check").Append(") at ")
                 .Append(finding.FilePath).Append(finding.LineStart is { } line ? $":{line}" : "").AppendLine()
                 .Append("Finding: ").AppendLine(finding.Title)
@@ -452,6 +473,15 @@ public static class ReviewReplyIntents
 
         return state.ToString();
     }
+
+    private static string RoleText(ReviewReplyRole? role) => role switch
+    {
+        ReviewReplyRole.Author => " (the pull request's author)",
+        ReviewReplyRole.Agent => " (a coding agent working for the author)",
+        ReviewReplyRole.ReviewBot => " (another review bot, not the author)",
+        ReviewReplyRole.Reviewer => " (a reviewer, not the author)",
+        _ => "",
+    };
 
     private static string Clip(string text) => text.Length <= MaxStateChars ? text : text[..MaxStateChars] + " ...";
 

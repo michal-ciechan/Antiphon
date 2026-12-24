@@ -84,7 +84,8 @@ public sealed class ReviewLearnBackfillService(
             // GitHub #190's reading of the run's repo (its layered policy, else the instance's); a reply already stamped keeps its reading.
             var settings = (ReviewPolicyLayering.LayeredPolicyOf(run.EffectivePolicy) ?? policy.Value).ForRepo(run.Subject.Repo).Policy.ReplyIntent
                 ?? new ReviewReplyIntentSettings();
-            var ask = pending.Where(p => p.Event.Intent is null).Select(p => p.Reply).ToList();
+            var ask = pending.Where(p => p.Event.Intent is null).Select(p => p.Reply with
+                { Role = ReviewReplyClaims.RoleOf(p.Reply.Comment.AuthorLogin, settings, login => ReviewDisputes.IsAuthor(run, login)) }).ToList();
             var classified = ask.Count == 0 ? new Dictionary<string, ReviewReplyClassification>()
                 : await ReviewReplyClaims.SettleAsync(ask, await ReviewReplyIntents.ClassifyAsync(ask, settings, decisions, completions, ct), settings,
                     commits: null, ct);

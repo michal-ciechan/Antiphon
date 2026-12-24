@@ -61,6 +61,7 @@ public sealed class ReviewPullRequestCommits(ICodeHost host, CodeHostTarget targ
 /// request that changes the finding's file. Any other is <see cref="ReviewReplyIntent.FixClaimed"/>, whatever its confidence: the finding
 /// is WillFix and the next fix check decides. The classifier's own answer stays on the event and the learn signal. GitHub #383: a reply
 /// that asks another account for the change, or an agent's note that it has not made it, is <see cref="ReviewReplyIntent.Requested"/>.
+/// GitHub #385: only the author's side claims a fix; the same words from a reviewer or another review bot are not one.
 /// </summary>
 public static partial class ReviewReplyClaims
 {
@@ -89,6 +90,61 @@ public static partial class ReviewReplyClaims
     private static partial Regex NothingChanged();
 
     private const int MaxRequestChars = 300;
+
+    [GeneratedRegex(@"^\s*\|?(?=[^\n]*\|)[^\n]*\b(?:resolved|fixed|addressed|open|outstanding|unresolved|pending|outdated)\b[^\n]*$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Multiline)]
+    private static partial Regex StatusRow();
+
+    [GeneratedRegex(@"\?|\b(?:please|pls|could (?:we|you)|can (?:we|you)|should be|needs? to)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex AsksFor();
+
+    [GeneratedRegex(@"\b(?:agreed?|good catch|valid|confirmed|makes sense|same here)\b|\+1", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Agrees();
+
+    /// <summary>
+    /// GitHub #385: who <paramref name="login"/> is to the pull request. The two account lists are the team's word and come first, but a
+    /// GitHub app that opened the pull request is its author.
+    /// </summary>
+    public static ReviewReplyRole RoleOf(string login, ReviewReplyIntentSettings settings, Func<string, bool> isAuthor) =>
+        Listed(login, settings.IgnoreAccounts) ? ReviewReplyRole.ReviewBot
+        : Listed(login, settings.AgentAccounts) ? ReviewReplyRole.Agent
+        : isAuthor(login) ? ReviewReplyRole.Author
+        : login.EndsWith("[bot]", StringComparison.OrdinalIgnoreCase) ? ReviewReplyRole.ReviewBot
+        : ReviewReplyRole.Reviewer;
+
+    /// <summary>
+    /// GitHub #385: another review bot's status table, or anything from an ignored account, points at findings and claims nothing. It is
+    /// recorded as other with no model call. The next fix check looks at every open finding anyway.
+    /// </summary>
+    internal static ReviewReplyClassification? PointerPath(ReviewPendingReply reply, ReviewReplyIntentSettings settings) =>
+        Listed(reply.Comment.AuthorLogin, settings.IgnoreAccounts)
+            ? Pointer($"@{reply.Comment.AuthorLogin} is in ReplyIntent:IgnoreAccounts; its replies are not read.")
+        : reply.Role == ReviewReplyRole.ReviewBot && StatusRow().Count(reply.Comment.Body) > 1
+            ? Pointer($"A status table from @{reply.Comment.AuthorLogin}, not the author's word; the next fix check decides.") : null;
+
+    private static ReviewReplyClassification Pointer(string note) =>
+        new(ReviewReplyIntent.Other, false, null, null, null, null, ReviewReplyIntents.RegexClassifier) { Note = note };
+
+    // The author, their agent, or a person of the team (or an app) whose commits are in the pull request.
+    private static async Task<bool> MayClaimAsync(ReviewPendingReply reply, ReviewPullRequestCommits? commits, CancellationToken ct)
+    {
+        if (reply.Role is null or ReviewReplyRole.Author or ReviewReplyRole.Agent)
+            return true;
+        if (reply.Comment.AuthorAssociation is { } association && reply.Role == ReviewReplyRole.Reviewer && !ReviewPoller.TrustedAssociations.Contains(association))
+            return false;
+        return commits is not null && await commits.CommitsAsync(ct) is { } listed
+            && listed.Any(c => new[] { c.Author?.Login, c.Committer?.Login }.Any(l => l is not null && SameAccount(l, reply.Comment.AuthorLogin)));
+    }
+
+    /// <summary>GitHub #385: a fix read from somebody who cannot claim one: what they said, when it is plain, else other.</summary>
+    private static ReviewReplyClassification NotTheirs(ReviewPendingReply reply, ReviewReplyClassification reading)
+    {
+        var answer = ReviewReplyIntents.AnswerText(reply.Comment.Body);
+        var who = $"@{reply.Comment.AuthorLogin} is not the author and has no commit in this pull request, so this is not a fix claim";
+        return reply.Role == ReviewReplyRole.Reviewer && AsksFor().IsMatch(answer) ? reading.As(ReviewReplyIntent.Requested, $"{who}; it asks for the change.")
+            : reply.Role == ReviewReplyRole.Reviewer && Agrees().IsMatch(answer) ? reading.As(ReviewReplyIntent.Accepted, $"{who}; it agrees with the finding.")
+            : reading.As(ReviewReplyIntent.Other, $"{who}.");
+    }
 
     /// <summary>
     /// GitHub #383: a reply that is plainly a request, or an agent's note that it has started, is read without a model: it opens with a
@@ -171,6 +227,8 @@ public static partial class ReviewReplyClaims
                 continue;
             if (reading.Outcome == ReviewReplyIntent.Fixed)
                 settled[reply.Comment.CommentId] = await FixedAsync(reply, reading, settings, commits, ct);
+            else if (reading.Outcome == ReviewReplyIntent.WillFix && reply.Role == ReviewReplyRole.ReviewBot)
+                settled[reply.Comment.CommentId] = NotTheirs(reply, reading);
             else if (reading is { Outcome: ReviewReplyIntent.Requested, RequestedFrom: null })
                 settled[reply.Comment.CommentId] = reading with
                 {
@@ -186,6 +244,8 @@ public static partial class ReviewReplyClaims
     {
         if (NotAClaim(reply.Comment, settings) is { } request)
             return reading.As(ReviewReplyIntent.Requested, request.Note) with { RequestedFrom = request.From };
+        if (!await MayClaimAsync(reply, commits, ct))
+            return NotTheirs(reply, reading);
         var (backed, note) = await EvidenceAsync(reply, commits, ct);
         if (backed)
             return reading with { Note = note };

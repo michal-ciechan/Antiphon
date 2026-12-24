@@ -1,8 +1,11 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
+using Antiphon.Server.Application.Review.Decisions;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 
@@ -176,6 +179,86 @@ public sealed partial class ReviewReplyClaimsTests
         ReviewReplyClaims.PendingRequest(finding).ShouldBeNull();
     }
 
+    [Test]
+    [Arguments("I agree this should block automatic rebooking until the flush ends. Could we fix this before the merge?", ReviewReplyIntent.Requested)]
+    [Arguments("I agree this remains a correctness issue: the processors run concurrently.", ReviewReplyIntent.Accepted)]
+    [Arguments("Fixed in f1a5e11, I checked it.", ReviewReplyIntent.Other)]
+    public async Task GH385_a_reviewers_reply_read_as_fixed_is_not_a_fix_claim(string reply, ReviewReplyIntent intent)
+    {
+        var (evt, finding, _) = await ReplyAsync(reply, "fixed", 0.61, author: "hugo", association: "MEMBER");
+
+        (evt.Action, evt.Intent, evt.IntentPick, finding.Status)
+            .ShouldBe((ReviewFindingAction.Reply, intent, (ReviewReplyIntent?)ReviewReplyIntent.Fixed, ReviewFindingStatus.Open));
+        evt.IntentNote!.ShouldStartWith("@hugo is not the author and has no commit in this pull request");
+    }
+
+    private const string StatusTable = "| Status | Thread | Assessment |\n|---|---|---|\n| Resolved | F1 | Looks addressed |\n| Open | F2 | Still there |\n\nThe code was not checked again.";
+
+    [Test]
+    [Arguments("review-bot[bot]", null)]
+    [Arguments("review-bot-2", "review-bot*")]
+    public async Task GH385_another_review_bots_status_table_is_a_pointer(string author, string? ignored)
+    {
+        var settings = new ReviewReplyIntentSettings { IgnoreAccounts = ignored is null ? null : [ignored] };
+
+        var (evt, finding, signal) = await ReplyAsync(StatusTable, "fixed", 0.99, settings, author: author, association: "MEMBER");
+
+        (evt.Action, evt.Intent, evt.IntentSource, finding.Status)
+            .ShouldBe((ReviewFindingAction.Reply, ReviewReplyIntent.Other, "regex", ReviewFindingStatus.Open), "no model call");
+        signal.Outcome.ShouldBe(ReviewReplyIntent.Other);
+    }
+
+    [Test]
+    [Arguments("dana", null, null, "the author")]
+    [Arguments("agentbot[bot]", "agentbot", null, "the agent acting for them")]
+    [Arguments("lee", null, "MEMBER", "a teammate with a commit in the pull request")]
+    public async Task GH385_the_authors_side_claims_a_fix_as_before(string author, string? agents, string? association, string who)
+    {
+        var settings = new ReviewReplyIntentSettings { AgentAccounts = agents is null ? null : [agents] };
+
+        var (evt, finding, _) = await ReplyAsync("Fixed in f1a5e11.", "fixed", 0.9, settings, author: author, association: association,
+            host: h => h.Pr(42).Commits[0] = h.Pr(42).Commits[0] with { Author = new("Lee", null, "lee") });
+
+        (evt.Action, evt.Intent, finding.Status).ShouldBe((ReviewFindingAction.Fixed, ReviewReplyIntent.Fixed, ReviewFindingStatus.WillFix), who);
+    }
+
+    [Test]
+    public async Task GH385_the_classifier_is_told_who_wrote_the_reply()
+    {
+        ReviewReplyRole Role(string login) => ReviewReplyClaims.RoleOf(login, new() { AgentAccounts = ["agentbot"], IgnoreAccounts = ["tables-*"] }, l => l == "dana");
+        new[] { "dana", "agentbot[bot]", "tables-1", "lint[bot]", "hugo" }.Select(Role).ShouldBe(
+            [ReviewReplyRole.Author, ReviewReplyRole.Agent, ReviewReplyRole.ReviewBot, ReviewReplyRole.ReviewBot, ReviewReplyRole.Reviewer]);
+
+        var asked = new List<string>();
+        var finding = new ReviewFinding { Key = "F1", FilePath = File };
+        await ReviewReplyIntents.ClassifyAsync(
+            [new(finding, new CodeHostThreadComment("1", "hugo", "I agree. Could we change it, and soon?", Now, null)) { Role = ReviewReplyRole.Reviewer }],
+            new(), Asking(asked), null, CancellationToken.None);
+        asked.ShouldHaveSingleItem().ShouldContain("### Reply 1 by hugo (a reviewer, not the author) on finding F1");
+    }
+
+    private static DecisionChain Asking(List<string> asked)
+    {
+        var settings = new ReviewDecisionSettings
+        {
+            Providers = { ["cheap"] = new ReviewDecisionProvider { Dialect = "fake", Model = "cheap-1" } },
+            Chains = { ["decisions-default"] = [new() { Provider = "cheap" }] },
+        };
+        return new([new Recorder(asked)], Options.Create(settings), TimeProvider.System, NullLogger<DecisionChain>.Instance);
+    }
+
+    private sealed class Recorder(List<string> asked) : IDecisionModel
+    {
+        public bool Serves(string dialect) => dialect == "fake";
+
+        public Task<DecisionResult> DecideAsync(DecisionRequest request, DecisionOptions options, CancellationToken ct)
+        {
+            asked.Add(request.State);
+            return Task.FromResult(new DecisionResult(new Dictionary<string, DecisionAnswer>(), new DecisionUsage(1, 1), 0m, "actual",
+                new DecisionServedBy(options.ProviderId, "Http", options.Model ?? "m")));
+        }
+    }
+
     /// <summary>One reply on F1's thread: read by the rules or, when they pass, as <paramref name="answer"/>; settled against the PR and applied.</summary>
     private static async Task<(ReviewFindingEvent Event, ReviewFinding Finding, ReviewLearnSignal Signal)> ReplyAsync(string reply, string answer, double confidence,
         ReviewReplyIntentSettings? settings = null, Action<ScriptedCodeHost>? host = null, string author = "dana", string? association = null)
@@ -203,8 +286,9 @@ public sealed partial class ReviewReplyClaimsTests
             new CodeHostThreadComment("c1", "antiphon", "**F1**", Now.AddMinutes(-9), null),
             new CodeHostThreadComment("801", author, reply, Now.AddMinutes(-5), null, association),
         ]);
-        var pending = ReviewThreadSync.PendingReplies([finding], [thread]);
-        var classified = pending.ToDictionary(p => p.Comment.CommentId, p => ReviewReplyClaims.RequestPath(p.Comment, settings ?? new())
+        var pending = ReviewThreadSync.PendingReplies([finding], [thread])
+            .Select(p => p with { Role = ReviewReplyClaims.RoleOf(p.Comment.AuthorLogin, settings ?? new(), login => ReviewDisputes.IsAuthor(run, login)) }).ToList();
+        var classified = pending.ToDictionary(p => p.Comment.CommentId, p => ReviewReplyClaims.PointerPath(p, settings ?? new()) ?? ReviewReplyClaims.RequestPath(p.Comment, settings ?? new())
             ?? ReviewReplyIntents.FastPath(p.Comment.Body, p.Finding.Key)
             ?? new ReviewReplyClassification(ReviewReplyIntents.ParseOutcome(answer)!.Value, false, confidence, null, null, null, ReviewReplyIntents.ModelClassifier));
         var settled = await ReviewReplyClaims.SettleAsync(pending, classified, settings ?? new(),
