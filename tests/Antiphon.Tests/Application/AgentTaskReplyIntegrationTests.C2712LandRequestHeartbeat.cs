@@ -169,7 +169,8 @@ public partial class AgentTaskReplyIntegrationTests
         var reviewed = await CommitReviewedOwnerBranchAsync(repo, "work.md", "reviewed work\n");
         var (ownerId, requestId) = await SeedLandChildOwnerAsync(repo, reviewed, "c2712-" + name);
         var monitor = writer?.Invoke(requestId) ?? new MonitorWriteBeforeSettlementSave(requestId);
-        var factory = new TestScopeFactory(repo.WorktreeRoot, boundary: monitor);
+        // A later pass needs its own scope: a shared one would replay the refused save from the same tracker.
+        var factory = new TestScopeFactory(repo.WorktreeRoot, boundary: monitor, freshScopes: writer is not null);
         var parentSession = await SeedSessionAsync(repo.Path);
         var child = await SeedLandChildAsync(factory, repo, ownerId, reviewed, parentSession);
         // The helper published R on the target itself (task 20568cc0 pushed ac4067c49b): containment supersedes.
