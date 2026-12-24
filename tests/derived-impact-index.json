@@ -65007,8 +65007,7 @@
         "BlockedTaskParkReleaseTests",
         "CodexCliObservationGapTests",
         "CodexCliObservationTests",
-        "DelegateBranchDeliveryTests",
-        "Server2RollingDriverTests"
+        "DelegateBranchDeliveryTests"
       ]
     },
     {
@@ -68058,6 +68057,7 @@
         "DelegateScriptKindTests",
         "DelegateScriptTitleTests",
         "DelegateScriptWorktreeBaseTests",
+        "EphemeralHttpListenerShutdownTests",
         "EphemeralHttpListenerTests",
         "GrokRulesLiveMappedDispatchTests",
         "PostLandMutationAdmissionTests",
