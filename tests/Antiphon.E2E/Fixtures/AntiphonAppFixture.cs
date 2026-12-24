@@ -681,6 +681,8 @@ public class AntiphonAppFixture
                     // drive, so the alarm would hold Worktree dispatch and raise alerts on the real C: free space.
                     // The validator takes only a Linux path or a drive root, so the path cannot move into the workspace.
                     ["WorkspaceDiskAlarm:Enabled"] = "false",
+                    // CARD-2711: its repository list defaults in code to C:\src\Antiphon on Windows; never maintain the operator's checkout.
+                    ["RepositoryGitMaintenance:Enabled"] = "false",
                 };
 
                 if (_diagnosticsDirectory is not null)
