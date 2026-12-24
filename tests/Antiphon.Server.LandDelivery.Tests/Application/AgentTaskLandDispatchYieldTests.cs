@@ -4,6 +4,7 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,8 +18,9 @@ namespace Antiphon.Tests.Application;
 /// <summary>
 /// CARD-0672 V-5 (D-2): a land yields at admission, before it acquires the repository mutation
 /// lease, while a queued dispatch (or a settlement sync) waits for that lease on the same
-/// repository - for at most <c>Delegation:LandYieldToDispatchMaxSeconds</c>. Real git through
-/// <see cref="LandingSafetyHarness"/>; the clock is fake so the budget is advanced, never slept.
+/// repository - for at most <c>Delegation:LandYieldToDispatchMaxSeconds</c>. The clock is fake, so the budget is
+/// advanced, never slept. The hold and the exhausted budget run on the controlled git; the interrupted retry
+/// repeats both on real git, and RunnerSyncLeaseFairnessTests holds a land for a real settlement sync.
 /// </summary>
 [Category("Integration")]
 [ParallelLimiter<GitProcessSpawnLimit>]
@@ -29,13 +31,13 @@ public sealed class AgentTaskLandDispatchYieldTests
     [Arguments(RepositoryLeasePurposes.WorktreeSettlement)]
     public async Task C672_a_waiting_dispatch_holds_the_land_at_admission_until_it_clears(string purpose)
     {
-        await using var h = await StartAsync();
+        await using var h = await StartAsync(realGit: false);
         var waiter = Guid.NewGuid();
         h.Waiters.Register(await h.CommonAsync(), waiter, purpose, h.Clock.GetUtcNow());
-        h.Harness.Fixture.Git.Trace.Clear();
+        h.Trace.Clear();
 
         // (a) The land stands aside: Held with the yield code, one Held event, no caller note.
-        (await h.Harness.RunAsync()).ShouldBe(LandRunResult.Held);
+        (await h.RunAsync()).ShouldBe(LandRunResult.Held);
         var request = await h.RequestAsync();
         request.State.ShouldBe(LandRequestState.Held);
         request.HoldReasonCode.ShouldBe(AgentTaskLandService.LeaseYieldedToDispatchCode);
@@ -46,24 +48,24 @@ public sealed class AgentTaskLandDispatchYieldTests
         request.HoldingTaskId.ShouldBeNull();
         (await h.EventsAsync(AgentTaskEventType.Held)).ShouldHaveSingleItem().LandRequestId.ShouldBe(request.Id);
         (await h.NotificationCountAsync()).ShouldBe(0);
-        h.Harness.Fixture.Git.Trace.ShouldNotContain(a => a.Contains("rebase") || a.Contains("push")
+        h.Trace.ShouldNotContain(a => a.Contains("rebase") || a.Contains("push")
             || a.Contains("worktree") || a.Contains("--ff-only"));
-        await using (var probe = await h.Harness.Services.GetRequiredService<IRepositoryMutationLease>()
-                         .TryAcquireAsync(h.Harness.Fixture.Repository, CancellationToken.None))
+        await using (var probe = await h.Services.GetRequiredService<IRepositoryMutationLease>()
+                         .TryAcquireAsync(h.Repository, CancellationToken.None))
         {
             probe.ShouldNotBeNull("the yielding land never took the lease");
         }
 
         // (b) Re-picked while the waiter is still there: still Held, no second Held event.
         h.Clock.Advance(TimeSpan.FromSeconds(5));
-        (await h.Harness.RunAsync()).ShouldBe(LandRunResult.Held);
+        (await h.RunAsync()).ShouldBe(LandRunResult.Held);
         (await h.EventsAsync(AgentTaskEventType.Held)).Count.ShouldBe(1);
         (await h.RequestAsync()).HeldSince.ShouldBe(request.HeldSince);
 
         // (c) The dispatch got its gap: the next pass is admitted and lands.
         h.Waiters.Clear(waiter);
         h.Clock.Advance(TimeSpan.FromSeconds(5));
-        (await h.Harness.RunAsync()).ShouldBe(LandRunResult.Complete);
+        (await h.RunAsync()).ShouldBe(LandRunResult.Complete);
         var released = (await h.EventsAsync(AgentTaskEventType.HeldReleased)).ShouldHaveSingleItem();
         released.At.ShouldBeGreaterThan((await h.EventsAsync(AgentTaskEventType.Held)).Single().At);
         await h.AssertLandedAsync();
@@ -73,16 +75,16 @@ public sealed class AgentTaskLandDispatchYieldTests
     [Test]
     public async Task C672_yield_budget_exhausted_lands_with_one_warning()
     {
-        await using var h = await StartAsync();
+        await using var h = await StartAsync(realGit: false);
         h.Waiters.Register(await h.CommonAsync(), Guid.NewGuid(), RepositoryLeasePurposes.Dispatch, h.Clock.GetUtcNow());
 
-        (await h.Harness.RunAsync()).ShouldBe(LandRunResult.Held);
+        (await h.RunAsync()).ShouldBe(LandRunResult.Held);
         h.Clock.Advance(TimeSpan.FromSeconds(89));
-        (await h.Harness.RunAsync()).ShouldBe(LandRunResult.Held);
+        (await h.RunAsync()).ShouldBe(LandRunResult.Held);
         (await h.EventsAsync(AgentTaskEventType.Warning)).ShouldBeEmpty();
 
         h.Clock.Advance(TimeSpan.FromSeconds(2));
-        (await h.Harness.RunAsync()).ShouldBe(LandRunResult.Complete);
+        (await h.RunAsync()).ShouldBe(LandRunResult.Complete);
 
         var warning = (await h.EventsAsync(AgentTaskEventType.Warning))
             .Where(w => w.Detail.Contains("yield")).ShouldHaveSingleItem();
@@ -258,10 +260,18 @@ public sealed class AgentTaskLandDispatchYieldTests
         await h.AssertLandedAsync();
     }
 
-    private static async Task<World> StartAsync(int maxSeconds = 90, RepositoryLeaseWaiters? shared = null)
+    private static async Task<World> StartAsync(int maxSeconds = 90, RepositoryLeaseWaiters? shared = null, bool realGit = true)
     {
-        var h = new LandingSafetyHarness();
         var clock = new FakeTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+        if (!realGit)
+        {
+            var controlled = new LandingProtocolHarness { Clock = clock, LandSettings = new() { LandYieldToDispatchMaxSeconds = maxSeconds } };
+            await controlled.InitializeAsync();
+            await controlled.AddSourceAsync();
+            await controlled.RequestAsync();
+            return new World(null, controlled, clock);
+        }
+        var h = new LandingSafetyHarness();
         h.Clock = clock;
         h.LandSettings = new() { LandYieldToDispatchMaxSeconds = maxSeconds };
         if (shared is not null)
@@ -269,57 +279,65 @@ public sealed class AgentTaskLandDispatchYieldTests
         await h.InitializeAsync();
         await h.AddSourceAsync();
         await h.RequestAsync();
-        return new World(h, clock);
+        return new World(h, null, clock);
     }
 
-    private sealed class World(LandingSafetyHarness harness, FakeTimeProvider clock) : IAsyncDisposable
+    /// <summary>One land on real git or on the controlled git; exactly one harness is set.</summary>
+    private sealed class World(LandingSafetyHarness? real, LandingProtocolHarness? controlled, FakeTimeProvider clock) : IAsyncDisposable
     {
-        public LandingSafetyHarness Harness { get; } = harness;
+        public LandingSafetyHarness Harness => real ?? throw new InvalidOperationException("this case runs on the controlled git");
+        public ServiceProvider Services => real?.Services ?? controlled!.Services;
+        public string Repository => real?.Fixture.Repository ?? controlled!.Git.Repository;
+        public Guid TaskId => real?.Fixture.TaskId ?? controlled!.Git.TaskId;
+        public List<string[]> Trace => real?.Fixture.Git.Trace ?? controlled!.Git.Trace;
+        public Task<LandRunResult> RunAsync() => real?.RunAsync() ?? controlled!.RunAsync();
+        private ILandingGit Git => real is not null ? real.Fixture.Git : controlled!.Git;
+        private AppDbContext CreateContext() => real?.CreateContext() ?? controlled!.CreateContext();
         public FakeTimeProvider Clock { get; } = clock;
-        public RepositoryLeaseWaiters Waiters => Harness.Services.GetRequiredService<RepositoryLeaseWaiters>();
+        public RepositoryLeaseWaiters Waiters => Services.GetRequiredService<RepositoryLeaseWaiters>();
 
         public Task<string> CommonAsync() =>
-            Harness.Fixture.Git.CommonDirectoryAsync(Harness.Fixture.Repository, CancellationToken.None);
+            Git.CommonDirectoryAsync(Repository, CancellationToken.None);
 
         public async Task<AgentTaskLandRequest> RequestAsync()
         {
-            await using var db = Harness.CreateContext();
-            return await db.AgentTaskLandRequests.AsNoTracking().SingleAsync(r => r.TaskId == Harness.Fixture.TaskId);
+            await using var db = CreateContext();
+            return await db.AgentTaskLandRequests.AsNoTracking().SingleAsync(r => r.TaskId == TaskId);
         }
 
         public async Task<List<AgentTaskEvent>> EventsAsync(AgentTaskEventType type)
         {
-            await using var db = Harness.CreateContext();
+            await using var db = CreateContext();
             return await db.AgentTaskEvents.AsNoTracking()
-                .Where(e => e.AgentTaskId == Harness.Fixture.TaskId && e.Type == type)
+                .Where(e => e.AgentTaskId == TaskId && e.Type == type)
                 .OrderBy(e => e.At).ThenBy(e => e.Id)
                 .ToListAsync();
         }
 
         public async Task<int> NotificationCountAsync()
         {
-            await using var db = Harness.CreateContext();
+            await using var db = CreateContext();
             return await db.AgentTaskLandNotifications.CountAsync(
-                n => n.TaskId == Harness.Fixture.TaskId && n.Kind == LandNotificationKind.Held);
+                n => n.TaskId == TaskId && n.Kind == LandNotificationKind.Held);
         }
 
         public async Task AssertLandedAsync()
         {
-            new AgentTaskLandingState().HasPublication((await Harness.OperationAsync()).ShouldNotBeNull()).ShouldBeTrue();
-            await Harness.Fixture.AssertRemoteSourceAsync();
+            new AgentTaskLandingState().HasPublication((await (real?.OperationAsync() ?? controlled!.OperationAsync())).ShouldNotBeNull()).ShouldBeTrue();
+            await (real?.Fixture.AssertRemoteSourceAsync() ?? controlled!.Git.AssertRemoteSourceAsync());
         }
 
         /// <summary>One land monitor sweep, as the hosted monitor runs it, at <paramref name="at"/>.</summary>
         public async Task SweepMonitorAsync(DateTime at)
         {
-            await using var db = Harness.CreateContext();
+            await using var db = CreateContext();
             await CreateLandMonitor(db,
                     new FakeTimeProvider(new DateTimeOffset(DateTime.SpecifyKind(at, DateTimeKind.Utc))),
                     Options.Create(new DelegationSettings()), new MockEventBus())
                 .SweepAsync(CancellationToken.None);
         }
 
-        public ValueTask DisposeAsync() => Harness.DisposeAsync();
+        public ValueTask DisposeAsync() => real?.DisposeAsync() ?? controlled!.DisposeAsync();
     }
 
     private sealed class InterruptedLand : Exception;

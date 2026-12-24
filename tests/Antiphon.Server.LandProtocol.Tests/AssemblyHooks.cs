@@ -16,14 +16,17 @@ internal static partial class AssemblyHooks
     public static Task InitializeAsync(AssemblyHookContext context)
     {
         // Check each limiter in the assembly that owns it. AgentTaskLandIndexLockTests starts only git but stays strict (CARD-1421).
-        RequireLimiter<ProcessSpawnLimit>(typeof(AgentTaskLandIndexLockTests), typeof(AgentTaskLandSourceFreshnessTests),
+        RequireLimiter<ProcessSpawnLimit>(typeof(AgentTaskLandIndexLockTests), typeof(AgentTaskLandSourceFreshnessRealGitTests),
             typeof(AgentTaskLandVerifierTests));
-        RequireLimiter<GitProcessSpawnLimit>(typeof(AgentTaskLandAdmissionTests), typeof(AgentTaskLandApprovalRecoveryTests),
-            typeof(AgentTaskLandBoundaryTests), typeof(AgentTaskLandConcurrencyTests), typeof(AgentTaskLandIdentityMatrixTests),
-            typeof(AgentTaskLandLocalContainmentTests), typeof(AgentTaskLandPreparationIdentityTests), typeof(AgentTaskLandTargetRaceTests));
+        RequireLimiter<GitProcessSpawnLimit>(typeof(AgentTaskLandAdmissionTests), typeof(AgentTaskLandBoundaryTests),
+            typeof(AgentTaskLandConcurrencyTests), typeof(AgentTaskLandIdentityMatrixTests), typeof(AgentTaskLandLocalContainmentTests),
+            typeof(AgentTaskLandPreparationIdentityTests), typeof(AgentTaskLandTargetRaceTests));
         RequireLimiter<LandSourcePersistenceLoadLimit>(typeof(AgentTaskLandSourcePersistenceTests));
-        // CARD-1439: this class only calls the controlled harness, starts no process and must not wait in a process lane.
-        RequireNoLimiter(typeof(Antiphon.Tests.Infrastructure.LandingAdmissionControlTests));
+        // CARD-1439: these classes only use the controlled harness, start no process and must not wait in a process lane.
+        RequireNoLimiter(typeof(Antiphon.Tests.Infrastructure.LandingAdmissionControlTests), typeof(AgentTaskLandSourceFreshnessTests));
+        // Its two cases build real repositories. The other 92 cases of the class start no process and do not wait.
+        RequireMethodLimiter<GitProcessSpawnLimit>(typeof(AgentTaskLandApprovalRecoveryTests),
+            nameof(AgentTaskLandApprovalRecoveryTests.C494_GuardsAreScopedToTheirOwnOperation));
         return WebTestAssemblyBootstrap.InitializeAsync(context);
     }
 
@@ -37,10 +40,17 @@ internal static partial class AssemblyHooks
                 throw new InvalidOperationException($"{type.Name} must carry [ParallelLimiter<{typeof(TLimit).Name}>].");
     }
 
-    private static void RequireNoLimiter(Type type)
+    private static void RequireMethodLimiter<TLimit>(Type type, string method) where TLimit : TUnit.Core.Interfaces.IParallelLimit, new()
     {
-        if (type.GetCustomAttributes(inherit: false).Any(a => a.GetType() is { IsGenericType: true } t
-            && t.GetGenericTypeDefinition() == typeof(ParallelLimiterAttribute<>)))
-            throw new InvalidOperationException($"{type.Name} starts no process and must not carry [ParallelLimiter<>].");
+        if (!Attribute.IsDefined(type.GetMethod(method)!, typeof(ParallelLimiterAttribute<TLimit>)))
+            throw new InvalidOperationException($"{type.Name}.{method} must carry [ParallelLimiter<{typeof(TLimit).Name}>].");
+    }
+
+    private static void RequireNoLimiter(params Type[] types)
+    {
+        foreach (var type in types)
+            if (type.GetCustomAttributes(inherit: false).Any(a => a.GetType() is { IsGenericType: true } t
+                && t.GetGenericTypeDefinition() == typeof(ParallelLimiterAttribute<>)))
+                throw new InvalidOperationException($"{type.Name} starts no process and must not carry [ParallelLimiter<>].");
     }
 }

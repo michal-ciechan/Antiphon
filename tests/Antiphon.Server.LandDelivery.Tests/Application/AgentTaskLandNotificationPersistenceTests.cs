@@ -21,11 +21,11 @@ public sealed partial class AgentTaskLandNotificationPersistenceTests
     [Test]
     public async Task C488_ApprovalOutcomeTransactionAtomic()
     {
-        await using var h = new LandingSafetyHarness();
+        await using var h = new LandingProtocolHarness();
         await h.InitializeAsync();
         await h.AddSourceAsync();
         h.Fault.TerminalCut = "before-save";
-        await Should.ThrowAsync<LandingSafetyHarness.InjectedSaveFailure>(() => h.RunAsync());
+        await Should.ThrowAsync<LandingProtocolHarness.InjectedSaveFailure>(() => h.RunAsync());
         await using (var cut = h.CreateContext())
         {
             (await cut.AgentTaskEvents.CountAsync(e => e.AgentTaskId == h.Fixture.TaskId && e.IsLandTerminal)).ShouldBe(0);
@@ -42,11 +42,11 @@ public sealed partial class AgentTaskLandNotificationPersistenceTests
     [Test]
     public async Task C508_AfterSaveRollsBackOutcome()
     {
-        await using var h = new LandingSafetyHarness();
+        await using var h = new LandingProtocolHarness();
         await h.InitializeAsync();
         await h.AddSourceAsync();
         h.Fault.TerminalCut = "after-save";
-        await Should.ThrowAsync<LandingSafetyHarness.InjectedSaveFailure>(() => h.RunAsync());
+        await Should.ThrowAsync<LandingProtocolHarness.InjectedSaveFailure>(() => h.RunAsync());
         await using (var cut = h.CreateContext())
         {
             (await cut.AgentTaskEvents.CountAsync(e => e.AgentTaskId == h.Fixture.TaskId && e.IsLandTerminal)).ShouldBe(0);
@@ -96,10 +96,11 @@ public sealed partial class AgentTaskLandNotificationPersistenceTests
     [Arguments("preoperation-refusal")]
     public async Task C467_V05_OutcomeObligationMatrix(string outcome)
     {
-        await using var h = new LandingSafetyHarness();
+        // Outside the E2E project no other real-git test reads the note of an already-present land.
+        await using var h = new OutcomeLand(realGit: outcome == "already-present");
         await h.InitializeAsync();
         if (outcome != "already-present") await h.AddSourceAsync();
-        var residue = Path.Combine(h.Fixture.Source, ".antiphon", "valuable.txt");
+        var residue = Path.Combine(h.Source, ".antiphon", "valuable.txt");
         if (outcome == "residue-cleanup")
         {
             Directory.CreateDirectory(Path.GetDirectoryName(residue)!);
@@ -108,13 +109,13 @@ public sealed partial class AgentTaskLandNotificationPersistenceTests
         if (outcome == "preoperation-refusal")
         {
             await using var db = h.CreateContext();
-            var task = await db.AgentTasks.SingleAsync(t => t.Id == h.Fixture.TaskId);
+            var task = await db.AgentTasks.SingleAsync(t => t.Id == h.TaskId);
             task.WorktreeBranch = null;
             await db.SaveChangesAsync();
         }
         await h.RunAsync();
         await using var observer = h.CreateContext();
-        var request = await observer.AgentTaskLandRequests.AsNoTracking().SingleAsync(r => r.TaskId == h.Fixture.TaskId);
+        var request = await observer.AgentTaskLandRequests.AsNoTracking().SingleAsync(r => r.TaskId == h.TaskId);
         request.IsPending.ShouldBeFalse();
         request.State.ShouldBe(LandRequestState.Completed);
         var note = await observer.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.RequestId == request.Id);
@@ -125,7 +126,7 @@ public sealed partial class AgentTaskLandNotificationPersistenceTests
         note.Body.ShouldContain("publication=");
         note.Body.ShouldContain("cleanup=");
         note.ConfirmedAt.ShouldBeNull();
-        (await observer.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == h.Fixture.TaskId)).LandRequestedAt.ShouldBeNull();
+        (await observer.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == h.TaskId)).LandRequestedAt.ShouldBeNull();
         var terminal = await observer.AgentTaskEvents.SingleAsync(e => e.Id == note.SourceEventId);
         terminal.IsLandTerminal.ShouldBeTrue();
         terminal.Type.ShouldBe(outcome switch {
@@ -134,7 +135,7 @@ public sealed partial class AgentTaskLandNotificationPersistenceTests
             "preoperation-refusal" => AgentTaskEventType.LandRefused,
             _ => AgentTaskEventType.Landed,
         });
-        if (outcome != "preoperation-refusal") await h.Fixture.AssertRemoteSourceAsync();
+        if (outcome != "preoperation-refusal") await h.AssertRemoteSourceAsync();
         await h.FailAsync(new IOException("lost acknowledgement"));
         (await observer.AgentTaskLandNotifications.CountAsync(n => n.RequestId == request.Id)).ShouldBe(1);
         if (outcome == "residue-cleanup")
@@ -142,13 +143,31 @@ public sealed partial class AgentTaskLandNotificationPersistenceTests
             File.Delete(residue);
             await h.RepostAsync();
             await h.RunAsync();
-            var notes = await observer.AgentTaskLandNotifications.AsNoTracking().Where(n => n.TaskId == h.Fixture.TaskId).ToListAsync();
+            var notes = await observer.AgentTaskLandNotifications.AsNoTracking().Where(n => n.TaskId == h.TaskId).ToListAsync();
             notes.Count.ShouldBe(2);
             notes.Select(n => n.RequestId).Distinct().Count().ShouldBe(2);
             notes.Select(n => n.ContentDigest).Distinct().Count().ShouldBe(2);
             notes.Select(n => n.LandingOperationId).Distinct().Count().ShouldBe(1);
-            (await observer.AgentTaskEvents.CountAsync(e => e.AgentTaskId == h.Fixture.TaskId && e.Type == AgentTaskEventType.LandingCleanup)).ShouldBe(1);
+            (await observer.AgentTaskEvents.CountAsync(e => e.AgentTaskId == h.TaskId && e.Type == AgentTaskEventType.LandingCleanup)).ShouldBe(1);
         }
+    }
+
+    /// <summary>One land on real git or on the controlled git.</summary>
+    private sealed class OutcomeLand(bool realGit) : IAsyncDisposable
+    {
+        private readonly LandingSafetyHarness? _real = realGit ? new() : null;
+        private readonly LandingProtocolHarness? _controlled = realGit ? null : new();
+
+        public Guid TaskId => _real?.Fixture.TaskId ?? _controlled!.Fixture.TaskId;
+        public string Source => _real?.Fixture.Source ?? _controlled!.Fixture.Source;
+        public Task InitializeAsync() => _real?.InitializeAsync() ?? _controlled!.InitializeAsync();
+        public Task AddSourceAsync() => _real?.AddSourceAsync() ?? _controlled!.AddSourceAsync();
+        public Task RunAsync() => _real?.RunAsync() ?? _controlled!.RunAsync();
+        public Task FailAsync(Exception error) => _real?.FailAsync(error) ?? _controlled!.FailAsync(error);
+        public Task RepostAsync() => _real?.RepostAsync() ?? _controlled!.RepostAsync();
+        public Task AssertRemoteSourceAsync() => _real?.Fixture.AssertRemoteSourceAsync() ?? _controlled!.Fixture.AssertRemoteSourceAsync();
+        public AppDbContext CreateContext() => _real?.CreateContext() ?? _controlled!.CreateContext();
+        public ValueTask DisposeAsync() => _real?.DisposeAsync() ?? _controlled!.DisposeAsync();
     }
 
     [Test]

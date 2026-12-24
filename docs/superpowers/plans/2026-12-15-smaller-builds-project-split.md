@@ -720,3 +720,17 @@ The project joins the friend list of Antiphon.Server.GitOperations as well, beca
 AgentTaskLandVerifierTests and two cases of AgentTaskLandSourceFreshnessTests also run dotnet, so they need the SDK and the TUnit package on the host. No class of the Merge fixed subset moves, and no impact table changes.
 
 The CARD-2082 entries for these classes are STAY and have no deferred owner obligations. Plan rows follow the moved cases, and a lowered floor is the real case count of its filter without platform-gated cases. CARD-0688 CP-7 and CARD-0711 CP-3 also regain classes that left the project in earlier splits. Verify discovery parity, checkpoint imports, guard results and two full runs, one of them at the default of four.
+
+### After step 5ak — Fewer real-git cases in the land projects
+
+A land case that uses git only as setup does not need a git process when another real-git test covers the same behaviour. This step switches ten cases and moves nine. Case totals stay the same: 433 in Antiphon.Server.LandProtocol.Tests and 259 in Antiphon.Server.LandDelivery.Tests.
+
+In AgentTaskLandApprovalRecoveryTests, C488_NotificationFailureCannotUndoPublication, which C488_PublicationReconciliationMatrix also runs, now uses the controlled git with the same assertions. The class drops the git limiter; only C494_GuardsAreScopedToTheirOwnOperation keeps it, because its two cases build two real repositories (TwoOwnerLandingWorld). AgentTaskLandPersistenceFailureTests.C448_V23_NotificationFailureCannotReplaceConfirmedPublication keeps that behaviour on real git.
+
+AgentTaskLandSourceFreshnessRealGitTests takes the nine source freshness cases that start git and keeps the strict limiter. Two of them also run the real verifier. The other 50 cases stay in AgentTaskLandSourceFreshnessTests without a limiter. Method names do not change, and plan rows that select the moved cases name both classes.
+
+LandingProtocolHarness passes the lease waiters to the land service, as LandingSafetyHarness does. In AgentTaskLandDispatchYieldTests the waiting dispatch, the waiting settlement and the exhausted budget use the controlled git. The interrupted retry in the same class repeats the dispatch hold and the exhausted budget on real git, and RunnerSyncLeaseFairnessTests holds a land for a real settlement sync. The other seven cases stay because no other real test covers them.
+
+In AgentTaskLandNotificationPersistenceTests the two rollback cases and three of the four C467_V05 outcome rows use the controlled git: landed, refused and residue. AgentTaskLandPersistenceFailureTests.C467_V06_AtomicSettlementFaultMatrix covers the rollbacks and those three outcomes on real git. The already-present row stays on real git, because otherwise only AgentTaskLandDeliveryE2ETests would cover that outcome there. C467_V07 stays because it is the only concurrent settlement test, and C498 stays because its fault hooks a remote read that the model does not issue at that point. The class keeps its limiter.
+
+The 31 real rows that CARD-0475 kept beside their controlled copies do not change.

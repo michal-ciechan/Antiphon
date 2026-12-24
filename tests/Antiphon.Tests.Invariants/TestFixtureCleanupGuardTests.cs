@@ -54,7 +54,7 @@ public sealed class TestFixtureCleanupGuardTests
         [(Application + "AgentTaskDeadSessionReconciliationTests.cs", "cwd")] = (1, "Project discovery stubs and a plain working directory."),
         [(Application + "AgentTaskDeliveryWatchdogTests.cs", "path")] = (1, "Synthetic project discovery paths and plain working directories."),
         [(Application + "AgentTaskDispatchFailureTests.cs", "Path")] = (1, "Plain workspace for a rejected dispatch."),
-        [("tests/Antiphon.Server.LandProtocol.Tests/Application/AgentTaskLandSourceFreshnessTests.cs", "_root")] = (1, "Build-slot witness script and invocation marker."),
+        [("tests/Antiphon.Server.LandProtocol.Tests/Application/AgentTaskLandSourceFreshnessRealGitTests.cs", "_root")] = (1, "Build-slot witness script and invocation marker."),
         [(Application + "AgentTaskOverdueDeadlineTests.cs", "path")] = (1, "Synthetic project discovery paths and plain working directories."),
         [(Application + "AgentTaskReplyIntegrationTests.cs", "h.TempRoot")] = (1, "Reply harness, attachments and plain workspaces; Git fixtures own separate roots."),
         [(Application + "AgentTaskReplyIntegrationTests.cs", "fileRoot")] = (1, "Reply harness, attachments and plain workspaces; Git fixtures own separate roots."),

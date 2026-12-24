@@ -13,7 +13,6 @@ using TUnit.Core;
 namespace Antiphon.Tests.Application;
 
 [Category("Integration")]
-[ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class AgentTaskLandApprovalRecoveryTests
 {
     [Test]
@@ -1234,6 +1233,7 @@ public sealed class AgentTaskLandApprovalRecoveryTests
     [Test]
     [Arguments("invalid-first")]
     [Arguments("valid-first")]
+    [ParallelLimiter<GitProcessSpawnLimit>] // The only case on real git (TwoOwnerLandingWorld).
     public async Task C494_GuardsAreScopedToTheirOwnOperation(string order)
     {
         await using var world = await TwoOwnerLandingWorld.CreateAsync();
@@ -1569,7 +1569,7 @@ public sealed class AgentTaskLandApprovalRecoveryTests
     [Test]
     public async Task C488_NotificationFailureCannotUndoPublication()
     {
-        await using var h = new LandingSafetyHarness();
+        await using var h = new LandingProtocolHarness();
         await h.InitializeAsync();
         await h.AddSourceAsync();
         await h.RunAsync();

@@ -938,6 +938,14 @@
       "basis": "measured",
       "source": "task 44a6e14e measured serial test-seconds; run 79b742de; chunk all-group-30; 30 nodes; 361 serial test-seconds; completed 30 of 30 planned; journal rc-2026-10-27-f84228f285dd/logs/timing-79b742de44354190bb55fd35914496f3/cases-163860-67d56aacf14f4f7aad68d7b9471c5772.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
+    "Antiphon.Tests.Application.AgentTaskLandSourceFreshnessRealGitTests": {
+      "nodes": 9,
+      "seconds": 76.9,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5ak-land"
+    },
     "Antiphon.Tests.Application.AgentTaskLandSourceFreshnessTests": {
       "nodes": 59,
       "seconds": 630,

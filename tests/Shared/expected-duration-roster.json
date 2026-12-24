@@ -1082,6 +1082,13 @@
       "os": null,
       "measuredRunId": null
     },
+    "Antiphon.Tests.Application.AgentTaskLandSourceFreshnessRealGitTests": {
+      "seconds": 76.9,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5ak-land"
+    },
     "Antiphon.Tests.Application.AgentTaskLandSourceFreshnessTests": {
       "seconds": 630,
       "basis": "observed-bound",
