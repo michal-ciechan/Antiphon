@@ -222,7 +222,7 @@ internal sealed class PrecheckAudit : IDisposable
     [
         "_AntiphonCleanFileChars", "_AntiphonRepeatAdditional", "_AntiphonRepeatFile", "_CustodyChildOutputDir",
         "_F5PtyHostNativeDir", "_FakeClaudeOutputDir", "_FakeGrokOutputDir", "_GitHeadSha", "_GitHeadShaTrimmed",
-        "_GitRevParseExitCode", "_LandFakeGrokDir", "_PtyHostNativeDir", "_StagedHelperDest", "_StagedHelperDir",
+        "_GitRevParseExitCode", "_LandFakeGrokDir", "_PtyHostNativeDir", "_StagedHelperDest", "_StagedHelperDir", "_StagedHelperFolder",
         "_StagedHelperFramework", "_StagedHelperGlob", "_StagedHelperShared", "AntiphonCleanFileMaxBytes", "AntiphonMessagingVersion",
         "AntiphonNativePlatforms", "DefineConstants",
         "AssemblyName", "Authors", "ConcurrentGarbageCollection", "DefaultItemExcludes", "Description", "EnableSourceLink",
@@ -398,7 +398,7 @@ internal sealed class PrecheckAudit : IDisposable
         foreach (var pathItem in new[]
         {
             "Compile", "EmbeddedResource", "Content", "None", "AdditionalFiles", "EditorConfigFiles",
-            "GlobalAnalyzerConfigFiles", "_StagedHelperFiles", "_StagedHelperTarget",
+            "GlobalAnalyzerConfigFiles", "_StagedHelperFiles", "_StagedHelperStale", "_StagedHelperTarget",
             "CustodyChildOutput", "FakeBrowserFile", "FakeClaudeOutput", "FakeGrokOutput", "LandFakeGrokOutput",
             "StagedHelper", "_CustodyChildTargetPath", "_FakeClaudeTargetPath", "_FakeGrokTargetPath",
             "_LandFakeGrokTarget",

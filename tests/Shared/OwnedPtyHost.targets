@@ -3,6 +3,10 @@
        native apphost even when a Linux checkpoint uses UseAppHost=false. -->
   <Target Name="CopyOwnedPtyHostAppHost" AfterTargets="Build" Condition="'$(OS)' != 'Windows_NT'">
     <PropertyGroup><_PtyHostNativeDir>$(TargetDir)ptyhost-native/</_PtyHostNativeDir></PropertyGroup>
+    <!-- The inner build shares Antiphon.PtyHost's obj with its other OutDirs, so IncrementalClean never
+         removes this folder's old files: a reused worktree kept other platforms' libporta_pty after
+         CARD-2707. The inner build copies the current one back (one small file per build). -->
+    <RemoveDir Directories="$(_PtyHostNativeDir)runtimes" />
     <!-- The outer Linux build restores with UseAppHost=false, which omits the net9
          apphost pack. Restore this producer with the same property as its inner build. -->
     <MSBuild Projects="$(MSBuildThisFileDirectory)..\..\src\Antiphon.PtyHost\Antiphon.PtyHost.csproj"

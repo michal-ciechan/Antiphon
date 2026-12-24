@@ -70,6 +70,49 @@ public sealed class StagedHelperBuildTests
         }
     }
 
+    // A reused worktree kept other platforms' native libraries in every staged copy after CARD-2707 had removed
+    // them from the helpers' own outputs: the copy only added files. A warm build now drops what its source no
+    // longer has, inside the staged folder and its glob only.
+    [Test]
+    [Timeout(180_000)]
+    public async Task Warm_build_removes_staged_files_its_helper_no_longer_produces(CancellationToken cancellationToken)
+    {
+        var root = CreateFixture();
+        try
+        {
+            var first = await BuildAsync(root, [], cancellationToken);
+            first.Exit.ShouldBe(0, first.Text);
+            var output = Path.Combine(root, "Consumer", "bin", "Debug", "net9.0");
+            var staged = Path.Combine(output, "helper");
+            var expected = Inventory(staged);
+            var written = WriteTimes(staged);
+            var stale = new[]
+            {
+                Path.Combine(staged, "Stale.dll"),
+                Path.Combine(staged, "runtimes", "win-arm64", "native", "stale.dll"),
+            };
+            var outside = Path.Combine(output, "outside-helper.txt");
+            foreach (var path in stale.Append(outside))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, "stale");
+            }
+
+            var warm = await BuildAsync(root, [], cancellationToken);
+            warm.Exit.ShouldBe(0, warm.Text);
+
+            foreach (var path in stale)
+                File.Exists(path).ShouldBeFalse(path);
+            Inventory(staged).ShouldBe(expected);
+            WriteTimes(staged).ShouldBe(written, "a warm build deletes or copies no file it keeps");
+            File.Exists(outside).ShouldBeTrue(outside);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     // One absolute OutputPath and artifacts below it (the checkpoint tool's former layout).
     private static string[] SharedLayout(string output) =>
     [
@@ -85,6 +128,9 @@ public sealed class StagedHelperBuildTests
             .Select(file => Path.GetRelativePath(dir, file).Replace('\\', '/'))
             .Order(StringComparer.Ordinal).ToList();
     }
+
+    private static List<string> WriteTimes(string dir) =>
+        Inventory(dir).Select(file => file + " " + File.GetLastWriteTimeUtc(Path.Combine(dir, file)).Ticks).ToList();
 
     private static string CreateFixture()
     {
