@@ -137,6 +137,12 @@ try
             // Alert log tap (armed after build via AlertingLogSink.Attach; disabled by default).
             .WriteTo.Sink(Antiphon.Server.Infrastructure.Supervision.AlertingLogSink.Instance);
     }, preserveStaticLogger: false);
+    // UseSerilog(preserveStaticLogger: false) builds its ILoggerFactory over the STATIC Log.Logger,
+    // read whenever an ILogger is created. A later host in the same process (WebApplicationFactory)
+    // replaces Log.Logger on startup and clears it on teardown, taking over this host's injected
+    // loggers. Bind them to this host's own frozen logger; HostLoggerLifetime owns its disposal.
+    builder.Services.AddSingleton<Microsoft.Extensions.Logging.ILoggerFactory>(services =>
+        new SerilogLoggerFactory(services.GetRequiredService<Serilog.ILogger>(), dispose: false));
 
     var postgresConnectionSettings = builder.Configuration.GetSection(PostgresSettings.SectionName)
         .Get<PostgresConnectionSettings>() ?? new PostgresConnectionSettings();
