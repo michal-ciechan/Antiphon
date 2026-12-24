@@ -121,7 +121,11 @@ public sealed class SourceRevisionStampContractTests
         // Unit 31 of 2026-11-22-remaining-ps1-to-csharp.md: the restart is the restart-apphost command (scripts/restart-apphost.ps1
         // is its launcher); AppHostRestartTests.A_different_loaded_sha_is_exit_5_with_the_lock_kept_and_the_child_left_running runs it.
         var restart = DockerStackDocuments.Read("scripts/lib/Antiphon.Nightly/AppHostRestart.cs");
-        restart.ShouldContain("var devArguments = new List<string> { \"dev-aspire\" };");
+        // CARD-0427: the relaunch is the logon task, whose autostart-apphost runs the stamped dev-aspire below; the restart never
+        // starts a launch of its own (AppHostRestartTaskHandoffTests.Relaunch_starts_the_apphost_task_and_never_the_cli runs it).
+        // Whatever launched, exit 5 refuses a server whose /api/version does not name the intended SHA.
+        restart.ShouldNotContain("StartCli(");
+        DockerStackDocuments.Read("scripts/lib/Antiphon.Nightly/AppHostAutostart.cs").ShouldContain("devAspire(new DevAspireOptions");
         restart.ShouldContain("return 5;");
         restart.ShouldContain("server build unverified");
         var verified = restart.IndexOf("if (dashUrl != null && backendHealthy && verified)", StringComparison.Ordinal);
