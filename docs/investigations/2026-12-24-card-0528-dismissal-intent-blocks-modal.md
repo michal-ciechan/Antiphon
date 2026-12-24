@@ -60,7 +60,7 @@ The screen is clear and the generation is proven. Even so, the episode stays ope
 ## Constraints a fix must keep
 
 - **At most one Esc per episode.** `C514_Possibly_sent_Esc_is_not_repeated_after_restart`
-  (`tests/Antiphon.Tests/Application/RemoteControlRecoveryTests.cs:129-142`) asserts that a second
+  (`tests/Antiphon.Tests/Application/RemoteControlRecoveryTests.cs:127-141`) asserts that a second
   call never sends another Esc while the menu is still present. This is the real purpose of the
   early return. It must not be removed outright.
 - **A remnant still blocks.** `C514_Remnant_after_Esc_keeps_barrier_unverified` (`:45-68`).
