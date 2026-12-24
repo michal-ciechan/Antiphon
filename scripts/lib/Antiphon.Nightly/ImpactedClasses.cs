@@ -941,6 +941,9 @@ namespace Antiphon.Nightly
                     .ToLookup(row => (Path.GetDirectoryName(policy.Suites[row.Suite].Project).Replace('\\', '/'), row.Class));
                 windowsRows.AddRange(FilterRows(windowsWhole, windowsMethods, "CP-merge-windows-", ImpactedClasses.FixedClasses,
                     windowsExclusions: exclusions));
+                // CARD-2691: the cut's Linux half runs the Antiphon.Tests rows Impact admission requires, with its exact filters.
+                foreach (var name in RcImpactCredit.AntiphonTestsCompanion)
+                    subsetRows.Add(new ImpactedRow("CP-cut-companion-" + name.Split('.')[1], ImpactedProjects.Default, RcImpactCredit.CompanionFilter(name)));
             }
             var top = TopFilter(subsetRows);
             var fixedOut = Sorted(ImpactedClasses.FixedClasses);

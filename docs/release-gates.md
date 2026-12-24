@@ -417,6 +417,8 @@ and the image-installed holder observer at `/usr/local/lib/antiphon-workspace-ho
   `C0824WorkspaceSlotCustodyTests/C0824_UnpushedReflogOnlyCommitQuarantines` and
   `C0824WorkspaceSlotProcessScanTests/C0824_CwdHolderDefersThenQuarantines`.
 
+The cut's Linux half runs the four Antiphon.Tests rows as `CP-cut-companion-*` rows of `impacted-classes --merge-subset`, from the same list (CARD-2691), so a broken row is red before Windows Impact. That early run grants no credit and does not replace this companion.
+
 The first complete companion is 63 executed and passed. A receipt on an older or rebased SHA, a
 skipped platform row or a missing roster entry has no credit. Rosters, oracles and costs:
 [the CARD-2368 plan](superpowers/plans/2026-12-08-card-2368-checkpoint-output-layout-plan.md#native-linux-rc-companion-and-rollout).
