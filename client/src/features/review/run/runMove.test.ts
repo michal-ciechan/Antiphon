@@ -76,6 +76,13 @@ describe('since you were here', () => {
     expect(new Set(news.map((n) => n.id)).size).toBe(news.length)
   })
 
+  it('counts what a round found when none of it is posted: a dry run, or a change with no pull request', () => {
+    const findings = seededFindings(612).map((f) => ({ ...f, posted: false }))
+    const rounds = newsOf(seededRun(612), findings).filter((n) => n.kind === 'round')
+    expect(rounds.flatMap((n) => n.findings)).toHaveLength(findings.length)
+    expect(rounds.at(-1)?.text).toMatch(/^Round 1 found [1-9]/)
+  })
+
   it('knows the round of a moment, and lists what is open worst first', () => {
     const run = seededRun(612)
     expect(roundAt(run, run.iterations[1].startedAt)).toBe(run.iterations[1].round)

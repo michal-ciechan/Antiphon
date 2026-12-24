@@ -11994,6 +11994,27 @@ namespace Antiphon.Server.Migrations
                     b.ToTable("ReviewPrIgnores", (string)null);
                 });
 
+            modelBuilder.Entity("Antiphon.Server.Domain.Entities.ReviewPrVisit", b =>
+                {
+                    b.Property<string>("PrKey")
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)");
+
+                    b.Property<string>("Login")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime?>("PreviousAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("SeenAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("PrKey", "Login");
+
+                    b.ToTable("ReviewPrVisits", (string)null);
+                });
+
             modelBuilder.Entity("Antiphon.Server.Domain.Entities.ReviewPromptChangeRequest", b =>
                 {
                     b.Property<Guid>("Id")

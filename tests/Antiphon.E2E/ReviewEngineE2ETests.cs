@@ -104,6 +104,13 @@ public class ReviewEngineE2ETests
                 .ToHaveAttributeAsync("href", $"/people/{ReviewEngineScenario.Author}");
             await Expect(header.Locator("[aria-label='Round 1']")).ToBeVisibleAsync();
 
+            // The review opens on what is new; the first time that is the whole story.
+            var since = author.GetByTestId("since-tab");
+            await Expect(since).ToContainTextAsync("Your first time here.", new() { Timeout = 15_000 });
+            await Expect(since).ToContainTextAsync("Round 1 found 1 new: 1 major.", new() { Timeout = 15_000 });
+            await PlaywrightFixture.CapturePageAsync(author, "round1_since");
+            await since.GetByRole(AriaRole.Link, new() { Name = "F1", Exact = true }).First.ClickAsync();
+
             var f1 = author.GetByTestId("review-finding-F1");
             await Expect(f1).ToBeVisibleAsync(new() { Timeout = 15_000 });
             await Expect(f1).ToContainTextAsync(ReviewEngineScenario.FindingTitle);
@@ -214,6 +221,7 @@ public class ReviewEngineE2ETests
             await row.GetByRole(AriaRole.Link, new() { Name = "Release the lease after the save" }).ClickAsync();
             await Expect(reviewer).ToHaveURLAsync(new Regex($"/reviews/{runId}$"));
 
+            await reviewer.GetByTestId("run-main-action").ClickAsync();
             var reviewerGate = reviewer.GetByTestId("decision-box");
             await Expect(reviewerGate).ToContainTextAsync("Needs your decision", new() { Timeout = 15_000 });
             await Expect(reviewerGate.GetByTestId("decision-blocked")).ToHaveCountAsync(0);

@@ -73,6 +73,24 @@ export function useReviewRun(runId: string | undefined) {
   })
 }
 
+const VISIT_MS = 5 * 60_000
+
+/**
+ * Tells the server the viewer has this review open, on opening and while the page is visible, and answers when they last did. Cached for the
+ * page only: the next opening asks again.
+ */
+export function useReviewVisit(runId: string | undefined, signedIn: boolean) {
+  return useQuery({
+    queryKey: ['review-visit', runId ?? ''],
+    queryFn: () => reviewApi().recordVisit(runId!),
+    enabled: !!runId && signedIn,
+    gcTime: 0,
+    refetchInterval: VISIT_MS,
+    refetchOnWindowFocus: 'always',
+    retry: false,
+  })
+}
+
 export function useReviewFindings(runId: string | undefined) {
   return useQuery({
     queryKey: reviewEngineKeys.findings(runId ?? ''),

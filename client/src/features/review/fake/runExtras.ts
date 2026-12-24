@@ -7,10 +7,9 @@ const at = (repo: string, sha: string, path: string, line?: number) => ({
 
 const PAY = 'lumen/payments-api'
 
-/** Story data for suggestions the server does not send yet (src/stories/suggestions): last visit, "What it does", and the usual round. */
-export const RUN_EXTRAS: Record<number, (now: number) => RunExtras> = {
-  612: (now) => ({
-    viewerLastOpenedAt: new Date(now - 25 * 60 * 60_000).toISOString(),
+/** Story data for suggestions the server does not send yet: "What it does", and the usual round. */
+export const RUN_EXTRAS: Record<number, () => RunExtras> = {
+  612: () => ({
     about: [
       { text: 'Merchants can refund part of a payment, not only all of it.',
         source: at(PAY, '3b81f0d', 'src/Api/Contracts/RefundRequest.cs', 23) },
@@ -20,8 +19,7 @@ export const RUN_EXTRAS: Record<number, (now: number) => RunExtras> = {
         source: at(PAY, '3b81f0d', 'db/migrations/20261118_partial_refunds.sql', 12) },
     ],
   }),
-  618: (now) => ({
-    viewerLastOpenedAt: new Date(now - 30 * 60 * 60_000).toISOString(),
+  618: () => ({
     about: [
       { text: 'A nightly job compares partial refunds with the ledger and reports differences.',
         source: at(PAY, 'e41b07c', 'src/Ledger/RefundReconciler.cs', 22) },
@@ -30,9 +28,16 @@ export const RUN_EXTRAS: Record<number, (now: number) => RunExtras> = {
     ],
   }),
   609: () => ({
-    viewerLastOpenedAt: null,
     about: [{ text: 'Deletes the old settlement table. Reports now read the new one.',
       source: at(PAY, '77c0d5e', 'db/migrations/20261110_drop_settlement_v1.sql', 3) }],
   }),
-  1842: () => ({ viewerLastOpenedAt: null, usualRoundSeconds: 17 * 60 }),
+  1842: () => ({ usualRoundSeconds: 17 * 60 }),
+}
+
+const HOUR = 60 * 60_000
+
+/** When the viewer last had each seeded review open; the others are a first visit. */
+export const LAST_OPENED: Record<number, (now: number) => string> = {
+  612: (now) => new Date(now - 25 * HOUR).toISOString(),
+  618: (now) => new Date(now - 30 * HOUR).toISOString(),
 }

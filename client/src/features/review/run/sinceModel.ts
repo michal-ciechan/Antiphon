@@ -53,7 +53,7 @@ export function newsOf(run: ReviewRunDetailDto, findings: ReviewFindingDto[]): N
 
     const posted = run.nodes.find((n) => n.iteration === it.iteration && n.nodeId === 'publish' && n.status === 'Succeeded')
     if (posted?.completedAt) {
-      const found = findings.filter((f) => f.roundRaised === it.round && f.posted)
+      const found = findings.filter((f) => f.roundRaised === it.round)
       add({
         id: `round:${it.iteration}`, at: posted.completedAt, kind: 'round', tab: found.length ? 'findings' : 'timeline', findings: found,
         text: found.length === 0 ? `Round ${it.round} found nothing new.`

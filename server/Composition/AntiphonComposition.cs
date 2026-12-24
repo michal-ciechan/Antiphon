@@ -1868,6 +1868,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IReviewChaserStore, ReviewChaserStore>();
         // GitHub #344: the review queue's per-person ignores (Review:Queue:IgnoreUntil says when an ignored PR comes back).
         builder.Services.AddScoped<IReviewIgnoreStore, ReviewIgnoreStore>();
+        builder.Services.AddScoped<IReviewVisitStore, ReviewVisitStore>();
         builder.Services.AddScoped<Antiphon.Server.Application.Review.Chasers.ReviewChaserService>();
         builder.Services.AddHostedService<Antiphon.Server.Application.Review.Chasers.ReviewChaserScheduler>();
         // GitHub #298: the review stats (team and personal pages) and their scheduled daily and weekly digests, on once

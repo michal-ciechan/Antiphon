@@ -1,41 +1,43 @@
 import { Route, Routes } from 'react-router'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { renderWithProviders, screen, userEvent, within } from '../../test/utils'
-import { SuggestionContext } from '../../shared/suggestions'
 import { runIdFor } from './fake/seed'
 import { ReviewRunPage } from './ReviewRunPage'
 import { forceReviewApiMode } from './reviewApi'
 
-// The review page as a whole, against the in-memory review API. `run-since` still waits for the server (src/stories/suggestions).
+// The review page as a whole, against the in-memory review API.
 beforeEach(() => forceReviewApiMode('fake'))
 afterEach(() => forceReviewApiMode(null))
 
-function open(n: number, query = '', value: 'all' | ReadonlySet<string> = 'all') {
+function open(n: number, query = '') {
   window.history.replaceState(null, '', `/reviews/${runIdFor(n)}${query}`)
   return renderWithProviders(
-    <SuggestionContext.Provider value={value}>
-      <Routes><Route path="/reviews/:runId" element={<ReviewRunPage />} /></Routes>
-    </SuggestionContext.Provider>,
+    <Routes><Route path="/reviews/:runId" element={<ReviewRunPage />} /></Routes>,
   )
 }
 
-test('four tabs, opening on the findings, with the rest of the actions in a menu', async () => {
-  open(612, '', new Set())
-  expect(await screen.findByRole('tab', { name: /Findings/ })).toHaveAttribute('aria-selected', 'true')
-  expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([expect.stringContaining('Findings'), 'Workflow', 'What happened', 'Details'])
-  expect(screen.queryByTestId('since-tab')).toBeNull()
+test('five tabs, opening on what is new, with the rest of the actions in a menu', async () => {
+  open(612)
+  expect(await screen.findByTestId('since-tab', {}, { timeout: 8000 })).toHaveTextContent(/new since you were here/)
+  expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Since you were here', expect.stringContaining('Findings'), 'Workflow',
+    'What happened', 'Details'])
+  expect(screen.queryByText('What it does')).toBeNull()
   await userEvent.click(screen.getByTestId('run-more-actions'))
   expect(await screen.findByRole('menuitem', { name: 'Close this review' })).toBeInTheDocument()
 })
 
-test('with `run-since`, it opens on what is new, with five tabs', async () => {
-  open(612)
-  expect(await screen.findByTestId('since-tab')).toBeInTheDocument()
-  expect(screen.getAllByRole('tab')).toHaveLength(5)
+test('the first time, it tells the whole story', async () => {
+  open(609)
+  expect(await screen.findByText('Your first time here.')).toBeInTheDocument()
+})
+
+test('a link to one finding opens the findings', async () => {
+  open(612, '?finding=F1')
+  expect(await screen.findByRole('tab', { name: /Findings/ })).toHaveAttribute('aria-selected', 'true')
 })
 
 test('an old address opens the same view, and its neighbours are one click away', async () => {
-  open(612, '?tab=config', new Set())
+  open(612, '?tab=config')
   const more = await screen.findByRole('radiogroup', { name: 'Details' })
   expect(within(more).getByRole('radio', { name: 'Settings used' })).toBeChecked()
   expect(within(more).getAllByRole('radio')).toHaveLength(3)

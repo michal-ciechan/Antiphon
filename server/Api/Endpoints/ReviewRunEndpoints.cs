@@ -330,6 +330,10 @@ public static class ReviewRunEndpoints
         runs.MapDelete("/{id:guid}/ignore", async (Guid id, ReviewService service, CancellationToken ct) =>
             Results.Ok(await service.SetIgnoredAsync(id, ignore: false, ct))).AllowRepositoryReview();
 
+        // The viewer has this review open now; answers when they last did, for "Since you were here".
+        runs.MapPost("/{id:guid}/visit", async (Guid id, ReviewService service, CancellationToken ct) =>
+            Results.Ok(await service.VisitAsync(id, ct))).AllowRepositoryReview();
+
         runs.MapPost("/{id:guid}/events/replay", async (Guid id, ReviewReadScope reads, ReviewViewer viewer,
             IOptions<ReviewKafkaEventSettings> settings, IReviewOutboxDispatcher outbox, CancellationToken ct) =>
         {

@@ -4,7 +4,6 @@ import { useState } from 'react'
 import { TbArrowLeft } from 'react-icons/tb'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { ApiError, getApiErrorMessage } from '../../api/client'
-import { useSuggestion } from '../../shared/suggestions'
 import { useByoaPageContext } from '../byoa/byoaContext'
 import { reviewRunContribution } from '../byoa/pageContexts'
 import { FakeApiBanner } from './components/FakeApiBanner'
@@ -28,7 +27,7 @@ import { TimelineTab } from './run/TimelineTab'
 import { TraceTab } from './run/trace/TraceTab'
 import { WorkflowTab } from './run/workflow/WorkflowTab'
 import { useNow } from './useNow'
-import { useRefreshReviewRun, useReviewFindings, useReviewMe, useReviewRun } from './useReview'
+import { useRefreshReviewRun, useReviewFindings, useReviewMe, useReviewRun, useReviewVisit } from './useReview'
 
 const TABS = ['findings', 'workflow', 'timeline', 'trace', 'deck', 'lookups', 'summary', 'config'] as const
 type Tab = (typeof TABS)[number] | 'since'
@@ -79,14 +78,14 @@ export function ReviewRunPage() {
   const [params, setParams] = useSearchParams()
   // GitHub #178: the Policy tab (GitHub #160) is now the Policy section of the Effective config tab.
   const legacyPolicy = params.get('tab') === 'policy'
-  const since = useSuggestion('run-since')
   // A link to one finding still opens it.
-  const home: Tab = since && !params.get('finding') ? 'since' : 'findings'
+  const home: Tab = params.get('finding') ? 'findings' : 'since'
   const tab: Tab = legacyPolicy ? 'config' : (TABS.find((t) => t === params.get('tab')) ?? home)
   const now = useNow()
   const me = useReviewMe()
   const run = useReviewRun(runId)
   const findings = useReviewFindings(runId)
+  const visit = useReviewVisit(runId, !!me.data?.login)
   const refresh = useRefreshReviewRun(runId ?? '')
   const [roundRequest, setRoundRequest] = useState<{ runId: string; gateId?: string } | null>(null)
   const [closeOpen, setCloseOpen] = useState(false)
@@ -97,9 +96,9 @@ export function ReviewRunPage() {
   const setTab = (t: string | null) =>
     setParams(
       (p) => {
-        if (!t || t === (since ? 'since' : 'findings')) p.delete('tab')
+        if (!t || t === 'since') p.delete('tab')
         else p.set('tab', t)
-        if (since && t === 'since') p.delete('finding')
+        if (t === 'since') p.delete('finding')
         return p
       },
       { replace: true },
@@ -153,12 +152,13 @@ export function ReviewRunPage() {
       <RequestRoundModal runId={r.id} opened={roundRequest?.runId === r.id} gateId={roundRequest?.gateId} onClose={() => setRoundRequest(null)} />
       <CloseRunModal runId={r.id} opened={closeOpen} onClose={() => setCloseOpen(false)} />
       <Tabs value={tab} onChange={setTab} keepMounted>
-        <RunTabBar view={tab} onChange={setTab} open={open} blockers={r.openBlockers > 0} withSince={since} />
-        {since && (
-          <Tabs.Panel value="since" pt="sm">
-            {tab === 'since' && <SinceTab run={r} findings={items} now={now} viewerLogin={me.data?.login ?? null} />}
-          </Tabs.Panel>
-        )}
+        <RunTabBar view={tab} onChange={setTab} open={open} blockers={r.openBlockers > 0} />
+        <Tabs.Panel value="since" pt="sm">
+          {tab === 'since' && (visit.isLoading || findings.isLoading ? <Skeleton h={160} /> : (
+            <SinceTab run={r} findings={items} now={now} viewerLogin={me.data?.login ?? null}
+              last={visit.data ? (visit.data.lastOpenedAt ?? null) : undefined} />
+          ))}
+        </Tabs.Panel>
         <Tabs.Panel value="findings" pt="sm">
           {findings.error && !findings.data ? (
             <QueryErrorAlert title="Could not load findings" error={findings.error} onRetry={() => void findings.refetch()} retrying={findings.isFetching} />

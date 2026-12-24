@@ -64,7 +64,8 @@ public sealed partial class ReviewService(
     IOptions<ReviewPollingSettings>? polling = null,
     IReviewIgnoreStore? ignores = null,
     IOptions<ReviewQueueSettings>? queueSettings = null,
-    ReviewAuthorResolver? authors = null)
+    ReviewAuthorResolver? authors = null,
+    IReviewVisitStore? visits = null)
 {
     public const string RunChangedEvent = "ReviewRunChanged";
 
@@ -289,6 +290,24 @@ public sealed partial class ReviewService(
             await ignores.RemoveAsync(ReviewIgnores.KeyOf(summary.Subject), ReviewIgnores.LoginKey(viewer.Login), ct);
         await SetIgnoresAsync([summary], ct);
         return summary;
+    }
+
+    /// <summary>Seen again within this time, it is still the same visit: a reload or a short look elsewhere does not lose what is new.</summary>
+    public static readonly TimeSpan SameVisit = TimeSpan.FromMinutes(30);
+
+    /// <summary>
+    /// The viewer has the run's review open now. Returns when their visit before this one ended (any run of the same pull request), or null the
+    /// first time. The page calls it on opening and while it stays visible.
+    /// </summary>
+    public async Task<ReviewVisitDto> VisitAsync(Guid runId, CancellationToken ct)
+    {
+        if (visits is null)
+            throw new InvalidOperationException("The review visit store is not registered.");
+        if (string.IsNullOrWhiteSpace(viewer.Login))
+            throw new BadRequestException("Remembering a visit needs a signed-in review viewer.");
+        var summary = (await GetSummariesAsync([runId], ct)).Items.FirstOrDefault() ?? throw reads.RunNotFound(runId);
+        return new ReviewVisitDto(
+            await visits.SeenAsync(ReviewIgnores.KeyOf(summary.Subject), ReviewIgnores.LoginKey(viewer.Login), Now(), SameVisit, ct));
     }
 
     /// <summary>GitHub #344: who ignores each run's pull request, whether the viewer does, and why the viewer's own ignore came back.</summary>

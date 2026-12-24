@@ -149,6 +149,8 @@ afterEach(() => {
 async function change(user: ReturnType<typeof userEvent.setup>, item: string) {
   await user.click(screen.getByRole('button', { name: 'Change' }))
   await user.click(await screen.findByRole('menuitem', { name: item }))
+  // The menu holds the keyboard focus until it is gone, and would take what is typed next.
+  await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
 }
 
 /** The Change menu names the pinned workflow, with its whole hash on hover. */

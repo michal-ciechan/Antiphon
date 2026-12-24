@@ -61,6 +61,7 @@ public partial class AppDbContext
 
     /// <summary>GitHub #344: who ignores which pull request in their review queue.</summary>
     public DbSet<ReviewPrIgnore> ReviewPrIgnores => Set<ReviewPrIgnore>();
+    public DbSet<ReviewPrVisit> ReviewPrVisits => Set<ReviewPrVisit>();
 
     public DbSet<ReviewConfigObservation> ReviewConfigObservations => Set<ReviewConfigObservation>();
 
@@ -351,6 +352,14 @@ public partial class AppDbContext
             e.Property(row => row.HeadSha).HasMaxLength(64);
             e.HasIndex(row => new { row.PrKey, row.Login }).IsUnique();
             e.HasIndex(row => row.Login);
+        });
+
+        model.Entity<ReviewPrVisit>(e =>
+        {
+            e.ToTable("ReviewPrVisits");
+            e.HasKey(row => new { row.PrKey, row.Login });
+            e.Property(row => row.PrKey).HasMaxLength(400);
+            e.Property(row => row.Login).HasMaxLength(200);
         });
 
         model.Entity<ReviewUserPreference>(e =>

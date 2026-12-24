@@ -7,10 +7,8 @@ export interface AboutLine {
   source: { label: string; url: string }
 }
 
-/** What the "Since you were here" and live-review suggestions would need from the server. Only the story seed sends these. */
+/** What the review page would still need from the server. Only the story seed sends these. */
 export interface RunExtras {
-  /** When the viewer last had this review open; null the first time. */
-  viewerLastOpenedAt?: string | null
   about?: AboutLine[]
   /** How long a round usually takes in this repository. */
   usualRoundSeconds?: number | null

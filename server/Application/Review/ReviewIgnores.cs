@@ -6,6 +6,9 @@ namespace Antiphon.Server.Application.Review;
 /// <summary>GitHub #344: one person ignoring the run's pull request, as the lists and the run page show it.</summary>
 public sealed record ReviewIgnoreDto(string Login, string? DisplayName, DateTime At);
 
+/// <summary>When the viewer last had the review open before this visit; null the first time.</summary>
+public sealed record ReviewVisitDto(DateTime? LastOpenedAt);
+
 /// <summary>
 /// GitHub #344: a person ignores a pull request in their review queue (one row per pull request and person, so new rounds and runs stay
 /// ignored). An ignore is in force until <c>Review:Queue:IgnoreUntil</c> says the pull request changed in a way the person should see:

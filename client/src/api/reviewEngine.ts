@@ -1925,6 +1925,8 @@ export interface ReviewApi {
    * returns the run as the lists show it.
    */
   setIgnored(runId: string, ignore: boolean): Promise<ReviewRunSummaryDto>
+  /** The viewer has this review open now; answers when they last did before this visit (absent the first time). */
+  recordVisit(runId: string): Promise<{ lastOpenedAt?: string | null }>
   /**
    * Closes the run (GH-56): outstanding work ends, the history stays. 404 out of scope, 409
    * `review_run_finished` for a merged run, 422 for a reason over 2,000 characters; an already
@@ -2051,6 +2053,7 @@ export const httpReviewApi: ReviewApi = {
   checkFixes: (runId, request) => apiPost(`/review-runs/${enc(runId)}/fix-check`, request),
   pauseRun: (runId, request) => apiPost(`/review-runs/${enc(runId)}/pause`, request),
   resumeRun: (runId, request) => apiPost(`/review-runs/${enc(runId)}/resume`, request ?? {}),
+  recordVisit: (runId) => apiPost(`/review-runs/${enc(runId)}/visit`, {}),
   setIgnored: (runId, ignore) =>
     ignore ? apiPut(`/review-runs/${enc(runId)}/ignore`, {}) : apiDelete(`/review-runs/${enc(runId)}/ignore`),
   closeRun: (runId, request) => apiPost(`/review-runs/${enc(runId)}/close`, request),

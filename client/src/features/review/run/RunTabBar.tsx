@@ -26,32 +26,30 @@ const SECTIONS: Section[] = [
 ]
 
 /**
- * Eight tabs as four or five. The second choice sits on the same row, so it costs no height; on a phone one selector
+ * Nine views as five tabs. The second choice sits on the same row, so it costs no height; on a phone one selector
  * holds them all. Every `?tab=` address still opens the same view.
  */
-export function RunTabBar({ view, onChange, open, blockers, withSince }: {
+export function RunTabBar({ view, onChange, open, blockers }: {
   view: RunView
   onChange: (view: RunView) => void
   open: number
   blockers: boolean
-  withSince: boolean
 }) {
   const narrow = useMediaQuery('(max-width: 640px)', false)
-  const sections = SECTIONS.filter((s) => withSince || s.name !== 'Since you were here')
-  const current = sections.find((s) => s.views.some((v) => v.value === view)) ?? sections[0]
+  const current = SECTIONS.find((s) => s.views.some((v) => v.value === view)) ?? SECTIONS[0]
   const count = `${open} open`
   if (narrow)
     return (
       <NativeSelect value={view} onChange={(e) => onChange(e.currentTarget.value as RunView)} aria-label="What to show" size="md"
         data-testid="run-view-select"
-        data={sections.map((s) => s.views.length === 1
+        data={SECTIONS.map((s) => s.views.length === 1
           ? { value: s.views[0].value, label: s.name === 'Findings' ? `Findings, ${count}` : s.name }
           : { group: s.name, items: s.views })} />
     )
   return (
     <Box pos="relative">
       <Tabs.List>
-        {sections.map((s) => (
+        {SECTIONS.map((s) => (
           <Tabs.Tab key={s.name} value={s === current ? view : s.views[0].value} leftSection={s.icon}
             rightSection={s.name === 'Findings'
               ? <Badge size="xs" variant="light" color={blockers ? 'danger' : 'gray'} data-testid="review-run-open-badge">{open}</Badge>

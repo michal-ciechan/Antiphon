@@ -9,6 +9,7 @@ import {
 import { Link } from 'react-router'
 import type { ReviewFindingDto, ReviewRunDetailDto } from '../../../api/reviewEngine'
 import { UserAvatar } from '../../../shared/people/UserAvatar'
+import { useSuggestion } from '../../../shared/suggestions'
 import { SectionLabel } from '../components/SectionLabel'
 import { fmtAgo } from '../reviewFormat'
 import { FINDING_STATUS_META, SEVERITY_META } from '../reviewMeta'
@@ -86,8 +87,9 @@ function Block({ title, narrow, startOpen, children }: { title: ReactNode; narro
 }
 
 function About({ run, narrow }: { run: ReviewRunDetailDto; narrow: boolean }) {
-  // A line nobody can check is not shown.
-  const lines = (extrasOf(run).about ?? []).filter((l) => l.source.url)
+  // The server does not write these lines yet. A line nobody can check is not shown.
+  const unbuilt = useSuggestion('waits-for-server')
+  const lines = (unbuilt ? (extrasOf(run).about ?? []) : []).filter((l) => l.source.url)
   if (lines.length === 0) return null
   return (
     <Block narrow={narrow} startOpen
@@ -147,17 +149,18 @@ function StillOpen({ run, findings, narrow }: { run: ReviewRunDetailDto; finding
 /** How many already seen things stay in view, so the new ones have something to follow on from. */
 const CONTEXT = 3
 
-/** Suggestion `run-since`: what happened since the viewer last had this review open, or the whole story the first time. */
-export function SinceTab({ run, findings, now, viewerLogin }: {
+/** What happened since the viewer last had this review open, or the whole story the first time. */
+export function SinceTab({ run, findings, now, viewerLogin, last }: {
   run: ReviewRunDetailDto
   findings: ReviewFindingDto[]
   now: number
   viewerLogin: string | null
+  /** When the viewer last had this review open; null the first time, undefined when that is not known. */
+  last: string | null | undefined
 }) {
   const narrow = useMediaQuery('(max-width: 900px)', false)
   const [all, setAll] = useState(false)
   const news = useMemo(() => newsOf(run, findings), [run, findings])
-  const last = extrasOf(run).viewerLastOpenedAt
   // What the viewer did is no news to them, but being asked for something is.
   const mine = (n: News) => !!viewerLogin && n.login?.toLowerCase() === viewerLogin.toLowerCase()
   const fresh = last ? news.filter((n) => Date.parse(n.at) > Date.parse(last)) : news

@@ -64,6 +64,7 @@ import {
   type ModelKey,
   type RunMeta,
 } from './seed'
+import { LAST_OPENED } from './runExtras'
 import { DEFAULT_WORKFLOW } from './workflowSeed'
 import { FAKE_STEP_CATALOGUE, fakeWorkflowNodePolicy, validateWorkflowGraph } from './validateWorkflow'
 
@@ -935,6 +936,8 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
         emit(runId)
         return viewRun(run)
       }),
+
+    recordVisit: (runId) => respond(() => ({ lastOpenedAt: LAST_OPENED[requireRun(runId).subject.prNumber ?? 0]?.(now()) ?? null })),
 
     // GitHub #344: per person, per pull request; the run itself does not change.
     setIgnored: (runId, ignore) =>
