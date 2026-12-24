@@ -125,6 +125,15 @@ which a restart never bypasses), unreadable or already running, and on `--no-bui
 needs no task. A human console restart goes through the task too: no browser opens, and
 the AppHost gets the task's logon environment, not the console's.
 
+When the restart refuses because the task is already running, wait for that launch and check
+`http://localhost:17202/health`. Stopping the task kills a launch still coming up (CARD-0075).
+Stop it only when all of these hold: `Get-ScheduledTaskInfo -TaskName 'Antiphon AppHost'`
+shows its LastRunTime is more than 30 minutes old (autostart's own Docker, Postgres and health
+waits total 10 minutes, longer under load); `logs\apphost.log` and
+`logs\autostart-apphost.log` have both stopped growing; no `logs\apphost.launch.lock` is held;
+and `/health` does not answer. Then `Stop-ScheduledTask -TaskName 'Antiphon AppHost'` and
+re-run `restart-apphost`.
+
 ## Restart only the runner
 
 ```powershell

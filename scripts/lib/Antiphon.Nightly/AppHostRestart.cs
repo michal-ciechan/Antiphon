@@ -249,9 +249,10 @@ namespace Antiphon.Nightly
             before = platform.TaskRun(AppHost.LogonTaskName);
             if (before.Running == true)
                 return "REFUSED: scheduled task " + task + " is running: a launch is already in flight. Wait for it, then check http://localhost:17202/health."
-                    + " If it stays running (its limit is 1 h), inspect it: Get-ScheduledTaskInfo -TaskName " + task + ", logs\\autostart-apphost.log and logs\\apphost.launch.lock."
-                    + " Stop it only when that log has stopped growing and no launch lock is held, because stopping it kills a launch still coming up (CARD-0075):"
-                    + " Stop-ScheduledTask -TaskName " + task + ", then re-run restart-apphost.";
+                    + " Stopping it kills a launch still coming up (CARD-0075). Stop it only when all of these hold: Get-ScheduledTaskInfo -TaskName " + task
+                    + " shows its LastRunTime is more than 30 minutes old (autostart's own Docker, Postgres and health waits total 10 minutes, longer under load);"
+                    + " logs\\apphost.log and logs\\autostart-apphost.log have both stopped growing; no logs\\apphost.launch.lock is held;"
+                    + " and http://localhost:17202/health does not answer. Then Stop-ScheduledTask -TaskName " + task + " and re-run restart-apphost.";
             if (before.Running == null)
                 return "REFUSED: scheduled task " + task + " could not be read: its run state is unknown.";
             return null;
