@@ -58,6 +58,8 @@ public class AgentContextContractTests
             "Release source mechanics."),
         ("docs/testing-and-build.md", "For a Merge or rc plan, write the manifest with `import --plan <plan> --out <file>` and run it with `--strict-source`.",
             "Strict configuration for release plans."),
+        ("docs/rc-cut-plan/linux-admission/README.md", "scripts/antiphon checkpoints start --plan docs/rc-cut-plan/linux-admission/plan-antiphon-tests.md --expected-source-sha \"$SHA\" --strict-source",
+            "Linux rc Impact admission pack at the candidate pin."),
         ("scripts/run-checkpoint.ps1", "Use -StrictSource for Merge or rc/nightly qualification",
             "PowerShell release-mode help."),
         ("scripts/run-checkpoint.ps1", "if ($StrictSource) { $row.Add('--strict-source') }",
