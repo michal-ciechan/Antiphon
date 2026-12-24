@@ -36,7 +36,7 @@
              Properties="Configuration=$(Configuration);TargetFramework=$(_StagedHelperFramework);OutDir=$(_StagedHelperDest);BuildProjectReferences=false;_GlobalPropertiesToRemoveFromProjectReferences=%3BOutDir" />
     <ItemGroup Condition="'$(_StagedHelperShared)' != 'true'">
       <_StagedHelperFiles Include="$(_StagedHelperDir)$(_StagedHelperGlob)" />
-      <_StagedHelperStale Include="$(_StagedHelperDest)$(_StagedHelperGlob)"
+      <_StagedHelperStale Include="$(OutDir)%(StagedHelper.Folder)/$(_StagedHelperGlob)"
                           Exclude="@(_StagedHelperFiles->'$(_StagedHelperDest)%(RecursiveDir)%(Filename)%(Extension)')" />
     </ItemGroup>
     <Delete Files="@(_StagedHelperStale)" />
