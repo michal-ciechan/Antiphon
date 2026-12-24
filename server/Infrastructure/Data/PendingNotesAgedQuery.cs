@@ -27,23 +27,42 @@ public static class PendingNotesAgedQuery
             {
                 message.Id,
                 SessionId = session.Id,
+                session.StartedAt,
+                session.AgentKind,
                 Since = message.WithholdCount > 0 ? message.FirstWithheldAt!.Value : message.CreatedAt,
                 Withheld = message.WithholdCount > 0,
                 Running = session.Status == SessionStatus.Running,
-                Alerted = db.Alerts.Any(a => a.SessionId == session.Id
-                    && a.DedupKey.StartsWith(DeafSession.AlertKeyPrefix) && a.CreatedAt >= session.StartedAt),
-                AgentId = db.Agents.Where(a => a.PersistentSessionId == session.Id.ToString())
-                    .Select(a => (Guid?)a.Id).FirstOrDefault(),
-                AgentName = db.Agents.Where(a => a.PersistentSessionId == session.Id.ToString())
-                    .Select(a => a.Name).FirstOrDefault(),
             }).ToListAsync(ct);
+        if (rows.Count == 0)
+            return [];
+
+        // One read each per distinct session. A session can hold thousands of notes and this runs every tick.
+        var sessions = rows.Select(r => (Guid?)r.SessionId).Distinct().ToList();
+        var alerts = (await db.Alerts.AsNoTracking()
+                .Where(a => sessions.Contains(a.SessionId) && a.DedupKey.StartsWith(DeafSession.AlertKeyPrefix))
+                .Select(a => new { a.SessionId, a.CreatedAt }).ToListAsync(ct))
+            .ToLookup(a => a.SessionId, a => a.CreatedAt);
+        var keys = sessions.Select(id => id!.Value.ToString("D")).ToList();
+        var agents = (await db.Agents.AsNoTracking()
+                .Where(a => a.PersistentSessionId != null && keys.Contains(a.PersistentSessionId))
+                .Select(a => new { a.PersistentSessionId, a.Id, a.Name }).ToListAsync(ct))
+            .ToLookup(a => a.PersistentSessionId);
 
         var running = rows.Where(r => r.Running).Select(r => r.SessionId).Distinct().ToList();
         var working = await TranscriptWorkingStateQuery.ReadAsync(db, running, ct, "PendingNotesAged.ListAsync");
+        var facts = rows.DistinctBy(r => r.SessionId).ToDictionary(r => r.SessionId, r =>
+        {
+            var agent = agents[r.SessionId.ToString("D")].FirstOrDefault();
+            return (Idle: r.Running && r.AgentKind == AgentKind.ClaudeCode && !working.GetValueOrDefault(r.SessionId),
+                Alerted: alerts[r.SessionId].Any(at => at >= r.StartedAt), agent?.Id, agent?.Name);
+        });
         return rows
             .Where(r => r.Withheld || !working.GetValueOrDefault(r.SessionId))
-            .Select(r => new PendingNotesAgedRow(r.Id, r.SessionId, r.Since,
-                r.Running && !working.GetValueOrDefault(r.SessionId), r.Alerted, r.AgentId, r.AgentName))
+            .Select(r =>
+            {
+                var (idle, alerted, agentId, agentName) = facts[r.SessionId];
+                return new PendingNotesAgedRow(r.Id, r.SessionId, r.Since, idle, alerted, agentId, agentName);
+            })
             .ToList();
     }
 

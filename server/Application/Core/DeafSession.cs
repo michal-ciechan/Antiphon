@@ -3,7 +3,7 @@ using Antiphon.Server.Application.Services;
 namespace Antiphon.Server.Application.Core;
 
 /// <summary>
-/// One aged Pending note. <see cref="Idle"/> is a Running session that is not Working.
+/// One aged Pending note. <see cref="Idle"/> is a Running Claude session that is not Working.
 /// <see cref="Alerted"/> means this session generation already raised its adopted-session Error.
 /// </summary>
 public sealed record PendingNotesAgedRow(

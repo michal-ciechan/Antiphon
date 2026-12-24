@@ -2168,10 +2168,13 @@ withheld if the note stays pending for another reason. `PendingNotesAged` also
 counts a never-attempted pending note older than
 `Supervision:DeliveryVerification:PendingNoteAlertAgeSeconds` on a Running session
 that is not Working, because an idle adopted session is never flushed and so never
-charged a withhold (CARD-2693). When the runner reports such a session adopted,
+charged a withhold (CARD-2693). When the runner reports such a Claude session adopted,
 the supervisor raises one Error alert per session generation (`AgentSession.StartedAt`)
 and the item turns Error. Sessions found in one tick share one dedup key, so the
-digest sends one combined line. The alert outlives retention while that generation is
+digest sends one combined line. Each question to a runner is bounded to 2 seconds and
+all of them to 5 seconds per tick, in random order; an unanswered session is asked
+again on a later tick. A runner timeout never ends the tick: only the caller's own
+cancellation does. The alert outlives retention while that generation is
 live. Recovery is the stop-and-start recipe in
 [incident-runbook-standing-agent-recovery.md](incident-runbook-standing-agent-recovery.md#7-adopted-sessions).
 Detection only: nothing is flushed, typed or relaunched. A sibling loop records

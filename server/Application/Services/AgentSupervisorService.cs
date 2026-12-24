@@ -30,6 +30,10 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
     private static readonly TimeSpan HourlyTier = TimeSpan.FromHours(1);
     private static readonly TimeSpan DailyTier = TimeSpan.FromDays(1);
 
+    // CARD-2693: adoption questions run before supervision, so a silent runner may delay a tick only this long.
+    private static readonly TimeSpan AdoptionAskBudget = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan AdoptionTickBudget = TimeSpan.FromSeconds(5);
+
     private readonly IServiceScopeFactory? _scopeFactory;
     private readonly IAgentSupervisorStore _store;
     private readonly IUnitOfWork _work;
@@ -179,14 +183,14 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
                         StandingRecovery.AlertTitle(agent), StandingRecovery.AlertDetail(agent.Id, problem.Guidance),
                         key, agent.Id, problem.SessionId), ct);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (!ct.IsCancellationRequested)
                 {
                     _work.Discard();
                     _logger.LogWarning("Standing recovery intake failed for {AgentId} ({Failure})", agent.Id, ex.GetType().Name);
                 }
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _logger.LogWarning("Standing recovery observation failed ({Failure})", ex.GetType().Name);
         }
@@ -204,14 +208,21 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
             var now = UtcNow();
             var rows = await _store.ListAgedPendingNotesAsync(now - TimeSpan.FromSeconds(ageSeconds), ct);
             var deaf = new List<PendingNotesAgedRow>();
-            foreach (var row in rows.Where(r => r.Idle && !r.Alerted).DistinctBy(r => r.SessionId))
+            using var tick = new CancellationTokenSource(AdoptionTickBudget, _timeProvider);
+            // Shuffled, so silent sessions that use up one tick's budget cannot starve the others.
+            foreach (var row in rows.Where(r => r.Idle && !r.Alerted).DistinctBy(r => r.SessionId)
+                .OrderBy(_ => Random.Shared.Next()))
             {
+                if (tick.IsCancellationRequested)
+                    break;
                 try
                 {
-                    if ((await _runnerClient.GetAsync(row.SessionId, ct)).Adopted)
+                    using var ask = new CancellationTokenSource(AdoptionAskBudget, _timeProvider);
+                    using var bound = CancellationTokenSource.CreateLinkedTokenSource(ct, tick.Token, ask.Token);
+                    if ((await _runnerClient.GetAsync(row.SessionId, bound.Token)).Adopted)
                         deaf.Add(row);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (!ct.IsCancellationRequested)
                 {
                     _logger.LogDebug("Adoption probe failed for session {SessionId} ({Failure})", row.SessionId, ex.GetType().Name);
                 }
@@ -225,7 +236,7 @@ public sealed class AgentSupervisorService : IAgentIncidentRecorder
                 await _alerts.RaiseAsync(new AlertRaise(AlertSeverity.Error, "supervisor", title, DeafSession.Guidance,
                     key, row.AgentId, row.SessionId), ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _work.Discard();
             _logger.LogWarning("Adopted-session observation failed ({Failure})", ex.GetType().Name);
