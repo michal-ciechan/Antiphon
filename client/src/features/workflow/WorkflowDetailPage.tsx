@@ -8,6 +8,7 @@ import { useBranchDiff } from '../../api/projects'
 import { DeleteWorkflowModal } from './DeleteWorkflowModal'
 import { useApproveGate, useRejectGate, usePromptAgent, useAddComment } from '../../api/gates'
 import { useGoBack, useAffectedStages, useSubmitCascade, type AffectedStageDto, type CascadeDecision } from '../../api/cascade'
+import { ActionMenu } from '../../shared/ActionMenu'
 import { usePhone } from '../../shared/usePhone'
 import { StagePipeline } from './StagePipeline'
 import { ContextPanel, type ContextTab } from './ContextPanel'
@@ -367,7 +368,7 @@ export function WorkflowDetailPage() {
                 </Tooltip>
               ))}
             </Group>
-            <Menu shadow="md" width={200} position="bottom-end">
+            <ActionMenu shadow="md" width={200} position="bottom-end">
               <Menu.Target>
                 <ActionIcon variant="subtle" size="sm" aria-label="Workflow settings">
                   <TbSettings size={16} />
@@ -382,7 +383,7 @@ export function WorkflowDetailPage() {
                   Delete Workflow
                 </Menu.Item>
               </Menu.Dropdown>
-            </Menu>
+            </ActionMenu>
           </Group>
         </Group>
 

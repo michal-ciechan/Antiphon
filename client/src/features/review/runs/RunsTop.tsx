@@ -17,6 +17,7 @@ import { useReviewUiStore } from '../useReviewUiStore'
 import { PollingStrip } from './PollingStrip'
 import { FINISHED_STATUSES, gateBreakdown, hasAllStatuses, IN_REVIEW_STATUSES, STATUS_ORDER, toggleStatuses } from './runFilters'
 import classes from './RunsTop.module.css'
+import { ActionMenu } from '../../../shared/ActionMenu'
 
 export type RunsLayout = 'groups' | 'list' | 'board'
 
@@ -77,7 +78,7 @@ export function RunsTop({
         </Group>
         <Group gap={6}>
           <CodeHostState now={now} />
-          <Menu position="bottom-end" withinPortal>
+          <ActionMenu position="bottom-end" withinPortal>
             <Menu.Target>
               <Button size="xs" variant="default" px={8} aria-label="More"><TbDots size={14} /><Text span size="xs" fw={600} ml={6}
                 visibleFrom="sm">More</Text></Button>
@@ -102,7 +103,7 @@ export function RunsTop({
               <Menu.Item onClick={onExtensions}>Extensions</Menu.Item>
               <FakeDataSwitch />
             </Menu.Dropdown>
-          </Menu>
+          </ActionMenu>
           <Button size="xs" leftSection={<TbPlus size={14} />} onClick={onNew} data-testid="review-runs-new">New review</Button>
         </Group>
       </Group>

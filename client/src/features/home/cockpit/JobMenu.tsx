@@ -5,6 +5,7 @@ import { Link } from 'react-router'
 import { useCancelAgentTask, useEscalateAgentTask, useRetryAgentTask, type AgentTaskStatus } from '../../../api/agentTasks'
 import { useSpawnCard } from '../../../api/boards'
 import { getApiErrorMessage } from '../../../api/client'
+import { ActionMenu } from '../../../shared/ActionMenu'
 import { cardNumber } from '../../../shared/cardIdentifier'
 import { isSettled } from '../../delegations/taskVisuals'
 import { isSpawnable } from '../tasks/homeTasksModel'
@@ -25,7 +26,7 @@ export function JobMenu({ job, onOpenFull, className }: { job: Job; onOpenFull: 
     onError: (error: unknown) => { notifications.show({ color: 'red', message: getApiErrorMessage(error, failed) }) },
   })
   return (
-    <Menu shadow="md" position="bottom-end" withinPortal>
+    <ActionMenu shadow="md" position="bottom-end" withinPortal>
       <Menu.Target>
         <ActionIcon variant="default" size={22} className={className} aria-label={`Task menu ${item.identifier}`}>
           <TbDotsVertical size={14} />
@@ -66,6 +67,6 @@ export function JobMenu({ job, onOpenFull, className }: { job: Job; onOpenFull: 
           </>
         )}
       </Menu.Dropdown>
-    </Menu>
+    </ActionMenu>
   )
 }

@@ -12,6 +12,7 @@ import {
   useUnarchiveCard,
 } from '../../api/boards'
 import { getApiErrorMessage } from '../../api/client'
+import { ActionMenu } from '../../shared/ActionMenu'
 import { displayIdentifier } from '../../shared/cardIdentifier'
 import { canReopenFrom, hasLiveSession, legalMoveTargets } from './boardShapeModel'
 import { failedMove, forgetFailedMove, keepFailedMove, refreshCard, useMoveCardInPlace } from './moveInPlace'
@@ -214,9 +215,7 @@ export function MoveMenu({ boardId, card, columns, variant = 'kebab', onArchived
       {deciding ? (
         <Button size="xs" variant="light" onClick={openDecision}>Decide…</Button>
       ) : (
-      // A closing menu takes the focus back to its button. When it opened a dialog, that would pull the focus out of the dialog: what is typed
-      // goes to the button, and a space opens the menu again. So the button gets it back when the dialog closes (GitHub #379).
-      <Menu position="bottom-end" withinPortal returnFocus={!target && !archiveAction && !reopening}>
+      <ActionMenu position="bottom-end" withinPortal>
         <Menu.Target>
           {/*
             No onClick here: `Menu.Target` clones its child with its own handler, so anything we
@@ -329,7 +328,7 @@ export function MoveMenu({ boardId, card, columns, variant = 'kebab', onArchived
             Copy id ({card.identifier})
           </Menu.Item>
         </Menu.Dropdown>
-      </Menu>
+      </ActionMenu>
       )}
 
       <Modal

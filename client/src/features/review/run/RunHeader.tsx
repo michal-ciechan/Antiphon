@@ -8,6 +8,7 @@ import {
 } from 'react-icons/tb'
 import { Link } from 'react-router'
 import type { ReviewRunDetailDto } from '../../../api/reviewEngine'
+import { ActionMenu } from '../../../shared/ActionMenu'
 import { checkedPrUrl } from '../../../shared/prLinks'
 import { BlastMini } from '../components/Blast'
 import { OwnerChips } from '../components/OwnerChips'
@@ -215,7 +216,7 @@ function MoreMenu({ run, onRequestRound, onCloseRun, onDialog, onDownload }: {
   const pr = run.subject.prNumber !== null
   const [opened, setOpened] = useState(false)
   return (
-    <Menu opened={opened} onChange={setOpened} position="bottom-end" width={270} withArrow shadow="md">
+    <ActionMenu opened={opened} onChange={setOpened} position="bottom-end" width={270} withArrow shadow="md">
       <Menu.Target>
         <Tooltip label="More actions" openDelay={300} disabled={opened}>
           <ActionIcon variant="default" size={30} aria-label="More actions" data-testid="run-more-actions">
@@ -254,7 +255,7 @@ function MoreMenu({ run, onRequestRound, onCloseRun, onDialog, onDownload }: {
           </>
         )}
       </Menu.Dropdown>
-    </Menu>
+    </ActionMenu>
   )
 }
 

@@ -9,6 +9,7 @@ import { fmtAgo, shortSha } from '../reviewFormat'
 import { FINISHED_STATUSES } from '../runs/runFilters'
 import { canPause, fmtUntil, type GateRoundRights, gateRoundRefusal, MAX_PAUSE_REASON, newCommitsText, pausedText, untilChoices } from './runPause'
 import { useChangeReviewPause, useRequestReviewRound } from '../useReview'
+import { ActionMenu } from '../../../shared/ActionMenu'
 
 type PauseAction = 'pause' | 'resume'
 
@@ -191,7 +192,7 @@ function QueuePauseMenu({ runId, action }: { runId: string; action: PauseAction 
   const Icon = action === 'pause' ? TbPlayerPause : TbPlayerPlay
   return (
     <>
-      <Menu position="bottom-end" withinPortal>
+      <ActionMenu position="bottom-end" withinPortal>
         <Menu.Target>
           <Button size="compact-xs" variant="default" rightSection={<TbChevronDown size={12} />}>
             Automatic rounds
@@ -202,7 +203,7 @@ function QueuePauseMenu({ runId, action }: { runId: string; action: PauseAction 
             {action === 'pause' ? 'Pause' : 'Resume'}
           </Menu.Item>
         </Menu.Dropdown>
-      </Menu>
+      </ActionMenu>
       {open && <PauseDialog runId={runId} action={action} onClose={() => setOpen(false)} />}
     </>
   )

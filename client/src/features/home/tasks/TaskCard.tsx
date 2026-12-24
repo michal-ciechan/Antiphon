@@ -35,6 +35,7 @@ import { importanceBadgeColor, stateLabel, urgencyBadgeColor } from '../../board
 import { PlacementBadge } from '../../delegations/placement'
 import { TierBadge } from '../../delegations/TaskChip'
 import { formatCost, shortId, STATUS_COLOR } from '../../delegations/taskVisuals'
+import { ActionMenu } from '../../../shared/ActionMenu'
 import { cardNumber } from '../../../shared/cardIdentifier'
 import { isUnreadDeliverable } from '../taskReview'
 import {
@@ -316,7 +317,7 @@ export function TaskCard({
         )}
       </Paper>
 
-      <Menu shadow="md" position="bottom-end" withinPortal>
+      <ActionMenu shadow="md" position="bottom-end" withinPortal>
         <Menu.Target>
           <ActionIcon
             variant="subtle"
@@ -426,7 +427,7 @@ export function TaskCard({
             </>
           )}
         </Menu.Dropdown>
-      </Menu>
+      </ActionMenu>
     </Box>
   )
 }

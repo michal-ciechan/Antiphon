@@ -68,6 +68,7 @@ import { AgentCliModal } from './AgentCliModal'
 import { AgentCreateModal } from './AgentCreateModal'
 import { AgentSettingsModal } from './AgentSettingsModal'
 import { ProjectSetupModal } from '../settings/ProjectSetupModal'
+import { ActionMenu } from '../../shared/ActionMenu'
 import { PhoneTable } from '../../shared/PhoneTable'
 
 export function AgentsPage() {
@@ -606,7 +607,7 @@ export const AgentCard = memo(function AgentCard({
           </Menu.Dropdown>
         </Menu>
       )}
-      <Menu shadow="md" position="bottom-end" withinPortal>
+      <ActionMenu shadow="md" position="bottom-end" withinPortal>
         <Menu.Target>
           <ActionIcon
             variant="subtle"
@@ -622,7 +623,7 @@ export const AgentCard = memo(function AgentCard({
         <Menu.Dropdown>
           <AgentCardDestinations agent={agent} onEditSettings={onEditSettings} />
         </Menu.Dropdown>
-      </Menu>
+      </ActionMenu>
     </Box>
   )
 })
