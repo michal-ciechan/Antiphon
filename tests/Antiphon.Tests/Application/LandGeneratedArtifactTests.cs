@@ -149,15 +149,64 @@ public class LandGeneratedArtifactTests
         (await RequiredGitAsync(world.Remote.Path, "rev-parse", "master")).Trim().ShouldBe(target);
     }
 
+    // CARD-2706: a clean rebase whose landed change moves a builder input regenerates the index and lands it
+    // as one commit on top, as the index-only conflict path does.
     [Test]
-    public async Task Clean_rebase_does_not_regenerate()
+    public async Task Clean_rebase_that_adds_a_test_class_lands_the_regenerated_index()
     {
         var regenerator = new BuilderRegenerator();
         await using var world = await World.CreateAsync("clean", regenerator);
-        await File.WriteAllTextAsync(Path.Combine(world.Task.WorktreePath!, "tests", "AddedSampleTests.cs"),
-            "namespace Fixture;\n\npublic class AddedSampleTests\n{\n    public void Holds()\n    {\n    }\n}\n");
-        await RequiredGitAsync(world.Task.WorktreePath!, "add", "tests/AddedSampleTests.cs");
-        await RequiredGitAsync(world.Task.WorktreePath!, "commit", "-m", "add a test class");
+        await AddTestClassAsync(world);
+        var (request, sourceSha, _, _, sourceFullRef) = await PublishAndRequestAsync(world.Land, world.Task);
+
+        (await world.Land.RunAsync(world.Task.Id, null, CancellationToken.None)).ShouldBe(LandRunResult.Complete);
+
+        regenerator.Calls.ShouldBe(1);
+        var operation = await AssertBoundOperationAsync(world.Db, world.Task.Id, request.RequestId, sourceSha, sourceFullRef);
+        operation.Publication.ShouldBe(LandPublicationOutcome.Landed);
+        var sha = operation.RebasedSourceSha!;
+        (await RequiredGitAsync(world.Remote.Path, "rev-parse", "master")).Trim().ShouldBe(sha);
+        (await RequiredGitAsync(world.Remote.Path, "log", "-1", "--format=%s", sha)).Trim()
+            .ShouldBe(DerivedImpactIndexRegen.CommitMessage);
+        (await RequiredGitAsync(world.Remote.Path, "rev-parse", sha + "^")).Trim().ShouldBe(sourceSha);
+        (await RequiredGitAsync(world.Remote.Path, "diff-tree", "--no-commit-id", "--name-only", "-r", sha)).Trim()
+            .ShouldBe(DerivedImpactIndexRegen.RelativePath);
+        var actual = await RequiredGitAsync(world.Remote.Path, "cat-file", "-p", sha + ":" + DerivedImpactIndexRegen.RelativePath);
+        actual.ShouldNotBe("base-index\n");
+        actual.ShouldBe(Encoding.UTF8.GetString(DerivedImpactIndexBuilder.Build(world.Repo.Path).Utf8));
+    }
+
+    [Test]
+    public async Task Clean_rebase_regeneration_failure_refuses_and_publishes_nothing()
+    {
+        var regenerator = new FailingRegenerator();
+        await using var world = await World.CreateAsync("clean-fail", regenerator);
+        await AddTestClassAsync(world);
+        var target = (await RequiredGitAsync(world.Remote.Path, "rev-parse", "master")).Trim();
+        var (request, sourceSha, _, _, sourceFullRef) = await PublishAndRequestAsync(world.Land, world.Task);
+
+        (await world.Land.RunAsync(world.Task.Id, null, CancellationToken.None)).ShouldBe(LandRunResult.Complete);
+
+        regenerator.Calls.ShouldBe(1);
+        var operation = await AssertBoundOperationAsync(world.Db, world.Task.Id, request.RequestId, sourceSha, sourceFullRef);
+        operation.Phase.ShouldBe(LandPhase.Refused);
+        operation.Publication.ShouldNotBe(LandPublicationOutcome.Landed);
+        (await AssertRequestAsync(world.Db, world.Task.Id, request.RequestId, sourceSha, sourceFullRef)).State
+            .ShouldBe(LandRequestState.NeedsResolution);
+        var conflict = await world.Db.AgentTaskEvents.AsNoTracking().SingleAsync(e => e.AgentTaskId == world.Task.Id
+            && e.Type == AgentTaskEventType.Conflicted);
+        conflict.Detail.ShouldContain("index-regen-failed:nonzero");
+        (await RequiredGitAsync(world.Remote.Path, "rev-parse", "master")).Trim().ShouldBe(target);
+    }
+
+    // A change that moves no builder input (a modified non-C# file) keeps today's clean path: no regeneration child.
+    [Test]
+    public async Task Clean_rebase_of_a_docs_edit_does_not_regenerate()
+    {
+        var regenerator = new BuilderRegenerator();
+        await using var world = await World.CreateAsync("clean-docs", regenerator);
+        await File.WriteAllTextAsync(Path.Combine(world.Task.WorktreePath!, "notes.md"), "edited\n");
+        await RequiredGitAsync(world.Task.WorktreePath!, "commit", "-am", "edit notes");
         var (request, sourceSha, _, _, sourceFullRef) = await PublishAndRequestAsync(world.Land, world.Task);
 
         (await world.Land.RunAsync(world.Task.Id, null, CancellationToken.None)).ShouldBe(LandRunResult.Complete);
@@ -165,10 +214,16 @@ public class LandGeneratedArtifactTests
         regenerator.Calls.ShouldBe(0);
         var operation = await AssertBoundOperationAsync(world.Db, world.Task.Id, request.RequestId, sourceSha, sourceFullRef);
         operation.Publication.ShouldBe(LandPublicationOutcome.Landed);
-        var sha = operation.RebasedSourceSha!;
-        (await RequiredGitAsync(world.Remote.Path, "log", "-1", "--format=%s", sha)).Trim()
-            .ShouldNotBe(DerivedImpactIndexRegen.CommitMessage);
-        (await RequiredGitAsync(world.Remote.Path, "show", sha + ":tests/derived-impact-index.json")).ShouldBe("base-index\n");
+        (await RequiredGitAsync(world.Remote.Path, "show", operation.RebasedSourceSha! + ":tests/derived-impact-index.json"))
+            .ShouldBe("base-index\n");
+    }
+
+    private static async Task AddTestClassAsync(World world)
+    {
+        await File.WriteAllTextAsync(Path.Combine(world.Task.WorktreePath!, "tests", "AddedSampleTests.cs"),
+            "namespace Fixture;\n\npublic class AddedSampleTests\n{\n    public void Holds()\n    {\n        new SampleTests();\n    }\n}\n");
+        await RequiredGitAsync(world.Task.WorktreePath!, "add", "tests/AddedSampleTests.cs");
+        await RequiredGitAsync(world.Task.WorktreePath!, "commit", "-m", "add a test class");
     }
 
     // Unit 41 of docs/superpowers/plans/2026-11-22-remaining-ps1-to-csharp.md: the production regenerator probes only the
