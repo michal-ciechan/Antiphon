@@ -445,9 +445,9 @@ public sealed class C0824WindowsSlotAdmissionTests
         task.Attempt.ShouldBe(2);
         task.Status.ShouldBe(AgentTaskStatus.Queued, "a direct slot attempt without its own lease never launches");
         rig.Sink.Specs.Count.ShouldBe(launches);
-        var held = await rig.EventsAsync(taskId, AgentTaskEventType.Held);
-        held.ShouldNotBeEmpty();
-        held[^1].Detail.ShouldStartWith("Held: direct_slot_rearm_held: ");
+        // The rig clock is frozen, so Held rows share one instant: look for the reason, not the last row.
+        (await rig.EventsAsync(taskId, AgentTaskEventType.Held))
+            .ShouldContain(e => e.Detail.StartsWith("Held: direct_slot_rearm_held: "), "the hold names its reason");
     }
 
     /// <summary>The direct runner's slot route, scripted: each lease takes the next reply.</summary>

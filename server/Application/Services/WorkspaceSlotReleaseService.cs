@@ -95,12 +95,19 @@ public sealed class WorkspaceSlotReleaseService(
                 continue;
             var now = clock.GetUtcNow().UtcDateTime;
             var kept = task.WorktreePath;
-            task.RemoteWorktreePath = null;
-            task.RemoteWorkspaceSlotReleasedAt = now;
-            // CARD-2140 S3a: retire a direct slot's path in this same save, before the runner can reuse the slot, so
+            // CARD-2140 S3a: retire a direct slot's path in this same update, before the runner can reuse the slot, so
             // land, progress and every other reader of WorktreePath can never resolve this task to the next tenant.
-            if (direct)
-                task.WorktreePath = WindowsSlotCheckout.Released(task.Id);
+            // D-1: the stamp is conditional on the task still being finished on the attempt read above (as the operator
+            // path is, CARD-1656 A-1). A Reply or retry that requeued it meanwhile keeps its record; the dispatcher holds
+            // that attempt, and the release is asked again once the task is finished.
+            await using var transaction = await unitOfWork.BeginAsync(ct);
+            if (!await store.StampReleasedAsync(task, now, direct ? WindowsSlotCheckout.Released(task.Id) : null, ct))
+            {
+                logger.LogWarning("Workspace slot {Slot} generation {Generation} of task {Task} answered {Outcome} but the task changed "
+                    + "(requeued or no longer finished on attempt {Attempt}); the release was not recorded",
+                    task.RemoteWorkspaceSlotId, task.RemoteWorkspaceSlotGeneration, task.Id, response.Outcome, task.Attempt);
+                continue;
+            }
             if (response.Outcome == "quarantined")
                 store.AddEvent(new AgentTaskEvent
                 {
@@ -112,6 +119,7 @@ public sealed class WorkspaceSlotReleaseService(
                     At = now,
                 });
             await unitOfWork.SaveAsync(ct);
+            await transaction.CommitAsync(ct);
             released++;
         }
 

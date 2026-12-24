@@ -15,6 +15,12 @@ public interface IWorkspaceSlotReleaseStore
     Task<List<AgentTaskSyncDebt>> ListOpenDebtsAsync(Guid taskId, CancellationToken ct);
     Task<bool> HasFollowUpAsync(Guid taskId, AgentTaskStatus[] statuses, CancellationToken ct);
     void AddEvent(AgentTaskEvent taskEvent);
+    /// <summary>
+    /// CARD-2140 S3a D-1. One conditional update: stamps the release of <paramref name="task"/>'s slot only while the row is
+    /// still finished on the same attempt, runner, slot and generation and not yet released. Clears the remote path and,
+    /// with <paramref name="retiredPath"/>, retires <see cref="AgentTask.WorktreePath"/>. Returns whether it stamped.
+    /// </summary>
+    Task<bool> StampReleasedAsync(AgentTask task, DateTime at, string? retiredPath, CancellationToken ct);
 }
 
 /// <summary>The current lease's durable warning key and its bounded refusal history.</summary>
