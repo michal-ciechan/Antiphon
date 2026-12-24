@@ -90,6 +90,15 @@ public sealed class C0824WorkspaceSlotTimeoutBudgetTests
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2689_ReleaseKeepsHistoryOnlyCleanupWouldDelete), "worktree reflog", 0.170, 0.170)]
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2689_ReleaseProvesPublicationFromFreshOrigin), "deleted", 1.135, 1.135)]
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2689_ReleaseProvesPublicationFromFreshOrigin), "published", 0.182, 0.182)]
+    // CARD-2689 round-3 repair at e753af5836bea913a9b32a1a1a67761b78d38757, one provisional Linux class-run
+    // sample per case on loaded server2, rounded up to milliseconds. Keep the 60s Git floor.
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2689_DirectRetryRecoversThrownReset), "single", 0.489, 0.489)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2689_LargeHistoryStaysOffTheCommandLine), "single", 0.745, 0.745)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2689_PushedDispositionRefusesBrokenIdentity), "single", 0.121, 0.121)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2689_RemovedDispositionKeepsUnprovenHistory), "unpublished", 0.185, 0.185)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2689_RemovedDispositionKeepsUnprovenHistory), "unreadable", 0.197, 0.197)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2689_RemovedDispositionKeepsUnprovenHistory), "broken identity", 0.209, 0.209)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2689_RemovedDispositionKeepsUnprovenHistory), "published", 0.232, 0.232)]
     public void C0824_BudgetCoversMeasuredCase(string methodName, string caseName,
         double medianSeconds, double p95Seconds)
     {
