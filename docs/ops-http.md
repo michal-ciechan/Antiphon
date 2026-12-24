@@ -703,6 +703,12 @@ validation and policy inspection are read-only. See the [review engine API contr
   `RepeatedResumeFailure`, `AutomaticFreshRefused`. Read `supervision.continuityResumeFailures`
   (non-infrastructure supervised resume failures) and `continuityReason` / `continuityEvidence`.
   Acknowledge with exactly one of `retryContinuity:true`, `resumeSessionId`, or `fresh:true`.
+  **CARD-2685 exception:** a manual `{}` or `{"fresh":true}` on a `NativeSessionMissing` hold of the
+  current `persistentSessionId` opens a new conversation on the same agent. Never-attempted pending
+  input moves in order; unconfirmed Sent and attempted Pending rows stay on the old session, untouched
+  and no longer blocking. The response carries `startNotice`, the `StandingFreshSelected` incident
+  carries the same text and one Warning `StandingNativeMissingNewConversation` alert follows commit.
+  Queued card work still refuses `standing_resume_card_work_pending`; supervision never does this.
   `Supervision:ResumeFailureHoldAttempts` (default 5, 0 disables) trips `RepeatedResumeFailure`
   and does not itself start a fresh conversation. `Supervision:AutomaticFreshAfterResumeFailures`
   (default 3, 0 disables) may reserve one new conversation after that many admitted resume
@@ -930,6 +936,10 @@ assignments. Only never-attempted pending non-rules input moves, appended in sou
 after the target queue. Any delivery baseline, timestamp, verdict or settlement evidence
 refuses the switch (including manual Fresh) with `standing_resume_delivery_pending`.
 Resolve that input using existing queue controls. Transcript and task history stay separate.
+CARD-2685 exception: a manual plain or Fresh Start whose locked hold is `NativeSessionMissing` on the
+current pointer skips only this veto. Never-attempted rows move; unconfirmed Sent and attempted Pending
+rows stay on the old session unchanged (not resent, not deleted) until ordinary queue retention.
+Selection, automatic Fresh and Fresh on any other hold or none keep the veto.
 
 CARD-1379: land queue positions reflect the complete reconciled ready snapshot,
 ordered by original request time and ordinal request ID. During startup or a

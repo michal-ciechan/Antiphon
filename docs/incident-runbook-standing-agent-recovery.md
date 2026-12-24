@@ -10,7 +10,7 @@ Sources:
 - Behaviour: [Standing conversation continuity](session-runtime-invariants.md#standing-conversation-continuity-card-0466) and [ops-http.md](ops-http.md) (the standing-continuity and history-selection paragraphs).
 - Abandon: [antiphon-api.md](antiphon-api.md) at the `POST /api/sessions/{id}/messages/{messageId}/abandon` paragraph.
 
-Product work that does not exist yet is CARD-2685, CARD-2686 and CARD-2687. This guide describes only the routes and flags on this checkout, except the notes marked **Pending CARD-2685 S2**. Those describe planned behaviour from the [CARD-2685 plan](superpowers/plans/2026-12-23-card-2685-standing-agent-recovery-plan.md). They apply only when the served build contains that change: `GET /api/version` reports a SHA that has the landed S2 commit as an ancestor. Until then the surrounding text applies. CARD-2685 S3 replaces each note with final text and records that SHA. It does not map those three cards onto the investigation's open items. That mapping is unverified.
+Product work that does not exist yet is CARD-2686 and CARD-2687. The notes marked **CARD-2685 native-missing start** describe the [CARD-2685](superpowers/plans/2026-12-23-card-2685-standing-agent-recovery-plan.md) change. It applies only once the served build is live with the landed CARD-2685 S2 commit, subject `CARD-2685 S2-green: native-missing plain Start opens a new conversation on the same agent` (pre-land branch commit `34a73a110f2f9a594d4a0abbce52faae2ce710ab`; landing rebases, so find the landed SHA with `git log --grep "CARD-2685 S2-green"` on the rc line). Check `GET /api/version` reports a SHA that has it as an ancestor. An older server still refuses the plain start with `standing_continuity_held` and returns no `startNotice`; that is the "not active" signal. Until then the surrounding text applies. This guide does not map those cards onto the investigation's open items. That mapping is unverified.
 
 ## 1. Recognise it
 
@@ -90,11 +90,11 @@ Only never-attempted pending input moves, in source order, onto the target. Neve
 
 Same-id retry does not switch, so the delivery veto does not apply to `retryContinuity`. It still fails for `NativeSessionMissing` until the provider file exists.
 
-**Pending CARD-2685 S2.** For `NativeSessionMissing` held on the agent's current `persistentSessionId`, the ordinary manual start succeeds: either `{}` or `{"fresh":true}`, which is also what the agent page's Start button sends. It opens a new conversation on the **same agent record**. No second agent and no abandon are needed.
+**CARD-2685 native-missing start** (only on a build with the landed S2 commit, see the top of this guide). For `NativeSessionMissing` held on the agent's current `persistentSessionId`, the ordinary manual start succeeds: either `{}` or `{"fresh":true}`, which is also what the agent page's Start button sends. It opens a new conversation on the **same agent record**. No second agent and no abandon are needed. The server re-reads the hold under its reservation lock; if it changed meanwhile, a plain `{}` refuses `standing_resume_current_changed` and `{"fresh":true}` falls back to the ordinary fresh rules.
 
 - Never-attempted Pending rows move to the new conversation once, in their original order.
 - Unconfirmed Sent rows, and Pending rows with any delivery attempt, stay on the old session unchanged. They are not resent, not deleted and do not block. They remain listed with `deliveryUnconfirmed` until ordinary 30-day queue retention removes them.
-- The response's `startNotice` says it is a new conversation and why, and names the moved count and the left-behind ids. The same sentence is appended to the `StandingFreshSelected` incident. One Warning alert (`StandingNativeMissingNewConversation`) is raised per accepted start.
+- The response's `startNotice` says it is a new conversation and why, and names the moved count and the left-behind ids. The same sentence is appended to the `StandingFreshSelected` incident (clipped to the incident length; the full list stays in `GET /api/sessions/{old}/messages`). One Warning alert, source `agent-control`, title `StandingNativeMissingNewConversation`, dedup key `agent-control:native-missing:{agentId:N}:{incidentId:N}`, is raised after commit per accepted start. A replayed start finds the hold cleared and raises nothing. The alert is lost if the process dies between commit and raise; the incident remains.
 - A queued or current card still refuses with `standing_resume_card_work_pending`.
 - Automatic supervision still holds and never does this.
 - Every other hold reason, `resumeSessionId` selection, and Fresh without this hold keep the delivery veto described above.
@@ -116,7 +116,7 @@ The queue on that session, from `GET /api/sessions/{id}/messages`:
 | 524 | `5ff33843` (prefix) | Pending | 0 |
 | 662 | `a4aefa39` (prefix) | Pending | 0 |
 
-Row 515 alone blocks fresh and any other-id switch with `standing_resume_delivery_pending`. Same-id retry does not. (**Pending CARD-2685 S2:** on a build with that change, 515 no longer blocks a start of this held agent. A plain start would leave 515 on `d1880154…` and move only never-attempted Pending rows. Stop or retire `school-revision-2` first so two agents never run the same assignment. Running that recovery is a separate decision.) That retry ran and then held `NativeSessionMissing`. The three Pending rows are abbreviated in the investigation. Their full ids are unverified here.
+Row 515 alone blocks fresh and any other-id switch with `standing_resume_delivery_pending`. Same-id retry does not. (**CARD-2685 native-missing start:** once the landed S2 build is live, 515 no longer blocks a start of this held agent. A plain start would leave 515 on `d1880154…` and move only never-attempted Pending rows. Stop or retire `school-revision-2` first so two agents never run the same assignment. Running that recovery is a separate decision.) That retry ran and then held `NativeSessionMissing`. The three Pending rows are abbreviated in the investigation. Their full ids are unverified here.
 
 The recovery that day did not abandon 515. It created a second agent. From 17:07, `school-revision-2` (`4b0550da-ab1e-411f-83fd-1e948604c3d5`) was Running on session `02186e49-b7b9-415b-9b62-01437752e06b`. The original stayed Failed, AlwaysOn, ClaudeCode, PtyHost, unsuspended, with no live session. The new record does not own the old transcript, the old queue, or the old native file.
 
@@ -153,7 +153,7 @@ Do not use `recover-always-on` as the proof. It leaves a held seat alone.
 
 Do not `DELETE /api/agents/{id}`. That is a hard delete. It stops a live session first and returns 409 `agent_delete_session_live` if the process is still live. There is no archive.
 
-Do not abandon the Sent row so that fresh will pass, unless an operator accepts that the input may already have been delivered. (**Pending CARD-2685 S2:** for a `NativeSessionMissing` hold on the current pointer this is no longer needed. Use the plain start.)
+Do not abandon the Sent row so that fresh will pass, unless an operator accepts that the input may already have been delivered. (**CARD-2685 native-missing start:** once the landed S2 build is live, this is no longer needed for a `NativeSessionMissing` hold on the current pointer. Use the plain start.)
 
 Do not loop `retryContinuity` on `NativeSessionMissing`. The supervisor already stopped doing that.
 
@@ -161,4 +161,4 @@ Do not edit a native JSONL by hand from this guide. No export or restore command
 
 ## 6. Not in this guide
 
-CARD-2685, CARD-2686 and CARD-2687 are the planned follow-ups. They are not behaviour on this checkout. CARD-2685 is now planned as the native-missing start in section 2's **Pending CARD-2685 S2** note: no backup, no restore, no supersession link and no second record (operator decision 2026-12-23: conversations may be let go after 30 days). The investigation's open items, still without a product command, are: a louder hold and a recovery alert that still fires when no channel qualifies, an orchestrator path that records supersession while abandonment stays operator-only, a check of the runner's verified native path with a private export or restore, and a rehearsed one-fix activation. This file does not specify any of that.
+CARD-2686 and CARD-2687 are the planned follow-ups. They are not behaviour on this checkout. CARD-2685 is the native-missing start in section 2's **CARD-2685 native-missing start** note, live only once its landed S2 build is served: no backup, no restore, no supersession link and no second record (operator decision 2026-12-23: conversations may be let go after 30 days). The investigation's open items, still without a product command, are: a louder hold and a recovery alert that still fires when no channel qualifies, an orchestrator path that records supersession while abandonment stays operator-only, a check of the runner's verified native path with a private export or restore, and a rehearsed one-fix activation. This file does not specify any of that.
