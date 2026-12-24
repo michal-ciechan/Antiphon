@@ -219,16 +219,34 @@ public partial class ChannelReplyDurabilityTests
     private static readonly C0374Death C0374Overloaded = new("server_error", 529, "API Error: 529 Overloaded");
 
     /// <summary>
-    /// One turn as the Grok runner reports it: the prompt, then either the answer and an end_turn
-    /// TurnEnd, or the API-error TurnEnd (stop_reason error, IsApiError), which is a turn boundary
-    /// for the action coordinator (CARD-0281). A Claude stop_sequence stub is not one.
+    /// One turn as the session's runner reports it: the prompt, then the answer or the API-error death.
+    /// Grok dies on a lone TurnEnd (stop_reason error, IsApiError), a coordinator turn boundary
+    /// (CARD-0281). Claude writes one record, so its AssistantText and TurnEnd share a uuid and a
+    /// message id; its stop_sequence stub is not a boundary and is routed by the AssistantText action.
     /// </summary>
     private static async Task<SessionRunnerTranscriptEvent[]> C0374TurnAsync(
-        BridgeQueueHarness h, string prompt, string? answer, C0374Death? death)
+        BridgeQueueHarness h, string prompt, string? answer, C0374Death? death, bool claude = false)
     {
         var seq = await h.CurrentTranscriptMaxSequenceAsync();
         var opened = new SessionRunnerTranscriptEvent(h.SessionId, seq + 1, TranscriptKinds.UserPrompt,
             Guid.NewGuid().ToString("D"), null, h.Clock.GetUtcNow(), "user", prompt, null, null, null, null, null);
+        if (claude)
+        {
+            var uuid = Guid.NewGuid().ToString("D");
+            var messageId = Guid.NewGuid().ToString("D");
+            bool? isApiError = death is null ? null : true;
+            return
+            [
+                opened,
+                new(h.SessionId, seq + 2, TranscriptKinds.AssistantText, uuid, null, null,
+                    "assistant", death?.Text ?? answer, null, null, null, null, null, ApiCallId: messageId,
+                    IsApiError: isApiError, ApiErrorClass: death?.Class, ApiErrorStatus: death?.Status),
+                new(h.SessionId, seq + 3, TranscriptKinds.TurnEnd, uuid, null, null,
+                    "assistant", null, null, null, null, null,
+                    death is null ? TranscriptKinds.StopReasons.EndTurn : "stop_sequence", ApiCallId: messageId,
+                    IsApiError: isApiError, ApiErrorClass: death?.Class, ApiErrorStatus: death?.Status),
+            ];
+        }
         if (death is not null)
             return
             [
@@ -259,13 +277,14 @@ public partial class ChannelReplyDurabilityTests
     /// The due recovery rung fires through <c>FireOneAsync</c> and the real queue; the fake agent
     /// answers the typed resume with <paramref name="answer"/> or dies on <paramref name="death"/>.
     /// </summary>
-    private static async Task C0374FireResumeAsync(BridgeQueueHarness h, string? answer, C0374Death? death)
+    private static async Task C0374FireResumeAsync(
+        BridgeQueueHarness h, string? answer, C0374Death? death, bool claude)
     {
         string? typed = null;
         h.Adapter.OnSubmitted = async submitted =>
         {
             typed = submitted;
-            await h.Runtime.PersistTranscriptAsync(h.SessionId, await C0374TurnAsync(h, submitted, answer, death));
+            await h.Runtime.PersistTranscriptAsync(h.SessionId, await C0374TurnAsync(h, submitted, answer, death, claude));
         };
         await using (var db = CreateContext())
         {
@@ -288,23 +307,34 @@ public partial class ChannelReplyDurabilityTests
     [Arguments("transport")]
     [Arguments("auth")]
     [Arguments("unowned")]
-    public async Task C0374_A_fired_resume_through_the_coordinator_settles_the_owed_chat_once(string next)
+    [Arguments("claude-answer")]
+    [Arguments("claude-auth")]
+    public async Task C0374_A_fired_resume_through_the_coordinator_settles_the_owed_chat_once(string shape)
     {
+        var claude = shape.StartsWith("claude-", StringComparison.Ordinal);
+        var next = claude ? shape["claude-".Length..] : shape;
         await using var h = await CreateHarnessAsync();
         var chatX = await h.BindChannelAsync();
-        await StampGrokAsync(h.SessionId);
+        if (!claude)
+            await StampGrokAsync(h.SessionId);
+        await using (var kinds = CreateContext())
+        {
+            (await kinds.AgentSessions.Where(s => s.Id == h.SessionId).Select(s => s.AgentKind).SingleAsync())
+                .ShouldBe(claude ? AgentKind.ClaudeCode : AgentKind.Grok);
+        }
         const string prompt = "[Telegram \"Family\" — Mike 12:30] what time is dinner";
         var xId = await h.SeedChannelCorrelationAsync(prompt, $"telegram:{chatX}");
 
         // The channel turn dies on a Transient 529.
-        await h.Runtime.PersistTranscriptAsync(h.SessionId, await C0374TurnAsync(h, prompt, null, C0374Overloaded));
+        await h.Runtime.PersistTranscriptAsync(
+            h.SessionId, await C0374TurnAsync(h, prompt, null, C0374Overloaded, claude));
         await C0374DrainAsync(h);
         h.Messaging.SentReplies.ShouldBeEmpty("precondition: the dead turn's withhold sent nothing");
         (await RowAsync(xId)).ChannelReplySettledAt.ShouldBeNull("precondition: the row is still owed");
         await using (var adopted = CreateContext())
         {
             (await adopted.ApiErrorRecoveries.CountAsync(r => r.AgentSessionId == h.SessionId))
-                .ShouldBe(1, "precondition: the coordinator's withhold adopted the death");
+                .ShouldBe(1, "the coordinator's withhold adopted the death");
         }
 
         var transport = new C0374Death(TranscriptKinds.ApiErrorClasses.Transport, null, TransportText);
@@ -332,7 +362,7 @@ public partial class ChannelReplyDurabilityTests
                 "API Error: 401 {\"type\":\"authentication_error\",\"message\":\"OAuth token has expired.\"}"),
             _ => throw new ArgumentOutOfRangeException(nameof(next), next, null),
         };
-        await C0374FireResumeAsync(h, null, death);
+        await C0374FireResumeAsync(h, null, death, claude);
 
         await using var db = CreateContext();
         if (next == "answer")
@@ -340,7 +370,7 @@ public partial class ChannelReplyDurabilityTests
             h.Messaging.SentReplies.ShouldBeEmpty("a retryable death of the resume keeps the row owed");
             (await RowAsync(xId)).ChannelReplySettledAt.ShouldBeNull();
 
-            await C0374FireResumeAsync(h, C0374Answer, null);
+            await C0374FireResumeAsync(h, C0374Answer, null, claude);
             var reply = h.Messaging.SentReplies.ShouldHaveSingleItem("the second resume answers the chat once");
             reply.ConversationId.ShouldBe(chatX);
             reply.Text.ShouldNotBeNull().ShouldContain(C0374Answer);
@@ -363,9 +393,17 @@ public partial class ChannelReplyDurabilityTests
         {
             // A transport death stays on the Transient ladder, so a later resume still answers;
             // the settled row must not get that answer as a second message.
-            await C0374FireResumeAsync(h, C0374Answer, null);
-            h.Messaging.SentReplies.ShouldHaveSingleItem("the notice stays the only message the chat gets");
+            await C0374FireResumeAsync(h, C0374Answer, null, claude);
         }
+        else
+        {
+            // An auth death ends the ladder, so no rung fires; the resume text typed by hand still links.
+            await h.Runtime.PersistTranscriptAsync(h.SessionId,
+                await C0374TurnAsync(h, C0374Settings(h).TransientPrompt, C0374Answer, null, claude));
+            await C0374DrainAsync(h);
+        }
+
+        h.Messaging.SentReplies.ShouldHaveSingleItem("the notice stays the only message the chat gets");
 
         (await db.AgentIncidents.CountAsync(i =>
             i.AgentId == h.AgentId && i.Kind == AgentIncidentKind.ChannelReplyLost)).ShouldBe(1);
