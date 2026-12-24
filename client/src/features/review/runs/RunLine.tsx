@@ -24,7 +24,7 @@ const NEEDS: Partial<Record<GateKind, string>> = { ReviewGate: 'Needs a review',
   DisputedFindings: 'Needs a ruling' }
 const TONE: Record<WaitTone, string> = { late: 'danger', soon: 'warning', ok: 'gray', none: 'gray' }
 
-/** Turns on the two-line rows for the section cards inside it. */
+/** Loads the waiting times for the rows in the section cards inside it. */
 export function RunLinesProvider({ login, now, children }: { login: string; now: number; children: ReactNode }) {
   const queue = useReviewQueue('All', login)
   const value = useMemo(() => ({ items: new Map((queue.data?.items ?? []).map((i) => [i.gate.id, i])), now }), [queue.data, now])

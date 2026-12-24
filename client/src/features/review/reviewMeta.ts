@@ -13,7 +13,6 @@ import type {
   ReviewRunSummaryDto,
   ReviewStage,
   Severity,
-  SlaState,
   WaitingOn,
 } from '../../api/reviewEngine'
 
@@ -192,12 +191,6 @@ export const QUEUE_STATUS_META: Record<QueueItemStatus, { label: string; color: 
   Assigned: { label: 'assigned', color: 'active' },
   InProgress: { label: 'in progress', color: 'cyan' },
   Done: { label: 'done', color: 'success' },
-}, plain)
-
-export const SLA_META: Record<SlaState, { label: string; color: string }> = tolerant({
-  Ok: { label: 'within SLA', color: 'success' },
-  Warn: { label: 'near SLA', color: 'warning' },
-  Breached: { label: 'SLA breached', color: 'danger' },
 }, plain)
 
 /** Display colour for a resolved model name. Unknown models are grey. */

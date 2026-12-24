@@ -135,17 +135,17 @@ If the required list stays unknown, grant the missing read permission or set `Re
 requirements. A repo that deliberately has no CI can set `WaitForChecks: off`. `ci-green` leaves the approval's "not checked" list
 only when at least one awaited check passed and none failed; a `FailedChecksBlock: false` waiver keeps it listed (CARD-2536).
 
-## On the runs list and the review queue (GitHub #283)
+## On the review list (GitHub #283)
 
 Each row carries a small health badge: `✅ clean` (no open finding above the bar and every required check passed on the head),
 otherwise the open findings by severity (`❌ 1 blocker · 2 major`, `⚠️ 1 major · 3 minor`; below-bar and advice findings left out),
 the checks' state (`⏳ CI running (2/4)`, `🔴 CI failed: build`) and `👤 needs approval` at a human gate. Hovering it lists the open
 findings (linked to the run's findings tab), each awaited check with its state (linked to the code host) and the open gate's reasons.
 
-On the runs table, board and sections, an undismissed approval on the newest open gate changes the pink gate label to
+In Groups, List and Board, an undismissed approval on the newest open gate changes the pink gate label to
 `👤 GitHub approval by @lee at abc1234 · gate open`. The SHA identifies the commit Lee approved, which may predate the reviewed
 head. The label omits the SHA if GitHub supplied none. The gate still needs a decision. A missing or dismissed approval leaves
-`👤 needs approval`. The review queue keeps that short label and shows the full note for the row's own gate, including any dismissal.
+`👤 needs approval`.
 
 The list API returns the same: `checks` (the last read on the current head; absent until the run reaches `await-checks` or a
 person's gate, and after a push until it is read again) and `clean`. Filter with `checks:failed`, `checks:pending`, `clean:true` or

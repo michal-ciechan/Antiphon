@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { ReviewSubjectDto } from '../../../api/reviewEngine'
 import { renderWithProviders, screen, userEvent } from '../../../test/utils'
 import { createFakeReviewApi } from '../fake/fakeReviewApi'
-import { ResolvedAuthorNote, ResolvedAuthorTag } from './ResolvedAuthor'
+import { ResolvedAuthorNote } from './ResolvedAuthor'
 
 // GitHub #346: how a service account's pull request was attributed, beside its author.
 const fake = createFakeReviewApi({ latencyMs: 0, now: () => Date.parse('2026-12-18T12:00:00Z') })
@@ -47,7 +47,7 @@ describe('ResolvedAuthor (GitHub #346)', () => {
       authorResolvedBy: 'unknown',
       authorResolution: { by: 'unknown', candidates: [], modelPick: null, modelConfidence: null, modelProblem: null, commitsProblem: null, at: '2026-12-18T11:00:00Z' },
     })
-    const { unmount } = renderWithProviders(<ResolvedAuthorTag subject={unknown} />)
+    const { unmount } = renderWithProviders(<ResolvedAuthorNote subject={unknown} />)
     const tag = screen.getByTestId('review-author-resolution')
     expect(tag).toHaveTextContent('author unknown')
     await userEvent.hover(tag)
@@ -56,11 +56,5 @@ describe('ResolvedAuthor (GitHub #346)', () => {
 
     renderWithProviders(<ResolvedAuthorNote subject={await aSubject({})} />)
     expect(screen.queryByTestId('review-author-resolution')).toBeNull()
-  })
-
-  it('gives the queue the bot and the signal in a compact line', async () => {
-    const subject = await aSubject({ authorLogin: 'grao', openedByLogin: 'antiphon-delegate', authorResolvedBy: 'ticket' })
-    renderWithProviders(<ResolvedAuthorTag subject={subject} />)
-    expect(screen.getByTestId('review-author-resolution')).toHaveTextContent('via @antiphon-delegate · ticket')
   })
 })

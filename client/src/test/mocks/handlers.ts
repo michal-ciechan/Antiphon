@@ -55,7 +55,7 @@ export const ROLE_POLICY_FIXTURE: RolePolicyDto = {
  * Individual tests can override or extend these via server.use().
  */
 export const handlers: HttpHandler[] = [
-  // GitHub #235: the header's Needs me badge polls on every page; nothing needs anyone unless a test says so.
+  // GitHub #235: the menu's Needs you count polls on every page; nothing needs anyone unless a test says so.
   http.get('/api/needs-me/count', () => HttpResponse.json({ count: 0, fleetCount: 0, ids: [], newest: [] })),
   http.get('/api/me', () =>
     HttpResponse.json({ login: 'admin', displayName: null, isOperator: true, teams: [], isBootstrapAdmin: true })),

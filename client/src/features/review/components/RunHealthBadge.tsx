@@ -10,8 +10,8 @@ import { healthParts, openAboveBar } from './runHealth'
  * human gate. Clean only when no finding above the bar is open and every required check passed on the head. The hover card lists the
  * open findings (linked), each required check with its state (linked to the code host) and the open gate with its reasons.
  */
-export function RunHealthBadge({ run, showHostApproval }: { run: ReviewRunSummaryDto; showHostApproval?: boolean }) {
-  const parts = healthParts(run, showHostApproval)
+export function RunHealthBadge({ run }: { run: ReviewRunSummaryDto }) {
+  const parts = healthParts(run)
   if (parts.length === 0) return null
   return (
     <HoverCard width={360} shadow="md" openDelay={250} withinPortal position="bottom-start">

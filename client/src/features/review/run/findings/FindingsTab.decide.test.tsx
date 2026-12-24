@@ -1,7 +1,6 @@
 import { HttpResponse, http } from 'msw'
 import { notifications } from '@mantine/notifications'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { SuggestionContext } from '../../../../shared/suggestions'
 import { server } from '../../../../test/mocks/server'
 import { renderWithProviders, screen, userEvent, waitFor, within } from '../../../../test/utils'
 import { forceReviewApiMode } from '../../reviewApi'
@@ -28,13 +27,10 @@ beforeEach(() => {
 })
 afterEach(() => forceReviewApiMode(null))
 
-const show = (viewer = HUGO, patch: Partial<typeof gate> = {}, open?: string, suggestions: 'all' | ReadonlySet<string> = new Set(),
+const show = (viewer = HUGO, patch: Partial<typeof gate> = {}, open?: string,
   findings = REFUND_FINDINGS) =>
   renderWithProviders(
-    <SuggestionContext.Provider value={suggestions}>
-      <FindingsTab run={{ ...run, gates: [{ ...gate, ...patch }] }} findings={findings} viewer={viewer} now={NOW}
-        initialFindingKey={open} />
-    </SuggestionContext.Provider>,
+    <FindingsTab run={{ ...run, gates: [{ ...gate, ...patch }] }} findings={findings} viewer={viewer} now={NOW} initialFindingKey={open} />,
   )
 
 test('approving over a blocker asks why, folds the row, then records the reason before the decision', async () => {
@@ -72,10 +68,10 @@ test('the author answers in the same place and cannot decide', async () => {
 
 test('a dispute says whether it stops the merge, by the server\'s word and not the severity', () => {
   const says = (blocksMerge: boolean) => REFUND_FINDINGS.map((f) => (f.key === 'F3' ? { ...f, blocksMerge } : f))
-  const { unmount } = show(HUGO, {}, 'F3', new Set(), says(true))
+  const { unmount } = show(HUGO, {}, 'F3', says(true))
   expect(screen.getByTestId('dispute-sides')).toHaveTextContent('stops the merge')
   unmount()
-  show(HUGO, {}, 'F3', new Set(), says(false))
+  show(HUGO, {}, 'F3', says(false))
   expect(screen.getByTestId('dispute-sides')).toHaveTextContent('does not stop the merge')
 })
 

@@ -6,7 +6,7 @@ import { CONTENT, PLAN } from '../features/plans/planSeed'
 import { runIdFor } from '../features/review/fake/seed'
 import { fakeReviewApi } from '../features/review/reviewApi'
 import { ReviewStoryShell } from '../features/review/ReviewStoryShell'
-import { NeedsMePane } from '../features/teamHome/NeedsMePane'
+import { NeedsYouList } from '../features/teamHome/NeedsYouList'
 import { NOW } from '../features/teamHome/teamHomeSeed'
 import { Page } from './ScenarioPage'
 import { PEOPLE, scenarioMeta, step, teamHomeAs } from './scenario'
@@ -34,7 +34,7 @@ export const FindTheDesign: Story = {
   ...step('J4', 1, 'Find the design waiting on me', who, 'See that the ledger writer split waits on my architecture approval'),
   render: () => (
     <Page client={teamHomeAs(who)}>
-      <NeedsMePane now={NOW} />
+      <NeedsYouList now={NOW} />
     </Page>
   ),
 }

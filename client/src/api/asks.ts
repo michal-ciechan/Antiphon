@@ -71,7 +71,7 @@ export interface InboxItemDto {
   readAt: string | null
 }
 
-export type AskListState = 'open' | 'history'
+type AskListState = 'open' | 'history'
 
 const keys = {
   all: ['asks'] as const,

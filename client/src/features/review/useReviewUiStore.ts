@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { QueueScope, ReviewRunStatus, WorkflowGraphDto } from '../../api/reviewEngine'
+import type { ReviewRunStatus, WorkflowGraphDto } from '../../api/reviewEngine'
 
 export type RunsView = 'table' | 'board'
 
@@ -29,7 +29,6 @@ interface WorkflowDraft {
 interface ReviewUiState {
   runsView: RunsView
   runsFilters: RunsFilters
-  queueScope: QueueScope
   /** workflow name → section id → collapsed */
   sectionCollapse: Record<string, Record<string, boolean>>
   /** Drafts live in this browser tab, keyed by run and pinned revision. */
@@ -39,7 +38,6 @@ interface ReviewUiState {
   setRunsView: (view: RunsView) => void
   patchRunsFilters: (patch: Partial<RunsFilters>) => void
   clearRunsFilters: () => void
-  setQueueScope: (scope: QueueScope) => void
   setSectionCollapsed: (workflow: string, sectionId: string, collapsed: boolean) => void
   setAllSectionsCollapsed: (workflow: string, sectionIds: string[], collapsed: boolean) => void
   setWorkflowDraft: (key: string, draft?: WorkflowDraft) => void
@@ -49,14 +47,12 @@ interface ReviewUiState {
 export const useReviewUiStore = create<ReviewUiState>((set) => ({
   runsView: 'table',
   runsFilters: EMPTY_RUNS_FILTERS,
-  queueScope: 'Mine',
   sectionCollapse: {},
   workflowDrafts: {},
   demoSeedUnavailable: false,
   setRunsView: (runsView) => set({ runsView }),
   patchRunsFilters: (patch) => set((s) => ({ runsFilters: { ...s.runsFilters, ...patch } })),
   clearRunsFilters: () => set((s) => ({ runsFilters: { ...EMPTY_RUNS_FILTERS, q: s.runsFilters.q, repo: s.runsFilters.repo } })),
-  setQueueScope: (queueScope) => set({ queueScope }),
   setSectionCollapsed: (workflow, sectionId, collapsed) =>
     set((s) => ({ sectionCollapse: { ...s.sectionCollapse, [workflow]: { ...s.sectionCollapse[workflow], [sectionId]: collapsed } } })),
   setAllSectionsCollapsed: (workflow, sectionIds, collapsed) =>

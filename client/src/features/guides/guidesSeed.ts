@@ -14,7 +14,7 @@ function guide(id: string, title: string, summary: string, when: string, repoSco
 }
 
 export const GUIDES: GuideSummaryDto[] = [
-  guide('get-started', 'Get started', 'What Antiphon is, and the three things on the home page: Needs me, My changes and My work in flight.',
+  guide('get-started', 'Get started', 'What Antiphon is, and the three things on the home page: Needs you, My changes and My work in flight.',
     'Your first day: read it before anything else.', false),
   guide('add-a-repo', 'Add a repo', "Connect GitHub, have Antiphon follow a repo's pull requests, and add the repo's review layer (.antiphon/review/).",
     'When Antiphon does not show your repo yet, or reviews none of its pull requests.', true),
@@ -29,7 +29,7 @@ export const GUIDES: GuideSummaryDto[] = [
     'When you want to see where a merged change is (dev, beta, production), gate promotions, or get a rollback proposed.', true),
   guide('teams-and-people', 'Teams and people', "GitHub team sync, an operator's include and exclude overrides, and who is an operator.",
     "When team lenses, team approvers or the review queue's Teams view do not know your teams, or someone needs operator rights.", false),
-  guide('notifications', 'Notifications', 'Browser push for new Needs me items, linked Slack and Telegram accounts, quiet hours and digests.',
+  guide('notifications', 'Notifications', 'Browser push for new Needs you items, linked Slack and Telegram accounts, quiet hours and digests.',
     'When you want to hear about what needs you without keeping Antiphon open.', false),
   guide('agents-and-runners', 'Agents and runners', 'BYOA keys for your own agent, runners on other machines, and the credentials agents use.',
     'When you want your own coding agent to act in Antiphon for you, or an operator is adding machines or model credentials.', false),

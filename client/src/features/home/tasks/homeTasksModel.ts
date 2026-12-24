@@ -1,4 +1,3 @@
-import type { AgentSummaryDto } from '../../../api/agents'
 import type {
   AgentTaskPipelineDto,
   AgentTaskPipelineHolderDto,
@@ -11,23 +10,11 @@ import type {
 } from '../../../api/agentTasks'
 import type { AttentionItemDto, AttentionKind } from '../../../api/attention'
 import type { CardStatus } from '../../../api/boards'
-import type { HomeTaskGroup, HomeTaskHumanReason, HomeTaskItemDto, HomeTaskSource } from '../../../api/homeTasks'
+import type { HomeTaskGroup, HomeTaskItemDto } from '../../../api/homeTasks'
 import { STATE_COLORS } from '../../board/boardVisuals'
 import { formatDuration, STATUS_COLOR } from '../../delegations/taskVisuals'
 import { routingPinChip } from '../../orchestrator/pipelineStageModel'
 import { normalizeDir } from '../projectGrouping'
-
-export const SOURCE_LABEL: Record<HomeTaskSource, string> = {
-  Card: 'Card',
-  Delegation: 'Task',
-}
-
-export const HUMAN_REASON_LABEL: Record<HomeTaskHumanReason, string> = {
-  Decision: 'Needs decision',
-  Question: 'Question',
-  Gate: 'Gate',
-  Review: 'Review',
-}
 
 export const STATE_COLOR: Record<CardStatus | AgentTaskStatus, string> = {
   ...STATE_COLORS,
@@ -135,12 +122,6 @@ export function questionFor(item: HomeTaskItemDto, attentionItems: AttentionItem
   return blocked ? firstLine(blocked.evidence) : null
 }
 
-export function workerAgent(item: HomeTaskItemDto, agents: AgentSummaryDto[]): AgentSummaryDto | null {
-  const agentId = item.worker?.agentId
-  if (!agentId) return null
-  return agents.find((agent) => agent.id === agentId) ?? null
-}
-
 const OPEN_WORKER: ReadonlySet<AgentTaskStatus> = new Set(['Queued', 'Dispatched', 'Working', 'Blocked'])
 
 export function isSpawnable(item: HomeTaskItemDto): boolean {
@@ -148,11 +129,6 @@ export function isSpawnable(item: HomeTaskItemDto): boolean {
   if (item.ownerAgentId != null) return false
   if (item.state === 'Done' || item.state === 'Canceled') return false
   return !(item.worker && OPEN_WORKER.has(item.worker.status))
-}
-
-export function isAnswerable(item: HomeTaskItemDto): boolean {
-  if (item.source === 'Delegation') return item.state === 'Blocked'
-  return item.worker?.status === 'Blocked'
 }
 
 /**
@@ -200,7 +176,7 @@ export function runningSince(item: HomeTaskItemDto): string | null {
   return item.worker?.dispatchedAt ?? item.startedAt ?? item.createdAt
 }
 
-export type HomeTaskPipelineRow =
+type HomeTaskPipelineRow =
   | AgentTaskPipelineInFlightDto
   | AgentTaskPipelineQueuedDto
   | AgentTaskPipelineReadyDto

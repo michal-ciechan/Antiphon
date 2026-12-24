@@ -25,6 +25,12 @@ afterEach(() => {
   window.history.replaceState(null, '', '/')
 })
 
+/** The switch is in the Filters menu. */
+async function openFilters() {
+  await userEvent.setup().click(await screen.findByRole('button', { name: /^Filters/ }))
+  return screen.findByTestId('review-runs-show-finished')
+}
+
 describe('GH116 show finished runs', () => {
   it('GH116_default_view_asks_for_active_runs_and_counts_the_hidden_ones', async () => {
     const list = vi.spyOn(fakeReviewApi, 'listRuns')
@@ -34,8 +40,8 @@ describe('GH116 show finished runs', () => {
 
     renderWithProviders(<ReviewRunsPage />)
 
-    expect(await screen.findByTestId('review-runs-finished-count')).toHaveTextContent(`${expected} finished hidden`)
-    expect(screen.getByTestId('review-runs-show-finished')).not.toBeChecked()
+    expect(await screen.findByText(new RegExp(` ${expected} finished hidden `))).toBeInTheDocument()
+    expect(await openFilters()).not.toBeChecked()
     expect(list).toHaveBeenCalledWith(expect.objectContaining({ active: true }))
     expect(list.mock.calls.every(([filter]) => filter?.active === true)).toBe(true)
     expect(screen.queryByRole('checkbox', { name: /^Merged/ })).not.toBeInTheDocument()
@@ -45,14 +51,14 @@ describe('GH116 show finished runs', () => {
   it('GH116_toggle_shows_finished_writes_url_and_local_storage', async () => {
     const list = vi.spyOn(fakeReviewApi, 'listRuns')
     renderWithProviders(<ReviewRunsPage />)
-    const toggle = await screen.findByTestId('review-runs-show-finished')
+    const toggle = await openFilters()
 
     await userEvent.setup().click(toggle)
 
     await waitFor(() => expect(window.location.search).toBe('?finished=show'))
     expect(window.localStorage.getItem(SHOW_FINISHED_STORAGE_KEY)).toBe('show')
     await waitFor(() => expect(list).toHaveBeenCalledWith(expect.objectContaining({ active: undefined })))
-    expect(await screen.findByTestId('review-runs-finished-count')).toHaveTextContent(/finished shown/)
+    expect(screen.queryByText(/finished hidden/)).not.toBeInTheDocument()
     expect(screen.getByTestId('review-runs-show-finished')).toBeChecked()
   })
 
@@ -63,7 +69,7 @@ describe('GH116 show finished runs', () => {
 
     renderWithProviders(<ReviewRunsPage />)
 
-    expect(await screen.findByTestId('review-runs-show-finished')).not.toBeChecked()
+    expect(await openFilters()).not.toBeChecked()
     expect(list.mock.calls.every(([filter]) => filter?.active === true)).toBe(true)
     expect(window.location.search).toBe('?finished=hide')
   })
@@ -74,7 +80,7 @@ describe('GH116 show finished runs', () => {
 
     renderWithProviders(<ReviewRunsPage />)
 
-    expect(await screen.findByTestId('review-runs-show-finished')).toBeChecked()
+    expect(await openFilters()).toBeChecked()
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('finished')).toBe('show'))
     expect(new URLSearchParams(window.location.search).get('gate')).toBe('MergeGate')
   })
@@ -87,7 +93,7 @@ describe('GH116 show finished runs', () => {
       throw new Error('blocked')
     })
     renderWithProviders(<ReviewRunsPage />)
-    const toggle = await screen.findByTestId('review-runs-show-finished')
+    const toggle = await openFilters()
     expect(toggle).not.toBeChecked()
 
     await userEvent.setup().click(toggle)

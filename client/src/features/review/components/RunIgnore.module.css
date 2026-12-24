@@ -10,11 +10,3 @@ tr:focus-within .rowAction,
 .rowAction[data-ignored='true'] {
   opacity: 1;
 }
-
-.ignoredRow {
-  opacity: 0.55;
-}
-
-.othersIgnoredRow {
-  background-color: var(--mantine-color-dark-6);
-}

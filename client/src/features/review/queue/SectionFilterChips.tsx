@@ -4,7 +4,7 @@ import { useSearchParams } from 'react-router'
 import type { ReviewRunSummaryDto } from '../../../api/reviewEngine'
 import { SAVED_PARAM, savedKeysOf, sectionKeysOf, useSectionView } from './queueSections'
 
-/** Suggestion `runs-saved-filters`: the custom sections as filter chips, each with how many of `runs` it matches. */
+/** The configured and own sections (GitHub #281) as filter chips, each with how many of `runs` it matches. */
 export function SectionFilterChips({ runs }: { runs: ReviewRunSummaryDto[] }) {
   const { custom, removeSection } = useSectionView()
   const [params, setParams] = useSearchParams()

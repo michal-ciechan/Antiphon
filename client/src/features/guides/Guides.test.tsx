@@ -7,7 +7,7 @@ import { server } from '../../test/mocks/server'
 import { renderWithProviders } from '../../test/utils'
 import type { GuidePromptDto, GuideSetupDto, GuideSetupItemDto, GuidesDto, GuideSummaryDto } from '../../api/guides'
 import { Layout } from '../../shared/Layout'
-import { NeedsMeList } from '../teamHome/NeedsMePane'
+import { NeedsYouList } from '../teamHome/NeedsYouList'
 import { GuidePage } from './GuidePage'
 import { GuidesPage } from './GuidesPage'
 import { BuiltinFlowHint, HomeNextSteps, HomeSetupChecklist } from './HomeNextSteps'
@@ -206,10 +206,9 @@ describe('GitHub #241: the Guides page', () => {
 })
 
 describe('GitHub #241: help on every page', () => {
-  it('the header links the Guides page', async () => {
+  it('the menu links the Guides page', async () => {
     renderWithProviders(<Layout />)
-    await waitFor(() => expect(screen.getByTestId('header-guides')).toHaveAttribute('href', '/guides'))
-    expect(screen.getByRole('link', { name: 'Guides' })).toBe(screen.getByTestId('header-guides'))
+    expect(await screen.findByRole('link', { name: 'Guides' })).toHaveAttribute('href', '/guides')
   })
 })
 
@@ -254,15 +253,15 @@ describe('GitHub #241: home empty states link their guides', () => {
     expect(screen.queryByTestId('home-next-steps')).toBeNull()
   })
 
-  it('an empty Needs me says what will show up there', () => {
-    renderWithProviders(
-      <NeedsMeList
-        now={Date.parse('2026-12-13T12:00:00Z')}
-        data={{ login: 'alice', displayName: null, isOperator: false, teams: [], lens: 'me', items: [], fleet: null, count: 0, generatedAt: '2026-12-13T12:00:00Z' }}
-      />,
+  it('an empty list says what will show up there', async () => {
+    server.use(
+      http.get('/api/needs-me', () => HttpResponse.json({ login: 'alice', displayName: null, isOperator: false, teams: [], lens: 'me', items: [],
+        fleet: null, count: 0, generatedAt: '2026-12-13T12:00:00Z' })),
+      http.get('/api/inbox', () => HttpResponse.json([])),
+      http.get('/api/push/config', () => HttpResponse.json({ enabled: false, publicKey: null })),
     )
-    const help = screen.getByTestId('needs-me-empty-help')
-    expect(help).toHaveTextContent('Reviews of your pull requests')
+    renderWithProviders(<NeedsYouList now={Date.parse('2026-12-13T12:00:00Z')} />)
+    const help = await screen.findByText(/Reviews to decide, fixes, questions from agents/)
     expect(within(help).getByRole('link', { name: 'Get started' })).toHaveAttribute('href', '/guides/get-started')
   })
 })

@@ -17,7 +17,6 @@ import { currentReviewApiMode, forceReviewApiMode } from '../review/reviewApi'
 import { COCKPIT_ROUTES, keyOfJob } from './cockpit/cockpitSeed'
 import { AWAY_LAST_SEEN_KEY } from './awayDelta'
 import { HomePage } from './HomePage'
-import { MobileHomePage } from './MobileHomePage'
 // CONTRACT fixtures: captured (and drift-guarded) by tests/Antiphon.E2E/ContractSnapshotTests against the real backend.
 import agentTasksFixture from '../../test/fixtures/contract/agent-tasks.json'
 import attentionFixture from '../../test/fixtures/contract/attention.json'
@@ -26,11 +25,11 @@ import homeTasksFixture from '../../test/fixtures/contract/home-tasks.json'
 import pipelineFixture from '../../test/fixtures/contract/pipeline.json'
 
 /**
- * GitHub #240: Home (`/cockpit`) and the mobile home, seeded from contract fixtures (the repo's no-MSW convention): the agent tasks,
- * the home tasks rail, the pipeline, the attention rows and the recent cards. No agent is registered and no plan catalog resolves, so
+ * GitHub #240: Home (`/cockpit`) and the same on a phone, seeded from contract fixtures (the repo's no-MSW convention): the agent tasks,
+ * the home tasks, the pipeline, the attention rows and the recent cards. No agent is registered and no plan catalog resolves, so
  * those panes show their empty states rather than invented rows.
  */
-// The fixtures' instants are fixed; pin the clock to them (one story per page load, as TasksSection's stories do).
+// The fixtures' instants are fixed; pin the clock to them (one story per page load).
 const NOW = Date.parse('2026-02-03T09:14:00Z')
 
 function seeded(): QueryClient {
@@ -68,13 +67,13 @@ export default meta
 
 type Story = StoryObj
 
-/** The desktop workspace: projects, the tasks rail and the delegate box. */
+/** The desktop workspace: the project, the job list and the overview. */
 export const Desktop: Story = { render: () => <HomePage /> }
 
-/** The mobile home at phone width: the glance (blocked, broken, to review), in motion, and what changed while away. */
+/** The cockpit at phone width: the job list, then what changed while away. */
 export const MobileHome: Story = {
   globals: { viewport: { value: 'iphone12' } },
-  render: () => <MobileHomePage />,
+  render: () => <HomePage />,
 }
 
 /** A busy afternoon inside the app's own frame: 13 agents and 18 jobs in every state, with nothing chosen yet. */
@@ -94,7 +93,7 @@ export const BusyFileOpen: Story = {
   },
 }
 
-/** A question on a phone. Today's phone page has no place for a chosen job, so it shows its list. */
+/** A question on a phone. */
 export const BusyQuestionOnPhone: Story = { ...BusyQuestionChosen, globals: { viewport: { value: 'iphone12' } } }
 
 /** The busy afternoon on a phone. */

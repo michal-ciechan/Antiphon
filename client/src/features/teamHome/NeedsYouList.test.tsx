@@ -1,10 +1,9 @@
 import { http, HttpResponse } from 'msw'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { SuggestionContext } from '../../shared/suggestions'
 import { server } from '../../test/mocks/server'
 import { renderWithProviders, screen, userEvent, waitFor, within } from '../../test/utils'
 import { NOW } from '../agents/agentsSeed'
-import { NeedsMePane } from './NeedsMePane'
+import { NeedsYouList } from './NeedsYouList'
 import { veryBusyNeeds } from './needsYouSeed'
 
 beforeEach(() => {
@@ -17,7 +16,7 @@ beforeEach(() => {
   )
 })
 
-const pane = () => renderWithProviders(<SuggestionContext.Provider value="all"><NeedsMePane now={NOW} /></SuggestionContext.Provider>)
+const pane = () => renderWithProviders(<NeedsYouList now={NOW} />)
 
 describe('Needs you', () => {
   it('answers a card decision with one of its options', async () => {

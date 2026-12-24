@@ -1,5 +1,5 @@
 import type { StoryObj } from '@storybook/react'
-import { NeedsMePane } from '../features/teamHome/NeedsMePane'
+import { NeedsYouList } from '../features/teamHome/NeedsYouList'
 import { NOW } from '../features/teamHome/teamHomeSeed'
 import { TeamHomePage } from '../features/teamHome/TeamHomePage'
 import { InboxPage } from './InboxPage'
@@ -26,7 +26,7 @@ export const ActOnTopItem: Story = {
   ...step('J1', 2, 'Act on the top item', who, 'Approve, answer or decide the most urgent item in one click from the list'),
   render: () => (
     <Page client={teamHomeAs(who)}>
-      <NeedsMePane now={NOW} />
+      <NeedsYouList now={NOW} />
     </Page>
   ),
 }

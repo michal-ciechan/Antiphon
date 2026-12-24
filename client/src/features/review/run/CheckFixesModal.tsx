@@ -1,12 +1,10 @@
-import { Alert, Button, Group, Modal, Stack, Text, Textarea, Tooltip } from '@mantine/core'
+import { Alert, Button, Group, Modal, Stack, Text, Textarea } from '@mantine/core'
 import { notifications } from '@mantine/notifications'
 import { useState } from 'react'
-import { TbChecklist } from 'react-icons/tb'
-import type { ReviewRunSummaryDto } from '../../../api/reviewEngine'
 import { ReviewProblemText } from '../components/ReviewProblem'
 import { reviewProblem } from '../reviewErrors'
 import { useCheckFixes } from '../useReview'
-import { canCheckFixes, fixCheckResultText } from './fixCheck'
+import { fixCheckResultText } from './fixCheck'
 
 /** The server's limit on a steer prompt. */
 const MAX_STEER = 4000
@@ -73,22 +71,5 @@ export function CheckFixesModal({ runId, opened, onClose }: { runId: string; ope
       {/* mounted only while open, so each opening starts from a clean form and no stale refusal */}
       {opened && <CheckFixesForm runId={runId} onDone={onClose} />}
     </Modal>
-  )
-}
-
-/** GitHub #320: the Check fixes button and its modal, on the run page and in each queue row. */
-export function CheckFixesButton({ run, size = 'xs' }: { run: ReviewRunSummaryDto; size?: 'xs' | 'compact-xs' }) {
-  const [open, setOpen] = useState(false)
-  if (!canCheckFixes(run)) return null
-  return (
-    <>
-      <Tooltip label="Checks which findings the latest commits fixed, without a review round" withArrow openDelay={300}>
-        <Button size={size} variant="default" leftSection={<TbChecklist size={size === 'xs' ? 14 : 12} />} onClick={() => setOpen(true)}
-          data-testid="review-run-check-fixes">
-          Check fixes
-        </Button>
-      </Tooltip>
-      <CheckFixesModal runId={run.id} opened={open} onClose={() => setOpen(false)} />
-    </>
   )
 }

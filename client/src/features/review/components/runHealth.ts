@@ -14,7 +14,7 @@ export function openAboveBar(run: ReviewRunSummaryDto): number {
 }
 
 /** The badge's segments, in order: clean, or findings by severity, the checks' state and an open human gate. */
-export function healthParts(run: ReviewRunSummaryDto, showHostApproval = true): HealthPart[] {
+export function healthParts(run: ReviewRunSummaryDto): HealthPart[] {
   const parts: HealthPart[] = []
   if (run.clean) parts.push({ key: 'clean', label: '✅ clean', color: 'success' })
   else if (openAboveBar(run) > 0) {
@@ -37,7 +37,7 @@ export function healthParts(run: ReviewRunSummaryDto, showHostApproval = true): 
   } else if (segment) parts.push(segment)
   if (run.status === 'AtGate' && run.openGate) {
     const note = run.openGate.hostApproval
-    const label = showHostApproval && note && !note.dismissedAt
+    const label = note && !note.dismissedAt
       ? `👤 GitHub approval by @${note.login}${note.commitSha ? ` at ${shortSha(note.commitSha)}` : ''} · gate open`
       : '👤 needs approval'
     parts.push({ key: 'gate', label, color: 'pink' })

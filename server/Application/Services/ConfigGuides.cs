@@ -43,7 +43,7 @@ public static partial class ConfigGuides
     public static IReadOnlyList<ConfigGuide> All { get; } =
     [
         new("get-started", "Get started",
-            "What Antiphon is, and the three things on the home page: Needs me, My changes and My work in flight.",
+            "What Antiphon is, and the three things on the home page: Needs you, My changes and My work in flight.",
             "Your first day: read it before anything else.", false, """
             # Configuration guide: get started
 
@@ -55,7 +55,7 @@ public static partial class ConfigGuides
 
             Open {{BASE_URL}}/. You are signed in with GitHub; your login and teams are at the top.
 
-            - **Needs me**: everything waiting on you, oldest and most urgent first. Review gates on your pull requests,
+            - **Needs you**: everything waiting on you, by what you have to do, oldest first. Review gates on your pull requests,
               architecture approvals, questions from agents, decisions on your cards, promotions and rollbacks. Each row has its
               action inline (Approve, Answer, Take, Decide). The lens switches between Me, My team and Everyone.
             - **My changes**: your open pull requests, with the stage each one is at, who it waits on, open findings and failed
@@ -63,7 +63,7 @@ public static partial class ConfigGuides
             - **My work in flight**: the cards and agent tasks you own.
             - **Team flow**: your team's changes counted at each stage of their flow.
 
-            The Needs me count in the header is on every page. "Notify me" turns on a push for each new item.
+            The Needs you count in the menu is on every page. "Notify me" turns on a push for each new item.
 
             The same answers as JSON: `GET {{BASE_URL}}/api/needs-me`, `GET {{BASE_URL}}/api/my-changes`, `GET {{BASE_URL}}/api/me`.
 
@@ -358,7 +358,7 @@ public static partial class ConfigGuides
 
         new("teams-and-people", "Teams and people",
             "GitHub team sync, an operator's include and exclude overrides, and who is an operator.",
-            "When team lenses, team approvers or the review queue's Teams view do not know your teams, or someone needs operator rights.",
+            "When team lenses, team approvers or the review list's team sections do not know your teams, or someone needs operator rights.",
             false, """
             # Configuration guide: teams and people
 
@@ -366,9 +366,9 @@ public static partial class ConfigGuides
 
             An operator names the GitHub organisation (`TeamHome:TeamSync:Organization` on the server). Antiphon reads its teams and
             members every day, and within seconds of a team or membership webhook. A team is known as `slug` and `org/slug`, so a
-            flow's `approvers: { team: payments-core }` and the Needs me My team lens both find it.
+            flow's `approvers: { team: payments-core }` and the Needs you list's My team lens both find it.
 
-            - See them: the review queue's Teams view ({{BASE_URL}}/review-queue) or `GET {{BASE_URL}}/api/teams`.
+            - See them: the "Waiting for" sections of the review list ({{BASE_URL}}/reviews) or `GET {{BASE_URL}}/api/teams`.
             - Sync now (operators): `POST {{BASE_URL}}/api/teams/sync`.
             - Override one membership (operators): `PUT {{BASE_URL}}/api/teams/{key}/members/{login}` with
               `{ "override": "Include", "reason": "..." }` or `"Exclude"` (null clears it). An override survives every sync; GitHub
@@ -376,7 +376,7 @@ public static partial class ConfigGuides
 
             ## People and operators
 
-            Everyone who signs in gets a person record from their GitHub login. Operators see the Fleet group in Needs me and get
+            Everyone who signs in gets a person record from their GitHub login. Operators see stuck machines in Needs you and get
             unowned decisions and questions. Operators are the instance's admin, the logins in `TeamHome:Operators`, and anyone an
             operator marks: `PUT {{BASE_URL}}/api/people/{login}/operator` with `{ "isOperator": true }`. `GET {{BASE_URL}}/api/people`
             lists everyone.
@@ -387,18 +387,18 @@ public static partial class ConfigGuides
             """),
 
         new("notifications", "Notifications",
-            "Browser push for new Needs me items, linked Slack and Telegram accounts, quiet hours and digests.",
+            "Browser push for new Needs you items, linked Slack and Telegram accounts, quiet hours and digests.",
             "When you want to hear about what needs you without keeping Antiphon open.", false, """
             # Configuration guide: notifications
 
             ## In the browser
 
-            On the home page, **Notify me** subscribes this browser. Each new Needs me item then raises one notification that opens
+            On the home page, **Notify me** subscribes this browser. Each new Needs you item then raises one notification that opens
             it. On a phone, add Antiphon to the home screen first.
 
             ## In Slack or Telegram
 
-            Open {{BASE_URL}}/inbox, then **Chat accounts**:
+            Open {{BASE_URL}}/inbox, then **How questions reach you**:
             - **Link a chat account** gives a one-time code (`POST {{BASE_URL}}/api/asks/links/code`). Send `/link <code>` to the
               Antiphon bot in Slack or Telegram. Asks then reach you there, and you can answer them in the chat.
             - `POST {{BASE_URL}}/api/asks/smoke-test` (signed in) sends you a test ask and reports each hop.

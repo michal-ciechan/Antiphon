@@ -267,7 +267,7 @@ public sealed class NeedsMeService(
         };
         return new NeedsMeItemDto($"ask:{ask.Id:D}", "Ask", kind, ask.Title, FirstLine(ask.Body), link, ask.CreatedAt,
             ask.ExpiresAt is { } expires && expires - DateTime.UtcNow < TimeSpan.FromHours(4) ? "Warn" : null,
-            null, null, null, "me", answer, [answer, new NeedsMeActionDto("open", "Open", null, link)]);
+            null, null, null, "me", answer, [answer, new NeedsMeActionDto("open", "Open", null, link)], WholeText(ask.Body));
     }
 
     private static NeedsMeItemDto DecisionItem(AttentionItemDto row, string? owner, string audience)
@@ -277,7 +277,7 @@ public sealed class NeedsMeService(
             NeedsText: true, TextField: "answer");
         return new NeedsMeItemDto($"card:{row.CardId:D}", "CardDecision", NeedsMeKind.Decision, row.Title,
             FirstLine(row.Evidence) ?? row.Headline, link, row.SinceUtc ?? DateTime.UtcNow, null, null, null, owner, audience,
-            decide, [decide, new NeedsMeActionDto("open", "Open card", null, link)]);
+            decide, [decide, new NeedsMeActionDto("open", "Open card", null, link)], WholeText(row.Evidence));
     }
 
     private static NeedsMeItemDto QuestionItem(AttentionItemDto row, string? owner, string audience)
@@ -287,8 +287,19 @@ public sealed class NeedsMeService(
             NeedsText: true, Body: new Dictionary<string, object?> { ["origin"] = "Web" }, TextField: "message");
         return new NeedsMeItemDto($"task:{row.TaskId:D}", "AgentQuestion", NeedsMeKind.Question, row.Title,
             FirstLine(row.Evidence) ?? row.Headline, link, row.SinceUtc ?? DateTime.UtcNow, null, null, null, owner, audience,
-            reply, [reply, new NeedsMeActionDto("open", "Open", null, link)]);
+            reply, [reply, new NeedsMeActionDto("open", "Open", null, link)], WholeText(row.Evidence));
     }
+
+    /// <summary>What was asked, in full; null when <see cref="FirstLine"/> already says all of it.</summary>
+    internal static string? WholeText(string? text)
+    {
+        var whole = text?.ReplaceLineEndings("\n").Trim();
+        if (string.IsNullOrEmpty(whole) || whole == FirstLine(whole))
+            return null;
+        return whole.Length > MaxQuestionChars ? whole[..MaxQuestionChars] + "…" : whole;
+    }
+
+    private const int MaxQuestionChars = 4_000;
 
     private static string? FirstLine(string? text)
     {

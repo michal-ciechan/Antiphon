@@ -207,18 +207,17 @@ public class ReviewEngineE2ETests
                 .ToList();
             iterations.ShouldBe([(1, 1, "manual"), (2, 2, "push")]);
 
-            // 6. Another viewer finds the gate in the queue and approves it.
+            // 6. Another viewer finds the gate in the review list and approves it.
             reviewerContext = await _browser.Browser.NewContextAsync(new BrowserNewContextOptions
             {
                 ExtraHTTPHeaders = new Dictionary<string, string> { ["X-Review-Viewer"] = ReviewEngineScenario.Reviewer },
             });
             reviewer = await reviewerContext.NewPageAsync();
             diagnostics.Attach(reviewer);
-            await reviewer.GotoAsync($"{_app.PlaywrightAddress}/review-queue");
-            await reviewer.GetByRole(AriaRole.Tab, new() { NameRegex = new Regex("^All") }).ClickAsync();
-            var row = reviewer.GetByTestId($"review-queue-row-{runId}");
+            await reviewer.GotoAsync($"{_app.PlaywrightAddress}/reviews?group=sections&collapsed=none");
+            var row = reviewer.Locator($"[data-testid=review-run-section-row][data-run='{runId}']").First;
             await Expect(row).ToBeVisibleAsync(new() { Timeout = 15_000 });
-            await Expect(row).ToContainTextAsync("Approval gate");
+            await Expect(row).ToContainTextAsync("Needs approval");
             await row.GetByRole(AriaRole.Link, new() { Name = "Release the lease after the save" }).ClickAsync();
             await Expect(reviewer).ToHaveURLAsync(new Regex($"/reviews/{runId}$"));
 

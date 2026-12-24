@@ -8,7 +8,7 @@ import { ReviewQueuePage } from '../review/ReviewQueuePage'
 import { LENS_STORAGE_KEY } from './needsMeVisuals'
 import { veryBusyRoutes } from './needsYouSeed'
 
-/** The three pages that list what waits for a person (`/attention`, `/review-queue`, `/inbox`), on the same busy day. */
+/** The addresses that open the list on one kind (`/attention`, `/review-queue`, `/inbox`), on the same busy day. */
 const meta: Meta = {
   title: 'Home/Needs you, the other pages',
   parameters: { layout: 'fullscreen', now: NOW },

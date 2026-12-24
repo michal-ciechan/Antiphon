@@ -3,7 +3,6 @@ import { afterEach, beforeEach, expect, test } from 'vitest'
 import type { FindingEventDto } from '../../../../api/reviewEngine'
 import { renderWithProviders, screen, settleQueries, userEvent, waitFor } from '../../../../test/utils'
 import { server } from '../../../../test/mocks/server'
-import { SuggestionContext } from '../../../../shared/suggestions'
 import { forceReviewApiMode } from '../../reviewApi'
 import { ReplyIntentLine } from './ReplyIntentLine'
 
@@ -76,7 +75,7 @@ test('GH382_a_claim_nothing_backs_says_so_and_can_be_corrected', async () => {
       pick: 'Fixed', note: 'The reply names no commit; the next fix check decides.',
     },
   }
-  renderWithProviders(<SuggestionContext.Provider value="all"><ReplyIntentLine runId="r1" findingId="f1" event={claimed} /></SuggestionContext.Provider>)
+  renderWithProviders(<ReplyIntentLine runId="r1" findingId="f1" event={claimed} />)
   expect(screen.getByTestId('review-reply-intent-note')).toHaveTextContent('Classifier answered fixed. The reply names no commit; the next fix check decides.')
   expect(screen.getByTestId('review-reply-intent-label')).toHaveTextContent('Read as: Says fixed, not verified')
   await userEvent.click(screen.getByTestId('review-reply-intent-correct'))

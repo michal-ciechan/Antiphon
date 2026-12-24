@@ -5,16 +5,16 @@ import { expect, userEvent, within } from 'storybook/test'
 import { PEOPLE_ROUTES, storyClient } from '../../shared/chromeSeed'
 import { NEVER, status, stubApi, type StubRoutes } from '../../stories/support/stubApi'
 import { BUSY_ITEMS, needsMe, STORY_NOW } from './needsMeSeed'
-import { NeedsMePane } from './NeedsMePane'
+import { NeedsYouList } from './NeedsYouList'
 import { NOW } from '../agents/agentsSeed'
 import { LENS_STORAGE_KEY } from './needsMeVisuals'
 import { veryBusyRoutes } from './needsYouSeed'
 
-/** Needs me on its own, for the days the home page's story does not show: a full one, an empty one, and when it cannot load. */
-const meta: Meta<typeof NeedsMePane> = {
-  title: 'Home/Needs me',
+/** The list of what needs you on its own, for the days the home page's story does not show: a full one, an empty one, and when it cannot load. */
+const meta: Meta<typeof NeedsYouList> = {
+  title: 'Home/Needs you',
   parameters: { layout: 'fullscreen' },
-  component: NeedsMePane,
+  component: NeedsYouList,
   args: { now: STORY_NOW },
   decorators: [
     (Story) => (
@@ -30,7 +30,7 @@ const meta: Meta<typeof NeedsMePane> = {
 }
 export default meta
 
-type Story = StoryObj<typeof NeedsMePane>
+type Story = StoryObj<typeof NeedsYouList>
 
 function answers(needs: StubRoutes[string], more: StubRoutes = {}) {
   return () => {

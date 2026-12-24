@@ -15,7 +15,7 @@ personal key. The design is [plan.md](plan.md); the route contract is [api.md](a
    export ANTIPHON_API_KEY='byoa_…'
    ```
 
-3. **On any page, click the BYOA button** (the robot with a question mark, in the header) or press
+3. **On any page, click the BYOA button** (the robot with a question mark, at the bottom of the menu; **Ask AI** under **More** on a phone) or press
    **Alt+Shift+B** (Option+Shift+B on a Mac). The drawer shows the exact prompt it will copy.
 4. Choose what to include (**Bodies**, **Diffs**, **Selected items only**; the size updates), then
    **Copy prompt** and paste it into your agent. **Copy JSON** copies the same context as JSON.
@@ -109,7 +109,6 @@ register while mounted and are compared by value. Put the mapping from the page'
 | Workflow tab | the selected node and its latest execution (status, outcome, provider, model, transport, cost, tokens, summary, warnings), its full-width transcript page as the item's link (GitHub #199) and the paged summary route | earlier executions of the node (counted, not listed) |
 | Execution transcript (`/reviews/:runId/executions/:executionId/transcript`, GitHub #199) | ids (run, execution), the attempt and content state, the execution as an item, the trace route with the same attempt and content | span content (fetch the trace route with `content=true`) |
 | Review runs (`/reviews`) | view, filters (statuses, waiting on humans, deep rounds, models, repo, search, gate), show finished, counts; runs as items | KPIs |
-| Review queue (`/review-queue`) | the scope tab, gate-kind filter, per-tab counts; queue items with gate, SLA and whether you can decide | gate passes and owners |
 | Boards (`/boards`, `/boards/:id`) | board and project ids, cards per column, the archived toggle; the selected card | cards other than the selected one (counted per column) |
 | Card thread (`/thread/:cardId`) | the card and its thread's tasks | plan bodies and commit diffs |
 | Agents (`/agents`) | the agents, the selected agent and its live session | live terminal output |
@@ -117,7 +116,7 @@ register while mounted and are compared by value. Put the mapping from the page'
 | BYOA keys, BYOA guides | key names, prefixes, scopes (never a key); the guide | — |
 
 Every other page gives its address only, and the prompt says so. The full-screen agent files page
-(`/agents/:id/files`) has no app header, so it carries its own BYOA button (GitHub #133) beside the dock
+(`/agents/:id/files`) has no app menu, so it carries its own BYOA button (GitHub #133) beside the dock
 control; the shortcut works there too.
 
 ## Keys
@@ -324,7 +323,7 @@ not real. In development Vite proxies `/byoa/*.md` to the server.
 
 **Configuration guides** (GitHub #241). Beside the usage guides, eight guides for setting Antiphon up are served the same way at
 `/byoa/{id}.md`: `get-started`, `add-a-repo`, `flows`, `screens`, `after-merge`, `teams-and-people`, `notifications` and
-`agents-and-runners`. They are listed on the Guides page (`/guides`, the header's help icon) with a Copy prompt for your agent
+`agents-and-runners`. They are listed on the Guides page (`/guides`, the menu's help icon) with a Copy prompt for your agent
 button and in the index's "Configure Antiphon" table, but not in `GET /api/byoa`. The text lives in
 `server/Application/Services/ConfigGuides.cs`; `ConfigGuideExamplesTests` parses every example with the real parser, and checks
 each through `POST /api/config/check` (GitHub #242), which any key may call to check a file it has not pushed. See

@@ -11,7 +11,8 @@ it.each([
   ['/reviews/run-1', '/reviews'],
   ['/reviews/costs', '/reviews/costs'],
   ['/reviews/stats/people', '/reviews/stats/code-host'],
-  ['/review-queue', '/review-queue'],
+  ['/review-queue', '/'],
+  ['/inbox', '/'],
   ['/guides', null],
 ])('%s belongs to %s', (path, entry) => {
   expect(currentEntry(path)).toBe(entry)

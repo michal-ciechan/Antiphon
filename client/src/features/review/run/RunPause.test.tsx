@@ -6,11 +6,10 @@ import { server } from '../../../test/mocks/server'
 import { reviewEngineKeys, type GateKind, type ReviewGateDto, type ReviewRunDetailDto, type ReviewRunSummaryDto } from '../../../api/reviewEngine'
 import { createSeed, runIdFor } from '../fake/seed'
 import { ReviewRunPage } from '../ReviewRunPage'
-import { ReviewQueuePage } from '../ReviewQueuePage'
 import { forceReviewApiMode } from '../reviewApi'
 import { RunsTable } from '../runs/RunsTable'
 import { BehindBadge } from '../triggers/RunTriggerDetails'
-import { QueuePauseAction, ReviewLatestButton } from './RunPauseControls'
+import { PauseButton, PausedBanner, ReviewLatestButton } from './RunPauseControls'
 import { fmtUntil, gateRoundRefusal, newCommitsText, openHumanGate } from './runPause'
 
 // CARD-2540 (GitHub #297): pause and resume automatic re-review from the run page, the paused state where runs are listed, and
@@ -33,11 +32,6 @@ function serveRun(initial: ReviewRunDetailDto) {
   const calls: { path: string; body?: unknown; gateId?: string | null }[] = []
   server.use(
     http.get('/api/review-me', () => HttpResponse.json({ login: 'asmith', displayName: 'A Smith', teams: [] })),
-    http.get('/api/review-queue', () => HttpResponse.json({
-      items: [{ run, gate: run.gates[0], ageWorkingMinutes: 12, slaWorkingMinutes: 240, slaState: 'Ok' }], total: 1,
-    })),
-    http.get('/api/review-queue-sections', () => HttpResponse.json({ sections: [], state: {} })),
-    http.get('/api/review-queue-filters', () => HttpResponse.json({ filters: [], saved: [], on: {}, qualifiers: [] })),
     http.get('/api/review-runs/:id', () => HttpResponse.json(run)),
     http.get('/api/review-runs/:id/findings', () => HttpResponse.json({ items: [], total: 0 })),
     http.post(`/api/review-runs/${initial.id}/pause`, async ({ request }) => {
@@ -227,70 +221,21 @@ test('C297_the_banner_shows_until_when_and_how_many_commits_are_new', async () =
   expect(newCommitsText({ behindCommits: null })).toBe('New commits since the last review')
 })
 
-test('C297_a_queue_row_pauses_with_the_same_form_and_resumes_a_paused_run', async () => {
-  const calls = serveRun(open())
-  const user = userEvent.setup()
-  const { unmount } = renderWithProviders(<QueuePauseAction run={open()} />)
-  await user.click(screen.getByRole('button', { name: 'Automatic rounds' }))
-  await user.click(screen.getByTestId('review-queue-pause'))
-  await pasteIntoDialog('review-pause-reason', 'big refactor')
-  await user.click(screen.getByTestId('review-pause-submit'))
-  await vi.waitFor(() => expect(calls).toEqual([{ path: 'pause', body: { reason: 'big refactor' } }]))
-  unmount()
-
-  const resumed = renderWithProviders(<QueuePauseAction run={{ ...open(), paused: PAUSE }} />)
-  await user.click(screen.getByRole('button', { name: 'Automatic rounds' }))
-  expect(screen.queryByTestId('review-queue-pause')).not.toBeInTheDocument()
-  await user.click(screen.getByTestId('review-queue-resume'))
-  await user.click(screen.getByTestId('review-resume-submit'))
-  await vi.waitFor(() => expect(calls.map((c) => c.path)).toEqual(['pause', 'resume']))
-  expect(calls[1].body).toEqual({ reason: null })
-  resumed.unmount()
-
-  renderWithProviders(<QueuePauseAction run={{ ...open(), id: 'done', status: 'Merged' }} />)
-  renderWithProviders(<QueuePauseAction run={{ ...open(), dryRun: true, paused: PAUSE }} />)
-  renderWithProviders(<QueuePauseAction run={{ ...open(), subject: { ...open().subject, prNumber: null } }} />)
-  expect(screen.queryByRole('button', { name: 'Automatic rounds' })).not.toBeInTheDocument()
-  expect(screen.queryAllByTestId('review-queue-pause')).toHaveLength(0)
+test('C297_a_finished_run_a_dry_run_and_a_branch_run_have_no_pause', () => {
+  renderWithProviders(<PauseButton run={open()} />)
+  expect(screen.getAllByTestId('review-run-pause')).toHaveLength(1)
+  renderWithProviders(<PauseButton run={{ ...open(), id: 'done', status: 'Merged' }} />)
+  renderWithProviders(<PauseButton run={{ ...open(), dryRun: true }} />)
+  renderWithProviders(<PauseButton run={{ ...open(), subject: { ...open().subject, prNumber: null } }} />)
+  expect(screen.getAllByTestId('review-run-pause')).toHaveLength(1)
 })
 
-test.each(['asmith', 'other'])('C2555_queue_menu_refreshes_the_badge_and_actions_for_author_%s', async (authorLogin) => {
-  const run = { ...open(), subject: { ...open().subject, authorLogin } }
-  const calls = serveRun(run)
-  window.history.replaceState(null, '', '/review-queue')
-  const { queryClient } = renderWithProviders(<ReviewQueuePage />)
-  await settleQueries(queryClient)
-  const user = userEvent.setup()
-  const row = within(screen.getByTestId(`review-queue-row-${run.id}`))
-  expect(!!row.queryByTestId('review-queue-author-actions')).toBe(authorLogin === 'asmith')
-  await user.click(row.getByRole('button', { name: 'Automatic rounds' }))
-  await user.click(await screen.findByRole('menuitem', { name: 'Pause' }))
-  await pasteIntoDialog('review-pause-reason', 'pairing on it')
-  await user.click(screen.getByTestId('review-pause-submit'))
-  await settleQueries(queryClient)
-  expect(row.getByTestId('review-run-paused-badge')).toBeInTheDocument()
-  await user.click(row.getByRole('button', { name: 'Automatic rounds' }))
-  await user.click(await screen.findByRole('menuitem', { name: 'Resume' }))
-  await pasteIntoDialog('review-resume-reason', '  pairing finished  ')
-  expect(calls).toEqual([{ path: 'pause', body: { reason: 'pairing on it' } }])
-  await user.click(screen.getByTestId('review-resume-submit'))
-  await settleQueries(queryClient)
-  expect(calls).toEqual([
-    { path: 'pause', body: { reason: 'pairing on it' } },
-    { path: 'resume', body: { reason: 'pairing finished' } },
-  ])
-  expect(row.queryByTestId('review-run-paused-badge')).not.toBeInTheDocument()
-  await user.click(row.getByRole('button', { name: 'Automatic rounds' }))
-  expect(await screen.findByRole('menuitem', { name: 'Pause' })).toBeInTheDocument()
-})
-
-test('C2555_queue_resume_shows_the_refusal_and_keeps_the_reason', async () => {
+test('C2555_resume_shows_the_refusal_and_keeps_the_reason', async () => {
   server.use(http.post('/api/review-runs/:id/resume', () =>
     HttpResponse.json({ detail: 'This run has finished.', code: 'review_run_finished' }, { status: 409 })))
-  const { queryClient } = renderWithProviders(<QueuePauseAction run={{ ...open(), paused: PAUSE }} />)
+  const { queryClient } = renderWithProviders(<PausedBanner run={{ ...open(), paused: PAUSE }} now={now} />)
   const user = userEvent.setup()
-  await user.click(screen.getByRole('button', { name: 'Automatic rounds' }))
-  await user.click(await screen.findByRole('menuitem', { name: 'Resume' }))
+  await user.click(screen.getByTestId('review-run-resume'))
   await pasteIntoDialog('review-resume-reason', 'ready now')
   await user.click(screen.getByTestId('review-resume-submit'))
   await settleQueries(queryClient)
@@ -335,37 +280,6 @@ test('C310_review_latest_changes_at_a_gate_is_disabled_with_the_reason_for_a_vie
   await user.click(enabled)
   await vi.waitFor(() => expect(calls).toEqual([{ path: 'rounds', body: {}, gateId: 'g1' }]))
   await settleQueries(enabledView.queryClient)
-  enabledView.unmount()
-
-  for (const [authorLogin, reason] of [
-    ['asmith', 'You are the author'],
-    ['other', null],
-    ['other', 'asmith needs write permission'],
-  ] as const) {
-    const run = {
-      ...behind, subject: { ...behind.subject, authorLogin }, openGate: summaryGate('ReviewGate'),
-      gates: [gate({ runId: behind.id, viewerCanDecide: !reason, viewerCannotDecideReason: reason })],
-    }
-    const writes = recordWrites(run, '/review-queue')
-    const view = renderWithProviders(<ReviewQueuePage />)
-    await settleQueries(view.queryClient)
-    const row = within(screen.getByTestId(`review-queue-row-${run.id}`))
-    expect(!!row.queryByTestId('review-queue-author-actions')).toBe(authorLogin === 'asmith')
-    const latest = row.getByRole('button', { name: 'Review latest changes' })
-    if (reason) {
-      expect(latest).toBeDisabled()
-      expect(await tooltip(latest.parentElement!)).toContain(reason)
-      await settleQueries(view.queryClient)
-      expect(writes).toEqual([])
-    } else {
-      expect(latest).toBeEnabled()
-      await user.click(latest)
-      await settleQueries(view.queryClient)
-      expect(writes).toEqual([roundPost(run.id, run.gates[0].id)])
-    }
-    expect(window.location.pathname).toBe('/review-queue')
-    view.unmount()
-  }
 })
 
 const since = '2026-11-30T11:30:00Z'

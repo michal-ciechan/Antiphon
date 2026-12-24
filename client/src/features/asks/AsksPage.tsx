@@ -1,30 +1,24 @@
 import { useState } from 'react'
 import {
-  Alert, Anchor, Badge, Button, Card, Checkbox, Container, Group, Loader, SegmentedControl, Select, Stack, Text, TextInput, Title,
+  Alert, Anchor, Badge, Button, Card, Checkbox, Group, Loader, Select, Stack, Text, TextInput, Title,
 } from '@mantine/core'
 import { getApiErrorMessage } from '../../api/client'
 import {
-  useActOnAsk, useAsk, useAskPreferences, useAsks, useChatLinks, useCreateChatLinkCode, useInbox, useRevokeChatLink, useSetAskPreferences,
+  useActOnAsk, useAsk, useAskPreferences, useAsks, useChatLinks, useCreateChatLinkCode, useRevokeChatLink, useSetAskPreferences,
   useSetChatLinkEnabled,
-  type AskActionDto, type AskDto, type AskListState, type AskPreferencesDto, type AskPreferencesUpdate, type FindingDelivery,
+  type AskActionDto, type AskDto, type AskPreferencesDto, type AskPreferencesUpdate, type FindingDelivery,
 } from '../../api/asks'
-import { useSuggestion } from '../../shared/suggestions'
 import { GuideLink } from '../guides/GuideLink'
 import { useNow } from '../review/useNow'
 import { NeedsYouPage, QuietFold } from '../teamHome/NeedsYouList'
 
-// GitHub #183: the asks inbox. Open asks for the viewer with the kind's actions as buttons and a command box (the same commands
-// every channel parses), the thread with prompts and agent replies, and the answered, expired and cancelled history. The older
-// notifications (#182: grill invitations, disagreements, proposals) are listed below.
+// GitHub #183: open asks are answered in the "Needs you" list. Below it: the answered, expired and cancelled ones with their thread, and how
+// asks reach the viewer.
 
 const STATE_COLOR: Record<string, string> = { Open: 'blue', Answered: 'green', Expired: 'gray', Cancelled: 'gray' }
 
+/** `/inbox`: the "Needs you" list opened on questions, with the answered ones and how questions reach the viewer folded below it. */
 export function AsksPage() {
-  return useSuggestion('needs-you-links') ? <AsksInNeedsYou /> : <AsksPageToday />
-}
-
-/** What only the Inbox had stays below the list: the answered asks, and how asks reach the viewer. */
-function AsksInNeedsYou() {
   return (
     <NeedsYouPage category="questions" now={useNow()}>
       <QuietFold title="Answered earlier" hint="who answered, and what"><AnsweredAsks /></QuietFold>
@@ -40,43 +34,6 @@ function AnsweredAsks() {
     return <Alert color="red" title="Could not load them">{getApiErrorMessage(asks.error, 'No response from the server.')}</Alert>
   if (!asks.data?.length) return <Text size="sm" c="dimmed">No answered questions yet.</Text>
   return <Stack gap="xs">{asks.data.map((ask) => <AskCard key={ask.id} ask={ask} />)}</Stack>
-}
-
-function AsksPageToday() {
-  const [state, setState] = useState<AskListState>('open')
-  const asks = useAsks(state)
-  const inbox = useInbox()
-  return (
-    <Container size="lg" py="xl">
-      <Stack gap="lg">
-        <div>
-          <Title order={2}>Inbox</Title>
-          <Text size="sm" c="dimmed">What Antiphon needs from you: gates to decide, questions to answer. Type /help on any ask for its commands.</Text>
-        </div>
-        <SegmentedControl
-          value={state}
-          onChange={(value) => setState(value as AskListState)}
-          data={[{ value: 'open', label: 'Open' }, { value: 'history', label: 'History' }]}
-          w={240}
-        />
-        {asks.isLoading && <Loader aria-label="Loading asks" />}
-        {asks.isError && <Alert color="red" title="Asks unavailable">{getApiErrorMessage(asks.error, 'Could not load asks')}</Alert>}
-        {asks.data?.length === 0 && <Text c="dimmed">{state === 'open' ? 'Nothing is waiting for you.' : 'No answered or expired asks yet.'}</Text>}
-        {asks.data?.map((ask) => <AskCard key={ask.id} ask={ask} />)}
-        {inbox.data && inbox.data.length > 0 && (
-          <Stack gap="xs">
-            <Title order={4}>Notifications</Title>
-            {inbox.data.map((item) => (
-              <Text key={item.id} size="sm" fw={item.readAt ? 400 : 600}>
-                {item.link ? <Anchor href={item.link}>{item.title}</Anchor> : item.title}
-              </Text>
-            ))}
-          </Stack>
-        )}
-        <ChatAccounts />
-      </Stack>
-    </Container>
-  )
 }
 
 // GitHub #183 phase 2: link a Slack or Telegram account with a one-time code, then turn delivery on or off, or revoke the link.

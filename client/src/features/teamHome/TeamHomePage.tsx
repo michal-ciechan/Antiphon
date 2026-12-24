@@ -14,7 +14,7 @@ import { TeamFlowPane } from '../flows/TeamFlowPane'
 import { useNow } from '../review/useNow'
 import { MyChangesPane } from './MyChangesPane'
 import { myWorkSince } from './myWorkSince'
-import { NeedsMePane } from './NeedsMePane'
+import { NeedsYouList } from './NeedsYouList'
 
 const ACTIVE_TASK_STATES = new Set(['Queued', 'Dispatched', 'Working', 'Blocked'])
 
@@ -23,7 +23,7 @@ const ACTIVE_TASK_STATES = new Set(['Queued', 'Dispatched', 'Working', 'Blocked'
  * checklist above everything else, while they apply. Needs me first, then the signed-in person's
  * changes (GitHub #236: PRs they authored or their agents built, each with its flow strip, GitHub #237), the Team flow pane
  * (GitHub #237: changes per flow stage) and own work in flight (cards and agent tasks they own). The
- * files cockpit moved to `/cockpit`, linked here and in the header. On a phone the three bands stay, with Needs me and My
+ * files cockpit moved to `/cockpit`, linked here and in the menu. On a phone the three bands stay, with Needs me and My
  * changes first.
  */
 export function TeamHomePage() {
@@ -36,7 +36,7 @@ export function TeamHomePage() {
           <Stack gap="md">
             <HomeNextSteps />
             <HomeSetupChecklist />
-            <NeedsMePane now={now} />
+            <NeedsYouList now={now} />
             <MyChangesPane now={now} />
             <TeamFlowPane />
             <EnvironmentsPane />
@@ -83,7 +83,7 @@ function TeamHomeDesktop({ now }: { now: number }) {
       <Grid gutter="md">
         <Grid.Col span={{ base: 12, md: 7 }}>
           <Stack gap="md">
-            <NeedsMePane now={now} />
+            <NeedsYouList now={now} />
             <TeamFlowPane />
             <EnvironmentsPane />
           </Stack>

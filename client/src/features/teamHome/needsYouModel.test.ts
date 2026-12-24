@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { AttentionItemDto } from '../../api/attention'
-import { categoryOf, needsOf, parseOptions, waited, type NeedsYouItem } from './needsYouModel'
+import type { NeedsMeItemDto } from '../../api/teamHome'
+import { categoryOf, needsOf, parseOptions, waited } from './needsYouModel'
 
-const item = (extra: Partial<NeedsYouItem>): NeedsYouItem => ({
+const item = (extra: Partial<NeedsMeItemDto>): NeedsMeItemDto => ({
   id: 'x', source: 'ReviewGate', kind: 'Code', title: 't', detail: null, link: '/', since: '2026-12-21T10:00:00Z', slaState: null,
     repo: null, team: null, owner: null,
   audience: 'me', actions: [], primaryAction: { kind: 'open', label: 'Open', method: null, url: '/', needsText: false, body: null,
@@ -45,6 +46,15 @@ describe('parseOptions', () => {
   it('leaves text alone that only looks like a list', () => {
     expect(parseOptions('A. One thing only').options).toEqual([])
     expect(parseOptions('Version 2. B. is out').options).toEqual([])
+  })
+
+  it('takes a numbered list as options only after a question', () => {
+    expect(parseOptions('Which branch?\n1. main\n2. release').options.map((o) => o.label)).toEqual(['main', 'release'])
+    expect(parseOptions('Done so far:\n1. Read the job\n2. Ran the tests\nShould it also page somebody?').options).toEqual([])
+  })
+
+  it('offers no options from a question that was cut short', () => {
+    expect(parseOptions('Which?\nA. One\nB. Tw…\n\nLast check:\nWaiting.').options).toEqual([])
   })
 })
 

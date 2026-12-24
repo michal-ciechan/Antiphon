@@ -1,7 +1,7 @@
-import { Alert, Button, Group, Menu, Modal, Select, Stack, Text, Textarea, Tooltip } from '@mantine/core'
+import { Alert, Button, Group, Modal, Select, Stack, Text, Textarea, Tooltip } from '@mantine/core'
 import { notifications } from '@mantine/notifications'
 import { useState } from 'react'
-import { TbChevronDown, TbPlayerPause, TbPlayerPlay, TbRefreshDot } from 'react-icons/tb'
+import { TbPlayerPause, TbPlayerPlay, TbRefreshDot } from 'react-icons/tb'
 import type { ReviewRunSummaryDto } from '../../../api/reviewEngine'
 import { ReviewProblemText } from '../components/ReviewProblem'
 import { reviewProblem, notifyReviewError } from '../reviewErrors'
@@ -9,7 +9,6 @@ import { fmtAgo, shortSha } from '../reviewFormat'
 import { FINISHED_STATUSES } from '../runs/runFilters'
 import { canPause, fmtUntil, type GateRoundRights, gateRoundRefusal, MAX_PAUSE_REASON, newCommitsText, pausedText, untilChoices } from './runPause'
 import { useChangeReviewPause, useRequestReviewRound } from '../useReview'
-import { ActionMenu } from '../../../shared/ActionMenu'
 
 type PauseAction = 'pause' | 'resume'
 
@@ -176,35 +175,5 @@ export function PausedBanner({ run, now }: { run: ReviewRunSummaryDto; now: numb
         )}
       </Group>
     </Alert>
-  )
-}
-
-/** Both author and reviewer rows use the same dialog as the run page. */
-export function QueuePauseAction({ run }: { run: ReviewRunSummaryDto }) {
-  if (!canPause(run)) return null
-  const action = run.paused ? 'resume' : 'pause'
-  // Discard the draft if a live refresh changes the action while the menu or dialog is open.
-  return <QueuePauseMenu key={action} runId={run.id} action={action} />
-}
-
-function QueuePauseMenu({ runId, action }: { runId: string; action: PauseAction }) {
-  const [open, setOpen] = useState(false)
-  const Icon = action === 'pause' ? TbPlayerPause : TbPlayerPlay
-  return (
-    <>
-      <ActionMenu position="bottom-end" withinPortal>
-        <Menu.Target>
-          <Button size="compact-xs" variant="default" rightSection={<TbChevronDown size={12} />}>
-            Automatic rounds
-          </Button>
-        </Menu.Target>
-        <Menu.Dropdown>
-          <Menu.Item leftSection={<Icon size={14} />} onClick={() => setOpen(true)} data-testid={`review-queue-${action}`}>
-            {action === 'pause' ? 'Pause' : 'Resume'}
-          </Menu.Item>
-        </Menu.Dropdown>
-      </ActionMenu>
-      {open && <PauseDialog runId={runId} action={action} onClose={() => setOpen(false)} />}
-    </>
   )
 }

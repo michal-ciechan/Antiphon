@@ -5,7 +5,6 @@ import { TbDeviceDesktop, TbServer, TbUserShare } from 'react-icons/tb'
 import { Link } from 'react-router'
 import { useHosts } from '../../../api/hosts'
 import type { HomeTaskItemDto } from '../../../api/homeTasks'
-import { useSuggestion } from '../../../shared/suggestions'
 import { DelegateModal } from '../../delegations/DelegateModal'
 import { displayRunner } from '../../delegations/placementModel'
 import { MobileHomePage } from '../MobileHomePage'
@@ -48,15 +47,14 @@ const EVERYWHERE: never[] = []
 /** The cockpit on a phone: hosts, then every job in the desktop's two-line rows; a tap opens the job on the whole screen. */
 export function CockpitPhone() {
   const work = useCockpitWork(null, EVERYWHERE)
-  const menuAtBottom = useSuggestion('side-menu')
   const [full, setFull] = useState<HomeTaskItemDto | null>(null)
   const [delegating, delegate] = useDisclosure(false)
-  const { job, agent, onJob, onAgent, onBack } = useChosen(work, true, setFull)
+  const { job, agent, onJob, onAgent, onBack } = useChosen(work)
   const modal = <HomeTaskModal item={full} onClose={() => setFull(null)} />
   if (job || agent) {
     return (
-      // Today's top bar and the new bottom bar are both 56px high.
-      <Box m={-8} style={{ height: `calc(100dvh - 56px - 16px${menuAtBottom ? ' - env(safe-area-inset-bottom)' : ''})` }}>
+      // The screen above the 56px menu along the bottom.
+      <Box m={-8} style={{ height: 'calc(100dvh - 56px - 16px - env(safe-area-inset-bottom))' }}>
         <JobPane key={job?.key ?? agent?.id} job={job} agent={agent} now={work.now} onBack={onBack}
           onOpenFull={() => setFull(job?.item ?? null)} />
         {modal}
@@ -76,7 +74,7 @@ export function CockpitPhone() {
               onOpenFull={(picked) => setFull(picked.item)} />
           </Box>
         )}
-        inMotion={null}
+        inMotion={false}
       />
       <DelegateModal opened={delegating} onClose={delegate.close} />
       {modal}

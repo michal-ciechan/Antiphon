@@ -1,7 +1,7 @@
 import type { IconType } from 'react-icons'
 import {
   TbAdjustments, TbBinaryTree, TbCalendarTime, TbChartBar, TbCoin, TbFlask, TbFolders, TbGavel, TbPencilCheck, TbGitPullRequest, TbInbox,
-  TbLayoutDashboard, TbLayoutKanban, TbListCheck, TbMail, TbMap, TbMapSearch, TbMessages, TbRobot, TbRoute, TbServer, TbSettings,
+  TbLayoutDashboard, TbLayoutKanban, TbMap, TbMapSearch, TbMessages, TbRobot, TbRoute, TbServer, TbSettings,
   TbShieldCheck, TbSitemap, TbTestPipe,
 } from 'react-icons/tb'
 
@@ -19,13 +19,13 @@ export interface MenuGroup {
   items: MenuItem[]
 }
 
+/** `/attention`, `/inbox` and `/review-queue` open the "Needs you" list on one kind, so they have no entry of their own. */
 export const MENU: MenuGroup[] = [
   {
     title: 'For you',
     items: [
-      { to: '/', label: 'Needs you', icon: TbInbox, owns: ['/attention'] },
+      { to: '/', label: 'Needs you', icon: TbInbox, owns: ['/attention', '/inbox', '/review-queue'] },
       { to: '/cockpit', label: 'Cockpit', icon: TbLayoutDashboard },
-      { to: '/inbox', label: 'Inbox', icon: TbMail },
     ],
   },
   {
@@ -43,7 +43,6 @@ export const MENU: MenuGroup[] = [
   {
     title: 'Code review',
     items: [
-      { to: '/review-queue', label: 'Review queue', icon: TbListCheck },
       {
         to: '/reviews', label: 'Reviews', icon: TbGitPullRequest, owns: ['/changes', '/review-checks'],
         children: [
@@ -77,12 +76,6 @@ export const MENU: MenuGroup[] = [
     ],
   },
 ]
-
-/** With the one "Needs you" list (suggestion `needs-you-links`), Inbox and Review queue are kinds in it, not entries of their own. */
-export function menuGroups(oneList: boolean): MenuGroup[] {
-  const replaced = ['/inbox', '/review-queue']
-  return oneList ? MENU.map((group) => ({ ...group, items: group.items.filter((item) => !replaced.includes(item.to)) })) : MENU
-}
 
 const under = (path: string, prefix: string) => path === prefix || (prefix !== '/' && path.startsWith(`${prefix}/`))
 

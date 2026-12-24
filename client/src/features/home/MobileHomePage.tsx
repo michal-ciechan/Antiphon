@@ -17,14 +17,11 @@ import {
   type AgentTaskDetailDto,
   type AgentTaskSummaryDto,
 } from '../../api/agentTasks'
-import { useAttention } from '../../api/attention'
 import { apiGet } from '../../api/client'
 import { useCards } from '../../api/boards'
 import { usePlanCatalog } from '../../api/plans'
 import { displayIdentifier } from '../../shared/cardIdentifier'
-import { CardSkeleton, InlineSkeleton } from '../../shared/SkeletonLayouts'
-import { AttentionGlance } from '../attention/AttentionGlance'
-import { homeBucketCounts } from '../attention/attentionVisuals'
+import { InlineSkeleton } from '../../shared/SkeletonLayouts'
 import { formatCost } from '../delegations/taskVisuals'
 import {
   computeAwayDelta,
@@ -38,31 +35,11 @@ import { WorkLine } from './WorkLine'
 import { citationHead, formatClockTime, workLineTarget } from './workLineFormat'
 
 /**
- * The phone home: three bands in fixed order (spec `2026-08-17-mobile-thread-and-plan-surfacing.md`
- * §D3 — the CARD-0031 urgency order collapsed to a phone's attention budget).
- *
- * <p><b>Calm is a designed state, not an empty state.</b> Band 1 is absent entirely when nothing
- * needs a human — no empty-state scaffolding for the band that should usually not exist — and its
- * place is taken by a card that says when the system will next have something to say. That
- * next-check time is what makes quiet feel supervised rather than dead: the operator knows
- * whether to wait or to chase.</p>
- *
- * <p>Band 1 is the three-badge glance (CARD-0300), not the expandable rows. Reply stays on
- * `/attention` — one extra tap on a phone, accepted so Home stays a glance. Counts come from
- * the attention census through the same buckets; nothing here decides that something is stuck.</p>
+ * The phone home: what needs a person first (`needsMe`), then the live lines, then what happened since the last visit. The team home (`/`)
+ * shows all three; the cockpit (`/cockpit`) lists its jobs in the first band, so it leaves the second out.
  */
-/**
- * GitHub #235: on the team home (`/`) the first band is Needs me (passed as <paramref name="needsMe"/>), replacing the
- * fleet-wide glance; the cockpit (`/cockpit`) keeps the glance.
- * `inMotion` replaces the second band; null leaves it out.
- */
-export function MobileHomePage({ needsMe, inMotion: inMotionBand }: { needsMe?: ReactNode; inMotion?: ReactNode } = {}) {
-  const attention = useAttention()
+export function MobileHomePage({ needsMe, inMotion: withInMotion = true }: { needsMe: ReactNode; inMotion?: boolean }) {
   const tasks = useAgentTasks()
-
-  const glanceCounts = homeBucketCounts(attention.data?.items ?? [], attention.data?.kindCounts)
-  const hasGlance = glanceCounts.blocked + glanceCounts.broken + glanceCounts.review > 0
-
   const inMotion = useMemo(
     () => (tasks.data?.items ?? []).filter(isActiveTask).sort(byWatchOrder),
     [tasks.data],
@@ -99,26 +76,8 @@ export function MobileHomePage({ needsMe, inMotion: inMotionBand }: { needsMe?: 
 
   return (
     <Stack gap={0} maw={480} mx="auto" data-testid="mobile-home">
-      {needsMe ? (
-        <Box mt="xs">{needsMe}</Box>
-      ) : attention.isPending ? (
-        <div data-testid="needs-you-skeleton">
-          <CardSkeleton />
-        </div>
-      ) : attention.isError ? (
-        <Text size="sm" c="dimmed" px={4} data-testid="needs-you-error">
-          Couldn&apos;t load what needs you — retrying.
-        </Text>
-      ) : !hasGlance ? (
-        <CalmCard tasks={inMotion} />
-      ) : (
-        <Box mt="xs">
-          <AttentionGlance />
-        </Box>
-      )}
-      {inMotionBand !== undefined ? (
-        inMotionBand
-      ) : tasks.isPending ? (
+      <Box mt="xs">{needsMe}</Box>
+      {!withInMotion ? null : tasks.isPending ? (
         <BandLoading title="In motion" rows={2} testId="in-motion-skeleton" />
       ) : tasks.isError ? (
         <BandError title="In motion" message="Couldn't load running work." testId="in-motion-error" />
@@ -204,35 +163,6 @@ function BandError({ title, message, testId }: { title: string; message: string;
         {message}
       </Text>
     </>
-  )
-}
-
-/**
- * The common case, and the screen's first words on a healthy day. The second line always says
- * what happens next — a check time when one is scheduled, otherwise where the news will land —
- * because "nothing needs you" with no forecast is indistinguishable from "nothing is watching".
- */
-function CalmCard({ tasks }: { tasks: AgentTaskSummaryDto[] }) {
-  const nextCheck = tasks
-    .map((task) => task.nextCheckAt)
-    .filter((at): at is string => at !== null)
-    .sort((a, b) => Date.parse(a) - Date.parse(b))[0]
-
-  const forecast = nextCheck
-    ? `Next check-in ${formatClockTime(nextCheck)} — you'll see its reading here.`
-    : tasks.length > 0
-      ? 'No more check-ins scheduled — the live lines below are the signal.'
-      : 'Nothing is running. Whatever finishes next will appear below.'
-
-  return (
-    <Paper withBorder radius="md" p="md" mt="xs" data-testid="calm-state">
-      <Text size="sm" c="dimmed">
-        Nothing needs you.
-      </Text>
-      <Text size="xs" c="dimmed">
-        {forecast}
-      </Text>
-    </Paper>
   )
 }
 

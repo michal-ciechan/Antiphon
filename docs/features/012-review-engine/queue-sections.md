@@ -1,7 +1,7 @@
-# Queue and runs list sections (GitHub #281)
+# Review list sections (GitHub #281)
 
-The runs list (`/reviews`, sections view) and the review queue (`/review-queue`) group their rows into sections. These are built
-in (GitHub #226, #285):
+The review list (`/reviews`, **Groups**) groups its rows into sections. These are built in (GitHub #226, #285). `/review-queue` opens the
+"Needs you" list of the home page on the reviews to decide; it has no sections.
 
 | Key | Section | Order | Default | Holds |
 | --- | --- | --- | --- | --- |
@@ -18,12 +18,13 @@ in (GitHub #226, #285):
 | `rest` | Everything else | 100 | folded | What is left: waiting on the bot, waiting for the required checks, approved. |
 | `finished` | Finished | 110 | folded | Merged, closed and skipped runs, when **Show finished** is on (it is off by default). |
 
-Any number more can be defined by a query in the review list query syntax ([queue-filters.md](queue-filters.md)), so a team can move bot
-PRs, large PRs, a repo's deploys or old runs out of the way, or bring them to the top.
+Any number more can be defined by a query in the review list query syntax ([queue-filters.md](queue-filters.md)): bot PRs, large PRs, a
+repo's deploys or old runs. The page shows each of these as a **saved filter** in the row above the list, with how many reviews it
+matches; it does not take them out of the built-in sections. A link carries the ones that are on: `?saved=s:service accounts`. A section
+with a query is placed as a group of its own only in `GET /api/review-runs?groupBy=sections`.
 
 Filter chips apply first: the list is filtered by the chips that are on, then split into sections. A chip that is on by default and
-leaves out the same runs as a section (for example `-bot:true` beside a `bot:true` section) leaves that section empty. To fold such runs
-away rather than hide them, keep the chip off by default and let the section collect them (GitHub #281).
+leaves out the same runs as a section leaves that section empty.
 
 ## Defining sections
 
@@ -88,7 +89,8 @@ org bundle's only.
 
 ## Where a run is placed
 
-Sections are tried in order. A run goes to the first section whose query matches it; a `repeat` section keeps it and lets it go
+On the page only the built-in sections hold runs (the list below). With `groupBy=sections` the ones with a query do too: sections are
+tried in order. A run goes to the first section whose query matches it; a `repeat` section keeps it and lets it go
 on to the next match. A run no section took goes to the first built-in section that fits, in this order:
 
 1. **Evals and dry runs** for an eval case run or a dry run (`kind:eval` or `kind:dry-run`), so no live section shows them;
@@ -108,9 +110,6 @@ it, in section order. A section's key is `s:<name>` for a configured section, `m
 (`me`, `teams`, `fixes`, ...), `team:<org/team>` for one of the viewer's teams and `other-team:<org/team>` for another owner team,
 all lower case.
 
-On the queue page the configured sections are listed above the queue table when their order is below **Everything else**'s, and
-below it otherwise; the table holds the items no section took.
-
 ## Folding, hiding and your own sections
 
 Each section's header folds it, and its eye button hides it; the "hidden sections" line under the list shows one again. These
@@ -119,9 +118,8 @@ configured defaults: `?collapsed=me,s:service accounts` and `?hidden=rest` (`non
 page opened without them takes the viewer's remembered choices. A team's section that has no choice of its own takes the
 **Waiting for my teams** one, and another team's section the `other-teams` one.
 
-**Add section**, next to the view switch on the runs list and under the filter bar on the queue, saves a section of the viewer's
-own: a name, a query (it starts with the page's search box) and whether it repeats. Each viewer may keep 30. They are listed after
-the configured sections of the same order, marked "yours", and can be deleted from their header.
+Sections a viewer made of their own (`PUT /api/review-queue-sections`, at most 30) are saved filters too, and can be deleted from their
+chip. To keep a search for yourself, save it as a filter from the search box ([queue-filters.md](queue-filters.md)).
 
 ## Ignoring a pull request (GitHub #344)
 
@@ -129,16 +127,15 @@ A person can ignore a pull request they will never act on (another team's roll-o
 PR a teammate has taken). It leaves **their** sections and stays visible to everyone else. The ignore is per pull request, not per
 run, so a new round or a new run of the same pull request stays ignored.
 
-- **Ignore** is an eye button on each row of the runs list sections, the runs grid and the review queue (shown on hover or focus),
+- **Ignore** is an eye button on each row of the review list, in Groups and in List (shown on hover or focus),
   and the **I** key on a focused row. The run page header has **Ignore** / **Un-ignore**. Tick several rows (shift-click picks the
   rows between) to ignore or un-ignore them together.
 - **Each section** hides the viewer's ignored PRs by default, and its header says how many it left out: `Waiting for me 6 (+3 ignored)`.
   A three-way control on the header (shown while the section has ignored PRs, or is set otherwise) switches it to **Show ignored**
-  (the rows come back dimmed, with an eye-off marker) or **Only ignored**. The choice is kept per person and per section, like folding
-  and hiding; a team's section without one takes the **Waiting for my teams** one. The review queue's table has the same control
-  (key `queue`). A search with `ignored:` (`ignored:me`, `-ignored:me`) decides for itself: the sections then show what it matches.
+  (the rows come back dimmed) or **Only ignored**. The choice is kept per person and per section, like folding
+  and hiding; a team's section without one takes the **Waiting for my teams** one. A search with `ignored:` (`ignored:me`, `-ignored:me`) decides for itself: the sections then show what it matches.
 - **Ignored by me (N)** under the sections lists every ignored PR on the page, each with Un-ignore.
-- **Who ignores it.** A row others ignore carries a small muted `N ignores` chip and a light tint; hovering or focusing the chip lists
+- **Who ignores it.** A row others ignore carries a small muted `N ignores` chip; hovering or focusing the chip lists
   each person and when they ignored it. The run page header shows the same chip.
 - **When it comes back.** `Review:Queue:IgnoreUntil` (live) is `gate` by default: a gate opening on the pull request after the ignore
   brings it back. `push` brings it back on new commits, `forever` only on Un-ignore. Under `gate` and `push`, being assigned the open

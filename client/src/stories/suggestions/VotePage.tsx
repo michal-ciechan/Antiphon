@@ -5,8 +5,6 @@ import { SUGGESTIONS, type Suggestion } from './registry'
 import { useStayAtTop } from './useStayAtTop'
 import { voteBody, voteIssueUrl, type Pick, type Vote } from './verdicts'
 
-/** Bugs are not a matter of taste, so people are asked about the rest. */
-const ASK = SUGGESTIONS.filter((s) => s.area !== 'Bugs')
 
 function Ballot({ s, vote, onVote }: { s: Suggestion; vote: Vote; onVote: (v: Vote) => void }) {
   useStayAtTop(s.id)
@@ -51,15 +49,15 @@ type Draft = Omit<Vote, 'pick'> & { pick?: Pick }
 
 /** A blind comparison for anyone: which version is new is not said, and which comes first is random. Ends in a GitHub issue. */
 export function VotePage({ random = Math.random }: { random?: () => number }) {
-  const [drafts, setDrafts] = useState<Draft[]>(() => ASK.map((s) => ({ id: s.id, first: random() < 0.5 ? 'before' : 'after' })))
+  const [drafts, setDrafts] = useState<Draft[]>(() => SUGGESTIONS.map((s) => ({ id: s.id, first: random() < 0.5 ? 'before' : 'after' })))
   const [i, setI] = useState(0)
-  const s = ASK[i]
+  const s = SUGGESTIONS[i]
   const votes = drafts.filter((d): d is Vote => !!d.pick)
-  if (!ASK.length) return <Text size="sm">There is nothing to compare yet.</Text>
+  if (!SUGGESTIONS.length) return <Text size="sm">There is nothing to compare yet.</Text>
   return (
     <Stack gap="md">
       <Group justify="space-between">
-        <Title order={2} size="h3">{s ? `${s.title.replace(/\.$/, '')} (${i + 1} of ${ASK.length})` : 'Send your votes'}</Title>
+        <Title order={2} size="h3">{s ? `${s.title.replace(/\.$/, '')} (${i + 1} of ${SUGGESTIONS.length})` : 'Send your votes'}</Title>
         <Group gap="xs">
           <Button size="compact-md" variant="default" disabled={i === 0} onClick={() => setI(i - 1)}>Back</Button>
           {s && <Button size="compact-md" onClick={() => setI(i + 1)}>{drafts[i].pick ? 'Next' : 'Skip'}</Button>}
@@ -70,8 +68,8 @@ export function VotePage({ random = Math.random }: { random?: () => number }) {
       ) : votes.length ? (
         <Stack gap="sm" maw={760}>
           <Text size="sm">This opens a new GitHub issue with your votes filled in. Read it there and press Create. Your GitHub name will be on it.</Text>
-          <Group><Button component="a" href={voteIssueUrl(votes, ASK)} target="_blank" rel="noreferrer">Open the GitHub issue</Button></Group>
-          <Textarea size="xs" readOnly autosize aria-label="Your votes" value={voteBody(votes, ASK)} />
+          <Group><Button component="a" href={voteIssueUrl(votes, SUGGESTIONS)} target="_blank" rel="noreferrer">Open the GitHub issue</Button></Group>
+          <Textarea size="xs" readOnly autosize aria-label="Your votes" value={voteBody(votes, SUGGESTIONS)} />
         </Stack>
       ) : (
         <Text size="sm">You skipped every screen, so there is nothing to send.</Text>

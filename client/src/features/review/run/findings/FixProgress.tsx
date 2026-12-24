@@ -1,6 +1,5 @@
 import { Text } from '@mantine/core'
 import type { ReviewFindingDto } from '../../../../api/reviewEngine'
-import { useSuggestion } from '../../../../shared/suggestions'
 import { fmtAgo } from '../../reviewFormat'
 
 const bare = (login: string) => login.replace(/\[bot\]$/i, '')
@@ -10,8 +9,6 @@ const bare = (login: string) => login.replace(/\[bot\]$/i, '')
  * neither is mistaken for a fix.
  */
 export function FixProgressLine({ finding: f, now }: { finding: ReviewFindingDto; now: number }) {
-  const on = useSuggestion('finding-progress')
-  if (!on) return null
   const asked = f.fixRequest
   return (
     <>
@@ -33,8 +30,7 @@ export function FixProgressLine({ finding: f, now }: { finding: ReviewFindingDto
 
 /** The same in the list, short enough for the row's second line. */
 export function FixProgressMark({ finding: f }: { finding: ReviewFindingDto }) {
-  const on = useSuggestion('finding-progress')
-  if (!on || !(f.fixRequest || f.partlyFixed)) return null
+  if (!f.fixRequest && !f.partlyFixed) return null
   const [text, color] = f.partlyFixed ? ['partly fixed', 'warning.4']
     : [f.fixRequest?.from ? `asked @${bare(f.fixRequest.from)}` : 'fix requested', 'cyan.4']
   return (

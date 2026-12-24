@@ -42,6 +42,8 @@ export interface NeedsMeItemDto {
   audience: NeedsMeAudience
   primaryAction: NeedsMeActionDto
   actions: NeedsMeActionDto[]
+  /** What was asked, in full, when it is more than the one line in `detail`. */
+  question?: string | null
 }
 
 export interface NeedsMeDto {

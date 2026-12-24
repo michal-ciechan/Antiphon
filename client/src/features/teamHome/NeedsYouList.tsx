@@ -17,8 +17,7 @@ import { StandingRecoveryList } from '../attention/StandingRecoveryList'
 import { partitionFleet, targetOf, visualOf } from '../attention/attentionVisuals'
 import classes from './NeedsYou.module.css'
 import { KIND_META, LENS_STORAGE_KEY } from './needsMeVisuals'
-import { isNeedCategory, NEED_CATEGORIES, needsOf, parseOptions, waited, type Need, type NeedCategory,
-  type NeedsYouItem } from './needsYouModel'
+import { isNeedCategory, NEED_CATEGORIES, needsOf, parseOptions, waited, type Need, type NeedCategory } from './needsYouModel'
 import { PushToggle } from './PushToggle'
 
 /** The URL parameter that shows one category, so a link can open the list on it (`/?needs=questions`). */
@@ -37,7 +36,7 @@ function storedLens(): NeedsMeLens {
   }
 }
 
-/** Suggestion `needs-you`: everything that waits for a person in one list, split by what to do, and answered where it stands. */
+/** Everything that waits for a person in one list, split by what to do, and answered where it stands. */
 export function NeedsYouList({ now, start = null }: { now: number; start?: NeedCategory | null }) {
   const [lens, setLens] = useState<NeedsMeLens>(storedLens)
   const [params, setParams] = useSearchParams()
@@ -223,13 +222,10 @@ function Words({ text, more, onMore }: { text: string; more: boolean; onMore: ()
   )
 }
 
-function ItemRow({ item, now, quiet, viewer }: { item: NeedsYouItem; now: number; quiet: boolean; viewer: string }) {
+function ItemRow({ item, now, quiet, viewer }: { item: NeedsMeItemDto; now: number; quiet: boolean; viewer: string }) {
   const [more, setMore] = useState(false)
   const meta = KIND_META[item.kind] ?? KIND_META.Code
-  const { words, options } = useMemo(() => {
-    const text = item.question ?? item.detail ?? ''
-    return item.options ? { words: text, options: item.options } : parseOptions(text)
-  }, [item])
+  const { words, options } = useMemo(() => parseOptions(item.question ?? item.detail ?? ''), [item])
   const inline = item.actions.filter((a) => a.method !== null)
   const answers = inline.filter((a) => a.needsText || (a.choices?.length ?? 0) > 0)
   const buttons = inline.filter((a) => !answers.includes(a))
@@ -405,7 +401,7 @@ function NoteRow({ note, now }: { note: InboxItemDto; now: number }) {
   )
 }
 
-/** Suggestion `needs-you-links`: a page that is now this list, opened on one category, with what only that page had below it. */
+/** A page of its own address that is this list, opened on one category, with what only that page had below it. */
 export function NeedsYouPage({ category, now, children }: { category: NeedCategory; now: number; children?: ReactNode }) {
   return (
     <Box maw={1100} data-testid="needs-you-page">

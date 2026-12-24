@@ -172,16 +172,6 @@ export function ownerLabel(owner: CodeOwnerDto): string {
   return owner.kind === 'User' ? `@${owner.name}` : owner.name
 }
 
-/**
- * SLA pressure from the queue item's working-time age and its team's SLA: Warn from 75%, Breached
- * at 100%. Falls back to the server's `slaState` when the SLA is unknown (0).
- */
-export function slaPressure(ageWorkingMinutes: number, slaWorkingMinutes: number, fallback: SlaState): { ratio: number | null; state: SlaState } {
-  if (!(slaWorkingMinutes > 0)) return { ratio: null, state: fallback }
-  const ratio = ageWorkingMinutes / slaWorkingMinutes
-  return { ratio, state: ratio >= 1 ? 'Breached' : ratio >= 0.75 ? 'Warn' : 'Ok' }
-}
-
 const TRIGGER_LABEL: Record<string, string> = {
   opened: 'PR opened',
   manual: 'manual intake',

@@ -384,8 +384,9 @@ channel yet.
     expires.
   - A `/defer` brings the ask back with a reminder.
 - **Inbox:**
-  - Client page `/inbox`: open and history tabs, action buttons (a reason box for the actions that need one, a confirm
-    for merge), a command box and the thread. The #182 notifications are listed below.
+  - Client page `/inbox`: the "Needs you" list opened on questions, with the ask's actions as buttons and a box for a reason or a
+    question to the agent. Folded below it: the answered asks with their thread, and how questions reach you (chat accounts, quiet
+    hours, digests). The #182 notifications are in the list under "Good to know".
   - API: `GET /api/asks`, `GET /api/asks/{id}`, `POST /api/asks/{id}/act`, `POST /api/asks/{id}/reply` and
     `POST /api/asks`, with BYOA scopes `cards.read` and `cards.write`.
   - CLI: `scripts/antiphon asks list|show|act|reply`.

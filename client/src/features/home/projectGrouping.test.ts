@@ -8,7 +8,6 @@ import {
   buildProjects,
   mergeWorktrees,
   normalizeDir,
-  pickAgent,
   pickWorkspace,
   taskProjectDir,
 } from './projectGrouping'
@@ -297,35 +296,5 @@ describe('taskProjectDir', () => {
       taskProjectDir(task({ workingDirectory: 'C:\\wt\\x', repoPath: 'C:\\src\\antiphon' })),
     ).toBe('C:\\src\\antiphon')
     expect(taskProjectDir(task({ repoPath: null }))).toBe('C:\\src\\antiphon')
-  })
-})
-
-describe('pickAgent', () => {
-  const project = {
-    key: 'c:\\src\\antiphon',
-    path: 'C:\\src\\antiphon',
-    label: 'antiphon',
-    activeTaskCount: 0,
-    agents: [
-      agent({ id: 'cold' }),
-      agent({
-        id: 'live',
-        liveSession: { id: 's1', status: 'Running' } as AgentSummaryDto['liveSession'],
-      }),
-    ],
-  }
-
-  it('honours the remembered agent when it still exists', () => {
-    expect(pickAgent(project, 'cold')?.id).toBe('cold')
-  })
-
-  it('falls back to the first live agent, then the first agent', () => {
-    expect(pickAgent(project, 'gone')?.id).toBe('live')
-    expect(pickAgent({ ...project, agents: [project.agents[0]] }, null)?.id).toBe('cold')
-  })
-
-  it('returns null for an empty project', () => {
-    expect(pickAgent({ ...project, agents: [] }, null)).toBeNull()
-    expect(pickAgent(null, null)).toBeNull()
   })
 })

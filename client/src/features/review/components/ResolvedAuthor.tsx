@@ -28,17 +28,3 @@ export function ResolvedAuthorNote({ subject: s }: { subject: ReviewSubjectDto }
     </Tooltip>
   )
 }
-
-/** GitHub #346: the queue's compact form: "via @bot · requested-by", or "author unknown", with the same tooltip. */
-export function ResolvedAuthorTag({ subject: s }: { subject: ReviewSubjectDto }) {
-  if (!isResolvedAuthor(s)) return null
-  const openedByOther = s.openedByLogin !== s.authorLogin
-  const unknown = s.authorResolvedBy === AUTHOR_UNKNOWN
-  return (
-    <Tooltip multiline w={320} label={resolvedAuthorDetails(s).join('\n') || 'Resolved author'} style={{ whiteSpace: 'pre-line' }}>
-      <Text size="10px" c={unknown ? 'dimmed' : 'grape.4'} data-testid="review-author-resolution">
-        {openedByOther ? `via @${s.openedByLogin} · ${s.authorResolvedBy ?? 'resolved'}` : unknown ? 'author unknown' : 'resolved author'}
-      </Text>
-    </Tooltip>
-  )
-}

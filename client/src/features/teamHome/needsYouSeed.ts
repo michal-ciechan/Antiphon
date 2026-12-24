@@ -5,7 +5,6 @@ import type { StubRoutes } from '../../stories/support/stubApi'
 import { ago, NOW } from '../agents/agentsSeed'
 import { attentionOf, attentionRoutes, CENSUS_ROW, ROWS } from '../attention/attentionSeed'
 import { QUESTION } from '../board/cardSeed'
-import type { NeedsYouItem } from './needsYouModel'
 
 /** Story data for the longest list a tech lead opens after a day off, and for the pages that become part of it. */
 
@@ -14,7 +13,7 @@ const act = (kind: string, label: string, url: string, extra: Partial<NeedsMeAct
 })
 
 function item(id: string, source: string, kind: NeedsMeKind, title: string, detail: string, minutes: number, action: NeedsMeActionDto,
-  extra: Partial<NeedsYouItem> = {}): NeedsYouItem {
+  extra: Partial<NeedsMeItemDto> = {}): NeedsMeItemDto {
   return {
     id, source, kind, title, detail, link: '/reviews/run-612', since: ago(minutes), slaState: null, repo: null, team: null, owner: null,
     audience: 'me', primaryAction: action, actions: [action], ...extra,
@@ -35,10 +34,10 @@ const answer = (id: string) => act('answer-ask', 'Answer', `/api/asks/${id}/act`
   ],
 })
 
-const gate = (n: number, title: string, detail: string, minutes: number, extra: Partial<NeedsYouItem> = {}) =>
+const gate = (n: number, title: string, detail: string, minutes: number, extra: Partial<NeedsMeItemDto> = {}) =>
   item(`gate:g${n}`, 'ReviewGate', 'Code', title, detail, minutes, approve(`g${n}`), { repo: `payments-api#${n}`, team: 'payments-core',
     ...extra })
-const free = (n: number, repo: string, title: string, detail: string, minutes: number, extra: Partial<NeedsYouItem> = {}) =>
+const free = (n: number, repo: string, title: string, detail: string, minutes: number, extra: Partial<NeedsMeItemDto> = {}) =>
   item(`gate:t${n}`, 'ReviewGate', 'Code', title, detail, minutes, take(`t${n}`), { repo: `${repo}#${n}`, team: 'payments-core',
     audience: 'team', ...extra })
 const fix = (n: number, title: string, detail: string, minutes: number) => {
@@ -46,7 +45,7 @@ const fix = (n: number, title: string, detail: string, minutes: number) => {
   return item(`change:r${n}`, 'MyChange', 'Code', title, detail, minutes, send, { repo: `payments-api#${n}` })
 }
 
-export const VERY_BUSY_ITEMS: NeedsYouItem[] = [
+export const VERY_BUSY_ITEMS: NeedsMeItemDto[] = [
   gate(617, 'Hotfix: correct VAT rounding on invoices',
     '1 nit open, checks passed. It names you: src/Invoices/** needs somebody from payments-core.', 366,
     { slaState: 'Breached' }),

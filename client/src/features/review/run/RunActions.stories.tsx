@@ -8,7 +8,7 @@ import { StopRoundModal } from './StopRoundModal'
 import { PromoteDryRunModal } from './PromoteDryRunModal'
 import { PublishDryRunModal } from './PublishDryRunModal'
 import { RequestRoundModal } from './RequestRoundModal'
-import { PauseButton, PausedBanner, QueuePauseAction, ReviewLatestButton } from './RunPauseControls'
+import { PauseButton, PausedBanner, ReviewLatestButton } from './RunPauseControls'
 import { NOW, ago, httpApi, seededGate, seededRun, storyFrame } from './runStorySeed'
 
 /** What a person can do to a run from its header: another round, pause, close, and publishing or promoting a dry run. */
@@ -75,7 +75,6 @@ export const PauseControls: Story = {
         <ReviewLatestButton run={{ ...waiting, ...BEHIND }} />
         <ReviewLatestButton run={{ ...refunds, ...BEHIND }} gate={seededGate(refunds,
           { viewerCanDecide: false, viewerCannotDecideReason: 'Assigned to Hugo Martin.' })} />
-        <QueuePauseAction run={waiting} />
       </Stack>,
     ),
 }

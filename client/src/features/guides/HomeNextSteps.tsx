@@ -16,7 +16,7 @@ export function HomeNextSteps() {
     return (
       <Alert color="blue" variant="light" icon={<TbBook size={18} />} title="New to Antiphon?" data-testid="home-next-steps">
         <Text size="sm">
-          Needs me below lists what waits on you: reviews of your pull requests and anything a teammate or an agent asked you. To set
+          Needs you below lists what waits on you: reviews of your pull requests and anything a teammate or an agent asked you. To set
           Antiphon up for your repo, start with the guides.
         </Text>
         {yours.length > 0 && (
@@ -43,7 +43,7 @@ export function HomeNextSteps() {
   return (
     <Alert color="blue" variant="light" icon={<TbBook size={18} />} title="Antiphon is not following any repo yet" data-testid="home-next-steps">
       <Text size="sm">
-        Add a repo and its pull requests are reviewed, each change shows its stages here, and what waits on you lands in Needs me.
+        Add a repo and its pull requests are reviewed, each change shows its stages here, and what waits on you lands in Needs you.
       </Text>
       <Group gap="xs" mt="xs">
         <Button component={Link} to="/guides/add-a-repo" size="xs">

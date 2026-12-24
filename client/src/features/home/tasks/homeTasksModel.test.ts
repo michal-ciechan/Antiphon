@@ -1,7 +1,6 @@
 // @vitest-environment node
 
 import { describe, expect, it } from 'vitest'
-import type { AgentSummaryDto } from '../../../api/agents'
 import type { AttentionItemDto, AttentionKind } from '../../../api/attention'
 import type { CardStatus } from '../../../api/boards'
 import type {
@@ -33,7 +32,6 @@ import {
   readyLine,
   readinessFor,
   runningSince,
-  workerAgent,
 } from './homeTasksModel'
 
 const CARD_STATUSES: CardStatus[] = ['Backlog', 'InProgress', 'Review', 'Done', 'NeedsDecision', 'Canceled']
@@ -119,35 +117,6 @@ function attention(overrides: Partial<AttentionItemDto> = {}): AttentionItemDto 
     sinceUtc: '2026-09-01T10:00:00Z',
     subtreeCostUsd: null,
     actions: ['Reply'],
-    ...overrides,
-  }
-}
-
-function agent(overrides: Partial<AgentSummaryDto> = {}): AgentSummaryDto {
-  return {
-    id: 'agent-1',
-    name: 'task-bound',
-    slug: 'task-bound',
-    workingDirectory: 'C:\\src\\antiphon',
-    details: '',
-    defaultWorkflowTemplateId: null,
-    defaultWorkflowTemplateName: null,
-    assignmentPolicy: 'AutoPick',
-    status: 'Running',
-    persistentSessionId: null,
-    currentCardId: null,
-    boardId: null,
-    boardName: null,
-    queueLength: 0,
-    createdAt: '2026-09-01T00:00:00Z',
-    updatedAt: '2026-09-01T00:00:00Z',
-    liveSession: null,
-    alwaysOn: false,
-    remoteControlEnabled: false,
-    supervision: null,
-    systemPromptAppend: null,
-    modelLevel: 'High',
-    working: true,
     ...overrides,
   }
 }
@@ -248,18 +217,6 @@ describe('questionFor', () => {
 
   it('returns null when the feed has no matching row', () => {
     expect(questionFor(item(), [attention({ taskId: 'other' })])).toBeNull()
-  })
-})
-
-describe('workerAgent', () => {
-  it('finds the agent by Worker.AgentId', () => {
-    const card = item({ worker: worker({ agentId: 'agent-1' }) })
-    expect(workerAgent(card, [agent({ id: 'agent-1', name: 'bound' })])?.name).toBe('bound')
-  })
-
-  it('returns null when the worker agent is absent', () => {
-    expect(workerAgent(item({ worker: worker({ agentId: 'missing' }) }), [agent()])).toBeNull()
-    expect(workerAgent(item({ worker: null }), [agent()])).toBeNull()
   })
 })
 

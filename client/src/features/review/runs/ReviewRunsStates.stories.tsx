@@ -6,13 +6,12 @@ import type { DryRunBulkPublishDto, DryRunPublishItemDto, ReviewRunSummaryDto } 
 import { status } from '../../../stories/support/stubApi'
 import { apiPage, daysAgo, serveReviewApi, STORY_NOW } from '../apiPageSeed'
 import { runIdFor } from '../fake/seed'
-import { BUSY_RUNS, CUSTOM_SECTIONS, EVERY_SECTION, KPIS, POLLING, POLLING_FAILED, runsRoutes } from '../queue/queueSeed'
+import { BUSY_RUNS, CUSTOM_SECTIONS, EVERY_SECTION, POLLING, POLLING_FAILED, runsRoutes } from '../queue/queueSeed'
 import { ReviewRunsPage } from '../ReviewRunsPage'
 import { EMPTY_RUNS_FILTERS, useReviewUiStore } from '../useReviewUiStore'
 import { PollingStrip } from './PollingStrip'
 import { PublishDryRunsModal } from './PublishDryRunsModal'
 import { ReviewExtensionsModal } from './ReviewExtensionsModal'
-import { RunsKpiStrip } from './RunsKpiStrip'
 
 const NOW = Date.parse(STORY_NOW)
 const REPOS = ['lumen/payments-api', 'lumen/web-portal']
@@ -77,13 +76,13 @@ const TWO_SECTIONS = {
   ...CUSTOM_SECTIONS, sections: CUSTOM_SECTIONS.sections.map((s) => (s.key === 'my:refunds' ? { ...s, name: 'Refund work' } : s)),
 }
 
-/** Two custom sections: Hotfixes, set up for the team, and Refunds, which Alice made. */
+/** Two saved filters above the list: Hotfixes, set up for the team, and Refund work, which Alice made. */
 export const CustomSections: Story = {
   beforeEach: serve(REFUND_RUNS, runsRoutes(REFUND_RUNS, TWO_SECTIONS)),
   render: () => list('?group=sections'),
 }
 
-/** A link with the Refund work section chosen; it filters only where sections are saved filters. */
+/** A link with the Refund work filter chosen. */
 export const OneSavedFilter: Story = { ...CustomSections, render: () => list('?group=sections&saved=my:refunds') }
 
 /** 72 runs on a phone. */
@@ -96,12 +95,6 @@ export const SectionsOnPhone: Story = { ...SectionsByDefault, globals: { viewpor
 export const LoadError: Story = {
   beforeEach: serve([], { 'GET /api/review-runs': status(500, { title: 'The review database did not answer.' }) }),
   render: () => list('?group=sections'),
-}
-
-/** The four numbers above the list and the models used; each is a filter. */
-export const KpiStrip: Story = {
-  beforeEach: serve(EVERY_SECTION),
-  render: () => part(<RunsKpiStrip kpis={KPIS} runs={EVERY_SECTION} />),
 }
 
 /** The code host polling line after a clean pass. */

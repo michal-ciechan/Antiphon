@@ -1,6 +1,6 @@
 import { HttpResponse, http } from 'msw'
 import { describe, expect, it } from 'vitest'
-import { renderWithProviders, screen, userEvent, waitFor } from '../../test/utils'
+import { renderWithProviders, screen, userEvent, waitFor, within } from '../../test/utils'
 import { server } from '../../test/mocks/server'
 import { AsksPage } from './AsksPage'
 import type { AskDto } from '../../api/asks'
@@ -40,60 +40,40 @@ function ask(overrides: Partial<AskDto> = {}): AskDto {
 const preferences = { findingAsks: true, findingMinSeverity: 'Major', findingMaxPerRound: 3 }
 
 describe('AsksPage', () => {
-  it('lists open asks with their actions, applies a button and shows the reply and the answered state', async () => {
+  it('answers a question in the list, and shows an answered one with its thread', async () => {
     const acts: unknown[] = []
+    const answered = ask({ id: 'a0', title: 'acme/widgets#6: approval gate', state: 'Answered', canAct: false, answeredBy: 'lee', answerActionId: 'accept',
+      thread: [{ seq: 1, at: '2026-12-08T09:05:00Z', author: 'lee', channel: 'inbox', kind: 'action', text: '/accept: Gate approved',
+        actionId: 'accept', pending: false }] })
+    const act = { kind: 'answer-ask', label: 'Answer', method: 'POST', url: '/api/asks/a1/act', needsText: false, body: { version: 1, channel: 'inbox' },
+      textField: 'reason', choiceField: 'actionId', choices: [{ id: 'accept', label: 'Accept', needsText: false }] }
     server.use(
-      http.get('/api/asks', () => HttpResponse.json([ask()])),
+      http.get('/api/needs-me', () => HttpResponse.json({ login: 'lee', displayName: null, isOperator: false, teams: [], lens: 'me', fleet: null, count: 1,
+        generatedAt: '2026-12-08T10:00:00Z', items: [{ id: 'ask:a1', source: 'Ask', kind: 'Question', title: ask().title, detail: ask().body,
+          link: '/reviews/r1', since: ask().createdAt, slaState: null, repo: null, team: null, owner: 'lee', audience: 'me', primaryAction: act,
+          actions: [act] }] })),
+      http.get('/api/push/config', () => HttpResponse.json({ enabled: false, publicKey: null })),
+      http.get('/api/asks', () => HttpResponse.json([answered])),
       http.get('/api/inbox', () => HttpResponse.json([])),
-      http.get('/api/asks/links', () => HttpResponse.json([])),
-      http.get('/api/asks/preferences', () => HttpResponse.json(preferences)),
-      http.get('/api/asks/a1', () => HttpResponse.json(ask({ state: 'Answered', canAct: false, answeredBy: 'lee', answerActionId: 'accept' }))),
+      http.get('/api/asks/a0', () => HttpResponse.json(answered)),
       http.post('/api/asks/a1/act', async ({ request }) => {
         acts.push(await request.json())
-        return HttpResponse.json({
-          applied: true,
-          reply: 'Gate approved by lee; the run continues.',
-          ask: ask({ state: 'Answered', canAct: false, answeredBy: 'lee', answerActionId: 'accept', thread: [
-            { seq: 1, at: '2026-12-08T09:05:00Z', author: 'lee', channel: 'inbox', kind: 'action', text: '/accept: Gate approved', actionId: 'accept', pending: false },
-          ] }),
-        })
+        return HttpResponse.json({ applied: true, reply: 'Gate approved by lee; the run continues.', ask: ask({ state: 'Answered' }) })
       }),
     )
 
     renderWithProviders(<AsksPage />)
 
-    expect(await screen.findByText('acme/widgets#7: approval gate - Lease')).toBeInTheDocument()
-    expect(screen.getByText(/lee \(started the review\)/)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Help' })).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Accept' }))
-    expect(await screen.findByText('Gate approved by lee; the run continues.')).toBeInTheDocument()
-    expect(acts[0]).toMatchObject({ actionId: 'accept', version: 1, channel: 'inbox' })
-    await waitFor(() => expect(screen.getByText('Answered by lee (accept)')).toBeInTheDocument())
-  })
+    const row = await screen.findByTestId('needs-you-row-ask:a1')
+    await userEvent.click(within(row).getByRole('button', { name: 'Accept' }))
+    await waitFor(() => expect(acts[0]).toMatchObject({ actionId: 'accept', version: 1, channel: 'inbox' }))
 
-  it('asks for a reason before a reject and sends typed commands as text', async () => {
-    const acts: unknown[] = []
-    server.use(
-      http.get('/api/asks', () => HttpResponse.json([ask()])),
-      http.get('/api/inbox', () => HttpResponse.json([])),
-      http.get('/api/asks/links', () => HttpResponse.json([])),
-      http.get('/api/asks/preferences', () => HttpResponse.json(preferences)),
-      http.get('/api/asks/a1', () => HttpResponse.json(ask())),
-      http.post('/api/asks/a1/act', async ({ request }) => {
-        acts.push(await request.json())
-        return HttpResponse.json({ applied: false, reply: 'Asked the agent.', ask: ask() })
-      }),
-    )
-
-    renderWithProviders(<AsksPage />)
-
-    await userEvent.click(await screen.findByRole('button', { name: 'Reject' }))
-    await userEvent.type(screen.getByLabelText('Why (Reject)'), 'too risky')
-    await userEvent.click(screen.getAllByRole('button', { name: 'Send' })[0])
-    await waitFor(() => expect(acts[0]).toMatchObject({ actionId: 'reject', reason: 'too risky' }))
-
-    await userEvent.type(screen.getByLabelText('Command or question'), 'why is a person needed?{enter}')
-    await waitFor(() => expect(acts[1]).toMatchObject({ text: 'why is a person needed?' }))
+    await userEvent.click(screen.getByRole('button', { name: /^Answered earlier/ }))
+    const earlier = await screen.findByTestId('ask-a0')
+    expect(within(earlier).getByText('Answered by lee (accept)')).toBeInTheDocument()
+    expect(within(earlier).getByText(/lee \(started the review\)/)).toBeInTheDocument()
+    await userEvent.click(within(earlier).getByRole('button', { name: 'Thread' }))
+    expect(await within(earlier).findByText(/Gate approved/)).toBeInTheDocument()
   })
 
   it('links a chat account with a one-time code and pauses or revokes a link', async () => {
@@ -126,6 +106,7 @@ describe('AsksPage', () => {
     )
 
     renderWithProviders(<AsksPage />)
+    await userEvent.click(await screen.findByRole('button', { name: /^How questions reach you/ }))
 
     expect(await screen.findByText('Lee (T1)')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Link a chat account' }))
@@ -182,6 +163,7 @@ describe('AsksPage', () => {
     )
 
     renderWithProviders(<AsksPage />)
+    await userEvent.click(await screen.findByRole('button', { name: /^How questions reach you/ }))
 
     expect(await screen.findByLabelText('Send me findings on my pull requests (minor and above, at most 3 per round)')).toBeChecked()
     await userEvent.click(screen.getByRole('textbox', { name: 'Findings arrive' }))

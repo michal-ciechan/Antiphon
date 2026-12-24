@@ -16,7 +16,7 @@ function Section({ id, title, count, folded = false, children }: { id: string; t
   children: ReactNode }) {
   const [open, setOpen] = useLocalStorage<boolean>({ key: `antiphon-cockpit-open-${id}`, defaultValue: !folded })
   return (
-    <Box component="section" aria-label={title} data-testid={`work-${id}`}>
+    <Box component="section" id={`work-${id}`} aria-label={title} data-testid={`work-${id}`}>
       <UnstyledButton className={classes.heading} onClick={() => setOpen(!open)} aria-expanded={open}>
         <Text size="xs" tt="uppercase" fw={700} c="dimmed">{title}</Text>
         <Badge size="xs" variant="default">{count}</Badge>

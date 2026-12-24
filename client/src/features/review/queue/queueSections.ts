@@ -6,11 +6,10 @@ import type { ReviewRunSummaryDto } from '../../../api/reviewEngine'
 import { currentReviewApiMode } from '../reviewApi'
 
 /**
- * GitHub #281: the runs list's and review queue's sections. The built-in ones (waiting for me, one per team, waiting for anyone, everything
- * else) are always there; `Review:Policy:QueueSections` and its org and team layers add sections or change a built-in one, and each person
- * adds their own. A section is a query in the review list query syntax: the server tags each run with the sections it matches
- * (`sections` on the run), and the list places the run in the first one, or in every one that repeats. Collapsed and hidden choices are
- * kept per person and in the URL.
+ * GitHub #281: the runs list's sections. The built-in ones (waiting for me, one per team, unowned, by state, everything else) are the
+ * groups of the list. `Review:Policy:QueueSections` and its org and team layers can change a built-in one, or add a section with a query
+ * in the review list query syntax, and a person can have their own: those are filters above the list (SectionFilterChips), counted by the
+ * tags the server puts on each run (`sections`). Collapsed and hidden choices are kept per person and in the URL.
  */
 /** GitHub #285 added the other owner teams, the rest split by state (awaiting fixes, running, queued, failed, finished) and evals. */
 export type BuiltInSection = 'me' | 'my-prs' | 'teams' | 'other-teams' | 'anyone' | 'fixes' | 'running' | 'queued' | 'failed' | 'evals' | 'rest' | 'finished'
@@ -182,36 +181,6 @@ export function sectionKeysOf(run: ReviewRunSummaryDto, custom: QueueSectionDto[
   return custom.filter((section) => fakeMatches(run, section.query ?? '')).map((section) => section.key)
 }
 
-export interface SectionPlacement<T> {
-  /** each configured or own section's items, by key */
-  sections: Map<string, T[]>
-  /** the items no section took, for the built-in sections */
-  rest: T[]
-}
-
-/**
- * Places items in the configured and own sections, in order: an item goes to the first section it matches and stops there, unless that
- * section repeats. A hidden section keeps its items (hiding it hides them). The server's `groupBy=sections` places runs the same way.
- */
-export function placeInSections<T>(items: T[], runOf: (item: T) => ReviewRunSummaryDto, custom: QueueSectionDto[]): SectionPlacement<T> {
-  const sections = new Map(custom.map((section) => [section.key, [] as T[]]))
-  const rest: T[] = []
-  for (const item of items) {
-    const keys = sectionKeysOf(runOf(item), custom)
-    let taken = false
-    for (const section of custom) {
-      if (!keys.includes(section.key)) continue
-      sections.get(section.key)?.push(item)
-      if (!section.repeat) {
-        taken = true
-        break
-      }
-    }
-    if (!taken) rest.push(item)
-  }
-  return { sections, rest }
-}
-
 /** A team's own section (`team:<org/team>`) falls back to the built-in `teams` section's default and choice. */
 // A team section's choices fall back to its built-in's: `team:<team>` to `teams`, `other-team:<team>` to `other-teams` (GitHub #285).
 const fallbackOf = (key: string) => (key.startsWith('team:') ? 'teams' : key.startsWith('other-team:') ? 'other-teams' : null)
@@ -314,11 +283,6 @@ export function useSectionView() {
     hidden: s.hidden,
     repeat: s.repeat,
   })
-  const addSection = useCallback(
-    (section: OwnQueueSection) =>
-      save.mutateAsync({ personal: [...own.filter((s) => s.name.toLowerCase() !== section.name.trim().toLowerCase()).map(toOwn), section] }),
-    [own, save],
-  )
   const removeSection = useCallback((key: string) => save.mutateAsync({ personal: own.filter((s) => s.key !== key).map(toOwn) }), [own, save])
 
   return {
@@ -330,17 +294,14 @@ export function useSectionView() {
     setHidden,
     ignoredMode,
     setIgnoredMode,
-    addSection,
     removeSection,
     loading: query.isLoading,
-    saving: save.isPending,
-    saveError: save.error,
   }
 }
 
 export type SectionView = ReturnType<typeof useSectionView>
 
-/** Suggestion `runs-saved-filters`: the URL parameter with the keys of the custom sections in use as filters. */
+/** The URL parameter with the keys of the configured and own sections in use as filters. */
 export const SAVED_PARAM = 'saved'
 
 export const savedKeysOf = (params: URLSearchParams) => readKeysParam(params.get(SAVED_PARAM)) ?? []

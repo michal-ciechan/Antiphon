@@ -5,12 +5,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { agentKeys } from '../../api/agents'
 import { attentionKeys, type AttentionItemDto } from '../../api/attention'
 import { teamHomeKeys } from '../../api/teamHome'
-import { SuggestionContext } from '../../shared/suggestions'
 import { agentTaskEnvelope } from '../../test/agentTaskEnvelope'
 import { server } from '../../test/mocks/server'
 import { renderWithProviders, settleQueries } from '../../test/utils'
 import { HomePage } from '../home/HomePage'
-import { NeedsMePane } from '../teamHome/NeedsMePane'
+import { NeedsYouList } from '../teamHome/NeedsYouList'
 
 vi.mock('../agents/FilesReviewPanel', () => ({ FilesReviewPanel: () => null }))
 vi.mock('../agents/SessionTranscriptPanel', () => ({ SessionTranscriptPanel: () => null }))
@@ -138,8 +137,6 @@ it('C2683_cockpit', async () => {
       expect(links()).toHaveLength(7)
       if (!mobile) {
         rows = [rows[858], ...rows.filter((_, i) => i !== 858)]
-        view.rerender(<SuggestionContext.Provider value={new Set(['cockpit-overview'])}><HomePage /></SuggestionContext.Provider>)
-        await settleQueries(client)
         await refresh(client, attentionKeys.all, 15000)
         const preview = within(screen.getByTestId('cockpit-overview'))
         expect(preview.getAllByText(/^History \d+$/)).toHaveLength(6)
@@ -177,48 +174,37 @@ it('C2683_team', async () => {
     http.get('/api/agents', () => { fallback++; return HttpResponse.json([]) }),
     http.get('/api/attention', () => { fallback++; return HttpResponse.json({ items: [] }) }),
   )
-  for (const suggested of [false, true]) {
-    window.history.replaceState(null, '', '/')
-    fleet = []
-    const view = renderWithProviders(
-      <SuggestionContext.Provider value={new Set(suggested ? ['needs-you'] : [])}>
-        <NeedsMePane now={Date.parse(now)} />
-      </SuggestionContext.Provider>,
-    )
-    const poll = () => refresh(view.queryClient, teamHomeKeys.needs('me'), 30000)
-    try {
-      await settleQueries(view.queryClient)
+  window.history.replaceState(null, '', '/')
+  fleet = []
+  const view = renderWithProviders(<NeedsYouList now={Date.parse(now)} />)
+  const poll = () => refresh(view.queryClient, teamHomeKeys.needs('me'), 30000)
+  try {
+    await settleQueries(view.queryClient)
+    expect(links()).toHaveLength(0)
+    fleet = rows
+    await poll()
+    const pins = links()
+    expect(pins).toHaveLength(1)
+    expect(pins[0]).toHaveAttribute('href', url(native))
+    expectBefore(pins[0], screen.getByText('Personal question'))
+    const group = () => screen.getByTestId('needs-you-decisions')
+    expect(within(group()).getByText('873')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Questions 1'))
+    expect(screen.queryByTestId('needs-you-decisions')).toBeNull()
+    expect(links()).toHaveLength(1)
+    fireEvent.click(screen.getByText('All'))
+    fleet = [rows[858], rows[0]]
+    await poll()
+    expect(within(group()).getByText('History 0')).toBeInTheDocument()
+    expect(links()).toHaveLength(1)
+    for (fleet of [[], undefined, [rows[0]], null]) {
+      await poll()
       expect(links()).toHaveLength(0)
-      fleet = rows
-      await poll()
-      const pins = links().filter((a) => !a.closest('[data-testid="needs-me-fleet"]'))
-      expect(pins).toHaveLength(1)
-      expect(pins[0]).toHaveAttribute('href', url(native))
-      expectBefore(pins[0], screen.getByText('Personal question'))
-      const group = () => screen.getByTestId(suggested ? 'needs-you-decisions' : 'needs-me-fleet')
-      expect(within(group()).getByText('873')).toBeInTheDocument()
-      if (suggested) {
-        fireEvent.click(screen.getByText('Questions 1'))
-        expect(screen.queryByTestId('needs-you-decisions')).toBeNull()
-        expect(links()).toHaveLength(1)
-        fireEvent.click(screen.getByText('All'))
-      } else {
-        expect(screen.getByText('1')).toBeVisible()
-      }
-      fleet = [rows[858], rows[0]]
-      await poll()
-      if (!suggested) fireEvent.click(screen.getByText('Fleet'))
-      expect(within(group()).getByText('History 0')).toBeInTheDocument()
-      expect(links()).toHaveLength(1)
-      for (fleet of [[], undefined, [rows[0]], null]) {
-        await poll()
-        expect(links()).toHaveLength(0)
-        expect(screen.queryByRole('region', { name: 'Agent recovery' })).toBeNull()
-      }
-      expect(fallback).toBe(0)
-    } finally {
-      await settleQueries(view.queryClient)
-      view.unmount()
+      expect(screen.queryByRole('region', { name: 'Agent recovery' })).toBeNull()
     }
+    expect(fallback).toBe(0)
+  } finally {
+    await settleQueries(view.queryClient)
+    view.unmount()
   }
 })

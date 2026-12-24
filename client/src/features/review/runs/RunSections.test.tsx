@@ -1,4 +1,6 @@
+import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { server } from '../../../test/mocks/server'
 import { act, renderWithProviders, screen, userEvent, waitFor, within } from '../../../test/utils'
 import { forceReviewApiMode } from '../reviewApi'
 import { ReviewRunsPage } from '../ReviewRunsPage'
@@ -9,7 +11,7 @@ import { RunLinesContext } from './runLineModel'
 import { RUN_SECTIONS_STORAGE_KEY, sectionRuns } from './runSectionModel'
 import { RunSectionsView } from './RunSections'
 
-// GitHub #226: the runs list in sections by who must act, with a remembered flat-grid toggle and counts that match the rows.
+// GitHub #226: the runs list in sections by who must act, with a remembered flat list and counts that match the rows.
 beforeEach(() => {
   forceReviewApiMode('fake')
   useReviewUiStore.setState({ runsFilters: EMPTY_RUNS_FILTERS })
@@ -45,19 +47,21 @@ describe('GH226 run sections', () => {
     await waitFor(() => expectCountsMatchRows(), { timeout: 8000 })
   })
 
-  it('GH226_the_flat_grid_toggle_works_and_is_remembered_per_person', async () => {
+  it('GH226_the_flat_list_is_remembered_per_person', async () => {
     const { unmount } = renderWithProviders(<ReviewRunsPage />)
     await screen.findByTestId('review-run-sections', {}, { timeout: 8000 })
 
-    await userEvent.setup().click(within(screen.getByTestId('review-runs-sections-toggle')).getByText('Flat list'))
+    await userEvent.setup().click(screen.getByRole('radio', { name: 'List' }))
 
     await waitFor(() => expect(screen.queryByTestId('review-run-sections')).not.toBeInTheDocument(), { timeout: 8000 })
+    expect(new URLSearchParams(window.location.search).get('group')).toBe('flat')
     const stored = JSON.parse(window.localStorage.getItem(RUN_SECTIONS_STORAGE_KEY) ?? '{}') as Record<string, { flat: boolean }>
     expect(Object.values(stored).map((p) => p.flat)).toEqual([true])
     unmount()
 
+    window.history.replaceState(null, '', '/reviews')
     renderWithProviders(<ReviewRunsPage />)
-    await screen.findByTestId('review-runs-sections-toggle', {}, { timeout: 8000 })
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'List' })).toBeChecked(), { timeout: 8000 })
     expect(screen.queryByTestId('review-run-sections')).not.toBeInTheDocument()
   })
 })
@@ -87,24 +91,24 @@ describe('GH285 built-in sections', () => {
       ],
       { login: 'lee', teams: ['platform'] },
     )
-    renderWithProviders(<RunSectionsView builtIn={builtIn} custom={new Map()} view={view} login="lee" rest={null} />)
+    renderWithProviders(<RunSectionsView builtIn={builtIn} view={view} login="lee" />)
 
     const other = screen.getByTestId('review-run-section-other-team')
     expect(other.dataset.key).toBe('other-team:org/billing')
     expect(within(other).getByText('Waiting for @org/billing')).toBeInTheDocument()
     expect(within(screen.getByTestId('review-run-section-anyone')).getByTestId('review-run-section-count').textContent).toBe('0')
-    expect(within(screen.getByTestId('review-run-section-failed')).getByTestId('review-run-section-detail').textContent).toBe('review: the reviewer CLI exited 1')
-    expect(within(screen.getByTestId('review-run-section-running')).getByTestId('review-run-section-detail').textContent).toBe('review (group-a)')
+    expect(within(screen.getByTestId('review-run-section-failed')).getByTestId('review-run-line-why').textContent).toBe('review: the reviewer CLI exited 1')
+    expect(within(screen.getByTestId('review-run-section-running')).getByTestId('review-run-line-why').textContent).toBe('now: review (group-a)')
     const evals = screen.getByTestId('review-run-section-evals')
     expect(within(evals).getByTestId('review-run-section-count').textContent).toBe('2')
     const group = within(evals).getByTestId('review-run-eval-group')
     expect(within(group).getByText('golden · eval ab12 · candidate')).toBeInTheDocument()
     expect(within(group).getByText(/2 runs/)).toBeInTheDocument()
-    expect(within(group).getAllByTestId('review-run-section-detail').map((d) => d.textContent)).toEqual(['one', 'two'])
+    expect(within(group).getAllByTestId('review-run-line-why').map((d) => d.textContent)).toEqual(['one', 'two'])
   })
 })
 
-// Suggestion `runs-rows`: the same cards with two lines per review.
+// Two lines per review: who has the next move, for how long, and what the viewer can do.
 describe('two-line rows in the cards', () => {
   const gated = (id: string, openedAt: string, o: { author?: string; assignee?: string } = {}) =>
     ({
@@ -122,7 +126,7 @@ describe('two-line rows in the cards', () => {
     gated('mine', '2026-12-15T09:00:00Z', { assignee: 'lee' }),
   ]
   const cards = () => (
-    <RunSectionsView builtIn={sectionRuns(runs, { login: 'lee', teams: ['@org/platform'] })} custom={new Map()} view={view} login="lee" rest={null} />
+    <RunSectionsView builtIn={sectionRuns(runs, { login: 'lee', teams: ['@org/platform'] })} view={view} login="lee" />
   )
   const order = (testId: string) => within(screen.getByTestId(testId)).getAllByTestId('review-run-section-row').map((r) => r.dataset.run)
 
@@ -136,11 +140,23 @@ describe('two-line rows in the cards', () => {
     expect(within(screen.getByTestId('review-run-section-me')).getByRole('link', { name: 'Decide' })).toBeInTheDocument()
   })
 
-  it('changes nothing without the switch', () => {
-    renderWithProviders(cards())
-    expect(screen.queryByText('Nobody has taken these')).not.toBeInTheDocument()
-    expect(screen.queryByTestId('review-run-section-late')).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Decide' })).not.toBeInTheDocument()
+  it('reminds whoever has it, on the viewer’s own pull request, once', async () => {
+    const asked: string[] = []
+    forceReviewApiMode('http')
+    server.use(http.post('/api/review-gates/:id/nudge', ({ params }) => {
+      asked.push(String(params.id))
+      return HttpResponse.json({ gateId: params.id, to: '@org/platform', sentTo: ['slack:CTEAM'], at: '2026-12-15T12:00:00Z',
+        nextAt: '2026-12-15T12:30:00Z', text: '' })
+    }))
+    const own = sectionRuns([gated('own', '2026-12-15T09:00:00Z', { author: 'lee' })], { login: 'lee', teams: ['@org/platform'] })
+    renderWithProviders(<RunSectionsView builtIn={own} view={view} login="lee" />)
+
+    const row = within(screen.getByTestId('review-run-section-my-prs')).getByTestId('review-run-section-row')
+    expect(within(row).getByText('Needs approval')).toBeInTheDocument()
+    expect(within(row).queryByRole('button', { name: 'Take' })).not.toBeInTheDocument()
+    await userEvent.setup().click(within(row).getByRole('button', { name: 'Remind' }))
+    expect(await within(row).findByRole('button', { name: 'Reminded' })).toBeDisabled()
+    expect(asked).toEqual(['g-own'])
   })
 })
 
@@ -175,7 +191,7 @@ describe('GH344 ignored PRs', () => {
 
   it('GH344_hide_leaves_the_viewers_ignored_pr_out_with_a_count_and_shows_who_else_ignores_on_hover', async () => {
     const changes: string[] = []
-    renderWithProviders(<RunSectionsView builtIn={runs()} custom={new Map()} view={viewWith('hide', (k, m) => changes.push(`${k}=${m}`))} login="lee" rest={null} />)
+    renderWithProviders(<RunSectionsView builtIn={runs()} view={viewWith('hide', (k, m) => changes.push(`${k}=${m}`))} login="lee" />)
 
     const anyone = screen.getByTestId('review-run-section-anyone')
     expect(within(anyone).getAllByTestId('review-run-section-row').map((r) => r.dataset.run)).toEqual(['r2', 'r3'])
@@ -195,16 +211,15 @@ describe('GH344 ignored PRs', () => {
     expect(screen.getByTestId('review-ignored-by-me').textContent).toContain('Ignored by me (1)')
   })
 
-  it('GH344_show_dims_the_ignored_pr_with_its_marker_and_only_lists_just_the_ignored', () => {
-    const { unmount } = renderWithProviders(<RunSectionsView builtIn={runs()} custom={new Map()} view={viewWith('show')} login="lee" rest={null} />)
+  it('GH344_show_dims_the_ignored_pr_and_only_lists_just_the_ignored', () => {
+    const { unmount } = renderWithProviders(<RunSectionsView builtIn={runs()} view={viewWith('show')} login="lee" />)
     let anyone = screen.getByTestId('review-run-section-anyone')
     const rows = within(anyone).getAllByTestId('review-run-section-row')
     expect(rows.map((r) => [r.dataset.run, r.dataset.ignored])).toEqual([['r1', 'true'], ['r2', 'false'], ['r3', 'false']])
-    expect(within(rows[0]).getByTestId('review-run-ignored-marker')).toBeInTheDocument()
     expect(within(anyone).queryByTestId('review-run-section-ignored')).not.toBeInTheDocument()
     unmount()
 
-    renderWithProviders(<RunSectionsView builtIn={runs()} custom={new Map()} view={viewWith('only')} login="lee" rest={null} />)
+    renderWithProviders(<RunSectionsView builtIn={runs()} view={viewWith('only')} login="lee" />)
     anyone = screen.getByTestId('review-run-section-anyone')
     expect(within(anyone).getAllByTestId('review-run-section-row').map((r) => r.dataset.run)).toEqual(['r1'])
     expect(within(anyone).getByTestId('review-run-section-count').textContent).toBe('1')
@@ -256,7 +271,7 @@ describe('GH361 row author and unowned reasons', () => {
       [run('r1', { authorLogin: 'ana', openedByLogin: 'release-bot[bot]', authorResolvedBy: 'requested-by', owners: [{ kind: 'Team', name: '@org/billing' }] })],
       { login: 'lee', teams: ['platform'] },
     )
-    renderWithProviders(<RunSectionsView builtIn={builtIn} custom={new Map()} view={view} login="lee" rest={null} />)
+    renderWithProviders(<RunSectionsView builtIn={builtIn} view={view} login="lee" />)
 
     const row = within(screen.getByTestId('review-run-section-other-team')).getByTestId('review-run-section-row')
     const author = within(row).getByTestId('review-run-author')
@@ -273,10 +288,10 @@ describe('GH361 row author and unowned reasons', () => {
       ],
       { login: 'lee', teams: ['platform'] },
     )
-    renderWithProviders(<RunSectionsView builtIn={builtIn} custom={new Map()} view={view} login="lee" rest={null} />)
+    renderWithProviders(<RunSectionsView builtIn={builtIn} view={view} login="lee" />)
 
     const anyone = screen.getByTestId('review-run-section-anyone')
-    expect(within(anyone).getAllByTestId('review-run-section-detail').map((d) => d.textContent)).toEqual([
+    expect(within(anyone).getAllByTestId('review-run-line-why').map((d) => d.textContent)).toEqual([
       'Author unknown: add a `Requested by: @login` line to the PR',
       'No owner team: add a CODEOWNERS line or a Review:Owners fallback',
       'Author unknown: add a `Requested by: @login` line to the PR; No owner team: add a CODEOWNERS line or a Review:Owners fallback',

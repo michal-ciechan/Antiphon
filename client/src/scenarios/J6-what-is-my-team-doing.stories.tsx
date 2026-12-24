@@ -2,7 +2,7 @@ import type { StoryObj } from '@storybook/react'
 import { fakeReviewApi } from '../features/review/reviewApi'
 import { ReviewStoryShell } from '../features/review/ReviewStoryShell'
 import { TeamFlowPane } from '../features/flows/TeamFlowPane'
-import { NeedsMePane } from '../features/teamHome/NeedsMePane'
+import { NeedsYouList } from '../features/teamHome/NeedsYouList'
 import { LENS_STORAGE_KEY } from '../features/teamHome/needsMeVisuals'
 import { NOW } from '../features/teamHome/teamHomeSeed'
 import { Page } from './ScenarioPage'
@@ -39,12 +39,12 @@ export const WaitingOnTeam: Story = {
   },
   render: () => (
     <Page client={teamHomeAs(who)}>
-      <NeedsMePane now={NOW} />
+      <NeedsYouList now={NOW} />
     </Page>
   ),
 }
 
 export const ReviewQueue: Story = {
   ...step('J6', 3, "Check the team's review queue", who, 'See the reviews waiting on the team and who is assigned to each'),
-  render: () => <ReviewStoryShell initialPath="/review-queue" />,
+  render: () => <ReviewStoryShell initialPath="/reviews" />,
 }

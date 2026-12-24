@@ -2,7 +2,7 @@ import type { AttentionItemDto, AttentionKind } from '../../api/attention'
 import type { InboxItemDto } from '../../api/asks'
 import type { NeedsMeItemDto, NeedsMeLens } from '../../api/teamHome'
 
-/** Suggestion `needs-you`: one list of everything that waits for a person, split by what they have to do. */
+/** One list of everything that waits for a person, split by what they have to do. */
 export type NeedCategory = 'reviews' | 'fixes' | 'questions' | 'decisions' | 'team' | 'machines' | 'info'
 
 export interface NeedCategoryMeta {
@@ -33,14 +33,8 @@ export interface NeedOption {
   label: string
 }
 
-/** What the list can show once the server sends it: the whole question (today `detail` is its first line) and its options. */
-export interface NeedsYouItem extends NeedsMeItemDto {
-  question?: string | null
-  options?: NeedOption[] | null
-}
-
 export type Need =
-  | { id: string; category: NeedCategory; since: string; late: boolean; type: 'item'; item: NeedsYouItem }
+  | { id: string; category: NeedCategory; since: string; late: boolean; type: 'item'; item: NeedsMeItemDto }
   | { id: string; category: NeedCategory; since: string; late: boolean; type: 'machine'; item: AttentionItemDto }
   | { id: string; category: NeedCategory; since: string; late: boolean; type: 'note'; item: InboxItemDto }
 
@@ -68,7 +62,7 @@ const machineCategory = (kind: AttentionKind): NeedCategory =>
   MACHINE_INFO.has(kind) ? 'info' : MACHINE_DECISIONS.has(kind) ? 'decisions' : 'machines'
 
 /** Everything in one list, the longest wait first in each category; in `info` the newest first. */
-export function needsOf(items: NeedsYouItem[], fleet: AttentionItemDto[], notes: InboxItemDto[], lens: NeedsMeLens): Map<NeedCategory,
+export function needsOf(items: NeedsMeItemDto[], fleet: AttentionItemDto[], notes: InboxItemDto[], lens: NeedsMeLens): Map<NeedCategory,
   Need[]> {
   const all: Need[] = [
     ...items.map((item): Need => ({
@@ -92,15 +86,20 @@ export function needsOf(items: NeedsYouItem[], fleet: AttentionItemDto[], notes:
 
 const OPTION = /^\s*(?:[-*]\s+)?\(?([A-Ha-h]|[1-9])[.):]\s+(\S.*)$/
 
-/** Splits a question into its words and its options, when it lists them as "A. …" and "B. …" (or 1, 2) on lines of their own. */
+/**
+ * Splits a question into its words and its options, when it lists them as "A. …" and "B. …" (or 1, 2) on lines of their own. A numbered
+ * list counts only after a question: an agent numbers what it did too, and an option's button answers at once. Text the server cut short
+ * gets no options, as one may be missing.
+ */
 export function parseOptions(text: string): { words: string; options: NeedOption[] } {
+  if (/…$/m.test(text)) return { words: text, options: [] }
   const lines = text.split('\n')
   const options: NeedOption[] = []
   const words: string[] = []
   for (const line of lines) {
     const m = OPTION.exec(line)
     const id = m?.[1].toUpperCase()
-    const next = options.length === 0 ? id === 'A' || id === '1' : id === followerOf(options[options.length - 1].id)
+    const next = options.length === 0 ? id === 'A' || (id === '1' && words.some((w) => w.includes('?'))) : id === followerOf(options[options.length - 1].id)
     if (m && id && next) options.push({ id, label: m[2].trim() })
     else words.push(line)
   }

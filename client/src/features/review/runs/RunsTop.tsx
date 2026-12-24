@@ -31,7 +31,7 @@ export interface ExtraFilter {
 }
 
 /**
- * Suggestion `runs-top`: everything above the runs list in three lines. The title line with what you do (new review, and the rest in one
+ * Everything above the runs list in three lines. The title line with what you do (new review, and the rest in one
  * menu); the numbers in one strip, the first three still filters; then search, saved filters, Filters and the layout.
  */
 export function RunsTop({
@@ -134,7 +134,7 @@ export function RunsTop({
                 </Group>
               </Chip.Group>
               <Switch size="xs" checked={showFinished} onChange={(e) => onShowFinished(e.currentTarget.checked)}
-                label={`Show finished${finished !== undefined ? ` (${finished})` : ''}`} />
+                label={`Show finished${finished !== undefined ? ` (${finished})` : ''}`} data-testid="review-runs-show-finished" />
               <Divider />
               <Select size="xs" aria-label="Repository" placeholder="All repositories" clearable data={repos} value={filters.repo}
                 onChange={(repo) => patch({ repo })}
@@ -142,7 +142,7 @@ export function RunsTop({
               <Select size="xs" aria-label="Decision" placeholder="Any decision" clearable comboboxProps={{ withinPortal: false }}
                 data={(Object.keys(GATE_KIND_META) as GateKind[]).map((k) => ({ value: k, label: GATE_KIND_META[k].label.replace(/ gate$/,
                   '') }))}
-                value={gate} onChange={(v) => onGate(v as GateKind | null)} />
+                value={gate} onChange={(v) => onGate(v as GateKind | null)} data-testid="review-runs-gate-filter" />
               {extraFilters.map((f) => (
                 <Select key={f.label} size="xs" aria-label={f.label} placeholder={f.placeholder} clearable data={f.data} value={f.value}
                   onChange={f.onChange}

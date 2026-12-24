@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { SuggestionContext } from '../../../shared/suggestions'
 import { renderWithProviders, screen, userEvent, waitFor, within } from '../../../test/utils'
+import { queueSectionsApi } from '../queue/queueSections'
 import { forceReviewApiMode } from '../reviewApi'
 import { ReviewRunsPage } from '../ReviewRunsPage'
 import { EMPTY_RUNS_FILTERS, useReviewUiStore } from '../useReviewUiStore'
@@ -17,9 +17,9 @@ afterEach(() => {
   window.history.replaceState(null, '', '/')
 })
 
-const page = () => renderWithProviders(<SuggestionContext.Provider value="all"><ReviewRunsPage /></SuggestionContext.Provider>)
+const page = () => renderWithProviders(<ReviewRunsPage />)
 
-describe('the review list with its suggestions on', () => {
+describe('the review list', () => {
   it('keeps the cards, with two-line rows in them', async () => {
     const user = userEvent.setup()
     page()
@@ -51,5 +51,25 @@ describe('the review list with its suggestions on', () => {
     await user.click(people)
     expect(people).toHaveAttribute('aria-pressed', 'true')
     expect(useReviewUiStore.getState().runsFilters.humans).toBe(true)
+  })
+
+  it('filters by a saved filter from its chip, and deletes one of your own', async () => {
+    const user = userEvent.setup()
+    await queueSectionsApi.put({ personal: [{ name: 'Portal', query: 'web-portal' }], state: {} })
+    try {
+      page()
+      const chip = await screen.findByRole('checkbox', { name: /^Portal \d+$/ })
+      await waitFor(() => expect(chip).toHaveAccessibleName(/^Portal [1-9]/))
+      const count = Number(/\d+/.exec(chip.closest('.mantine-Chip-root')!.textContent!)![0])
+      await user.click(chip)
+      await waitFor(() => expect(window.location.search).toContain('saved=my%3Aportal'))
+      await waitFor(() => expect(new Set(screen.getAllByTestId('review-run-section-row').map((r) => r.dataset.run)).size).toBe(count))
+
+      await user.click(screen.getByRole('button', { name: 'Delete the Portal filter' }))
+      await waitFor(() => expect(screen.queryByRole('checkbox', { name: /^Portal/ })).not.toBeInTheDocument())
+      expect(window.location.search).not.toContain('saved=')
+    } finally {
+      await queueSectionsApi.put({ personal: [], state: {} })
+    }
   })
 })

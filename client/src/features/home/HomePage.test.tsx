@@ -242,115 +242,7 @@ describe('HomePage', () => {
     expect(requestedPaths).toEqual(['C:\\src\\antiphon', 'C:\\wt\\card-216'])
   })
 
-  it('puts Tasks on the agent rail and keeps the dock as chat only', async () => {
-    seed({
-      agents: [
-        agent({ id: 'a2', name: 'pool-1', liveSession: { id: 's2', status: 'Running' } }),
-      ],
-    })
-    renderWithProviders(<HomePage />)
-
-    const rail = await screen.findByTestId('home-rail')
-    expect(within(rail).getByText('Agents')).toBeInTheDocument()
-    expect(within(rail).getByText('Tasks')).toBeInTheDocument()
-
-    const dock = screen.getByTestId('home-dock')
-    expect(within(dock).queryByRole('tab', { name: 'Tasks' })).not.toBeInTheDocument()
-    expect(within(dock).queryByRole('tab', { name: 'Chat' })).not.toBeInTheDocument()
-    expect(within(dock).getByTestId('chat-panel')).toHaveTextContent('s2')
-  })
-
-  it('shows the project, its agents, and the files pane for the picked agent', async () => {
-    seed({
-      agents: [
-        agent({ id: 'a1', name: 'axc' }),
-        agent({ id: 'a2', name: 'pool-1', liveSession: { id: 's2', status: 'Running' } }),
-      ],
-    })
-    renderWithProviders(<HomePage />)
-
-    await waitFor(() =>
-      expect(screen.getByTestId('project-switcher')).toHaveTextContent('antiphon'),
-    )
-    // A live session beats a cold agent for the default selection.
-    expect(screen.getByTestId('files-panel')).toHaveTextContent('a2')
-    expect(screen.getByRole('button', { name: 'Select agent axc' })).toBeInTheDocument()
-  })
-
-  it('a ClaudeCode rail row with no usage yet says no turns yet, never Compacted', async () => {
-    seed({
-      agents: [
-        agent({
-          id: 'a1',
-          name: 'axc',
-          liveSession: {
-            id: 's1',
-            status: 'Running',
-            agentKind: 'ClaudeCode',
-            contextFullness: null,
-            contextFullnessState: 'NoUsageYet',
-          },
-        }),
-      ],
-    })
-    renderWithProviders(<HomePage />)
-
-    await waitFor(() => expect(screen.getByTestId('session-context-badge')).toBeInTheDocument())
-    const badge = screen.getByTestId('session-context-badge')
-    expect(badge).toHaveTextContent('no turns yet')
-    expect(badge).toHaveAttribute('data-state', 'NoUsageYet')
-    expect(badge).not.toHaveAccessibleName(/Compacted/)
-    expect(screen.queryByText(/Compacted/i)).not.toBeInTheDocument()
-  })
-
-  it('shows an unbound rail dot on a live session with no transcript bound', async () => {
-    seed({
-      agents: [
-        agent({
-          id: 'a2',
-          name: 'pool-1',
-          liveSession: { id: 's2', status: 'Running', transcriptBinding: 'unbound' },
-        }),
-      ],
-    })
-    renderWithProviders(<HomePage />)
-    await waitFor(() => expect(screen.getByTestId('rail-unbound-dot-a2')).toBeInTheDocument())
-  })
-
-  it('keeps an awaiting-input session off the unbound rail alarm path', async () => {
-    seed({
-      agents: [
-        agent({
-          id: 'a2',
-          name: 'pool-1',
-          liveSession: { id: 's2', status: 'Running', transcriptBinding: 'awaiting-input' },
-        }),
-      ],
-    })
-    renderWithProviders(<HomePage />)
-    await screen.findByRole('button', { name: 'Select agent pool-1' })
-    expect(screen.queryByTestId('rail-unbound-dot-a2')).not.toBeInTheDocument()
-    await userEvent.hover(screen.getByTestId('rail-terminal-a2'))
-    expect(await screen.findByText('Terminal live — no transcript yet (nothing sent since start)')).toBeInTheDocument()
-  })
-
-  it('selecting an agent in the rail redirects the files pane and the chat dock', async () => {
-    seed({
-      agents: [
-        agent({ id: 'a1', name: 'axc', persistentSessionId: 'session-a1' }),
-        agent({ id: 'a2', name: 'pool-1', liveSession: { id: 's2', status: 'Running' } }),
-      ],
-    })
-    renderWithProviders(<HomePage />)
-
-    await waitFor(() => expect(screen.getByTestId('files-panel')).toHaveTextContent('a2'))
-    await userEvent.click(screen.getByRole('button', { name: 'Select agent axc' }))
-
-    expect(screen.getByTestId('files-panel')).toHaveTextContent('a1')
-    expect(screen.getByTestId('chat-panel')).toHaveTextContent('session-a1')
-  })
-
-  it('the Tasks rail lists only this project’s items — worktree tasks match via their repo', async () => {
+  it('the job list has only this project’s items — worktree tasks match via their repo', async () => {
     seed({
       agents: [agent({})],
       tasks: [
@@ -407,14 +299,12 @@ describe('HomePage', () => {
     seed({ agents: [] })
     renderWithProviders(<HomePage />)
 
-    await waitFor(() => expect(screen.getByText('No agents and no work yet.')).toBeInTheDocument())
-    // Header button + empty-state anchor both offer it — at least one path in.
-    expect(screen.getAllByText('Delegate work').length).toBeGreaterThan(0)
-    // The rail and the files pane both point at agent creation — either is fine, both expected.
-    expect(screen.getAllByRole('link', { name: 'create an agent' }).length).toBeGreaterThan(0)
+    expect(await screen.findByText('Nothing running.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Delegate work' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Manage agents' })).toHaveAttribute('href', '/agents')
   })
 
-  it('a worktree agent folds under its repo and the workspace switcher scopes the rail', async () => {
+  it('a worktree agent folds under its repo and the workspace switcher shows its branch', async () => {
     seed({
       agents: [
         agent({ id: 'a1', name: 'axc' }),
@@ -441,20 +331,16 @@ describe('HomePage', () => {
 
     // One project, not two — the worktree directory folded into the repo it belongs to.
     await waitFor(() => expect(screen.getByTestId('workspace-switcher')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByTestId('workspace-switcher')).toHaveTextContent('2 dirs'))
     expect(screen.getByTestId('project-switcher')).toHaveTextContent('antiphon')
-    expect(screen.getByRole('button', { name: 'Select agent axc' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Select agent card-runner' })).not.toBeInTheDocument()
 
-    // Switch to the worktree: rail, files pane, and branch badge follow.
     await userEvent.click(screen.getByTestId('workspace-switcher'))
     await userEvent.click(await screen.findByText('card-1'))
-    expect(await screen.findByRole('button', { name: 'Select agent card-runner' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Select agent axc' })).not.toBeInTheDocument()
-    expect(screen.getByTestId('files-panel')).toHaveTextContent('wt-agent')
+    expect(await screen.findByText('C:\\wt\\card-1')).toBeInTheDocument()
     expect(screen.getByTestId('workspace-switcher')).toHaveTextContent('feat/card-1')
   })
 
-  it('a git worktree nobody works in is still switchable and reads as empty', async () => {
+  it('a git worktree nobody works in is still switchable', async () => {
     seed({
       agents: [agent({})],
       gitInfos: {
@@ -484,9 +370,7 @@ describe('HomePage', () => {
     await userEvent.click(screen.getByTestId('workspace-switcher'))
     await userEvent.click(await screen.findByText('spare'))
 
-    expect(
-      await screen.findByText('No agent is scoped to this worktree yet.'),
-    ).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('workspace-switcher')).toHaveTextContent('feat/spare'))
   })
 
   it('carries glance badges to /attention when something is stuck', async () => {
@@ -537,7 +421,7 @@ describe('HomePage', () => {
     expect(screen.queryByTestId('attention-glance')).not.toBeInTheDocument()
   })
 
-  it('below 48em the home surface is the three bands, not the desktop rail squeezed narrow', async () => {
+  it('below 48em the home surface is the three bands, not the desktop page squeezed narrow', async () => {
     const original = window.matchMedia
     window.matchMedia = vi.fn().mockImplementation((query: string) => ({
       matches: query === '(max-width: 48em)',

@@ -212,7 +212,7 @@ export function evalGroups(runs: ReviewRunSummaryDto[]): EvalGroup[] {
  * GitHub #226: the runs list's view (sections or the flat grid), kept per person in this browser. GitHub #281: which sections are collapsed
  * or hidden is kept per person on the server and in the URL (queue/queueSections.ts).
  */
-export interface RunSectionsPrefs {
+interface RunSectionsPrefs {
   flat: boolean
 }
 

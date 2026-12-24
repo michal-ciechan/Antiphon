@@ -261,19 +261,3 @@ export function pickWorkspace(
     null
   )
 }
-
-/**
- * The agent to preselect for a project or workspace: the remembered one when it still exists,
- * else the first with a live session, else the first agent.
- */
-export function pickAgent(
-  scope: { agents: AgentSummaryDto[] } | null,
-  rememberedId: string | null,
-): AgentSummaryDto | null {
-  if (!scope || scope.agents.length === 0) return null
-  return (
-    scope.agents.find((a) => a.id === rememberedId) ??
-    scope.agents.find((a) => a.liveSession != null) ??
-    scope.agents[0]
-  )
-}

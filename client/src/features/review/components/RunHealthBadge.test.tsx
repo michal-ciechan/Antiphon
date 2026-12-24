@@ -1,11 +1,7 @@
-import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import type { ReviewHostApprovalNote, ReviewOpenGateDto, ReviewRunChecksDto, ReviewRunSummaryDto } from '../../../api/reviewEngine'
-import { server } from '../../../test/mocks/server'
-import { renderWithProviders, screen, settleQueries, userEvent, within } from '../../../test/utils'
+import { renderWithProviders, screen, userEvent, within } from '../../../test/utils'
 import { createFakeReviewApi } from '../fake/fakeReviewApi'
-import { forceReviewApiMode } from '../reviewApi'
-import { ReviewQueuePage } from '../ReviewQueuePage'
 import { ChecksDetails, RunHealthBadge } from './RunHealthBadge'
 import { healthParts } from './runHealth'
 
@@ -55,7 +51,7 @@ describe('CARD-2596 run health', () => {
     const openGate = { ...gate, hostApproval: note }
     const base = await aRun({ status: 'AtGate' })
     const run = { ...base, subject: { ...base.subject, authorLogin: 'dana', headSha: reviewedSha }, openGate }
-    const { rerender, unmount } = renderWithProviders(<RunHealthBadge run={run} />)
+    const { rerender } = renderWithProviders(<RunHealthBadge run={run} />)
     const gateBadge = () => screen.getByTestId('review-run-health-gate')
     expect(gateBadge()).toHaveTextContent('GitHub approval by @lee at aaaaaaa · gate open')
     expect(gateBadge()).toBeVisible()
@@ -71,33 +67,6 @@ describe('CARD-2596 run health', () => {
     const noCommit = { ...gate, hostApproval: { ...note, commitSha: null } }
     rerender(<RunHealthBadge run={{ ...run, openGate: noCommit }} />)
     expect(gateBadge().textContent).toBe('👤 GitHub approval by @lee · gate open')
-    const queueProps = { run, showHostApproval: false }
-    rerender(<RunHealthBadge {...queueProps} />)
-    expect(gateBadge().textContent).toBe('👤 needs approval')
-    unmount()
-
-    // The queue item can be for a different gate than the run's newest open gate.
-    const item = (await fake.getQueue('All')).items[0]
-    const queueRun = { ...run, id: item.run.id }
-    const queueGate = { ...item.gate, id: 'queue', hostApproval: { ...note, login: 'sam', reviewId: '722' } }
-    server.use(
-      http.get('/api/review-me', () => HttpResponse.json({ login: 'viewer', displayName: null, teams: [] })),
-      http.get('/api/review-queue', () => HttpResponse.json({ items: [{ ...item, run: queueRun, gate: queueGate }], total: 1 })),
-      http.get('/api/review-queue-sections', () => HttpResponse.json({ sections: [], state: {} })),
-      http.get('/api/review-queue-filters', () => HttpResponse.json({ filters: [], saved: [], on: {}, qualifiers: [] })),
-    )
-    forceReviewApiMode('http')
-    try {
-      const page = renderWithProviders(<ReviewQueuePage />)
-      await settleQueries(page.queryClient)
-      const row = screen.getByTestId(`review-queue-row-${queueRun.id}`)
-      expect(within(row).getByTestId('review-run-health-gate').textContent).toBe('👤 needs approval')
-      expect(within(row).getByTestId('review-gate-host-approval')).toHaveTextContent('@sam')
-      expect(row).not.toHaveTextContent('@lee')
-      page.unmount()
-    } finally {
-      forceReviewApiMode(null)
-    }
   })
 
   it('C2596_check_details_keep_both_heads_after_recovery', async () => {

@@ -4,7 +4,6 @@ import type { BoardDetailDto, CardDto } from '../../api/boards'
 import type { CardThreadDto } from '../../api/cardThread'
 import type {
   NodeExecutionDto,
-  QueueItemDto,
   ReviewFindingDto,
   ReviewGateDto,
   ReviewRunDetailDto,
@@ -520,53 +519,6 @@ export function reviewRunsContribution(input: {
         description: 'publish every unposted dry run whose PR is open and still at the recorded head; approve=true also posts approvals (reviews.approve)',
         scope: 'reviews.write',
       },
-    ],
-    omitted,
-  }
-}
-
-/** `/review-queue`: the scope tab, gate-kind filter and the visible queue items. */
-export function reviewQueueContribution(input: {
-  scope: string
-  kinds: string[]
-  viewerLogin: string
-  rows: QueueItemDto[]
-  counts: Record<string, number | undefined>
-  errors: string[]
-}): ByoaPageContribution {
-  const omitted: string[] = []
-  return {
-    area: 'review-queue',
-    title: 'Review queue',
-    route: '/review-queue',
-    guide: 'reviews',
-    tab: input.scope,
-    filters: { gateKinds: input.kinds },
-    sort: { by: 'slaPressure', direction: 'desc' },
-    ids: { viewerLogin: input.viewerLogin },
-    visible: Object.fromEntries(Object.entries(input.counts).map(([k, v]) => [`count${k}`, v ?? null])),
-    errors: input.errors,
-    items: capped(input.rows, 'queue items', omitted).map((q) => ({
-      kind: 'queue-item',
-      id: q.gate.id,
-      label: `${q.gate.kind} on ${prMarkdown(q.run.subject.repo, q.run.subject.prNumber, q.run.subject.url)}`,
-      fields: {
-        runId: q.run.id,
-        gateKind: q.gate.kind,
-        gateStatus: q.gate.status,
-        assignee: q.gate.assigneeLogin,
-        team: q.gate.teamKey,
-        ageWorkingMinutes: q.ageWorkingMinutes,
-        slaState: q.slaState,
-        viewerCanDecide: q.gate.viewerCanDecide,
-      },
-      link: `/reviews/${q.run.id}`,
-    })),
-    links: [{ label: 'Review queue', href: '/review-queue' }],
-    apiRoutes: [
-      { method: 'GET', path: `/api/review-queue?scope=${input.scope}`, description: 'the queue for this tab', scope: 'reviews.read' },
-      { method: 'POST', path: '/api/review-gates/{gateId}/assign', description: 'take a gate', scope: 'reviews.write' },
-      { method: 'POST', path: '/api/review-gates/{gateId}/decision', description: 'decide a gate (only when the person asks)', scope: 'reviews.approve' },
     ],
     omitted,
   }

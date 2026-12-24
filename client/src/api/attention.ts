@@ -364,12 +364,3 @@ export function useAttention(enabled = true, parkedSkip = 0) {
     enabled,
   })
 }
-
-/** Counts-only variant for the global nav badge; attention panels still use the full projection. */
-export function useAttentionSummary() {
-  return useQuery({
-    queryKey: attentionKeys.summary,
-    queryFn: () => apiGet<AttentionSummaryDto>('/attention/summary'),
-    refetchInterval: 15_000,
-  })
-}

@@ -3,21 +3,21 @@ import { SUGGESTIONS, type Suggestion } from './registry'
 import { decisionsText, voteBody, voteIssueUrl } from './verdicts'
 
 const list = [
-  { id: 'a', title: 'Menu', area: 'Menu', asked: '', changed: [], stories: [] },
-  { id: 'b', title: 'List', area: 'Review list', asked: '', changed: [], stories: [] },
+  { id: 'a', title: 'Rows', area: 'Transcripts', asked: '', changed: [], stories: [] },
+  { id: 'b', title: 'Scores', area: 'Evals', asked: '', changed: [], stories: [] },
 ] satisfies Suggestion[]
 
 describe('suggestion verdicts', () => {
   it('names what was not answered', () => {
     const text = decisionsText(list, { a: { verdict: 'change', note: ' smaller ' } })
-    expect(text).toContain('- a (Menu): **Change it**. smaller\n')
-    expect(text).toContain('- b (List): not answered\n')
+    expect(text).toContain('- a (Rows): **Change it**. smaller\n')
+    expect(text).toContain('- b (Scores): not answered\n')
   })
 
   it('writes a vote people can read and a block a script can parse', () => {
     const votes = [{ id: 'a', pick: 'after' as const, first: 'before' as const, useful: ['cost'], note: 'say "hi"' }]
     const body = voteBody(votes, list)
-    expect(body).toContain('- **Menu**: the new version (useful: cost; say "hi")')
+    expect(body).toContain('- **Rows**: the new version (useful: cost; say "hi")')
     expect(JSON.parse(/```json ux-votes\n(.*)\n```/.exec(body)![1])).toEqual(votes)
     expect(new URL(voteIssueUrl(votes, list)).searchParams.get('body')).toBe(body)
   })

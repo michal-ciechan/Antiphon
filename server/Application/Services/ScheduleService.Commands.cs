@@ -198,7 +198,7 @@ public sealed partial class ScheduleService
         warnings.Add("Each fire reads the command at the default branch head then, records that SHA, and runs it in a scratch worktree at it.");
         if (schedule.SkipIfPreviousOpen)
             warnings.Add("A fire is skipped while the previous fire's command is still running.");
-        return ($"will run {what} of {request.Repo} {where} each fire; a changed or failed run raises a Needs me item; spend: none (no model calls)", "none");
+        return ($"will run {what} of {request.Repo} {where} each fire; a changed or failed run shows in Needs you; spend: none (no model calls)", "none");
     }
 
     /// <summary>

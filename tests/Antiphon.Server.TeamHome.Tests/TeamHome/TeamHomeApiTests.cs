@@ -90,12 +90,13 @@ public sealed class TeamHomeApiTests(TeamHomeApiTests.Factory factory)
         var card = (await create.Content.ReadFromJsonAsync<CardDto>(Json))!;
         var needsDecision = board.Columns.Single(c => c.CardStatus == CardStatus.NeedsDecision);
         using var move = await carol.PatchAsJsonAsync($"/api/cards/{card.Id}",
-            new MoveCardRequest(needsDecision.Id, card.ConcurrencyToken, "Kafka or Postgres for the outbox?"), Json);
+            new MoveCardRequest(needsDecision.Id, card.ConcurrencyToken, "Kafka or Postgres for the outbox?\r\nA. Kafka\r\nB. Postgres"), Json);
         move.StatusCode.ShouldBe(HttpStatusCode.OK, await move.Content.ReadAsStringAsync());
 
         var mine = await carol.GetFromJsonAsync<NeedsMeDto>("/api/needs-me", Json);
         var item = mine!.Items.Single(i => i.Id == $"card:{card.Id:D}");
         (item.Kind, item.Audience, item.Owner, item.PrimaryAction.Kind).ShouldBe((NeedsMeKind.Decision, "me", "th235.carol", "decide-card"));
+        (item.Detail, item.Question).ShouldBe(("Kafka or Postgres for the outbox?", "Kafka or Postgres for the outbox?\nA. Kafka\nB. Postgres"));
         mine.Fleet.ShouldBeNull();
         (await carol.GetFromJsonAsync<NeedsMeCountDto>("/api/needs-me/count", Json))!.Ids.ShouldContain(item.Id);
 

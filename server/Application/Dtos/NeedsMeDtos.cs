@@ -48,6 +48,7 @@ public sealed record NeedsMeChoiceDto(string Id, string Label, bool NeedsText = 
 /// <summary>
 /// GitHub #235: one thing waiting on a person. <see cref="Audience"/> says why it is listed: <c>me</c> (assigned, asked or
 /// owned), <c>team</c> (one of my teams), <c>unowned</c> (nobody owns it; listed for operators) or <c>everyone</c>.
+/// <see cref="Question"/> is what was asked, in full, when it is more than the one line in <see cref="Detail"/>.
 /// </summary>
 public sealed record NeedsMeItemDto(
     string Id,
@@ -63,7 +64,8 @@ public sealed record NeedsMeItemDto(
     string? Owner,
     string Audience,
     NeedsMeActionDto PrimaryAction,
-    IReadOnlyList<NeedsMeActionDto> Actions);
+    IReadOnlyList<NeedsMeActionDto> Actions,
+    string? Question = null);
 
 /// <summary>
 /// GitHub #235: <c>GET /api/needs-me</c>. <see cref="Fleet"/> (Attention's items, with its inline actions) is present only

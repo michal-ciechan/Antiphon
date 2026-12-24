@@ -1,4 +1,4 @@
-import { Group, SimpleGrid, Stack, Text, Title } from '@mantine/core'
+import { Group, Stack, Text, Title } from '@mantine/core'
 import type { Meta, StoryObj } from '@storybook/react'
 import type { ReactNode } from 'react'
 import type { BlastRadiusDto, CodeOwnerDto, ReviewRunSummaryDto } from '../../../api/reviewEngine'
@@ -8,7 +8,6 @@ import { BlastMini, BlastPanel } from './Blast'
 import { CodeHostThreadLink } from './CodeHostThreadLink'
 import { GateAssignment } from './GateAssignment'
 import { GatePasses } from './GatePasses'
-import { KpiCard } from './KpiCard'
 import { OwnerChips } from './OwnerChips'
 import { PersonChip } from './PersonChip'
 import { QueuePositionBadge } from './QueuePositionBadge'
@@ -79,15 +78,6 @@ function Parts() {
       </Row>
       <Row name="CodeHostThreadLink" what="to a finding's thread on GitHub">
         <CodeHostThreadLink url="https://github.com/lumen/payments-api/pull/612#discussion_r4100037" host="GitHub" />
-      </Row>
-      <Row name="KpiCard" what="plain, a filter, and the filter on">
-        <SimpleGrid cols={{ base: 1, xs: 3 }} w="100%">
-          <KpiCard label="Average rounds" value="1.8" accent="gray" sub="all runs, incl. finished" />
-          <KpiCard label="Waiting on humans" value={10} accent="grape" sub="6 approvals, 3 reviews"
-            onToggle={() => {}} hint="runs at a gate" />
-          <KpiCard label="In review" value={3} accent="blue" sub="queued or running" selected
-            onToggle={() => {}} hint="queued and running runs" />
-        </SimpleGrid>
       </Row>
     </Stack>
   )

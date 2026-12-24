@@ -1,5 +1,5 @@
 import type { StoryObj } from '@storybook/react'
-import { NeedsMePane } from '../features/teamHome/NeedsMePane'
+import { NeedsYouList } from '../features/teamHome/NeedsYouList'
 import { NOW } from '../features/teamHome/teamHomeSeed'
 import { InboxPage } from './InboxPage'
 import { Page } from './ScenarioPage'
@@ -16,7 +16,7 @@ export const TurnOnPings: Story = {
   ...step('J8', 1, 'Turn on pings for what needs me', who, 'Turn on browser notifications so I am pinged when something waits on me'),
   render: () => (
     <Page client={teamHomeAs(who)}>
-      <NeedsMePane now={NOW} />
+      <NeedsYouList now={NOW} />
     </Page>
   ),
 }

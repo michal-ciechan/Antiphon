@@ -203,12 +203,12 @@ cards.
 ### Team home (D4, D19)
 
 `/` becomes the team home. A **Me / My team / Everyone** lens changes every pane at once. The operator's files cockpit
-moves to `/cockpit`, linked from the header.
+moves to `/cockpit`, linked from the menu.
 
 - **Needs me**: one list over every place that waits on a person: review gates, asks, plan and architecture approvals, NeedsDecision cards, blocked agent questions, promotions and rollbacks.
   - Each item has a kind chip (Architecture, UI, Code, Decision, Question, Promote, Rollback), an SLA and an inline primary action: Approve, Answer, Open gate, Promote.
   - Operators also get a **Fleet** group with Attention's actions (D19).
-  - Its count is in the header on every page and on phones.
+  - Its count is in the menu on every page and on phones.
 - **My changes**: each change I own (I authored it, or my agent built it), with its stage strip, "waiting on" (me, a reviewer, an agent, CI, an environment) and **Send agent to fix** when findings or failures are open.
 - **Team flow**: counts per stage across the team, with waiting-on-a-person in a distinct colour, and the environments (dev, beta, production) with their latest result and anything waiting to promote.
 - **While you were away**: the phone home's third band, per person.
@@ -327,11 +327,14 @@ all see them.
 Everyone), open asks, NeedsDecision cards and blocked agent questions, owned by the person (or a team mate, by lens).
 Unowned decisions and questions go to operators. Each item has its primary action inline: Approve, Take, Answer (ask
 options and text), Decide (sends the card back to the column it came from, with the decision as the move reason) and
-Reply. Operators also get the Fleet group: every other attention row, with Attention's own actions.
+Reply. Operators also get every other attention row, with Attention's own actions. The page calls the list **Needs you** and splits it by
+what to do: reviews to decide, fixes, questions, decisions, what nobody in the team has taken, stuck machines, and what is good to
+know. `/?needs=questions` opens it on one kind; `/review-queue`, `/inbox` and `/attention` are the same list on reviews, questions and
+machines.
 
 **Where it shows.** `/` is the team home: Needs me with the Me / My team / Everyone lens, and My work in flight (cards
-and tasks the person owns). The files cockpit moved to `/cockpit` (header link and a button on the home). On a phone the
-first band is Needs me. The header's Needs me count is on every page and on phones; it replaces the Decisions badge.
+and tasks the person owns). The files cockpit moved to `/cockpit` (menu link and a button on the home). On a phone the
+first band is Needs me. The menu's count is on every page and on phones; it replaces the Decisions badge.
 
 **Push.** "Notify me" registers `/sw.js` and subscribes with the server's VAPID key. Every `CheckSeconds`
 `NeedsMePushHostedService` works out each subscriber's Needs me ids and sends a payload-less push for new ones (the first
@@ -340,7 +343,7 @@ newest item. A gone subscription (404/410) is removed. While a tab is open but h
 notification itself.
 
 **Review-only hosts** (GitHub #252). With `ReviewOnly:Enabled` there are no agents, cards or session runner: Needs me
-lists review gates, asks, changes, stages, screens and after-merge items, skips Attention (so the Fleet group is empty),
+lists review gates, asks, changes, stages, screens and after-merge items, skips Attention (so no machines are listed),
 and never asks the runner for its sessions. The push service is not started on such a host (#235).
 
 **Operators.** The seeded admin, everyone in `TeamHome:Operators`, and anyone an operator marks (`PUT /api/people/{login}/operator`).
@@ -885,7 +888,7 @@ Markdown, and Copy prompt for your agent.
   - every followed repo is listed below the guides.
 
 The page is linked from:
-- the header's help icon, on every page;
+- the menu's help icon, on every page;
 - the home page's next steps and empty states;
 - each settings page: Review repos and My review settings (Add a repo), Settings, Hosts, LLM credentials and BYOA keys (Agents
   and runners), and the Inbox's chat accounts (Notifications).
@@ -898,7 +901,7 @@ the guide's Markdown URL and what the guide sets up, then what Antiphon already 
 - a person guide: who you are, your teams, operator or not.
 
 Then the steps: read the existing files, write in the guide's format, check the result (`POST /api/config/check` before pushing;
-`GET /api/flows?repo=&sha=` once pushed, for flows), open it as a pull request on a new branch. It never holds a key; for a short-lived one, the header's BYOA drawer offers it. A
+`GET /api/flows?repo=&sha=` once pushed, for flows), open it as a pull request on a new branch. It never holds a key; for a short-lived one, the menu's BYOA drawer offers it. A
 sign-in that reaches only reviews gets the guide and the steps without the repo facts, unless the repo is one of its own (below).
 
 **Your own repos** (GitHub #243). A GitHub sign-in already reads, once, which reviewed repos the person may push to

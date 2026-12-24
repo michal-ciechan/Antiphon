@@ -1,6 +1,6 @@
 # Queue filters and the review list query (GitHub #280)
 
-The review queue (`/review-queue`) and the runs list (`/reviews`) take one query language, GitHub-search style. Type it in the
+The review list (`/reviews`) and the review queue API take one query language, GitHub-search style. Type it in the
 search box, or turn on a named filter chip; the chips and the box are combined into one query that the server reads
 (`q=` on `GET /api/review-runs` and `GET /api/review-queue`), so a link, a reload and the API return the same rows.
 
@@ -59,7 +59,7 @@ GitHub #280 has no labels and no size until its next round.
 
 ## Named filter chips
 
-`Review:Policy:QueueFilters` lists chips the UI offers above the queue and the runs list:
+`Review:Policy:QueueFilters` lists chips the UI offers above the review list:
 
 ```yaml
 Review:

@@ -249,16 +249,6 @@ export const BUSY_RUNS: ReviewRunSummaryDto[] = Array.from({ length: 46 }, (_, i
   })
 })
 
-const BUSY_ALL = [...QUEUE.All, ...BUSY_RUNS.map((r) => queueItem(r))].sort((a, b) => b.ageWorkingMinutes - a.ageWorkingMinutes)
-
-export const BUSY_QUEUE: Record<QueueScope, QueueItemDto[]> = {
-  Mine: BUSY_ALL.filter(isMine),
-  MyPrs: BUSY_ALL.filter((i) => i.run.subject.authorLogin === 'asmith'),
-  Teams: BUSY_ALL.filter((i) =>
-    i.gate.teamKey === 'payments-core' && i.run.subject.authorLogin !== 'asmith' && i.gate.assigneeLogin !== 'asmith'),
-  All: BUSY_ALL,
-}
-
 export const FILTERS: QueueFiltersDto = {
   filters: [
     { name: 'Hide drafts', query: '-is:draft', defaultOn: true, icon: null, source: 'instance' },

@@ -3,12 +3,9 @@ import {
   Badge,
   Box,
   Button,
-  Divider,
   Group,
   Loader,
   Menu,
-  Paper,
-  Stack,
   Text,
   Tooltip,
   UnstyledButton,
@@ -27,47 +24,31 @@ import { useAgentList, type AgentSummaryDto } from '../../api/agents'
 import { useAgentTasks } from '../../api/agentTasks'
 import { useWorkspaceGitInfos, useWorkspaceWorktrees } from '../../api/filesystem'
 import { DelegateModal } from '../delegations/DelegateModal'
-import { FilesReviewPanel, type FilesPanelHeights } from '../agents/FilesReviewPanel'
-import { SessionTranscriptPanel } from '../agents/SessionTranscriptPanel'
 import { StandingRecoveryList } from '../attention/StandingRecoveryList'
 import { AttentionGlance } from '../attention/AttentionGlance'
-import { useSuggestion } from '../../shared/suggestions'
-import { AgentRail } from './AgentRail'
 import { Cockpit } from './cockpit/Cockpit'
 import { CockpitPhone } from './cockpit/CockpitPhone'
-import { MobileHomePage } from './MobileHomePage'
-import { ReportBugButton } from '../diagnostics/ReportBugButton'
-import { TasksSection } from './tasks/TasksSection'
 import { isUnreadDeliverable, taskIsInProject } from './taskReview'
 import {
   buildProjects,
   isActiveTask,
   mergeWorktrees,
-  pickAgent,
   pickWorkspace,
   taskRunDir,
   type WorkspaceEntry,
   type WorkspaceKind,
 } from './projectGrouping'
 
-// Fill the viewport under the 56px app header and the AppShell.Main md padding (16px top+bottom).
-const PAGE_HEIGHT = 'calc(100dvh - 56px - 2 * var(--mantine-spacing-md))'
-
 const NO_AGENTS: AgentSummaryDto[] = []
-const FULL_HEIGHT = 'calc(100dvh - 2 * var(--mantine-spacing-md))'
-
-// Everything stacked above the Monaco/rendered viewer: app header + page header row + the viewer's
-// own filename/mode row + paddings. The max() keeps small windows usable.
-const FILES_HEIGHTS: FilesPanelHeights = { viewer: 'max(240px, calc(100vh - 275px))' }
+// Fills the viewport inside the AppShell.Main md padding (16px top and bottom).
+const PAGE_HEIGHT = 'calc(100dvh - 2 * var(--mantine-spacing-md))'
 
 /**
- * Below 48em (the app-wide mobile threshold — BoardPage, SessionTerminal) the home surface is the
- * three bands, not the desktop rail squeezed narrow (spec 2026-08-17 §D3). The branch lives in a
- * wrapper rather than an early return so neither page's hooks are ever conditionally skipped.
+ * The cockpit (`/cockpit`). Below 48em (the app-wide mobile threshold) it is the phone's own list. The branch lives in a wrapper rather
+ * than an early return so neither page's hooks are ever conditionally skipped.
  */
 export function HomePage() {
   const isMobile = useMediaQuery('(max-width: 48em)') ?? false
-  const newPhone = useSuggestion('cockpit-phone')
   const agents = useAgentList()
   const recovery = (agents.data ?? []).flatMap(({ id, name, standingRecovery }) =>
     standingRecovery ? [{ id, name, guidance: standingRecovery }] : [],
@@ -75,26 +56,20 @@ export function HomePage() {
   return (
     <>
       <StandingRecoveryList items={recovery} />
-      {isMobile ? (newPhone ? <CockpitPhone /> : <MobileHomePage />) : <DesktopHomePage agents={agents} />}
+      {isMobile ? <CockpitPhone /> : <DesktopHomePage agents={agents} />}
     </>
   )
 }
 
 /**
- * The home workspace (feature 008): one screen shaped like the actual working loop — pick a
- * project (a working directory) now and again, watch its agents, live in the files view (rendered
- * docs first), talk to the selected agent, and queue work for the pool without leaving the page.
+ * The cockpit on a desktop (feature 008): pick a project (a working directory), then see every job and agent in it, what runs right now,
+ * and one job with its files and live transcript, and hand out work without leaving the page.
  */
 function DesktopHomePage({ agents }: { agents: ReturnType<typeof useAgentList> }) {
   const tasks = useAgentTasks(false, { since: 'default' })
   const [delegateOpen, delegate] = useDisclosure(false)
-  const newRows = useSuggestion('cockpit-rows')
-  const newOverview = useSuggestion('cockpit-overview')
-  const newJob = useSuggestion('cockpit-job')
-  const changed = newRows || newOverview || newJob
-  const noTopBar = useSuggestion('side-menu')
-  const [params, setParams] = useSearchParams()
-  const forgetChosen = () => { if (changed) setParams({}) }
+  const [, setParams] = useSearchParams()
+  const forgetChosen = () => setParams({})
 
   // Git identity (repo root + branch) for every directory on screen — what lets a worktree- or
   // subdirectory-scoped agent nest under the repo it belongs to instead of standing alone.
@@ -123,13 +98,7 @@ function DesktopHomePage({ agents }: { agents: ReturnType<typeof useAgentList> }
     key: 'antiphon-home-project',
     defaultValue: null,
   })
-  const [agentByProject, setAgentByProject] = useLocalStorage<Record<string, string>>({
-    key: 'antiphon-home-agent-by-project',
-    defaultValue: {},
-  })
-
-  // Default to a project that has agents — the files pane needs one; a delegations-only
-  // directory is still switchable to, just not the landing view.
+  // Default to a project that has agents; a delegations-only directory is still switchable to, just not the landing view.
   const project = useMemo(
     () =>
       projects.find((p) => p.key === storedProject) ??
@@ -156,12 +125,6 @@ function DesktopHomePage({ agents }: { agents: ReturnType<typeof useAgentList> }
     project ? (workspaceByProject[project.key] ?? null) : null,
   )
 
-  // Remembered agent is keyed by WORKSPACE directory; a main workspace's key equals the old
-  // project key, so pre-switcher selections carry over.
-  const chosen = changed ? agents.data?.find((a) => a.id === params.get('agent')) : undefined
-  const agent = chosen ?? pickAgent(workspace, workspace ? (agentByProject[workspace.key] ?? null) : null)
-  const sessionId = agent ? (agent.liveSession?.id ?? agent.persistentSessionId) : null
-
   const dirKeys = useMemo(
     () => (projectView ? [projectView.key, ...projectView.workspaces.map((w) => w.key)] : []),
     [projectView],
@@ -175,76 +138,10 @@ function DesktopHomePage({ agents }: { agents: ReturnType<typeof useAgentList> }
     )
   }
 
-  // Files — the page's dominant surface
-  const files = (
-    <Box style={{ flexGrow: 1, minWidth: 0, minHeight: 0, overflow: 'auto' }}>
-      {agent ? (
-        <FilesReviewPanel agentId={agent.id} heights={FILES_HEIGHTS} layout="sidebar" />
-      ) : (
-        <Paper withBorder p="xl" style={{ height: '100%' }}>
-          <Stack align="center" justify="center" gap="xs" style={{ height: '100%' }}>
-            <Text c="dimmed">
-              {projects.length === 0
-                ? 'No agents and no work yet.'
-                : workspace && workspace.kind !== 'main'
-                  ? `No agent is scoped to this ${workspace.kind === 'worktree' ? 'worktree' : 'subdirectory'} yet.`
-                  : 'No agents in this project yet.'}
-            </Text>
-            <Text size="sm" c="dimmed">
-              <Anchor onClick={delegate.open}>Delegate work</Anchor> to queue something for the
-              agent pool, or{' '}
-              <Anchor component={Link} to="/agents">
-                create an agent
-              </Anchor>
-              .
-            </Text>
-          </Stack>
-        </Paper>
-      )}
-    </Box>
-  )
-
-  // Chat dock — Tasks live on the rail; ?tab=tasks bookmarks land here.
-  const chat = (
-    <Paper
-      withBorder
-      w={400}
-      style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', minHeight: 0 }}
-      data-testid="home-dock"
-    >
-      <Group justify="space-between" p="xs" pb={6} style={{ flexShrink: 0 }} wrap="nowrap">
-        <Text size="xs" tt="uppercase" fw={700} c="dimmed">
-          Chat
-        </Text>
-        <ReportBugButton agentId={agent?.id} sessionId={sessionId ?? undefined} />
-      </Group>
-      <Box p="xs" style={{ display: 'flex', flexDirection: 'column', minHeight: 0, flexGrow: 1 }}>
-        {sessionId ? (
-          <SessionTranscriptPanel
-            sessionId={sessionId}
-            withComposer
-            composerCollapsed
-            fitHeight
-            transcriptBinding={agent?.liveSession?.transcriptBinding}
-            liveStatus={agent?.liveSession?.status}
-            startedAt={agent?.liveSession?.startedAt}
-            agentId={agent?.id}
-          />
-        ) : (
-          <Text size="sm" c="dimmed" ta="center" py="xl">
-            {agent
-              ? 'No session for this agent yet — start it from the Agents page to talk to it here.'
-              : 'Select an agent to talk to it here.'}
-          </Text>
-        )}
-      </Box>
-    </Paper>
-  )
-
   return (
-    <Box style={{ height: noTopBar ? FULL_HEIGHT : PAGE_HEIGHT, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-      <Group justify="space-between" pb="sm" wrap={changed ? 'wrap' : 'nowrap'} style={{ flexShrink: 0 }}>
-        <Group gap="sm" wrap="nowrap" style={{ minWidth: 0, flex: changed ? '1 1 320px' : undefined }}>
+    <Box style={{ height: PAGE_HEIGHT, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+      <Group justify="space-between" pb="sm" wrap="wrap" style={{ flexShrink: 0 }}>
+        <Group gap="sm" wrap="nowrap" style={{ minWidth: 0, flex: '1 1 320px' }}>
           <ProjectSwitcher
             projects={projects}
             selectedKey={project?.key ?? null}
@@ -263,7 +160,7 @@ function DesktopHomePage({ agents }: { agents: ReturnType<typeof useAgentList> }
         </Group>
         <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
           {projectView && (
-            <ToReadBadge dirKeys={[projectView.key, ...projectView.workspaces.map((w) => w.key)]} />
+            <ToReadBadge dirKeys={dirKeys} />
           )}
           <AttentionGlance />
           {project && (
@@ -297,68 +194,11 @@ function DesktopHomePage({ agents }: { agents: ReturnType<typeof useAgentList> }
         }
       />
 
-      {changed ? (
-        <Cockpit
-          dirKeys={dirKeys}
-          projectLabel={project?.label ?? 'No project'}
-          projectAgents={projectView?.agents ?? NO_AGENTS}
-          workspaceAgents={workspace?.agents ?? NO_AGENTS}
-          defaultAgentId={agent?.id ?? null}
-          files={files}
-          chat={chat}
-        />
-      ) : (
-      <Group align="stretch" gap="sm" wrap="nowrap" style={{ flexGrow: 1, minHeight: 0 }}>
-        {/* Agent + Tasks rail */}
-        <Paper
-          withBorder
-          p="xs"
-          w={300}
-          style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', minHeight: 0 }}
-          data-testid="home-rail"
-        >
-          <Box
-            style={{
-              flex: '0 0 auto',
-              maxHeight: '33%',
-              display: 'flex',
-              flexDirection: 'column',
-              minHeight: 0,
-            }}
-          >
-            <Group justify="space-between" pb={6} style={{ flexShrink: 0 }}>
-              <Text size="xs" tt="uppercase" fw={700} c="dimmed">
-                Agents
-              </Text>
-              <Anchor component={Link} to="/agents" size="xs" c="dimmed">
-                manage
-              </Anchor>
-            </Group>
-            <AgentRail
-              agents={workspace?.agents ?? []}
-              selectedId={agent?.id ?? null}
-              onSelect={(id) => {
-                if (workspace) setAgentByProject({ ...agentByProject, [workspace.key]: id })
-              }}
-            />
-          </Box>
-          <Divider my="xs" />
-          <TasksSection
-            dirKeys={
-              projectView ? [projectView.key, ...projectView.workspaces.map((w) => w.key)] : []
-            }
-            workspaceAgents={workspace?.agents ?? []}
-            onSelectAgent={(id) => {
-              if (workspace) setAgentByProject({ ...agentByProject, [workspace.key]: id })
-            }}
-            style={{ flex: 1, minHeight: 0 }}
-          />
-        </Paper>
-
-        {files}
-        {chat}
-      </Group>
-      )}
+      <Cockpit
+        dirKeys={dirKeys}
+        projectLabel={project?.label ?? 'No project'}
+        projectAgents={projectView?.agents ?? NO_AGENTS}
+      />
     </Box>
   )
 }
@@ -376,7 +216,7 @@ function ToReadBadge({ dirKeys }: { dirKeys: string[] }) {
     <UnstyledButton
       aria-label={`To read (${count})`}
       onClick={() =>
-        document.getElementById('home-tasks-done')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+        document.getElementById('work-Done')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
       }
     >
       <Badge
@@ -394,9 +234,9 @@ function ToReadBadge({ dirKeys }: { dirKeys: string[] }) {
 
 /**
  * The directory scope WITHIN the selected project: its main checkout, agent-scoped
- * subdirectories, and git worktrees — branch names included. Selecting one narrows the agent
- * rail, files pane, and chat to the agents living there. Always rendered as a dropdown — even
- * with just the main directory — so the control stays discoverable; the badge counts the dirs.
+ * subdirectories, and git worktrees, branch names included. "Delegate work" starts in the selected
+ * one. Always rendered as a dropdown, even with just the main directory, so the control stays
+ * discoverable; the badge counts the dirs.
  */
 function WorkspaceSwitcher({
   workspaces,

@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { TeamFlowPane } from '../flows/TeamFlowPane'
 import { MyChangesPane } from './MyChangesPane'
 import { RunChangePanel } from './RunChangePanel'
-import { NeedsMePane } from './NeedsMePane'
+import { NeedsYouList } from './NeedsYouList'
 import { NOW, seeded } from './teamHomeSeed'
 import { TeamHomePage } from './TeamHomePage'
 
@@ -27,13 +27,13 @@ export default meta
 
 type Story = StoryObj<typeof TeamHomePage>
 
-/** Desktop: Needs me (with the Fleet group, as an operator) beside My changes and My work in flight. */
+/** Desktop: what needs you (with stuck machines, as an operator) beside My changes and My work in flight. */
 export const Desktop: Story = {}
 
-/** Phone: the Needs me band on its own (the page puts it first, above In motion). */
+/** Phone: the Needs you list on its own (the page puts it first, above In motion). */
 export const NeedsMeOnPhone: Story = {
   globals: { viewport: { value: 'iphone12' } },
-  render: () => <NeedsMePane now={NOW} />,
+  render: () => <NeedsYouList now={NOW} />,
 }
 
 /** GitHub #236, phone: My changes, with who each change waits on and Send agent to fix. */

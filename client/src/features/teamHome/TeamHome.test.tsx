@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
@@ -6,8 +6,7 @@ import { server } from '../../test/mocks/server'
 import { renderWithProviders } from '../../test/utils'
 import type { NeedsMeDto, NeedsMeItemDto } from '../../api/teamHome'
 import { actionBody, apiPathOf } from '../../api/teamHome'
-import { NeedsMePane } from './NeedsMePane'
-import { NeedsMeBadge } from './NeedsMeBadge'
+import { NeedsYouList } from './NeedsYouList'
 import { newIds, vapidKeyBytes } from './needsMeVisuals'
 
 const NOW = Date.parse('2026-12-12T12:00:00Z')
@@ -42,7 +41,12 @@ function needs(items: NeedsMeItemDto[], extra: Partial<NeedsMeDto> = {}): NeedsM
   }
 }
 
-describe('GitHub #235: Needs me', () => {
+describe('GitHub #235: what needs you', () => {
+  beforeEach(() => server.use(
+    http.get('/api/inbox', () => HttpResponse.json([])),
+    http.get('/api/push/config', () => HttpResponse.json({ enabled: false, publicKey: null })),
+  ))
+
   it('lists an item with its inline action and sends the answer to the action endpoint', async () => {
     const item = decision()
     item.actions = [item.primaryAction]
@@ -54,20 +58,20 @@ describe('GitHub #235: Needs me', () => {
         return HttpResponse.json({})
       }),
     )
-    renderWithProviders(<NeedsMePane now={NOW} />)
-    const row = await screen.findByTestId('needs-me-item-card:c1')
+    renderWithProviders(<NeedsYouList now={NOW} />)
+    const row = await screen.findByTestId('needs-you-row-card:c1')
     expect(within(row).getByText('Pick a queue')).toBeInTheDocument()
-    expect(within(row).getByText('1h ago')).toBeInTheDocument()
-    await userEvent.type(within(row).getByLabelText('Decide'), 'Postgres outbox')
-    await userEvent.click(within(row).getByRole('button', { name: 'Decide' }))
+    expect(within(row).getByText('1h')).toBeInTheDocument()
+    await userEvent.type(within(row).getByRole('textbox', { name: 'Your answer (Pick a queue)' }), 'Postgres outbox')
+    await userEvent.click(within(row).getByRole('button', { name: 'Send' }))
     await waitFor(() => expect(posted).toEqual({ answer: 'Postgres outbox' }))
   })
 
-  it('says nothing needs you when the list is empty and hides the fleet for non-operators', async () => {
+  it('says nothing needs you when the list is empty and has no machines for non-operators', async () => {
     server.use(http.get('/api/needs-me', () => HttpResponse.json(needs([]))))
-    renderWithProviders(<NeedsMePane now={NOW} />)
-    expect(await screen.findByText('Nothing needs you right now.')).toBeInTheDocument()
-    expect(screen.queryByTestId('needs-me-fleet')).not.toBeInTheDocument()
+    renderWithProviders(<NeedsYouList now={NOW} />)
+    expect(await screen.findByText(/^Nothing needs you right now\./)).toBeInTheDocument()
+    expect(screen.queryByTestId('needs-you-machines')).not.toBeInTheDocument()
   })
 
   it('asks the server for the chosen lens', async () => {
@@ -80,18 +84,12 @@ describe('GitHub #235: Needs me', () => {
       }),
     )
     window.localStorage.removeItem('antiphon.needsMe.lens')
-    renderWithProviders(<NeedsMePane now={NOW} />)
-    await screen.findByText('Nothing needs you right now.')
+    renderWithProviders(<NeedsYouList now={NOW} />)
+    await screen.findByText(/^Nothing needs you right now\./)
     await userEvent.click(screen.getByText('My team'))
     await waitFor(() => expect(lenses).toContain('team'))
     expect(lenses[0]).toBe('me')
     window.localStorage.removeItem('antiphon.needsMe.lens')
-  })
-
-  it('the header badge shows the count and is gone at zero', async () => {
-    server.use(http.get('/api/needs-me/count', () => HttpResponse.json({ count: 3, fleetCount: 0, ids: ['a', 'b', 'c'], newest: [] })))
-    renderWithProviders(<NeedsMeBadge />)
-    expect(await screen.findByTestId('needs-me-badge')).toHaveTextContent('3')
   })
 
   it('builds the action body from the fixed body, the choice and the text', () => {

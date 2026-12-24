@@ -4,7 +4,6 @@ import { stubApi } from '../stories/support/stubApi'
 import { renderWithProviders, screen, userEvent, within } from '../test/utils'
 import { CHROME_ROUTES } from './chromeSeed'
 import { Layout } from './Layout'
-import { SuggestionContext } from './suggestions'
 
 let restore: () => void
 beforeEach(() => {
@@ -18,21 +17,19 @@ afterEach(() => {
   window.history.replaceState(null, '', '/')
 })
 
-const show = (...ids: string[]) => renderWithProviders(
-  <SuggestionContext.Provider value={new Set(ids)}>
-    <Routes><Route element={<Layout />}><Route path="*" element={<p>page</p>} /></Route></Routes>
-  </SuggestionContext.Provider>,
+const show = () => renderWithProviders(
+  <Routes><Route element={<Layout />}><Route path="*" element={<p>page</p>} /></Route></Routes>,
 )
-const TODAY = ['/', '/cockpit', '/inbox', '/workflows', '/boards', '/agents', '/schedules', '/hosts', '/channels', '/reviews',
-  '/review-queue',
-  '/scenarios', '/orchestrator', '/settings']
+const PAGES = ['/', '/cockpit', '/workflows', '/boards', '/agents', '/schedules', '/hosts', '/channels', '/reviews', '/scenarios', '/orchestrator',
+  '/settings']
 
-it('keeps every link and tool of the top bar, and marks the page you are on', async () => {
-  show('side-menu', 'menu-cut', 'phone-menu')
+it('has every page and tool, marks the page you are on, and counts what waits', async () => {
+  show()
   const menu = within(await screen.findByRole('navigation', { name: 'Main' }))
   const links = menu.getAllByRole('link').map((link) => link.getAttribute('href'))
-  expect(links).toEqual(expect.arrayContaining(TODAY))
+  expect(links).toEqual(expect.arrayContaining(PAGES))
   expect(menu.getByRole('link', { current: 'page' })).toHaveAttribute('href', '/reviews/costs')
+  expect(await menu.findByRole('link', { name: /^Needs you, \d+ need you$/ })).toHaveAttribute('href', '/')
   expect(await menu.findByRole('link', { name: 'Cockpit, 2 waiting for an answer, 5 running' })).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Guides' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Report bug' })).toBeInTheDocument()
@@ -40,14 +37,8 @@ it('keeps every link and tool of the top bar, and marks the page you are on', as
 })
 
 it('folds to icons that keep their names, and remembers it', async () => {
-  show('side-menu')
+  show()
   await userEvent.click(await screen.findByRole('button', { name: 'Show icons only' }))
   expect(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('link', { name: 'Hosts' })).toBeInTheDocument()
   expect(window.localStorage.getItem('antiphon-menu-narrow')).toBe('true')
-})
-
-it('leaves the top bar as it is when every suggestion is off', async () => {
-  show()
-  expect(await screen.findByRole('banner')).toBeInTheDocument()
-  expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument()
 })

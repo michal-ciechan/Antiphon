@@ -7,10 +7,10 @@ import { claimedBy, currentChecks, unownedReason } from './runSectionModel'
 export type RunPart = 'decide' | 'fix' | 'unowned' | null
 
 /**
- * Suggestion `runs-rows`: two lines per review inside the section cards. Provided, the cards show them; absent, they show today's one line.
- * `items` holds the working-time ages by gate id: they are on the queue's items, not on the runs.
+ * What the two-line rows in the section cards need beside the run: `items` holds the working-time ages by gate id (they are on the queue's
+ * items, not on the runs), empty until they load.
  */
-export const RunLinesContext = createContext<{ items: ReadonlyMap<string, QueueItemDto>; now: number } | null>(null)
+export const RunLinesContext = createContext<{ items: ReadonlyMap<string, QueueItemDto>; now: number }>({ items: new Map(), now: 0 })
 export const useRunLines = () => useContext(RunLinesContext)
 
 /** In "waiting for me": a decision that names the viewer, or their own pull request to fix. */
