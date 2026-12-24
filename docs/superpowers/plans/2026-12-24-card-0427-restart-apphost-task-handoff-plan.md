@@ -326,5 +326,9 @@ See the section above. Migrations, DTOs, routes, operation labels, remote script
 
 ## Merge-tree
 
-`git merge-tree --write-tree origin/master HEAD` after `git fetch origin master`: MERGE_TREE_RESULT.
+`git merge-tree --write-tree origin/master HEAD` after `git fetch origin master`: clean (tree `d50ace423e0512e0b8e83ccb054960e55fa5fbd3`,
+origin/master `b1b0d2d947f5006727776157d2ccbca6593024d6`, plan commit `caa114dbe4dde1ae7bd0b2763e81d41bba2e36e2`). No file the slices touch changed
+on master between the base and that tip. The import (`checkpoints import`, 3 rows) succeeded. Two warnings: CP-2's derived row
+timeout is 81 minutes, which the CLI `--row-timeout 55m` replaces, and the explicit 60-minute total is below the derived 74. The
+manifest carries `totalTimeoutOverrideReason` for that.
 
