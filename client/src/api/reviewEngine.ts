@@ -1284,6 +1284,8 @@ export interface ReviewFindingDto {
   roundBar?: ReviewRoundBarDto | null
   /** GitHub #320: the latest fix-check verdict and a person's answer to it; absent when no fix check judged the finding */
   fixCheck?: ReviewFindingFixCheckDto | null
+  /** GitHub #383: a fix asked for on the thread that has not arrived; `from` is null when the reply names nobody */
+  fixRequest?: { by: string; from: string | null; at: string } | null
   id: string
   runId: string
   /** F1 */

@@ -218,7 +218,7 @@ internal sealed class ReviewOutboxCapture(bool includeBodies = false) : SaveChan
                             text = includeBodies ? CapText(response.Text) : null,
                             // GitHub #190: the reply's classification (additive; null for a response made in Antiphon).
                             intent = response.Intent?.ToString(), intentConfidence = response.IntentConfidence, intentSource = response.IntentSource,
-                            intentPick = response.IntentPick?.ToString(), intentNote = response.IntentNote,
+                            intentPick = response.IntentPick?.ToString(), intentNote = response.IntentNote, response.RequestedFrom,
                             response.StandingInstruction,
                         });
                     break;

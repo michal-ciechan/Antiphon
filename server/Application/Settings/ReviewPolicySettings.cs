@@ -1500,6 +1500,12 @@ public sealed class ReviewReplyIntentSettings
     public double? FixedMinConfidence { get; set; }
 
     /// <summary>
+    /// GitHub #383: the accounts of coding agents the team asks for fixes (logins; <c>*</c> matches any run of characters). An agent's
+    /// "I am working on this request" is a request in progress, never a fix. GitHub apps (<c>[bot]</c>) always count.
+    /// </summary>
+    public List<string>? AgentAccounts { get; set; }
+
+    /// <summary>
     /// A completion chain that rewrites the reply as the instruction text; null (the default) takes the reply itself, quoted
     /// lines left out. A failed rewrite also takes the reply.
     /// </summary>

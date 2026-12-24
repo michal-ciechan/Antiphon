@@ -2133,6 +2133,13 @@ recorded as `Fixed` when the reply names a commit of the pull request (read live
 `IntentNote`) and on the learn signal (`ModelOutcome`). A reply that opens with another finding's key is not read for this one.
 Rows from before this change keep the old `FixedOrWillFix`.
 
+**A request is not a fix (GitHub #383, built).** A reply that opens with a mention of another account and asks for a change ("@bot fix
+this"), or an agent account's "I am working on this request", is `Requested` by rule, with no model call. A model's "fixed" on a reply
+that speaks to another account without saying the change is made, or where an agent says it changed nothing, is also recorded as
+`Requested`. The finding stays as it was and the thread open, also with `TrustAuthorFixed`. The account asked is kept
+(`RequestedFrom`) and the finding carries the pending request (`fixRequest`) until a later reply or a fix settles it. The next push's
+fix check judges the finding like any open one; when the push touches none of its files it says once that the requested fix is not there.
+
 **Outputs are proposal PRs at the narrowest scope first.** In the repo's `.antiphon/review/`, a
 proposal can be:
 - a **suppression** (a check off for a glob)

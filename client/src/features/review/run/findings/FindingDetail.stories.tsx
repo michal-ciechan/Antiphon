@@ -5,7 +5,7 @@ import type { ReviewFindingDto } from '../../../../api/reviewEngine'
 import { NOW, httpApi, seededFinding, seededRun, storyFrame } from '../runStorySeed'
 import type { Draft } from './drafts'
 import { FindingDetail } from './FindingDetail'
-import { BUSY_THREAD, DISPUTED, SYNC_FAILED, fixCheck } from './findingStorySeed'
+import { BUSY_THREAD, DISPUTED, FIX_REQUESTED, SYNC_FAILED, fixCheck } from './findingStorySeed'
 
 /** One finding as the run page's middle pane shows it: what is wrong, the code, the thread and the answer box. */
 const meta: Meta = {
@@ -61,6 +61,9 @@ export const FixUnconfirmed: Story = {
       fixCheck: fixCheck({ verdict: 'unverified', leaning: 'fixed', confidence: 0.65, canDecide: true }),
     }),
 }
+
+/** The coding agent was asked for the fix and nothing has been pushed since. */
+export const FixRequested: Story = { render: () => detail(FIX_REQUESTED) }
 
 /** Below the round's bar and in unchanged code: kept in Antiphon, no diff to show. */
 export const NotPostedNoDiff: Story = { render: () => detail(seededFinding(612, 'F9')) }

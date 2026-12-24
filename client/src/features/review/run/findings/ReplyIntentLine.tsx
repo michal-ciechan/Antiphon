@@ -2,6 +2,7 @@ import { Box, Button, Checkbox, Group, Select, Stack, Text, TextInput, Textarea 
 import { useState } from 'react'
 import type { FindingEventDto, InstructionScope, ReplyIntentDto, ReplyIntentOutcome } from '../../../../api/reviewEngine'
 import { INSTRUCTION_SCOPE_META, INSTRUCTION_SCOPES, INTENT_META, INTENT_OUTCOMES } from '../../reviewMeta'
+import { useSuggestion } from '../../../../shared/suggestions'
 import { useCorrectReplyIntent } from '../../useReview'
 
 /** `Wrong direction · standing instruction · scope: repo` */
@@ -105,6 +106,7 @@ function CorrectionForm({ runId, findingId, event, intent, onDone }: {
  */
 export function ReplyIntentLine({ runId, findingId, event }: { runId: string; findingId: string; event: FindingEventDto }) {
   const [editing, setEditing] = useState(false)
+  const why = useSuggestion('finding-progress')
   const intent = event.intent
   if (!intent) return null
   return (
@@ -122,6 +124,12 @@ export function ReplyIntentLine({ runId, findingId, event }: { runId: string; fi
           </Button>
         )}
       </Group>
+      {why && intent.note && (
+        <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }} data-testid="review-reply-intent-note">
+          {intent.pick ? `Classifier answered ${INTENT_META[intent.pick].label.toLowerCase()}. ` : ''}
+          {intent.note.replace(/`/g, '')}
+        </Text>
+      )}
       {intent.instruction && (
         <Text size="xs" c="gray.4" fs="italic" style={{ overflowWrap: 'anywhere' }}>
           Instruction: {intent.instruction}

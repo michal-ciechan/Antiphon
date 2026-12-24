@@ -255,3 +255,15 @@ export const REFUND_FINDINGS: ReviewFindingDto[] = seededFindings(612).map((f) =
       event('Reply', 'antiphon[bot]', 'Antiphon', 157, 'Held. The two partner SDKs pin `info.version`, so they miss the field until it changes.'),
     ],
   } : f))
+
+/** Someone asked the coding agent for the fix, and nothing has been pushed since (GitHub #383). */
+export const FIX_REQUESTED: ReviewFindingDto = {
+  ...lockRace,
+  fixRequest: { by: 'Alice Smith', from: 'agentbot[bot]', at: ago(40) },
+  events: [
+    event('Reply', 'alice-s', 'Alice Smith', 40, '@agentbot fix this', { intent: intent('Requested', { classifier: 'regex', confidence: null,
+      note: 'Asks @agentbot to make the change.' }) }),
+    event('Reply', 'agentbot[bot]', null, 39, 'I am working on this request.', { intent: intent('Requested', { classifier: 'regex', confidence: null,
+      note: '@agentbot[bot] says it is working on the change.' }) }),
+  ],
+}

@@ -741,6 +741,7 @@ public partial class AppDbContext
             e.Property(ev => ev.InstructionPath).HasMaxLength(1000);
             e.Property(ev => ev.IntentPick).HasConversion<string>().HasMaxLength(32);
             e.Property(ev => ev.IntentNote).HasMaxLength(1000);
+            e.Property(ev => ev.RequestedFrom).HasMaxLength(200);
             e.Property(ev => ev.SyncFailedOperation).HasMaxLength(16);
             e.Property(ev => ev.SyncErrorKind).HasMaxLength(32);
             e.Property(ev => ev.SyncError).HasMaxLength(1000);

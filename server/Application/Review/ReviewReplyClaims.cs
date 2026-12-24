@@ -59,7 +59,8 @@ public sealed class ReviewPullRequestCommits(ICodeHost host, CodeHostTarget targ
 /// GitHub #382: what a classified reply is recorded as once it is held against the pull request. The classifier reads text only, so its
 /// "fixed" is the reply's word. It is recorded as <see cref="ReviewReplyIntent.Fixed"/> only when the reply names a commit of this pull
 /// request that changes the finding's file. Any other is <see cref="ReviewReplyIntent.FixClaimed"/>, whatever its confidence: the finding
-/// is WillFix and the next fix check decides. The classifier's own answer stays on the event and the learn signal.
+/// is WillFix and the next fix check decides. The classifier's own answer stays on the event and the learn signal. GitHub #383: a reply
+/// that asks another account for the change, or an agent's note that it has not made it, is <see cref="ReviewReplyIntent.Requested"/>.
 /// </summary>
 public static partial class ReviewReplyClaims
 {
@@ -68,6 +69,94 @@ public static partial class ReviewReplyClaims
 
     [GeneratedRegex(@"(?<![0-9A-Za-z_-])[0-9a-f]{7,40}(?![0-9A-Za-z_-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ShaLike();
+
+    [GeneratedRegex(@"^(?:@(?<who>[A-Za-z0-9][A-Za-z0-9-]*(?:/[A-Za-z0-9][A-Za-z0-9-]*)?(?:\[bot\])?)[\s,:]*)+", RegexOptions.CultureInvariant)]
+    private static partial Regex LeadingMentions();
+
+    // "fix pushed in ..." is news about a fix, not a request for one.
+    [GeneratedRegex(@"^(?:(?:please|pls|kindly|can you|could you|would you|will you)[\s,]+)*(?:please\s+)?(?:fix|make|update|add|change|remove|address|apply|implement|handle|rename|move|"
+        + @"replace|delete|revert|correct|resolve|do|take care of)\b(?!\s+(?:is|was|has|pushed|landed|merged|in|at|by|via|coming|incoming|for)\b)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex AsksForChange();
+
+    [GeneratedRegex(@"\b(?:always|never|from now on|in future|every (?:pr|pull request))\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex StandingWords();
+
+    [GeneratedRegex(@"\b(?:working on (?:this|your|the|that|it)\b|looking into (?:this|your|the|that|it)\b)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex WorkingOnIt();
+
+    [GeneratedRegex(@"\b(?:(?:have|has|did) not|haven['\u2019]?t|hasn['\u2019]?t|didn['\u2019]?t)\s+(?:yet\s+)?(?:chang|modif|touch|edit|updat|ma[dk]e any)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex NothingChanged();
+
+    private const int MaxRequestChars = 300;
+
+    /// <summary>
+    /// GitHub #383: a reply that is plainly a request, or an agent's note that it has started, is read without a model: it opens with a
+    /// mention of another account and then asks for a change, or an agent account says it is working on it. Null for any other reply.
+    /// </summary>
+    internal static ReviewReplyClassification? RequestPath(CodeHostThreadComment comment, ReviewReplyIntentSettings settings)
+    {
+        var answer = ReviewReplyIntents.AnswerText(comment.Body);
+        if (IsAgent(comment.AuthorLogin, settings) && WorkingOnIt().IsMatch(answer) && !ReviewReplyIntents.SaysDone(answer))
+            return Request(comment.AuthorLogin, $"@{comment.AuthorLogin} says it is working on the change.");
+        return Mentioned(comment) is { } to && to.Asked.Length <= MaxRequestChars && AsksForChange().IsMatch(to.Asked) && !StandingWords().IsMatch(to.Asked)
+            ? Request(to.Who, $"Asks @{to.Who} to make the change.") : null;
+
+        static ReviewReplyClassification Request(string who, string note) =>
+            new(ReviewReplyIntent.Requested, false, null, null, null, null, ReviewReplyIntents.RegexClassifier) { RequestedFrom = who, Note = note };
+    }
+
+    /// <summary>
+    /// GitHub #383: why a reading of fixed is a request instead: the reply speaks to another account and does not say the change is done,
+    /// or an agent account says it changed nothing. Null when it may be a claim.
+    /// </summary>
+    private static (string? From, string Note)? NotAClaim(CodeHostThreadComment comment, ReviewReplyIntentSettings settings)
+    {
+        if (Mentioned(comment) is { } to && !ReviewReplyIntents.SaysDone(to.Asked))
+            return (to.Who, $"The reply speaks to @{to.Who} and does not say the change is made.");
+        var answer = ReviewReplyIntents.AnswerText(comment.Body);
+        return IsAgent(comment.AuthorLogin, settings) && (NothingChanged().IsMatch(answer) || WorkingOnIt().IsMatch(answer) && !ReviewReplyIntents.SaysDone(answer))
+            ? (comment.AuthorLogin, $"@{comment.AuthorLogin} says it has not made the change.") : null;
+    }
+
+    /// <summary>The last account a reply opens by naming, other than its own author, and what follows the names.</summary>
+    internal static (string Who, string Asked)? Mentioned(CodeHostThreadComment comment)
+    {
+        var answer = ReviewReplyIntents.AnswerText(comment.Body);
+        var lead = LeadingMentions().Match(answer);
+        if (!lead.Success)
+            return null;
+        var who = lead.Groups["who"].Captures.Select(c => c.Value).LastOrDefault(w => !SameAccount(w, comment.AuthorLogin));
+        return who is null ? null : (who, answer[lead.Length..].Trim());
+    }
+
+    /// <summary>GitHub #383: a coding agent's account: one of <c>ReplyIntent:AgentAccounts</c>, or a GitHub app (<c>[bot]</c>).</summary>
+    internal static bool IsAgent(string login, ReviewReplyIntentSettings settings) =>
+        login.EndsWith("[bot]", StringComparison.OrdinalIgnoreCase) || Listed(login, settings.AgentAccounts);
+
+    /// <summary>Whether <paramref name="login"/> matches one of <paramref name="accounts"/> (globs), with or without <c>[bot]</c>.</summary>
+    internal static bool Listed(string login, IReadOnlyList<string>? accounts) =>
+        (accounts ?? []).Any(a => !string.IsNullOrWhiteSpace(a) && Regex.IsMatch(ReviewThreadSync.Bare(login),
+            "^" + Regex.Escape(ReviewThreadSync.Bare(a).TrimStart('@')).Replace("\\*", ".*", StringComparison.Ordinal) + "$",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant));
+
+    private static bool SameAccount(string a, string b) =>
+        string.Equals(ReviewThreadSync.Bare(a), ReviewThreadSync.Bare(b), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// GitHub #383: the request for a fix a finding is still waiting on: the latest reply read as one, unless a later reply says the fix is
+    /// made, disputed or put off, or the finding is no longer open.
+    /// </summary>
+    public static ReviewFindingEvent? PendingRequest(ReviewFinding finding)
+    {
+        if (!ReviewRoundsPolicy.OpenStatuses.Contains(finding.Status))
+            return null;
+        var asked = finding.Events.Where(e => e.Intent is not null and not (ReviewReplyIntent.Question or ReviewReplyIntent.Other
+                or ReviewReplyIntent.Accepted or ReviewReplyIntent.StandingInstruction))
+            .OrderByDescending(e => e.CreatedAt).TakeWhile(e => e.Intent == ReviewReplyIntent.Requested).ToList();
+        // The person who asked, not the agent's "I am working on it" that followed.
+        return asked.FirstOrDefault(e => e.RequestedFrom is null || !SameAccount(e.RequestedFrom, e.ActorLogin)) ?? asked.FirstOrDefault();
+    }
 
     /// <summary>Settles each of <paramref name="classified"/> that says fixed; the others are returned as they are.</summary>
     /// <param name="commits">The pull request's commits; null when there is no code host to ask, which backs nothing.</param>
@@ -78,8 +167,15 @@ public static partial class ReviewReplyClaims
         var settled = new Dictionary<string, ReviewReplyClassification>(classified, StringComparer.Ordinal);
         foreach (var reply in replies)
         {
-            if (settled.TryGetValue(reply.Comment.CommentId, out var reading) && reading.Outcome == ReviewReplyIntent.Fixed)
+            if (!settled.TryGetValue(reply.Comment.CommentId, out var reading))
+                continue;
+            if (reading.Outcome == ReviewReplyIntent.Fixed)
                 settled[reply.Comment.CommentId] = await FixedAsync(reply, reading, settings, commits, ct);
+            else if (reading is { Outcome: ReviewReplyIntent.Requested, RequestedFrom: null })
+                settled[reply.Comment.CommentId] = reading with
+                {
+                    RequestedFrom = Mentioned(reply.Comment)?.Who ?? (IsAgent(reply.Comment.AuthorLogin, settings) ? reply.Comment.AuthorLogin : null),
+                };
         }
 
         return settled;
@@ -88,6 +184,8 @@ public static partial class ReviewReplyClaims
     private static async Task<ReviewReplyClassification> FixedAsync(ReviewPendingReply reply, ReviewReplyClassification reading,
         ReviewReplyIntentSettings settings, ReviewPullRequestCommits? commits, CancellationToken ct)
     {
+        if (NotAClaim(reply.Comment, settings) is { } request)
+            return reading.As(ReviewReplyIntent.Requested, request.Note) with { RequestedFrom = request.From };
         var (backed, note) = await EvidenceAsync(reply, commits, ct);
         if (backed)
             return reading with { Note = note };

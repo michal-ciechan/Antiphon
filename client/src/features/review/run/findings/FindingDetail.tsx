@@ -18,6 +18,7 @@ import { EventRow, SyncIssueAlert } from './FindingThread'
 import { FindingReactions } from './FindingReactions'
 import classes from './Findings.module.css'
 import { FixCheckPanel } from './FixCheckPanel'
+import { FixProgressLine } from './FixProgress'
 import { PlainCode } from './PlainCode'
 import { ResponseComposer } from './ResponseComposer'
 import type { RowRuling } from './rulings'
@@ -91,6 +92,7 @@ export function FindingDetail({ finding: f, subject, draft, onDraft, actorName, 
           </Group>
         </Group>
         <Text fw={700} size="md" mt={4} lh={1.3}>{f.key} · <PlainCode>{f.title}</PlainCode></Text>
+        <FixProgressLine finding={f} now={now} />
       </Box>
 
       <SyncIssueAlert finding={f} />

@@ -594,7 +594,7 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
         }
 
         var dispositions = open.Where(settled.ContainsKey).ToDictionary(f => f.Id, f => f.Status);
-        var ordered = open.Select(f => Apply(f, verdicts[f.Key], scope.Head, claimed.Contains(f), addEvent)).ToList();
+        var ordered = open.Select(f => Apply(f, verdicts[f.Key], scope.Head, claimed.Contains(f), change.Commits.Count > 0, addEvent)).ToList();
         return new(new FixVerifyReport(change.Method, change.Note, change.Since, change.Head, ordered)
         {
             ExtensionCalls = extensionCalls.Count == 0 ? null : extensionCalls,
@@ -1282,6 +1282,8 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
         string? Latest() => evidence.Hunks.LastOrDefault()?.Commit ?? (change.Method == "range" ? null : evidence.Commits.LastOrDefault()?.Sha);
     }
 
+    private const string RequestNotSeen = "The fix requested";
+
     /// <summary>Sets the finding's status and adds its bot event for the verdict; an event already given at this head is not repeated.</summary>
     /// <remarks>
     /// GitHub #146: for a person's unconfirmed <c>Fixed</c> (<paramref name="claim"/>), fixed and outdated confirm it with a bot
@@ -1292,7 +1294,7 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
     /// or changed, every reply ends with where the code is now (<see cref="Moved"/>). Returns the verdict with
     /// <see cref="FixVerdict.Detail"/>, the line the round summary lists for a finding with no thread.
     /// </remarks>
-    private FixVerdict Apply(ReviewFinding finding, FixVerdict verdict, string head, bool claim, Action<ReviewFinding, ReviewFindingEvent> addEvent)
+    private FixVerdict Apply(ReviewFinding finding, FixVerdict verdict, string head, bool claim, bool pushed, Action<ReviewFinding, ReviewFindingEvent> addEvent)
     {
         var at = verdict.Citation is { } c ? $" at `{c}`" : "";
         var model = verdict.Model is { } m ? $", {m}" : "";
@@ -1424,6 +1426,13 @@ public sealed partial class ReviewFixVerifier(DecisionChain? chain, ReviewFixVer
                 // A model that leaned one way below the reply floor leaves a note on the finding; no answer at all is recorded on the node only.
                 Event(ReviewFindingAction.Reply, $"Fix not verified at {headShort}: {verdict.Note}; "
                     + (claim ? $"{who}'s Fixed stays unconfirmed" : staysOpen) + $" ({by}).", reply: false);
+                break;
+            // GitHub #383: someone asked for this fix and the push that followed does not touch the finding: said once per request.
+            case FixVerifyVerdicts.Untouched when pushed && ReviewReplyClaims.PendingRequest(finding) is { } request
+                && !finding.Events.Any(e => e.CreatedAt >= request.CreatedAt && e.ActorLogin == ReviewWalk.BotLogin && e.Text?.StartsWith(RequestNotSeen, StringComparison.Ordinal) == true):
+                detail = $"the requested fix is not in {headShort}";
+                Event(ReviewFindingAction.Reply, $"{RequestNotSeen}{(request.RequestedFrom is { } from ? $" from @{ReviewThreadSync.Bare(from)}" : "")} is not in {headShort}: "
+                    + $"the push changes none of this finding's files; {staysOpen}.", reply: true);
                 break;
         }
 

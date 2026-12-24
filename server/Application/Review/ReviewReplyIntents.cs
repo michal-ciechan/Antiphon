@@ -37,6 +37,9 @@ public sealed record ReviewReplyClassification(
     /// <summary>GitHub #382: why the rule changed the reading, or what backs it.</summary>
     public string? Note { get; init; }
 
+    /// <summary>GitHub #383: who the reply asks to make the change; null when it names nobody.</summary>
+    public string? RequestedFrom { get; init; }
+
     /// <summary>This reading recorded as <paramref name="outcome"/> for <paramref name="note"/>, with the classifier's answer kept.</summary>
     internal ReviewReplyClassification As(ReviewReplyIntent outcome, string note) =>
         this with { Outcome = outcome, Note = note, Pick = outcome == Outcome ? Pick : Pick ?? Outcome };
@@ -114,6 +117,12 @@ public static class ReviewReplyIntents
     private static readonly Regex CompletedFix = new(
         @"^\s*(?:F\d+\s*:\s*)?(?:(?:I|we)(?:['’]ve|\s+have)?\s+|(?:this|it|that|the issue)\s+(?:is|was|has been)\s+)?"
         + @"(?:(?:now|already|just)\s+)?(?:fixed|addressed|resolved|done)\b", ClaimOptions);
+
+    private static readonly Regex ClauseBreak = new(@"(?<=[.;!,:])\s+|\s[-\u2013\u2014]\s|\n", RegexOptions.CultureInvariant);
+
+    /// <summary>GitHub #383: a clause of the text opens with a finished fix ("fixed", "good catch, addressed"), not a plan, a question or a request.</summary>
+    internal static bool SaysDone(string text) => ClauseBreak.Split(text).Any(c => CompletedFix.IsMatch(c) && !UncertainFix.IsMatch(c));
+
     private static readonly Regex CommitReference = new(
         @"\b(?:in|at|by|via|with|commit)\s+(?:commit\s+)?[`\[(]?[0-9a-f]{7,40}\b", ClaimOptions);
     private static readonly Regex BareCommit = new(@"^\s+[`\[(]?(?<sha>[0-9a-f]{7,40})\b", ClaimOptions);
@@ -242,7 +251,7 @@ public static class ReviewReplyIntents
         var ask = new List<ReviewPendingReply>();
         foreach (var reply in replies)
         {
-            if (FastPath(reply.Comment.Body, reply.Finding.Key) is { } fast)
+            if ((ReviewReplyClaims.RequestPath(reply.Comment, settings) ?? FastPath(reply.Comment.Body, reply.Finding.Key)) is { } fast)
                 result[reply.Comment.CommentId] = fast;
             else if (!settings.Enabled || decisions is null)
                 result[reply.Comment.CommentId] = FromRegex(reply.Comment.Body, FallbackClassifier);
@@ -347,6 +356,7 @@ public static class ReviewReplyIntents
         evt.InstructionPath = classification.ScopePath;
         evt.IntentPick = classification.Pick;
         evt.IntentNote = classification.Note;
+        evt.RequestedFrom = classification.RequestedFrom;
     }
 
     public static ReviewReplyIntent? ParseOutcome(string? value)

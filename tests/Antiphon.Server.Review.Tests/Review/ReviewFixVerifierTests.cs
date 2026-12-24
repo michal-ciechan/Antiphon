@@ -1011,6 +1011,34 @@ public class ReviewFixVerifierTests
         failed!.Report.Verdicts.Single(v => v.Key == "F2").Verdict.ShouldBe(FixVerifyVerdicts.Untouched, "listingFailureStaysUntouched");
     }
 
+    /// <summary>GitHub #383: the push after a requested fix does not touch the finding: said on the thread once, not on every push.</summary>
+    [Test]
+    public async Task GH383_a_push_without_the_requested_fix_says_so_once()
+    {
+        var (host, pr) = Host();
+        pr.Commits.AddRange([Commit(A), Commit(L, A), Commit(F, L)]);
+        pr.Ranges[(L, F)] = ([], Diff("docs/README.md", "+note"));
+        var asked = Quiet("F1");
+        asked.ExternalCommentId = "c1";
+        asked.Events.Add(new ReviewFindingEvent
+        {
+            Id = Guid.NewGuid(), FindingId = asked.Id, Action = ReviewFindingAction.Reply, Intent = ReviewReplyIntent.Requested, ActorLogin = "dana",
+            RequestedFrom = "agentbot[bot]", Text = "@agentbot fix this", CreatedAt = Now.AddMinutes(-5),
+        });
+        var quiet = Quiet("F2");
+        var said = new List<ReviewFindingEvent>();
+        void Add(ReviewFinding f, ReviewFindingEvent e) { said.Add(e); if (!f.Events.Contains(e)) f.Events.Add(e); }
+
+        for (var push = 0; push < 2; push++)
+            await Verifier(new ProviderDecisions()).VerifyAsync(host, Target, Scope(), [asked, quiet], _ => Task.FromResult<string?>(AccrualHead), Add, null, CancellationToken.None);
+
+        var reply = said.ShouldHaveSingleItem("once per request, and nothing on a finding nobody asked to fix");
+        reply.FindingId.ShouldBe(asked.Id);
+        (reply.Action, reply.SyncState).ShouldBe((ReviewFindingAction.Reply, ReviewSyncState.Pending));
+        reply.Text!.ShouldStartWith("The fix requested from @agentbot is not in `2222222`");
+        asked.Status.ShouldBe(ReviewFindingStatus.Open);
+    }
+
     private const string AccrualHead =
         "namespace Demo;\npublic static class AccrualKind {\n    public static bool IsAccrual(this Kind kind) => kind is Kind.A;\n    public static int Other() { return 1; }\n}\n";
 

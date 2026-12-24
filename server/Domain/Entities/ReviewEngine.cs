@@ -845,6 +845,9 @@ public sealed class ReviewFindingEvent
     /// <summary>GitHub #382: why a rule changed the reading, or the commit that backs a fix.</summary>
     public string? IntentNote { get; set; }
 
+    /// <summary>GitHub #383: for a reply that asks for a fix, the account it asks; null when it names nobody.</summary>
+    public string? RequestedFrom { get; set; }
+
     /// <summary>
     /// GitHub #363: the code-host operation the last sync attempt could not do: <c>reply</c> (nothing posted) or <c>resolve</c> (the
     /// reply posted, the thread was not resolved). Null when no attempt failed.

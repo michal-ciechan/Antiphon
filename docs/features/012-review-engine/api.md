@@ -189,6 +189,7 @@ interface ReplyIntentDto {
 }
 
 interface ReviewFindingDto {
+  fixRequest?: { by: string; from: string | null; at: string } | null /* GitHub #383: a fix asked for on the thread that has not arrived */
   id: string; runId: string; key: string /* F1 */; checkId: string | null; checkWhy: string | null /* @humans text */
   severity: Severity; flags: string[] /* 'security', 'data-loss' */; bypassesRoundBar: boolean
   confidence: number; filePath: string; lineStart: number | null; lineEnd: number | null

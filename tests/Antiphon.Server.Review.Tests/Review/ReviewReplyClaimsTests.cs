@@ -116,6 +116,66 @@ public sealed partial class ReviewReplyClaimsTests
         evt.IntentNote!.ShouldContain("could not be checked");
     }
 
+    [Test]
+    [Arguments("@agentbot fix this")]
+    [Arguments("@agentbot make that change")]
+    [Arguments("@agentbot add the cluster ACL")]
+    [Arguments("@agentbot could you please update the names to lowercase?")]
+    [Arguments("@agentbot the linter agrees with this finding, so it needs your attention", "requested")]
+    [Arguments("@agentbot the docs still show the old name, get this fixed", "fixed")]
+    public async Task GH383_a_request_to_another_account_is_never_a_fix(string reply, string? answer = null)
+    {
+        var (evt, finding, signal) = await ReplyAsync(reply, answer ?? "other", 0.95);
+
+        (evt.Action, evt.Intent, evt.RequestedFrom).ShouldBe((ReviewFindingAction.Reply, ReviewReplyIntent.Requested, "agentbot"));
+        evt.IntentPick.ShouldBe(answer == "fixed" ? ReviewReplyIntent.Fixed : null);
+        finding.Status.ShouldBe(ReviewFindingStatus.Open);
+        signal.Outcome.ShouldBe(ReviewReplyIntent.Requested);
+        ReviewFindingSync.Resolves(evt, trustAuthor: true).ShouldBeFalse("TrustAuthorFixed resolves on a fix, not on a request for one");
+        finding.Events.Add(evt);
+        ReviewReplyClaims.PendingRequest(finding).ShouldBe(evt);
+    }
+
+    [Test]
+    [Arguments("I am working on this request. Follow the progress here: https://agent.example/s/1", "agentbot[bot]", null)]
+    [Arguments("I am working on this request. Follow the progress here: https://agent.example/s/1", "helper-agent", "helper-*")]
+    [Arguments("Recommendation: pin the version. I have not changed the CI files.", "agentbot[bot]", null)]
+    public async Task GH383_an_agents_progress_note_is_not_a_fix(string reply, string author, string? agents)
+    {
+        var settings = new ReviewReplyIntentSettings { AgentAccounts = agents is null ? null : [agents] };
+
+        var (evt, finding, _) = await ReplyAsync(reply, "fixed", 0.95, settings, author: author, association: "MEMBER");
+
+        (evt.Action, evt.Intent, evt.RequestedFrom, finding.Status)
+            .ShouldBe((ReviewFindingAction.Reply, ReviewReplyIntent.Requested, author, ReviewFindingStatus.Open));
+    }
+
+    [Test]
+    [Arguments("@hugo Fixed in f1a5e11.", ReviewReplyIntent.Fixed)]
+    [Arguments("@hugo good catch, addressed in f1a5e11. Thanks!", ReviewReplyIntent.Fixed)]
+    [Arguments("@hugo fix pushed in f1a5e11, thanks for the pointer.", ReviewReplyIntent.Requested)]
+    public async Task GH383_a_claim_that_greets_the_reviewer_is_still_a_claim(string reply, ReviewReplyIntent intent) =>
+        (await ReplyAsync(reply, "fixed", 0.9)).Event.Intent.ShouldBe(intent);
+
+    [Test]
+    public void GH383_a_request_is_pending_until_a_later_reply_or_a_fix_settles_it()
+    {
+        var finding = new ReviewFinding { Status = ReviewFindingStatus.Open };
+        ReviewFindingEvent Said(ReviewReplyIntent intent, int minute) => new() { Intent = intent, CreatedAt = Now.AddMinutes(minute), ActorLogin = "dana" };
+        ReviewReplyClaims.PendingRequest(finding).ShouldBeNull();
+        finding.Events.AddRange([Said(ReviewReplyIntent.Requested, 1), Said(ReviewReplyIntent.Question, 2)]);
+        ReviewReplyClaims.PendingRequest(finding)!.CreatedAt.ShouldBe(Now.AddMinutes(1), "a question does not answer it");
+        var working = Said(ReviewReplyIntent.Requested, 3);
+        (working.ActorLogin, working.RequestedFrom) = ("agentbot[bot]", "agentbot[bot]");
+        finding.Events.Add(working);
+        ReviewReplyClaims.PendingRequest(finding)!.ActorLogin.ShouldBe("dana", "the agent's progress note did not ask");
+        finding.Status = ReviewFindingStatus.Fixed;
+        ReviewReplyClaims.PendingRequest(finding).ShouldBeNull();
+        finding.Status = ReviewFindingStatus.WillFix;
+        finding.Events.Add(Said(ReviewReplyIntent.FixClaimed, 4));
+        ReviewReplyClaims.PendingRequest(finding).ShouldBeNull();
+    }
+
     /// <summary>One reply on F1's thread: read by the rules or, when they pass, as <paramref name="answer"/>; settled against the PR and applied.</summary>
     private static async Task<(ReviewFindingEvent Event, ReviewFinding Finding, ReviewLearnSignal Signal)> ReplyAsync(string reply, string answer, double confidence,
         ReviewReplyIntentSettings? settings = null, Action<ScriptedCodeHost>? host = null, string author = "dana", string? association = null)
@@ -144,7 +204,8 @@ public sealed partial class ReviewReplyClaimsTests
             new CodeHostThreadComment("801", author, reply, Now.AddMinutes(-5), null, association),
         ]);
         var pending = ReviewThreadSync.PendingReplies([finding], [thread]);
-        var classified = pending.ToDictionary(p => p.Comment.CommentId, p => ReviewReplyIntents.FastPath(p.Comment.Body, p.Finding.Key)
+        var classified = pending.ToDictionary(p => p.Comment.CommentId, p => ReviewReplyClaims.RequestPath(p.Comment, settings ?? new())
+            ?? ReviewReplyIntents.FastPath(p.Comment.Body, p.Finding.Key)
             ?? new ReviewReplyClassification(ReviewReplyIntents.ParseOutcome(answer)!.Value, false, confidence, null, null, null, ReviewReplyIntents.ModelClassifier));
         var settled = await ReviewReplyClaims.SettleAsync(pending, classified, settings ?? new(),
             new ReviewPullRequestCommits(scripted, new CodeHostTarget("github", ReviewHost.GitHub, "acme/widgets", 42)), CancellationToken.None);

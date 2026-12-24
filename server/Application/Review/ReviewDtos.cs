@@ -777,6 +777,9 @@ public sealed record ReplyIntentCorrectionRequest(
     ReviewInstructionScope? Scope = null,
     string? ScopePath = null);
 
+/// <summary>GitHub #383: a fix someone asked for on the finding's thread and that has not arrived: who asked, whom (null: nobody named), when.</summary>
+public sealed record ReviewFixRequestDto(string By, string? From, DateTime At);
+
 public sealed record ReviewFindingDto(
     Guid Id,
     Guid RunId,
@@ -842,6 +845,9 @@ public sealed record ReviewFindingDto(
 
     /// <summary>GitHub #320: the finding's latest fix-check verdict and a person's answer to it; null when no fix check judged it.</summary>
     public ReviewFindingFixCheckDto? FixCheck { get; init; }
+
+    /// <summary>GitHub #383: a fix asked for on the thread that has not arrived; null when none is pending.</summary>
+    public ReviewFixRequestDto? FixRequest { get; init; }
 
     /// <summary>GitHub #363: the latest response's sync failure or skipped resolve; null when there is none.</summary>
     public ReviewSyncIssueDto? SyncIssue { get; init; }

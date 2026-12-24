@@ -4865,6 +4865,8 @@ public sealed partial class ReviewService(
             RoundBar = placement.RoundBar,
             Reactions = ReviewReactions.Read(f.ReactionsJson) is { } reactions ? ReviewFindingReactionsDto.From(reactions) : null,
             FixCheck = fixCheck,
+            FixRequest = ReviewReplyClaims.PendingRequest(f) is { } request
+                ? new ReviewFixRequestDto(request.ActorDisplayName ?? request.ActorLogin, request.RequestedFrom, request.CreatedAt) : null,
         };
     }
 

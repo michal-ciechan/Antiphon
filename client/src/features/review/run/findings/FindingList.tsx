@@ -6,6 +6,7 @@ import { CodeHostThreadLink } from '../../components/CodeHostThreadLink'
 import { SyncBadge } from '../../components/ReviewBadges'
 import { ACTION_META, FINDING_STATUS_META, REASON_META, SEVERITY_META } from '../../reviewMeta'
 import { BLOCKER_CLEAR_REASONS, type Draft, type Drafts } from './drafts'
+import { FixProgressMark } from './FixProgress'
 import { PlainCode } from './PlainCode'
 import type { ListGroup } from './meaningGroups'
 import { isBlocking, isUnsettled, type Ruling, type Rulings } from './rulings'
@@ -129,6 +130,7 @@ export function FindingList({ groups, answered, selectedId, onSelect, host, role
                 {f.flags.length > 0 && <Text size="10px" c="red.4" style={{ whiteSpace: 'nowrap' }}>{f.flags.join(' ')}</Text>}
                 {state && <Text size="10px" fw={600} c={`${state.color === 'gray' || state.color === 'dark' ? 'gray' : state.color}.4`}
                   style={{ whiteSpace: 'nowrap' }}>{state.label}</Text>}
+                <FixProgressMark finding={f} />
                 <Text size="10px" lh={1.5} c="dimmed" ff="monospace" truncate title={f.filePath}>{f.filePath.split('/').pop()}
                   {f.lineStart !== null ? `:${f.lineStart}` : ''}</Text>
                 <CodeHostThreadLink url={f.externalThreadUrl} host={host} testId={`review-finding-${f.key}-thread`} />
