@@ -912,6 +912,134 @@ public sealed class C0824WorkspaceSlotCustodyTests
         ScratchGit.Head(lease.Path).ShouldBe(commit);
     }
 
+    // CARD-2690. A rebase or merge stopped with a clean tree keeps the uncommitted work only in its autostash.
+    // Windows reset aborts (re-applying it) and then checks out --force; Linux quits it into the shared stash.
+    // The release keeps the slot while that autostash is not on origin, and names it.
+    [Test]
+    [Arguments("rebase")]
+    [Arguments("merge")]
+    [Arguments("published rebase")]
+    [Arguments("apply rebase")]
+    public async Task C2690_ReleaseKeepsUnpublishedAutostash(string shape, CancellationToken ct)
+    {
+        using var scratch = Create();
+        using var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var path = lease.Path;
+        var work = Path.Combine(path, "a.txt");
+        string? onto = null;
+        if (shape == "apply rebase")
+        {
+            // Both sides add b.txt differently and are on origin, so only the autostash is unpublished.
+            File.WriteAllText(Path.Combine(path, "b.txt"), "theirs c2690");
+            onto = ScratchGit.CommitPath(path, "b.txt", "theirs", "c0824");
+            Git(path, "push", "origin", onto + ":refs/heads/c2690-onto");
+            Git(path, "reset", "--hard", "HEAD~1");
+            File.WriteAllText(Path.Combine(path, "b.txt"), "ours c2690");
+            var ours = ScratchGit.CommitPath(path, "b.txt", "ours", "c0824");
+            Git(path, "push", "origin", ours + ":refs/heads/c2690-ours");
+        }
+        File.AppendAllText(work, "\nuncommitted c2690");
+        var (exit, _, stderr) = shape switch
+        {
+            "merge" => GitExit(path, "merge", "--autostash", "-s", "ours", "--no-commit", scratch.ShaB),
+            "apply rebase" => GitExit(path, "rebase", "--apply", "--autostash", onto!),
+            _ => GitExit(path, "rebase", "--autostash", "--exec", "exit 1", scratch.Base),
+        };
+        var name = shape switch { "merge" => "MERGE_AUTOSTASH", "apply rebase" => "rebase-apply/autostash", _ => "rebase-merge/autostash" };
+        var file = Path.Combine(GitDir(path), name);
+        if (shape == "apply rebase")
+        {
+            exit.ShouldNotBe(0, "the b.txt conflict stops the rebase");
+            Git(path, "reset", "--hard");
+        }
+        File.Exists(file).ShouldBeTrue(exit + ": " + stderr);
+        var autostash = File.ReadAllText(file).Trim();
+        File.ReadAllText(work).ShouldNotContain("c2690");
+        Git(path, "status", "--porcelain").ShouldBeEmpty();
+        if (shape == "published rebase")
+            Git(path, "push", "origin", autostash + ":refs/heads/c2690-autostash");
+
+        var result = await Release(pool, lease, TaskA);
+        if (shape == "published rebase")
+        {
+            result.Outcome.ShouldBe("released", result.Detail);
+            pool.Ledger().QuarantinedDirectories.ShouldBeEmpty();
+            return;
+        }
+        result.Outcome.ShouldBe("quarantined");
+        var entry = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        entry.Path.ShouldBe(path);
+        entry.Reason.ShouldBe("unpushed");
+        entry.Error.ShouldContain(name);
+        File.ReadAllText(file).Trim().ShouldBe(autostash);
+        Git(path, "stash", "list").ShouldBeEmpty();
+        entry.Error.ShouldContain(autostash);
+
+        // AcceptLoss keeps the put-aside work too.
+        var accepted = await pool.ReleaseQuarantineAsync(new(entry.DirId, "AcceptLoss", "operator checked"), ct);
+        accepted.Outcome.ShouldBe("removed", accepted.Detail);
+        File.ReadAllText(pool.RetainedRoot + "/quarantine/" + entry.DirId + "/autostash.patch").ShouldContain("uncommitted c2690");
+    }
+
+    // CARD-2690 round 2 D-2. AcceptLoss saves the put-aside work before it removes the slot. An autostash entry
+    // it cannot read, or a failing show or log, refuses: nothing is saved, so nothing is removed.
+    [Test]
+    [Arguments("unreadable")]
+    [Arguments("show fails")]
+    [Arguments("log fails")]
+    public async Task C2690_AcceptLossRefusesUnsavedAutostash(string failure, CancellationToken ct)
+    {
+        using var scratch = Create();
+        using var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var path = lease.Path;
+        File.AppendAllText(Path.Combine(path, "a.txt"), "\nuncommitted c2690");
+        var (exit, _, stderr) = GitExit(path, "rebase", "--autostash", "--exec", "exit 1", scratch.Base);
+        var file = Path.Combine(GitDir(path), "rebase-merge", "autostash");
+        File.Exists(file).ShouldBeTrue(exit + ": " + stderr);
+        if (failure == "unreadable")
+            File.AppendAllText(file, File.ReadAllText(file));
+
+        (await Release(pool, lease, TaskA)).Outcome.ShouldBe("quarantined");
+        var entry = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        var fault = failure switch
+        {
+            "show fails" => GitFault.In(path, "show", "fatal: injected missing object", exitCode: 128),
+            "log fails" => GitFault.In(path, "log", "fatal: injected log failure", exitCode: 128),
+            _ => null,
+        };
+        if (fault is not null)
+            scratch.Faults.Add(fault);
+
+        var refusal = await Should.ThrowAsync<PhoneHomeAdmissionException>(() =>
+            pool.ReleaseQuarantineAsync(new(entry.DirId, "AcceptLoss", "operator checked"), ct));
+        refusal.Message.ShouldContain("nothing was removed");
+        if (fault is not null)
+            fault.Hits.ShouldBe(1);
+        Directory.Exists(path).ShouldBeTrue();
+        File.Exists(file).ShouldBeTrue();
+        pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().IsOpen.ShouldBeTrue();
+    }
+
+    // CARD-2690. A stash made in a slot lives in the shared repository's refs/stash, outside the slot:
+    // the reset never touches it, so the release proceeds and the stash stays.
+    [Test]
+    public async Task C2690_SlotStashSurvivesRelease(CancellationToken ct)
+    {
+        using var scratch = Create();
+        using var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        File.AppendAllText(Path.Combine(lease.Path, "a.txt"), "\nstashed c2690");
+        Git(lease.Path, "stash", "push", "-m", "c2690");
+        var stash = ScratchGit.RefSha(scratch.Clone, "refs/stash");
+
+        var result = await Release(pool, lease, TaskA);
+        result.Outcome.ShouldBe("released", result.Detail);
+        ScratchGit.RefSha(scratch.Clone, "refs/stash").ShouldBe(stash);
+        Git(scratch.Clone, "show", stash + ":a.txt").ShouldContain("stashed c2690");
+    }
+
     // CARD-2689 D-2. Pushed removes the directory, so it needs the same history proof as a release.
     [Test]
     [Arguments("malformed log")]
