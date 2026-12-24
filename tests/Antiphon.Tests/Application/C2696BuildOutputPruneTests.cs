@@ -3,7 +3,6 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
-using Antiphon.Tests.Checkpoints;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -150,6 +149,7 @@ public sealed class C2696BuildOutputPruneTests
         var a = await w.AddTaskAsync(ageHours: 30);
         w.Seed(a, "obj/a.dll");
         string[] kept;
+        DirectoryLink? link = null;
         switch (shape)
         {
             case "young_entry":
@@ -162,7 +162,7 @@ public sealed class C2696BuildOutputPruneTests
                 await File.WriteAllTextAsync(Path.Combine(outside, "sentinel.txt"), "outside\n");
                 kept = ["node_modules/p/index.js"];
                 w.Seed(a, kept);
-                DirectoryLinkHelper.Create(Path.Combine(a.Path, "node_modules", "linked"), outside);
+                link = DirectoryLink.TryCreate(Path.Combine(a.Path, "node_modules", "linked"), outside).ShouldNotBeNull();
                 w.Age(a, "node_modules");
                 kept = [.. kept, "node_modules/linked/sentinel.txt"];
                 break;
@@ -180,6 +180,8 @@ public sealed class C2696BuildOutputPruneTests
                 CommitIgnored(a.Path, kept[0]);
                 break;
         }
+
+        using var owned = link;
 
         await w.TickAsync();
 
@@ -199,7 +201,7 @@ public sealed class C2696BuildOutputPruneTests
         repo.Index.Add(file);
         repo.Index.Write();
         var signature = new LibGit2Sharp.Signature("C2696 Fixture", "fixture@example.invalid", DateTimeOffset.Now);
-        repo.Commit("c2696 " + file, signature, signature);
+        repo.Commit("c2696 " + file, signature, signature, new LibGit2Sharp.CommitOptions());
     }
 
     /// <summary>V-4.</summary>

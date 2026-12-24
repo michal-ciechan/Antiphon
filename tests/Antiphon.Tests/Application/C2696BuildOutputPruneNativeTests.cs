@@ -64,22 +64,16 @@ public sealed class C2696BuildOutputPruneNativeTests
         var outside = Directory.CreateDirectory(Path.Combine(w.Fixture.Root, "outside")).FullName;
         await File.WriteAllTextAsync(Path.Combine(outside, "sentinel.txt"), "outside\n");
         var junction = Path.Combine(a.Path, "node_modules", "linked");
-        DirectoryLink.TryCreate(junction, outside).ShouldNotBeNull("the junction is made");
+        using var link = DirectoryLink.TryCreate(junction, outside).ShouldNotBeNull("the junction is made");
         w.Age(a, "node_modules");
-        try
-        {
-            await w.TickAsync();
 
-            await w.AssertPrunedAsync(a, "obj");
-            w.Has(a, "node_modules/p/index.js").ShouldBeTrue();
-            Directory.Exists(junction).ShouldBeTrue("the junction itself is kept");
-            File.Exists(Path.Combine(outside, "sentinel.txt")).ShouldBeTrue("the target is intact");
-            (await w.PruneCursorAsync(a)).ShouldBe("settled|folder_link");
-        }
-        finally
-        {
-            if (Directory.Exists(junction)) Directory.Delete(junction);
-        }
+        await w.TickAsync();
+
+        await w.AssertPrunedAsync(a, "obj");
+        w.Has(a, "node_modules/p/index.js").ShouldBeTrue();
+        Directory.Exists(junction).ShouldBeTrue("the junction itself is kept");
+        File.Exists(Path.Combine(outside, "sentinel.txt")).ShouldBeTrue("the target is intact");
+        (await w.PruneCursorAsync(a)).ShouldBe("settled|folder_link");
     }
 
     private static Process StartHolder(string script, string cwd)
