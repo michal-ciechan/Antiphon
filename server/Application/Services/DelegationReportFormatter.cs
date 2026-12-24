@@ -307,7 +307,8 @@ public static class DelegationReportFormatter
         if (RequiresMergePreflight(task))
             sb.AppendLine("In the Antiphon repository only, run `scripts/antiphon qualification-invariant-preflight --merge --expected-source-sha <full-HEAD>` "
                 + "once on the final committed tree before publication, after index regeneration. "
-                + "Verify all six cases in TestLaneCategoryGuardTests, TestFixtureCleanupGuardTests and DerivedImpactIndexInvariantTests "
+                + "Verify all seven cases in TestLaneCategoryGuardTests, TestFixtureCleanupGuardTests, DerivedImpactIndexInvariantTests "
+                + "and PlanCheckpointClassSelectionGuardTests (Plan_checkpoint_rows_select_declared_test_classes_or_are_retired) "
                 + "at that SHA per docs/orchestration-loop.md (Merge verification is short). Stop on a new failure or missing proof. "
                 + "A changed candidate needs fresh proof. Follow the existing push restrictions.").AppendLine();
 
