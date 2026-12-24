@@ -50,6 +50,8 @@ public class AgentContextContractTests
             "Merge invariant receipt procedure."),
         ("docs/release-gates.md", "On native Windows at that candidate, verify a clean checkout, expected SHA,",
             "Native Windows rc candidate prerequisites."),
+        ("docs/rc-cut-plan/linux-admission/README.md", """scripts/antiphon checkpoints start --plan docs/rc-cut-plan/linux-admission/plan-antiphon-tests.md --expected-source-sha "$SHA" --strict-source""",
+            "CARD-2368 rc Impact admission pack: strict proof at the candidate pin."),
         ("docs/testing-and-build.md", "Merge invariant producers must pass `--strict-source` so their receipts carry\nexplicit `sourceMode=strict`.",
             "Merge invariant receipt requirement."),
         ("docs/testing-and-build.md", "Use `--strict-source` (PowerShell `-StrictSource`) for other Merge or rc/nightly checkpoints",
