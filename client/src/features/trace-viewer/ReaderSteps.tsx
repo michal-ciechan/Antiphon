@@ -19,7 +19,6 @@ export interface StepsView {
   clock: boolean
   /** Details open under the row instead of beside the list. */
   inline: boolean
-  downloads: boolean
   selectedId: string | null
   onSelect: (id: string | null) => void
   search: string
@@ -101,11 +100,11 @@ function Row({ step, view }: { step: ReaderStep; view: StepsView }) {
             {step.durationMs !== null && <span>{formatDuration(step.durationMs)}</span>}
           </Text>
         </Box>
-        {view.downloads && <StepMenu doc={view.doc} step={step} label={label} />}
+        <StepMenu doc={view.doc} step={step} label={label} />
       </Box>
       {selected && view.inline && (
         <Box pl={16} pr={4} py={6} ml={8} style={{ borderLeft: '1px solid var(--mantine-color-default-border)' }}>
-          <ReaderStepDetails doc={view.doc} step={step} downloads={view.downloads} header={false} />
+          <ReaderStepDetails doc={view.doc} step={step} header={false} />
         </Box>
       )}
     </Box>
@@ -147,9 +146,9 @@ function GroupHead({ group, view, now }: { group: ReaderGroup; view: StepsView; 
             </Text>
           </Group>
         </Box>
-        {view.downloads && <StepMenu doc={view.doc} step={head} label={describeText(head.text)} />}
+        <StepMenu doc={view.doc} step={head} label={describeText(head.text)} />
       </Box>
-      {selected && view.inline && <Box pl={24} py={6}><ReaderStepDetails doc={view.doc} step={head} downloads={view.downloads}
+      {selected && view.inline && <Box pl={24} py={6}><ReaderStepDetails doc={view.doc} step={head}
         header={false} /></Box>}
     </Box>
   )

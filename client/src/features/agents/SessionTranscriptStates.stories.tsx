@@ -25,19 +25,15 @@ export const FailedToolOpened: Story = {
   args: { initialEntries: lines(24) },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    // The second name is the step's in the new viewer.
-    await userEvent.click(canvas.queryByRole('button', { name: /SettleTwiceTests\/\*/ }) ?? canvas.getAllByRole('button', { name: 'Ran tests: 1 failed' }).at(-1)!)
+    await userEvent.click(canvas.getAllByRole('button', { name: 'Ran tests: 1 failed' }).at(-1)!)
     await userEvent.click(canvas.getAllByRole('button', { name: 'Thinking' })[1])
   },
 }
 
-/** The Download menu of a session: its first message, last answer, every call, or everything. Today there is only a copy button. */
+/** The Download menu of a session: its first message, last answer, every call, or everything. */
 export const DownloadMenu: Story = {
   args: { initialEntries: LONG_TRANSCRIPT },
-  play: async ({ canvasElement }) => {
-    const button = within(canvasElement).queryByRole('button', { name: 'Download transcript' })
-    if (button) await userEvent.click(button)
-  },
+  play: async ({ canvasElement }) => userEvent.click(within(canvasElement).getByRole('button', { name: 'Download transcript' })),
 }
 
 /** The person stopped the turn. */

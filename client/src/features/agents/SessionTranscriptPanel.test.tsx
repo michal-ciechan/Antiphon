@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest'
-import { renderWithProviders, screen } from '../../test/utils'
+import { HttpResponse, http } from 'msw'
+import { describe, expect, it, vi } from 'vitest'
+import { server } from '../../test/mocks/server'
+import { renderWithProviders, screen, userEvent, waitFor, within } from '../../test/utils'
 import type { TranscriptEntryDto } from '../../api/sessions'
 import { SessionTranscriptPanel } from './SessionTranscriptPanel'
 import {
@@ -33,6 +35,12 @@ function entry(
     ...extra,
   }
 }
+
+vi.mock('@microsoft/signalr', () => {
+  const connection = { on: () => {}, off: () => {}, onreconnected: () => {}, start: async () => {}, stop: async () => {}, invoke: async () => {}, state: 'Connected' }
+  const builder = { withUrl: () => builder, withAutomaticReconnect: () => builder, configureLogging: () => builder, build: () => connection }
+  return { HubConnectionBuilder: function () { return builder }, HubConnectionState: { Connected: 'Connected' }, LogLevel: { Warning: 3 } }
+})
 
 const at = (seconds: number) => new Date(Date.UTC(2026, 6, 30, 10, 0, seconds)).toISOString()
 
@@ -82,6 +90,32 @@ describe('SessionTranscriptPanel', () => {
     )
     expect(screen.queryByTestId('unbound-badge')).not.toBeInTheDocument()
     expect(screen.queryByTestId('unbound-banner')).not.toBeInTheDocument()
+  })
+})
+
+describe('SessionTranscriptPanel with lines', () => {
+  const talk = [entry(1, 'UserPrompt', 'Fix the lease', { timestamp: at(0) }), entry(2, 'AssistantText', 'It is fixed.', { timestamp: at(5) }), entry(3, 'TurnEnd', null, { timestamp: at(6) })]
+
+  it('shows the last answer first, and offers the tree only where the server keeps the lines', () => {
+    const first = renderWithProviders(<SessionTranscriptPanel sessionId="s1" initialEntries={talk} />)
+    expect(within(screen.getByTestId('reader-answer')).getByText('It is fixed.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Download transcript' })).toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: 'Tree' })).toBeNull()
+    first.unmount()
+    renderWithProviders(<SessionTranscriptPanel sessionId="s1" initialEntries={talk} traceToggle />)
+    expect(screen.getByRole('radio', { name: 'Tree' })).toBeInTheDocument()
+  })
+
+  it('keeps what is being typed when the first lines arrive', async () => {
+    Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: vi.fn() })
+    let send: ((entries: TranscriptEntryDto[]) => void) | null = null
+    server.use(http.get('/api/sessions/:id/transcript', () => new Promise((done) => { send = (entries) => done(HttpResponse.json({ sessionId: 's1', entries })) })))
+    renderWithProviders(<SessionTranscriptPanel sessionId="s1" withComposer />)
+    await userEvent.type(screen.getByRole('textbox'), 'and the tests')
+    await waitFor(() => expect(send).not.toBeNull())
+    send!(talk)
+    expect(await screen.findByTestId('session-reader')).toBeInTheDocument()
+    expect(screen.getByRole('textbox')).toHaveValue('and the tests')
   })
 })
 

@@ -54,27 +54,22 @@ describe('the full-width transcript page (GitHub #199)', () => {
   beforeEach(() => forceReviewApiMode('http'))
   afterEach(() => forceReviewApiMode(null))
 
-  test('opens a deep link with its attempt and content, and keeps both in the URL', async () => {
+  test('opens a deep link at its attempt, with the text, and keeps the attempt in the URL', async () => {
     const traces = serve()
-    const { queryClient } = renderAt(transcriptPagePath(run.id, execution.id, { attempt: 2, content: true }))
+    // A link from before the text was always on still opens.
+    const { queryClient } = renderAt(`${transcriptPagePath(run.id, execution.id, { attempt: 2 })}&content=true`)
     await settleQueries(queryClient)
 
     expect(screen.getByRole('heading', { name: new RegExp(execution.nodeId) })).toBeInTheDocument()
-    expect(screen.getByRole('tree', { name: 'Trace spans' })).toBeInTheDocument()
+    expect(screen.getByTestId('reader-steps')).toBeInTheDocument()
     expect(traces.at(-1)?.get('attempt')).toBe('2')
     expect(traces.at(-1)?.get('content')).toBe('true')
     expect(traces.at(-1)?.get('format')).toBe('otlp')
-    expect(screen.getByRole('switch', { name: /Show content/ })).toBeChecked()
     expect(screen.getByRole('radio', { name: 'Attempt 2' })).toBeChecked()
-
-    await userEvent.click(screen.getByRole('switch', { name: /Show content/ }))
-    await settleQueries(queryClient)
-    expect(new URLSearchParams(window.location.search).has('content')).toBe(false)
-    expect(traces.at(-1)?.has('content')).toBe(false)
 
     await userEvent.click(screen.getByRole('radio', { name: 'All attempts' }))
     await settleQueries(queryClient)
-    expect(window.location.search).toBe('')
+    expect(new URLSearchParams(window.location.search).has('attempt')).toBe(false)
     expect(traces.at(-1)?.has('attempt')).toBe(false)
     expect(screen.getByRole('radio', { name: 'Attempt 1' })).toBeInTheDocument()
   })
@@ -101,7 +96,7 @@ describe('the full-width transcript page (GitHub #199)', () => {
 describe('transcript links (GitHub #199)', () => {
   test('build the page path and read the attempt back', () => {
     expect(transcriptPagePath('run 1', 'exec-1')).toBe('/reviews/run%201/executions/exec-1/transcript')
-    expect(transcriptPagePath('run-1', 'exec-1', { attempt: 3, content: true })).toBe('/reviews/run-1/executions/exec-1/transcript?attempt=3&content=true')
+    expect(transcriptPagePath('run-1', 'exec-1', { attempt: 3 })).toBe('/reviews/run-1/executions/exec-1/transcript?attempt=3')
     expect(parseAttempt('3')).toBe(3)
     for (const raw of [null, '', '0', '-1', '1.5', 'two']) expect(parseAttempt(raw)).toBeNull()
   })

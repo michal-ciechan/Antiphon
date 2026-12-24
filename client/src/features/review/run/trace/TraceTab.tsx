@@ -174,11 +174,11 @@ export function TraceTab({ run }: { run: ReviewRunDetailDto }) {
             // GitHub #169: a model call's retained request and response (or error body), from the attempt its span links to.
             // It carries its own "Open transcript" (GitHub #199).
             const link = callArtifactLink(span.metadata.attributes)
-            if (link) return <CallArtifacts runId={run.id} link={link} content={content} />
+            if (link) return <CallArtifacts runId={run.id} link={link} />
             // GitHub #199: any span inside an execution opens that execution's transcript (its attempt when known) in a new tab.
             const target = spanTranscriptTarget([span, ...ancestors].map((s) => s.metadata.attributes))
             return target ? (
-              <OpenTranscriptLink runId={run.id} executionId={target.executionId} attempt={target.attempt} content={content} label="Open transcript in a new tab" />
+              <OpenTranscriptLink runId={run.id} executionId={target.executionId} attempt={target.attempt} label="Open transcript in a new tab" />
             ) : null
           }}
         />

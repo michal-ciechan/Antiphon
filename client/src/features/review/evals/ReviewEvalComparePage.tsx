@@ -14,7 +14,6 @@ import {
   type ReviewEvalComparisonHitDto,
   type ReviewReplyIntentStatsDto,
 } from '../../../api/reviewEvals'
-import { useSuggestion } from '../../../shared/suggestions'
 import { QueryErrorAlert } from '../components/ReviewProblem'
 import { fmtCost } from '../reviewFormat'
 import { EvalTraceMultiDiffTable } from './EvalTraceMultiDiffTable'
@@ -67,9 +66,8 @@ function Measures({
 }) {
   const hasFindings = (s.findings?.n ?? 0) > 0
   const hasLatency = (s.latencySeconds?.n ?? 0) > 0
-  const showReplies = useSuggestion('evals-reply-intent')
   // A case that only tests the reply classifier runs no review, so it has none of the review's measures.
-  if (showReplies && s.replyIntent && s.recall.n === 0 && !hasFindings)
+  if (s.replyIntent && s.recall.n === 0 && !hasFindings)
     return (
       <Stack gap={0}>
         <ReplyMeasures s={s.replyIntent} />
@@ -99,7 +97,7 @@ function Measures({
           {hasLatency && s.latencySeconds ? `latency ${fmtStat(s.latencySeconds, secs)}` : ''}
         </Text>
       )}
-      {showReplies && s.replyIntent && <ReplyMeasures s={s.replyIntent} />}
+      {s.replyIntent && <ReplyMeasures s={s.replyIntent} />}
     </Stack>
   )
 }

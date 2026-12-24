@@ -372,10 +372,9 @@ export function executionTranscriptContribution(input: {
   executionId: string
   execution: NodeExecutionDto | null
   attempt: number | null
-  content: boolean
   errors: string[]
 }): ByoaPageContribution {
-  const { runId, executionId, execution, attempt, content, errors } = input
+  const { runId, executionId, execution, attempt, errors } = input
   const query = new URLSearchParams()
   if (attempt) query.set('attempt', String(attempt))
   query.set('content', 'true')
@@ -385,11 +384,11 @@ export function executionTranscriptContribution(input: {
     route: TRANSCRIPT_ROUTE,
     guide: 'reviews',
     ids: { runId, executionId },
-    visible: { attempt: attempt ?? 'all', content },
+    visible: { attempt: attempt ?? 'all' },
     errors,
     selection: execution ? [executionItem(execution, runId)] : [],
     links: [
-      { label: 'This transcript', href: transcriptPagePath(runId, executionId, { attempt, content }) },
+      { label: 'This transcript', href: transcriptPagePath(runId, executionId, { attempt }) },
       { label: 'The run', href: `/reviews/${runId}?tab=workflow` },
     ],
     apiRoutes: [

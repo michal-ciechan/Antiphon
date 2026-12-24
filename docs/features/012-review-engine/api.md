@@ -817,9 +817,9 @@ session, Codex and Grok transcripts the same way.
 | `GET /api/review-runs/{id}/trace?format=otlp&sessions=true&content=true` | The run trace (GitHub #112), with delegated reviewers' session rows (GitHub #127) and one-shot reviewers' retained attempts, and their text | The run id |
 | `GET /api/sessions/{id}/transcript/trace?format=&content=` | One session's stored `TranscriptEntry` rows (what `GET /api/sessions/{id}/transcript` reads, without syncing from the runner first; the first 20,000 rows) | The session id |
 
-**Full-width page (GitHub #199).** The web page `/reviews/{id}/executions/{executionId}/transcript?attempt=N&content=true`
-draws one execution's trace route at full width (`attempt` picks one attempt, all when absent; `content=true` is "Show
-content"; both stay in the URL). It is a client page, not an API route: it reads `GET /api/review-runs/{id}` and the
+**Full-width page (GitHub #199).** The web page `/reviews/{id}/executions/{executionId}/transcript?attempt=N`
+shows one execution's trace route at full width: the result, what mattered, then every step, with the span tree under "Tree". The text is
+always loaded. `attempt` (all when absent), `step` and `view=tree` stay in the URL; `content=true` in an older link changes nothing. It is a client page, not an API route: it reads `GET /api/review-runs/{id}` and the
 execution trace route, so it has the run page's read scope (a run or execution outside the viewer's scope is the same
 "No such review run"), and with sign-in on a pasted link returns to the page after sign-in. The node panel's Transcript tab
 ("Open full screen"), the Trace tab (a node, attempt or call span's "Open transcript") and each model-call record

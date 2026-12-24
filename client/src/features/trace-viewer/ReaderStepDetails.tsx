@@ -36,8 +36,8 @@ function DiffText({ text }: { text: string }) {
     c={color(line)}>{line || ' '}</Text>)}</>
 }
 
-function Part({ doc, step, part, title, downloads, fold }: {
-  doc: ReaderDoc; step: ReaderStep; part: Exclude<StepPart, 'all'>; title: string; downloads: boolean; fold?: boolean
+function Part({ doc, step, part, title, fold }: {
+  doc: ReaderDoc; step: ReaderStep; part: Exclude<StepPart, 'all'>; title: string; fold?: boolean
 }) {
   const file = stepFile(doc, step, part)
   if (!file) return null
@@ -48,7 +48,7 @@ function Part({ doc, step, part, title, downloads, fold }: {
       {part === 'diff' ? <DiffText text={file.text} /> : command ?? prettyJson(file.text)}
     </Code>
   )
-  const buttons = <RawButtons file={file} label={part === 'input' || part === 'output' ? `raw ${part}` : part} download={downloads} />
+  const buttons = <RawButtons file={file} label={part === 'input' || part === 'output' ? `raw ${part}` : part} />
   if (fold) return <Fold label={title} right={buttons}>{body}</Fold>
   return (
     <Box>
@@ -59,8 +59,8 @@ function Part({ doc, step, part, title, downloads, fold }: {
 }
 
 /** One step: what went in and what came out, as it was sent. Thinking and the server's own data stay folded. */
-export function ReaderStepDetails({ doc, step, downloads,
-  header = true }: { doc: ReaderDoc; step: ReaderStep; downloads: boolean; header?: boolean }) {
+export function ReaderStepDetails({ doc, step,
+  header = true }: { doc: ReaderDoc; step: ReaderStep; header?: boolean }) {
   const messages = step.kind === 'queued' || step.kind === 'turn' || step.kind === 'attempt'
   const facts = [
     step.durationMs !== null ? formatDuration(step.durationMs) : null, step.tokens ? tokensText(step.tokens) : null, step.cost?.text,
@@ -81,10 +81,10 @@ export function ReaderStepDetails({ doc, step, downloads,
       )}
       {step.shortened && <Text size="xs" c="yellow.4">{step.shortened}.</Text>}
       {step.gaps.map((gap) => <Text key={gap} size="xs" c="yellow.4">{gap}</Text>)}
-      <Part doc={doc} step={step} part="thinking" title="Thinking" downloads={downloads} fold />
-      <Part doc={doc} step={step} part="input" title={messages ? 'Prompt' : 'Input'} downloads={downloads} />
-      <Part doc={doc} step={step} part="output" title={step.kind === 'say' ? 'Said' : 'Output'} downloads={downloads} />
-      <Part doc={doc} step={step} part="diff" title="Diff" downloads={downloads} />
+      <Part doc={doc} step={step} part="thinking" title="Thinking" fold />
+      <Part doc={doc} step={step} part="input" title={messages ? 'Prompt' : 'Input'} />
+      <Part doc={doc} step={step} part="output" title={step.kind === 'say' ? 'Said' : 'Output'} />
+      <Part doc={doc} step={step} part="diff" title="Diff" />
       {step.extra.map((e) => (
         <Box key={e.name}>
           <Text size="xs" fw={600}>{e.name}</Text>

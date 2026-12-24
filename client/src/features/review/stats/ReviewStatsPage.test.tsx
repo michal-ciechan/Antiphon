@@ -1,8 +1,7 @@
 import { http, HttpResponse } from 'msw'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Route, Routes } from 'react-router'
 import type { ReplyReadingGroup, ReviewStats, StatsNumbers } from '../../../api/reviewStats'
-import { SuggestionContext } from '../../../shared/suggestions'
 import { server } from '../../../test/mocks/server'
 import { renderWithProviders, screen, settleQueries, userEvent, waitFor, within } from '../../../test/utils'
 import { ReviewStatsPage } from './ReviewStatsPage'
@@ -44,6 +43,7 @@ function render(path: string, route: string) {
   )
 }
 
+beforeEach(() => server.use(http.get('/api/review-stats/replies', () => HttpResponse.json({ since: '', until: '', groups: [], truncated: false }))))
 afterEach(() => window.history.pushState({}, '', '/'))
 
 describe('GH298 review stats page', () => {
@@ -196,14 +196,7 @@ describe('GH298 review stats page', () => {
         return HttpResponse.json({ since: '', until: '', groups, truncated: false })
       }),
     )
-    const page = () => {
-      window.history.pushState({}, '', '/reviews/stats/teams/acme/payments?days=30')
-      return renderWithProviders(
-        <SuggestionContext value={new Set(['stats-replies-read'])}>
-          <Routes><Route path="/reviews/stats/teams/:org/:team" element={<ReviewStatsPage />} /></Routes>
-        </SuggestionContext>,
-      )
-    }
+    const page = () => render('/reviews/stats/teams/acme/payments?days=30', '/reviews/stats/teams/:org/:team')
     const first = page()
     const rows = within(await screen.findByRole('region', { name: 'Replies read' })).getAllByRole('row')
     expect(rows.slice(1).map((r) => within(r).getAllByRole('cell').map((c) => c.textContent))).toEqual([

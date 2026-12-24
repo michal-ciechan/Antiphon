@@ -1,7 +1,6 @@
 import { HttpResponse, http } from 'msw'
 import { Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { SuggestionContext } from '../../shared/suggestions'
 import { server } from '../../test/mocks/server'
 import { renderWithProviders, screen, settleQueries, userEvent, within } from '../../test/utils'
 import { otlpDocument } from '../trace-viewer/traceFixtures'
@@ -57,9 +56,7 @@ async function open(state: 'done' | 'failed' = 'done', path = transcriptPagePath
   )
   window.history.replaceState(null, '', path)
   const { queryClient } = renderWithProviders(
-    <SuggestionContext.Provider value="all">
-      <Routes><Route path="/reviews/:runId/executions/:executionId/transcript" element={<ExecutionTranscriptPage />} /></Routes>
-    </SuggestionContext.Provider>,
+    <Routes><Route path="/reviews/:runId/executions/:executionId/transcript" element={<ExecutionTranscriptPage />} /></Routes>,
   )
   await settleQueries(queryClient)
   return queryClient

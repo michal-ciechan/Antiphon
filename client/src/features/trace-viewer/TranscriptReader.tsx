@@ -26,7 +26,7 @@ export function ViewSwitch({ value, onChange }: { value: ReaderView; onChange: (
  * The transcript viewer: the result, then the moments that mattered, then every step with its raw input and output. `tree` is the
  * span tree with its numbers, one click away.
  */
-export function TranscriptReader({ doc, clock = false, view, onView, selectedId, onSelect, onPick, tree, toolbar, downloads }: {
+export function TranscriptReader({ doc, clock = false, view, onView, selectedId, onSelect, onPick, tree, toolbar }: {
   doc: ReaderDoc
   clock?: boolean
   view: ReaderView
@@ -37,7 +37,6 @@ export function TranscriptReader({ doc, clock = false, view, onView, selectedId,
   onPick: (id: string) => void
   tree: (narrow: boolean) => ReactNode
   toolbar?: ReactNode
-  downloads: boolean
 }) {
   const { ref, width } = useElementSize()
   const inline = width > 0 && width < TWO_PANES
@@ -62,10 +61,10 @@ export function TranscriptReader({ doc, clock = false, view, onView, selectedId,
       <Paper withBorder p="xs">
         <Stack gap={6}>
           <SimpleGrid cols={inline ? 1 : 2} spacing="lg" verticalSpacing={6}>
-            <ReaderAnswer doc={doc} downloads={downloads} />
+            <ReaderAnswer doc={doc} />
             <ReaderMoments moments={moments} onPick={pick} />
           </SimpleGrid>
-          <ReaderPrompt doc={doc} downloads={downloads} />
+          <ReaderPrompt doc={doc} />
         </Stack>
       </Paper>
       <Group gap="sm" wrap="wrap" style={{ rowGap: 6 }}>
@@ -90,13 +89,13 @@ export function TranscriptReader({ doc, clock = false, view, onView, selectedId,
       {view === 'tree' ? tree(inline) : (
         <Group align="flex-start" gap="md" wrap="nowrap" miw={0}>
           <Box style={{ flex: '3 1 0', minWidth: 0 }}>
-            <ReaderSteps now={now} view={{ doc, clock, inline, downloads, selectedId: selected?.id ?? (inline ? null : shown?.id ?? null),
+            <ReaderSteps now={now} view={{ doc, clock, inline, selectedId: selected?.id ?? (inline ? null : shown?.id ?? null),
               onSelect, search, failuresOnly, openThinking }} />
           </Box>
           {!inline && shown && (
             <Paper withBorder p="sm" className={classes.detail} style={{ flex: '2 1 0', minWidth: 0 }} component="section"
               aria-label="Step">
-              <ReaderStepDetails key={shown.id} doc={doc} step={shown} downloads={downloads} />
+              <ReaderStepDetails key={shown.id} doc={doc} step={shown} />
             </Paper>
           )}
         </Group>

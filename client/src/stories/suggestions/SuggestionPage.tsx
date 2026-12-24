@@ -73,6 +73,7 @@ function AllSuggestions({ onOpen }: { onOpen: (id: string) => void }) {
   const acceptRest = (area: string) =>
     save(Object.fromEntries(unanswered(area).map((s) => [s.id, { ...decisions[s.id], verdict: 'use' as const }])))
   const left = SUGGESTIONS.filter((s) => !decisions[s.id]?.verdict).length
+  if (!SUGGESTIONS.length) return <Text size="sm">No suggestions are waiting for you. Everything you approved is live.</Text>
   return (
     <Stack gap="md" maw={1100}>
       <Title order={2} size="h3">Suggestions waiting for your final review</Title>

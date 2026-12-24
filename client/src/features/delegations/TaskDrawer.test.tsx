@@ -148,7 +148,7 @@ describe('TaskDrawer', () => {
     expect(await screen.findByRole('link', { name: 'Open holding task' })).toHaveAttribute('href', '/orchestrator?tab=delegations&task=holder-9')
     expect(screen.getByRole('button', { name: 'Open caller transcript' })).toBeVisible()
     await userEvent.click(screen.getByRole('button', { name: 'Open caller transcript' }))
-    expect(await screen.findByText('owned caller transcript evidence')).toBeVisible()
+    expect((await screen.findAllByText('owned caller transcript evidence'))[0]).toBeVisible()
     expect(screen.queryByRole('button', { name: 'Send now' })).not.toBeInTheDocument()
     await userEvent.keyboard('{Escape}')
     await userEvent.click(screen.getByRole('button', { name: 'Inspect queued note' }))

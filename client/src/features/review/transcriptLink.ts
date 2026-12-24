@@ -1,6 +1,6 @@
 /**
  * GitHub #199: links to the full-width transcript page of one execution,
- * `/reviews/{runId}/executions/{executionId}/transcript?attempt=N&content=true`. The page keeps its state in the URL, so a
+ * `/reviews/{runId}/executions/{executionId}/transcript?attempt=N`. The page keeps its state in the URL, so a
  * link pasted into a PR thread or chat opens the same view (after sign-in when sign-in is on).
  */
 
@@ -9,15 +9,12 @@ export const TRANSCRIPT_ROUTE = '/reviews/:runId/executions/:executionId/transcr
 export interface TranscriptPageState {
   /** one attempt; null shows every retained attempt */
   attempt?: number | null
-  /** "Show content" */
-  content?: boolean
 }
 
 /** The page's path on this site. */
 export function transcriptPagePath(runId: string, executionId: string, state: TranscriptPageState = {}): string {
   const params = new URLSearchParams()
   if (state.attempt && state.attempt > 0) params.set('attempt', String(state.attempt))
-  if (state.content) params.set('content', 'true')
   const query = params.toString()
   return `/reviews/${encodeURIComponent(runId)}/executions/${encodeURIComponent(executionId)}/transcript${query ? `?${query}` : ''}`
 }
