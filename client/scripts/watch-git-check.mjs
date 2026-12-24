@@ -2,12 +2,13 @@
 // client/scripts/serve.mjs spawns it) rebuild after Git replaces a source file, every time?
 //
 // Git writes a changed file by unlinking it and creating a new one. A native per-file watch stays on
-// the dead inode, so it sees the first replacement and nothing after it. This check builds a scratch
+// the dead inode, so it can see the first replacement and nothing after it. This check builds a scratch
 // Git repo holding this client's real vite.config.ts (and the module it imports) plus a tiny app, starts
 // the real watcher there, moves the checkout four times (alternating merge --ff-only and reset --hard),
 // each time changing the same .tsx file, and requires the served bundle to carry the new content after
-// each move. Without polling the watcher usually goes deaf at the second move and stays deaf; on this
-// Linux host one base run in six saw both of two moves, so the check makes four.
+// each move. Without polling the watcher goes deaf at one Git move and stays deaf for the rest of its
+// life in some runs only (5 of 12 base runs on the Linux host, 2026-12-24); in the others it saw every
+// move. So a base run can pass the moves, and the scope guard below is the red that never misses.
 // It also resolves the same config without the env var: a plain `vite build` must not watch and the dev
 // server must not poll, so only the watcher pays for polling.
 //
