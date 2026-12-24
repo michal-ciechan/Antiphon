@@ -3343,7 +3343,7 @@ public sealed partial class AttentionService
         if (ceiling is { Breached: true })
         {
             lines.Add($"The {ceiling.Limit.TotalMinutes:0.##}-minute ceiling for role {task.Role} passed "
-                + $"{now - (ceiling.Elapsed - ceiling.Limit):u}. It does not end a boot episode.");
+                + $"{now - (ceiling.Elapsed - ceiling.Limit):u}; it does not end a boot episode.");
         }
 
         return new AttentionItemDto(
