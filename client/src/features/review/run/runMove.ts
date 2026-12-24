@@ -171,7 +171,7 @@ export function journeyOf(run: ReviewRunDetailDto): Step[] {
   const reviewing = status === 'Queued' || status === 'Running'
   const approved = status === 'Approved' || status === 'AwaitingMerge' || status === 'Merged'
   const deciding = !!gate && decisionIsDue(run, gate)
-  const decided = run.gates.some((g) => g.status === 'Done' && g.decision === 'Approve')
+  const decided = run.gates.some((g) => g.status === 'Done' && g.decision === 'Approve' && !g.undoneAt)
   const checks = run.checks
   const over = status === 'Merged' || status === 'Closed' || status === 'SkippedBudget'
   const rounds = plural(run.round, 'round')

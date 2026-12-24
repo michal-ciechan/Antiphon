@@ -1,5 +1,7 @@
+import { http, HttpResponse } from 'msw'
 import { expect, test } from 'vitest'
-import { renderWithProviders, screen } from '../../../../test/utils'
+import { server } from '../../../../test/mocks/server'
+import { renderWithProviders, screen, userEvent, waitFor } from '../../../../test/utils'
 import { decidedAs, decidedGateLook } from '../gateRules'
 import { HUGO, NOW, disputeReason, requiredChecks, seededFinding, seededGate, seededRun } from '../runStorySeed'
 import { DecisionBox } from './DecisionBox'
@@ -15,6 +17,26 @@ test.each([['Approve', 'success', 'Approved'], ['AnotherRound', 'warning', 'Sent
     expect(screen.getByTestId('decision-made-icon')).toHaveAttribute('data-color', color)
     expect(screen.getByTestId('decision-made')).toHaveTextContent(word)
   })
+
+// GitHub #370
+test('an approval can be undone where the server says so, also while its merge waits for a person', async () => {
+  const undone: string[] = []
+  server.use(http.post('/api/review-gates/:id/undo', ({ params }) => {
+    undone.push(String(params.id))
+    return HttpResponse.json(run)
+  }))
+  const approved = seededGate(run, { id: 'approved', status: 'Done', decision: 'Approve', decidedBy: 'hmartin', canUndo: true })
+  const mergeGate = seededGate(run, { id: 'merge', kind: 'MergeGate' })
+  const { unmount } = show(mergeGate, { ...run, gates: [approved, mergeGate] })
+  expect(screen.getByTestId('decision-made')).toHaveTextContent('Approved')
+  await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+  await waitFor(() => expect(undone).toEqual(['approved']))
+  unmount()
+
+  show({ ...approved, canUndo: false, undoneAt: approved.openedAt, undoneBy: 'asmith' })
+  expect(screen.getByTestId('decision-made')).toHaveTextContent('undone by asmith')
+  expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+})
 
 test('a disputes decision looks like its rulings', () => {
   const reason = (key: string, settled: string) => disputeReason(seededFinding(612, key), 'asmith', 'x', { settled })

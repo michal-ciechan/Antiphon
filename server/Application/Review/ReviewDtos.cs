@@ -936,6 +936,13 @@ public sealed record ReviewGateDto(
 
     /// <summary>GitHub #334: a person's approval on the code host the gate saw, and what it did (decided it, or only shown); null when none.</summary>
     public ReviewHostApprovalNote? HostApproval { get; init; }
+
+    /// <summary>GitHub #370: the viewer may take this approval back now. Sent on a run's own page; false elsewhere.</summary>
+    public bool CanUndo { get; init; }
+
+    public DateTime? UndoneAt { get; init; }
+
+    public string? UndoneBy { get; init; }
 }
 
 public sealed record GatePassDto(string Login, string Reason, DateTime At);

@@ -103,7 +103,8 @@ public sealed class ReviewWalkStore(AppDbContext db, IReviewSourcePinStore? pins
 
     public Task<ReviewGate?> ApprovingGateAsync(ReviewWalkKey walk, ReviewNodeExecution execution, CancellationToken ct) =>
         db.ReviewGates.AsNoTracking()
-            .Where(g => g.RunId == walk.Run.Id && g.NodeId == execution.NodeId && g.Iteration == execution.Iteration && g.Decision == ReviewGateDecision.Approve)
+            .Where(g => g.RunId == walk.Run.Id && g.NodeId == execution.NodeId && g.Iteration == execution.Iteration && g.Decision == ReviewGateDecision.Approve
+                && g.UndoneAt == null)
             .OrderByDescending(g => g.DecidedAt).FirstOrDefaultAsync(ct);
 
     public Task<Dictionary<string, ReviewContextPack>> ContextPacksAsync(ReviewWalkKey walk, CancellationToken ct) =>

@@ -2981,7 +2981,10 @@ public sealed partial class ReviewService(
     }
 
     /// <summary>A re-review returns the commit approval check to pending. The prior approving review remains on the code host.</summary>
-    private async Task WithdrawApprovalAsync(ReviewRun run, string who, CancellationToken ct)
+    private Task WithdrawApprovalAsync(ReviewRun run, string who, CancellationToken ct) =>
+        SetApprovalPendingAsync(run, $"Re-review requested by {who}", ct);
+
+    private async Task SetApprovalPendingAsync(ReviewRun run, string description, CancellationToken ct)
     {
         if (run.Subject.Host != ReviewHost.GitHub || run.DryRun || run.Subject.HeadSha.Length == 0)
             return;
@@ -2993,7 +2996,7 @@ public sealed partial class ReviewService(
             // The run link Publish posts (GH-59): an absent or invalid base posts no link.
             var link = ReviewRunUrl.Create(settings.Value.PublicBaseUrl, run.Id);
             await binding.Host.SetCommitStatusAsync(binding.Target, run.Subject.HeadSha,
-                new CodeHostCommitStatus(Execution.ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Pending, $"Re-review requested by {who}", link), ct);
+                new CodeHostCommitStatus(Execution.ReviewWalk.ApprovalStatusContext, CodeHostStatusState.Pending, description, link), ct);
         }
         catch (CodeHostException)
         {
@@ -4351,13 +4354,17 @@ public sealed partial class ReviewService(
     {
         if (gate.Status == ReviewQueueItemStatus.Done)
             return "Already decided";
-        if (subject.RefusedAuthor.Length > 0 && string.Equals(viewer.Login, subject.RefusedAuthor, StringComparison.OrdinalIgnoreCase))
-            return "You are the author";
-        if (hasDecisions && subject.PermissionRefusal is { } refusal)
+        if (RefusedViewerReason(hasDecisions ? subject : subject with { PermissionRefusal = null }) is { } refusal)
             return refusal;
         // TODO(review-engine trust): deciders must also be at or above the gate's trust threshold (design 11.9, 11.10).
         return hasDecisions ? null : "This gate's decisions are not supported yet";
     }
+
+    /// <summary>Why this viewer may not decide on the subject at all: its author, or no permission on the repo.</summary>
+    private string? RefusedViewerReason(GateSubject subject) =>
+        subject.RefusedAuthor.Length > 0 && string.Equals(viewer.Login, subject.RefusedAuthor, StringComparison.OrdinalIgnoreCase)
+            ? "You are the author"
+            : subject.PermissionRefusal;
 
     // ---- KPIs ----
 
@@ -4697,7 +4704,10 @@ public sealed partial class ReviewService(
             Nodes = run.Nodes.OrderBy(n => n.Iteration).ThenBy(n => n.StartedAt ?? DateTime.MaxValue).ThenBy(n => n.NodeId, StringComparer.Ordinal)
                 .ThenBy(n => n.ItemKey, StringComparer.Ordinal)
                 .Select(n => live.GetValueOrDefault(n.Id)?.Execution ?? ToDto(n)).ToList(),
-            Gates = run.Gates.OrderBy(g => g.OpenedAt).Select(g => ToDto(g, gateSubject, workflow)).ToList(),
+            Gates = run.Gates.OrderBy(g => g.OpenedAt).Select(g => ToDto(g, gateSubject, workflow) with
+            {
+                CanUndo = RefusedViewerReason(gateSubject) is null && CannotUndoReason(run, g) is null,
+            }).ToList(),
             // GitHub #201: the reviewer calls' turns and tool calls, called out at the run's effective CostTurnsWarnAt.
             ReviewerActivity = ReviewReviewerActivityDto.From(Execution.ReviewReviewerActivity.From(run),
                 Execution.ReviewCostDisplay.TurnsWarnAtOf(PolicyFor(run).ForRepo(run.Subject.Repo).Policy), run.Id),
@@ -4803,6 +4813,8 @@ public sealed partial class ReviewService(
         {
             ReasonDetails = ReviewGateReasons.Read(g.ReasonDetailsJson, g.Reasons),
             HostApproval = ReviewHostApproval.Read(g.HostApprovalJson),
+            UndoneAt = g.UndoneAt,
+            UndoneBy = g.UndoneBy,
         };
     }
 

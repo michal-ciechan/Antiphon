@@ -791,6 +791,9 @@ public static class ReviewRunEndpoints
         gates.MapPost("/decision", async (Guid id, GateDecisionRequest request, HttpContext http, ReviewService service, CancellationToken ct) =>
             ByoaRequest.OkWithApprovalHint(http, await service.DecideAsync(id, request, ct)))
             .AllowRepositoryReview();
+        // GitHub #370: takes an approval back until the pull request is merged.
+        gates.MapPost("/undo", async (Guid id, ReviewService service, CancellationToken ct) => Results.Ok(await service.UndoDecisionAsync(id, ct)))
+            .AllowRepositoryReview();
         // GitHub #288: the PR's author pings whoever the open gate waits on (assignee, else the gate team's chaser channel).
         gates.MapPost("/nudge", async (Guid id, ReviewService service, Antiphon.Server.Application.Review.Chasers.ReviewChaserService chasers,
             CancellationToken ct) => Results.Ok(await chasers.NudgeAsync(await service.GetQueueItemAsync(id, ct), service.GetViewer().Login, ct)))

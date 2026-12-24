@@ -964,6 +964,11 @@ public sealed class ReviewGate
     /// none was seen.
     /// </summary>
     public string? HostApprovalJson { get; set; }
+
+    /// <summary>GitHub #370: when <see cref="Decision"/>, an approval, was taken back; a new gate row then waits for a decision.</summary>
+    public DateTime? UndoneAt { get; set; }
+
+    public string? UndoneBy { get; set; }
 }
 
 /// <summary>One "not me" on a gate (design 11.3).</summary>

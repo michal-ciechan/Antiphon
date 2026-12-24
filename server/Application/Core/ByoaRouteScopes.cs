@@ -79,6 +79,7 @@ public static class ByoaRouteScopes
 
         // Reviews.
         new("POST", "/api/review-gates/{id}/decision", ByoaScopes.ReviewsApprove),
+        new("POST", "/api/review-gates/{id}/undo", ByoaScopes.ReviewsApprove),
         new("POST", "/api/review-gates/{id}/assign", ByoaScopes.ReviewsWrite),
         new("POST", "/api/review-gates/{id}/pass", ByoaScopes.ReviewsWrite),
         new("POST", "/api/review-runs", ByoaScopes.ReviewsDryRun, Note: "The handler needs reviews.write unless dryRun is true."),

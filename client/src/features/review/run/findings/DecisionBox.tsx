@@ -12,17 +12,15 @@ import { GatePasses } from '../../components/GatePasses'
 import { PersonChip } from '../../components/PersonChip'
 import { SectionLabel } from '../../components/SectionLabel'
 import { fmtAgo, personLabel, shortSha } from '../../reviewFormat'
-import { useGateDecision, useRespondToFindings } from '../../useReview'
+import { useGateDecision, useRespondToFindings, useUndoGate } from '../../useReview'
 import { decidedGateLook, decidedLabel, gateDecisions, viewerBlockReason } from '../gateRules'
 import { HostApprovalNote } from '../HostApprovalNote'
 import { approveProblem, dropResponses, gateRequest, listedDisputes, summarise, type Rulings } from './rulings'
 
-/** `canUndo` is not sent by the server yet, so Undo never shows until it is. */
-export type DecidableGate = ReviewGateDto & { canUndo?: boolean }
-
 const DECIDED: Record<GateDecision, string> = { Approve: 'Approved', AnotherRound: 'Sent back', Close: 'Closed' }
 
-function Decided({ gate, now }: { gate: DecidableGate; now: number }) {
+function Decided({ gate, now }: { gate: ReviewGateDto; now: number }) {
+  const undo = useUndoGate(gate.runId)
   const { icon: Icon, color } = decidedGateLook(gate)
   return (
     <Box data-testid="decision-made">
@@ -33,10 +31,11 @@ function Decided({ gate, now }: { gate: DecidableGate; now: number }) {
           displayName={gate.decidedBy === gate.assigneeLogin ? gate.assigneeDisplayName : null} size="xs" room="wide" />}
         <ViaByoaMark via={gate.decidedViaByoa} />
         {gate.decidedAt && <Text size="xs" c="dimmed">{fmtAgo(gate.decidedAt, now)}</Text>}
+        {gate.undoneAt && <Text size="xs" c="warning.4">undone by {gate.undoneBy}</Text>}
         {gate.canUndo && (
           <Tooltip label="Works until it is merged">
             <Button size="compact-xs" variant="light" color="gray" ml="auto" leftSection={<TbArrowBackUp size={12} />}
-              onClick={() => notYet('Undo')}>Undo</Button>
+              loading={undo.isPending} onClick={() => undo.mutate(gate.id)}>Undo</Button>
           </Tooltip>
         )}
       </Group>
@@ -45,14 +44,10 @@ function Decided({ gate, now }: { gate: DecidableGate; now: number }) {
   )
 }
 
-const notYet = (what: string) =>
-  notifications.show({ color: 'gray', title: `${what}: not built yet`,
-    message: 'This button shows where it would be. The server cannot do it yet.' })
-
 /** The overall decision, above the list it sums up. Rulings are recorded with their reasons first, then the decision itself. */
 export function DecisionBox({ run, gate, findings, viewer, rulings, onSent, now, phone }: {
   run: ReviewRunDetailDto
-  gate: DecidableGate
+  gate: ReviewGateDto
   findings: ReviewFindingDto[]
   viewer: ReviewViewerDto
   rulings: Rulings
@@ -70,6 +65,7 @@ export function DecisionBox({ run, gate, findings, viewer, rulings, onSent, now,
   const done = gate.status === 'Done'
   const offered = gateDecisions(gate)
   const merge = gate.kind === 'MergeGate'
+  const undoable = done ? undefined : run.gates.find((g) => g.canUndo)
   const unbuilt = useSuggestion('waits-for-server')
   const listed = listedDisputes(gate, findings)
   const disputes = gate.kind === 'DisputedFindings'
@@ -128,6 +124,7 @@ export function DecisionBox({ run, gate, findings, viewer, rulings, onSent, now,
       </SectionLabel>
       {done ? <Decided gate={gate} now={now} /> : (
         <Stack gap={6}>
+          {undoable && <Decided gate={undoable} now={now} />}
           {(more || blocked) && (
             <>
               <GateAssignment login={gate.assigneeLogin} displayName={gate.assigneeDisplayName} status={gate.status} room="wide" />

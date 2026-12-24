@@ -853,6 +853,10 @@ export interface ReviewGateDto {
   decidedViaByoa?: boolean
   /** GitHub #334: a person's approval on the code host the gate saw, and what it did; null when none */
   hostApproval?: ReviewHostApprovalNote | null
+  /** GitHub #370: the viewer may take this approval back now; only on a run's own page */
+  canUndo?: boolean
+  undoneAt?: string | null
+  undoneBy?: string | null
 }
 
 /** GitHub #334: an approval on the code host seen at a gate. */
@@ -1973,6 +1977,8 @@ export interface ReviewApi {
   assignGate(gateId: string, login?: string): Promise<ReviewGateDto>
   passGate(gateId: string, reason: string): Promise<ReviewGateDto>
   decideGate(gateId: string, request: GateDecisionRequest): Promise<ReviewRunDetailDto>
+  /** GitHub #370: takes an approval back until the pull request is merged; the gate opens again. */
+  undoGate(gateId: string): Promise<ReviewRunDetailDto>
   /** GitHub #288: the PR's author pings whoever the open gate waits on. */
   nudgeGate(gateId: string): Promise<ReviewNudgeResultDto>
   getDefaultWorkflow(): Promise<WorkflowGraphDto>
@@ -2086,6 +2092,7 @@ export const httpReviewApi: ReviewApi = {
   assignGate: (gateId, login) => apiPost(`/review-gates/${enc(gateId)}/assign`, login ? { login } : {}),
   passGate: (gateId, reason) => apiPost(`/review-gates/${enc(gateId)}/pass`, { reason }),
   decideGate: (gateId, request) => apiPost(`/review-gates/${enc(gateId)}/decision`, request),
+  undoGate: (gateId) => apiPost(`/review-gates/${enc(gateId)}/undo`, {}),
   nudgeGate: (gateId) => apiPost(`/review-gates/${enc(gateId)}/nudge`, {}),
   getDefaultWorkflow: () => apiGet('/review-workflows/default'),
   getWorkflowRevision: (revisionId) => apiGet(`/review-workflows/revisions/${enc(revisionId)}`),

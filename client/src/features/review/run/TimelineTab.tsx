@@ -180,7 +180,7 @@ export function TimelineTab({ run, now }: { run: ReviewRunDetailDto; now: number
                     {t.gates.map((g) => (
                       <Text key={g.id} size="10px" ta="center" c="dimmed">
                         {decider(g)} → {g.decision === 'AnotherRound' ? 'another round' : g.decision?.toLowerCase()}
-                        {g.steerPrompt ? ` · steer: "${g.steerPrompt}"` : ''}
+                        {g.steerPrompt ? ` · steer: "${g.steerPrompt}"` : ''}{g.undoneAt ? ` · undone by ${g.undoneBy}` : ''}
                       </Text>
                     ))}
                   </Box>

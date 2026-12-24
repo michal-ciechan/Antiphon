@@ -265,6 +265,17 @@ export function useGateDecision(runId: string) {
   })
 }
 
+/** GitHub #370: takes an approval back until the pull request is merged. */
+export function useUndoGate(runId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (gateId: string) => reviewApi().undoGate(gateId),
+    onSuccess: (run) => queryClient.setQueryData(reviewEngineKeys.run(runId), run),
+    onError: (error) => notifyReviewError('Not undone', error),
+    onSettled: () => invalidateRun(queryClient, runId),
+  })
+}
+
 /** `login` omitted = random pick (the server excludes the author and anyone who passed). */
 export function useAssignGate() {
   const queryClient = useQueryClient()

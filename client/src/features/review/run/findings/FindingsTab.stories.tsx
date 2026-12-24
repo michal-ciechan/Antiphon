@@ -2,14 +2,13 @@ import type { Meta, StoryObj } from '@storybook/react'
 import { fireEvent, within } from 'storybook/test'
 import type { ReviewFindingDto, ReviewGateDto, ReviewRunDetailDto, ReviewViewerDto } from '../../../../api/reviewEngine'
 import { ALICE, HUGO, NOW, ago, httpApi, requiredChecks, seededGate, seededRun, storyFrame } from '../runStorySeed'
-import type { DecidableGate } from './DecisionBox'
 import { DROPPED, REFUND_FINDINGS } from './findingStorySeed'
 import { FindingsTab } from './FindingsTab'
 
 const plain = seededRun(612)
 const gate = seededGate(plain)
 const run: ReviewRunDetailDto = { ...plain, checks: requiredChecks(plain.subject.headSha), gates: [gate] }
-const withGate = (patch: Partial<DecidableGate>): ReviewRunDetailDto => ({ ...run, gates: [{ ...gate, ...patch } as ReviewGateDto] })
+const withGate = (patch: Partial<ReviewGateDto>): ReviewRunDetailDto => ({ ...run, gates: [{ ...gate, ...patch } as ReviewGateDto] })
 
 /** The Findings tab: the list, the open finding and the decision, with two findings the author disputes. */
 const meta: Meta = {
@@ -68,11 +67,16 @@ export const AuthorWins: Story = { ...DisputeOpen, play: press('dispute-drop') }
 /** The author opens a minor finding they dispute. */
 export const AuthorSettlesMinor: Story = { render: () => tab(asAuthor, ALICE, 'F5') }
 
-/** Sent back with a note, and it can still be undone. */
+/** Approved, and it can still be undone. */
+export const Approved: Story = {
+  render: () => tab(withGate({ status: 'Done', decision: 'Approve', decidedBy: 'hmartin', decidedAt: ago(4), canUndo: true }), HUGO),
+}
+
+/** Sent back with a note. */
 export const SentBack: Story = {
   render: () => tab(withGate({
     status: 'Done', decision: 'AnotherRound', decidedBy: 'hmartin', decidedAt: ago(4),
-      steerPrompt: 'Must be fixed: F1, F3. Check the lock against a Redis failover.', canUndo: true,
+      steerPrompt: 'Must be fixed: F1, F3. Check the lock against a Redis failover.',
   }), HUGO),
 }
 

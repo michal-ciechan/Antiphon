@@ -412,7 +412,9 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
   /** A gate as the current viewer sees it. */
   function viewGate(run: ReviewRunDetailDto, gate: ReviewGateDto): ReviewGateDto {
     const reason = cannotDecide(run, gate, actor())
-    return { ...gate, viewerCanDecide: reason === null, viewerCannotDecideReason: reason }
+    const canUndo = gate.decision === 'Approve' && !gate.undoneAt && run.status === 'AwaitingMerge'
+      && actor().toLowerCase() !== run.subject.authorLogin.toLowerCase()
+    return { ...gate, viewerCanDecide: reason === null, viewerCannotDecideReason: reason, canUndo }
   }
 
   function viewRun(run: ReviewRunDetailDto): ReviewRunDetailDto {
@@ -1268,6 +1270,24 @@ export function createFakeReviewApi(options: FakeReviewApiOptions = {}): FakeRev
         throw problem(409, 'The requested gate is missing or has changed.')
       return api.decideGate(gateId, { decision: 'AnotherRound', steerPrompt })
     },
+
+    undoGate: (gateId) =>
+      respond(() => {
+        const { run, gate } = findGate(gateId)
+        if (gate.decision !== 'Approve' || gate.undoneAt || run.status !== 'AwaitingMerge') throw problem(409, 'The pull request is already merged.')
+        gate.undoneAt = isoNow()
+        gate.undoneBy = actor()
+        for (const node of run.nodes.filter((n) => n.status === 'Waiting')) node.status = 'Skipped'
+        run.gates.push({ ...gate, id: `${gate.id}-again`, status: 'Assigned', openedAt: isoNow(), decision: null, decidedAt: null, decidedBy: null,
+          undoneAt: null, undoneBy: null })
+        run.nodes.push(exec(FAKE_GATE_NODE[gate.kind] ?? 'human-review', currentIteration(run), 'Waiting', { summary: 'waiting for a decision again' }))
+        run.status = 'AtGate'
+        run.stage = 'HumanGate'
+        run.waitingOn = 'Humans'
+        touch(run)
+        emit(run.id)
+        return viewRun(run)
+      }),
 
     decideGate: (gateId, request: GateDecisionRequest) =>
       respond(() => {
