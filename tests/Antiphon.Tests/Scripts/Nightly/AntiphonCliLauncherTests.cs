@@ -1141,8 +1141,10 @@ public sealed class AntiphonCliLauncherTests
         AssertThinLauncher("autostart-apphost.ps1", "    [switch]$NoBuild,", "    [int]$HealthTimeoutSec = 180");
     }
 
-    // Unit 49: the deploy's two steps are the commands in process, with the flags the deleted launchers passed (deploy-local.ps1
-    // ran verify-dev-stack.ps1 -SkipBrowser -TimeoutSec 30, and restart-apphost.ps1 -TimeoutSec <n> [-NoBuild] [-AllowWorktree]).
+    // Unit 49: the deploy's two steps are the commands in process (deploy-local.ps1 ran verify-dev-stack.ps1 -SkipBrowser
+    // -TimeoutSec 30). CARD-0427: restart-apphost relaunches through the "Antiphon AppHost" task, so the restart takes
+    // --timeout-sec only; deploy-local refuses --no-build and a linked --allow-worktree before it (DeployLocalTests), and
+    // restart-apphost refuses both without --stop-only (AppHostRestartTaskHandoffTests).
     [Test]
     public void Deploy_local_and_its_root_verify_launcher_are_gone_and_the_steps_take_their_flags()
     {
@@ -1151,8 +1153,10 @@ public sealed class AntiphonCliLauncherTests
             File.Exists(Path.Combine(DelegateScriptRunner.RepoRoot, gone)).ShouldBeFalse(gone);
         var verify = DevStackVerifyOptions.Parse(DeployLocal.VerifyArguments, "root");
         (verify.SkipBrowser, verify.TimeoutSec, verify.SimpleMode, verify.ProbeListeningPorts).ShouldBe((true, 30, false, false));
-        var restart = AppHostRestartOptions.Parse(DeployLocal.RestartArguments(DeployLocalOptions.Parse(["--no-build", "--timeout-sec", "30", "--allow-worktree"], "root")), "root");
-        (restart.NoBuild, restart.TimeoutSec, restart.AllowWorktree, restart.MaxWaitSec).ShouldBe((true, 30, true, 600));
+        var forwarded = DeployLocal.RestartArguments(DeployLocalOptions.Parse(["--no-build", "--timeout-sec", "30", "--allow-worktree"], "root"));
+        forwarded.ShouldBe(["--timeout-sec", "30"]);
+        var restart = AppHostRestartOptions.Parse(forwarded, "root");
+        (restart.NoBuild, restart.TimeoutSec, restart.AllowWorktree, restart.MaxWaitSec, restart.StopOnly).ShouldBe((false, 30, false, 600, false));
     }
 
     // ---- unit 37: the repository root's dev stack launchers. Unit 43 deleted dev-start.ps1, dev-stop.ps1, dev-fresh.ps1,
