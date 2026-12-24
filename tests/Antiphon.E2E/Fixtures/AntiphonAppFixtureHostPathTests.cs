@@ -3,6 +3,7 @@ using System.Text.Json;
 using Antiphon.Agents.Pty;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.SessionRunner.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -37,6 +38,28 @@ public class AntiphonAppFixtureHostPathTests
             .Select(pair => $"{pair.Key}={pair.Value}")
             .ToList();
         inherited.ShouldBeEmpty($"settings outside the fixture workspace {boot.Workspace}");
+    }
+
+    /// <summary>
+    /// CARD-2639 put <c>WorkspaceDiskAlarm:Runners:desktop = C:\</c> in appsettings. The server never opens that
+    /// path: it matches the disks a runner reports. On the desktop the fixture's runner reports its own drive, so
+    /// a test server would hold Worktree dispatch and raise alerts on the real C: free space. Here the runner's
+    /// report is a seeded low-space <c>C:\</c> sample; the test server must take no reading from it.
+    /// </summary>
+    [Test]
+    public async Task Test_server_takes_no_disk_reading_from_a_reported_real_drive()
+    {
+        await using var boot = await BootAsync();
+        var services = boot.Fixture.Services;
+        var now = DateTimeOffset.UtcNow;
+        services.GetRequiredService<HostStatsCache>().Record(RunnerPlatformWire.DesktopId, new RunnerHostStatsDto(
+            now, 5, 60, 4,
+            new RunnerHostCurrentDto(null, null, null, null, null, null, null, null, null,
+                [new RunnerHostDiskDto(@"C:\", FreeBytes: 1L << 30, TotalBytes: 1L << 40)], null, []),
+            new Dictionary<string, RunnerHostWindowRollups>(), null));
+
+        var reading = services.GetRequiredService<WorkspaceDiskPressure>().Read(RunnerPlatformWire.DesktopId);
+        reading.ShouldBeNull($"the test server read {reading?.Disk.Path} (hold={reading?.Hold}) from a runner's real drive");
     }
 
     [Test]
