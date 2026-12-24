@@ -219,25 +219,31 @@ public partial class ChannelReplyDurabilityTests
     private static readonly C0374Death C0374Overloaded = new("server_error", 529, "API Error: 529 Overloaded");
 
     /// <summary>
-    /// One turn as the runner reports it: the prompt, then either the answer or a Claude API-error
-    /// stub (AssistantText and TurnEnd sharing a uuid, both stamped IsApiError).
+    /// One turn as the Grok runner reports it: the prompt, then either the answer and an end_turn
+    /// TurnEnd, or the API-error TurnEnd (stop_reason error, IsApiError), which is a turn boundary
+    /// for the action coordinator (CARD-0281). A Claude stop_sequence stub is not one.
     /// </summary>
     private static async Task<SessionRunnerTranscriptEvent[]> C0374TurnAsync(
         BridgeQueueHarness h, string prompt, string? answer, C0374Death? death)
     {
         var seq = await h.CurrentTranscriptMaxSequenceAsync();
-        var reply = Guid.NewGuid().ToString("D");
+        var opened = new SessionRunnerTranscriptEvent(h.SessionId, seq + 1, TranscriptKinds.UserPrompt,
+            Guid.NewGuid().ToString("D"), null, h.Clock.GetUtcNow(), "user", prompt, null, null, null, null, null);
+        if (death is not null)
+            return
+            [
+                opened,
+                new(h.SessionId, seq + 2, TranscriptKinds.TurnEnd, Guid.NewGuid().ToString("D"), null, null,
+                    "assistant", death.Text, null, null, null, null, TranscriptKinds.StopReasons.Error,
+                    IsApiError: true, ApiErrorClass: death.Class, ApiErrorStatus: death.Status),
+            ];
         return
         [
-            new(h.SessionId, seq + 1, TranscriptKinds.UserPrompt, Guid.NewGuid().ToString("D"), null,
-                h.Clock.GetUtcNow(), "user", prompt, null, null, null, null, null),
-            new(h.SessionId, seq + 2, TranscriptKinds.AssistantText, reply, null, null, "assistant",
-                death?.Text ?? answer, null, null, null, null, null,
-                IsApiError: death is null ? null : true, ApiErrorClass: death?.Class, ApiErrorStatus: death?.Status),
-            new(h.SessionId, seq + 3, TranscriptKinds.TurnEnd, reply, null, null, "assistant",
-                death?.Text, null, null, null, null,
-                death is null ? TranscriptKinds.StopReasons.EndTurn : "stop_sequence",
-                IsApiError: death is null ? null : true, ApiErrorClass: death?.Class, ApiErrorStatus: death?.Status),
+            opened,
+            new(h.SessionId, seq + 2, TranscriptKinds.AssistantText, Guid.NewGuid().ToString("D"), null, null,
+                "assistant", answer, null, null, null, null, null),
+            new(h.SessionId, seq + 3, TranscriptKinds.TurnEnd, Guid.NewGuid().ToString("D"), null, null,
+                "assistant", null, null, null, null, null, TranscriptKinds.StopReasons.EndTurn),
         ];
     }
 
@@ -285,6 +291,7 @@ public partial class ChannelReplyDurabilityTests
     {
         await using var h = await CreateHarnessAsync();
         var chatX = await h.BindChannelAsync();
+        await StampGrokAsync(h.SessionId);
         const string prompt = "[Telegram \"Family\" — Mike 12:30] what time is dinner";
         var xId = await h.SeedChannelCorrelationAsync(prompt, $"telegram:{chatX}");
 
@@ -293,6 +300,11 @@ public partial class ChannelReplyDurabilityTests
         await C0374DrainAsync(h);
         h.Messaging.SentReplies.ShouldBeEmpty("precondition: the dead turn's withhold sent nothing");
         (await RowAsync(xId)).ChannelReplySettledAt.ShouldBeNull("precondition: the row is still owed");
+        await using (var adopted = CreateContext())
+        {
+            (await adopted.ApiErrorRecoveries.CountAsync(r => r.AgentSessionId == h.SessionId))
+                .ShouldBe(1, "precondition: the coordinator's withhold adopted the death");
+        }
 
         // The first resume dies too: on another 529, on a transport error, or on an auth error.
         var death = next switch
