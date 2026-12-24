@@ -551,7 +551,8 @@ public sealed class C1514LandingSplitBudgetTests
             // 2026-11-25: +1 (155). CodexCliObservationTests and CodexCliObservationGapTests moved to their own namespace,
             // Antiphon.Tests.Application.Codex, so the planner (which packs by namespace) gives them their own launch.
             // 2026-12-22: -6 (149). A partly excluded class's surviving methods share one launch.
-            if (launches != 149) reasons.Add("launch-count");
+            // 2026-12-25: -2 (147). Eleven land cleanup classes got a newer cost measurement, about half of the October one.
+            if (launches != 147) reasons.Add("launch-count");
             if (maxSeconds >= watchdogSeconds) reasons.Add("watchdog-budget");
             if (overTarget.Count != 0) reasons.Add("target");
             if (missing != 0 || doubled != 0 || extra != 0) reasons.Add("census");

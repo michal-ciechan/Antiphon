@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "5532912ef8a2e092761e0988f5166dba37774354a87e23b453546b445ca968c8",
+  "policyHash": "ebc1a1864f64bf54cf37d2ee1990733aa729e389f26ded6d3e048deaf926c7a2",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -61,7 +61,8 @@
     "server-agentinstructions",
     "server-workflows",
     "server-landdelivery",
-    "server-landprotocol"
+    "server-landprotocol",
+    "server-landcleanup"
   ],
   "profiles": {
     "nightly": {
@@ -125,7 +126,8 @@
         "server-agentinstructions",
         "server-workflows",
         "server-landdelivery",
-        "server-landprotocol"
+        "server-landprotocol",
+        "server-landcleanup"
       ],
       "description": "The unattended suites, including the standalone CARD-1564 observability assembly. E2E stays out; OptIn/Explicit still excludes.",
       "exclusions": []
@@ -194,7 +196,8 @@
         "server-agentinstructions",
         "server-workflows",
         "server-landdelivery",
-        "server-landprotocol"
+        "server-landprotocol",
+        "server-landcleanup"
       ],
       "description": "Full automated Windows profile including portable MarkdownPdf; explicit other-platform and manual obligations remain excluded with owners.",
       "exclusions": [
@@ -2280,7 +2283,8 @@
     "tests/Antiphon.Server.AgentInstructions.Tests/Antiphon.Server.AgentInstructions.Tests.csproj",
     "tests/Antiphon.Server.Workflows.Tests/Antiphon.Server.Workflows.Tests.csproj",
     "tests/Antiphon.Server.LandDelivery.Tests/Antiphon.Server.LandDelivery.Tests.csproj",
-    "tests/Antiphon.Server.LandProtocol.Tests/Antiphon.Server.LandProtocol.Tests.csproj"
+    "tests/Antiphon.Server.LandProtocol.Tests/Antiphon.Server.LandProtocol.Tests.csproj",
+    "tests/Antiphon.Server.LandCleanup.Tests/Antiphon.Server.LandCleanup.Tests.csproj"
   ],
   "suites": {
     "antiphon": {
@@ -2751,6 +2755,13 @@
       "name": "Antiphon.Server.LandProtocol.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.LandProtocol.Tests",
+      "mode": "unattended"
+    },
+    "server-landcleanup": {
+      "project": "tests/Antiphon.Server.LandCleanup.Tests/Antiphon.Server.LandCleanup.Tests.csproj",
+      "name": "Antiphon.Server.LandCleanup.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.LandCleanup.Tests",
       "mode": "unattended"
     }
   },
@@ -3255,10 +3266,16 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.LandProtocol.Tests/Antiphon.Server.LandProtocol.Tests.csproj",
       "reason": "Smaller builds step 5ak gives land admission, identity, race and recovery tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.LandCleanup.Tests/Antiphon.Server.LandCleanup.Tests.csproj",
+      "reason": "Smaller builds step 5al gives land cleanup, removal, retention and half-reset recovery tests their own nightly and rc suite."
     }
   ],
   "selectionCatalog": {
-    "hash": "92820ab832941bbea62eb52f1b71aa0829b791ea996d9c344c34eb6b22051472",
+    "hash": "f1fcb63ab0d8e0a62ccee6b95475d4510c3a7ef9caf1a58d3b1927b18ff40246",
     "path": "tests/test-selection-policy.json"
   }
 }

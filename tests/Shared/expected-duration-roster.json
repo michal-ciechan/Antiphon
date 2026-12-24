@@ -768,11 +768,11 @@
       "measuredRunId": null
     },
     "Antiphon.Tests.Application.AgentTaskLandAdoptionConcurrencyTests": {
-      "seconds": 483,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 177.8,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5al-land"
     },
     "Antiphon.Tests.Application.AgentTaskLandAdoptionTests": {
       "seconds": 723,
@@ -838,11 +838,11 @@
       "measuredRunId": null
     },
     "Antiphon.Tests.Application.AgentTaskLandCleanupSafetyTests": {
-      "seconds": 1288,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 671.7,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5al-land"
     },
     "Antiphon.Tests.Application.AgentTaskLandConcurrencyControlledTests": {
       "seconds": 212,
@@ -880,18 +880,18 @@
       "measuredRunId": null
     },
     "Antiphon.Tests.Application.AgentTaskLandHalfResetTests": {
-      "seconds": 1776,
-      "basis": "observed-bound",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 1028.1,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5al-land"
     },
     "Antiphon.Tests.Application.AgentTaskLandHalfResetWindowsTests": {
-      "seconds": 158,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 78.8,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5al-land"
     },
     "Antiphon.Tests.Application.AgentTaskLandHeldNotificationTests": {
       "seconds": 119,
@@ -1027,53 +1027,53 @@
       "measuredRunId": null
     },
     "Antiphon.Tests.Application.AgentTaskLandRegistrationSafetyTests": {
-      "seconds": 216,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 66.3,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5al-land"
     },
     "Antiphon.Tests.Application.AgentTaskLandRegistrationSafetyWindowsTests": {
-      "seconds": 69,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 29.8,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5al-land"
     },
     "Antiphon.Tests.Application.AgentTaskLandRemoteSourceRetentionATests": {
-      "seconds": 176,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 50.5,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5al-land"
     },
     "Antiphon.Tests.Application.AgentTaskLandRemoteSourceRetentionBTests": {
-      "seconds": 186,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 64.3,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5al-land"
     },
     "Antiphon.Tests.Application.AgentTaskLandRemoteSourceRetentionCTests": {
-      "seconds": 456,
-      "basis": "observed-bound",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 75.8,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5al-land"
     },
     "Antiphon.Tests.Application.AgentTaskLandRemoteSourceRetentionDTests": {
-      "seconds": 151,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 54.7,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5al-land"
     },
     "Antiphon.Tests.Application.AgentTaskLandRemovalMatrixTests": {
-      "seconds": 1415,
-      "basis": "measured",
-      "hostId": null,
-      "os": null,
-      "measuredRunId": null
+      "seconds": 792.9,
+      "basis": "trx",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5al-land"
     },
     "Antiphon.Tests.Application.AgentTaskLandRequestTests": {
       "seconds": 361,

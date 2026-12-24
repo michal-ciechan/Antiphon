@@ -443,6 +443,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.LandCleanup\\.Tests/.*$",
+      "sets": [
+        "server.landcleanup"
+      ],
+      "full": false,
+      "id": "P-SERVER-LANDCLEANUP"
+    },
+    {
+      "partition": "",
       "pattern": "^(src/Antiphon\\.HostCleanup/|tests/Antiphon\\.HostCleanup\\.Tests/).*$",
       "sets": [
         "host.cleanup"
@@ -4737,6 +4746,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.LandCleanup.Tests/Antiphon.Server.LandCleanup.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds step 5al selects land cleanup, removal, retention and half-reset recovery tests on mirror edits. Server source edits stay on P-SERVER.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.landcleanup",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -5385,7 +5422,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "92820ab832941bbea62eb52f1b71aa0829b791ea996d9c344c34eb6b22051472",
+  "catalogHash": "f1fcb63ab0d8e0a62ccee6b95475d4510c3a7ef9caf1a58d3b1927b18ff40246",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

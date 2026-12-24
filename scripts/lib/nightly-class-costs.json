@@ -672,9 +672,12 @@
     },
     "Antiphon.Tests.Application.AgentTaskLandAdoptionConcurrencyTests": {
       "nodes": 7,
-      "seconds": 483,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-38; 7 nodes; 483 serial test-seconds; completed 7 of 7 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-269196-146c0f1b70994382a5e81d75776daf93.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "seconds": 177.8,
+      "basis": "trx",
+      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-38; 7 nodes; 483 serial test-seconds; completed 7 of 7 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-269196-146c0f1b70994382a5e81d75776daf93.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95.",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5al-land"
     },
     "Antiphon.Tests.Application.AgentTaskLandAdoptionTests": {
       "nodes": 21,
@@ -732,9 +735,12 @@
     },
     "Antiphon.Tests.Application.AgentTaskLandCleanupSafetyTests": {
       "nodes": 44,
-      "seconds": 1288,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 79b742de; chunk all-group-22; 44 nodes; 1288 serial test-seconds; completed 44 of 44 planned; journal rc-2026-10-27-f84228f285dd/logs/timing-79b742de44354190bb55fd35914496f3/cases-157236-0d3aab8ad7474813a5152cf64d909652.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "seconds": 671.7,
+      "basis": "trx",
+      "source": "task 44a6e14e measured serial test-seconds; run 79b742de; chunk all-group-22; 44 nodes; 1288 serial test-seconds; completed 44 of 44 planned; journal rc-2026-10-27-f84228f285dd/logs/timing-79b742de44354190bb55fd35914496f3/cases-157236-0d3aab8ad7474813a5152cf64d909652.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95.",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5al-land"
     },
     "Antiphon.Tests.Application.AgentTaskLandConcurrencyControlledTests": {
       "nodes": 22,
@@ -767,16 +773,22 @@
       "source": "task 44a6e14e measured serial test-seconds; run 79b742de; chunk all-group-30; 26 nodes; 192 serial test-seconds; completed 26 of 26 planned; journal rc-2026-10-27-f84228f285dd/logs/timing-79b742de44354190bb55fd35914496f3/cases-163860-67d56aacf14f4f7aad68d7b9471c5772.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
     },
     "Antiphon.Tests.Application.AgentTaskLandHalfResetTests": {
-      "nodes": 55,
-      "seconds": 1776,
-      "basis": "observed-bound",
-      "source": "CARD-1567: maximum available R/P diagnostic table total (minutes x 60), docs/investigations/2026-10-23-rc-5a126f6fc-qualification-groups-15-20-debug.md; denominator is committed c1410 Linux listing, not a fresh Windows full-class measurement. Complete R/P/S3 extracts remain required."
+      "nodes": 61,
+      "seconds": 1028.1,
+      "basis": "trx",
+      "source": "CARD-1567: maximum available R/P diagnostic table total (minutes x 60), docs/investigations/2026-10-23-rc-5a126f6fc-qualification-groups-15-20-debug.md; denominator is committed c1410 Linux listing, not a fresh Windows full-class measurement. Complete R/P/S3 extracts remain required.",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5al-land"
     },
     "Antiphon.Tests.Application.AgentTaskLandHalfResetWindowsTests": {
       "nodes": 4,
-      "seconds": 158,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-44; 4 nodes; 158 serial test-seconds; completed 4 of 4 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-239152-437649f9f3f14e668b1a9fa8837e21ff.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "seconds": 78.8,
+      "basis": "trx",
+      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-44; 4 nodes; 158 serial test-seconds; completed 4 of 4 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-239152-437649f9f3f14e668b1a9fa8837e21ff.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95.",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5al-land"
     },
     "Antiphon.Tests.Application.AgentTaskLandHeldNotificationTests": {
       "nodes": 12,
@@ -892,45 +904,66 @@
     },
     "Antiphon.Tests.Application.AgentTaskLandRegistrationSafetyTests": {
       "nodes": 7,
-      "seconds": 216,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-39; 7 nodes; 216 serial test-seconds; completed 7 of 7 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-170596-7197d1bb17384c6983d6e99bf7474f55.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "seconds": 66.3,
+      "basis": "trx",
+      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-39; 7 nodes; 216 serial test-seconds; completed 7 of 7 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-170596-7197d1bb17384c6983d6e99bf7474f55.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95.",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5al-land"
     },
     "Antiphon.Tests.Application.AgentTaskLandRegistrationSafetyWindowsTests": {
       "nodes": 4,
-      "seconds": 69,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-44; 4 nodes; 69 serial test-seconds; completed 4 of 4 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-239152-437649f9f3f14e668b1a9fa8837e21ff.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "seconds": 29.8,
+      "basis": "trx",
+      "source": "task 44a6e14e measured serial test-seconds; run 8f055f87; chunk all-group-44; 4 nodes; 69 serial test-seconds; completed 4 of 4 planned; journal rc-2026-10-25-105792f7d22f/logs/2026-10-26-0946-8f055f87/timing/cases-239152-437649f9f3f14e668b1a9fa8837e21ff.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95.",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5al-land"
     },
     "Antiphon.Tests.Application.AgentTaskLandRemoteSourceRetentionATests": {
       "nodes": 8,
-      "seconds": 176,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 79b742de; chunk all-group-27; 8 nodes; 176 serial test-seconds; completed 8 of 8 planned; journal rc-2026-10-27-f84228f285dd/logs/timing-79b742de44354190bb55fd35914496f3/cases-478388-36f7145cab9b40d2a5164df642a73379.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "seconds": 50.5,
+      "basis": "trx",
+      "source": "task 44a6e14e measured serial test-seconds; run 79b742de; chunk all-group-27; 8 nodes; 176 serial test-seconds; completed 8 of 8 planned; journal rc-2026-10-27-f84228f285dd/logs/timing-79b742de44354190bb55fd35914496f3/cases-478388-36f7145cab9b40d2a5164df642a73379.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95.",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5al-land"
     },
     "Antiphon.Tests.Application.AgentTaskLandRemoteSourceRetentionBTests": {
       "nodes": 8,
-      "seconds": 186,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 79b742de; chunk all-group-27; 8 nodes; 186 serial test-seconds; completed 8 of 8 planned; journal rc-2026-10-27-f84228f285dd/logs/timing-79b742de44354190bb55fd35914496f3/cases-478388-36f7145cab9b40d2a5164df642a73379.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "seconds": 64.3,
+      "basis": "trx",
+      "source": "task 44a6e14e measured serial test-seconds; run 79b742de; chunk all-group-27; 8 nodes; 186 serial test-seconds; completed 8 of 8 planned; journal rc-2026-10-27-f84228f285dd/logs/timing-79b742de44354190bb55fd35914496f3/cases-478388-36f7145cab9b40d2a5164df642a73379.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95.",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5al-land"
     },
     "Antiphon.Tests.Application.AgentTaskLandRemoteSourceRetentionCTests": {
       "nodes": 8,
-      "seconds": 456,
-      "basis": "observed-bound",
-      "source": "CARD-1567: maximum available R/P diagnostic table total (minutes x 60), docs/investigations/2026-10-23-rc-5a126f6fc-qualification-groups-15-20-debug.md; denominator is committed c1410 Linux listing, not a fresh Windows full-class measurement. Complete R/P/S3 extracts remain required."
+      "seconds": 75.8,
+      "basis": "trx",
+      "source": "CARD-1567: maximum available R/P diagnostic table total (minutes x 60), docs/investigations/2026-10-23-rc-5a126f6fc-qualification-groups-15-20-debug.md; denominator is committed c1410 Linux listing, not a fresh Windows full-class measurement. Complete R/P/S3 extracts remain required.",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5al-land"
     },
     "Antiphon.Tests.Application.AgentTaskLandRemoteSourceRetentionDTests": {
       "nodes": 8,
-      "seconds": 151,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 79b742de; chunk all-group-27; 8 nodes; 151 serial test-seconds; completed 8 of 8 planned; journal rc-2026-10-27-f84228f285dd/logs/timing-79b742de44354190bb55fd35914496f3/cases-478388-36f7145cab9b40d2a5164df642a73379.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "seconds": 54.7,
+      "basis": "trx",
+      "source": "task 44a6e14e measured serial test-seconds; run 79b742de; chunk all-group-27; 8 nodes; 151 serial test-seconds; completed 8 of 8 planned; journal rc-2026-10-27-f84228f285dd/logs/timing-79b742de44354190bb55fd35914496f3/cases-478388-36f7145cab9b40d2a5164df642a73379.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95.",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5al-land"
     },
     "Antiphon.Tests.Application.AgentTaskLandRemovalMatrixTests": {
       "nodes": 52,
-      "seconds": 1415,
-      "basis": "measured",
-      "source": "task 44a6e14e measured serial test-seconds; run 79b742de; chunk all-group-23; 52 nodes; 1415 serial test-seconds; completed 52 of 52 planned; journal rc-2026-10-27-f84228f285dd/logs/timing-79b742de44354190bb55fd35914496f3/cases-74968-9f0648f6efea4e3d8d8e90d6237a9101.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95."
+      "seconds": 792.9,
+      "basis": "trx",
+      "source": "task 44a6e14e measured serial test-seconds; run 79b742de; chunk all-group-23; 52 nodes; 1415 serial test-seconds; completed 52 of 52 planned; journal rc-2026-10-27-f84228f285dd/logs/timing-79b742de44354190bb55fd35914496f3/cases-74968-9f0648f6efea4e3d8d8e90d6237a9101.jsonl; investigation 658b8049233b1d9b75ef2b2fdeda70fd183e8426; not a p95.",
+      "hostId": "dev-laptop",
+      "os": "windows",
+      "measuredRunId": "split-5al-land"
     },
     "Antiphon.Tests.Application.AgentTaskLandRequestTests": {
       "nodes": 30,
