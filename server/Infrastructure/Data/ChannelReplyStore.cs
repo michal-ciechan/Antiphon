@@ -158,6 +158,11 @@ public sealed class ChannelReplyStore(AppDbContext db) : IChannelReplyStore
     public Task<long?> FindNextTurnOpeningPromptSeqAsync(Guid sessionId, long promptSequence, CancellationToken ct) =>
         TranscriptTurnWindow.FindNextTurnOpeningPromptSeqAsync(db, sessionId, promptSequence, ct);
 
+    public Task<long?> FindLatestApiErrorRecoveryStubAsync(Guid sessionId, long beforeSequence, CancellationToken ct) =>
+        db.ApiErrorRecoveries.AsNoTracking()
+            .Where(r => r.AgentSessionId == sessionId && r.StubSequence < beforeSequence)
+            .MaxAsync(r => (long?)r.StubSequence, ct);
+
     public Task<long?> FindLastSequenceAsync(Guid sessionId, CancellationToken ct) =>
         db.TranscriptEntries.Where(t => t.AgentSessionId == sessionId)
             .MaxAsync(t => (long?)t.Sequence, ct);

@@ -104,6 +104,12 @@ public interface IChannelReplyStore
     /// <summary>TranscriptTurnWindow.FindNextTurnOpeningPromptSeqAsync on this context.</summary>
     Task<long?> FindNextTurnOpeningPromptSeqAsync(Guid sessionId, long promptSequence, CancellationToken ct);
 
+    /// <summary>
+    /// CARD-0374: the newest ApiErrorRecovery stub sequence on the session below <paramref name="beforeSequence"/>,
+    /// resolved rows included (a Replaced or Superseded row still names its dead turn).
+    /// </summary>
+    Task<long?> FindLatestApiErrorRecoveryStubAsync(Guid sessionId, long beforeSequence, CancellationToken ct);
+
     /// <summary>The session's highest transcript sequence.</summary>
     Task<long?> FindLastSequenceAsync(Guid sessionId, CancellationToken ct);
 
