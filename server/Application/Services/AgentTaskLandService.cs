@@ -142,10 +142,10 @@ public sealed class AgentTaskLandService
         WorkspaceReservationSnapshot? admitted = null;
         var committed = false;
         var retiredHelpers = new List<Guid>();
-        if (_workspaceUse is not null && !string.IsNullOrWhiteSpace(task.WorktreePath))
+        if (_workspaceUse is not null && WindowsSlotCheckout.LandSourcePath(task) is { Length: > 0 } sourcePath)
         {
             admitted = await _workspaceUse.RequireConsumerAsync(new WorkspaceReservationCommand(
-                WorkspaceReservationKey.ForTask(task.WorktreePath, task.WorkingDirectory, task.WorktreeBranch, task.RepoPath),
+                WorkspaceReservationKey.ForTask(sourcePath, task.WorkingDirectory, task.WorktreeBranch, task.RepoPath),
                 WorkspaceReservationKind.Launch, task.Id), ct, admissionWait);
         }
 
@@ -1001,8 +1001,8 @@ public sealed class AgentTaskLandService
     {
         if (_landingGit is null || task.RepoPath is null)
             return null;
-        if (task.DesktopWorkspaceKind == DesktopWorkspaceKind.Checkout && task.WorktreePath is not null
-            && await ProbeCheckoutIndexLockAsync(task.WorktreePath, ct) is { } source)
+        if (task.DesktopWorkspaceKind == DesktopWorkspaceKind.Checkout && WindowsSlotCheckout.LandSourcePath(task) is { } sourcePath
+            && await ProbeCheckoutIndexLockAsync(sourcePath, ct) is { } source)
         {
             if (source.Reason != GitIndexLock.PathErrorReason
                 || !await IsPublishedPlainReplacementAsync(task, request, ct))
@@ -1105,19 +1105,20 @@ public sealed class AgentTaskLandService
 
     private async Task<AgentTask?> FindWriterAsync(AgentTask task, string common, CancellationToken ct)
     {
+        var taskPath = WindowsSlotCheckout.LandSourcePath(task);
         var candidates = await _store.ListWriterCandidatesAsync(task.Id, ct);
         foreach (var candidate in candidates)
         {
             if (candidate.Workspace == WorkspaceMode.Shared && candidate.Role == AgentTaskRole.Merge
                 && !await IsLiveMergeHelperAsync(candidate, ct)) continue;
             var sourcePath = candidate.WorktreePath ?? candidate.WorkingDirectory;
-            if (task.WorktreePath is not null && string.Equals(Path.GetFullPath(sourcePath), Path.GetFullPath(task.WorktreePath),
+            if (taskPath is not null && string.Equals(Path.GetFullPath(sourcePath), Path.GetFullPath(taskPath),
                 OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) return candidate;
-            if (task.WorktreePath is not null && Directory.Exists(task.WorktreePath) && Directory.Exists(sourcePath))
+            if (taskPath is not null && Directory.Exists(taskPath) && Directory.Exists(sourcePath))
             {
                 try
                 {
-                    if (string.Equals(await _landingGit!.CanonicalDirectoryAsync(task.WorktreePath, ct),
+                    if (string.Equals(await _landingGit!.CanonicalDirectoryAsync(taskPath, ct),
                         await _landingGit.CanonicalDirectoryAsync(sourcePath, ct),
                         OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) return candidate;
                 }
@@ -1690,7 +1691,7 @@ public sealed class AgentTaskLandService
         SourceFullRefSnapshot = task.WorktreeBranch is null ? null
             : task.WorktreeBranch.StartsWith("refs/", StringComparison.Ordinal) ? task.WorktreeBranch : "refs/heads/" + task.WorktreeBranch,
         RepositoryPathSnapshot = task.RepoPath,
-        WorktreePathSnapshot = task.WorktreePath,
+        WorktreePathSnapshot = WindowsSlotCheckout.LandSourcePath(task),
         SourceDesktopWorkspaceKindSnapshot = task.DesktopWorkspaceKind,
         SourceTaskRefWorkspaceBindingIdSnapshot = task.TaskRefWorkspaceBindingId,
         TargetFullRefSnapshot = task.MergeTargetRef is null ? "refs/heads/master"

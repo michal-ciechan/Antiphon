@@ -382,6 +382,8 @@ public sealed partial class AgentTaskDispatcher
         // CARD-1478: queued, pre-claim. The task still waits for a fresh sample at or above the floor.
         DesktopMemory,
         WorkspaceAdmission,
+        // CARD-2140 S3a D-1: a direct slot task whose current attempt holds no unreleased lease.
+        DirectSlotRearm,
     }
 
     private sealed class QueuedHoldIndex
@@ -1545,6 +1547,13 @@ public sealed partial class AgentTaskDispatcher
     /// </summary>
     private async Task<(HoldKind Kind, string Detail)?> RemoteHoldForAsync(AgentTask task, CancellationToken ct)
     {
+        // CARD-2140 S3a D-1: the launch boundary for a direct slot. Only the attempt that leased the slot launches in
+        // it, and only while that lease is unreleased. A retry or Reply after settlement (a new attempt) is held: the
+        // release pass may have freed the slot for the next lease, or retired the path to the released marker.
+        if (WindowsSlotCheckout.IsDirectSlot(task) && (task.RemoteWorkspaceSlotReleasedAt is not null
+                || !await _store.HasWorkspaceSlotLeaseAsync(task.Id, WindowsSlotCheckout.DirectLeasePrefix(task), ct)))
+            return (HoldKind.DirectSlotRearm, DispatchHoldDetails.DirectSlotRearm(
+                task.RemoteWorkspaceSlotId!, task.RemoteWorkspaceSlotGeneration ?? 0, task.RemoteWorkspaceSlotReleasedAt is not null));
         // CARD-2140 S2: a direct slot preparation in flight holds like a runner mirror does.
         if (string.IsNullOrEmpty(task.RunnerId) && WindowsSlotCheckout.IsPending(task.WorktreePath)
             && _remotePrep is not null && _remotePrep.IsInFlight(task.Id, out var directSince))

@@ -46,13 +46,19 @@ public sealed class WorkspaceSlotReleaseService(
     private static readonly AgentTaskStatus[] Live =
         [AgentTaskStatus.Queued, AgentTaskStatus.Dispatched, AgentTaskStatus.Working, AgentTaskStatus.Blocked];
 
-    /// <summary>One pass. Returns how many slots the runners confirmed released.</summary>
-    public async Task<int> ReconcileAsync(CancellationToken ct)
+    /// <summary>
+    /// One pass. Returns how many slots the runners confirmed released. With <paramref name="directOnly"/> only direct
+    /// slots (CARD-2140) are released, so turning <c>WorkspaceSlotsEnabled</c> off still stops named-runner traffic.
+    /// </summary>
+    public async Task<int> ReconcileAsync(CancellationToken ct, bool directOnly = false)
     {
         var owed = await store.ListOwedAsync(ct);
         var released = 0;
         foreach (var task in owed)
         {
+            var direct = WindowsSlotCheckout.IsDirectSlot(task);
+            if (directOnly && !direct)
+                continue;
             var custody = await CustodyAsync(task, ct);
             if (custody == Custody.Held)
                 continue;
@@ -88,18 +94,32 @@ public sealed class WorkspaceSlotReleaseService(
             if (response.Outcome is not ("released" or "already_free" or "quarantined"))
                 continue;
             var now = clock.GetUtcNow().UtcDateTime;
-            task.RemoteWorktreePath = null;
-            task.RemoteWorkspaceSlotReleasedAt = now;
+            var kept = task.WorktreePath;
+            // CARD-2140 S3a: retire a direct slot's path in this same update, before the runner can reuse the slot, so
+            // land, progress and every other reader of WorktreePath can never resolve this task to the next tenant.
+            // D-1: the stamp is conditional on the task still being finished on the attempt read above (as the operator
+            // path is, CARD-1656 A-1). A Reply or retry that requeued it meanwhile keeps its record; the dispatcher holds
+            // that attempt, and the release is asked again once the task is finished.
+            await using var transaction = await unitOfWork.BeginAsync(ct);
+            if (!await store.StampReleasedAsync(task, now, direct ? WindowsSlotCheckout.Released(task.Id) : null, ct))
+            {
+                logger.LogWarning("Workspace slot {Slot} generation {Generation} of task {Task} answered {Outcome} but the task changed "
+                    + "(requeued or no longer finished on attempt {Attempt}); the release was not recorded",
+                    task.RemoteWorkspaceSlotId, task.RemoteWorkspaceSlotGeneration, task.Id, response.Outcome, task.Attempt);
+                continue;
+            }
             if (response.Outcome == "quarantined")
                 store.AddEvent(new AgentTaskEvent
                 {
                     Id = Guid.NewGuid(),
                     AgentTaskId = task.Id,
                     Type = AgentTaskEventType.Warning,
-                    Detail = $"{WorkspaceSlotCodes.Quarantined}: runner '{task.RunnerId}' kept slot {task.RemoteWorkspaceSlotId}'s directory in quarantine (unpushed work, dirt or a lingering process) and re-homed the slot.",
+                    Detail = $"{WorkspaceSlotCodes.Quarantined}: runner '{task.RunnerId ?? RunnerPlatformWire.DesktopId}' kept slot {task.RemoteWorkspaceSlotId}'s directory"
+                        + (direct ? $" {kept}" : "") + " in quarantine (unpushed work, dirt or a lingering process) and re-homed the slot.",
                     At = now,
                 });
             await unitOfWork.SaveAsync(ct);
+            await transaction.CommitAsync(ct);
             released++;
         }
 
@@ -365,21 +385,28 @@ public sealed class WorkspaceSlotReleaseService(
     }
 }
 
-/// <summary>CARD-0824 S1. Runs the release reconciler every minute while <c>Delegation:WorkspaceSlotsEnabled</c> is on.</summary>
+/// <summary>
+/// CARD-0824 S1. Runs the release reconciler every minute while <c>Delegation:WorkspaceSlotsEnabled</c> is on.
+/// CARD-2140 S3a: with a direct slot client registered it also runs with that flag off, releasing direct slots only, so
+/// clearing <c>DesktopWorkspaceSlotsEnabled</c> stops admissions and still releases what was admitted.
+/// </summary>
 public sealed class WorkspaceSlotReleaseHostedService(
     IServiceScopeFactory scopes, IOptions<DelegationSettings> settings, TimeProvider clock,
-    ILogger<WorkspaceSlotReleaseHostedService> logger) : BackgroundService
+    ILogger<WorkspaceSlotReleaseHostedService> logger, IServiceProviderIsService? registry = null) : BackgroundService
 {
+    private readonly bool _direct = registry?.IsService(typeof(IDirectWorkspaceSlotClient)) == true;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
         {
-            if (settings.Value.WorkspaceSlotsEnabled)
+            if (settings.Value.WorkspaceSlotsEnabled || _direct)
             {
                 try
                 {
                     await using var scope = scopes.CreateAsyncScope();
-                    await scope.ServiceProvider.GetRequiredService<WorkspaceSlotReleaseService>().ReconcileAsync(stoppingToken);
+                    await scope.ServiceProvider.GetRequiredService<WorkspaceSlotReleaseService>()
+                        .ReconcileAsync(stoppingToken, directOnly: !settings.Value.WorkspaceSlotsEnabled);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {

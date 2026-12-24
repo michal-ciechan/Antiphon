@@ -24,6 +24,32 @@ public static class WindowsSlotCheckout
     public static bool IsDirectPending(AgentTask task) =>
         string.IsNullOrEmpty(task.RunnerId) && IsPending(task.WorktreePath);
 
+    /// <summary>
+    /// CARD-2140 S3a. The stored binding of a direct slot: a null runner with a recorded slot lease. Such a task's
+    /// <see cref="AgentTask.WorktreePath"/> is a runner-owned directory that a later task may reuse after release.
+    /// </summary>
+    public static bool IsDirectSlot(AgentTask task) =>
+        string.IsNullOrEmpty(task.RunnerId) && task.RemoteWorkspaceSlotId is not null;
+
+    /// <summary>
+    /// CARD-2140 S3a D-1. The start of the <c>WorkspaceSlotLeased</c> event detail that records the task's current
+    /// attempt as the holder of its current direct slot and generation (the format <see cref="RemoteWorkspaceReadiness"/> writes).
+    /// </summary>
+    public static string DirectLeasePrefix(AgentTask task) =>
+        $"slot {task.RemoteWorkspaceSlotId} generation {task.RemoteWorkspaceSlotGeneration ?? 0} task attempt {task.Attempt} on runner '{RunnerPlatformWire.DesktopId}' preparation ";
+
+    /// <summary>CARD-2140 S3a. The value a released direct slot task's <see cref="AgentTask.WorktreePath"/> is retired to.</summary>
+    public static string Released(Guid taskId) => DirectSlotLandSource.For(taskId);
+
+    public static bool IsReleased(string? path) => DirectSlotLandSource.Is(path);
+
+    /// <summary>
+    /// CARD-2140 S3a. The path land uses for the task's source. A direct slot lands from its branch and the observed
+    /// origin tip, never from the slot, held or released, so its source path is always the released sentinel.
+    /// </summary>
+    public static string? LandSourcePath(AgentTask task) =>
+        IsDirectSlot(task) ? Released(task.Id) : task.WorktreePath;
+
     public static bool IsWindows(RunnerDescriptor? runner)
     {
         if (runner is null)

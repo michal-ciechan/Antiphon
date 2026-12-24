@@ -116,5 +116,7 @@ public sealed class WorkspaceSlotReleaseEligibilityTests
         public Task<SlotReleaseHistory?> ReadHistoryAsync(AgentTask task, CancellationToken ct) => throw new NotSupportedException();
         public Task<bool> HasWarningAsync(Guid taskId, string prefix, CancellationToken ct) => throw new NotSupportedException();
         public void AddEvent(AgentTaskEvent taskEvent) => throw new NotSupportedException();
+        public Task<bool> StampReleasedAsync(AgentTask task, DateTime at, string? retiredPath, CancellationToken ct) =>
+            throw new NotSupportedException();
     }
 }

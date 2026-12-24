@@ -131,6 +131,15 @@ public static class DispatchHoldDetails
         $"Held: {Antiphon.SessionRunner.Contracts.WorkspaceSlotCodes.ReleaseStuck}: runner '{runnerId}' does not know workspace slot {slotId} generation {generation}; the drain redirect to '{redirectTo}' waits for an operator to release the lease where it is held or record the release with POST {WorkspaceSlotReleaseService.RecordReleaseRoute(runnerId, slotId)}.";
 
     /// <summary>
+    /// CARD-2140 S3a D-1. A retried or answered direct slot task: its new attempt holds no lease on the slot, which an
+    /// earlier attempt leased and the release pass may already have freed. Re-arm is not supported until S3b.
+    /// </summary>
+    public static string DirectSlotRearm(string slotId, int generation, bool released) =>
+        $"Held: direct_slot_rearm_held: desktop workspace slot {slotId} generation {generation} was leased to an earlier attempt of this task"
+        + (released ? " and has been released" : " and is released once this task is finished")
+        + "; a retried or answered desktop slot task does not launch (re-arm is CARD-2140 S3b). Cancel it and delegate a new task to continue.";
+
+    /// <summary>
     /// CARD-0653: the runner's declared seats are full. Occupied and capacity stay out of the
     /// dedupe key's changing half only while the fraction is stable, which is the hold itself.
     /// </summary>
