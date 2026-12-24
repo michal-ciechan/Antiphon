@@ -261,9 +261,9 @@
     },
     {
       "path": ".gitattributes",
-      "classes": 104,
+      "classes": 103,
       "reason": "cap",
-      "owed": 79,
+      "owed": 78,
       "first": [
         "LibGit2VsGitInspectionTests",
         "LibGit2VsGitWorktreeListTests",
@@ -312,7 +312,6 @@
         "LandConflictResolverSpawnTests",
         "LandGraphLandRefreshTests",
         "LandMergeBranchWitnessTests",
-        "LandNonCodeSkipInvariantTests",
         "LandWorkspaceTests",
         "LandingGitProcessSavingTests",
         "LandingGitTests",
@@ -358,9 +357,9 @@
     },
     {
       "path": ".gitignore",
-      "classes": 194,
+      "classes": 193,
       "reason": "cap",
-      "owed": 169,
+      "owed": 168,
       "first": [
         "LibGit2VsGitInspectionTests",
         "NightlyRunTests",
@@ -470,7 +469,6 @@
         "InterimVerificationLandGitTests",
         "LandDeliveryFixtureProbeTests",
         "LandGraphLandRefreshTests",
-        "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
         "LandRecoveryCheckoutTests",
         "LandRecoveryIgnoredNestedRepositoryTests",
@@ -1061,19 +1059,19 @@
     },
     {
       "path": "Directory.Build.props",
-      "classes": 39,
+      "classes": 38,
       "reason": "allowlist"
     },
     {
       "path": "Directory.Build.targets",
-      "classes": 22,
+      "classes": 21,
       "reason": "allowlist"
     },
     {
       "path": "README.md",
-      "classes": 169,
+      "classes": 168,
       "reason": "cap",
-      "owed": 144,
+      "owed": 143,
       "first": [
         "ReviewEvidenceSettlementTests",
         "ReviewPollingApiTests",
@@ -1155,7 +1153,6 @@
         "LandEvidenceWarningDeliveryTests",
         "LandGraphAuditCleanupTests",
         "LandGraphLandRefreshTests",
-        "LandNonCodeSkipInvariantTests",
         "LandVerificationLeaseWindowTests",
         "LibGit2WorktreeAddVsGitTests",
         "NightlyHealthTests",
@@ -4222,15 +4219,17 @@
     },
     {
       "path": "server/Application/Review/ReviewService.cs",
-      "classes": 27,
+      "classes": 28,
       "reason": "cap",
-      "owed": 2,
+      "owed": 3,
       "first": [
         "ReviewWorkflowOverlayReMergeTests",
+        "ProcessSpawnLimitTests",
         "C1729LayeringGuardTests"
       ],
       "owedClasses": [
         "C1729LayeringGuardTests",
+        "ProcessSpawnLimitTests",
         "ReviewWorkflowOverlayReMergeTests"
       ]
     },
@@ -6419,9 +6418,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskService.cs",
-      "classes": 227,
+      "classes": 228,
       "reason": "cap",
-      "owed": 202,
+      "owed": 203,
       "first": [
         "ChannelOutboundDeadlineTests",
         "DefaultRunnerRerouteTests",
@@ -6593,6 +6592,7 @@
         "PostLandMutationDeliveryTests",
         "PostLandMutationWorktreeTests",
         "PreDispatchFailureDeliveryTests",
+        "ProcessSpawnLimitTests",
         "ProviderSignInRequiredCreateTests",
         "ReadyGateFailureNoticeDeliveryTests",
         "RefocusBriefIdentityTests",
@@ -7567,9 +7567,9 @@
     },
     {
       "path": "server/Application/Services/GitWorkspaceService.cs",
-      "classes": 45,
+      "classes": 46,
       "reason": "cap",
-      "owed": 20,
+      "owed": 21,
       "first": [
         "ProjectReadinessCollationTests",
         "ProjectReadinessTests",
@@ -7589,6 +7589,7 @@
         "GitRepositoryProbeBoundaryTests",
         "GrokDelegateEndToEndTests",
         "ImpactedClassesSelectorTests",
+        "ProcessSpawnLimitTests",
         "ProjectReadinessCollationTests",
         "ProjectReadinessTests",
         "PublishedCardCompletionTests",
@@ -11658,9 +11659,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 582,
+      "classes": 583,
       "reason": "cap",
-      "owed": 557,
+      "owed": 558,
       "first": [
         "C2531HeldSyncDebtTests",
         "DispatchHoldVisibilityTests",
@@ -12084,6 +12085,7 @@
         "PostLandMutationDeliveryTests",
         "PostLandMutationWorktreeTests",
         "PreDispatchFailureDeliveryTests",
+        "ProcessSpawnLimitTests",
         "ProjectCascadeForeignKeyTests",
         "ProjectDeletionTests",
         "ProviderQuotaRefusalAcceptanceTests",
@@ -13870,14 +13872,15 @@
     },
     {
       "path": "server/Infrastructure/Agents/SessionRunner/PhoneHomeRunnerClient.cs",
-      "classes": 30,
+      "classes": 31,
       "reason": "cap",
-      "owed": 5,
+      "owed": 6,
       "first": [
         "DelegateBranchDeliveryTests",
         "TaskPlatformDispatchTests",
         "CodexBoundaryGuardTests",
         "HerdrBoundaryGuardTests",
+        "ProcessSpawnLimitTests",
         "C1729LayeringGuardTests"
       ],
       "owedClasses": [
@@ -13885,6 +13888,7 @@
         "CodexBoundaryGuardTests",
         "DelegateBranchDeliveryTests",
         "HerdrBoundaryGuardTests",
+        "ProcessSpawnLimitTests",
         "TaskPlatformDispatchTests"
       ]
     },
@@ -28261,6 +28265,7 @@
         "GrokSha256PinTests",
         "JqRunnerImageContractInvariantTests",
         "JqRunnerImageContractTests",
+        "ProcessSpawnLimitTests",
         "SeedSmokeTargetingPackContractTests",
         "VerifyCodexImageCommandTests",
         "VerifyDindRunnerScriptTests",
@@ -28354,6 +28359,7 @@
         "GrokRunnerImageContractTests",
         "JqRunnerImageContractInvariantTests",
         "JqRunnerImageContractTests",
+        "ProcessSpawnLimitTests",
         "SeedSmokeTargetingPackContractTests"
       ]
     },
@@ -28442,6 +28448,7 @@
         "CodexGpt63AstraTests",
         "DockerStackDocumentationTests",
         "GrokRunnerImageContractTests",
+        "ProcessSpawnLimitTests",
         "PublishedRoutingDocumentationTests",
         "RcBridgeProbePlatformTests",
         "StandingBootDocumentationTests"
@@ -28451,6 +28458,7 @@
       "path": "docs/ai-agent-tui-configuration.md",
       "classes": [
         "GrokRunnerImageContractTests",
+        "ProcessSpawnLimitTests",
         "PublishedRoutingDocumentationTests"
       ]
     },
@@ -28477,6 +28485,7 @@
         "AgentContextContractTests",
         "DockerStackDocumentationTests",
         "GrokRunnerImageContractTests",
+        "ProcessSpawnLimitTests",
         "StandingPipelinePolicyDocumentationTests",
         "ZombieCensusPlatformTests"
       ]
@@ -28510,6 +28519,7 @@
         "HangfirePostgreSqlStorageTests",
         "HangfireStorageSelectionTests",
         "JqRunnerImageContractInvariantTests",
+        "ProcessSpawnLimitTests",
         "RcBridgeProbePlatformTests",
         "RemoteScriptContractTests",
         "RunnerPushCredentialDocsTests",
@@ -28803,14 +28813,16 @@
       "path": "docs/superpowers/plans/2026-10-29-card-1610-failed-task-live-session-plan.md",
       "classes": [
         "HistoricalCheckpointCaseSelectionTests",
-        "PlanCheckpointClassSelectionGuardTests"
+        "PlanCheckpointClassSelectionGuardTests",
+        "ProcessSpawnLimitTests"
       ]
     },
     {
       "path": "docs/superpowers/plans/2026-11-26-card-2082-candidate-roster.json",
       "classes": [
         "HistoricalCheckpointCaseSelectionTests",
-        "PlanCheckpointClassSelectionGuardTests"
+        "PlanCheckpointClassSelectionGuardTests",
+        "ProcessSpawnLimitTests"
       ]
     },
     {
@@ -28835,6 +28847,7 @@
         "MergeHighRadiusSubsetTests",
         "PerTaskFinalUnitLaneWitnessTests",
         "PipelineSpeedIntegrationTests",
+        "ProcessSpawnLimitTests",
         "ProviderEndpointProjectionInvariantTests",
         "RcInputOwnersMapTests",
         "ReviewTestQualityChecklistWitnessTests",
@@ -29362,7 +29375,6 @@
         "LandGraphCommandTests",
         "LandGraphEvaluationTests",
         "LandGraphLandRefreshTests",
-        "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
         "ReleaseImpactEvaluationTests"
       ]
@@ -29374,7 +29386,6 @@
         "LandGraphCommandTests",
         "LandGraphEvaluationTests",
         "LandGraphLandRefreshTests",
-        "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
         "ReleaseImpactEvaluationTests"
       ]
@@ -29447,7 +29458,8 @@
       "path": "scripts/lib/Antiphon.Nightly/PhoneHomeGrokVerify.cs",
       "classes": [
         "CodexRootExecContractInvariantTests",
-        "GrokRunnerImageContractTests"
+        "GrokRunnerImageContractTests",
+        "ProcessSpawnLimitTests"
       ]
     },
     {
@@ -30162,7 +30174,8 @@
         "C1729LayeringGuardTests",
         "CodexAgentKindIntegrationTests",
         "CodexBoundaryGuardTests",
-        "CodexGpt63AstraTests"
+        "CodexGpt63AstraTests",
+        "ProcessSpawnLimitTests"
       ]
     },
     {
@@ -30744,7 +30757,8 @@
     {
       "path": "server/Application/Core/ResilienceReadClients.cs",
       "classes": [
-        "C1729LayeringGuardTests"
+        "C1729LayeringGuardTests",
+        "ProcessSpawnLimitTests"
       ]
     },
     {
@@ -30870,6 +30884,7 @@
       "path": "server/Application/Core/SafeYaml.cs",
       "classes": [
         "C1729LayeringGuardTests",
+        "ProcessSpawnLimitTests",
         "SafeYamlTests"
       ]
     },
@@ -30972,7 +30987,8 @@
     {
       "path": "server/Application/Core/StandingSpecialistSeats.cs",
       "classes": [
-        "C1729LayeringGuardTests"
+        "C1729LayeringGuardTests",
+        "ProcessSpawnLimitTests"
       ]
     },
     {
@@ -33269,6 +33285,7 @@
       "classes": [
         "C1729LayeringGuardTests",
         "LandingGitTests",
+        "ProcessSpawnLimitTests",
         "RemoteWorkspacePreparationUnitTests",
         "RemoteWorktreeMirrorTests",
         "RepositoryChildJournalInspectorTests",
@@ -34115,7 +34132,8 @@
       "path": "server/Application/Review/AgentTaskReviewGateway.cs",
       "classes": [
         "AgentTaskReviewGatewayUnitTests",
-        "C1729LayeringGuardTests"
+        "C1729LayeringGuardTests",
+        "ProcessSpawnLimitTests"
       ]
     },
     {
@@ -40194,7 +40212,8 @@
       "path": "server/Application/Services/CodexCliProbeDescriptor.cs",
       "classes": [
         "C1729LayeringGuardTests",
-        "CodexCliObservationTests"
+        "CodexCliObservationTests",
+        "ProcessSpawnLimitTests"
       ]
     },
     {
@@ -41153,6 +41172,7 @@
         "HerdrLaneUnitTests",
         "HerdrLaunchReadRefusalTests",
         "PhoneHomeReconciliationTests",
+        "ProcessSpawnLimitTests",
         "SessionReconciliationPolicyTests",
         "SessionReconciliationServiceTests",
         "WorktreeRetirementRaceTests"
@@ -41180,7 +41200,8 @@
       "classes": [
         "C1729LayeringGuardTests",
         "HerdrStatusCorroborationUnitTests",
-        "HerdrStatusDisagreementTests"
+        "HerdrStatusDisagreementTests",
+        "ProcessSpawnLimitTests"
       ]
     },
     {
@@ -41607,7 +41628,6 @@
         "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphEvaluationTests",
         "LandGraphLandRefreshTests",
-        "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
         "ReleaseImpactEvaluationTests"
       ]
@@ -41629,7 +41649,6 @@
         "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphEvaluationTests",
         "LandGraphLandRefreshTests",
-        "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
         "ReleaseImpactEvaluationTests"
       ]
@@ -42322,6 +42341,7 @@
         "C0824RefOnlyPreparationTests",
         "C0824RefOnlyProvisionTests",
         "C1729LayeringGuardTests",
+        "ProcessSpawnLimitTests",
         "RefOnlyProductionCompositionTests"
       ]
     },
@@ -48259,7 +48279,8 @@
     {
       "path": "server/Infrastructure/Agents/AgentExecutor.cs",
       "classes": [
-        "C1729LayeringGuardTests"
+        "C1729LayeringGuardTests",
+        "ProcessSpawnLimitTests"
       ]
     },
     {
@@ -48309,6 +48330,7 @@
         "HangfireStartupSafetyTests",
         "HangfireStorageSelectionTests",
         "PostgresConnectionPolicyGuardTests",
+        "ProcessSpawnLimitTests",
         "RunnerSlotRulesTests",
         "WorktreeResidueRegistrationTests"
       ]
@@ -48346,6 +48368,7 @@
         "PhoneHomeLaunchTransportTests",
         "PhoneHomeRestartResumeTests",
         "PhoneHomeRollingRunnerTests",
+        "ProcessSpawnLimitTests",
         "RunnerTerminalSessionGenerationTests",
         "SpecialistToolPolicyTests"
       ]
@@ -48370,7 +48393,8 @@
         "C1729LayeringGuardTests",
         "CodexAdapterLocalShellTests",
         "CodexAdapterRawResponseTests",
-        "CodexBoundaryGuardTests"
+        "CodexBoundaryGuardTests",
+        "ProcessSpawnLimitTests"
       ]
     },
     {
@@ -48426,6 +48450,7 @@
       "path": "server/Infrastructure/Agents/SessionRunner/PhoneHomeCodexQuotaRunnerProbe.cs",
       "classes": [
         "C1729LayeringGuardTests",
+        "ProcessSpawnLimitTests",
         "SubscriptionUsageMonitorTests"
       ]
     },
@@ -48748,6 +48773,7 @@
       "path": "server/Infrastructure/Agents/ZombieCensusJob.cs",
       "classes": [
         "C1729LayeringGuardTests",
+        "ProcessSpawnLimitTests",
         "ZombieCensusServiceTests"
       ]
     },
@@ -51824,6 +51850,7 @@
       "path": "server/Infrastructure/Data/SessionRuntimeActionClaimQuery.cs",
       "classes": [
         "C1729LayeringGuardTests",
+        "ProcessSpawnLimitTests",
         "RuntimeActionClaimQueryTests"
       ]
     },
@@ -53250,6 +53277,7 @@
         "DatabaseReadResilienceTests",
         "Phase9LlmProviderStoreTests",
         "Phase9WorkflowTemplateStoreTests",
+        "ProcessSpawnLimitTests",
         "ResilienceCircuitTests"
       ]
     },
@@ -53258,6 +53286,7 @@
       "classes": [
         "C1729LayeringGuardTests",
         "PostgresIdleTransactionTests",
+        "ProcessSpawnLimitTests",
         "RcBoundaryChunkIdTests",
         "ResiliencePredicateTests"
       ]
@@ -53367,7 +53396,8 @@
     {
       "path": "server/Infrastructure/Review/GitHubSignIn.cs",
       "classes": [
-        "C1729LayeringGuardTests"
+        "C1729LayeringGuardTests",
+        "ProcessSpawnLimitTests"
       ]
     },
     {
@@ -53595,7 +53625,8 @@
     {
       "path": "server/Infrastructure/Supervision/HerdrLabelFollowHostedService.cs",
       "classes": [
-        "C1729LayeringGuardTests"
+        "C1729LayeringGuardTests",
+        "ProcessSpawnLimitTests"
       ]
     },
     {
@@ -53739,6 +53770,7 @@
         "ImpactedClassesSelectorTests",
         "OutputDistillationApplyRaceTests",
         "OutputDistillationDeliveryTests",
+        "ProcessSpawnLimitTests",
         "ReleaseImpactRuntimeTests",
         "ReviewEvalCaseFormatTests",
         "ScopeResolverAreaTests",
@@ -60173,7 +60205,6 @@
         "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphEvaluationTests",
         "LandGraphLandRefreshTests",
-        "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
         "ReleaseImpactEvaluationTests"
       ]
@@ -61055,7 +61086,6 @@
         "IncrementalSelectionSoundnessInvariantTests",
         "LandGraphEvaluationTests",
         "LandGraphLandRefreshTests",
-        "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
         "NightlyDiscoveryParserTests",
         "NightlyPrerequisiteTests",
@@ -64185,7 +64215,6 @@
         "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphEvaluationTests",
         "LandGraphLandRefreshTests",
-        "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
         "ReleaseImpactEvaluationTests"
       ]
@@ -64196,7 +64225,6 @@
         "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphEvaluationTests",
         "LandGraphLandRefreshTests",
-        "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
         "ReleaseImpactEvaluationTests"
       ]
@@ -64351,7 +64379,6 @@
       "classes": [
         "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphLandRefreshTests",
-        "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
         "ReleaseImpactEvaluationTests"
       ]
@@ -64361,7 +64388,6 @@
       "classes": [
         "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphLandRefreshTests",
-        "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
         "ReleaseImpactEvaluationTests"
       ]
@@ -64371,7 +64397,6 @@
       "classes": [
         "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphLandRefreshTests",
-        "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
         "ReleaseImpactEvaluationTests"
       ]
@@ -64381,7 +64406,6 @@
       "classes": [
         "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphLandRefreshTests",
-        "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
         "ReleaseImpactEvaluationTests"
       ]
@@ -64391,7 +64415,6 @@
       "classes": [
         "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphLandRefreshTests",
-        "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
         "ReleaseImpactEvaluationTests"
       ]
@@ -64401,7 +64424,6 @@
       "classes": [
         "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphLandRefreshTests",
-        "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
         "ReleaseImpactEvaluationTests"
       ]
@@ -64411,7 +64433,6 @@
       "classes": [
         "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphLandRefreshTests",
-        "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
         "ReleaseImpactEvaluationTests"
       ]
@@ -64421,7 +64442,6 @@
       "classes": [
         "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphLandRefreshTests",
-        "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
         "ReleaseImpactEvaluationTests"
       ]
@@ -64431,7 +64451,6 @@
       "classes": [
         "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphLandRefreshTests",
-        "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
         "ReleaseImpactEvaluationTests"
       ]
@@ -64441,7 +64460,6 @@
       "classes": [
         "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphLandRefreshTests",
-        "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
         "ReleaseImpactEvaluationTests"
       ]
@@ -64451,7 +64469,6 @@
       "classes": [
         "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphLandRefreshTests",
-        "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
         "ReleaseImpactEvaluationTests"
       ]
@@ -64461,7 +64478,6 @@
       "classes": [
         "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphLandRefreshTests",
-        "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
         "ReleaseImpactEvaluationTests"
       ]
@@ -64472,7 +64488,6 @@
         "DerivedImpactIndexTests",
         "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphLandRefreshTests",
-        "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
         "ReleaseImpactEvaluationTests"
       ]
@@ -64488,7 +64503,6 @@
       "classes": [
         "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphLandRefreshTests",
-        "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
         "ReleaseImpactEvaluationTests"
       ]
@@ -65595,6 +65609,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/Invariants/C1729LayeringGuardTests.cs",
+      "classes": [
+        "ProcessSpawnLimitTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/Invariants/CheckoutSnapshot.cs",
       "classes": [
         "C1729LayeringGuardTests",
@@ -65609,9 +65629,22 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/Invariants/GrokRunnerImageContractTests.cs",
+      "classes": [
+        "ProcessSpawnLimitTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/Invariants/HistoricalCheckpointCaseSelectionTests.cs",
       "classes": [
-        "PlanCheckpointClassSelectionGuardTests"
+        "PlanCheckpointClassSelectionGuardTests",
+        "ProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/Invariants/IncrementalSelectionSoundnessInvariantTests.cs",
+      "classes": [
+        "ProcessSpawnLimitTests"
       ]
     },
     {
@@ -65623,7 +65656,8 @@
     {
       "path": "tests/Antiphon.Tests/Invariants/LandNonCodeSkipInvariantTests.cs",
       "classes": [
-        "PlanCheckpointClassSelectionGuardTests"
+        "PlanCheckpointClassSelectionGuardTests",
+        "ProcessSpawnLimitTests"
       ]
     },
     {
@@ -65635,7 +65669,8 @@
     {
       "path": "tests/Antiphon.Tests/Invariants/PlanCheckpointClassSelectionGuardTests.cs",
       "classes": [
-        "HistoricalCheckpointCaseSelectionTests"
+        "HistoricalCheckpointCaseSelectionTests",
+        "ProcessSpawnLimitTests"
       ]
     },
     {
@@ -68755,6 +68790,18 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/TestHelpers/RepositoryReaderSpawnLimit.cs",
+      "classes": [
+        "C1729LayeringGuardTests",
+        "GrokRunnerImageContractTests",
+        "HistoricalCheckpointCaseSelectionTests",
+        "IncrementalSelectionSoundnessInvariantTests",
+        "LandNonCodeSkipInvariantTests",
+        "PlanCheckpointClassSelectionGuardTests",
+        "ProcessSpawnLimitTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/TestHelpers/RepositoryRecoveryCommand.cs",
       "classes": [
         "LandingGitTests",
@@ -69397,7 +69444,6 @@
         "ExpectedPlatformSkipRosterInvariantTests",
         "LandGraphEvaluationTests",
         "LandGraphLandRefreshTests",
-        "LandNonCodeSkipInvariantTests",
         "LandNonCodeSkipTests",
         "ReleaseImpactEvaluationTests"
       ]
@@ -69826,7 +69872,8 @@
       "path": "tests/checkpoint-retired-selections.json",
       "classes": [
         "HistoricalCheckpointCaseSelectionTests",
-        "PlanCheckpointClassSelectionGuardTests"
+        "PlanCheckpointClassSelectionGuardTests",
+        "ProcessSpawnLimitTests"
       ]
     },
     {
@@ -69871,7 +69918,8 @@
     {
       "path": "tests/fixtures/card0490-linux/README.md",
       "classes": [
-        "GrokRunnerImageContractTests"
+        "GrokRunnerImageContractTests",
+        "ProcessSpawnLimitTests"
       ]
     },
     {
@@ -69884,6 +69932,7 @@
       "path": "tests/fixtures/card0490-linux/card0490-live.example.json",
       "classes": [
         "GrokRunnerImageContractTests",
+        "ProcessSpawnLimitTests",
         "VerifyPhoneHomeGrokScriptTests"
       ]
     },
@@ -69891,7 +69940,8 @@
       "path": "tests/fixtures/checkpoint-historical-case-selections.json",
       "classes": [
         "HistoricalCheckpointCaseSelectionTests",
-        "PlanCheckpointClassSelectionGuardTests"
+        "PlanCheckpointClassSelectionGuardTests",
+        "ProcessSpawnLimitTests"
       ]
     },
     {

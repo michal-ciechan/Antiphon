@@ -13,7 +13,9 @@ namespace Antiphon.Tests.Invariants;
 
 [Category("Unit")]
 [Category("RepositoryInvariant")]
-[ParallelLimiter<ProcessSpawnLimit>]
+// Its children are test listings (LiveLaneDiscovery) of built assemblies or staged copies, with their capture and
+// results in an owned temp root.
+[ParallelLimiter<RepositoryReaderSpawnLimit>]
 public sealed class HistoricalCheckpointCaseSelectionTests
 {
     [Test]

@@ -572,8 +572,12 @@ public sealed class QualificationRestartTests
             .ShouldBeTrue("the exporter writes the live clock as a round-trip timestamp");
         utc.Kind.ShouldBe(DateTimeKind.Utc);
         expectedEnvelope["createdAtUtc"] = actualStamp;
-        var expectedSeed = Encoding.UTF8.GetBytes(recordedSeed.Replace(recordedStamp, actualStamp, StringComparison.Ordinal)
-            .Replace(recordedHash, ContentHash(), StringComparison.Ordinal));
+        // The recorded master bytes end lines in LF. The seed, selection and carry come from System.Text.Json's indented
+        // writers, which end lines with Environment.NewLine, so on Windows they are compared with CRLF. The summary is
+        // written with "\n" on every platform and is compared as recorded.
+        static string NativeLines(string text) => text.Replace("\n", Environment.NewLine, StringComparison.Ordinal);
+        var expectedSeed = Encoding.UTF8.GetBytes(NativeLines(recordedSeed.Replace(recordedStamp, actualStamp, StringComparison.Ordinal)
+            .Replace(recordedHash, ContentHash(), StringComparison.Ordinal)));
         seedBytes.ShouldBe(expectedSeed, QualificationRestart.SeedFile);
 
         var recordedDigest = Digest(Encoding.UTF8.GetBytes(recordedSeed));
@@ -583,8 +587,10 @@ public sealed class QualificationRestartTests
             .Replace(recordedDigest, expectedDigest, StringComparison.Ordinal);
 
         Encoding.UTF8.GetBytes(plan.Out).ShouldBe(Encoding.UTF8.GetBytes(Rebind(golden["stdout"]!.GetValue<string>())), "stdout");
-        foreach (var name in new[] { QualificationRestart.SummaryFile, QualificationRestart.SelectionFile, QualificationRestart.CarryFile })
-            File.ReadAllBytes(Path.Combine(plan.Directory, name)).ShouldBe(Encoding.UTF8.GetBytes(Rebind(files[name]!.GetValue<string>())), name);
+        File.ReadAllBytes(Path.Combine(plan.Directory, QualificationRestart.SummaryFile))
+            .ShouldBe(Encoding.UTF8.GetBytes(Rebind(files[QualificationRestart.SummaryFile]!.GetValue<string>())), QualificationRestart.SummaryFile);
+        foreach (var name in new[] { QualificationRestart.SelectionFile, QualificationRestart.CarryFile })
+            File.ReadAllBytes(Path.Combine(plan.Directory, name)).ShouldBe(Encoding.UTF8.GetBytes(NativeLines(Rebind(files[name]!.GetValue<string>()))), name);
     }
 
     [Test]

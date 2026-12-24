@@ -1,8 +1,6 @@
-using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
-using Antiphon.LandGraphAudit;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -23,9 +21,14 @@ namespace Antiphon.Tests.Invariants;
 [Category("Integration")]
 [Category("Slow")]
 [Category("RepositoryInvariant")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<RepositoryReaderSpawnLimit>]
 public sealed class LandNonCodeSkipInvariantTests
 {
+    // The only child is `git ls-tree -r -z HEAD` in the checkout. The real land-graph-audit check of the committed
+    // repository (MSBuild evaluation, about 60 s) is not repeated here: LandGraphEvaluationTests runs it once per test
+    // process (AuditRepo.RealRepositoryCheckAsync, asserted by C1483_S5_CheckRequiresEvaluationRecord), and every Merge
+    // runs `scripts/antiphon land-graph-audit --check`. A --check that exits 0 has compared the evaluated graph with
+    // this manifest's digest and count; this test ties the C# selector to that same manifest.
     [Test]
     public async Task C1385_RegistryMatchesNarrowGraph()
     {
@@ -60,17 +63,5 @@ public sealed class LandNonCodeSkipInvariantTests
         manifestLines.Length.ShouldBe(2);
         manifestLines[0].ShouldBe(digest);
         int.Parse(manifestLines[1], CultureInfo.InvariantCulture).ShouldBe(selected.Count);
-
-        // The land-graph-audit command in process, on the staged tool as given (the tool and the evaluator are real children).
-        // CARD-2498: a refusal names how long the audit ran and the per-pass and tool budgets it ran under.
-        var clock = Stopwatch.StartNew();
-        var audit = await LandGraphEvaluationTests.RunGraphScriptAsync(root, ["--check", "--tool-path", LandGraphEvaluationTests.ToolDll()]);
-        clock.Stop();
-        audit.ExitCode.ShouldBe(0,
-            $"audit elapsed {clock.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture)} s; " +
-            $"pass budget {EvaluationBudget.PassTimeout.TotalSeconds.ToString("0", CultureInfo.InvariantCulture)} s, " +
-            $"tool ceiling {EvaluationBudget.ToolCeilingSeconds.ToString(CultureInfo.InvariantCulture)} s\n{audit.Text}");
-        audit.StandardOutput.ShouldContain("digest=" + digest);
-        audit.StandardOutput.ShouldContain("count=" + selected.Count.ToString(CultureInfo.InvariantCulture));
     }
 }
