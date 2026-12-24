@@ -18,6 +18,9 @@ namespace Antiphon.Tests.Scripts;
 [Category("Unit")]
 public sealed class AppHostRestartTests
 {
+    // CARD-0427: the relaunch is the logon task's start, not a CLI child.
+    private const string TaskStart = "run schtasks.exe /Run /TN " + Antiphon.Nightly.AppHost.LogonTaskName;
+
     private static (int Exit, string Text) Run(AppHostWorld world, params string[] arguments)
     {
         var before = world.Out.ToString().Length;
@@ -184,7 +187,7 @@ public sealed class AppHostRestartTests
             await entered.Task.WaitAsync(guard);
             world.Trace.ShouldContain("stop-tree 111");
             (await run.WaitAsync(guard)).ShouldBe(0);
-            world.Count("launch").ShouldBe(1);
+            world.Count(TaskStart).ShouldBe(1);
             File.Exists(world.LogPath("apphost.restart.lock")).ShouldBeFalse();
         }
         finally
@@ -234,7 +237,7 @@ public sealed class AppHostRestartTests
         r.Exit.ShouldBe(3, r.Text);
         world.Count("graceful").ShouldBe(0);
         world.Count("stop-tree").ShouldBe(0);
-        world.Count("launch").ShouldBe(0);
+        world.Count(TaskStart).ShouldBe(0);
     }
 
     [Test]
@@ -243,10 +246,10 @@ public sealed class AppHostRestartTests
         using var world = World(w => w.GracefulClass = "accepted");
         var r = Run(world, "--stop-only", "--what-if");
         r.Exit.ShouldBe(0, r.Text);
-        (world.Count("graceful"), world.Count("launch"), world.Count("stop-tree")).ShouldBe((0, 0, 0));
+        (world.Count("graceful"), world.Count(TaskStart), world.Count("stop-tree")).ShouldBe((0, 0, 0));
         r.Text.ShouldContain("STOP-ONLY WHATIF");
         r.Text.ShouldContain("  ports: 17200,17202,17203,17205,17206,17207,17209");
-        r.Text.ShouldNotContain("launching dev-aspire");
+        r.Text.ShouldNotContain("starting scheduled task");
         File.Exists(world.LogPath("apphost.restart.lock")).ShouldBeFalse();
     }
 
@@ -258,9 +261,9 @@ public sealed class AppHostRestartTests
         r.Exit.ShouldBe(0, r.Text);
         world.IndexOf("graceful").ShouldBeGreaterThanOrEqualTo(0);
         world.IndexOf("stop-tree").ShouldBeGreaterThan(world.IndexOf("graceful"));
-        world.Count("launch").ShouldBe(0);
+        world.Count(TaskStart).ShouldBe(0);
         r.Text.ShouldContain("STOP-ONLY: AppHost stopped");
-        r.Text.ShouldNotContain("launching dev-aspire");
+        r.Text.ShouldNotContain("starting scheduled task");
         File.Exists(world.LogPath("apphost.restart.lock")).ShouldBeFalse();
     }
 
@@ -270,7 +273,7 @@ public sealed class AppHostRestartTests
         using var world = World(w => w.GracefulClass = "accepted");
         var r = Run(world, "--what-if");
         r.Exit.ShouldBe(3, r.Text);
-        (world.Count("graceful"), world.Count("launch")).ShouldBe((0, 0));
+        (world.Count("graceful"), world.Count(TaskStart)).ShouldBe((0, 0));
         r.Text.ShouldContain("REFUSED:");
         r.Text.ShouldContain("Nothing was killed");
     }
@@ -407,7 +410,7 @@ public sealed class AppHostRestartTests
         r.Text.ShouldContain("  expected SHA: " + AppHostWorld.Head);
         r.Text.ShouldContain("  observed SHA: " + new string('b', 40));
         File.Exists(world.LogPath("apphost.restart.lock")).ShouldBeTrue();
-        world.Count("child-stop").ShouldBe(0);
+        world.Count("task-end").ShouldBe(0);
     }
 
     [Test]
@@ -432,7 +435,7 @@ public sealed class AppHostRestartTests
         var r = Run(world, "--timeout-sec", "9");
         r.Exit.ShouldBe(1, r.Text);
         r.Text.ShouldContain("AppHost build FAILED - check: Get-Content '" + world.LogPath("apphost.log") + "' -Tail 40");
-        world.Count("child-stop").ShouldBe(1);
+        world.Count("task-end").ShouldBe(1);
         File.Exists(world.LogPath("apphost.restart.lock")).ShouldBeFalse();
         r.Text.ShouldContain("LIVE_TIMING {\"version\":1,");
         r.Text.ShouldContain("\"phase\":\"network-loopback\",\"operation\":\"health-wait\"");
@@ -455,12 +458,12 @@ public sealed class AppHostRestartTests
     }
 
     [Test]
-    public void A_launcher_that_exits_nonzero_ends_the_wait_and_removes_the_lock()
+    public void A_task_that_ends_nonzero_ends_the_wait_and_removes_the_lock()
     {
         using var world = World(w => { w.OnLaunch = null; w.ChildExit = 7; });
         var r = Run(world, "--timeout-sec", "60");
         r.Exit.ShouldBe(1, r.Text);
-        r.Text.ShouldContain("AppHost launcher exited 7 before health was confirmed; removing this restart's lock.");
+        r.Text.ShouldContain("AppHost task 'Antiphon AppHost' ended with result 7 before health was confirmed; removing this restart's lock.");
         File.Exists(world.LogPath("apphost.restart.lock")).ShouldBeFalse();
     }
 
@@ -471,7 +474,7 @@ public sealed class AppHostRestartTests
         var r = Run(world, "--timeout-sec", "60");
         r.Exit.ShouldBe(1, r.Text);
         r.Text.ShouldContain("AppHost process 5555 exited before health was confirmed and nothing listens on 17202; removing this restart's lock.");
-        world.Count("child-stop").ShouldBe(1);
+        world.Count("task-end").ShouldBe(1);
         File.Exists(world.LogPath("apphost.restart.lock")).ShouldBeFalse();
     }
 
@@ -549,23 +552,9 @@ public sealed class AppHostRestartTests
         r.Text.ShouldContain("NOTE: source checkout has tracked edits");
         world.Trace.ShouldNotContain("stop-id 7204");
         world.Trace.ShouldContain("check-daemon-build");
-        // Unit 37: the relaunch is the dev-aspire command, this CLI's run copy started detached (no dev-aspire.ps1, no pwsh).
-        world.Trace.ShouldContain("launch dev-aspire");
-        world.CliStarts.ShouldHaveSingleItem().ShouldBe(["dev-aspire"]);
-    }
-
-    [Test]
-    public void The_launch_passes_no_build_and_allow_worktree_and_rotates_the_log()
-    {
-        using var world = World();
-        File.WriteAllText(world.LogPath("apphost.log"), "previous launch\n");
-        File.WriteAllText(world.LogPath("apphost.log.1"), "older launch\n");
-        var r = Run(world, "--no-build", "--allow-worktree", "--timeout-sec", "8");
-        r.Exit.ShouldBe(0, r.Text);
-        r.Text.ShouldContain("  launching dev-aspire --no-build...");
-        world.CliStarts.ShouldHaveSingleItem().ShouldBe(["dev-aspire", "--no-build", "--allow-worktree"]);
-        File.ReadAllText(world.LogPath("apphost.log.1")).ShouldBe("previous launch\n");
-        File.ReadAllText(world.LogPath("apphost.log.2")).ShouldBe("older launch\n");
+        // CARD-0427: the relaunch is the "Antiphon AppHost" scheduled task, never a CLI child of this process.
+        world.Count(TaskStart).ShouldBe(1);
+        world.CliStarts.ShouldBeEmpty();
     }
 
     // ---- CARD-1527: the restart lock reclaims a generation the watchdog proved dead on two fires, revalidated here ----
