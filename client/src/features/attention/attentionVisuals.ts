@@ -72,6 +72,10 @@ export const ATTENTION_VISUALS: Record<AttentionKind, AttentionVisual> = {
     label: 'Workspace slot delayed', color: 'warning', icon: TbClockPause,
     hint: 'The runner has spent at least five minutes leasing, releasing or re-homing a workspace slot. Check the runner status and release logs.',
   },
+  RepositoryMaintenanceNeeded: {
+    label: 'Git maintenance', color: 'warning', icon: TbGitCommit,
+    hint: 'A repository needs git maintenance by hand: the headline names each lock to delete once no git process runs there, or the counts over their limits.',
+  },
   WorkspaceDiskLow: {
     label: 'Worktree disk low', color: 'warning', icon: TbAlertTriangle,
     hint: 'The worktree volume of an allow-listed Linux runner crossed the configured used percentage in a fresh host sample. Report only - nothing is deleted.',

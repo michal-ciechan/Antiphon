@@ -455,6 +455,10 @@ internal static class AntiphonComposition
         // CARD-0824 S4a: automatic desktop worktree release ships on (operator Q-3, 2026-11-03). Kill switch
         // WorktreeLegacyRelease:Enabled=false; dry run Execute=false. Scalars only: a shape validator refuses arrays.
         builder.Services.AddWorktreeLegacyReleaseSettings(builder.Configuration);
+        builder.Services.AddOptions<RepositoryGitMaintenanceSettings>()
+            .Bind(builder.Configuration.GetSection(RepositoryGitMaintenanceSettings.SectionName))
+            .Validate(s => !s.Validate().Any(), "RepositoryGitMaintenance settings are invalid.")
+            .ValidateOnStart();
         builder.Services.AddSingleton<IValidateOptions<WorktreeResidueSettings>, WorktreeResidueSettingsValidator>();
         builder.Services.AddOptions<WorktreeResidueSettings>()
             .Bind(builder.Configuration.GetSection("WorktreeResidue"))
@@ -1161,6 +1165,12 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<ZombieCensusState>();
         builder.Services.AddScoped<ZombieCensusService>();
         builder.Services.AddScoped<ZombieCensusJob>();
+        // CARD-2711: nightly git maintenance of the known main repositories.
+        builder.Services.AddSingleton<RepositoryGitMaintenanceState>();
+        builder.Services.AddSingleton<IGitMaintenanceProcess, GitMaintenanceProcess>();
+        builder.Services.AddScoped<IRepositoryGitMaintenanceStore, RepositoryGitMaintenanceStore>();
+        builder.Services.AddScoped<RepositoryGitMaintenanceService>();
+        builder.Services.AddScoped<RepositoryGitMaintenanceJob>();
         builder.Services.AddScoped<IWorktreeResidueSweepStore, WorktreeResidueSweepStore>();
         builder.Services.AddScoped<WorktreeResidueSweepService>();
         builder.Services.AddScoped<IAbandonedLandingStore, AbandonedLandingStore>();
