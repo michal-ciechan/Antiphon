@@ -22,25 +22,27 @@ public class RemoteControlConditionalInputTests
         var sessionId = Guid.NewGuid();
         var generation = SessionGeneration.Normalize(DateTime.UtcNow);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        await runtime.StartAsync(Launch(sessionId, generation), cts.Token);
-        await Task.Delay(300, cts.Token);
-        var snapshot = await runtime.GetSnapshotAsync(sessionId, CancellationToken.None);
+        await WithHostsAsync(runtime, sessionId, cts.Token, async hosts =>
+        {
+            await hosts.StartAsync(Launch(sessionId, generation));
+            await Task.Delay(300, cts.Token);
+            var snapshot = await runtime.GetSnapshotAsync(sessionId, CancellationToken.None);
 
-        var written = await runtime.SendConditionalInputAsync(
-            sessionId,
-            new RunnerConditionalInputRequest(generation, snapshot.LastSequence, "echo ok\r"),
-            cts.Token);
-        written.Outcome.ShouldBe(ConditionalInputOutcomes.Written);
-        runtime.SnapshotBackendWrites().ShouldContain(w => w.SessionId == sessionId && w.Input.Contains("echo ok", StringComparison.Ordinal));
+            var written = await runtime.SendConditionalInputAsync(
+                sessionId,
+                new RunnerConditionalInputRequest(generation, snapshot.LastSequence, "echo ok\r"),
+                cts.Token);
+            written.Outcome.ShouldBe(ConditionalInputOutcomes.Written);
+            runtime.SnapshotBackendWrites().ShouldContain(w => w.SessionId == sessionId && w.Input.Contains("echo ok", StringComparison.Ordinal));
 
-        var mismatch = SessionGeneration.Normalize(generation.AddTicks(SessionGeneration.MicrosecondTicks));
-        var refused = await runtime.SendConditionalInputAsync(
-            sessionId,
-            new RunnerConditionalInputRequest(mismatch, snapshot.LastSequence, "echo no\r"),
-            cts.Token);
-        refused.Outcome.ShouldBe(ConditionalInputOutcomes.GenerationMismatch);
-        runtime.SnapshotBackendWrites().Count(w => w.Input.Contains("echo no", StringComparison.Ordinal)).ShouldBe(0);
-        await runtime.KillAsync(sessionId, TimeSpan.FromSeconds(5), cts.Token);
+            var mismatch = SessionGeneration.Normalize(generation.AddTicks(SessionGeneration.MicrosecondTicks));
+            var refused = await runtime.SendConditionalInputAsync(
+                sessionId,
+                new RunnerConditionalInputRequest(mismatch, snapshot.LastSequence, "echo no\r"),
+                cts.Token);
+            refused.Outcome.ShouldBe(ConditionalInputOutcomes.GenerationMismatch);
+            runtime.SnapshotBackendWrites().Count(w => w.Input.Contains("echo no", StringComparison.Ordinal)).ShouldBe(0);
+        });
     }
 
     [Test]
@@ -51,15 +53,17 @@ public class RemoteControlConditionalInputTests
         var sessionId = Guid.NewGuid();
         var generation = SessionGeneration.Normalize(DateTime.UtcNow);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        await runtime.StartAsync(Launch(sessionId, generation), cts.Token);
-        var snapshot = await runtime.GetSnapshotAsync(sessionId, CancellationToken.None);
-        var refused = await runtime.SendConditionalInputAsync(
-            sessionId,
-            new RunnerConditionalInputRequest(generation, snapshot.LastSequence + 50, "stale\r"),
-            cts.Token);
-        refused.Outcome.ShouldBe(ConditionalInputOutcomes.StaleObservation);
-        runtime.SnapshotBackendWrites().ShouldBeEmpty();
-        await runtime.KillAsync(sessionId, TimeSpan.FromSeconds(5), cts.Token);
+        await WithHostsAsync(runtime, sessionId, cts.Token, async hosts =>
+        {
+            await hosts.StartAsync(Launch(sessionId, generation));
+            var snapshot = await runtime.GetSnapshotAsync(sessionId, CancellationToken.None);
+            var refused = await runtime.SendConditionalInputAsync(
+                sessionId,
+                new RunnerConditionalInputRequest(generation, snapshot.LastSequence + 50, "stale\r"),
+                cts.Token);
+            refused.Outcome.ShouldBe(ConditionalInputOutcomes.StaleObservation);
+            runtime.SnapshotBackendWrites().ShouldBeEmpty();
+        });
     }
 
     [Test]
@@ -71,42 +75,44 @@ public class RemoteControlConditionalInputTests
         var generationA = SessionGeneration.Normalize(DateTime.UtcNow);
         var generationB = SessionGeneration.Next(generationA, DateTime.UtcNow.AddMinutes(1));
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(40));
-        await runtime.StartAsync(Launch(sessionId, generationA), cts.Token);
-        await Task.Delay(300, cts.Token);
-        var snapshot = await runtime.GetSnapshotAsync(sessionId, CancellationToken.None);
-        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var proceed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        runtime.ConditionalInputBeforeWrite = async (_, _) =>
+        await WithHostsAsync(runtime, sessionId, cts.Token, async hosts =>
         {
-            held.TrySetResult();
-            await proceed.Task.WaitAsync(cts.Token);
-        };
+            await hosts.StartAsync(Launch(sessionId, generationA));
+            await Task.Delay(300, cts.Token);
+            var snapshot = await runtime.GetSnapshotAsync(sessionId, CancellationToken.None);
+            var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var proceed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            runtime.ConditionalInputBeforeWrite = async (_, _) =>
+            {
+                held.TrySetResult();
+                await proceed.Task.WaitAsync(cts.Token);
+            };
 
-        var write = runtime.SendConditionalInputAsync(
-            sessionId,
-            new RunnerConditionalInputRequest(generationA, snapshot.LastSequence, "hold\r"),
-            cts.Token);
-        await held.Task.WaitAsync(cts.Token);
-        // Live StartAsync refuses the id; replacement is kill-generation then relaunch, both under the launch gate.
-        var replace = ReplaceGenerationAsync();
-        await Task.Delay(200, cts.Token);
-        replace.IsCompleted.ShouldBeFalse();
-        proceed.TrySetResult();
-        var result = await write;
-        result.Outcome.ShouldBe(ConditionalInputOutcomes.Written);
-        await replace;
-        runtime.Get(sessionId).AcceptedStartedAt.ShouldBe(generationB);
-        runtime.SnapshotBackendWrites()
-            .ShouldNotContain(w => w.Input.Contains("hold", StringComparison.Ordinal));
-        await runtime.KillAsync(sessionId, TimeSpan.FromSeconds(5), cts.Token);
+            var write = runtime.SendConditionalInputAsync(
+                sessionId,
+                new RunnerConditionalInputRequest(generationA, snapshot.LastSequence, "hold\r"),
+                cts.Token);
+            await held.Task.WaitAsync(cts.Token);
+            // Live StartAsync refuses the id; replacement is kill-generation then relaunch, both under the launch gate.
+            var replace = ReplaceGenerationAsync();
+            await Task.Delay(200, cts.Token);
+            replace.IsCompleted.ShouldBeFalse();
+            proceed.TrySetResult();
+            var result = await write;
+            result.Outcome.ShouldBe(ConditionalInputOutcomes.Written);
+            await replace;
+            runtime.Get(sessionId).AcceptedStartedAt.ShouldBe(generationB);
+            runtime.SnapshotBackendWrites()
+                .ShouldNotContain(w => w.Input.Contains("hold", StringComparison.Ordinal));
 
-        async Task ReplaceGenerationAsync()
-        {
-            var killed = await runtime.KillGenerationAsync(
-                sessionId, generationA, TimeSpan.FromSeconds(5), cts.Token);
-            killed.Killed.ShouldBeTrue();
-            await runtime.StartAsync(Launch(sessionId, generationB), cts.Token);
-        }
+            async Task ReplaceGenerationAsync()
+            {
+                var killed = await runtime.KillGenerationAsync(
+                    sessionId, generationA, TimeSpan.FromSeconds(5), cts.Token);
+                killed.Killed.ShouldBeTrue();
+                await hosts.StartAsync(Launch(sessionId, generationB));
+            }
+        });
     }
 
     [Test]
@@ -123,15 +129,58 @@ public class RemoteControlConditionalInputTests
 
         var sessionId = Guid.NewGuid();
         var generation = SessionGeneration.Normalize(DateTime.UtcNow);
-        await runtime.StartAsync(Launch(sessionId, generation), cts.Token);
-        await runtime.KillAsync(sessionId, TimeSpan.FromSeconds(5), cts.Token);
-        var snapshot = await runtime.GetSnapshotAsync(sessionId, CancellationToken.None);
-        var exited = await runtime.SendConditionalInputAsync(
-            sessionId,
-            new RunnerConditionalInputRequest(generation, snapshot.LastSequence, "x"),
-            cts.Token);
-        exited.Outcome.ShouldBe(ConditionalInputOutcomes.Exited);
-        runtime.SnapshotBackendWrites().ShouldBeEmpty();
+        await WithHostsAsync(runtime, sessionId, cts.Token, async hosts =>
+        {
+            await hosts.StartAsync(Launch(sessionId, generation));
+            await runtime.KillAsync(sessionId, TimeSpan.FromSeconds(5), cts.Token);
+            var snapshot = await runtime.GetSnapshotAsync(sessionId, CancellationToken.None);
+            var exited = await runtime.SendConditionalInputAsync(
+                sessionId,
+                new RunnerConditionalInputRequest(generation, snapshot.LastSequence, "x"),
+                cts.Token);
+            exited.Outcome.ShouldBe(ConditionalInputOutcomes.Exited);
+            runtime.SnapshotBackendWrites().ShouldBeEmpty();
+        });
+    }
+
+    [Test]
+    public async Task C0531_Failed_assertion_leaves_no_host_behind()
+    {
+        // CARD-0531: a c514 case that fails an assertion must still kill its pty-host and shell.
+        var logRoot = TestSessionLogRoot.Create("c514-gen");
+        await using var runtime = Runtime(logRoot);
+        var sessionId = Guid.NewGuid();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        (int Pid, DateTime StartedAtUtc)? host = null;
+
+        await Should.ThrowAsync<ShouldAssertException>(() => WithHostsAsync(runtime, sessionId, cts.Token, async hosts =>
+        {
+            host = await hosts.StartAsync(Launch(sessionId, SessionGeneration.Normalize(DateTime.UtcNow)));
+            host.ShouldNotBeNull("the session reported a live pty-host");
+            "assertion".ShouldBe("a failure before teardown");
+        }));
+
+        await TestSessionTeardown.AssertHostGoneAsync(host, TimeSpan.FromSeconds(2));
+    }
+
+    private sealed class Hosts(SessionRunnerRuntime runtime, CancellationToken ct)
+    {
+        public List<(int Pid, DateTime StartedAtUtc)?> Started { get; } = [];
+
+        public async Task<(int Pid, DateTime StartedAtUtc)?> StartAsync(RunnerLaunchRequest launch)
+        {
+            var host = TestSessionTeardown.CaptureHost(await runtime.StartAsync(launch, ct));
+            lock (Started) Started.Add(host);
+            return host;
+        }
+    }
+
+    private static async Task WithHostsAsync(
+        SessionRunnerRuntime runtime, Guid sessionId, CancellationToken ct, Func<Hosts, Task> body)
+    {
+        var hosts = new Hosts(runtime, ct);
+        await body(hosts);
+        await runtime.KillAsync(sessionId, TimeSpan.FromSeconds(5), ct);
     }
 
     private static SessionRunnerRuntime Runtime(string logRoot) =>
