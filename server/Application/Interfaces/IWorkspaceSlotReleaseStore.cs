@@ -35,6 +35,12 @@ public interface IWorkspaceSlotReleaseStore
     /// cleared). Returns whether it did.
     /// </summary>
     Task<bool> RearmReleasedAsync(AgentTask task, string pendingPath, CancellationToken ct);
+
+    /// <summary>
+    /// Review 84f428f4 D-2. A requeue that raced the release stamp left the task Queued with its direct slot release stamped:
+    /// one conditional update returns it to <paramref name="pendingPath"/> (slot coordinates and stamp cleared). Returns whether it did.
+    /// </summary>
+    Task<bool> RearmStampedAsync(AgentTask task, string pendingPath, CancellationToken ct);
 }
 
 /// <summary>The current lease's durable warning key and its bounded refusal history.</summary>

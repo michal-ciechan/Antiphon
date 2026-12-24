@@ -1551,9 +1551,15 @@ public sealed partial class AgentTaskDispatcher
         // while the slot is unreleased and unclaimed (the runner still holds the lease for the task). Once the release pass
         // has claimed it the runner may free it at any time, so a requeued attempt waits for the pass to return it to the
         // pending sentinel, which then leases a new slot.
+        // Review 84f428f4 D-2: a requeue saved after the pass stamped the release owes the pass nothing, so the re-arm is made
+        // here from the database state; the next tick leases a new slot.
         if (WindowsSlotCheckout.IsDirectSlot(task) && !WindowsSlotCheckout.DirectSlotHeld(task))
+        {
+            if (task.Status == AgentTaskStatus.Queued && task.RemoteWorkspaceSlotReleasedAt is not null)
+                await _store.WorkspaceSlots.RearmStampedAsync(task, WindowsSlotCheckout.Pending(task.Id), ct);
             return (HoldKind.DirectSlotRearm, DispatchHoldDetails.DirectSlotRearm(
                 task.RemoteWorkspaceSlotId!, task.RemoteWorkspaceSlotGeneration ?? 0, task.RemoteWorkspaceSlotReleasedAt is not null));
+        }
         // CARD-2140 S2: a direct slot preparation in flight holds like a runner mirror does.
         if (string.IsNullOrEmpty(task.RunnerId) && WindowsSlotCheckout.IsPending(task.WorktreePath)
             && _remotePrep is not null && _remotePrep.IsInFlight(task.Id, out var directSince))

@@ -120,5 +120,6 @@ public sealed class WorkspaceSlotReleaseEligibilityTests
             throw new NotSupportedException();
         public Task<bool> ClaimDirectReleaseAsync(AgentTask task, CancellationToken ct) => throw new NotSupportedException();
         public Task<bool> RearmReleasedAsync(AgentTask task, string pendingPath, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> RearmStampedAsync(AgentTask task, string pendingPath, CancellationToken ct) => throw new NotSupportedException();
     }
 }

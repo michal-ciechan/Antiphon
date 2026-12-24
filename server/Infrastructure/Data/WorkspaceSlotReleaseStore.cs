@@ -157,4 +157,14 @@ public sealed class WorkspaceSlotReleaseStore(AppDbContext db) : IWorkspaceSlotR
             .ExecuteUpdateAsync(set => set.SetProperty(t => t.WorktreePath, pendingPath)
                 .SetProperty(t => t.RemoteWorkspaceSlotId, (string?)null)
                 .SetProperty(t => t.RemoteWorkspaceSlotGeneration, (int?)null), ct) == 1;
+
+    public async Task<bool> RearmStampedAsync(AgentTask task, string pendingPath, CancellationToken ct) =>
+        await db.AgentTasks.Where(t => t.Id == task.Id && t.RunnerId == null && t.Status == AgentTaskStatus.Queued
+                && t.RemoteWorkspaceSlotId == task.RemoteWorkspaceSlotId && t.RemoteWorkspaceSlotGeneration == task.RemoteWorkspaceSlotGeneration
+                && t.RemoteWorkspaceSlotReleasedAt != null)
+            .ExecuteUpdateAsync(set => set.SetProperty(t => t.WorktreePath, pendingPath)
+                .SetProperty(t => t.RemoteWorktreePath, (string?)null)
+                .SetProperty(t => t.RemoteWorkspaceSlotId, (string?)null)
+                .SetProperty(t => t.RemoteWorkspaceSlotGeneration, (int?)null)
+                .SetProperty(t => t.RemoteWorkspaceSlotReleasedAt, (DateTime?)null), ct) == 1;
 }
