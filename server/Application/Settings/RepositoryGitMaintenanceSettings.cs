@@ -14,6 +14,17 @@ public sealed class RepositoryGitMaintenanceSettings
     public string RecurringJobId { get; set; } = "antiphon:repository-git-maintenance";
 
     /// <summary>
+    /// The main repositories to maintain, separated by <c>;</c>. Default: Antiphon's own checkout
+    /// <c>C:\src\Antiphon</c> on Windows, and nothing elsewhere (Linux runner mirrors keep their own gc,
+    /// CARD-1817). Other projects' repositories are never maintained or configured unless listed here.
+    /// </summary>
+    public string Repositories { get; set; } = OperatingSystem.IsWindows() ? @"C:\src\Antiphon" : "";
+
+    /// <summary><see cref="Repositories"/> split on <c>;</c>, trimmed, blanks dropped.</summary>
+    public IReadOnlyList<string> RepositoryList() =>
+        Repositories.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+
+    /// <summary>
     /// Five-field daily cron. Default 23:00, before the nightly run takes the native-run lock
     /// (it must start by 01:00 London and may run to 08:00). A busy night defers to the next one.
     /// </summary>

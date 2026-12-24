@@ -206,10 +206,10 @@ public sealed class RepositoryGitMaintenanceTests
         headline.ShouldContain("git maintenance run --task=");
     }
 
-    /// <summary>A failed or timed-out step is reported and the remaining steps still run.</summary>
+    /// <summary>A failed step is reported and the next step still runs; a timed-out step stops the repository.</summary>
     [Test]
     [Timeout(30_000)]
-    public async Task C2711_failed_and_timed_out_steps_are_reported_and_the_rest_still_run()
+    public async Task C2711_failed_step_is_reported_and_a_timed_out_step_stops_the_repository()
     {
         using var root = new TempRoot();
         var repo = root.Repository("main");
@@ -227,7 +227,77 @@ public sealed class RepositoryGitMaintenanceTests
 
         row.Outcome.ShouldBe("failed");
         row.Reason.ShouldBe("commit-graph:exit=128,loose-objects:timeout");
-        process.Calls.Count.ShouldBe(6);
+        process.Calls.Select(c => c.Arguments[^1]).ShouldBe(
+            ["false", "0", "--task=pack-refs", "--task=commit-graph", "--task=loose-objects"], "incremental-repack does not start");
+    }
+
+    /// <summary>A step stopped by its limit or by cancellation (a server shutdown) stops the repository and records
+    /// the locks under .git written since it started; the attention item names each at once. A lock older than the
+    /// step is not named, and no lock is deleted. Deleting the named lock clears the item.</summary>
+    [Test]
+    [Timeout(30_000)]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2711_stopped_step_stops_the_repository_and_names_the_locks_it_left_at_once(bool cancelled)
+    {
+        using var root = new TempRoot();
+        var repo = root.Repository("main");
+        var oldLock = Path.Combine(repo, ".git", "index.lock");
+        root.File(oldLock);
+        File.SetLastWriteTimeUtc(oldLock, DateTime.UtcNow.AddHours(-1));
+        var packedRefsLock = Path.Combine(repo, ".git", "packed-refs.lock");
+        using var cts = new CancellationTokenSource();
+        var process = new RecordingProcess
+        {
+            Result = args =>
+            {
+                if (args[^1] != "--task=pack-refs")
+                    return new GitMaintenanceProcessResult(0, false);
+                root.File(packedRefsLock);
+                if (!cancelled)
+                    return new GitMaintenanceProcessResult(-1, true);
+                cts.Cancel();
+                throw new OperationCanceledException(cts.Token);
+            },
+        };
+        var state = new RepositoryGitMaintenanceState(Options.Create(new RepositoryGitMaintenanceSettings()), TimeProvider.System);
+
+        try { await Service(new FakeStore([repo]), process, state: state).RunAsync(cts.Token); }
+        catch (OperationCanceledException) when (cancelled) { }
+
+        var row = state.Last.ShouldHaveSingleItem();
+        row.Outcome.ShouldBe("failed");
+        row.Reason.ShouldBe(cancelled ? "pack-refs:cancelled" : "pack-refs:timeout");
+        row.LeftLocks.ShouldBe([packedRefsLock]);
+        process.Calls.Select(c => c.Arguments[^1]).ShouldBe(["false", "0", "--task=pack-refs"], "no later step starts");
+        File.Exists(packedRefsLock).ShouldBeTrue("a lock is never deleted automatically");
+        File.Exists(oldLock).ShouldBeTrue();
+        var item = state.Attention().ShouldHaveSingleItem();
+        item.Kind.ShouldBe(AttentionKind.RepositoryMaintenanceNeeded);
+        item.Headline.ShouldContain(packedRefsLock);
+        item.Headline.ShouldNotContain(oldLock);
+
+        File.Delete(packedRefsLock);
+        state.Attention().ShouldBeEmpty("the left locks are read live");
+    }
+
+    /// <summary>Only the repositories in RepositoryGitMaintenance:Repositories are maintained: another project's
+    /// repository that is not listed gets no git call, so its config is never written.</summary>
+    [Test]
+    [Timeout(30_000)]
+    public async Task C2711_an_unlisted_project_repository_is_untouched()
+    {
+        using var root = new TempRoot();
+        var listed = root.Repository("antiphon");
+        var unlisted = root.Repository("other-project");
+        var process = new RecordingProcess();
+
+        var rows = await Service(new FakeStore([listed, unlisted]), process,
+            new RepositoryGitMaintenanceSettings { Repositories = listed }).RunAsync(CancellationToken.None);
+
+        rows.ShouldHaveSingleItem().Repository.ShouldBe(listed);
+        process.Calls.ShouldNotBeEmpty();
+        process.Calls.Select(c => c.Repository).Distinct().ShouldBe([listed]);
     }
 
     /// <summary>Real git on a small generated repository: the config is written, refs are packed, a
@@ -250,7 +320,7 @@ public sealed class RepositoryGitMaintenanceTests
         var row = (await new RepositoryGitMaintenanceService(new FakeStore([repo]),
                 new GitMaintenanceProcess(NullLogger<GitMaintenanceProcess>.Instance),
                 new RepositoryGitMaintenanceState(Options.Create(new RepositoryGitMaintenanceSettings()), TimeProvider.System),
-                Options.Create(new RepositoryGitMaintenanceSettings { ReleaseLaneLockPath = "" }), TimeProvider.System,
+                Options.Create(new RepositoryGitMaintenanceSettings { ReleaseLaneLockPath = "", Repositories = repo }), TimeProvider.System,
                 NullLogger<RepositoryGitMaintenanceService>.Instance)
             .RunAsync(CancellationToken.None)).ShouldHaveSingleItem();
 
@@ -340,7 +410,7 @@ public sealed class RepositoryGitMaintenanceTests
         await using var provider = services.BuildServiceProvider();
         var repo = "/c2711/" + Guid.NewGuid().ToString("N");
         provider.GetRequiredService<RepositoryGitMaintenanceState>()
-            .Record([new RepositoryGitMaintenanceObservation(repo, "ran", null, 0, 2, 0, DateTimeOffset.UtcNow)]);
+            .Record([new RepositoryGitMaintenanceObservation(repo, "ran", null, 0, 2, 0, DateTimeOffset.UtcNow, [])]);
 
         await using var scope = provider.CreateAsyncScope();
         var feed = await scope.ServiceProvider.GetRequiredService<AttentionService>()
@@ -354,6 +424,8 @@ public sealed class RepositoryGitMaintenanceTests
         RepositoryGitMaintenanceSettings? settings = null, RepositoryGitMaintenanceState? state = null)
     {
         settings ??= new RepositoryGitMaintenanceSettings();
+        if (settings.Repositories == new RepositoryGitMaintenanceSettings().Repositories)
+            settings.Repositories = string.Join(';', store.Repositories);
         if (settings.ReleaseLaneLockPath.StartsWith(@"C:\Antiphon", StringComparison.Ordinal))
             settings.ReleaseLaneLockPath = "";
         var options = Options.Create(settings);
@@ -414,6 +486,7 @@ public sealed class RepositoryGitMaintenanceTests
     {
         public Func<int, IReadOnlyList<(AgentTaskLandRequest, AgentTaskLanding?)>> Lands { get; init; } = _ => [];
         public int LandReads { get; private set; }
+        public IReadOnlyList<string> Repositories => repositories;
 
         public Task<IReadOnlyList<string>> ListProjectRepositoriesAsync(CancellationToken ct) => System.Threading.Tasks.Task.FromResult(repositories);
 
@@ -456,9 +529,6 @@ public sealed class RepositoryGitMaintenanceTests
             System.IO.File.WriteAllText(path, "");
         }
 
-        public void Dispose()
-        {
-            try { Directory.Delete(Path, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-        }
+        public void Dispose() => ReadOnlyDirectory.Delete(Path);
     }
 }

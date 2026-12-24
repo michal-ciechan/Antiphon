@@ -8,9 +8,11 @@ using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Application.Services;
 
-/// <summary>One repository after a nightly pass: what the pass did and the counts it left.</summary>
+/// <summary>One repository after a nightly pass: what the pass did, the counts it left, and the
+/// <c>*.lock</c> files under <c>.git</c> written during a step that was stopped by its limit or by cancellation.</summary>
 public sealed record RepositoryGitMaintenanceObservation(
-    string Repository, string Outcome, string? Reason, int LooseObjects, int Packs, int LooseRefs, DateTimeOffset ObservedAt);
+    string Repository, string Outcome, string? Reason, int LooseObjects, int Packs, int LooseRefs, DateTimeOffset ObservedAt,
+    IReadOnlyList<string> LeftLocks);
 
 /// <summary>
 /// CARD-2711. Nightly git maintenance of each main repository the server knows: <c>pack-refs</c>,
@@ -57,7 +59,7 @@ public sealed class RepositoryGitMaintenanceService(
 
             var gitDir = Path.Combine(repository, ".git");
             var row = new RepositoryGitMaintenanceObservation(repository, result.Outcome, result.Reason,
-                CountLooseObjects(gitDir), CountPacks(gitDir), CountLooseRefs(gitDir), clock.GetUtcNow());
+                CountLooseObjects(gitDir), CountPacks(gitDir), CountLooseRefs(gitDir), clock.GetUtcNow(), []);
             logger.LogInformation(
                 "Repository git maintenance repo={Repository} outcome={Outcome} reason={Reason} looseObjects={LooseObjects} packs={Packs} looseRefs={LooseRefs}",
                 row.Repository, row.Outcome, row.Reason ?? "", row.LooseObjects, row.Packs, row.LooseRefs);
