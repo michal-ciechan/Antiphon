@@ -1481,8 +1481,10 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             if (terminal && (headLogTip is null || headLogTip != requiredHead))
                 return new("terminal commit history is unreadable");
 
-            var missing = await SlotGitAsync(owned.Path, ct, ["--no-replace-objects", "rev-list", "--max-count=1",
-                .. shas.Order(StringComparer.Ordinal).Select(sha => sha + "^{commit}"), "--not", "--remotes=origin"]);
+            // N-4: on stdin, so a long history cannot pass the Windows command-line limit. --stdin precedes --not.
+            var missing = await SlotGitWithInputAsync(owned.Path,
+                string.Concat(shas.Order(StringComparer.Ordinal).Select(sha => sha + "^{commit}\n")), ct,
+                "--no-replace-objects", "rev-list", "--max-count=1", "--stdin", "--not", "--remotes=origin");
             if (missing.ExitCode != 0)
                 return new("unpushed check failed: rev-list");
             var commit = missing.Stdout.Trim();
@@ -2824,6 +2826,10 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             return (1, "", "Git returned a path which is not valid UTF-8");
         }
     }
+
+    private Task<(int ExitCode, string Stdout, string Stderr)> SlotGitWithInputAsync(
+        string workingDirectory, string standardInput, CancellationToken ct, params string[] args) =>
+        _service.GitWithInputAsync(workingDirectory, standardInput, ct, ["-c", "core.longpaths=true", .. args]);
 
     private async Task<(int ExitCode, string Stdout, string Stderr)> RepositoryGitAsync(CancellationToken ct, params string[] args)
     {
