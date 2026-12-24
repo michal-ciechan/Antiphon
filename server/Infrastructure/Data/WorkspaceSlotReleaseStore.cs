@@ -25,8 +25,13 @@ public sealed class WorkspaceSlotReleaseStore(AppDbContext db) : IWorkspaceSlotR
         let runner = "runner '" + runnerId + "' "
         let prefix = attempt + " on " + runner + "preparation "
         from binding in db.TaskWorktreeMirrorBindings
-            .Where(b => b.TaskId == t.Id && b.Attempt == t.Attempt && b.RunnerId == runnerId
-                && (lease == null || lease.Detail == prefix + b.PreparationId.ToString()))
+            .Where(b => b.TaskId == t.Id && b.RunnerId == runnerId
+                && (b.Attempt == t.Attempt && (lease == null || lease.Detail == prefix + b.PreparationId.ToString())
+                    // CARD-2140 S3a D-1: a requeued direct slot keeps the attempt that leased it. The dispatcher never
+                    // launches the new attempt there, so the lease still names the binding to release.
+                    || t.RunnerId == null && lease != null && lease.Detail == "slot " + t.RemoteWorkspaceSlotId + " generation "
+                        + (t.RemoteWorkspaceSlotGeneration ?? 0).ToString() + " task attempt " + b.Attempt.ToString() + " on "
+                        + runner + "preparation " + b.PreparationId.ToString()))
             .DefaultIfEmpty()
         let ambiguous = lease != null ? binding == null :
             db.TaskWorktreeMirrorBindings.Any(b => b.TaskId == t.Id && b.Attempt == t.Attempt
@@ -123,4 +128,18 @@ public sealed class WorkspaceSlotReleaseStore(AppDbContext db) : IWorkspaceSlotR
         db.AgentTasks.AsNoTracking().AnyAsync(t => t.FollowUpOfTaskId == taskId && statuses.Contains(t.Status), ct);
 
     public void AddEvent(AgentTaskEvent taskEvent) => db.AgentTaskEvents.Add(taskEvent);
+
+    public async Task<bool> StampReleasedAsync(AgentTask task, DateTime at, string? retiredPath, CancellationToken ct)
+    {
+        var rows = db.AgentTasks.Where(t => t.Id == task.Id && t.Attempt == task.Attempt && t.RunnerId == task.RunnerId
+            && t.RemoteWorkspaceSlotId == task.RemoteWorkspaceSlotId && t.RemoteWorkspaceSlotGeneration == task.RemoteWorkspaceSlotGeneration
+            && t.RemoteWorkspaceSlotReleasedAt == null
+            && (t.Status == AgentTaskStatus.Succeeded || t.Status == AgentTaskStatus.Failed || t.Status == AgentTaskStatus.Canceled));
+        var stamped = retiredPath is null
+            ? await rows.ExecuteUpdateAsync(set => set.SetProperty(t => t.RemoteWorkspaceSlotReleasedAt, at)
+                .SetProperty(t => t.RemoteWorktreePath, (string?)null), ct)
+            : await rows.ExecuteUpdateAsync(set => set.SetProperty(t => t.RemoteWorkspaceSlotReleasedAt, at)
+                .SetProperty(t => t.RemoteWorktreePath, (string?)null).SetProperty(t => t.WorktreePath, retiredPath), ct);
+        return stamped == 1;
+    }
 }
