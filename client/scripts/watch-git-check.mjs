@@ -4,8 +4,10 @@
 // Git writes a changed file by unlinking it and creating a new one. A native per-file watch stays on
 // the dead inode, so it sees the first replacement and nothing after it. This check builds a scratch
 // Git repo holding this client's real vite.config.ts (and the module it imports) plus a tiny app, starts
-// the real watcher there, moves the checkout twice (merge --ff-only, then reset --hard), each time
-// changing the same .tsx file, and requires the served bundle to carry the new content after each move.
+// the real watcher there, moves the checkout four times (alternating merge --ff-only and reset --hard),
+// each time changing the same .tsx file, and requires the served bundle to carry the new content after
+// each move. Without polling the watcher usually goes deaf at the second move and stays deaf; on this
+// Linux host one base run in six saw both of two moves, so the check makes four.
 // It also resolves the same config without the env var: a plain `vite build` must not watch and the dev
 // server must not poll, so only the watcher pays for polling.
 //
@@ -67,7 +69,7 @@ function createRepo(root) {
   writeFileSync(join(root, 'index.html'), '<!doctype html><html><body><script type="module" src="/src/main.tsx"></script></body></html>\n')
   writeFileSync(join(root, 'src', 'main.tsx'), "import { marker } from './a'\ndocument.body.textContent = marker\n")
   git(root, 'init', '-q', '-b', 'main')
-  const tags = ['v1', 'v2', 'v3']
+  const tags = ['v1', 'v2', 'v3', 'v4', 'v5']
   for (const v of tags) {
     writeFileSync(join(root, 'src', 'a.tsx'), markerSource(v))
     git(root, 'add', '-A')
@@ -121,15 +123,15 @@ async function main() {
     child.stderr.on('data', (d) => (log += d))
     const builds = () => (log.match(/built in \d+/g) ?? []).length
 
-    const steps = [
-      ['initial build', 'v1', () => {}],
-      ['git merge --ff-only v2', 'v2', () => git(root, 'merge', '-q', '--ff-only', 'v2')],
-      ['git reset --hard v3', 'v3', () => git(root, 'reset', '-q', '--hard', 'v3')],
-    ]
+    const steps = [['initial build', 'v1', () => {}]]
+    for (const [i, v] of ['v2', 'v3', 'v4', 'v5'].entries()) {
+      const args = i % 2 === 0 ? ['merge', '-q', '--ff-only', v] : ['reset', '-q', '--hard', v]
+      steps.push([`git ${args.filter((a) => a !== '-q').join(' ')}`, v, () => git(root, ...args)])
+    }
     for (const [name, v, move] of steps) {
       move()
       const failure = await waitForMarker(root, v, child)
-      console.log(`${failure ? 'RED  ' : 'GREEN'} ${name}: ${failure ?? `served bundle carries card0379-marker-${v}`} (builds=${builds()})`)
+      console.log(`${failure ? 'RED  ' : 'GREEN'} ${name}: ${failure ?? `served bundle carries card0379-marker-${v}`} (builds logged so far=${builds()})`)
       if (failure) {
         console.log('--- watcher output ---\n' + log.trim())
         return 1
