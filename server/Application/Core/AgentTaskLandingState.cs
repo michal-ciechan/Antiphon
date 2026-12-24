@@ -39,7 +39,7 @@ public sealed class AgentTaskLandingState
             (LandPhase.PublicationConfirmed, LandPhase.CleanupStarted) => HasPublication(operation)
                 && operation.CleanupStartedAt is not null && operation.ExpectedDeletionSha == ExpectedDeletion(operation),
             (LandPhase.CleanupStarted, LandPhase.Complete) => HasPublication(operation)
-                && (operation.SourceDesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly || WindowsSlotCheckout.IsReleased(operation.WorktreePath)
+                && (operation.SourceDesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly || DirectSlotLandSource.Is(operation.WorktreePath)
                     ? operation.DesktopCleanupDisposition == DesktopCleanupDisposition.NotRequired
                         && !operation.DirectoryRemoved && !operation.RegistrationRemoved && !operation.BranchRemoved
                     : operation.DirectoryRemoved && operation.RegistrationRemoved && operation.BranchRemoved),
@@ -149,7 +149,7 @@ public sealed class AgentTaskLandingState
         && (operation.SourceDesktopWorkspaceKind == DesktopWorkspaceKind.Checkout
             ? operation.SourceTaskRefWorkspaceBindingId is null && (!string.IsNullOrWhiteSpace(operation.GitDirectory)
                 // CARD-2140 S3a: a direct slot lands from its branch and has no source git directory.
-                || WindowsSlotCheckout.IsReleased(operation.WorktreePath) && operation.GitDirectory is null
+                || DirectSlotLandSource.Is(operation.WorktreePath) && operation.GitDirectory is null
                     && operation.SchemaVersion == 3 && operation.RecoveryMode == LandRecoveryMode.None)
             : operation.SourceDesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly && operation.SchemaVersion == 3
                 && operation.SourceTaskRefWorkspaceBindingId is Guid binding && binding != Guid.Empty

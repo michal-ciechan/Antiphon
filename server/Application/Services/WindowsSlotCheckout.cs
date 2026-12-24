@@ -31,13 +31,10 @@ public static class WindowsSlotCheckout
     public static bool IsDirectSlot(AgentTask task) =>
         string.IsNullOrEmpty(task.RunnerId) && task.RemoteWorkspaceSlotId is not null;
 
-    /// <summary>CARD-2140 S3a. The non-path value a released direct slot task's <see cref="AgentTask.WorktreePath"/> is retired to.</summary>
-    public const string ReleasedPrefix = "windows-slot-released:";
+    /// <summary>CARD-2140 S3a. The value a released direct slot task's <see cref="AgentTask.WorktreePath"/> is retired to.</summary>
+    public static string Released(Guid taskId) => DirectSlotLandSource.For(taskId);
 
-    public static string Released(Guid taskId) => ReleasedPrefix + taskId.ToString("N");
-
-    public static bool IsReleased(string? path) =>
-        path?.StartsWith(ReleasedPrefix, StringComparison.Ordinal) == true;
+    public static bool IsReleased(string? path) => DirectSlotLandSource.Is(path);
 
     /// <summary>
     /// CARD-2140 S3a. The path land uses for the task's source. A direct slot lands from its branch and the observed
