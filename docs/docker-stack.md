@@ -1237,8 +1237,9 @@ the ledger's `quarantinedDirectories`. Never remove one by hand: the phone-home 
 `WorkspaceSlotQuarantineRelease` (`Pushed`, `AcceptLoss` with the diff retained under
 `/work/retained/quarantine/<dirId>/`, or `Removed` after fixing a blocker) handles operator releases. Use
 `scripts\antiphon.cmd workspace-slots release --runner <id> --dir-id <dirId> --disposition Pushed --reason "..."` (CARD-1960;
-`Removed` deletes with no check, so release published residue as `Pushed`). A custody
-quarantine with unpublished work still refuses a CARD-1008 recycle; a filesystem quarantine whose content
+release published residue as `Pushed`). `Removed` is refused while the directory exists and its history is not
+proved published or its identity is broken (CARD-2689); repair the identity, or use an operator-only `AcceptLoss`.
+A custody quarantine with unpublished work still refuses a CARD-1008 recycle; a filesystem quarantine whose content
 is published passes it. The slot ledger and quarantined directories must be read before a temp-runner
 drain (CARD-0831).
 
