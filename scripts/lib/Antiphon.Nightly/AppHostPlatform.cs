@@ -47,6 +47,12 @@ namespace Antiphon.Nightly
         public bool Registered => State == "Enabled" || State == "Disabled";
     }
 
+    /// <summary>
+    /// CARD-0427: a Scheduled Task's run as restart-apphost reads it: Running (TASK_STATE 4), the last run time (UTC) and the
+    /// last result. A missing task is (false, null, null); an unreadable one, or off Windows, is all null.
+    /// </summary>
+    public sealed record AppHostTaskRun(bool? Running, DateTime? LastRunUtc, int? LastResult);
+
     /// <summary>A started child (the dev-aspire launch, the AppHost wrapper): its id, whether it has exited, its exit code, and a forced stop.</summary>
     public interface IAppHostChild
     {
@@ -128,6 +134,9 @@ namespace Antiphon.Nightly
 
         /// <summary>The named task is Running; null when the task inventory cannot be read.</summary>
         bool? TaskRunning(string name);
+
+        /// <summary>CARD-0427: the named task's Running state, last run time and last result (see AppHostTaskRun).</summary>
+        AppHostTaskRun TaskRun(string name);
 
         /// <summary>Enable-ScheduledTask or Disable-ScheduledTask. Throws when it fails.</summary>
         void SetTaskEnabled(string name, bool enabled);
@@ -325,6 +334,13 @@ namespace Antiphon.Nightly
         {
             if (!OperatingSystem.IsWindows()) return null;
             return AppHostTasks.Running(name);
+        }
+
+        /// <inheritdoc />
+        public AppHostTaskRun TaskRun(string name)
+        {
+            if (!OperatingSystem.IsWindows()) return new AppHostTaskRun(null, null, null);
+            return AppHostTasks.LastRun(name);
         }
 
         /// <inheritdoc />
@@ -611,6 +627,27 @@ namespace Antiphon.Nightly
             catch (Exception e) when (e is COMException || e is TargetInvocationException || e is InvalidCastException || e is FormatException || e is MissingMethodException || e is UnauthorizedAccessException)
             {
                 return null;
+            }
+        }
+
+        /// <summary>
+        /// CARD-0427: Running, LastRunTime (local time from the service, made UTC) and LastTaskResult; (false, null, null) when
+        /// the task does not exist, all null when it cannot be read.
+        /// </summary>
+        public static AppHostTaskRun LastRun(string name)
+        {
+            try
+            {
+                var task = Find(name);
+                if (task == null) return new AppHostTaskRun(false, null, null);
+                var running = Convert.ToInt32(Get(task, "State"), CultureInfo.InvariantCulture) == 4;
+                var lastRun = Convert.ToDateTime(Get(task, "LastRunTime"), CultureInfo.InvariantCulture).ToUniversalTime();
+                var result = unchecked((int)Convert.ToInt64(Get(task, "LastTaskResult"), CultureInfo.InvariantCulture));
+                return new AppHostTaskRun(running, lastRun, result);
+            }
+            catch (Exception e) when (e is COMException || e is TargetInvocationException || e is InvalidCastException || e is FormatException || e is MissingMethodException || e is UnauthorizedAccessException || e is OverflowException)
+            {
+                return new AppHostTaskRun(null, null, null);
             }
         }
 

@@ -32,6 +32,8 @@ internal sealed class AppHostWorld : IAppHostPlatform, IDevStackSeams, IDisposab
             .Reply(arguments => arguments.Contains("status"), call => new NightlyGitResult(0, TrackedEdits ? " M server/Program.cs\n" : ""))
             .Reply(arguments => arguments.Contains("--git-path"), call => IndexLockPath == null ? new NightlyGitResult(128, "fatal: no index") : new NightlyGitResult(0, IndexLockPath + Environment.NewLine));
         MainWorktree = Root;
+        // CARD-0427: restart-apphost relaunches through the logon task, so the default machine has it registered and Ready.
+        Tasks[AppHost.LogonTaskName] = new AppHostTaskInfo("Enabled", "State=Ready");
     }
 
     public FakeGit Git { get; }
@@ -132,6 +134,18 @@ internal sealed class AppHostWorld : IAppHostPlatform, IDevStackSeams, IDisposab
     public Dictionary<string, AppHostTaskInfo> Tasks { get; } = new();
 
     public bool? LogonTaskRunning { get; set; } = false;
+
+    /// <summary>CARD-0427: the logon task's last run time (UTC; null: never run).</summary>
+    public DateTime? LogonTaskLastRunUtc { get; set; }
+
+    /// <summary>CARD-0427: the logon task's last result (null: none).</summary>
+    public int? LogonTaskLastResult { get; set; }
+
+    /// <summary>CARD-0427: TaskRun answers served before the properties above, one per read.</summary>
+    public Queue<AppHostTaskRun> TaskRunAnswers { get; } = new();
+
+    /// <summary>CARD-0427: the answer of schtasks.exe /Run (default exit 0).</summary>
+    public AppHostCommandResult TaskStartResult { get; set; } = new(false, 0, "SUCCESS: Attempted to run the scheduled task \"Antiphon AppHost\".");
 
     public List<(string Message, bool Information)> Events { get; } = [];
 
@@ -305,7 +319,25 @@ internal sealed class AppHostWorld : IAppHostPlatform, IDevStackSeams, IDisposab
     public AppHostCommandResult Run(string file, IReadOnlyList<string> arguments, int timeoutSec)
     {
         Record("run " + file + " " + string.Join(" ", arguments));
+        if (file == "schtasks.exe" && arguments.Count > 0 && arguments[0] == "/Run") return StartTask();
+        if (file == "schtasks.exe" && arguments.Count > 0 && arguments[0] == "/End")
+        {
+            Record("task-end");
+            return new AppHostCommandResult(false, 0, "");
+        }
         return Commands?.Invoke(file, arguments) ?? new AppHostCommandResult(false, 0, "");
+    }
+
+    // CARD-0427: schtasks /Run of the logon task. A started task runs until ChildExit is set (then its result is ChildExit);
+    // the launch itself is OnLaunch, as for StartCli.
+    private AppHostCommandResult StartTask()
+    {
+        if (TaskStartResult.TimedOut || TaskStartResult.ExitCode != 0) return TaskStartResult;
+        LogonTaskLastRunUtc = UtcNow;
+        LogonTaskRunning = ChildExit == null;
+        LogonTaskLastResult = ChildExit ?? 0x41301;
+        OnLaunch?.Invoke(this);
+        return TaskStartResult;
     }
 
     public AppHostTaskInfo Task(string name)
@@ -318,6 +350,13 @@ internal sealed class AppHostWorld : IAppHostPlatform, IDevStackSeams, IDisposab
     {
         Record("task-running " + name);
         return LogonTaskRunning;
+    }
+
+    public AppHostTaskRun TaskRun(string name)
+    {
+        Record("task-run " + name);
+        if (TaskRunAnswers.Count > 0) return TaskRunAnswers.Dequeue();
+        return new AppHostTaskRun(LogonTaskRunning, LogonTaskLastRunUtc, LogonTaskLastResult);
     }
 
     public void SetTaskEnabled(string name, bool enabled)
