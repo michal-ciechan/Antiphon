@@ -1397,7 +1397,7 @@ public sealed partial class WorktreeManager : IWorktreeManager
             await process.WaitForExitAsync(CancellationToken.None);
             journal?.Exited(process);
             _cardFiles?.NoteServerGit(workingDirectory, arguments);
-            throw new TimeoutException(
+            throw new GitCommandTimeoutException(
                 $"git {string.Join(" ", arguments)} timed out after {budget.TotalSeconds:0}s in {workingDirectory}");
         }
         catch (OperationCanceledException)

@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
@@ -308,7 +309,9 @@ public sealed partial class AgentTaskDispatcherStore(
     public bool IsAdmissionStorageFailure(Exception ex)
     {
         for (var current = ex; current is not null; current = current.InnerException)
-            if (current is NpgsqlException or DbUpdateException or TimeoutException)
+            // A killed git child is a dispatch failure, not a storage fault to retry.
+            if (current is NpgsqlException or DbUpdateException
+                || current is TimeoutException and not GitCommandTimeoutException)
                 return true;
         return false;
     }
