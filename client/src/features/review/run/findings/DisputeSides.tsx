@@ -12,7 +12,7 @@ import { fmtAgo } from '../../reviewFormat'
 import type { Draft } from './drafts'
 import { twoSides, type ExplainedFinding } from './dispute'
 import classes from './Findings.module.css'
-import { isBlocking, type RowRuling, type Ruling } from './rulings'
+import { isBlocker, isBlocking, type RowRuling, type Ruling } from './rulings'
 
 function Side({ label, color, points, first, login, now }: {
   label: string
@@ -105,7 +105,7 @@ export function DisputeSides({ finding: f, claim, subject, draft, onDraft, rulin
     if (ruling) ruling.set(undo ? undefined : next === 'drop' ? { verdict: 'drop', reason } : { verdict: 'fix' })
     else if (undo) onDraft(undefined)
     else if (next === 'fix') onDraft({ action: 'Reply', text: 'Ruling: the finding stands. Please fix it.' })
-    else onDraft(isBlocking(f) ? { action: 'NotABlocker', reasonCategory: reason, text: `Ruling: ${firstName} is right.` }
+    else onDraft(isBlocker(f) ? { action: 'NotABlocker', reasonCategory: reason, text: `Ruling: ${firstName} is right.` }
       : { action: 'Dismiss', reasonCategory: reason, scope: 'Instance', text: `Ruling: ${firstName} is right.` })
   }
   const blocks = isBlocking(f)
@@ -119,13 +119,13 @@ export function DisputeSides({ finding: f, claim, subject, draft, onDraft, rulin
         <Paper withBorder p={8} mt={8} radius="sm">
           <Group justify="space-between" gap={8} wrap="wrap">
             <Group gap={6} wrap="wrap">
-              {unbuilt && <Tooltip multiline w={260} label={blocks ? 'The finding blocks, so its dispute does too.'
+              <Tooltip multiline w={260} label={blocks ? 'The finding blocks, so its dispute does too.'
                 : 'Only a dispute about a finding that blocks stops the merge.'}>
                 <Badge size="sm" variant="light" tt="none" color={blocks ? 'danger' : 'gray'}
                   leftSection={blocks ? <TbLock size={11} /> : <TbLockOpen size={11} />}>
                   {blocks ? 'stops the merge' : 'does not stop the merge'}
                 </Badge>
-              </Tooltip>}
+              </Tooltip>
               {!mayRule && (
                 <Group gap={4} wrap="nowrap">
                   <PersonChip login={sides.person.login} displayName={sides.person.name} size="xs" />

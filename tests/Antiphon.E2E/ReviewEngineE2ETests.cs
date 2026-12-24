@@ -140,10 +140,11 @@ public class ReviewEngineE2ETests
             await Expect(submit).ToContainTextAsync($"Save 1 reply in Antiphon as {ReviewEngineScenario.AuthorName}");
             await submit.ClickAsync();
             await Expect(author.GetByText("Saved 1 reply")).ToBeVisibleAsync(new() { Timeout = 15_000 });
-            // An answered finding folds under "Decided" in the list; the open one keeps showing, with its thread behind one line.
+            // It stops the merge, so a promise to fix it leaves it under "Must fix" until it is fixed. Its thread is behind one line.
             await author.GetByTestId("review-finding-thread-toggle").ClickAsync();
             await Expect(author.GetByTestId("review-finding-thread")).ToContainTextAsync(Reply, new() { Timeout = 15_000 });
-            await author.GetByTestId("finding-group-done").ClickAsync();
+            await Expect(author.GetByTestId("finding-group-must")).ToBeVisibleAsync();
+            await Expect(author.GetByTestId("finding-group-done")).ToHaveCountAsync(0);
             await Expect(author.GetByTestId("answer-fix-F1")).ToHaveAttributeAsync("aria-pressed", "true", new() { Timeout = 15_000 });
 
             // A local host has no thread: the executor settles the reply as not applicable.

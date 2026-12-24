@@ -197,6 +197,7 @@ interface ReviewFindingDto {
   verification?: ReviewVerification | null; verifierFacts?: number | null; placedBy?: 'reviewer' | 'facts' | null /* GitHub #155 */
   /* GitHub #167: where publish put it, read from the stored placement (#155); a finding posted before that is read from its thread */
   placement: 'inline' | 'summary' | 'belowBar' | 'notPosted' /* notPosted: not placed yet, or another reviewer's imported thread */
+  blocksMerge?: boolean /* on the findings list: this finding holds the bot's approval now, by the rule the approval step uses; absent on a response's own result */
   placementReason: string /* the bar's rule that decided it; says when it was kept in Antiphon (a dry run) */
   roundBar: { round: number; row: number /* the rounds.post row */; minSeverity: string; minConfidence: number; placementScore: string
              nitsInline: boolean; maxNits: number | null; score: number; scoredBy: 'reviewer' | 'facts' } | null /* from the run's stamped policy, else the instance policy */

@@ -18,6 +18,16 @@ describe('rulings on findings', () => {
     expect(approveProblem(summarise(all, { [id('F1')]: { verdict: 'fix' } }))).toBe('You asked for F1 to be fixed.')
   })
 
+  it('goes by what the server says stops the merge, not by severity', () => {
+    const said = all.map((f) => ({ ...f, blocksMerge: f.key === 'F3' }))
+    const sum = summarise(said, {})
+    expect(keys(sum.missing)).toEqual(['F3'])
+    expect(keys(sum.left)).toContain('F1')
+    expect(keys(groupByMeaning(said).groups[0].items)).toEqual(['F3'])
+    // "Not a blocker" is about severity: letting a major go is a dismissal, whatever it stops.
+    expect(dropResponses(said, { [id('F3')]: { verdict: 'drop' } }, none)[0].action).toBe('Dismiss')
+  })
+
   it('records what was let go with its reason, and a blocker as not a blocker', () => {
     const rulings: Rulings = { [id('F1')]: { verdict: 'drop', reason: 'AcceptedRisk', text: 'One merchant until January' },
       [id('F6')]: { verdict: 'drop' }, [id('F3')]: { verdict: 'fix' } }

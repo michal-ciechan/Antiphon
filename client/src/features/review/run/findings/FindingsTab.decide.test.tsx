@@ -28,10 +28,11 @@ beforeEach(() => {
 })
 afterEach(() => forceReviewApiMode(null))
 
-const show = (viewer = HUGO, patch: Partial<typeof gate> = {}, open?: string, suggestions: 'all' | ReadonlySet<string> = new Set()) =>
+const show = (viewer = HUGO, patch: Partial<typeof gate> = {}, open?: string, suggestions: 'all' | ReadonlySet<string> = new Set(),
+  findings = REFUND_FINDINGS) =>
   renderWithProviders(
     <SuggestionContext.Provider value={suggestions}>
-      <FindingsTab run={{ ...run, gates: [{ ...gate, ...patch }] }} findings={REFUND_FINDINGS} viewer={viewer} now={NOW}
+      <FindingsTab run={{ ...run, gates: [{ ...gate, ...patch }] }} findings={findings} viewer={viewer} now={NOW}
         initialFindingKey={open} />
     </SuggestionContext.Provider>,
   )
@@ -67,6 +68,15 @@ test('the author answers in the same place and cannot decide', async () => {
   expect(screen.getByTestId('decision-blocked')).toHaveTextContent("authors can't decide their own review.")
   await user.click(screen.getByTestId('answer-fix-F1'))
   expect(screen.getByTestId('review-submit-replies')).toHaveTextContent('Post 1 reply')
+})
+
+test('a dispute says whether it stops the merge, by the server\'s word and not the severity', () => {
+  const says = (blocksMerge: boolean) => REFUND_FINDINGS.map((f) => (f.key === 'F3' ? { ...f, blocksMerge } : f))
+  const { unmount } = show(HUGO, {}, 'F3', new Set(), says(true))
+  expect(screen.getByTestId('dispute-sides')).toHaveTextContent('stops the merge')
+  unmount()
+  show(HUGO, {}, 'F3', new Set(), says(false))
+  expect(screen.getByTestId('dispute-sides')).toHaveTextContent('does not stop the merge')
 })
 
 test('settling a dispute for the person rules on the finding', async () => {
@@ -136,7 +146,6 @@ test('the page offers and promises nothing the server cannot do yet', async () =
   const user = userEvent.setup()
   const { unmount } = show(HUGO, {}, 'F3')
   const sides = screen.getByTestId('dispute-sides')
-  expect(sides).not.toHaveTextContent('stop the merge')
   await user.click(within(sides).getByTestId('dispute-drop'))
   expect(screen.queryByTestId('suggest-rule')).toBeNull()
   expect(screen.queryByText(/covers small later pushes/)).toBeNull()
@@ -150,7 +159,6 @@ test('later: a won dispute offers a rule', async () => {
   const user = userEvent.setup()
   show(HUGO, {}, 'F3', LATER)
   const sides = screen.getByTestId('dispute-sides')
-  expect(sides).toHaveTextContent('does not stop the merge')
   await user.click(within(sides).getByTestId('dispute-drop'))
   expect(within(sides).getByTestId('suggest-rule')).toBeInTheDocument()
 })

@@ -21,8 +21,10 @@ export interface RowRuling {
 
 const UNSETTLED = ['Open', 'Disputed', 'WillFix']
 export const isUnsettled = (f: ReviewFindingDto) => UNSETTLED.includes(f.status)
-/** An open one stops the merge. */
-export const isBlocking = (f: ReviewFindingDto) => f.severity === 'Blocker'
+/** Its severity. Letting one go takes its own answer, "not a blocker". */
+export const isBlocker = (f: ReviewFindingDto) => f.severity === 'Blocker'
+/** Stops the merge while it is open. The server decides; severity stands in where it did not say. */
+export const isBlocking = (f: ReviewFindingDto) => f.blocksMerge ?? isBlocker(f)
 
 export interface RulingSummary {
   fix: ReviewFindingDto[]
@@ -59,7 +61,7 @@ export function dropResponses(findings: ReviewFindingDto[], rulings: Rulings, li
     const r = rulings[f.id]
     if (r?.verdict !== 'drop' || listed.has(f.key)) return []
     const reasonCategory = r.reason ?? 'AcceptedRisk'
-    const action: FindingAction = isBlocking(f) ? 'NotABlocker' : 'Dismiss'
+    const action: FindingAction = isBlocker(f) ? 'NotABlocker' : 'Dismiss'
     const text = r.text?.trim() || `${REASON_META[reasonCategory].label}.`
     return [{ findingId: f.id, action, reasonCategory, text, ...(action === 'Dismiss' ? { scope: 'Instance' as const } : {}) }]
   })

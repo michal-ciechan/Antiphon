@@ -336,8 +336,8 @@ public sealed class ReviewServiceStore(AppDbContext db) : IReviewServiceStore
     public async Task<ReviewRunPolicyHeader> RunPolicyHeaderAsync(Guid runId, CancellationToken ct)
     {
         var header = await db.ReviewRuns.AsNoTracking().Where(r => r.Id == runId)
-            .Select(r => new { r.WorkflowRevisionId, r.EffectivePolicy, r.Subject.Repo }).SingleAsync(ct);
-        return new ReviewRunPolicyHeader(header.WorkflowRevisionId, header.EffectivePolicy, header.Repo);
+            .Select(r => new { r.WorkflowRevisionId, r.EffectivePolicy, r.Subject.Repo, r.Round }).SingleAsync(ct);
+        return new ReviewRunPolicyHeader(header.WorkflowRevisionId, header.EffectivePolicy, header.Repo, header.Round);
     }
 
     public Task<List<ReviewNodeExecution>> PublishExecutionsAsync(Guid runId, IReadOnlyCollection<string> nodeIds, CancellationToken ct) =>

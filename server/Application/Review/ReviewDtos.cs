@@ -807,6 +807,12 @@ public sealed record ReviewFindingDto(
     /// <summary>GitHub #167: the posting bar of the round it was placed in, and the score compared; null when not known.</summary>
     public ReviewRoundBarDto? RoundBar { get; init; }
 
+    /// <summary>
+    /// Whether this finding holds the bot's approval now, by the same rule the approval step uses (<see cref="ReviewRoundsPolicy.IsBlocking"/>).
+    /// Null where the run's round and policy were not read (a response's own result).
+    /// </summary>
+    public bool? BlocksMerge { get; init; }
+
     /// <summary>GitHub #335: people's reactions on the finding's comment, as the last sync read them; null when none was seen.</summary>
     public ReviewFindingReactionsDto? Reactions { get; init; }
 

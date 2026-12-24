@@ -3263,6 +3263,7 @@ public sealed partial class ReviewService(
         // GitHub #167: the run's policy (its stamped layered policy, else the instance's) for each finding's round bar, and the
         // keys publish put on a proxy line, for the placement reason.
         ReviewPolicySettings? runPolicy = null;
+        var round = 0;
         var proxied = new HashSet<string>(StringComparer.Ordinal);
         var noDiff = new HashSet<string>(StringComparer.Ordinal);
         IReadOnlyDictionary<string, ReviewLatestFixVerdict> fixVerdicts = new Dictionary<string, ReviewLatestFixVerdict>();
@@ -3270,6 +3271,7 @@ public sealed partial class ReviewService(
         {
             var header = await work.RunPolicyHeaderAsync(runId, ct);
             var revision = header.WorkflowRevisionId;
+            round = header.Round;
             runPolicy = (ReviewPolicyLayering.LayeredPolicyOf(header.EffectivePolicy) ?? policy.Value).ForRepo(header.Repo).Policy;
             (var workflow, verification) = await ReadPublishAsync(runId, revision, proxied, noDiff, ct);
             fixVerdicts = await LatestFixVerdictsAsync(runId, workflow, ct);
@@ -3280,7 +3282,10 @@ public sealed partial class ReviewService(
         var threshold = runPolicy?.FixVerify.Threshold ?? 0;
         var items = findings.OrderBy(f => KeyOrder(f.Key)).ThenBy(f => f.Key, StringComparer.Ordinal)
             .Select(f => ToDto(f, runPolicy, verification.GetValueOrDefault(f.Key), proxied.Contains(f.Key), corrections, noDiff.Contains(f.Key),
-                ReviewFixConfirmation.Dto(f, fixVerdicts.GetValueOrDefault(f.Key), threshold))).ToList();
+                ReviewFixConfirmation.Dto(f, fixVerdicts.GetValueOrDefault(f.Key), threshold)) with
+            {
+                BlocksMerge = runPolicy is null ? null : ReviewRoundsPolicy.IsBlocking(f, round, runPolicy),
+            }).ToList();
         return new ReviewListDto<ReviewFindingDto>(items, items.Count);
     }
 

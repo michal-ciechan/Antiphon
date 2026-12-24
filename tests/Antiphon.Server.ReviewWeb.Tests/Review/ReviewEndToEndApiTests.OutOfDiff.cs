@@ -418,7 +418,11 @@ public partial class ReviewEndToEndApiTests
                 Picker: "model", Probability: 0.8));
             round.Publish.SummaryOnly.ShouldBe([outside.Key]);
             AdviceOnly(outside, round.Receipt, "low worth 0.08");
-            (await FindingsAsync(client, id))[outside.Key].GetProperty("placementReason").GetString().ShouldContain("low worth 0.08");
+            var sent = await FindingsAsync(client, id);
+            sent[outside.Key].GetProperty("placementReason").GetString().ShouldContain("low worth 0.08");
+            // Three majors by severity; the page is told which two hold the approval.
+            sent.ToDictionary(f => f.Key, f => f.Value.GetProperty("blocksMerge").GetBoolean()).ShouldBe(
+                new Dictionary<string, bool> { [security.Key] = true, [docs.Key] = true, [outside.Key] = false }, ignoreOrder: true);
             await ScopeCountsAsync(client, id, 3, 1, 0, 2, label: "real-majors");
             round.CheckRoute(pr, security.Key, docs.Key);
             await WaitForAsync(client, id, "AwaitingFixes");

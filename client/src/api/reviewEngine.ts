@@ -1224,6 +1224,8 @@ export interface ReviewFindingDto {
   /** GitHub #155: which score decided placement; absent for findings placed before it was recorded */
   placedBy?: ReviewPlacedBy | null
   placement?: ReviewPlacement | null
+  /** It holds the bot's approval now, by the server's own rule. Absent on the result of a reply. */
+  blocksMerge?: boolean | null
   /** GitHub #167: why publish placed it there */
   placementReason?: string | null
   /** GitHub #167: the round's posting bar applied */

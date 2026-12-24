@@ -22,7 +22,7 @@ export function groupByMeaning(findings: ReviewFindingDto[], hostless = false): 
     groups: [
       { key: 'must', title: 'Must fix', hint: 'Stops the merge until it is fixed or a person lets it go', color: 'danger',
         items: pick(isBlocking) },
-      { key: 'call', title: 'Your call', hint: 'Needs an answer, not always a fix', color: 'warning',
+      { key: 'call', title: 'Your call', hint: 'Does not stop the merge: fix it or let it go', color: 'warning',
         items: pick((f) => !isBlocking(f) && !info(f)) },
       { key: 'info', title: 'For information', hint: 'Small, or Antiphon was not sure enough to post it', color: 'gray',
         items: pick(info) },

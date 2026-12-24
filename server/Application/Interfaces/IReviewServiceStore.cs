@@ -28,7 +28,7 @@ public sealed record ReviewSavedRevision(Guid Id, string Name, string Hash, Revi
 public sealed record ReviewRevisionHash(Guid Id, string Hash);
 
 /// <summary>A run's pinned revision, stamped policy and repository, for the findings list.</summary>
-public sealed record ReviewRunPolicyHeader(Guid? WorkflowRevisionId, string? EffectivePolicy, string Repo);
+public sealed record ReviewRunPolicyHeader(Guid? WorkflowRevisionId, string? EffectivePolicy, string Repo, int Round);
 
 /// <summary>
 /// Open includes below-bar findings and advice. Severity counts exclude out-of-diff advice (GitHub #348).
