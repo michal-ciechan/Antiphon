@@ -265,6 +265,20 @@ internal static class ScratchGit
         return repo.ObjectDatabase.CreateCommit(Sig(author), Sig(author), message + "\n", parent.Tree, [parent], false).Sha;
     }
 
+    /// <summary><paramref name="count"/> commits on <paramref name="parentSha"/>'s tree, each the parent of the next, oldest first.</summary>
+    public static List<string> CommitChain(string repository, string parentSha, int count, string author)
+    {
+        using var repo = new Repository(repository);
+        var parent = (Commit)repo.Lookup(new ObjectId(parentSha));
+        var chain = new List<string>(count);
+        for (var i = 0; i < count; i++)
+        {
+            parent = repo.ObjectDatabase.CreateCommit(Sig(author), Sig(author), "chain " + i + "\n", parent.Tree, [parent], false);
+            chain.Add(parent.Sha);
+        }
+        return chain;
+    }
+
     public static string RefSha(string repository, string fullRef)
     {
         using var repo = new Repository(repository);
