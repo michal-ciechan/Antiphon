@@ -108,19 +108,19 @@ an apparently healthy stack. A new window is not proof of independent ownership.
 Never use `-NoNewWindow`; `wt new-tab` also failed with `0x80070002` for titles
 containing spaces in the recorded incident.
 
-**Checkout limitation (CARD-0381):** the intended restart handoff is
-`restart-apphost` → `Start-ScheduledTask 'Antiphon AppHost'`, with a task-only
-`dev-aspire --direct --no-browser` action. The commands in this checkout do **not**
-implement that handoff: restart still starts the `dev-aspire` command detached (this
-CLI's run copy under `bin-launcher`), `dev-aspire` has no direct-launch flag, and
-`scripts/task-apphost-start.ps1` is absent. `dev-aspire` in turn starts the
-long-lived `run-apphost` wrapper detached (the stamped AppHost build, then the AppHost;
-its pid is `logs/apphost.pid`, its own output `logs/apphost-run.out` and `.err`).
-Run the current restart command from an independent operator PowerShell session,
-outside an agent's kill-on-close job. Do not assume an agent-triggered restart is
-Job Object safe, that bare `dev-aspire` delegates to Task Scheduler, or that
-a missing AppHost task currently produces restart exit 3. The Scheduled Task
-handoff requires a separate script change; this runbook does not implement it.
+**Task handoff (CARD-0427):** `restart-apphost` tears down, then starts the
+`Antiphon AppHost` scheduled task (`schtasks /Run /TN "Antiphon AppHost"`) instead of
+starting `dev-aspire` itself. The task's `autostart-apphost` action runs
+`dev-aspire --no-browser`, which starts the long-lived `run-apphost` wrapper (its pid is
+`logs/apphost.pid`). The AppHost is therefore owned by Task Scheduler for any caller,
+an agent session's kill-on-close Job included, and the restart keeps its health wait and
+version-SHA check. dev-aspire's output is in `logs/autostart-apphost.log`. Before any lock
+or stop, the restart refuses with exit 3 (`Nothing was killed.`) when the task is
+missing (register it with `install-autostart --apphost-only`), disabled (maintenance,
+which a restart never bypasses), unreadable or already running, and on `--no-build` or
+`--allow-worktree` without `--stop-only` (the task's action is fixed). `--stop-only`
+needs no task. A human console restart goes through the task too: no browser opens, and
+the AppHost gets the task's logon environment, not the console's.
 
 ## Restart only the runner
 
@@ -221,14 +221,14 @@ show a rebuild after the client change before checking the browser. Use
 | Exit | Meaning | Operator action |
 |---|---|---|
 | 0 | Dashboard found (the `logs/apphost-dashboard-url.txt` that `dev-aspire` writes, or an HTTP answer on 17205), API `/health` returned 200, and `/api/version` SHA equals the intended source-root HEAD | Record the printed SHA; probe the required capability/feature (`land-v2` for landing). |
-| 1 | Build failed; the launcher exited nonzero or this launch's AppHost exited with nothing on 17202 (both end the wait at once); or the health wait ran out: no launch progress for `-TimeoutSec` (default 150 seconds) or the `-MaxWaitSec` hard cap (default 600 seconds) was reached. The output names the limit that ended the wait and the last progress signal with its age. | Read logs (earlier launches are kept as `logs/apphost.log.1` to `.10`); after a timeout the child may still be launching. Do not immediately rerun. |
-| 3 | Refused on worktree guard, SHA admission (`--expected-server-sha` malformed or not equal to HEAD, or HEAD unreadable), or active launch/restart lock. Nothing is killed. S4 (`e1b42f895`) also makes `restart-apphost` and `dev-aspire` emit `REFUSED: phone-home-config-present` while `C:\Antiphon\runner\phone-home.json` exists. `--stop-only` stays allowed. | Inspect ownership and both locks. Update the canonical checkout if the expected SHA is wrong, or wait for the existing launch. While Linux is the writer, leave the phase-2 file in place and stop. For an approved rollback, follow the [phase-2 rollback sequence](superpowers/plans/2026-11-18-card-1744-runbook-g1-g3-amendment.md#phase-2-rollback-in-front-of-r-2-and-r-3) and wait for the Linux project to stop and `pg_stat_activity` to show no production-compose client before retrying AppHost. |
+| 1 | `schtasks /Run` failed (the AppHost is stopped; fix the cause, then `Start-ScheduledTask -TaskName 'Antiphon AppHost'`); build failed; the `Antiphon AppHost` task ended non-zero while no fresh AppHost was alive, or this launch's AppHost exited with nothing on 17202 (both end the wait at once); or the health wait ran out: no launch progress for `-TimeoutSec` (default 150 seconds) or the `-MaxWaitSec` hard cap (default 600 seconds) was reached. The output names the limit that ended the wait and the last progress signal with its age. | Read logs (earlier launches are kept as `logs/apphost.log.1` to `.10`); after a timeout the child may still be launching. Do not immediately rerun. |
+| 3 | Refused on worktree guard, the task admission (`Antiphon AppHost` missing, disabled, unreadable or running; `--no-build` or `--allow-worktree` without `--stop-only`), SHA admission (`--expected-server-sha` malformed or not equal to HEAD, or HEAD unreadable), or active launch/restart lock. Nothing is killed. S4 (`e1b42f895`) also makes `restart-apphost` and `dev-aspire` emit `REFUSED: phone-home-config-present` while `C:\Antiphon\runner\phone-home.json` exists. `--stop-only` stays allowed. | Inspect ownership and both locks. Update the canonical checkout if the expected SHA is wrong, or wait for the existing launch. While Linux is the writer, leave the phase-2 file in place and stop. For an approved rollback, follow the [phase-2 rollback sequence](superpowers/plans/2026-11-18-card-1744-runbook-g1-g3-amendment.md#phase-2-rollback-in-front-of-r-2-and-r-3) and wait for the Linux project to stop and `pg_stat_activity` to show no production-compose client before retrying AppHost. |
 | 4 | Aspire DCP dependency-check timeout | Inspect Docker and lock/log evidence before retrying; podman text does not establish a missing runtime. |
 | 5 | Server build unverified: health succeeded but `/api/version` SHA mismatched, was unavailable/malformed, or the checkout moved during observation. Restart lock retained; launched child left running. | Inspect the printed expected/observed SHAs, source root, `logs/apphost.restart.lock` and `logs/apphost.log`. Do not treat the stack as the intended build. Fix the checkout if needed, then restart with `-ExpectedServerSha <full-intended-head>`. |
 
 | Lock | Lifetime |
 |---|---|
-| `logs/apphost.restart.lock` | Held through restart. Exit 0 and detected build failure remove it. Exit 1 also removes this restart's stamp when, before backend health was confirmed, the launcher exited nonzero or this launch's AppHost exited with nothing listening on 17202; a no-progress or hard-cap timeout, exit 4, and exit 5 (unverified server build) retain it. |
+| `logs/apphost.restart.lock` | Held through restart. Exit 0 and detected build failure remove it. Exit 1 also removes this restart's stamp when `schtasks /Run` failed or, before backend health was confirmed, the task ended non-zero or this launch's AppHost exited with nothing listening on 17202; a no-progress or hard-cap timeout, exit 4, and exit 5 (unverified server build) retain it. |
 | `logs/apphost.launch.lock` | Written by `dev-aspire` during launch and removed on script exit, including a successful dashboard start. |
 
 A present lock with a stamp younger than 15 minutes is active by default **even
@@ -368,13 +368,13 @@ rolled back.
 
 ## Maintenance is the end state after topology B (CARD-1744)
 
-Once the CARD-1744 window has completed, maintenance on the desktop is the end state: marker present (`logs/apphost.down-on-purpose`), the logon task `Antiphon AppHost` stays disabled, and the `Antiphon AppHost Watchdog` stays disabled by design. `scripts\antiphon.cmd set-apphost-maintenance --enter-if-absent` (the cutover runs its launcher, `scripts/set-apphost-maintenance.ps1 -EnterIfAbsent`) is what records that marker and disables the watchdog. The state observer reports that maintenance on purpose. `scripts/restart-apphost.ps1` is the rollback path back to the desktop server, not the production restart. Clearing the marker while the Linux server is the writer would let the watchdog start a second server. Until the window, the deliberate-downtime steps above are unchanged: enter maintenance only for a stop you intend to leave. The operating detail is [Production server on the server2 host (CARD-1744)](docker-stack.md#production-server-on-the-server2-host-card-1744).
+Once the CARD-1744 window has completed, maintenance on the desktop is the end state: marker present (`logs/apphost.down-on-purpose`), the logon task `Antiphon AppHost` stays disabled, and the `Antiphon AppHost Watchdog` stays disabled by design. `scripts\antiphon.cmd set-apphost-maintenance --enter-if-absent` (the cutover runs its launcher, `scripts/set-apphost-maintenance.ps1 -EnterIfAbsent`) is what records that marker and disables the watchdog. The state observer reports that maintenance on purpose. `scripts/restart-apphost.ps1` is the rollback path back to the desktop server, not the production restart. Because the restart relaunches through `Antiphon AppHost` and refuses a disabled task (CARD-0427), the rollback enables that logon task before it restarts ([R-1](docker-stack.md#production-server-on-the-server2-host-card-1744)). Clearing the marker while the Linux server is the writer would let the watchdog start a second server. Until the window, the deliberate-downtime steps above are unchanged: enter maintenance only for a stop you intend to leave. The operating detail is [Production server on the server2 host (CARD-1744)](docker-stack.md#production-server-on-the-server2-host-card-1744).
 
 ## What was measured when doing this wrong
 
 1. AppHost launched inside an agent Job Object was healthy, then vanished when
-   the tool job ended: use Scheduled Task ownership and respect the checkout
-   limitation above.
+   the tool job ended: the restart now hands the launch to the `Antiphon AppHost`
+   scheduled task (task handoff above).
 2. A second `dev-aspire` left the old process holding ports: the merge did not
    become live. Use the canonical restart command.
 3. An AppHost-only bounce left the runner on its pre-merge SHA (CARD-0360): soft
