@@ -112,6 +112,18 @@ public sealed class AppHostRestartTaskHandoffTests
         r.Text.ShouldContain("a launch is already in flight");
         r.Text.ShouldContain("Get-ScheduledTaskInfo -TaskName 'Antiphon AppHost'");
         r.Text.ShouldContain("Stop-ScheduledTask -TaskName 'Antiphon AppHost'");
+        // Review 3c93bc81 D-3: stop only when all four hold. A slow launch meets a quiet autostart log and no launch lock during
+        // its Docker, Postgres and health waits, so the age bound must clear those waits (300 + 120 + 180 s by default) at least
+        // twice over: under load the unbounded docker/compose calls between them stretch the total.
+        const int stopAfterMinutes = 30;
+        var waits = new AppHostAutostartOptions();
+        (stopAfterMinutes * 60).ShouldBeGreaterThanOrEqualTo(2 * (waits.DockerTimeoutSec + 120 + waits.HealthTimeoutSec));
+        r.Text.ShouldContain("Stop it only when all of these hold");
+        r.Text.ShouldContain("its LastRunTime is more than " + stopAfterMinutes + " minutes old");
+        r.Text.ShouldContain("logs\\apphost.log and logs\\autostart-apphost.log have both stopped growing");
+        r.Text.ShouldContain("no logs\\apphost.launch.lock is held");
+        r.Text.ShouldContain("http://localhost:17202/health does not answer");
+        r.Text.ShouldNotContain("only when that log has stopped growing");
     }
 
     [Test]
