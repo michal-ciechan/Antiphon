@@ -457,7 +457,7 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
             throw new ConflictException("The workspace slot's runner store changed.", "workspace_slot_release_store_changed");
         if (await AdvanceDirectSlotBranchAsync(task, ct) is { } refused)
             throw new ConflictException($"The canonical branch of task {task.Id} was not moved to its pushed tip ({refused}).",
-                "direct_slot_branch_not_advanced");
+                BranchNotAdvancedCode, new Dictionary<string, object?> { ["reason"] = refused });
         if (claim is not null && !await claim(ct))
             throw new ConflictException("The task changed before its slot release was claimed.", "workspace_slot_release_changed");
         return await _directSlots!.ReleaseWorkspaceSlotAsync(new(store, new(task.RemoteWorkspaceSlotId!,
@@ -470,6 +470,8 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
     /// compare-and-swap the canonical branch to it when the branch is its ancestor. Null when the branch names the tip;
     /// otherwise the reason nothing moved (the branch is never rewound or forced).
     /// </summary>
+    internal const string BranchNotAdvancedCode = "direct_slot_branch_not_advanced";
+
     internal async Task<string?> AdvanceDirectSlotBranchAsync(AgentTask task, CancellationToken ct)
     {
         if (_leases is null || string.IsNullOrWhiteSpace(task.RepoPath) || OwnedBranch(task) is not { } branch)
@@ -482,8 +484,10 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
         if (lease is null)
             return RemoteSettlementSyncReasons.LeaseBusy;
         var fetch = await _git.RunAsync(repo, ["fetch", "--no-tags", "--no-write-fetch-head", "origin", "+" + full + ":" + pin], ct);
+        // Review 84f428f4 D-1: a deleted origin branch (ls-remote exit 2) is told apart from an unreachable origin.
         if (!fetch.Succeeded)
-            return RemoteSettlementSyncReasons.FetchUnavailable;
+            return (await _git.RunAsync(repo, ["ls-remote", "--exit-code", "--heads", "origin", full], ct)).ExitCode == 2
+                ? RemoteSettlementSyncReasons.BranchNotPushed : RemoteSettlementSyncReasons.FetchUnavailable;
         var tip = (await _git.RunAsync(repo, ["rev-parse", "--verify", pin + "^{commit}"], ct)).Output.Trim();
         var local = (await _git.RunAsync(repo, ["rev-parse", "--verify", full + "^{commit}"], ct)).Output.Trim();
         if (!GitObjectId.IsFull(tip) || !GitObjectId.IsFull(local))

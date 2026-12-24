@@ -258,9 +258,18 @@ public sealed class WorkspaceSlotReleaseService(
     private static string SlotText(AgentTask task) =>
         $"slot {task.RemoteWorkspaceSlotId} generation {task.RemoteWorkspaceSlotGeneration ?? 0}";
 
+    /// <summary>
+    /// The refusals that count toward <see cref="UnknownSlotAttempts"/>. Review 84f428f4 D-1: so does a direct slot whose
+    /// canonical branch cannot reach the pushed tip by itself (it no longer descends to the origin branch, or that branch is
+    /// gone), because it would otherwise retry for ever in silence. A busy lease or an unreachable origin is transient and
+    /// is not counted.
+    /// </summary>
     internal static string? UnconfirmedReason(ConflictException ex) =>
         ex.Message.StartsWith(WorkspaceSlotCodes.UnknownSlot, StringComparison.Ordinal) ? WorkspaceSlotCodes.UnknownSlot
         : ex.Message.StartsWith(WorkspaceSlotCodes.GenerationMismatch, StringComparison.Ordinal) ? WorkspaceSlotCodes.GenerationMismatch
+        : ex.Code == RemoteWorkspaceService.BranchNotAdvancedCode && ex.Extensions?.GetValueOrDefault("reason") is string reason
+            && reason is RemoteSettlementSyncReasons.Diverged or RemoteSettlementSyncReasons.BranchNotPushed
+            ? $"{RemoteWorkspaceService.BranchNotAdvancedCode} ({reason})"
         : null;
 
     /// <summary>
@@ -285,6 +294,8 @@ public sealed class WorkspaceSlotReleaseService(
             AgentTaskId = task.Id,
             Type = AgentTaskEventType.Warning,
             Detail = $"{WorkspaceSlotCodes.ReleaseStuck}: {history.Key}was refused after {UnknownSlotAttempts} attempts ({reason}). Automatic retries stopped. "
+                + (reason.StartsWith(RemoteWorkspaceService.BranchNotAdvancedCode, StringComparison.Ordinal)
+                    ? $"The canonical branch {task.WorktreeBranch} was not moved to its pushed tip and stays where it is. " : "")
                 + "Find the runner that holds the lease and release it there, or record the release with "
                 + $"POST {RecordReleaseRoute(task.RunnerId ?? RunnerPlatformWire.DesktopId, task.RemoteWorkspaceSlotId!)}.",
             At = at,
