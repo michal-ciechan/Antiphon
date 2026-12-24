@@ -46,14 +46,15 @@ internal static class EphemeralHttpListener
     }
 
     /// <summary>
-    /// End a stub: cancel its pump, release the listener and wait for the pump to return (CARD-2722).
+    /// End a stub: cancel its pump, close the listener and wait for the pump to return. Close only, never Stop
+    /// first: managed HttpListener releases the port in Stop and binds it again in a later Close, which fails
+    /// with "Address already in use" when another test has taken the port in between (CARD-2722).
     /// </summary>
     public static void Shutdown(HttpListener listener, CancellationTokenSource cts, Task pump)
     {
         cts.Cancel();
-        try { listener.Stop(); } catch (Exception) { }
-        try { pump.Wait(TimeSpan.FromSeconds(5)); } catch (Exception) { }
         listener.Close();
+        try { pump.Wait(TimeSpan.FromSeconds(5)); } catch (Exception) { }
     }
 
     internal static PortReservation ReserveLoopbackPort()
