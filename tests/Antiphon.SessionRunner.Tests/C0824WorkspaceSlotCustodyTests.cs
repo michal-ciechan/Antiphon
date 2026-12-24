@@ -982,6 +982,46 @@ public sealed class C0824WorkspaceSlotCustodyTests
         File.ReadAllText(pool.RetainedRoot + "/quarantine/" + entry.DirId + "/autostash.patch").ShouldContain("uncommitted c2690");
     }
 
+    // CARD-2690 round 2 D-2. AcceptLoss saves the put-aside work before it removes the slot. An autostash entry
+    // it cannot read, or a failing show or log, refuses: nothing is saved, so nothing is removed.
+    [Test]
+    [Arguments("unreadable")]
+    [Arguments("show fails")]
+    [Arguments("log fails")]
+    public async Task C2690_AcceptLossRefusesUnsavedAutostash(string failure, CancellationToken ct)
+    {
+        using var scratch = Create();
+        using var pool = scratch.Pool();
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        var path = lease.Path;
+        File.AppendAllText(Path.Combine(path, "a.txt"), "\nuncommitted c2690");
+        var (exit, _, stderr) = GitExit(path, "rebase", "--autostash", "--exec", "exit 1", scratch.Base);
+        var file = Path.Combine(GitDir(path), "rebase-merge", "autostash");
+        File.Exists(file).ShouldBeTrue(exit + ": " + stderr);
+        if (failure == "unreadable")
+            File.AppendAllText(file, File.ReadAllText(file));
+
+        (await Release(pool, lease, TaskA)).Outcome.ShouldBe("quarantined");
+        var entry = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
+        var fault = failure switch
+        {
+            "show fails" => GitFault.In(path, "show", "fatal: injected missing object", exitCode: 128),
+            "log fails" => GitFault.In(path, "log", "fatal: injected log failure", exitCode: 128),
+            _ => null,
+        };
+        if (fault is not null)
+            scratch.Faults.Add(fault);
+
+        var refusal = await Should.ThrowAsync<PhoneHomeAdmissionException>(() =>
+            pool.ReleaseQuarantineAsync(new(entry.DirId, "AcceptLoss", "operator checked"), ct));
+        refusal.Message.ShouldContain("nothing was removed");
+        if (fault is not null)
+            fault.Hits.ShouldBe(1);
+        Directory.Exists(path).ShouldBeTrue();
+        File.Exists(file).ShouldBeTrue();
+        pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem().IsOpen.ShouldBeTrue();
+    }
+
     // CARD-2690. A stash made in a slot lives in the shared repository's refs/stash, outside the slot:
     // the reset never touches it, so the release proceeds and the stash stays.
     [Test]
