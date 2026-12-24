@@ -2051,6 +2051,10 @@ card/session state; disabling the feature freezes existing exports.
 with `items` and `nextBefore`. Start appends mutually exclusive `resumeSessionId`,
 `retryContinuity` and existing `fresh`; POST acceptance means queued. See
 [the operator flow](ops-http.md) for strict ownership, refusals and safe queued input.
+CARD-2685: a manual `{}` or `{"fresh":true}` on a `NativeSessionMissing` hold of the current
+conversation is accepted and opens a new conversation on the same agent. Only that response sets the
+optional `startNotice` on the returned agent detail (null otherwise): new and old ids, the reason, the
+moved count and the left-behind unconfirmed ids.
 
 ### CARD-0680 additive runner input metadata
 
