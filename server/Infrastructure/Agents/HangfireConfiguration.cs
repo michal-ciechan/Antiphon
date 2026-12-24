@@ -154,6 +154,21 @@ internal static class HangfireConfiguration
             manager.RemoveIfExists(settings.RecurringJobId);
     }
 
+    /// <summary>CARD-2711. A disabled flag removes the recurring row, as the residue job does.</summary>
+    public static void RegisterRepositoryGitMaintenanceJob(IRecurringJobManager manager, RepositoryGitMaintenanceSettings settings)
+    {
+        if (!settings.Enabled)
+        {
+            manager.RemoveIfExists(settings.RecurringJobId);
+            return;
+        }
+        manager.AddOrUpdate<RepositoryGitMaintenanceJob>(
+            settings.RecurringJobId,
+            job => job.RunAsync(CancellationToken.None),
+            settings.Cron,
+            new RecurringJobOptions { TimeZone = TimeZoneInfo.FindSystemTimeZoneById(settings.TimeZoneId) });
+    }
+
     public static void RegisterExpectationWatchdogJob(
         IRecurringJobManager manager, HangfireSettings hangfire, ExpectationWatchdogSettings watchdog)
     {

@@ -1,0 +1,157 @@
+using System.Globalization;
+using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Enums;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace Antiphon.Server.Application.Services;
+
+/// <summary>One repository after a nightly pass: what the pass did and the counts it left.</summary>
+public sealed record RepositoryGitMaintenanceObservation(
+    string Repository, string Outcome, string? Reason, int LooseObjects, int Packs, int LooseRefs, DateTimeOffset ObservedAt);
+
+/// <summary>
+/// CARD-2711. Nightly git maintenance of each main repository the server knows: <c>pack-refs</c>,
+/// <c>commit-graph</c>, <c>loose-objects</c> and <c>incremental-repack</c> through
+/// <c>git maintenance run --task</c>, one at a time (<see cref="IGitMaintenanceProcess"/>: below-normal
+/// priority, limited pack threads, a time limit each). <c>maintenance.auto=false</c> and
+/// <c>gc.auto=0</c> are written to the repository config before the first step, so a fetch never
+/// starts a gc. Before every step the pass defers to the next night while a land is in its git, push
+/// or confirm phase or a release cut, nightly or Impact run holds the native-run lock on this machine,
+/// and it stops for a repository whose <c>objects/maintenance.lock</c> exists: git would skip the work
+/// and still exit 0. It never deletes a lock and never runs <c>git gc</c>.
+/// <para>
+/// The gate is read before each step, not held during it. A land that starts while a step runs is
+/// not blocked; git's own locks keep both correct, and the step is only slower.
+/// </para>
+/// </summary>
+public sealed class RepositoryGitMaintenanceService(
+    IRepositoryGitMaintenanceStore store,
+    IGitMaintenanceProcess git,
+    RepositoryGitMaintenanceState state,
+    IOptions<RepositoryGitMaintenanceSettings> settings,
+    TimeProvider clock,
+    ILogger<RepositoryGitMaintenanceService> logger)
+{
+    public static readonly IReadOnlyList<string> Tasks = ["pack-refs", "commit-graph", "loose-objects", "incremental-repack"];
+
+    internal static readonly TimeSpan ConfigLimit = TimeSpan.FromMinutes(1);
+
+    public async Task<IReadOnlyList<RepositoryGitMaintenanceObservation>> RunAsync(CancellationToken ct)
+    {
+        var options = settings.Value;
+        var repositories = MainRepositories(await store.ListProjectRepositoriesAsync(ct));
+        var rows = new List<RepositoryGitMaintenanceObservation>(repositories.Count);
+        foreach (var repository in repositories)
+        {
+            ct.ThrowIfCancellationRequested();
+            (string Outcome, string? Reason) result;
+            try { result = await MaintainAsync(repository, options, ct); }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                logger.LogWarning(ex, "Repository git maintenance repo={Repository} failed", repository);
+                result = ("failed", "error");
+            }
+
+            var gitDir = Path.Combine(repository, ".git");
+            var row = new RepositoryGitMaintenanceObservation(repository, result.Outcome, result.Reason,
+                CountLooseObjects(gitDir), CountPacks(gitDir), CountLooseRefs(gitDir), clock.GetUtcNow());
+            logger.LogInformation(
+                "Repository git maintenance repo={Repository} outcome={Outcome} reason={Reason} looseObjects={LooseObjects} packs={Packs} looseRefs={LooseRefs}",
+                row.Repository, row.Outcome, row.Reason ?? "", row.LooseObjects, row.Packs, row.LooseRefs);
+            rows.Add(row);
+        }
+
+        if (repositories.Count == 0)
+            logger.LogInformation("Repository git maintenance repos=0");
+        state.Record(rows);
+        return rows;
+    }
+
+    // RED STUB (CARD-2711): no steps, no gate.
+    private Task<(string Outcome, string? Reason)> MaintainAsync(
+        string repository, RepositoryGitMaintenanceSettings options, CancellationToken ct) =>
+        Task.FromResult<(string Outcome, string? Reason)>(("ran", null));
+
+    /// <summary>Distinct paths whose <c>.git</c> is a real directory: main repositories, not worktrees or subfolders.</summary>
+    internal static IReadOnlyList<string> MainRepositories(IEnumerable<string> paths)
+    {
+        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var found = new List<string>();
+        var seen = new HashSet<string>(comparer);
+        foreach (var path in paths)
+        {
+            string full;
+            try
+            {
+                full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+                var gitDir = Path.Combine(full, ".git");
+                if (!Directory.Exists(gitDir) || (File.GetAttributes(gitDir) & FileAttributes.ReparsePoint) != 0)
+                    continue;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                continue;
+            }
+            if (seen.Add(full)) found.Add(full);
+        }
+        return found;
+    }
+
+    internal static string MaintenanceLockPath(string repository) =>
+        Path.Combine(repository, ".git", "objects", "maintenance.lock");
+
+    internal static int CountLooseObjects(string gitDir)
+    {
+        var count = 0;
+        foreach (var dir in SafeDirectories(Path.Combine(gitDir, "objects")))
+        {
+            var name = Path.GetFileName(dir);
+            if (name.Length == 2 && Uri.IsHexDigit(name[0]) && Uri.IsHexDigit(name[1]))
+                count += SafeCount(() => Directory.EnumerateFiles(dir).Count());
+        }
+        return count;
+    }
+
+    internal static int CountPacks(string gitDir) =>
+        SafeCount(() => Directory.EnumerateFiles(Path.Combine(gitDir, "objects", "pack"), "*.pack").Count());
+
+    internal static int CountLooseRefs(string gitDir) =>
+        SafeCount(() => Directory.EnumerateFiles(Path.Combine(gitDir, "refs"), "*", SearchOption.AllDirectories)
+            .Count(file => !file.EndsWith(".lock", StringComparison.Ordinal)));
+
+    private static IEnumerable<string> SafeDirectories(string path)
+    {
+        try { return Directory.Exists(path) ? Directory.GetDirectories(path) : []; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
+    }
+
+    private static int SafeCount(Func<int> count)
+    {
+        try { return count(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return 0; }
+    }
+}
+
+/// <summary>
+/// CARD-2711. The last pass's observations, and the attention they raise. Process-local: after a
+/// restart nothing is raised until the next pass. The lock is read live, so deleting it clears the item.
+/// </summary>
+public sealed class RepositoryGitMaintenanceState(IOptions<RepositoryGitMaintenanceSettings> settings, TimeProvider clock)
+{
+    internal static readonly TimeSpan LockAttentionAge = TimeSpan.FromDays(1);
+
+    private IReadOnlyList<RepositoryGitMaintenanceObservation> _last = [];
+
+    public IReadOnlyList<RepositoryGitMaintenanceObservation> Last => Volatile.Read(ref _last);
+
+    public void Record(IReadOnlyList<RepositoryGitMaintenanceObservation> rows) => Volatile.Write(ref _last, rows);
+
+    // RED STUB (CARD-2711): no attention.
+    public IReadOnlyList<AttentionItemDto> Attention() => [];
+
+    private static string Count(string what, int value, int limit) =>
+        FormattableString.Invariant($"{value:N0} {what} (limit {limit:N0})");
+}

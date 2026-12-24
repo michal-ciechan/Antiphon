@@ -164,6 +164,7 @@ public sealed partial class AttentionService
     private readonly HostStatsCache? _hostStats;
     private readonly WorkspaceDiskAlarmSettings _workspaceDiskAlarm;
     private readonly HostIoWaitAttentionState? _hostIoWaitAttention;
+    private readonly RepositoryGitMaintenanceState? _gitMaintenance;
     private readonly IConfiguration? _configuration;
     // CARD-1467: optional. Absent, a land attention row still says "no progress".
     private readonly LandVerificationWaits? _landWaits;
@@ -195,8 +196,10 @@ public sealed partial class AttentionService
         LandVerificationWaits? landWaits = null,
         IHerdrLane? herdrLane = null,
         HostIoWaitAttentionState? hostIoWaitAttention = null,
-        ServerHostMode? hostMode = null)
+        ServerHostMode? hostMode = null,
+        RepositoryGitMaintenanceState? gitMaintenance = null)
     {
+        _gitMaintenance = gitMaintenance;
         _hostMode = hostMode ?? ServerHostMode.Full;
         _landWaits = landWaits;
         _herdr = herdrLane ?? HerdrLane.PolicyOnly;
@@ -306,6 +309,7 @@ public sealed partial class AttentionService
         items.AddRange(await BuildWorkspaceSlotPoolItemsAsync(ct));
         items.AddRange(BuildWorkspaceDiskLowItems(_timeProvider.GetUtcNow()));
         items.AddRange(BuildHostIoWaitItems(_hostIoWaitAttention?.Snapshot() ?? []));
+        items.AddRange(_gitMaintenance?.Attention() ?? []);
         if (_attention.SeatWatchEnabled)
         {
             items.AddRange(BuildSeatIdleItems(occupancy, now));

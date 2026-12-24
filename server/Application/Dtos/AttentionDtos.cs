@@ -437,6 +437,13 @@ public enum AttentionKind
     BlockedReportCompleted = 73,
     BlockedAged = 74,
     StandingAgentUnavailable = 75,
+
+    /// <summary>
+    /// CARD-2711: a main repository the server maintains has an objects/maintenance.lock older than a day, or more
+    /// loose objects, packs or loose refs than the RepositoryGitMaintenance limits after the last nightly pass.
+    /// Warning. The headline says what to do; nothing deletes the lock. Key <c>repository-git-maintenance:{repo}</c>.
+    /// </summary>
+    RepositoryMaintenanceNeeded = 76,
 }
 
 public sealed record CardPublicationDto(Guid BoardId, Guid CardId, string Identifier, CardStatus Status,
