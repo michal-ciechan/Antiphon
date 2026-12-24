@@ -235,6 +235,11 @@ export type AttentionKind =
   | 'WorkspaceSlotPoolDegraded'
   /** A runner reports a workspace slot transition delayed for at least five minutes. */
   | 'WorkspaceSlotTransitionStuck'
+  /**
+   * CARD-2711: a maintained repository has a lock a stopped git maintenance step left, a maintenance.lock
+   * older than a day, or too many loose objects, packs or loose refs. Warning. Nothing deletes a lock.
+   */
+  | 'RepositoryMaintenanceNeeded'
   | 'CardPublicationReview'
   | 'BlockedRunnerSync'
   | 'BlockedReportCompleted'

@@ -98,6 +98,7 @@ const ALL_KINDS: AttentionKind[] = [
   'WorkspaceSlotTransitionStuck',
   'OperatorRunnerReset',
   'WorkspaceSlotPoolDegraded',
+  'RepositoryMaintenanceNeeded',
 ]
 
 function item(overrides: Partial<AttentionItemDto> & { kind: AttentionKind }): AttentionItemDto {
@@ -493,6 +494,18 @@ describe('attentionVisuals', () => {
     expect(homeBucketOf(item({ kind: 'SlotOrphan' as AttentionKind, severity: 'Warning' }))).toBe('review')
     expect(homeBucketOf(item({ kind: 'OccupancyDivergence' as AttentionKind, severity: 'Error' }))).toBe('broken')
   })
+})
+
+it('C2711_visual', () => {
+  const kind = 'RepositoryMaintenanceNeeded' as AttentionKind
+  const visual = visualOf(kind)
+  expect(ATTENTION_VISUALS[kind]).toBe(visual)
+  expect(visual.label).toMatch(/git maintenance/i)
+  expect(visual.hint).toMatch(/lock/i)
+  expect(ALL_KINDS.filter((entry) => entry === kind)).toHaveLength(1)
+  const row = item({ kind, conditionKey: 'repository-git-maintenance:/repo' })
+  expect(homeBucketOf(row)).toBe('review')
+  expect(keyOf(row)).toBe('repository-git-maintenance:/repo')
 })
 
 it('C2683_visual', () => {
