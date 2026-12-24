@@ -72,9 +72,16 @@ cannot disagree.
 - **D-7 Transport deaths stay as they are.** CARD-0360 settles the rows and sends the notice at withhold time. A later
   resumed answer finds no open row, so the main path's open filter publishes nothing. That is exactly one message
   per owed row: the notice.
-- **D-8 The historical withhold branch is unchanged.** `DispatchAsync` with a `historicalPrompt` still computes
-  `withheld` with `ChannelPromptCorrelation.Matches` (`:529-530`). A resume that dies and is seen only by
-  late-confirm or discovery adopts its recovery row there and keeps the rows owed. The next resume links.
+- **D-8 The historical withhold branch uses the same ownership decision (Review round 1, task bfbb3625).** Production
+  dispatch always passes a `historicalPrompt` (`OnTranscriptActionAsync`, late-confirm, discovery). That branch now
+  chooses `withheld` as the open rows that `MatchChannelRowsAsync` returns for the prompt, the main path's own
+  decision, instead of `ChannelPromptCorrelation.Matches`. A resume that itself dies therefore withholds the rows its
+  dead turn owed. A retryable death keeps them owed for the next resume. A transport or terminal death sends the
+  owed chat one accurate notice at once and settles the rows (CARD-0360). `HandleApiErrorWithholdAsync` still adopts
+  the recovery row, then returns before any notice when the turn owed no row, because `ReportLostAsync` cannot take an
+  empty list. Before this repair the empty list threw, the failed action became reply debt, the next resume's answer
+  waited behind it, and the debt give-up later sent a false "could not be published" notice. The `OnTurnEndAsync` path
+  (no historical prompt) keeps withholding every open row, unchanged.
 - **D-9 The witnesses go in a partial of the existing `ChannelReplyDurabilityTests`.** It already owns the
   harness, `Restarted(h)` and `RowAsync`, and `PlanCheckpointClassSelectionGuardTests` resolves the class before
   and after Code. Changing `public class` to `public partial class` is the only edit to the existing file.
@@ -111,6 +118,16 @@ cannot disagree.
     `HandleApiErrorWithholdAsync` summary wording the same way.
 - Commit and push, then run CP-2 green.
 
+### S3 — Review round 1 repair witnesses (test only)
+
+- `ChannelReplyDurabilityTests.C0374.cs`: W-4 below. Commit and push, then run CP-3 red.
+
+### S4 — the historical withhold branch (server only)
+
+- `ChannelReplyDispatcher.DispatchAsync`: the historical branch picks `withheld` with `MatchChannelRowsAsync` (D-8).
+- `HandleApiErrorWithholdAsync`: return after the adoption when the turn owed no row.
+- Commit and push, then run CP-4 and CP-5 green.
+
 Nothing changes in SessionRunner, pty, the client, the queue, settings shape or migrations.
 
 ## Known issues
@@ -121,8 +138,8 @@ Nothing changes in SessionRunner, pty, the client, the queue, settings shape or 
    the resumed turn's end, the old text is not recognised and the same TTL outcome follows.
 3. **An operator who types the exact resume text** directly after a dead channel turn is treated as the resume. That
    continues the same work for the same chat, which is acceptable.
-4. **A transport-class death of a resume seen only historically** (D-8) leaves the rows owed until the next resume or
-   the TTL sweep, with no immediate notice. This behaviour is unchanged from today.
+4. **A death of a prompt that owns no row** (for example an operator turn that dies while a chat is owed) adopts its
+   recovery row and sends nothing (D-8). The owed rows keep today's outcome: the next linked resume, or the TTL sweep.
 5. **An answer split across several further turns.** Only the resumed turn itself owns the rows. Trailing text uses
    the existing follow-up path. This is out of scope, as in the investigation.
 6. **Concurrency.** The link adds no writer and no new race. A resumed turn dispatched by both `OnTurnEndAsync` and
@@ -161,12 +178,16 @@ exists. A fixture change therefore cannot turn a witness green by accident.
 | W-1 | `C0374_An_api_error_resume_publishes_the_dead_turns_answer_once` with `[Arguments("transient")]`, `[Arguments("task-marker")]` and `[Arguments("wall")]` | Seed a correlation in chat X. Add a UserPrompt, the 529 stub and `OnTurnEndAsync` (withheld). Then `InsertTurnAsync(resume, "Dinner is at seven.")`, where resume is `TransientPrompt`, `"[antiphon-task:<8hex>] " + TransientPrompt`, or `WallPrompt` for the three cases. Then `OnTurnEndAsync`. | Exactly one reply to X, containing "Dinner is at seven.". The row is settled and `PendingCountAsync` is 0. A further `Restarted(h).OnTurnEndAsync` and drain still leaves exactly one reply. No `ChannelReplyLost` incident. |
 | W-2 | `C0374_A_second_resume_after_a_repeated_api_error_and_a_restart_still_publishes_once` | As W-1 up to the first resume. The resume prompt dies on its own 529 stub, and `Restarted(h).OnTurnEndAsync` runs. Then a second `InsertTurnAsync(TransientPrompt, answer)` and a fresh `Restarted(h).OnTurnEndAsync`. | After the second death: nothing is sent, the row is still owed, and there are two `ApiErrorRecoveries` rows for the session. After the second resume: exactly one reply to X with the answer, and the row is settled. |
 | W-3 | `C0374_A_resume_answers_only_the_chat_its_dead_turn_owed` | Bind chats X and Y. Seed an open Y correlation whose body appears in no prompt. Then run the W-1 flow for chat X. | Exactly one reply in total, and it goes to X. No reply to Y. The Y row is still unsettled. |
+| W-4 | `C0374_A_fired_resume_through_the_coordinator_settles_the_owed_chat_once` with `[Arguments("answer")]`, `[Arguments("transport")]` and `[Arguments("auth")]` | The production path throughout: `AgentSessionRuntime.PersistTranscriptAsync` then `SessionRuntimeActionCoordinator.DrainPageAsync` and the outbound drain. The X channel turn dies on a 529. Each resume is fired by `ApiErrorRecoveryService.SweepAsync` (`FireOneAsync`) through the real queue; the fake agent answers the typed text. The first resume dies on a 529 (answer), a transport error (transport) or `authentication_failed` (auth). answer: a second fired resume answers. transport: a second fired resume answers after the notice. | Precondition: the typed resume is `IsResumePrompt`, and the channel death sent nothing. answer: nothing after the second death, then exactly one reply to X with the answer, row settled, no `ChannelReplyLost`. transport and auth: exactly one message to X at the resume's death, not the answer; row settled; one `ChannelReplyLost` (`ProviderTransport` / `ProviderCapacity`). transport: still exactly one message after the later answer. |
 
 ### Guards (pass on S1 and S2)
 
 | Id | Method | Scenario | Asserts |
 |---|---|---|---|
 | G-1 | `C0374_A_turn_that_is_not_the_linked_resume_answers_nothing` with `[Arguments("operator")]`, `[Arguments("supervision")]`, `[Arguments("not-adjacent")]` and `[Arguments("settled")]` | The X correlation dies as in W-1. Then one of: **operator**, a `InsertTurnAsync("what's the weather like", …)` turn. **supervision**, a non-resume supervision text turn (`"Status check: report your progress."`). **not-adjacent**, an operator turn answered normally and then a `TransientPrompt` turn. **settled**: the session is stamped Grok (`StampGrokAsync`), an unrelated chat Y correlation is seeded and stays open (so `open.Count > 0`), and X dies on the existing transport TurnEnd (`TransportPrompt` / `TransportText`, class `transport`). CARD-0360 sends the notice and settles X, and a recovery row is adopted. Then a `TransientPrompt` turn follows. The link resolves to X, which is settled, so the main open filter and gate 2 must both publish nothing. | operator, supervision and not-adjacent: no reply to X, and the row stays owed. settled: exactly one message to X in total (the transport notice), and nothing to Y; Y stays owed. |
+
+W-4 (Review round 1 repair): on S2 the transport and auth cases fail on the one-notice assertion (the action throws
+and no notice is sent); the answer case passes on S2 and S4. The class totals 37 after S3.
 
 Results: W-1 has 3 cases, W-2 and W-3 one each, and G-1 has 4. That is 9 new results, and the class totals 34. On S1 the 5 W
 results fail on their reply assertion, not in setup, and the 4 G results pass. A W failure in setup, compile or the
@@ -195,6 +216,9 @@ totalTimeoutOverrideReason: CARD-0374 one Antiphon.Tests row per run, cold build
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-c0374-red/` | c0374-red | `/*/*/ChannelReplyDurabilityTests/C0374_*` | W-1, W-2, W-3, G-1 | red: 9 executed, 5 failed (W-1 ×3, W-2, W-3), 4 passed (G-1 ×4) | 9 | 18 |
 | CP-2 | S2 | `tests/Antiphon.Tests -> bin-c0374-green/` | c0374-green | `/*/*/ChannelReplyDurabilityTests/*` | W-1, W-2, W-3, G-1, existing 25 | 34 passed, 0 failed or skipped | 34 | 18 |
+| CP-3 | S3 | `tests/Antiphon.Tests -> bin-c0374-r1-red/` | c0374-r1-red | `/*/*/ChannelReplyDurabilityTests/C0374_A_fired_resume_through_the_coordinator_settles_the_owed_chat_once` | W-4 | red: 3 executed, 2 failed (transport, auth), 1 passed (answer) | 3 | 18 |
+| CP-4 | S4 | `tests/Antiphon.Tests -> bin-c0374-r1-green/` | c0374-r1-green | `/*/*/ChannelReplyDurabilityTests/*` | W-1..W-4, G-1, existing 25 | 37 passed, 0 failed or skipped | 37 | 18 |
+| CP-5 | S4 | CP-4 | c0374-r1-unit | `/*/*/ChannelReplyDispatcherUnitTests/*` | dispatcher unit fake | 5 passed, 0 failed or skipped | 5 | 2 |
 
 ```sh
 plan=docs/superpowers/plans/2026-12-24-card-0374-resumed-turn-answer-routing-plan.md

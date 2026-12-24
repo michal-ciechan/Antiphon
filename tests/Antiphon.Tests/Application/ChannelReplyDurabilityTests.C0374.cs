@@ -1,3 +1,5 @@
+using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
@@ -210,5 +212,133 @@ public partial class ChannelReplyDurabilityTests
 
         h.Messaging.SentReplies.ShouldNotContain(r => r.ConversationId == chatX);
         (await RowAsync(xId)).ChannelReplySettledAt.ShouldBeNull("the row stays owed for the TTL sweep");
+    }
+
+    private sealed record C0374Death(string Class, int? Status, string Text);
+
+    private static readonly C0374Death C0374Overloaded = new("server_error", 529, "API Error: 529 Overloaded");
+
+    /// <summary>
+    /// One turn as the runner reports it: the prompt, then either the answer or a Claude API-error
+    /// stub (AssistantText and TurnEnd sharing a uuid, both stamped IsApiError).
+    /// </summary>
+    private static async Task<SessionRunnerTranscriptEvent[]> C0374TurnAsync(
+        BridgeQueueHarness h, string prompt, string? answer, C0374Death? death)
+    {
+        var seq = await h.CurrentTranscriptMaxSequenceAsync();
+        var reply = Guid.NewGuid().ToString("D");
+        return
+        [
+            new(h.SessionId, seq + 1, TranscriptKinds.UserPrompt, Guid.NewGuid().ToString("D"), null,
+                h.Clock.GetUtcNow(), "user", prompt, null, null, null, null, null),
+            new(h.SessionId, seq + 2, TranscriptKinds.AssistantText, reply, null, null, "assistant",
+                death?.Text ?? answer, null, null, null, null, null,
+                IsApiError: death is null ? null : true, ApiErrorClass: death?.Class, ApiErrorStatus: death?.Status),
+            new(h.SessionId, seq + 3, TranscriptKinds.TurnEnd, reply, null, null, "assistant",
+                death?.Text, null, null, null, null,
+                death is null ? TranscriptKinds.StopReasons.EndTurn : "stop_sequence",
+                IsApiError: death is null ? null : true, ApiErrorClass: death?.Class, ApiErrorStatus: death?.Status),
+        ];
+    }
+
+    /// <summary>The production action path: the runtime persists the batch, the coordinator routes it.</summary>
+    private static async Task C0374DrainAsync(BridgeQueueHarness h)
+    {
+        await h.Provider.GetRequiredService<SessionRuntimeActionCoordinator>()
+            .DrainPageAsync(h.SessionId, CancellationToken.None);
+        await h.DrainOutboundAsync();
+    }
+
+    /// <summary>
+    /// The due recovery rung fires through <c>FireOneAsync</c> and the real queue; the fake agent
+    /// answers the typed resume with <paramref name="answer"/> or dies on <paramref name="death"/>.
+    /// </summary>
+    private static async Task C0374FireResumeAsync(BridgeQueueHarness h, string? answer, C0374Death? death)
+    {
+        string? typed = null;
+        h.Adapter.OnSubmitted = async submitted =>
+        {
+            typed = submitted;
+            await h.Runtime.PersistTranscriptAsync(h.SessionId, await C0374TurnAsync(h, submitted, answer, death));
+        };
+        await using (var db = CreateContext())
+        {
+            // Make the open rung due now instead of waiting out its one-minute interval.
+            (await db.ApiErrorRecoveries
+                .Where(r => r.AgentSessionId == h.SessionId && r.ResolvedAt == null && r.NextAttemptAt != null)
+                .ExecuteUpdateAsync(u => u.SetProperty(r => r.NextAttemptAt, h.Now.AddMinutes(-1))))
+                .ShouldBe(1, "precondition: exactly one open recovery rung");
+        }
+
+        await h.Provider.GetRequiredService<ApiErrorRecoveryService>().SweepAsync(CancellationToken.None);
+        await h.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
+        typed.ShouldNotBeNull("precondition: FireOneAsync enqueued a resume and the queue typed it");
+        ApiErrorRecoveryService.IsResumePrompt(typed, C0374Settings(h)).ShouldBeTrue();
+        await C0374DrainAsync(h);
+    }
+
+    [Test]
+    [Arguments("answer")]
+    [Arguments("transport")]
+    [Arguments("auth")]
+    public async Task C0374_A_fired_resume_through_the_coordinator_settles_the_owed_chat_once(string next)
+    {
+        await using var h = await CreateHarnessAsync();
+        var chatX = await h.BindChannelAsync();
+        const string prompt = "[Telegram \"Family\" — Mike 12:30] what time is dinner";
+        var xId = await h.SeedChannelCorrelationAsync(prompt, $"telegram:{chatX}");
+
+        // The channel turn dies on a Transient 529.
+        await h.Runtime.PersistTranscriptAsync(h.SessionId, await C0374TurnAsync(h, prompt, null, C0374Overloaded));
+        await C0374DrainAsync(h);
+        h.Messaging.SentReplies.ShouldBeEmpty("precondition: the dead turn's withhold sent nothing");
+        (await RowAsync(xId)).ChannelReplySettledAt.ShouldBeNull("precondition: the row is still owed");
+
+        // The first resume dies too: on another 529, on a transport error, or on an auth error.
+        var death = next switch
+        {
+            "answer" => C0374Overloaded,
+            "transport" => new C0374Death(TranscriptKinds.ApiErrorClasses.Transport, null, TransportText),
+            "auth" => new C0374Death("authentication_failed", null,
+                "API Error: 401 {\"type\":\"authentication_error\",\"message\":\"OAuth token has expired.\"}"),
+            _ => throw new ArgumentOutOfRangeException(nameof(next), next, null),
+        };
+        await C0374FireResumeAsync(h, null, death);
+
+        await using var db = CreateContext();
+        if (next == "answer")
+        {
+            h.Messaging.SentReplies.ShouldBeEmpty("a retryable death of the resume keeps the row owed");
+            (await RowAsync(xId)).ChannelReplySettledAt.ShouldBeNull();
+
+            await C0374FireResumeAsync(h, C0374Answer, null);
+            var reply = h.Messaging.SentReplies.ShouldHaveSingleItem("the second resume answers the chat once");
+            reply.ConversationId.ShouldBe(chatX);
+            reply.Text.ShouldNotBeNull().ShouldContain(C0374Answer);
+            (await RowAsync(xId)).ChannelReplySettledAt.ShouldNotBeNull();
+            (await db.AgentIncidents.CountAsync(i =>
+                i.AgentId == h.AgentId && i.Kind == AgentIncidentKind.ChannelReplyLost)).ShouldBe(0);
+            return;
+        }
+
+        // CARD-0360: the owed chat gets one accurate notice at once, and the row is settled.
+        var notice = h.Messaging.SentReplies.ShouldHaveSingleItem("the resume's death sends the owed chat one notice now");
+        notice.ConversationId.ShouldBe(chatX);
+        notice.Text.ShouldNotBeNull().ShouldNotContain(C0374Answer);
+        (await RowAsync(xId)).ChannelReplySettledAt.ShouldNotBeNull();
+        (await db.AgentIncidents.Where(i => i.AgentId == h.AgentId && i.Kind == AgentIncidentKind.ChannelReplyLost)
+                .Select(i => i.FailureReason).ToListAsync())
+            .ShouldHaveSingleItem().ShouldBe(next == "transport" ? "ProviderTransport" : "ProviderCapacity");
+
+        if (next == "transport")
+        {
+            // A transport death stays on the Transient ladder, so a later resume still answers;
+            // the settled row must not get that answer as a second message.
+            await C0374FireResumeAsync(h, C0374Answer, null);
+            h.Messaging.SentReplies.ShouldHaveSingleItem("the notice stays the only message the chat gets");
+        }
+
+        (await db.AgentIncidents.CountAsync(i =>
+            i.AgentId == h.AgentId && i.Kind == AgentIncidentKind.ChannelReplyLost)).ShouldBe(1);
     }
 }
