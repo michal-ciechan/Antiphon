@@ -812,6 +812,7 @@ public sealed class TestTimingSession : IDisposable
         "host-load 100 durable receipts",
         "host-load cancel and join world",
         "initialize rc project repository", "commit rc project fixture",
+        "create hotfix fixture repository",
         "pin proof fixture compiler inputs", "emit proof fixture reference", "write pinned release graph",
         "proof replay setup", "commit replay endpoint", "execute replay case probe",
         "native-policy-read", "native-policy-roslyn-references", "native-policy-fixture-emit",
