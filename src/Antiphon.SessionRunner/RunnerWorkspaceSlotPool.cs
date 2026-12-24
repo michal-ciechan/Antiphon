@@ -1579,9 +1579,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             {
                 if (MissingEntry(owned.AdminDir + "/" + name))
                     continue;
-                if (!ReadHistoryFile(owned.AdminDir + "/" + name, false, shas, out _))
+                if (!ReadHistoryFile(owned.AdminDir + "/" + name, false, shas, out var stashed))
                     return new(name + " is unreadable");
-                autostash ??= name;
+                autostash ??= name + " holds put-aside work in commit " + stashed;
             }
             if (branchLog is not null && !MissingEntry(branchLog) && !ReadHistoryFile(branchLog, true, shas, out _))
                 return new("task branch reflog is unreadable");
@@ -1597,7 +1597,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 return new("unpushed check failed: rev-list");
             var commit = missing.Stdout.Trim();
             return commit.Length == 0 ? null
-                : new("commit " + commit + " is not on origin" + (autostash is null ? "" : "; " + autostash + " holds put-aside work"),
+                : new("commit " + commit + " is not on origin" + (autostash is null ? "" : "; " + autostash),
                     Unreadable: false);
         }
         catch (PhoneHomeAdmissionException ex)
@@ -2413,23 +2413,30 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         finally { _repository.Release(); }
     }
 
-    private async Task<(string Diff, string Untracked, string Commits)> LossAsync(QuarantinedDirectoryRecord entry, CancellationToken ct)
+    private async Task<(string Diff, string Untracked, string Commits, string Autostash)> LossAsync(QuarantinedDirectoryRecord entry, CancellationToken ct)
     {
         var diff = await SlotGitAsync(entry.Path, ct, "diff", "HEAD", "--binary");
         var untracked = await SlotGitAsync(entry.Path, ct, "ls-files", "--others", "--exclude-standard");
         var commits = await SlotGitAsync(entry.Path, ct, "log", "-p", "--binary", "HEAD", "--not", "--remotes=origin");
         if (diff.ExitCode != 0 || untracked.ExitCode != 0)
             throw Refuse("The quarantined directory's diff could not be read; nothing was removed.");
-        return (diff.Stdout, untracked.Stdout, commits.ExitCode == 0 ? commits.Stdout : "");
+        // CARD-2690: a stopped rebase or merge autostash, shown against the HEAD it was taken from.
+        var autostash = "";
+        var gitDir = await SlotGitAsync(entry.Path, ct, "rev-parse", "--absolute-git-dir");
+        foreach (var name in AutostashFiles)
+            if (gitDir.ExitCode == 0 && ReadHistoryFile(gitDir.Stdout.Trim() + "/" + name, false, [], out var sha))
+                autostash += (await SlotGitAsync(entry.Path, ct, "show", "--binary", "--diff-merges=first-parent", sha!)).Stdout;
+        return (diff.Stdout, untracked.Stdout, commits.ExitCode == 0 ? commits.Stdout : "", autostash);
     }
 
-    private void RetainLoss(QuarantinedDirectoryRecord entry, (string Diff, string Untracked, string Commits) loss)
+    private void RetainLoss(QuarantinedDirectoryRecord entry, (string Diff, string Untracked, string Commits, string Autostash) loss)
     {
         var root = RetainedRoot + "/quarantine/" + entry.DirId;
         _fileSystem.CreateDirectory(root);
         File.WriteAllText(root + "/diff.patch", loss.Diff);
         File.WriteAllText(root + "/untracked.txt", loss.Untracked);
         File.WriteAllText(root + "/commits.patch", loss.Commits);
+        File.WriteAllText(root + "/autostash.patch", loss.Autostash);
         File.WriteAllText(root + "/head.txt", (entry.Head ?? "") + "\n" + entry.Path + "\n");
         foreach (var name in loss.Untracked.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {

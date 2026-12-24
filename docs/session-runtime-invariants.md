@@ -574,8 +574,10 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   replacement resume, automatic quarantine removal and the operator `Pushed` and
   `Removed` (directory present) dispositions. Every commit named by the slot's own
   history must be reachable from origin: HEAD, ORIG_HEAD, every ref and reflog in its
-  worktree registration (both sides of each reflog entry), the task branch and its
-  reflog, and a quarantine's recorded head. Other worktrees' branches never count.
+  worktree registration (both sides of each reflog entry), a stopped rebase or merge
+  autostash (`rebase-merge/autostash`, `rebase-apply/autostash`, `MERGE_AUTOSTASH`;
+  CARD-2690), the task branch and its reflog, and a quarantine's recorded head. Other
+  worktrees' branches never count.
   Release, `Pushed` and `Removed` first refresh every origin head once with pruning,
   so a branch deleted on origin proves nothing; terminal release and the automatic
   recheck refresh once before it. Free-slot checks do not refresh: the release already
@@ -584,7 +586,10 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   An empty or missing HEAD log is valid; operator terminal intent still requires a
   nonempty primary log ending at HEAD. On a settled release a failed read defers the
   same lease on its own budget (`LingerRetries`, counted apart from lingering holders),
-  then quarantines. Confirmed unpublished work quarantines at once.
+  then quarantines. Confirmed unpublished work quarantines at once. An autostash
+  quarantine names the file and its commit; to keep that work, push the commit to a
+  rescue branch on origin (`git push origin <sha>:refs/heads/rescue/<name>`), then use
+  `Pushed`. `AcceptLoss` keeps `git show` of it in `autostash.patch`.
 - A lingering process defers the release (1, 2, 4 min), then quarantines the directory. Unpushed commits
   (the CARD-2689 preservation check), dirt, an identity-broken directory or a reset that cannot finish
   quarantine the DIRECTORY in place: it is `git worktree lock`ed, never deleted or moved, and the slot
