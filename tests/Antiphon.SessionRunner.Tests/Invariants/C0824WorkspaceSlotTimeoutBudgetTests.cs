@@ -107,6 +107,10 @@ public sealed class C0824WorkspaceSlotTimeoutBudgetTests
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2690_ReleaseKeepsUnpublishedAutostash), "published rebase", 0.293, 0.315)]
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2690_ReleaseKeepsUnpublishedAutostash), "apply rebase", 0.860, 1.469)]
     [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2690_SlotStashSurvivesRelease), "single", 0.235, 0.361)]
+    // CARD-2690 round-2 D-2 repair at 591618fa1c61337091e53253afdb0841d63b0371, same two-sample rule.
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2690_AcceptLossRefusesUnsavedAutostash), "unreadable", 0.201, 0.230)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2690_AcceptLossRefusesUnsavedAutostash), "show fails", 0.518, 0.794)]
+    [Arguments(nameof(C0824WorkspaceSlotCustodyTests.C2690_AcceptLossRefusesUnsavedAutostash), "log fails", 0.792, 1.376)]
     public void C0824_BudgetCoversMeasuredCase(string methodName, string caseName,
         double medianSeconds, double p95Seconds)
     {
