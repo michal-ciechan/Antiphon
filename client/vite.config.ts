@@ -84,15 +84,17 @@ function immutableAssetsCache(): Plugin {
 //
 // The watcher also polls (CARD-0379). Git writes a changed file by unlinking it and creating a new
 // one; Rolldown's native per-file watch stays on the dead inode, so after the first Git checkout,
-// merge or reset of a file it never rebuilt for that file again. Polling compares stat results and
-// sees every replacement. Vite 8 forwards only chokidar.usePolling and .interval to Rolldown.
+// merge or reset of a file it could stop rebuilding for that file. Polling compares stat results and
+// sees every replacement. Vite 8 forwards only build.watch.chokidar.usePolling and .interval to
+// Rolldown (and overwrites build.watch.watcher), though its types describe build.watch as Rolldown's
+// options, which have no `chokidar`; hence the cast.
 // 3000 ms, not 1000: on the Linux host the idle watcher over this client cost 3.9% of one core at
 // 1000 ms against 0.15% native (2026-12-24), and the desktop also runs release qualifications.
 // client/scripts/watch-git-check.mjs is the check.
 const buildConfig: Pick<BuildOptions, 'emptyOutDir' | 'watch'> = {}
 if (process.env['ANTIPHON_VITE_KEEP_OUTDIR']) {
   buildConfig.emptyOutDir = false
-  buildConfig.watch = { chokidar: { usePolling: true, interval: 3000 } }
+  buildConfig.watch = { chokidar: { usePolling: true, interval: 3000 } } as unknown as BuildOptions['watch']
 }
 
 export default defineConfig({
