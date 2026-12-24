@@ -37,6 +37,21 @@
     <Delete Condition="$(_AntiphonCleanFileChars) &gt; $(AntiphonCleanFileMaxBytes)"
             Files="$(IntermediateOutputPath)$(CleanFile)" />
   </Target>
+  <!-- CARD-2707: a build without a RuntimeIdentifier copied every package's runtimes/<rid>/native files for all
+       platforms into every output (TreeSitter.DotNet alone: nine RIDs of 28 libraries, about 0.65 GB per output folder,
+       about 90 folders per solution build). Only the platform this SDK runs on can load them here, so a RID-less build
+       keeps the native assets of $(NETCoreSdkPortableRuntimeIdentifier) and of RIDs without an architecture (win,
+       linux, unix) and drops the rest. Managed runtimes/<rid>/lib assets are kept. RuntimeTargetsCopyLocalItems also
+       feeds the build deps.json, so the copied files and the manifest agree. A publish (_IsPublishing, also set by
+       pack) and any RID-specific build (the Docker images publish -r linux-x64) are untouched. Guard:
+       Antiphon.Tests BuildOutputNestingTests.Own_output_carries_only_current_platform_native_libraries. -->
+  <Target Name="AntiphonKeepCurrentPlatformNativeAssets" AfterTargets="ResolvePackageAssets"
+          Condition="'$(RuntimeIdentifier)' == '' and '$(_IsPublishing)' != 'true'">
+    <ItemGroup>
+      <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)"
+          Condition="'%(RuntimeTargetsCopyLocalItems.AssetType)' == 'native' and '%(RuntimeTargetsCopyLocalItems.RuntimeIdentifier)' != '$(NETCoreSdkPortableRuntimeIdentifier)' and $([System.String]::new('%(RuntimeTargetsCopyLocalItems.RuntimeIdentifier)').Contains('-'))" />
+    </ItemGroup>
+  </Target>
   <Import Project="$(MSBuildThisFileDirectory)tests/Shared/CheckpointRepeat.targets"
           Condition="Exists('$(MSBuildThisFileDirectory)tests/Shared/CheckpointRepeat.targets')" />
 
