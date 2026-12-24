@@ -57,7 +57,7 @@ public sealed class C2368CheckpointSlotLayoutTests
         // which uses the same delete). Both cycles are cold: each must still delete the payload and reuse the slot.
         var records = new List<CycleRecord>
         {
-            await CycleAsync("direct-reference-copy", direct.Relative, direct.Source, cold: true, ct),
+            await CycleAsync("direct-reference-copy", direct.Relative.Replace("/compilation-references/", "/refs/"), direct.Source, cold: true, ct),
             await CycleAsync("git-project-intermediate", intermediate.Relative, intermediate.Source, cold: true, ct),
         };
 
