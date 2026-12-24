@@ -31,6 +31,9 @@ public sealed class RecordingLauncher : INightlyLauncher
     /// <summary>The NativeActiveCount answer (the NativeActiveCount seam).</summary>
     public int NativeActiveCount { get; set; }
 
+    /// <summary>The UsesPrivateJob answer: a fixture whose fake children die with the writer, as OwnedLauncher's do.</summary>
+    public bool UsesPrivateJob { get; set; }
+
     /// <summary>A passing launch: exit 0, pid 2, children exited, the C487 invocation log.</summary>
     public static NightlyLaunchResult Passed() =>
         new() { ExitCode = 0, TimedOut = false, Pid = 2, ChildrenExited = true, LogText = FakeTestHost.InvocationLog };
