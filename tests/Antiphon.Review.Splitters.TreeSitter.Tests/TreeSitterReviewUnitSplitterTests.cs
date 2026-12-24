@@ -108,6 +108,29 @@ public sealed class TreeSitterReviewUnitSplitterTests
         grammars.ShouldBe(["tree-sitter", "tree-sitter-c", "tree-sitter-cpp", "tree-sitter-python"]);
     }
 
+    // CARD-2707: the splitter turns a missing library into empty spans, so a language added without its library in
+    // Directory.Build.targets would stop splitting silently. Load every language it names.
+    [Test]
+    public void Every_language_the_splitter_names_loads_from_the_output()
+    {
+        var missing = TreeSitterReviewUnitSplitter.GrammarByExtension.Values.Distinct().Where(grammar => !Loads(grammar)).ToArray();
+
+        missing.ShouldBeEmpty("add the library name to AntiphonKeepCurrentPlatformNativeAssets in Directory.Build.targets");
+    }
+
+    private static bool Loads(string grammar)
+    {
+        try
+        {
+            using var language = new global::TreeSitter.Language(grammar);
+            return true;
+        }
+        catch (DllNotFoundException)
+        {
+            return false;
+        }
+    }
+
     private static void AssertOrdered(IReadOnlyList<ReviewUnitSpan> spans)
     {
         for (var i = 1; i < spans.Count; i++)
