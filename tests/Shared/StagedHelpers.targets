@@ -6,7 +6,9 @@
        are already built into that shared output: BuildProjectReferences=false only asks them for
        their paths, and OutDir is removed from what they inherit so those paths are the shared ones.
        Passing OutDir on compiled Antiphon.Server again into each probe folder (CARD-1841, 168 s).
-       Guards: TestHelpers/BuildOutputNestingTests, TestHelpers/StagedHelperBuildTests. -->
+       Guards: TestHelpers/BuildOutputNestingTests, TestHelpers/StagedHelperBuildTests.
+       CARD-2707: a copy leaves out debug symbols and satellite resource assemblies; the census hosts and probes run
+       from these folders without them (resources fall back to the neutral culture). -->
   <Target Name="CopyStagedHelpers" AfterTargets="Build" Outputs="%(StagedHelper.Identity)">
     <ItemGroup>
       <_StagedHelperTarget Remove="@(_StagedHelperTarget)" />
@@ -30,7 +32,8 @@
     <MSBuild Condition="'$(_StagedHelperShared)' == 'true'" Projects="@(StagedHelper)" Targets="Build"
              Properties="Configuration=$(Configuration);TargetFramework=$(_StagedHelperFramework);OutDir=$(_StagedHelperDest);BuildProjectReferences=false;_GlobalPropertiesToRemoveFromProjectReferences=%3BOutDir" />
     <ItemGroup Condition="'$(_StagedHelperShared)' != 'true'">
-      <_StagedHelperFiles Include="$(_StagedHelperDir)$(_StagedHelperGlob)" />
+      <_StagedHelperFiles Include="$(_StagedHelperDir)$(_StagedHelperGlob)"
+                          Exclude="$(_StagedHelperDir)**/*.pdb;$(_StagedHelperDir)**/*.resources.dll" />
     </ItemGroup>
     <Copy SourceFiles="@(_StagedHelperFiles)"
           DestinationFiles="@(_StagedHelperFiles->'$(_StagedHelperDest)%(RecursiveDir)%(Filename)%(Extension)')"
