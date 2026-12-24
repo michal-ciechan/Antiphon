@@ -14,6 +14,9 @@ public sealed class DriveProvider : IDriveProvider
     private readonly IFileSystem _fileSystem;
     private readonly ILogger<DriveProvider> _logger;
 
+    // On macOS, listing drives twice at once can read freed memory and end the process (GitHub #377).
+    private static readonly Lock ListingDrives = new();
+
     public DriveProvider(IFileSystem fileSystem, ILogger<DriveProvider> logger)
     {
         _fileSystem = fileSystem;
@@ -24,8 +27,10 @@ public sealed class DriveProvider : IDriveProvider
     {
         try
         {
-            return _fileSystem.DriveInfo
-                .GetDrives()
+            IDriveInfo[] drives;
+            lock (ListingDrives)
+                drives = _fileSystem.DriveInfo.GetDrives();
+            return drives
                 .Where(d => d.IsReady)
                 .Select(d => PathNormalizer.Normalize(d.Name))
                 .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)

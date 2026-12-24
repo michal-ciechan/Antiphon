@@ -11,6 +11,7 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -587,6 +588,10 @@ public sealed partial class ReviewTriggerPolicyApiTests(ReviewTriggerPolicyApiTe
             services.PostConfigure<ReviewSettings>(s => s.WorkflowEditors = ["ops"]);
             services.RemoveAll<IReviewRepoAccess>();
             services.AddSingleton<IReviewRepoAccess, Permissions>();
+            // The host resolves its key ring before the test configuration applies, so it would encrypt the sign-in cookie with this
+            // machine's own keys, and fail where there are none.
+            services.RemoveAll<IDataProtectionProvider>();
+            services.AddSingleton<IDataProtectionProvider, EphemeralDataProtectionProvider>();
         }
     }
 

@@ -395,20 +395,18 @@ public sealed class FileReviewArtifactStore(IOptions<ReviewArtifactSettings> set
         return (files, bytes, newest);
     }
 
-    private static (long? Free, long? Total) VolumeSpace(string root)
+    private (long? Free, long? Total) VolumeSpace(string root)
     {
         try
         {
-            // The volume mounted closest above the root (a mount point inside a drive, or a container volume), else its drive.
-            var drive = DriveInfo.GetDrives()
-                .Where(candidate => candidate.IsReady && (PathsEqual(Path.TrimEndingDirectorySeparator(candidate.RootDirectory.FullName), root)
-                    || IsStrictlyUnder(Path.TrimEndingDirectorySeparator(candidate.RootDirectory.FullName), root)))
-                .MaxBy(candidate => candidate.RootDirectory.FullName.Length)
-                ?? new DriveInfo(Path.GetPathRoot(root)!);
+            // Off Windows any folder names the volume it is on. Do not list the volumes: on macOS two first DriveInfo.GetDrives()
+            // calls at once read freed memory, which ends the process (GitHub #377).
+            var drive = new DriveInfo(OperatingSystem.IsWindows() ? Path.GetPathRoot(root)! : root);
             return (drive.AvailableFreeSpace, drive.TotalSize);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
+            logger.LogWarning(ex, "The free space of the review artifact volume could not be read: {Reason}", ex.Message);
             return (null, null);
         }
     }

@@ -6,6 +6,7 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Review;
 using Antiphon.Tests.TestHelpers.Ports;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -212,7 +213,7 @@ public sealed class ReviewArtifactPrunerTests
         status.FileCount.ShouldBe(4);
         status.TotalBytes.ShouldBeGreaterThan(0);
         status.OldestDate.ShouldBe(new DateOnly(2026, 9, 1));
-        status.FreeBytes.ShouldNotBeNull();
+        status.FreeBytes.ShouldNotBeNull(string.Join('\n', h.StoreLog.Warnings));
         status.LowSpace.ShouldBeTrue("free space is under a threshold of long.MaxValue");
         status.LastPrune.ShouldBeNull();
 
@@ -263,11 +264,14 @@ public sealed class ReviewArtifactPrunerTests
             Settings = new ReviewArtifactSettings { Path = _root.FullName, RetentionDays = 30 };
             configure?.Invoke(Settings);
             var options = Options.Create(Settings);
-            Store = new FileReviewArtifactStore(options, Clock, NullLogger<FileReviewArtifactStore>.Instance);
+            Store = new FileReviewArtifactStore(options, Clock, new LoggerFactory([StoreLog]).CreateLogger<FileReviewArtifactStore>());
             _services = new ServiceCollection().AddScoped<IReviewStore>(_ => _reviews).BuildServiceProvider();
             Pruner = new ReviewArtifactPruner(Store, Scopes, options, Options.Create(new ReviewSettings()), Clock,
                 NullLogger<ReviewArtifactPruner>.Instance);
         }
+
+        /// <summary>What the store could not do and why (GitHub #377: free space was once unknown and nothing said why).</summary>
+        public ReviewTestLog StoreLog { get; } = new();
 
         public FakeTimeProvider Clock { get; }
         public ReviewArtifactSettings Settings { get; }

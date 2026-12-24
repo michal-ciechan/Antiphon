@@ -58,8 +58,8 @@ public class FileSystemBrowseApiTests
 
         result.IsDrivesListing.ShouldBeTrue();
         result.Suggestions.ShouldNotBeEmpty();
-        // Drive roots look like "C:/", "D:/" — forward-slash, never backslash.
-        result.Suggestions.ShouldAllBe(s => s.EndsWith(":/") && !s.Contains('\\'));
+        // Drive roots look like "C:/", "D:/" (elsewhere "/", "/Volumes/x"): forward-slash, never backslash.
+        result.Suggestions.ShouldAllBe(s => (OperatingSystem.IsWindows() ? s.EndsWith(":/") : s.StartsWith('/')) && !s.Contains('\\'));
     }
 
     [Test]
