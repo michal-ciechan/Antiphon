@@ -136,7 +136,9 @@ public sealed record AgentDetailDto(
     string? HerdrWorkspaceLabel = null,
     string? HerdrTabLabel = null,
     Guid? StandingSpecialistOwnerId = null,
-    PinClaudeImportMode PinClaudeImportMode = PinClaudeImportMode.Unverified)
+    PinClaudeImportMode PinClaudeImportMode = PinClaudeImportMode.Unverified,
+    // CARD-2685: set only by the Start that opened a new conversation on a native-missing hold.
+    string? StartNotice = null)
 {
     /// <summary>CARD-0167 S2. Inherit (default), Endpoint, or Direct; see <c>Agent.ProviderEndpointMode</c>.</summary>
     public ProviderEndpointMode ProviderEndpointMode { get; init; } = ProviderEndpointMode.Inherit;

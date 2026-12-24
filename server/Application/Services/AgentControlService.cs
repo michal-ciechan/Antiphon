@@ -235,9 +235,16 @@ public sealed class AgentControlService : ICompactionContinuationResume
         var herdrState = await _herdr.ObserveSupervisionAsync(agentId, request.ResetHerdrFailureHold, false, ct);
         await _store.ReloadAsync(agent, ct);
         var alreadyLive = await HasLiveSessionAsync(agent, ct);
-        if (herdrState.ContinuityHeldAt is not null && !request.Fresh && request.ResumeSessionId is null && !request.RetryContinuity)
+        // CARD-2685: a manual plain or Fresh Start on a native-missing hold of the current
+        // conversation opens a new conversation on this agent. This read only routes; the
+        // reservation re-checks the same predicate under its locks.
+        var nativeMissing = !automatic && !request.CapacityRecovery && compactionRecoveryId is null
+            && request.ResumeSessionId is null && !request.RetryContinuity
+            && IsNativeMissingHold(herdrState, agent.PersistentSessionId);
+        var fresh = request.Fresh || nativeMissing;
+        if (herdrState.ContinuityHeldAt is not null && !fresh && request.ResumeSessionId is null && !request.RetryContinuity)
             throw new ConflictException(herdrState.ContinuityEvidence ?? "Conversation recovery needs a decision.", StandingContinuityState.HeldCode);
-        if ((request.ResumeSessionId is { } selected && agent.PersistentSessionId != selected.ToString("D") || request.Fresh)
+        if ((request.ResumeSessionId is { } selected && agent.PersistentSessionId != selected.ToString("D") || fresh)
             && (alreadyLive || Guid.TryParse(agent.PersistentSessionId, out var activeId) && _launchQueue.Owns(activeId)))
             throw new ConflictException("Stop the current conversation before selecting another.", "standing_resume_current_active");
         if (!alreadyLive && herdrState.HerdrFailureHeldAt is not null)
@@ -327,13 +334,14 @@ public sealed class AgentControlService : ICompactionContinuationResume
         }
         var remoteControlName = remoteControl ? agent.Name : null;
         var card = await ResolveStartCardAsync(agent, ct);
-        if (card is not null && (supervisedFresh is not null || request.ResumeSessionId is not null || request.RetryContinuity))
+        if (card is not null && (supervisedFresh is not null || request.ResumeSessionId is not null || request.RetryContinuity || nativeMissing))
             throw new ConflictException("Settle queued card work before conversation recovery.", "standing_resume_card_work_pending");
         var launchEnvOverride = AgentLaunchEnv.ValidateOverride(
             request.LaunchEnvOverride, "launchEnvOverride");
         var initialPrompt = string.IsNullOrWhiteSpace(request.Prompt) ? null : request.Prompt.Trim();
 
         Guid sessionId;
+        NativeMissingStart? started = null;
         if (card is not null)
         {
             _phoneHome?.RefuseUnsupportedStart(
@@ -359,10 +367,11 @@ public sealed class AgentControlService : ICompactionContinuationResume
         }
         else
         {
-            sessionId = await StartInteractiveSessionAsync(
-                agent, remoteControlName, request.Fresh, launchEnvOverride, initialPrompt,
+            (sessionId, started) = await StartInteractiveSessionAsync(
+                agent, remoteControlName, fresh, launchEnvOverride, initialPrompt,
                 request.PolicyRefreshDelta, request.ResumeSessionId, request.RetryContinuity, automatic || request.CapacityRecovery, ct,
-                compactionRecoveryId, supervisedFresh, capacityAdmission);
+                compactionRecoveryId, supervisedFresh, capacityAdmission,
+                nativeMissing ? (request.Fresh ? NativeMissingRequest.Fresh : NativeMissingRequest.Plain) : NativeMissingRequest.None);
             agent.CurrentCardId = null;
         }
 
@@ -380,8 +389,31 @@ public sealed class AgentControlService : ICompactionContinuationResume
         if (_workspaceWarning is not null)
             await _workspaceWarning.MaybeRaiseForStandingAgentAsync(agent, sessionId, ct);
 
-        return await _agentService.GetByIdAsync(agent.Id, ct);
+        var detail = await _agentService.GetByIdAsync(agent.Id, ct);
+        if (started is null)
+            return detail;
+        // Raised after the reservation committed and its queue locks were released. A replayed
+        // Start finds the hold cleared and the agent live or launch-owned, so it raises nothing.
+        if (_scopeFactory is not null)
+        {
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            if (scope.ServiceProvider.GetService<IAlertService>() is { } alerts)
+                await alerts.RaiseAsync(new AlertRaise(AlertSeverity.Warning, "agent-control",
+                    "StandingNativeMissingNewConversation", started.Notice,
+                    $"agent-control:native-missing:{agent.Id:N}:{started.IncidentId:N}", agent.Id, sessionId), ct);
+        }
+        return detail with { StartNotice = started.Notice };
     }
+
+    private enum NativeMissingRequest { None, Plain, Fresh }
+
+    private sealed record NativeMissingStart(string Notice, Guid IncidentId);
+
+    // CARD-2685: the one native-missing predicate. Preflight routes on it; the reservation guards on it.
+    private static bool IsNativeMissingHold(AgentSupervisionState state, string? pointer) =>
+        state.ContinuityHeldAt is not null
+        && state.ContinuityReason == StandingContinuityReason.NativeSessionMissing
+        && state.ContinuitySessionId?.ToString("D") == pointer;
 
     public async Task<CompactionResumeResult> ResumeAsync(Guid episodeId, CancellationToken ct)
     {
@@ -438,7 +470,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
     // actual process launch to the background queue, mirroring how card spawns return immediately.
     // By default the agent's previous Claude session is resumed (same id, `claude --resume`) so the
     // terminal picks up where it left off; `fresh` forces a brand-new conversation.
-    private async Task<Guid> StartInteractiveSessionAsync(
+    private async Task<(Guid SessionId, NativeMissingStart? Started)> StartInteractiveSessionAsync(
         Agent agent,
         string? remoteControlName,
         bool fresh,
@@ -451,7 +483,8 @@ public sealed class AgentControlService : ICompactionContinuationResume
         CancellationToken ct,
         Guid? compactionRecoveryId = null,
         SupervisedFreshReservation? supervisedFresh = null,
-        CapacityStartAdmission? capacityAdmission = null)
+        CapacityStartAdmission? capacityAdmission = null,
+        NativeMissingRequest nativeMissingRequest = NativeMissingRequest.None)
     {
         var expectedAgentVersion = agent.UpdatedAt;
         if (string.IsNullOrWhiteSpace(agent.WorkingDirectory))
@@ -608,7 +641,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                 throw new ConflictException("A launch still owns the selected conversation.", "standing_resume_target_active");
             if (await HasLiveSessionAsync(agent, ct) || involved.Any(id => _launchQueue.Owns(id)))
             {
-                if (!fresh && previous?.Id == sourceId) return previous!.Id;
+                if (!fresh && previous?.Id == sourceId) return (previous!.Id, null);
                 throw new ConflictException("A conversation launch already owns this agent.", "standing_resume_current_active");
             }
             if (agent.UpdatedAt != expectedAgentVersion)
@@ -636,6 +669,10 @@ public sealed class AgentControlService : ICompactionContinuationResume
                 throw new ConflictException("Herdr recovery requires its explicit reset.", IHerdrLane.HeldCode);
             if (intent.ContinuityHeldAt is not null && !fresh && resumeSessionId is null && !retryContinuity)
                 throw new ConflictException("Conversation recovery needs a decision.", StandingContinuityState.HeldCode);
+            // CARD-2685: the guard. A Fresh request that no longer matches keeps the ordinary Fresh rules.
+            var nativeMissing = nativeMissingRequest != NativeMissingRequest.None && IsNativeMissingHold(intent, agent.PersistentSessionId);
+            if (nativeMissingRequest == NativeMissingRequest.Plain && !nativeMissing)
+                throw new ConflictException("The conversation hold changed; refresh and retry.", "standing_resume_current_changed");
             if (await ResolveStartCardAsync(agent, ct) is not null)
                 throw new ConflictException("Card work became pending.", "standing_resume_card_work_pending");
             if (supervisedFresh is not null)
@@ -683,6 +720,8 @@ public sealed class AgentControlService : ICompactionContinuationResume
             }
             var switching = sourceId is not null && sourceId != chosenSessionId;
             var pending = new List<SessionQueuedMessage>();
+            var leftBehind = new List<Guid>();
+            NativeMissingStart? started = null;
             if ((resumeSessionId is not null || supervisedFresh is not null) && await _store.HasInFlightWorkAsync(
                 agent.Id, involved, supervisedFresh is not null, ct))
                 throw new ConflictException("Settle execution assignments before selecting history.", "standing_resume_work_in_flight");
@@ -692,10 +731,14 @@ public sealed class AgentControlService : ICompactionContinuationResume
                 // A lost Input reply leaves a charged attempt Sent without a verdict.
                 // Keep it on the source conversation until recovery resolves it.
                 var unresolvedSentIds = await _store.ListUnresolvedSentIdsAsync(sourceId.Value, ct);
-                if (pending.Any(m => !StandingQueueSwitchPolicy.NeverAttempted(m)) || unresolvedSentIds.Count > 0)
+                leftBehind = pending.Where(m => !StandingQueueSwitchPolicy.NeverAttempted(m)).Select(m => m.Id).Concat(unresolvedSentIds).ToList();
+                // CARD-2685: the held source can never confirm uncertain input. It stays there untouched.
+                if (nativeMissing)
+                    pending = pending.Where(StandingQueueSwitchPolicy.NeverAttempted).ToList();
+                else if (leftBehind.Count > 0)
                     throw new ConflictException(
                         "Resolve attempted pending input and any unconfirmed Sent input before switching. "
-                        + $"Blocking message ids [{string.Join(", ", pending.Where(m => !StandingQueueSwitchPolicy.NeverAttempted(m)).Select(m => m.Id).Concat(unresolvedSentIds))}] "
+                        + $"Blocking message ids [{string.Join(", ", leftBehind)}] "
                         + $"in GET /api/sessions/{sourceId}/messages before switching. "
                         + $"For each unconfirmed Sent id, an operator must POST /api/sessions/{sourceId}/messages/{{messageId}}/abandon "
                         + "with X-Antiphon-Operator-Token and a JSON reason. It may already have been delivered; abandonment does not recall it. "
@@ -755,7 +798,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
                 var acceptedGeneration = previous.StartedAt;
                 await ConsumeAdmittedStartAsync(previous);
                 await CommitOrEnqueueAsync(previous, acceptedGeneration, resume: true);
-                return previous.Id;
+                return (previous.Id, null);
             }
 
             var drainingRunner = _phoneHome?.BoundRunnerId(agent);
@@ -853,7 +896,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
             await AcceptAsync(session);
             await ConsumeAdmittedStartAsync(session);
             await CommitOrEnqueueAsync(session, session.StartedAt, resume: false);
-            return session.Id;
+            return (session.Id, started);
 
             async Task ConsumeAdmittedStartAsync(AgentSession accepted)
             {
@@ -966,6 +1009,13 @@ public sealed class AgentControlService : ICompactionContinuationResume
                 agent.Status = AgentStatus.Running;
                 agent.CurrentCardId = null;
                 agent.UpdatedAt = UtcNow();
+                if (nativeMissing)
+                    started = new NativeMissingStart(
+                        $"New conversation {accepted.Id:D} on this agent: the provider could not find conversation {expectedPointer} "
+                        + $"(NativeSessionMissing, held {intent.ContinuityHeldAt!.Value:O}). Moved {pending.Count} pending message(s) in order. "
+                        + $"Left on {expectedPointer}, not resent and not deleted: unconfirmed "
+                        + (leftBehind.Count == 0 ? "none." : $"[{string.Join(", ", leftBehind)}]."),
+                        Guid.NewGuid());
                 StandingContinuityState.Clear(intent);
                 if (supervisedFresh is not null)
                 {
@@ -1007,14 +1057,17 @@ public sealed class AgentControlService : ICompactionContinuationResume
                     && (fresh || resumeSessionId is not null || retryContinuity || spec.Kind is not (AgentKind.ClaudeCode or AgentKind.Grok)))
                     _store.AddIncident(new AgentIncident
                     {
-                        Id = Guid.NewGuid(),
+                        Id = started?.IncidentId ?? Guid.NewGuid(),
                         AgentId = agent.Id,
                         SessionId = accepted.Id,
                         Kind = fresh ? AgentIncidentKind.StandingFreshSelected
                             : resumeSessionId is not null || retryContinuity ? AgentIncidentKind.StandingResumeSelected : AgentIncidentKind.ResumeUnsupported,
                         Severity = AlertSeverity.Info,
                         CreatedAt = UtcNow(),
-                        Message = $"Accepted {(supervisedFresh is not null ? "bounded automatic fresh conversation; prior conversation retained" : fresh ? "explicit fresh conversation" : retryContinuity ? "repaired-target retry" : resumeSessionId is not null ? "resume selection" : "new session (native resume unsupported)")}: {expectedPointer ?? "none"} -> {accepted.Id:D}; launch queued.",
+                        Message = ColumnText.Clip(
+                            $"Accepted {(supervisedFresh is not null ? "bounded automatic fresh conversation; prior conversation retained" : fresh ? "explicit fresh conversation" : retryContinuity ? "repaired-target retry" : resumeSessionId is not null ? "resume selection" : "new session (native resume unsupported)")}: {expectedPointer ?? "none"} -> {accepted.Id:D}; launch queued."
+                            + (started is null ? "" : " " + started.Notice),
+                            AgentIncident.MessageMaxLength),
                     });
                 await _work.SaveAsync(ct);
             }

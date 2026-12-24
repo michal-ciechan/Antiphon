@@ -138,7 +138,10 @@ public class StandingContinuityRecoveryTests
         state.ContinuitySessionId.ShouldBe(f.A.Id);
         (await verify.AgentSessions.FindAsync(f.A.Id))!.RestartFailureKind.ShouldBe(RestartFailureKind.ContinuityUnavailable);
         (await verify.AgentSessions.CountAsync(s => s.StandingAgentId == f.Agent.Id)).ShouldBe(2);
-        (await Should.ThrowAsync<ConflictException>(() => f.StartAsync(new()))).Code.ShouldBe(StandingContinuityState.HeldCode);
+        // CARD-2685: a plain Start on the native-missing hold of the current pointer opens a new conversation.
+        var accepted = await f.StartAsync(new());
+        accepted.PersistentSessionId.ShouldNotBe(f.A.Id.ToString("D"));
+        accepted.PersistentSessionId.ShouldNotBe(f.B.Id.ToString("D"));
     }
 
     [Test]
