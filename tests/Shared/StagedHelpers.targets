@@ -29,6 +29,7 @@
       <_StagedHelperDir>@(_StagedHelperTarget->'%(RootDir)%(Directory)')</_StagedHelperDir>
       <_StagedHelperDest>$([MSBuild]::NormalizeDirectory($(MSBuildProjectDirectory), $(OutDir), %(StagedHelper.Folder)))</_StagedHelperDest>
       <_StagedHelperGlob>%(StagedHelper.Glob)</_StagedHelperGlob>
+      <_StagedHelperFolder>%(StagedHelper.Folder)</_StagedHelperFolder>
       <_StagedHelperShared>false</_StagedHelperShared>
       <_StagedHelperShared Condition="'$([MSBuild]::NormalizeDirectory($(_StagedHelperDir)))' == '$([MSBuild]::NormalizeDirectory($(MSBuildProjectDirectory), $(OutDir)))'">true</_StagedHelperShared>
     </PropertyGroup>
@@ -36,7 +37,7 @@
              Properties="Configuration=$(Configuration);TargetFramework=$(_StagedHelperFramework);OutDir=$(_StagedHelperDest);BuildProjectReferences=false;_GlobalPropertiesToRemoveFromProjectReferences=%3BOutDir" />
     <ItemGroup Condition="'$(_StagedHelperShared)' != 'true'">
       <_StagedHelperFiles Include="$(_StagedHelperDir)$(_StagedHelperGlob)" />
-      <_StagedHelperStale Include="$(OutDir)%(StagedHelper.Folder)/$(_StagedHelperGlob)"
+      <_StagedHelperStale Include="$(OutDir)$(_StagedHelperFolder)/$(_StagedHelperGlob)"
                           Exclude="@(_StagedHelperFiles->'$(_StagedHelperDest)%(RecursiveDir)%(Filename)%(Extension)')" />
     </ItemGroup>
     <Delete Files="@(_StagedHelperStale)" />
