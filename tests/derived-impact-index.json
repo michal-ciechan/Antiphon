@@ -6681,9 +6681,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.Alarms.cs",
-      "classes": 56,
+      "classes": 57,
       "reason": "cap",
-      "owed": 31,
+      "owed": 32,
       "first": [
         "ChannelIngressIncidentTests",
         "ChannelOutboundDeliveryTests",
@@ -6713,6 +6713,7 @@
         "PermissionWaitTests",
         "PostLandMutationWorkflowTests",
         "RemoteWorkspaceReadinessTests",
+        "RepositoryGitMaintenanceTests",
         "ReviewOnlyNeedsMeTests",
         "RoutingExhaustedPlacementTests",
         "RunnerAlarmAttentionTests",
@@ -6730,9 +6731,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.CardPublications.cs",
-      "classes": 56,
+      "classes": 57,
       "reason": "cap",
-      "owed": 31,
+      "owed": 32,
       "first": [
         "ChannelIngressIncidentTests",
         "ChannelOutboundDeliveryTests",
@@ -6762,6 +6763,7 @@
         "PermissionWaitTests",
         "PostLandMutationWorkflowTests",
         "RemoteWorkspaceReadinessTests",
+        "RepositoryGitMaintenanceTests",
         "ReviewOnlyNeedsMeTests",
         "RoutingExhaustedPlacementTests",
         "RunnerAlarmAttentionTests",
@@ -6779,9 +6781,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.ChannelOutbound.cs",
-      "classes": 56,
+      "classes": 57,
       "reason": "cap",
-      "owed": 31,
+      "owed": 32,
       "first": [
         "ChannelIngressIncidentTests",
         "ChannelOutboundDeliveryTests",
@@ -6811,6 +6813,7 @@
         "PermissionWaitTests",
         "PostLandMutationWorkflowTests",
         "RemoteWorkspaceReadinessTests",
+        "RepositoryGitMaintenanceTests",
         "ReviewOnlyNeedsMeTests",
         "RoutingExhaustedPlacementTests",
         "RunnerAlarmAttentionTests",
@@ -6828,9 +6831,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.Leaks.cs",
-      "classes": 56,
+      "classes": 57,
       "reason": "cap",
-      "owed": 31,
+      "owed": 32,
       "first": [
         "ChannelIngressIncidentTests",
         "ChannelOutboundDeliveryTests",
@@ -6860,6 +6863,7 @@
         "PermissionWaitTests",
         "PostLandMutationWorkflowTests",
         "RemoteWorkspaceReadinessTests",
+        "RepositoryGitMaintenanceTests",
         "ReviewOnlyNeedsMeTests",
         "RoutingExhaustedPlacementTests",
         "RunnerAlarmAttentionTests",
@@ -6877,9 +6881,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.Seats.cs",
-      "classes": 56,
+      "classes": 57,
       "reason": "cap",
-      "owed": 31,
+      "owed": 32,
       "first": [
         "ChannelIngressIncidentTests",
         "ChannelOutboundDeliveryTests",
@@ -6909,6 +6913,7 @@
         "PermissionWaitTests",
         "PostLandMutationWorkflowTests",
         "RemoteWorkspaceReadinessTests",
+        "RepositoryGitMaintenanceTests",
         "ReviewOnlyNeedsMeTests",
         "RoutingExhaustedPlacementTests",
         "RunnerAlarmAttentionTests",
@@ -6926,9 +6931,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.Supervision.cs",
-      "classes": 56,
+      "classes": 57,
       "reason": "cap",
-      "owed": 31,
+      "owed": 32,
       "first": [
         "ChannelIngressIncidentTests",
         "ChannelOutboundDeliveryTests",
@@ -6958,6 +6963,7 @@
         "PermissionWaitTests",
         "PostLandMutationWorkflowTests",
         "RemoteWorkspaceReadinessTests",
+        "RepositoryGitMaintenanceTests",
         "ReviewOnlyNeedsMeTests",
         "RoutingExhaustedPlacementTests",
         "RunnerAlarmAttentionTests",
@@ -6975,9 +6981,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.TaskInputs.cs",
-      "classes": 56,
+      "classes": 57,
       "reason": "cap",
-      "owed": 31,
+      "owed": 32,
       "first": [
         "ChannelIngressIncidentTests",
         "ChannelOutboundDeliveryTests",
@@ -7007,6 +7013,7 @@
         "PermissionWaitTests",
         "PostLandMutationWorkflowTests",
         "RemoteWorkspaceReadinessTests",
+        "RepositoryGitMaintenanceTests",
         "ReviewOnlyNeedsMeTests",
         "RoutingExhaustedPlacementTests",
         "RunnerAlarmAttentionTests",
@@ -7024,9 +7031,9 @@
     },
     {
       "path": "server/Application/Services/AttentionService.cs",
-      "classes": 60,
+      "classes": 61,
       "reason": "cap",
-      "owed": 35,
+      "owed": 36,
       "first": [
         "ChannelOutboundDeliveryTests",
         "DecisionCardNotifierTests",
@@ -7058,6 +7065,7 @@
         "PermissionWaitTests",
         "PostLandMutationWorkflowTests",
         "RemoteWorkspaceReadinessTests",
+        "RepositoryGitMaintenanceTests",
         "ReviewOnlyNeedsMeTests",
         "RoutingExhaustedPlacementTests",
         "RunnerAlarmAttentionTests",
@@ -11703,9 +11711,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 583,
+      "classes": 584,
       "reason": "cap",
-      "owed": 558,
+      "owed": 559,
       "first": [
         "C2531HeldSyncDebtTests",
         "DispatchHoldVisibilityTests",
@@ -12149,6 +12157,7 @@
         "RemoteWorktreeMirrorTests",
         "RepairSourceDispatchTests",
         "RepairSourceRecoveryLandingTests",
+        "RepositoryGitMaintenanceTests",
         "RepositoryMaintenanceTests",
         "RepositoryMutationLeaseOwnerTests",
         "ReviewEndToEndApiTests",
@@ -12327,9 +12336,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTaskLandRequest.cs",
-      "classes": 71,
+      "classes": 72,
       "reason": "cap",
-      "owed": 46,
+      "owed": 47,
       "first": [
         "AgentTaskLandNotificationRescanTests",
         "AgentTaskLandQueueAgingTests",
@@ -12381,6 +12390,7 @@
         "Phase9RunnerDefaultsAndLandMonitorStoreTests",
         "Phase9RunnerWorktreeRetentionStoreTests",
         "ProjectCascadeForeignKeyTests",
+        "RepositoryGitMaintenanceTests",
         "RunnerSyncLeaseFairnessTests",
         "TaskWorktreeRetirementTests",
         "WorktreeLandingCleanupRetryTests",
@@ -12391,18 +12401,18 @@
     },
     {
       "path": "server/Domain/Entities/AgentTaskLanding.cs",
-      "classes": 72,
+      "classes": 73,
       "reason": "cap",
-      "owed": 47,
+      "owed": 48,
       "first": [
+        "AgentTaskReplyIntegrationTests",
         "AttentionServiceTests",
         "BootWedgeRelaunchParityTests",
         "C0824RefOnlyCleanupTests",
         "C0824RefOnlyIdentityTests",
         "C2531CheckoutDebtEpisodeTests",
         "CardWorktreeCleanupRecoveryTests",
-        "DefaultRunnerPinTests",
-        "LandFailureDiagnosticTests"
+        "DefaultRunnerPinTests"
       ],
       "owedClasses": [
         "AbandonedLandingReconcilerTests",
@@ -12412,6 +12422,7 @@
         "AgentTaskLandRegistrationSafetyTests",
         "AgentTaskLandSourceResolverUnitTests",
         "AgentTaskLandTargetRaceTests",
+        "AgentTaskReplyIntegrationTests",
         "AppDbContextModelTests",
         "AttentionServiceTests",
         "BootWedgeRelaunchParityTests",
@@ -14354,9 +14365,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 969,
+      "classes": 970,
       "reason": "cap",
-      "owed": 944,
+      "owed": 945,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -15088,6 +15099,7 @@
         "RemoteWorkspacePreparerTests",
         "RepairSourceDispatchTests",
         "RepairSourceLandRefusalTests",
+        "RepositoryGitMaintenanceTests",
         "RepositoryMaintenanceTests",
         "RepositoryMutationLeaseOwnerTests",
         "RequestedModelAliasSchemaTests",
@@ -15316,9 +15328,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AttentionStore.Feed.cs",
-      "classes": 51,
+      "classes": 52,
       "reason": "cap",
-      "owed": 26,
+      "owed": 27,
       "first": [
         "CardClosedAttentionTests",
         "ChannelInboundRecoveryTests",
@@ -15345,6 +15357,7 @@
         "Phase9AttentionFeedStoreTests",
         "PostLandMutationWorkflowTests",
         "RemoteWorkspaceReadinessTests",
+        "RepositoryGitMaintenanceTests",
         "RoutingExhaustedPlacementTests",
         "RunnerAlarmAttentionTests",
         "RunnerTaskSettlementTests",
@@ -15360,9 +15373,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AttentionStore.cs",
-      "classes": 51,
+      "classes": 52,
       "reason": "cap",
-      "owed": 26,
+      "owed": 27,
       "first": [
         "CardClosedAttentionTests",
         "ChannelInboundRecoveryTests",
@@ -15389,6 +15402,7 @@
         "Phase9AttentionFeedStoreTests",
         "PostLandMutationWorkflowTests",
         "RemoteWorkspaceReadinessTests",
+        "RepositoryGitMaintenanceTests",
         "RoutingExhaustedPlacementTests",
         "RunnerAlarmAttentionTests",
         "RunnerTaskSettlementTests",
@@ -15404,9 +15418,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 967,
+      "classes": 968,
       "reason": "cap",
-      "owed": 942,
+      "owed": 943,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -16136,6 +16150,7 @@
         "RemoteWorkspacePreparerTests",
         "RepairSourceDispatchTests",
         "RepairSourceLandRefusalTests",
+        "RepositoryGitMaintenanceTests",
         "RepositoryMaintenanceTests",
         "RepositoryMutationLeaseOwnerTests",
         "RequestedModelAliasSchemaTests",
@@ -16854,9 +16869,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 967,
+      "classes": 968,
       "reason": "cap",
-      "owed": 942,
+      "owed": 943,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -17586,6 +17601,7 @@
         "RemoteWorkspacePreparerTests",
         "RepairSourceDispatchTests",
         "RepairSourceLandRefusalTests",
+        "RepositoryGitMaintenanceTests",
         "RepositoryMaintenanceTests",
         "RepositoryMutationLeaseOwnerTests",
         "RequestedModelAliasSchemaTests",
@@ -17859,9 +17875,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 968,
+      "classes": 969,
       "reason": "cap",
-      "owed": 943,
+      "owed": 944,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -18592,6 +18608,7 @@
         "RemoteWorkspacePreparerTests",
         "RepairSourceDispatchTests",
         "RepairSourceLandRefusalTests",
+        "RepositoryGitMaintenanceTests",
         "RepositoryMaintenanceTests",
         "RepositoryMutationLeaseOwnerTests",
         "RequestedModelAliasSchemaTests",
@@ -18820,9 +18837,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 967,
+      "classes": 968,
       "reason": "cap",
-      "owed": 942,
+      "owed": 943,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -19552,6 +19569,7 @@
         "RemoteWorkspacePreparerTests",
         "RepairSourceDispatchTests",
         "RepairSourceLandRefusalTests",
+        "RepositoryGitMaintenanceTests",
         "RepositoryMaintenanceTests",
         "RepositoryMutationLeaseOwnerTests",
         "RequestedModelAliasSchemaTests",
@@ -20110,9 +20128,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 967,
+      "classes": 968,
       "reason": "cap",
-      "owed": 942,
+      "owed": 943,
       "first": [
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
@@ -20842,6 +20860,7 @@
         "RemoteWorkspacePreparerTests",
         "RepairSourceDispatchTests",
         "RepairSourceLandRefusalTests",
+        "RepositoryGitMaintenanceTests",
         "RepositoryMaintenanceTests",
         "RepositoryMutationLeaseOwnerTests",
         "RequestedModelAliasSchemaTests",
@@ -21929,6 +21948,18 @@
       ]
     },
     {
+      "path": "src/Antiphon.SessionRunner.Contracts/RunnerPlatformWire.cs",
+      "classes": 26,
+      "reason": "cap",
+      "owed": 1,
+      "first": [
+        "WindowsGrokRoutingPolicyTests"
+      ],
+      "owedClasses": [
+        "WindowsGrokRoutingPolicyTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionGeneration.cs",
       "classes": 118,
       "reason": "cap",
@@ -22041,9 +22072,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionRunnerContracts.cs",
-      "classes": 542,
+      "classes": 543,
       "reason": "cap",
-      "owed": 517,
+      "owed": 518,
       "first": [
         "RunnerTaskConversationTests",
         "C2126HeartbeatHostStatsTests",
@@ -22096,6 +22127,7 @@
         "AgentTaskStallEscalationTests",
         "AgentTaskStandingAgentDispatchTests",
         "AgentTaskWorktreeLockOutcomeTests",
+        "AntiphonAppFixtureHostPathTests",
         "ApiErrorRecoveryPolicyTests",
         "ApiErrorRecoveryServiceTests",
         "ApiErrorRecoveryStoreTests",
@@ -24020,9 +24052,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 856,
+      "classes": 857,
       "reason": "cap",
-      "owed": 831,
+      "owed": 832,
       "first": [
         "ApiReviewAgentRunnerTests",
         "C2440WorkspacePoolVisibilityTests",
@@ -24570,6 +24602,7 @@
         "RemoteWorkspacePreparerTests",
         "RemoteWorkspaceReadinessTests",
         "RepairSourceDispatchTests",
+        "RepositoryGitMaintenanceTests",
         "RepositoryMutationLeaseOwnerTests",
         "RequiredSingleCandidateRefusalTests",
         "RetrySchedulerUnitTests",
@@ -26707,9 +26740,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 843,
+      "classes": 844,
       "reason": "cap",
-      "owed": 818,
+      "owed": 819,
       "first": [
         "AgentTaskCardBindingTests",
         "AgentTaskLandApprovalRequestTests",
@@ -27360,6 +27393,7 @@
         "RemotePoolFollowUpAdmissionTests",
         "RemoteWorkspacePreparerTests",
         "RepairSourceDispatchTests",
+        "RepositoryGitMaintenanceTests",
         "RepositoryMaintenanceTests",
         "RepositoryMutationLeaseOwnerTests",
         "RequestedModelAliasSchemaTests",
@@ -27543,9 +27577,9 @@
     },
     {
       "path": "tests/Shared/ReadOnlyDirectory.cs",
-      "classes": 58,
+      "classes": 59,
       "reason": "cap",
-      "owed": 33,
+      "owed": 34,
       "first": [
         "C1818GcOwnerRobustnessTests",
         "C487ReadOnlyCleanupWitnessTests",
@@ -27585,6 +27619,7 @@
         "RcHistoricalEvidenceTests",
         "RemoteScriptContractTests",
         "RepositoryChildRecoveryCommandTests",
+        "RepositoryGitMaintenanceTests",
         "ReviewMirrorCheckoutTests",
         "ShellFixtureLineEndingContractTests",
         "SolutionImpactTests",
@@ -31683,7 +31718,8 @@
       "path": "server/Application/Dtos/LandRequestStatusDto.cs",
       "classes": [
         "LandFailureDiagnosticTests",
-        "LandVerificationBuildSlotTests"
+        "LandVerificationBuildSlotTests",
+        "RepositoryGitMaintenanceTests"
       ]
     },
     {
@@ -33484,6 +33520,12 @@
       "path": "server/Application/Interfaces/IRemoteWorkspaceStore.cs",
       "classes": [
         "RemoteWorkspaceServiceUnitTests"
+      ]
+    },
+    {
+      "path": "server/Application/Interfaces/IRepositoryGitMaintenanceStore.cs",
+      "classes": [
+        "RepositoryGitMaintenanceTests"
       ]
     },
     {
@@ -41465,6 +41507,7 @@
       "path": "server/Application/Services/HostStatsCache.cs",
       "classes": [
         "AlertRoutingTests",
+        "AntiphonAppFixtureHostPathTests",
         "C1514HostLoadHistoryTests",
         "C1677DiskAlarmTests",
         "C2126HostStatsSampleTests",
@@ -42613,6 +42656,12 @@
         "RunnerSettlementSyncTests",
         "RunnerSyncLeaseFairnessTests",
         "RunnerTaskSettlementTests"
+      ]
+    },
+    {
+      "path": "server/Application/Services/RepositoryGitMaintenanceService.cs",
+      "classes": [
+        "RepositoryGitMaintenanceTests"
       ]
     },
     {
@@ -44320,6 +44369,7 @@
       "path": "server/Application/Services/WorkspaceDiskPressure.cs",
       "classes": [
         "AlertRoutingTests",
+        "AntiphonAppFixtureHostPathTests",
         "C1677DiskAlarmTests",
         "C2126HostStatsSampleTests",
         "C2126PhoneHomeHostStatsTests",
@@ -44994,6 +45044,7 @@
         "HangfirePostgreSqlStorageTests",
         "HangfireStartupSafetyTests",
         "HangfireStorageSelectionTests",
+        "RepositoryGitMaintenanceTests",
         "RunnerSlotRulesTests",
         "WorktreeResidueRegistrationTests"
       ]
@@ -45167,6 +45218,12 @@
         "C0824RefOnlyGateTests",
         "C0824RefOnlyIdentityTests",
         "C0824RefOnlyProvisionTests"
+      ]
+    },
+    {
+      "path": "server/Application/Settings/RepositoryGitMaintenanceSettings.cs",
+      "classes": [
+        "RepositoryGitMaintenanceTests"
       ]
     },
     {
@@ -46508,7 +46565,6 @@
         "AgentTaskLandingStateTests",
         "AgentTaskPipelineStatusTests",
         "AgentTaskPoolTests",
-        "AgentTaskReplyIntegrationTests",
         "C0824PublishedBranchDeletionTests",
         "C2667ReviewPublicationTests",
         "CardCompletionAcceptanceUnitTests",
@@ -46520,6 +46576,7 @@
         "PostLandMutationPublicationTests",
         "PublishedBranchDeletionDependentsUnitTests",
         "RepairSourceDispatchTests",
+        "RepositoryGitMaintenanceTests",
         "TaskSupervisionReceiptTests",
         "WorktreeResidueCandidateRowTests"
       ]
@@ -48492,6 +48549,7 @@
         "HangfireStorageSelectionTests",
         "PostgresConnectionPolicyGuardTests",
         "ProcessSpawnLimitTests",
+        "RepositoryGitMaintenanceTests",
         "RunnerSlotRulesTests",
         "WorktreeResidueRegistrationTests"
       ]
@@ -51238,6 +51296,12 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Data/RepositoryGitMaintenanceStore.cs",
+      "classes": [
+        "RepositoryGitMaintenanceTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Data/RetirementCommandJournal.cs",
       "classes": [
         "TaskWorktreeRetirementTests",
@@ -52763,6 +52827,12 @@
       "classes": [
         "GitCommonDirectoryJunctionTests",
         "LandingGitProcessSavingTests"
+      ]
+    },
+    {
+      "path": "server/Infrastructure/Git/GitMaintenanceProcess.cs",
+      "classes": [
+        "RepositoryGitMaintenanceTests"
       ]
     },
     {
@@ -57187,6 +57257,7 @@
     {
       "path": "src/Antiphon.SessionRunner.Contracts/RunnerPlatformWire.cs",
       "classes": [
+        "AntiphonAppFixtureHostPathTests",
         "C0824WindowsSlotAdmissionTests",
         "C0824WindowsSlotCheckoutTests",
         "C1514HostLoadHistoryTests",
@@ -57210,8 +57281,7 @@
         "SessionRunnerCatalogueUnitTests",
         "TaskPlatformDispatchTests",
         "TaskPlatformPlacementTests",
-        "UnixPtyArgvAdmissionTests",
-        "WindowsGrokRoutingPolicyTests"
+        "UnixPtyArgvAdmissionTests"
       ]
     },
     {
